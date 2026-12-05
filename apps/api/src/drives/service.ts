@@ -1399,8 +1399,40 @@ function placeNew(drive: DriveRow, want: PlannedFolderMount[], kept: RecordedDri
 }
 
 /**
+ * A folder mount a synced box may hold (drives/sync.ts): no person's folder.
+ * A synced box keeps its own copy of each folder in its record, and its daemon
+ * keeps a copy with unsent changes aside when the folder leaves the record.
+ * Nothing confirms that copy left the box, so a person's folder (their own,
+ * or one shared with them: `isPersonalMount`) never goes into a synced box:
+ * the boot records none (platform/services/session-sandbox.ts), and a mount
+ * pass adds none the box does not hold already. A session that loses its
+ * person's folders (another person reaches it) then has nothing of theirs in
+ * the box.
+ */
+export function syncedBoxMayHold(m: RecordedDriveMount): boolean {
+  return !isPersonalMount(m);
+}
+
+/**
+ * A synced box records a person's folder that its session may no longer use
+ * (it recorded it before `syncedBoxMayHold`). The folder stays in the record,
+ * and the turn-time drop refuses every turn (`detachPersonalMounts`): only a
+ * new box is known not to hold the copy. The pass fails, so the box's
+ * revocation stays pending: the sync routes stop honoring the folder
+ * (`authorizedSyncMounts`) and the drive worker retries until the box stops.
+ */
+export class SyncedBoxKeepsPersonalFolder extends Error {
+  constructor(sessionId: string) {
+    super(`the synced box of session ${sessionId} records a person's folder that the session may no longer use; it stays refused until the box stops`);
+    this.name = 'SyncedBoxKeepsPersonalFolder';
+  }
+}
+
+/**
  * A synced box has nothing to attach: its record is what the box's daemon
  * syncs and what the sync routes authorize, so rewriting it is the change.
+ * It gains no person's folder (`syncedBoxMayHold`), and a person's folder it
+ * recorded before never leaves the record (`SyncedBoxKeepsPersonalFolder`).
  */
 async function applyDriveToSyncedSandbox(
   box: { sandboxId: string; externalId: string | null; provider: string; metadata: unknown },
@@ -1411,8 +1443,15 @@ async function applyDriveToSyncedSandbox(
   const plan = await planSessionDrives({ ...input, slots, lock: true });
   const others = current.filter((m) => m.driveId !== plan.drive.driveId);
   const have = current.filter((m) => m.driveId === plan.drive.driveId);
-  const { kept, fresh } = compareMounts(plan.drive, have, plan.mounts);
-  const added = placeNew(plan.drive, fresh, [...others, ...kept]);
+  const { kept, gone, fresh } = compareMounts(plan.drive, have, plan.mounts);
+  const holds = (subdir: string | undefined) => have.some((h) => subdirOf(h.subdir) === subdirOf(subdir));
+  // A person's folder the box holds and the plan no longer names: it stays in
+  // the record, and the pass fails below.
+  const lost = gone.filter((m) => !syncedBoxMayHold(m) && !plan.mounts.some((p) => subdirOf(p.path) === subdirOf(m.subdir)));
+  // A person's folder enters no synced box. One the box already holds may
+  // change level (a share lowered to read-only lowers it here).
+  const entering = fresh.filter((p) => syncedBoxMayHold(toRecorded(plan.drive, p)) || holds(p.path));
+  const added = placeNew(plan.drive, entering, [...others, ...kept, ...lost]);
   // A writable folder leaving the box or turning read-only: push what the box
   // has not sent yet while the record still allows it. If the push does not
   // complete, the daemon keeps the copy aside rather than delete it.
@@ -1428,7 +1467,8 @@ async function applyDriveToSyncedSandbox(
       driveId: plan.drive.driveId,
     });
   }
-  await writeRecordedMounts(box.sandboxId, [...others, ...kept, ...added]);
+  await writeRecordedMounts(box.sandboxId, [...others, ...kept, ...lost, ...added]);
+  if (lost.length) throw new SyncedBoxKeepsPersonalFolder(input.sessionId);
   return { live: true, ...(flushed === undefined ? {} : { flushed }) };
 }
 

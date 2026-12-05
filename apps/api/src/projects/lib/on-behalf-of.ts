@@ -436,6 +436,24 @@ export async function markSessionReachedByTurn(input: { sessionId: string; autho
 }
 
 /**
+ * A turn that neither marks nor binds (a platform notice with fixed text, the
+ * session agent's own reminder) on a session that carries the reach mark: its
+ * box loses the creator's personal folders first, as before the creator's own
+ * turn there. A box the mark found running (the backfill, a share) may still
+ * hold one, and the turn's transcript is read by the people who reach the
+ * session. An unmarked session costs one read. When a folder stays, this
+ * throws `PersonalFoldersStayed`: the delivery is retried.
+ */
+export async function dropCreatorFoldersOfMarkedSession(sessionId: string): Promise<void> {
+  const [row] = await db
+    .select({ marked: sql<boolean>`${projectSessions.reachedByOthersAt} is not null` })
+    .from(projectSessions)
+    .where(eq(projectSessions.sessionId, sessionId))
+    .limit(1);
+  if (row?.marked) await dropCreatorFolders(sessionId);
+}
+
+/**
  * The sessions whose agents wrote a delivery's text, from the delivery itself:
  * its author session (a peer message, a subagent's report, an agent's prompt)
  * and every session a notice batch carries (`noticeAuthorSessionIds`). The

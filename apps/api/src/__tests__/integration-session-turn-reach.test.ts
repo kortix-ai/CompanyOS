@@ -32,8 +32,9 @@
  * A creator's folder that the box cannot drop (a synced box) refuses the
  * delivery: it throws, so the queue retries it, and the box's mount pass is
  * queued due now. On a marked session (the backfill marks sessions whose
- * boxes may still hold the folder) the creator's own delivery drops it too;
- * an unmarked session's creator delivery queues nothing.
+ * boxes may still hold the folder) the creator's own delivery drops it too,
+ * and so do the platform notices and the agent's own reminder, which mark
+ * nothing; into an unmarked session these deliveries queue nothing.
  *
  * `openSession` (the /start path) fails, so no box is reached: the mark lands
  * before the wake.
@@ -229,6 +230,29 @@ describe("the creator's delivery into a marked session", () => {
     await continueSession({ sessionId, projectId: project.project_id, text: 'my answer', source: 'ui', userId: creator } as Command);
     expect(await marked(sessionId)).toBe(false);
     expect(await passQueued(sessionId)).toBe(false);
+  });
+});
+
+describe('a turn that neither marks nor binds, into a marked session', () => {
+  const sources = ['system:connector-connected', 'system:cr-merged', 'system:goal', 'system:auto-recovery', 'trigger:reminder'] as const;
+
+  test("a platform notice with fixed text and the session agent's own reminder: the creator's folder must leave first, so each delivery is refused", async () => {
+    for (const source of sources) {
+      const sessionId = await reachedSession();
+      await syncedCreatorFolder(sessionId);
+      const delivery = continueSession({ sessionId, projectId: project.project_id, text: 'notice', source, userId: creator } as Command);
+      await expect(delivery, source).rejects.toThrow('is still in its box');
+      expect({ source, queued: await passQueued(sessionId) }).toEqual({ source, queued: true });
+    }
+  });
+
+  test('negative control: the same deliveries into an unmarked session mark nothing and queue nothing', async () => {
+    for (const source of sources) {
+      const sessionId = await privateSession();
+      await syncedCreatorFolder(sessionId);
+      await continueSession({ sessionId, projectId: project.project_id, text: 'notice', source, userId: creator } as Command);
+      expect({ source, marked: await marked(sessionId), queued: await passQueued(sessionId) }).toEqual({ source, marked: false, queued: false });
+    }
   });
 });
 

@@ -8,7 +8,9 @@
  * and its queued prompts. The admin starts no turn, reaches no box (the proxy,
  * the session's folders) and changes nobody's reach (sharing): each answers
  * 403, the REST routes with `session_read_only`. A content-free admin action
- * (rename) works as before. The creator keeps full access.
+ * (rename, stop, delete, restore) works as before. Restart and recover boot a
+ * box, whose first turn may be the session's stored `initial_prompt`: 403
+ * `session_read_only`. The creator keeps full access.
  *
  * A private Space: oversight sees it but neither shares it (which would open
  * every session in it to the admin) nor writes the instructions its sessions
@@ -417,13 +419,27 @@ describe('the content-free lifecycle actions stay open to oversight', () => {
     return ((row?.metadata ?? {}) as Record<string, unknown>).deletedAt;
   };
 
-  // Each action reaches its service: the answer is the service's own (this
-  // session has no box), never the gate's 403 session_read_only or 404.
-  test('the admin stops, restarts and recovers it: each answer comes from the action, not the gate', async () => {
+  // Stop reaches its service: the answer is the service's own (this session
+  // has no box), never the gate's 403 session_read_only or 404.
+  test('the admin stops it: the answer comes from the action, not the gate', async () => {
     const sessionId = await privateSession('lifecycle admin');
     expect(await call('POST', `/sessions/${sessionId}/stop`, keys.admin)).toEqual({ status: 404, body: { error: 'Session sandbox not found' } });
-    expect((await call('POST', `/sessions/${sessionId}/restart`, keys.admin)).body).toEqual({ error: 'Restart is not supported for provider daytona' });
-    expect((await call('POST', `/sessions/${sessionId}/recover`, keys.admin)).body).toMatchObject({ code: 'session_not_lost' });
+  });
+
+  // Restart and recover boot a box, and a box of a session that never ran
+  // runs its stored `initial_prompt` as the first turn: a turn oversight may
+  // not start. The session is left as it was.
+  test('the admin is refused restart and recover with 403 session_read_only; the creator stored a first prompt, and no box runs it', async () => {
+    const sessionId = await privateSession('lifecycle admin boot');
+    await db
+      .update(projectSessions)
+      .set({ metadata: { name: 'lifecycle admin boot', initial_prompt: 'synthetic first prompt' } })
+      .where(eq(projectSessions.sessionId, sessionId));
+    for (const suffix of ['/restart', '/recover'] as const) {
+      const res = await call('POST', `/sessions/${sessionId}${suffix}`, keys.admin);
+      expect({ suffix, status: res.status, code: (res.body as { code?: string }).code }).toEqual({ suffix, status: 403, code: 'session_read_only' });
+    }
+    expect(await db.select().from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId))).toEqual([]);
   });
 
   test('the admin deletes it and restores it (200 each)', async () => {

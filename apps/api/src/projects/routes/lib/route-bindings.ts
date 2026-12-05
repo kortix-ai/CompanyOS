@@ -80,8 +80,17 @@ export async function readOnlySessionResponse(
 }
 
 /**
+ * The lifecycle actions that boot a box: restart and recover. A box of a
+ * session that never ran claims the session's stored `initial_prompt` as its
+ * first turn (session-lifecycle/actions.ts `provisionReplacementRuntime`), so
+ * these start a turn, which oversight may not.
+ */
+const BOOTS_A_BOX: ReadonlySet<string> = new Set(['restart', 'recover']);
+
+/**
  * The owner/manager gate of restart, recover, stop, delete and restore; each route words its own 403.
- * Account session oversight opens it: these actions expose no content.
+ * Account session oversight opens stop, delete and restore: they expose no content and start nothing.
+ * Restart and recover boot a box (`BOOTS_A_BOX`): an oversight-only caller gets 403 `session_read_only`.
  */
 export async function loadLifecycleSession(
   c: Context,
@@ -94,7 +103,7 @@ export async function loadLifecycleSession(
   | { kind: 'ok'; visible: VisibleSession }
 > {
   const visible = await loadVisibleSession(loaded, sessionId, c.get('sessionId') ?? null, callerKortixSessionId(c), {
-    oversight: true,
+    oversight: !BOOTS_A_BOX.has(options.action ?? ''),
   });
   if (!visible) {
     const readOnly = options.action ? await readOnlySessionResponse(c, loaded, sessionId, options.action) : null;

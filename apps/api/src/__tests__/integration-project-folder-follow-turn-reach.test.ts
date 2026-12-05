@@ -19,10 +19,12 @@
  * - The folder does not leave the box (a synced box, a detach the provider
  *   refuses, another pass that holds the box's mount lease until the prompt's
  *   deadline): the turn is refused with 502 and never reaches the box. The
- *   box's mount pass is queued, or the follow of the new token user brings
- *   the box in line at once (a synced box). The drive worker's pass removes a
- *   folder that stayed; the retried turn then runs. The creator's own turns on a synced
- *   box run and queue nothing. The deadline runs on a fake clock.
+ *   box's mount pass is queued. The drive worker's pass removes a folder that
+ *   stayed; the retried turn then runs. A synced box holds no person's folder
+ *   (drives/service.ts `syncedBoxMayHold`); one that recorded the creator's
+ *   folder before keeps it in its record, so every retry is refused until a
+ *   new box, which records none. The creator's own turns on a synced box run
+ *   and queue nothing. The deadline runs on a fake clock.
  * - The refusal names its cause: 502 `personal_folders_leaving`.
  * - A mount pass that planned `/drives/me` before the mark and attaches it
  *   while the turn arrives: the drop waits for that pass's lease, then
@@ -77,6 +79,7 @@ const {
   retryMountRevocations,
   sessionFilesScopeFor,
   sessionVolumeMounts,
+  syncedBoxMayHold,
 } = await import('../drives/service');
 const { sessionReachLockKey } = await import('../drives/session-reach');
 const { markSessionReachedByTurn } = await import('../projects/lib/on-behalf-of');
@@ -266,7 +269,7 @@ async function recordsPersonal(sessionId: string): Promise<boolean> {
 }
 
 describe("the creator's folder does not leave the box: another person's turn is refused, and runs once the folder is gone", () => {
-  test("a synced box: the creator's turns run and queue nothing; a member's turn answers 502, and the box's follow of the member (the token changed) takes the folder out of the record; the retried turn runs", async () => {
+  test("a synced box that recorded the creator's folder before: the creator's turns run and queue nothing; a member's turn answers 502, the folder stays in the record and the box's pass stays queued, and the retry answers 502 too; a new box records no personal folder, and the member's turn runs", async () => {
     const { w, launcher, box } = await syncedBox('turn-refused-synced');
     platinum.reset();
     expect((await prompt(w, box, launcher, 'daytona')).status).toBe(200);
@@ -276,12 +279,23 @@ describe("the creator's folder does not leave the box: another person's turn is 
     const member = await person(w, 'member', { projectRole: 'member' });
     platinum.reset();
     await expectRefused(await prompt(w, box, member, 'daytona'));
-    // The drop answered false (a synced box cannot confirm its copy left); the pass that follows the member's token rewrote the record.
-    expect(await recordsPersonal(box.sessionId)).toBe(false);
-    expect(await queuedPass(box.sessionId)).toBeNull();
+    // The drop answered false (a synced box cannot confirm its copy left). The
+    // pass that follows the member's token keeps the folder in the record and
+    // fails (`SyncedBoxKeepsPersonalFolder`): the box stays fenced.
+    expect(await recordsPersonal(box.sessionId)).toBe(true);
+    expect(await queuedPass(box.sessionId)).toBeInstanceOf(Date);
+    platinum.reset();
+    await expectRefused(await prompt(w, box, member, 'daytona'));
+    expect(platinum.requests).not.toContain(FORWARD);
+    expect(await recordsPersonal(box.sessionId)).toBe(true);
+    // A new box of the session: its boot records no person's folder (platform/services/session-sandbox.ts).
+    const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+    const booted = recordedDriveMounts(row?.metadata).filter(syncedBoxMayHold);
+    await db.update(sessionSandboxes).set({ metadata: { [DRIVE_MOUNTS_METADATA_KEY]: booted, driveSync: true } }).where(eq(sessionSandboxes.sandboxId, box.sessionId));
     platinum.reset();
     expect((await prompt(w, box, member, 'daytona')).status).toBe(200);
     expect(platinum.requests).toContain(FORWARD);
+    expect(await recordsPersonal(box.sessionId)).toBe(false);
   });
 
   test("a detach the provider refuses: 502, the folder stays and the box's mount pass is queued; the drive worker's pass detaches it; the retried turn runs", async () => {

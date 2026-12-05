@@ -15,6 +15,7 @@ import {
   channelPrompterForOnBehalfOf,
   clearSessionOnBehalfOfForPrompt,
   deliveryAuthorSessions,
+  dropCreatorFoldersOfMarkedSession,
   markSessionReachedByTurn,
 } from '../lib/on-behalf-of';
 import { logger } from '../../lib/logger';
@@ -159,7 +160,9 @@ export async function continueSession(
   // an approval decision note), for that person. A person's prompt marks in
   // `bindSessionTurnIdentity`. A platform notice with fixed text (a merge, a
   // goal wake, a connector) and the session agent's own reminder mark nothing.
-  // On a marked session, the creator's turn drops a stale folder too. A folder
+  // On a marked session, every turn drops a stale folder first: the creator's
+  // (in the bind or here), and a turn that neither marks nor binds (the
+  // notices and the reminder: `dropCreatorFoldersOfMarkedSession`). A folder
   // of the creator that does not leave the box throws here: the delivery is
   // retried.
   const fromSessions = deliveryAuthorSessions(sessionId, command);
@@ -171,6 +174,8 @@ export async function continueSession(
         : undefined;
   if (reachAuthor !== undefined) {
     await markSessionReachedByTurn({ sessionId, author: reachAuthor, viaSessionIds: fromSessions });
+  } else if (typeof turnPrompter !== 'string') {
+    await dropCreatorFoldersOfMarkedSession(sessionId);
   }
   // The bind runs alongside the wake (a re-mint mints for this same person) and
   // is awaited before the prompt is posted: a failed bind fails the delivery,

@@ -33,7 +33,7 @@
 // file-scoped — batching many files into one `bun test a b c...` invocation
 // can leak mocks/cached module instances across files. See the same caveat
 // documented in ../../projects/sandbox-reaper.test.ts.
-import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { projectSessions, sessionSandboxes } from '@kortix/db';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import * as realComputeMetering from '../../billing/services/compute-metering';
@@ -1325,5 +1325,57 @@ describe("provisionSessionSandbox — a new box's row records only what its sess
     await opened;
     expect(activationWrite()).toBeGreaterThanOrEqual(0);
     expect(bootRecords).toMatchObject([{ subdirs: [] }]);
+  });
+});
+
+// Drive sync (drives/sync.ts): a box off Platinum copies the folders its row
+// records. Nothing confirms that copy leaves the box, so the row records no
+// person's folder (drives/service.ts `syncedBoxMayHold`): not their own
+// (`role: me`), not one shared with them (`viaPerson`).
+describe("provisionSessionSandbox — a synced box records no person's folder", () => {
+  const folder = (subdir: string, mountPath: string, extra: Record<string, unknown> = {}) => ({
+    driveId: 'drive-synthetic',
+    kind: 'project' as const,
+    mountPath,
+    readOnly: false,
+    subdir,
+    ...extra,
+  });
+  const plan = (mounts: ReturnType<typeof folder>[]) => ({ volumes: {}, mounts, slots: 8, skipped: [], region: null });
+  const own = folder('/Users/synthetic', '/drives/me', { role: 'me' });
+  const sharedWithPerson = folder('/Shared', '/drives/shared', { role: 'drive', viaPerson: true });
+  const project = folder('/Project', '/drives/project', { role: 'drive' });
+  const activation = () => updateCalls.find((c) => c.table === sessionSandboxes && 'externalId' in c.updates && 'config' in c.updates);
+  const syncSwitch = { PLATINUM_API_KEY: 'synthetic-platinum-key', KORTIX_DRIVES_SYNC: 'on' };
+
+  beforeEach(() => Object.assign(testConfig, syncSwitch));
+  afterEach(() => {
+    for (const key of Object.keys(syncSwitch)) delete (testConfig as Record<string, unknown>)[key];
+  });
+
+  async function bootSynced(): Promise<void> {
+    const opened = waitFor((resolve) => {
+      onComputeOpened = resolve;
+    });
+    await provisionSessionSandbox(baseOpts());
+    await opened;
+  }
+
+  test("the row records the project folder only, the box is marked synced, and its env turns sync on", async () => {
+    drivePlanForTest = plan([own, sharedWithPerson, project]);
+    await bootSynced();
+    expect(providerNamesRequested).toEqual(['daytona']);
+    expect(mergedMetadata(activation()?.updates)).toMatchObject({ driveMounts: [project], driveSync: true });
+    expect(bootRecords).toMatchObject([{ subdirs: ['/Project'] }]);
+    expect((providerCreateOpts[0]?.envVars as Record<string, string>).KORTIX_DRIVE_SYNC).toBe('1');
+  });
+
+  test("negative control: a plan of a person's folders only records none, does not mark the box synced, and leaves sync off", async () => {
+    drivePlanForTest = plan([own, sharedWithPerson]);
+    await bootSynced();
+    const metadata = mergedMetadata(activation()?.updates);
+    expect(metadata).toMatchObject({ driveMounts: [] });
+    expect(metadata).not.toHaveProperty('driveSync');
+    expect(providerCreateOpts[0]?.envVars as Record<string, string>).not.toHaveProperty('KORTIX_DRIVE_SYNC');
   });
 });

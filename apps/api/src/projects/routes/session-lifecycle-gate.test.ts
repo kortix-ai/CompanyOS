@@ -5,8 +5,10 @@
  * route through the real handlers (access and lifecycle services mocked at
  * their module seams) so the five copies can become one helper unchanged.
  *
- * Each of the five opens to account session oversight (`{ oversight: true }`):
- * it shows no content of the session.
+ * Stop, delete and restore open to account session oversight
+ * (`{ oversight: true }`): they show no content and start nothing. Restart
+ * and recover boot a box, whose first turn may be the session's stored
+ * `initial_prompt`: an oversight-only caller gets 403 `session_read_only`.
  *
  * Restart, recover and stop also ask, for a session the caller cannot run,
  * whether the caller may read it (a trigger reader, a spawn ancestor, My
@@ -191,11 +193,21 @@ describe('the owner/manager session gate of restart, recover, stop, delete and r
         expect(calls).toEqual(['load:session', ...(capability ? [`capability:${capability}`] : []), 'visible']);
       });
 
-      test("an account admin who sees another person's private session only through oversight reaches the service: a content-free action", async () => {
-        oversightOnly = true;
-        await request(method, suffix);
-        expect(calls).toContain(`service:${service}`);
-      });
+      if (name === 'restart' || name === 'recover') {
+        test("an account admin who sees another person's private session only through oversight gets 403 session_read_only: the action boots a box, whose first turn may be the session's stored prompt", async () => {
+          oversightOnly = true;
+          const response = await request(method, suffix);
+          expect(response.status).toBe(403);
+          expect(((await response.json()) as { code: string }).code).toBe('session_read_only');
+          expect(calls.some((entry) => entry.startsWith('service:'))).toBe(false);
+        });
+      } else {
+        test("an account admin who sees another person's private session only through oversight reaches the service: a content-free action", async () => {
+          oversightOnly = true;
+          await request(method, suffix);
+          expect(calls).toContain(`service:${service}`);
+        });
+      }
 
       test('an owner or manager reaches the service', async () => {
         await request(method, suffix);

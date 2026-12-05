@@ -10,7 +10,9 @@
  * - A turn starts for another person (`bindSessionTurnIdentity`): the box
  *   follows the person the session's tokens act as, both ways. A turn
  *   refused because the launcher's folder did not leave the box still
- *   follows before the refusal (a synced box); when its pass cannot re-level
+ *   follows before the refusal (a synced box that recorded the launcher's
+ *   folder before: `/Project` re-levels, the folder stays, and the box stays
+ *   fenced, so the retry is refused too); when its pass cannot re-level
  *   the box (a refused detach), the retried turn, which finds no token
  *   change, re-levels it before it runs. A turn of the
  *   same person, or a change of `on_behalf_of` alone, reaches no box. A bind
@@ -87,7 +89,7 @@ describe('a turn starts for another person (bindSessionTurnIdentity)', () => {
     await expectReadWrite(box);
   });
 
-  test("a synced box: the reader's turn is refused (the launcher's folder stays), and the box follows the reader before any retry: /Project read-only and no personal folder in its record; the retry runs", async () => {
+  test("a synced box that recorded the launcher's folder before: the reader's turn is refused, and the box follows the reader before any retry: /Project read-only, while the launcher's folder stays in its record and the box stays fenced; the retry is refused too", async () => {
     const w = await world('turn-refused-synced-follow');
     const launcher = await person(w, 'launcher', { projectRole: 'manager' });
     const reader = await person(w, 'reader');
@@ -96,10 +98,13 @@ describe('a turn starts for another person (bindSessionTurnIdentity)', () => {
     expect(await recordedLevel(box)).toEqual({ project: 'read-write', personal: true });
     // The bind commits the token change to the reader, then the drop answers false (a synced box): the turn is refused.
     await expect(turnOf(w, box, reader)).rejects.toThrow('is still in its box');
-    expect(await recordedLevel(box)).toEqual({ project: 'read-only', personal: false });
-    // The retry: the token already acts as the reader; nothing is left to drop, and the turn runs.
-    expect(await turnOf(w, box, reader)).toBe(false);
-    expect(await recordedLevel(box)).toEqual({ project: 'read-only', personal: false });
+    // The follow's pass re-levels /Project, keeps the launcher's folder in the
+    // record and fails (drives/service.ts `SyncedBoxKeepsPersonalFolder`).
+    expect(await recordedLevel(box)).toEqual({ project: 'read-only', personal: true });
+    expect(await pendingBoxes(w)).toEqual([box.sessionId]);
+    // The retry: the folder is still recorded, so it is refused too.
+    await expect(turnOf(w, box, reader)).rejects.toThrow('is still in its box');
+    expect(await recordedLevel(box)).toEqual({ project: 'read-only', personal: true });
     await db.delete(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, box.sessionId));
   });
 

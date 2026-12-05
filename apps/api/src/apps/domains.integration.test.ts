@@ -334,12 +334,23 @@ describe('removing a domain', () => {
     expect((await add('app.shop.example', OTHER_APP_ID)).created).toBe(true);
   });
 
-  test('an account holds at most 20 custom domains across its Apps; a removed one does not count', async () => {
+  test('an account holds at most 20 custom domains across its Apps; a removed one counts until it has left the edge', async () => {
     await db.insert(appDomains).values(Array.from({ length: 20 }, (_, i) => ({
       appId: OTHER_APP_ID, projectId: PROJECT_ID, accountId: ACCOUNT_ID, hostname: `d${i}.shop.example`, verificationToken: `t${i}`,
+      ...(i === 0 ? { status: 'active' as const, edgeHostnameId: 'ch-d0.shop.example' } : {}),
     })));
+    held.set('d0.shop.example', { state: 'active' });
     await expect(add('app.shop.example')).rejects.toMatchObject({ code: 'app_domain_limit' });
-    await db.update(appDomains).set({ removedAt: at(0) }).where(eq(appDomains.hostname, 'd0.shop.example'));
+
+    edgeDown = true;
+    const [d0] = await db.select().from(appDomains).where(eq(appDomains.hostname, 'd0.shop.example'));
+    await domains.requestAppDomainRemoval(d0!, edge, at(0));
+    // Its route is still on the zone: it still counts.
+    await expect(add('app.shop.example')).rejects.toMatchObject({ code: 'app_domain_limit' });
+
+    edgeDown = false;
+    await domains.runAppDomainsTick(at(1), deps(at(1)));
+    expect(edgeCalls).toContain('detach d0.shop.example');
     expect((await add('app.shop.example')).created).toBe(true);
   });
 
@@ -375,9 +386,9 @@ describe('one account and the Cloudflare token every account shares', () => {
     expect(await domains.listAppDomains(APP_ID)).toHaveLength(5);
   });
 
-  test('the worker and every web process spend one budget: 12 edge operations a minute per account', async () => {
+  test('checks people ask for spend one budget in every web process: 12 edge operations a minute per account', async () => {
     const rows = await connecting(13);
-    expect((await domains.runAppDomainsTick(seconds(0), deps(seconds(0)))).checked).toBe(13);
+    for (const row of rows) await domains.checkAppDomain(row, { ...deps(seconds(0)), budgeted: true }, true);
     expect(statusReads).toHaveLength(12);
     const [waiting] = await db.select().from(appDomains)
       .where(and(eq(appDomains.accountId, ACCOUNT_ID), isNotNull(appDomains.lastError), like(appDomains.lastError, '%12 edge operations%')));
@@ -385,25 +396,34 @@ describe('one account and the Cloudflare token every account shares', () => {
 
     // A check in another process, one second later: the same budget, still spent.
     const row = rows.find((candidate) => candidate.domainId === waiting!.domainId)!;
-    await domains.checkAppDomain(row, deps(seconds(1)), true);
+    await domains.checkAppDomain(row, { ...deps(seconds(1)), budgeted: true }, true);
     expect(statusReads).toHaveLength(12);
     // One operation comes back every 5 seconds.
-    await domains.checkAppDomain(row, deps(seconds(5)), true);
+    await domains.checkAppDomain(row, { ...deps(seconds(5)), budgeted: true }, true);
     expect(statusReads).toHaveLength(13);
   });
 
-  test('a removal past the budget stops serving and billing at once; the worker detaches it when the budget allows', async () => {
+  test('a spent budget never keeps a serving domain unbilled: the worker reads its status and starts the charge', async () => {
+    const rows = await connecting(13);
+    for (const row of rows) await domains.checkAppDomain(row, { ...deps(seconds(0)), budgeted: true }, true);
+    await spendEdgeBudget(seconds(11));
+    for (const row of rows) held.set(row.hostname, { state: 'active' });
+
+    expect((await domains.runAppDomainsTick(seconds(11), deps(seconds(11)))).checked).toBe(13);
+    const states = await db.select({ status: appDomains.status }).from(appDomains).where(eq(appDomains.accountId, ACCOUNT_ID));
+    expect(states.every((state) => state.status === 'active')).toBe(true);
+    expect(charges).toHaveLength(13);
+  });
+
+  test('a removal never waits for the budget: it leaves the edge at once', async () => {
     const rows = await connecting(12);
-    await domains.runAppDomainsTick(seconds(0), deps(seconds(0)));
-    expect(statusReads).toHaveLength(12);
+    await spendEdgeBudget(seconds(0));
 
     await domains.requestAppDomainRemoval(rows[0]!, edge, seconds(1));
-    expect(edgeCalls).not.toContain(`detach ${rows[0]!.hostname}`);
-    expect(await domains.findAppDomain(OTHER_APP_ID, rows[0]!.domainId)).toBeNull();
-    expect(await serves(rows[0]!.hostname)).toBeNull();
-
-    expect((await domains.runAppDomainsTick(seconds(60), deps(seconds(60)))).removed).toBe(1);
     expect(edgeCalls).toContain(`detach ${rows[0]!.hostname}`);
+    expect(await db.select().from(appDomains).where(eq(appDomains.domainId, rows[0]!.domainId))).toEqual([]);
+    expect(await serves(rows[0]!.hostname)).toBeNull();
+    expect(await db.select().from(appDomainEdgeReleases)).toEqual([]);
   });
 });
 
@@ -473,6 +493,19 @@ describe('a domain deleted outright', () => {
     await domains.runAppDomainsTick(at(1), deps(at(1)));
     expect(edgeCalls).not.toContain('detach app.shop.example');
     expect(held.has('app.shop.example')).toBe(true);
+    expect(await db.select().from(appDomainEdgeReleases)).toEqual([]);
+  });
+
+  test('a domain whose removal the edge has not finished still leaves the edge when its App is deleted', async () => {
+    const row = await connected();
+    edgeDown = true;
+    await domains.requestAppDomainRemoval(row, edge, at(0));
+    expect(held.has('app.shop.example')).toBe(true);
+    await db.delete(apps).where(eq(apps.appId, APP_ID));
+
+    edgeDown = false;
+    await domains.runAppDomainsTick(at(1), deps(at(1)));
+    expect(held.has('app.shop.example')).toBe(false);
     expect(await db.select().from(appDomainEdgeReleases)).toEqual([]);
   });
 

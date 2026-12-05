@@ -116,7 +116,7 @@ publicShareApp.get('/:token', async (c) => {
   // Whoever opens the link next reaches this port's own host: its certificate
   // may be issued (the self-host TLS gate, preview-ports-in-use.ts).
   if (previewOrigin && row.externalId) {
-    notePreviewPortInUse(sandboxHostLabel(row.externalId), row.resourceType === 'file' ? STATIC_FILE_SHARE_PORT : row.port!);
+    notePreviewPortInUse(sandboxHostLabel(row.externalId), row.resourceType === 'file' ? STATIC_FILE_SHARE_PORT : row.port!, `account:${row.accountId}`);
   }
   // A transcript share is rendered by the web app, not by the sandbox.
   const publicUrl = row.resourceType === 'transcript'

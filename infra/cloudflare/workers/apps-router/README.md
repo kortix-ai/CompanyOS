@@ -108,12 +108,16 @@ trigger `app_domains_queue_edge_release` queues the hostname in
 one 2-minute tick, unless another App holds the hostname by then. When
 the zone is full, route creation fails and the domain's `message` shows
 Cloudflare's refusal: ask Cloudflare for a higher limit. Every account shares
-one API token, so each API process runs at most 4 Cloudflare calls at once. An
-account gets 12 edge operations a minute (an attach, a status read or a
-detach, each a few calls), from a budget in Postgres
-(`kortix.app_domain_edge_budgets`) that every API process and the worker spend
-from. An account also gets 12 add or verify checks a minute per API process
-(past that, a domain answers its last check).
+one API token, so each API process runs at most 4 Cloudflare calls at once. The
+checks one account asks for (add, verify) get 12 edge operations a minute (an
+attach or a status read, each a few calls), from a budget in Postgres
+(`kortix.app_domain_edge_budgets`) that every API process spends from, and 12
+checks a minute per API process (past that, a domain answers its last check).
+The worker never spends the budget: each 2-minute tick checks at most 100
+domains, removes at most 100 and releases at most 100 hostnames. A detach
+never waits for the budget either: each one follows an attach that was
+budgeted, so an account cannot keep its removed domains on the zone. A removed
+domain counts toward the cap of 20 until its row is deleted.
 
 One-time setup per zone:
 

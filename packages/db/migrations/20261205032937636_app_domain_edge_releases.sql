@@ -34,15 +34,17 @@ CREATE TABLE "kortix"."app_domain_edge_releases" (
 ALTER TABLE "kortix"."app_domain_edge_releases" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 REVOKE ALL ON TABLE "kortix"."app_domain_edge_releases" FROM anon, authenticated;--> statement-breakpoint
 -- A custom domain whose row goes while it still holds its hostname (a project,
--- account or App cascade): its Cloudflare custom hostname and Worker route are
--- still on the zone, so queue the hostname for the worker to take off. A removal
--- Kortix runs itself sets removed_at and detaches first, so it queues nothing.
+-- account or App cascade, also one whose removal the edge has not finished):
+-- its Cloudflare custom hostname and Worker route are still on the zone, so
+-- queue the hostname for the worker to take off. A removal Kortix runs itself
+-- detaches first and releases the row (status 'failed') before the delete, so
+-- it queues nothing.
 CREATE OR REPLACE FUNCTION kortix.app_domains_queue_edge_release() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 BEGIN
-  IF OLD.status IN ('connecting', 'active') AND OLD.removed_at IS NULL THEN
+  IF OLD.status IN ('connecting', 'active') THEN
     INSERT INTO kortix.app_domain_edge_releases (hostname, edge_hostname_id)
     VALUES (OLD.hostname, OLD.edge_hostname_id);
   END IF;

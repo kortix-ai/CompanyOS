@@ -3926,10 +3926,13 @@ credits, **Check DNS** connects it again.
    `kortix apps domains verify <app> app.acme.com --wait` to wait until the
    domain is active (up to 10 minutes by default). A domain checked in the
    last 10 seconds, and every check past 12 a minute in one account, answers
-   the last check. Every account shares Kortix's Cloudflare account, so one
-   account gets 12 edge operations a minute (connecting a domain, reading its
-   certificate status, taking it off the edge). Past that, a check keeps the
-   domain's state and says so, and a removal finishes within a minute.
+   the last check. Every account shares Kortix's Cloudflare account, so the
+   checks one account asks for get 12 edge operations a minute (connecting a
+   domain, reading its certificate status). Past that, a check keeps the
+   domain's state and says so, and Kortix's own check within 2 minutes moves
+   the domain on. A removal takes the domain off the edge at once.
+   An account holds at most 20 domains; a removed domain counts until it has
+   left the edge.
 
 A root domain (`acme.com`) cannot hold a CNAME record. Use your DNS
 provider's ALIAS, ANAME or CNAME flattening, pointed at the same value. When
@@ -3981,7 +3984,9 @@ load its database nor delay a real certificate. Each certificate spends the
 deployment's ACME quota, so the API allows only names that serve something:
 an App's host under its current slug, the named services its active release
 declares, and a preview port that a member opened or a public link reached
-in the last 90 days. The CNAME target is `cname.<Apps base domain>`,
+in the last 90 days. One sandbox, and one member or account, add at most 16
+new preview ports a day. With many previews, use wildcard certificates
+(`kortix self-host tls wildcard`). The CNAME target is `cname.<Apps base domain>`,
 which the Apps wildcard DNS record already resolves. Set
 `KORTIX_APPS_DOMAINS_CNAME_TARGET` to use another name.
 

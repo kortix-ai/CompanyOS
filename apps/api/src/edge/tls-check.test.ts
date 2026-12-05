@@ -24,7 +24,7 @@ const { notePreviewPortInUse, previewPortInUse } = await import('../sandbox-prox
 const LABEL = 'sbx-01bbbbbbbbbbbbbbbbbbbbbbbb';
 const exists = async (label: string) => label === LABEL;
 // A member opened this sandbox's preview on 8081, the port the host tests below ask about.
-notePreviewPortInUse(LABEL, 8081);
+notePreviewPortInUse(LABEL, 8081, 'user:member-1');
 /** No custom domain is connected: the custom-domain check never reads the database. */
 const noCustomDomain = async () => false;
 
@@ -119,16 +119,16 @@ describe('preview certificates per sandbox', () => {
   test('a port gets a certificate only once a member opened it or a share link to it resolved', async () => {
     const ask = (port: number) => previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists);
     expect(await ask(5173)).toBe(404);
-    notePreviewPortInUse(LABEL, 5173);
+    notePreviewPortInUse(LABEL, 5173, 'user:member-1');
     expect(await ask(5173)).toBe(200);
     expect(await ask(5174)).toBe(404);
     // An opened port of a sandbox that serves nothing any more: refused.
-    notePreviewPortInUse('sbx-nope', 5173);
+    notePreviewPortInUse('sbx-nope', 5173, 'user:member-1');
     expect(await previewTlsCheckStatus('dev-p5173-sbx-nope.p.acme.com', exists)).toBe(404);
   });
 
   test('anonymous asks for made-up ports record nothing, so they never cost an opened preview its certificate', async () => {
-    notePreviewPortInUse(LABEL, 3000);
+    notePreviewPortInUse(LABEL, 3000, 'user:member-1');
     for (let port = 10_000; port < 11_000; port++) {
       expect(await previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists)).toBe(404);
     }
@@ -137,11 +137,27 @@ describe('preview certificates per sandbox', () => {
   });
 
   test('an opened port keeps its certificate renewals for 90 days after its last open', () => {
-    notePreviewPortInUse(LABEL, 4000, 0);
-    expect(previewPortInUse(LABEL, 4000, 89 * 24 * 60 * 60 * 1000)).toBe(true);
-    expect(previewPortInUse(LABEL, 4000, 90 * 24 * 60 * 60 * 1000)).toBe(false);
-    notePreviewPortInUse(LABEL, 4000, 90 * 24 * 60 * 60 * 1000);
-    expect(previewPortInUse(LABEL, 4000, 90 * 24 * 60 * 60 * 1000)).toBe(true);
+    const day = 24 * 60 * 60 * 1000;
+    notePreviewPortInUse('sbx-renewals', 4000, 'user:member-2', 0);
+    expect(previewPortInUse('sbx-renewals', 4000, 89 * day)).toBe(true);
+    expect(previewPortInUse('sbx-renewals', 4000, 90 * day)).toBe(false);
+    notePreviewPortInUse('sbx-renewals', 4000, 'user:member-2', 90 * day);
+    expect(previewPortInUse('sbx-renewals', 4000, 90 * day)).toBe(true);
+  });
+
+  test('one sandbox, and one member or account, add at most 16 new ports a day; reopening a port is free', () => {
+    const day = 24 * 60 * 60 * 1000;
+    const t0 = 1_000 * day;
+    for (let port = 3000; port < 3016; port++) expect(notePreviewPortInUse('sbx-busy', port, `user:member-${port}`, t0)).toBe(true);
+    expect(notePreviewPortInUse('sbx-busy', 3016, 'user:member-new', t0)).toBe(false);
+    expect(previewPortInUse('sbx-busy', 3016, t0)).toBe(false);
+    expect(notePreviewPortInUse('sbx-busy', 3000, 'user:member-3000', t0 + 1)).toBe(true);
+    expect(notePreviewPortInUse('sbx-busy', 3016, 'user:member-new', t0 + day)).toBe(true);
+
+    // One member across many sandboxes.
+    for (let i = 0; i < 16; i++) expect(notePreviewPortInUse(`sbx-many-${i}`, 3000, 'user:member-wide', t0)).toBe(true);
+    expect(notePreviewPortInUse('sbx-many-16', 3000, 'user:member-wide', t0)).toBe(false);
+    expect(notePreviewPortInUse('sbx-many-16', 3000, 'account:acct-share', t0)).toBe(true);
   });
 });
 

@@ -4,33 +4,67 @@
  *   - a preview session is established on it (preview-origin.ts): a member's
  *     navigation ticket (`POST /v1/p/ticket`, before the browser reaches the
  *     host), a member's token or cookie, or a public share on the host;
- *   - a public share link to it resolves (`GET /v1/p/public/:token`).
+ *   - a public share link to it resolves (`GET /v1/p/public-share/:token`).
  * Each needs a credential or a share token, so an anonymous ask adds nothing.
+ *
+ * Every certificate spends the deployment's shared ACME quota, so new ports
+ * are bounded too: one sandbox, and one opener (the member, or the account of
+ * a share), add at most 16 new ports in 24 h. Reopening a port in use adds
+ * nothing. A self-host with many previews moves them to a wildcard
+ * certificate (`kortix self-host tls wildcard`), which never asks this gate.
+ *
  * Kept in memory: a self-host runs one API process. After a restart a port is
  * noted again at its next open, before its certificate is due for renewal.
  */
 
 /** How long an opened port counts as in use: longer than a certificate's renewal window. */
 const IN_USE_MS = 90 * 24 * 60 * 60 * 1000;
-/** Ports kept at most; past it the oldest go first. */
-const MAX_PORTS = 50_000;
+/** New ports one sandbox, and one opener, may add in 24 h. */
+export const NEW_PREVIEW_PORTS_PER_DAY = 16;
+const NEW_PORTS_WINDOW_MS = 24 * 60 * 60 * 1000;
+/** Entries kept at most in each map; past it the oldest go first. */
+const MAX_ENTRIES = 50_000;
 
 // replica-local: a self-host runs one API process, the only one Caddy asks.
 const openedAt = new Map<string, number>();
+// replica-local: when each sandbox and each opener added a new port, last 24 h.
+const added = new Map<string, number[]>();
 
-const key = (sandboxLabel: string, port: number) => `${sandboxLabel.toLowerCase()}:${port}`;
+const portKey = (sandboxLabel: string, port: number) => `${sandboxLabel.toLowerCase()}:${port}`;
 
-/** A preview session was established on this sandbox's port. */
-export function notePreviewPortInUse(sandboxLabel: string, port: number, now = Date.now()): void {
-  const entry = key(sandboxLabel, port);
-  openedAt.delete(entry);
-  openedAt.set(entry, now);
-  // A Map iterates in insertion order: the first entries are the oldest.
-  while (openedAt.size > MAX_PORTS) openedAt.delete(openedAt.keys().next().value!);
+/** Insert as newest, then drop the oldest entries past the bound (a Map iterates in insertion order). */
+function setNewest<V>(map: Map<string, V>, key: string, value: V): void {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > MAX_ENTRIES) map.delete(map.keys().next().value!);
+}
+
+function addedRecently(key: string, now: number): number[] {
+  return (added.get(key) ?? []).filter((at) => now - at < NEW_PORTS_WINDOW_MS);
+}
+
+/**
+ * Someone opened this sandbox's port. `opener` is `user:<id>` for a member or
+ * `account:<id>` for a public share. Returns false, and notes nothing, when the
+ * port is new and the sandbox or the opener already added 16 ports in 24 h.
+ */
+export function notePreviewPortInUse(sandboxLabel: string, port: number, opener: string, now = Date.now()): boolean {
+  const entry = portKey(sandboxLabel, port);
+  const last = openedAt.get(entry);
+  if (last === undefined || now - last >= IN_USE_MS) {
+    const sandbox = `sandbox:${sandboxLabel.toLowerCase()}`;
+    const bySandbox = addedRecently(sandbox, now);
+    const byOpener = addedRecently(opener, now);
+    if (bySandbox.length >= NEW_PREVIEW_PORTS_PER_DAY || byOpener.length >= NEW_PREVIEW_PORTS_PER_DAY) return false;
+    setNewest(added, sandbox, [...bySandbox, now]);
+    setNewest(added, opener, [...byOpener, now]);
+  }
+  setNewest(openedAt, entry, now);
+  return true;
 }
 
 /** Whether someone opened this sandbox's port in the last 90 days. */
 export function previewPortInUse(sandboxLabel: string, port: number, now = Date.now()): boolean {
-  const at = openedAt.get(key(sandboxLabel, port));
+  const at = openedAt.get(portKey(sandboxLabel, port));
   return at !== undefined && now - at < IN_USE_MS;
 }

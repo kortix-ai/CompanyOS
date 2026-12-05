@@ -203,13 +203,14 @@ export async function addAppDomain(input: { app: AppRow; hostname: string; userI
   try {
     // The caps bound one account's share of the zone's Worker routes. Adds of
     // one account wait for each other, so adds sent at once cannot all read
-    // the same count.
+    // the same count. A removed row counts until it is deleted: until then its
+    // route may still be on the zone.
     const row = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`app-domains:${input.app.accountId}`}, 0))`);
       const [counts] = await tx.select({
         app: sql<number>`count(*) filter (where ${appDomains.appId} = ${input.app.appId})::int`,
         account: sql<number>`count(*)::int`,
-      }).from(appDomains).where(and(eq(appDomains.accountId, input.app.accountId), isNull(appDomains.removedAt)));
+      }).from(appDomains).where(eq(appDomains.accountId, input.app.accountId));
       if ((counts?.app ?? 0) >= MAX_DOMAINS_PER_APP) {
         throw new AppDomainError('app_domain_limit', `An App has at most ${MAX_DOMAINS_PER_APP} custom domains. Remove one first.`, 409);
       }
@@ -298,6 +299,8 @@ export interface DomainCheckDeps {
   charge?: typeof chargeAppDomainPeriod;
   funded?: DomainFunding;
   now?: Date;
+  /** A check a person or agent asked for: attaches and status reads spend the account's edge budget. */
+  budgeted?: boolean;
 }
 
 /**
@@ -310,10 +313,12 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
   if (!force && checkedRecently(row, now)) return row;
   const anyEdge = deps.edge === undefined ? domainEdge() : deps.edge;
   if (!anyEdge) throw new AppDomainError('app_domains_unavailable', 'Custom domains are not set up on this Kortix deployment.', 503);
-  // Connecting and status reads spend the account's edge budget. Enforcement
-  // (a detach, and the status read past the connect deadline) never waits for
-  // it: each happens at most once per attach, and every attach is budgeted.
-  const edge = budgetedEdge(anyEdge, row.accountId, now);
+  // A check someone asked for spends the account's edge budget on attaches and
+  // status reads. The worker's checks never wait for it: they are bounded by
+  // the rows one tick reads, and they move a serving domain to `active`, where
+  // its charge starts. Enforcement (a detach, the status read past the connect
+  // deadline) never waits for it either.
+  const edge = deps.budgeted ? budgetedEdge(anyEdge, row.accountId, now) : anyEdge;
   const dns = deps.dns ?? dohDnsLookup();
   const target = domainCnameTarget();
   let patch: Partial<AppDomainRow>;
@@ -579,7 +584,7 @@ const userChecks = new TokenBucketRateLimiter('app_domain_checks');
 export async function checkAppDomainNow(row: AppDomainRow, deps: DomainCheckDeps = {}): Promise<AppDomainRow> {
   if (row.removedAt || checkedRecently(row, deps.now ?? new Date())) return row;
   if (!userChecks.check(row.accountId, USER_CHECKS_PER_ACCOUNT).allowed) return row;
-  return checkAppDomain(row, deps);
+  return checkAppDomain(row, { ...deps, budgeted: true });
 }
 
 /* ─── Remove ────────────────────────────────────────────────────────────── */
@@ -598,26 +603,33 @@ export async function requestAppDomainRemoval(row: AppDomainRow, edge: DomainEdg
   try {
     await removeAppDomain(row, edge, now);
   } catch (error) {
-    if (edgeBusy(error)) return;
     logger.warn('[app-domains] removal left for the worker', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
   }
 }
 
-/** Take the hostname off the edge, then delete the row. Billing stops with the row. */
+/**
+ * Take the hostname off the edge, then delete the row. Billing stops with the
+ * row. The detach never waits for the account's edge budget: an account
+ * cannot keep its own removals on the zone, and each detach follows an attach
+ * that was budgeted.
+ */
 export async function removeAppDomain(row: AppDomainRow, edge: DomainEdge | null = domainEdge(), now = new Date()): Promise<void> {
   // Only a domain that holds its hostname now has anything on the edge: every
   // move out of `connecting` or `active` took it off already, and a claim that
-  // lost never had it. Read the status now, not the caller's copy. Marked
-  // removed first: this removal detaches the hostname itself, so the delete
-  // below queues nothing for the edge (app_domains_queue_edge_release).
+  // lost never had it. Read the status now, not the caller's copy.
   const [current] = await db.update(appDomains)
     .set({ removedAt: sql`coalesce(${appDomains.removedAt}, ${now.toISOString()}::timestamptz)`, nextChargeAt: null })
     .where(eq(appDomains.domainId, row.domainId))
     .returning({ status: appDomains.status, edgeHostnameId: appDomains.edgeHostnameId });
-  if (current && held(current.status) && edge) {
-    await detachOwn({ ...row, edgeHostnameId: current.edgeHostnameId }, budgetedEdge(edge, row.accountId, now));
-  }
-  await db.delete(appDomains).where(eq(appDomains.domainId, row.domainId));
+  const holds = Boolean(current && held(current.status));
+  if (holds && edge) await detachOwn({ ...row, edgeHostnameId: current!.edgeHostnameId }, edge);
+  await db.transaction(async (tx) => {
+    // Off the edge now: release the row, so its delete queues nothing
+    // (app_domains_queue_edge_release). With no edge set up, a row that holds
+    // its hostname is deleted holding it, and the queue keeps it for later.
+    if (holds && edge) await tx.update(appDomains).set({ status: 'failed' }).where(eq(appDomains.domainId, row.domainId));
+    await tx.delete(appDomains).where(eq(appDomains.domainId, row.domainId));
+  });
   forgetCustomDomain(row.hostname);
 }
 
@@ -641,8 +653,6 @@ export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps 
       await removeAppDomain(domain, edge, now);
       removed++;
     } catch (error) {
-      // The account's edge budget is spent: a later tick finishes it.
-      if (edgeBusy(error)) continue;
       logger.warn('[app-domains] cleanup failed', { domainId: domain.domainId, error: error instanceof Error ? error.message : String(error) });
     }
   }

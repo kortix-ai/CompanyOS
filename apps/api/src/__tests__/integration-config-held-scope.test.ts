@@ -14,28 +14,23 @@
  *   its diff hides. The 404 comes before a secret finding or a conflict
  *   names the path.
  * - The held kortix.yaml decides too: a prompt file it moves is hidden at
- *   its new path. When it does not compile over the head, every held path
- *   but the root manifest is hidden.
- * - It fails closed: past `HELD_SCOPE_MAX_BASES` (3) bases, or when the
- *   config at a base does not load, a scoped person sees no held path and
- *   the merge answers 404. The diff of a merged change names no path when
- *   the config at its version does not load. A person the scope does not
- *   apply to diffs and merges as before.
+ *   its new path, and a skill a legacy root finds only by listing its
+ *   folder is hidden. When it does not compile over the head, a scoped
+ *   person sees the root manifest alone.
  * - The request's record (`metadata.held_change`), which every reader of
  *   the request reads, names no file of a secret finding.
+ *
+ * When the configs cannot decide the scope, it fails closed:
+ * integration-config-held-scope-fail-closed.test.ts.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import type { Workspace } from './helpers/config-volume-write-refusal';
 
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { heldChangeFixtures, ROSTER, FAKE_TOKEN } = await import('./helpers/held-change-fixtures');
-const { and, eq } = await import('drizzle-orm');
-const { changeRequests, configCompiled } = await import('@kortix/db');
-const { db } = await import('../shared/db');
+const { heldScopeFixtures, SCOPED, configPath, filePath, pathsOf, statusOf } = await import('./helpers/held-scope-fixtures');
 const { upsertResourceGrant } = await import('../iam');
-const { resetCompiledMemo } = await import('../projects/config-volume/compiled');
 const { saveConfigChange } = await import('../projects/lib/config-save');
 const { loadProjectRow } = await import('../projects/lib/project-access');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
@@ -43,6 +38,7 @@ const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('config-held-scope');
 const fx = heldChangeFixtures(fake, { prefix: 'kortix-cv-helds-' });
+const { scopedWorkspace, heldSession, hold, ownerSaves } = heldScopeFixtures(fx);
 const previousLocalDev = process.env.KORTIX_LOCAL_DEV;
 // The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
 const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
@@ -65,72 +61,6 @@ afterAll(() => {
   cache.remove();
   fx.remove();
 });
-
-/** What an agent session needs to reach the config version routes and write an agent's prompt file. */
-const SESSION_GRANT = ['project.read', 'project.file.read', 'project.file.write', 'project.gitops.read', 'project.agent.write'];
-const configPath = (w: Workspace, rest: string) => `/v1/workspaces/${w.projectId}/config${rest}`;
-const filePath = (w: Workspace, path: string) => `/v1/projects/${w.projectId}/files/content?path=${encodeURIComponent(path)}`;
-
-/** ROSTER with `secretive`, whose prompt file is `agents/secretive.md`. */
-const SCOPED = ROSTER.replace(
-  '  narrow:\n',
-  '  secretive:\n    tools: "*"\n    kortix_permissions: [project.agent.write]\n    connectors: []\n    secrets: []\n    prompt_file: agents/secretive.md\n  narrow:\n',
-);
-
-/**
- * A workspace served from its config volume with SCOPED, the prompt file
- * `agents/secretive.md` and `volume`. `secretive` is granted to the owner
- * alone, so the scope applies to `manager` (every action of the system
- * Manager role) and hides that file from them.
- */
-async function scopedWorkspace(volume: Record<string, string> = {}) {
-  const { w, writers } = await fx.served({}, { 'agents/secretive.md': 'Synthetic hidden prompt v1.\n', ...volume }, SCOPED);
-  await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'secretive', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
-  const manager = await fx.personWithout(w, []);
-  // The scope applies to the manager: the file routes hide the prompt file.
-  expect((await call(manager.bearer, 'GET', filePath(w, 'agents/secretive.md'))).status).toBe(404);
-  return { w, writers, manager };
-}
-
-/** The body of `POST /config/changes` that writes `files` and `removes` on the head of `w`. */
-const changeOf = (w: Workspace, files: Record<string, string>, removes: string[], message: string) => ({
-  files: Object.entries(files).map(([path, content]) => ({ path, content })),
-  removes,
-  base: fx.headOf(w),
-  message,
-});
-
-/**
- * A new agent session on `w` that may not automerge, launched by `launcher`.
- * Each call writes `files` and `removes` over HTTP on the head: held (202),
- * each in the session's one held change, at the base it read. The request's id.
- */
-async function heldSession(w: Workspace, launcher: string) {
-  const { bearer } = await fx.agentSession(w, launcher, SESSION_GRANT);
-  return async (files: Record<string, string>, removes: string[] = []): Promise<string> => {
-    const r = await call(bearer, 'POST', configPath(w, '/changes'), changeOf(w, files, removes, 'synthetic: held'));
-    expect(r).toMatchObject({ status: 202, body: { held: true } });
-    return (r.body.change_request as { cr_id: string }).cr_id;
-  };
-}
-
-/** A new agent session on `w` that may not automerge writes `files` over HTTP on the head: held (202). The request's id. */
-async function hold(w: Workspace, launcher: string, files: Record<string, string>): Promise<string> {
-  return (await heldSession(w, launcher))(files);
-}
-
-/** The owner saves `files` and `removes` on the head of `w`: a person's write saves a new version (200). */
-async function ownerSaves(w: Workspace, files: Record<string, string>, removes: string[] = []): Promise<void> {
-  expect((await call(w, 'POST', configPath(w, '/changes'), changeOf(w, files, removes, 'synthetic: a person saves'))).status).toBe(200);
-}
-
-/** The paths of a diff answer's `files`. */
-const pathsOf = (body: Record<string, unknown>) => (body.files as Array<{ path: string }>).map((f) => f.path);
-
-/** The status of request `crId`. */
-async function statusOf(crId: string): Promise<string> {
-  return (await db.select({ status: changeRequests.status }).from(changeRequests).where(eq(changeRequests.crId, crId)))[0]!.status;
-}
 
 describe("the held diff applies the caller's agent and skill scope", () => {
   test('a member scoped out of an agent: the diff of an open and of a merged held change leaves out its prompt file (files, counts, patch); the owner sees every file', async () => {
@@ -320,49 +250,14 @@ describe("the held change's own kortix.yaml decides the scope too", () => {
 
     expect(pathsOf((await call(w, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`))).body)).toEqual(['docs/open.md', 'kortix.yaml']);
   });
-});
 
-describe('the scope fails closed when the configs it needs cannot decide it', () => {
-  test("a held change written on four bases, one more than its scope reads: the scoped manager's diff names no held path and the merge answers 404, though the prompt is hidden at the fourth base alone; the owner diffs and merges every path", async () => {
-    const { w, writers, manager } = await scopedWorkspace();
-    await ownerSaves(w, { 'kortix.yaml': ROSTER });
-    const write = await heldSession(w, writers.ownerId);
-    // Bases 1 to 3: `secretive` is no agent there, nor at the head below. The paths sort in base order.
-    const crId = await write({ 'agents/a1.md': 'one\n' });
-    await ownerSaves(w, { 'prompts/x.md': 'x1\n' });
-    await write({ 'agents/a2.md': 'two\n' });
-    await ownerSaves(w, { 'prompts/x.md': 'x2\n' });
-    await write({ 'agents/a3.md': 'three\n' });
-    // Base 4 declares `secretive`: its prompt file is hidden there alone.
-    await ownerSaves(w, { 'kortix.yaml': SCOPED });
-    expect(await write({ 'agents/secretive.md': 'Synthetic hidden prompt v2.\n' })).toBe(crId);
-    await ownerSaves(w, { 'kortix.yaml': ROSTER });
-    const head = fx.headOf(w);
-    const mark = fake.writes.length;
-
-    const diff = await call(manager.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
-    expect(diff).toMatchObject({ status: 200, body: { files: [], files_changed: 0, additions: 0, deletions: 0, patch: '' } });
-    const refused = await call(manager.bearer, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {});
-    expect(refused).toMatchObject({ status: 404, body: { code: 'config_file_not_found', error: 'File not found. Nothing was merged.' } });
-    expect(fx.headOf(w)).toBe(head);
-    expect(fx.commitsSince(mark)).toEqual([]);
-    expect(await statusOf(crId)).toBe('open');
-
-    expect(pathsOf((await call(w, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`))).body)).toEqual(['agents/a1.md', 'agents/a2.md', 'agents/a3.md', 'agents/secretive.md']);
-    expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
-    expect(fx.fileAtHead(w, 'agents/secretive.md')).toBe('Synthetic hidden prompt v2.\n');
-    expect(fx.fileAtHead(w, 'agents/a3.md')).toBe('three\n');
-  });
-
-  test("the config at the held change's base does not load: the scoped manager's diff names no held path and the merge answers 404; the owner diffs as before and merges once it loads", async () => {
-    const { w, writers, manager } = await scopedWorkspace({ 'docs/open.md': 'open v1\n' });
-    const base = fx.headOf(w);
-    const crId = await hold(w, writers.ownerId, { 'docs/open.md': 'open v2\n' });
-    await ownerSaves(w, { 'prompts/other.md': 'other v1\n' });
-    // The base's compile record is gone and Platinum fails every read of its manifest: its config does not load.
-    await db.delete(configCompiled).where(and(eq(configCompiled.projectId, w.projectId), eq(configCompiled.versionId, base)));
-    resetCompiledMemo();
-    fake.inject(/^content \/kortix\.yaml$/, 503, 'unavailable', 1_000, { at: base });
+  test("a legacy root (kortix_version: 2) declares a skill by listing its folder, never reading SKILL.md: a held change that only adds skills/fresh/SKILL.md is hidden from a manager closed out of `fresh` (the diff names no skills/fresh path, the merge answers 404); the owner merges it", async () => {
+    const LEGACY = 'kortix_version: 2\ndefault_agent: worker\nagents:\n  worker:\n    mode: primary\n';
+    const { w, writers } = await fx.served({}, { 'kortix.yaml': LEGACY, 'agents/worker.md': '---\ndescription: a worker\n---\nDo the work.\n' });
+    // Granted to the owner before any config declares it: closed to the manager once one does.
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'fresh', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
+    const manager = await fx.personWithout(w, []);
+    const crId = await hold(w, writers.ownerId, { 'skills/fresh/SKILL.md': '---\nname: fresh\ndescription: Synthetic fresh skill.\n---\nSynthetic hidden skill body.\n' });
     const head = fx.headOf(w);
     const mark = fake.writes.length;
 
@@ -370,34 +265,15 @@ describe('the scope fails closed when the configs it needs cannot decide it', ()
     expect(diff).toMatchObject({ status: 200, body: { files: [], files_changed: 0, patch: '' } });
     const refused = await call(manager.bearer, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {});
     expect(refused).toMatchObject({ status: 404, body: { code: 'config_file_not_found' } });
+    for (const body of [diff.body, refused.body]) expect(JSON.stringify(body)).not.toContain('skills/fresh');
     expect(fx.headOf(w)).toBe(head);
     expect(fx.commitsSince(mark)).toEqual([]);
+    expect(await statusOf(crId)).toBe('open');
 
-    const full = await call(w, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
-    expect(full).toMatchObject({ status: 200, body: { files: [{ path: 'docs/open.md', status: 'modified' }] } });
-    expect(full.body.patch).toContain('+open v2');
-    fake.clearFaults();
+    expect(pathsOf((await call(w, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`))).body)).toEqual(['skills/fresh/SKILL.md']);
     expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
-    expect(fx.fileAtHead(w, 'docs/open.md')).toBe('open v2\n');
-  });
-
-  test("the config at the version a held change merged into does not load: the scoped manager's diff of the merged change names no path; the owner diffs as before", async () => {
-    const { w, writers, manager } = await scopedWorkspace({ 'docs/open.md': 'open v1\n' });
-    const crId = await hold(w, writers.ownerId, { 'docs/open.md': 'open v2\n' });
-    expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
-    const merged = fx.headOf(w);
-    await ownerSaves(w, { 'prompts/other.md': 'other v1\n' });
-    expect(pathsOf((await call(manager.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`))).body)).toEqual(['docs/open.md']);
-    // The merged version's compile record is gone and Platinum fails every read of its manifest.
-    await db.delete(configCompiled).where(and(eq(configCompiled.projectId, w.projectId), eq(configCompiled.versionId, merged)));
-    resetCompiledMemo();
-    fake.inject(/^content \/kortix\.yaml$/, 503, 'unavailable', 1_000, { at: merged });
-
-    const diff = await call(manager.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
-    expect(diff).toMatchObject({ status: 200, body: { files: [], files_changed: 0, additions: 0, deletions: 0, patch: '' } });
-    const full = await call(w, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
-    expect(full).toMatchObject({ status: 200, body: { files: [{ path: 'docs/open.md', status: 'modified' }], files_changed: 1 } });
-    expect(full.body.patch).toContain('+open v2');
+    // The merged version declares `fresh`: the file route hides it from the manager too.
+    expect((await call(manager.bearer, 'GET', filePath(w, 'skills/fresh/SKILL.md'))).status).toBe(404);
   });
 });
 

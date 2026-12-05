@@ -15,6 +15,8 @@ const PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000000a1';
 const SESSION_ID = '5a1e0c0b-0000-4000-8000-0000000000b1';
 const ACCOUNT_ID = '5a1e0c0c-0000-4000-8000-0000000000c1';
 const CR_ID = '5a1e0c0d-0000-4000-8000-0000000000d1';
+/** A held change that adds a trigger the merging caller may not start. */
+const TRIGGER_CR_ID = '5a1e0c0d-0000-4000-8000-0000000000d2';
 const APP_ID = '5a1e0c0e-0000-4000-8000-0000000000e1';
 const AGENT_TOKEN = 'kortix_pat_synthetic_held_change_session';
 
@@ -24,6 +26,9 @@ const HELD = {
   change_request: { cr_id: CR_ID, number: 7, url: `https://kortix.example.test/workspaces/${PROJECT_ID}/review?id=cr%3A${CR_ID}` },
   message: `Nothing was saved yet: a person must merge change request #7 to apply this change (https://kortix.example.test/workspaces/${PROJECT_ID}/review?id=cr%3A${CR_ID}).`,
 };
+
+/** The merge route's refusal of a held trigger whose agent the merging caller may not run (`buildDenialError`'s body), synthetic. */
+const TRIGGER_REFUSAL = 'Change request #8 adds trigger "nightly". It starts the wide agent, which you may not run. Nothing was merged. A person who may run that agent can merge it.';
 
 let tmp: string;
 let server: ReturnType<typeof Bun.serve> | null = null;
@@ -78,6 +83,16 @@ function startApi() {
       }
       if (req.method === 'POST' && url.pathname === `/v1/workspaces/${PROJECT_ID}/change-requests/${CR_ID}/merge`) {
         return Response.json({ error: 'File not found. Nothing was merged.', code: 'config_file_not_found' }, { status: 404 });
+      }
+      // A held change whose new trigger starts an agent the merging caller may not run: 403 agent_not_accessible.
+      if (req.method === 'GET' && url.pathname === `/v1/workspaces/${PROJECT_ID}/change-requests/${TRIGGER_CR_ID}`) {
+        return Response.json({ change_request: { cr_id: TRIGGER_CR_ID, number: 8, title: 'synthetic: held trigger', status: 'open', base_ref: 'main', head_ref: `held:${SESSION_ID}` } });
+      }
+      if (req.method === 'POST' && url.pathname === `/v1/workspaces/${PROJECT_ID}/change-requests/${TRIGGER_CR_ID}/merge`) {
+        return Response.json(
+          { error: true, message: TRIGGER_REFUSAL, status: 403, code: 'agent_not_accessible', action: 'project.trigger.create', workspace_action: 'workspace.trigger.create' },
+          { status: 403 },
+        );
       }
       return Response.json({ error: 'not found' }, { status: 404 });
     },
@@ -166,6 +181,14 @@ test("cr merge of a held change the caller's scope refuses (404 config_file_not_
   expect(requests).toContain(`POST /v1/workspaces/${PROJECT_ID}/change-requests/${CR_ID}/merge`);
   expect(run.code).toBe(1);
   expect(run.stderr).toContain('File not found. Nothing was merged.');
+  expect(`${run.stdout}${run.stderr}`).not.toContain('Merged');
+});
+
+test('cr merge of a held change that adds a trigger whose agent the caller may not run (403 agent_not_accessible): exit 1, the API\'s sentence, never a merge line', async () => {
+  const run = await runCli(['cr', 'merge', TRIGGER_CR_ID]);
+  expect(requests).toContain(`POST /v1/workspaces/${PROJECT_ID}/change-requests/${TRIGGER_CR_ID}/merge`);
+  expect(run.code).toBe(1);
+  expect(run.stderr).toContain(TRIGGER_REFUSAL);
   expect(`${run.stdout}${run.stderr}`).not.toContain('Merged');
 });
 

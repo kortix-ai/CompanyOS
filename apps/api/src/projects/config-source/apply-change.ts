@@ -109,6 +109,12 @@
  * most `CONFIG_CHANGE_MAX_PATHS` (500) files in all: the diff's paging stops
  * at the first file past them, and the message says there are more.
  *
+ * `check` (P4.4, a held change's merge): one more check of the person, after
+ * check 4 and before check 5, with the same before and after: the agent
+ * checks of the trigger routes (`projects/held-changes.ts`). Its refusal
+ * answers as a refusal of checks 2 to 5 does. A retry after `head_moved`
+ * asks it again, on the new head.
+ *
  * `signal` (volume only): the request's deadline. Every Platinum read before
  * a save stops with it, each save checks it first (nothing is saved once the
  * request answered), and the guard's diff stops with it.
@@ -272,6 +278,14 @@ export type ApplyConfigChangeOptions = {
    * change's own, answers 409 `config_conflict` naming it, nothing saved.
    */
   guard?: ConfigChangeGuard;
+  /**
+   * One more check of the person, after check 4 and before check 5 (P4.4: a
+   * held change's merge asks the trigger routes' agent checks). Asked on
+   * every attempt with the config of the version the save lands on
+   * (`before`) and the config the save makes (`after`). A refusal refuses
+   * the save as checks 2 to 5 do.
+   */
+  check?: (before: CompiledVersion, after: CompiledVersion) => Promise<ConfigChangeRefused | null>;
   /**
    * Volume only: the request's deadline. Once it aborted, no save is sent
    * (each save checks it first: the write path throws its reason) and the
@@ -474,9 +488,10 @@ async function checkAt(
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
   const pathRefusal = configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked);
-  // Checks 2 to 5: what a person decides when the change is held.
+  // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const personRefusal = async () =>
     (await checkChange(actor, project.projectId, before, compiled, planned)) ??
+    (opts.check ? await opts.check(before, compiled) : null) ??
     (scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null);
   if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal()) ?? validationRefusal(compiled), needsPerson: null, record: after.record };
   // Held (P4.4): checks 1 and 6 refuse, as a person cannot fix them by merging.

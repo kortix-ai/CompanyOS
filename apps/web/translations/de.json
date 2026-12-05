@@ -27241,6 +27241,7 @@
     "none": "Noch kein Cloud-Browser.",
     "noneHint": "Er startet, sobald der Agent eine Seite öffnet.",
     "starting": "Cloud-Browser wird gestartet…",
+    "startingIn": "Der Cloud-Browser startet… (~{seconds} s)",
     "startingHint": "Ein Kaltstart kann bis zu einer Minute dauern.",
     "stopped": "Der Cloud-Browser wurde beendet.",
     "stoppedHint": "Er war inaktiv oder wurde geschlossen. Er startet wieder, sobald der Agent eine Seite öffnet.",

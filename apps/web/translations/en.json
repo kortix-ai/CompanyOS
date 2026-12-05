@@ -27196,6 +27196,7 @@
     "none": "No cloud browser yet.",
     "noneHint": "It starts when the agent opens a page.",
     "starting": "Starting the cloud browser…",
+    "startingIn": "Starting the cloud browser… (~{seconds} s)",
     "startingHint": "A cold start can take up to a minute.",
     "stopped": "The cloud browser stopped.",
     "stoppedHint": "It was idle or closed. It starts again when the agent opens a page.",

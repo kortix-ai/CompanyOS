@@ -106,6 +106,11 @@ export function setPlatinumSleepForTests(fn: ((ms: number) => Promise<void>) | n
   sleepImpl = fn ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 }
 
+/** A wait between two asks to Platinum (the test seam above replaces it). */
+export function sleep(ms: number): Promise<void> {
+  return sleepImpl(ms);
+}
+
 /**
  * Platinum is copying the browser template to the browser's region (the first create there,
  * `409 template_not_resident` with `state: replicating` and a retry hint). The same create
@@ -445,6 +450,16 @@ export async function mintCdpUrl(browserId: string, ttlSeconds: number): Promise
     ttl_seconds: ttlSeconds,
   });
   return res.body;
+}
+
+/**
+ * Cut every client of a running browser off: Platinum rotates its CDP URL, so
+ * every earlier URL and every open CDP connection ends (close 1008 within
+ * ~60 ms, measured on Platinum Dev 2026-12-05). The browser and its pages keep
+ * running; a URL minted afterwards connects again. The minted URL is dropped.
+ */
+export async function dropCdpClients(browserId: string): Promise<void> {
+  await call('POST', `/v1/browsers/${encodeURIComponent(browserId)}/cdp-url`, { ttl_seconds: 60, rotate: true });
 }
 
 /**

@@ -83,6 +83,10 @@ const SessionBrowserViewSchema = z
     country: z.string().nullable(),
     proxy: z.string().openapi({ description: '`managed` (residential), `custom` or `none`.' }),
     takeover: z.object({ active: z.boolean(), instructions: z.string().nullable(), expires_at: z.string().nullable() }).nullable(),
+    starting: z
+      .object({ since: z.string(), typical_seconds: z.number().int() })
+      .nullable()
+      .openapi({ description: 'While `state` is `starting`: when the start began (ISO) and how many seconds one typically takes. Null otherwise.' }),
     request: z
       .object({ id: z.string(), reason: z.string(), requested_at: z.string(), expires_at: z.string() })
       .nullable()
@@ -204,7 +208,8 @@ export function registerSessionBrowserRoutes(): void {
       if ('refusal' in box) return box.refusal as never;
       c.header('Cache-Control', 'no-store');
       try {
-        const agentPrincipal = await requestAgentPrincipalReach(c as never, box.loaded.actor ?? null);
+        // Read only when the session holds a Browser account: the common launch (the session's own browser) skips it.
+        let principal: ReturnType<typeof requestAgentPrincipalReach> | null = null;
         const answer = await launchSessionBrowser({
           projectId: box.loaded.row.projectId,
           accountId: box.loaded.row.accountId,
@@ -213,6 +218,8 @@ export function registerSessionBrowserRoutes(): void {
           projectMetadata: box.loaded.row.metadata,
           // The connector call rule, asked again now: a lease outlives a revoked grant or a narrowed audience.
           mayUseAccount: async (connectionId) => {
+            principal ??= requestAgentPrincipalReach(c as never, box.loaded.actor ?? null);
+            const agentPrincipal = await principal;
             const outcome = await resolveSessionConnectorConnectionOutcome({
               accountId: box.loaded.row.accountId,
               projectId: box.loaded.row.projectId,

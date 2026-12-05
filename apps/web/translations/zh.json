@@ -27241,6 +27241,7 @@
     "none": "还没有云浏览器。",
     "noneHint": "智能体打开页面时会启动。",
     "starting": "正在启动云浏览器…",
+    "startingIn": "正在启动云浏览器…（约 {seconds} 秒）",
     "startingHint": "冷启动最多可能需要一分钟。",
     "stopped": "云浏览器已停止。",
     "stoppedHint": "它处于空闲状态或已关闭。智能体打开页面时会再次启动。",

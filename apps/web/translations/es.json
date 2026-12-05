@@ -27241,6 +27241,7 @@
     "none": "Aún no hay navegador en la nube.",
     "noneHint": "Se inicia cuando el agente abre una página.",
     "starting": "Iniciando el navegador en la nube…",
+    "startingIn": "Iniciando el navegador en la nube… (~{seconds} s)",
     "startingHint": "Un arranque en frío puede tardar hasta un minuto.",
     "stopped": "El navegador en la nube se detuvo.",
     "stoppedHint": "Estuvo inactivo o se cerró. Se inicia de nuevo cuando el agente abre una página.",

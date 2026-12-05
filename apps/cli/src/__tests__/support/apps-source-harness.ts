@@ -215,6 +215,8 @@ export function commitCheckout(): string {
 
 export const drivesCalls = () => api.calls.filter((c) => c.path.endsWith('/drives'));
 export const deployCall = () => api.calls.find((c) => c.method === 'POST' && c.path.endsWith('/deployments'));
+/** The `source_ref` the deploy sent, or null. */
+export const sentRef = () => ((deployCall()?.body ?? {}) as { source_ref?: string }).source_ref ?? null;
 
 /** The paths in the archive the deploy uploaded. */
 export async function archiveEntries(): Promise<string[]> {

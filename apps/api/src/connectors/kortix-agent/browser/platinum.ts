@@ -655,6 +655,76 @@ async function cdpRound(cdpUrl: string, timeoutMs: number): Promise<boolean> {
   }
 }
 
+/** The page a browser showed when it was read: its address and title. */
+export interface BrowserPage {
+  url: string;
+  title: string;
+  read_at: string;
+}
+
+/** A page-read URL lives this long; it is used until a minute before it ends. */
+const PAGE_READ_URL_TTL_S = 600;
+// replica-local: one CDP URL per running browser for reading its page, minted at most once per URL lifetime.
+const pageReadUrls = new Map<string, { cdpUrl: string; until: number }>();
+
+/**
+ * The page a running browser shows (CDP `Target.getTargets`): the http(s) page a client is
+ * attached to (the agent's agent-browser), else the first http(s) page. Platinum's REST API does
+ * not report the page. One CDP URL per browser is minted and kept (a write, once per 9 minutes);
+ * each read is one socket and one call (70–90 ms against Platinum Dev, 2026-12-05). Never call it on
+ * a paused browser: a connection wakes it. Null when it has no such page or did not answer in time.
+ */
+export async function currentPage(browserId: string, timeoutMs = 2_000): Promise<BrowserPage | null> {
+  if (fakeTransport) return null;
+  const now = Date.now();
+  let held = pageReadUrls.get(browserId);
+  if (!held || held.until <= now) {
+    for (const [id, entry] of pageReadUrls) if (entry.until <= now) pageReadUrls.delete(id);
+    const minted = await mintCdpUrl(browserId, PAGE_READ_URL_TTL_S).catch(() => null);
+    if (!minted) return null;
+    held = { cdpUrl: minted.cdp_url, until: now + (PAGE_READ_URL_TTL_S - 60) * 1_000 };
+    pageReadUrls.set(browserId, held);
+  }
+  const targets = await cdpCall(held.cdpUrl, 'Target.getTargets', timeoutMs).catch(() => null);
+  // A rotated URL (a Browser account closed, ./session.ts) is refused: the next read mints again.
+  if (!targets) pageReadUrls.delete(browserId);
+  const pages = ((targets?.targetInfos ?? []) as Array<{ type?: string; url?: string; title?: string; attached?: boolean }>).filter(
+    (t) => t.type === 'page' && /^https?:/i.test(t.url ?? ''),
+  );
+  const page = pages.find((t) => t.attached) ?? pages[0];
+  return page ? { url: page.url ?? '', title: page.title ?? '', read_at: new Date().toISOString() } : null;
+}
+
+/** One browser-level CDP call over a fresh socket: its result, or null when refused or late. */
+async function cdpCall(cdpUrl: string, method: string, timeoutMs: number): Promise<Record<string, unknown> | null> {
+  const ws = new WebSocket(cdpUrl);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const answer = new Promise<Record<string, unknown> | null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+    ws.onerror = () => resolve(null);
+    ws.onclose = () => resolve(null);
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method }));
+    ws.onmessage = (event) => {
+      try {
+        const message = JSON.parse(String(event.data)) as { id?: unknown; result?: Record<string, unknown>; error?: unknown };
+        if (message.id === 1) resolve(message.error ? null : (message.result ?? {}));
+      } catch {
+        // not a reply
+      }
+    };
+  });
+  try {
+    return await answer;
+  } finally {
+    if (timer) clearTimeout(timer);
+    try {
+      ws.close();
+    } catch {
+      // already closed
+    }
+  }
+}
+
 // ─── live view and handoff (the session browser, ./session.ts) ──────────────
 
 /** What a live link lets its viewer do (browsers-manage.md "Share a live view"). */

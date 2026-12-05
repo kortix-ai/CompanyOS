@@ -27229,7 +27229,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "云浏览器",
+    "title": "Platinum 浏览器",
     "account": "账户：{name}",
     "residential": "住宅网络，{country}",
     "customProxy": "自定义代理",
@@ -27239,17 +27239,21 @@
     "returnControl": "交还控制",
     "takeOver": "接管控制",
     "openTab": "在新标签页中打开",
-    "none": "还没有云浏览器。",
+    "none": "还没有Platinum 浏览器。",
     "noneHint": "智能体打开页面时会启动。",
-    "starting": "正在启动云浏览器…",
-    "startingIn": "正在启动云浏览器…（约 {seconds} 秒）",
+    "starting": "正在启动Platinum 浏览器…",
+    "startingIn": "正在启动Platinum 浏览器…（约 {seconds} 秒）",
     "startingHint": "冷启动最多可能需要一分钟。",
-    "stopped": "云浏览器已停止。",
+    "stopped": "Platinum 浏览器已停止。",
     "stoppedHint": "它处于空闲状态或已关闭。智能体打开页面时会再次启动。",
     "requested": "正在等你：{reason}",
     "done": "完成",
     "captchaAuto": "验证码：自动 · 已解决 {solved} 个",
-    "captchaAsk": "验证码：会请你处理"
+    "captchaAsk": "验证码：会请你处理",
+    "captchaSolving": "正在解决验证码…",
+    "captchaSolved": "验证码已解决",
+    "captchaFailed": "验证码需要你处理",
+    "onPage": "正在浏览 {host}"
   },
   "browserRequest": {
     "waiting": "Kortix 需要你在浏览器中操作",
@@ -27262,12 +27266,12 @@
     "preparing": "准备中…"
   },
   "browserDefaults": {
-    "title": "云浏览器",
-    "description": "每个会话的云浏览器设置：网络、显示、指纹和超时。使用浏览器账户的会话会采用该账户的设置。更改将应用于保存后启动的浏览器。",
+    "title": "Platinum 浏览器",
+    "description": "每个会话的Platinum 浏览器设置：网络、显示、指纹和超时。使用浏览器账户的会话会采用该账户的设置。更改将应用于保存后启动的浏览器。",
     "headlessHint": "无人观看的会话（触发器、计划、频道）始终以无头模式运行。规格和价格相同。",
     "save": "保存",
     "saving": "正在保存…",
-    "saved": "云浏览器默认设置已保存"
+    "saved": "Platinum 浏览器默认设置已保存"
   },
   "voiceCall": {
     "title": "语音通话",

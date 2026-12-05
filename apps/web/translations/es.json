@@ -27229,7 +27229,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Navegador en la nube",
+    "title": "Navegador Platinum",
     "account": "Cuenta: {name}",
     "residential": "Residencial, {country}",
     "customProxy": "Proxy propio",
@@ -27239,17 +27239,21 @@
     "returnControl": "Devolver el control",
     "takeOver": "Tomar el control",
     "openTab": "Abrir en una pestaña nueva",
-    "none": "Aún no hay navegador en la nube.",
+    "none": "Aún no hay navegador Platinum.",
     "noneHint": "Se inicia cuando el agente abre una página.",
-    "starting": "Iniciando el navegador en la nube…",
-    "startingIn": "Iniciando el navegador en la nube… (~{seconds} s)",
+    "starting": "Iniciando el navegador Platinum…",
+    "startingIn": "Iniciando el navegador Platinum… (~{seconds} s)",
     "startingHint": "Un arranque en frío puede tardar hasta un minuto.",
-    "stopped": "El navegador en la nube se detuvo.",
+    "stopped": "El navegador Platinum se detuvo.",
     "stoppedHint": "Estuvo inactivo o se cerró. Se inicia de nuevo cuando el agente abre una página.",
     "requested": "Esperándote: {reason}",
     "done": "Listo",
     "captchaAuto": "Captcha: automático · {solved} resueltos",
-    "captchaAsk": "Captcha: se te pedirá"
+    "captchaAsk": "Captcha: se te pedirá",
+    "captchaSolving": "Resolviendo un captcha…",
+    "captchaSolved": "Captcha resuelto",
+    "captchaFailed": "El captcha te necesita",
+    "onPage": "En {host}"
   },
   "browserRequest": {
     "waiting": "Kortix te necesita en el navegador",
@@ -27262,12 +27266,12 @@
     "preparing": "Preparando…"
   },
   "browserDefaults": {
-    "title": "Navegador en la nube",
-    "description": "Cómo es el navegador en la nube de cada sesión: red, pantalla, huella y tiempos de espera. Una sesión que usa una cuenta de navegador toma los ajustes de esa cuenta. Los cambios se aplican a los navegadores que se inicien después de guardar.",
+    "title": "Navegador Platinum",
+    "description": "Cómo es el navegador Platinum de cada sesión: red, pantalla, huella y tiempos de espera. Una sesión que usa una cuenta de navegador toma los ajustes de esa cuenta. Los cambios se aplican a los navegadores que se inicien después de guardar.",
     "headlessHint": "Una sesión que nadie observa (un disparador, una programación, un canal) siempre se ejecuta sin interfaz. Mismo tamaño y precio.",
     "save": "Guardar",
     "saving": "Guardando…",
-    "saved": "Valores predeterminados del navegador en la nube guardados"
+    "saved": "Valores predeterminados del navegador Platinum guardados"
   },
   "voiceCall": {
     "title": "Llamada de voz",

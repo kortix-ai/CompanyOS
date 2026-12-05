@@ -27229,7 +27229,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "クラウドブラウザー",
+    "title": "Platinum ブラウザー",
     "account": "アカウント: {name}",
     "residential": "住宅用、{country}",
     "customProxy": "カスタムプロキシ",
@@ -27239,17 +27239,21 @@
     "returnControl": "操作を戻す",
     "takeOver": "操作を引き継ぐ",
     "openTab": "新しいタブで開く",
-    "none": "クラウドブラウザーはまだありません。",
+    "none": "Platinum ブラウザーはまだありません。",
     "noneHint": "エージェントがページを開くと起動します。",
-    "starting": "クラウドブラウザーを起動しています…",
-    "startingIn": "クラウドブラウザを起動しています…（約 {seconds} 秒）",
+    "starting": "Platinum ブラウザーを起動しています…",
+    "startingIn": "Platinum ブラウザーを起動しています…（約 {seconds} 秒）",
     "startingHint": "コールドスタートには最大 1 分かかることがあります。",
-    "stopped": "クラウドブラウザーは停止しました。",
+    "stopped": "Platinum ブラウザーは停止しました。",
     "stoppedHint": "アイドル状態か、閉じられました。エージェントがページを開くと再び起動します。",
     "requested": "あなたを待っています: {reason}",
     "done": "完了",
     "captchaAuto": "CAPTCHA: 自動 · {solved} 件解決",
-    "captchaAsk": "CAPTCHA: あなたに確認します"
+    "captchaAsk": "CAPTCHA: あなたに確認します",
+    "captchaSolving": "CAPTCHA を解いています…",
+    "captchaSolved": "CAPTCHA を解決しました",
+    "captchaFailed": "CAPTCHA にあなたの操作が必要です",
+    "onPage": "{host} を表示中"
   },
   "browserRequest": {
     "waiting": "Kortix がブラウザであなたを必要としています",
@@ -27262,12 +27266,12 @@
     "preparing": "準備中…"
   },
   "browserDefaults": {
-    "title": "クラウドブラウザー",
-    "description": "各セッションのクラウドブラウザーの設定です: ネットワーク、表示、フィンガープリント、タイムアウト。ブラウザーアカウントを使うセッションは、そのアカウントの設定を使います。変更は保存後に起動するブラウザーに適用されます。",
+    "title": "Platinum ブラウザー",
+    "description": "各セッションのPlatinum ブラウザーの設定です: ネットワーク、表示、フィンガープリント、タイムアウト。ブラウザーアカウントを使うセッションは、そのアカウントの設定を使います。変更は保存後に起動するブラウザーに適用されます。",
     "headlessHint": "誰も見ていないセッション（トリガー、スケジュール、チャンネル）は常にヘッドレスで動作します。サイズと料金は同じです。",
     "save": "保存",
     "saving": "保存中…",
-    "saved": "クラウドブラウザーの既定値を保存しました"
+    "saved": "Platinum ブラウザーの既定値を保存しました"
   },
   "voiceCall": {
     "title": "音声通話",

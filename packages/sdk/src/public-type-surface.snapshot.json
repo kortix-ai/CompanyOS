@@ -1579,6 +1579,7 @@
     "SessionAuditAction",
     "SessionBoardState",
     "SessionBrowser",
+    "SessionBrowserActivity",
     "SessionBrowserCaptcha",
     "SessionBrowserLiveLink",
     "SessionBrowserLiveMode",

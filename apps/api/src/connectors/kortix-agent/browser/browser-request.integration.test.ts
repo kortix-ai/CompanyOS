@@ -233,10 +233,11 @@ test('request_human: one handoff holds the agent, the panel shows why, Take over
   expect(await agent(session, 'request_human', { reason: 'Sign in to Example' })).toMatchObject({ status: 'ok', output: { request_id: requestId } });
   expect(calls.filter((c) => c.path === `/v1/browsers/${browserId}/handoff`)).toHaveLength(1);
 
-  // The panel: the agent's request, and that the browser is held for it.
+  // The panel: the agent's request, that the browser is held for it, and the line above the live view.
   expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({
     request: { id: requestId, reason: 'Sign in to Example' },
     takeover: { active: true },
+    activity: { kind: 'waiting', text: 'Waiting for you: Sign in to Example', detail: 'Sign in to Example' },
   });
   // The connector's status names it for the agent too.
   expect(await agent(session, 'status')).toMatchObject({ status: 'ok', output: { waiting_for_person: { reason: 'Sign in to Example' } } });
@@ -259,7 +260,7 @@ test('request_human: one handoff holds the agent, the panel shows why, Take over
   expect(await releaseSessionBrowser({ ...person(session), handoffId: requestId, userId: USER })).toEqual({ released: false });
   expect(await steersFor(session)).toHaveLength(1);
   expect((await openRun(session))!.platinumBrowserId).toBe(browserId);
-  expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({ request: null });
+  expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({ request: null, activity: null });
 });
 
 test('a request nobody finished in time is told to the agent at the next sweep', async () => {

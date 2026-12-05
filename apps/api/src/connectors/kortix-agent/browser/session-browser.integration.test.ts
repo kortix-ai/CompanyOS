@@ -315,16 +315,16 @@ test('the Browser connector with no account: open is the session’s own fresh b
     const opened = (await agent('open')) as { status: string; risk: string; output: Record<string, unknown> };
     // No account reaches no one's identity: the gateway runs it as a read, so no workspace asks first.
     expect(opened).toMatchObject({ status: 'ok', risk: 'read' });
-    const { caller_only: secret, ...visible } = opened.output;
-    expect(visible).toMatchObject({ browser: 'fresh', signed_in: 'no: a fresh browser with no saved login' });
-    expect(JSON.stringify(visible)).not.toContain('wss://');
+    // No CDP URL at all: agent-browser in the session drives this browser, so the answer carries no credential.
+    expect(opened.output).toMatchObject({ browser: 'fresh', signed_in: 'no: a fresh browser with no saved login' });
+    expect(opened.output).not.toHaveProperty('caller_only');
+    expect(JSON.stringify(opened.output)).not.toContain('wss://');
     expect(creates()).toBe(before + 1);
     const run = (await openRun(session))!;
     expect(run).toMatchObject({ purpose: 'session', browserAccountId: null, userId: USER });
     const create = calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').at(-1)!;
     expect(create.body).toMatchObject({ cdp_access: 'restricted', metadata: { kortix_purpose: 'session', kortix_session: session } });
     expect(create.body.profile_id).toBeUndefined();
-    expect((secret as { cdp_url: string }).cdp_url).toBe(`wss://cdp.invalid/${run.platinumBrowserId}?t=create`);
 
     // The session's Cloud browser panel shows this browser, live.
     const person = { projectId: project.project_id, sessionId: session, mayUseAccount: async () => true };
@@ -580,7 +580,13 @@ test('opening an account parks the session’s own browser (its CDP clients cut 
   expect(status.get(ownBrowser)).toBe('running');
   // Parked, not deleted: the run stays open while the account is in use.
   expect((await openRun(sessionId))!.runId).toBe(own.run_id);
+  const accountBrowser = (await db.select({ id: browserAccounts.platinumBrowserId }).from(browserAccounts).where(eq(browserAccounts.connectionId, connectionId)))[0]!.id!;
+  const beforeClose = calls.length;
   await closeForCaller({ projectId: project.project_id, connectionId, caller, save: true });
+  // The account's browser cuts its CDP clients off before it goes, so agent-browser relaunches at once.
+  const closing = calls.slice(beforeClose).map((c) => `${c.method} ${c.path}${c.body.rotate ? ' rotate' : ''}`);
+  expect(closing.indexOf(`POST /v1/browsers/${accountBrowser}/cdp-url rotate`)).toBeLessThan(closing.indexOf(`DELETE /v1/browsers/${accountBrowser}`));
+  expect(closing).toContain(`POST /v1/browsers/${accountBrowser}/cdp-url rotate`);
   const creates = createCount();
   expect(await launch(sessionId)).toMatchObject({ kind: 'cloud', browser: 'session', run_id: own.run_id, cdp_url: `wss://cdp.invalid/${ownBrowser}?t=fresh` });
   expect(createCount()).toBe(creates);

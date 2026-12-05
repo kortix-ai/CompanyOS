@@ -55,6 +55,7 @@ import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../../workspaces/rows';
 import { BrowserAccountError, closeForCaller, requireFunded } from './accounts';
+import { type BrowserActivity, browserActivity } from './activity';
 import { CAPTCHA_CREATE_FIELD, captchaViewOf, type CaptchaView } from './captcha';
 import { type BrowserRequest, notifyBrowserRequestEnded, readBrowserRequest, saveBrowserRequest, takeBrowserRequest } from './handoff';
 import { asksForWebsite } from '@kortix/api-contract/browser-intent';
@@ -737,6 +738,8 @@ export interface SessionBrowserView {
   request: null | { id: string; reason: string; requested_at: string; expires_at: string };
   /** CAPTCHA solving in this browser and its latest challenge, read from Platinum. Null until the browser runs. */
   captcha: CaptchaView | null;
+  /** What the browser does now, in one line (./activity.ts). The page is read for a person's view only. Null when nothing is known. */
+  activity: BrowserActivity | null;
 }
 
 interface CurrentBrowser {
@@ -801,7 +804,7 @@ async function currentBrowser(projectId: string, sessionId: string): Promise<Cur
   return null;
 }
 
-/** What the session's browser is now, for the Cloud browser panel and `kortix browser status`. No link, no Platinum id. */
+/** What the session's browser is now, for the Platinum browser panel and `kortix browser status`. No link, no Platinum id. */
 export async function sessionBrowserView(input: {
   projectId: string;
   sessionId: string;
@@ -827,15 +830,20 @@ export async function sessionBrowserView(input: {
       starting: current.openedAt ? { since: current.openedAt.toISOString(), typical_seconds } : null,
       request: null,
       captcha: null,
+      activity: null,
     };
   }
   const browser = await platinum.getBrowser(current.browserId).catch(() => null);
   const handoff = browser?.handoff ?? null;
   const proxy = browser?.proxy as { type?: unknown; country?: unknown } | null | undefined;
-  const [pending, captcha] = await Promise.all([
+  // The page only for a person (the agent knows its own), only on a running browser (a connection wakes a paused one).
+  const readPage = !!input.mayUseAccount && browser?.status === 'running' && handoff?.status !== 'active';
+  const [pending, captcha, page] = await Promise.all([
     readBrowserRequest(input.sessionId),
     browser ? captchaViewOf(browser).catch(() => null) : null,
+    readPage ? platinum.currentPage(current.browserId).catch(() => null) : null,
   ]);
+  const request = openRequest(pending, handoff);
   return {
     kind: current.kind,
     state: browser?.status ?? 'deleted',
@@ -845,8 +853,9 @@ export async function sessionBrowserView(input: {
     proxy: browser?.mode === 'auto' ? 'auto' : proxy ? (proxy.type === 'managed' ? 'managed' : 'custom') : 'none',
     takeover: handoff ? { active: handoff.status === 'active', instructions: handoff.instructions ?? null, expires_at: handoff.expires_at ?? null } : null,
     starting: browser?.status === 'starting' && current.openedAt ? { since: current.openedAt.toISOString(), typical_seconds } : null,
-    request: openRequest(pending, handoff),
+    request,
     captcha,
+    activity: browser ? browserActivity({ handoff, request, captcha, page, now: new Date() }) : null,
   };
 }
 

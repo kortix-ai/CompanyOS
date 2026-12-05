@@ -11926,7 +11926,7 @@
       "text1ff57a29d7c9": "Successivo",
       "text1ff8ad6301d4": "tutti i workspace",
       "text1ffa9ae5b248": "URL di autorizzazione del dispositivo",
-      "text2005290ddda9": "La password deve contenere almeno 6 caratteri",
+      "text2005290ddda9": "La password deve contenere almeno 8 caratteri",
       "text202141442ce8": "con l’agente",
       "text20432b11333f": "Un rendering di particelle a pixel duri, in stile Rauch, del simbolo di Kortix.",
       "text204a5eb2cd28": "Costo",
@@ -21627,6 +21627,7 @@
       "texte608495c45ce": "Unita in {branch}",
       "text80ca527b0d55": "Trigger della richiesta di modifica creato",
       "authEmailAlreadySent": "Già inviata. Controlla la posta in arrivo e lo spam.",
+      "authPasswordBreached": "Questa password compare in una violazione di dati nota. Scegline un’altra.",
       "textfe0dab79db43": "Parla con Kortix in un'unica chat: ogni messaggio è un thread e la risposta più recente di Kortix appare sotto di esso.",
       "text2e914b62b832": "Link Markdown",
       "text7bed093239f3": "Le risorse riconosciute mostrano l'icona dell'app e un'etichetta compatta. Passa il mouse per vedere l'URL originale.",
@@ -27229,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Browser cloud",
+    "title": "Browser Platinum",
     "account": "Account: {name}",
     "residential": "Residenziale, {country}",
     "customProxy": "Proxy personalizzato",
@@ -27239,17 +27240,21 @@
     "returnControl": "Restituisci il controllo",
     "takeOver": "Prendi il controllo",
     "openTab": "Apri in una nuova scheda",
-    "none": "Nessun browser cloud per ora.",
+    "none": "Nessun browser Platinum per ora.",
     "noneHint": "Si avvia quando l’agente apre una pagina.",
-    "starting": "Avvio del browser cloud…",
-    "startingIn": "Avvio del browser cloud… (~{seconds} s)",
+    "starting": "Avvio del browser Platinum…",
+    "startingIn": "Avvio del browser Platinum… (~{seconds} s)",
     "startingHint": "Un avvio a freddo può richiedere fino a un minuto.",
-    "stopped": "Il browser cloud si è fermato.",
+    "stopped": "Il browser Platinum si è fermato.",
     "stoppedHint": "Era inattivo o è stato chiuso. Si riavvia quando l’agente apre una pagina.",
     "requested": "In attesa di te: {reason}",
     "done": "Fatto",
     "captchaAuto": "Captcha: automatico · {solved} risolti",
-    "captchaAsk": "Captcha: ti verrà chiesto"
+    "captchaAsk": "Captcha: ti verrà chiesto",
+    "captchaSolving": "Risoluzione di un captcha…",
+    "captchaSolved": "Captcha risolto",
+    "captchaFailed": "Il captcha ha bisogno di te",
+    "onPage": "Su {host}"
   },
   "browserRequest": {
     "waiting": "Kortix ha bisogno di te nel browser",
@@ -27262,12 +27267,12 @@
     "preparing": "Preparazione…"
   },
   "browserDefaults": {
-    "title": "Browser cloud",
-    "description": "Com’è il browser cloud di ogni sessione: rete, schermo, impronta e timeout. Una sessione che usa un account browser prende le impostazioni di quell’account. Le modifiche valgono per i browser avviati dopo il salvataggio.",
+    "title": "Browser Platinum",
+    "description": "Com’è il browser Platinum di ogni sessione: rete, schermo, impronta e timeout. Una sessione che usa un account browser prende le impostazioni di quell’account. Le modifiche valgono per i browser avviati dopo il salvataggio.",
     "headlessHint": "Una sessione che nessuno guarda (un trigger, una pianificazione, un canale) gira sempre senza interfaccia. Stesse dimensioni e prezzo.",
     "save": "Salva",
     "saving": "Salvataggio…",
-    "saved": "Impostazioni predefinite del browser cloud salvate"
+    "saved": "Impostazioni predefinite del browser Platinum salvate"
   },
   "voiceCall": {
     "title": "Chiamata vocale",

@@ -12,12 +12,19 @@ Load the `kortix-design` skill before you write UI. It owns every visual choice:
 
 ## Getting Started
 
-Copy the template into its own App folder (`apps/<name>/` by default; one
-folder per App), then install dependencies:
+Copy the template into its own App folder (one folder per App), then install
+dependencies in the build folder. `kortix apps source <name>` prints the source
+folder you edit; `kortix apps stage <name>` prints the folder you install and
+build in (the same folder, or a copy outside the checkout when the source is
+in the workspace's project folder). Run both from the checkout. If either
+command fails, stop and report its message: never use `apps/<name>` in the
+checkout instead (`kortix-apps` skill, "Where the code lives").
 
 ```bash
-cp -r skills/webapp/template/ apps/<name>/
-cd apps/<name>
+SRC=$(kortix apps source <name>)
+mkdir -p "$SRC" && cp -r skills/webapp/template/. "$SRC"/
+BUILD=$(kortix apps stage <name>)      # run it again after each edit in $SRC
+cd "$BUILD"
 npm install
 ```
 
@@ -220,7 +227,7 @@ Read `skills/website-building/shared/12-playwright-interactive.md` for testing a
 Build the frontend and deploy the static output:
 
 ```bash
-cd apps/<name>
+cd "$(kortix apps stage <name>)"
 npm run build
 ```
 
@@ -240,11 +247,13 @@ Keep API paths and environment assumptions explicit so local verification works 
 system skill (`kortix system-skills get kortix-apps`), only after the user asks
 to publish.
 
-- Static-only app: `npm run build` in `apps/<name>`, then
-  `kortix apps deploy apps/<name>/dist/public --type static --spa`. No machine, no
-  compute cost.
+- Static-only app: `BUILD=$(kortix apps stage <name>)`, `npm run build` in
+  `$BUILD`, then `kortix apps deploy "$BUILD/dist/public" --type static --spa`
+  (add `--manifest-app <name>` once `kortix.yaml` declares the App). Never run
+  `stage` between the build and the deploy: it replaces the build output.
+  No machine, no compute cost.
 - App with the Express backend: a server App. Add a Dockerfile that builds
-  the app, then deploy `apps/<name>` with `--type dockerfile --on-demand
+  the app, then deploy `"$(kortix apps stage <name>)"` with `--type dockerfile --on-demand
   --command '["node","dist/index.cjs"]' --port 5000`. In-memory storage is lost whenever the App stops (an on-demand
   App stops after 5 idle minutes) and on every new deployment. Say so before
   you publish.

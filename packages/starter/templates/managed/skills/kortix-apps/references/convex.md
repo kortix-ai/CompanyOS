@@ -62,10 +62,13 @@ signed in, with no click.
 Its dashboard block runs an image with shell plumbing (or asks for the admin
 key and shows as its own card). Bring it up to date:
 
-1. Get the two files: run
-   `kortix apps launch --template convex --no-deploy` in a scratch
-   directory and copy `apps/backend/dashboard/` into the workspace, or copy them
-   from this skill's template source.
+1. Get the two files. `launch` writes them to the App's source folder
+   (`kortix apps source backend`), whatever directory it runs in, and keeps a
+   file that is already there. Move the old folder aside first:
+   `SRC=$(kortix apps source backend); mv "$SRC/dashboard" "$SRC/dashboard.old"`,
+   then run `kortix apps launch --template convex --no-deploy` in a scratch
+   directory (its `kortix.yaml` is throwaway), check `$SRC/dashboard/`, and
+   remove `dashboard.old`.
 2. Replace the `backend-dashboard` block with the block above, and add
    `display: { preview: none }` to the `backend` block if it is missing.
 3. Write the key without printing it:
@@ -75,7 +78,7 @@ key and shows as its own card). Bring it up to date:
 
 ## Code layout
 
-Version backend code in `apps/backend/package.json` + `apps/backend/convex/` for review and reuse across sessions.
+Keep backend code in `package.json` + `convex/` of the App's source folder (`SRC=$(kortix apps source backend)`: `apps/backend` in the checkout, `Apps/backend` in the project folder) for review and reuse across sessions. Edit there. Install, codegen and push run in the stage folder (`BUILD=$(kortix apps stage backend)`, a copy outside the checkout when the source is in the project folder), never in the project folder: `node_modules` would fill a folder every session mounts (SKILL.md, "Where the code lives").
 The UI is a static SPA. All server logic belongs here: queries, mutations, actions
 (external APIs/npm/Node), HTTP actions (REST/webhooks on `site`), crons and scheduled jobs.
 
@@ -87,14 +90,19 @@ If the App's URL is on `*.apps.localhost`, the workspace runs on a developer's
 local Kortix stack, which this sandbox cannot reach. Write the change, say the
 App is unreachable from here, and give the user the commands to run.
 
-**1. Install** (once per App directory):
+**1. Install** (once per App; the stage folder keeps `node_modules` between runs):
 
 ```sh
-mkdir -p apps/backend && cd apps/backend
+mkdir -p "$(kortix apps source backend)"   # the source folder, first time only
+BUILD=$(kortix apps stage backend) && cd "$BUILD"
 npm init -y >/dev/null && npm install convex@1.46.0 @kortix/sdk
 npm install -D typescript @types/node
 npx convex ai-files install             # Convex's agent rules and skills (below)
 ```
+
+`npm init` writes `package.json` into `$BUILD`: copy it to the source folder
+(`cp package.json package-lock.json "$(kortix apps source backend)"/`) so the
+next `stage` keeps it. A file only in `$BUILD` is lost at the next `stage`.
 
 Read `convex/_generated/ai/guidelines.md` before your first change. Keep
 `convex` at the version the template pins (1.46.0): a newer CLI can need
@@ -110,6 +118,9 @@ export CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY"
 kortix apps auth-env backend | while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done
 npx convex codegen --init                   # once: convex/tsconfig.json and convex/_generated
 ```
+
+Copy `convex/tsconfig.json` to the source folder too. `convex/_generated` is
+regenerated: run `npx convex codegen` after each `stage`.
 
 `auth-env` sets `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` and
 `KORTIX_AUTH_JWKS` (the key set as a `data:` URL) on the Convex deployment, so
@@ -127,10 +138,12 @@ npx convex env list --names-only            # env var names; never print the val
 kortix apps machines backend                # the machine: state, release, volume
 ```
 
-Read the code in `apps/backend/convex/` too. When the deployed functions and the
+Read the code in `convex/` of the source folder too. When the deployed functions and the
 repo code differ, ask the user which one is current.
 
-**4. Change.** Edit the code, then push it and the data:
+**4. Change.** Edit the code in the source folder, run `kortix apps stage
+backend`, then push from `$BUILD` (`cd "$BUILD" && npx convex codegen`), the
+functions and the data:
 
 ```sh
 npx convex deploy -y                                           # functions, schema, indexes
@@ -163,7 +176,7 @@ Dashboard, or a direct link:
 kortix apps access-link backend-dashboard --json # access_session.url, valid 5 minutes
 ```
 
-Commit the Convex code on the session branch like any other code.
+Flag off: commit the Convex code on the session branch like any other code. Flag on: the source folder is live; there is nothing to commit.
 
 ## Convex's own agent material
 

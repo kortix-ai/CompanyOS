@@ -365,7 +365,7 @@ passes `requireCustomer`. Test both directions before you ship.
 ## Test it
 
 ```sh
-cd apps/backend                     # CONVEX_SELF_HOSTED_URL and _ADMIN_KEY loaded (convex.md, step 2)
+cd "$(kortix apps stage backend)"   # the build folder; CONVEX_SELF_HOSTED_URL and _ADMIN_KEY loaded (convex.md, step 2)
 ISS=$(npx convex env get KORTIX_AUTH_ISSUER)
 npx convex run tasks:list '{}'      # admin, no identity → your function must reject
 npx convex run --identity "{\"subject\":\"u1\",\"issuer\":\"$ISS\",\"email\":\"a@example.com\",\"name\":\"A\",\"groups\":[\"Finance\"]}" tasks:create '{"title":"x"}'

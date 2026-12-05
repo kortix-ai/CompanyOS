@@ -44,7 +44,7 @@ import { Button } from '@/components/ui/button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { XIcon, CaretDownIcon } from '@/lib/icons';
+import { CaretDownIcon } from '@/lib/icons';
 import type { SheetRef } from '@/components/kortix/sheet';
 import { FLOATING_MENU_CLEARANCE, FloatingMenuButton } from '@/components/session/FloatingMenuButton';
 import { ConnectProviderSheet } from '@/components/session/ConnectProviderSheet';
@@ -672,9 +672,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     let shown = storeThread;
     if (!isSubThread) {
       const queuedIds = new Set(queuedMessages.flatMap((row) => [row.message_id, row.wire_message_id]));
-      if (shown && queuedIds.size > 0) {
-        shown = { ...shown, messages: shown.messages.filter((message) => !queuedIds.has(message.message_id)) };
-      }
+      const kept = shown?.messages.filter((message) => !queuedIds.has(message.message_id));
+      if (shown && kept && kept.length < shown.messages.length) shown = { ...shown, messages: kept };
       const queuedPromptIds = new Set(queuedMessages.map((row) => row.prompt_id));
       shown = sessionLogThreadWithPrompts(sessionId, shown, inboxRows.filter((row) => !queuedPromptIds.has(row.prompt_id)), sent);
     }

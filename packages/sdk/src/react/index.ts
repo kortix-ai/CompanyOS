@@ -270,6 +270,8 @@ export {
   useAppMachines,
   useAppVolumes,
   useAppVolumeSnapshots,
+  useAppDomains,
+  appDomainsKey,
   appMachinesKey,
   appVolumesKey,
   useAppAccess,

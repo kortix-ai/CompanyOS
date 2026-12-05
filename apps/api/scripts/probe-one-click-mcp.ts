@@ -24,6 +24,8 @@
  *
  *   bun apps/api/scripts/probe-one-click-mcp.ts   (~2 min, 32 parallel probes)
  */
+import { isExcludedCatalogUrl } from "../src/connectors/catalog-exclusions";
+
 const output = new URL("../src/connectors/one-click-mcp.json", import.meta.url)
   .pathname;
 const toolsOutput = new URL("../src/connectors/mcp-tools.json", import.meta.url)
@@ -249,7 +251,7 @@ const urls = [
       .map((x) => x.connectUrl.trim()),
     ...verified,
   ]),
-];
+].filter((url) => !isExcludedCatalogUrl(url));
 const out: Record<string, any> = {};
 let done = 0;
 const queue = [...urls];
@@ -312,7 +314,7 @@ const directory = (
 ).servers;
 for (const server of directory) {
   const url = server.remote?.url?.trim();
-  if (url && !tools[url] && server.tool_names?.length)
+  if (url && !isExcludedCatalogUrl(url) && !tools[url] && server.tool_names?.length)
     tools[url] = server.tool_names.map((name) => [name, ""]);
 }
 const sorted = Object.fromEntries(

@@ -888,6 +888,10 @@ export const OAuth2ResourceDiscoverySchema = z
     /** Kortix signs in with its own OAuth client: a catalogue app whose server
      *  has no dynamic registration. Register without `registration_endpoint`. */
     kortix_client: z.boolean().optional(),
+    /** Kortix signs in with its Client ID Metadata Document URL as the
+     *  client_id: the server reads CIMD and publishes no registration
+     *  endpoint (tldraw). Register without `registration_endpoint`. */
+    client_id_metadata_document: z.boolean().optional(),
     /** The server publishes a registration endpoint but registers only
      *  clients its vendor approved (Figma): why Kortix cannot sign in there. */
     registration_refused: z.string().optional(),
@@ -901,8 +905,9 @@ export type OAuth2ResourceDiscovery = z.infer<typeof OAuth2ResourceDiscoverySche
 
 /** Register Kortix as a client (RFC 7591) and save the issued client as the
  * connection's OAuth2 application. Endpoint fields come from discovery.
- * Without `registration_endpoint` the server uses Kortix's own OAuth client,
- * which only a catalogue app with `kortix_client` discovery has. */
+ * Without `registration_endpoint` the server uses Kortix's own OAuth client
+ * (a catalogue app with `kortix_client` discovery), else Kortix's Client ID
+ * Metadata Document (`client_id_metadata_document` discovery). */
 export const OAuth2ClientRegistrationInputSchema = z
   .object({
     registration_endpoint: OAuth2HttpsUrlSchema.optional(),

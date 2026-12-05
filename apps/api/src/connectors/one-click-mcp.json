@@ -97,7 +97,6 @@
   "https://api.kestra.io/v1/mcp": "none",
   "https://api.krea.ai/mcp": "dcr",
   "https://api.krikey.ai/openai/mcp": "none",
-  "https://api.kubera.com/api/v1/mcp": "cimd",
   "https://api.llmpulse.ai/api/v1/mcp": "dcr",
   "https://api.lorikeetcx.ai/v1/mcp": "dcr",
   "https://api.lovable.dev/mcp": "dcr",

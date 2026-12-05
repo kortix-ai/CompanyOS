@@ -180,6 +180,17 @@ function pushPolicyRejectedBody(branch: string) {
 }
 
 /**
+ * `manifest` with no agent `name` and no default agent: the manifest the
+ * default-agent validator reads for an agent the caller's scope hides. It
+ * never accepts `name` as the default, so the answer is an undeclared agent's.
+ */
+function withoutAgent(manifest: Awaited<ReturnType<typeof loadManifestForEdit>>, name: string): typeof manifest {
+  const { default_agent: _default, ...raw } = manifest.raw;
+  const agents = raw.agents && typeof raw.agents === 'object' && !Array.isArray(raw.agents) ? Object.fromEntries(Object.entries(raw.agents).filter(([key]) => key !== name)) : raw.agents;
+  return { ...manifest, raw: { ...raw, agents } };
+}
+
+/**
  * A v3 agent's prompt file text, read with `reader`, or null when it names
  * none or the file is absent.
  */
@@ -368,10 +379,14 @@ export function registerAgentConfigRoutes(): void {
         );
       }
 
-      const applied = applyDefaultAgentV2(manifest, agentName);
+      // A declared agent outside the caller's agent scope is not made the default: it answers as an undeclared one.
+      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
+      const closed = hidden?.agent(agentName) ?? false;
+      const applied = applyDefaultAgentV2(closed ? withoutAgent(manifest, agentName) : manifest, agentName);
       if (!applied.ok) {
         return c.json({ error: applied.error, code: 'invalid_config', ...boundedIssues(applied.issues) }, 400);
       }
+      if (closed) return c.json({ error: `default_agent: "${agentName}" is not a declared agent.`, code: 'invalid_config' }, 400);
 
       manifest.raw = applied.raw;
       const manifestPath = manifest.path || loaded.row.manifestPath || MANIFEST_FILENAME;

@@ -9,7 +9,8 @@
  *   with the writes by name through a custom role, creates an agent the head
  *   config does not declare, grants a secret to one (which creates it), and
  *   clears the stale model pin of one. A declared agent IAM closes to WRITER
- *   answers as an undeclared one and is not written. When the head config
+ *   answers as an undeclared one and is not written, nor made the default
+ *   agent. When the head config
  *   cannot decide the scope, every agent IAM closes is hidden, declared or not.
  * - A new agent's prompt file that is the prompt file of an agent IAM closes
  *   (`critic`'s `agents/scribe.md`) is not written: the answer of
@@ -127,6 +128,18 @@ describe('a route that writes by agent name hides only an agent the head config 
     expect([refused.status, refused.body]).toEqual([404, { error: 'File not found' }]);
     expect(upstream.tip()).toBe(before);
     expect(await promptOf('critic')).toEqual([200, CRITIC_PROMPT]);
+  });
+
+  test('PUT default-agent: a declared agent IAM closes to a member-tier agent writer gets the answer for an undeclared agent and is not made the default; the owner makes it the default', async () => {
+    const setDefault = (who: Who, agent: string) => w.send(who, 'PUT', '/default-agent', { agent });
+    const before = upstream.tip();
+    const hidden = await setDefault('WRITER', 'writer');
+    const unknown = await setDefault('WRITER', 'nobody');
+    expect([unknown.status, unknown.body.code]).toEqual([400, 'invalid_config']);
+    expect([hidden.status, hidden.body]).toEqual([400, JSON.parse(JSON.stringify(unknown.body).replaceAll('nobody', 'writer'))]);
+    expect(upstream.tip()).toBe(before);
+    const owner = await setDefault('OWNER', 'writer');
+    expect([owner.status, owner.body]).toEqual([200, { ok: true, default_agent: 'writer' }]);
   });
 });
 

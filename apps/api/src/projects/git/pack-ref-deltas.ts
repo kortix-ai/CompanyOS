@@ -23,6 +23,11 @@ export const MAX_WALK_TOTAL_BYTES = 128 * 1024 * 1024;
 export const MAX_WALK_ENTRY_INPUT_BYTES = 512 * 1024;
 /** The most entries a pack may declare and still be walked. */
 export const MAX_WALK_ENTRIES = 10_000;
+/**
+ * The most bytes an OFS_DELTA entry's base offset may take: 10, the most a
+ * 64-bit offset takes in 7-bit groups. A longer one stops the walk.
+ */
+export const MAX_WALK_OFS_OFFSET_BYTES = 10;
 /** The walk's time budget, read before each entry. */
 export const MAX_WALK_MILLIS = 50;
 
@@ -32,7 +37,9 @@ export const MAX_WALK_MILLIS = 50;
  * which only inflating it reveals, so the walk runs in the API process and is
  * bounded: each inflate reads at most MAX_WALK_ENTRY_INPUT_BYTES and writes at
  * most the entry's declared size, no entry declares more than
- * MAX_WALK_ENTRY_BYTES, and no entry starts after MAX_WALK_MILLIS.
+ * MAX_WALK_ENTRY_BYTES, an entry header reads at most 8 bytes of type and size
+ * then MAX_WALK_OFS_OFFSET_BYTES of offset or 20 of base, and no entry starts
+ * after MAX_WALK_MILLIS.
  *
  * Past one of those bounds, or at an entry it cannot read (truncated, or
  * inflating to less than its declared size), the walk stops and returns the
@@ -72,8 +79,10 @@ export function refDeltaBases(pack: Uint8Array): string[] | null | 'over-cap' {
     if (size > MAX_WALK_ENTRY_BYTES) return found();
     if (type === 6) {
       // OFS_DELTA: a variable-length offset back into this pack.
+      let offsetBytes = 0;
       do {
-        if (offset >= buf.length) return found();
+        if (offsetBytes === MAX_WALK_OFS_OFFSET_BYTES || offset >= buf.length) return found();
+        offsetBytes += 1;
         byte = buf[offset++]!;
       } while (byte & 0x80);
     } else if (type === 7) {

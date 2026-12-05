@@ -9,11 +9,13 @@ import {
   MAX_WALK_ENTRY_BYTES,
   MAX_WALK_ENTRY_INPUT_BYTES,
   MAX_WALK_MILLIS,
+  MAX_WALK_OFS_OFFSET_BYTES,
   MAX_WALK_TOTAL_BYTES,
   refDeltaBases,
 } from './pack-ref-deltas';
 
 const BLOB = 3;
+const OFS_DELTA = 6;
 const REF_DELTA = 7;
 const BASE = 'ab'.repeat(20);
 const OTHER_BASE = 'cd'.repeat(20);
@@ -30,8 +32,8 @@ function header(type: number, size: number): Buffer {
   return Buffer.from(bytes);
 }
 
-/** `zlib` replaces the deflated `data`; `declared` replaces its length. */
-type Entry = { type: number; data: Buffer; declared?: number; base?: string; zlib?: Buffer };
+/** `zlib` replaces the deflated `data`; `declared` replaces its length; `ofs` is an OFS_DELTA offset's length in bytes. */
+type Entry = { type: number; data: Buffer; declared?: number; base?: string; ofs?: number; zlib?: Buffer };
 
 function pack(entries: Entry[]): Uint8Array {
   const head = Buffer.alloc(12);
@@ -42,6 +44,8 @@ function pack(entries: Entry[]): Uint8Array {
   for (const entry of entries) {
     parts.push(header(entry.type, entry.declared ?? entry.data.length));
     if (entry.type === REF_DELTA) parts.push(Buffer.from(entry.base!, 'hex'));
+    // An offset of 1 in `ofs` bytes: every byte but the last carries the continuation bit.
+    if (entry.type === OFS_DELTA) parts.push(Buffer.concat([Buffer.alloc((entry.ofs ?? 1) - 1, 0x80), Buffer.from([0x01])]));
     parts.push(entry.zlib ?? deflateSync(entry.data));
   }
   parts.push(Buffer.alloc(20)); // the trailing checksum; the walk does not read it
@@ -132,6 +136,12 @@ describe('refDeltaBases', () => {
     } finally {
       now.mockRestore();
     }
+  });
+
+  test(`an OFS_DELTA offset longer than ${MAX_WALK_OFS_OFFSET_BYTES} bytes stops the walk; one of that length does not`, () => {
+    const ofs = (bytes: number): Entry => ({ type: OFS_DELTA, data: Buffer.from('a delta'), ofs: bytes });
+    expect(refDeltaBases(pack([delta(BASE), ofs(MAX_WALK_OFS_OFFSET_BYTES), delta(OTHER_BASE)]))).toEqual([BASE, OTHER_BASE]);
+    expect(refDeltaBases(pack([delta(BASE), ofs(MAX_WALK_OFS_OFFSET_BYTES + 1), delta(OTHER_BASE)]))).toEqual([BASE]);
   });
 
   test('an entry that inflates to less than its declared size stops the walk', () => {

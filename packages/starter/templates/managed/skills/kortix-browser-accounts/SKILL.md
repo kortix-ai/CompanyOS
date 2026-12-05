@@ -42,7 +42,40 @@ kortix connectors call kortix-browser open --secrets-to /tmp/browser.json \
   (with `--account "<label>"` for an account: what changed is saved into it).
 - While the person has control, your clicks and typing are refused; reading
   the page works. Wait, or ask them in the chat.
+- `kortix connectors call kortix-browser status` (no `--account`): the
+  session's browser now, the request you wait on, and `captcha`.
 </use>
+
+<person>
+Some steps only the person can do: a sign-in code or two-factor prompt, a
+payment or checkout confirmation, a consent only they may give, a captcha that
+stays up. Try first; never ask for what you can do, and never guess codes.
+
+1. On the page that needs them:
+   `kortix connectors call kortix-browser request_human '{"reason":"Sign in to Example"}'`
+   (one line they read).
+2. End your turn with one short line. The chat shows them a card; they take
+   over the browser in the Cloud browser panel and press Done.
+3. Kortix resumes you on the same tab. Check the page
+   (`agent-browser snapshot -i`), then continue.
+</person>
+
+<captcha>
+Captchas are solved automatically when the panel shows 'Captcha: auto'. If you're asked for a code, a 2FA prompt, a payment confirmation, or the same captcha keeps returning, call request_human with the reason; never guess codes.
+
+- Solving is part of the cloud browser itself (no app to add): `open` and
+  `status` answer `captcha`: `auto` (the browser solves them, billed per solve,
+  up to 25 per session), `off` (the session used them) or `unavailable`.
+  `captcha_last` names the latest challenge and how it ended.
+- `auto`: when a captcha shows, wait up to 30 s and look again. Still up:
+  `agent-browser plugin run kortix captcha.solve` solves the open ones now.
+  It answers `unavailable` or `failed`: request_human.
+- Cloudflare's "checking your browser" page: wait, reload once, then a fresh
+  browser (close, open). Still there: request_human.
+- A captcha on every page of a site: stop and tell the person the site
+  refuses automation.
+- Solve only on sites the person may automate.
+</captcha>
 
 <accounts>
 A site that needs a person's sign-in: add the account yourself, private to
@@ -80,7 +113,6 @@ The browser runs in the cloud, so it cannot reach this computer:
   your reach.
 - Google search often answers "unusual traffic" here: use web search for
   searching, the browser for the pages.
-- A captcha or a "verify you are human" page: ask the person to take control.
 - `kortix browser status` says where agent-browser runs and why. **local**
   means the Platinum browser is unavailable now and agent-browser uses this
   computer's browser; nobody can watch it then.

@@ -24,6 +24,7 @@ const R = {
   launch: '/v1/projects/:projectId/session-browser/launch',
   close: '/v1/projects/:projectId/session-browser/close',
   status: '/v1/projects/:projectId/session-browser',
+  captcha: '/v1/projects/:projectId/session-browser/captcha/solve',
   panel: '/v1/projects/:projectId/sessions/:sessionId/browser',
   live: '/v1/projects/:projectId/sessions/:sessionId/browser/live-url',
   takeover: '/v1/projects/:projectId/sessions/:sessionId/browser/takeover',
@@ -56,6 +57,7 @@ flow(
       `POST ${R.launch}`,
       `POST ${R.close}`,
       `GET ${R.status}`,
+      `POST ${R.captcha}`,
       `GET ${R.panel}`,
       `POST ${R.live}`,
       `POST ${R.takeover}`,
@@ -95,6 +97,7 @@ flow(
         (await ctx.client.as(ctx.P.ANON).post(R.launch, {}, { params })).status(401);
         (await box.post(R.launch, { agent_browser_session: 'default' }, { params })).status(200).body().has('$.kind', 'local').has('$.reason', 'flag_off');
         (await box.get(R.status, { params })).status(200).body().has('$.enabled', false).has('$.browser', null);
+        (await box.post(R.captcha, {}, { params })).status(403).body().has('$.code', 'feature_disabled');
         for (const r of [
           await owner.get(R.panel, { params: sessionParams }),
           await owner.post(R.live, {}, { params: sessionParams }),
@@ -109,6 +112,7 @@ flow(
       await ctx.step('only the session launches its browser; only a person watches it', async () => {
         expectCode(await owner.post(R.launch, {}, { params }), 403, 'session_browser_session_only');
         expectCode(await owner.post(R.close, { run_id: '00000000-0000-4000-8000-000000000000' }, { params }), 403, 'session_browser_session_only');
+        expectCode(await owner.post(R.captcha, {}, { params }), 403, 'session_browser_session_only');
         expectCode(await box.get(R.panel, { params: sessionParams }), 403, 'session_browser_people_only');
         expectCode(await box.post(R.takeover, {}, { params: sessionParams }), 403, 'session_browser_people_only');
         expectCode(await box.put(R.defaults, { settings: { display: 'headful' } }, { params }), 403, 'session_browser_people_only');
@@ -120,6 +124,8 @@ flow(
         expectCode(await owner.post(R.live, { mode: 'remote' }, { params: sessionParams }), 400, 'session_browser_mode_invalid');
         expectCode(await owner.post(R.takeover, {}, { params: sessionParams }), 409, 'session_browser_none');
         expectCode(await owner.post(R.release, {}, { params: sessionParams }), 409, 'session_browser_none');
+        // The agent-browser plugin's captcha.solve with no browser open: nothing to solve in.
+        expectCode(await box.post(R.captcha, {}, { params }), 409, 'session_browser_none');
         (await owner.get(R.panel, { params: { ...params, sessionId: '00000000-0000-4000-8000-000000000000' } })).status(404);
       });
 

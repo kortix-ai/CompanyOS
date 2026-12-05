@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ApiError } from '../api/client.ts';
-import { LOCAL_NAMESPACE, browserProviderClose, browserProviderLaunch, deps, type LaunchAnswer } from './browser-provider.ts';
+import { LOCAL_NAMESPACE, browserProviderCaptcha, browserProviderClose, browserProviderLaunch, deps, type CaptchaAnswer, type LaunchAnswer } from './browser-provider.ts';
 
 const LOCAL_CDP = 'ws://127.0.0.1:41234/devtools/browser/00000000-0000-4000-8000-000000000000';
 const CLOUD_CDP = 'wss://browser.example.test/cdp?t=synthetic';
@@ -150,5 +150,46 @@ describe('browser.close', () => {
   test('the local browser: closed through the private namespace', async () => {
     await browserProviderClose({ kind: 'local', session: 'work' }, {});
     expect(calls).toEqual([{ args: ['--session', 'kb-work', 'close'], provider: undefined, namespace: LOCAL_NAMESPACE }]);
+  });
+});
+
+describe('captcha.solve', () => {
+  const state = { mode: 'auto', solved: 1, limit: 25, last: { type: 'recaptcha_v2', status: 'solved', code: null } };
+  const answering = (a: CaptchaAnswer) => async () => a;
+
+  test('solved: success, and the API answer is the data `plugin run` prints; only type and action reach the API', async () => {
+    let sent: Record<string, unknown> = {};
+    deps.solveCaptcha = async (_opts, body) => {
+      sent = body;
+      return { status: 'solved', captcha: state, captchas: [{ type: 'recaptcha_v2', outcome: 'solved', code: null }], message: 'Solved.' };
+    };
+    const reply = await browserProviderCaptcha({ type: 'recaptcha_v2', siteKey: 'synthetic', url: 'https://www.example.com/' }, {});
+    expect(sent).toEqual({ type: 'recaptcha_v2' });
+    expect(reply).toEqual({
+      success: true,
+      data: { status: 'solved', captcha: state, captchas: [{ type: 'recaptcha_v2', outcome: 'solved', code: null }], message: 'Solved.' },
+    });
+  });
+
+  test('nothing open: success with status none (the browser may have solved it already)', async () => {
+    deps.solveCaptcha = answering({ status: 'none', captcha: state, captchas: [], message: 'No open captcha.' });
+    expect(await browserProviderCaptcha({}, {})).toMatchObject({ success: true, data: { status: 'none' } });
+  });
+
+  test('unavailable and failed: a failure whose text sends the agent to request_human', async () => {
+    deps.solveCaptcha = answering({ status: 'unavailable', captcha: { ...state, mode: 'unavailable' }, captchas: [], message: 'Captcha solving is not available for this browser. Ask the person: kortix connectors call kortix-browser request_human' });
+    const unavailable = await browserProviderCaptcha({}, {});
+    expect(unavailable.success).toBe(false);
+    expect(unavailable.error).toStartWith('captcha_unavailable: ');
+    expect(unavailable.error).toContain('request_human');
+    deps.solveCaptcha = answering({ status: 'failed', captcha: state, captchas: [{ type: 'cloudflare_challenge', outcome: 'failed', code: 'needs_own_exit' }], message: 'Not solved (needs_own_exit). Ask the person: … request_human' });
+    expect((await browserProviderCaptcha({}, {})).error).toStartWith('captcha_failed: ');
+  });
+
+  test('a refusal from the API (no browser open): its code and message', async () => {
+    deps.solveCaptcha = async () => {
+      throw new ApiError(409, 'conflict', { code: 'session_browser_none', error: 'This session has no browser open.' });
+    };
+    expect(await browserProviderCaptcha({}, {})).toEqual({ success: false, error: 'session_browser_none: This session has no browser open.' });
   });
 });

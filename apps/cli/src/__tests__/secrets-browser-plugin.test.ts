@@ -88,7 +88,7 @@ test('the plugin answers the manifest with exactly one JSON object', async () =>
     success: true,
     manifest: {
       name: 'kortix',
-      capabilities: ['credential.read', 'browser.provider'],
+      capabilities: ['credential.read', 'browser.provider', 'captcha.solve'],
       description: 'Kortix website logins (types a saved login without showing it to the agent) and the session cloud browser',
     },
   });

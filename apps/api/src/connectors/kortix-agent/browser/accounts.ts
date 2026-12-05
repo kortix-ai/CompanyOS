@@ -27,6 +27,7 @@ import { connectConnection, revokeConnections } from '../../connection-status';
 import { upsertConnectorInManifest } from '../../manifest-crud';
 import { KORTIX_AGENT_SLUGS, KORTIX_AGENT_TITLES, kortixAgentMcpUrl, kortixAgentServiceForUrl } from '../host';
 import { ensureKortixAgentAccount } from '../provision';
+import { captchaCreateField, captchaSolvesBeforeClose, recordCaptchaSolves } from './captcha';
 import { CONNECT_LEASE_MINUTES, agentLeaseMinutes, decideLease, holderFor, type LeaseKind } from './lease';
 import { placeNextToBoxes } from './placement';
 import * as platinum from './platinum';
@@ -277,7 +278,11 @@ async function ensureBrowser(
   // The settings as they are now: a change since the last open applies here.
   const settings = accountSettings(current);
   // Chromium next to the session boxes unless the account names a region; its exit stays the account's (./placement.ts).
-  const fields = await placeNextToBoxes(browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings) }), current.projectId);
+  // CAPTCHAs solved where Platinum grants it (./captcha.ts), within what the session has left; a profile keeps its exit.
+  const fields = await placeNextToBoxes(
+    { ...browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings) }), ...(await captchaCreateField(caller.sessionId)) },
+    current.projectId,
+  );
   if (!current.pendingBrowserKey) {
     const claimed = await claimCreate(current, purpose);
     if (!claimed.pendingBrowserKey) {
@@ -327,7 +332,7 @@ async function ensureBrowser(
     // The lease that started this create ended (or changed hands) while Platinum was creating the browser:
     // binding it would hand another holder's lease a browser it never asked for. Charge it and delete it.
     if (!run.closedAt) await meterBrowserOpened(run, connectionId, (await timesRequest)?.startedAt ?? null);
-    const usage = await platinum.getBrowser(browser.id).then((b) => b?.usage ?? null).catch(() => null);
+    const usage = await readUsageBeforeClose(browser.id);
     await platinum.deleteBrowser(browser.id);
     await closeRun(browser.id, 'stray', usage);
     throw new BrowserAccountError(409, LEASE_MOVED_ON, 'The account changed hands while its browser started. Try again.', { lease_moved_on: true });
@@ -458,7 +463,7 @@ async function deleteStrayBrowsers(row: AccountRow, keep: string | null): Promis
   for (const browser of rows) {
     if (browser.id === keep || browser.status === 'deleted') continue;
     await recordStrayRun(row, browser);
-    const usage = await platinum.getBrowser(browser.id).then((b) => b?.usage ?? null).catch(() => null);
+    const usage = await readUsageBeforeClose(browser.id);
     await platinum.deleteBrowser(browser.id);
     await closeRun(browser.id, 'stray', usage);
   }
@@ -552,7 +557,7 @@ async function closeBrowser(row: AccountRow, reason: string, ifUnchanged = false
   }
   if (row.platinumBrowserId) {
     const browserId = row.platinumBrowserId;
-    const usage = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
+    const usage = await readUsageBeforeClose(browserId);
     await platinum.deleteBrowser(browserId);
     await closeRun(browserId, reason, usage);
   }
@@ -563,8 +568,21 @@ async function closeBrowser(row: AccountRow, reason: string, ifUnchanged = false
     : updateAccount(row.browserAccountId, { platinumBrowserId: null, pendingBrowserKey: null, leaseKind: null, leaseHolder: null, leaseExpiresAt: null });
 }
 
-/** Close the open run of `browserId` and its compute window. */
-export async function closeRun(browserId: string, reason: string, usage: platinum.BrowserUsage | null): Promise<void> {
+/** What a browser used, read before it is deleted: Platinum's usage estimate, and its CAPTCHA solves (./captcha.ts). */
+export interface ClosingUsage {
+  usage: platinum.BrowserUsage | null;
+  captchaSolved: number | null;
+}
+
+/** Read a browser's usage before it is deleted (a deleted browser has none). Never throws. */
+export async function readUsageBeforeClose(browserId: string): Promise<ClosingUsage> {
+  const browser = await platinum.getBrowser(browserId).catch(() => null);
+  return { usage: browser?.usage ?? null, captchaSolved: await captchaSolvesBeforeClose(browser).catch(() => null) };
+}
+
+/** Close the open run of `browserId` and its compute window; its CAPTCHA solves count for its session. */
+export async function closeRun(browserId: string, reason: string, closing: ClosingUsage | null): Promise<void> {
+  const usage = closing?.usage ?? null;
   const [run] = await db
     .update(browserAccountRuns)
     .set({
@@ -573,8 +591,10 @@ export async function closeRun(browserId: string, reason: string, usage: platinu
       ...(usage && Number.isFinite(usage.residential_bytes) ? { proxyBytes: Math.max(0, Math.round(usage.residential_bytes)) } : {}),
     })
     .where(and(eq(browserAccountRuns.platinumBrowserId, browserId), isNull(browserAccountRuns.closedAt)))
-    .returning({ runId: browserAccountRuns.runId });
-  if (run) await meterBrowserClosed(run.runId);
+    .returning({ runId: browserAccountRuns.runId, sessionId: browserAccountRuns.sessionId });
+  if (!run) return;
+  await meterBrowserClosed(run.runId);
+  await recordCaptchaSolves(run.sessionId, closing?.captchaSolved ?? null);
 }
 
 /** The open run of a browser, for liveness stamps. */
@@ -838,7 +858,7 @@ async function retireStaleBrowser(row: AccountRow, previousKind: LeaseKind | nul
   if (row.platinumBrowserId) {
     const browserId = row.platinumBrowserId;
     if (previousKind === 'agent' && row.platinumProfileId) await platinum.saveProfile(browserId, row.platinumProfileId).catch(() => null);
-    const usage = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
+    const usage = await readUsageBeforeClose(browserId);
     await platinum.deleteBrowser(browserId);
     await closeRun(browserId, 'lease_ended', usage);
   }
@@ -1050,7 +1070,7 @@ export async function deleteBrowserAccount(input: {
 export async function destroyPlatinumSide(row: AccountRow, reason: string): Promise<void> {
   if (row.platinumBrowserId) {
     const browserId = row.platinumBrowserId;
-    const usage = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
+    const usage = await readUsageBeforeClose(browserId);
     await platinum.deleteBrowser(browserId);
     await closeRun(browserId, reason, usage);
   }

@@ -14,7 +14,9 @@
  *
  * The same plugin is the session browser's provider (`browser.launch`,
  * `browser.close`: ./browser-provider.ts), used when the box runs with
- * `AGENT_BROWSER_PROVIDER=kortix` (the workspace flag `platinum_browser`).
+ * `AGENT_BROWSER_PROVIDER=kortix` (the workspace flag `platinum_browser`), and
+ * there it answers `captcha.solve` (`agent-browser plugin run kortix
+ * captcha.solve`): Platinum solves in that browser, never this box.
  */
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -27,7 +29,7 @@ import {
   type CtxOpts,
 } from '../command-helpers.ts';
 import { C, status } from '../style.ts';
-import { browserProviderClose, browserProviderLaunch } from './browser-provider.ts';
+import { browserProviderCaptcha, browserProviderClose, browserProviderLaunch } from './browser-provider.ts';
 
 const PROTOCOL = 'agent-browser.plugin.v1';
 /** A refusal older than this is not shown: it is about another attempt. */
@@ -124,7 +126,7 @@ async function readStdin(): Promise<string> {
 
 /**
  * One `agent-browser.plugin.v1` exchange: `plugin.manifest`,
- * `credential.resolve`, `browser.launch` or `browser.close`. Always exits 0 with exactly one JSON object on stdout;
+ * `credential.resolve`, `browser.launch`, `browser.close` or `captcha.solve`. Always exits 0 with exactly one JSON object on stdout;
  * a refusal is `success: false` and its reason goes to stderr and the
  * last-error file, never the password.
  */
@@ -145,10 +147,14 @@ export async function secretsBrowserPlugin(opts: CtxOpts): Promise<number> {
       success: true,
       manifest: {
         name: 'kortix',
-        capabilities: ['credential.read', 'browser.provider'],
+        capabilities: ['credential.read', 'browser.provider', 'captcha.solve'],
         description: 'Kortix website logins (types a saved login without showing it to the agent) and the session cloud browser',
       },
     });
+    return 0;
+  }
+  if (envelope.type === 'captcha.solve') {
+    reply((await browserProviderCaptcha(envelope.request ?? {}, opts)) as unknown as Record<string, unknown>);
     return 0;
   }
   if (envelope.type === 'browser.launch' || envelope.type === 'browser.close') {

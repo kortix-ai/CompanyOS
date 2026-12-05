@@ -56,6 +56,8 @@ export function sessionConnectRequestKey(request: SessionConnectRequest): string
 
 interface SessionConnectRequests {
   projectId: string;
+  /** The Kortix session: the take-over card of its agent's `request_human` reads its browser. */
+  sessionId: string;
   requests: readonly SessionConnectRequest[];
   refetch: () => void;
 }
@@ -104,10 +106,10 @@ export function SessionConnectRequestsProvider({
 
   const value = useMemo<SessionConnectRequests | null>(
     () =>
-      enabled && projectId
-        ? { projectId, requests: data ?? NO_REQUESTS, refetch: () => void refetch() }
+      enabled && projectId && sessionId
+        ? { projectId, sessionId, requests: data ?? NO_REQUESTS, refetch: () => void refetch() }
         : null,
-    [enabled, projectId, data, refetch],
+    [enabled, projectId, sessionId, data, refetch],
   );
   return <SessionConnectRequestsContext.Provider value={value}>{children}</SessionConnectRequestsContext.Provider>;
 }

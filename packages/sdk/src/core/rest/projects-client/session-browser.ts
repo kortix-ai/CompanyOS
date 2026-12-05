@@ -23,6 +23,36 @@ export interface SessionBrowser {
   proxy: string;
   /** A person holds control: the agent's input waits until `expires_at` or a release. */
   takeover: { active: boolean; instructions: string | null; expires_at: string | null } | null;
+  /**
+   * The agent asked for the person (`request_human`) and waits until they press Done: what for,
+   * and until when. The person takes over to do it. Absent on an older server.
+   */
+  request?: SessionBrowserRequest | null;
+  /** CAPTCHA solving in this browser, and the solves this session used. Null until it runs; absent on an older server. */
+  captcha?: SessionBrowserCaptcha | null;
+}
+
+/** The agent's open request for the person (`request_human`). */
+export interface SessionBrowserRequest {
+  /** The handoff id the agent's `request_human` answered with (`hnd_…`). */
+  id: string;
+  /** What the person should do, as the agent wrote it, e.g. "Sign in to Example". */
+  reason: string;
+  requested_at: string;
+  expires_at: string;
+}
+
+/**
+ * CAPTCHA solving in the session's browser. `auto`: the browser solves CAPTCHAs itself.
+ * `off`: the session used its `limit` solves. `unavailable`: not solved here. Off and
+ * unavailable: the agent asks the person (`request_human`).
+ */
+export interface SessionBrowserCaptcha {
+  mode: 'auto' | 'off' | 'unavailable';
+  solved: number;
+  limit: number;
+  /** The latest challenge the browser met: its type and `solved`, `passed`, `pending` or `failed`. */
+  last: { type: string; status: string; code: string | null; host: string | null; at: string | null } | null;
 }
 
 /** `browser` is null until the agent first opens a page. */
@@ -66,7 +96,7 @@ export async function takeOverSessionBrowser(projectId: string, sessionId: strin
   );
 }
 
-/** Give control back to the agent. */
+/** Give control back to the agent (Done). An agent waiting on it (`request_human`) resumes on the same tab. */
 export async function releaseSessionBrowser(projectId: string, sessionId: string, handoffId?: string | null) {
   return unwrap(
     await backendApi.post<{ released: boolean }>(`${sessionBase(projectId, sessionId)}/release`, handoffId ? { handoff_id: handoffId } : {}),

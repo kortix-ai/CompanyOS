@@ -27243,7 +27243,21 @@
     "starting": "正在启动云浏览器…",
     "startingHint": "冷启动最多可能需要一分钟。",
     "stopped": "云浏览器已停止。",
-    "stoppedHint": "它处于空闲状态或已关闭。智能体打开页面时会再次启动。"
+    "stoppedHint": "它处于空闲状态或已关闭。智能体打开页面时会再次启动。",
+    "requested": "正在等你：{reason}",
+    "done": "完成",
+    "captchaAuto": "验证码：自动 · 已解决 {solved} 个",
+    "captchaAsk": "验证码：会请你处理"
+  },
+  "browserRequest": {
+    "waiting": "Kortix 需要你在浏览器中操作",
+    "finished": "已交还给 Kortix",
+    "fallbackReason": "只有你能完成的一步",
+    "subtitleWaiting": "接管浏览器，完成这一步，然后点“完成”。",
+    "subtitleHolding": "你正在控制。完成后在浏览器面板中点“完成”。",
+    "subtitleDone": "Kortix 会在同一页面继续。",
+    "takeOver": "接管控制",
+    "preparing": "准备中…"
   },
   "browserDefaults": {
     "title": "云浏览器",

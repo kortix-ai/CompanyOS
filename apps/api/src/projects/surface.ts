@@ -126,6 +126,7 @@ export {
   deleteSession,
   deliverThroughQueue,
   drainSessionLifecycleQueue,
+  enqueueContinueSessionCommand,
   resolveProjectAutomationActor,
 } from './session-lifecycle';
 export type { CreateSessionCommand } from './session-lifecycle';

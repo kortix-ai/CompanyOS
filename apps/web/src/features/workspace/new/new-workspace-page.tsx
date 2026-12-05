@@ -176,6 +176,7 @@ export function NewWorkspacePage() {
   });
   const submitting = status === 'creating';
 
+
   // Every name error the form model refuses live reports itself live
   // (`workspaceNameMessage`): the too-long and illegal-character errors
   // disable Create the moment they exist, so the message must be there when
@@ -202,7 +203,8 @@ export function NewWorkspacePage() {
   // that is not that default, or where the instance has no managed git.
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const gitChoiceRequired = useGitAccountChoiceShown();
-  const advancedShown = advancedOpen || gitChoiceRequired || state.source !== 'managed' || state.git !== null;
+  const advancedShown =
+    advancedOpen || gitChoiceRequired || state.source !== 'managed' || state.git !== null || state.euDataBoundary === true;
 
   const { data: adminRole } = useAdminRole();
   const restrictedOut = !canCreateWorkspace({
@@ -424,26 +426,6 @@ export function NewWorkspacePage() {
                   </p>
                 ) : null}
 
-                {/* The EU data boundary, chosen at the start: the create turns
-                    the switch on before the workspace has Files or a sandbox,
-                    so nothing has to be removed first. Unchecked by default:
-                    it turns off Composio connectors. Managed
-                    source only: a GitHub source keeps the config on GitHub.
-                    Changed later in Security (`DataBoundaryCard`). */}
-                {state.source === 'managed' ? (
-                  <label className="flex cursor-pointer items-start gap-2.5" data-testid="create-eu-data-boundary">
-                    <Checkbox
-                      checked={state.euDataBoundary === true}
-                      onCheckedChange={(checked) => setState((s) => ({ ...s, euDataBoundary: checked }))}
-                      className="mt-px"
-                    />
-                    <span className="min-w-0 leading-tight">
-                      <span className="text-foreground block text-sm">{tWorkspaces('euDataBoundary')}</span>
-                      <span className="text-muted-foreground mt-1 block text-xs">{tWorkspaces('euDataBoundaryHint')}</span>
-                    </span>
-                  </label>
-                ) : null}
-
                 {/* `effectiveAccountId`: the GitHub source account. Null hides
                     the GitHub sources (their installations are account-scoped);
                     managed needs no account. */}
@@ -520,6 +502,27 @@ export function NewWorkspacePage() {
                       noGitHubSourceAccount={!directory.loading && !directory.githubSourceAccount}
                       onChange={setState}
                     />
+                    {/* The EU data boundary, chosen at the start: the create turns
+                        the switch on before the workspace has Files or a sandbox,
+                        so nothing has to be removed first. Unchecked by default:
+                        it turns off Composio connectors. Managed
+                        source only: a GitHub source keeps the config on GitHub.
+                        Under Advanced: most workspaces never need it. Changed later in
+                        Workspace settings → General → Compliance
+                        (`DataBoundaryCard`). */}
+                    {state.source === 'managed' ? (
+                      <label className="flex cursor-pointer items-start gap-2.5" data-testid="create-eu-data-boundary">
+                        <Checkbox
+                          checked={state.euDataBoundary === true}
+                          onCheckedChange={(checked) => setState((s) => ({ ...s, euDataBoundary: checked }))}
+                          className="mt-px"
+                        />
+                        <span className="min-w-0 leading-tight">
+                          <span className="text-foreground block text-sm">{tWorkspaces('euDataBoundary')}</span>
+                          <span className="text-muted-foreground mt-1 block text-xs">{tWorkspaces('euDataBoundaryHint')}</span>
+                        </span>
+                      </label>
+                    ) : null}
                   </div>
                 </DisclosureContent>
               </Disclosure>

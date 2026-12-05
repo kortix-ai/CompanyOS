@@ -50,10 +50,9 @@ import { connectorConnections, connectors, drives, projectGitConnections, projec
 import { and, eq, isNotNull, ne, sql } from 'drizzle-orm';
 
 import { config } from '../config';
-import { resolveFeatureFlag } from '../feature-flags/registry';
 import { db } from '../shared/db';
 import { isPlatinumConfigured } from '../shared/platinum';
-import { platinumUsRegion } from '../shared/platinum-region';
+import { workspaceRegionChoice } from '../shared/workspace-region-choice';
 import { accountsView, projectsView, updateAccountRows } from '../workspaces/rows';
 import { accountDataBoundary, type DataBoundary } from './data-boundary-core';
 
@@ -297,12 +296,12 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
   const blockers = off ? await dataBoundaryBlockers(accountId) : [];
   // Off, the sandboxes part says where they are, not what could happen: on an
   // EU home region every sandbox and drive is in the EU unless a blocker lists
-  // one, or a project's `us_region` flag starts new sessions in
-  // KORTIX_PLATINUM_US_REGION (platform/services/sandbox-region.ts, which
-  // imports this module, so the flag is read here directly). Without Platinum
+  // one, or a project's region (`us`) starts new sessions in
+  // KORTIX_PLATINUM_US_REGION (shared/workspace-region-choice.ts; placement in
+  // platform/services/sandbox-region.ts imports this module). Without Platinum
   // the provider decides, and the place is unknown.
   const sandboxesAbroad = blockers.some((blocker) => blocker.id === 'sandbox' || blocker.id === 'files_region');
-  const newSessionsInUs = platinumUsRegion() !== null && projects.some((project) => resolveFeatureFlag(project.metadata, 'us_region'));
+  const newSessionsInUs = projects.some((project) => workspaceRegionChoice(project.metadata) === 'us');
   const sandboxesState: DataBoundaryPartState = !off || (isPlatinumConfigured() && !sandboxesAbroad && !newSessionsInUs) ? 'in_eu' : 'open';
   const parts: DataBoundaryPart[] = [
     {
@@ -332,7 +331,7 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
           : sandboxesAbroad
             ? 'Some sessions or files are outside the EU: see the blockers.'
             : newSessionsInUs
-              ? 'New sessions start in the United States (the us_region flag).'
+              ? 'New sessions start in the United States (the workspace region).'
               : 'The sandbox provider of this deployment decides where sandboxes run.',
     },
     {

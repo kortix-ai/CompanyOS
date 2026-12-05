@@ -1323,8 +1323,8 @@
           "description": "エージェントやユーザーがセッションのチェックインを1回または繰り返しで予定できます。実行のたびにそのセッションに再度呼びかけます。トリガー一覧へのループ、セッションのループ表示、`kortix loop` が追加されます。"
         },
         "us_region": {
-          "name": "米国リージョン",
-          "description": "このワークスペースの新しいセッションを米国東部リージョンで実行します。実行中のセッションは再起動するまで現在のリージョンのままです。"
+          "name": "米国のサンドボックス",
+          "description": "このワークスペースのサンドボックスとファイルをヨーロッパではなく米国で実行します。最初のセッションまたはファイルまで変更できます。その後の移動はサポートにお問い合わせください。Kortix のサーバーとデータベースは変わりません。"
         },
         "event_triggers": {
           "name": "Composio イベントトリガー",
@@ -1441,9 +1441,10 @@
         "offBody": "チャンネル、メモリ、ファイル、リンクは保存されたままです。全員にセッション一覧が戻ります。",
         "turnOff": "オフにする"
       },
-      "wip": "Work in progress",
-      "wipNote": "まだ推奨しません。変更されたり動作しなくなったりする可能性があります。",
       "onCount": "{total} 件中 {on} 件がオン",
+      "showExperimental": "試験運用を表示",
+      "experimentalNote": "試験運用の機能フラグは、変更されたり動作しなくなったりする可能性があります。",
+      "experimentalHidden": "試験運用の機能フラグ {count} 件を非表示にしています。変更されたり動作しなくなったりする可能性があります。",
       "groups": {
         "experience": {
           "title": "エクスペリエンス",
@@ -3069,7 +3070,7 @@
         },
         "dpa": {
           "question": "データ処理契約（DPA）に署名できますか？",
-          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「設定 → セキュリティ」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
+          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「ワークスペースの設定 → 一般 → コンプライアンス」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
         },
         "computer": {
           "question": "クラウドコンピューターはいつクレジットを消費しますか？",
@@ -22441,14 +22442,14 @@
   },
   "dataBoundary": {
     "label": "EUデータ境界",
-    "description": "サンドボックスとファイルをEU内に保ちます。Composioのコネクタをオフにします。",
+    "description": "このワークスペースのデータを EU 内に保ちます。",
     "noPermissionDescription": "このワークスペースのデータをEU内に保ちます。変更できるのはワークスペースのオーナーと管理者だけです。",
     "modelsNoticeTitle": "EUデータ境界はオンです",
     "enableTitle": "EUデータ境界をオンにしますか？",
-    "enableDescription": "サンドボックスとファイルはEU内に保たれ、このワークスペースの全員に対してComposioのコネクタがオフになります。モデル、チャンネル、ウェブ検索、音声入力、モバイルアプリの通知は、EU外のサービスを経由して引き続き使えます。",
+    "enableDescription": "サンドボックスとファイルはEU内に保たれ、このワークスペースの全員に対してEU外で動作するコネクタがオフになります。モデル、チャンネル、ウェブ検索、音声入力、モバイルアプリの通知は、EU外のサービスを経由して引き続き使えます。",
     "enableConfirm": "オンにする",
     "disableTitle": "EUデータ境界をオフにしますか？",
-    "disableDescription": "Composioのコネクタが再び使えるようになり、新しいサンドボックスとファイルがEU外に作成される可能性があります。",
+    "disableDescription": "すべてのコネクタが再び使えるようになり、新しいサンドボックスとファイルがEU外に作成される可能性があります。",
     "disableConfirm": "オフにする",
     "enabledToast": "EUデータ境界をオンにしました",
     "disabledToast": "EUデータ境界をオフにしました",
@@ -23746,14 +23747,14 @@
     "whoCanAccess": "アクセスできるユーザー",
     "whoCanAccessFolder": "{name} にアクセスできるユーザー",
     "accessPanelDescription": "アクセス権のあるエージェントは、このフォルダーとその中身すべてを受け取ります。それらを使えるすべての人も同様です。",
-    "accessPanelRoot": "フォルダーを開いて、どのエージェントに渡すかを選びます。各メンバー専用フォルダーは本人だけが開けます。ワークスペースのオーナーがセキュリティで管理者に許可した場合を除きます。",
+    "accessPanelRoot": "フォルダーを開いて、どのエージェントに渡すかを選びます。各メンバー専用フォルダーは本人だけが開けます。ワークスペースのオーナーが「ワークスペースの設定 → 一般」で管理者に許可した場合を除きます。",
     "audienceEveryoneDescription": "このワークスペースで作業する全員と、その中のすべてのセッション。",
     "audienceAdmins": "管理者のみ",
     "audienceAdminsShort": "ワークスペース管理者が開いて共有できます",
     "audienceAdminsDescription": "ワークスペース管理者が開けます。エージェントを追加するまで、どのエージェントも受け取りません。",
     "audienceOnlyYou": "自分のみ",
     "audienceOnlyOwner": "{name} のみ",
-    "audienceOwnerDescription": "メンバー専用フォルダーは本人だけが開けます。ワークスペースの管理者が開けるのは、ワークスペースのオーナーがセキュリティで許可した場合だけで、持ち主は開かれるたびに確認できます。",
+    "audienceOwnerDescription": "メンバー専用フォルダーは本人だけが開けます。ワークスペースの管理者が開けるのは、ワークスペースのオーナーが「ワークスペースの設定 → 一般」で許可した場合だけで、持ち主は開かれるたびに確認できます。",
     "audienceSpecific": "特定のエージェント",
     "audienceSpecificDescription": "選んだエージェントのすべてのセッションがマウントします。いずれかを使えるすべての人とワークスペース管理者が開けます。",
     "inheritedEveryoneNote": "このワークスペースの全員が {path} を通じてすでにアクセスできます。範囲を絞るにはそちらで変更してください。",
@@ -27503,6 +27504,34 @@
     "emailDescription": "任意です。署名済みの DPA は legal@kortix.com にご依頼ください。",
     "email": "legal にメール"
   },
+  "workspaceLegalDocuments": {
+    "title": "法的文書",
+    "open": "開く",
+    "terms": {
+      "label": "利用規約",
+      "description": "Kortix のご利用に適用される規約です。"
+    },
+    "privacy": {
+      "label": "プライバシーポリシー",
+      "description": "Kortix が個人データを収集、利用、保護する方法です。"
+    },
+    "subprocessors": {
+      "label": "サブプロセッサー",
+      "description": "顧客データを処理する第三者です。追加は30日前に通知します。"
+    },
+    "security": {
+      "label": "セキュリティ",
+      "description": "Kortix がセッションを分離し、認証情報を仲介し、承認を管理する方法です。"
+    },
+    "compliance": {
+      "label": "コンプライアンス",
+      "description": "シングルサインオン、ディレクトリ同期、ロール、監査ログ。SOC 2 Type I 検証済み。"
+    },
+    "imprint": {
+      "label": "運営者情報",
+      "description": "Kortix の運営会社と連絡先です。"
+    }
+  },
   "contextReset": {
     "pill": "新しいコンテキスト · 履歴はすべて保持",
     "pillRunning": "コンテキストを空けています…",
@@ -27653,8 +27682,8 @@
       "submit": "ワークスペースを作成",
       "restricted": "このサーバーでは招待された人だけがワークスペースを作成できます。管理者に {email} の招待を依頼してください。",
       "freeCreditsRule": "毎月の無料クレジットが付与されるのは最初のワークスペースだけです。",
-      "euDataBoundary": "このワークスペースのデータをEU内に保つ",
-      "euDataBoundaryHint": "サンドボックスとファイルはEU内に保たれます。Composioのコネクタはオフになります。あとで「セキュリティ」で変更できます。"
+      "euDataBoundary": "EU データ境界",
+      "euDataBoundaryHint": "このワークスペースのデータを EU 内に保ちます。あとでワークスペースの設定で変更できます。"
     },
     "settings": {
       "title": "ワークスペースの設定",
@@ -27693,7 +27722,6 @@
         "apps": "アプリ",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "セキュリティ",
         "repo": "リポジトリ",
         "dangerZone": "危険な操作",
         "evalDatasets": "データセット",
@@ -27725,7 +27753,6 @@
       "keyPermissionsRetry": "再試行",
       "keyExpiryRenews": "使用するたびに更新",
       "personalKeysEmpty": "個人キーはありません。kortix login で作成されます。スクリプト用のキーはワークスペースの設定 › API キーで作成します。",
-      "securityDescription": "サインインのルール、誰が誰のセッションを開けるか、各 API キーのルール。",
       "rolesDescription": "組み込みロールとカスタムロール。メンバーから割り当てます。",
       "builtInRoles": "組み込みロール",
       "memberGroupsEnterprise": "グループは Enterprise の機能です。",

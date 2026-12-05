@@ -4,6 +4,7 @@ import {
   FoldersIcon,
   GitPullRequestIcon,
   BooksIcon,
+  GlobeSimpleIcon,
   HardDrivesIcon,
   PushPinIcon,
   TargetIcon,
@@ -17,7 +18,7 @@ import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { useUiPathname } from '../../providers/ui-provider';
-import { useAppsRowVisible } from './footer/project-apps-nav';
+import { useAppsRowVisible, useLibraryEnabled } from './footer/project-apps-nav';
 import { useGoalsRowVisible } from './footer/project-goals-nav';
 import { isRailPanelPage, railPanelPageOf } from './rail-page-panel';
 
@@ -156,11 +157,15 @@ function usePinnedFiles(projectId: string): PinnedPage {
 
 function usePinnedApps(projectId: string): PinnedPage {
   const tLibrary = useTranslations('appsList');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const visible = useAppsRowVisible(projectId);
+  const library = useLibraryEnabled(projectId);
   const href = uiRoutes().apps(projectId);
   if (!visible || !href) return null;
-  // The library: Apps and artifacts, named Library.
-  return { href, label: tLibrary('library'), icon: <BooksIcon weight="regular" /> };
+  // `library` on: Apps and artifacts, named Library. Off: Apps.
+  return library
+    ? { href, label: tLibrary('library'), icon: <BooksIcon weight="regular" /> }
+    : { href, label: tI18nComplete.raw('text89dd748442c1'), icon: <GlobeSimpleIcon /> };
 }
 
 function usePinnedGoals(projectId: string): PinnedPage {

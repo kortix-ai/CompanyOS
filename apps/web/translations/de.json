@@ -1429,6 +1429,10 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "Eine Bot-Seite unter Home in der Seitenleiste. Jede Person chattet privat mit einem Bot. Der Bot arbeitet im Hintergrund, fragt, wenn er dich braucht, und bringt das Ergebnis zurück."
+        },
+        "library": {
+          "name": "Library",
+          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
         }
       },
       "channelsSwitch": {
@@ -28582,6 +28586,7 @@
   "appCreate": {
     "title": "App erstellen",
     "description": "Beschreibe sie, und ein Agent baut sie und stellt sie unter deinen Apps bereit. Er kann auch Folien, Tabellen und Dokumente erstellen.",
+    "descriptionAppsOnly": "Beschreibe sie, und ein Agent baut sie und stellt sie unter deinen Apps bereit.",
     "placeholder": "Eine Seite, auf der sich das Team jeden Morgen eincheckt",
     "templatesHeading": "Mit einer Vorlage beginnen",
     "kindsLabel": "Vorlagenarten",

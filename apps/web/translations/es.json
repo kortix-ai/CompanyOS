@@ -1429,6 +1429,10 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "Una página de Bots bajo Inicio en la barra lateral. Cada persona chatea en privado con un bot. El bot trabaja en segundo plano, pregunta cuando te necesita y trae el resultado."
+        },
+        "library": {
+          "name": "Library",
+          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
         }
       },
       "channelsSwitch": {
@@ -28582,6 +28586,7 @@
   "appCreate": {
     "title": "Crear una aplicación",
     "description": "Descríbela y un agente la crea y la despliega en tus aplicaciones. También puede hacer presentaciones, hojas y documentos.",
+    "descriptionAppsOnly": "Descríbela y un agente la crea y la despliega en tus aplicaciones.",
     "placeholder": "Una página donde el equipo se registra cada mañana",
     "templatesHeading": "Empezar con una plantilla",
     "kindsLabel": "Tipos de plantilla",

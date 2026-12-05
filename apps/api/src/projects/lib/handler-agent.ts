@@ -39,13 +39,17 @@ import type { ProjectRow } from './serializers';
 export async function resolveHandlerAgent(project: ProjectRow, agent: string, opts: { fresh?: boolean } = {}): Promise<string> {
   if (agent !== 'default') return agent;
   // Loaded here, not at the top: only `default` needs the manifest, and session-create is a large module graph.
-  const [{ loadProjectAgents }, { withProjectGitAuth }, { resolveSessionAgentName }] = await Promise.all([
+  const [{ loadProjectAgents }, { withProjectGitAuth }, { resolveSessionAgentName }, { servedConfigVolumeHead }] = await Promise.all([
     import('../agents'),
     import('./git'),
     import('./session-create'),
+    import('./config-volume-head'),
   ]);
   const mirrored = (project.metadata as Record<string, unknown> | null)?.default_agent;
-  const manifest = await loadProjectAgents(await withProjectGitAuth(project), opts.fresh ? { forceRefresh: 'tip-proof' } : {}).catch(() => null);
+  // A workspace served from its config volume reads the volume head: no git credential is resolved for it.
+  // The flag comes from the row's metadata, so a git workspace runs no added query.
+  const reader = (await servedConfigVolumeHead(project)) ? project : await withProjectGitAuth(project);
+  const manifest = await loadProjectAgents(reader, opts.fresh ? { forceRefresh: 'tip-proof' } : {}).catch(() => null);
   return resolveSessionAgentName({
     requestedAgent: null,
     manifestDefaultAgent: manifest?.defaultAgent?.trim() || null,

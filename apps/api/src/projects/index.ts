@@ -60,6 +60,7 @@ import { registerOauth2ConnectorsRoutes } from './routes/oauth2-connectors';
 import { registerConnectorMoveRoutes } from './routes/connector-moves';
 import { registerProjectDetailRoutes } from './routes/project-detail';
 import { registerProjectFilesRoutes } from './routes/project-files';
+import { registerConfigVersionRoutes } from './routes/config-versions';
 import { registerProjectSettingsRoutes } from './routes/project-settings';
 import { registerProjectAccessRoutes } from './routes/project-access';
 import { registerAccessRequestsRoutes } from './routes/access-requests';
@@ -179,6 +180,7 @@ export function registerAllProjectRoutes(): void {
   registerConnectorMoveRoutes();
   registerProjectDetailRoutes();
   registerProjectFilesRoutes();
+  registerConfigVersionRoutes();
   registerProjectSettingsRoutes();
   registerProjectAccessRoutes();
   registerAccessRequestsRoutes();
@@ -246,7 +248,7 @@ export { projectsApp, projectWebhooksApp, sessionsApp };
 // `/v1/sessions` (one session by id). app.ts calls it right before mounting sessionsApp.
 export { registerSessionLookupRoutes };
 // The canonical workspace records (`workspaces/routes.ts` declares the routes).
-export { DATA_BOUNDARY_FIELD, ProjectSchema } from './lib/app';
+export { DATA_BOUNDARY_FIELD, ProjectSchema, WORKSPACE_REGION_FIELD } from './lib/app';
 export { createWorkspace, listCallerWorkspaces, patchWorkspace, readWorkspace } from './routes/workspace-records';
 
 // The service surface (git-proxy, session, trigger and manifest helpers).

@@ -14,7 +14,7 @@ import { appAuthorizationForConnectorCall } from '../apps/connector-assertion';
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { resolveEmailApiKey } from '../channels/resend-email-api';
 import { bindSlackThreadToSession } from '../channels/slack/binding';
-import { closeTurnAnsweredInThread } from '../channels/slack/turn';
+import { closeTurnAnsweredInThread, openTurnFooter } from '../channels/slack/turn';
 import { slackUserNames } from '../channels/slack/labels';
 import { slackAgentPersona } from '../channels/slack/persona';
 import {
@@ -763,6 +763,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     // may provide this context; until then callers must pass explicit action args.
     bindSlackThread: (input) => bindSlackThreadToSession(input),
     slackReplyPosted: (input) => closeTurnAnsweredInThread(input),
+    slackTurnFooter: (input) => openTurnFooter(input),
     // ponytail: 25 distinct authors per read; a longer thread keeps ids past it.
     nameSlackUsers: async ({ projectId, token, userIds }) =>
       slackUserNames(

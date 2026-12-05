@@ -142,7 +142,12 @@ export interface FeatureFlagDef {
   /** One sentence: what it does and what to expect. */
   description: string;
   stability: FeatureFlagStability;
-  /** Work in progress: not recommended yet. The clients mark the row (Marko, 2026-10-27). */
+  /**
+   * Experimental: it can change or break. Settings marks the row and lists it
+   * only under Show experimental (or while it is on). Every listed flag that is
+   * off by default is experimental (Marko, 2026-12-04); a flag on by default
+   * for every project is not.
+   */
   wip?: boolean;
   /** Platform support gate (operator env). Hidden in UI when false. */
   available: () => boolean;
@@ -250,21 +255,31 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // `experimental.genui` override is inert.
   {
     key: 'us_region',
-    name: 'US Region',
+    name: 'US sandboxes',
     description:
-      "Place this workspace's Files and newly provisioned Platinum sandboxes in the configured US region instead of the provider's home region. Files stay in the region where they were created, and every new sandbox runs where the workspace's Files live, so changing this setting after the Files exist does not move them or their sessions. Existing sandboxes keep their region, including on restart. This changes compute and Files placement, not API, database, or archive residency. A new sandbox image is copied to the region before sessions use it.",
+      "Run this workspace's sandboxes and Files in the United States instead of Europe. " +
+      'It changes until the first session or file; after that, contact support to move them. ' +
+      'The Kortix servers and database stay where they are.',
     stability: 'experimental',
+    wip: true,
     // Two operator gates: Platinum must be the configured provider, and the
     // environment must name the region (KORTIX_PLATINUM_US_REGION), which is
     // also what says the Platinum org holds a grant for it. Unset ⇒ hidden.
     available: () => Boolean(config.PLATINUM_API_KEY) && platinumUsRegion() !== null,
     // Off unless the operator sets KORTIX_PLATINUM_US_REGION_DEFAULT (dev does).
     platformDefault: () => config.KORTIX_PLATINUM_US_REGION_DEFAULT === true,
-    // Read when a project's drive is created (drives/service.ts
-    // ensureProjectDrive) and at provisioning (platform/services/sandbox-region.ts
-    // resolveSessionPlacement), sent as `region` on the Platinum create. Off ⇒
-    // the home region, unless the project's Files already live in another.
+    // The flag IS the workspace region (projects/workspace-region.ts): PATCH
+    // /features with `us_region` goes through the region rules, so it is
+    // refused once the workspace has a session or Files (409
+    // workspace_region_locked) and under the EU data boundary (403), and it
+    // writes `metadata.region` and this override together. Placement reads it
+    // at drive creation and at provisioning (platform/services/sandbox-region.ts).
     enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: new Files and new sandboxes of the workspace are created in KORTIX_PLATINUM_US_REGION while on. ' +
+      'Once Files exist, every new box runs where they live, whatever the flag says (resolveSessionPlacement). ' +
+      'WRITE: the toggle is refused with 409 workspace_region_locked after the first session or Files write, ' +
+      'and with 403 data_boundary (feature sandbox_region) while the account keeps its data in the EU.',
   },
   {
     key: 'event_triggers',
@@ -273,6 +288,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'Start an agent when something happens in a connected app: a new email, a pull request, a calendar event. ' +
       'Events come from Composio, and Kortix also checks your connected apps itself.',
     stability: 'beta',
+    wip: true,
     // Always offered: on a deployment with no event source configured, the
     // triggers themselves say so (status `error` naming COMPOSIO_API_KEY).
     available: () => true,
@@ -340,6 +356,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. Bring your own Resend API key and domain.',
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',
@@ -436,7 +453,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'Drives the whole team can use: an admin makes a Drive and adds agents to it. Every session of those agents mounts it, and everyone who may use one of them can open it. Off, every person has only My files.',
     stability: 'experimental',
-    wip: true,
     available: () => true,
     // On by default (Marko, 2026-11-05): teams share Drives out of the box; a project can still turn it off.
     platformDefault: () => true,
@@ -589,6 +605,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'An agent that runs your code instead of a model. Give an agent `run: <command>` in kortix.yaml: each turn runs that command in the session\'s sandbox, with the agent\'s workspace, secrets and access. The message or trigger payload is the input, and what the command prints is the reply. Triggers, chat and Spaces start it like any other agent.',
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'behavioral',
@@ -603,6 +620,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse.',
     stability: 'experimental',
+    wip: true,
     // A job keeps its results in Files, and every drive is a Platinum volume.
     available: () => Boolean(config.PLATINUM_API_KEY),
     platformDefault: () => false,
@@ -620,6 +638,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'The desktop app shows browser-style tabs in the title bar: each session, artifact and page opens in its own tab, and ⌘T, ⌘W and ⌘1–9 work like a browser. The web app is unchanged.',
     stability: 'beta',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'ui-only',
@@ -633,6 +652,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       "The Review page's Needs you opens as a swipe deck: one item per card. Swipe right to approve or merge, left to send it back to the agent with what should change.",
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'ui-only',
@@ -654,6 +674,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'New sessions start with /workspace restored from this project\'s saved workspace cache on Platinum: a prepared checkout with its node_modules and pnpm store, in about a second instead of minutes of setup. A project admin saves a prepared session as the cache. Off, every session starts with an empty /workspace.',
     stability: 'experimental',
+    wip: true,
     // The cache is a Platinum volume feature: no Platinum, no cache.
     available: () => Boolean(config.PLATINUM_API_KEY),
     platformDefault: () => false,
@@ -812,6 +833,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'A password manager for agents, like 1Password: each agent keeps its own vault of logins, passwords, two-factor keys, recovery codes and secure notes, encrypted in Kortix, and signs in to sites with them.',
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',

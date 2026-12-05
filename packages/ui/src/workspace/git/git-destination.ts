@@ -2,7 +2,7 @@
  * Where a workspace's repository goes when it leaves Kortix-managed Git: one
  * provider, one connection, and either an existing repository or a new one.
  *
- * Shared by the migrate dialog (Workspace settings › Git, Security › Data
+ * Shared by the migrate dialog (Workspace settings › Git, General › Compliance › Data
  * boundary) and Advanced on `/workspaces/new`. Pure, so the rules that gate
  * the one action are tested without a DOM.
  */

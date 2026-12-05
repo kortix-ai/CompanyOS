@@ -976,6 +976,39 @@ describe('the pack buffer of a checked push', () => {
     }
   }, 15_000);
 
+  test('an upstream that answers at once, then neither takes the held bytes nor ends its answer: 502 at the upload deadline, the budget back to 0', async () => {
+    deadlines?.setPushBodyDeadlinesForTests({ uploadMs: 200 });
+    const sockets: Socket[] = [];
+    const early = createServer((s) => {
+      sockets.push(s);
+      s.once('data', () => {
+        s.pause();
+        s.write('HTTP/1.1 200 OK\r\nContent-Type: application/x-git-receive-pack-result\r\nTransfer-Encoding: chunked\r\n\r\n');
+      });
+    });
+    await new Promise<void>((resolve) => early.listen(0, '127.0.0.1', () => resolve()));
+    upstreamUrl = `http://127.0.0.1:${(early.address() as AddressInfo).port}/upstream.git`;
+    try {
+      const answer = await within(8_000, post(body('refs/heads/early-upstream', 24 * MiB)));
+      expect(answer).toMatchObject({ status: 502 });
+      expect(held()).toEqual(NONE_HELD);
+    } finally {
+      for (const s of sockets) s.destroy();
+      early.close();
+    }
+  }, 15_000);
+
+  test('a command section past 1 MiB is refused: 400, nothing forwarded, nothing held', async () => {
+    // Commands and no flush: the section never ends.
+    const line = pkt(`${ZERO_SHA} ${NEW_SHA} refs/heads/${'x'.repeat(60)}\n`);
+    const bytes = Buffer.from(line.repeat(Math.ceil((1.5 * MiB) / line.length)), 'latin1');
+    const answer = await post(new Uint8Array(bytes));
+    expect(answer).toMatchObject({ status: 400, text: 'receive-pack command section is implausibly large' });
+    expect(pathReads).toEqual([]);
+    expect(upstreamReceived).toEqual([]);
+    expect(held()).toEqual(NONE_HELD);
+  });
+
   test('a checked push holds its pack once: the check gets the blocks it was read into (64 KiB, then as large as all before, up to 1 MiB), the upstream gets the same blocks, nothing joined, every byte once and in order', async () => {
     let seen: { sizes: number[]; length: number; held: number } | null = null;
     let checked: { chunks?: Uint8Array[] } | null = null;

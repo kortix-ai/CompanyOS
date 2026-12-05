@@ -17,7 +17,13 @@ import {
 } from '../resend-email-api';
 import { chargeManagedInboxEmail } from './billing';
 import { emailWebhookApp } from './app';
-import { emailChannelOnForProject, emailMessageEvent, isEmailSenderAllowed, resolveProjectForEmailInbox } from './session';
+import {
+  canonicalMailbox,
+  emailChannelOnForProject,
+  emailMessageEvent,
+  isEmailSenderAllowed,
+  resolveProjectForEmailInbox,
+} from './session';
 import { verifyEmailWebhookSignature } from './verify';
 import type { ResendInboxEmailReceivedEvent } from './types';
 import { bindIntegrationPrincipal } from '../../shared/audit-scope';
@@ -99,8 +105,12 @@ export function registerEmailWebhookRoutes(): void {
 
       // Resend bills Kortix for every email a managed inbox receives or sends:
       // the workspace pays the same, once per email (channels/email/billing.ts).
-      const direction =
-        event.type === RESEND_INBOX_EMAIL_RECEIVED ? 'received' : event.type === RESEND_INBOX_EMAIL_SENT ? 'sent' : null;
+      // Resend also reports another sender of the team writing to the inbox
+      // (Kortix's own transactional mail) as `inbox.email.sent`; only mail
+      // from the inbox's own address is the inbox's.
+      const sentByInbox =
+        event.type === RESEND_INBOX_EMAIL_SENT && canonicalMailbox(event.data.email?.from ?? '') === account.email.toLowerCase();
+      const direction = event.type === RESEND_INBOX_EMAIL_RECEIVED ? 'received' : sentByInbox ? 'sent' : null;
       if (account.managed && direction && typeof event.data.email_id === 'string' && event.data.email_id) {
         await chargeManagedInboxEmail({ projectId, inboxId: event.data.inbox_id, emailId: event.data.email_id, direction });
       }

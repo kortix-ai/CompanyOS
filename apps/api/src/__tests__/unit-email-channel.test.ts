@@ -442,8 +442,16 @@ describe("Resend webhook: store, then ack", () => {
     dbResults = [[{ projectId: "proj-1" }], [CHANNEL_ON], [{ jobId: "job-1" }]];
     expect(await (await post(event, "msg_in")).json()).toEqual({ ok: true });
     dbResults = [[{ projectId: "proj-1" }], [CHANNEL_ON]];
-    const sent = { ...event, type: "inbox.email.sent", data: { ...event.data, email_id: "eml-2" } };
+    const sent = {
+      ...event,
+      type: "inbox.email.sent",
+      data: { ...event.data, email_id: "eml-2", email: { ...event.data.email, from: "Kortix Agent <Agent@example.com>", to: ["customer@example.com"] } },
+    };
     expect(await (await post(sent, "msg_out")).json()).toEqual({ ok: true, ignored: true });
+    // Another sender of the team writing to the inbox is reported as sent too: not the inbox's mail.
+    dbResults = [[{ projectId: "proj-1" }], [CHANNEL_ON]];
+    const teamMail = { ...event, type: "inbox.email.sent", data: { ...event.data, email_id: "eml-team", email: { ...event.data.email, from: "Kortix <noreply@kortix.com>" } } };
+    await post(teamMail, "msg_team");
     expect(emailCharges).toEqual([
       { projectId: "proj-1", inboxId: "inb-1", emailId: "eml-1", direction: "received" },
       { projectId: "proj-1", inboxId: "inb-1", emailId: "eml-2", direction: "sent" },

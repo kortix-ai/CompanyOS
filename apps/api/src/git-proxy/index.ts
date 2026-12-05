@@ -819,8 +819,9 @@ const MAX_CHECKED_SERVED_REFS = 16;
  * head) and for a push that only deletes refs: then the flag decision is the
  * only cost, with no pack read and no git call. Moved refs are deduplicated
  * by (moves the default branch?, old commit, new commit). Over the ref cap
- * no pack is read and no git runs. Under it the pack is read once and the
- * paths of every distinct ref are listed from it.
+ * no pack is read and no git runs. Under it the pack is read once, and the
+ * paths of every distinct ref are listed from it (at most
+ * `MAX_CHANGED_PATHS_PER_REF` each) and classified once.
  */
 async function servedConfigPushRefusals(
   auth: Extract<GitProxyAuth, { ok: true }>,
@@ -848,8 +849,12 @@ async function servedConfigPushRefusals(
   const project = await loadGitProject({ row: auth.project }).catch(() => null);
   const byRef = project ? await pushedChangedPathsByRef(project, [...distinct.values()], read.pack) : null;
   if (!byRef) return servedConfigPushDenials(updates, { kind: 'unreadable' }, ctx);
-  // An undecided ref (null) refuses nothing: it is forwarded unchecked.
-  const refused = new Map(moved.map((u) => [u.ref, refusedServedConfigPaths(rule, byRef.get(distinct.get(keyOf(u))!.ref) ?? [])]));
+  // The paths of each distinct ref are classified once, and every moved ref
+  // of that key shares the answer: many refs of one (old, new) cost one
+  // classification. An undecided ref (null) refuses nothing: it is forwarded
+  // unchecked.
+  const refusedByKey = new Map([...distinct].map(([key, u]) => [key, refusedServedConfigPaths(rule, byRef.get(u.ref) ?? [])]));
+  const refused = new Map(moved.map((u) => [u.ref, refusedByKey.get(keyOf(u))!]));
   return servedConfigPushDenials(updates, { kind: 'paths', refused }, ctx);
 }
 

@@ -120,7 +120,7 @@ mock.module('../projects', () => ({
 // row, the paths come from the pack in a quarantine over the mirror): proven
 // against Postgres and `git http-backend` in
 // integration-config-volume-push-refusal.test.ts. The path classification
-// (`refusedServedConfigPaths`) stays real.
+// (`refusedServedConfigPaths`) stays real; the test counts the paths it gets.
 /** The served rule the gate reads; null = git serves the workspace. */
 let servedRule: { projectId: string; rules: { manifestPath: string } | null } | null = null;
 /** The changed paths per ref the stand-in answers; null = the pack could not be read; a null ref = undecided. */
@@ -133,11 +133,19 @@ let pathReadUpdates: Array<Array<{ ref: string; oldSha: string; newSha: string }
 let onPathRead: ((pack: unknown) => void) | null = null;
 /** Awaited inside each path read: a test holds pushes in the check (with their pack read) here. */
 let pathReadHold: Promise<void> | null = null;
+/** How many paths the gate classified, summed over its calls of `refusedServedConfigPaths`. */
+let classifiedPaths = 0;
 const realSurface = await import('../projects/surface');
+// Kept before the mock: the mock replaces the export on the module itself.
+const realRefusedServedConfigPaths = realSurface.refusedServedConfigPaths;
 mock.module('../projects/surface', () => ({
   ...realSurface,
   markForeignSessionBranchPush: async () => 0,
   servedConfigWriteRule: async () => servedRule,
+  refusedServedConfigPaths: (rule: Parameters<typeof realRefusedServedConfigPaths>[0], paths: readonly string[]) => {
+    classifiedPaths += paths.length;
+    return realRefusedServedConfigPaths(rule, paths);
+  },
   pushedChangedPathsByRef: async (_project: unknown, updates: Array<{ ref: string; oldSha: string; newSha: string }>, pack: unknown) => {
     pathReads.push(updates.map((u) => u.ref));
     pathReadUpdates.push(updates.map(({ ref, oldSha, newSha }) => ({ ref, oldSha, newSha })));
@@ -579,6 +587,32 @@ describe('a workspace served from its config volume', () => {
     expect(pathReads[0]).toHaveLength(1);
     expect(upstreamReceived).toHaveLength(17);
   });
+
+  // Many refs of one (old, new) pair are read once, and their paths are
+  // classified once: each changed path at most once, however many refs share it.
+  test('1,000 new refs pushed from one commit classify each changed path once: forwarded for content, every ref refused for a config path', async () => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    const refs = Array.from({ length: 1_000 }, (_, i) => `refs/heads/one-commit-${i}`);
+    const content = Array.from({ length: 1_000 }, (_, i) => `notes/${i}.md`);
+    const refspecs = refs.map((ref) => `HEAD:${ref}`);
+
+    serve(Object.fromEntries(refs.map((ref) => [ref, content])));
+    classifiedPaths = 0;
+    const forwarded = await push('origin', ...refspecs);
+    expect(forwarded.code).toBe(0);
+    expect(upstreamReceived).toHaveLength(1_000);
+    expect(pathReads.map((read) => read.length)).toEqual([1]);
+    expect(classifiedPaths).toBeLessThanOrEqual(content.length);
+
+    // 200 refs here: the refusal report goes back in one sideband packet (`encodeReportStatus`), at most 64 KiB.
+    serve(Object.fromEntries(refs.map((ref) => [ref, [...content, 'kortix.yaml']])));
+    classifiedPaths = 0;
+    const refused = await push('origin', ...refspecs.slice(0, 200));
+    expect(refused.code).not.toBe(0);
+    expect(refused.output.split('(refused: kortix.yaml)')).toHaveLength(201);
+    expect(upstreamReceived).toEqual([]);
+    expect(classifiedPaths).toBeLessThanOrEqual(content.length + 1);
+  }, 30_000);
 
   test('over 16 distinct moved refs and the default branch unmoved: forwarded with no pack read and no path read', async () => {
     principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };

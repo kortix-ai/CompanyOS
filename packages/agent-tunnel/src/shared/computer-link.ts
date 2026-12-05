@@ -397,6 +397,34 @@ export type ComputerLinkAnswer =
   | { status: 'linking'; computer: { name: string; os: string } }
   | { status: 'unavailable'; reason: ComputerLinkUnavailable; message: string };
 
+// ── Status ──────────────────────────────────────────────────────────────────
+
+/** The daemon's read path for the person: `GET /kortix/computer`. */
+export const COMPUTER_STATUS_PATH = '/kortix/computer';
+
+/**
+ * Whether this session has the person's computer, served by the daemon at
+ * `GET /kortix/computer` (behind the signed user context) and printed by
+ * `kortixd local status --json`. The web session header, the TUI and the CLI
+ * show it.
+ */
+export interface ComputerLinkStatus {
+  /** A computer is linked now. */
+  linked: boolean;
+  /** The linked computer, or the last one linked to this session. */
+  computer: { name: string; os: ComputerOs; user: string; home: string } | null;
+  /** What the computer allows this session. All false while unlinked. */
+  allows: { files: boolean; write: boolean; clipboard: boolean; open: boolean; notify: boolean };
+  /** `/computer` in the sandbox: mounted, failed (with why), or not tried. */
+  mount: { state: 'mounted' | 'failed' | 'none'; detail?: string };
+  /** The computer's paths mapped at their own place in this sandbox. */
+  mapped: string[];
+  /** Why there is no computer, from the API's last answer. Null while linked or before any request. */
+  unavailable: { reason: ComputerLinkUnavailable; message: string } | null;
+  /** ISO time the current link opened. */
+  since: string | null;
+}
+
 /** A link with no request for this long is closed by the computer. The next need opens it again. */
 export const COMPUTER_LINK_IDLE_MS = 30 * 60 * 1000;
 

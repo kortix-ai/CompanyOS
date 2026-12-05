@@ -2073,6 +2073,13 @@
       "when": 1796472936430,
       "tag": "20261205121536_browser_account_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 296,
+      "version": "7",
+      "when": 1796480275059,
+      "tag": "20261205141755_browser_account_proxy_credentials",
+      "breakpoints": true
     }
   ]
 }

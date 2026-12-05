@@ -185,6 +185,10 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // needs. Live invocation (`/call`) stays open too: it acts now, inside the
   // audited hour, and creates nothing durable.
   { re: /^\/v1\/projects\/[^/]+\/connections(\/|$)/ },
+  // Browser accounts: add, change, reconnect, complete, cancel and delete each
+  // write a durable signed-in profile, an operator-chosen network exit or a
+  // live link that drives it. Reads (the account list and one account) stay open.
+  { re: /^\/v1\/projects\/[^/]+\/browser-accounts(\/|$)/ },
   // A paired computer added to a project is a computer ACCOUNT: the same
   // durable access to a real machine as a connection.
   { re: /^\/v1\/projects\/[^/]+\/computers(\/|$)/ },

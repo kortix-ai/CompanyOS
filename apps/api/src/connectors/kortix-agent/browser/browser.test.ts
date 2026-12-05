@@ -161,8 +161,8 @@ describe('browser settings', () => {
 
   test('custom: the first time needs the server; later updates keep the stored proxy; leaving custom drops it', () => {
     const set = parseBrowserSettings({ proxy: 'custom', custom_proxy: { server: 'socks5://proxy.example.com:1080', password: 'pw' } }, ctx);
-    expect(set).toMatchObject({ ok: true, settings: { proxy: 'custom', custom_proxy: { secret: '', server: 'socks5://proxy.example.com:1080' } }, customProxy: { password: 'pw' } });
-    const stored = { ...DEFAULT_BROWSER_SETTINGS, proxy: 'custom' as const, custom_proxy: { secret: 'BROWSER_PROXY_ABC', server: 'socks5://proxy.example.com:1080' } };
+    expect(set).toMatchObject({ ok: true, settings: { proxy: 'custom', custom_proxy: { server: 'socks5://proxy.example.com:1080' } }, customProxy: { password: 'pw' } });
+    const stored = { ...DEFAULT_BROWSER_SETTINGS, proxy: 'custom' as const, custom_proxy: { server: 'socks5://proxy.example.com:1080' } };
     expect(parseBrowserSettings({ os: 'mac' }, { ...ctx, current: stored })).toMatchObject({ ok: true, customProxy: null, settings: { custom_proxy: stored.custom_proxy } });
     expect(parseBrowserSettings({ proxy: 'none' }, { ...ctx, current: stored })).toMatchObject({ ok: true, settings: { proxy: 'none', custom_proxy: null } });
   });
@@ -205,7 +205,7 @@ describe('browser settings', () => {
       region: 'eu-west',
     });
     expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'none', idle_minutes: 0 }, { purpose: 'agent', customProxy: null })).toEqual({ headful: true, fingerprint: { country: 'US' } });
-    const custom = { ...DEFAULT_BROWSER_SETTINGS, country: 'GB' as const, proxy: 'custom' as const, custom_proxy: { secret: 'S', server: 'socks5://proxy.example.com:1080' } };
+    const custom = { ...DEFAULT_BROWSER_SETTINGS, country: 'GB' as const, proxy: 'custom' as const, custom_proxy: { server: 'socks5://proxy.example.com:1080' } };
     expect(browserCreateFields(custom, { purpose: 'agent', customProxy: { server: 'socks5://proxy.example.com:1080', username: 'u', password: 'p' } })).toMatchObject({
       proxy: { type: 'custom', server: 'socks5://proxy.example.com:1080', username: 'u', password: 'p', country: 'GB' },
     });

@@ -25,7 +25,7 @@ import { KORTIX_AGENT_SLUGS, KORTIX_AGENT_TITLES, kortixAgentMcpUrl, kortixAgent
 import { ensureKortixAgentAccount } from '../provision';
 import { CONNECT_LEASE_MINUTES, agentLeaseMinutes, decideLease, holderFor, type LeaseKind } from './lease';
 import * as platinum from './platinum';
-import { deleteProxySecret, proxySecretName, readProxySecret, storeProxySecret } from './proxy-secret';
+import { migrateLegacyProxyRow, openProxyCredentials, sealProxyCredentials } from './proxy-credentials';
 import {
   type BrowserSettings,
   browserCreateFields,
@@ -68,7 +68,7 @@ export interface BrowserAccountView {
   owner_id: string | null;
   site: { origin: string; host: string; start_url: string };
   country: string;
-  /** The browser settings every open applies (./settings.ts). A custom proxy shows its server and secret name only. */
+  /** The browser settings every open applies (./settings.ts). A custom proxy shows its server only. */
   settings: BrowserSettings;
   state: 'connecting' | 'connected' | 'signed_out';
   state_reason: string | null;
@@ -254,7 +254,7 @@ async function ensureBrowser(
   let current = row;
   // The settings as they are now: a change since the last open applies here.
   const settings = accountSettings(current);
-  const fields = browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings, caller) });
+  const fields = browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings) });
   if (!current.pendingBrowserKey) {
     const claimed = await claimCreate(current, purpose);
     if (!claimed.pendingBrowserKey) {
@@ -284,12 +284,8 @@ async function ensureBrowser(
   // Platinum's start time is one round trip; it does not depend on the two writes, so all three run at once.
   const timesRequest = browser.sandbox_id ? platinum.getSandboxTimes(browser.sandbox_id) : Promise.resolve(null);
   timesRequest.catch(() => {});
-  const [updated, { run }] = await Promise.all([
-    updateAccount(current.browserAccountId, {
-      platinumBrowserId: browser.id,
-      pendingBrowserKey: null,
-      ...(purpose === 'agent' ? { lastUsedAt: new Date() } : {}),
-    }),
+  const [bound, { run }] = await Promise.all([
+    bindCreatedBrowser(current, browser.id, purpose),
     recordBrowserRun({
       browserAccountId: row.browserAccountId,
       accountId: row.accountId,
@@ -301,6 +297,16 @@ async function ensureBrowser(
       platinumSandboxId: browser.sandbox_id ?? null,
     }),
   ]);
+  if (!bound) {
+    // The lease that started this create ended (or changed hands) while Platinum was creating the browser:
+    // binding it would hand another holder's lease a browser it never asked for. Charge it and delete it.
+    if (!run.closedAt) await meterBrowserOpened(run, connectionId, (await timesRequest)?.startedAt ?? null);
+    const usage = await platinum.getBrowser(browser.id).then((b) => b?.usage ?? null).catch(() => null);
+    await platinum.deleteBrowser(browser.id);
+    await closeRun(browser.id, 'stray', usage);
+    throw new BrowserAccountError(409, LEASE_MOVED_ON, 'The account changed hands while its browser started. Try again.', { lease_moved_on: true });
+  }
+  const updated = bound;
   // A run already closed (a concurrent cleanup recorded this browser as a stray and deleted it) was charged there.
   if (!run.closedAt) {
     // Platinum bills from its sandbox's start, seconds (on a slow start, a minute) before the create answers.
@@ -311,6 +317,47 @@ async function ensureBrowser(
 }
 
 type RunRow = typeof browserAccountRuns.$inferSelect;
+
+/** `col = value`, or `col IS NULL` when the value is null: the compare of a compare-and-set. */
+function sameValue<T>(column: Parameters<typeof eq>[0], value: T | null) {
+  return value === null ? isNull(column) : eq(column, value as never);
+}
+
+/**
+ * Bind a created browser to the account, only while the lease and the create that
+ * started it are still the row's: compare-and-set on the create's Idempotency-Key and
+ * the lease holder and kind. Null when they changed (the lease ended or moved on).
+ */
+async function bindCreatedBrowser(started: AccountRow, browserId: string, purpose: LeaseKind): Promise<AccountRow | null> {
+  const [bound] = await db
+    .update(browserAccounts)
+    .set({
+      platinumBrowserId: browserId,
+      pendingBrowserKey: null,
+      ...(purpose === 'agent' ? { lastUsedAt: new Date() } : {}),
+      updatedAt: new Date(),
+    })
+    .where(
+      and(
+        eq(browserAccounts.browserAccountId, started.browserAccountId),
+        sameValue(browserAccounts.pendingBrowserKey, started.pendingBrowserKey),
+        sameValue(browserAccounts.leaseHolder, started.leaseHolder),
+        sameValue(browserAccounts.leaseKind, started.leaseKind),
+      ),
+    )
+    .returning();
+  if (bound) return bound;
+  // A concurrent call of the same holder asked Platinum for this same browser (the same Idempotency-Key) and bound it first.
+  const [now] = await db.select().from(browserAccounts).where(eq(browserAccounts.browserAccountId, started.browserAccountId)).limit(1);
+  return now && now.platinumBrowserId === browserId ? now : null;
+}
+
+/** The error of a create whose lease was gone when it answered: the lease is another holder's now, so this call must not close it. */
+const LEASE_MOVED_ON = 'browser_account_busy';
+function leaseMovedOn(error: unknown): boolean {
+  return error instanceof BrowserAccountError && error.code === LEASE_MOVED_ON && error.details.lease_moved_on === true;
+}
+
 
 /**
  * The create's Idempotency-Key, claimed with one conditional UPDATE: only a row
@@ -350,21 +397,20 @@ export async function recordBrowserRun(values: typeof browserAccountRuns.$inferI
   return { run: existing!, created: false };
 }
 
-/** A custom proxy's server and credentials, read from its project secret for this open. */
-async function customProxyFor(row: AccountRow, settings: BrowserSettings, caller: BrowserCaller): Promise<CustomProxyCredentials | null> {
+/**
+ * A custom proxy's server and credentials, opened from the account's own row for
+ * this open. Only this path reads them (./proxy-credentials.ts). A row that still
+ * names a legacy project secret is moved onto itself first.
+ */
+async function customProxyFor(row: AccountRow, settings: BrowserSettings): Promise<CustomProxyCredentials | null> {
   if (settings.proxy !== 'custom' || !settings.custom_proxy) return null;
-  const credentials = await readProxySecret({
-    projectId: row.projectId,
-    accountId: row.accountId,
-    name: settings.custom_proxy.secret,
-    sessionId: caller.sessionId,
-    userId: caller.userId,
-  });
+  const current = row.proxyCredentialsEnc ? row : await migrateLegacyProxyRow(row);
+  const credentials = openProxyCredentials(current);
   if (!credentials) {
     throw new BrowserAccountError(
       409,
       'browser_account_proxy_secret_missing',
-      `The account’s proxy secret ${settings.custom_proxy.secret} is missing, unreadable or not shared with you. Set the proxy again in the account’s settings.`,
+      'The account’s proxy credentials are missing or unreadable. Set the proxy again in the account’s settings.',
     );
   }
   return credentials;
@@ -426,13 +472,56 @@ async function recordStrayRun(row: AccountRow, browser: platinum.PlatinumBrowser
   }
 }
 
+/** What the sweep read of an account's browser and lease: the values a compare-and-set holds the row to. */
+function browserStateMatches(a: AccountRow, b: AccountRow): boolean {
+  return (
+    a.platinumBrowserId === b.platinumBrowserId &&
+    a.pendingBrowserKey === b.pendingBrowserKey &&
+    a.leaseHolder === b.leaseHolder &&
+    a.leaseKind === b.leaseKind &&
+    (a.leaseExpiresAt?.getTime() ?? null) === (b.leaseExpiresAt?.getTime() ?? null)
+  );
+}
+
+/**
+ * Clear the account's browser and lease columns, only while they still hold the
+ * values `row` read: a lease renewed, or a browser bound, since then is not
+ * cleared. Answers the row as it is after.
+ */
+async function clearBrowserColumns(row: AccountRow): Promise<AccountRow> {
+  const [cleared] = await db
+    .update(browserAccounts)
+    .set({ platinumBrowserId: null, pendingBrowserKey: null, leaseKind: null, leaseHolder: null, leaseExpiresAt: null, updatedAt: new Date() })
+    .where(
+      and(
+        eq(browserAccounts.browserAccountId, row.browserAccountId),
+        sameValue(browserAccounts.platinumBrowserId, row.platinumBrowserId),
+        sameValue(browserAccounts.pendingBrowserKey, row.pendingBrowserKey),
+        sameValue(browserAccounts.leaseHolder, row.leaseHolder),
+        sameValue(browserAccounts.leaseKind, row.leaseKind),
+        row.leaseExpiresAt ? eq(browserAccounts.leaseExpiresAt, row.leaseExpiresAt) : isNull(browserAccounts.leaseExpiresAt),
+      ),
+    )
+    .returning();
+  if (cleared) return cleared;
+  const [now] = await db.select().from(browserAccounts).where(eq(browserAccounts.browserAccountId, row.browserAccountId)).limit(1);
+  return now ?? row;
+}
+
 /**
  * Delete the account's open browser (if any), close its run and compute
  * window, and clear the lease. Reads Platinum's usage first, for the account's
  * proxy total. Each step tolerates "already gone".
+ * `ifUnchanged` (the sweep's, which acts on rows it read a moment ago): do
+ * nothing when the account's browser or lease changed since `row` was read, and
+ * clear the columns only while they still hold what `row` read.
  * TODO(platinum ask: final usage at delete): the read before delete misses the last minute.
  */
-async function closeBrowser(row: AccountRow, reason: string): Promise<AccountRow> {
+async function closeBrowser(row: AccountRow, reason: string, ifUnchanged = false): Promise<AccountRow> {
+  if (ifUnchanged) {
+    const [now] = await db.select().from(browserAccounts).where(eq(browserAccounts.browserAccountId, row.browserAccountId)).limit(1);
+    if (now && !browserStateMatches(row, now)) return now;
+  }
   if (row.platinumBrowserId) {
     const browserId = row.platinumBrowserId;
     const usage = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
@@ -441,7 +530,9 @@ async function closeBrowser(row: AccountRow, reason: string): Promise<AccountRow
   }
   // A create Platinum was still starting: find it by its tags and delete it too.
   if (row.pendingBrowserKey) await deleteStrayBrowsers(row, null);
-  return updateAccount(row.browserAccountId, { platinumBrowserId: null, pendingBrowserKey: null, leaseKind: null, leaseHolder: null, leaseExpiresAt: null });
+  return ifUnchanged
+    ? clearBrowserColumns(row)
+    : updateAccount(row.browserAccountId, { platinumBrowserId: null, pendingBrowserKey: null, leaseKind: null, leaseHolder: null, leaseExpiresAt: null });
 }
 
 /** Close the open run of `browserId` and its compute window. */
@@ -529,6 +620,17 @@ export async function createBrowserAccount(input: CreateBrowserAccountInput): Pr
     label,
     createdBy: input.userId,
   });
+  // An account brought back under its old name starts a new identity: whatever the removed one still holds
+  // in Platinum (its browser, strays and sealed profile) goes the way the sweep deletes a removed account's.
+  const [previous] = await db.select().from(browserAccounts).where(eq(browserAccounts.connectionId, connection.connectionId)).limit(1);
+  if (previous) {
+    try {
+      await destroyPlatinumSide(previous, 'account_replaced');
+    } catch (error) {
+      logPlatformFailure('removing the previous account’s profile failed', error);
+      throw asAccountError(error);
+    }
+  }
   const [row] = await db
     .insert(browserAccounts)
     .values({
@@ -539,21 +641,32 @@ export async function createBrowserAccount(input: CreateBrowserAccountInput): Pr
       siteOrigin: site.origin,
       startUrl: site.startUrl,
       ...settingsToStored(parsed.settings),
+      proxyCredentialsEnc: parsed.customProxy ? sealProxyCredentials(input.projectId, parsed.customProxy) : null,
       createdBy: input.userId,
     })
     .onConflictDoUpdate({
       // A removed account brought back under its old name starts a new identity.
       target: browserAccounts.connectionId,
-      set: { siteOrigin: site.origin, startUrl: site.startUrl, ...settingsToStored(parsed.settings), state: 'connecting', stateReason: null, updatedAt: new Date() },
+      set: {
+        siteOrigin: site.origin,
+        startUrl: site.startUrl,
+        ...settingsToStored(parsed.settings),
+        proxyCredentialsEnc: parsed.customProxy ? sealProxyCredentials(input.projectId, parsed.customProxy) : null,
+        state: 'connecting',
+        stateReason: null,
+        // Nothing of the removed identity survives: its profile was deleted above, so the next sign-in seals a new one.
+        platinumProfileId: null,
+        platinumBrowserId: null,
+        pendingBrowserKey: null,
+        leaseKind: null,
+        leaseHolder: null,
+        leaseExpiresAt: null,
+        lastSavedAt: null,
+        lastUsedAt: null,
+        updatedAt: new Date(),
+      },
     })
     .returning();
-  if (parsed.customProxy) {
-    // The proxy's credentials go to a project secret named on the row; the row never holds them.
-    const secret = proxySecretName(row!.browserAccountId);
-    await storeProxySecret({ projectId: input.projectId, name: secret, credentials: parsed.customProxy, userId: input.userId });
-    const withSecret = { ...parsed.settings, custom_proxy: { secret, server: parsed.settings.custom_proxy!.server } };
-    await updateAccount(row!.browserAccountId, settingsToStored(withSecret));
-  }
   let connect: ConnectLink;
   try {
     connect = await startConnect({ projectId: input.projectId, connectionId: connection.connectionId, userId: input.userId });
@@ -755,7 +868,7 @@ export async function startConnect(input: { projectId: string; connectionId: str
     return { status: 'ready', live_url: link.url, expires_at: link.expires_at };
   } catch (error) {
     logPlatformFailure('sign-in browser failed', error);
-    await closeBrowser(row, 'connect_failed').catch(() => {});
+    if (!leaseMovedOn(error)) await closeBrowser((await loadAccount(input.projectId, input.connectionId)).row, 'connect_failed').catch(() => {});
     throw asAccountError(error);
   }
 }
@@ -838,19 +951,21 @@ export async function updateBrowserAccountSettings(input: {
   settings: unknown;
   euBoundary: boolean;
 }): Promise<UpdateSettingsResult> {
-  const { row, connection } = await loadAccount(input.projectId, input.connectionId);
+  const loaded = await loadAccount(input.projectId, input.connectionId);
+  // A row that still names its old project secret is moved first, so that secret is never orphaned by this write.
+  const row = await migrateLegacyProxyRow(loaded.row);
+  const connection = loaded.connection;
   const before = accountSettings(row);
   const parsed = parseBrowserSettings(input.settings, { current: before, regions: await regionKeysFor(input.settings), euBoundary: input.euBoundary });
   if (!parsed.ok) throw settingsError(parsed);
-  let next = parsed.settings;
-  if (parsed.customProxy) {
-    const secret = before.custom_proxy?.secret || proxySecretName(row.browserAccountId);
-    await storeProxySecret({ projectId: row.projectId, name: secret, credentials: parsed.customProxy, userId: input.userId });
-    next = { ...next, custom_proxy: { secret, server: next.custom_proxy!.server } };
-  }
-  const updated = await updateAccount(row.browserAccountId, settingsToStored(next));
-  // Leaving the custom proxy removes its credentials.
-  if (before.custom_proxy && next.proxy !== 'custom') await deleteProxySecret(row.projectId, before.custom_proxy.secret);
+  const next = parsed.settings;
+  // The route that calls this checks the manage gate; the credentials are sealed onto this row and nowhere else.
+  const updated = await updateAccount(row.browserAccountId, {
+    ...settingsToStored(next),
+    ...(parsed.customProxy ? { proxyCredentialsEnc: sealProxyCredentials(row.projectId, parsed.customProxy) } : {}),
+    // Leaving the custom proxy removes its credentials.
+    ...(next.proxy !== 'custom' ? { proxyCredentialsEnc: null } : {}),
+  });
   const changed = identityChanges(before, next);
   return {
     account: await viewOne(updated, connection, `user:${input.userId}`),
@@ -863,8 +978,6 @@ export async function updateBrowserAccountSettings(input: {
 export async function deleteBrowserAccount(input: { projectId: string; connectionId: string }): Promise<void> {
   const { row } = await loadAccount(input.projectId, input.connectionId);
   await destroyPlatinumSide(row, 'deleted');
-  const custom = accountSettings(row).custom_proxy;
-  if (custom) await deleteProxySecret(row.projectId, custom.secret);
   await db.delete(browserAccounts).where(eq(browserAccounts.browserAccountId, row.browserAccountId));
   await revokeConnections(eq(connectorConnections.connectionId, input.connectionId), {
     set: { isDefault: false },
@@ -882,6 +995,8 @@ export async function destroyPlatinumSide(row: AccountRow, reason: string): Prom
   }
   await deleteStrayBrowsers(row, null);
   if (row.platinumProfileId) await platinum.deleteProfile(row.platinumProfileId);
+  // The account's old project secret, if its credentials were never moved onto the row.
+  await migrateLegacyProxyRow(row);
 }
 
 export interface BrowserAccountOwner {
@@ -1011,7 +1126,7 @@ export async function openForCaller(input: { projectId: string; connectionId: st
   } catch (error) {
     // A browser still starting keeps its lease and key; any other failure hands the lease back.
     if (!(error instanceof BrowserAccountError)) logPlatformFailure('agent browser failed', error);
-    if (!reuse && !(error instanceof BrowserAccountError && error.code === 'browser_account_starting')) {
+    if (!reuse && !leaseMovedOn(error) && !(error instanceof BrowserAccountError && error.code === 'browser_account_starting')) {
       const current = (await loadAccount(input.projectId, input.connectionId)).row;
       await closeBrowser(current, 'open_failed').catch(() => {});
     }
@@ -1137,4 +1252,7 @@ export async function sweepCandidates(limit = 50): Promise<{ expired: AccountRow
   return { expired, open, orphaned: orphaned.map((r) => r.row) };
 }
 
-export { closeBrowser as closeAccountBrowser, openRun as openBrowserRun, openRunId as openBrowserRunId, updateAccount as updateBrowserAccountRow };
+/** The sweep's close: only while the account still holds the browser and lease the sweep read. */
+const closeAccountBrowser = (row: AccountRow, reason: string) => closeBrowser(row, reason, true);
+
+export { closeAccountBrowser, clearBrowserColumns, openRun as openBrowserRun, openRunId as openBrowserRunId, updateAccount as updateBrowserAccountRow };

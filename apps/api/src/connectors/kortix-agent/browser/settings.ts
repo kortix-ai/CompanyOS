@@ -14,7 +14,7 @@
  *   proxy managed    proxy {type: managed, country}: one residential exit per
  *                    profile and country (sticky across opens)
  *   proxy custom     proxy {type: custom, server, username, password, country}:
- *                    the credentials live in a project secret, read at open
+ *                    the credentials are sealed on the account row (./proxy-credentials.ts), read at open
  *   proxy none       no proxy: the browser's own datacenter exit
  *   display          headful (a real window; default: a person signs in) or headless
  *   os               fingerprint.platform; `auto` leaves Platinum's default (linux)
@@ -47,8 +47,8 @@ export interface BrowserSettings {
   /** ISO 3166-1 alpha-2: the browser's place (languages, timezone) and the managed exit's country. */
   country: BrowserCountry;
   proxy: BrowserProxyMode;
-  /** With `proxy: custom`: the project secret that holds the server and credentials, and the server for display (no credentials). */
-  custom_proxy: { secret: string; server: string } | null;
+  /** With `proxy: custom`: the server, for display. The credentials are sealed on the account row, never here. */
+  custom_proxy: { server: string } | null;
   display: BrowserDisplay;
   os: BrowserOs;
   /** BCP 47, e.g. `de-DE`. Null: the country's first language. */
@@ -176,7 +176,7 @@ export function parseCustomProxy(raw: unknown): { ok: true; credentials: CustomP
   return { ok: true, display, credentials: { server: display, ...(username ? { username } : {}), ...(password ? { password } : {}) } };
 }
 
-/** The stored value of a custom proxy's project secret: JSON, or a proxy URL a person pasted into the secret. */
+/** A sealed custom proxy (JSON), or a legacy project secret's value (JSON or a pasted proxy URL). */
 export function readCustomProxySecret(value: string): CustomProxyCredentials | null {
   const text = value.trim();
   let candidate: unknown = { server: text };
@@ -200,7 +200,7 @@ function intIn(raw: unknown, min: number, max: number): number | null {
  * Settings from a person's input: a whole set when adding an account, or the
  * fields to change. Unnamed fields keep `ctx.current`. A custom proxy needs its
  * server the first time; after that a change to another field keeps the stored
- * proxy. The secret's name is the caller's to set (`custom_proxy.secret`).
+ * proxy. The caller seals `customProxy` onto the account row.
  */
 export function parseBrowserSettings(raw: unknown, ctx: SettingsContext): SettingsParse {
   if (raw !== undefined && raw !== null && (typeof raw !== 'object' || Array.isArray(raw))) return refuse('settings', 'Settings are an object');
@@ -226,7 +226,7 @@ export function parseBrowserSettings(raw: unknown, ctx: SettingsContext): Settin
       const parsed = parseCustomProxy(input.custom_proxy);
       if (!parsed.ok) return refuse('custom_proxy', parsed.error);
       customProxy = parsed.credentials;
-      next.custom_proxy = { secret: ctx.current.custom_proxy?.secret ?? '', server: parsed.display };
+      next.custom_proxy = { server: parsed.display };
     } else if (!ctx.current.custom_proxy) {
       return refuse('custom_proxy', 'Enter the proxy server, like socks5://proxy.example.com:1080');
     }
@@ -288,12 +288,12 @@ export function settingsFromStored(country: string, stored: unknown): BrowserSet
   const s = (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>;
   const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback);
   const proxy = pick(s.proxy, BROWSER_PROXY_MODES, DEFAULT_BROWSER_SETTINGS.proxy);
-  const custom = s.custom_proxy as { secret?: unknown; server?: unknown } | null | undefined;
-  const customProxy =
-    proxy === 'custom' && custom && typeof custom.secret === 'string' && typeof custom.server === 'string' ? { secret: custom.secret, server: custom.server } : null;
+  // An older row also names a `secret` (the project secret that once held the credentials): ignored here, moved by ./proxy-credentials.ts.
+  const custom = s.custom_proxy as { server?: unknown } | null | undefined;
+  const customProxy = proxy === 'custom' && custom && typeof custom.server === 'string' ? { server: custom.server } : null;
   return {
     country: parseCountry(country) ?? DEFAULT_BROWSER_SETTINGS.country,
-    // A custom proxy whose secret is gone falls back to none, never to someone else's exit.
+    // A custom proxy with no server falls back to none, never to someone else's exit.
     proxy: proxy === 'custom' && !customProxy ? 'none' : proxy,
     custom_proxy: customProxy,
     display: pick(s.display, BROWSER_DISPLAYS, DEFAULT_BROWSER_SETTINGS.display),
@@ -320,7 +320,7 @@ export function identityChanges(before: BrowserSettings, after: BrowserSettings)
   return changed;
 }
 
-/** The fields of POST /v1/browsers these settings set. `customProxy`: the secret's value, read at open. */
+/** The fields of POST /v1/browsers these settings set. `customProxy`: the account's sealed credentials, read at open. */
 export function browserCreateFields(
   settings: BrowserSettings,
   opts: { purpose: 'connect' | 'agent'; customProxy: CustomProxyCredentials | null },
@@ -340,5 +340,5 @@ export function browserCreateFields(
   return fields;
 }
 
-/** Settings as a client reads them: the custom proxy's server and secret name, never its credentials. */
+/** Settings as a client reads them: the custom proxy's server, never its credentials. */
 export type BrowserSettingsView = BrowserSettings;

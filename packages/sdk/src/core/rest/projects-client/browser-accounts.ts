@@ -3,7 +3,7 @@
 // sign-in, its machine, its network country. A person adds one and signs in
 // through a live view; agents open it with the `kortix_browser` connector's
 // tools. These calls are the person's side. Behind the workspace flag
-// `browser_accounts`.
+// `platinum_browser`.
 
 import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';

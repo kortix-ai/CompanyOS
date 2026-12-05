@@ -6,6 +6,7 @@ import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR } from '@kortix/shared';
 
 import { emitJson, fail, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { resolveLocalManifest } from '../manifest.ts';
+import { hasTerminalControl, terminalSafe } from '../token-denial.ts';
 import { loadManifestApps, type ContextOptions } from './apps-deploy.ts';
 import { projectFolderMountFor, sourceFolder, type SourceFolder } from './apps-source.ts';
 
@@ -46,7 +47,10 @@ async function locate(slug: string | undefined, options: ContextOptions, command
   return { ...source, readOnly: source.location === 'drive' && Boolean(folder?.readOnly), projectId: folder?.projectId };
 }
 
-const configNote = (path: string) => `note: ${path} is config: it stays in the checkout and on the config volume, never in the project folder\n`;
+const configNote = (path: string) => `note: ${terminalSafe(path)} is config: it stays in the checkout and on the config volume, never in the project folder\n`;
+
+/** A refusal that names folders and files other members name: printed without control characters. */
+const refuse = (message: string) => fail(terminalSafe(message));
 
 /**
  * `kortix apps source [<slug>] [--json]`: print the folder that holds an App's
@@ -83,8 +87,10 @@ function readStageMarker(dir: string): StageMarker | null {
   } catch {
     return null;
   }
-  const valid = typeof value?.project_id === 'string' && typeof value.slug === 'string' && typeof value.drive_path === 'string' && value.drive_path.startsWith(`${PROJECT_FOLDER_DIR}/`);
-  return valid ? (value as StageMarker) : null;
+  if (typeof value?.project_id !== 'string' || typeof value.slug !== 'string' || typeof value.drive_path !== 'string') return null;
+  // A deploy records drive_path as its source, and refusals print the fields.
+  const plain = ![value.project_id, value.slug, value.drive_path].some(hasTerminalControl);
+  return plain && value.drive_path.startsWith(`${PROJECT_FOLDER_DIR}/`) ? (value as StageMarker) : null;
 }
 
 /** The marker of the stage folder that holds `path` (the folder itself, or the nearest parent with a marker), or null. */
@@ -204,18 +210,18 @@ export async function stageCommand(rest: string[], options: ContextOptions, json
   if (typeof source === 'number') return source;
   let path = source.path;
   if (source.location === 'drive') {
-    if (!existsSync(source.path) || !statSync(source.path).isDirectory()) return fail(`The source folder ${source.path} does not exist.`);
+    if (!existsSync(source.path) || !statSync(source.path).isDirectory()) return refuse(`The source folder ${source.path} does not exist.`);
     const root = to === undefined ? stageRoot() : null;
     if (to === undefined && !root) return fail('The default stage folders (~/.cache/kortix/build, the temp directory) are inside a git work tree that does not ignore them. Pass --to a folder outside every git work tree.');
     path = realTarget(to ?? join(root!, slug));
     const from = realpathSync(source.path);
-    if (inside(from, path) || inside(path, from)) return fail(`The stage folder ${path} and the source folder ${from} overlap. Pass another --to.`);
+    if (inside(from, path) || inside(path, from)) return refuse(`The stage folder ${path} and the source folder ${from} overlap. Pass another --to.`);
     const tree = trackedWorkTree(path);
-    if (tree) return fail(`The stage folder ${path} is inside the git work tree ${tree}, and git does not ignore it: a commit there would take the copy. Pass --to a folder outside every git work tree, or one git ignores.`);
+    if (tree) return refuse(`The stage folder ${path} is inside the git work tree ${tree}, and git does not ignore it: a commit there would take the copy. Pass --to a folder outside every git work tree, or one git ignores.`);
     const refused = claimStageFolder(path, { project_id: source.projectId!, slug, drive_path: source.drivePath! });
-    if (refused) return fail(refused);
+    if (refused) return refuse(refused);
     const links = copySource(from, path);
-    if (links.length) process.stderr.write(`note: ${links.length} symlink(s) point out of the App's folder and were not copied: ${links.join(', ')}\n`);
+    if (links.length) process.stderr.write(`note: ${links.length} symlink(s) point out of the App's folder and were not copied: ${terminalSafe(links.join(', '))}\n`);
   } else if (source.location === 'config') {
     process.stderr.write(configNote(source.path));
   }

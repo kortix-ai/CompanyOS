@@ -705,7 +705,8 @@ async function deployOne(
   const fromCheckout = Boolean(checkoutCopy && sourcePath && (sourcePath === checkoutCopy || sourcePath.startsWith(`${checkoutCopy}${sep}`)));
   if (fromCheckout && !flags.force) {
     const name = manifestDefaults!.name;
-    throw new Error(`${sourcePath} is the checkout copy of ${name}. Its source is in the project folder: ${onDrive!.path}, and the checkout copy can be older. Build the Drive source (\`kortix apps stage ${name}\` prints the folder to build in) and deploy that with --manifest-app ${name}, or pass --force`);
+    // `name` is a key of kortix.yaml, which any member who commits may write.
+    throw new Error(terminalSafe(`${sourcePath} is the checkout copy of ${name}. Its source is in the project folder: ${onDrive!.path}, and the checkout copy can be older. Build the Drive source (\`kortix apps stage ${name}\` prints the folder to build in) and deploy that with --manifest-app ${name}, or pass --force`));
   }
   // Where the bytes came from when that is the project folder: the marker of a
   // folder `stage` made for this workspace, else the block's Drive folder.

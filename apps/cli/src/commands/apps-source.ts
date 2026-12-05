@@ -5,6 +5,7 @@ import { getSessionDrives, type KortixProject, type SessionDrives } from '@korti
 import { kortixFromAuth, withKortixScope } from '../api/sdk.ts';
 import { sandboxEnvValue } from '../api/sandbox-env.ts';
 import { resolveProjectContext } from '../command-helpers.ts';
+import { hasTerminalControl, terminalSafe } from '../token-denial.ts';
 import type { ContextOptions } from './apps-deploy.ts';
 
 // Where an App's source lives (Config Volume Plan P6.3).
@@ -90,6 +91,11 @@ export interface SourceFolder {
 
 /** Where the files at `repoRelative` are, with the project folder `folder` mounted (null: the checkout at `repoRoot` holds them). */
 export function sourceFolder(repoRoot: string, repoRelative: string, folder: ProjectFolderMount | null): SourceFolder {
+  // The path comes from kortix.yaml, which any member who commits may write. The commands print the folder for `$(…)`.
+  if (hasTerminalControl(repoRelative)) {
+    // JSON shows a C0 character as `\u001b`; terminalSafe replaces what JSON leaves (C1, text direction).
+    throw new Error(`The App path ${terminalSafe(JSON.stringify(repoRelative))} in kortix.yaml holds a control character. Name a folder without one.`);
+  }
   if (!folder) return { path: resolve(repoRoot, repoRelative), location: 'checkout' };
   const drivePath = projectFolderPath(repoRelative);
   if (drivePath === null) return { path: resolve(repoRoot, repoRelative), location: 'config' };

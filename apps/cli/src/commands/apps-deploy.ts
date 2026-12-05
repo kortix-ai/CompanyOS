@@ -21,6 +21,7 @@ import { resolveProjectContext, takeFlagBool, takeFlagValue } from '../command-h
 import { loadLocalManifest } from '../manifest.ts';
 import { C, status } from '../style.ts';
 import { fromWorkspaceAlias } from '../command-argv.ts';
+import { terminalSafe } from '../token-denial.ts';
 
 // The `kortix apps` shared plumbing — context resolution and small parse
 // helpers every apps subcommand uses — plus the `deploy` pipeline. The
@@ -602,9 +603,10 @@ function checkImportContains(live: AppDeployment, drive: DeployDrive): void {
     answer = ancestry();
   }
   if (answer === 1) {
-    throw new Error(`Live v${live.version} was deployed from git commit ${live.source_commit}, which the project folder's import commit ${drive.importSha} does not contain: the Drive source can lack its changes. Bring them into ${drive.ref!.slice('drive:'.length)}, or pass --force`);
+    // A live deployment's source is what its deployer sent: printed without control characters.
+    throw new Error(terminalSafe(`Live v${live.version} was deployed from git commit ${live.source_commit}, which the project folder's import commit ${drive.importSha} does not contain: the Drive source can lack its changes. Bring them into ${drive.ref!.slice('drive:'.length)}, or pass --force`));
   }
-  if (answer !== 0) process.stderr.write(`Warning: could not check that live commit ${live.source_commit} is in the project folder's import commit (${drive.importSha ?? 'unknown'}); deploying the Drive source.\n`);
+  if (answer !== 0) process.stderr.write(`${terminalSafe(`Warning: could not check that live commit ${live.source_commit} is in the project folder's import commit (${drive.importSha ?? 'unknown'}); deploying the Drive source.`)}\n`);
 }
 
 /** Git ancestry is checked before staging: a refusal must upload nothing. */
@@ -633,9 +635,9 @@ export async function deployProvenance(apps: AppsHandle, app: App, path: string 
     const live = await liveDeployment(apps, app);
     // A deploy of a checkout copy would replace the newer Drive source that is live.
     if (live?.source_ref?.startsWith('drive:')) {
-      throw new Error(drive.live
+      throw new Error(terminalSafe(drive.live
         ? `Live v${live.version} was deployed from the project folder (${live.source_ref}); a git checkout copy can be older. Deploy the Drive source from a session of this workspace (\`kortix apps stage ${app.slug}\` prints the folder to build in), or pass --force`
-        : `Live v${live.version} was deployed from the project folder (${live.source_ref}), and the project folder is off in this workspace now (its flag config_volume is off). To deploy this git checkout over it, pass --force`);
+        : `Live v${live.version} was deployed from the project folder (${live.source_ref}), and the project folder is off in this workspace now (its flag config_volume is off). To deploy this git checkout over it, pass --force`));
     }
     if (live?.source_commit) {
       const known = () => git('cat-file', '-e', `${live.source_commit}^{commit}`).status === 0;

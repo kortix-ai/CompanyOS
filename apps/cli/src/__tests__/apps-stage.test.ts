@@ -21,7 +21,7 @@ describe('kortix apps stage', () => {
   test('the default stage folder is outside every git work tree: after a stage, git status of the checkout is empty', async () => {
     writeFile(join(source(), 'index.html'), '<!doctype html>');
     commitCheckout();
-    // TMPDIR inside the checkout, as /workspace is in a box: a stage folder there would show in git status.
+    // TMPDIR inside the checkout: a stage folder under it would show in git status.
     const r = await runCli(['apps', 'stage', 'storefront'], { env: { TMPDIR: join(box.repo, 'tmp') } });
     expect(r.code).toBe(0);
     expect(r.stdout).toBe(`${join(box.home, '.cache', 'kortix', 'build', 'storefront')}\n`);

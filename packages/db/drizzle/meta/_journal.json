@@ -2063,8 +2063,22 @@
     {
       "idx": 294,
       "version": "7",
-      "when": 1796478886339,
-      "tag": "20261205135446_app_icons",
+      "when": 1796469933758,
+      "tag": "20261205112533_browser_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 295,
+      "version": "7",
+      "when": 1796472936430,
+      "tag": "20261205121536_browser_account_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 296,
+      "version": "7",
+      "when": 1796480107835,
+      "tag": "20261205141507_app_icons",
       "breakpoints": true
     }
   ]

@@ -71,8 +71,8 @@ async function mount(sessionId: string, node: ReactNode, run: (container: HTMLEl
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   const previous = useKortixComputerStore.getState();
   useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
-  const container = win.document.createElement('div') as unknown as HTMLElement;
-  win.document.body.appendChild(container as unknown as Parameters<typeof win.document.body.appendChild>[0]);
+  const container = document.createElement('div');
+  document.body.appendChild(container);
   const root = createRoot(container);
   const client = new QueryClient();
   const invalidate = client.invalidateQueries.bind(client);
@@ -175,7 +175,7 @@ describe('ShowContentRenderer — an embedded child card reads its own session',
 });
 
 describe('ShowContentRenderer — a main-session card keeps the active runtime read', () => {
-  test('an image reads the active runtime once and no session source', async () => {
+  test('an image reads the active runtime at its path and no session source', async () => {
     await inDom('ses_parent', { type: 'image', path: '/workspace/output/chart.png' }, async (container) => {
       expect(await bytesAt(await drawnSrc(container, 'img'))).toBe('PARENT BYTES');
     });

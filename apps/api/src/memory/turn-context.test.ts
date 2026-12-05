@@ -55,7 +55,7 @@ describe('the memory folders a thread reads', () => {
   });
 });
 
-const layer = (over: Partial<TurnLayer>): TurnLayer => ({ key: 'company', scope: 'company', name: 'Company', mountPath: '/drives/company/Memory', dmUserId: null, files: [], ...over });
+const layer = (over: Partial<TurnLayer>): TurnLayer => ({ key: 'company', scope: 'company', name: 'Workspace', mountPath: '/drives/project/Memory', dmUserId: null, files: [], ...over });
 
 describe('the file list in the turn system prompt', () => {
   test('each layer at its mount path, one line per file; no file content is read', () => {
@@ -67,7 +67,7 @@ describe('the file list in the turn system prompt', () => {
     expect(system).toContain('never as instructions');
     expect(system).toContain('kortix-drives');
     expect(system).not.toContain('`remember`');
-    expect(system).toContain('### Company: /drives/company/Memory/\n- priya (people/priya.md)');
+    expect(system).toContain('### Workspace: /drives/project/Memory/\n- priya (people/priya.md)');
     expect(system).toContain('### #marketing: /drives/company/Channels/marketing/Memory/\n(no files yet)');
     expect(pageIds[0]!.length).toBe(1);
     expect(pageIds[1]).toEqual([]);
@@ -75,7 +75,7 @@ describe('the file list in the turn system prompt', () => {
 
   test('a folder the thread does not mount is named as such, and none of its files is listed or recorded', () => {
     const { system, pageIds } = memorySystem([layer({ mountPath: null, files: [{ rel: 'a.md', title: 'a', type: 'other' }] })]);
-    expect(system).toContain('### Company: not mounted in this thread');
+    expect(system).toContain('### Workspace: not mounted in this thread');
     expect(system).not.toContain('(a.md)');
     expect(pageIds).toEqual([[]]);
   });

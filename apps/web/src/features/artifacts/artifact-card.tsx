@@ -41,7 +41,7 @@ import {
 import Link from 'next/link';
 import { memo, useState, type ReactNode } from 'react';
 
-import { AppPreview, appCan, appStatus, pruneFrames } from '@kortix/ui/apps';
+import { AppIcon, AppPreview, appCan, appStatus, pruneFrames } from '@kortix/ui/apps';
 import { ArtifactFrame, artifactFrameKey } from '@kortix/ui/artifacts';
 
 import { KIND_ICON, type LibraryKind } from '@/features/apps/apps-library';
@@ -471,7 +471,7 @@ export const AppArtifactCard = memo(function AppArtifactCard({
           />
         ) : (
           <div className="bg-muted/20 text-muted-foreground absolute inset-0 grid place-items-center">
-            <AppGlyph className="size-8" aria-hidden />
+            <AppIcon app={app} glyph={AppGlyph} className="size-8" />
           </div>
         )}
       </div>
@@ -516,11 +516,12 @@ function RowCells({ kind, state, updatedAt }: { kind: LibraryKind; state: ReactN
   );
 }
 
-function KindSlot({ kind }: { kind: LibraryKind }) {
+/** The leading slot: the item's kind glyph, or an App's own icon (its kind glyph when it has none). */
+function KindSlot({ kind, app }: { kind: LibraryKind; app?: App }) {
   const Glyph = KIND_ICON[kind];
   return (
     <span className="text-muted-foreground flex w-5 shrink-0 justify-center">
-      <Glyph className="size-4" aria-hidden />
+      {app ? <AppIcon app={app} glyph={Glyph} /> : <Glyph className="size-4" aria-hidden />}
     </span>
   );
 }
@@ -584,7 +585,7 @@ export const AppRow = memo(function AppRow({
   const drag = useDragSource(onMoveToFolder && folders.length ? { type: 'app', id: app.app_id, folderId: app.folder_id ?? null } : null);
   return (
     <li className={cn(LIBRARY_ROW, drag.dragging && 'opacity-40')} data-kind="app" {...drag.props}>
-      <KindSlot kind="app" />
+      <KindSlot kind="app" app={app} />
       <button
         type="button"
         onClick={() => onOpen(app.app_id)}

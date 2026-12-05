@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 1957,
+  "count": 1958,
   "aliases": 773,
   "routes": [
     {
@@ -1268,6 +1268,10 @@
     {
       "method": "GET",
       "path": "/v1/apps/edge/tls-check"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/apps/icons/:token"
     },
     {
       "method": "GET",

@@ -1703,11 +1703,19 @@ once per account under its SHA-256 and the API serves it at the App's own
 hostname behind the access gate. `GET /` → **200** HTML with
 `cache-control: public, no-cache`; a hashed asset → `public, max-age=31536000,
 immutable`; a page navigation to an unknown path → the SPA shell; a missing
-asset → **404**; `If-None-Match` with the ETag → **304**. A redeploy of one
-changed file logs `(1 new, 2 unchanged)` and serves the new page at once.
+asset → **404**; `If-None-Match` with the ETag → **304**. The App's icon is
+the file its `index.html` links as `rel="icon"` (`/favicon.svg?v=1`): the
+deploy logs `[site_icon] Icon: favicon.svg`, the App's `icon_url` is a signed
+`/v1/apps/icons/<token>` URL that answers **200** `image/svg+xml` with the
+exact bytes and no `Authorization` header, a `sandbox` CSP, `nosniff` and
+`cross-origin-resource-policy: cross-origin`; its ETag → **304**; a tampered
+token → **404**; `kortix apps show` prints `icon  yes`. A redeploy of two
+changed files logs `(2 new, 3 unchanged)` and serves the new page at once; it
+links no icon, so it logs `site_icon_missing` and `icon_url` is `null`.
 `POST /projects/:projectId/apps/:appId/rollback` to v1 → **202** with a NEW
 release v3 from v1's artifact; it is `ready` within 60 s with
-`hosting_type: "static"` and v1's page is served (no runtime starts). `GET /projects/:projectId/apps` lists the App
+`hosting_type: "static"` and v1's page is served (no runtime starts), with
+v1's icon at its new `icon_url`. `GET /projects/:projectId/apps` lists the App
 with `hosting_type: "static"`, `estimated_monthly_usd: 0` and
 `retained_deployments: 5`. `POST …/start` and `POST …/stop` → **409**
 `static_app_no_runtime`; `kortix apps stop` exits 1 with that explanation,
@@ -2082,7 +2090,9 @@ change can lock an admitted member out.
 `external_url` (https, no credentials; `http:`, userinfo or another scheme →
 `400`, nothing created) creates an App hosted elsewhere: `201`, `url` and
 `external_url` are the site, `active_deployment_id: null`,
-`estimated_monthly_usd: 0`. The API reads the site's `X-Frame-Options` and CSP
+`estimated_monthly_usd: 0`. The same read gives the App's `icon_url`: the
+page's `rel="icon"` link, else the origin's `/favicon.ico`
+(`https://127.0.0.1:9/favicon.ico` for the unreachable test site). The API reads the site's `X-Frame-Options` and CSP
 `frame-ancestors` once, through the SSRF guard: a site that allows the web
 origin to frame it (or one the API cannot reach, such as a private address)
 gets `capabilities: ["preview"]` and `warnings: []`; one that refuses gets

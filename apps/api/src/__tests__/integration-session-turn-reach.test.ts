@@ -15,6 +15,11 @@
  *   notice of another session (the batch row names every session it carries);
  * - a peer message of a reached session steered into a live turn
  *   (`deliverSteer`), before the box is asked.
+ * A steer runs the same reach decision as a queued prompt (turn-reach.ts
+ * `reachBeforeTurn`), and no bind: an email whose address owner is the
+ * creator, and another member's prompt, mark the session; the creator's own
+ * prompt marks nothing; a notice into a marked session whose box keeps the
+ * creator's folder fails before the box is asked.
  * Marks nothing:
  * - the creator's own turn;
  * - a platform notice with fixed text (`system:connector-connected`,
@@ -320,5 +325,48 @@ describe('text another session wrote marks the session on every delivery path', 
     expect(payload.delivery).toBe('steer');
     await deliverSteer(row!, payload, 'a peer message', 'msg_live_turn', new ProvisionTimeline('steer', 'deliver'));
     expect(await marked(sessionId)).toBe(true);
+  });
+});
+
+describe('a steer into a live turn runs the reach decision of a queued prompt', () => {
+  type SteerPayload = Parameters<typeof deliverSteer>[1];
+
+  /** One row of `source` from `actor` into `sessionId`, steered into a live turn; answers the delivery status. */
+  async function steer(sessionId: string, source: string, actor: string, extra: Partial<SteerPayload> = {}) {
+    const idempotencyKey = `synthetic-steer:${source}:${sessionId}`;
+    await enqueueContinueSessionCommand({
+      source: source as Parameters<typeof enqueueContinueSessionCommand>[0]['source'],
+      projectId: project.project_id, accountId: project.account_id, sessionId,
+      actorUserId: actor, text: 'steered text', idempotencyKey,
+    });
+    const [row] = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, idempotencyKey));
+    const payload = { ...(row!.payload as unknown as SteerPayload), ...extra };
+    return deliverSteer(row!, payload, 'steered text', 'msg_live_turn', new ProvisionTimeline('steer', 'deliver'));
+  }
+
+  test("an email whose address owner is the creator, steered into the creator's turn: no person vouches for it, so the session is marked", async () => {
+    const sessionId = await privateSession();
+    await steer(sessionId, 'email', creator);
+    expect(await marked(sessionId)).toBe(true);
+  });
+
+  test("another member's prompt (a bind, which a steer does not run) marks the session", async () => {
+    const sessionId = await privateSession();
+    await steer(sessionId, 'ui', other, { bindTurnIdentity: true });
+    expect(await marked(sessionId)).toBe(true);
+  });
+
+  test("negative control: the creator's own prompt, steered, marks nothing and queues nothing", async () => {
+    const sessionId = await privateSession();
+    await syncedCreatorFolder(sessionId);
+    await steer(sessionId, 'ui', creator, { bindTurnIdentity: true });
+    expect({ marked: await marked(sessionId), queued: await passQueued(sessionId) }).toEqual({ marked: false, queued: false });
+  });
+
+  test("a fixed-text notice steered into a marked session whose synced box keeps the creator's folder: the steer fails before the box is asked, and the box's pass is queued", async () => {
+    const sessionId = await reachedSession();
+    await syncedCreatorFolder(sessionId);
+    expect(await steer(sessionId, 'system:connector-connected', creator)).not.toBe('succeeded');
+    expect(await passQueued(sessionId)).toBe(true);
   });
 });

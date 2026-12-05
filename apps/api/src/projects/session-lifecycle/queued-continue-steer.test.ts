@@ -136,8 +136,13 @@ describe('deliverSteer', () => {
     const fromAgent = { ...payload, authorSessionId: 'sess-other' };
     expect(await deliverSteer(row, fromAgent, fromAgent.text, 'msg_turn1', new ProvisionTimeline('t', 'deliver'))).toBe('succeeded');
     expect(posts[1]!.opts).not.toHaveProperty('author');
-    // Text another session wrote reaches the mark before the box is asked; the person's own steer does not.
-    expect(marks).toEqual([{ sessionId: row.sessionId!, author: row.actorUserId, viaSessionIds: ['sess-other'] }]);
+    // Every steer reaches the reach mark before the box is asked (turn-reach.ts), as a queued prompt does:
+    // the person's own words for that person (the mark lands only when they are not the creator), and
+    // text another session wrote with its author sessions.
+    expect(marks).toEqual([
+      { sessionId: row.sessionId!, author: row.actorUserId, viaSessionIds: [] },
+      { sessionId: row.sessionId!, author: row.actorUserId, viaSessionIds: ['sess-other'] },
+    ]);
     // A row of no prompt route (a trigger, a channel relay) has no person behind it either.
     const automation = { text: 'nightly', delivery: 'steer' as const, wireMessageId: 'msg_auto1' };
     expect(await deliverSteer(row, automation, automation.text, 'msg_turn1', new ProvisionTimeline('t', 'deliver'))).toBe('succeeded');

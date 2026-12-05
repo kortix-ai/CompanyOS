@@ -58,6 +58,8 @@ type ConnectionRow = typeof connectorConnections.$inferSelect;
 export interface BrowserCaller {
   sessionId: string | null;
   userId: string | null;
+  /** The call came while a platform operator acts as the customer (the gateway refuses the writes first). */
+  actingAs?: boolean;
 }
 
 /** A Browser account as a person's UI reads it. No Platinum id, no link, no cookie. */

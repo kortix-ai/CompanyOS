@@ -43,6 +43,7 @@ import {
   resolveSessionConnectorConnectionOutcome,
 } from '../projects/lib/session-connector-bindings';
 import { db } from '../shared/db';
+import { getImpersonationContext } from '../shared/impersonation';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { executeComputerCall } from '../tunnel/core/rpc-core';
 import { APPROVAL_RERUN_WINDOW_MS, DEFAULT_APPROVAL_TTL_SECONDS, approvalNotExpired } from './approval-expiry';
@@ -794,7 +795,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       const account = await loadPhoneNumberAccount(projectId, connectionId).catch(() => null);
       return account ? mintPhoneActionToken({ p: projectId, c: account.connectionId, s: sessionId }) : null;
     },
-    browserCallToken: (input) => mintBrowserCallToken(input),
+    browserCallToken: (input) => mintBrowserCallToken({ ...input, actingAs: getImpersonationContext() !== null }),
     loadPolicies: loadConnectorPoliciesFor,
     loadPolicySet: loadConnectorPolicySetFor,
     loadProjectPolicies: loadProjectPoliciesFor,

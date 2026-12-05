@@ -52,6 +52,8 @@ const { decryptProjectSecret, confineSharedProjectSecretToConnector, listProject
   '../../../projects/surface'
 );
 const { createBrowserAccount } = await import('./accounts');
+const { runWithContext } = await import('../../../lib/request-context');
+const { setImpersonationContext } = await import('../../../shared/impersonation');
 const { legacyProxySecretName } = await import('./proxy-credentials');
 const { countBillingInvariantViolations, countStaleLivenessWindows, reconcileOrphanComputeSessions } = await import(
   '../../../billing/services/compute-invariant-sweep'
@@ -730,6 +732,45 @@ test('a browser window whose run closed without its meter is closed by the invar
   // Back to a clean account for the next tests.
   await db.update(browserAccountRuns).set({ closedAt: null }).where(eq(browserAccountRuns.runId, run.runId));
   output(await call(SESSION_A, 'close', { save: false }));
+});
+
+test('under an act-as grant every kortix_browser tool but status is refused; a normal session is unaffected', async () => {
+  await db.update(browserAccounts).set({ state: 'connected', stateReason: null, leaseKind: null, leaseHolder: null, leaseExpiresAt: null, platinumBrowserId: null }).where(eq(browserAccounts.connectionId, CONNECTION));
+  const before = calls.length;
+  const acting = <T>(work: () => Promise<T>) =>
+    runWithContext('POST', '/v1/connectors/projects/p/call', () => {
+      setImpersonationContext({ grantId: crypto.randomUUID(), targetAccountId: ACCOUNT, impersonatorUserId: crypto.randomUUID() });
+      return work();
+    });
+  for (const [tool, args] of [['open', {}], ['close', {}], ['close', { save: false }], ['report_signed_out', { note: 'x' }]] as const) {
+    const result = (await acting(() => call(SESSION_A, tool, args))) as { status: string; reason?: string };
+    expect(result, tool).toMatchObject({ status: 'denied', reason: 'impersonation_forbidden' });
+  }
+  // Nothing reached Platinum, and the account is as it was.
+  expect(calls.length).toBe(before);
+  expect(await accountRow()).toMatchObject({ state: 'connected', platinumBrowserId: null, leaseHolder: null });
+  // Reading stays open.
+  expect(output(await acting(() => call(SESSION_A, 'status')))).toMatchObject({ state: 'connected' });
+  // The browser server refuses a marked token too (defence in depth).
+  const { mintBrowserCallToken } = await import('./call-token');
+  const token = mintBrowserCallToken({ projectId: PROJECT, connectorId: CONNECTOR, connectionId: CONNECTION, sessionId: SESSION_A, userId: OWNER, actingAs: true });
+  const rpc = (name: string) =>
+    dispatchKortixAgentMcp(
+      new Request(kortixAgentMcpUrl('browser'), {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }),
+      }),
+    ).then((r) => r.json() as Promise<{ result: { isError?: boolean; content: Array<{ text: string }> } }>);
+  for (const name of ['open', 'close', 'report_signed_out']) {
+    const body = await rpc(name);
+    expect(body.result.isError, name).toBe(true);
+    expect(body.result.content[0]!.text).toContain('browser_account_acting_as');
+  }
+  expect((await rpc('status')).result.isError).not.toBe(true);
+  // A normal session is unaffected.
+  output(await call(SESSION_A, 'open'));
+  output(await call(SESSION_A, 'close'));
 });
 
 test('the flag off refuses every tool, naming the feature', async () => {

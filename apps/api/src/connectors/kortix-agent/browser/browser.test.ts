@@ -96,9 +96,9 @@ describe('one browser per account', () => {
 describe('browser settings', () => {
   const ctx = { current: DEFAULT_BROWSER_SETTINGS, regions: ['eu-west', 'us-east'], euBoundary: false };
 
-  test('defaults: managed residential exit in the US, headful, auto OS, follow the country, no idle pause, 60 max minutes', () => {
+  test('defaults: managed residential exit in the US, headless, auto OS, follow the country, no idle pause, 60 max minutes', () => {
     expect(parseBrowserSettings(undefined, ctx)).toEqual({ ok: true, customProxy: null, settings: { ...DEFAULT_BROWSER_SETTINGS } });
-    expect(DEFAULT_BROWSER_SETTINGS).toMatchObject({ proxy: 'managed', display: 'headful', os: 'auto', locale: null, timezone: null, region: null, idle_minutes: 0, max_minutes: 60 });
+    expect(DEFAULT_BROWSER_SETTINGS).toMatchObject({ proxy: 'managed', display: 'headless', os: 'auto', locale: null, timezone: null, region: null, idle_minutes: 0, max_minutes: 60 });
   });
 
   test('an update changes only the fields it names', () => {
@@ -190,21 +190,23 @@ describe('browser settings', () => {
     expect(identityChanges(a, { ...a, locale: 'en-GB', display: 'headless', idle_minutes: 0, max_minutes: 5 })).toEqual([]);
   });
 
-  test('create fields: managed exit and fingerprint in the country, headful, idle timeout only for an agent', () => {
+  test('create fields: managed exit and fingerprint in the country, headless for an agent, headful for a sign-in, idle timeout only for an agent', () => {
+    expect(browserCreateFields(DEFAULT_BROWSER_SETTINGS, { purpose: 'connect', customProxy: null })).toMatchObject({ headful: true });
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, display: 'headful' }, { purpose: 'agent', customProxy: null })).toMatchObject({ headful: true });
     expect(browserCreateFields(DEFAULT_BROWSER_SETTINGS, { purpose: 'agent', customProxy: null })).toEqual({
-      headful: true,
+      headful: false,
       fingerprint: { country: 'US' },
       proxy: { type: 'managed', country: 'US' },
     });
     expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, idle_minutes: 10 }, { purpose: 'agent', customProxy: null })).toMatchObject({ idle_timeout_minutes: 10 });
     expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, idle_minutes: 10 }, { purpose: 'connect', customProxy: null })).not.toHaveProperty('idle_timeout_minutes');
     expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE', display: 'headless', os: 'windows', locale: 'de-AT', timezone: 'Europe/Vienna', region: 'eu-west' }, { purpose: 'connect', customProxy: null })).toEqual({
-      headful: false,
+      headful: true,
       fingerprint: { country: 'DE', platform: 'windows', locale: 'de-AT', timezone: 'Europe/Vienna' },
       proxy: { type: 'managed', country: 'DE' },
       region: 'eu-west',
     });
-    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'none', idle_minutes: 0 }, { purpose: 'agent', customProxy: null })).toEqual({ headful: true, fingerprint: { country: 'US' } });
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'none', idle_minutes: 0 }, { purpose: 'agent', customProxy: null })).toEqual({ headful: false, fingerprint: { country: 'US' } });
     const custom = { ...DEFAULT_BROWSER_SETTINGS, country: 'GB' as const, proxy: 'custom' as const, custom_proxy: { server: 'socks5://proxy.example.com:1080' } };
     expect(browserCreateFields(custom, { purpose: 'agent', customProxy: { server: 'socks5://proxy.example.com:1080', username: 'u', password: 'p' } })).toMatchObject({
       proxy: { type: 'custom', server: 'socks5://proxy.example.com:1080', username: 'u', password: 'p', country: 'GB' },

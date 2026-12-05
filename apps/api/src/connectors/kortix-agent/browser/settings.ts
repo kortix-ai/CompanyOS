@@ -16,7 +16,9 @@
  *   proxy custom     proxy {type: custom, server, username, password, country}:
  *                    the credentials are sealed on the account row (./proxy-credentials.ts), read at open
  *   proxy none       no proxy: the browser's own datacenter exit
- *   display          headful (a real window; default: a person signs in) or headless
+ *   display          headless (default) or headful (a real window) for an agent's
+ *                    browser; the sign-in browser is always headful, so a person can
+ *                    drive it through the live view
  *   os               fingerprint.platform; `auto` leaves Platinum's default (linux)
  *   locale/timezone  fingerprint.locale / .timezone; null follows the country
  *   region           region; null is Platinum's choice. Offered only when the
@@ -71,7 +73,7 @@ export const DEFAULT_BROWSER_SETTINGS: Readonly<BrowserSettings> = Object.freeze
   country: 'US',
   proxy: 'managed',
   custom_proxy: null,
-  display: 'headful',
+  display: 'headless',
   os: 'auto',
   locale: null,
   timezone: null,
@@ -329,7 +331,8 @@ export function browserCreateFields(
   if (settings.os !== 'auto') fingerprint.platform = settings.os;
   if (settings.locale) fingerprint.locale = settings.locale;
   if (settings.timezone) fingerprint.timezone = settings.timezone;
-  const fields: Record<string, unknown> = { headful: settings.display === 'headful', fingerprint };
+  // A person signs in through the live view: that browser is headful whatever the account's display says.
+  const fields: Record<string, unknown> = { headful: opts.purpose === 'connect' || settings.display === 'headful', fingerprint };
   if (settings.proxy === 'managed') fields.proxy = { type: 'managed', country: settings.country };
   else if (settings.proxy === 'custom') {
     if (!opts.customProxy) throw new Error('a custom proxy needs its server');

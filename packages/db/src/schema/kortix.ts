@@ -8722,9 +8722,16 @@ export const browserAccounts = kortixSchema.table(
     /**
      * The account's other browser settings (connectors/kortix-agent/browser/settings.ts):
      * proxy, display, OS, locale, timezone, region, timeouts. Applied at every open. A
-     * custom proxy's credentials are a project secret named here, never stored in this row.
+     * custom proxy's credentials are never in this column: they are `proxyCredentialsEnc`.
      */
     settings: jsonb('settings').default({}).$type<Record<string, unknown>>().notNull(),
+    /**
+     * The custom proxy's server and sign-in, sealed with the project secret envelope. Written
+     * only by the Browser account routes (which check the manage gate), read only when the
+     * account's own browser opens. It is not a project secret: no secrets route lists, writes
+     * or binds it, and no connector resolves it. Null: no custom proxy stored.
+     */
+    proxyCredentialsEnc: text('proxy_credentials_enc'),
     /** `connecting` until the first sign-in is saved; `signed_out` when an agent reported the sign-in page. */
     state: varchar('state', { length: 16 })
       .$type<'connecting' | 'connected' | 'signed_out'>()

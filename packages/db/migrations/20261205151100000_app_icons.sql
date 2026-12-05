@@ -24,8 +24,6 @@ set statement_timeout = '30s';
 -- Two nullable columns, no default: catalog-only changes that rewrite no
 -- row. Old API tasks never read or write them. An App's icon: a static
 -- release's icon file (app_deployments.icon_path) and an external App's icon
--- URL (apps.external_icon_url). The generator also proposed the
--- browser_account_runs index swap; 20261205150000000 applies that, so it is
--- left out here.
+-- URL (apps.external_icon_url).
 ALTER TABLE "kortix"."app_deployments" ADD COLUMN "icon_path" text;--> statement-breakpoint
 ALTER TABLE "kortix"."apps" ADD COLUMN "external_icon_url" text;

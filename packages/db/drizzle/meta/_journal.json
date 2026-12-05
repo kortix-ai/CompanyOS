@@ -2077,8 +2077,15 @@
     {
       "idx": 296,
       "version": "7",
-      "when": 1796480107835,
-      "tag": "20261205141507_app_icons",
+      "when": 1796480275059,
+      "tag": "20261205141755_browser_account_proxy_credentials",
+      "breakpoints": true
+    },
+    {
+      "idx": 297,
+      "version": "7",
+      "when": 1796482374740,
+      "tag": "20261205145254_app_icons",
       "breakpoints": true
     }
   ]

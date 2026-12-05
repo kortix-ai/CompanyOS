@@ -1,5 +1,5 @@
 {
-  "id": "c4e5a30d-214a-4883-80e2-4c65787122fd",
+  "id": "59040067-2d42-4ec7-a717-f74cbc4bc44e",
   "prevId": "32cb4aa0-ed73-4e4f-b70e-054ab8cc4788",
   "version": "7",
   "dialect": "postgresql",
@@ -3437,12 +3437,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "icon_path": {
-          "name": "icon_path",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "strategy": {
           "name": "strategy",
           "type": "varchar(16)",
@@ -5009,12 +5003,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "external_icon_url": {
-          "name": "external_icon_url",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "gallery_folder_id": {
           "name": "gallery_folder_id",
@@ -9054,6 +9042,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "proxy_credentials_enc": {
+          "name": "proxy_credentials_enc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "state": {
           "name": "state",

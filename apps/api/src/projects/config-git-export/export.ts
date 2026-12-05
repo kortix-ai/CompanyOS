@@ -60,10 +60,11 @@
  * newest alone, as one whole tree; else it is `failed` at once with
  * `version_too_large`, and a new head retries. One project's run stops at
  * its deadline ({@link CONFIG_EXPORT_RUN_MS}; `deadline_exceeded`, retried
- * with backoff): no version starts after it, and every Platinum call of the
- * run stops then, one in flight too. A git call ends on its own 30 s timeout,
- * and the commits built before the deadline are pushed. The run lets other
- * work run between listing pages.
+ * with backoff): no version starts after it, and every Platinum call that
+ * reads a version stops then, one in flight too. The version walk at the
+ * run's start keeps its own 20 s timeout per page, a git call its own 30 s
+ * timeout; the commits built before the deadline are pushed. The run lets
+ * other work run between listing pages.
  *
  * On the git side, no step lists the branch or a push whole, however large.
  * A path is looked up as one entry (`ls-tree` without `-r`): the paths a
@@ -230,15 +231,14 @@ export function setConfigExportClock(now: (() => number) | null): void {
   clock = now ?? (() => performance.now());
 }
 
-const deadlineExceeded = (cause?: unknown) =>
-  new ConfigExportError('deadline_exceeded', 'The export run passed its deadline', cause === undefined ? undefined : { cause });
+const deadlineExceeded = () => new ConfigExportError('deadline_exceeded', 'The export run passed its deadline');
 
 /**
  * One run's deadline, {@link CONFIG_EXPORT_RUN_MS} after its start on
  * {@link clock}. `signal` aborts when a timer of that length fires, or at the
- * first `check()` past it: every Platinum call of the run takes it, so a call
- * in flight stops then too. `check()` throws `deadline_exceeded` once it has
- * aborted. `stop()` clears the timer.
+ * first `check()` past it: every Platinum call that reads a version takes
+ * it, so a call in flight stops then too. `check()` throws
+ * `deadline_exceeded` once it has aborted. `stop()` clears the timer.
  */
 interface Deadline {
   signal: AbortSignal;
@@ -353,13 +353,13 @@ interface Unexported {
   listed: string[];
 }
 
-/** The versions after the last exported one, oldest first. Each page stops with `signal`. */
-async function unexportedVersions(cv: ConfigVolume, exported: string | null, signal: AbortSignal): Promise<Unexported> {
+/** The versions after the last exported one, oldest first. */
+async function unexportedVersions(cv: ConfigVolume, exported: string | null): Promise<Unexported> {
   const newer: VolumeCommit[] = [];
   let anchored = false;
   let before: string | undefined;
   for (let page = 0; page < WALK_PAGES && !anchored; page++) {
-    const listed = await listVolumeCommits(cv.volume, WALK_PAGE, { ...(before ? { before } : {}), signal });
+    const listed = await listVolumeCommits(cv.volume, WALK_PAGE, before ? { before } : {});
     for (const commit of listed) {
       if (commit.id === exported) {
         anchored = true;
@@ -638,13 +638,17 @@ interface ExportRun {
  */
 async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt): Promise<boolean> {
   let read = 0;
+  let past = false;
   for await (const path of changedPathsBetween(target, target.exported!.commit, parent)) {
-    // Leaving the loop stops git.
-    if (++read > CONFIG_DRIFT_SCAN_PATHS) break;
+    if (++read > CONFIG_DRIFT_SCAN_PATHS) {
+      // Leaving the loop stops git.
+      past = true;
+      break;
+    }
     if (isContentPath(path)) continue;
     if (isConfigPath(path, { manifestPath }) || (await heldAt()).has(path)) return true;
   }
-  return read > CONFIG_DRIFT_SCAN_PATHS && configPathsChanged(target, parent, manifestPath, heldAt);
+  return past && configPathsChanged(target, parent, manifestPath, heldAt);
 }
 
 /**
@@ -672,16 +676,13 @@ async function configPathsChanged(target: ExportTarget, parent: string, manifest
  * commit an `ok` row without `path_skipped` names. While git's last export
  * is that commit, its version holds no path git cannot keep (0). Else the
  * count is unknown: a whole tree of this run counts it, else one listing.
- * Within one run's deadline ({@link startDeadline}): a failure after it is
- * `deadline_exceeded`.
+ * Within one run's deadline ({@link startDeadline}): a version that fails
+ * after it fails with `deadline_exceeded`.
  */
 async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, counted: string | null): Promise<ExportRun> {
   const deadline = startDeadline();
   try {
     return await exportWithin(project, cv, branch, authed, counted, deadline);
-  } catch (err) {
-    // A Platinum call the deadline stopped throws the volume client's 503.
-    throw deadline.signal.aborted && !(err instanceof ConfigExportError) ? deadlineExceeded(err) : err;
   } finally {
     deadline.stop();
   }
@@ -690,7 +691,7 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
 /** {@link exportVersions} within `deadline`. */
 async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, counted: string | null, deadline: Deadline): Promise<ExportRun> {
   const target = await openExportTarget(authed, branch);
-  const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null, deadline.signal);
+  const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null);
   if (target.exported && !anchored) {
     logger.warn(`[config-git-export] project ${project.projectId}: the last exported version is not among the newest ${WALK_PAGE * WALK_PAGES}; exporting the head alone`);
   }

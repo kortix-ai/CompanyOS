@@ -1207,10 +1207,16 @@ async function upsertConnector(
  */
 export function skipsEmptyProjectAccount(spec: ConnectorSpec): boolean {
   if (spec.provider === 'composio') return true;
-  // Kortix Vault and Kortix Agentic Payments: every vault and every wallet is
-  // an account of its own (kortix-agent/provision.ts); none is shared with
-  // everyone, so a card never reaches every agent by default.
-  if (spec.provider === 'mcp' && spec.url && kortixAgentServiceForUrl(spec.url)) return true;
+  // Kortix Vault, Kortix Agentic Payments and Browser: every vault, wallet and
+  // browser account is an account of its own (kortix-agent/provision.ts); none
+  // is shared with everyone, so a card never reaches every agent by default.
+  // The `kortix` connector and Kortix Toolbox keep no data per caller: Kortix
+  // mints their one shared account, so it is never empty.
+  if (spec.provider === 'mcp' && spec.url) {
+    const service = kortixAgentServiceForUrl(spec.url);
+    if (service === 'kortix' || service === 'toolbox') return false;
+    if (service) return true;
+  }
   return !(spec.provider === 'channel' || spec.auth?.type === 'none');
 }
 

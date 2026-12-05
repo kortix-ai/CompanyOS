@@ -1336,7 +1336,7 @@
         },
         "email_channel": {
           "name": "Canal e-mail",
-          "description": "Donnez à l'agent une boîte e-mail sur Resend : les e-mails reçus démarrent et poursuivent des sessions, et l'agent lit, répond et envoie depuis la boîte. Utilisez votre propre clé API Resend et votre domaine."
+          "description": "Donnez à l'agent une boîte e-mail sur Resend : les e-mails reçus démarrent et poursuivent des sessions, et l'agent lit, répond et envoie depuis la boîte. Une boîte Kortix en un clic, payée en crédits au prix de Resend, ou votre propre compte Resend."
         },
         "channels": {
           "name": "Canaux",
@@ -1422,6 +1422,10 @@
           "name": "Kortix Agentic Payments",
           "description": "Des cartes de paiement pour les agents : une personne donne à un agent une carte avec une note sur ce qu'il peut acheter, comme on l'enverrait à un collègue, et l'agent paie ses achats avec elle. En cours de développement : la carte est stockée entière, CVC compris."
         },
+        "browser_accounts": {
+          "name": "Connecteur Browser",
+          "description": "Le connecteur Browser : chaque compte est un profil de navigateur cloud qui reste connecté à un site. Vous vous connectez une fois dans une vue en direct ; les agents utilisent le site avec ce compte et ne voient jamais le mot de passe. En cours de développement."
+        },
         "phone_channel": {
           "name": "Canal téléphonique",
           "description": "Les agents obtiennent des numéros de téléphone sur Telnyx : ils envoient des SMS, passent des appels et parlent en direct, et on les joint par SMS ou par appel. En cours de développement."
@@ -1429,6 +1433,14 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "Une page Bots sous Accueil dans la barre latérale. Chaque personne discute en privé avec un bot. Le bot travaille en arrière-plan, demande quand il a besoin de vous et rapporte le résultat."
+        },
+        "desktop_toolbar": {
+          "name": "Desktop toolbar",
+          "description": "Dans l'application de bureau, la barre de titre contient le bouton de la barre latérale avec Précédent et Suivant, le bas de la barre latérale affiche l'espace de travail, Rechercher et Aide sur une ligne, et les Paramètres affichent la même barre d'outils à la place de votre nom. Désactivée, l'application de bureau garde son ancienne barre de titre. L'application web ne change pas."
+        },
+        "library": {
+          "name": "Library",
+          "description": "Une seule page Library pour tout ce que créent les agents : les Apps qu'ils déploient et les documents, présentations, feuilles et pages qu'ils publient partagent une grille, une recherche et un ensemble de dossiers, avec un onglet par type et Créer pour les présentations et les feuilles. Désactivée, Apps et Artifacts sont deux pages avec leurs propres lignes dans la barre latérale. En cours de développement."
         }
       },
       "channelsSwitch": {
@@ -2255,7 +2267,9 @@
     "addFavorite": "Ajouter {model} aux favoris",
     "removeFavorite": "Retirer {model} des favoris",
     "groups": "Groupes de modèles",
-    "thinking": "Réflexion"
+    "thinking": "Réflexion",
+    "loadFailed": "Impossible de charger les modèles",
+    "retry": "Réessayer"
   },
   "sessionScope": {
     "resetDefault": "Rétablir la valeur par défaut",
@@ -2421,7 +2435,19 @@
       "mergeInto": "Fusionner dans {branch}",
       "readyToMerge": "prête à fusionner",
       "mergedInto": "Fusionnée dans {branch}",
-      "closedNote": "Fermée sans fusion"
+      "closedNote": "Fermée sans fusion",
+      "mergedAutomatically": "Fusionnée automatiquement",
+      "reverted": "Annulée",
+      "checking": "Vérification",
+      "held": "Attend qu’une personne la relise et la fusionne.",
+      "heldRetry": "Pas encore fusionnée. Elle est vérifiée à nouveau au prochain push.",
+      "heldFix": "Non fusionnée. Corrigez-la et faites un push : le push la vérifie à nouveau.",
+      "revertedIn": "Annulée dans le commit {sha}.",
+      "revert": "Annuler la fusion",
+      "revertTitle": "Annuler la demande de modification #{number} ?",
+      "revertDescription": "Un nouveau commit sur {branch} retire ce que cette demande de modification a fusionné. Les commits suivants restent.",
+      "revertedToast": "Demande de modification #{number} annulée",
+      "revertFailed": "Impossible d’annuler la demande de modification."
     }
   },
   "agents": {
@@ -22509,6 +22535,11 @@
         "name": "Notifications push",
         "depends": "Notifications de l'app mobile Kortix. Les notifications de toute app arrivent sur iPhone via Apple et sur Android via Google. Les nôtres y arrivent via Expo, aux États-Unis. Les notifications du navigateur sont chiffrées : seul votre navigateur peut les lire.",
         "open": "Notifications de l'app mobile Kortix. Les notifications de toute app arrivent sur iPhone via Apple et sur Android via Google. Les nôtres y arrivent via Expo, aux États-Unis. Les notifications du navigateur sont chiffrées : seul votre navigateur peut les lire."
+      },
+      "browser_accounts": {
+        "name": "Connecteur Browser",
+        "in_eu": "Les comptes navigateur atteignent leurs sites depuis des pays de l’UE uniquement. Les autres pays sont refusés.",
+        "open": "Chaque compte navigateur atteint son site depuis le pays choisi pour lui."
       }
     }
   },
@@ -23067,7 +23098,68 @@
     "vaultItemsTitle": "Identifiants et notes",
     "vaultNoUsableVault": "Aucun coffre n'est partagé avec vous",
     "vaultNoUsableVaultHint": "Le coffre de chaque agent n'est partagé qu'avec cet agent. Ouvrez Partager sur un coffre et ajoutez-vous pour voir et modifier ses identifiants, ou Ajouter un compte pour un nouveau coffre.",
-    "vaultPickVault": "Coffre"
+    "vaultPickVault": "Coffre",
+    "browserAccountsInUse": "Utilisé par un agent",
+    "browserAccountsSigningIn": "Connexion en cours",
+    "browserAccountsNeedsSignIn": "Connexion requise",
+    "browserAccountsNotConnected": "Non connecté",
+    "browserAccountsUsage": "{minutes} min · {megabytes} Mo de proxy",
+    "browserAccountsAddTitle": "Ajouter un compte navigateur",
+    "browserAccountsAddDescription": "Un profil de navigateur cloud qui reste connecté à un site. Vous vous connectez une fois ; les agents utilisent le site avec ce compte.",
+    "browserAccountsSignInTitle": "Se connecter à {site}",
+    "browserAccountsSignInDescription": "Connectez-vous à {site} avec le compte que les agents doivent utiliser, avec le code si le site en demande un. Puis appuyez sur Terminé.",
+    "browserAccountsSite": "Page de connexion",
+    "browserAccountsSiteHint": "La page de connexion du site, ou son adresse.",
+    "browserAccountsLabel": "Nom du compte",
+    "browserAccountsLabelPlaceholder": "LinkedIn (alice@acme)",
+    "browserAccountsLabelHint": "Les agents choisissent le compte par ce nom.",
+    "browserAccountsOwner": "Qui peut l’utiliser",
+    "browserAccountsOwnerMe": "Vous seul",
+    "browserAccountsOwnerWorkspace": "Tout le monde dans l’espace de travail",
+    "browserAccountsCountry": "Pays",
+    "browserAccountsCountryHint": "Le lieu du navigateur : sa langue et son fuseau horaire et, avec une adresse résidentielle, d’où il atteint les sites.",
+    "browserAccountsCancel": "Annuler",
+    "browserAccountsOpening": "Ouverture du navigateur…",
+    "browserAccountsStarting": "Démarrage du navigateur. Un démarrage à froid peut prendre une minute.",
+    "browserAccountsContinue": "Continuer",
+    "browserAccountsFrameTitle": "Navigateur pour {site}",
+    "browserAccountsDisconnected": "La fenêtre a perdu la connexion. Fermez-la et rouvrez-la.",
+    "browserAccountsPrivacy": "Kortix conserve la connexion, pas votre mot de passe. Les agents utilisent le compte dans un navigateur dont ils ne peuvent pas lire les cookies.",
+    "browserAccountsSaving": "Enregistrement…",
+    "browserAccountsDone": "Terminé, je suis connecté",
+    "browserAccountsConnected": "{label} est connecté",
+    "browserAccountsReconnect": "Reconnecter",
+    "browserAccountsRemoved": "Compte navigateur déconnecté",
+    "browserAccountsRemoveDescription": "Les agents ne peuvent plus l’utiliser. Kortix supprime son profil de navigateur et la connexion qu’il contient.",
+    "browserAccountsAdvanced": "Avancé",
+    "browserAccountsNetwork": "Réseau",
+    "browserAccountsNetworkManaged": "Adresse résidentielle (toujours la même)",
+    "browserAccountsNetworkNone": "Sans proxy (adresse cloud)",
+    "browserAccountsNetworkCustom": "Votre propre proxy",
+    "browserAccountsProxyServer": "Serveur proxy",
+    "browserAccountsProxyUsername": "Nom d’utilisateur",
+    "browserAccountsProxyPassword": "Mot de passe",
+    "browserAccountsProxyStored": "Un proxy est enregistré sur ce compte. Laissez le serveur vide pour le conserver.",
+    "browserAccountsProxyHint": "Enregistré chiffré sur ce compte. Seul son navigateur peut le lire.",
+    "browserAccountsDisplay": "Affichage",
+    "browserAccountsDisplayHeadful": "Avec fenêtre (headful)",
+    "browserAccountsDisplayHeadless": "Sans fenêtre (headless)",
+    "browserAccountsOs": "Système d’exploitation",
+    "browserAccountsOsAuto": "Automatique",
+    "browserAccountsLocale": "Langue",
+    "browserAccountsTimezone": "Fuseau horaire",
+    "browserAccountsFollowCountry": "Suivre le pays",
+    "browserAccountsRegion": "Région",
+    "browserAccountsRegionDefault": "Région par défaut",
+    "browserAccountsIdle": "Mettre en pause après inactivité (minutes)",
+    "browserAccountsMax": "Utilisation maximale par un agent (minutes)",
+    "browserAccountsIdleHint": "Un navigateur d’agent inactif se met en pause après ces minutes (0 : jamais) et reprend à la prochaine action de l’agent.",
+    "browserAccountsSettings": "Paramètres",
+    "browserAccountsSettingsTitle": "Paramètres de {label}",
+    "browserAccountsSettingsDescription": "Les modifications s’appliquent à la prochaine ouverture du navigateur du compte.",
+    "browserAccountsIdentityWarning": "{site} peut demander de se reconnecter : un nouveau pays, système d’exploitation ou réseau donne à ce compte une autre adresse ou une autre machine.",
+    "browserAccountsSave": "Enregistrer",
+    "browserAccountsSettingsSaved": "Paramètres enregistrés. Ils s’appliquent à la prochaine ouverture du navigateur."
   },
   "connectMcp": {
     "title": "Connecter Kortix via MCP",
@@ -25973,6 +26065,7 @@
     "homeTitle": "Où se trouve la boîte",
     "homeManaged": "Gérée par Kortix",
     "homeManagedHint": "Sur {domain}. Rien à configurer.",
+    "managedPrice": "{inbox} par mois pour la boîte, {email} par e-mail envoyé ou reçu. Payé en crédits, au prix de Resend.",
     "homeOwn": "Votre compte Resend",
     "homeOwnHint": "Votre clé, vos domaines.",
     "keyLabel": "Clé API Resend",
@@ -26018,6 +26111,38 @@
     "linkApiKeys": "Créer une clé API",
     "linkReceiving": "Activer la réception",
     "linkInboxes": "À propos de Resend Inboxes"
+  },
+  "appDomains": {
+    "title": "Domaines personnalisés",
+    "description": "Servez {app} sur un domaine qui vous appartient.",
+    "settingsLabel": "Domaines personnalisés",
+    "settingsManage": "Gérer les domaines",
+    "addLabel": "Domaine",
+    "addPlaceholder": "app.example.com",
+    "add": "Ajouter le domaine",
+    "addError": "Impossible d’ajouter le domaine. Réessayez.",
+    "price": "Chaque domaine actif coûte {credits} crédits par période de 30 jours. Jusqu’à {max} domaines par App.",
+    "unavailable": "Les domaines personnalisés ne sont pas configurés sur ce déploiement Kortix.",
+    "loadError": "Impossible de charger les domaines",
+    "loadErrorHint": "{app} reste accessible à son adresse Kortix.",
+    "retry": "Réessayer",
+    "status": {
+      "pending": "Enregistrements DNS manquants",
+      "connecting": "Connexion en cours",
+      "active": "Actif",
+      "failed": "Échec"
+    },
+    "nextCharge": "prochain débit le {date}",
+    "verify": "Vérifier le DNS",
+    "removeLabel": "Retirer {hostname}",
+    "remove": "Retirer",
+    "removeTitle": "Retirer {hostname} ?",
+    "removeDescription": "{app} cesse aussitôt de répondre sur {hostname}, et le débit s’arrête. Pour réutiliser le domaine, ajoutez-le à nouveau.",
+    "removed": "Domaine retiré",
+    "recordFound": "Trouvé",
+    "recordMissing": "Manquant",
+    "recordCopy": "Copier la valeur {type}",
+    "rootHint": "Un domaine racine (example.com) n’accepte pas d’enregistrement CNAME : utilisez un enregistrement ALIAS, ANAME ou CNAME aplati."
   },
   "emailInboxes": {
     "homeManaged": "Gérée par Kortix",
@@ -28574,6 +28699,7 @@
   "appCreate": {
     "title": "Créer une application",
     "description": "Décrivez-la : un agent la construit et la déploie dans vos applications. Il peut aussi créer des présentations, des feuilles et des documents.",
+    "descriptionAppsOnly": "Décrivez-la : un agent la construit et la déploie dans vos applications.",
     "placeholder": "Une page où l'équipe pointe chaque matin",
     "templatesHeading": "Partir d'un modèle",
     "kindsLabel": "Types de modèles",
@@ -29146,7 +29272,8 @@
     "newNameHint": "Kortix crée un dépôt vide avec ce nom.",
     "newNameInvalid": "Utilisez des lettres, des chiffres, des points, des tirets et des tirets bas.",
     "managedTitle": "Ce workspace utilise le Git géré par Kortix",
-    "managedDescription": "Migrez-le vers votre propre dépôt GitHub, GitLab ou Bitbucket. Toutes les branches et tous les commits suivent.",
+    "managedDescription": "Migrez-le vers votre propre dépôt {providers}. Toutes les branches et tous les commits suivent.",
+    "managedDescriptionAnyHost": "Migrez-le vers votre propre dépôt Git. Toutes les branches et tous les commits suivent.",
     "migrateAction": "Migrer le dépôt",
     "migrateTitle": "Migrer le dépôt",
     "migrateDescription": "Kortix copie toutes les branches et tous les commits dans votre dépôt. Les nouvelles sessions l’utilisent ensuite.",
@@ -29162,7 +29289,8 @@
     "changeTitle": "Changer de dépôt",
     "changeDescription": "Exécutez cet espace de travail depuis un dépôt qui vous appartient.",
     "migrateRowTitle": "Migrer vers votre propre hébergeur Git",
-    "migrateRowDescription": "Copie chaque branche et chaque commit dans un dépôt GitHub, GitLab ou Bitbucket vide, puis s’exécute depuis celui-ci.",
+    "migrateRowDescription": "Copie chaque branche et chaque commit dans un dépôt {providers} vide, puis s’exécute depuis celui-ci.",
+    "migrateRowDescriptionAnyHost": "Copie chaque branche et chaque commit dans un dépôt Git vide, puis s’exécute depuis celui-ci.",
     "connectRowTitle": "Connecter un dépôt existant",
     "connectRowDescription": "Associez cet espace de travail à un dépôt GitHub que vous avez déjà. Il doit contenir un fichier manifeste à sa racine.",
     "connectAction": "Connecter"

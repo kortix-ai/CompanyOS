@@ -1336,7 +1336,7 @@
         },
         "email_channel": {
           "name": "メールチャネル",
-          "description": "エージェントに Resend のメール受信箱を用意します。届いたメールでセッションを開始・継続し、エージェントはその受信箱で読み、返信し、送信します。自分の Resend API キーとドメインを使います。"
+          "description": "エージェントに Resend のメール受信箱を用意します。届いたメールでセッションを開始・継続し、エージェントはその受信箱で読み、返信し、送信します。ワンクリックで Kortix の受信箱を作成し、Resend の価格でクレジットから支払います。自分の Resend アカウントも使えます。"
         },
         "channels": {
           "name": "チャンネル",
@@ -1422,6 +1422,10 @@
           "name": "Kortix Agentic Payments",
           "description": "エージェント用の支払いカード：同僚に送るように、人が購入してよいものを書いたメモを付けてエージェントにカードを渡し、エージェントはそのカードで決済します。開発中：カードはCVCを含めてそのまま保存されます。"
         },
+        "browser_accounts": {
+          "name": "Browser コネクタ",
+          "description": "Browser コネクタ: 各アカウントは 1 つのサイトにサインインしたままのクラウドブラウザプロファイルです。ライブビューで一度サインインすれば、エージェントはパスワードを見ることなくそのアカウントとしてサイトを使います。開発中。"
+        },
         "phone_channel": {
           "name": "電話チャネル",
           "description": "エージェントが Telnyx の電話番号を持ち、SMS の送信、通話、ライブでの会話ができます。人は SMS または電話でエージェントに連絡できます。開発中です。"
@@ -1429,6 +1433,14 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "サイドバーのレールでホームの下にあるボットのページ。各自がボットとプライベートにチャットします。ボットはバックグラウンドで動き、必要なときに質問し、結果を届けます。"
+        },
+        "desktop_toolbar": {
+          "name": "Desktop toolbar",
+          "description": "デスクトップアプリでは、タイトルバーにサイドバーの切り替えと「戻る」「進む」が入り、サイドバーの下部にワークスペース、検索、ヘルプが1行で並び、設定ではあなたの名前の代わりに同じツールバーが表示されます。オフにすると、デスクトップアプリは以前のタイトルバーのままです。Webアプリは変わりません。"
+        },
+        "library": {
+          "name": "Library",
+          "description": "エージェントが作るものすべてをまとめる1つの Library ページです。デプロイしたアプリと、公開したドキュメント、スライド、シート、ページが1つのグリッド、1つの検索、1組のフォルダーを共有し、種類ごとのタブと、スライドとシートの新規作成があります。オフにすると、アプリと Artifacts はサイドバーにそれぞれの行を持つ2つのページです。開発中です。"
         }
       },
       "channelsSwitch": {
@@ -1444,7 +1456,7 @@
       "onCount": "{total} 件中 {on} 件がオン",
       "showExperimental": "試験運用を表示",
       "experimentalNote": "試験運用の機能フラグは、変更されたり動作しなくなったりする可能性があります。",
-      "experimentalHidden": "試験運用の機能フラグ {count} 件を非表示にしています。変更されたり動作しなくなったりする可能性があります。",
+      "experimentalHidden": "試験運用の機能フラグ {count, plural, other {#}} 件を非表示にしています。変更されたり動作しなくなったりする可能性があります。",
       "groups": {
         "experience": {
           "title": "エクスペリエンス",
@@ -2255,7 +2267,9 @@
     "addFavorite": "{model} をお気に入りに追加",
     "removeFavorite": "{model} をお気に入りから削除",
     "groups": "モデルグループ",
-    "thinking": "思考"
+    "thinking": "思考",
+    "loadFailed": "モデルを読み込めませんでした",
+    "retry": "もう一度"
   },
   "sessionScope": {
     "resetDefault": "デフォルトに戻す",
@@ -2421,7 +2435,19 @@
       "mergeInto": "{branch} にマージ",
       "readyToMerge": "マージ可能",
       "mergedInto": "{branch} にマージ済み",
-      "closedNote": "マージせずにクローズ"
+      "closedNote": "マージせずにクローズ",
+      "mergedAutomatically": "自動でマージ済み",
+      "reverted": "取り消し済み",
+      "checking": "確認中",
+      "held": "担当者のレビューとマージを待っています。",
+      "heldRetry": "まだマージされていません。次のプッシュで再確認されます。",
+      "heldFix": "マージされていません。修正してプッシュしてください。プッシュで再確認されます。",
+      "revertedIn": "コミット {sha} で取り消しました。",
+      "revert": "取り消す",
+      "revertTitle": "変更リクエスト #{number} を取り消しますか？",
+      "revertDescription": "{branch} に新しいコミットを追加し、この変更リクエストでマージした内容を取り消します。後のコミットは残ります。",
+      "revertedToast": "変更リクエスト #{number} を取り消しました",
+      "revertFailed": "変更リクエストを取り消せませんでした。"
     }
   },
   "agents": {
@@ -22509,6 +22535,11 @@
         "name": "プッシュ通知",
         "depends": "Kortixモバイルアプリへの通知です。すべてのアプリの通知は、iPhoneにはApple、AndroidスマートフォンにはGoogleを経由して届きます。Kortixの通知は米国のExpoを経由して届きます。ブラウザの通知は暗号化されており、読めるのはお使いのブラウザだけです。",
         "open": "Kortixモバイルアプリへの通知です。すべてのアプリの通知は、iPhoneにはApple、AndroidスマートフォンにはGoogleを経由して届きます。Kortixの通知は米国のExpoを経由して届きます。ブラウザの通知は暗号化されており、読めるのはお使いのブラウザだけです。"
+      },
+      "browser_accounts": {
+        "name": "Browser コネクタ",
+        "in_eu": "ブラウザアカウントは EU 加盟国からのみサイトにアクセスします。その他の国は拒否されます。",
+        "open": "各ブラウザアカウントは、選んだ国からサイトにアクセスします。"
       }
     }
   },
@@ -23067,7 +23098,68 @@
     "vaultItemsTitle": "ログイン情報とメモ",
     "vaultNoUsableVault": "あなたに共有された保管庫はありません",
     "vaultNoUsableVaultHint": "各エージェントの保管庫はそのエージェントだけに共有されています。保管庫の共有を開いて自分を追加するとログイン情報を確認・変更できます。新しい保管庫はアカウントを追加で作成します。",
-    "vaultPickVault": "保管庫"
+    "vaultPickVault": "保管庫",
+    "browserAccountsInUse": "エージェントが使用中",
+    "browserAccountsSigningIn": "サインイン中",
+    "browserAccountsNeedsSignIn": "サインインが必要",
+    "browserAccountsNotConnected": "未接続",
+    "browserAccountsUsage": "{minutes} 分 · プロキシ {megabytes} MB",
+    "browserAccountsAddTitle": "ブラウザアカウントを追加",
+    "browserAccountsAddDescription": "1 つのサイトにサインインしたままのクラウドブラウザプロファイルです。一度サインインすれば、エージェントがこのアカウントとしてサイトを使います。",
+    "browserAccountsSignInTitle": "{site} にサインイン",
+    "browserAccountsSignInDescription": "エージェントに使わせるアカウントで {site} にサインインしてください。サイトがコードを求めたら入力し、完了を押します。",
+    "browserAccountsSite": "サインインページ",
+    "browserAccountsSiteHint": "サイトのサインインページ、またはそのアドレス。",
+    "browserAccountsLabel": "アカウント名",
+    "browserAccountsLabelPlaceholder": "LinkedIn (alice@acme)",
+    "browserAccountsLabelHint": "エージェントはこの名前でアカウントを選びます。",
+    "browserAccountsOwner": "利用できる人",
+    "browserAccountsOwnerMe": "自分のみ",
+    "browserAccountsOwnerWorkspace": "ワークスペースの全員",
+    "browserAccountsCountry": "国",
+    "browserAccountsCountryHint": "ブラウザの場所です。言語とタイムゾーン、住宅用アドレスの場合はサイトへの接続元になります。",
+    "browserAccountsCancel": "キャンセル",
+    "browserAccountsOpening": "ブラウザを開いています…",
+    "browserAccountsStarting": "ブラウザを起動しています。コールドスタートには 1 分ほどかかることがあります。",
+    "browserAccountsContinue": "続ける",
+    "browserAccountsFrameTitle": "{site} のブラウザ",
+    "browserAccountsDisconnected": "ウィンドウの接続が切れました。閉じてからもう一度開いてください。",
+    "browserAccountsPrivacy": "Kortix が保存するのはサインイン状態で、パスワードではありません。エージェントは Cookie を読めないブラウザでこのアカウントを使います。",
+    "browserAccountsSaving": "保存中…",
+    "browserAccountsDone": "完了、サインインしました",
+    "browserAccountsConnected": "{label} を接続しました",
+    "browserAccountsReconnect": "再接続",
+    "browserAccountsRemoved": "ブラウザアカウントの接続を解除しました",
+    "browserAccountsRemoveDescription": "エージェントは使えなくなります。Kortix はブラウザプロファイルとその中のサインイン状態を削除します。",
+    "browserAccountsAdvanced": "詳細設定",
+    "browserAccountsNetwork": "ネットワーク",
+    "browserAccountsNetworkManaged": "住宅用アドレス（常に同じ）",
+    "browserAccountsNetworkNone": "プロキシなし（クラウドのアドレス）",
+    "browserAccountsNetworkCustom": "独自のプロキシ",
+    "browserAccountsProxyServer": "プロキシサーバー",
+    "browserAccountsProxyUsername": "ユーザー名",
+    "browserAccountsProxyPassword": "パスワード",
+    "browserAccountsProxyStored": "このアカウントにプロキシが保存されています。保持するにはサーバーを空のままにしてください。",
+    "browserAccountsProxyHint": "このアカウントに暗号化して保存されます。読み取れるのはそのブラウザだけです。",
+    "browserAccountsDisplay": "表示",
+    "browserAccountsDisplayHeadful": "ウィンドウあり（headful）",
+    "browserAccountsDisplayHeadless": "ウィンドウなし（headless）",
+    "browserAccountsOs": "オペレーティングシステム",
+    "browserAccountsOsAuto": "自動",
+    "browserAccountsLocale": "言語",
+    "browserAccountsTimezone": "タイムゾーン",
+    "browserAccountsFollowCountry": "国に合わせる",
+    "browserAccountsRegion": "リージョン",
+    "browserAccountsRegionDefault": "デフォルトのリージョン",
+    "browserAccountsIdle": "アイドル時に一時停止（分）",
+    "browserAccountsMax": "エージェントの最長利用時間（分）",
+    "browserAccountsIdleHint": "アイドル状態のエージェントのブラウザは、この時間（0: しない）が過ぎると一時停止し、エージェントの次の操作で再開します。",
+    "browserAccountsSettings": "設定",
+    "browserAccountsSettingsTitle": "{label} の設定",
+    "browserAccountsSettingsDescription": "変更は、このアカウントのブラウザが次に開くときに適用されます。",
+    "browserAccountsIdentityWarning": "{site} から再度サインインを求められる場合があります。国、オペレーティングシステム、ネットワークを変えると、このアカウントのアドレスやマシンが変わります。",
+    "browserAccountsSave": "保存",
+    "browserAccountsSettingsSaved": "設定を保存しました。次にブラウザが開くときに適用されます。"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -25973,6 +26065,7 @@
     "homeTitle": "受信箱の場所",
     "homeManaged": "Kortix が管理",
     "homeManagedHint": "{domain} 上。設定は不要です。",
+    "managedPrice": "受信箱は月 {inbox}、送受信メール 1 通ごとに {email}。Resend の価格でクレジットから支払われます。",
     "homeOwn": "あなたの Resend アカウント",
     "homeOwnHint": "あなたのキー、あなたのドメイン。",
     "keyLabel": "Resend API キー",
@@ -26018,6 +26111,38 @@
     "linkApiKeys": "API キーを作成",
     "linkReceiving": "受信を有効にする",
     "linkInboxes": "Resend Inboxes について"
+  },
+  "appDomains": {
+    "title": "カスタムドメイン",
+    "description": "所有するドメインで {app} を公開します。",
+    "settingsLabel": "カスタムドメイン",
+    "settingsManage": "ドメインを管理",
+    "addLabel": "ドメイン",
+    "addPlaceholder": "app.example.com",
+    "add": "ドメインを追加",
+    "addError": "ドメインを追加できませんでした。もう一度お試しください。",
+    "price": "有効なドメインは 30 日ごとに {credits} クレジットです。1 つの App につき最大 {max} ドメインです。",
+    "unavailable": "この Kortix 環境ではカスタムドメインが設定されていません。",
+    "loadError": "ドメインを読み込めませんでした",
+    "loadErrorHint": "{app} は Kortix のアドレスで引き続き応答します。",
+    "retry": "再試行",
+    "status": {
+      "pending": "DNS レコードが必要",
+      "connecting": "接続中",
+      "active": "有効",
+      "failed": "失敗"
+    },
+    "nextCharge": "次回の請求 {date}",
+    "verify": "DNS を確認",
+    "removeLabel": "{hostname} を削除",
+    "remove": "削除",
+    "removeTitle": "{hostname} を削除しますか?",
+    "removeDescription": "{app} は {hostname} での応答をすぐに停止し、請求も止まります。再び使うには、ドメインをもう一度追加してください。",
+    "removed": "ドメインを削除しました",
+    "recordFound": "検出済み",
+    "recordMissing": "未設定",
+    "recordCopy": "{type} の値をコピー",
+    "rootHint": "ルートドメイン (example.com) には CNAME レコードを設定できません。ALIAS、ANAME、またはフラット化された CNAME レコードを使ってください。"
   },
   "emailInboxes": {
     "homeManaged": "Kortix 管理",
@@ -28574,6 +28699,7 @@
   "appCreate": {
     "title": "アプリを作成",
     "description": "内容を伝えると、エージェントが作成してアプリにデプロイします。スライド、シート、ドキュメントも作成できます。",
+    "descriptionAppsOnly": "内容を伝えると、エージェントが作成してアプリにデプロイします。",
     "placeholder": "チームが毎朝チェックインするページ",
     "templatesHeading": "テンプレートから始める",
     "kindsLabel": "テンプレートの種類",
@@ -29146,7 +29272,8 @@
     "newNameHint": "Kortixはこの名前で空のリポジトリを作成します。",
     "newNameInvalid": "英字、数字、ドット、ハイフン、アンダースコアを使用してください。",
     "managedTitle": "このワークスペースはKortix管理のGitを使用しています",
-    "managedDescription": "自分のGitHub、GitLab、Bitbucketリポジトリに移行します。すべてのブランチとコミットが一緒に移動します。",
+    "managedDescription": "自分の{providers}リポジトリに移行します。すべてのブランチとコミットが一緒に移動します。",
+    "managedDescriptionAnyHost": "自分のGitリポジトリに移行します。すべてのブランチとコミットが一緒に移動します。",
     "migrateAction": "リポジトリを移行",
     "migrateTitle": "リポジトリを移行",
     "migrateDescription": "Kortixはすべてのブランチとコミットをあなたのリポジトリにコピーします。以降の新しいセッションはそれを使用します。",
@@ -29162,7 +29289,8 @@
     "changeTitle": "リポジトリを変更",
     "changeDescription": "このワークスペースを自分のリポジトリから実行します。",
     "migrateRowTitle": "自分の Git ホストに移行",
-    "migrateRowDescription": "すべてのブランチとコミットを空の GitHub、GitLab、Bitbucket リポジトリにコピーし、そこから実行します。",
+    "migrateRowDescription": "すべてのブランチとコミットを空の {providers} リポジトリにコピーし、そこから実行します。",
+    "migrateRowDescriptionAnyHost": "すべてのブランチとコミットを空の Git リポジトリにコピーし、そこから実行します。",
     "connectRowTitle": "既存のリポジトリを接続",
     "connectRowDescription": "このワークスペースを既存の GitHub リポジトリに接続します。ルートにマニフェストファイルが必要です。",
     "connectAction": "接続"

@@ -1336,7 +1336,7 @@
         },
         "email_channel": {
           "name": "Kanal e-pošte",
-          "description": "Dajte agentu poštansko sanduče na Resend-u: dolazna pošta pokreće i nastavlja sesije, a agent čita, odgovara i šalje iz sandučeta. Koristite sopstveni Resend API ključ i domen."
+          "description": "Dajte agentu poštansko sanduče na Resend-u: dolazna pošta pokreće i nastavlja sesije, a agent čita, odgovara i šalje iz sandučeta. Kortix sanduče jednim klikom, plaćeno kreditima po ceni Resend-a, ili vaš sopstveni Resend nalog."
         },
         "channels": {
           "name": "Канали",
@@ -1422,6 +1422,10 @@
           "name": "Kortix Agentic Payments",
           "description": "Platne kartice za agente: osoba daje agentu karticu sa beleškom o tome šta sme da kupi, kao kad je pošalje kolegi, a agent njome plaća na naplati. U izradi: kartica se čuva cela, uključujući CVC."
         },
+        "browser_accounts": {
+          "name": "Browser конектор",
+          "description": "Browser конектор: сваки налог је профил прегледача у облаку који остаје пријављен на један сајт. Пријавиш се једном кроз приказ уживо; агенти користе сајт као тај налог и никад не виде лозинку. У изради."
+        },
         "phone_channel": {
           "name": "Telefonski kanal",
           "description": "Agenti dobijaju telefonske brojeve na Telnyx-u: šalju SMS poruke, upućuju pozive i razgovaraju uživo, a ljudi do njih dolaze porukom ili pozivom. U izradi."
@@ -1429,6 +1433,14 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "Страница Ботови испод Почетне на бочној траци. Свака особа приватно ћаска са ботом. Бот ради у позадини, пита када вам треба и доноси резултат."
+        },
+        "desktop_toolbar": {
+          "name": "Desktop toolbar",
+          "description": "У десктоп апликацији насловна трака садржи дугме бочне траке са Назад и Напред, дно бочне траке приказује радни простор, Претрагу и Помоћ у једном реду, а Подешавања приказују исту траку са алатима уместо вашег имена. Када је искључено, десктоп апликација задржава претходну насловну траку. Веб апликација се не мења."
+        },
+        "library": {
+          "name": "Library",
+          "description": "Једна Library страница за све што агенти направе: апликације које објаве и документи, слајдови, табеле и странице које објаве деле једну мрежу, једну претрагу и један скуп фасцикли, са картицом за сваку врсту и Креирај за слајдове и табеле. Када је искључено, апликације и Artifacts су две странице са сопственим редовима у бочној траци. У изради."
         }
       },
       "channelsSwitch": {
@@ -2255,7 +2267,9 @@
     "addFavorite": "Dodaj {model} u omiljene",
     "removeFavorite": "Ukloni {model} iz omiljenih",
     "groups": "Grupe modela",
-    "thinking": "Razmišljanje"
+    "thinking": "Razmišljanje",
+    "loadFailed": "Modeli nisu mogli da se učitaju",
+    "retry": "Pokušajte ponovo"
   },
   "sessionScope": {
     "resetDefault": "Врати на подразумевано",
@@ -2421,7 +2435,19 @@
       "mergeInto": "Споји у {branch}",
       "readyToMerge": "спреман за спајање",
       "mergedInto": "Спојен у {branch}",
-      "closedNote": "Затворен без спајања"
+      "closedNote": "Затворен без спајања",
+      "mergedAutomatically": "Аутоматски спојен",
+      "reverted": "Поништен",
+      "checking": "Провера у току",
+      "held": "Чека да га особа прегледа и споји.",
+      "heldRetry": "Још није спојен. Поново се проверава при следећем слању.",
+      "heldFix": "Није спојен. Исправите га и пошаљите: слање га поново проверава.",
+      "revertedIn": "Поништен у комиту {sha}.",
+      "revert": "Поништи",
+      "revertTitle": "Поништити захтев за измену #{number}?",
+      "revertDescription": "Нови комит на {branch} враћа оно што је овај захтев за измену спојио. Каснији комитови остају.",
+      "revertedToast": "Захтев за измену #{number} је поништен",
+      "revertFailed": "Захтев за измену није могуће поништити."
     }
   },
   "agents": {
@@ -22509,6 +22535,11 @@
         "name": "Push обавештења",
         "depends": "Обавештења за Kortix мобилну апликацију. Обавештења сваке апликације стижу до iPhone уређаја преко Apple-а и до Android телефона преко Google-а. Наша тамо стижу преко Expo-а, у САД. Обавештења у прегледачу су шифрована: само ваш прегледач може да их прочита.",
         "open": "Обавештења за Kortix мобилну апликацију. Обавештења сваке апликације стижу до iPhone уређаја преко Apple-а и до Android телефона преко Google-а. Наша тамо стижу преко Expo-а, у САД. Обавештења у прегледачу су шифрована: само ваш прегледач може да их прочита."
+      },
+      "browser_accounts": {
+        "name": "Browser конектор",
+        "in_eu": "Налози прегледача приступају својим сајтовима само из земаља ЕУ. Друге земље се одбијају.",
+        "open": "Сваки налог прегледача приступа свом сајту из земље изабране за њега."
       }
     }
   },
@@ -23067,7 +23098,68 @@
     "vaultItemsTitle": "Nalozi i beleške",
     "vaultNoUsableVault": "Nijedan sef nije podeljen s tobom",
     "vaultNoUsableVaultHint": "Sef svakog agenta deli se samo s tim agentom. Otvori Deli na sefu i dodaj sebe da vidiš i menjaš njegove naloge, ili Dodaj nalog za novi sef.",
-    "vaultPickVault": "Sef"
+    "vaultPickVault": "Sef",
+    "browserAccountsInUse": "Користи је агент",
+    "browserAccountsSigningIn": "Пријављивање",
+    "browserAccountsNeedsSignIn": "Потребна пријава",
+    "browserAccountsNotConnected": "Није повезан",
+    "browserAccountsUsage": "{minutes} мин · {megabytes} MB проксија",
+    "browserAccountsAddTitle": "Додај налог прегледача",
+    "browserAccountsAddDescription": "Профил прегледача у облаку који остаје пријављен на један сајт. Пријавиш се једном; агенти користе сајт као овај налог.",
+    "browserAccountsSignInTitle": "Пријави се на {site}",
+    "browserAccountsSignInDescription": "Пријави се на {site} налогом који агенти треба да користе, са кодом ако га сајт тражи. Затим притисни Готово.",
+    "browserAccountsSite": "Страница за пријаву",
+    "browserAccountsSiteHint": "Страница за пријаву сајта или његова адреса.",
+    "browserAccountsLabel": "Назив налога",
+    "browserAccountsLabelPlaceholder": "LinkedIn (alice@acme)",
+    "browserAccountsLabelHint": "Агенти бирају налог по овом називу.",
+    "browserAccountsOwner": "Ко може да га користи",
+    "browserAccountsOwnerMe": "Само ти",
+    "browserAccountsOwnerWorkspace": "Сви у радном простору",
+    "browserAccountsCountry": "Земља",
+    "browserAccountsCountryHint": "Mesto pregledača: njegov jezik i vremenska zona i, sa kućnom adresom, odakle pristupa sajtovima.",
+    "browserAccountsCancel": "Откажи",
+    "browserAccountsOpening": "Отварање прегледача…",
+    "browserAccountsStarting": "Покретање прегледача. Хладно покретање може да потраје минут.",
+    "browserAccountsContinue": "Настави",
+    "browserAccountsFrameTitle": "Прегледач за {site}",
+    "browserAccountsDisconnected": "Прозор је изгубио везу. Затвори га и отвори поново.",
+    "browserAccountsPrivacy": "Kortix чува пријаву, не твоју лозинку. Агенти користе налог у прегледачу чије колачиће не могу да читају.",
+    "browserAccountsSaving": "Чување…",
+    "browserAccountsDone": "Готово, пријављен сам",
+    "browserAccountsConnected": "{label} је повезан",
+    "browserAccountsReconnect": "Поново повежи",
+    "browserAccountsRemoved": "Налог прегледача је прекинут",
+    "browserAccountsRemoveDescription": "Агенти више не могу да га користе. Kortix брише његов профил прегледача и пријаву у њему.",
+    "browserAccountsAdvanced": "Napredno",
+    "browserAccountsNetwork": "Mreža",
+    "browserAccountsNetworkManaged": "Kućna adresa (uvek ista)",
+    "browserAccountsNetworkNone": "Bez proksija (adresa u oblaku)",
+    "browserAccountsNetworkCustom": "Tvoj proksi",
+    "browserAccountsProxyServer": "Proksi server",
+    "browserAccountsProxyUsername": "Korisničko ime",
+    "browserAccountsProxyPassword": "Lozinka",
+    "browserAccountsProxyStored": "Za ovaj nalog je sačuvan proksi. Ostavi server prazan da ga zadržiš.",
+    "browserAccountsProxyHint": "Čuva se šifrovano na ovom nalogu. Samo njegov pregledač može da ga pročita.",
+    "browserAccountsDisplay": "Prikaz",
+    "browserAccountsDisplayHeadful": "Sa prozorom (headful)",
+    "browserAccountsDisplayHeadless": "Bez prozora (headless)",
+    "browserAccountsOs": "Operativni sistem",
+    "browserAccountsOsAuto": "Automatski",
+    "browserAccountsLocale": "Jezik",
+    "browserAccountsTimezone": "Vremenska zona",
+    "browserAccountsFollowCountry": "Prati zemlju",
+    "browserAccountsRegion": "Region",
+    "browserAccountsRegionDefault": "Podrazumevani region",
+    "browserAccountsIdle": "Pauziraj kad miruje (minuti)",
+    "browserAccountsMax": "Najduže korišćenje od strane agenta (minuti)",
+    "browserAccountsIdleHint": "Pregledač agenta koji miruje pauzira se posle ovoliko minuta (0: nikad) i budi se na sledeću radnju agenta.",
+    "browserAccountsSettings": "Podešavanja",
+    "browserAccountsSettingsTitle": "Podešavanja za {label}",
+    "browserAccountsSettingsDescription": "Izmene važe kada se pregledač ovog naloga sledeći put otvori.",
+    "browserAccountsIdentityWarning": "{site} može ponovo da traži prijavu: nova zemlja, operativni sistem ili mreža daju ovom nalogu drugu adresu ili drugi računar.",
+    "browserAccountsSave": "Sačuvaj",
+    "browserAccountsSettingsSaved": "Podešavanja su sačuvana. Važe kada se pregledač sledeći put otvori."
   },
   "connectMcp": {
     "title": "Povežite Kortix preko MCP-a",
@@ -25973,6 +26065,7 @@
     "homeTitle": "Gde je sanduče",
     "homeManaged": "Kortix upravlja",
     "homeManagedHint": "Na {domain}. Ništa za podešavanje.",
+    "managedPrice": "{inbox} mesečno za sanduče, {email} po poslatom ili primljenom mejlu. Plaća se kreditima, po ceni Resend-a.",
     "homeOwn": "Tvoj Resend nalog",
     "homeOwnHint": "Tvoj ključ, tvoji domeni.",
     "keyLabel": "Resend API ključ",
@@ -26018,6 +26111,38 @@
     "linkApiKeys": "Napravi API ključ",
     "linkReceiving": "Uključi prijem",
     "linkInboxes": "O Resend Inboxes"
+  },
+  "appDomains": {
+    "title": "Sopstveni domeni",
+    "description": "Objavi {app} na domenu koji poseduješ.",
+    "settingsLabel": "Sopstveni domeni",
+    "settingsManage": "Upravljaj domenima",
+    "addLabel": "Domen",
+    "addPlaceholder": "app.example.com",
+    "add": "Dodaj domen",
+    "addError": "Domen nije dodat. Pokušaj ponovo.",
+    "price": "Svaki aktivni domen košta {credits} kredita na 30 dana. Najviše {max} domena po App-u.",
+    "unavailable": "Sopstveni domeni nisu podešeni na ovoj Kortix instalaciji.",
+    "loadError": "Domeni nisu učitani",
+    "loadErrorHint": "{app} i dalje odgovara na svojoj Kortix adresi.",
+    "retry": "Pokušaj ponovo",
+    "status": {
+      "pending": "Nedostaju DNS zapisi",
+      "connecting": "Povezivanje",
+      "active": "Aktivan",
+      "failed": "Neuspešno"
+    },
+    "nextCharge": "sledeća naplata {date}",
+    "verify": "Proveri DNS",
+    "removeLabel": "Ukloni {hostname}",
+    "remove": "Ukloni",
+    "removeTitle": "Ukloniti {hostname}?",
+    "removeDescription": "{app} odmah prestaje da odgovara na {hostname}, i naplata prestaje. Da bi ponovo koristio domen, dodaj ga ponovo.",
+    "removed": "Domen uklonjen",
+    "recordFound": "Pronađen",
+    "recordMissing": "Nedostaje",
+    "recordCopy": "Kopiraj {type} vrednost",
+    "rootHint": "Osnovni domen (example.com) ne prima CNAME zapis: koristi ALIAS, ANAME ili poravnati CNAME zapis."
   },
   "emailInboxes": {
     "homeManaged": "Kortix upravlja",
@@ -28574,6 +28699,7 @@
   "appCreate": {
     "title": "Napravi aplikaciju",
     "description": "Opiši je, a agent je pravi i postavlja među tvoje aplikacije. Može da napravi i prezentacije, tabele i dokumente.",
+    "descriptionAppsOnly": "Opiši je, a agent je pravi i postavlja među tvoje aplikacije.",
     "placeholder": "Stranica na kojoj se tim prijavljuje svakog jutra",
     "templatesHeading": "Počni od šablona",
     "kindsLabel": "Vrste šablona",
@@ -29146,7 +29272,8 @@
     "newNameHint": "Kortix прави празан репозиторијум са овим именом.",
     "newNameInvalid": "Користи слова, бројеве, тачке, цртице и доње црте.",
     "managedTitle": "Овај workspace користи Git којим управља Kortix",
-    "managedDescription": "Мигрирај га у свој GitHub, GitLab или Bitbucket репозиторијум. Све гране и commit-ови прелазе с њим.",
+    "managedDescription": "Мигрирај га у свој {providers} репозиторијум. Све гране и commit-ови прелазе с њим.",
+    "managedDescriptionAnyHost": "Мигрирај га у свој Git репозиторијум. Све гране и commit-ови прелазе с њим.",
     "migrateAction": "Мигрирај репозиторијум",
     "migrateTitle": "Мигрирај репозиторијум",
     "migrateDescription": "Kortix копира све гране и commit-ове у твој репозиторијум. Нове сесије затим користе њега.",
@@ -29162,7 +29289,8 @@
     "changeTitle": "Promeni repozitorijum",
     "changeDescription": "Pokreni ovaj radni prostor iz sopstvenog repozitorijuma.",
     "migrateRowTitle": "Migriraj na sopstveni Git host",
-    "migrateRowDescription": "Kopira svaku granu i commit u prazan GitHub, GitLab ili Bitbucket repozitorijum, a zatim radi iz njega.",
+    "migrateRowDescription": "Копира сваку грану и commit у празан {providers} репозиторијум, а затим ради из њега.",
+    "migrateRowDescriptionAnyHost": "Копира сваку грану и commit у празан Git репозиторијум, а затим ради из њега.",
     "connectRowTitle": "Poveži postojeći repozitorijum",
     "connectRowDescription": "Usmeri ovaj radni prostor na GitHub repozitorijum koji već imaš. Potrebna mu je datoteka manifesta u korenu.",
     "connectAction": "Poveži"

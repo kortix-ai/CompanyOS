@@ -1336,7 +1336,7 @@
         },
         "email_channel": {
           "name": "电子邮件渠道",
-          "description": "为智能体提供一个 Resend 邮箱：收到的邮件会启动并延续会话，智能体从该邮箱阅读、回复和发送邮件。使用你自己的 Resend API 密钥和域名。"
+          "description": "为智能体提供一个 Resend 邮箱：收到的邮件会启动并延续会话，智能体从该邮箱阅读、回复和发送邮件。一键创建 Kortix 邮箱，按 Resend 的价格从积分中扣除，也可使用你自己的 Resend 账户。"
         },
         "channels": {
           "name": "频道",
@@ -1422,6 +1422,10 @@
           "name": "Kortix Agentic Payments",
           "description": "面向智能体的支付卡：由人给智能体一张卡，并附上笔记说明它可以买什么，就像把卡寄给同事一样，智能体用它在结账时付款。开发中：卡片会完整保存，包括 CVC。"
         },
+        "browser_accounts": {
+          "name": "Browser 连接器",
+          "description": "Browser 连接器：每个账号都是一个始终登录某个网站的云端浏览器配置文件。你通过实时视图登录一次，代理即以该账号使用网站，且永远看不到密码。开发中。"
+        },
         "phone_channel": {
           "name": "电话渠道",
           "description": "智能体在 Telnyx 上获得电话号码：可以发短信、打电话并实时通话，人们可以通过短信或电话联系它们。开发中。"
@@ -1429,6 +1433,14 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "侧边栏中“首页”下方的机器人页面。每个人都可以和机器人私聊。机器人在后台工作，需要你时会询问，并带回结果。"
+        },
+        "desktop_toolbar": {
+          "name": "Desktop toolbar",
+          "description": "在桌面应用中，标题栏包含侧边栏开关以及后退和前进按钮，侧边栏底部在一行中显示工作区、搜索和帮助，设置页面会在你的名字位置显示同样的工具栏。关闭后，桌面应用保留原来的标题栏。网页应用不变。"
+        },
+        "library": {
+          "name": "Library",
+          "description": "一个 Library 页面汇集代理创建的所有内容：它们部署的应用，以及发布的文档、幻灯片、表格和页面，共用一个网格、一个搜索和一套文件夹，每种类型一个标签页，并可新建幻灯片和表格。关闭后，应用和 Artifacts 是两个页面，在侧边栏中各占一行。仍在开发中。"
         }
       },
       "channelsSwitch": {
@@ -1444,7 +1456,7 @@
       "onCount": "已开启 {on}/{total}",
       "showExperimental": "显示实验性",
       "experimentalNote": "实验性功能开关可能会更改或无法正常工作。",
-      "experimentalHidden": "已隐藏 {count} 个实验性功能开关。它们可能会更改或无法正常工作。",
+      "experimentalHidden": "已隐藏 {count, plural, other {#}} 个实验性功能开关。它们可能会更改或无法正常工作。",
       "groups": {
         "experience": {
           "title": "体验",
@@ -2255,7 +2267,9 @@
     "addFavorite": "将 {model} 加入收藏",
     "removeFavorite": "将 {model} 移出收藏",
     "groups": "模型分组",
-    "thinking": "思考"
+    "thinking": "思考",
+    "loadFailed": "无法加载模型",
+    "retry": "重试"
   },
   "sessionScope": {
     "resetDefault": "重置为默认设置",
@@ -2421,7 +2435,19 @@
       "mergeInto": "合并到 {branch}",
       "readyToMerge": "可以合并",
       "mergedInto": "已合并到 {branch}",
-      "closedNote": "未合并即关闭"
+      "closedNote": "未合并即关闭",
+      "mergedAutomatically": "已自动合并",
+      "reverted": "已撤销",
+      "checking": "检查中",
+      "held": "等待有人审阅并合并。",
+      "heldRetry": "尚未合并。下次推送时会再次检查。",
+      "heldFix": "未合并。修复后推送：推送会再次检查。",
+      "revertedIn": "已在提交 {sha} 中撤销。",
+      "revert": "撤销",
+      "revertTitle": "撤销变更请求 #{number}？",
+      "revertDescription": "在 {branch} 上新建一个提交，撤回此变更请求合并的内容。之后的提交会保留。",
+      "revertedToast": "变更请求 #{number} 已撤销",
+      "revertFailed": "无法撤销变更请求。"
     }
   },
   "agents": {
@@ -22509,6 +22535,11 @@
         "name": "推送通知",
         "depends": "发送到 Kortix 移动应用的通知。所有应用的通知都经由 Apple 送达 iPhone，经由 Google 送达 Android 手机。我们的通知经由美国的 Expo 送达。浏览器通知已加密：只有你的浏览器能读取。",
         "open": "发送到 Kortix 移动应用的通知。所有应用的通知都经由 Apple 送达 iPhone，经由 Google 送达 Android 手机。我们的通知经由美国的 Expo 送达。浏览器通知已加密：只有你的浏览器能读取。"
+      },
+      "browser_accounts": {
+        "name": "Browser 连接器",
+        "in_eu": "浏览器账号只从欧盟国家访问其网站。其他国家会被拒绝。",
+        "open": "每个浏览器账号从为其选择的国家/地区访问网站。"
       }
     }
   },
@@ -23067,7 +23098,68 @@
     "vaultItemsTitle": "登录信息和笔记",
     "vaultNoUsableVault": "没有共享给你的保险库",
     "vaultNoUsableVaultHint": "每个智能体的保险库只共享给该智能体。在保险库上打开“共享”并添加你自己，即可查看和修改其中的登录信息；或用“添加账户”新建一个保险库。",
-    "vaultPickVault": "保险库"
+    "vaultPickVault": "保险库",
+    "browserAccountsInUse": "代理正在使用",
+    "browserAccountsSigningIn": "正在登录",
+    "browserAccountsNeedsSignIn": "需要登录",
+    "browserAccountsNotConnected": "未连接",
+    "browserAccountsUsage": "{minutes} 分钟 · 代理 {megabytes} MB",
+    "browserAccountsAddTitle": "添加浏览器账号",
+    "browserAccountsAddDescription": "一个始终登录某个网站的云端浏览器配置文件。你登录一次，代理就以此账号使用该网站。",
+    "browserAccountsSignInTitle": "登录 {site}",
+    "browserAccountsSignInDescription": "用代理应使用的账号登录 {site}，如果网站要求验证码，请一并输入。然后点击完成。",
+    "browserAccountsSite": "登录页面",
+    "browserAccountsSiteHint": "网站的登录页面或其地址。",
+    "browserAccountsLabel": "账号名称",
+    "browserAccountsLabelPlaceholder": "LinkedIn (alice@acme)",
+    "browserAccountsLabelHint": "代理按此名称选择账号。",
+    "browserAccountsOwner": "谁可以使用",
+    "browserAccountsOwnerMe": "仅你",
+    "browserAccountsOwnerWorkspace": "工作区中的所有人",
+    "browserAccountsCountry": "国家/地区",
+    "browserAccountsCountryHint": "浏览器所在地：它的语言和时区；使用住宅地址时，也是它访问网站的来源地。",
+    "browserAccountsCancel": "取消",
+    "browserAccountsOpening": "正在打开浏览器…",
+    "browserAccountsStarting": "正在启动浏览器。冷启动可能需要一分钟。",
+    "browserAccountsContinue": "继续",
+    "browserAccountsFrameTitle": "{site} 的浏览器",
+    "browserAccountsDisconnected": "窗口已断开连接。请关闭后重新打开。",
+    "browserAccountsPrivacy": "Kortix 保存的是登录状态，而不是你的密码。代理在无法读取 Cookie 的浏览器中使用此账号。",
+    "browserAccountsSaving": "正在保存…",
+    "browserAccountsDone": "完成，我已登录",
+    "browserAccountsConnected": "{label} 已连接",
+    "browserAccountsReconnect": "重新连接",
+    "browserAccountsRemoved": "浏览器账号已断开",
+    "browserAccountsRemoveDescription": "代理将无法再使用它。Kortix 会删除其浏览器配置文件及其中的登录状态。",
+    "browserAccountsAdvanced": "高级",
+    "browserAccountsNetwork": "网络",
+    "browserAccountsNetworkManaged": "住宅地址（始终相同）",
+    "browserAccountsNetworkNone": "不使用代理（云端地址）",
+    "browserAccountsNetworkCustom": "你自己的代理",
+    "browserAccountsProxyServer": "代理服务器",
+    "browserAccountsProxyUsername": "用户名",
+    "browserAccountsProxyPassword": "密码",
+    "browserAccountsProxyStored": "此账户已保存代理。将服务器留空即可保留。",
+    "browserAccountsProxyHint": "加密保存在此账户上，只有它的浏览器能读取。",
+    "browserAccountsDisplay": "显示",
+    "browserAccountsDisplayHeadful": "有窗口（headful）",
+    "browserAccountsDisplayHeadless": "无窗口（headless）",
+    "browserAccountsOs": "操作系统",
+    "browserAccountsOsAuto": "自动",
+    "browserAccountsLocale": "语言",
+    "browserAccountsTimezone": "时区",
+    "browserAccountsFollowCountry": "跟随国家/地区",
+    "browserAccountsRegion": "区域",
+    "browserAccountsRegionDefault": "默认区域",
+    "browserAccountsIdle": "空闲时暂停（分钟）",
+    "browserAccountsMax": "代理最长使用时间（分钟）",
+    "browserAccountsIdleHint": "空闲的代理浏览器在这些分钟后暂停（0：从不），并在代理下一次操作时唤醒。",
+    "browserAccountsSettings": "设置",
+    "browserAccountsSettingsTitle": "{label} 的设置",
+    "browserAccountsSettingsDescription": "更改将在该账号的浏览器下次打开时生效。",
+    "browserAccountsIdentityWarning": "{site} 可能会要求重新登录：新的国家/地区、操作系统或网络会让该账号使用另一个地址或另一台机器。",
+    "browserAccountsSave": "保存",
+    "browserAccountsSettingsSaved": "设置已保存，将在浏览器下次打开时生效。"
   },
   "connectMcp": {
     "title": "通过 MCP 连接 Kortix",
@@ -25973,6 +26065,7 @@
     "homeTitle": "收件箱所在位置",
     "homeManaged": "由 Kortix 托管",
     "homeManagedHint": "位于 {domain}，无需设置。",
+    "managedPrice": "收件箱每月 {inbox}，每封收发邮件 {email}。按 Resend 的价格从积分中扣除。",
     "homeOwn": "你的 Resend 账户",
     "homeOwnHint": "你的密钥，你的域名。",
     "keyLabel": "Resend API 密钥",
@@ -26018,6 +26111,38 @@
     "linkApiKeys": "创建 API 密钥",
     "linkReceiving": "开启接收",
     "linkInboxes": "关于 Resend Inboxes"
+  },
+  "appDomains": {
+    "title": "自定义域名",
+    "description": "在你拥有的域名上提供 {app}。",
+    "settingsLabel": "自定义域名",
+    "settingsManage": "管理域名",
+    "addLabel": "域名",
+    "addPlaceholder": "app.example.com",
+    "add": "添加域名",
+    "addError": "无法添加该域名。请重试。",
+    "price": "每个生效的域名每 30 天收取 {credits} 积分。每个 App 最多 {max} 个域名。",
+    "unavailable": "此 Kortix 部署未配置自定义域名。",
+    "loadError": "无法加载域名",
+    "loadErrorHint": "{app} 仍可通过其 Kortix 地址访问。",
+    "retry": "重试",
+    "status": {
+      "pending": "缺少 DNS 记录",
+      "connecting": "正在连接",
+      "active": "已生效",
+      "failed": "失败"
+    },
+    "nextCharge": "下次扣费 {date}",
+    "verify": "检查 DNS",
+    "removeLabel": "移除 {hostname}",
+    "remove": "移除",
+    "removeTitle": "移除 {hostname}?",
+    "removeDescription": "{app} 会立即停止在 {hostname} 上响应,扣费也随之停止。如需再次使用该域名,请重新添加。",
+    "removed": "域名已移除",
+    "recordFound": "已找到",
+    "recordMissing": "缺失",
+    "recordCopy": "复制 {type} 值",
+    "rootHint": "根域名 (example.com) 不能使用 CNAME 记录:请使用 ALIAS、ANAME 或扁平化的 CNAME 记录。"
   },
   "emailInboxes": {
     "homeManaged": "Kortix 托管",
@@ -28574,6 +28699,7 @@
   "appCreate": {
     "title": "创建应用",
     "description": "描述你的需求，智能体会构建并部署到你的应用中。它也能制作幻灯片、表格和文档。",
+    "descriptionAppsOnly": "描述你的需求，智能体会构建并部署到你的应用中。",
     "placeholder": "一个让团队每天早上签到的页面",
     "templatesHeading": "从模板开始",
     "kindsLabel": "模板类型",
@@ -29146,7 +29272,8 @@
     "newNameHint": "Kortix 会用此名称创建一个空仓库。",
     "newNameInvalid": "请使用字母、数字、点、短横线和下划线。",
     "managedTitle": "此工作区使用 Kortix 管理的 Git",
-    "managedDescription": "将其迁移到你自己的 GitHub、GitLab 或 Bitbucket 仓库。所有分支和提交都会一起迁移。",
+    "managedDescription": "将其迁移到你自己的 {providers} 仓库。所有分支和提交都会一起迁移。",
+    "managedDescriptionAnyHost": "将其迁移到你自己的 Git 仓库。所有分支和提交都会一起迁移。",
     "migrateAction": "迁移仓库",
     "migrateTitle": "迁移仓库",
     "migrateDescription": "Kortix 会将所有分支和提交复制到你的仓库，之后的新会话将使用它。",
@@ -29162,7 +29289,8 @@
     "changeTitle": "更换仓库",
     "changeDescription": "从你自己的仓库运行此工作区。",
     "migrateRowTitle": "迁移到你自己的 Git 托管",
-    "migrateRowDescription": "将每个分支和提交复制到一个空的 GitHub、GitLab 或 Bitbucket 仓库，然后从那里运行。",
+    "migrateRowDescription": "将每个分支和提交复制到一个空的 {providers} 仓库，然后从那里运行。",
+    "migrateRowDescriptionAnyHost": "将每个分支和提交复制到一个空的 Git 仓库，然后从那里运行。",
     "connectRowTitle": "连接现有仓库",
     "connectRowDescription": "将此工作区指向你已有的 GitHub 仓库。仓库根目录需要一个清单文件。",
     "connectAction": "连接"

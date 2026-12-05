@@ -354,7 +354,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'email_channel',
     name: 'Email channel',
     description:
-      'Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. Bring your own Resend API key and domain.',
+      'Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. A Kortix inbox in one click, paid from credits at Resend\'s price, or your own Resend account.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -860,6 +860,60 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(connectors/routes/catalogues.ts hiddenKortixApps). SERVER: every tools/call to agent.mcp.kortix.com/payments answers a tool error ' +
       'naming the flag while it is off, so no card is read (connectors/kortix-agent/server.ts); stored cards stay ' +
       'encrypted and come back when it is on. BOX: kortixd withholds the kortix-payments skill.',
+  },
+  {
+    key: 'browser_accounts',
+    name: 'Browser connector',
+    description:
+      'The Browser connector: each account is a cloud browser profile that stays signed in to one site. A person signs in once through a live view; agents open the account’s browser, on the same machine and the same country each time, and never see the password.',
+    stability: 'experimental',
+    // Work in progress: v1 ships connect, reconnect, disconnect and the agent's
+    // browser. Saved logins, handoffs and sign-in checks follow.
+    wip: true,
+    // A Browser account is a Platinum browser profile: the sandbox org's.
+    available: () => Boolean(config.PLATINUM_API_URL && config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: every /v1/projects/:id/browser-accounts route answers 403 feature_disabled; the connector catalog hides ' +
+      'kortix:kortix_browser (connectors/routes/catalogues.ts hiddenKortixApps). SERVER: every tools/call to ' +
+      'agent.mcp.kortix.com/browser answers a tool error naming the flag while it is off, so no browser opens ' +
+      '(connectors/kortix-agent/server.ts); saved profiles stay in Platinum and come back when it is on. ' +
+      'BOX: kortixd withholds the kortix-browser-accounts skill.',
+  },
+  {
+    key: 'library',
+    name: 'Library',
+    description: 'One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress.',
+    stability: 'experimental',
+    // Work in progress (2026-12-05): Apps and artifacts merged into one Library at /apps
+    // (#13600). Off, the web app keeps Apps and Artifacts as two pages until the merged
+    // view and its new artifact kinds (slides, sheets) are ready.
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: on, the web sidebar shows one Library row and /apps lists Apps and artifacts together, by kind and in folders; ' +
+      '/artifacts redirects there. Off, the sidebar shows an Apps row and an Artifacts row, /apps lists Apps only and /artifacts ' +
+      'lists artifacts with their folders. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'desktop_toolbar',
+    name: 'Desktop toolbar',
+    description: 'In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged.',
+    stability: 'experimental',
+    // Work in progress (2026-12-05): the desktop title-bar toolbar from #13720 waits behind this
+    // flag until it is reviewed on every platform.
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: in the Electron desktop app, the project sidebar header (project-sidebar.tsx) draws DesktopWindowNav (toggle, Back, Forward), ' +
+      'its foot one row (workspace, Search, Help), the project shell draws Back and Forward after the collapsed toggle (project-shell.tsx), and ' +
+      'Settings swaps its identity header for the toolbar (settings-panel-body.tsx). Off, those surfaces are as before. The web app never reads it. ' +
+      'No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
 ];
 

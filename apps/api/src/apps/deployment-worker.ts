@@ -590,11 +590,23 @@ async function driveStaticDeployment(input: {
       (published.skippedFiles ? `; left out ${published.skippedFiles} entries (.git, .env*, .DS_Store)` : ''),
     { data: { ...published } },
   );
+  // The icon Kortix shows for the App (site-icon.ts). Its absence is a warning
+  // in the log the agent reads after a deploy: it is the one place it learns.
+  if (published.iconPath) {
+    await event(claimed.deploymentId, 'site_icon', `Icon: ${published.iconPath}`, { data: { path: published.iconPath } });
+  } else {
+    await event(
+      claimed.deploymentId,
+      'site_icon_missing',
+      'No icon: index.html links no rel="icon" image in the site and the site has no favicon.ico. Kortix shows a generic glyph for this App',
+      { level: 'warn' },
+    );
+  }
   const [stillLive] = await db.select({ appId: apps.appId }).from(apps)
     .where(and(eq(apps.appId, context.app.appId), isNull(apps.deletedAt)))
     .limit(1);
   if (!stillLive) throw new PermanentAppDeploymentError('App was deleted during the build', 'not_found');
-  await setDeploymentStatus(claimed.deploymentId, owner, 'checking');
+  await setDeploymentStatus(claimed.deploymentId, owner, 'checking', { iconPath: published.iconPath });
   const previous = await activateDeployment({
     appId: context.app.appId,
     deploymentId: claimed.deploymentId,

@@ -1336,7 +1336,7 @@
         },
         "email_channel": {
           "name": "Canale email",
-          "description": "Dai all'agente una casella email su Resend: la posta in arrivo avvia e continua le sessioni, e l'agente legge, risponde e invia dalla casella. Usa la tua chiave API Resend e il tuo dominio."
+          "description": "Dai all'agente una casella email su Resend: la posta in arrivo avvia e continua le sessioni, e l'agente legge, risponde e invia dalla casella. Una casella Kortix con un clic, pagata con i crediti al prezzo di Resend, oppure il tuo account Resend."
         },
         "channels": {
           "name": "Canali",
@@ -1422,6 +1422,10 @@
           "name": "Kortix Agentic Payments",
           "description": "Carte di pagamento per gli agenti: una persona dà a un agente una carta con una nota su cosa può comprare, come se la mandasse a un collega, e l'agente paga al checkout con essa. In sviluppo: la carta è salvata per intero, CVC incluso."
         },
+        "browser_accounts": {
+          "name": "Connettore Browser",
+          "description": "Il connettore Browser: ogni account è un profilo di browser cloud che resta connesso a un sito. Accedi una volta da una vista dal vivo; gli agenti usano il sito come quell’account e non vedono mai la password. In sviluppo."
+        },
         "phone_channel": {
           "name": "Canale telefonico",
           "description": "Gli agenti ottengono numeri di telefono su Telnyx: inviano SMS, fanno chiamate e parlano dal vivo, e le persone li raggiungono con un SMS o una chiamata. In sviluppo."
@@ -1429,6 +1433,14 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "Una pagina Bot sotto Home nella barra laterale. Ogni persona chatta in privato con un bot. Il bot lavora in background, chiede quando ha bisogno di te e riporta il risultato."
+        },
+        "desktop_toolbar": {
+          "name": "Desktop toolbar",
+          "description": "Nell'app desktop, la barra del titolo contiene il pulsante della barra laterale con Indietro e Avanti, il fondo della barra laterale mostra lo spazio di lavoro, Cerca e Aiuto in una riga, e le Impostazioni mostrano la stessa barra degli strumenti al posto del tuo nome. Se disattivata, l'app desktop mantiene la barra del titolo precedente. L'app web non cambia."
+        },
+        "library": {
+          "name": "Library",
+          "description": "Una pagina Library per tutto ciò che gli agenti creano: le App che pubblicano e i documenti, le slide, i fogli e le pagine che condividono usano una sola griglia, una sola ricerca e un solo insieme di cartelle, con una scheda per tipo e Crea per slide e fogli. Se disattivata, App e Artifacts sono due pagine con le proprie righe nella barra laterale. In lavorazione."
         }
       },
       "channelsSwitch": {
@@ -2255,7 +2267,9 @@
     "addFavorite": "Aggiungi {model} ai preferiti",
     "removeFavorite": "Rimuovi {model} dai preferiti",
     "groups": "Gruppi di modelli",
-    "thinking": "Ragionamento"
+    "thinking": "Ragionamento",
+    "loadFailed": "Impossibile caricare i modelli",
+    "retry": "Riprova"
   },
   "sessionScope": {
     "resetDefault": "Ripristina predefinito",
@@ -2421,7 +2435,19 @@
       "mergeInto": "Unisci in {branch}",
       "readyToMerge": "pronta da unire",
       "mergedInto": "Unita in {branch}",
-      "closedNote": "Chiusa senza unire"
+      "closedNote": "Chiusa senza unire",
+      "mergedAutomatically": "Unita automaticamente",
+      "reverted": "Annullata",
+      "checking": "Verifica in corso",
+      "held": "Attende che una persona la esamini e la unisca.",
+      "heldRetry": "Non ancora unita. Viene verificata di nuovo al prossimo push.",
+      "heldFix": "Non unita. Correggila e fai push: il push la verifica di nuovo.",
+      "revertedIn": "Annullata nel commit {sha}.",
+      "revert": "Annulla",
+      "revertTitle": "Annullare la richiesta di modifica #{number}?",
+      "revertDescription": "Un nuovo commit su {branch} annulla ciò che questa richiesta di modifica ha unito. I commit successivi restano.",
+      "revertedToast": "Richiesta di modifica #{number} annullata",
+      "revertFailed": "Impossibile annullare la richiesta di modifica."
     }
   },
   "agents": {
@@ -22509,6 +22535,11 @@
         "name": "Notifiche push",
         "depends": "Notifiche dell'app mobile Kortix. Le notifiche di ogni app arrivano agli iPhone tramite Apple e ai telefoni Android tramite Google. Le nostre ci arrivano tramite Expo, negli Stati Uniti. Le notifiche del browser sono cifrate: solo il tuo browser può leggerle.",
         "open": "Notifiche dell'app mobile Kortix. Le notifiche di ogni app arrivano agli iPhone tramite Apple e ai telefoni Android tramite Google. Le nostre ci arrivano tramite Expo, negli Stati Uniti. Le notifiche del browser sono cifrate: solo il tuo browser può leggerle."
+      },
+      "browser_accounts": {
+        "name": "Connettore Browser",
+        "in_eu": "Gli account browser raggiungono i loro siti solo da paesi UE. Gli altri paesi vengono rifiutati.",
+        "open": "Ogni account browser raggiunge il suo sito dal paese scelto per esso."
       }
     }
   },
@@ -23067,7 +23098,68 @@
     "vaultItemsTitle": "Accessi e note",
     "vaultNoUsableVault": "Nessuna cassaforte è condivisa con te",
     "vaultNoUsableVaultHint": "La cassaforte di ogni agente è condivisa solo con quell'agente. Apri Condividi su una cassaforte e aggiungiti per vedere e modificare i suoi accessi, oppure usa Aggiungi account per una nuova cassaforte.",
-    "vaultPickVault": "Cassaforte"
+    "vaultPickVault": "Cassaforte",
+    "browserAccountsInUse": "In uso da un agente",
+    "browserAccountsSigningIn": "Accesso in corso",
+    "browserAccountsNeedsSignIn": "Accesso richiesto",
+    "browserAccountsNotConnected": "Non connesso",
+    "browserAccountsUsage": "{minutes} min · {megabytes} MB di proxy",
+    "browserAccountsAddTitle": "Aggiungi un account browser",
+    "browserAccountsAddDescription": "Un profilo di browser cloud che resta connesso a un sito. Accedi una volta; gli agenti usano il sito come questo account.",
+    "browserAccountsSignInTitle": "Accedi a {site}",
+    "browserAccountsSignInDescription": "Accedi a {site} con l’account che gli agenti devono usare, con il codice se il sito lo chiede. Poi premi Fatto.",
+    "browserAccountsSite": "Pagina di accesso",
+    "browserAccountsSiteHint": "La pagina di accesso del sito, o il suo indirizzo.",
+    "browserAccountsLabel": "Nome dell’account",
+    "browserAccountsLabelPlaceholder": "LinkedIn (alice@acme)",
+    "browserAccountsLabelHint": "Gli agenti scelgono l’account con questo nome.",
+    "browserAccountsOwner": "Chi può usarlo",
+    "browserAccountsOwnerMe": "Solo tu",
+    "browserAccountsOwnerWorkspace": "Tutti nel workspace",
+    "browserAccountsCountry": "Paese",
+    "browserAccountsCountryHint": "Il luogo del browser: la sua lingua e il fuso orario e, con un indirizzo residenziale, da dove raggiunge i siti.",
+    "browserAccountsCancel": "Annulla",
+    "browserAccountsOpening": "Apertura del browser…",
+    "browserAccountsStarting": "Avvio del browser. Un avvio a freddo può richiedere un minuto.",
+    "browserAccountsContinue": "Continua",
+    "browserAccountsFrameTitle": "Browser per {site}",
+    "browserAccountsDisconnected": "La finestra ha perso la connessione. Chiudila e riaprila.",
+    "browserAccountsPrivacy": "Kortix conserva l’accesso, non la tua password. Gli agenti usano l’account in un browser di cui non possono leggere i cookie.",
+    "browserAccountsSaving": "Salvataggio…",
+    "browserAccountsDone": "Fatto, ho effettuato l’accesso",
+    "browserAccountsConnected": "{label} è connesso",
+    "browserAccountsReconnect": "Riconnetti",
+    "browserAccountsRemoved": "Account browser disconnesso",
+    "browserAccountsRemoveDescription": "Gli agenti non possono più usarlo. Kortix elimina il suo profilo di browser e l’accesso che contiene.",
+    "browserAccountsAdvanced": "Avanzate",
+    "browserAccountsNetwork": "Rete",
+    "browserAccountsNetworkManaged": "Indirizzo residenziale (sempre lo stesso)",
+    "browserAccountsNetworkNone": "Nessun proxy (indirizzo cloud)",
+    "browserAccountsNetworkCustom": "Il tuo proxy",
+    "browserAccountsProxyServer": "Server proxy",
+    "browserAccountsProxyUsername": "Nome utente",
+    "browserAccountsProxyPassword": "Password",
+    "browserAccountsProxyStored": "Per questo account è salvato un proxy. Lascia vuoto il server per mantenerlo.",
+    "browserAccountsProxyHint": "Salvato in forma cifrata in questo account. Solo il suo browser può leggerlo.",
+    "browserAccountsDisplay": "Visualizzazione",
+    "browserAccountsDisplayHeadful": "Con finestra (headful)",
+    "browserAccountsDisplayHeadless": "Senza finestra (headless)",
+    "browserAccountsOs": "Sistema operativo",
+    "browserAccountsOsAuto": "Automatico",
+    "browserAccountsLocale": "Lingua",
+    "browserAccountsTimezone": "Fuso orario",
+    "browserAccountsFollowCountry": "Segui il paese",
+    "browserAccountsRegion": "Regione",
+    "browserAccountsRegionDefault": "Regione predefinita",
+    "browserAccountsIdle": "Pausa per inattività (minuti)",
+    "browserAccountsMax": "Uso massimo da parte di un agente (minuti)",
+    "browserAccountsIdleHint": "Un browser di un agente inattivo va in pausa dopo questi minuti (0: mai) e riprende alla prossima azione dell’agente.",
+    "browserAccountsSettings": "Impostazioni",
+    "browserAccountsSettingsTitle": "Impostazioni di {label}",
+    "browserAccountsSettingsDescription": "Le modifiche si applicano alla prossima apertura del browser dell’account.",
+    "browserAccountsIdentityWarning": "{site} potrebbe chiedere di accedere di nuovo: un nuovo paese, sistema operativo o rete dà a questo account un altro indirizzo o un’altra macchina.",
+    "browserAccountsSave": "Salva",
+    "browserAccountsSettingsSaved": "Impostazioni salvate. Si applicano alla prossima apertura del browser."
   },
   "connectMcp": {
     "title": "Collega Kortix tramite MCP",
@@ -25973,6 +26065,7 @@
     "homeTitle": "Dove si trova la casella",
     "homeManaged": "Gestita da Kortix",
     "homeManagedHint": "Su {domain}. Niente da configurare.",
+    "managedPrice": "{inbox} al mese per la casella, {email} per ogni email inviata o ricevuta. Pagato con i crediti, al prezzo di Resend.",
     "homeOwn": "Il tuo account Resend",
     "homeOwnHint": "La tua chiave, i tuoi domini.",
     "keyLabel": "Chiave API Resend",
@@ -26018,6 +26111,38 @@
     "linkApiKeys": "Crea una chiave API",
     "linkReceiving": "Attiva la ricezione",
     "linkInboxes": "Informazioni su Resend Inboxes"
+  },
+  "appDomains": {
+    "title": "Domini personalizzati",
+    "description": "Pubblica {app} su un dominio di tua proprietà.",
+    "settingsLabel": "Domini personalizzati",
+    "settingsManage": "Gestisci domini",
+    "addLabel": "Dominio",
+    "addPlaceholder": "app.example.com",
+    "add": "Aggiungi dominio",
+    "addError": "Impossibile aggiungere il dominio. Riprova.",
+    "price": "Ogni dominio attivo costa {credits} crediti ogni 30 giorni. Fino a {max} domini per App.",
+    "unavailable": "I domini personalizzati non sono configurati in questa installazione di Kortix.",
+    "loadError": "Impossibile caricare i domini",
+    "loadErrorHint": "{app} continua a rispondere al suo indirizzo Kortix.",
+    "retry": "Riprova",
+    "status": {
+      "pending": "Record DNS mancanti",
+      "connecting": "Connessione in corso",
+      "active": "Attivo",
+      "failed": "Non riuscito"
+    },
+    "nextCharge": "prossimo addebito {date}",
+    "verify": "Controlla DNS",
+    "removeLabel": "Rimuovi {hostname}",
+    "remove": "Rimuovi",
+    "removeTitle": "Rimuovere {hostname}?",
+    "removeDescription": "{app} smette subito di rispondere su {hostname} e l’addebito si interrompe. Per usare di nuovo il dominio, aggiungilo di nuovo.",
+    "removed": "Dominio rimosso",
+    "recordFound": "Trovato",
+    "recordMissing": "Mancante",
+    "recordCopy": "Copia valore {type}",
+    "rootHint": "Un dominio radice (example.com) non accetta un record CNAME: usa un record ALIAS, ANAME o CNAME appiattito."
   },
   "emailInboxes": {
     "homeManaged": "Gestita da Kortix",
@@ -28574,6 +28699,7 @@
   "appCreate": {
     "title": "Crea un'app",
     "description": "Descrivila e un agente la crea e la pubblica tra le tue app. Può anche creare presentazioni, fogli e documenti.",
+    "descriptionAppsOnly": "Descrivila e un agente la crea e la pubblica tra le tue app.",
     "placeholder": "Una pagina dove il team si registra ogni mattina",
     "templatesHeading": "Parti da un modello",
     "kindsLabel": "Tipi di modello",
@@ -29146,7 +29272,8 @@
     "newNameHint": "Kortix crea un repository vuoto con questo nome.",
     "newNameInvalid": "Usa lettere, numeri, punti, trattini e trattini bassi.",
     "managedTitle": "Questo workspace usa Git gestito da Kortix",
-    "managedDescription": "Migralo nel tuo repository GitHub, GitLab o Bitbucket. Tutti i branch e i commit si spostano con lui.",
+    "managedDescription": "Migralo nel tuo repository {providers}. Tutti i branch e i commit si spostano con lui.",
+    "managedDescriptionAnyHost": "Migralo nel tuo repository Git. Tutti i branch e i commit si spostano con lui.",
     "migrateAction": "Migra repository",
     "migrateTitle": "Migra repository",
     "migrateDescription": "Kortix copia tutti i branch e i commit nel tuo repository. Le nuove sessioni poi lo usano.",
@@ -29162,7 +29289,8 @@
     "changeTitle": "Cambia repository",
     "changeDescription": "Esegui questo workspace da un repository tuo.",
     "migrateRowTitle": "Migra al tuo host Git",
-    "migrateRowDescription": "Copia ogni branch e commit in un repository GitHub, GitLab o Bitbucket vuoto, poi viene eseguito da lì.",
+    "migrateRowDescription": "Copia ogni branch e commit in un repository {providers} vuoto, poi viene eseguito da lì.",
+    "migrateRowDescriptionAnyHost": "Copia ogni branch e commit in un repository Git vuoto, poi viene eseguito da lì.",
     "connectRowTitle": "Collega un repository esistente",
     "connectRowDescription": "Collega questo workspace a un repository GitHub che hai già. Serve un file manifest nella radice.",
     "connectAction": "Collega"

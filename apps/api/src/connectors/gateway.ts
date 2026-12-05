@@ -41,7 +41,7 @@ import type { SlackBlock } from '../channels/slack/answer-blocks';
 import { isSlackBlockRejection } from '../channels/slack/agent-blocks';
 import { configuredTimeoutMs, withTimeout } from '../shared/with-timeout';
 import { invalidArgsReason, undeclaredArgReason } from './args-validate';
-import { kortixAgentServiceForUrl } from './kortix-agent/host';
+import { isAccountCreatingAction, isAccountCreatingActionName, kortixAgentServiceForUrl } from './kortix-agent/host';
 /**
  * Connector gateway — the chokepoint every tool call goes through. Resolves the
  * connector + action, resolves the credential SERVER-SIDE, runs the call,
@@ -325,6 +325,25 @@ export interface GatewayDeps {
    * calling session, signed (channels/phone/actions.ts). Null: no number.
    */
   phoneActionToken?(projectId: string, connectionId: string | null, sessionId: string | null): Promise<string | null>;
+  /**
+   * The Browser connector: the signed per-call Bearer that names the account the
+   * gateway resolved, the calling session and the person
+   * (kortix-agent/browser/call-token.ts). The in-process server reads the
+   * account and the lease holder only from it.
+   */
+  browserCallToken?(input: {
+    projectId: string;
+    connectorId: string;
+    connectionId: string | null;
+    sessionId: string | null;
+    userId: string | null;
+  }): string | null;
+  /**
+   * The connector with no account resolved, for a Kortix agent-identity
+   * connector's account-creating action (kortix-agent/host.ts): the caller may
+   * have no account yet. Null: no such connector.
+   */
+  loadAccountlessConnector?(projectId: string, slug: string): Promise<GatewayConnector | null>;
   /** Private attachment staging/claim lifecycle for native email actions. */
   attachmentStore?: ConnectorAttachmentStore;
   /** Connector-scoped policies (relative patterns over the connector's tool paths). */
@@ -953,6 +972,36 @@ async function resolvePhoneExecutionContext(
   return { args, secretOverride: await deps.phoneActionToken(input.projectId, connectionId, input.sessionId ?? null) };
 }
 
+/**
+ * A `kortix_browser` call acts on one Browser account: the one this call resolved
+ * (`--account`, the session's binding, the only one). Its Bearer is minted per
+ * call and names that account, the session and the person.
+ */
+function resolveBrowserExecutionContext(
+  deps: GatewayDeps,
+  input: CallInput,
+  connector: GatewayConnector,
+): { args: Record<string, unknown>; secretOverride: string | null } {
+  const args = { ...(input.args ?? {}) };
+  // Only the account-creating action runs with no account.
+  if (!deps.browserCallToken || (!connector.connectionId && !isAccountCreatingAction(connector.baseUrl, input.actionPath))) {
+    return { args, secretOverride: null };
+  }
+  return {
+    args,
+    secretOverride: deps.browserCallToken({
+      projectId: input.projectId,
+      connectorId: connector.connectorId,
+      connectionId: connector.connectionId ?? null,
+      sessionId: input.sessionId ?? null,
+      userId: input.subject.userId ?? null,
+    }),
+  };
+}
+
+const isBrowserAccountsConnector = (connector: GatewayConnector): boolean =>
+  connector.provider === 'mcp' && !!connector.baseUrl && kortixAgentServiceForUrl(connector.baseUrl) === 'browser';
+
 /** Run one connector call through the full gateway path. */
 /**
  * The App gate credential for this call, or null. Only an agent session (a
@@ -1007,8 +1056,15 @@ export class CredentialNotSharedError extends Error {
   }
 }
 
+/** An account-creating action (`create_account`) runs as no account: the caller may have none yet. */
+async function accountCreatingTarget(deps: GatewayDeps, input: CallInput): Promise<{ slug: string; connector: GatewayConnector } | null> {
+  if (!deps.loadAccountlessConnector || !isAccountCreatingActionName(input.actionPath)) return null;
+  const connector = await deps.loadAccountlessConnector(input.projectId, input.connectorSlug);
+  return connector && isAccountCreatingAction(connector.baseUrl, input.actionPath) ? { slug: input.connectorSlug, connector } : null;
+}
+
 export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<CallResult> {
-  const resolved = await resolveConnectorForCall(deps, input);
+  const resolved = (await accountCreatingTarget(deps, input)) ?? (await resolveConnectorForCall(deps, input));
   const fullPath = `${resolved.slug}.${input.actionPath}`;
 
   const selection = await selectComputerAccountForCall(deps, input, resolved.slug, resolved.connector);
@@ -1035,6 +1091,18 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
       ...(suggestions.length > 0 ? { suggestions } : {}),
     });
     return { status: 'denied', reason: 'action_not_found', ...(suggestions.length > 0 ? { suggestions } : {}) };
+  }
+
+  // Browser account tools write durable state on the account (`open` creates and binds a browser,
+  // `close` saves the sealed profile, `report_signed_out` flips the account's state). A platform
+  // operator acting as a customer may only read the account's status.
+  if (isBrowserAccountsConnector(connector) && input.actionPath !== 'status') {
+    const { getImpersonationContext } = await import('../shared/impersonation');
+    if (getImpersonationContext()) {
+      const message = 'Browser accounts cannot be changed while acting as a customer. Only status is available.';
+      await audit(deps, input, connector, 'denied', null, { reason: 'impersonation_forbidden' });
+      return { status: 'denied', reason: 'impersonation_forbidden', message };
+    }
   }
 
   // A channel call carries only the arguments its action declares: the gates
@@ -1115,7 +1183,9 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
   const emailExecution =
     connector.provider === 'channel' && connector.platform === 'phone'
       ? await resolvePhoneExecutionContext(deps, input, connector)
-      : await resolveEmailExecutionContext(deps, input, connector, resolved.slug);
+      : isBrowserAccountsConnector(connector)
+        ? resolveBrowserExecutionContext(deps, input, connector)
+        : await resolveEmailExecutionContext(deps, input, connector, resolved.slug);
   let usable: Awaited<ReturnType<typeof connectorUsable>>;
   try {
     usable = await connectorUsable(deps, connector, input, emailExecution.secretOverride);

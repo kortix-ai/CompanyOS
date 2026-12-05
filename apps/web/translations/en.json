@@ -1156,7 +1156,7 @@
         },
         "email_channel": {
           "name": "Email channel",
-          "description": "Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. Bring your own Resend API key and domain."
+          "description": "Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. A Kortix inbox in one click, paid from credits at Resend's price, or your own Resend account."
         },
         "channels": {
           "name": "Channels",
@@ -1242,6 +1242,10 @@
           "name": "Kortix Agentic Payments",
           "description": "Payment cards for agents: a person gives an agent a card with a note on what it may buy, like sending it to a coworker, and the agent pays checkouts with it. Work in progress: the card is stored whole, CVC included."
         },
+        "browser_accounts": {
+          "name": "Browser connector",
+          "description": "The Browser connector: each account is a cloud browser profile that stays signed in to one site. You sign in once through a live view; agents use the site as that account and never see the password. Work in progress."
+        },
         "phone_channel": {
           "name": "Phone channel",
           "description": "Agents get phone numbers on Telnyx: they send texts, make calls and talk live, and people reach them by text or call. Work in progress."
@@ -1249,6 +1253,14 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "A Bot page under Home in the sidebar rail. Each person chats with a bot in private. The bot works in the background, asks when it needs you and brings back the result."
+        },
+        "desktop_toolbar": {
+          "name": "Desktop toolbar",
+          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+        },
+        "library": {
+          "name": "Library",
+          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
         }
       },
       "channelsSwitch": {
@@ -2255,7 +2267,9 @@
     "addFavorite": "Add {model} to favorites",
     "removeFavorite": "Remove {model} from favorites",
     "groups": "Model groups",
-    "thinking": "Thinking"
+    "thinking": "Thinking",
+    "loadFailed": "Could not load models",
+    "retry": "Try again"
   },
   "sessionScope": {
     "resetDefault": "Reset to default",
@@ -2421,7 +2435,19 @@
       "mergeInto": "Merge into {branch}",
       "readyToMerge": "ready to merge",
       "mergedInto": "Merged into {branch}",
-      "closedNote": "Closed without merging"
+      "closedNote": "Closed without merging",
+      "mergedAutomatically": "Merged automatically",
+      "reverted": "Reverted",
+      "checking": "Checking",
+      "held": "Waits for a person to review and merge it.",
+      "heldRetry": "Not merged yet. It is checked again on the next push.",
+      "heldFix": "Not merged. Fix it and push: the push checks it again.",
+      "revertedIn": "Reverted in commit {sha}.",
+      "revert": "Revert",
+      "revertTitle": "Revert change request #{number}?",
+      "revertDescription": "A new commit on {branch} takes back what this change request merged. Later commits stay.",
+      "revertedToast": "Change request #{number} reverted",
+      "revertFailed": "Could not revert the change request."
     }
   },
   "agents": {
@@ -22554,6 +22580,11 @@
         "name": "Push notifications",
         "depends": "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them.",
         "open": "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them."
+      },
+      "browser_accounts": {
+        "name": "Browser connector",
+        "in_eu": "Browser accounts reach their sites from EU countries only. Other countries are refused.",
+        "open": "Each Browser account reaches its site from the country picked for it."
       }
     }
   },
@@ -23067,7 +23098,68 @@
     "vaultItemsTitle": "Logins and notes",
     "vaultNoUsableVault": "No vault is shared with you",
     "vaultNoUsableVaultHint": "Each agent's vault is shared with that agent only. Open Share on a vault and add yourself to see and change its logins, or Add account for a new vault.",
-    "vaultPickVault": "Vault"
+    "vaultPickVault": "Vault",
+    "browserAccountsInUse": "In use by an agent",
+    "browserAccountsSigningIn": "Signing in",
+    "browserAccountsNeedsSignIn": "Needs sign-in",
+    "browserAccountsNotConnected": "Not connected",
+    "browserAccountsUsage": "{minutes} min · {megabytes} MB proxy",
+    "browserAccountsAddTitle": "Add a browser account",
+    "browserAccountsAddDescription": "A cloud browser profile that stays signed in to one site. You sign in once; agents use the site as this account.",
+    "browserAccountsSignInTitle": "Sign in to {site}",
+    "browserAccountsSignInDescription": "Sign in to {site} as the account agents should use, with the code if the site asks for one. Then press Done.",
+    "browserAccountsSite": "Sign-in page",
+    "browserAccountsSiteHint": "The site’s sign-in page, or its address.",
+    "browserAccountsLabel": "Account name",
+    "browserAccountsLabelPlaceholder": "LinkedIn (alice@acme)",
+    "browserAccountsLabelHint": "Agents pick the account by this name.",
+    "browserAccountsOwner": "Who can use it",
+    "browserAccountsOwnerMe": "Only you",
+    "browserAccountsOwnerWorkspace": "Everyone in the workspace",
+    "browserAccountsCountry": "Country",
+    "browserAccountsCountryHint": "The browser’s place: its language and time zone, and with a residential address, where it reaches sites from.",
+    "browserAccountsCancel": "Cancel",
+    "browserAccountsOpening": "Opening the browser…",
+    "browserAccountsStarting": "Starting the browser. A cold start can take a minute.",
+    "browserAccountsContinue": "Continue",
+    "browserAccountsFrameTitle": "Browser for {site}",
+    "browserAccountsDisconnected": "The window lost its connection. Close it and open it again.",
+    "browserAccountsPrivacy": "Kortix keeps the sign-in, not your password. Agents use the account in a browser whose cookies they cannot read.",
+    "browserAccountsSaving": "Saving…",
+    "browserAccountsDone": "Done, I’m signed in",
+    "browserAccountsConnected": "{label} is connected",
+    "browserAccountsReconnect": "Reconnect",
+    "browserAccountsRemoved": "Browser account disconnected",
+    "browserAccountsRemoveDescription": "Agents can no longer use it. Kortix deletes its browser profile and the sign-in in it.",
+    "browserAccountsAdvanced": "Advanced",
+    "browserAccountsNetwork": "Network",
+    "browserAccountsNetworkManaged": "Residential address (stays the same)",
+    "browserAccountsNetworkNone": "No proxy (cloud address)",
+    "browserAccountsNetworkCustom": "Your own proxy",
+    "browserAccountsProxyServer": "Proxy server",
+    "browserAccountsProxyUsername": "Username",
+    "browserAccountsProxyPassword": "Password",
+    "browserAccountsProxyStored": "A proxy is saved on this account. Leave the server empty to keep it.",
+    "browserAccountsProxyHint": "Saved encrypted on this account. Only its browser can read it.",
+    "browserAccountsDisplay": "Display",
+    "browserAccountsDisplayHeadful": "With a window (headful)",
+    "browserAccountsDisplayHeadless": "Without a window (headless)",
+    "browserAccountsOs": "Operating system",
+    "browserAccountsOsAuto": "Automatic",
+    "browserAccountsLocale": "Language",
+    "browserAccountsTimezone": "Time zone",
+    "browserAccountsFollowCountry": "Follow the country",
+    "browserAccountsRegion": "Region",
+    "browserAccountsRegionDefault": "Default region",
+    "browserAccountsIdle": "Pause when idle (minutes)",
+    "browserAccountsMax": "Longest agent use (minutes)",
+    "browserAccountsIdleHint": "An idle agent browser pauses after these minutes (0: never) and wakes on the agent’s next action.",
+    "browserAccountsSettings": "Settings",
+    "browserAccountsSettingsTitle": "{label} settings",
+    "browserAccountsSettingsDescription": "Changes apply the next time the account’s browser opens.",
+    "browserAccountsIdentityWarning": "{site} may ask to sign in again: a new country, operating system or network gives this account another address or machine.",
+    "browserAccountsSave": "Save",
+    "browserAccountsSettingsSaved": "Settings saved. They apply the next time the browser opens."
   },
   "connectMcp": {
     "title": "Connect Kortix over MCP",
@@ -25973,6 +26065,7 @@
     "homeTitle": "Where the inbox lives",
     "homeManaged": "Kortix managed",
     "homeManagedHint": "On {domain}. Nothing to set up.",
+    "managedPrice": "{inbox} a month for the inbox, {email} per email sent or received. Paid from credits, at Resend's price.",
     "homeOwn": "Your Resend account",
     "homeOwnHint": "Your key, your domains.",
     "keyLabel": "Resend API key",
@@ -26018,6 +26111,38 @@
     "linkApiKeys": "Create an API key",
     "linkReceiving": "Turn on receiving",
     "linkInboxes": "About Resend Inboxes"
+  },
+  "appDomains": {
+    "title": "Custom domains",
+    "description": "Serve {app} on a domain you own.",
+    "settingsLabel": "Custom domains",
+    "settingsManage": "Manage domains",
+    "addLabel": "Domain",
+    "addPlaceholder": "app.example.com",
+    "add": "Add domain",
+    "addError": "Could not add the domain. Try again.",
+    "price": "Each active domain costs {credits} credits per 30 days. Up to {max} domains per App.",
+    "unavailable": "Custom domains are not set up on this Kortix deployment.",
+    "loadError": "Could not load the domains",
+    "loadErrorHint": "{app} keeps answering on its Kortix address.",
+    "retry": "Try again",
+    "status": {
+      "pending": "Needs DNS records",
+      "connecting": "Connecting",
+      "active": "Active",
+      "failed": "Failed"
+    },
+    "nextCharge": "next charge {date}",
+    "verify": "Check DNS",
+    "removeLabel": "Remove {hostname}",
+    "remove": "Remove",
+    "removeTitle": "Remove {hostname}?",
+    "removeDescription": "{app} stops answering on {hostname} at once, and its charge stops. To use the domain again, add it again.",
+    "removed": "Domain removed",
+    "recordFound": "Found",
+    "recordMissing": "Missing",
+    "recordCopy": "Copy {type} value",
+    "rootHint": "A root domain (example.com) takes no CNAME record: use an ALIAS, ANAME or flattened CNAME record."
   },
   "emailInboxes": {
     "homeManaged": "Kortix managed",
@@ -28574,6 +28699,7 @@
   "appCreate": {
     "title": "Create an app",
     "description": "Describe it and an agent builds it and deploys it to your Apps. It can also make slides, sheets and docs.",
+    "descriptionAppsOnly": "Describe it and an agent builds it and deploys it to your Apps.",
     "placeholder": "A page where the team checks in each morning",
     "templatesHeading": "Start from a template",
     "kindsLabel": "Template kinds",
@@ -29146,7 +29272,8 @@
     "newNameHint": "Kortix creates an empty repository with this name.",
     "newNameInvalid": "Use letters, numbers, dots, dashes and underscores.",
     "managedTitle": "This workspace uses Kortix-managed Git",
-    "managedDescription": "Migrate it to your own GitHub, GitLab or Bitbucket repository. Every branch and commit moves with it.",
+    "managedDescription": "Migrate it to your own {providers} repository. Every branch and commit moves with it.",
+    "managedDescriptionAnyHost": "Migrate it to your own Git repository. Every branch and commit moves with it.",
     "migrateAction": "Migrate repository",
     "migrateTitle": "Migrate repository",
     "migrateDescription": "Kortix copies every branch and commit to your repository. New sessions then use it.",
@@ -29162,7 +29289,8 @@
     "changeTitle": "Change repository",
     "changeDescription": "Run this workspace from a repository you own.",
     "migrateRowTitle": "Migrate to your own Git host",
-    "migrateRowDescription": "Copies every branch and commit to an empty GitHub, GitLab or Bitbucket repository, then runs from it.",
+    "migrateRowDescription": "Copies every branch and commit to an empty {providers} repository, then runs from it.",
+    "migrateRowDescriptionAnyHost": "Copies every branch and commit to an empty Git repository, then runs from it.",
     "connectRowTitle": "Connect an existing repository",
     "connectRowDescription": "Point this workspace at a GitHub repository you already have. It needs a manifest file at its root.",
     "connectAction": "Connect"

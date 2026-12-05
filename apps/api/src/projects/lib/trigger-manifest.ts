@@ -1,6 +1,8 @@
 import { ManifestWriteRefusedError } from '../manifest-io';
 import { configCommitMessage } from './config-commit-message';
 import { isAbsolute } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { DELIVERY_SAFE_TRIGGER_FIELDS } from '../events/capability-events';
 import { commitFileToBranch, invalidateProjectMirror } from '../git';
 import { commitMultipleFilesToBranch } from '../git/branches';
 import { isRemotePushPolicyRejection, isTransientGitMirrorError } from '../git/mirror';
@@ -140,15 +142,77 @@ export function upsertTriggerInManifest(
   const idx = current.findIndex(
     (entry) => typeof entry?.slug === 'string' && entry.slug === spec.slug,
   );
-  // A new trigger is written as `on:` / `run:`; an edit keeps the shape the entry has.
   const existing = idx >= 0 ? current[idx] : null;
-  // A change_request trigger has no `on:` form: it is written flat, `type: change_request` + `filter.base`.
-  const flat = spec.type === 'change_request' || (existing != null && existing.on === undefined);
-  const entry = flat ? triggerSpecToFlatEntry(spec) : triggerSpecToOnRunEntry(spec);
+  const entry = renderTriggerEntry(spec, existing);
   const next = current.slice();
   if (idx >= 0) next[idx] = entry;
   else next.push(entry);
   return { ...manifest, raw: { ...manifest.raw, triggers: next } };
+}
+
+/** The entry `spec` renders as: an edit keeps the shape `existing` has; a new trigger is `on:` / `run:`. */
+function renderTriggerEntry(spec: GitTriggerSpec, existing: Record<string, unknown> | null): Record<string, unknown> {
+  // A change_request trigger has no `on:` form: it is written flat, `type: change_request` + `filter.base`.
+  const flat = spec.type === 'change_request' || (existing != null && existing.on === undefined);
+  return flat ? triggerSpecToFlatEntry(spec) : triggerSpecToOnRunEntry(spec);
+}
+
+/**
+ * Change only the delivery-safe fields a PATCH sent, in the existing entry:
+ * every other key keeps its value, so the entry's source, prompt and wiring
+ * stay as written. The fields are the `DELIVERY_SAFE_TRIGGER_FIELDS` rows
+ * whose `patchKey` is in `patchKeys`: the table the route's
+ * `patchNeedsSourceCheck` and the merge gate's `deliverySafeEdit` read. The
+ * route calls this only for a PATCH that check passes without a source check.
+ *
+ * A field takes the value, and the place (top level, or `on:` for a cron
+ * `timezone`), that a full render of `next` gives it. A field the render
+ * leaves out (a default) is removed. A field whose render is the same for
+ * `current` and `next` is not touched, so a no-op keeps its bytes.
+ */
+export function editTriggerFieldsInManifest(
+  manifest: ParsedManifest,
+  current: GitTriggerSpec,
+  next: GitTriggerSpec,
+  patchKeys: Iterable<string>,
+): ParsedManifest {
+  const entries = Array.isArray(manifest.raw.triggers) ? (manifest.raw.triggers as Record<string, unknown>[]) : [];
+  const idx = entries.findIndex((entry) => typeof entry?.slug === 'string' && entry.slug === current.slug);
+  if (idx < 0) return upsertTriggerInManifest(manifest, next);
+  const existing = entries[idx]!;
+  const before = renderTriggerEntry(current, existing);
+  const after = renderTriggerEntry(next, existing);
+  const keys = new Set(patchKeys);
+  const entry: Record<string, unknown> = { ...existing };
+  for (const { patchKey, manifestField } of DELIVERY_SAFE_TRIGGER_FIELDS) {
+    if (!keys.has(patchKey)) continue;
+    const was = placed(before, manifestField);
+    const will = placed(after, manifestField);
+    if (isDeepStrictEqual(was, will)) continue;
+    const onMap = asMap(entry.on);
+    if (onMap && manifestField in onMap && will?.at !== 'on') {
+      const { [manifestField]: _dropped, ...rest } = onMap;
+      entry.on = rest;
+    }
+    if (manifestField in entry && will?.at !== 'top') delete entry[manifestField];
+    if (will?.at === 'top') entry[manifestField] = will.value;
+    if (will?.at === 'on') entry.on = { ...(asMap(entry.on) ?? {}), [manifestField]: will.value };
+  }
+  const nextEntries = entries.slice();
+  nextEntries[idx] = entry;
+  return { ...manifest, raw: { ...manifest.raw, triggers: nextEntries } };
+}
+
+/** A YAML map as an object, or null. */
+function asMap(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/** Where a render puts `field`, and its value: the top level first, then `on:`. Null when the render leaves it out. */
+function placed(render: Record<string, unknown>, field: string): { at: 'top' | 'on'; value: unknown } | null {
+  if (field in render) return { at: 'top', value: render[field] };
+  const onMap = asMap(render.on);
+  return onMap && field in onMap ? { at: 'on', value: onMap[field] } : null;
 }
 
 /** Remove a trigger by slug from the manifest's triggers array. */

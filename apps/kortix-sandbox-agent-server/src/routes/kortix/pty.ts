@@ -221,6 +221,12 @@ export type AttachOrCreateResult =
 
 /** How long an exited terminal stays listed, so a client that reconnects late still learns its exit code. */
 const EXITED_ENTRY_TTL_MS = 10 * 60_000
+/**
+ * How long the daemon waits for a client to close its socket after `exit`.
+ * The client closes when it has read `exit`. A close sent in the same instant
+ * as the last frames can overtake them at a proxy between the two.
+ */
+const EXIT_CLOSE_GRACE_MS = 1000
 /** `ECHO` in termios `c_lflag`: the same bit on Linux and macOS. */
 const TERMIOS_ECHO = 0o10
 /** One binary frame carries at most this much. */
@@ -366,6 +372,15 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
     }
   }
 
+  /** Tell a protocol-v2 client the shell ended, and close once it had time to read that. */
+  function sendExit(entry: PtyEntry, conn: TerminalConnection): void {
+    try { conn.sendMessage({ t: 'exit', code: entry.meta.exitCode ?? null, signal: entry.exitSignal ?? null }) } catch {}
+    const reason = exitReason(entry.meta.exitCode)
+    setTimeout(() => {
+      try { conn.close(1000, reason) } catch {}
+    }, EXIT_CLOSE_GRACE_MS)
+  }
+
   function exitReason(exitCode: number | null | undefined): string {
     return `pty exited${exitCode === null || exitCode === undefined ? '' : ` (${exitCode})`}`
   }
@@ -383,8 +398,7 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
       // The last output of a shell matters ("logout", a failing command's error): send it all.
       pump(entry, client, true)
       client.closed = true
-      try { client.conn.sendMessage({ t: 'exit', code: exitCode, signal }) } catch {}
-      try { client.conn.close(1000, exitReason(exitCode)) } catch {}
+      sendExit(entry, client.conn)
     }
     entry.clients.clear()
   }
@@ -573,8 +587,7 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
         const late: TerminalClient = { window, n, conn, cursor: 0, acked: 0, closed: false }
         begin(entry, late, params, true)
         pump(entry, late, true)
-        try { conn.sendMessage({ t: 'exit', code: entry.meta.exitCode ?? null, signal: entry.exitSignal ?? null }) } catch {}
-        try { conn.close(1000, exitReason(entry.meta.exitCode)) } catch {}
+        sendExit(entry, conn)
         return null
       }
 

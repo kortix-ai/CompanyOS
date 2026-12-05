@@ -14,9 +14,8 @@ browser** panel and can take over. A session has one browser at a time.
 
 - **No account**: a fresh browser with no saved login. Use it for every site
   that needs no sign-in. `agent-browser open <url>` starts it by itself; it is
-  often already running when you get there. It starts on the datacenter
-  network: the fastest, and most sites load. Where Platinum picks the network
-  per site, it moves a site that blocks it to a residential exit by itself.
+  often already running when you get there. It leaves through the datacenter
+  network: the fastest, and most sites load.
 - **An account** (`--account "<label>"`): a profile a person signed in to one
   site, for example "LinkedIn (alice@acme)". You never see the password, and
   your connection cannot read its cookies. List the accounts you can use:

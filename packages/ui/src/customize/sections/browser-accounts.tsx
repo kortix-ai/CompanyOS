@@ -136,7 +136,6 @@ export function BrowserSettingsFields({
   countries,
   withCountry,
   customProxy = true,
-  autoNetwork = false,
 }: {
   draft: SettingsDraft;
   onChange: (next: SettingsDraft) => void;
@@ -147,8 +146,6 @@ export function BrowserSettingsFields({
   withCountry: boolean;
   /** Offer a custom proxy: a Browser account only (its credentials live on the account). */
   customProxy?: boolean;
-  /** Offer `auto` (the network picked per site): a session's own browser only. An account keeps one address. */
-  autoNetwork?: boolean;
 }) {
   const t = useTranslations('connectorPages');
   const set = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => onChange({ ...draft, [key]: value });
@@ -180,7 +177,6 @@ export function BrowserSettingsFields({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {autoNetwork ? <SelectItem value="auto">{t('browserAccountsNetworkAuto')}</SelectItem> : null}
               <SelectItem value="managed">{t('browserAccountsNetworkManaged')}</SelectItem>
               <SelectItem value="none">{t('browserAccountsNetworkNone')}</SelectItem>
               {customProxy ? <SelectItem value="custom">{t('browserAccountsNetworkCustom')}</SelectItem> : null}

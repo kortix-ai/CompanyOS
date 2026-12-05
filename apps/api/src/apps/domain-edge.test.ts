@@ -13,6 +13,7 @@ function fakeCloudflare() {
   const hostnames = new Map<string, { id: string; hostname: string; status: string; ssl: { status: string } }>();
   const routes = new Map<string, { id: string; pattern: string; script: string }>();
   const calls: string[] = [];
+  const state = { refuseRoutes: false };
   let next = 1;
   const ok = (result: unknown) => Response.json({ success: true, errors: [], result });
   const fail = (status: number, code: number, message: string) => Response.json({ success: false, errors: [{ code, message }], result: null }, { status });
@@ -42,6 +43,7 @@ function fakeCloudflare() {
     }
     if (path === '/workers/routes' && method === 'GET') return ok([...routes.values()]);
     if (path === '/workers/routes' && method === 'POST') {
+      if (state.refuseRoutes) return fail(400, 10021, 'The zone has no Worker routes left.');
       const created = { id: `r-${next++}`, pattern: body.pattern, script: body.script };
       routes.set(created.id, created);
       return ok(created);
@@ -55,7 +57,7 @@ function fakeCloudflare() {
   }) as typeof fetch;
   const edge = (environment: string) =>
     cloudflareDomainEdge({ apiToken: 'token-1', zoneId: 'zone-1', worker: 'kortix-apps-domains', environment, fetchImpl });
-  return { hostnames, routes, calls, edge };
+  return { hostnames, routes, calls, edge, state };
 }
 
 describe('Cloudflare for SaaS edge', () => {
@@ -99,6 +101,14 @@ describe('Cloudflare for SaaS edge', () => {
     // A timed-out certificate restarts.
     expect(cf.calls).toContain('PATCH /custom_hostnames/ch-old');
     expect(cf.routes.size).toBe(1);
+  });
+
+  test('an attach whose route Cloudflare refuses leaves nothing on the zone', async () => {
+    const cf = fakeCloudflare();
+    cf.state.refuseRoutes = true;
+    await expect(cf.edge('dev').attach('app.shop.example')).rejects.toMatchObject({ code: 'app_domain_edge_unavailable' });
+    expect(cf.hostnames.size).toBe(0);
+    expect(cf.routes.size).toBe(0);
   });
 
   test('status follows the hostname, and a hostname Cloudflare lost is failed', async () => {

@@ -16,9 +16,9 @@ mock.module('../sandbox-proxy/backend', () => ({
   },
   invalidatePreviewLink: () => {},
 }));
-mock.module('../apps/public-proxy', () => ({ loadPublicAppState: async () => null, listServedRouteKeys: async () => [] }));
+mock.module('../apps/public-proxy', () => ({ loadPublicAppState: async () => null, listServedAppLabels: async () => [] }));
 
-const { createEdgeApp, edgeTlsCheckStatus, previewTlsCheckStatus } = await import('./tls-check');
+const { createEdgeApp, edgeTlsCheckStatus, previewPortBudget, previewTlsCheckStatus } = await import('./tls-check');
 
 const LABEL = 'sbx-01bbbbbbbbbbbbbbbbbbbbbbbb';
 const exists = async (label: string) => label === LABEL;
@@ -112,13 +112,28 @@ describe('GET /tls-check', () => {
   });
 });
 
+describe('preview certificates per sandbox', () => {
+  test('one sandbox gets certificates for at most 16 ports a day; a port it has keeps answering', async () => {
+    let now = 0;
+    const previewPorts = previewPortBudget(() => now);
+    const ask = (port: number) => previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists, previewPorts);
+    for (let port = 3000; port < 3016; port++) expect(await ask(port)).toBe(200);
+    expect(await ask(3016)).toBe(404);
+    expect(await ask(3000)).toBe(200);
+    // A made-up sandbox never takes a slot.
+    expect(await previewTlsCheckStatus('dev-p3016-sbx-nope.p.acme.com', exists, previewPorts)).toBe(404);
+    now += 24 * 60 * 60 * 1000;
+    expect(await ask(3016)).toBe(200);
+  });
+});
+
 describe('GET /tls-check under a flood', () => {
   const APP_HOST = 'dev-store-aaaaaaaaaaaaaaaa.apps.acme.com';
 
   test('the gate keeps no budget: made-up App, preview and custom names leave every real host answering 200', async () => {
     // Caddy's ask carries no client address, so every ask comes from one client.
     const app = createEdgeApp({
-      appExists: async (routeKey) => routeKey === 'aaaaaaaaaaaaaaaa',
+      appExists: async (label) => label === 'dev-store-aaaaaaaaaaaaaaaa',
       sandboxExists: exists,
       customDomain: async (hostname) => hostname === 'app.shop.example',
     });

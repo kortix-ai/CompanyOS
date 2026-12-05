@@ -192,7 +192,15 @@ export function cloudflareDomainEdge(settings: CloudflareEdgeSettings): DomainEd
       if (/_timed_out$|^expired$/.test(custom.ssl?.status ?? '')) {
         await call(`${zone}/custom_hostnames/${custom.id}`, { method: 'PATCH', body: JSON.stringify({ ssl: SSL_SETTINGS }) });
       }
-      if (!route) await call(`${zone}/workers/routes`, { method: 'POST', body: JSON.stringify({ pattern: `${hostname}/*`, script }) });
+      if (!route) {
+        await call(`${zone}/workers/routes`, { method: 'POST', body: JSON.stringify({ pattern: `${hostname}/*`, script }) })
+          .catch(async (error: unknown) => {
+            // No route, so nothing serves the hostname: take it off the zone
+            // too, so a failed attach leaves nothing the domain's row does not record.
+            await call(`${zone}/custom_hostnames/${custom.id}`, { method: 'DELETE' }).catch(() => undefined);
+            throw error;
+          });
+      }
       return { edgeHostnameId: custom.id };
     }),
 

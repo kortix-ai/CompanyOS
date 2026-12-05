@@ -15,11 +15,11 @@
 import { normalizeCustomHostname } from './domain-hostname';
 import { customDomainServes } from './domain-lookup';
 import { resolveAppHost } from './hostnames';
-import { listServedRouteKeys } from './public-proxy';
+import { listServedAppLabels } from './public-proxy';
 import { createSnapshotSet } from '../shared/snapshot-set';
 
-/** Whether an App with this immutable route key exists and is servable. */
-export type AppExistsCheck = (routeKey: string) => Promise<boolean>;
+/** Whether this exact App host label (`<env>-<slug>-<route key>[--<service>]`) is served. */
+export type AppExistsCheck = (label: string) => Promise<boolean>;
 
 /** Whether `hostname` is a custom domain whose ownership was proven, on a live App. */
 export type CustomDomainCheck = (hostname: string) => Promise<boolean>;
@@ -27,19 +27,23 @@ export type CustomDomainCheck = (hostname: string) => Promise<boolean>;
 const defaultCustomDomain: CustomDomainCheck = customDomainServes;
 
 /**
- * Whether an App with this route key is served: not deleted, in an active
- * workspace. A deployed-but-cold App counts, so its certificate is minted for
- * the cold-start page too. Read from a snapshot (shared/snapshot-set.ts), so a
- * flood of made-up App hosts costs one query per 2 s.
+ * Whether this exact host label is served: an App not deleted, in an active
+ * workspace, under its current slug, or a named service its active release
+ * declares. A deployed-but-cold App counts, so its certificate is minted for
+ * the cold-start page too. A known route key under another slug or service
+ * gets no certificate: one App cannot spend the ACME quota on made-up names.
+ * Read from a snapshot (shared/snapshot-set.ts), so a flood of made-up App
+ * hosts costs one query per 2 s.
  */
-// replica-local: the route keys of served Apps, at most 2 s old.
-const defaultAppExists: AppExistsCheck = createSnapshotSet(listServedRouteKeys);
+// replica-local: the host labels of served Apps, at most 2 s old.
+const defaultAppExists: AppExistsCheck = createSnapshotSet(listServedAppLabels);
 
 /**
  * The HTTP status the on-demand-TLS `ask` answers with for `domain`:
  *   200 — a real App host; Caddy may issue a certificate.
  *   403 — not an App host shape (wrong domain, env prefix, or label form).
- *   404 — an App host shape, but no such App exists.
+ *   404 — an App host shape this deployment does not serve: no such App, an
+ *         older slug, or a service the active release does not declare.
  * A custom domain is checked by customDomainTlsCheckStatus.
  * Split out from the route so it is testable without a running server or DB
  * (inject `appExists`).
@@ -54,7 +58,9 @@ export async function appTlsCheckStatus(
   // Local `*.apps.localhost` hosts never use on-demand TLS; accept without a DB
   // round-trip so a dev box is never gated on it.
   if (matched.local) return 200;
-  return (await appExists(matched.routeKey)) ? 200 : 404;
+  // resolveAppHost proved the shape: the label is the host's first part.
+  const label = domain.toLowerCase().split('.')[0]!;
+  return (await appExists(label)) ? 200 : 404;
 }
 
 // The Hono app that used to live here is gone: one handler now answers for both

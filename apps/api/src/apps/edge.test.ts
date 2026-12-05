@@ -14,8 +14,10 @@ const VALID_HOST = `dev-store-${ROUTE_KEY}.apps.acme.com`;
 // A well-formed App host whose route key has no App row.
 const UNKNOWN_HOST = 'dev-store-bbbbbbbbbbbbbbbb.apps.acme.com';
 
-// Inject the existence check so the endpoint is exercised with no DB.
-const appExists = async (routeKey: string) => routeKey === ROUTE_KEY;
+// The exact host labels this deployment serves: the App's own host under its
+// current slug, and the one named service its active release declares.
+const SERVED = new Set([`dev-store-${ROUTE_KEY}`, `dev-store-${ROUTE_KEY}--api`]);
+const appExists = async (label: string) => SERVED.has(label);
 
 describe('appTlsCheckStatus (on-demand-TLS gate decision)', () => {
   test('200 for a real, resolvable App host', async () => {
@@ -34,6 +36,13 @@ describe('appTlsCheckStatus (on-demand-TLS gate decision)', () => {
 
   test('404 for an App-shaped host with no matching App', async () => {
     expect(await appTlsCheckStatus(UNKNOWN_HOST, appExists)).toBe(404);
+  });
+
+  test('one route key stands for its served hosts only: never another slug or an undeclared service', async () => {
+    expect(await appTlsCheckStatus(`dev-store-${ROUTE_KEY}--api.apps.acme.com`, appExists)).toBe(200);
+    expect(await appTlsCheckStatus(`DEV-STORE-${ROUTE_KEY.toUpperCase()}.APPS.ACME.COM.`, appExists)).toBe(200);
+    expect(await appTlsCheckStatus(`dev-shop-${ROUTE_KEY}.apps.acme.com`, appExists)).toBe(404);
+    expect(await appTlsCheckStatus(`dev-store-${ROUTE_KEY}--zzz.apps.acme.com`, appExists)).toBe(404);
   });
 });
 

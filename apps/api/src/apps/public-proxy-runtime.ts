@@ -11,6 +11,7 @@ import { logger } from '../lib/logger';
 import { releaseConfigOf, servingGroups } from './release-config';
 import { projectsView } from '../workspaces/rows';
 import { transitionAppRuntime } from './runtime-status';
+import { appHostLabel } from './hostnames';
 
 const WAKE_LEASE_MS = 2 * 60_000;
 
@@ -39,16 +40,37 @@ export class AppWakeInProgressError extends Error {
  * active release has no such service.
  */
 /**
- * The route key of every App that loadPublicAppState finds: not deleted, in an
- * active workspace. The on-demand TLS gate issues a certificate for these.
+ * The host label of every App host this deployment serves, the names the
+ * on-demand TLS gate issues certificates for (edge.ts): for every App that
+ * loadPublicAppState finds (not deleted, in an active workspace), its own host
+ * under its current slug, and one per named service its active release
+ * declares. One known route key never stands for any other name.
  */
-export async function listServedRouteKeys(): Promise<string[]> {
+export async function listServedAppLabels(): Promise<string[]> {
   const rows = await db
-    .select({ routeKey: apps.routeKey })
+    .select({
+      slug: apps.slug,
+      routeKey: apps.routeKey,
+      // The named services of the active release (a static App serves none).
+      services: sql<string[] | null>`(
+        select array_agg(service->>'name')
+        from jsonb_array_elements(case
+          when ${appDeployments.hostingType} <> 'static' and jsonb_typeof(${appDeployments.config}->'services') = 'array'
+          then ${appDeployments.config}->'services' else '[]'::jsonb end) as service
+      )`,
+    })
     .from(apps)
     .innerJoin(projectsView, eq(projectsView.projectId, apps.projectId))
+    .leftJoin(appDeployments, eq(appDeployments.deploymentId, apps.activeDeploymentId))
     .where(and(isNull(apps.deletedAt), eq(projectsView.status, 'active')));
-  return rows.map((row) => row.routeKey);
+  const labels: string[] = [];
+  for (const row of rows) {
+    for (const service of new Set(['http', ...(row.services ?? [])])) {
+      const label = typeof service === 'string' ? appHostLabel(row, service) : null;
+      if (label) labels.push(label);
+    }
+  }
+  return labels;
 }
 
 export async function loadPublicAppState(routeKey: string, serviceName = 'http') {

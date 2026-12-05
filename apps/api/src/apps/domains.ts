@@ -302,12 +302,15 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
   if (!force && checkedRecently(row, now)) return row;
   const anyEdge = deps.edge === undefined ? domainEdge() : deps.edge;
   if (!anyEdge) throw new AppDomainError('app_domains_unavailable', 'Custom domains are not set up on this Kortix deployment.', 503);
+  // Connecting and status reads spend the account's edge budget. Enforcement
+  // (a detach, and the status read past the connect deadline) never waits for
+  // it: each happens at most once per attach, and every attach is budgeted.
   const edge = budgetedEdge(anyEdge, row.accountId, now);
   const dns = deps.dns ?? dohDnsLookup();
   const target = domainCnameTarget();
   let patch: Partial<AppDomainRow>;
   try {
-    patch = await nextState(row, { dns, edge, target, now, funded: deps.funded ?? appDomainFunding });
+    patch = await nextState(row, { dns, edge, enforce: anyEdge, target, now, funded: deps.funded ?? appDomainFunding });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof DomainEdgeError && error.code === 'app_domain_taken') {
@@ -315,27 +318,39 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
     } else {
       // DNS or the edge did not answer, or the account's edge budget is spent:
       // keep the state, say what failed, retry later.
-      if (!edgeBusy(error)) logger.warn('[app-domains] check failed', { domainId: row.domainId, error: message });
-      patch = { lastError: `The check could not finish: ${message}. It retries in a few minutes.` };
+      patch = { lastError: unfinished(row, error) };
     }
   }
+  // A removed domain takes no new state: its removal decides what leaves the edge.
+  const current = and(eq(appDomains.domainId, row.domainId), isNull(appDomains.removedAt));
   let updated: AppDomainRow | undefined;
+  let lost = false;
   try {
     [updated] = await db.update(appDomains)
       .set({ ...patch, lastCheckedAt: now, updatedAt: now })
-      .where(eq(appDomains.domainId, row.domainId))
+      .where(current)
       .returning();
   } catch (error) {
     if (!uniqueViolation(error)) throw error;
     // Another App proved the hostname between this check's read and its write.
     // The edge hostname is that App's now (one environment's attach answers the
     // same one): never detach it.
+    lost = true;
     [updated] = await db.update(appDomains)
       .set({ status: 'failed', edgeHostnameId: null, lastError: takenMessage(row.hostname), lastCheckedAt: now, updatedAt: now })
-      .where(eq(appDomains.domainId, row.domainId))
+      .where(current)
       .returning();
   }
-  if (!updated) throw new AppDomainError('app_domain_not_found', 'The domain was removed.', 404);
+  if (!updated) {
+    // Removed while this check ran: the removal read the row before this check
+    // put it on the edge, so this check takes it off again.
+    if (!lost && patch.status && held(patch.status)) {
+      await detachOwn({ ...row, edgeHostnameId: patch.edgeHostnameId ?? row.edgeHostnameId }, anyEdge).catch((error: unknown) => {
+        logger.warn('[app-domains] detach after a removal failed', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
+      });
+    }
+    throw new AppDomainError('app_domain_not_found', 'The domain was removed.', 404);
+  }
   // Charged only once the domain is stored active: a check that lost its write charges nothing.
   if (updated.status === 'active' && row.status !== 'active') {
     const billing = await startBilling(updated, now, deps.charge ?? chargeAppDomainPeriod);
@@ -349,11 +364,21 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
   return updated;
 }
 
+/** The `lastError` of a check that DNS or the edge did not let finish. Logged unless the budget was spent. */
+function unfinished(row: Pick<AppDomainRow, 'domainId'>, error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  if (!edgeBusy(error)) logger.warn('[app-domains] check failed', { domainId: row.domainId, error: message });
+  return `The check could not finish: ${message}. It retries in a few minutes.`;
+}
+
+/** The edges a check uses: `edge` spends the account's budget; `enforce` never waits for it. */
+type CheckEdges = { dns: DnsLookup; edge: DomainEdge; enforce: DomainEdge; target: string | null };
+
 async function nextState(
   row: AppDomainRow,
-  ctx: { dns: DnsLookup; edge: DomainEdge; target: string | null; now: Date; funded: DomainFunding },
+  ctx: CheckEdges & { now: Date; funded: DomainFunding },
 ): Promise<Partial<AppDomainRow>> {
-  const { dns, edge, target, now } = ctx;
+  const { dns, edge, now } = ctx;
   if (row.status === 'pending' || row.status === 'failed') {
     if (await heldElsewhere(row)) return { status: 'failed', lastError: takenMessage(row.hostname) };
     if (!(await ownershipProven(dns, row.hostname, row.verificationToken))) {
@@ -368,14 +393,20 @@ async function nextState(
     const { edgeHostnameId } = await edge.attach(row.hostname);
     // verifiedAt: when ownership was last proven, and where the 14-day connect deadline starts.
     const attached = { status: 'connecting' as const, edgeHostnameId, verifiedAt: now, lastError: null };
-    return { ...attached, ...(await afterAttach({ ...row, ...attached }, { dns, edge, target })) };
+    try {
+      return { ...attached, ...(await afterAttach({ ...row, ...attached }, ctx)) };
+    } catch (error) {
+      // The edge holds the hostname now: store that, so a removal or the next
+      // check finds it there, whatever stopped the read after the attach.
+      return { ...attached, lastError: unfinished(row, error) };
+    }
   }
   if (row.status === 'connecting') {
-    const next = await afterAttach(row, { dns, edge, target });
-    if (next.status !== 'connecting') return next;
     const connectedFor = now.getTime() - (row.verifiedAt ?? row.createdAt).getTime();
-    if (connectedFor <= CONNECT_DEADLINE_MS) return next;
-    await detachOwn(row, edge);
+    const late = connectedFor > CONNECT_DEADLINE_MS;
+    const next = await afterAttach(row, late ? { ...ctx, edge: ctx.enforce } : ctx);
+    if (next.status !== 'connecting' || !late) return next;
+    await detachOwn(row, ctx.enforce);
     return {
       status: 'failed',
       edgeHostnameId: null,
@@ -383,20 +414,20 @@ async function nextState(
     };
   }
   // Active: the edge keeps serving; a DNS change shows as a message only.
-  const serving = await servingState(row, { dns, edge, target });
+  const serving = await servingState(row, ctx);
   return { lastError: serving.state === 'active' ? null : serving.message };
 }
 
 /** A domain on the edge: active, still connecting, or failed (and then taken off the edge). */
 async function afterAttach(
   row: Pick<AppDomainRow, 'domainId' | 'hostname' | 'edgeHostnameId'>,
-  ctx: { dns: DnsLookup; edge: DomainEdge; target: string | null },
+  ctx: CheckEdges,
 ): Promise<Partial<AppDomainRow>> {
   const serving = await servingState(row, ctx);
   if (serving.state === 'active') return { status: 'active', lastError: null };
   if (serving.state === 'connecting') return { status: 'connecting', lastError: serving.message };
   // A failed domain is off the edge, so it costs nothing; verifying again reconnects it.
-  await detachOwn(row, ctx.edge);
+  await detachOwn(row, ctx.enforce);
   return { status: 'failed', edgeHostnameId: null, lastError: `${serving.message} Fix it, then verify again.` };
 }
 
@@ -486,8 +517,7 @@ export async function chargeDueAppDomains(
         continue;
       }
     } catch (error) {
-      // An unpaid domain whose detach waits for the account's edge budget: the next pass retries.
-      if (!edgeBusy(error)) logger.warn('[app-domains] funding check failed', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
+      logger.warn('[app-domains] funding check failed', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
       continue;
     }
     try {
@@ -508,7 +538,9 @@ export async function chargeDueAppDomains(
 
 /** A renewal the account cannot pay: off the edge, `failed`, and no charge until it is verified again. */
 async function disconnectUnpaid(row: AppDomainRow, reason: string, edge: DomainEdge | null, now: Date): Promise<void> {
-  if (edge) await detachOwn(row, budgetedEdge(edge, row.accountId, now));
+  // Enforcement never waits for the account's edge budget: the account must not
+  // keep an unpaid domain served by spending it.
+  if (edge) await detachOwn(row, edge);
   await db.update(appDomains)
     .set({
       status: 'failed',

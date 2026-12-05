@@ -7,7 +7,7 @@
  * the wallet are recorded fakes; the table and every query are real.
  */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { accounts, appDomains, apps, projects, sessionSandboxes } from '@kortix/db';
+import { accounts, appDeployments, appDomains, apps, projects, sessionSandboxes } from '@kortix/db';
 import { and, eq, inArray, isNotNull, like } from 'drizzle-orm';
 
 process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
@@ -15,7 +15,9 @@ process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
 const { db } = await import('../shared/db');
 const domains = await import('./domains');
 const { customDomainRouteKey, customDomainServes, forgetCustomDomain } = await import('./domain-lookup');
-const { listServedRouteKeys } = await import('./public-proxy');
+const { listServedAppLabels } = await import('./public-proxy');
+const { appHostLabel } = await import('./hostnames');
+const { spendEdgeOperation } = await import('./domain-edge-budget');
 const { listLiveSandboxHostLabels } = await import('../sandbox-proxy/backend');
 const { domainCnameTarget } = await import('./domain-edge');
 type DomainEdge = import('./domain-edge').DomainEdge;
@@ -44,6 +46,8 @@ const dns: DnsLookup = {
 const held = new Map<string, EdgeHostnameState>();
 /** The edge does not answer a detach. */
 let edgeDown = false;
+/** The edge does not answer a status read. */
+let statusDown = false;
 const edgeCalls: string[] = [];
 /** Every status read the edge answered. */
 const statusReads: string[] = [];
@@ -55,6 +59,7 @@ const edge: DomainEdge = {
     return { edgeHostnameId: `ch-${hostname}` };
   },
   status: async (hostname) => {
+    if (statusDown) throw new Error('Cloudflare did not answer');
     statusReads.push(hostname);
     return held.get(hostname) ?? { state: 'failed', detail: 'Cloudflare no longer holds this hostname.' };
   },
@@ -94,6 +99,7 @@ beforeEach(async () => {
   charges.length = 0;
   walletDown = false;
   edgeDown = false;
+  statusDown = false;
   unfunded = null;
   await db.insert(accounts).values({ accountId: ACCOUNT_ID, name: 'custom domains test' });
   await db.insert(projects).values({
@@ -119,6 +125,11 @@ async function add(hostname: string, appId = APP_ID) {
   if (!added.created) return added;
   const [row] = await db.update(appDomains).set({ createdAt: T0 }).where(eq(appDomains.domainId, added.row.domainId)).returning();
   return { row: row!, created: true };
+}
+
+/** Spend the account's whole edge budget, as of `now`. */
+async function spendEdgeBudget(now: Date) {
+  while (await spendEdgeOperation(ACCOUNT_ID, now));
 }
 
 /** Publish the ownership TXT record of a domain. */
@@ -394,11 +405,83 @@ describe('one account and the Cloudflare token every account shares', () => {
   });
 });
 
+describe('the row records everything the edge holds for it', () => {
+  test('an attach whose status read fails is stored, so a removal takes the hostname off the edge', async () => {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    statusDown = true;
+    const checked = await domains.checkAppDomain(row, deps(at(0)), true);
+    expect(edgeCalls).toEqual(['attach app.shop.example']);
+    expect(checked).toMatchObject({ status: 'connecting', edgeHostnameId: 'ch-app.shop.example' });
+    expect(checked.lastError).toContain('could not finish');
+
+    statusDown = false;
+    await domains.requestAppDomainRemoval(checked, edge, at(0));
+    expect(edgeCalls).toContain('detach app.shop.example');
+    expect(held.has('app.shop.example')).toBe(false);
+  });
+
+  test('a domain removed while its check attaches leaves nothing on the edge', async () => {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    const racing: DomainEdge = {
+      ...edge,
+      attach: async (hostname) => {
+        const attached = await edge.attach(hostname);
+        await domains.requestAppDomainRemoval(row, edge, at(0));
+        return attached;
+      },
+    };
+    await expect(domains.checkAppDomain(row, { ...deps(at(0)), edge: racing }, true)).rejects.toMatchObject({ code: 'app_domain_not_found' });
+    expect(held.has('app.shop.example')).toBe(false);
+    expect(await db.select().from(appDomains).where(eq(appDomains.domainId, row.domainId))).toEqual([]);
+  });
+});
+
+describe("enforcement never waits for the account's edge budget", () => {
+  test('an unpaid renewal leaves the edge although the account spent its budget', async () => {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    cnames.set('app.shop.example', domainCnameTarget()!);
+    held.set('app.shop.example', { state: 'active' });
+    expect((await domains.checkAppDomain(row, deps(at(0)), true)).status).toBe('active');
+
+    await spendEdgeBudget(at(31));
+    unfunded = 'This account has no credits.';
+    expect(await domains.chargeDueAppDomains(at(31), charge, { edge, funded })).toBe(0);
+    expect(edgeCalls).toContain('detach app.shop.example');
+    expect((await domains.findAppDomain(APP_ID, row.domainId))?.status).toBe('failed');
+  });
+
+  test('a domain past its 14-day connect deadline leaves the edge although the account spent its budget', async () => {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    const connecting = await domains.checkAppDomain(row, deps(at(0)), true);
+    expect(connecting.status).toBe('connecting');
+
+    await spendEdgeBudget(at(15));
+    const late = await domains.checkAppDomain(connecting, deps(at(15)), true);
+    expect(late.status).toBe('failed');
+    expect(edgeCalls).toContain('detach app.shop.example');
+  });
+});
+
 describe('what the on-demand TLS gate reads', () => {
   test('served Apps, live sandboxes and serving custom domains, each from one query', async () => {
-    expect(await listServedRouteKeys()).toEqual(expect.arrayContaining([ROUTE_KEY, 'dddddddddddd0004']));
+    // Each App's own host under its current slug, and the named services its active release declares.
+    const [deployment] = await db.insert(appDeployments).values({
+      appId: APP_ID, version: 1, status: 'ready', sourceKind: 'bundle', runtimeVersion: 'test', createdBy: ACCOUNT_ID,
+      config: { services: [{ name: 'http', processes: ['web'] }, { name: 'api', processes: ['web'] }] },
+    }).returning();
+    await db.update(apps).set({ activeDeploymentId: deployment!.deploymentId }).where(eq(apps.appId, APP_ID));
+    const store = { slug: 'store', routeKey: ROUTE_KEY };
+    const blog = { slug: 'blog', routeKey: 'dddddddddddd0004' };
+    expect(await listServedAppLabels()).toEqual(expect.arrayContaining(
+      [appHostLabel(store, 'http'), appHostLabel(store, 'api'), appHostLabel(blog, 'http')],
+    ));
+    expect(await listServedAppLabels()).not.toContain(appHostLabel(blog, 'api'));
     await db.update(apps).set({ deletedAt: at(0) }).where(eq(apps.appId, OTHER_APP_ID));
-    expect(await listServedRouteKeys()).not.toContain('dddddddddddd0004');
+    expect(await listServedAppLabels()).not.toContain(appHostLabel(blog, 'http'));
 
     // A sandbox with an identity can never be deleted (a database trigger), and
     // every DB suite file has its own database: these rows stay, on their own ids.

@@ -39,6 +39,38 @@ export type SandboxExistsCheck = (sandboxLabel: string) => Promise<boolean>;
 const liveSandboxLabels = createSnapshotSet(listLiveSandboxHostLabels);
 const defaultSandboxExists: SandboxExistsCheck = (sandboxLabel) => liveSandboxLabels(sandboxLabel.toLowerCase());
 
+/** Distinct preview ports one sandbox gets certificates for in 24 h. */
+const PREVIEW_PORTS_PER_SANDBOX = 16;
+const PREVIEW_PORT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Whether this sandbox may get a certificate for this preview port now. */
+export type PreviewPortCheck = (sandboxLabel: string, port: number) => boolean;
+
+/**
+ * A preview host names a port, and any of 65,535 ports reaches a live sandbox.
+ * Every certificate spends the deployment's shared ACME quota, so one sandbox
+ * gets certificates for at most 16 distinct ports a day. A port it already has
+ * keeps answering. Kept in memory: a self-host runs one API process, and a
+ * restart only lets each sandbox start its count again.
+ */
+export function previewPortBudget(clock: () => number = Date.now): PreviewPortCheck {
+  const approved = new Map<string, Map<number, number>>();
+  return (sandboxLabel, port) => {
+    const now = clock();
+    const ports = approved.get(sandboxLabel) ?? new Map<number, number>();
+    for (const [known, at] of ports) if (now - at >= PREVIEW_PORT_WINDOW_MS) ports.delete(known);
+    if (!ports.has(port)) {
+      if (ports.size >= PREVIEW_PORTS_PER_SANDBOX) return false;
+      ports.set(port, now);
+    }
+    approved.set(sandboxLabel, ports);
+    return true;
+  };
+}
+
+// replica-local: the preview ports each sandbox got a certificate for, per process.
+const defaultPreviewPorts = previewPortBudget();
+
 /**
  * The status for a preview hostname:
  *   200 — a real preview host for a sandbox that exists.
@@ -47,21 +79,28 @@ const defaultSandboxExists: SandboxExistsCheck = (sandboxLabel) => liveSandboxLa
  *
  * A stopped sandbox counts, so its certificate is issued too — opening the
  * preview is expected to wake it, not to fail TLS. An archived or failed one
- * does not: it serves nothing.
+ * does not: it serves nothing. A sandbox past its 16 ports of the day: 404.
  */
 export async function previewTlsCheckStatus(
   domain: string | null | undefined,
   sandboxExists: SandboxExistsCheck = defaultSandboxExists,
+  previewPorts: PreviewPortCheck = defaultPreviewPorts,
 ): Promise<200 | 403 | 404> {
   if (!domain) return 403;
   const matched = resolvePreviewHost(domain);
   if (!matched) return 403;
   // `*.localhost` previews never use ACME; accept without a database round-trip.
   if (matched.local) return 200;
-  return (await sandboxExists(matched.sandboxLabel)) ? 200 : 404;
+  if (!(await sandboxExists(matched.sandboxLabel))) return 404;
+  return previewPorts(matched.sandboxLabel.toLowerCase(), matched.port) ? 200 : 404;
 }
 
-type EdgeDeps = { appExists?: AppExistsCheck; sandboxExists?: SandboxExistsCheck; customDomain?: CustomDomainCheck };
+type EdgeDeps = {
+  appExists?: AppExistsCheck;
+  sandboxExists?: SandboxExistsCheck;
+  previewPorts?: PreviewPortCheck;
+  customDomain?: CustomDomainCheck;
+};
 
 /**
  * 200 if `domain` is a hostname this deployment actually serves — an App, a
@@ -75,7 +114,7 @@ export async function edgeTlsCheckStatus(
 ): Promise<200 | 403 | 404> {
   const app = await appTlsCheckStatus(domain, deps.appExists);
   if (app !== 403) return app;
-  const preview = await previewTlsCheckStatus(domain, deps.sandboxExists);
+  const preview = await previewTlsCheckStatus(domain, deps.sandboxExists, deps.previewPorts);
   if (preview !== 403) return preview;
   return customDomainTlsCheckStatus(domain, deps.customDomain);
 }

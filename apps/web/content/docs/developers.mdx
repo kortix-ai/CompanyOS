@@ -3977,7 +3977,10 @@ first. Kortix does not sell domains.
 it requests a certificate, it asks the API whether the domain is connected
 (`/v1/edge/tls-check`). The API answers from a list of connected domains that
 it reloads at most every 2 s, so names pointed at the box by a stranger neither
-load its database nor delay a real certificate. The CNAME target is `cname.<Apps base domain>`,
+load its database nor delay a real certificate. Each certificate spends the
+deployment's ACME quota, so the API allows only names that serve something:
+an App's host under its current slug, the named services its active release
+declares, and at most 16 preview ports per sandbox a day. The CNAME target is `cname.<Apps base domain>`,
 which the Apps wildcard DNS record already resolves. Set
 `KORTIX_APPS_DOMAINS_CNAME_TARGET` to use another name.
 

@@ -210,7 +210,7 @@ On the Credits plan or Enterprise, a session runs on the platform default model.
 
 A change request proposes to merge the session branch into the default branch (`main` in a new workspace). Kortix does not open a change request by itself.
 
-The Kortix skill `kortix-system` tells an agent to push, open one with `kortix cr open`, and wait. If the agent did not open one, ask it to, or open it yourself:
+The Kortix skill `kortix-system` tells an agent to push, open one with `kortix cr open`, read the outcome line the command prints, and act on it: report a merge, or tell you why the request waits for a person. If the agent did not open one, ask it to, or open it yourself:
 
 ```sh
 kortix cr open --head <session_id> --session <session_id> --title "Weekly status report skill"
@@ -442,7 +442,9 @@ A **Manager** holds all five. Workspace owners and admins act as Managers. See [
 
 **People** with push access:
 
-- may push any branch, including the default branch;
+- may push any branch;
+- need `project.gitops.read` and `project.trigger.read` to push the default branch: a `kortix.yaml` trigger on it can hear change-request merges and failed runs. The Manager holds both. A custom role with `project.gitops.push` but without them pushes every other branch;
+- with a [workspace key](#workspace-key-scopes) whose scope is a custom list, need both in that list to push the default branch. A key scoped to `project.gitops.read` and `project.gitops.push` pushes every other branch;
 - need `project.gitops.ref.delete` to delete a branch;
 - can never delete the default branch. Nobody can.
 
@@ -452,7 +454,7 @@ IP allowlist and MFA policies of the account apply to git requests too.
 
 - A session pushes only its own branch, the branch named after its `session_id`.
 - Any other branch needs `project.gitops.ref.any` in the agent's `kortix_permissions`. Deleting a branch needs `project.gitops.ref.delete`.
-- A push to the default branch also needs `project.agent.write`, `project.trigger.create`, `project.trigger.update` and `project.trigger.delete`.
+- A push to the default branch skips the change-request merge, so it also needs every permission that merge can ask for a `kortix.yaml` change: `project.agent.write`, `project.trigger.create`, `project.trigger.update`, `project.trigger.delete`, `project.connector.write`, `project.app.write`, `project.skill.write`, `project.command.write`, `project.sandbox.write`, `project.secret.write`, `project.settings.write`, `project.gitops.read` and `project.trigger.read`. The last two are what a trigger on `change_request.merged` or `handler.failed` needs.
 - The agent's `kortix_permissions` must list the permission, include a matching group wildcard, or be `"*"`, and the agent's ceiling role must also hold it. Neither widens the other. The role of the person who started the session is not an input. An agent with no `kortix_permissions` key holds no workspace permission. See [What an agent may do](/docs/guide#agents).
 
 By default, agents land work through [change requests](#change-requests). [Agents](/docs/guide#agents) shows how to grant permissions.
@@ -471,8 +473,9 @@ Kortix refuses the whole push when it refuses one ref. Git prints the reason for
 | --- | --- |
 | `<branch> is the default branch and cannot be deleted` | A delete of the default branch. |
 | `deleting <ref> requires git ref-delete authority` | A person without `project.gitops.ref.delete` deleted a branch. |
+| `pushing <branch> needs project.gitops.read and project.trigger.read: …` | A person pushed the default branch, and their role or their key's custom scope lacks one of the two permissions. |
 | `a session may only push its own branch (…)` | A session without `project.gitops.ref.any` pushed another branch. |
-| `pushing <branch> skips change-request review and needs agent and trigger write permission; …` | A session pushed the default branch without `project.gitops.ref.any` and the manifest permissions. |
+| `pushing <branch> skips change-request review and needs every kortix.yaml write permission; …` | A session pushed the default branch without `project.gitops.ref.any` and the manifest permissions. |
 | `pushing <branch> could change agent grants without review, and an agent grants only what it holds; …` | A governed agent pushed the default branch but does not hold every permission it could grant. |
 | `a session may not delete its own branch` | A session without `project.gitops.ref.delete` deleted its branch. |
 
@@ -583,11 +586,17 @@ A merge runs these steps:
 3. Otherwise it creates a merge commit, `Merge CR #<n>: <title>`, authored by `Kortix <noreply@kortix.ai>`. `--message` sets another message.
 4. A conflict stops the merge with `409` and the list of conflicting files.
 
-A merge can carry the commits of other open change requests on the same base. Example: you merge the top request of a stack, and the requests below it land with it. Kortix marks each of those requests `merged`, with the same merge commit. The response lists them in `also_merged`, and `kortix cr merge` prints `Also merged #<n>`.
+A merge can carry the commits of other open change requests on the same base. Example: you merge the top request of a stack, and the requests below it land with it. Kortix marks each of those requests `merged`, with the same merge commit. The response lists them in `also_merged`, and `kortix cr merge` prints `Also merged #<n>`. A carried request is one whose head is on the new base tip and was not on the base before the merge. An open request whose head was already on the base stays open.
+
+`also_merged`, the `also_reverted` list of a revert, and the `carried_by` request that a refused revert (`409` `CR_REVERT_CARRIED`) names list only the change requests you may read. Kortix still marks every carried request: its commits landed, and a caller who may read it sees its state.
 
 After the merge, running sessions on that base pick up the new config, and Kortix syncs the workspace's connectors from the new `kortix.yaml`. See [Config comes from the base branch](#config-comes-from-the-base-branch).
 
-**Request changes** records the note on the change request and sends it to the session that opened it as a new prompt. A sleeping sandbox wakes.
+The session that opened each merged request gets one notice of the merge. Kortix sends it only when the person who opened the request may still prompt that session. A merge from a session token sends it only to the token's own session and to a session the token may read and prompt. The same rule holds for each carried request: its session gets the notice only when the caller who merged may prompt that session. An agent's auto-merge without `project.session.start` sends no notice to the other sessions whose requests it carried; their requests still show `merged`. A notice Kortix does not send does not change the merge.
+
+A session token reads a change request through the request's session: its own session's requests, the requests of a session it may read, and its person's requests that name no session. It does not read a request of another end user's backend session, or of a private channel its thread is not in, even when its person opened it. The same rule holds for gateway logs and the review inbox.
+
+**Request changes** records the note on the change request and sends it to the session that opened it as a new prompt. The prompt names the request by its number and holds your note; it does not include the request's title. A sleeping sandbox wakes. Kortix sends the note only when you may prompt that session. From a session token, the token must also be able to read that session. Otherwise the note stays on the change request, and the answer has `delivering: false`.
 
 #### Agents that merge
 
@@ -599,7 +608,7 @@ After the merge, running sessions on that base pick up the new config, and Korti
 | --- | --- |
 | `agents`, `default_agent`, `builtin_agents`, `tools`, `extensions`, `evals` | `project.agent.write` |
 | `connectors`, `policies`, `policy`, `approvals`, an agent's `policy_sets` | `project.connector.write` |
-| `triggers` | `project.trigger.create`, `.update` or `.delete`; `trigger_session_readers`: `.update` |
+| `triggers` | `project.trigger.create`, `.update` or `.delete`; `trigger_session_readers`: `.update`. A trigger that can hear `change_request.merged` also needs `project.gitops.read`, and one that can hear `handler.failed` `project.trigger.read`, unless the change only renames it, sets its time zone or run limits, or turns it off. |
 | `apps` | `project.app.write` |
 | `skills` | `project.skill.write` |
 | `commands` | `project.command.write` |
@@ -640,12 +649,12 @@ A grant that names `project.cr.open` or `project.cr.merge` counts as `project.gi
 | Command | Does |
 | --- | --- |
 | `kortix cr ls [--status <s>] [--limit <n>] [--cursor <c>]` | Lists change requests, newest first. `<s>` is `open` (default), `merged`, `closed` or `all`. With `--limit` or `--cursor` it prints one page of at most `<n>` (default 50); `--json` adds `next_cursor`. An unknown flag exits `2`. |
-| `kortix cr show <cr>` | Shows one change request. |
+| `kortix cr show <cr> [--json]` | Shows one change request and the one outcome line: merged (by a person or automatically), not merged with what the author fixes, not merged yet (checked again on the next push), or waiting for a person with the cause. While a check of the request runs, it waits for the result (up to 20 s). `--json` prints the request, the merge preview and the URL. |
 | `kortix cr diff <cr>` | Prints the unified diff. |
-| `kortix cr open --head <branch> --title <t> [--base <branch>] [--description <t>]` | Opens a change request. Aliases: `--from`, `--into`, `--body`. |
+| `kortix cr open --head <branch> --title <t> [--base <branch>] [--description <t>] [--session <session_id>] [--json]` | Opens a change request and prints the outcome line (what happens to it next). `--json` prints what `cr show --json` prints. `--session` names the session that made the changes (default `$KORTIX_SESSION_ID`). It must be a session you may prompt. Aliases: `--from`, `--into`, `--body`. |
 | `kortix cr merge-preview <cr>` | Shows whether it can merge, and the conflicts. |
 | `kortix cr merge <cr> [--message <t>] [--allow-secrets]` | Merges it. `--allow-secrets` merges past the secret check; only a person may. |
-| `kortix cr request-changes <cr> --message <t>` | Sends the note to the agent that opened it. |
+| `kortix cr request-changes <cr> --message <t>` | Records the note and sends it to the agent that opened it, when you may prompt its session. |
 | `kortix cr close <cr>` | Closes it without a merge. |
 | `kortix cr reopen <cr>` | Reopens a closed one. |
 | `kortix cr version-diff --from <head> --into <base>` | Summarizes a merge before you open a change request. |
@@ -664,11 +673,13 @@ Each command takes `--workspace <id>` and `--host <name>`. `ls`, `show`, `diff`,
 | (conflict) | `409` | The merge conflicts. The body lists the files. |
 | (not open) | `409` | The change request is merged or closed. |
 | `CR_SELF_MERGE_REFUSED` | `403` | A session tried to merge its own change request without a merge grant. |
+| `CR_SESSION_CANNOT_PROMPT` | `403` | `session_id` names a session you may not prompt, such as another member's private session. Name your own session, or leave it out. |
 | `CR_SECRET_DETECTED` | `409` | A commit of the change request adds a key. `findings` lists file, line, commit and rule. See [Secrets in a change request](#secrets-in-a-change-request). |
 | `CR_SECRET_SCAN_INCOMPLETE` | `409` | The secret check could not read the change in full and the caller is not a person. `unscanned` says why. Split it, or a person merges it. |
 | `CR_SECRET_OVERRIDE_REFUSED` | `403` | An agent session, a service account, a workspace-bound key or an OAuth token sent `allow_secrets`. Only a person may. |
 | `CR_HEAD_MOVED` | `409` | The head or the base branch moved after the merge checked it. Nothing merged. Retry. |
 | `CR_GOVERNANCE_UNVERIFIED` | `503` | Kortix could not read the change request to check the merge. Nothing merged. Retry. |
+| `git_mirror_unavailable` | `503` | The merge pushed to the git host, and the host did not answer whether the push landed. Retry after `Retry-After`: the retry records the merge when it landed, and merges it when it did not. |
 | (manifest unreadable) | `502` | Kortix could not read the manifest from the head branch. |
 
 ### The Review page
@@ -693,7 +704,7 @@ What a verdict does depends on the item:
 
 | Item | `approve` | `reject` | `changes` |
 | --- | --- | --- | --- |
-| Change | Merges the change request. | Closes it. | Sends the note to the agent that opened it. A note is required. |
+| Change | Merges the change request. | Closes it. | Records the note and sends it to the agent that opened it, when you may prompt its session. A note is required. |
 | Approval | Lets the call run. | Denies it. | Not available. |
 
 An item an agent submitted takes every verdict: `approve`, `reject`, `changes`, `answer` and `dismiss`.
@@ -809,6 +820,16 @@ Under **Git repo**, select **Change** and enter the new GitHub repository URL. K
 Stop active sessions, and close or merge open change requests, first. New sessions use the new repository. Existing sessions cannot restart after the change.
 
 The route is `PUT /v1/workspaces/<workspace_id>/git/repository`. It needs `project.settings.write` and `project.connector.write`.
+
+#### Move a managed repository to your own host
+
+Open **Workspace settings → Git → Migrate repository**. Choose GitHub, GitLab or Bitbucket, connect your account, then select an empty repository or create one. Stop active sessions and close open change requests before migrating. Kortix copies branches, tags and custom refs, checks the destination, then switches the workspace. GitHub-owned pull-request refs stay on GitHub and are not writable destination refs. Existing stopped sessions keep their repository history and can resume afterward.
+
+The source stays intact during migration. A retry reuses copied refs rather than overwriting different history. Deleting the workspace later also deletes its retained managed source when no other workspace references it; your own repository stays untouched.
+
+The same action appears in **General → Compliance → EU data boundary** while the repository is managed. **Create workspace → Advanced** selects repository hosting before creation. On a first workspace, create with Kortix managed first, then connect GitLab or Bitbucket from its Git settings.
+
+GitHub uses the instance's GitHub App identity-proof flow. GitLab and Bitbucket require OAuth clients in `KORTIX_OAUTH_CLIENTS` under `gitlab` and `bitbucket`, each with `client_id` and `client_secret`. Register the public API origin plus `/v1/connectors/oauth2/callback` as the callback. GitLab requires `api`, `read_repository` and `write_repository`; the Bitbucket consumer requires repository read, write and administration access. Providers without configured clients show an unavailable message instead of opening a broken sign-in.
 
 #### Give people direct access
 
@@ -989,6 +1010,7 @@ Each row still validates. `kortix validate --fix` writes the replacement with th
 | `acp-runtimes` | `runtimes`, and an agent's `runtime` and `agent` | Nothing: delete them. Every session runs pi. |
 | `permission-renamed` | A renamed Kortix permission, such as `project.cr.open` | Its new name (`kortix validate --scopes` lists them) |
 | `tool-retired` | A retired Kortix tool name in `tools`: `kortix-connectors_call`, `kortix-connectors_describe`, `memory` | Nothing: the name is removed, unless the workspace registers its own tool under it (`tools.memory`). For `memory`: agents edit `memory/` with the file tools. |
+| `connector-pipedream` | A `connectors` entry with `provider: pipedream` | Nothing: Kortix no longer runs Pipedream connectors, and every reader skips the entry. `--fix` deletes it. Add the app again from the catalog (`kortix connectors add`); it connects through its own MCP server or Composio. |
 
 When a deprecated key and its replacement are both set with different values, Kortix does not guess: it is an error.
 
@@ -1351,8 +1373,8 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `slug` | string | required | Unique. Lowercase letters, digits, `-` and `_`, at most 128 characters. `kortix_slack`, `kortix_teams`, `kortix_email`, `kortix_telegram`, `kortix_discord`, `kortix_phone` and `computer` are reserved for the built-in connectors. |
 | `name` | string | the slug | The label. |
 | `enabled` | boolean | `true` | `false`: the connector is off. |
-| `provider` | `pipedream`, `composio`, `mcp`, `openapi`, `postman`, `graphql`, `http`, `channel`, `app` | required | How Kortix reaches the app or API. Kortix writes the `channel` entry when you connect a channel. |
-| `app` | string | — | `composio` and `pipedream`: the app. `app`: the slug of the workspace App that serves the connector (GET /kortix/connector). Required for them. |
+| `provider` | `composio`, `mcp`, `openapi`, `postman`, `graphql`, `http`, `channel`, `app` | required | How Kortix reaches the app or API. Kortix writes the `channel` entry when you connect a channel. |
+| `app` | string | — | `composio`: the app. Required. `app`: the slug of the workspace App that serves the connector (GET /kortix/connector). Required. |
 | `url` | string | — | `mcp`: the server URL. Required. |
 | `endpoint` | string | — | `graphql`: the endpoint. Required. |
 | `base_url` | string | — | `http`: the base URL. Required. |
@@ -1703,12 +1725,12 @@ The person controls a running workflow from its card. The card calls the box tha
 
 #### Follow-through: wake on the result
 
-A result that arrives later must wake the session that waits for it. Every agent sets that wake-up itself, before it ends the turn, without being asked: after it sends an email or a message, submits an order or a form, opens a change request, starts a deploy, asks a person, or starts to watch a page. The rule is in the My Kortix prompt, in the managed `kortix-system` skill (the `<scheduling>` section and `references/scheduling.md`), and in the starter `worker` agent.
+A result that arrives later must wake the session that waits for it. Every agent sets that wake-up itself, before it ends the turn, without being asked: after it sends an email or a message, submits an order or a form, starts a deploy, asks a person, or starts to watch a page. The rule is in the My Kortix prompt, in the managed `kortix-system` skill (the `<scheduling>` section and `references/scheduling.md`), and in the starter `worker` agent.
 
 | The session waits on | It wakes with | My Kortix (`kortix_schedules`) |
 | --- | --- | --- |
 | A reply to an email or a message | A loop, plus a connector event when the app is connected and the workspace has `event_triggers` on (connector events are experimental and off by default; turn them on in **Workspace admin** → **Feature flags**): `kortix triggers add "<text>" --on event --connector <slug> --event <TYPE>` | `follow_up`; `wake_on` with `on: { connector_event }` (`events` lists the types) |
-| A change request | `kortix triggers add "<text>" --on cr-merged --cr <id>` | `wake_on` with `cr_merged` |
+| A change request, only when a later step of the same task cannot start before the merge (a change request the agent opened is not a wait) | `kortix triggers add "<text>" --on cr-merged --cr <id>` | `wake_on` with `cr_merged` |
 | A deploy, a CI run, a job | `--on webhook --secret-env <NAME>` (prints the URL to give the system), else a loop every 10 to 30 minutes | `wake_on` with `webhook` (returns the URL) |
 | A person's answer, a slow vendor | A loop | `follow_up` |
 | A page, a status or a price with no events | A watcher App and `--on app --app <slug> --expect-event-within 1h`: no model runs until it changes. A loop only for a wait that ends within a day | `wake_on` with `app_event` and `expect_event_within` |
@@ -2261,7 +2283,7 @@ Commands an agent uses:
 | `kortix connectors call <slug> <action> [json]` | Call a connector action. See [Connectors](/docs/guide#connectors). |
 | `kortix secrets request <NAME>` | Mint a link, valid for 7 days, for a person to enter a secret value. |
 | `kortix secrets sync` | Pull this session's secrets and grants now. |
-| `kortix cr open --title "<text>"` | Open a change request from the session branch. Inside a session it fills `--head` itself. |
+| `kortix cr open --title "<text>"` | Open a change request from the session branch. Inside a session it fills `--head` itself. It prints the outcome line: act on it (`kortix cr show <n>` prints it again). |
 | `kortix review submit --kind <kind> --title "<text>"` | Submit an output, a decision or a batch for review. |
 | `kortix loop "<prompt>" --in 24h` | Prompt this session again later (a loop). Loops are a workspace flag, on by default; `kortix workspaces features disable reminders` turns them off. `kortix remind` is an alias. |
 | `kortix triggers add "<prompt>" --on cr-merged --cr <id>` | Wake this session when a change request merges. Other sources: `--on webhook --secret-env NAME`, `--on event`, `--on app`, or a schedule flag (`--every`, `--cron`, `--at`, `--in`). `--agent <name>` starts a new session of that agent instead. |
@@ -2343,7 +2365,7 @@ Every command prints its subcommands and flags with `kortix <command> --help`, o
 | `tools <subcommand>` | List the tools sessions get; `eject` copies a Kortix tool into the project so you can change it. | [Agents](/docs/guide#agents) |
 | `models <subcommand>` | The models the project offers, and its default model. | [Models](/docs/guide#models) |
 | `gateway <subcommand>` | LLM gateway routing, budgets, keys, usage, logs and tests. | [Models](/docs/guide#models) |
-| `connectors <subcommand>` | Add, connect, call and govern connectors. `moves` and `move` move Pipedream and Composio connectors to Kortix. | [Connectors](/docs/guide#connectors) |
+| `connectors <subcommand>` | Add, connect, call and govern connectors. `moves` and `move` move Composio connectors to Kortix. | [Connectors](/docs/guide#connectors) |
 | `secrets <subcommand>` | Project secrets, their exposure and who can use them. | [Security](/docs/guide#security) |
 | `providers <subcommand>` | Connect model providers with an API key or OAuth. | [Models](/docs/guide#models) |
 | `env <subcommand>` | Pull secret names into a `.env` file, or push a `.env` file as secrets. | [Security](/docs/guide#security) |
@@ -2860,6 +2882,9 @@ These are the codes clients branch on most. The linked section explains each fix
 | `workspace_setting_read_only` | `400` | `PATCH /v1/workspaces/:id` named a workspace setting. `field` and `writer` (the route that writes it) are in the body. | The `writer` route. |
 | `workspace_ambiguous` | `409` | A legacy account key names several workspaces (an account the split has not reached). | Name the workspace id. |
 | `no_workspace` | `409` | You belong to no workspace yet. | `POST /v1/workspaces`, or accept an invite. |
+| `invalid_data_boundary` | `400` | A workspace create sent a `data_boundary` other than `'eu'` or `null`, or a provision into an existing account sent one. | Send `'eu'`, `null`, or omit it. Turn an existing workspace's switch on with `PATCH /v1/accounts/:id/data-boundary`. |
+| `invalid_region` | `400` | A workspace create or `PATCH /v1/workspaces/:id/region` named a region this deployment does not offer. | Send a region from `GET /v1/platform/regions`, or omit it on a create. |
+| `workspace_region_locked` | `409` | `PATCH /v1/workspaces/:id/region` asked for another region after the workspace got Files or sessions. | Keep the region, or email support@kortix.com to move the workspace. |
 | `new_workspace_requires_person` | `403` | An API key, a service account, a workspace key, an OAuth token bound to one workspace or an App viewer token tried to create a workspace. | Sign in, use a personal key, or reconnect the OAuth app and choose **All my workspaces**. |
 | `account_creation_restricted` | `403` | The deployment lets only its admin create workspaces. | Ask an admin for an invite. |
 | `request_deadline` | `503` | A request ran past the API's 25-second processing limit. | Retry the read. Check the state before you repeat a write. |
@@ -2867,6 +2892,7 @@ These are the codes clients branch on most. The linked section explains each fix
 | `repository_push_rejected` | `409` | The git host refused a push because of branch protection or repository rules. | [Git](/docs/developers#who-can-clone-and-push) |
 | `CR_HEAD_NOT_AHEAD` | `422` | The change request branch has no commits ahead of its base. | [Git](/docs/developers#change-requests) |
 | `CR_SELF_MERGE_REFUSED` | `403` | A session tried to merge its own change request without a `project.gitops.merge` grant. | [Git](/docs/developers#change-requests) |
+| `CR_SESSION_CANNOT_PROMPT` | `403` | A change request create named a `session_id` you may not prompt. | [Git](/docs/developers#change-requests) |
 | `CR_SECRET_DETECTED` | `409` | A commit of the change request adds a key. The merge is blocked. `findings` names file, line, commit and rule, never the value. | [Git](/docs/developers#secrets-in-a-change-request) |
 | `CR_SECRET_SCAN_INCOMPLETE` | `409` | The secret check could not read the change request in full, and only a person merges it. | [Git](/docs/developers#secrets-in-a-change-request) |
 | `CR_SECRET_OVERRIDE_REFUSED` | `403` | An agent session asked to merge past the secret check. Only a person may. | [Git](/docs/developers#secrets-in-a-change-request) |
@@ -6403,6 +6429,7 @@ A workspace is one account and its one project. Its id is `workspace_id`, always
 - `input` takes the name and the repository fields below except `account_id`. `POST /v1/workspaces` with an `account_id` answers `400` `new_workspace_with_account_id`.
 - With `onEvent`, it streams the same request (`Accept: text/event-stream`) and reports the phases `validating`, `creating_repository`, `registering` and `seeding`; the last frame is `{type: "done", project, workspace}`. On React Native, omit `onEvent`.
 - On an older API it sends `new_workspace: true` to `POST /v1/projects/provision` instead.
+- `data_boundary: 'eu'` starts the workspace inside the EU data boundary: its sandboxes and Files are created in the EU, and Composio connectors are refused. Omit it, or send `null`, for a workspace without it. Any other value answers `400` `invalid_data_boundary` and creates nothing. The audit log records `account.data_boundary.enable`. The CLI is `kortix workspaces create <name> --eu-data-boundary`.
 - `403` `account_creation_restricted`: the deployment lets only its admin create accounts. Ask an admin for an invite.
 - `403` `new_workspace_requires_person`: only a signed-in person, a personal key or an OAuth app granted **All my workspaces** creates a workspace, never an API key, a service account, a workspace key, an OAuth token bound to one workspace or an App viewer token.
 
@@ -8722,7 +8749,7 @@ Arguments, `HeadlessAuthError` codes and limits are in [Sign users in headlessly
 | `connectedApps.list()` · `connectedApps.revoke(…)` | OAuth and MCP clients the person approved, across all accounts. Route `/oauth/grants`. |
 | `secretResources.list` · `.create` · `.rotate` · `.retry` · `.update` · `.verify` · `.remove` · `.grant` · `.revoke` · `.setAccess` | Workspace-level provider secrets and the workspaces that may use them. `create` and `rotate` check a provider API key against its provider with one cheap call; `verify` checks it again. Each row carries `verification` (`verified`, `invalid` or `unknown`, with the provider's message). `update({ paused })` pauses or resumes one account: the gateway skips a paused one. `update({ usage_limit_percent })` (1–99, `null` clears) stops a ChatGPT or Claude login while a plan window is at that share, until the window resets. Each row carries `paused_at`, `paused_by` and `usage_limit_percent`. |
 | `subscriptions.list(accountId, projectId)` · `.usage(accountId, secretId, projectId, storage)` | Read subscription usage for named accounts and existing ChatGPT logins. `storage` identifies `account_resource` or `project`; credentials stay in their original store. |
-| `dataBoundary.get(accountId)` · `.set(accountId, 'eu' \| null)` · `.deleteSessions(accountId)` | The EU data boundary: `boundary`, each part of the account's data with `state` (`in_eu`, `blocked`, `open`, or `depends` for AI models, which stay usable and whose data goes where the provider and its setup put it), and the `blockers` to remove before it can turn on. `get(id, { showErrors: false })` reads it without the host's error toast. `set` needs `account.write` and rejects with `409 data_boundary_blocked` while blockers remain. A `sandbox` blocker carries `count`, the sessions it covers; `deleteSessions` deletes them (restorable for 30 days) and resolves `{deleted, not_allowed, failed, status}`, at most 200 per call. A feature the boundary refuses answers `403 {code: 'data_boundary', feature}`; `isDataBoundaryRefusal(body)` recognises it. |
+| `dataBoundary.get(accountId)` · `.set(accountId, 'eu' \| null)` · `.deleteSessions(accountId)` | The EU data boundary: `boundary`, each part of the account's data with `state` (`in_eu`, `blocked`, `open`, or `depends` for a part that stays usable while the boundary is on and whose data goes where its service puts it: AI models, chat channels, web search, dictation and push notifications), and the `blockers` to remove before it can turn on. `get(id, { showErrors: false })` reads it without the host's error toast. `set` needs `account.write` and rejects with `409 data_boundary_blocked` while blockers remain. A `sandbox` blocker carries `count`, the sessions it covers; `deleteSessions` deletes them (restorable for 30 days) and resolves `{deleted, not_allowed, failed, status}`, at most 200 per call. A feature the boundary refuses answers `403 {code: 'data_boundary', feature}`; `isDataBoundaryRefusal(body)` recognises it. |
 | `branding.get(accountId)` · `.update(accountId, { app_name })` · `.uploadAsset(accountId, kind, file)` · `.removeAsset(accountId, kind)` · `.reset(accountId)` | Organization branding. `kind`: `logo`, `icon`, `favicon`, `logo_dark`, `icon_dark`, `favicon_dark`. |
 | `audit.log(accountId, filters?)` · `audit.export(accountId, { format: 'csv' \| 'jsonl', …filters })` | The audit log, filtered by workspace, session, actor, source, outcome, request, resource, action or time · the same events as a file. |
 | `audit.activity(accountId, { since?, until?, projectId?, actor?, client?, actorType?, credentialKind? })` | Activity per UTC day: per user, the active days, distinct active hours and events. `client: 'browser'` keeps only a person in a web page. |
@@ -8939,9 +8966,10 @@ Routes: `/projects/{projectId}/files`, `/commits`, `/branches`, `/version-diff`,
 | `connectors.policySets.list(slug)` · `.upsert(slug, name, { description? })` · `.rename(slug, name, newName)` · `.remove(slug, name)` | Policy sets: each set with its rules and the agents that use it · create one or set its description · rename it and every agent reference · delete it. `remove` returns `409 policy_set_in_use` while an agent uses the set. Root exports: `listConnectorPolicySets`, `upsertConnectorPolicySet`, `renameConnectorPolicySet`, `deleteConnectorPolicySet`. |
 | `connectors.agents(…)` · `connectors.rulesMatrix()` | Every declared agent on one connector, with its grant and rule set · every connector against every agent, in one request. |
 | `connectors.connections.list()` · `.listAll()` · `.reconcile(…)` · `.reconcileMember(…)` · `.updateCredential(…)` · `.revoke(…)` · `.activate(…)` · `.setDefault(…)` · `.rename(…)` · `.share(…)` · `.addComputer(…)` | Connected accounts: shared or private, defaults, labels, sharing, paired computers. |
+| `connectors.connect(slug, { owner? })` · `connectors.finalize(slug, { owner?, connectionId? })` | Start the hosted sign-in of a Composio or MCP connector, then poll it. `owner: 'me'` (the default) adds a private account, `'project'` a shared one. Root exports: `connectorConnect`, `connectorFinalize`. |
+| `connectors.connections.connect(connectionId)` · `.finalize(connectionId)` | The same sign-in for one existing account. Root exports: `connectionConnect`, `connectionFinalize`. |
 | `connectors.discover.list` · `.sections` · `.detail` · `.tools` · `.install` | The app catalog. `list` and `sections` take `q`, `category`, `kinds` (`mcp`, `composio`, `openapi`, `graphql`) and `oneClick`. `install({ id, way?, name?, slug? })` returns `next`: `connect`, `credential` or `ready`. |
-| `connectors.listMoves()` · `connectors.move(slug, { connectionId? })` | Move a Pipedream or Composio connector to its Kortix MCP app, with the same slug. `listMoves` returns `ConnectorMove[]`. `move` returns `ConnectorMoveResult`: `status: 'sign_in'` with a `connection_id`, or `status: 'moved'`. Root exports: `listConnectorMoves(projectId)`, `moveConnector(projectId, slug, { connectionId? })`. |
-| `connectors.pipedream.listApps` · `.listSections` · `.connect` · `.finalize` | Legacy Pipedream connect for OAuth apps. |
+| `connectors.listMoves()` · `connectors.move(slug, { connectionId? })` | Move a Composio connector to its Kortix MCP app, with the same slug. `listMoves` returns `ConnectorMove[]`. `move` returns `ConnectorMoveResult`: `status: 'sign_in'` with a `connection_id`, or `status: 'moved'`. Root exports: `listConnectorMoves(projectId)`, `moveConnector(projectId, slug, { connectionId? })`. |
 | `policies.list()` · `policies.set(policies)` | Workspace policies. |
 | `agentIdentities()` · `setAgentScope(agentName, scope)` | The workspace's agents as principals · bind secrets, connectors and policy sets to one agent. `scope.policy_sets` is `{ <slug>: <name> \| null }`, merged per connector; `null` or `'base'` removes the entry. |
 
@@ -9505,7 +9533,6 @@ Each name below carries `@deprecated` and resolves until a later major version. 
 | `p.updateExperimentalFeature` · `updateExperimentalFeature` · `ExperimentalFeatureKey` · `ExperimentalFeatureView` | `p.updateFeatureFlag` · `updateFeatureFlag` · `FeatureFlagKey` · `FeatureFlagView` |
 | `p.connectors.setAuthorizationStrategy` · `setConnectorAuthorizationStrategy` | Remove the call. It changes nothing. |
 | `getConnectionPolicies` · `setConnectionPolicies` | `p.connectors.policies.get` · `p.connectors.policies.set` |
-| `pipedreamConnect` · `pipedreamFinalize` · `p.connectors.connections.pipedreamConnect` · `.pipedreamFinalize` | `connectorConnect` · `connectorFinalize` |
 | `listDiscoverIntegrations` · `getDiscoverIntegration` · `DiscoverIntegration*` types | `listDiscoverConnectors` · `getDiscoverConnector` · `DiscoverConnector*` types |
 | `SessionScopeResult` · `toWorkspaceRelative` | `SessionScope` · `toDaemonPath` |
 | `setCachedAuthToken` · `setBootstrapAuthToken` | Return the token from your own `getToken`. |

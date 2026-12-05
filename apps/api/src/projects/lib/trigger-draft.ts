@@ -1,3 +1,4 @@
+import { isTriggerCapacityChain } from '@kortix/manifest-schema';
 import { parseTriggerReaders, type TriggerReaders } from '@kortix/manifest-schema';
 import type { TriggerList } from '@kortix/api-contract';
 import { hiddenSpaceIds } from '../../shared/space-access';
@@ -15,9 +16,9 @@ import { MCP_SOURCE_ID, connectorEventApp } from '../trigger-events/mcp-source';
 import { streamSchedules } from '../trigger-events/poll-store';
 import { ensureProjectTriggerRuntime } from '../trigger-runtime-catalog';
 import { nextTriggerScheduleSlot, validateTriggerCron, validateTriggerTimezone } from '../trigger-schedule';
-import { GIT_TRIGGER_SESSION_MODES, type GitTriggerEventFields, type GitTriggerLogFields, type GitTriggerSessionMode, type GitTriggerSpec, type GitTriggerType, type LoadedTriggers, MANIFEST_FILENAME, type ParsedManifest, defaultTriggerSessionMode, eventOnlyKeyError, extractTriggers, parseExpectEventWithin, parseMaxLateness, parseOverlap, parseRunCaps, parseAppField, parseEventFields, parseLogFields, parseEvery, parseTargetField, readManifest, triggerSpecToFlatEntry, MONITOR_REMOVED } from '../triggers';
+import { GIT_TRIGGER_SESSION_MODES, type GitTriggerEventFields, type GitTriggerLogFields, type GitTriggerSessionMode, type GitTriggerSpec, type GitTriggerType, type LoadedTriggers, MANIFEST_FILENAME, type ParsedManifest, defaultTriggerSessionMode, eventOnlyKeyError, extractTriggers, parseExpectEventWithin, parseMaxLateness, parseOverlap, parseRunCaps, parseAppField, parseEventFields, parseLogFields, parseEvery, parseTargetField, triggerSpecToFlatEntry, MONITOR_REMOVED } from '../triggers';
+import { configReaderAt, rethrowConfigVolumeUnavailable } from '../config-source';
 import { PRIVATE_TRIGGER_SESSION_ACCESS, loadTriggerSessionAccessMap } from '../trigger-session-access';
-import { withProjectGitAuth } from './git';
 import { type ProjectRow, deriveKortixApiRoot, normalizeBoolean, normalizeString } from './serializers';
 import { triggersPausedForProject } from './trigger-scheduler-state';
 import { readAccountAutomationPause } from '../../accounts/automation-pause';
@@ -50,19 +51,22 @@ export async function loadTriggersForResponse(
   viewer?: { userId: string; bound: string | null },
 ): Promise<TriggerList> {
   const viewerUserId = viewer?.userId;
-  const gitProject = await withProjectGitAuth(project);
+  // The config volume head of a workspace served from it, else git (`configReaderAt`).
+  const reader = await configReaderAt(project, project.defaultBranch, { gitAuth: 'eager' });
   let manifest: ParsedManifest | null = null;
   let loaded: LoadedTriggers;
   try {
-    manifest = await readManifest(gitProject);
+    manifest = await reader.readServedManifest();
     loaded = manifest ? extractTriggers(manifest) : { specs: [], errors: [] };
   } catch (error) {
+    // A config volume that is down answers 503 (http-errors.ts), never a list with a manifest error.
+    rethrowConfigVolumeUnavailable(error);
     loaded = {
       specs: [],
       errors: [
         {
           slug: '(manifest)',
-          path: gitProject.manifestPath || MANIFEST_FILENAME,
+          path: project.manifestPath || MANIFEST_FILENAME,
           error: error instanceof Error ? error.message : String(error),
         },
       ],
@@ -334,6 +338,17 @@ export interface TriggerDraft {
   runPayload?: Record<string, unknown>;
 }
 
+/**
+ * The `enabled` a trigger draft stores for a body's `enabled`: a boolean, or
+ * "true" or "false" in any case; anything else, and absent, is on. It is not
+ * kortix.yaml's reading (`triggerEntryEnabled`), which reads "off", "no", "0"
+ * and 0 as off. A PATCH asks whether it turns a trigger on by this rule
+ * (`patchNeedsSourceCheck`), and takes only a boolean.
+ */
+export function draftEnabled(value: unknown): boolean {
+  return normalizeBoolean(value) ?? true;
+}
+
 export function parseTriggerDraft(
   rawBody: Record<string, unknown>,
   opts: { existingSlug: string | null },
@@ -391,8 +406,8 @@ export function parseTriggerDraft(
   const model = normalizeString(body.model) ?? null;
   // PATCH null removes the opt-in; omission keeps the merged policy.
   const capacityFallbackModels = body.capacity_fallback_models ?? undefined;
-  if (capacityFallbackModels !== undefined && (!['claude-agent/opus', 'claude-agent/sonnet'].includes(model ?? '') || !Array.isArray(capacityFallbackModels) || !((capacityFallbackModels.length === 1 && capacityFallbackModels[0] === 'codex/gpt-6.1-sol') || (capacityFallbackModels.length === 2 && capacityFallbackModels[0] === 'claude-agent/sonnet' && capacityFallbackModels[1] === 'codex/gpt-6.1-sol')))) return { error: 'capacity_fallback_models requires explicit Claude model and Sonnet/Sol or Sol chain' };
-  const enabled = normalizeBoolean(body.enabled) ?? true;
+  if (capacityFallbackModels !== undefined && !isTriggerCapacityChain(model, capacityFallbackModels)) return { error: 'capacity_fallback_models requires explicit Claude model and Sonnet/Sol or Sol chain' };
+  const enabled = draftEnabled(body.enabled);
 
   const session = parseDraftSession(body, type);
   if ('error' in session) return session;
@@ -404,7 +419,7 @@ export function parseTriggerDraft(
 
   const readers = body.session_readers === undefined || body.session_readers === null ? null : parseTriggerReaders(body.session_readers);
   if (readers && 'error' in readers) return readers;
-  const common = { ...(readers && 'readers' in readers ? { sessionReaders: readers.readers } : {}), slug, name, agent, model, ...(capacityFallbackModels ? { capacityFallbackModels: capacityFallbackModels.filter((value): value is string => typeof value === 'string') } : {}), enabled, promptTemplate, sessionMode, pinnedSessionId, sessionKey, filter, ...(runPayload ? { runPayload } : {}) };
+  const common = { ...(readers && 'readers' in readers ? { sessionReaders: readers.readers } : {}), slug, name, agent, model, ...(capacityFallbackModels ? { capacityFallbackModels: [...capacityFallbackModels] } : {}), enabled, promptTemplate, sessionMode, pinnedSessionId, sessionKey, filter, ...(runPayload ? { runPayload } : {}) };
   const lateness = parseMaxLateness(body, type);
   if ('error' in lateness) return lateness;
   const silence = parseExpectEventWithin(body, type);

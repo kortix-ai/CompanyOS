@@ -28,9 +28,9 @@ import {
   extractConnectors,
   manifestHashForConnector,
 } from '../projects/connectors';
-import { type GitBackedProject, isRepoFileNotFoundError, readRepoFile } from '../projects/git';
+import { type GitBackedProject, isRepoFileNotFoundError } from '../projects/git';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
-import { MANIFEST_PROJECT_NAME_KEY, metadataMerge, projectNameAction, renameAccountOfSoleProject, withProjectGitAuth } from '../projects/surface';
+import { MANIFEST_PROJECT_NAME_KEY, configReaderAt, configSourceFor, metadataMerge, projectNameAction, renameAccountOfSoleProject, withProjectGitAuth } from '../projects/surface';
 import { extractProjectPolicies } from '../projects/policies';
 import { hideSupersededSlack } from './channel-rules';
 import {
@@ -39,7 +39,7 @@ import {
   getProjectSecretValueForConsumer,
 } from '../projects/secrets';
 import { SecretUndecryptableError } from '../secrets/undecryptable';
-import { type GitTriggerSpec, extractTriggers, readManifest, runtimeManifest } from '../projects/triggers';
+import { type GitTriggerSpec, type ParsedManifest, extractTriggers, runtimeManifest } from '../projects/triggers';
 import { syncDeclaredApps } from '../apps/app-manifest';
 import { reconcileProjectTriggerRuntime } from '../projects/trigger-runtime-catalog';
 import { captureAccountProductEvent } from '../iam/account-analytics';
@@ -71,11 +71,9 @@ import {
   normalizeHttp,
   normalizeMcp,
   normalizeOpenApi,
-  normalizePipedream,
   normalizePostmanCollection,
 } from './normalize';
 import { composioCatalogTools, composioConfigured } from './composio';
-import { pipedreamAppIcon, pipedreamCatalog, pipedreamConfigured } from './pipedream';
 import type { PolicyAction } from './policy';
 import { mcpAppForUrl } from './mcp-apps';
 import { resolvePostmanSource, type PostmanSourceDocument } from './postman-source';
@@ -295,7 +293,6 @@ export async function discoverConnectorAuthFromSource(
 ): Promise<ConnectorAuthDiscovery> {
   const provider = typeof draft.provider === 'string' ? draft.provider.toLowerCase() : '';
   if (
-    provider === 'pipedream' ||
     provider === 'composio' ||
     provider === 'channel' ||
     provider === 'computer'
@@ -546,7 +543,10 @@ async function syncProjectConnectorsFenced(
 ): Promise<SyncResult> {
   const projectId = row.projectId;
   const errors: SyncResult['errors'] = [];
-  let gitProject: GitBackedProject = row;
+  // No credential when it cannot be resolved: the git store then resolves it
+  // itself (`ensureMirrorAccess`). The null token keeps the config source from
+  // resolving it a second time.
+  let gitProject: GitBackedProject = { ...row, gitAuthToken: null };
   try {
     gitProject = await withTimeout(
       withProjectGitAuth(row),
@@ -560,10 +560,11 @@ async function syncProjectConnectorsFenced(
     });
   }
 
-  let manifest: Awaited<ReturnType<typeof readManifest>> = null;
+  let manifest: ParsedManifest | null = null;
   try {
     manifest = await withTimeout(
-      readManifest(gitProject, { reuseAtTip: opts.reuseManifestAtTip }),
+      // The config volume head of a workspace served from it, else git (`configSourceFor`).
+      configSourceFor(gitProject).readManifest({ reuseAtTip: opts.reuseManifestAtTip }),
       connectorManifestTimeoutMs(),
       `read manifest ${projectId}`,
     );
@@ -714,6 +715,7 @@ async function syncProjectConnectorsFenced(
   );
   await mapWithConcurrency(selected, SYNC_CONCURRENCY, async (sourceSpec) => {
     try {
+      if (sourceSpec.slug.startsWith('git-hosting-')) return;
       let spec = sourceSpec;
       if (sourceSpec.authAuto) {
         try {
@@ -812,6 +814,7 @@ async function syncProjectConnectorsFenced(
   const removed = existing.filter(
     (e) =>
       e.providerType !== 'computer' &&
+      !e.slug.startsWith('git-hosting-') &&
       !desiredSlugs.has(e.slug) &&
       (manifest || e.providerType === 'channel'),
   );
@@ -1187,15 +1190,17 @@ async function upsertConnector(
  * the project's own identity) and a server with no auth (a public MCP server
  * such as DeepWiki: the account is the whole connection).
  *
- * A Composio or Pipedream connector always parses with `auth.type: 'none'`
+ * A Composio connector always parses with `auth.type: 'none'`
  * (its connected account is the auth), so the no-auth rule must not reach it:
  * it seeded a shared account that no sign-in ever finished, beside the
  * member's own account a chat Connect card created.
  */
 export function skipsEmptyProjectAccount(spec: ConnectorSpec): boolean {
-  if (spec.provider === 'composio' || spec.provider === 'pipedream') return true;
-  // Kortix mints the account of its own agent-identity servers: it is never empty.
-  if (spec.provider === 'mcp' && spec.url && kortixAgentServiceForUrl(spec.url)) return false;
+  if (spec.provider === 'composio') return true;
+  // Kortix Vault and Kortix Agentic Payments: every vault and every wallet is
+  // an account of its own (kortix-agent/provision.ts); none is shared with
+  // everyone, so a card never reaches every agent by default.
+  if (spec.provider === 'mcp' && spec.url && kortixAgentServiceForUrl(spec.url)) return true;
   return !(spec.provider === 'channel' || spec.auth?.type === 'none');
 }
 
@@ -1531,21 +1536,6 @@ export async function resolveCatalog(
         const iconUrl = await icon;
         return { actions: normalizeMcp(tools as any[]), server: spec.url, ...(iconUrl ? { iconUrl } : {}) };
       }
-      case 'pipedream': {
-        if (!pipedreamConfigured() || !spec.app) return { actions: [], server: null };
-        // `pipedreamAppIcon` is the UNFILTERED lookup on purpose: this
-        // connector already exists, so its icon must resolve even for an app
-        // the catalogue would no longer offer (no actions, a utility slug).
-        const [raw, iconUrl] = await Promise.all([
-          pipedreamCatalog(spec.app),
-          pipedreamAppIcon(spec.app).catch(() => null),
-        ]);
-        return {
-          actions: normalizePipedream(raw, spec.app),
-          server: null,
-          iconUrl,
-        };
-      }
       case 'composio': {
         if (!composioConfigured() || !spec.app) return { actions: [], server: null };
         const tools = await (options.composioCatalogTools ?? composioCatalogTools)({
@@ -1639,7 +1629,7 @@ async function loadSourceText(project: GitBackedProject, spec: string): Promise<
     // `resolveCatalog`/`discoverConnectorAuthFromSource` wrappers can surface a
     // clean message (Better Stack `a8d20288…`).
     try {
-      raw = await readRepoFile(project, spec, project.defaultBranch);
+      raw = await (await configReaderAt(project, project.defaultBranch, { gitAuth: 'none' })).readFile(spec);
     } catch (err) {
       if (isRepoFileNotFoundError(err)) {
         throw new Error(`connector spec not found in repository: ${spec}`);
@@ -1767,7 +1757,7 @@ async function loadHttpRoutes(
     // error surfaced as a clean message via the `resolveCatalog` best-effort
     // wrapper, not an unhandled 500 (Better Stack `a8d20288…`).
     try {
-      raw = await readRepoFile(project, spec, project.defaultBranch);
+      raw = await (await configReaderAt(project, project.defaultBranch, { gitAuth: 'none' })).readFile(spec);
     } catch (err) {
       if (isRepoFileNotFoundError(err)) {
         throw new Error(`http routes spec not found in repository: ${spec}`);

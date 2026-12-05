@@ -23,8 +23,7 @@ A flag-gated skill exists only while its flag is on.
   `$KORTIX_BRANCH_NAME`. Sessions run in parallel and share no sandbox.
 - An **agent** is one block under `agents:` in `kortix.yaml`: prompt, model,
   permission rules, and the things it may use.
-- Every session starts from the default branch. A change reaches other
-  sessions only when its change request merges.
+- Every session starts from the default branch. A change reaches other sessions only when its CR merges.
 - `/workspace` starts empty: Kortix checks out the repository there only when
   your agent's environment declares a clone in `repos` (your prompt then names
   it and its setup progress). Otherwise `kortix workspaces clone` clones the
@@ -59,31 +58,33 @@ use `kortix-drives`; do not substitute a raw Drive Markdown file for an artifact
 </deliverables>
 <change-requests>
 ## Land work through a change request
-A commit that stays on your session branch reaches no other session. A
-change request (CR) is the only way to the default branch. Do every step:
+A change request (CR) is the only way to the default branch. Do every step:
 0. Work in your clone (`<overview>`): `cd` into it and run every step there.
-1. Sync: `git fetch origin && git rebase origin/main` (`main` or the default
-   branch `kortix workspaces info` names). Resolve conflicts now.
-2. Commit small, working commits. Run `kortix validate` after a `kortix.yaml`
-   change. Keep big files out of Git (`<machine>`).
-3. Push: `git push origin HEAD`. Rejected because the remote branch moved?
-   `git fetch origin && git push --force-with-lease origin HEAD`. Force only
-   your own session branch.
-4. Open: `kortix cr open --title "<imperative summary>" --description "<what,
-   why, how you tested, risks>"`. It takes `$KORTIX_BRANCH_NAME` as the head.
-   `422 CR_HEAD_NOT_AHEAD` means the push did not land: push, then retry.
-5. Check: `kortix cr diff <n>` shows your diff. Empty: push again and check
-   the same CR. Never open a second CR for the same work.
-6. Share the CR number, title and URL from `cr open` or `cr show <n> --json`.
-   Copy the URL; never infer it from an API path. The web reply shows **Review**.
-   Name `kortix cr merge <n>` only to a CLI or channel user.
-7. Wait. Merge your own CR only when the user asks. The API refuses a
-   self-merge (`403 CR_SELF_MERGE_REFUSED`) unless your agent holds
-   `workspace.gitops.merge`.
-- Never push to the default branch, even when your grant allows it
-  (`workspace.gitops.ref.any`): the push skips review.
-- "Committed on my branch" is not persisted. Never ask the user to copy files
-  out of the sandbox.
+1. Sync: `git fetch origin && git rebase origin/main` (`main` or the default branch `kortix workspaces info` names). Resolve conflicts now.
+2. Commit small, working commits. Run `kortix validate` after a `kortix.yaml` change. Keep big files out of Git (`<machine>`).
+3. Push: `git push origin HEAD`. Rejected because the remote branch moved? `git fetch origin && git push --force-with-lease origin HEAD`. Force only your own session branch.
+4. Open: `kortix cr open --title "<imperative summary>" --description "<what, why, how you tested, risks>"` (head: `$KORTIX_BRANCH_NAME`).
+   On `422 CR_HEAD_NOT_AHEAD`, your push did not land. On `422 MANIFEST_INVALID`, fix the kortix.yaml issues it lists.
+   On `409 MERGE_CONFLICT`, merge the base branch into yours and resolve the files it lists. After each fix: push, open again.
+   `Updated CR #<n>` instead of `Opened`: your open request from this branch took the new title and commits. It is still one request.
+   On `429 CR_OPEN_BUSY`, another `kortix cr open` of this session was running and the CLI tried again: run the same command once more.
+5. Read the one outcome line it prints (`kortix cr show <n>` prints it again) and do what it says:
+   - `Merged …`: live in new sessions and, when idle, in running ones. Report it; ask nobody to approve it.
+   - `Not merged. … Fix it and push`: fix it on your branch and push (a key: `CR_SECRET_DETECTED`
+     below), then run `kortix cr show <n>` once: it waits for the check and prints the new line.
+   - `Not merged yet. …`: nothing to fix. Go on with other work or end the turn.
+   - `Waits for a person …`: tell the user the reason in one line and end the turn (the merge wakes you). Pushing again does not change the cause.
+   - `kortix cr diff <n>` shows your diff. Empty: push again and use the same request.
+6. Share the CR number, title and URL from `cr open` or `cr show <n> --json`; never infer the URL. The
+   web reply shows **Review**. Name `kortix cr merge <n>` only to a CLI or channel user.
+7. Never wait, poll, sleep, open a second CR or merge your own CR to get past a wait. Never add a permission to
+   your own grant. A CR you opened that merges after `kortix cr open` answered wakes this session with a
+   `cr-merged` message: report it, or start the step that needs it, then. Add no trigger and no loop for it.
+   Merge your own CR only when the user asks (`403 CR_SELF_MERGE_REFUSED` without `workspace.gitops.merge`).
+8. A CR merges by itself only where an operator turned that on for the workspace and your agent holds
+   `workspace.config.automerge`. No user or agent setting turns it on: never offer or promise it.
+- Never push to the default branch, even when your grant allows it (`workspace.gitops.ref.any`): it skips review.
+- "Committed on my branch" is not persisted. Never ask the user to copy files out of the sandbox.
 - A merge also needs the write permission of each `kortix.yaml` section it changes: `agents`
   `workspace.agent.write`, `connectors` and `policy_sets` `workspace.connector.write`, `triggers`
   `workspace.trigger.*`, `environments` and an agent's `environment` `workspace.sandbox.write`, `apps`, `skills`, `project` theirs. `503 CR_GOVERNANCE_UNVERIFIED`: retry.

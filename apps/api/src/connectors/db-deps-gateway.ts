@@ -15,6 +15,7 @@ import { appConnectorActionPath } from './app-connector';
 import { and, desc, eq, gt, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { resolveEmailApiKey } from '../channels/resend-email-api';
 import { bindSlackThreadToSession } from '../channels/slack/binding';
+import { closeTurnAnsweredInThread, openTurnFooter } from '../channels/slack/turn';
 import { slackUserNames } from '../channels/slack/labels';
 import { slackAgentPersona } from '../channels/slack/persona';
 import {
@@ -57,12 +58,11 @@ import {
 } from './credentials';
 import { recordFinishedComposioAuthorization } from './db-deps-connect';
 import { connectorEgressFetch } from './egress';
-import { KORTIX_CALLER_AGENT_HEADER, KORTIX_CALLER_SESSION_HEADER, KORTIX_CALLER_USER_HEADER, kortixAgentServiceForUrl } from './kortix-agent/host';
+import { kortixAgentServiceForUrl } from './kortix-agent/host';
 import { CredentialNotSharedError } from './gateway';
 import type { ExecutionRecord, GatewayAction, GatewayConnector, GatewayDeps, HeldApprovalVerdict } from './gateway';
 import { HELD_RUN_CEILING_MS, sealHeldInput } from './held-call-store';
 import { graphToken } from '../channels/teams-auth';
-import { runPipedreamAction, runPipedreamProxy } from './pipedream';
 import type { ConnectorPrincipal } from './router-contract';
 import { closestActionPaths } from './action-suggest';
 import { COMPUTER_SLUG, withComputerCatalog } from './computers';
@@ -84,6 +84,7 @@ import {
   loadProjectPoliciesFor,
   resolveActiveConnectorConnection,
 } from './db-deps-rows';
+import { isRetiredProvider } from './retired-provider';
 import { accountDataBoundary, dataBoundaryRefusal } from '../accounts/data-boundary';
 
 /**
@@ -325,7 +326,8 @@ export function toGatewayConnector(
     label?: string;
     ownerType?: ConnectionOwnerType;
   } | null,
-): GatewayConnector {
+): GatewayConnector | null {
+  if (isRetiredProvider(row.providerType)) return null;
   const { auth, hasAuth: configuredHasAuth } = authOf(row);
   const hasAuth = row.providerType === 'composio'
     ? !composioConnectionIsNoAuth(connection?.metadata)
@@ -475,6 +477,7 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       const connection = await resolveActiveConnectorConnection(principal, row);
       if (!connection) return null;
       const connector = toGatewayConnector(row, connection);
+      if (!connector) return null;
       if (row.providerType === 'computer') {
         const [machine] = await db
           .select({ tunnelId: connectorConnections.tunnelId })
@@ -654,13 +657,12 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
         path: a.path,
         relPath: a.path,
         inputSchema: a.inputSchema ?? null,
-        // Composio and Pipedream store a fallback `write`; the reviewed
-        // classifier decides for them (action-risk.ts).
+        // Composio stores a fallback `write`; the reviewed
+        // classifier decides for it (action-risk.ts).
         risk: unannotatedActionRisk(providerType, {
           path: a.path,
           description: a.description,
           risk: a.risk as Risk,
-          bindingKind: (a.binding as { kind?: string } | null)?.kind ?? null,
         }),
         binding: a.binding as unknown as ActionBinding,
       } satisfies GatewayAction;
@@ -772,6 +774,8 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     // for inbox, thread, or message identifiers. A future channel-owned binding
     // may provide this context; until then callers must pass explicit action args.
     bindSlackThread: (input) => bindSlackThreadToSession(input),
+    slackReplyPosted: (input) => closeTurnAnsweredInThread(input),
+    slackTurnFooter: (input) => openTurnFooter(input),
     // ponytail: 25 distinct authors per read; a longer thread keeps ids past it.
     nameSlackUsers: async ({ projectId, token, userIds }) =>
       slackUserNames(
@@ -839,32 +843,12 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     isPendingApprovalExecution: isPendingApprovalExecution,
     verifyHeldApproval,
     findOpenHeldExecution,
-    executePipedream: ({ projectId, connectorSlug, app, actionKey, args, accountId, userId }) =>
-      runPipedreamAction(projectId, connectorSlug, app, actionKey, args, accountId, userId),
-    executePipedreamProxy: ({ projectId, connectorSlug, args, accountId, userId }) =>
-      runPipedreamProxy(projectId, connectorSlug, args, accountId, userId),
     // Computer connectors relay to the resolved account's machine through the
     // shared tunnel RPC core (wire permission → relay → audit).
     executeComputerCall,
     // Every connector request resolves and checks its target, on each
-    // redirect hop too. See egress.ts. Kortix's own in-process servers also
-    // learn who calls (kortix-agent/host.ts), set last so no declared header
-    // can name another session or person.
-    fetchImpl: (url, init) =>
-      connectorEgressFetch(
-        url,
-        kortixAgentServiceForUrl(url)
-          ? {
-              ...init,
-              headers: {
-                ...init.headers,
-                [KORTIX_CALLER_SESSION_HEADER]: principal.sessionId ?? '',
-                [KORTIX_CALLER_USER_HEADER]: principal.userId ?? '',
-                [KORTIX_CALLER_AGENT_HEADER]: principal.sessionId ? '' : (principal.agentGrant?.agent ?? ''),
-              },
-            }
-          : init,
-      ),
+    // redirect hop too. See egress.ts.
+    fetchImpl: connectorEgressFetch,
     markCredentialRejected: async (connectionId, rejected) => {
       await db
         .update(connectorConnections)

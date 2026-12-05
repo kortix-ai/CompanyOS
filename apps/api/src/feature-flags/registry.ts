@@ -107,8 +107,9 @@
  * The same state also serves INTERNAL-ONLY surfaces: not offered in Settings,
  * on by the operator default or per project by a Kortix operator on request.
  * Their 403 says "contact Kortix" instead of naming a toggle the caller cannot
- * see (gate.ts). `config_volume` and `change_request_automerge` are hidden today
- * (the Config Volume Plan, `.agents/skills/learnings/work/config-volume/README.md`);
+ * see (gate.ts). `config_volume`, `change_request_automerge` and
+ * `change_request_lifecycle` are hidden today (the Config Volume Plan,
+ * `.agents/skills/learnings/work/config-volume/README.md`);
  * the last one before them, `workspace_volume` (stateless sandboxes), graduated
  * on 2026-11-23.
  */
@@ -141,7 +142,12 @@ export interface FeatureFlagDef {
   /** One sentence: what it does and what to expect. */
   description: string;
   stability: FeatureFlagStability;
-  /** Work in progress: not recommended yet. The clients mark the row (Marko, 2026-10-27). */
+  /**
+   * Experimental: it can change or break. Settings marks the row and lists it
+   * only under Show experimental (or while it is on). Every listed flag that is
+   * off by default is experimental (Marko, 2026-12-04); a flag on by default
+   * for every project is not.
+   */
   wip?: boolean;
   /** Platform support gate (operator env). Hidden in UI when false. */
   available: () => boolean;
@@ -249,21 +255,31 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // `experimental.genui` override is inert.
   {
     key: 'us_region',
-    name: 'US Region',
+    name: 'US sandboxes',
     description:
-      "Place this workspace's Files and newly provisioned Platinum sandboxes in the configured US region instead of the provider's home region. Files stay in the region where they were created, and every new sandbox runs where the workspace's Files live, so changing this setting after the Files exist does not move them or their sessions. Existing sandboxes keep their region, including on restart. This changes compute and Files placement, not API, database, or archive residency. A new sandbox image is copied to the region before sessions use it.",
+      "Run this workspace's sandboxes and Files in the United States instead of Europe. " +
+      'It changes until the first session or file; after that, contact support to move them. ' +
+      'The Kortix servers and database stay where they are.',
     stability: 'experimental',
+    wip: true,
     // Two operator gates: Platinum must be the configured provider, and the
     // environment must name the region (KORTIX_PLATINUM_US_REGION), which is
     // also what says the Platinum org holds a grant for it. Unset ⇒ hidden.
     available: () => Boolean(config.PLATINUM_API_KEY) && platinumUsRegion() !== null,
     // Off unless the operator sets KORTIX_PLATINUM_US_REGION_DEFAULT (dev does).
     platformDefault: () => config.KORTIX_PLATINUM_US_REGION_DEFAULT === true,
-    // Read when a project's drive is created (drives/service.ts
-    // ensureProjectDrive) and at provisioning (platform/services/sandbox-region.ts
-    // resolveSessionPlacement), sent as `region` on the Platinum create. Off ⇒
-    // the home region, unless the project's Files already live in another.
+    // The flag IS the workspace region (projects/workspace-region.ts): PATCH
+    // /features with `us_region` goes through the region rules, so it is
+    // refused once the workspace has a session or Files (409
+    // workspace_region_locked) and under the EU data boundary (403), and it
+    // writes `metadata.region` and this override together. Placement reads it
+    // at drive creation and at provisioning (platform/services/sandbox-region.ts).
     enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: new Files and new sandboxes of the workspace are created in KORTIX_PLATINUM_US_REGION while on. ' +
+      'Once Files exist, every new box runs where they live, whatever the flag says (resolveSessionPlacement). ' +
+      'WRITE: the toggle is refused with 409 workspace_region_locked after the first session or Files write, ' +
+      'and with 403 data_boundary (feature sandbox_region) while the account keeps its data in the EU.',
   },
   {
     key: 'event_triggers',
@@ -272,6 +288,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'Start an agent when something happens in a connected app: a new email, a pull request, a calendar event. ' +
       'Events come from Composio, and Kortix also checks your connected apps itself.',
     stability: 'beta',
+    wip: true,
     // Always offered: on a deployment with no event source configured, the
     // triggers themselves say so (status `error` naming COMPOSIO_API_KEY).
     available: () => true,
@@ -339,6 +356,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. Bring your own Resend API key and domain.',
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',
@@ -435,7 +453,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'Drives the whole team can use: an admin makes a Drive and adds agents to it. Every session of those agents mounts it, and everyone who may use one of them can open it. Off, every person has only My files.',
     stability: 'experimental',
-    wip: true,
     available: () => true,
     // On by default (Marko, 2026-11-05): teams share Drives out of the box; a project can still turn it off.
     platformDefault: () => true,
@@ -588,6 +605,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'An agent that runs your code instead of a model. Give an agent `run: <command>` in kortix.yaml: each turn runs that command in the session\'s sandbox, with the agent\'s workspace, secrets and access. The message or trigger payload is the input, and what the command prints is the reply. Triggers, chat and Spaces start it like any other agent.',
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'behavioral',
@@ -602,6 +620,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse.',
     stability: 'experimental',
+    wip: true,
     // A job keeps its results in Files, and every drive is a Platinum volume.
     available: () => Boolean(config.PLATINUM_API_KEY),
     platformDefault: () => false,
@@ -619,6 +638,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'The desktop app shows browser-style tabs in the title bar: each session, artifact and page opens in its own tab, and ⌘T, ⌘W and ⌘1–9 work like a browser. The web app is unchanged.',
     stability: 'beta',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'ui-only',
@@ -632,6 +652,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       "The Review page's Needs you opens as a swipe deck: one item per card. Swipe right to approve or merge, left to send it back to the agent with what should change.",
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'ui-only',
@@ -640,31 +661,20 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'apps/mobile/components/review/ReviewSwipeDeck.tsx). Every verdict goes through the routes the list already uses, ' +
       'so the server has nothing to refuse. Off, Needs you is the list.',
   },
-  {
-    key: 'calendar',
-    name: 'Calendar',
-    description:
-      'A shared calendar for people and agents: dated items with the people on them and comments, beside the scheduled triggers and Loops. Mention someone with @ to notify them. Agents use `kortix calendar`.',
-    stability: 'experimental',
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'routes',
-    enforcementNote:
-      'ROUTES: every /v1/workspaces/:id/calendar* route answers 403 `feature_disabled` when off (projects/routes/calendar.ts). ' +
-      'Nothing runs while it is off: no worker job, no hook on another write; the scheduled triggers on the page are computed in the browser ' +
-      'from GET /triggers/all. NOTIFICATIONS: only a calendar write sends the `mention` kind. Its settings row (web and mobile) hides while the flag is off in every workspace of the person, ' +
-      'from the cached workspace list with no request of its own (@kortix/sdk hiddenNotificationKinds). A mention row from a project whose flag is off again leaves the inbox, ' +
-      'the unread count and the digest (inbox-read.ts liveCalendarItems: the one query that runs only when mention rows exist). MCP: read_skill lists and serves kortix-calendar only with the project_id ' +
-      'of a workspace where the flag is on, from the /detail it already reads. SIDEBAR: off, the Calendar row and its query never mount. DOCS: the audit action reference leaves project.calendar.* out. BOX: off, a session box has no kortix-calendar skill and its CLI hides `kortix calendar` ' +
-      '(KORTIX_FEATURE_FLAGS → kortixd). WEB: no Calendar row and no palette entry; /workspaces/:id/calendar renders FeatureGateScreen. ' +
-      'The calendar_items and calendar_comments rows stay.',
-  },
+  // `calendar` withdrawn (2026-12-04, Marko): the shared calendar was removed.
+  // Its routes answer 410 (routes/retired.ts); the `mention` notification kind,
+  // its only writer gone, is retired with it (notifications/inbox-read.ts). The
+  // API no longer lists, resolves or accepts the key. A stored
+  // `experimental.calendar` override is inert. The calendar_items,
+  // calendar_item_people and calendar_comments tables are dropped one release
+  // later, once no live API reads them.
   {
     key: 'platinum_cache',
     name: 'Workspace cache',
     description:
       'New sessions start with /workspace restored from this project\'s saved workspace cache on Platinum: a prepared checkout with its node_modules and pnpm store, in about a second instead of minutes of setup. A project admin saves a prepared session as the cache. Off, every session starts with an empty /workspace.',
     stability: 'experimental',
+    wip: true,
     // The cache is a Platinum volume feature: no Platinum, no cache.
     available: () => Boolean(config.PLATINUM_API_KEY),
     platformDefault: () => false,
@@ -776,9 +786,44 @@ const FLAGS: readonly FeatureFlagDef[] = [
     catalogHidden: true,
     enforcement: 'behavioral',
     enforcementNote:
-      'BEHAVIORAL, but NO FEATURE CODE READS THE FLAG YET. ' + GENERIC_SURFACES_NOTE + ' Auto-merge will run only ' +
-      'when this flag is on for the project AND the agent holds project.config.automerge. The reader for change ' +
-      'requests is plan task P1.3; the same flag gates auto-merge on the config volume (plan task P4.4) until it graduates.',
+      'BEHAVIORAL. ' + GENERIC_SURFACES_NOTE + ' On: a change request an agent session opens merges by itself, at ' +
+      'create and after each push through the Git proxy, when the agent holds project.config.automerge ' +
+      '(projects/change-request-automerge.ts), and giving an agent that action needs a caller who holds it ' +
+      '(agent config save and change request merge). Off: none of this runs and responses carry no auto_merge field. ' +
+      'The same flag gates auto-merge on the config volume (plan task P4.4) until it graduates.',
+  },
+  {
+    key: 'change_request_lifecycle',
+    name: 'Change request lifecycle',
+    description:
+      'Kortix refuses a change request from an agent when its kortix.yaml does not validate or its branch conflicts with the base branch. An agent session keeps one open change request: opening it again updates it, and Kortix closes it after 7 days without activity. Kortix turns it on, one workspace at a time.',
+    stability: 'experimental',
+    available: () => true,
+    // Off everywhere: no environment switch. A project's own choice turns it on.
+    platformDefault: () => false,
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Config Volume Plan (.agents/skills/learnings/work/config-volume/README.md).
+    // The change request rules for agent sessions: a request an agent can fix
+    // itself is refused at create (plan task P1.4); a session keeps one open
+    // request, and a request a session opened itself closes after 7 days
+    // without activity (plan task P1.5). It graduates when the rollout of
+    // auto-merge ends (P1.10); after that the rules apply to every workspace.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL. ' + GENERIC_SURFACES_NOTE + ' On: a change request an agent session opens from its own branch is ' +
+      'refused before any row is written when its head conflicts with the base branch (409 MERGE_CONFLICT, ' +
+      '`conflicts`) or its kortix.yaml does not validate (422 MANIFEST_INVALID, `issues`) ' +
+      '(projects/change-request-lifecycle.ts). A check that cannot run lets the request through. The same ' +
+      'session opening again while a request it opened itself from that branch into that base is open updates ' +
+      'that request (200, `updated: true`) instead of writing a second one. The worker job change-request-expiry ' +
+      'closes an open request a session opened itself (metadata `opened_by_session`) after 7 days without ' +
+      'activity (an update in place, an edit, a request for changes, a reopen or an auto-merge hold; a read is ' +
+      'not one) unless an auto-merge run holds its lease, with the audit reason `expired` and a notice to the ' +
+      'session when the request\'s creator may prompt it now, as for a merge notice ' +
+      '(projects/change-request-expiry.ts). A person\'s create never changes, and a person\'s request ' +
+      'never expires, also one that names a session. Off: none of this runs.',
   },
   {
     key: 'agent_vault',
@@ -786,6 +831,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'A password manager for agents, like 1Password: each agent keeps its own vault of logins, passwords, two-factor keys, recovery codes and secure notes, encrypted in Kortix, and signs in to sites with them.',
     stability: 'experimental',
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',
@@ -794,6 +840,26 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(connectors/routes/catalogues.ts hiddenKortixApps). SERVER: every tools/call to agent.mcp.kortix.com/vault answers a tool error ' +
       'naming the flag while it is off, so an account added by URL or kortix.yaml cannot read an item (connectors/kortix-agent/server.ts); stored ' +
       'items stay encrypted and come back when it is on. BOX: kortixd withholds the kortix-vault skill.',
+  },
+  {
+    key: 'agent_payments',
+    name: 'Kortix Agentic Payments',
+    description:
+      'Payment cards for agents: a person gives an agent a card with a note on what it may buy, like sending it to a coworker, and the agent pays checkouts with it. Work in progress: the card is stored whole, CVC included, and the agent sees it when it pays.',
+    stability: 'experimental',
+    // Work in progress (Marko, 2026-12-03): v1 is the card as a person would send
+    // it to a coworker, with a note; Kortix enforces no limit. Issuer cards per
+    // payment (Ramp, Mercury, Stripe Issuing) and x402 are the build-out
+    // (.agents/skills/learnings/work/agentic-payments/README.md).
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: the connector catalog hides kortix:kortix_payments from listings, search and detail, and its install answers 404 ' +
+      '(connectors/routes/catalogues.ts hiddenKortixApps). SERVER: every tools/call to agent.mcp.kortix.com/payments answers a tool error ' +
+      'naming the flag while it is off, so no card is read (connectors/kortix-agent/server.ts); stored cards stay ' +
+      'encrypted and come back when it is on. BOX: kortixd withholds the kortix-payments skill.',
   },
 ];
 

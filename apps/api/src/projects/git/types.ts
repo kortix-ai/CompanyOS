@@ -151,6 +151,8 @@ export interface ListCommitsOptions {
 export interface GetCommitDiffOptions {
   /** When set, only emit the diff for this single path. */
   path?: string | null;
+  /** When set, the patch leaves out a changed file `isDenied` accepts, under its new or its old name. */
+  hide?: { isDenied: (path: string) => boolean };
 }
 
 export interface CommitDiff {
@@ -201,6 +203,13 @@ export interface MergeOptions {
   expectedHeadSha?: string;
   /** The base commit the caller checked; a base that moved throws `HeadMovedError` too. */
   expectedBaseSha?: string;
+  /** The longest the push of the base may take, all attempts (`moveBaseBranch`). */
+  pushBudgetMs?: number;
+  /**
+   * Runs once the move is built, right before its push: the commit the base
+   * moves to. A throw stops the merge; nothing is pushed.
+   */
+  beforeMove?: (move: { commitSha: string; baseShaBefore: string; headSha: string; fastForward: boolean }) => Promise<void>;
 }
 
 export interface MergeResult {

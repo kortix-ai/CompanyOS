@@ -1,3 +1,5 @@
+import type { WorkspaceRegionId } from './workspace-region';
+import type { WorkspaceGitSource } from './git-hosting';
 // Projects — project CRUD, detail, feature flags, onboarding.
 
 import type { CatalogModel } from '@kortix/llm-catalog';
@@ -87,6 +89,7 @@ export type FeatureFlagKey =
   | 'config_releases'
   /** @deprecated Graduated — every governed agent authorizes as itself; there is no switch. Removed in the next major. */
   | 'agent_principal'
+  /** "US sandboxes": the workspace's sandboxes and Files run in the United States. The same choice as `getWorkspaceRegion` / `setWorkspaceRegion`. */
   | 'us_region'
   | 'event_triggers'
   /** @deprecated Graduated 2026-11-06 — notifications (the inbox, push, session watch, alerts, per-kind notification settings) are on for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'notification_center')` reports `enabled: true`. Removed in the next major. */
@@ -148,7 +151,7 @@ export type FeatureFlagKey =
   | 'desktop_tabs'
   /** Review cards: the Review page's Needs you opens as a swipe deck, one item at a time (right approves, left sends it back with feedback). Client-only, off by default. */
   | 'review_swipe'
-  /** Calendar: a shared calendar of dated items with the people on them and comments, plus the project's scheduled triggers (`kortix calendar`). Experimental, off by default. */
+  /** @deprecated Withdrawn — the calendar was removed (2026-12-04). The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'calendar'
   /** Workspace cache: a new session's /workspace starts from the project's saved cache on Platinum (checkout, node_modules, pnpm store). Experimental, off by default. */
   | 'platinum_cache'
@@ -157,12 +160,16 @@ export type FeatureFlagKey =
   | 'kortix_bot'
   /** Agent rail: the rail lists the project and its primary agents; each opens its own sidebar (sessions, Customize). Client-only, off by default. */
   | 'agent_rail'
-  /** Config volume: the workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of git. Operator-only, off by default; no feature code reads it yet. */
+  /** Config volume: the workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of git. Operator-only, off by default. On: the API imports the config into the volume, serves files and history from it once it holds a version (`source: 'config_volume'`), and new sessions read their config from it. */
   | 'config_volume'
-  /** Change-request auto-merge: an agent that holds `project.config.automerge` has its change merged by itself. Operator-only, off by default; no feature code reads it yet. */
+  /** Change-request auto-merge: an agent that holds `project.config.automerge` has its change merged by itself. Operator-only, off by default. On: a request an agent session opens from its own branch merges at create and after each push through the Git proxy, or stays open with `auto_merge.reason`. */
   | 'change_request_automerge'
+  /** Change-request rules for agent sessions. Operator-only, off by default. On: a request an agent session opens with an invalid kortix.yaml (`422 MANIFEST_INVALID`) or a conflict with its base (`409 MERGE_CONFLICT`) is refused at create; opening again while its request is open updates that request (`200`, `updated: true`); and its request closes after 7 days without activity. */
+  | 'change_request_lifecycle'
   /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
   | 'agent_vault'
+  /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
+  | 'agent_payments'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -170,6 +177,7 @@ export type FeatureFlagKey =
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
+  | 'calendar'
   | 'teams'
   | 'review_center'
   | 'agent_principal'
@@ -228,7 +236,6 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'program_agents',
   'evals',
   'desktop_tabs',
-  'calendar',
   'review_swipe',
   'platinum_cache',
   'sidebar_rail',
@@ -236,7 +243,9 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'agent_rail',
   'config_volume',
   'change_request_automerge',
+  'change_request_lifecycle',
   'agent_vault',
+  'agent_payments',
 ] as const;
 
 /**
@@ -265,8 +274,9 @@ export interface FeatureFlagView {
    */
   default_enabled?: boolean;
   /**
-   * True for an internal-only flag (`config_volume` and `change_request_automerge` today). The
-   * catalog lists one only while it is on, so agents and people can see it.
+   * True for an internal-only flag (`config_volume`, `change_request_automerge`
+   * and `change_request_lifecycle` today). The catalog lists one only while it
+   * is on, so agents and people can see it.
    * Only a Kortix platform operator can change it: `PATCH /features` answers
    * `403` with `feature_operator_only`. Absent on servers older than this field.
    */
@@ -674,8 +684,29 @@ export type CreateWorkspaceRepoInput = CreateProjectRepoInput;
 
 /** @deprecated Use `ProvisionWorkspaceInput`. Kept permanently. */
 export interface ProvisionProjectInput {
+  /** Choose an owned Git repository instead of Kortix managed Git. */
+  git?: WorkspaceGitSource;
   account_id?: string;
   name: string;
+  /**
+   * `'eu'`: a NEW workspace starts inside the EU data boundary. The API turns
+   * the account's switch on before the workspace has any Files or sandbox, so
+   * they are created in the EU (`GET /accounts/:id/data-boundary` reads
+   * `boundary: 'eu'` at once). Honored by `createWorkspace` and by a
+   * provision with `new_workspace`; ignored when the call names an existing
+   * account. Absent or null: off. Any other value answers `400
+   * invalid_data_boundary`.
+   */
+  data_boundary?: 'eu' | null;
+  /**
+   * Where the new workspace's Files and sessions run: `'eu'` or `'us'`
+   * (`listWorkspaceRegions()` lists what the deployment offers). Absent or
+   * null: the deployment default. A region not offered answers `400
+   * invalid_region`; `'us'` with `data_boundary: 'eu'` answers `403
+   * data_boundary`. Changes later only until the workspace has Files or
+   * sessions (`setWorkspaceRegion`).
+   */
+  region?: WorkspaceRegionId | null;
   /** Seed the managed repo with the Kortix starter so sessions can boot. */
   seed_starter?: boolean;
   /** Default branch for the newly-created managed repo. Omit to accept the

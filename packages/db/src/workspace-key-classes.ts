@@ -171,7 +171,8 @@ export const WORKSPACE_KEY_CLASSES = {
   ],
   project_only: [
     'artifact_folders',
-    // The workspace calendar (flag `calendar`, 2026-11-14): items and their comments carry project_id only.
+    'bots',
+    // The workspace calendar (removed 2026-12-04; the tables drop one release later): items and their comments carry project_id only.
     'calendar_comments',
     'calendar_item_people',
     'calendar_items',

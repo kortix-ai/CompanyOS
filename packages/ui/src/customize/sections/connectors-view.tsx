@@ -159,6 +159,7 @@ import { autoConnectPlan, mergeResourceDiscoveryIntoForm } from './connector-oau
 import { OAuth2CredentialFields } from './connector-oauth2-fields';
 import { startOAuth2SignIn } from './connector-oauth2-start';
 import { useAddRequest } from './use-add-request';
+import { isKortixPayments, PaymentCardsSection } from './payment-cards';
 import { isKortixVault, VaultItemsSection } from './vault-items';
 import { useCreateCustomConnector } from './use-create-custom-connector';
 import { AudienceText } from './view/audience-badge';
@@ -272,7 +273,7 @@ function ConnectionRow({
   onStartSession?: () => void;
   /** Re-open the credential entry for THIS account. Direct providers
    *  (openapi/http/mcp/graphql/…) hold their own static credential per
-   *  account instead of a connector-wide one; managed (Composio/Pipedream)
+   *  account instead of a connector-wide one; managed (Composio)
    *  providers re-authorize through OAuth instead, so this is omitted there. */
   onSetCredential?: () => void;
   /** Open the share dialog: who may use this SHARED account. */
@@ -535,7 +536,7 @@ export function ConnectionsList({
   const tComputers = useTranslations('computers');
   // A direct provider (openapi/http/mcp/graphql/...) has no hosted OAuth: "Add"
   // creates the account and this then opens `SetCredentialModal` for it. A
-  // managed provider (Composio/Pipedream) runs hosted OAuth. Both go through
+  // managed provider (Composio) runs hosted OAuth. Both go through
   // `useAddAccount`.
   // A computer account is a paired machine: "Add" pairs one (desktop one-click,
   // or download + npx) instead of asking for a credential.
@@ -671,7 +672,11 @@ export function ConnectionsList({
     }
     // "Everyone in this workspace" for a person who may share, as model keys
     // default: a trigger runs only on a shared account. "Only you" otherwise.
-    setDraft({ ...EMPTY_NEW_ACCOUNT, audience: canManageConnections ? 'project' : 'private', label: addAccount.proposedLabel() });
+    // A payment wallet starts on "Specific people, groups, or agents": the
+    // person picks the agents that may pay with its card (Continue waits for a
+    // pick), so a card never reaches everyone by default.
+    const audience = !canManageConnections ? 'private' : isKortixPayments(connector.slug) ? 'members' : 'project';
+    setDraft({ ...EMPTY_NEW_ACCOUNT, audience, label: addAccount.proposedLabel() });
     setLabelEdited(false);
     setAddOpen(true);
   };
@@ -682,7 +687,10 @@ export function ConnectionsList({
   const canSubmitAdd =
     !disabled && !adding && newAccountReady(draft, rows, { canManageConnections, accountId });
   const submitAdd = () => {
-    if (canSubmitAdd) addAccount.submit(draft);
+    if (!canSubmitAdd) return;
+    // The person who makes a wallet for some agents keeps it too: they add and change its card.
+    const keepCreator = isKortixPayments(connector.slug) && draft.audience === 'members' && viewerId && !draft.picked.memberIds.includes(viewerId);
+    addAccount.submit(keepCreator ? { ...draft, picked: { ...draft.picked, memberIds: [...draft.picked.memberIds, viewerId] } } : draft);
   };
   const setDefault = useMutation({
     mutationFn: (connectionId: string) => setDefaultConnection(projectId, connectionId),
@@ -785,10 +793,7 @@ export function ConnectionsList({
                 <ChannelDeliveryFailure key="delivery" outcome={inbox.delivery} unit="email" />
               ) : null,
             ]
-          : connector.credentialSource === 'platform'
-            ? // The audience says who may call; the keys are never shared (Kortix Vault).
-              <span>{tConnectorPages('perAgentVaults')}</span>
-            : undefined
+          : undefined
       }
       menuItems={
         number ? (
@@ -846,9 +851,7 @@ export function ConnectionsList({
               <Plus className="size-4" />
               {tSharing('addAccount')}
             </Button>
-          ) : connector.credentialSource === 'platform' ? null : (
-            // A Kortix-minted connector keeps one account: every agent has its
-            // own vault inside it (Kortix Vault).
+          ) : (
             <Button size="sm" variant={addVariant} onClick={openAdd} disabled={disabled}>
               <Plus className="size-4" />
               {tSharing('addAccount')}
@@ -874,8 +877,24 @@ export function ConnectionsList({
         )}
       </section>
 
-      {isKortixVault(connector.slug) && rows.length > 0 ? (
-        <VaultItemsSection projectId={projectId} slug={connector.slug} disabled={disabled} />
+      {isKortixVault(connector.slug) ? (
+        // Each account is one vault: the items of the vaults this person may use.
+        <VaultItemsSection
+          projectId={projectId}
+          slug={connector.slug}
+          vaults={allRows.filter((row) => row.status === 'active' && row.usable !== false)}
+          disabled={disabled}
+        />
+      ) : null}
+
+      {isKortixPayments(connector.slug) ? (
+        // Each account is one wallet: the cards of the wallets this person may use.
+        <PaymentCardsSection
+          projectId={projectId}
+          slug={connector.slug}
+          wallets={allRows.filter((row) => row.status === 'active' && row.usable !== false)}
+          disabled={disabled}
+        />
       ) : null}
 
       {accountId && shareTarget ? (
@@ -1961,7 +1980,7 @@ function ConnectorConfigFields({
   const setAuth = (patch: Partial<NonNullable<ConnectorDraftInput['auth']>>) =>
     onChange({ ...draft, auth: { ...draft.auth, ...patch } });
   const p = draft.provider;
-  const needsAuth = p !== 'pipedream' && p !== 'channel' && p !== 'computer';
+  const needsAuth = p !== 'channel' && p !== 'computer';
 
   return (
     <FieldGroup className="gap-4">
@@ -2403,7 +2422,6 @@ export function CustomConnectorForm({
       discoveryDraft.auth === undefined &&
       connectionValid(discoveryDraft, emailChannelEnabled) &&
       discoveryDraft.provider !== 'channel' &&
-      discoveryDraft.provider !== 'pipedream' &&
       discoveryDraft.provider !== 'computer',
     retry: false,
   });

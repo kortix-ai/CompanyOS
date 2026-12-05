@@ -1162,7 +1162,7 @@ export const secretGrantPrincipalEnum = kortixSchema.enum('secret_grant_principa
 /**
  * Usage scope. `runtime` secrets are injected into the sandbox env at session
  * boot (existing behavior). `connector` secrets are connector
- * credentials / Pipedream connection bindings — resolved SERVER-SIDE by the
+ * credentials and connection bindings — resolved SERVER-SIDE by the
  * gateway and NEVER injected into the sandbox.
  */
 export const projectSecretScopeEnum = kortixSchema.enum('project_secret_scope', [
@@ -5570,12 +5570,14 @@ export const gatewayRequestLogs = kortixSchema.table(
     // jsonb heap rows. Built CONCURRENTLY with INCLUDE (session_id,
     // project_id, provider, resolved_model, billing_mode, ok,
     // final_cost_precise, upstream_cost_precise, input_tokens,
-    // output_tokens, cached_tokens, cache_write_tokens) — not expressible in
-    // drizzle-orm 0.45's index builder; the schema contract checks relation
-    // + uniqueness only, so the declaration here (without INCLUDE) is enough
-    // to keep it in sync, the same pattern as
+    // output_tokens, cached_tokens, cache_write_tokens, actor_user_id) — not
+    // expressible in drizzle-orm 0.45's index builder; the schema contract
+    // checks relation + uniqueness only, so the declaration here (without
+    // INCLUDE) is enough to keep it in sync, the same pattern as
     // idx_gateway_logs_project_failed_time — by
-    // 20261008012757000_gateway_logs_account_time_covering.concurrent.ts.
+    // 20261008012757000_gateway_logs_account_time_covering.concurrent.ts,
+    // rebuilt with actor_user_id (the per-member cost series) by
+    // 20261204190000000..200 under the same name.
     index('idx_gateway_logs_account_time_covering').on(table.accountId, table.createdAt),
     // Covering index for the project-led gateway aggregates (gateway budgets
     // memberRows/projectAgg + budgetSpends, gateway overview, gateway series,
@@ -7454,6 +7456,23 @@ export const changeRequests = kortixSchema.table(
     mergedAt: timestamp('merged_at', { withTimezone: true }),
     mergedBy: uuid('merged_by'),
     mergeCommitSha: text('merge_commit_sha'),
+    /** The commit on `base_ref` that undid this request's merge
+     *  (POST .../change-requests/:crId/revert). The status stays `merged`. */
+    revertedAt: timestamp('reverted_at', { withTimezone: true }),
+    revertedBy: uuid('reverted_by'),
+    revertCommitSha: text('revert_commit_sha'),
+    /** @deprecated `revert_pending_commit_shas` replaces it. During the
+     *  transition it is still read and written: new code writes the newest
+     *  stored commit here too and reads it with the list, so an API build that
+     *  knows only this column and the current build see each other's commit.
+     *  A later cleanup stops both and drops the column. */
+    revertPendingCommitSha: text('revert_pending_commit_sha'),
+    /** Every revert commit the service built for this request's merge, each
+     *  stored before its push (at most `REVERT_PENDING_MAX`, oldest dropped).
+     *  When a later revert finds one of them on `base_ref`, that push landed
+     *  and the record write after it failed: that revert records it. Null
+     *  once the record is written. */
+    revertPendingCommitShas: text('revert_pending_commit_shas').array(),
     closedAt: timestamp('closed_at', { withTimezone: true }),
     closedBy: uuid('closed_by'),
     metadata: jsonb('metadata').default({}).$type<Record<string, unknown>>(),
@@ -8291,8 +8310,12 @@ export const accountSsoGroupMappings = kortixSchema.table(
  * use the same connector and connection terms as the public product surface.
  * Connectors are DEFINED in kortix.yaml (`connectors`) and materialized here
  * on push (manifest = config source of truth, like triggers). Credentials are
- * project_secrets (scope handled by sharing above); the Pipedream connection
- * binding is also a project secret.
+ * project_secrets (scope handled by sharing above); a connection binding is
+ * also a project secret.
+ *
+ * `pipedream` is retired: no code writes it, and the API reads a leftover row
+ * as absent (`isRetiredProvider`). A later migration deletes the rows and drops
+ * the value once every running API is past the removal.
  */
 export const connectorProviderEnum = kortixSchema.enum('connector_provider', [
   'pipedream',
@@ -8619,7 +8642,7 @@ export const connectionCredentials = kortixSchema.table(
     connectionId: uuid('connection_id'),
     /** NULL = shared project credential (the only mode written today). */
     userId: uuid('user_id'),
-    /** `secret` (api key / token) or `connection` (Pipedream account binding id). */
+    /** `secret` (api key / token) or `connection` (a provider account binding id). */
     kind: varchar('kind', { length: 32 }).default('secret').notNull(),
     valueEnc: text('value_enc').notNull(),
     createdBy: uuid('created_by'),
@@ -10114,7 +10137,7 @@ export const notifications = kortixSchema.table('notifications', {
   roomThreadSeq: bigint('room_thread_seq', { mode: 'number' }),
   artifactId: uuid('artifact_id'),
   artifactThreadId: uuid('artifact_thread_id'),
-  // A `mention` row's calendar item (flag `calendar`). No FK: the read filter hides a row whose item is gone.
+  // A `mention` row's calendar item. The calendar was removed (2026-12-04) and `mention` rows are hidden: nothing writes or reads it.
   calendarItemId: uuid('calendar_item_id'),
   kind: text('kind').notNull(),
   title: text('title').notNull(),
@@ -11084,11 +11107,11 @@ export const evalTrialWorkspaces = kortixSchema.table('eval_trial_workspaces', {
   index('idx_eval_trial_workspaces_live').on(table.cleanupAfter).where(sql`${table.deletedAt} is null`),
 ]).enableRLS();
 
-// ─── Calendar (flag `calendar`) ─────────────────────────────────────────────
+// ─── Calendar (removed 2026-12-04) ──────────────────────────────────────────
 // A workspace's shared calendar: dated items, the people on them and comments.
-// Scheduled triggers and Loops are not stored here; the clients compute their
-// fires from the trigger list. Every member who can open the workspace reads
-// and writes every item (projects/calendar/).
+// The feature was removed and no code reads these tables. A follow-up migration
+// drops them one release after this one is live in prod (learnings 2026-10-28:
+// old API tasks still serve requests while a migration applies).
 
 export const calendarItems = kortixSchema.table('calendar_items', {
   itemId: uuid('item_id').default(sql`kortix.uuid_v7()`).primaryKey(),

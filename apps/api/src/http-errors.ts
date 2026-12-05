@@ -12,7 +12,7 @@ import { HTTPException } from 'hono/http-exception';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { isManifestSyntaxError } from '@kortix/manifest-schema';
 import { boundedIssues } from './openapi';
-import { ManifestWriteRefusedError } from './projects/surface';
+import { ConfigVolumeUnavailableError, ManifestWriteRefusedError, configVolumeUnavailableBody } from './projects/surface';
 import { BillingError } from './errors';
 import { DataBoundaryError, dataBoundaryFeatureOfDatabaseError, dataBoundaryRefusal } from './accounts/data-boundary';
 import { logger as appLogger } from './lib/logger';
@@ -23,7 +23,8 @@ import {
   REQUEST_DEADLINE_CODE,
 } from './middleware/request-deadline';
 import {
-  GIT_MIRROR_UNAVAILABLE_CODE,
+  GIT_MIRROR_RETRY_AFTER_S,
+  GIT_MIRROR_UNAVAILABLE_BODY,
   isRemotePushPolicyRejection,
   pushPolicyWarning,
   transientGitMirrorCause,
@@ -186,22 +187,39 @@ function handleTransientGitMirrorFailure(
         signal: transientGitError.signal,
       },
     );
-    c.header('Retry-After', '10');
-    return c.json(
-      {
-        error: true,
-        // A stable code lets the SDK/frontend classify this transient 503 as
-        // an EXPECTED, retryable degradation (silent to Sentry) instead of an
-        // opaque `ApiError` — the API-side classification alone only de-noises
-        // the API's OWN Sentry; the 503 response crosses into the FRONTEND
-        // Sentry (a separate app) via `handleApiError`. See
-        // `projects/git/mirror.ts`'s `GIT_MIRROR_UNAVAILABLE_CODE`.
-        code: GIT_MIRROR_UNAVAILABLE_CODE,
-        message: 'git mirror is temporarily unavailable',
-        status: 503,
-      },
-      503,
-    );
+    c.header('Retry-After', GIT_MIRROR_RETRY_AFTER_S);
+    // A stable code lets the SDK/frontend classify this transient 503 as
+    // an EXPECTED, retryable degradation (silent to Sentry) instead of an
+    // opaque `ApiError` — the API-side classification alone only de-noises
+    // the API's OWN Sentry; the 503 response crosses into the FRONTEND
+    // Sentry (a separate app) via `handleApiError`. See
+    // `projects/git/mirror.ts`'s `GIT_MIRROR_UNAVAILABLE_CODE`.
+    return c.json({ ...GIT_MIRROR_UNAVAILABLE_BODY }, 503);
+  }
+  return null;
+}
+
+function handleConfigVolumeUnavailable(err: Error, c: Context, method: string, path: string): Response | null {
+  // A config volume read failed for a reason a retry can outlast: the
+  // provider down or busy, the volume gone, the read deadline passed. The
+  // config store classified it where the read happened
+  // (`ConfigVolumeUnavailableError`, projects/config-source/volume.ts), so
+  // this branch never sees a Drive route's provider error. The answer is the
+  // file routes' answer: 503 `config_volume_unavailable` + Retry-After, a warn
+  // line, no Sentry event.
+  let cause: unknown = err;
+  for (let depth = 0; cause && depth < 5; depth++) {
+    if (cause instanceof ConfigVolumeUnavailableError) {
+      appLogger.warn(`${method} ${path} -> 503 [config_volume_unavailable] ${cause.message.slice(0, 200)}`, {
+        method,
+        path,
+        errorType: 'config_volume_unavailable',
+        gone: cause.gone,
+      });
+      c.header('Retry-After', '10');
+      return c.json(configVolumeUnavailableBody(cause), 503);
+    }
+    cause = (cause as { cause?: unknown }).cause;
   }
   return null;
 }
@@ -795,6 +813,8 @@ function handleUnhandledError(err: Error, c: Context): Response {
   if (disconnected) return disconnected;
   const gitUnavailable = handleTransientGitMirrorFailure(err, c, method, path);
   if (gitUnavailable) return gitUnavailable;
+  const volumeUnavailable = handleConfigVolumeUnavailable(err, c, method, path);
+  if (volumeUnavailable) return volumeUnavailable;
   const pushRejected = handlePushPolicyRejection(err, c, method);
   if (pushRejected) return pushRejected;
   const stateTransition = handleDaytonaStateTransitionConflict(err, c, method, path);

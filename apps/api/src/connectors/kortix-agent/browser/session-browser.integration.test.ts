@@ -360,11 +360,16 @@ test('a session browser open 10 minutes costs what a sandbox of its size costs f
   expect(before - (await balance())).toBeCloseTo(Number(browserWindow!.costUsd) + Number(sandboxWindow!.costUsd), 4);
 });
 
-test('the sweep: a stopped box deletes its browser, a paused (idle) browser goes, a stray tagged browser is deleted', async () => {
-  // Stopped box.
+test('the sweep: a stopped box deletes its browser, a paused (idle) browser goes, a stray tagged browser is deleted; a prewarmed browser whose box is not up yet stays', async () => {
+  // Stopped box, its browser older than a create's deadline.
   await launch(attended);
   const live = (await openRun(attended))!;
+  await db.update(browserAccountRuns).set({ openedAt: new Date(Date.now() - 4 * 60_000) }).where(eq(browserAccountRuns.runId, live.runId));
   await db.update(sessionSandboxes).set({ status: 'stopped' }).where(eq(sessionSandboxes.sessionId, attended));
+  // A prewarm: the prompt started the browser before the session's box row exists.
+  const early = await fixtures.seedSession(project, USER);
+  expect(await prewarmSessionBrowser({ projectId: project.project_id, sessionId: early, accountId: project.account_id, userId: USER, projectMetadata: ON })).toBe('started');
+  const prewarmed = (await openRun(early))!;
   // Idle: Platinum paused the unattended session's browser.
   const idle = (await openRun(unattended))!;
   status.set(idle.platinumBrowserId!, 'paused');
@@ -379,6 +384,9 @@ test('the sweep: a stopped box deletes its browser, a paused (idle) browser goes
   expect(status.get(idle.platinumBrowserId!)).toBe('deleted');
   expect((await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.runId, idle.runId)))[0]).toMatchObject({ closeReason: 'browser_paused' });
   expect(status.get('brw_stray')).toBe('deleted');
+  expect(status.get(prewarmed.platinumBrowserId!)).toBe('running');
+  expect((await openRun(early))!.runId).toBe(prewarmed.runId);
+  await closeSessionBrowser({ projectId: project.project_id, sessionId: early, userId: USER, runId: prewarmed.runId });
   await db.update(sessionSandboxes).set({ status: 'active' }).where(eq(sessionSandboxes.sessionId, attended));
 });
 

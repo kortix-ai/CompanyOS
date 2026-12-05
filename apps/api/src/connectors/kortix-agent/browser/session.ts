@@ -1110,7 +1110,9 @@ export async function sweepSessionBrowsers(limit = 100): Promise<SessionBrowserS
         }
         continue;
       }
-      if (boxStatus !== 'active' && boxStatus !== 'provisioning') {
+      // A prewarm starts the browser with the prompt, before the session's box row exists or while a stopped box
+      // resumes: a run younger than a create's own deadline is not taken for a session that ended.
+      if (boxStatus !== 'active' && boxStatus !== 'provisioning' && now - run.openedAt.getTime() > PENDING_ABANDON_MS) {
         await closeOwnRun(run, 'session_ended', { deleteBrowser: true });
         result.closed += 1;
         continue;

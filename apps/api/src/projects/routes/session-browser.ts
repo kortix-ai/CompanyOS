@@ -43,6 +43,7 @@ import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { PROJECT_ACTIONS } from '../../iam';
 import { isProjectSessionPrincipal } from '../../middleware/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { getImpersonationContext } from '../../shared/impersonation';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -147,6 +148,10 @@ async function personSession(
   if (flag) return { refusal: flag };
   if (callerKortixSessionId(c as never) !== null || isProjectSessionPrincipal(c as never) || c.get('authType') === 'service_account') {
     return { refusal: c.json({ error: 'Only a person watches or takes over a session’s browser.', code: 'session_browser_people_only' }, 403) };
+  }
+  // A platform operator acting as this customer reads the panel, never drives the browser (the act-as deny-list says so first).
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && getImpersonationContext()) {
+    return { refusal: c.json({ error: 'A session’s browser cannot be driven while acting as a customer.', code: 'session_browser_people_only' }, 403) };
   }
   const sessionId = c.req.param('sessionId') ?? '';
   const guard = await guardSession(c, loaded, sessionId, need);
@@ -441,6 +446,9 @@ export function registerSessionBrowserRoutes(): void {
       // A person's setting: a credential held in a sandbox never rewrites what every later session browser is created with.
       if (callerKortixSessionId(c as never) !== null || isProjectSessionPrincipal(c as never) || c.get('authType') === 'service_account') {
         return c.json({ error: 'Only a person changes the workspace’s browser defaults.', code: 'session_browser_people_only' }, 403) as never;
+      }
+      if (getImpersonationContext()) {
+        return c.json({ error: 'Browser defaults cannot be changed while acting as a customer.', code: 'session_browser_people_only' }, 403) as never;
       }
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);
       if (loaded.row.status === 'archived') return c.json({ error: 'Not found' }, 404);

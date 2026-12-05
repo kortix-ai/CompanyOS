@@ -4734,6 +4734,8 @@ Set these with `kortix self-host env set`. Each row says what the variable turns
 
 OAuth callbacks, such as `<KORTIX_URL>/v1/connectors/oauth2/callback` and the Slack and Teams redirects, use `KORTIX_URL`. Domain mode and a named tunnel keep it stable. A quick tunnel changes it at every restart and breaks every callback you registered. `KORTIX_OAUTH_CALLBACK_ORIGIN` replaces `KORTIX_URL` in the connector callback only: set it to a stable origin the browser reaches, such as `http://localhost:8008` on one machine, and register `<origin>/v1/connectors/oauth2/callback`.
 
+A connector sign-in completes only in the browser that started it. `oauth2/authorize`, the connector `connect` start and a connect link answer the web page `<FRONTEND_URL>/connector-sign-in`, not the provider. That page calls `oauth2/launch` as the signed-in person, and the API sets an HttpOnly, `SameSite=Lax` cookie scoped to the callback path. The callback refuses a browser without that cookie. The web app and the API must be on the same site (for example `kortix.example.com` and `api.kortix.example.com`), or the browser drops the cookie and every sign-in fails with `invalid_state`.
+
 Some MCP servers have no client registration but accept a Client ID Metadata Document, for example tldraw. Kortix serves its document at `<origin>/v1/connectors/oauth2/client-metadata.json` and signs in with that URL as its client ID. The vendor's server fetches the document, so this works only when the origin is `https` on a public host. On `http://localhost` or a private address, those servers ask for a client ID instead.
 
 #### Kortix OAuth clients

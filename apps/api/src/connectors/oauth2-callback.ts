@@ -1,8 +1,8 @@
-import { getCookie } from 'hono/cookie';
 import { type OpenAPIHono, z } from '@hono/zod-openapi';
 import { config } from '../config';
 import { nativeOAuth2ClientUrls } from './oauth2-callback-url';
 import { clientMetadataDocument } from './oauth2-client-metadata';
+import { readBrowserBindingCookie } from './oauth2-browser-binding';
 import { handleNativeOAuth2Callback } from './oauth2-store';
 
 import { makeOpenApiApp } from '../openapi';
@@ -38,7 +38,8 @@ export function registerNativeOAuth2CallbackRoutes(app: OpenAPIHono): void {
 }
 
 nativeOAuth2CallbackApp.get('/callback', async (c) => {
-  const result = await handleNativeOAuth2Callback(c.req.url, getCookie(c, 'kortix_git_oauth'));
+  // Completes only in the browser that launched the sign-in (oauth2-browser-binding.ts).
+  const result = await handleNativeOAuth2Callback(c.req.url, (state) => readBrowserBindingCookie(c, state));
   if ('location' in result) return c.redirect(result.location, 302);
   return c.text(result.body, result.status);
 });

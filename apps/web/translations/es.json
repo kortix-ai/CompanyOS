@@ -28109,7 +28109,12 @@
     "doneFailedDescription": "Vuelve a iniciar sesión desde Kortix. Si falla de nuevo, envía el código de abajo a soporte.",
     "doneErrorCode": "Código de error: {code}",
     "doneOpenKortix": "Abrir Kortix",
-    "doneFallbackApp": "la app"
+    "doneFallbackApp": "la app",
+    "launchTitle": "Abriendo el inicio de sesión",
+    "launchForbiddenTitle": "Este inicio de sesión pertenece a otra persona",
+    "launchForbiddenDescription": "Inicia sesión en Kortix como la persona que lo empezó, o empieza un nuevo inicio de sesión desde Kortix.",
+    "launchFailedTitle": "No se pudo empezar el inicio de sesión",
+    "launchFailedDescription": "Vuelve a iniciar sesión desde Kortix."
   },
   "evals": {
     "title": "Evals",

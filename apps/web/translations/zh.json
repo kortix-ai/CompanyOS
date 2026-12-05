@@ -28109,7 +28109,12 @@
     "doneFailedDescription": "请在 Kortix 中重新登录。如果再次失败，请将下方代码发送给支持团队。",
     "doneErrorCode": "错误代码：{code}",
     "doneOpenKortix": "打开 Kortix",
-    "doneFallbackApp": "该应用"
+    "doneFallbackApp": "该应用",
+    "launchTitle": "正在打开登录",
+    "launchForbiddenTitle": "此登录属于另一个人",
+    "launchForbiddenDescription": "请以发起登录的人的身份登录 Kortix，或在 Kortix 中重新发起登录。",
+    "launchFailedTitle": "无法开始登录",
+    "launchFailedDescription": "请在 Kortix 中重新发起登录。"
   },
   "evals": {
     "title": "Evals",

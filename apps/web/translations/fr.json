@@ -28109,7 +28109,12 @@
     "doneFailedDescription": "Relancez la connexion depuis Kortix. Si elle échoue encore, envoyez le code ci-dessous au support.",
     "doneErrorCode": "Code d’erreur : {code}",
     "doneOpenKortix": "Ouvrir Kortix",
-    "doneFallbackApp": "l’app"
+    "doneFallbackApp": "l’app",
+    "launchTitle": "Ouverture de la connexion",
+    "launchForbiddenTitle": "Cette connexion appartient à une autre personne",
+    "launchForbiddenDescription": "Connectez-vous à Kortix avec le compte de la personne qui l’a lancée, ou lancez une nouvelle connexion depuis Kortix.",
+    "launchFailedTitle": "Impossible de lancer la connexion",
+    "launchFailedDescription": "Relancez la connexion depuis Kortix."
   },
   "evals": {
     "title": "Evals",

@@ -3030,6 +3030,7 @@
     "kortixPty",
     "kortixToken",
     "latestPromptModel",
+    "launchConnectionOAuth2Authorization",
     "leaveAccount",
     "leaveProjectSpace",
     "leaveWorkspace",

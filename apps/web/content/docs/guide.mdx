@@ -596,6 +596,8 @@ For an MCP server, the address is enough when the server supports sign-in for ne
 
 When an agent needs an app that nobody has connected yet, the session shows a **Connect** button. It opens the same sign-in and creates a private account by default.
 
+A sign-in finishes only in the browser that started it. Every sign-in opens a Kortix page first. The page checks that you are signed in to Kortix as the person who asked for the sign-in, or as a person who manages that connection, and then sends you to the app. A sign-in link from the CLI, an agent or the mobile app works in any browser where you are signed in to Kortix. If you forward the link to someone else, it does not work for them.
+
 Every member of the workspace can connect their own private account. Ask the agent in a session, for example "connect my Gmail", and select **Connect** on the card it shows. Sharing an account with the whole workspace needs a person who manages its connections: an owner, an admin or a manager.
 
 An agent acts with your rights, no more and no less. If you may share an account with the workspace, your agent may start that sign-in for you (`kortix connectors connect <slug> --owner workspace`). You still sign in. A refusal names the missing permission and who holds it.

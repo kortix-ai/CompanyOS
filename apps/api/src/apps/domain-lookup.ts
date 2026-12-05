@@ -46,3 +46,44 @@ export async function customDomainRouteKey(hostname: string, now = Date.now()): 
 export function forgetCustomDomain(hostname: string): void {
   cache.delete(hostname);
 }
+
+const SNAPSHOT_RELOAD_MS = 2_000;
+
+/**
+ * Whether a hostname serves, from a snapshot of every serving hostname that
+ * `load` returns. The snapshot is at most 2 s old when it answers, and asks
+ * that arrive during a load share it. So any rate of asks for made-up names
+ * costs one load per 2 s, and a domain connected or removed shows within 2 s.
+ */
+export function createServingHostnames(load: () => Promise<string[]>, clock: () => number = Date.now) {
+  let snapshot: { names: Set<string>; loadedAt: number } | null = null;
+  let loading: Promise<void> | null = null;
+  const reload = () => (loading ??= load()
+    .then((names) => {
+      snapshot = { names: new Set(names), loadedAt: clock() };
+    })
+    .finally(() => {
+      loading = null;
+    }));
+  return async (hostname: string): Promise<boolean> => {
+    if (!snapshot || clock() - snapshot.loadedAt >= SNAPSHOT_RELOAD_MS) await reload();
+    return snapshot?.names.has(hostname) ?? false;
+  };
+}
+
+/**
+ * Whether `hostname` is a custom domain this deployment serves, for the
+ * self-host on-demand TLS gate (edge/tls-check.ts). Every TLS handshake on a
+ * name Caddy has no certificate for asks it, made-up names included, so it
+ * reads the snapshot above: one query per 2 s per process at most, and no
+ * rate limit that a flood could use up.
+ */
+// replica-local: the snapshot of serving hostnames, at most 2 s old.
+export const customDomainServes = createServingHostnames(async () => {
+  const rows = await db
+    .select({ hostname: appDomains.hostname })
+    .from(appDomains)
+    .innerJoin(apps, eq(apps.appId, appDomains.appId))
+    .where(and(inArray(appDomains.status, [...SERVING_DOMAIN_STATUSES]), isNull(apps.deletedAt)));
+  return rows.map((row) => row.hostname);
+});

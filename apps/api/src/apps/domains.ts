@@ -209,6 +209,32 @@ export async function addAppDomain(input: { app: AppRow; hostname: string; userI
 }
 
 const held = (status: string) => (SERVING_DOMAIN_STATUSES as readonly string[]).includes(status);
+
+/** Whether another App's domain holds this hostname: it is `connecting` or `active`. */
+async function heldElsewhere(row: Pick<AppDomainRow, 'domainId' | 'hostname'>): Promise<boolean> {
+  const [holder] = await db.select({ domainId: appDomains.domainId }).from(appDomains)
+    .where(and(
+      eq(appDomains.hostname, row.hostname),
+      ne(appDomains.domainId, row.domainId),
+      inArray(appDomains.status, [...SERVING_DOMAIN_STATUSES]),
+    ))
+    .limit(1);
+  return holder !== undefined;
+}
+
+/**
+ * Take this domain's hostname off the edge, unless another App's domain holds
+ * it. The edge knows a hostname by name alone (one environment's attach
+ * answers the existing custom hostname), so a detach for a row that does not
+ * hold the hostname would remove the holder's route and certificate.
+ */
+async function detachOwn(row: Pick<AppDomainRow, 'domainId' | 'hostname' | 'edgeHostnameId'>, edge: DomainEdge): Promise<void> {
+  if (await heldElsewhere(row)) {
+    logger.warn('[app-domains] detach skipped: another App holds the hostname', { domainId: row.domainId });
+    return;
+  }
+  await edge.detach(row.hostname, row.edgeHostnameId);
+}
 const takenMessage = (hostname: string) =>
   `${hostname} is connected to another App, whose owner proved it first. It must be removed there before this App can use it.`;
 
@@ -297,14 +323,7 @@ async function nextState(
 ): Promise<Partial<AppDomainRow>> {
   const { dns, edge, target, now } = ctx;
   if (row.status === 'pending' || row.status === 'failed') {
-    const [holder] = await db.select({ domainId: appDomains.domainId }).from(appDomains)
-      .where(and(
-        eq(appDomains.hostname, row.hostname),
-        ne(appDomains.domainId, row.domainId),
-        inArray(appDomains.status, [...SERVING_DOMAIN_STATUSES]),
-      ))
-      .limit(1);
-    if (holder) return { status: 'failed', lastError: takenMessage(row.hostname) };
+    if (await heldElsewhere(row)) return { status: 'failed', lastError: takenMessage(row.hostname) };
     if (!(await ownershipProven(dns, row.hostname, row.verificationToken))) {
       const record = ownershipRecord(row.hostname, row.verificationToken);
       return {
@@ -324,7 +343,7 @@ async function nextState(
     if (next.status !== 'connecting') return next;
     const connectedFor = now.getTime() - (row.verifiedAt ?? row.createdAt).getTime();
     if (connectedFor <= CONNECT_DEADLINE_MS) return next;
-    await edge.detach(row.hostname, row.edgeHostnameId);
+    await detachOwn(row, edge);
     return {
       status: 'failed',
       edgeHostnameId: null,
@@ -338,14 +357,14 @@ async function nextState(
 
 /** A domain on the edge: active, still connecting, or failed (and then taken off the edge). */
 async function afterAttach(
-  row: Pick<AppDomainRow, 'hostname' | 'edgeHostnameId'>,
+  row: Pick<AppDomainRow, 'domainId' | 'hostname' | 'edgeHostnameId'>,
   ctx: { dns: DnsLookup; edge: DomainEdge; target: string | null },
 ): Promise<Partial<AppDomainRow>> {
   const serving = await servingState(row, ctx);
   if (serving.state === 'active') return { status: 'active', lastError: null };
   if (serving.state === 'connecting') return { status: 'connecting', lastError: serving.message };
   // A failed domain is off the edge, so it costs nothing; verifying again reconnects it.
-  await ctx.edge.detach(row.hostname, row.edgeHostnameId);
+  await detachOwn(row, ctx.edge);
   return { status: 'failed', edgeHostnameId: null, lastError: `${serving.message} Fix it, then verify again.` };
 }
 
@@ -451,7 +470,7 @@ export async function chargeDueAppDomains(
 
 /** A renewal the account cannot pay: off the edge, `failed`, and no charge until it is verified again. */
 async function disconnectUnpaid(row: AppDomainRow, reason: string, edge: DomainEdge | null, now: Date): Promise<void> {
-  if (edge) await edge.detach(row.hostname, row.edgeHostnameId);
+  if (edge) await detachOwn(row, edge);
   await db.update(appDomains)
     .set({
       status: 'failed',
@@ -469,7 +488,12 @@ async function disconnectUnpaid(row: AppDomainRow, reason: string, edge: DomainE
 
 /** Take the hostname off the edge, then delete the row. Billing stops with the row. */
 export async function removeAppDomain(row: AppDomainRow, edge: DomainEdge | null = domainEdge()): Promise<void> {
-  if (row.status !== 'pending' && edge) await edge.detach(row.hostname, row.edgeHostnameId);
+  // Only a domain that holds its hostname now has anything on the edge: every
+  // move out of `connecting` or `active` took it off already, and a claim that
+  // lost never had it. Read the status now, not the caller's copy.
+  const [current] = await db.select({ status: appDomains.status, edgeHostnameId: appDomains.edgeHostnameId })
+    .from(appDomains).where(eq(appDomains.domainId, row.domainId));
+  if (current && held(current.status) && edge) await detachOwn({ ...row, edgeHostnameId: current.edgeHostnameId }, edge);
   await db.delete(appDomains).where(eq(appDomains.domainId, row.domainId));
   forgetCustomDomain(row.hostname);
 }

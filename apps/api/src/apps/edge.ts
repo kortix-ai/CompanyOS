@@ -13,7 +13,7 @@
  * mint unbounded certificates.
  */
 import { normalizeCustomHostname } from './domain-hostname';
-import { customDomainRouteKey } from './domain-lookup';
+import { customDomainServes } from './domain-lookup';
 import { resolveAppHost } from './hostnames';
 import { loadPublicAppState } from './public-proxy';
 
@@ -23,9 +23,9 @@ export type AppExistsCheck = (routeKey: string) => Promise<boolean>;
 /** Whether `hostname` is a custom domain whose ownership was proven, on a live App. */
 export type CustomDomainCheck = (hostname: string) => Promise<boolean>;
 
-const defaultCustomDomain: CustomDomainCheck = async (hostname) => (await customDomainRouteKey(hostname)) !== null;
+const defaultCustomDomain: CustomDomainCheck = customDomainServes;
 
-const defaultAppExists: AppExistsCheck = async (routeKey) => {
+export const defaultAppExists: AppExistsCheck = async (routeKey) => {
   // loadPublicAppState returns null when no App row matches the route key —
   // not a host to issue a certificate for. A deployed-but-cold App still
   // returns a row, so its certificate is minted for the cold-start page too.

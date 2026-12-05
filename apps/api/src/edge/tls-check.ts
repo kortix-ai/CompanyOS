@@ -19,16 +19,26 @@
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import { errors, json, makeOpenApiApp } from '../openapi';
-import { appTlsCheckStatus, customDomainTlsCheckStatus, type AppExistsCheck, type CustomDomainCheck } from '../apps/edge';
+import { appTlsCheckStatus, customDomainTlsCheckStatus, defaultAppExists, type AppExistsCheck, type CustomDomainCheck } from '../apps/edge';
 import { resolvePreviewHost } from '../sandbox-proxy/preview-hosts';
 import { resolveExternalIdFromHostLabel } from '../sandbox-proxy/backend';
 import { requestClientKey } from '../middleware/client-ip';
 import { TokenBucketRateLimiter } from '../shared/rate-limit';
 
 // The gate is anonymous and each unknown preview host costs a table scan, so one
-// client address gets a bounded number of asks. The bundled Caddy asks once per
-// new hostname, far below this.
+// client address gets a bounded number of App and preview lookups. The bundled
+// Caddy asks once per new hostname, far below this. Only those lookups spend
+// it: a shape refusal reads nothing, and a custom domain is read from a
+// snapshot whose loads are bounded (apps/domain-lookup.ts). Caddy's ask
+// carries no client address, so all its asks share one budget, and a flood of
+// made-up names at the catch-all site must not use it up.
 const TLS_CHECK_POLICY = { limit: 120, windowMs: 60_000 };
+
+class TlsCheckBudgetSpent extends Error {
+  constructor(readonly resetMs: number) {
+    super('Too many TLS checks');
+  }
+}
 
 /** Whether a sandbox with this host label exists. */
 export type SandboxExistsCheck = (sandboxLabel: string) => Promise<boolean>;
@@ -94,15 +104,27 @@ export function createEdgeApp(deps: EdgeDeps = {}) {
       },
     }),
     async (c) => {
-      const limit = limiter.check(requestClientKey(c), TLS_CHECK_POLICY);
-      if (!limit.allowed) {
+      const client = requestClientKey(c);
+      const budgeted = (check: (label: string) => Promise<boolean>) => async (label: string) => {
+        const limit = limiter.check(client, TLS_CHECK_POLICY);
+        if (!limit.allowed) throw new TlsCheckBudgetSpent(limit.resetMs);
+        return check(label);
+      };
+      let status: 200 | 403 | 404;
+      try {
+        status = await edgeTlsCheckStatus(c.req.query('domain'), {
+          appExists: budgeted(deps.appExists ?? defaultAppExists),
+          sandboxExists: budgeted(deps.sandboxExists ?? defaultSandboxExists),
+          customDomain: deps.customDomain,
+        });
+      } catch (error) {
+        if (!(error instanceof TlsCheckBudgetSpent)) throw error;
         return c.json(
           { error: true, message: 'Too many TLS checks', status: 429 as const },
           429,
-          { 'Retry-After': String(Math.ceil(limit.resetMs / 1000)) },
+          { 'Retry-After': String(Math.ceil(error.resetMs / 1000)) },
         );
       }
-      const status = await edgeTlsCheckStatus(c.req.query('domain'), deps);
       if (status === 200) return c.json({ ok: true }, 200);
       return c.json(
         {

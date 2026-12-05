@@ -112,15 +112,27 @@ describe('GET /tls-check', () => {
 });
 
 describe('GET /tls-check rate limit', () => {
-  test('one client address is refused with 429 past 120 asks a minute', async () => {
+  const APP_HOST = 'dev-store-aaaaaaaaaaaaaaaa.apps.acme.com';
+
+  test('one client address is refused with 429 past 120 App or preview lookups a minute', async () => {
     const app = createEdgeApp({ appExists: async () => true, sandboxExists: exists, customDomain: noCustomDomain });
-    const ask = () => app.request('/tls-check?domain=evil.com', { headers: { 'x-forwarded-for': '203.0.113.7' } });
-    for (let i = 0; i < 120; i++) expect((await ask()).status).toBe(403);
+    const ask = () => app.request(`/tls-check?domain=${APP_HOST}`, { headers: { 'x-forwarded-for': '203.0.113.7' } });
+    for (let i = 0; i < 120; i++) expect((await ask()).status).toBe(200);
     const refused = await ask();
     expect(refused.status).toBe(429);
     expect(refused.headers.get('retry-after')).not.toBeNull();
-    const other = await app.request('/tls-check?domain=evil.com', { headers: { 'x-forwarded-for': '203.0.113.8' } });
-    expect(other.status).toBe(403);
+    const other = await app.request(`/tls-check?domain=${APP_HOST}`, { headers: { 'x-forwarded-for': '203.0.113.8' } });
+    expect(other.status).toBe(200);
+  });
+
+  test('a flood of made-up names spends no budget: a real App host still gets its certificate', async () => {
+    // Caddy's ask carries no client address, so every ask comes from one client.
+    const app = createEdgeApp({ appExists: async () => true, sandboxExists: exists, customDomain: noCustomDomain });
+    for (let i = 0; i < 500; i++) {
+      expect((await app.request(`/tls-check?domain=x${i}.example.org`)).status).toBe(403);
+      expect((await app.request(`/tls-check?domain=x${i}.acme.com`)).status).toBe(403);
+    }
+    expect((await app.request(`/tls-check?domain=${APP_HOST}`)).status).toBe(200);
   });
 });
 

@@ -17,6 +17,7 @@ mock.module('./domain-lookup', () => ({
     lookups.push(hostname);
     return connected.get(hostname) ?? null;
   },
+  customDomainServes: async (hostname: string) => connected.has(hostname),
   forgetCustomDomain: () => {},
 }));
 

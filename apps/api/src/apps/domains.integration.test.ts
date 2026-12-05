@@ -236,6 +236,50 @@ describe('one hostname, several claims', () => {
     expect(edgeCalls).not.toContain('detach app.shop.example');
     expect(await serves('app.shop.example')).toBe('dddddddddddd0004');
   });
+
+  test('removing a claim that lost never takes the winner off the edge', async () => {
+    const owner = await add('app.shop.example');
+    const squatter = await add('app.shop.example', OTHER_APP_ID);
+    proveOwnership(owner.row);
+    await domains.checkAppDomain(owner.row, deps(at(0)), true);
+    const lost = await domains.checkAppDomain(squatter.row, deps(at(0)), true);
+    expect(lost.status).toBe('failed');
+
+    await domains.removeAppDomain(lost, edge);
+    expect(edgeCalls).toEqual(['attach app.shop.example']);
+    expect(await serves('app.shop.example')).toBe(ROUTE_KEY);
+    expect(held.has('app.shop.example')).toBe(true);
+  });
+
+  test('a stale copy of a domain that no longer holds its hostname removes nothing from the edge', async () => {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    const connecting = await domains.checkAppDomain(row, deps(at(0)), true);
+    // The 14-day deadline takes it off the edge; another App then proves the hostname.
+    await domains.checkAppDomain(connecting, deps(at(15)), true);
+    const other = await add('app.shop.example', OTHER_APP_ID);
+    proveOwnership(other.row);
+    expect((await domains.checkAppDomain(other.row, deps(at(15)), true)).status).toBe('connecting');
+    edgeCalls.length = 0;
+
+    await domains.removeAppDomain(connecting, edge);
+    expect(edgeCalls).toEqual([]);
+    expect(await serves('app.shop.example')).toBe('dddddddddddd0004');
+  });
+
+  test("deleting the App of a claim that lost never takes the winner off the edge", async () => {
+    const owner = await add('app.shop.example');
+    const squatter = await add('app.shop.example', OTHER_APP_ID);
+    proveOwnership(owner.row);
+    await domains.checkAppDomain(owner.row, deps(at(0)), true);
+    await domains.checkAppDomain(squatter.row, deps(at(0)), true);
+    await db.update(apps).set({ deletedAt: at(0) }).where(eq(apps.appId, OTHER_APP_ID));
+    edgeCalls.length = 0;
+
+    expect((await domains.runAppDomainsTick(at(0), deps(at(0)))).removed).toBe(1);
+    expect(edgeCalls).not.toContain('detach app.shop.example');
+    expect(await serves('app.shop.example')).toBe(ROUTE_KEY);
+  });
 });
 
 describe('failures', () => {

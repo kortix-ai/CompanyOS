@@ -206,7 +206,9 @@ ${WILDCARD_SITE_BODY}`;
 const CUSTOM_DOMAIN_SITE_BLOCK = `# Custom domains connected to Kortix Apps, served over per-domain on-demand TLS.
 # Only present when KORTIX_APPS_BASE_DOMAIN is configured. The on_demand_tls
 # \`ask\` above issues a certificate only for a domain whose ownership Kortix
-# verified.
+# verified. Any name pointed at this box reaches the ask. The API answers it
+# from a list of connected domains that it reloads at most every 2 s, so a
+# flood of made-up names neither loads its database nor refuses a real domain.
 https:// {
 ${WILDCARD_SITE_BODY}`;
 

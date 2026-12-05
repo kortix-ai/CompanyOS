@@ -48,9 +48,13 @@ export interface PlatinumBrowser {
   headful?: boolean;
   /** `{type: 'managed', country}` or a custom proxy's public part; null without one. */
   proxy?: Record<string, unknown> | null;
+  /** `auto`: Platinum picks the network per site (a session's own browser). */
+  mode?: string | null;
   metadata?: Record<string, string>;
   /** The active handoff, or the last one to end (GET only). */
   handoff?: Handoff | null;
+  /** CAPTCHA solving as created (`solve: auto | manual | off`). Absent on a Platinum older than the field. */
+  captcha?: { solve?: string; max_solves?: number } | null;
 }
 
 /** A Platinum handoff: a person holds the browser while the agent's input waits (browsers-manage.md "Hand off to a person"). */
@@ -102,6 +106,11 @@ let sleepImpl = (ms: number) => new Promise<void>((resolve) => setTimeout(resolv
 /** Tests skip the waits between asks; never called in production. */
 export function setPlatinumSleepForTests(fn: ((ms: number) => Promise<void>) | null): void {
   sleepImpl = fn ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+}
+
+/** A wait between two asks to Platinum (the test seam above replaces it). */
+export function sleep(ms: number): Promise<void> {
+  return sleepImpl(ms);
 }
 
 /**
@@ -207,29 +216,127 @@ export async function deleteProfile(profileId: string): Promise<void> {
  * lost answer).
  */
 export async function createBrowser(input: CreateBrowserInput): Promise<PlatinumBrowser> {
-  const body = {
-    ...input.fields,
-    ...(input.profileId ? { profile_id: input.profileId } : {}),
-    cdp_access: 'restricted',
-    max_duration_minutes: input.maxDurationMinutes,
-    on_expire: 'delete',
-    metadata: input.metadata,
+  const post = async (fields: Record<string, unknown>): Promise<PlatinumBrowser> => {
+    const body = {
+      ...fields,
+      ...(input.profileId ? { profile_id: input.profileId } : {}),
+      cdp_access: 'restricted',
+      max_duration_minutes: input.maxDurationMinutes,
+      on_expire: 'delete',
+      metadata: input.metadata,
+    };
+    const budgetMs = input.replicatingBudgetMs ?? REPLICATING_BUDGET_MS;
+    const started = Date.now();
+    let slept = 0;
+    for (;;) {
+      try {
+        // A refused create leaves no browser behind in Platinum, so the same key creates afresh.
+        return (await call<PlatinumBrowser>('POST', '/v1/browsers', body, { timeoutMs: input.waitMs, idempotencyKey: input.idempotencyKey })).body;
+      } catch (error) {
+        if (!replicating(error)) throw error;
+        const stepMs = Math.min(REPLICATING_STEP_MAX_MS, Math.max(1_000, (error.details.retryAfterS ?? 15) * 1_000));
+        if (Math.max(Date.now() - started, slept) + stepMs > budgetMs) throw error;
+        await sleepImpl(stepMs);
+        slept += stepMs;
+      }
+    }
   };
-  const budgetMs = input.replicatingBudgetMs ?? REPLICATING_BUDGET_MS;
-  const started = Date.now();
-  let slept = 0;
+  // Optional create fields a Platinum may refuse: `captcha` (not granted to the org, no solver set up,
+  // or older than the field) and `mode: "auto"` (not granted, or older). The create is retried without
+  // the refused field and the refusal is remembered, so later creates do not ask first. A refusal comes
+  // before Platinum makes anything, so the same Idempotency-Key is free for the retry.
+  let fields = input.fields;
+  for (const field of OPTIONAL_FIELDS) if (field.asked(fields) && field.refusedUntil > Date.now()) fields = field.strip(fields);
   for (;;) {
     try {
-      // A refused create leaves no browser behind in Platinum, so the same key creates afresh.
-      return (await call<PlatinumBrowser>('POST', '/v1/browsers', body, { timeoutMs: input.waitMs, idempotencyKey: input.idempotencyKey })).body;
+      return await post(fields);
     } catch (error) {
-      if (!replicating(error)) throw error;
-      const stepMs = Math.min(REPLICATING_STEP_MAX_MS, Math.max(1_000, (error.details.retryAfterS ?? 15) * 1_000));
-      if (Math.max(Date.now() - started, slept) + stepMs > budgetMs) throw error;
-      await sleepImpl(stepMs);
-      slept += stepMs;
+      const field = OPTIONAL_FIELDS.find((f) => f.asked(fields) && f.refused(error));
+      if (!field) throw error;
+      field.refusedUntil = Date.now() + REFUSAL_MEMO_MS;
+      fields = field.strip(fields);
     }
   }
+}
+
+/**
+ * Platinum refused `captcha`: the org is not granted it (`403 captcha_solving_not_enabled`), the
+ * installation has no solver (`503 captcha_solving_unavailable`), or the Platinum is older than
+ * the field (`400 … Unrecognized key: "captcha"`).
+ */
+export function captchaRefused(error: unknown): boolean {
+  if (!(error instanceof BrowserPlatformError)) return false;
+  return (
+    (error.status === 403 && error.code === 'captcha_solving_not_enabled') ||
+    (error.status === 503 && error.code === 'captcha_solving_unavailable') ||
+    (error.status === 400 && /unrecognized key[^"]*"captcha"/i.test(error.message))
+  );
+}
+function withoutCaptcha(fields: Record<string, unknown>): Record<string, unknown> {
+  const { captcha: _captcha, ...rest } = fields;
+  return rest;
+}
+
+/** A browser's CAPTCHA report (GET /v1/browsers/:id/captcha): its totals and the latest challenge. */
+export interface CaptchaReport {
+  solved: number;
+  /** The latest challenge: its type, `solved`, `passed` (by waiting), `pending` or `failed` (with its code). */
+  last: { type: string; status: string; code: string | null; host: string | null; at: string | null } | null;
+}
+
+/** What a browser solved and met last. Null when Platinum has no report (no CAPTCHA solving, or an older Platinum). */
+export async function captchaReport(browserId: string): Promise<CaptchaReport | null> {
+  try {
+    const res = await call<{ totals?: { solved?: unknown }; solves?: unknown }>(
+      'GET',
+      `/v1/browsers/${encodeURIComponent(browserId)}/captcha?limit=1`,
+      undefined,
+      { okStatuses: [404, 409], timeoutMs: 5_000 },
+    );
+    const totals = res.status === 200 ? res.body?.totals : undefined;
+    if (!totals) return null;
+    const first = Array.isArray(res.body?.solves) ? (res.body.solves[0] as Record<string, unknown> | undefined) : undefined;
+    const text = (v: unknown) => (typeof v === 'string' && v ? v.slice(0, 200) : null);
+    return {
+      solved: Math.max(0, Number(totals.solved) || 0),
+      last: first && typeof first.type === 'string' && typeof first.status === 'string'
+        ? { type: first.type, status: first.status, code: text(first.code), host: text(first.host), at: text(first.settled_at) ?? text(first.created_at) }
+        : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Platinum refused mode "auto": the org is not granted it (`403 auto_mode_not_enabled`), or the
+ * Platinum is older than the field (`400 … Unrecognized key: "mode"`).
+ */
+export function autoRefused(error: unknown): boolean {
+  if (!(error instanceof BrowserPlatformError)) return false;
+  return (error.status === 403 && error.code === 'auto_mode_not_enabled') || (error.status === 400 && /unrecognized key[^"]*"mode"/i.test(error.message));
+}
+/** Without "auto": the datacenter network, as a session browser opens when no network is asked for. */
+function withoutAuto(fields: Record<string, unknown>): Record<string, unknown> {
+  const { mode: _mode, ...rest } = fields;
+  return rest;
+}
+
+/** How long a refusal is remembered, so every create does not ask again first. */
+const REFUSAL_MEMO_MS = 10 * 60_000;
+/** The create fields Platinum may refuse, and until when a refusal of each is remembered. */
+const OPTIONAL_FIELDS: Array<{
+  asked: (fields: Record<string, unknown>) => boolean;
+  refused: (error: unknown) => boolean;
+  strip: (fields: Record<string, unknown>) => Record<string, unknown>;
+  refusedUntil: number;
+}> = [
+  { asked: (f) => f.captcha !== undefined, refused: captchaRefused, strip: withoutCaptcha, refusedUntil: 0 },
+  { asked: (f) => f.mode === 'auto', refused: autoRefused, strip: withoutAuto, refusedUntil: 0 },
+];
+/** Tests start with no refusal remembered. */
+export function resetCreateRefusalsForTests(): void {
+  for (const field of OPTIONAL_FIELDS) field.refusedUntil = 0;
 }
 
 /**
@@ -376,6 +483,16 @@ export async function mintCdpUrl(browserId: string, ttlSeconds: number): Promise
 }
 
 /**
+ * Cut every client of a running browser off: Platinum rotates its CDP URL, so
+ * every earlier URL and every open CDP connection ends (close 1008 within
+ * ~60 ms, measured on Platinum Dev 2026-12-05). The browser and its pages keep
+ * running; a URL minted afterwards connects again. The minted URL is dropped.
+ */
+export async function dropCdpClients(browserId: string): Promise<void> {
+  await call('POST', `/v1/browsers/${encodeURIComponent(browserId)}/cdp-url`, { ttl_seconds: 60, rotate: true });
+}
+
+/**
  * A `control` live link for the person signing in: the page's screen, their
  * mouse and keyboard once they press "Take control", no address bar, no
  * script, no cookies. Platinum's public live page (the one a link opens) takes
@@ -506,8 +623,10 @@ async function cdpRound(cdpUrl: string, timeoutMs: number): Promise<boolean> {
     }
     if (typeof message.id !== 'number') return;
     const waiter = pending.get(message.id);
+    // The id comes from the remote end: call only a callback this socket stored.
+    if (typeof waiter !== 'function') return;
     pending.delete(message.id);
-    waiter?.(message.error ? null : (message.result ?? {}));
+    waiter(message.error ? null : (message.result ?? {}));
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const work = (async () => {

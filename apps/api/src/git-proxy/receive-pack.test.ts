@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   MAX_COMMAND_SECTION_BYTES,
+  MAX_PUSH_OPTION_SECTION_BYTES,
   acceptedRefsOf,
   encodeReportStatus,
   isCreate,
@@ -291,6 +292,13 @@ describe('packAfterCommands', () => {
     expect(walk(pktLineStr('ci.skip'))).toEqual(truncated);
     expect(walk('00ffci.skip')).toEqual(truncated);
     expect(walk('00')).toEqual(truncated);
+  });
+
+  test(`a push-option section past ${MAX_PUSH_OPTION_SECTION_BYTES} bytes is refused; one of exactly that size is read`, () => {
+    // Empty option lines of 4 bytes each, then the flush-pkt.
+    const section = (size: number) => '0004'.repeat(size / 4 - 1) + '0000';
+    expect(walk(section(MAX_PUSH_OPTION_SECTION_BYTES) + PACK)).toEqual({ status: 'ok', pack: PACK });
+    expect(walk(section(MAX_PUSH_OPTION_SECTION_BYTES + 4) + PACK)).toEqual({ status: 'invalid', reason: 'push-option section is implausibly large' });
   });
 });
 

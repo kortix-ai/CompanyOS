@@ -12,7 +12,7 @@
  *   POST   /v1/projects/:id/browser-accounts/:connectionId/connect/cancel     close the sign-in window
  *   DELETE /v1/projects/:id/browser-accounts/:connectionId            disconnect: the account and its profile
  *
- * Every route needs the `browser_accounts` flag (403 `feature_disabled`), a
+ * Every route needs the `platinum_browser` flag (403 `feature_disabled`), a
  * person's own credential (a session or agent token gets 403
  * `browser_account_people_only`: a live link drives the signed-in browser), and
  * writes refuse a platform operator acting as the customer (the act-as deny-list
@@ -64,8 +64,8 @@ import { requestAgentPrincipalReach } from '../lib/personal-resources';
 const BrowserSettingsSchema = z
   .object({
     country: z.string().openapi({ description: 'ISO country: the browser’s place (languages, timezone) and the managed exit’s country.' }),
-    proxy: z.enum(BROWSER_PROXY_MODES as unknown as ['managed', 'none', 'custom']).openapi({
-      description: '`managed`: a residential address in `country` that stays the same across opens. `none`: the browser’s own datacenter address. `custom`: your proxy.',
+    proxy: z.enum(BROWSER_PROXY_MODES as unknown as ['auto', 'managed', 'none', 'custom']).openapi({
+      description: '`managed` (default): a residential address in `country` that stays the same across opens. `none`: the browser’s own datacenter address. `custom`: your proxy. (`auto` is a session-browser default only: an account keeps one address.)',
     }),
     custom_proxy: z
       .object({ server: z.string() })
@@ -84,7 +84,7 @@ const BrowserSettingsSchema = z
 const SettingsInputSchema = z
   .object({
     country: z.string().optional(),
-    proxy: z.enum(['managed', 'none', 'custom']).optional(),
+    proxy: z.enum(['auto', 'managed', 'none', 'custom']).optional(),
     custom_proxy: z
       .object({ server: z.string(), username: z.string().optional(), password: z.string().optional() })
       .nullable()
@@ -141,7 +141,7 @@ type Loaded = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 async function personAccess(c: Context, projectId: string): Promise<{ loaded: Loaded } | { refusal: Response }> {
   const loaded = await loadProjectForUser(c as never, projectId, 'read');
   if (!loaded) return { refusal: c.json({ error: 'Not found' }, 404) };
-  const flag = requireFeatureFlag(c, loaded.row.metadata, 'browser_accounts');
+  const flag = requireFeatureFlag(c, loaded.row.metadata, 'platinum_browser');
   if (flag) return { refusal: flag };
   if (isProjectSessionPrincipal(c) || c.get('authType') === 'service_account') {
     return {

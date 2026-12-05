@@ -144,7 +144,14 @@ export async function runSessionsShell(argv: string[]): Promise<number> {
   );
   if (!sessionId) return 1;
 
-  const resolved = await loadSessionForChat(sessionId, opts, 'sessions shell');
+  // Attaching wakes a stopped session, as opening a terminal on a sleeping
+  // machine does: a person never has to restart it first.
+  const resolved = await loadSessionForChat(sessionId, opts, 'sessions shell', {
+    onNotRunning: 'start',
+    onStarting: (session) => {
+      process.stderr.write(`${C.dim}  Waking ${session.name ?? session.session_id.split('-')[0]}…${C.reset}\n`);
+    },
+  });
   if (!resolved) return 1;
 
   // The SDK resolved this session's runtime base URL. The CLI never builds a

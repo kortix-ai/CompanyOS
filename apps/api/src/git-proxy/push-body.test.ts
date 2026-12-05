@@ -3,8 +3,9 @@
  * command section has 10 s, the pack 60 s from the first pack read, and the
  * upstream 60 s to take the bytes the gate holds. A push holds its command
  * section plus whole blocks, the first one 64 KiB. The walk past the
- * push-option section validates each pkt-line length. The gate's answers to
- * each (400, 408, 502, 503) are covered over HTTP by receive-pack-gate.test.ts.
+ * push-option section validates each pkt-line length and stops at the
+ * section's 1 MiB bound. The gate's answers to each (400, 408, 502, 503) are
+ * covered over HTTP by receive-pack-gate.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { PushBody, type PackRead, type ParsedCommands } from './push-body';
@@ -143,6 +144,17 @@ describe('the push-option walk validates each pkt-line length', () => {
 
   test('a body that ends inside the push-option section is invalid', async () => {
     for (const rest of [pkt('ci.skip'), '00ffci.skip', '00']) expect(await readAfter(rest)).toEqual(TRUNCATED);
+  });
+
+  test('the push-option section has a size bound: past 1 MiB, flush-pkt included, it is invalid and every byte goes back; one of exactly 1 MiB is read', async () => {
+    const BOUND = 1024 * 1024;
+    const TOO_LARGE: PackRead = { kind: 'invalid', reason: 'push-option section is implausibly large' };
+    /** A section of `size` bytes, its flush-pkt included. */
+    const section = (size: number) => '0004'.repeat(size / 4 - 1) + '0000';
+    expect(await readAfter(section(BOUND) + PACK)).toBe(PACK);
+    expect(await readAfter(section(BOUND + 4) + PACK)).toEqual(TOO_LARGE);
+    // A section with no end before the body's: the walk stops at the bound, not at the end of the body.
+    expect(await readAfter('0004'.repeat((2 * BOUND) / 4))).toEqual(TOO_LARGE);
   });
 
   test('a valid push-option section: the pack after it is read, from its signature on', async () => {

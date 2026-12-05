@@ -217,6 +217,13 @@ export class ReceivePackCommandParser {
  */
 export const MAX_COMMAND_SECTION_BYTES = 1024 * 1024;
 
+/**
+ * The bytes a push-option section may hold, its flush-pkt included: 1 MiB, the
+ * command section's bound. git sends one pkt-line per `git push -o` option, so
+ * a real section holds a few hundred bytes.
+ */
+export const MAX_PUSH_OPTION_SECTION_BYTES = 1024 * 1024;
+
 /** Encode one pkt-line from raw bytes. The length prefix counts BYTES. */
 export function pktLineBytes(body: Uint8Array): Uint8Array {
   const header = Buffer.from((body.length + 4).toString(16).padStart(4, '0'), 'ascii');

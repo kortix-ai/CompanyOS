@@ -1193,6 +1193,17 @@ describe('the push-option walk validates each pkt-line length', () => {
     expect(budget?.pushBufferHeld()).toEqual(NONE_HELD);
   });
 
+  test('the push-option section has a size bound: past 1 MiB, 400, nothing checked or forwarded, nothing held', async () => {
+    // A section one pkt-line past the bound, flush-pkt included.
+    const section = '0004'.repeat((1024 * 1024) / 4) + '0000';
+    for (const ref of ['refs/heads/feature', 'refs/heads/main']) {
+      expect(await post(ref, section + PACK)).toEqual({ status: 400, text: 'push-option section is implausibly large' });
+      expect(pathReads).toEqual([]);
+      expect(upstreamReceived).toEqual([]);
+      expect(budget?.pushBufferHeld()).toEqual(NONE_HELD);
+    }
+  });
+
   test('a valid push-option section: the check gets the pack after it, and the upstream gets every byte', async () => {
     const options = pkt('ci.skip') + pkt('merge_request.create') + '0000';
     expect((await post('refs/heads/feature', options + PACK)).status).toBe(200);

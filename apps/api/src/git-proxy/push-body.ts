@@ -6,6 +6,9 @@
  * Bounds, each a number:
  * - The command section is read within COMMAND_SECTION_DEADLINE_MS (10 s),
  *   and at most `MAX_COMMAND_SECTION_BYTES` (1 MiB) of it (receive-pack.ts).
+ * - The push-option section is walked at most
+ *   `MAX_PUSH_OPTION_SECTION_BYTES` (1 MiB, its flush-pkt included) far
+ *   (receive-pack.ts): a longer one is invalid (`packStart`).
  * - A checked push reads its body up to the cap its caller names
  *   (`MAX_CHECKED_PUSH_BYTES`, 32 MiB), within PACK_READ_DEADLINE_MS (60 s)
  *   from the first pack read. Each byte it holds is taken from the pack
@@ -33,7 +36,13 @@
  */
 import { byteChunks, chunksFrom, ChunkCursor, type ByteChunks } from '../shared/byte-chunks';
 import { leasePushBuffer, type PushBufferLease } from './push-buffer-budget';
-import { MAX_COMMAND_SECTION_BYTES, pktLineLength, ReceivePackCommandParser, type ReceivePackParse } from './receive-pack';
+import {
+  MAX_COMMAND_SECTION_BYTES,
+  MAX_PUSH_OPTION_SECTION_BYTES,
+  pktLineLength,
+  ReceivePackCommandParser,
+  type ReceivePackParse,
+} from './receive-pack';
 
 /** The time a push has to send its whole command section: 10 s. Past it the push is cut (408). */
 export const COMMAND_SECTION_DEADLINE_MS = 10_000;
@@ -82,7 +91,7 @@ export type CommandsRead =
 export type PackRead =
   /** The whole body was read: its pack as the blocks it was read into, or null when it has none. */
   | { kind: 'read'; pack: ByteChunks | null }
-  /** The whole body was read, and its push-option section is not whole pkt-lines that end with a flush-pkt (`packStart`). */
+  /** The whole body was read, and its push-option section is not whole pkt-lines that end with a flush-pkt within its bound (`packStart`). */
   | { kind: 'invalid'; reason: string }
   /** The body runs past the cap the caller named. */
   | { kind: 'too-large' }
@@ -342,7 +351,7 @@ export class PushBody {
 type PackStart =
   /** The offset of the pack, or null when the body carries none. */
   | { status: 'ok'; offset: number | null }
-  /** The push-option section is not whole pkt-lines that end with a flush-pkt. */
+  /** The push-option section is not whole pkt-lines that end with a flush-pkt within its bound. */
   | { status: 'invalid'; reason: string };
 
 /**
@@ -351,16 +360,20 @@ type PackStart =
  * push-option section and its flush-pkt. Each push-option header goes through
  * `pktLineLength` (receive-pack.ts), the rule the command section follows: 4
  * hex digits, `0000` ends the section, a length of 1 to 3 is invalid. Each
- * step advances at least 4 bytes, so the walk ends within the body. A
- * malformed header ends the walk at once, and a body that ends inside the
- * section is invalid too. Bytes after the section that do not start with the
- * `PACK` signature are no pack.
+ * step advances at least 4 bytes, and no header is read past
+ * `MAX_PUSH_OPTION_SECTION_BYTES` from the section's start: the walk takes at
+ * most 262,144 steps, however long the body. A malformed header ends the walk
+ * at once; a section past that bound, or a body that ends inside the section,
+ * is invalid too. Bytes after the section that do not start with the `PACK`
+ * signature are no pack.
  */
 function packStart(body: ByteChunks, parsed: ParsedCommands): PackStart {
   const at = new ChunkCursor(body);
   let offset = parsed.commandBytes;
   if (parsed.capabilities.includes('push-options')) {
+    const end = parsed.commandBytes + MAX_PUSH_OPTION_SECTION_BYTES;
     for (;;) {
+      if (offset + 4 > end) return { status: 'invalid', reason: 'push-option section is implausibly large' };
       if (offset + 4 > body.length) return { status: 'invalid', reason: 'truncated push-option section' };
       const length = pktLineLength(at.range(offset, offset + 4), 0);
       if (length === null) return { status: 'invalid', reason: 'malformed pkt-line length' };

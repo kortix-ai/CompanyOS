@@ -4,30 +4,42 @@ import { inflateSync } from 'node:zlib';
 import { byteChunks, ChunkCursor, type ByteChunks } from '../../shared/byte-chunks';
 
 /**
- * The most one entry may inflate to in the walk: 8 MiB (8,388,608 bytes).
- * Source files, config and their deltas are far smaller.
+ * The most one entry may inflate to in the walk: 8 MiB. Source files, config
+ * and their deltas are far smaller. A larger entry stops the walk.
  */
 export const MAX_WALK_ENTRY_BYTES = 8 * 1024 * 1024;
 /**
- * The most the whole walk of one push may inflate to: 32 MiB (33,554,432
- * bytes), the size of the largest pack the gate reads. It bounds the walk's
- * memory.
+ * The most the walk may inflate, all entries together: 128 MiB. A pack of
+ * real files stays below it (the last 300 commits of this repository: a
+ * 28 MiB pack, 86 MiB inflated). An entry that declares more than is left
+ * stops the walk.
  */
-export const MAX_WALK_TOTAL_BYTES = 32 * 1024 * 1024;
+export const MAX_WALK_TOTAL_BYTES = 128 * 1024 * 1024;
 /**
- * The most compressed bytes one entry's inflate may read: 512 KiB. A zlib
- * stream of empty deflate blocks inflates to nothing, so no output bound
- * applies to it, and one synchronous inflate cannot be stopped by the clock:
- * 32 MiB of such blocks took 2.9 s in one call (Bun 1.4.3). 512 KiB of them
- * takes about 46 ms.
+ * The most compressed bytes one entry's inflate may read: 1 MiB. A zlib
+ * stream can cost inflate work without any output, so no output bound limits
+ * it, and one synchronous inflate cannot be stopped by the clock. The worst
+ * 1 MiB stream measured costs 94 ms of CPU (Bun 1.4.4, Linux arm64, one core
+ * of an Apple M5 Max), so there a walk holds the event loop for at most
+ * ~150 ms: MAX_WALK_MILLIS, then one entry (at most MAX_WALK_PROBE_BYTES of
+ * input more than this bound, below). A slower core takes longer. A longer
+ * stream stops the walk: an incompressible file over ~1 MiB, such as a large
+ * image.
  */
-export const MAX_WALK_ENTRY_INPUT_BYTES = 512 * 1024;
+export const MAX_WALK_ENTRY_INPUT_BYTES = 1024 * 1024;
+/**
+ * The most compressed bytes the first inflate of an entry reads when its
+ * input bound crosses a chunk edge: 64 KiB, from a view of the chunk. Most
+ * streams end within it. A longer one is inflated once more, from one copy of
+ * the whole input bound, so an entry costs at most this much inflate input
+ * past MAX_WALK_ENTRY_INPUT_BYTES, never twice that bound.
+ */
+export const MAX_WALK_PROBE_BYTES = 64 * 1024;
 /** The most entries a pack may declare and still be walked. */
 export const MAX_WALK_ENTRIES = 10_000;
 /**
- * The most bytes an OFS_DELTA entry's base offset may take: 10. A 64-bit
- * offset takes at most 10 bytes of 7 bits, and git writes no longer one. A
- * longer one stops the walk: no entry header reads more than a few bytes.
+ * The most bytes an OFS_DELTA entry's base offset may take: 10, the most a
+ * 64-bit offset takes in 7-bit groups. A longer one stops the walk.
  */
 export const MAX_WALK_OFS_OFFSET_BYTES = 10;
 /** The walk's time budget, read before each entry. */
@@ -38,29 +50,32 @@ export const MAX_WALK_MILLIS = 50;
  * the receiver to already hold. Walking needs each entry's compressed length,
  * which only inflating it reveals, so the walk runs in the API process and is
  * bounded: each inflate reads at most MAX_WALK_ENTRY_INPUT_BYTES and writes at
- * most min(the entry's declared size, MAX_WALK_ENTRY_BYTES, what is left of
- * MAX_WALK_TOTAL_BYTES), and no entry starts after MAX_WALK_MILLIS. An entry's
- * header is at most 8 bytes of type and size, then at most
- * MAX_WALK_OFS_OFFSET_BYTES of OFS_DELTA offset or 20 of REF_DELTA base. The
- * longest the walk holds the event loop is that budget plus one entry's
- * inflates (at most two, below).
+ * most the entry's declared size, no entry declares more than
+ * MAX_WALK_ENTRY_BYTES or more than is left of MAX_WALK_TOTAL_BYTES, an entry
+ * header reads at most 8 bytes of type and size then MAX_WALK_OFS_OFFSET_BYTES
+ * of offset or 20 of base, and no entry starts after MAX_WALK_MILLIS.
  *
  * The pack may be held as chunks (the push gate's blocks): nothing is joined.
- * An entry is first inflated from the view of the chunk it starts in. Only
- * when its zlib stream runs past that chunk's end is it inflated again, from
- * one copy of at most MAX_WALK_ENTRY_INPUT_BYTES that spans the chunks: at
- * most one such copy per chunk edge, since one entry crosses each edge.
+ * An entry whose input bound lies in the chunk it starts in is inflated once,
+ * from a view of that chunk. Otherwise it is first inflated from at most
+ * MAX_WALK_PROBE_BYTES of that view, and only a longer stream is inflated
+ * again, from one copy of the whole input bound.
  *
- * Past a bound, or at an entry it cannot read (truncated, or not inflating to
- * its declared size), the walk stops and returns the bases it found before
- * that entry: the caller fetches them by id, so a partial list never changes
- * a decision. Null ("no bases known") for bytes that are not a pack, an
- * unknown version, or a pack that declares more than MAX_WALK_ENTRIES
- * entries (nothing is inflated). `git index-pack` does not name a missing
- * base, so a delta after the stop indexes only when the mirror already holds
- * its base; otherwise the push check cannot decide that push.
+ * Past one of those bounds, or at an entry it cannot read (truncated, or
+ * inflating to less than its declared size), the walk stops and returns the
+ * bases it found before that entry. The caller fetches those by id. A later
+ * delta whose base the mirror does not hold yet (a partial store holds a file
+ * only once it was read) then cannot be resolved: `git index-pack` fails and
+ * names no object, so the push check cannot decide that push. The
+ * config-volume rule then refuses it, and the manifest check forwards it.
+ * Null (no base known, with the same outcome) for bytes that are not a pack,
+ * an unknown version, or a pack that declares more than MAX_WALK_ENTRIES
+ * entries (nothing is inflated).
+ *
+ * 'over-cap': an entry inflates past its declared size. `git index-pack`
+ * refuses such a pack too, so the push check does not index it.
  */
-export function refDeltaBases(pack: Uint8Array | ByteChunks): string[] | null {
+export function refDeltaBases(pack: Uint8Array | ByteChunks): string[] | null | 'over-cap' {
   const bytes = pack instanceof Uint8Array ? byteChunks(pack) : pack;
   const at = new ChunkCursor(bytes);
   const total = bytes.length;
@@ -89,7 +104,9 @@ export function refDeltaBases(pack: Uint8Array | ByteChunks): string[] | null {
       if (byte === undefined) return found();
       size += (byte & 0x7f) * 2 ** shift;
     }
-    if (size > MAX_WALK_ENTRY_BYTES || size > inflatedLeft) return found();
+    // The entry bound first, then what is left of the total: past either, the walk stops.
+    if (size > MAX_WALK_ENTRY_BYTES) return found();
+    if (size > inflatedLeft) return found();
     if (type === 6) {
       // OFS_DELTA: a variable-length offset back into this pack, at most MAX_WALK_OFS_OFFSET_BYTES long.
       let offsetBytes = 0;
@@ -107,6 +124,7 @@ export function refDeltaBases(pack: Uint8Array | ByteChunks): string[] | null {
       offset += 20;
     }
     const read = inflateEntry(at, offset, Math.min(total, offset + MAX_WALK_ENTRY_INPUT_BYTES), size);
+    if (read === 'over-cap') return 'over-cap';
     if (read === null) return found();
     offset += read;
     inflatedLeft -= size;
@@ -114,36 +132,52 @@ export function refDeltaBases(pack: Uint8Array | ByteChunks): string[] | null {
   return found();
 }
 
+/** What one inflate of an entry's stream found: the compressed bytes it read, or why it did not. */
+type Inflated = number | null | 'over-cap' | 'truncated';
+
 /**
  * Inflate the entry whose zlib stream starts at `offset` and may run to
  * `end` (at most MAX_WALK_ENTRY_INPUT_BYTES on): the compressed bytes it
- * read, or null (a bad stream, one that does not inflate to `size`, or one
- * longer than the input bound). First from the view of the chunk it starts
- * in; when the stream runs past that chunk, once more from one copy of
- * [offset, end).
+ * read; 'over-cap' when it inflates past `size`; or null (a bad stream, one
+ * that inflates to less than `size`, or one longer than the input bound).
  */
-function inflateEntry(at: ChunkCursor, offset: number, end: number, size: number): number | null {
+function inflateEntry(at: ChunkCursor, offset: number, end: number, size: number): Exclude<Inflated, 'truncated'> {
   const view = at.viewAt(offset, end - offset);
-  const first = inflateOne(view, size);
-  if (first !== 'truncated') return first;
-  if (offset + view.length >= end) return null;
-  const second = inflateOne(at.range(offset, end), size);
-  return second === 'truncated' ? null : second;
+  // The whole input bound lies in this chunk: one inflate of a view.
+  if (offset + view.length >= end) return whole(inflateOne(view, size));
+  // The bound crosses a chunk edge: a first inflate of at most MAX_WALK_PROBE_BYTES of the view.
+  const probe = inflateOne(view.subarray(0, MAX_WALK_PROBE_BYTES), size);
+  if (probe !== 'truncated') return probe;
+  // A longer stream: one more inflate, of one copy of the whole bound.
+  return whole(inflateOne(at.range(offset, end), size));
 }
 
-/** One bounded inflate of `input`: the bytes it read, null for a bad stream or size, 'truncated' when the stream runs past `input`. */
-function inflateOne(input: Uint8Array, size: number): number | null | 'truncated' {
+/** The answer of an inflate that had the whole input bound: a stream cut short by it is longer than the walk reads. */
+function whole(read: Inflated): Exclude<Inflated, 'truncated'> {
+  return read === 'truncated' ? null : read;
+}
+
+/**
+ * One bounded inflate of `input`: the compressed bytes it read; 'over-cap'
+ * when it inflates past `size`; null for a bad stream or one that inflates to
+ * less than `size`; 'truncated' when the stream runs past `input`.
+ */
+function inflateOne(input: Uint8Array, size: number): Inflated {
+  let inflated: { buffer: Buffer; engine: { bytesWritten: number } };
   try {
     // Past `maxOutputLength` the inflate stops and throws.
-    const inflated = inflateSync(asBuffer(input), { info: true, maxOutputLength: Math.max(size, 1) }) as unknown as {
+    inflated = inflateSync(asBuffer(input), { info: true, maxOutputLength: Math.max(size, 1) }) as unknown as {
       buffer: Buffer;
       engine: { bytesWritten: number };
     };
-    return inflated.buffer.length === size ? inflated.engine.bytesWritten : null;
   } catch (error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === 'ERR_BUFFER_TOO_LARGE') return 'over-cap';
     // zlib names a stream cut short by its input Z_BUF_ERROR.
-    return (error as { code?: unknown }).code === 'Z_BUF_ERROR' ? 'truncated' : null;
+    return code === 'Z_BUF_ERROR' ? 'truncated' : null;
   }
+  if (inflated.buffer.length > size) return 'over-cap';
+  return inflated.buffer.length === size ? inflated.engine.bytesWritten : null;
 }
 
 /** A Buffer over the same memory as `bytes`: no copy. */

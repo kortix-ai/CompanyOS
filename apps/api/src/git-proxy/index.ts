@@ -568,8 +568,9 @@ function notifyPushedBranches(projectId: string, updates: readonly RefUpdate[]):
  * client stops sending answers 408. Both close the connection, since the
  * client is mid-send. The manifest check alone forwards such a push
  * unchecked, as it does a pack over MAX_CHECKED_PUSH_BYTES. A checked push
- * whose push-option section is not whole pkt-lines answers 400, as a
- * malformed command section does, and nothing is forwarded.
+ * whose push-option section is not whole pkt-lines, or passes its 1 MiB
+ * bound, answers 400, as a malformed command section does, and nothing is
+ * forwarded.
  */
 async function gateReceivePack(
   c: Context<AppEnv>,
@@ -743,9 +744,10 @@ function pushCut(
 
 /**
  * The answer to a checked push whose push-option section is not whole
- * pkt-lines that end with a flush-pkt (push-body.ts `packStart`): 400 with the
- * reason, as a malformed command section gets. The gate read the whole body,
- * nothing is forwarded, and the route gives every byte back to the budget.
+ * pkt-lines that end with a flush-pkt within its bound (push-body.ts
+ * `packStart`): 400 with the reason, as a malformed command section gets. The
+ * gate read the whole body, nothing is forwarded, and the route gives every
+ * byte back to the budget.
  */
 function invalidPushOptions(c: Context<AppEnv>, body: PushBody, reason: string): Response {
   body.cancel();
@@ -840,7 +842,7 @@ async function servedConfigPushRefusals(
   const read = await readPack();
   // Past the budget or the read deadline the push is cut (503 or 408), whatever refs it moves.
   if (read.kind === 'busy' || read.kind === 'stalled') return { cut: read.kind };
-  // A push-option section that is not whole pkt-lines: the whole push answers 400.
+  // A push-option section that is not whole pkt-lines, or passes its bound: the whole push answers 400.
   if (read.kind === 'invalid') return { invalid: read.reason };
   if (read.kind === 'too-large') return servedConfigPushDenials(updates, { kind: 'too-large', maxBytes: MAX_CHECKED_PUSH_BYTES }, ctx);
   const project = await loadGitProject({ row: auth.project }).catch(() => null);

@@ -6415,6 +6415,54 @@ export const apps = kortixSchema.table(
   ],
 );
 
+/**
+ * A domain the App's owner connected (`app.acme.com`). One hostname serves one
+ * App, on every environment's edge at once, so `hostname` is unique.
+ *
+ * `status`:
+ *   pending     waiting for the TXT ownership record `_kortix.<hostname>`.
+ *   connecting  ownership proven: the edge holds the hostname, and waits for
+ *               its DNS to point at Kortix and its certificate.
+ *   active      serving over HTTPS.
+ *   failed      the edge refused the hostname; `last_error` says why.
+ *
+ * Billing: `charged_periods` 30-day periods charged so far; the next one is due
+ * at `next_charge_at` (null until the domain is first active).
+ */
+export const appDomains = kortixSchema.table(
+  'app_domains',
+  {
+    domainId: uuid('domain_id').defaultRandom().primaryKey().notNull(),
+    appId: uuid('app_id')
+      .notNull()
+      .references(() => apps.appId, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.projectId, { onDelete: 'cascade' }),
+    accountId: uuid('account_id').notNull(),
+    hostname: varchar('hostname', { length: 253 }).notNull(),
+    status: varchar('status', { length: 16 }).default('pending').notNull(),
+    verificationToken: text('verification_token').notNull(),
+    /** The edge's id for the hostname (a Cloudflare custom hostname), once attached. */
+    edgeHostnameId: text('edge_hostname_id'),
+    lastError: text('last_error'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    verifiedAt: timestamp('verified_at', { withTimezone: true }),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    chargedPeriods: integer('charged_periods').default(0).notNull(),
+    nextChargeAt: timestamp('next_charge_at', { withTimezone: true }),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    check('app_domains_status_check', sql`${table.status} IN ('pending', 'connecting', 'active', 'failed')`),
+    check('app_domains_charged_periods_check', sql`${table.chargedPeriods} >= 0`),
+    uniqueIndex('app_domains_hostname_unique').on(table.hostname),
+    index('app_domains_app_idx').on(table.appId),
+  ],
+);
+
 /** Member and group allow-list for an App with restricted access. */
 export const appAccessGrants = kortixSchema.table(
   'app_access_grants',

@@ -1444,7 +1444,7 @@
       "onCount": "{total} 件中 {on} 件がオン",
       "showExperimental": "試験運用を表示",
       "experimentalNote": "試験運用の機能フラグは、変更されたり動作しなくなったりする可能性があります。",
-      "experimentalHidden": "試験運用の機能フラグ {count} 件を非表示にしています。変更されたり動作しなくなったりする可能性があります。",
+      "experimentalHidden": "試験運用の機能フラグ {count, plural, other {#}} 件を非表示にしています。変更されたり動作しなくなったりする可能性があります。",
       "groups": {
         "experience": {
           "title": "エクスペリエンス",
@@ -2421,7 +2421,19 @@
       "mergeInto": "{branch} にマージ",
       "readyToMerge": "マージ可能",
       "mergedInto": "{branch} にマージ済み",
-      "closedNote": "マージせずにクローズ"
+      "closedNote": "マージせずにクローズ",
+      "mergedAutomatically": "自動でマージ済み",
+      "reverted": "取り消し済み",
+      "checking": "確認中",
+      "held": "担当者のレビューとマージを待っています。",
+      "heldRetry": "まだマージされていません。次のプッシュで再確認されます。",
+      "heldFix": "マージされていません。修正してプッシュしてください。プッシュで再確認されます。",
+      "revertedIn": "コミット {sha} で取り消しました。",
+      "revert": "取り消す",
+      "revertTitle": "変更リクエスト #{number} を取り消しますか？",
+      "revertDescription": "{branch} に新しいコミットを追加し、この変更リクエストでマージした内容を取り消します。後のコミットは残ります。",
+      "revertedToast": "変更リクエスト #{number} を取り消しました",
+      "revertFailed": "変更リクエストを取り消せませんでした。"
     }
   },
   "agents": {

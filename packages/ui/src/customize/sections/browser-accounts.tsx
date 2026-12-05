@@ -186,7 +186,7 @@ export function BrowserSettingsFields({
               autoComplete="off"
             />
             <FieldDescription>
-              {storedProxy ? t('browserAccountsProxyStored', { secret: storedProxy.secret }) : t('browserAccountsProxyHint')}
+              {storedProxy ? t('browserAccountsProxyStored') : t('browserAccountsProxyHint')}
             </FieldDescription>
           </Field>
           <div className="grid grid-cols-2 gap-3">

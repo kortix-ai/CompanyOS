@@ -24,10 +24,8 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { accountDataBoundary } from '../../accounts/data-boundary-core';
 import * as platinum from '../../connectors/kortix-agent/browser/platinum';
-import { storeProxySecret } from '../../connectors/kortix-agent/browser/proxy-secret';
 import {
   SessionBrowserError,
-  WORKSPACE_PROXY_SECRET,
   closeSessionBrowser,
   launchSessionBrowser,
   readWorkspaceBrowserDefaults,
@@ -96,7 +94,7 @@ const BrowserSettingsSchema = z
   .object({
     country: z.string(),
     proxy: z.enum(['managed', 'none', 'custom']),
-    custom_proxy: z.object({ secret: z.string(), server: z.string() }).nullable(),
+    custom_proxy: z.object({ server: z.string() }).nullable(),
     display: z.enum(['headful', 'headless']),
     os: z.enum(['auto', 'windows', 'mac', 'linux']),
     locale: z.string().nullable(),
@@ -418,13 +416,7 @@ export function registerSessionBrowserRoutes(): void {
       });
       if (!parsed.ok) return c.json({ error: parsed.error, code: 'browser_settings_invalid', field: parsed.field }, 400);
       const settings = parsed.settings;
-      if (settings.proxy === 'custom') {
-        if (parsed.customProxy) {
-          await storeProxySecret({ projectId, name: WORKSPACE_PROXY_SECRET, credentials: parsed.customProxy, userId: loaded.userId });
-        }
-        settings.custom_proxy = { secret: WORKSPACE_PROXY_SECRET, server: settings.custom_proxy?.server ?? '' };
-      }
-      const saved = await saveWorkspaceBrowserDefaults(projectId, settings);
+      const saved = await saveWorkspaceBrowserDefaults(projectId, settings, { previousMetadata: loaded.row.metadata, credentials: parsed.customProxy ?? null });
       if (!saved) return c.json({ error: 'Not found' }, 404);
       return c.json(
         { settings: saved, countries: [...BROWSER_COUNTRIES], regions: regions && regions.length >= 2 ? regions : [] },

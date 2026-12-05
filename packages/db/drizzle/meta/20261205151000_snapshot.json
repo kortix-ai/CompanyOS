@@ -1,6 +1,6 @@
 {
-  "id": "5b7f9c1c-85be-4ba4-a9ff-d590eec20e0d",
-  "prevId": "32cb4aa0-ed73-4e4f-b70e-054ab8cc4788",
+  "id": "c0f3c883-34c2-4ff8-a427-3cf7792dee21",
+  "prevId": "59040067-2d42-4ec7-a717-f74cbc4bc44e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -9062,6 +9062,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
+        },
+        "proxy_credentials_enc": {
+          "name": "proxy_credentials_enc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "state": {
           "name": "state",

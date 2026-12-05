@@ -49,7 +49,7 @@ import { db } from '../../../shared/db';
 import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../../workspaces/rows';
 import { BrowserAccountError, closeForCaller, openForCaller, requireFunded } from './accounts';
 import * as platinum from './platinum';
-import { readProxySecret } from './proxy-secret';
+import { openProxyCredentials, sealProxyCredentials } from './proxy-credentials';
 import { type BrowserSettings, type CustomProxyCredentials, DEFAULT_BROWSER_SETTINGS, browserCreateFields, settingsFromStored, settingsToStored } from './settings';
 import { EU_BOUNDARY_COUNTRIES } from './site';
 import { meterBrowserAlive, meterBrowserClosed, meterBrowserOpened } from './usage';
@@ -71,8 +71,26 @@ type RunRow = typeof browserAccountRuns.$inferSelect;
 
 /** Where `project.metadata` keeps the workspace's browser defaults: `{country, settings}` (./settings.ts settingsToStored). */
 export const BROWSER_DEFAULTS_METADATA_KEY = 'browser_defaults';
-/** The project secret of the workspace default's custom proxy (connector-only, ./proxy-secret.ts). */
-export const WORKSPACE_PROXY_SECRET = 'BROWSER_PROXY_WORKSPACE';
+/**
+ * Where the workspace default's custom proxy credentials live: sealed with the
+ * project secret envelope inside `browser_defaults` (`proxy_credentials_enc`), as a
+ * Browser account's are on its row (./proxy-credentials.ts). Written only by the
+ * browser-defaults route (project settings write), read only to create a session
+ * browser, never in a view, a secret list or a log.
+ */
+export const WORKSPACE_PROXY_CREDENTIALS_KEY = 'proxy_credentials_enc';
+
+function workspaceProxyCredentialsEnc(projectMetadata: unknown): string | null {
+  const meta = (projectMetadata && typeof projectMetadata === 'object' ? projectMetadata : {}) as Record<string, unknown>;
+  const stored = meta[BROWSER_DEFAULTS_METADATA_KEY] as Record<string, unknown> | undefined;
+  const enc = stored && typeof stored === 'object' ? stored[WORKSPACE_PROXY_CREDENTIALS_KEY] : null;
+  return typeof enc === 'string' && enc ? enc : null;
+}
+
+/** The workspace default's custom proxy credentials, or null when none are stored or they cannot be opened. */
+export function readWorkspaceProxyCredentials(projectId: string, projectMetadata: unknown): CustomProxyCredentials | null {
+  return openProxyCredentials({ projectId, proxyCredentialsEnc: workspaceProxyCredentialsEnc(projectMetadata) });
+}
 
 /**
  * A session's browser lives as long as its session: the defaults let one run
@@ -116,9 +134,16 @@ export function readWorkspaceBrowserDefaults(projectMetadata: unknown): BrowserS
 }
 
 /** Keep the workspace's browser defaults; the settings as stored, or null when the workspace is gone. */
-export async function saveWorkspaceBrowserDefaults(projectId: string, settings: BrowserSettings): Promise<BrowserSettings | null> {
+export async function saveWorkspaceBrowserDefaults(
+  projectId: string,
+  settings: BrowserSettings,
+  proxy: { previousMetadata: unknown; credentials: CustomProxyCredentials | null },
+): Promise<BrowserSettings | null> {
+  // New credentials replace the sealed ones; none given keeps them while the proxy stays custom.
+  const enc =
+    settings.proxy !== 'custom' ? null : proxy.credentials ? sealProxyCredentials(projectId, proxy.credentials) : workspaceProxyCredentialsEnc(proxy.previousMetadata);
   const [row] = await updateProjectRowsReturning(eq(projectsView.projectId, projectId), {
-    metadata: metadataMerge({ [BROWSER_DEFAULTS_METADATA_KEY]: settingsToStored(settings) }),
+    metadata: metadataMerge({ [BROWSER_DEFAULTS_METADATA_KEY]: { ...settingsToStored(settings), ...(enc ? { [WORKSPACE_PROXY_CREDENTIALS_KEY]: enc } : {}) } }),
     updatedAt: new Date(),
   });
   return row ? readWorkspaceBrowserDefaults(row.metadata) : null;
@@ -332,7 +357,7 @@ async function ensureOwnBrowser(session: SessionRow, input: LaunchInput, setting
 
   const customProxy =
     settings.proxy === 'custom' && settings.custom_proxy
-      ? await readProxySecret({ projectId: session.projectId, accountId: session.accountId, name: settings.custom_proxy.secret, sessionId: session.sessionId, userId: input.userId })
+      ? readWorkspaceProxyCredentials(session.projectId, input.projectMetadata)
       : null;
   if (settings.proxy === 'custom' && !customProxy) {
     await closeOwnRun(run, 'proxy_missing', { deleteBrowser: false });

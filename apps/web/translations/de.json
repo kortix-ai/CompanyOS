@@ -26322,7 +26322,7 @@
       "company": {
         "subtitle": "Was jeder Agent in diesem Workspace weiß.",
         "gateDescription": "Der Unternehmensspeicher gehört zu Spaces: Jeder Agent in diesem Workspace beginnt jeden Thread mit dem, was das Team hier gesichert hat.",
-        "title": "Speicher",
+        "title": "Workspace-Speicher",
         "place": "Unternehmen"
       },
       "rememberThis": {

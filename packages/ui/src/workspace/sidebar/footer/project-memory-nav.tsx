@@ -1,5 +1,6 @@
 'use client';
 
+import { useFeatureFlag } from '@kortix/sdk/react';
 import { SunDimIcon } from '@phosphor-icons/react';
 
 import { useTranslations } from '../../../i18n';
@@ -8,14 +9,16 @@ import { uiRoutes } from '../../../lib/routes';
 import { useUiPathname } from '../../../providers/ui-provider';
 
 /**
- * The Memory row: the project's Company memory. The sidebar draws it only
- * with `chat` on; a host that serves no Memory page gets no row.
+ * The Workspace memory row: the project's Company memory. It shows only with
+ * `config_volume` on, where no channel opens the page; a host that serves no
+ * Memory page gets no row.
  */
 export function ProjectMemoryNavItem({ projectId }: { projectId: string }) {
   const t = useTranslations('spaces.memory.company');
   const pathname = useUiPathname();
+  const visible = useFeatureFlag(projectId, 'config_volume').enabled;
   const href = uiRoutes().memory(projectId);
-  if (!href) return null;
+  if (!href || !visible) return null;
   return (
     <ProjectNavRow active={pathname?.startsWith(href) === true} label={t('title')} href={href} prefetch>
       <span className="shrink-0">

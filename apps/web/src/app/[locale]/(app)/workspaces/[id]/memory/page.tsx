@@ -3,23 +3,22 @@
 import { useParams } from 'next/navigation';
 
 import { useTranslations } from '@/i18n/use-translations';
-import { useFeatureFlag } from '@kortix/sdk/react';
 import { FeatureGateScreen } from '@kortix/ui/customize/shared/feature-gate-screen';
-import { CompanyMemoryPage } from '@kortix/ui/workspace';
+import { CompanyMemoryPage, useWorkspaceMemory } from '@kortix/ui/workspace';
 
 /**
  * /workspaces/[id]/memory — the Company memory: what every agent in the project
- * knows. It exists only with the project's `chat` flag on: off, a
- * deep link shows only that the flag is off, and no memory loads.
+ * knows. It exists with the project's `chat` or `config_volume` flag on: both
+ * off, a deep link shows only that the flags are off, and no memory loads.
  */
 export default function ProjectMemoryPage() {
   const { id } = useParams<{ id: string }>();
   const t = useTranslations('spaces.memory.company');
   const tFlag = useTranslations('settings.featureFlags.flags.channels');
-  const channels = useFeatureFlag(id, 'chat');
+  const memory = useWorkspaceMemory(id);
 
-  if (channels.isLoading) return null;
-  if (!channels.enabled) {
+  if (memory.isLoading) return null;
+  if (!memory.enabled) {
     return (
       <div className="mx-auto w-full max-w-3xl p-4">
         <FeatureGateScreen

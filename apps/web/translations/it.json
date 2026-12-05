@@ -26322,7 +26322,7 @@
       "company": {
         "subtitle": "Ciò che sa ogni agente di questo workspace.",
         "gateDescription": "La memoria aziendale fa parte degli spazi: ogni agente di questo workspace inizia ogni thread con ciò che il team ha salvato qui.",
-        "title": "Memoria",
+        "title": "Memoria del workspace",
         "place": "Azienda"
       },
       "rememberThis": {

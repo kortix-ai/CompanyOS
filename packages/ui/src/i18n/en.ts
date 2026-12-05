@@ -9559,7 +9559,7 @@ const catalog = {
       "company": {
         "subtitle": "What every agent in this workspace knows.",
         "gateDescription": "Company memory comes with channels. Every agent in this workspace starts each session with what the team saved here.",
-        "title": "Memory",
+        "title": "Workspace memory",
         "place": "Company"
       },
       "rememberThis": {

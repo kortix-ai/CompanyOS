@@ -23,7 +23,7 @@
  * reported for each browser just before Kortix deleted it.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
-import { browserAccountRuns } from '@kortix/db';
+import { browserAccountRuns, creditAccounts } from '@kortix/db';
 import { getLatestComputeSession, getOpenComputeSession } from '../../../billing/repositories/compute-sessions';
 import { endComputeSession, markComputeSessionAlive, pauseComputeSession, startComputeSession } from '../../../billing/services/compute-metering';
 import { logger } from '../../../lib/logger';
@@ -126,11 +126,20 @@ export async function meterBrowserClosed(runId: string): Promise<void> {
  */
 export async function browserRunForSandbox(platinumSandboxId: string): Promise<{ accountId: string; sessionId: string } | null> {
   const [run] = await db
-    .select({ accountId: browserAccountRuns.accountId, sessionId: browserAccountRuns.sessionId, browserAccountId: browserAccountRuns.browserAccountId })
+    .select({
+      accountId: browserAccountRuns.accountId,
+      sessionId: browserAccountRuns.sessionId,
+      browserAccountId: browserAccountRuns.browserAccountId,
+      creditAccount: creditAccounts.accountId,
+    })
     .from(browserAccountRuns)
+    .leftJoin(creditAccounts, eq(creditAccounts.accountId, browserAccountRuns.accountId))
     .where(eq(browserAccountRuns.platinumSandboxId, platinumSandboxId))
     .limit(1);
   if (!run) return null;
+  // No credit account, nothing to debit: not charged, as its compute is not metered (compute-metering
+  // startComputeSession). Answering it would stop the whole feed on a debit that can never land.
+  if (!run.creditAccount) return null;
   return { accountId: run.accountId, sessionId: run.sessionId ?? `browser-account:${run.browserAccountId}` };
 }
 

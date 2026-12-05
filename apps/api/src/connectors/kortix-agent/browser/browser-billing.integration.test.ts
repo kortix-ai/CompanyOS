@@ -193,14 +193,24 @@ test('a browser open for 10 minutes costs the workspace what a 2 vCPU / 2 GB / 1
 
 test('the browser\'s managed-proxy bytes are debited through the residential feed, labelled with the session', async () => {
   const before = await balance();
+  // A browser of a workspace with no credit account (its compute is not metered either): skipped, and the feed goes on.
+  const uncharged = crypto.randomUUID();
+  await db.insert(browserAccountRuns).values({ browserAccountId: crypto.randomUUID(), accountId: uncharged, projectId: crypto.randomUUID(), purpose: 'agent', platinumBrowserId: 'brw_nocredit', platinumSandboxId: 'sbx_nocredit' });
   const deps = {
     ...residentialProxyChargeDeps,
     feeds: () => [{ cursorKey: `test.browser-billing.${project.account_id}` }],
-    page: async () => ({ events: [{ id: `evt_${crypto.randomUUID()}`, sandbox_id: 'sbx_bill1', quantity: 52_428_800, amount_micros: 425_000, cursor: 'c1' }], next_cursor: null }),
+    page: async () => ({
+      events: [
+        { id: `evt_${crypto.randomUUID()}`, sandbox_id: 'sbx_nocredit', quantity: 1_000_000, amount_micros: 7_451, cursor: 'c0' },
+        { id: `evt_${crypto.randomUUID()}`, sandbox_id: 'sbx_bill1', quantity: 52_428_800, amount_micros: 425_000, cursor: 'c1' },
+      ],
+      next_cursor: null,
+    }),
     readCursor: async () => null,
     writeCursor: async () => {},
   };
-  expect(await syncResidentialProxyCharges(deps)).toEqual({ debited: 1, skipped: 0 });
+  expect(await syncResidentialProxyCharges(deps)).toEqual({ debited: 1, skipped: 1 });
+  await db.delete(browserAccountRuns).where(eq(browserAccountRuns.accountId, uncharged));
   const proxy = await debits('proxy_debit');
   expect(proxy).toHaveLength(1);
   expect(Math.abs(Number(proxy[0]!.amount))).toBeCloseTo(0.425, 6);

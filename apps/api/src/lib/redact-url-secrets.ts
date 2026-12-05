@@ -7,7 +7,7 @@
  * terminal's `?token=`, OAuth-style `access_token` / `refresh_token`, and the
  * one-shot `public_share` token.
  */
-const SECRET_NAMES = ['ticket', 'token', 'access_token', 'refresh_token', 'public_share'] as const;
+const SECRET_NAMES = ['ticket', 'token', 'access_token', 'refresh_token', 'public_share', 'preview_ticket', '__kortix_access'] as const;
 const SECRET_PARAMS = new Set<string>(SECRET_NAMES);
 /** Any `name=value` pair of a query: the decoded name decides, not its spelling. */
 const QUERY_PAIR = /(^|[?&])([^=&#\s"'?]+)=[^&#\s"']*/g;

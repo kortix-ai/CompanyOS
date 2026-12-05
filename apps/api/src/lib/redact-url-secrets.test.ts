@@ -5,6 +5,11 @@ const TICKET = 'Zm9vYmFyYmF6cXV4c2VjcmV0dGlja2V0dmFsdWU';
 const LIVE = `/v1/projects/p/artifacts/a/live?ticket=${TICKET}`;
 
 describe('URL secret redaction', () => {
+  test('the preview ticket and the App access link are credentials too', () => {
+    expect(redactUrlSecrets('GET /x?preview_ticket=abc&y=1')).toBe('GET /x?preview_ticket=<redacted>&y=1');
+    expect(redactUrlSecrets('GET /x?__kortix_access=abc')).toBe('GET /x?__kortix_access=<redacted>');
+  });
+
   test('a credential in a path segment is redacted: setup, share, sign-in and approval links, signed assets, device codes', () => {
     const cases: Array<[string, string]> = [
       ['GET /v1/setup-links/secret/ksl_abc123 200', 'GET /v1/setup-links/secret/<redacted> 200'],

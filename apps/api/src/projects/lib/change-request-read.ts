@@ -15,7 +15,7 @@ import { PROJECT_ACTIONS } from '../../iam/actions';
 import { getCrById } from '../change-requests';
 import type { HeldScope } from '../held-changes';
 import { assertProjectCapability } from './access';
-import { resourceDenierAtRef } from './project-resources';
+import { denierFromConfig, resourceDeniersAtVersions, resourceScopeApplies } from './project-resources';
 import { projectReadView } from './project-read-view';
 
 /**
@@ -49,10 +49,10 @@ export async function changeRequestReadFilter(
 
 /**
  * The caller's agent and skill scope over a held config change
- * (held-changes.ts), by the rule of every file route: `resourceDenierAtRef`
- * at the head and at the versions the diff or the merge names. The diff
- * leaves out a path it hides; the merge of a change that writes one answers
- * 404. One scope for both, so a merge never lands a path its diff hides.
+ * (held-changes.ts): the scope helpers of the file routes and the config
+ * version routes, bound to this request. The held-change code decides what
+ * the diff leaves out and when the merge answers 404, with one rule for
+ * both, so a merge never lands a path its diff hides.
  */
 export function heldChangeScope(c: Parameters<typeof projectReadView>[0], loaded: Parameters<typeof projectReadView>[1]): HeldScope {
   const ctx = {
@@ -62,5 +62,9 @@ export function heldChangeScope(c: Parameters<typeof projectReadView>[0], loaded
     actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
     row: loaded.row,
   };
-  return (versions) => resourceDenierAtRef(ctx, async () => versions);
+  return {
+    applies: () => resourceScopeApplies(ctx),
+    versions: (head, refs, max) => resourceDeniersAtVersions(ctx, head, refs, max),
+    config: (declared) => denierFromConfig(declared, ctx),
+  };
 }

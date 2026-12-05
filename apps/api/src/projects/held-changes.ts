@@ -51,9 +51,11 @@
  * secret finding, {@link heldDetail}), the diff ({@link heldChangeDiff}), the
  * merge preview ({@link heldMergePreview}), the merge ({@link mergeHeldChange}),
  * close. The diff and the merge ask the caller's agent and skill scope
- * ({@link HeldScope}): the diff leaves out a path it hides, the merge of a
- * change that writes one answers 404. A reopen is refused (the files are
- * gone), and so is a revert (no merge commit).
+ * ({@link HeldScope}) at the head, at the change's bases and over its own
+ * config: the diff leaves out a path it hides, the merge of a change that
+ * writes one answers 404. When those configs cannot decide it, the scope
+ * hides every held path ({@link hiddenInHeldChange}). A reopen is refused
+ * (the files are gone), and so is a revert (no merge commit).
  */
 import {
   CONFIG_CHANGE_MAX_BYTES,
@@ -64,6 +66,7 @@ import {
   type ConfigChangeRefused,
 } from '@kortix/api-contract';
 import { changeRequests, configHeldFiles } from '@kortix/db';
+import { manifestCandidatePaths } from '@kortix/manifest-schema';
 import { changeRequestReviewPath } from '@kortix/shared/change-request-links';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
@@ -89,7 +92,7 @@ import {
 } from './change-requests';
 import { applyConfigChange, volumePathsMoved, type ConfigChangeHeld, type ConfigChangeOutcome } from './config-source/apply-change';
 import { ConfigVersionInvalidError } from './config-source/types';
-import { volumeReadUnavailable } from './config-source/volume';
+import { servableVolumeHead, volumeReadUnavailable } from './config-source/volume';
 import {
   CONFIG_LIST_MAX_PAGES,
   CONFIG_SAVE_MAY_HAVE_LANDED,
@@ -101,12 +104,13 @@ import {
 } from './config-volume';
 import { ATTRIBUTION_LIMITS } from './config-volume/attribution';
 import { versionReaderOf } from './config-volume/compiled';
-import { compileFromReader, type VersionReader } from './config-volume/record';
+import { compileFromReader, type CompiledVersion, type VersionReader } from './config-volume/record';
 import { DIFF_BLOB_FETCH_MAX_BYTES, fileChangePatch, gitFileMode } from './git/commits';
 import { normalizeTreePath } from './git/mirror';
 import type { GitCommitFile } from './git/types';
 import { boundConfigMessage } from './lib/config-commit-message';
 import type { ConfigWriterRef } from './lib/config-save';
+import { declaredResourcesOf, type DeclaredResources } from './lib/resource-config-at';
 import { parsedManifestFromFile } from './manifest-io';
 import type { HeldRead, ParsedManifest } from './trigger-types';
 import {
@@ -554,13 +558,26 @@ function heldOverlay(head: VersionReader, rows: HeldFile[], read: HeldRead['file
 }
 
 /**
+ * The held files `rows` laid over version `head` ({@link heldOverlay}) and
+ * compiled as the volume read compiles a version, and the held paths the
+ * compile read. The reads of the head take its stored compile record first,
+ * and each listing reads at most `CONFIG_LIST_MAX_PAGES` pages.
+ */
+async function compileHeld(cv: ConfigVolume, head: string, rows: HeldFile[], manifestPath: string | null): Promise<{ compiled: CompiledVersion; read: HeldRead['files'] }> {
+  const { reader } = await versionReaderOf(cv, head, { maxListPages: CONFIG_LIST_MAX_PAGES });
+  const read: HeldRead['files'] = {};
+  const compiled = await compileFromReader(heldOverlay(reader, rows, read), head, manifestPath);
+  return { compiled, read };
+}
+
+/**
  * The manifest a writer edits when its session holds a change open (see the
  * header): the held files laid over the head `head`, compiled as the volume
- * read compiles a version, with `commit` the head (the save's base) and
- * `held` the request and the held files the compile read. Null, and the
- * writer reads the head as before, when the writer is no agent session, its
- * session holds no change open, the compile reads no held file, or the held
- * copy does not compile over the head (the write then answers 409
+ * read compiles a version ({@link compileHeld}), with `commit` the head (the
+ * save's base) and `held` the request and the held files the compile read.
+ * Null, and the writer reads the head as before, when the writer is no agent
+ * session, its session holds no change open, the compile reads no held file,
+ * or the held copy does not compile over the head (the write then answers 409
  * `held_change_overlap` when it changes a held file). One query for a writer
  * with no open held change; else one for the files, then the compile reads
  * of the head (its stored compile record first).
@@ -577,9 +594,7 @@ export async function heldManifestFor(
   const rows = await heldFilesOf(open.crId);
   const cv = rows.length > 0 ? await findConfigVolume(project.projectId) : null;
   if (!cv) return null;
-  const { reader } = await versionReaderOf(cv, head, { maxListPages: CONFIG_LIST_MAX_PAGES });
-  const read: HeldRead['files'] = {};
-  const compiled = await compileFromReader(heldOverlay(reader, rows, read), head, project.manifestPath ?? null);
+  const { compiled, read } = await compileHeld(cv, head, rows, project.manifestPath ?? null);
   if (Object.keys(read).length === 0) return null;
   if (!compiled.valid || !compiled.manifest) {
     logger.warn('[held-changes] the held copy of a manifest does not compile over the head; the writer reads the head', {
@@ -729,19 +744,147 @@ export async function afterHeldChangeMerged(merged: { project: Pick<ProjectRow, 
   logger.info('[held-changes] a held config change merged', { projectId: merged.project.projectId, crId: merged.row.crId, versionId: merged.versionId });
 }
 
+/** Whether `path` is the file of an agent or a skill the caller's scope hides (`ResourceDenier`). */
+export interface PathDenier {
+  isDenied: (path: string) => boolean;
+}
+
 /**
- * The caller's agent and skill scope over a held change: the paths it hides
- * at the head and at `versions`, or null when it hides none. The routes build
- * it with the rule of every file route (`heldChangeScope`, on
- * `resourceDenierAtRef`). The diff leaves out what it hides, and the merge
- * refuses a change that writes it, both at the held change's bases
- * ({@link heldBases}).
+ * The caller's agent and skill scope over a held change. The routes bind it
+ * to the request (`heldChangeScope`, lib/change-request-read.ts), on the
+ * helpers of the file routes and the config version routes:
+ * - `applies`: whether the scope applies to the caller; false reads no config.
+ * - `versions`: what it hides at the version `head` and at each of `refs`,
+ *   at most `max` of them read (`resourceDeniersAtVersions`): `undefined` for
+ *   a config that does not load, or a ref past `max`.
+ * - `config`: what it hides by the agents and skills one config declares
+ *   (`denierFromConfig`): the held change's own config, which is no version.
+ * The diff leaves out what it hides, and the merge refuses a change that
+ * writes it ({@link hiddenInHeldChange}).
  */
-export type HeldScope = (versions: string[]) => Promise<{ isDenied: (path: string) => boolean } | null>;
+export interface HeldScope {
+  applies(): Promise<boolean>;
+  versions(head: string, refs: string[], max: number): Promise<{ head: PathDenier | null | undefined; at: (ref: string) => PathDenier | null | undefined } | null>;
+  config(declared: DeclaredResources): Promise<PathDenier | null>;
+}
+
+/**
+ * The most bases a held change's scope reads besides the head: the bound of
+ * a file route's scope (`MAX_VERSION_CONFIGS`, lib/project-resources.ts). The
+ * scope of a held change written on more bases fails closed.
+ */
+const HELD_SCOPE_MAX_BASES = 3;
+
+/** What the scope hides from its caller: a test on a path, or null when it hides none. */
+type HiddenPaths = ((path: string) => boolean) | null;
+
+/** Every path: the configs the scope needs do not decide it (fail closed). */
+const EVERY_PATH = (): boolean => true;
 
 /** The versions a held change's files were written on: its record's base, then each other base of a held file. */
 function heldBases(base: string, files: Array<Pick<HeldFile, 'base'>>): string[] {
   return [base, ...new Set(files.map((f) => f.base).filter((b) => b !== base))];
+}
+
+/** A path that one of `deniers` denies; null when none denies a path. */
+function anyDenies(deniers: Array<PathDenier | null | undefined>): HiddenPaths {
+  const all = deniers.filter((denier): denier is PathDenier => !!denier);
+  return all.length ? (path) => all.some((denier) => denier.isDenied(path)) : null;
+}
+
+/**
+ * What `scope` hides at the head of `cv` and at each of `refs`, for a caller
+ * it applies to: null when it hides no path. Fails closed, as the config
+ * version routes' scope (`hiddenAt`): every path when the config at the head
+ * or at one of `refs` does not load, or the volume serves no head.
+ */
+async function hiddenAtVersions(cv: ConfigVolume, refs: string[], scope: HeldScope): Promise<HiddenPaths> {
+  const head = servableVolumeHead(cv.head);
+  if (!head) return EVERY_PATH;
+  const deniers = await scope.versions(head, refs, refs.length);
+  if (!deniers) return null;
+  const atRefs = refs.map((ref) => deniers.at(ref));
+  if (deniers.head === undefined || atRefs.some((denier) => denier === undefined)) return EVERY_PATH;
+  return anyDenies([deniers.head, ...atRefs]);
+}
+
+/**
+ * Every path but the root manifest: the held change's own config does not
+ * decide the scope. The root manifest is config, not an agent's or a skill's
+ * file, and it shows why the config does not compile. A manifest path below
+ * the root is hidden too: a skill folder can hold it.
+ */
+function everyPathButRootManifest(manifestPath: string | null): (path: string) => boolean {
+  const yaml = manifestCandidatePaths(manifestPath);
+  const root = new Set(
+    [...yaml, yaml[0]!.replace(/\.ya?ml$/i, '.toml')].map(normalizedPath).filter((path): path is string => path !== null && !path.includes('/')),
+  );
+  return (path) => !root.has(path);
+}
+
+/**
+ * What `scope` hides by the held change's own config, for a caller it applies
+ * to: the held files laid over the head of `cv` and compiled
+ * ({@link compileHeld}, as {@link heldManifestFor} does). A prompt file or a
+ * skill folder that only the held kortix.yaml declares (a moved prompt file)
+ * is then hidden, as the merged version will declare it. Null when the
+ * compile reads no held file (the change adds nothing to the config: the
+ * head's decides) or the config hides no path. When it does not compile, or
+ * a read of it fails, it cannot decide the scope: every path but the root
+ * manifest ({@link everyPathButRootManifest}).
+ */
+async function hiddenByHeldConfig(cv: ConfigVolume, project: Pick<ProjectRow, 'projectId' | 'manifestPath'>, files: HeldFile[], scope: HeldScope): Promise<HiddenPaths> {
+  const manifestPath = project.manifestPath ?? null;
+  const head = servableVolumeHead(cv.head);
+  let declared: DeclaredResources | null = null;
+  let issue = 'no_head';
+  if (head) {
+    try {
+      const { compiled, read } = await compileHeld(cv, head, files, manifestPath);
+      if (Object.keys(read).length === 0) return null;
+      if (compiled.valid) declared = declaredResourcesOf(compiled.manifest);
+      issue = compiled.valid ? 'not_yaml' : (compiled.issues[0]?.code ?? 'invalid');
+    } catch (error) {
+      issue = error instanceof Error ? error.name : typeof error;
+    }
+  }
+  if (!declared) {
+    logger.warn('[held-changes] the held config does not decide the scope; every held path but the root manifest is hidden', { projectId: project.projectId, issue });
+    return everyPathButRootManifest(manifestPath);
+  }
+  const denier = await scope.config(declared);
+  return denier ? (path) => denier.isDenied(path) : null;
+}
+
+/**
+ * What `scope` hides of held change `files` (record `record`) from its
+ * caller, before any read of them: the diff leaves it out, and the merge of
+ * a change that writes it answers 404. Null when it hides none, and for a
+ * caller the scope does not apply to, which reads no config. A path is hidden
+ * when the head of `cv` or a base of the change ({@link heldBases}) makes it
+ * the file of an agent or a skill hidden from the caller, or the change's own
+ * config does ({@link hiddenByHeldConfig}). Fails closed: past
+ * {@link HELD_SCOPE_MAX_BASES} bases (no base is read, so none is skipped), or
+ * when the config at the head or at a base does not load, every held path is
+ * hidden.
+ */
+async function hiddenInHeldChange(
+  cv: ConfigVolume,
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  record: HeldChangeRecord,
+  files: HeldFile[],
+  scope: HeldScope,
+): Promise<HiddenPaths> {
+  if (!(await scope.applies())) return null;
+  const bases = heldBases(record.base, files);
+  if (bases.length > HELD_SCOPE_MAX_BASES) {
+    logger.warn('[held-changes] a held change has more bases than its scope reads; every held path is hidden', { projectId: project.projectId, bases: bases.length, max: HELD_SCOPE_MAX_BASES });
+    return EVERY_PATH;
+  }
+  const atVersions = await hiddenAtVersions(cv, bases, scope);
+  if (atVersions === EVERY_PATH) return EVERY_PATH;
+  const own = await hiddenByHeldConfig(cv, project, files, scope);
+  return atVersions && own ? (path) => atVersions(path) || own(path) : (atVersions ?? own);
 }
 
 export interface HeldMergeInput {
@@ -757,7 +900,7 @@ export interface HeldMergeInput {
   allowSecrets: boolean;
   /** Stored as `merged_by`. */
   mergedBy: string;
-  /** The merging person's agent and skill scope: the diff's ({@link heldChangeDiff}), asked at the same versions. */
+  /** The merging person's agent and skill scope, asked as the diff asks it ({@link hiddenInHeldChange}). */
   scope: HeldScope;
 }
 
@@ -768,9 +911,11 @@ export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { s
  * Merge held request `input.cr`: `applyConfigChange` with its files, removes
  * and base, as the merging person, so every check runs with that person's
  * rights and a secret needs their `allowSecrets`. A held path the person's
- * agent and skill scope hides, at the head or at a held base, answers 404
- * `config_file_not_found` that names no path, before any answer names a held
- * path: nothing saved, the request open with its files. A file another write
+ * agent and skill scope hides ({@link hiddenInHeldChange}: at the head, at a
+ * held base or by the held config, and every held path when that scope
+ * cannot be decided) answers 404 `config_file_not_found` that names no path,
+ * before any answer names a held path: nothing saved, the request open with
+ * its files. A file another write
  * moved since the base answers 409 `MERGE_CONFLICT`, nothing saved, the
  * request open with its files. Applied: the request is `merged` (`merged_by`,
  * `merged_at`, `metadata.held_change.version_id`; the git-only fields stay
@@ -806,10 +951,10 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
       await release();
       return baseUnavailable(cr);
     }
-    // The person's scope, before an answer names a held path (a conflict, a secret finding). The diff's versions: a
-    // merge never lands a path its diff hides.
-    const hidden = await input.scope(heldBases(record.base, files));
-    if (hidden && files.some((f) => hidden.isDenied(f.path))) {
+    // The person's scope, before an answer names a held path (a conflict, a secret finding). The diff's: a merge
+    // never lands a path its diff hides.
+    const hidden = await hiddenInHeldChange(cv, project, record, files, input.scope);
+    if (hidden && files.some((f) => hidden(f.path))) {
       await release();
       return hiddenPath();
     }
@@ -940,12 +1085,13 @@ async function fileAt(cv: ConfigVolume, path: string, at: string): Promise<{ siz
  * Merged: the saved version against the version before it (`volumeCommitDiff`,
  * with its own bounds). Closed: 409 `CR_HELD_FILES_GONE`.
  *
- * `hide`: the caller's agent and skill scope, asked at the held change's
- * bases (open) or at the saved version and the version before it (merged),
- * and at the head. A path it denies is left out of `files`, the counts and
- * the patch, before any read of it.
+ * `hide`: the caller's agent and skill scope. Open: as the merge asks it
+ * ({@link hiddenInHeldChange}). Merged: at the head, the saved version and
+ * the version before it, every path when one of their configs does not load.
+ * A path it hides is left out of `files`, the counts and the patch, before
+ * any read of it.
  */
-export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId'>, cr: ChangeRequestRow, hide?: HeldScope): Promise<HeldDiffResult> {
+export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId' | 'manifestPath'>, cr: ChangeRequestRow, hide?: HeldScope): Promise<HeldDiffResult> {
   const record = heldChangeOf(cr);
   if (!record || cr.status === 'closed') return filesGone(cr);
   const cv = await findConfigVolume(project.projectId);
@@ -957,8 +1103,8 @@ export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId'>, cr:
     }
     const files = await heldFilesOf(cr.crId);
     if (files.length === 0) return filesGone(cr);
-    const denier = hide ? await hide(heldBases(record.base, files)) : null;
-    return { ok: true, diff: await openDiff(cv, record.base, denier ? files.filter((f) => !denier.isDenied(f.path)) : files) };
+    const hidden = hide ? await hiddenInHeldChange(cv, project, record, files, hide) : null;
+    return { ok: true, diff: await openDiff(cv, record.base, hidden ? files.filter((f) => !hidden(f.path)) : files) };
   } catch (error) {
     if (isUnknownVersion(error)) return baseUnavailable(cr);
     throw volumeReadUnavailable(project.projectId, error) ?? error;
@@ -1013,8 +1159,8 @@ async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promi
 /** A merged held change: the version its merge saved, against the version before it, within the caller's scope (`hide`). */
 async function versionDiff(cv: ConfigVolume, projectId: string, versionId: string, hide: HeldScope | undefined): Promise<HeldDiff> {
   const parent = await volumeVersionParent(cv, versionId);
-  const denier = hide ? await hide(parent ? [versionId, parent] : [versionId]) : null;
-  const view = denier ? { visible: (path: string) => !denier.isDenied(path) } : {};
+  const hidden = hide && (await hide.applies()) ? await hiddenAtVersions(cv, parent ? [versionId, parent] : [versionId], hide) : null;
+  const view = hidden ? { visible: (path: string) => !hidden(path) } : {};
   const detail = await volumeCommitDetail(cv, projectId, versionId, view);
   let patch = '';
   let truncated = false;

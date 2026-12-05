@@ -86,6 +86,22 @@ export async function declaredResourcesAt(
       resolved: (at, path) => lastResolvedManifestCommit(authed, path, at),
     });
   }
+  return withKortixSkills(declared);
+}
+
+/**
+ * The resources a compiled manifest file declares, as {@link declaredResourcesAt}
+ * answers a version: for a config that is no version, such as a held change's
+ * files compiled over the head (held-changes.ts). A null manifest declares the
+ * Kortix skills alone. Null for a root that is not YAML.
+ */
+export function declaredResourcesOf(found: ConfigManifestFile | null): DeclaredResources | null {
+  const declared = found ? manifestResources(found) : {};
+  return declared && withKortixSkills(declared);
+}
+
+/** `declared` with every Kortix skill it does not name. */
+function withKortixSkills(declared: DeclaredResources): DeclaredResources {
   const skills = declared.skills ?? [];
   return { agents: declared.agents ?? [], skills: [...skills, ...kortixSkillsBesides(skills)] };
 }

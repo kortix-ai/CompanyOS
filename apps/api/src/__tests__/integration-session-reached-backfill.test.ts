@@ -1,6 +1,6 @@
 /**
  * Integration test (real Postgres): the batched data pass
- * packages/db/migrations/20261204190008675_session_reached_by_others_backfill.concurrent.ts
+ * packages/db/migrations/20261205120711001_session_reached_by_others_backfill.concurrent.ts
  * marks every session that a person other than its creator can reach today
  * (`reached_by_others_at`), and nothing else. It walks the table in
  * session_id order, 1,000 rows per statement, and a second run changes
@@ -22,7 +22,7 @@ const { installFollowSuite, person, startSession, world } = await import('./help
 installFollowSuite('session-reached-backfill');
 afterAll(cleanupFixtures);
 
-const MIGRATION = join(import.meta.dir, '../../../../packages/db/migrations/20261204190008675_session_reached_by_others_backfill.concurrent.ts');
+const MIGRATION = join(import.meta.dir, '../../../../packages/db/migrations/20261205120711001_session_reached_by_others_backfill.concurrent.ts');
 
 type Pgm = { noTransaction: () => void; db: { query: (text: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[]; rowCount: number }> } };
 

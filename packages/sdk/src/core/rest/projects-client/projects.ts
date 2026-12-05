@@ -1,3 +1,4 @@
+import type { WorkspaceRegionId } from './workspace-region';
 import type { WorkspaceGitSource } from './git-hosting';
 // Projects — project CRUD, detail, feature flags, onboarding.
 
@@ -88,6 +89,7 @@ export type FeatureFlagKey =
   | 'config_releases'
   /** @deprecated Graduated — every governed agent authorizes as itself; there is no switch. Removed in the next major. */
   | 'agent_principal'
+  /** "US sandboxes": the workspace's sandboxes and Files run in the United States. The same choice as `getWorkspaceRegion` / `setWorkspaceRegion`. */
   | 'us_region'
   | 'event_triggers'
   /** @deprecated Graduated 2026-11-06 — notifications (the inbox, push, session watch, alerts, per-kind notification settings) are on for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'notification_center')` reports `enabled: true`. Removed in the next major. */
@@ -696,6 +698,15 @@ export interface ProvisionProjectInput {
    * invalid_data_boundary`.
    */
   data_boundary?: 'eu' | null;
+  /**
+   * Where the new workspace's Files and sessions run: `'eu'` or `'us'`
+   * (`listWorkspaceRegions()` lists what the deployment offers). Absent or
+   * null: the deployment default. A region not offered answers `400
+   * invalid_region`; `'us'` with `data_boundary: 'eu'` answers `403
+   * data_boundary`. Changes later only until the workspace has Files or
+   * sessions (`setWorkspaceRegion`).
+   */
+  region?: WorkspaceRegionId | null;
   /** Seed the managed repo with the Kortix starter so sessions can boot. */
   seed_starter?: boolean;
   /** Default branch for the newly-created managed repo. Omit to accept the

@@ -1,5 +1,5 @@
 import { getActivePanelSessionId, openFileInSessionPanel } from './session-browser-store';
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useSessionIds } from '../../providers/session-ids';
 import { useKortixComputerStore } from './kortix-computer-store';
 import { create } from 'zustand';
@@ -99,14 +99,20 @@ export function useFileCaption(filePath: string, scope?: string): FileCaption | 
   return useSyncExternalStore(useFilePreviewStore.subscribe, read, read);
 }
 
-/** The transcript owns its file paths, even when it is embedded beside another session. */
+/**
+ * The transcript owns its file paths, even when it is embedded beside another
+ * session. `owner`: that session, only while it is embedded (stable per session).
+ */
 export function useFilePreview() {
   const open = useFilePreviewStore((s) => s.openPreview);
   const { projectId, sessionId } = useSessionIds();
   const active = useKortixComputerStore((s) => s._activeProjectSessionId);
-  const embedded = !!projectId && !!sessionId && !!active && sessionId !== active;
+  const owner = useMemo<FileOwner | undefined>(
+    () => (projectId && sessionId && active && sessionId !== active ? { projectId, sessionId } : undefined),
+    [projectId, sessionId, active],
+  );
   const openPreview = useCallback((path: string, line?: number, caption?: FileCaption) => {
-    open(path, line, caption, embedded ? { projectId, sessionId } : undefined);
-  }, [open, embedded, projectId, sessionId]);
-  return { openPreview, embedded };
+    open(path, line, caption, owner);
+  }, [open, owner]);
+  return { openPreview, embedded: !!owner, owner };
 }

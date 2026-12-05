@@ -97,6 +97,20 @@ export function fixedConfigPaths(manifestPath: string | null | undefined): strin
 }
 
 /**
+ * The config paths by name alone, as {@link isConfigPath} decides them with
+ * no references and no closure: `files`, the manifest names and the root
+ * files that are not content, and `folders`, the fixed folders with no
+ * trailing slash. Such a path is config exactly when `files` holds it or it
+ * is under one of `folders`.
+ */
+export function configPathsByName(manifestPath: string | null | undefined): { files: string[]; folders: string[] } {
+  return {
+    files: [...new Set([...manifestNames(manifestPath), ...ROOT_FILES])].filter((path) => !isContentPath(path)),
+    folders: CONFIG_FOLDERS.map((folder) => folder.slice(0, -1)),
+  };
+}
+
+/**
  * True for workspace content that a config reader must never need: anything
  * under `memory/`, and anything under `apps/<slug>/` (a file directly in
  * `apps/` is no app's).

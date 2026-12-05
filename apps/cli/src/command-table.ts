@@ -271,7 +271,7 @@ export const TIERS: readonly CommandTier[] = [
             name: 'browser',
             args: 'status',
             blurb: "This session's cloud browser: where agent-browser runs, and why the last launch went there",
-            featureFlag: 'session_browser',
+            featureFlag: 'platinum_browser',
           },
           {
             name: 'goals',

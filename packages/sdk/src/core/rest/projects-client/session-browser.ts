@@ -3,7 +3,7 @@
 // live and takes control from the session's Browser panel. Workspace defaults
 // set what each session's browser is (network, display, fingerprint, timeouts);
 // a session that uses a Browser account browses as that account instead.
-// Behind the workspace flag `session_browser`.
+// Behind the workspace flag `platinum_browser`.
 
 import { backendApi } from '../../http/api-client';
 import type { BrowserRegion, BrowserSettings, BrowserSettingsInput } from './browser-accounts';

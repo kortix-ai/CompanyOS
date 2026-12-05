@@ -903,5 +903,6 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       return row?.kind ?? null;
     },
     enforcePolicies: true,
+    requestedAccount: principal.requestedConnectorAccount ?? null,
   };
 }

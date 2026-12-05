@@ -117,6 +117,12 @@
  * most `CONFIG_CHANGE_MAX_PATHS` (500) files in all: the diff's paging stops
  * at the first file past them, and the message says there are more.
  *
+ * `check` (P4.4, a held change's merge): one more check of the person, after
+ * check 4 and before check 5, with the same before and after: the agent
+ * checks of the trigger routes (`projects/held-changes.ts`). Its refusal
+ * answers as a refusal of checks 2 to 5 does. A retry after `head_moved`
+ * asks it again, on the new head.
+ *
  * `signal` (volume only): the request's deadline. Every Platinum read before
  * a save stops with it, each save checks it first (nothing is saved once the
  * request answered), and the guard's diff stops with it.
@@ -150,6 +156,13 @@
  * Git reads: one fetch when the mirror does not hold `base` yet, one
  * `ls-tree` of `base`, one read per changed file present at `base`, and the
  * files the compile of `base` reads; then the git writer's own.
+ *
+ * `hold` (volume only, P4.4): the change of an agent that a person must
+ * decide is held, not saved. Checks 1 and 6 still refuse. A refusal of checks
+ * 2 to 5 holds the change (`held`, with that refusal as `needs_person`), on
+ * the first attempt or on a retry's head; `always` holds it after checks 1
+ * and 6 pass. A held outcome sends no save: the caller stores it
+ * (`projects/held-changes.ts`).
  *
  * A save that throws a `CONFIG_SAVE_MAY_HAVE_LANDED` code is never sent
  * again here: it throws to the caller, which answers it as the volume client
@@ -190,6 +203,7 @@ import {
   CONFIG_LIST_MAX_PAGES,
   CONFIG_LISTING_TOO_LARGE_CODE,
   configFileChanges,
+  configVersionAt,
   findConfigVolume,
   readLiveConfigHead,
   reconcileConfigHead,
@@ -252,6 +266,19 @@ export type ApplyConfigChangeOptions = {
   /** The clock of the stored compile record (tests). */
   now?: Date;
   /**
+   * Volume only (P4.4): hold the change instead of saving it, `always` or
+   * `when_person_needed` (check 2, 3, 4 or 5 refuses it). Checks 1 and 6
+   * still refuse. The outcome is `held`; nothing is saved.
+   */
+  hold?: ConfigChangeHoldRule;
+  /**
+   * Volume only, with `hold` (P4.4): the change joins the open held change of
+   * its session, so it is held even when it equals `base`. Without it, an
+   * `always` hold of a change that equals `base` answers `applied` with
+   * `noop` and holds nothing.
+   */
+  joinsHeld?: boolean;
+  /**
    * Volume only: the paths the change relies on without naming them (a
    * restore's scope): `paths` (a restore's given paths, at most the 500 its
    * request takes), or `all` config paths (workspace content never;
@@ -261,6 +288,14 @@ export type ApplyConfigChangeOptions = {
    * change's own, answers 409 `config_conflict` naming it, nothing saved.
    */
   guard?: ConfigChangeGuard;
+  /**
+   * One more check of the person, after check 4 and before check 5 (P4.4: a
+   * held change's merge asks the trigger routes' agent checks). Asked on
+   * every attempt with the config of the version the save lands on
+   * (`before`) and the config the save makes (`after`). A refusal refuses
+   * the save as checks 2 to 5 do.
+   */
+  check?: (before: CompiledVersion, after: CompiledVersion) => Promise<ConfigChangeRefused | null>;
   /**
    * Volume only: the request's deadline. Once it aborted, no save is sent
    * (each save checks it first: the write path throws its reason) and the
@@ -287,6 +322,24 @@ export type ConfigChangeOutcome = ConfigChangeAppliedOutcome | ConfigChangeRefus
 /** `applied`; on the volume, `noop` says whether the change equaled the head it saved on (no new version). */
 export type ConfigChangeAppliedOutcome = ConfigChangeApplied & { noop?: boolean };
 
+/** When a change is held instead of saved (P4.4). */
+export type ConfigChangeHoldRule = 'always' | 'when_person_needed';
+
+/**
+ * A change held for a person (P4.4): what the save would have sent, on
+ * `base`, and the author it would have saved as. `needs_person`: the refusal
+ * of check 2, 3, 4 or 5 that a person decides at merge; null when the rule is
+ * `always` and every check passed.
+ */
+export interface ConfigChangeHeld {
+  status: 'held';
+  needs_person: ConfigChangeRefused | null;
+  base: string;
+  author: ConfigAuthor;
+  files: Array<{ path: string; bytes: Uint8Array; mode: ConfigFileMode | null }>;
+  removes: string[];
+}
+
 type RefusalDetail = Omit<ConfigChangeRefused, 'status' | 'http_status' | 'code' | 'error'>;
 
 function refused(httpStatus: ConfigChangeRefused['http_status'], code: string, error: string, detail: RefusalDetail = {}): ConfigChangeRefused {
@@ -312,6 +365,27 @@ export async function applyConfigChange(
   change: ConfigChange,
   opts: ApplyConfigChangeOptions = {},
 ): Promise<ConfigChangeOutcome> {
+  const outcome = await applyOrHold(actor, project, change, { ...opts, hold: undefined });
+  if (outcome.status === 'held') throw new Error('A config change without a hold rule was held');
+  return outcome;
+}
+
+/** {@link applyConfigChange} with a hold rule (P4.4): `held` instead of a save when `opts.hold` says so; no rule, no hold. */
+export function applyOrHoldConfigChange(
+  actor: Actor,
+  project: ConfigStoreProject,
+  change: ConfigChange,
+  opts: ApplyConfigChangeOptions,
+): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
+  return applyOrHold(actor, project, change, opts);
+}
+
+async function applyOrHold(
+  actor: Actor,
+  project: ConfigStoreProject,
+  change: ConfigChange,
+  opts: ApplyConfigChangeOptions,
+): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
   const planned = planChange(change);
   if ('status' in planned) return planned;
   const cv = await servingVolume(project);
@@ -420,18 +494,22 @@ async function checkAt(
   on: VersionView,
   opts: ApplyConfigChangeOptions,
   scan: boolean,
-): Promise<{ denied: ConfigChangeRefused | null; record: CompileRecord }> {
+): Promise<{ denied: ConfigChangeRefused | null; needsPerson: ConfigChangeRefused | null; record: CompileRecord }> {
   const manifestPath = project.manifestPath ?? null;
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
-  const denied =
-    configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
-    (await folderRefusal(planned, on)) ??
+  // Check 1, with its folder check.
+  const pathRefusal = configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ?? (await folderRefusal(planned, on));
+  // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
+  const personRefusal = async () =>
     (await checkChange(actor, project.projectId, before, compiled, planned)) ??
-    (scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null) ??
-    validationRefusal(compiled);
-  return { denied, record: after.record };
+    (opts.check ? await opts.check(before, compiled) : null) ??
+    (scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null);
+  if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal()) ?? validationRefusal(compiled), needsPerson: null, record: after.record };
+  // Held (P4.4): checks 1 and 6 refuse, as a person cannot fix them by merging.
+  const needsPerson = pathRefusal ? null : await personRefusal();
+  return { denied: pathRefusal ?? validationRefusal(compiled), needsPerson, record: after.record };
 }
 
 /** 400 `config_path_not_found` naming each removed path `base` does not hold, or null. */
@@ -458,7 +536,8 @@ async function applyToGit(
   const base = await gitVersionView(git, change.base);
   if (!base) return refused(400, 'config_base_unknown', `The config has no version "${change.base}".`, { base: change.base });
   const atBase = await statesAt(base, changedPaths(planned));
-  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, opts, true)).denied;
+  // A git-served workspace holds nothing (P4.4): every check refuses as before.
+  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, { ...opts, hold: undefined }, true)).denied;
   if (denied) return denied;
   return configWriterFor(git).applyChange({
     files: planned.files.map(({ path, content }) => ({ path, content })),
@@ -558,7 +637,7 @@ async function applyToVolume(
   change: ConfigChange,
   planned: PlannedChange,
   opts: ApplyConfigChangeOptions,
-): Promise<ConfigChangeOutcome> {
+): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
   const manifestPath = project.manifestPath ?? null;
   const bounds: ReadBounds = { maxListPages: CONFIG_LIST_MAX_PAGES, ...(opts.signal ? { signal: opts.signal } : {}) };
   const base = await volumeVersionView(cv, change.base, bounds);
@@ -581,10 +660,20 @@ async function applyToVolume(
       if (tooLarge) return tooLarge;
       throw err;
     }
-    const { denied, record } = checked;
+    const { denied, needsPerson, record } = checked;
     if (denied) return denied;
-    // A request that answered already (its deadline) saves nothing.
+    // A request that answered already (its deadline) saves nothing, and holds nothing.
     opts.signal?.throwIfAborted();
+    // A change that equals its base holds nothing: it answers as the save of it would (P4.4). `always` holds on the
+    // first attempt only, so `on` is the base here. A file never read (over the size bound) is never the same.
+    if (opts.hold === 'always' && !opts.joinsHeld && !needsPerson && unchanged(planned, atBase)) {
+      return { status: 'applied', version: await configVersionAt(cv, on.id), noop: true };
+    }
+    // A retry's head can refuse what the base passed: the change is held then too, never saved past a check (P4.4).
+    if (opts.hold === 'always' || needsPerson) {
+      const files = planned.files.map((f) => ({ path: f.path, bytes: f.bytes, mode: modes.get(f.path) ?? null }));
+      return { status: 'held', needs_person: needsPerson, base: change.base, author, files, removes: planned.removes };
+    }
     const result = await saveConfigVersionBytes(cv, {
       files: planned.files.map((f) => {
         const mode = modes.get(f.path);
@@ -635,6 +724,28 @@ async function applyToVolume(
 }
 
 const changedPaths = (planned: PlannedChange) => [...planned.files.map((f) => f.path), ...planned.removes];
+
+/** The change removes nothing and writes each file with the bytes it holds at the base (its mode is the base's: `modeToSend`). */
+const unchanged = (planned: PlannedChange, atBase: Map<string, FileState | null>) =>
+  planned.removes.length === 0 && planned.files.every((f) => atBase.get(f.path)?.[1] === f.sha);
+
+/**
+ * The paths of `paths` whose file differs between volume versions `from` and
+ * `to` (bytes, mode, or presence; a file over `CONFIG_FILE_MAX_BYTES`, which
+ * is never read, counts as moved): the rule a retry after `head_moved` applies
+ * to a change's own paths. Per version one stat per path and the reads
+ * {@link statesAt} bounds. A held change's merge asks it for paths written on
+ * different bases (P4.4, `projects/held-changes.ts`).
+ */
+export async function volumePathsMoved(cv: ConfigVolume, from: string, to: string, paths: string[]): Promise<string[]> {
+  if (from === to || paths.length === 0) return [];
+  const bounds: ReadBounds = { maxListPages: CONFIG_LIST_MAX_PAGES };
+  const [before, after] = await Promise.all([
+    volumeVersionView(cv, from, bounds).then((view) => statesAt(view, paths)),
+    volumeVersionView(cv, to, bounds).then((view) => statesAt(view, paths)),
+  ]);
+  return paths.filter((path) => !sameState(before.get(path) ?? null, after.get(path) ?? null));
+}
 
 /**
  * The first `max` files of `guard`, other than the change's `own`, that

@@ -4,6 +4,7 @@ import { OAuth2ClientCredentialsSchema, UpdateConnectionCredentialInputSchema } 
 import type { Context } from 'hono';
 import { INVALID_SOURCE_ADDRESS_CODE, isAllowedSourceValidationError } from '../../shared/source-address-guard';
 import { auth, errors, json, lenientBody } from '../../openapi';
+import { HELD_CHANGE_RESPONSE } from '../../projects/surface';
 import { UnsafeEgressError } from '../../shared/ssrf-guard';
 import type { ConnectorAuthDiscovery } from '../auth-discovery';
 import { discoverProtectedResourceOAuth2, mcpSignInCheck } from '../oauth2-resource-discovery';
@@ -255,6 +256,7 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       },
       responses: {
         200: json(CrudOkSchema, 'Created/updated'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
@@ -330,6 +332,7 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       request: { params: ProjectSlugParam },
       responses: {
         200: json(OkSchema, 'Deleted'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
@@ -496,6 +499,7 @@ export function registerConnectorAdminRoutes(app: OpenAPIHono, deps: ConnectorRo
       },
       responses: {
         200: json(CrudOkSchema, 'Binding updated, with the MCP re-sync it ran'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),

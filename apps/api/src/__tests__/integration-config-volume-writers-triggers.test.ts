@@ -17,12 +17,17 @@
  *   sent again;
  * - who may write: the route's `project.trigger.*` checks (403); a
  *   delivery-safe PATCH (`{ enabled: false }`) changes only `enabled`, so an
- *   agent that holds only `project.trigger.update` disables a
- *   `change_request.merged` trigger (200), and a disable of a hand-written
- *   prompt that looks like a secret saves (200); a prompt PATCH still asks
- *   the source's actions (403); an agent session's save is authored by the
- *   agent, labeled with its name; on the volume a prompt that looks like a
- *   secret answers 422 `config_secret_detected` (git saves it);
+ *   agent that holds only `project.trigger.update` (and may automerge)
+ *   disables a `change_request.merged` trigger (200), and a disable of a
+ *   hand-written prompt that looks like a secret saves (200); a prompt PATCH
+ *   still asks the source's actions at the route (a person: 403; an agent
+ *   session: held for a person, 202, P4.4); an agent session's
+ *   save is authored by the agent, labeled with its name; on the volume a
+ *   prompt that looks like a secret answers 422 `config_secret_detected` (git
+ *   saves it). An agent session saves on a served workspace only when it may
+ *   automerge (P4.4): the flag `change_request_automerge` on and
+ *   `project.config.automerge` held; else its change waits for a person
+ *   (202, `integration-config-held-changes.test.ts`);
  * - a create whose save outcome is not known plans once and runs no runtime
  *   write (no runtime row, space, session access or follow);
  * - a served workspace resolves no git credential: the writers, the `default`
@@ -42,7 +47,7 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { and, eq, sql } = await import('drizzle-orm');
-const { accountMembers, configVersionPaths, projects, projectTriggerExecutions, projectTriggerRuntime, projectTriggerSessionAccessGrants, triggerWatchers } = await import('@kortix/db');
+const { accountMembers, changeRequests, configVersionPaths, projects, projectTriggerExecutions, projectTriggerRuntime, projectTriggerSessionAccessGrants, triggerWatchers } = await import('@kortix/db');
 const { parse: parseYaml } = await import('yaml');
 const { db } = await import('../shared/db');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
@@ -311,7 +316,8 @@ describe('conflicts and unknown outcomes', () => {
 });
 
 /** A new member of `w`'s account with the Manager's actions on `w`'s project except `without`, and its bearer. */
-async function memberWithout(w: Workspace, without: string): Promise<string> {
+async function memberWithout(w: Workspace, without: string | string[]): Promise<string> {
+  const drop = typeof without === 'string' ? [without] : without;
   const userId = crypto.randomUUID();
   await db.execute(sql`
     insert into auth.users (id, email, instance_id, aud, role)
@@ -325,7 +331,8 @@ async function memberWithout(w: Workspace, without: string): Promise<string> {
     insert into kortix.role_permissions (role_id, action)
     select ${roleId}::uuid, rp.action from kortix.role_permissions rp
       join kortix.roles r on r.role_id = rp.role_id
-     where r.account_id is null and r.key = 'manager' and rp.action <> ${without}`);
+     where r.account_id is null and r.key = 'manager'
+       and rp.action not in (select jsonb_array_elements_text(${JSON.stringify(drop)}::jsonb))`);
   await db.execute(sql`
     insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
     values (${w.accountId}, 'user', ${userId}, ${roleId}, 'project', ${w.projectId})`);
@@ -379,6 +386,11 @@ describe('who may write, flag on', () => {
     return { sessionId: writers.sessionId, writer: as(w, token.secretKey) };
   }
 
+  /** Turn `change_request_automerge` on for `w`: an agent session saves on a served workspace only when it may automerge (P4.4). */
+  async function agentsMayAutomerge(w: Workspace) {
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+  }
+
   /** A disable by `writer` on `w`: 200, one version, and the entry `slug` differs from before only in `enabled: false`. */
   async function disablesInPlace(w: Workspace, writer: Workspace, slug: string) {
     const before = entryAtHead(w, slug);
@@ -392,30 +404,46 @@ describe('who may write, flag on', () => {
     expect(entryAtHead(w, slug)).toEqual({ ...before, enabled: false });
   }
 
-  test('an API-rendered change_request trigger, disabled by an agent session that holds project.trigger.update only: 200, one version, only enabled changed', async () => {
+  test('an API-rendered change_request trigger, disabled by an agent session that holds project.trigger.update and may automerge: 200, one version, only enabled changed', async () => {
     const w = await workspace('on');
     const made = await call(w, 'POST', triggers(w), { name: 'side-merged', type: 'change_request', prompt_template: 'synthetic merged' });
     if (made.status !== 201) throw new Error(`create: ${made.status} ${JSON.stringify(made.body)}`);
-    const { writer } = await agentSession(w, ['project.trigger.update']);
+    await agentsMayAutomerge(w);
+    // No project.gitops.read: the disable asks no source action.
+    const { writer } = await agentSession(w, ['project.trigger.update', 'project.config.automerge']);
     await disablesInPlace(w, writer, 'side-merged');
   });
 
-  test('a hand-written log trigger on change_request.merged, disabled by an agent session that holds project.trigger.update only: 200, one version, only enabled changed', async () => {
+  test('a hand-written log trigger on change_request.merged, disabled by an agent session that holds project.trigger.update and may automerge: 200, one version, only enabled changed', async () => {
     // A delivery-safe PATCH changes only its own keys: the volume sees no source change and asks no source action.
     const MERGED = `${MANIFEST}  - slug: side-merged\n    type: log\n    events: [change_request.merged]\n    prompt: synthetic\n`;
     const w = await workspace('on', { volume: { 'kortix.yaml': MERGED } });
-    const { writer } = await agentSession(w, ['project.trigger.update']);
+    await agentsMayAutomerge(w);
+    const { writer } = await agentSession(w, ['project.trigger.update', 'project.config.automerge']);
     await disablesInPlace(w, writer, 'side-merged');
   });
 
-  test('a PATCH of the prompt of a change_request.merged trigger by that agent session: 403 project.gitops.read, nothing saved', async () => {
+  test('a PATCH of the prompt of a change_request.merged trigger: by that agent session, held for a person (202, the reason names workspace.gitops.read), nothing saved; by a person without project.gitops.read, 403 at the route', async () => {
     const MERGED = `${MANIFEST}  - slug: side-merged\n    type: log\n    events: [change_request.merged]\n    prompt: synthetic\n`;
     const w = await workspace('on', { volume: { 'kortix.yaml': MERGED } });
     const { writer } = await agentSession(w, ['project.trigger.update']);
     const base = headOf(w);
     const mark = fake.writes.length;
     const r = await call(writer, 'PATCH', triggers(w, '/side-merged'), { prompt_template: 'synthetic changed' });
-    expect(r).toMatchObject({ status: 403, body: { error: true, action: 'project.gitops.read' } });
+    expect(r).toMatchObject({ status: 202, body: { held: true } });
+    expect(r.body.error).toBeUndefined();
+    expect(headOf(w)).toBe(base);
+    expect(commitsSince(mark)).toEqual([]);
+    const held = await db.select().from(changeRequests).where(eq(changeRequests.projectId, w.projectId));
+    expect(held.map((cr) => cr.crId)).toEqual([(r.body.change_request as { cr_id: string }).cr_id]);
+    expect((held[0]!.metadata as { held_change: { detail: string | null } }).held_change.detail).toMatch(/workspace\.gitops\.read/);
+
+    // A person keeps the 403. A split-pending account has no sole workspace, so the member holds only its role here:
+    // the Manager's actions without project.gitops.read and the actions that include it.
+    await db.update(projects).set({ splitPending: true }).where(eq(projects.projectId, w.projectId));
+    const person = as(w, await memberWithout(w, ['project.gitops.read', 'project.gitops.push', 'project.gitops.merge', 'project.review.submit', 'project.review.act']));
+    const refused = await call(person, 'PATCH', triggers(w, '/side-merged'), { prompt_template: 'synthetic changed' });
+    expect(refused).toMatchObject({ status: 403, body: { error: true, action: 'project.gitops.read' } });
     expect(headOf(w)).toBe(base);
     expect(commitsSince(mark)).toEqual([]);
   });
@@ -430,9 +458,10 @@ describe('who may write, flag on', () => {
     expect(yamlAtHead(w)).toContain(`prompt: "synthetic ${token}"`);
   });
 
-  test('an agent session token: the version records the author kind agent and the session id', async () => {
+  test('an agent session token that may automerge: the version records the author kind agent and the session id', async () => {
     const w = await workspace('on');
-    const { sessionId, writer } = await agentSession(w, ['project.trigger.update']);
+    await agentsMayAutomerge(w);
+    const { sessionId, writer } = await agentSession(w, ['project.trigger.update', 'project.config.automerge']);
     const r = await call(writer, 'PATCH', triggers(w, '/side-cron'), { enabled: false });
     if (r.status !== 200) throw new Error(`agent session: ${r.status} ${JSON.stringify(r.body)}`);
     expect(await authorOf(w, headOf(w))).toMatchObject({ kind: 'agent', id: sessionId, label: 'worker', message: 'chore: update trigger side-cron' });

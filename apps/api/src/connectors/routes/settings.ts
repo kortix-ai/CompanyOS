@@ -3,6 +3,7 @@ import { type OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { policySetNameError } from '@kortix/manifest-schema';
 import { auth, errors, json } from '../../openapi';
+import { HELD_CHANGE_RESPONSE } from '../../projects/surface';
 import { areValidConditions, isValidMatcher } from '@kortix/manifest-schema';
 import { normalizeConditions } from '../policy';
 import type { ConnectorRouterDeps, ProjectPolicyView } from '../router';
@@ -61,6 +62,7 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
       responses: {
         200: json(CrudOkSchema, 'Mode updated'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
@@ -149,6 +151,7 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
       responses: {
         200: json(CrudOkSchema, 'Sensitive flag updated'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
@@ -188,6 +191,7 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
       responses: {
         200: json(CrudOkSchema, 'Renamed'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
@@ -283,6 +287,7 @@ export function registerConnectorSettingsRoutes(app: OpenAPIHono, deps: Connecto
       },
       responses: {
         200: json(CrudOkSchema, 'Policies updated'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
@@ -427,6 +432,7 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
       },
       responses: {
         200: json(OpaqueSchema, 'Policy set saved'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
@@ -493,6 +499,7 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
       },
       responses: {
         200: json(OpaqueSchema, 'Policy set renamed'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
@@ -525,6 +532,7 @@ function registerConnectorPolicySetRoutes(app: OpenAPIHono, deps: ConnectorRoute
       request: { params: ProjectSlugPolicySetParam },
       responses: {
         200: json(OpaqueSchema, 'Policy set deleted'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),
@@ -580,6 +588,7 @@ export function registerProjectPolicyRoutes(app: OpenAPIHono, deps: ConnectorRou
       },
       responses: {
         200: json(CrudOkSchema, 'Policies replaced'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 501, 502, 503),
       },
     }),

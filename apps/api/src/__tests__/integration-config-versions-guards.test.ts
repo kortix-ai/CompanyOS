@@ -6,10 +6,11 @@
  * `integration-config-versions-http.test.ts`.
  *
  * - IAM: a member without `project.file.read` reads and writes nothing; a
- *   member without `project.gitops.push` saves nothing; an agent whose grant
- *   names `project.config.automerge` under a bound role that lacks it gets
- *   409 `config_change_needs_review`; an agent without `project.gitops.read`
- *   gets 403 `session_repository_access_denied`.
+ *   member without `project.gitops.push` saves nothing; the change of an
+ *   agent whose grant names `project.config.automerge` under a bound role
+ *   that lacks it is held for a person (202, Config Volume Plan P4.4); an
+ *   agent without `project.gitops.read` gets 403
+ *   `session_repository_access_denied`.
  * - The repository gate of an agent session stored without repository access
  *   reads the head config again: a grant that now allows it lets the session
  *   read. When the head has no stored compile, the gate's compile lists each
@@ -56,12 +57,17 @@ describe('IAM', () => {
     expect(w.head()).toBe(V3);
   });
 
-  test('an agent whose grant names project.config.automerge under a bound role that lacks it: 409 config_change_needs_review; the same grant with the default ceiling: applied', async () => {
+  test('an agent whose grant names project.config.automerge under a bound role that lacks it: 202 held for a person, nothing saved; the same grant with the default ceiling: applied', async () => {
     const w = await workspace({ automerge: true });
     const change = { files: [{ path: 'docs/guide.md', content: 'Edited by an agent.\n' }], removes: [], base: V3, message: 'agent edit' };
     const bound = await w.call('BOUND', 'POST', '/config/changes', change);
-    expect(bound.status).toBe(409);
-    expect(bound.body).toMatchObject({ status: 'refused', code: 'config_change_needs_review' });
+    expect(bound.status).toBe(202);
+    expect(bound.body).toEqual({
+      status: 'held',
+      held: true,
+      change_request: { cr_id: expect.any(String), number: expect.any(Number), url: expect.stringContaining(`/workspaces/${w.projectId}/review?id=cr%3A`) },
+      message: expect.stringContaining(`change request #${bound.body.change_request.number}`),
+    });
     expect(w.head()).toBe(V3);
     const free = await w.call('FREE', 'POST', '/config/changes', change);
     expect(free.status).toBe(200);

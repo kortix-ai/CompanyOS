@@ -3,6 +3,7 @@ import { WORKSPACE_ACCOUNT_FAMILIES } from '@kortix/shared/workspace-routes';
 
 import type { Auth } from './auth.ts';
 import { secureRemoteBase } from './config.ts';
+import { throwIfHeld } from '../held-change.ts';
 import { withKortixScope } from './sdk.ts';
 import { rememberTokenIdentity, type AccountsMeBody } from './token-identity.ts';
 
@@ -135,6 +136,13 @@ const CLI_DELETE_TIMEOUT_MS = (() => {
 function unwrap<T>(res: { data?: T; error?: unknown; success: boolean }): T {
   if (res.success) return res.data as T;
   throw cliError(res.error);
+}
+
+/** {@link unwrap} for a write: a held config change (`held-change.ts`) throws `HeldChangeError`. */
+function unwrapWrite<T>(res: { data?: T; error?: unknown; success: boolean }): T {
+  const data = unwrap(res);
+  throwIfHeld(data);
+  return data;
 }
 
 function cliError(err: unknown): ApiError {
@@ -270,17 +278,18 @@ async function requestOnce<T>(
           captureIdentity(endpoint, opts.auth.token, data);
           return data;
         }
+        // A write the API held for a person (202 `held: true`) saved nothing: it throws, so no command prints success.
         case 'POST':
-          return unwrap<T>(await backendApi.post<T>(endpoint, body, options));
+          return unwrapWrite<T>(await backendApi.post<T>(endpoint, body, options));
         case 'PUT':
-          return unwrap<T>(await backendApi.put<T>(endpoint, body, options));
+          return unwrapWrite<T>(await backendApi.put<T>(endpoint, body, options));
         case 'PATCH':
-          return unwrap<T>(await backendApi.patch<T>(endpoint, body, options));
+          return unwrapWrite<T>(await backendApi.patch<T>(endpoint, body, options));
         case 'DELETE':
           // Bounded per-attempt deadline (not the 600s ceiling) so a stalled
           // delete aborts inside the caller's contract window and the SDK replays
           // it. See CLI_DELETE_TIMEOUT_MS.
-          return unwrap<T>(
+          return unwrapWrite<T>(
             await backendApi.delete<T>(endpoint, {
               ...options,
               timeout: CLI_DELETE_TIMEOUT_MS,

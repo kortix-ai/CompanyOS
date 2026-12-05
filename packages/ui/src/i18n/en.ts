@@ -929,6 +929,10 @@ const catalog = {
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "A Bot page under Home in the sidebar rail. Each person chats with a bot in private. The bot works in the background, asks when it needs you and brings back the result."
+        },
+        "library": {
+          "name": "Library",
+          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
         }
       },
       "channelsSwitch": {

@@ -861,6 +861,23 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'naming the flag while it is off, so no card is read (connectors/kortix-agent/server.ts); stored cards stay ' +
       'encrypted and come back when it is on. BOX: kortixd withholds the kortix-payments skill.',
   },
+  {
+    key: 'library',
+    name: 'Library',
+    description: 'One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress.',
+    stability: 'experimental',
+    // Work in progress (2026-12-05): Apps and artifacts merged into one Library at /apps
+    // (#13600). Off, the web app keeps Apps and Artifacts as two pages until the merged
+    // view and its new artifact kinds (slides, sheets) are ready.
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: on, the web sidebar shows one Library row and /apps lists Apps and artifacts together, by kind and in folders; ' +
+      '/artifacts redirects there. Off, the sidebar shows an Apps row and an Artifacts row, /apps lists Apps only and /artifacts ' +
+      'lists artifacts with their folders. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(

@@ -1429,6 +1429,10 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "Страница Ботови испод Почетне на бочној траци. Свака особа приватно ћаска са ботом. Бот ради у позадини, пита када вам треба и доноси резултат."
+        },
+        "library": {
+          "name": "Library",
+          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
         }
       },
       "channelsSwitch": {
@@ -28582,6 +28586,7 @@
   "appCreate": {
     "title": "Napravi aplikaciju",
     "description": "Opiši je, a agent je pravi i postavlja među tvoje aplikacije. Može da napravi i prezentacije, tabele i dokumente.",
+    "descriptionAppsOnly": "Opiši je, a agent je pravi i postavlja među tvoje aplikacije.",
     "placeholder": "Stranica na kojoj se tim prijavljuje svakog jutra",
     "templatesHeading": "Počni od šablona",
     "kindsLabel": "Vrste šablona",

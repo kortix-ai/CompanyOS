@@ -7,7 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createLocalGitUpstream } from '../../__tests__/helpers/local-git-upstream';
 import { refDeltaBases } from './pack-ref-deltas';
-import { pushedManifestRefusal, pushedManifestSyntaxError } from './push-manifest-check';
+import { pushedChangedPathsByRef, pushedManifestRefusal, pushedManifestSyntaxError } from './push-manifest-check';
 
 const GOOD = 'default_agent: kortix\nagents:\n  kortix:\n    prompt: You do the work.\napps:\n  site:\n    always_on: true\n';
 const BIG = Array.from({ length: 2000 }, (_, i) => `line ${i}`).join('\n');
@@ -39,6 +39,13 @@ function commit(files: Record<string, string>) {
   });
   git('reset', '-q', '--hard', oldSha);
   return { update: { oldSha, newSha }, pack: new Uint8Array(pack), oldSha };
+}
+
+/** `pack` held as chunks of `size` bytes, the way the push gate holds a pack: never joined into one buffer. */
+function chunks(pack: Uint8Array, size: number) {
+  const out: Uint8Array[] = [];
+  for (let at = 0; at < pack.length; at += size) out.push(pack.subarray(at, at + size));
+  return { chunks: out, length: pack.length };
 }
 
 /** Add `path`, a file main does not hold, on top of the upstream's main and return the push it makes. */
@@ -104,5 +111,31 @@ describe('pushedManifestSyntaxError', () => {
   test('a pack the check cannot read passes: the gate never blocks on its own failure', async () => {
     const { update } = commit({ 'kortix.yaml': 'a: 1\na: 2\n' });
     expect(await pushedManifestSyntaxError(project, update, new TextEncoder().encode('PACKgarbage'))).toBeNull();
+  });
+});
+
+describe('a pack held as chunks (the push gate never joins one)', () => {
+  test('refDeltaBases names the old file version over 7-byte chunks', () => {
+    const { pack, oldSha } = commit({ 'big.txt': `${BIG}\nline 2002` });
+    expect(refDeltaBases(chunks(pack, 7))).toContain(git('rev-parse', `${oldSha}:big.txt`));
+  });
+
+  test('pushedManifestSyntaxError indexes the chunks with git index-pack: the duplicate key is the error', async () => {
+    const { update, pack } = commit({
+      'kortix.yaml': `${GOOD}  site:\n    always_on: false\n`,
+      'big.txt': `${BIG}\nline 2003`,
+    });
+    expect(await pushedManifestSyntaxError(project, update, chunks(pack, 13))).toEqual({
+      path: 'kortix.yaml',
+      message: 'Map keys must be unique at line 8, column 3',
+      line: 8,
+      column: 3,
+    });
+  });
+
+  test('pushedChangedPathsByRef lists the paths of the default branch from the chunks', async () => {
+    const { update, pack } = commit({ 'kortix.yaml': `${GOOD}  docs:\n    always_on: false\n`, 'big.txt': `${BIG}\nline 2004` });
+    const byRef = await pushedChangedPathsByRef(project, [{ ref: 'refs/heads/main', ...update }], chunks(pack, 64));
+    expect(byRef).toEqual(new Map([['refs/heads/main', ['big.txt', 'kortix.yaml']]]));
   });
 });

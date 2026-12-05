@@ -14,6 +14,9 @@
  *   `project.trigger.update`;
  * - a `prompt_file` outside `agents/`: `project.file.write`;
  * - the account rename: `project.settings.write`;
+ * - a root file named as a config folder, saved through the file editor:
+ *   that folder's right (`agents`: `project.agent.write`, `skills`:
+ *   `project.skill.write`), not `project.file.write` alone;
  * - a skill folder over 500 paths: 400 `config_change_too_large`.
  *
  * Also: a governed session writes the default branch through the file
@@ -83,10 +86,10 @@ const blobSha = (content: string) => {
 
 /**
  * A new member of `w`'s account and its bearer. `project`: the Manager's
- * actions on `w`'s project without `without`. `account`: only `actions`, at
- * account scope.
+ * actions on `w`'s project without `without` (one action or several).
+ * `account`: only `actions`, at account scope.
  */
-async function member(w: Workspace, role: { project: { without: string } } | { account: string[] }): Promise<string> {
+async function member(w: Workspace, role: { project: { without: string | string[] } } | { account: string[] }): Promise<string> {
   const userId = crypto.randomUUID();
   await db.execute(sql`
     insert into auth.users (id, email, instance_id, aud, role)
@@ -98,11 +101,12 @@ async function member(w: Workspace, role: { project: { without: string } } | { a
     insert into kortix.roles (role_id, account_id, key, name, scope_type, is_system)
     values (${roleId}, ${w.accountId}, ${`cvwr-${roleId.slice(0, 8)}`}, 'Synthetic role', ${scope}, false)`);
   if ('project' in role) {
+    const without = [role.project.without].flat();
     await db.execute(sql`
       insert into kortix.role_permissions (role_id, action)
       select ${roleId}::uuid, rp.action from kortix.role_permissions rp
         join kortix.roles r on r.role_id = rp.role_id
-       where r.account_id is null and r.key = 'manager' and rp.action <> ${role.project.without}`);
+       where r.account_id is null and r.key = 'manager' and rp.action not in (${sql.join(without.map((action) => sql`${action}`), sql`, `)})`);
     await db.execute(sql`
       insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
       values (${w.accountId}, 'user', ${userId}, ${roleId}, 'project', ${w.projectId})`);
@@ -162,6 +166,24 @@ describe('who may write, flag on: the volume runs its section checks', () => {
     const r = await call(renamer, 'PATCH', `/v1/accounts/${w.accountId}`, { name: 'Synthetic Renamed' });
     expect(r).toMatchObject(denied('project.settings.write'));
     expect(headOf(w)).toBe(base);
+  });
+
+  test('the file editor saves a root file named as a config folder with that folder\'s right: `agents` 403 project.agent.write, `skills` 403 project.skill.write for a member with project.file.write only, nothing saved; the owner saves both', async () => {
+    const AGENTS = 'A root file named agents.\n';
+    const SKILLS = 'A root file named skills.\n';
+    const w = await workspace('on', { volume: { agents: AGENTS, skills: SKILLS } });
+    const writer = as(w, await member(w, { project: { without: ['project.agent.write', 'project.skill.write'] } }));
+    const save = (who: Workspace, path: string, was: string) =>
+      call(who, 'PUT', `/v1/projects/${w.projectId}/files/content`, { path, ref: 'main', content: `${was}Edited.\n`, expected_revision: blobSha(was) });
+    const base = headOf(w);
+    expect(await save(writer, 'agents', AGENTS)).toMatchObject(denied('project.agent.write'));
+    expect(await save(writer, 'skills', SKILLS)).toMatchObject(denied('project.skill.write'));
+    expect(headOf(w)).toBe(base);
+    expect(fileAtHead(w, 'agents')).toBe(AGENTS);
+    expect(fileAtHead(w, 'skills')).toBe(SKILLS);
+    expect(await save(w, 'agents', AGENTS)).toMatchObject({ status: 200 });
+    expect(await save(w, 'skills', SKILLS)).toMatchObject({ status: 200 });
+    expect(fileAtHead(w, 'agents')).toBe(`${AGENTS}Edited.\n`);
   });
 
   test('a skill folder over 500 paths: removal answers 400 config_change_too_large, nothing saved', async () => {

@@ -1426,6 +1426,10 @@
           "name": "Conector Browser",
           "description": "O conector Browser: cada conta é um perfil de navegador na nuvem que continua conectado a um site. Você entra uma vez por uma visualização ao vivo; os agentes usam o site como essa conta e nunca veem a senha. Em desenvolvimento."
         },
+        "session_browser": {
+          "name": "Navegador na nuvem para sessões",
+          "description": "Os agentes navegam num navegador na nuvem em vez do navegador do computador. Você acompanha ao vivo no painel “Navegador na nuvem” da sessão e assume o controle quando uma página precisa de você. O tráfego sai por uma rede residencial no país do espaço de trabalho. Em desenvolvimento."
+        },
         "phone_channel": {
           "name": "Canal telefônico",
           "description": "Os agentes recebem números de telefone na Telnyx: enviam SMS, fazem ligações e falam ao vivo, e as pessoas os contatam por SMS ou ligação. Em desenvolvimento."
@@ -21791,7 +21795,8 @@
       "triggerOnCall": "Ao ser chamado",
       "triggerDueNow": "Pendente agora",
       "textdc20b3d5d2cd": "Biblioteca",
-      "text2b938243440a": "Espaço de trabalho · DPA"
+      "text2b938243440a": "Espaço de trabalho · DPA",
+      "connectorEventsTab": "Eventos"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -23120,6 +23125,7 @@
     "browserAccountsCancel": "Cancelar",
     "browserAccountsOpening": "Abrindo o navegador…",
     "browserAccountsStarting": "Iniciando o navegador. Uma inicialização a frio pode levar um minuto.",
+    "browserAccountsPreparingRegion": "Preparando o navegador na sua região. Na primeira vez pode levar um minuto.",
     "browserAccountsContinue": "Continuar",
     "browserAccountsFrameTitle": "Navegador para {site}",
     "browserAccountsDisconnected": "A janela perdeu a conexão. Feche e abra de novo.",
@@ -27225,6 +27231,32 @@
     "returnControl": "Devolver o controle",
     "escape": "Esc"
   },
+  "sessionCloudBrowser": {
+    "title": "Navegador na nuvem",
+    "account": "Conta: {name}",
+    "residential": "Residencial, {country}",
+    "customProxy": "Proxy próprio",
+    "userControl": "Você está no controle",
+    "heldElsewhere": "Outra pessoa está no controle",
+    "agentControl": "O Kortix está no controle",
+    "returnControl": "Devolver o controle",
+    "takeOver": "Assumir o controle",
+    "openTab": "Abrir em nova aba",
+    "none": "Ainda não há navegador na nuvem.",
+    "noneHint": "Ele inicia quando o agente abre uma página.",
+    "starting": "Iniciando o navegador na nuvem…",
+    "startingHint": "Uma inicialização a frio pode levar até um minuto.",
+    "stopped": "O navegador na nuvem parou.",
+    "stoppedHint": "Ficou ocioso ou foi fechado. Ele inicia de novo quando o agente abre uma página."
+  },
+  "browserDefaults": {
+    "title": "Navegador na nuvem",
+    "description": "Como é o navegador na nuvem de cada sessão: rede, tela, impressão digital e tempos limite. Uma sessão que usa uma conta de navegador usa as configurações dessa conta. As alterações valem para navegadores iniciados depois de salvar.",
+    "headlessHint": "Uma sessão que ninguém acompanha (um gatilho, um agendamento, um canal) sempre roda sem interface. Mesmo tamanho e preço.",
+    "save": "Salvar",
+    "saving": "Salvando…",
+    "saved": "Padrões do navegador na nuvem salvos"
+  },
   "voiceCall": {
     "title": "Chamada de voz",
     "call": "Ligar",
@@ -27802,7 +27834,10 @@
       "title": "Configurações do espaço de trabalho",
       "groups": {
         "workspace": "Espaço de trabalho",
-        "library": "Biblioteca",
+        "agents": "Agentes",
+        "automation": "Automação",
+        "data": "Dados e acesso",
+        "infrastructure": "Infraestrutura",
         "evals": "Avaliações",
         "people": "Pessoas",
         "billing": "Cobrança",
@@ -28876,7 +28911,11 @@
     "startedByEvent": "Iniciada por um evento",
     "pageTitle": "Eventos",
     "pageDescription": "O que aconteceu neste espaço de trabalho e o que reagiu a isso.",
-    "setUpTrigger": "Configurar um trigger"
+    "setUpTrigger": "Configurar um trigger",
+    "titleScheduleFired": "Agendamento disparado",
+    "titleWebhookReceived": "Webhook recebido",
+    "titleFiredManually": "Gatilho executado manualmente",
+    "trigger": "Gatilho"
   },
   "botPage": {
     "title": "Bots",
@@ -29286,5 +29325,12 @@
     "connectRowTitle": "Conectar um repositório existente",
     "connectRowDescription": "Aponte este workspace para um repositório do GitHub que você já tem. Ele precisa de um arquivo de manifesto na raiz.",
     "connectAction": "Conectar"
+  },
+  "connectorEvents": {
+    "intro": "Os eventos que este conector emite. Um trigger pode executar um agente ou um app em qualquer um deles.",
+    "createTrigger": "Criar trigger",
+    "createTriggerFor": "Criar um trigger para {event}",
+    "appConnector": "Conector de app",
+    "appConnectorWith": "Conector de app · {app}"
   }
 }

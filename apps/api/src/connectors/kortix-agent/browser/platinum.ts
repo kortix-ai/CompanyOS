@@ -22,6 +22,8 @@ export class BrowserPlatformError extends Error {
     message: string,
     readonly status: number,
     readonly code: string | null = null,
+    /** `state` and the retry hint (`Retry-After`, `retry_after_s`) when the answer carried them. */
+    readonly details: { state?: string; retryAfterS?: number } = {},
   ) {
     super(message);
     this.name = 'BrowserPlatformError';
@@ -43,6 +45,23 @@ export interface PlatinumBrowser {
   cdp_url?: string;
   cdp_url_expires_at?: string;
   usage?: BrowserUsage | null;
+  headful?: boolean;
+  /** `{type: 'managed', country}` or a custom proxy's public part; null without one. */
+  proxy?: Record<string, unknown> | null;
+  metadata?: Record<string, string>;
+  /** The active handoff, or the last one to end (GET only). */
+  handoff?: Handoff | null;
+}
+
+/** A Platinum handoff: a person holds the browser while the agent's input waits (browsers-manage.md "Hand off to a person"). */
+export interface Handoff {
+  id: string;
+  status: 'active' | 'done' | 'failed' | 'timeout';
+  block: 'input' | 'all';
+  instructions: string | null;
+  started_at: string;
+  expires_at: string;
+  ended_at: string | null;
 }
 
 export interface LiveLink {
@@ -57,7 +76,8 @@ export interface SavedProfile {
 }
 
 export interface CreateBrowserInput {
-  profileId: string;
+  /** The saved profile to start from. Null: a fresh browser (a session's own browser, ./session.ts). */
+  profileId: string | null;
   /** The account's settings as create fields (./settings.ts browserCreateFields): proxy, fingerprint, display, region, idle timeout. */
   fields: Record<string, unknown>;
   maxDurationMinutes: number;
@@ -66,6 +86,33 @@ export interface CreateBrowserInput {
   idempotencyKey: string;
   /** How long this call waits. A cold start can take a minute; the create goes on in Platinum. */
   waitMs: number;
+  /**
+   * How long this call keeps asking while Platinum copies the browser template to the region
+   * (its first create there, {@link replicating}). 0: answer at once; the caller asks again later.
+   */
+  replicatingBudgetMs?: number;
+}
+
+/** A create's total wait for a template copy: about a minute, then the caller falls back. */
+export const REPLICATING_BUDGET_MS = 60_000;
+/** One wait between two asks: Platinum's Retry-After, kept to 1..15 s. */
+const REPLICATING_STEP_MAX_MS = 15_000;
+
+let sleepImpl = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Tests skip the waits between asks; never called in production. */
+export function setPlatinumSleepForTests(fn: ((ms: number) => Promise<void>) | null): void {
+  sleepImpl = fn ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+}
+
+/**
+ * Platinum is copying the browser template to the browser's region (the first create there,
+ * `409 template_not_resident` with `state: replicating` and a retry hint). The same create
+ * succeeds once the copy lands; `state: failed` is a real failure.
+ */
+export function replicating(error: unknown): error is BrowserPlatformError {
+  if (!(error instanceof BrowserPlatformError) || error.code !== 'template_not_resident') return false;
+  // POST /v1/browsers passes the sandbox create's 409 on; a Platinum that drops its `state` still says what it does.
+  return error.details.state === 'replicating' || (error.details.state === undefined && /being copied/.test(error.message));
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -80,9 +127,12 @@ export function browsersConfigured(): boolean {
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>;
 let fetchImpl: Fetch = (input, init) => fetch(input, init);
+/** Set while a test replaced the transport: its CDP URLs lead nowhere, so {@link warmCdp} does not dial them. */
+let fakeTransport = false;
 /** Tests replace the transport; never called in production. */
 export function setPlatinumBrowsersFetchForTests(fn: Fetch | null): void {
   fetchImpl = fn ?? ((input, init) => fetch(input, init));
+  fakeTransport = fn !== null;
 }
 
 async function call<T>(
@@ -122,13 +172,14 @@ async function call<T>(
     parsed = null;
   }
   if (!res.ok && !(opts.okStatuses ?? []).includes(res.status)) {
-    const record = (parsed && typeof parsed === 'object' ? parsed : {}) as { error?: unknown; code?: unknown };
+    const record = (parsed && typeof parsed === 'object' ? parsed : {}) as { error?: unknown; code?: unknown; state?: unknown; retry_after_s?: unknown };
     const message = typeof record.error === 'string' ? record.error : `HTTP ${res.status}`;
-    throw new BrowserPlatformError(
-      `Platinum ${method} ${pathLabel(path)}: ${message}`,
-      res.status,
-      typeof record.code === 'string' ? record.code : null,
-    );
+    const header = Number(res.headers.get('retry-after'));
+    const retryAfterS = Number.isFinite(header) && header > 0 ? header : typeof record.retry_after_s === 'number' ? record.retry_after_s : undefined;
+    throw new BrowserPlatformError(`Platinum ${method} ${pathLabel(path)}: ${message}`, res.status, typeof record.code === 'string' ? record.code : null, {
+      ...(typeof record.state === 'string' ? { state: record.state } : {}),
+      ...(retryAfterS !== undefined ? { retryAfterS } : {}),
+    });
   }
   return { status: res.status, body: parsed as T };
 }
@@ -156,25 +207,37 @@ export async function deleteProfile(profileId: string): Promise<void> {
  * lost answer).
  */
 export async function createBrowser(input: CreateBrowserInput): Promise<PlatinumBrowser> {
-  const res = await call<PlatinumBrowser>(
-    'POST',
-    '/v1/browsers',
-    {
-      ...input.fields,
-      profile_id: input.profileId,
-      cdp_access: 'restricted',
-      max_duration_minutes: input.maxDurationMinutes,
-      on_expire: 'delete',
-      metadata: input.metadata,
-    },
-    { timeoutMs: input.waitMs, idempotencyKey: input.idempotencyKey },
-  );
-  return res.body;
+  const body = {
+    ...input.fields,
+    ...(input.profileId ? { profile_id: input.profileId } : {}),
+    cdp_access: 'restricted',
+    max_duration_minutes: input.maxDurationMinutes,
+    on_expire: 'delete',
+    metadata: input.metadata,
+  };
+  const budgetMs = input.replicatingBudgetMs ?? REPLICATING_BUDGET_MS;
+  const started = Date.now();
+  let slept = 0;
+  for (;;) {
+    try {
+      // A refused create leaves no browser behind in Platinum, so the same key creates afresh.
+      return (await call<PlatinumBrowser>('POST', '/v1/browsers', body, { timeoutMs: input.waitMs, idempotencyKey: input.idempotencyKey })).body;
+    } catch (error) {
+      if (!replicating(error)) throw error;
+      const stepMs = Math.min(REPLICATING_STEP_MAX_MS, Math.max(1_000, (error.details.retryAfterS ?? 15) * 1_000));
+      if (Math.max(Date.now() - started, slept) + stepMs > budgetMs) throw error;
+      await sleepImpl(stepMs);
+      slept += stepMs;
+    }
+  }
 }
 
-/** A create that is still starting: Platinum is still on it (`409 in_progress`), or this call stopped waiting. */
+/**
+ * A create that is still starting: Platinum is still on it (`409 in_progress`), this call stopped
+ * waiting, or Platinum is still copying the template to the region ({@link replicating}).
+ */
 export function stillStarting(error: unknown): boolean {
-  return error instanceof BrowserPlatformError && (error.code === 'in_progress' || error.code === 'platinum_timeout');
+  return error instanceof BrowserPlatformError && (error.code === 'in_progress' || error.code === 'platinum_timeout' || replicating(error));
 }
 
 /**
@@ -399,4 +462,113 @@ async function openPageOverCdp(cdpUrl: string, url: string, timeoutMs: number, o
       // already closed
     }
   }
+}
+
+/**
+ * Answer a CDP client the way agent-browser attaches, until one full round
+ * answers within `roundMs` or `budgetMs` runs out: open the socket, list the
+ * targets, attach to the first page and evaluate `1`. agent-browser gives up on
+ * a connect after about 5 s (two sockets, a dozen commands); a browser fresh
+ * from its create can answer slower than that for its first seconds (measured
+ * on Platinum Dev: 1.6–6.5 s for the first upgrade, then about 0.5 s). The
+ * session browser runs this before it hands the CDP URL to agent-browser.
+ * Never throws: false means the browser was still slow when the budget ran out.
+ */
+export async function warmCdp(cdpUrl: string, opts: { budgetMs: number; roundMs?: number } = { budgetMs: 8_000 }): Promise<boolean> {
+  if (fakeTransport) return true;
+  const roundMs = opts.roundMs ?? 2_000;
+  const deadline = Date.now() + opts.budgetMs;
+  while (Date.now() < deadline) {
+    const started = Date.now();
+    const answered = await cdpRound(cdpUrl, Math.min(roundMs * 3, Math.max(250, deadline - Date.now()))).catch(() => false);
+    if (answered && Date.now() - started <= roundMs) return true;
+  }
+  return false;
+}
+
+/** One attach round over a fresh socket; true once it answered. */
+async function cdpRound(cdpUrl: string, timeoutMs: number): Promise<boolean> {
+  const ws = new WebSocket(cdpUrl);
+  let nextId = 1;
+  const pending = new Map<number, (value: Record<string, unknown> | null) => void>();
+  const send = (method: string, params: Record<string, unknown> = {}, sessionId?: string) =>
+    new Promise<Record<string, unknown> | null>((resolve) => {
+      const id = nextId++;
+      pending.set(id, resolve);
+      ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  ws.onmessage = (event) => {
+    let message: { id?: number; result?: Record<string, unknown>; error?: unknown };
+    try {
+      message = JSON.parse(String(event.data));
+    } catch {
+      return;
+    }
+    if (typeof message.id !== 'number') return;
+    const waiter = pending.get(message.id);
+    pending.delete(message.id);
+    waiter?.(message.error ? null : (message.result ?? {}));
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const work = (async () => {
+    await new Promise<void>((resolve, reject) => {
+      ws.onopen = () => resolve();
+      ws.onerror = () => reject(new Error('refused'));
+    });
+    const targets = (await send('Target.getTargets')) as { targetInfos?: Array<{ targetId: string; type: string }> } | null;
+    const page = targets?.targetInfos?.find((t) => t.type === 'page');
+    if (!page) return targets !== null;
+    const attached = (await send('Target.attachToTarget', { targetId: page.targetId, flatten: true })) as { sessionId?: string } | null;
+    if (!attached?.sessionId) return false;
+    return (await send('Runtime.evaluate', { expression: '1', returnByValue: true }, attached.sessionId)) !== null;
+  })();
+  try {
+    return await Promise.race([work, new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); })]);
+  } finally {
+    if (timer) clearTimeout(timer);
+    for (const waiter of pending.values()) waiter(null);
+    pending.clear();
+    try {
+      ws.close();
+    } catch {
+      // already closed
+    }
+  }
+}
+
+// ─── live view and handoff (the session browser, ./session.ts) ──────────────
+
+/** What a live link lets its viewer do (browsers-manage.md "Share a live view"). */
+export type LiveMode = 'view' | 'control' | 'drive';
+export const LIVE_MODES: readonly LiveMode[] = ['view', 'control', 'drive'];
+
+/** A live link of any mode, for one viewer. Never stored or logged: whoever holds the URL holds the link. */
+export async function mintLiveLink(browserId: string, mode: LiveMode, ttlSeconds: number): Promise<LiveLink> {
+  const res = await call<LiveLink>('POST', `/v1/browsers/${encodeURIComponent(browserId)}/live-url`, { mode, ttl_seconds: ttlSeconds });
+  return res.body;
+}
+
+/**
+ * Start a handoff: the browser's CDP connections (the agent's) are held back
+ * (`block: input` refuses input, navigation and tab changes; `all` refuses
+ * nearly everything) until it is completed or times out. Live links still act.
+ */
+export async function startHandoff(
+  browserId: string,
+  input: { instructions: string; timeoutSeconds: number; block: 'input' | 'all' },
+): Promise<{ handoff_id: string | null; url: string; expires_at: string }> {
+  const res = await call<{ handoff?: { id?: string }; url: string; expires_at: string }>(
+    'POST',
+    `/v1/browsers/${encodeURIComponent(browserId)}/handoff`,
+    { instructions: input.instructions, timeout_seconds: input.timeoutSeconds, block: input.block },
+  );
+  return { handoff_id: res.body.handoff?.id ?? null, url: res.body.url, expires_at: res.body.expires_at };
+}
+
+/** End the handoff (only `handoffId` when given): the agent's input flows again. */
+export async function completeHandoff(browserId: string, input: { handoffId: string | null; result: 'done' | 'failed' }): Promise<void> {
+  await call('POST', `/v1/browsers/${encodeURIComponent(browserId)}/handoff/complete`, {
+    result: input.result,
+    ...(input.handoffId ? { handoff_id: input.handoffId } : {}),
+  });
 }

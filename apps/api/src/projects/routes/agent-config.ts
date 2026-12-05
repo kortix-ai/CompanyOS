@@ -386,8 +386,13 @@ export function registerAgentConfigRoutes(): void {
       }
       // A governed agent points the `default` session only at an agent whose
       // grant it holds: every `default` session runs with that grant
-      // (iam/agent-grant-ceiling.ts). Checked before anything is written.
-      await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })));
+      // (iam/agent-grant-ceiling.ts). Checked before anything is written: here
+      // on git; on the config volume by the write path (check 4, the same
+      // rule and the same default-session target), which holds an agent's
+      // escalation for a person (202, Config Volume Plan P4.4).
+      if (!isVolumeVersion(manifest.commit)) {
+        await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })));
+      }
 
       manifest.raw = applied.raw;
       const manifestPath = manifest.path || loaded.row.manifestPath || MANIFEST_FILENAME;
@@ -593,10 +598,18 @@ export function registerAgentConfigRoutes(): void {
       if (parseProblem) {
         return c.json({ error: parseProblem.error, code: 'invalid_config' }, 400);
       }
+      // The four checks below run here on git. On the config volume the write
+      // path runs each for every writer (check 3: a policy set change needs
+      // `project.connector.write`, an environment change
+      // `project.sandbox.write`, a newly held `project.config.automerge` that
+      // action; check 4: the grant ceiling), with the same 403 for a person,
+      // and holds an agent's change that fails one for a person (202, Config
+      // Volume Plan P4.4).
+      const checkedByStore = isVolumeVersion(manifest.commit);
       // Changing which policy set an agent runs under is a rule edit.
       const grantBefore = grantsByAgent(extractAgents(manifest)).get(agentName);
       const grantAfter = grantsByAgent(parsedCheck).get(agentName);
-      if (grantAfter && changedPolicySet(grantBefore, grantAfter) !== null) {
+      if (!checkedByStore && grantAfter && changedPolicySet(grantBefore, grantAfter) !== null) {
         await assertProjectCapability(
           c,
           loaded.userId,
@@ -608,11 +621,11 @@ export function registerAgentConfigRoutes(): void {
       // Moving the agent onto another environment can change what its sandbox reaches: the
       // permission an environment edit needs (`environments` in change-request-policy.ts).
       const environmentBefore = (manifest.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName]?.environment ?? null;
-      if ((writtenBlock?.environment ?? null) !== environmentBefore) {
+      if (!checkedByStore && (writtenBlock?.environment ?? null) !== environmentBefore) {
         await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
       }
       // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
-      await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
+      if (!checkedByStore) await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
       // `project.config.automerge` lets the agent's change requests merge with
       // no review where the project flag `change_request_automerge` is on.
       // A save after which the agent newly holds it (an entry, a group
@@ -620,6 +633,7 @@ export function registerAgentConfigRoutes(): void {
       // it. A save that leaves what it holds unchanged asks nothing. The rule
       // runs whatever the flag says: the grant outlives the flag's value.
       if (
+        !checkedByStore &&
         grantNewlyHolds(new Map(grantBefore ? [[agentName, grantBefore]] : []), new Map(grantAfter ? [[agentName, grantAfter]] : []), PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)
       ) {
         await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);

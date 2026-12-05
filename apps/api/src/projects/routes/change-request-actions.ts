@@ -10,7 +10,7 @@ import { actorOf } from '../../iam/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { closeChangeRequest, getCrById, isHeldChangeRequest, reopenChangeRequest, serializeChangeRequest } from '../change-requests';
-import { mergeHeldChange } from '../held-changes';
+import { heldChangeOf, mergeHeldChange } from '../held-changes';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
@@ -208,10 +208,17 @@ export function registerChangeRequestActionsRoutes(): void {
       }
       if (isHeldChangeRequest(cr)) {
         // A held config change merged as a config version, not a commit: no merge commit to take back.
+        // The config version routes take it back: the restore route, or the revert of that one version.
+        const version = heldChangeOf(cr)?.version_id ?? null;
+        const config = `/v1/workspaces/${loaded.row.projectId}/config`;
         return c.json(
           {
-            error: `Change request #${cr.number} was merged as a config version, not a commit. Restore the config version before it instead.`,
+            error:
+              `Change request #${cr.number} was merged as a config version${version ? ` (${version})` : ''}, not a commit: there is no merge commit to revert. ` +
+              `Restore the files to the version before it with POST ${config}/restore` +
+              (version ? `, or undo that version with POST ${config}/versions/${version}/revert.` : '.'),
             code: 'CR_REVERT_UNAVAILABLE',
+            ...(version ? { version_id: version } : {}),
           },
           409,
         );

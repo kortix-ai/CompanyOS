@@ -3,13 +3,17 @@
  * session that a person must decide waits as a change request, never as a
  * version.
  *
- * When (`saveConfigChange`, lib/config-save.ts, on a workspace served from its
- * config volume): the writer is an agent session (a session principal that is
- * not My Kortix), and it may not automerge (`agentMayAutomerge`: the project
- * flag `change_request_automerge` is off, or its grant or its role lacks
+ * When (one rule, `configHoldRule` in lib/config-save.ts, asked by the config
+ * writers' `saveConfigChange` and by the config version routes,
+ * config-versions/service.ts, on a workspace served from its config volume):
+ * the writer is an agent session (a session principal that is not My
+ * Kortix), and it may not automerge (`agentMayAutomerge`: the project flag
+ * `change_request_automerge` is off, or its grant or its role lacks
  * `project.config.automerge`), or check 2, 3, 4 or 5 of `applyConfigChange`
  * refuses the change. Checks 1 and 6 still refuse: merging fixes neither. A
- * person, My Kortix and a system write are never held.
+ * person, My Kortix and a system write are never held. A held restore or
+ * revert of the config version routes is the change it built; its merge
+ * guards that change's own paths, as every held change's.
  *
  * What is stored ({@link holdConfigChange}): a change request with `head_ref`
  * `held:<session_id>` (`HELD_HEAD_REF_PREFIX`, change-requests.ts), `base_ref`

@@ -54,7 +54,9 @@
  * refuses it. The answer is {@link ConfigSaveHeld}: status 202, nothing
  * saved. A person, My Kortix and a system write are never held. A writer
  * adds `body` to its own answer; a writer that passes a failure through
- * answers `body` alone, with 202.
+ * answers `body` alone, with 202. {@link configHoldRule} is the one rule:
+ * these writers and the config version routes (`config-versions/service.ts`)
+ * both ask it, and both store a held change with {@link storeHeldChange}.
  */
 import { CONFIG_CHANGE_MAX_MESSAGE_BYTES, type ConfigChangeFile, type ConfigVersion } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
@@ -184,24 +186,43 @@ function failure(status: ConfigSaveFailure['status'], code: string, error: strin
 
 const MAY_HAVE_LANDED = new Set<string>(Object.values(CONFIG_SAVE_MAY_HAVE_LANDED));
 
+/** What the hold rule reads of a writer: who it is, and the session it acts for. */
+export interface HoldWriter {
+  actor: Actor;
+  /** Kortix itself writes: never held. */
+  system?: boolean;
+  /** The request acts as a session principal (`isProjectSessionPrincipal`). */
+  sessionPrincipal?: boolean;
+  /** The agent grant the request carries (`getAgentGrant`). */
+  agentGrant?: AgentGrant | null;
+  /** The Kortix session the request acts for (`callerKortixSessionId`): its one open held change. */
+  sessionId?: string | null;
+}
+
 /**
- * Whether the change of `writer` is held instead of saved (P4.4): never for
- * a system write, a request that is not a session principal (a person) or My
- * Kortix (it acts as the person who starts its session); `when_person_needed`
- * for an agent that may automerge (`agentMayAutomerge`); `always` for any
- * other agent session. A store that is not a workspace row (a bare git
- * project) is never held. The store decides last: `applyConfigChange` holds
- * only on the config volume.
+ * The one rule (P4.4): whether the change of `writer` is held instead of
+ * saved. Never for a system write, a request that is not a session principal
+ * (a person) or My Kortix (it acts as the person who starts its session);
+ * `when_person_needed` for an agent that may automerge (`agentMayAutomerge`:
+ * the flag `change_request_automerge` on, and its grant and role hold
+ * `project.config.automerge`); `always` for any other agent session. A store
+ * that is not a workspace row (a bare git project) is never held. The store
+ * decides last: `applyConfigChange` holds only on the config volume.
  */
-async function holdRuleOf(writer: ConfigWriterContext, project: ConfigStoreProject): Promise<ConfigChangeHoldRule | undefined> {
+export async function configHoldRule(writer: HoldWriter, project: ConfigStoreProject): Promise<ConfigChangeHoldRule | undefined> {
   if (writer.system || !writer.sessionPrincipal || !('accountId' in project)) return undefined;
   const identity = { actor: writer.actor, agentGrant: writer.agentGrant ?? null };
   if (actsAsMyKortix(identity)) return undefined;
   return (await agentMayAutomerge(project, identity)) ? 'when_person_needed' : 'always';
 }
 
-/** Store `held` as the open held change of the writer's session, and answer it (see {@link ConfigSaveHeld}). */
-async function holdChange(writer: ConfigWriterContext, project: ConfigStoreProject, held: ConfigChangeHeld, message: string): Promise<ConfigSaveHeld | ConfigSaveFailure> {
+/**
+ * Store `held` as the open held change of the writer's session, and answer it
+ * (see {@link ConfigSaveHeld}). A writer that names no session: 403
+ * `config_hold_needs_session`; a held change past its bounds or a busy
+ * session: that refusal. Nothing is saved either way.
+ */
+export async function storeHeldChange(writer: HoldWriter, project: ConfigStoreProject, held: ConfigChangeHeld, message: string): Promise<ConfigSaveHeld | ConfigSaveFailure> {
   if (!('accountId' in project)) throw new Error('A config change was held on a project without a workspace row');
   const sessionId = writer.system ? null : (writer.sessionId ?? null);
   if (!sessionId) {
@@ -265,7 +286,7 @@ export async function saveConfigChange(
     const sent = { files: change.files, removes: change.removes, base: change.base, message };
     const options: ApplyConfigChangeOptions = writer.system ? { system: true } : { authType: writer.authType, sessionPrincipal: writer.sessionPrincipal };
     // A person's or a system write saves as before; only an agent session's change has a hold rule.
-    const hold = await holdRuleOf(writer, project);
+    const hold = await configHoldRule(writer, project);
     outcome = hold
       ? await applyOrHoldConfigChange(writer.actor, project, sent, { ...options, hold })
       : await applyConfigChange(writer.actor, project, sent, options);
@@ -277,7 +298,7 @@ export async function saveConfigChange(
     throw volumeReadUnavailable(project.projectId, err) ?? err;
   }
   if (outcome.status === 'applied') return { ok: true, version: outcome.version };
-  if (outcome.status === 'held') return holdChange(writer, project, outcome, message);
+  if (outcome.status === 'held') return storeHeldChange(writer, project, outcome, message);
   if (outcome.status === 'head_moved') return conflict();
   const { status: _status, http_status: httpStatus, code, error, ...detail } = outcome;
   if (code === 'config_base_invalid' || code === 'config_base_unknown') {

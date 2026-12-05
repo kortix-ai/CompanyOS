@@ -42,6 +42,7 @@ import { isBorrowedSessionPrincipal } from '../../iam/agent-scope';
 import { db } from '../../shared/db';
 import { isValidIdentifier } from '../secrets';
 import { commitManifest, loadManifestForEdit, manifestReadRefusal } from '../lib/triggers';
+import { isVolumeVersion } from '../lib/config-save';
 import { rethrowConfigVolumeUnavailable } from '../config-source';
 import { propagateProjectSecretsToActiveSandboxes } from '../lib/sandbox-env-sync';
 import { eagerlyProvisionAgentIdentities, type AgentIdentity } from '../../accounts/iam/custom-roles';
@@ -49,6 +50,7 @@ import { listAgentServiceAccounts } from '../../repositories/service-accounts';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { requestConfigWriter } from '../../middleware/config-writer';
+import { HELD_CHANGE_DESCRIPTION } from './lib/held-change-response';
 
 // `'all'` = every item the launcher can see; a list = an explicit allowlist;
 // `[]` = none. Mirrors the AgentSpec GrantSet.
@@ -125,6 +127,7 @@ export function registerAgentScopeRoutes(): void {
       },
       responses: {
         200: json(z.any(), 'Updated agent scope'),
+        202: json(z.any(), `${HELD_CHANGE_DESCRIPTION}. The body: \`held\`, \`change_request\` and \`message\`.`),
         ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
@@ -246,9 +249,15 @@ export function registerAgentScopeRoutes(): void {
       const problem = check.errors.find((e) => e.name === agentName);
       if (problem) return c.json({ error: problem.error, code: 'invalid_scope' }, 400);
       const grantsAfter = grantsByAgent(check);
+      // The two checks below run here on git. On the config volume the write
+      // path runs each for every writer (check 3: a policy set change needs
+      // `project.connector.write`; check 4: the grant ceiling), with the same
+      // 403 for a person, and holds an agent's change that fails one for a
+      // person (202, Config Volume Plan P4.4).
+      const checkedByStore = isVolumeVersion(manifest.commit);
       // Any change to the agent's sets is a rule edit, whatever key carried it.
       const grantAfter = grantsAfter.get(agentName);
-      if (policy_sets === undefined && grantAfter && changedPolicySet(grantsBefore.get(agentName), grantAfter) !== null) {
+      if (!checkedByStore && policy_sets === undefined && grantAfter && changedPolicySet(grantsBefore.get(agentName), grantAfter) !== null) {
         await assertProjectCapability(
           c,
           loaded.userId,
@@ -258,7 +267,7 @@ export function registerAgentScopeRoutes(): void {
         );
       }
       // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
-      await assertNoGrantEscalation(c, projectId, grantsBefore, grantsAfter);
+      if (!checkedByStore) await assertNoGrantEscalation(c, projectId, grantsBefore, grantsAfter);
 
       const committed = await commitManifest(
         loaded.row,
@@ -316,6 +325,7 @@ export function registerAgentScopeRoutes(): void {
       },
       responses: {
         200: json(GrantSecretToAgentResultSchema, 'Secret granted to the agent'),
+        202: json(z.any(), `${HELD_CHANGE_DESCRIPTION}. The body: \`held\`, \`change_request\` and \`message\`.`),
         ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
@@ -435,13 +445,17 @@ export function registerAgentScopeRoutes(): void {
         });
       }
       // An agent grants only what it holds: a governed agent cannot hand itself
-      // (or another agent) a secret outside its own `secrets:` list.
-      await assertNoGrantEscalation(
-        c,
-        projectId,
-        grantsByAgent(extractAgents(manifest)),
-        grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })),
-      );
+      // (or another agent) a secret outside its own `secrets:` list. Here on
+      // git; on the config volume the write path runs it (check 4) and holds
+      // an agent's escalation for a person (202, Config Volume Plan P4.4).
+      if (!isVolumeVersion(manifest.commit)) {
+        await assertNoGrantEscalation(
+          c,
+          projectId,
+          grantsByAgent(extractAgents(manifest)),
+          grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })),
+        );
+      }
       manifest.raw = applied.raw;
 
       const committed = await commitManifest(

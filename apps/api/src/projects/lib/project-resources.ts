@@ -19,12 +19,12 @@ import { configReaderAt } from '../config-source';
 import type { ProjectFileEntry } from '../git/types';
 import { canonicalTreePath, refreshMirror } from '../git/mirror';
 import { withProjectGitAuth } from './git';
-import { declaredResourcesAt, type DeclaredResources } from './resource-config-at';
+import { declaredResourcesAt, headDeclaredResources, type DeclaredResources } from './resource-config-at';
 import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
-import { MANIFEST_SYNTAX_ISSUE_PATH } from '@kortix/manifest-schema';
+import { manifestCandidatePaths } from '@kortix/manifest-schema';
 
 /**
  * Load a project's config WITH its repo file list: a registered skill's
@@ -276,14 +276,26 @@ export function buildResourceDenier(
 
 /**
  * The denier when the scope applies to the caller and a config the decision
- * needs cannot be read: every path is denied (fail closed). A read answers as
- * for a missing file, a listing is empty, and an archive is refused, so the
- * answer says no more than the answer for a denied path. The version routes
- * hide every path on the same condition.
+ * needs cannot decide it: every path is denied (fail closed) but a manifest
+ * file at the repository root, so a scoped manager can read and fix the
+ * manifest that broke the scope. A read answers as for a missing file, a
+ * listing holds the manifest alone, and an archive is refused, so the answer
+ * says no more than the answer for a denied path. The scope never denies a
+ * manifest file at the root: an agent's file is a `.md` file, and a skill
+ * folder is never the root. A manifest path below the root is denied too: a
+ * skill folder can hold it.
  */
-const DENY_EVERY_PATH: ResourceDenier = { isDenied: () => true, containsDenied: () => true, denied: [] };
+export function failClosedDenier(manifestPath: string | null): ResourceDenier {
+  const yaml = manifestCandidatePaths(manifestPath);
+  const readable = new Set([...yaml, yaml[0]!.replace(/\.ya?ml$/i, '.toml')].map(trimPath).filter((path) => !path.includes('/')));
+  return {
+    isDenied: (path) => !readable.has(trimPath(path)),
+    containsDenied: (subtree) => !readable.has(trimPath(subtree || '')),
+    denied: [],
+  };
+}
 
-/** {@link DENY_EVERY_PATH} for a route that names an agent or a skill: every declared agent and skill is hidden. */
+/** {@link failClosedDenier} for a route that names an agent or a skill: every declared agent and skill is hidden. */
 const HIDE_EVERY_RESOURCE: HiddenResources = { agent: () => true, skill: () => true };
 
 /** The one warn line of a fail-closed answer: `read` names the config read that failed. */
@@ -295,34 +307,21 @@ function logFailClosed(ctx: ResourceAccessContext, read: string, err: unknown): 
 }
 
 /**
- * Why a loaded head config cannot decide the scope, or null when it can. The
- * config loader does not throw when the manifest read fails: it answers a
- * config with no agent and no skill. That config cannot decide the scope:
- * - `manifest_health.state` is `unreadable`: the manifest read failed (a
- *   fetch error, a timeout, a file over the byte limit);
- * - the manifest does not parse and the config holds no manifest: the read of
- *   the last version that parses failed, or no version parses (repair mode).
- * A project with no manifest (`missing`) decides it: it declares nothing.
- */
-export function undecidedScopeReason(config: Pick<ProjectConfigSummary, 'manifest' | 'manifest_health'>): string | null {
-  if (config.manifest_health.state === 'unreadable') return 'the manifest read failed';
-  const syntaxError = config.manifest_health.issues.some((issue) => issue.path === MANIFEST_SYNTAX_ISSUE_PATH);
-  if (syntaxError && Object.keys(config.manifest).length === 0) return 'the manifest does not parse, and no version that parses was read';
-  return null;
-}
-
-/**
  * The file denier of a head config the caller already loaded (`GET detail`):
- * {@link denierFromConfig}, or {@link DENY_EVERY_PATH} when the scope applies
- * and the config cannot decide it ({@link undecidedScopeReason}). The same
+ * {@link denierFromConfig}, or {@link failClosedDenier} when the scope applies
+ * and the config cannot decide it (`headDeclaredResources` throws). The same
  * rule as every file route.
  */
-export async function headFileDenier(config: ProjectConfigSummary, ctx: ResourceAccessContext): Promise<ResourceDenier | null> {
-  const undecided = undecidedScopeReason(config);
-  if (!undecided) return denierFromConfig(config, ctx);
-  if (!(await scopeApplies(ctx))) return null;
-  logFailClosed(ctx, 'the head config', undecided);
-  return DENY_EVERY_PATH;
+export async function headFileDenier(config: ProjectConfigSummary, ctx: ResourceAccessContext, manifestPath: string | null): Promise<ResourceDenier | null> {
+  let declared: DeclaredResources;
+  try {
+    declared = headDeclaredResources(config);
+  } catch (err) {
+    if (!(await scopeApplies(ctx))) return null;
+    logFailClosed(ctx, 'the head config', err);
+    return failClosedDenier(manifestPath);
+  }
+  return denierFromConfig(declared, ctx);
 }
 
 type ScopedRequest = ResourceAccessContext & { row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string } };
@@ -339,25 +338,20 @@ async function scopeApplies(ctx: ResourceAccessContext): Promise<boolean> {
 }
 
 /**
- * After {@link scopeApplies}: the head config and the caller's accessible sets,
- * or null when the head config cannot be read or cannot decide the scope
- * ({@link undecidedScopeReason}). The null answer logs its one warn line
- * here, and the caller fails closed.
+ * After {@link scopeApplies}: the resources the head config declares and the
+ * caller's accessible sets, or null when the head config cannot be read or
+ * cannot decide the scope (`headDeclaredResources` throws). The null answer
+ * logs its one warn line here, and the caller fails closed.
  */
-async function headScope(ctx: ScopedRequest): Promise<{ config: ProjectConfigSummary; okAgents: Set<string>; okSkills: Set<string> } | null> {
-  let config: ProjectConfigSummary;
+async function headScope(ctx: ScopedRequest): Promise<{ declared: DeclaredResources; okAgents: Set<string>; okSkills: Set<string> } | null> {
+  let declared: DeclaredResources;
   try {
-    config = await loadConfigWithFiles(ctx.row);
+    declared = headDeclaredResources(await loadConfigWithFiles(ctx.row));
   } catch (err) {
     logFailClosed(ctx, 'the head config', err);
     return null;
   }
-  const undecided = undecidedScopeReason(config);
-  if (undecided) {
-    logFailClosed(ctx, 'the head config', undecided);
-    return null;
-  }
-  return { config, ...(await accessibleResourceSets(config, ctx)) };
+  return { declared, ...(await accessibleResourceSets(declared, ctx)) };
 }
 
 /** The agents and skills a caller is scoped out of, by id: an agent by name, a skill by its slug. */
@@ -377,8 +371,8 @@ export async function hiddenResourcesForRequest(ctx: ScopedRequest): Promise<Hid
   if (!(await scopeApplies(ctx))) return null;
   const scope = await headScope(ctx);
   if (!scope) return HIDE_EVERY_RESOURCE;
-  const agents = new Set((scope.config.agents ?? []).map((a) => a.name).filter((name) => !scope.okAgents.has(name)));
-  const skills = new Set((scope.config.skills ?? []).map((s) => skillSlugFromPath(s.path) ?? s.name).filter((slug) => !scope.okSkills.has(slug)));
+  const agents = new Set((scope.declared.agents ?? []).map((a) => a.name).filter((name) => !scope.okAgents.has(name)));
+  const skills = new Set((scope.declared.skills ?? []).map((s) => skillSlugFromPath(s.path) ?? s.name).filter((slug) => !scope.okSkills.has(slug)));
   if (agents.size === 0 && skills.size === 0) return null;
   return { agent: (name) => agents.has(name), skill: (slug) => skills.has(slug) };
 }
@@ -393,28 +387,30 @@ const MAX_VERSION_CONFIGS = 3;
  * the file of an agent or a skill outside the caller's scope. A prompt file
  * moved or a skill folder renamed since that version is then denied at its old
  * path there too. `refs` is one ref, or a function that lists them (a commit
- * and its first parent), called only when the scope applies to the caller,
- * and at most {@link MAX_VERSION_CONFIGS} distinct ones are loaded. The
- * default branch reads the head config alone. Each other version reads its
- * manifest alone (`declaredResourcesAt`). When the head config, the list of
- * refs, or the config at any ref cannot be read, every path is denied
- * ({@link DENY_EVERY_PATH}), with one warn line for the request.
+ * and its first parent), called only when the scope applies to the caller.
+ * The default branch reads the head config alone. Each other version reads
+ * its manifest (`declaredResourcesAt`). When the head config, the list of
+ * refs, or the config at any ref cannot decide the scope, or the refs name
+ * more than {@link MAX_VERSION_CONFIGS} versions, every path is denied but the
+ * root manifest ({@link failClosedDenier}), with one warn line for the request.
  */
 export async function resourceDenierAtRef(
   ctx: ScopedRequest,
   refs: string | (() => Promise<Array<string | null | undefined>>),
 ): Promise<ResourceDenier | null> {
   if (!(await scopeApplies(ctx))) return null;
+  const failClosed = failClosedDenier(ctx.row.manifestPath);
   const scope = await headScope(ctx);
-  if (!scope) return DENY_EVERY_PATH;
+  if (!scope) return failClosed;
   let versions: string[];
   try {
     const listed = typeof refs === 'string' ? [refs] : await refs();
-    // Each version is one more config read: the list is capped, so no request fans out.
-    versions = [...new Set(listed.filter((ref): ref is string => !!ref && ref !== ctx.row.defaultBranch))].slice(0, MAX_VERSION_CONFIGS);
+    versions = [...new Set(listed.filter((ref): ref is string => !!ref && ref !== ctx.row.defaultBranch))];
+    // Each version is one more config read. Past the cap the request fails closed: no request fans out, and none skips a version.
+    if (versions.length > MAX_VERSION_CONFIGS) throw new Error(`${versions.length} versions, more than the ${MAX_VERSION_CONFIGS} one request reads`);
   } catch (err) {
     logFailClosed(ctx, 'the version list', err);
-    return DENY_EVERY_PATH;
+    return failClosed;
   }
   let gitProject: ReturnType<typeof withProjectGitAuth> | undefined;
   const git = () => (gitProject ??= withProjectGitAuth(ctx.row));
@@ -422,9 +418,9 @@ export async function resourceDenierAtRef(
   const failed = atRefs.find((result) => result.status === 'rejected');
   if (failed) {
     logFailClosed(ctx, 'the config at a version', failed.reason);
-    return DENY_EVERY_PATH;
+    return failClosed;
   }
-  const head = buildResourceDenier(scope.config, scope.okAgents, scope.okSkills);
+  const head = buildResourceDenier(scope.declared, scope.okAgents, scope.okSkills);
   const deniers = [head, ...atRefs.map((result) => (result.status === 'fulfilled' ? result.value : null))].filter((d): d is ResourceDenier => d !== null);
   if (deniers.length <= 1) return deniers[0] ?? null;
   return {

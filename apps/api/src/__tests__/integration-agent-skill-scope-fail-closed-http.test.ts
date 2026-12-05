@@ -2,18 +2,20 @@
  * Integration test (the app over HTTP, real Postgres, a real local git
  * upstream): the agent and skill scope fails closed. When the scope applies to
  * the caller and a config the decision needs cannot be read, the file routes
- * hide every path, and the routes that name an agent or a skill hide every
- * declared agent and skill. The workspace: `helpers/agent-skill-scope-workspace.ts`
- * (OUT is scoped out of the `writer` agent and the `notes` skill).
- * - The config at a version cannot be read: no file at that version is listed,
- *   found or read, and a change request diff names no file. One warn line per request.
- * - The parent of a commit cannot be read: the commit's diff names no file.
+ * hide every path but the root manifest (`kortix.yaml`), and the routes that
+ * name an agent or a skill hide every declared agent and skill. The
+ * workspace: `helpers/agent-skill-scope-workspace.ts` (OUT is scoped out of
+ * the `writer` agent and the `notes` skill).
+ * - The config at a version cannot be read: no file at that version but the
+ *   manifest is listed, found or read, and a change request diff names only
+ *   the manifest. One warn line per request.
+ * - The parent of a commit cannot be read: the commit's diff names only the manifest.
+ * - More versions than one request may read: every path but the manifest is denied.
  * - The head config cannot be read (no saved summary, and the store, the
  *   manifest read, or the read of the last manifest that parses fails): no
- *   file is listed, read, archived or written, `GET detail` lists no file,
- *   and every declared agent and skill answers as an undeclared one. My
- *   Kortix stays readable.
- * - A project with no manifest keeps its answers: nothing is hidden.
+ *   file but the manifest is listed, read, archived or written, `GET detail`
+ *   lists only the manifest, and every declared agent and skill answers as an
+ *   undeclared one. My Kortix stays readable.
  * - The owner, who is not scoped, gets the same answers with the same broken
  *   config as with a readable one.
  * - A readable config gives the scoped answers it gave before.
@@ -29,6 +31,8 @@ const configSummary = await import('../projects/config-summary/service');
 const configSource = await import('../projects/config-source');
 const resourceConfigAt = await import('../projects/lib/resource-config-at');
 const commits = await import('../projects/git/commits');
+const { resourceDenierAtRef } = await import('../projects/lib/project-resources');
+const { loadProjectRow } = await import('../projects/lib/project-access');
 const { logger } = await import('../lib/logger');
 
 let w: ScopedWorkspace;
@@ -130,6 +134,12 @@ const listed = async (who: Who, query = '') => {
   return (res.body as Array<{ path: string }>).map((f) => f.path).sort();
 };
 
+/** A patch of the head commit that a scope failing closed leaves: the manifest's change alone. */
+function expectManifestOnly(patch: string): void {
+  expect(patch.match(/^diff --git .*$/gm)).toEqual(['diff --git a/kortix.yaml b/kortix.yaml']);
+  expect(patch).toContain('+  pdf: skills/pdf');
+}
+
 const OLD_FILES = ['README.md', 'agents/editor.md', 'docs/guide.md', 'kortix.yaml', 'lib/skills/notes/SKILL.md', 'prompts/writer.md'];
 const HEAD_FILES = ['README.md', 'agents/editor.md', 'agents/writer.md', 'docs/guide.md', 'kortix.yaml', 'skills/notes/SKILL.md', 'skills/pdf/SKILL.md'];
 
@@ -144,10 +154,10 @@ describe('a readable config', () => {
 });
 
 describe('the config at a version cannot be read', () => {
-  test('a scoped-out member gets no file at that version: not listed, not found, not read', async () => {
+  test('a scoped-out member gets no file at that version but the manifest: not listed, not found, not read', async () => {
     versionConfigFails();
     const warnings = scopeWarnings();
-    expect(await listed('OUT', '?ref=old')).toEqual([]);
+    expect(await listed('OUT', '?ref=old')).toEqual(['kortix.yaml']);
     const folder = await w.jsonAs('OUT', '/files?ref=old&depth=1&path=prompts');
     expect([folder.status, folder.body.entries]).toEqual([200, []]);
     for (const path of ['prompts/writer.md', 'lib/skills/notes/SKILL.md', 'docs/guide.md']) {
@@ -160,20 +170,23 @@ describe('the config at a version cannot be read', () => {
     expect(warnings()).toBe(6);
   });
 
-  test("a commit's diff whose two config reads fail names no file and logs one warn line", async () => {
+  test("a commit's diff whose two config reads fail names only the manifest and logs one warn line", async () => {
     versionConfigFails();
     const warnings = scopeWarnings();
     const res = await w.jsonAs('OUT', `/commits/${w.headSha}/diff`);
-    expect([res.status, res.body.patch]).toEqual([200, '']);
+    expect(res.status).toBe(200);
+    expectManifestOnly(res.body.patch);
     expect(warnings()).toBe(1);
   });
 
-  test('a change request diff names no file, and its counts are zero', async () => {
+  test("a change request diff names only the manifest, and its counts are the manifest's", async () => {
     versionConfigFails();
     const warnings = scopeWarnings();
     const res = await w.jsonAs('OUT', `/change-requests/${crId}/diff`);
     expect(res.status).toBe(200);
-    expect([res.body.files, res.body.patch, res.body.files_changed, res.body.additions, res.body.deletions]).toEqual([[], '', 0, 0, 0]);
+    expectManifestOnly(res.body.patch);
+    const files = (res.body.files as Array<{ path: string }>).map((f) => f.path);
+    expect([files, res.body.files_changed, res.body.additions, res.body.deletions]).toEqual([['kortix.yaml'], 1, 3, 2]);
     expect(warnings()).toBe(1);
   });
 
@@ -188,11 +201,22 @@ describe('the config at a version cannot be read', () => {
 });
 
 describe('the parent of a commit cannot be read', () => {
-  test("a scoped-out member's commit diff names no file", async () => {
+  test("a scoped-out member's commit diff names only the manifest", async () => {
     const spy = spyOn(commits, 'commitParents').mockRejectedValue(new Error('synthetic parent read outage'));
     restores.push(() => spy.mockRestore());
     const res = await w.jsonAs('OUT', `/commits/${w.headSha}/diff`);
-    expect([res.status, res.body.patch]).toEqual([200, '']);
+    expect(res.status).toBe(200);
+    expectManifestOnly(res.body.patch);
+  });
+});
+
+describe('more versions than one request may read', () => {
+  test('a scoped-out member is denied every path but the manifest, with one warn line', async () => {
+    const row = (await loadProjectRow(w.projectId))!;
+    const warnings = scopeWarnings();
+    const denier = await resourceDenierAtRef({ userId: w.users.OUT, accountId: w.accountId, projectId: w.projectId, row }, async () => ['old', 'swap', 'odd', 'drop']);
+    expect(['docs/guide.md', 'README.md', 'kortix.yaml'].map((path) => denier?.isDenied(path))).toEqual([true, true, false]);
+    expect(warnings()).toBe(1);
   });
 });
 
@@ -200,7 +224,7 @@ describe('the head config cannot be read', () => {
   const noFile = async (fail: () => void) => {
     fail();
     const warnings = scopeWarnings();
-    expect(await listed('OUT')).toEqual([]);
+    expect(await listed('OUT')).toEqual(['kortix.yaml']);
     for (const path of ['agents/writer.md', 'skills/notes/SKILL.md', 'docs/guide.md']) {
       const res = await w.jsonAs('OUT', `/files/content?path=${path}`);
       expect([path, res.status, res.body]).toEqual([path, 404, { error: 'File not found' }]);
@@ -212,7 +236,7 @@ describe('the head config cannot be read', () => {
     expect(warnings()).toBe(5);
   };
 
-  test('the manifest read fails: a scoped-out member gets no file, not listed, not read, not archived', async () => {
+  test('the manifest read fails: a scoped-out member gets no file but the manifest, not listed, not read, not archived', async () => {
     await noFile(headManifestReadFails);
   });
 
@@ -224,11 +248,11 @@ describe('the head config cannot be read', () => {
     await noFile(headStoreFails);
   });
 
-  test('GET detail lists no file to a scoped-out member, and every file to the owner', async () => {
+  test('GET detail lists only the manifest to a scoped-out member, and every file to the owner', async () => {
     headManifestReadFails();
     const warnings = scopeWarnings();
     const out = await w.jsonAs('OUT', '/detail');
-    expect([out.status, out.body.files]).toEqual([200, []]);
+    expect([out.status, (out.body.files as Array<{ path: string }>).map((f) => f.path)]).toEqual([200, ['kortix.yaml']]);
     expect(warnings()).toBe(1);
     const owner = await w.jsonAs('OWNER', '/detail');
     expect((owner.body.files as Array<{ path: string }>).map((f) => f.path).sort()).toEqual(HEAD_FILES);
@@ -272,16 +296,6 @@ describe('the head config cannot be read', () => {
     restoreAll();
     const read = await w.jsonAs('OWNER', '/files/content?path=agents/writer.md');
     expect(read.body.content).toBe(WRITER_PROMPT);
-  });
-});
-
-describe('a project with no manifest', () => {
-  test('keeps its answers: no file is hidden, and no warn line is written', async () => {
-    headReader({ readManifestFile: async () => null });
-    const warnings = scopeWarnings();
-    expect(await listed('OUT')).toEqual(HEAD_FILES);
-    expect((await w.jsonAs('OUT', '/files/content?path=agents/writer.md')).status).toBe(200);
-    expect(warnings()).toBe(0);
   });
 });
 

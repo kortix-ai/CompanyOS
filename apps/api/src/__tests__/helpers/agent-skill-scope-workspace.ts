@@ -60,6 +60,8 @@ export type Who = 'OWNER' | 'IN' | 'OUT';
 export interface ScopedProject {
   accountId: string;
   projectId: string;
+  /** Each member's user id. */
+  users: Record<Who, string>;
   as: (who: Who, path: string) => Promise<Response> | Response;
   jsonAs: (who: Who, path: string) => Promise<{ status: number; body: any }>;
   send: (who: Who, method: string, path: string, body: unknown) => Promise<{ status: number; body: any }>;
@@ -191,6 +193,7 @@ export async function scopedProject(
   return {
     accountId,
     projectId,
+    users,
     as,
     send: async (who, method, path, body) => {
       const res = await app.request(`/v1/projects/${projectId}${path}`, {

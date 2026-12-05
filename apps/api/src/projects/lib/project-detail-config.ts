@@ -112,9 +112,10 @@ export async function loadProjectDetailConfig(
   };
   // …and hide the raw FILES of those resources from the file list (visibility
   // isolation). Reuses the config already loaded — no extra git round-trip. A
-  // config that cannot decide the scope (its manifest read failed) hides every
-  // file from a caller the scope applies to, as the file routes do.
-  const denier = await headFileDenier(rawConfig, denierCtx);
+  // config that cannot decide the scope (its manifest read failed or was read
+  // in part) hides every file but the root manifest from a caller the scope
+  // applies to, as the file routes do.
+  const denier = await headFileDenier(rawConfig, denierCtx, loaded.row.manifestPath);
   const visibleFiles = denier ? files.filter((f) => !denier.isDenied(f.path)) : files;
   // Per-CAPABILITY filtering (distinct from the per-resource grants above): the
   // /detail bundle serves several read surfaces behind ONE project.read floor, so

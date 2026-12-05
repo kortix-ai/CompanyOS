@@ -1,32 +1,114 @@
+/**
+ * When a config cannot decide the agent and skill scope, and what the scope
+ * then answers: the head config's declarations (`headDeclaredResources`), the
+ * declarations of one merged manifest document (`scopeDeclarations`), and the
+ * denier of a scope that fails closed (`failClosedDenier`).
+ */
 import { describe, expect, test } from 'bun:test';
-import { MANIFEST_SYNTAX_ISSUE_PATH } from '@kortix/manifest-schema';
+import { MANIFEST_IMPORTS_KEY, MANIFEST_SYNTAX_ISSUE_PATH } from '@kortix/manifest-schema';
+import { kortixSkillsBesides, LEGACY_SYNTAX_ISSUE_PATH } from '../git/config';
 import type { ProjectConfigSummary } from '../git/types';
-import { undecidedScopeReason } from './project-resources';
+import { failClosedDenier } from './project-resources';
+import { headDeclaredResources, scopeDeclarations, UndecidedScopeError } from './resource-config-at';
 
-/** A head config with `state`, `issues` at that state, and `manifest`. */
-function config(state: ProjectConfigSummary['manifest_health']['state'], manifest: Record<string, unknown>, issuePaths: string[] = []) {
-  return {
-    manifest,
-    manifest_health: { path: 'kortix.yaml', state, errors: issuePaths.length, warnings: 0, issues: issuePaths.map((path) => ({ path, message: 'synthetic', severity: 'error' as const })) },
-  };
+type State = ProjectConfigSummary['manifest_health']['state'];
+
+/** A head config at `state`, with `manifest` and one error issue at each of `errorPaths`. */
+function config(state: State, manifest: Record<string, unknown>, errorPaths: string[] = []) {
+  const issues = errorPaths.map((path) => ({ path, message: 'synthetic', severity: 'error' as const }));
+  return { manifest, manifest_health: { path: 'kortix.yaml', state, errors: issues.length, warnings: 0, issues } };
 }
 
-describe('undecidedScopeReason: when a head config cannot decide the agent and skill scope', () => {
-  test('a failed manifest read cannot decide it', () => {
-    expect(undecidedScopeReason(config('unreadable', {}))).toBe('the manifest read failed');
+const WRITER = { prompt_file: 'agents/writer.md' };
+
+describe('headDeclaredResources: a head config that cannot decide the scope throws', () => {
+  test.each(['unreadable', 'restricted', 'repository_disconnected'] as State[])('the manifest was not read: %s', (state) => {
+    expect(() => headDeclaredResources(config(state, {}))).toThrow(UndecidedScopeError);
   });
 
-  test('a manifest that does not parse, with no version that parses read, cannot decide it', () => {
-    expect(undecidedScopeReason(config('issues', {}, [MANIFEST_SYNTAX_ISSUE_PATH]))).toBe('the manifest does not parse, and no version that parses was read');
+  test('imports that do not resolve: the loader read the root file alone', () => {
+    expect(() => headDeclaredResources(config('issues', { agents: { editor: {} } }, [MANIFEST_IMPORTS_KEY]))).toThrow(UndecidedScopeError);
+  });
+
+  test('a legacy file that does not convert: the loader read an empty manifest', () => {
+    expect(() => headDeclaredResources(config('issues', {}, [LEGACY_SYNTAX_ISSUE_PATH]))).toThrow(UndecidedScopeError);
+  });
+
+  test('a manifest that does not parse, with no version that parses read', () => {
+    expect(() => headDeclaredResources(config('issues', {}, [MANIFEST_SYNTAX_ISSUE_PATH]))).toThrow(UndecidedScopeError);
+  });
+
+  test('a declaration whose file cannot be read', () => {
+    expect(() => headDeclaredResources(config('ok', { agents: ['writer'] }))).toThrow(UndecidedScopeError);
+  });
+});
+
+describe('headDeclaredResources: a head config that decides the scope', () => {
+  test('no manifest declares the Kortix skills alone', () => {
+    expect(headDeclaredResources(config('missing', {}))).toEqual({ agents: [], skills: kortixSkillsBesides([]) });
+  });
+
+  test('every declared agent counts, whatever the validator says of it, and each skill keeps its folder', () => {
+    const manifest = {
+      agents: { writer: { ...WRITER, connectors_required: ['github'] }, 'Not A Name': { prompt_file: 'agents/other.md' }, editor: null, plain: {} },
+      skills: { notes: 'skills/notes' },
+    };
+    expect(headDeclaredResources(config('issues', manifest, ['agents.writer', 'agents.Not A Name']))).toEqual({
+      agents: [
+        { name: 'writer', path: 'agents/writer.md' },
+        { name: 'Not A Name', path: 'agents/other.md' },
+        { name: 'editor', path: null },
+        { name: 'plain', path: null },
+      ],
+      skills: [{ name: 'notes', path: 'skills/notes/SKILL.md' }, ...kortixSkillsBesides([{ name: 'notes' }])],
+    });
   });
 
   test('a manifest that does not parse decides it by the last version that parses', () => {
-    expect(undecidedScopeReason(config('issues', { agents: { writer: {} } }, [MANIFEST_SYNTAX_ISSUE_PATH]))).toBeNull();
+    expect(headDeclaredResources(config('issues', { agents: { writer: WRITER } }, [MANIFEST_SYNTAX_ISSUE_PATH])).agents).toEqual([{ name: 'writer', path: 'agents/writer.md' }]);
+  });
+});
+
+describe('scopeDeclarations: a declaration whose file cannot be read throws', () => {
+  test.each([
+    ['`agents` is a list', { agents: ['writer'] }],
+    ['`agents` is text', { agents: 'writer' }],
+    ['an agent block is a list', { agents: { writer: ['agents/writer.md'] } }],
+    ['an agent block is text', { agents: { writer: 'agents/writer.md' } }],
+    ['a `prompt_file` is not text', { agents: { writer: { prompt_file: 7 } } }],
+    ['`skills` is a list', { skills: ['skills/notes'] }],
+    ['a skill folder is not text', { skills: { notes: { path: 'skills/notes' } } }],
+    ['a skill folder is empty', { skills: { notes: '' } }],
+    ['a skill folder is the repository root', { skills: { notes: './' } }],
+  ] as Array<[string, Record<string, unknown>]>)('%s', (_, raw) => {
+    expect(() => scopeDeclarations(raw)).toThrow(UndecidedScopeError);
   });
 
-  test('a project with no manifest, a valid manifest, and a manifest with other issues decide it', () => {
-    expect(undecidedScopeReason(config('missing', {}))).toBeNull();
-    expect(undecidedScopeReason(config('ok', { agents: {} }))).toBeNull();
-    expect(undecidedScopeReason(config('issues', {}, ['agents.writer']))).toBeNull();
+  test('absent or null registries declare nothing, and a blank or null `prompt_file` is no file', () => {
+    expect(scopeDeclarations({})).toEqual({ agents: [], skills: [] });
+    expect(scopeDeclarations({ agents: null, skills: null })).toEqual({ agents: [], skills: [] });
+    expect(scopeDeclarations({ agents: { writer: { prompt_file: '  ' }, editor: { prompt_file: null } } }).agents).toEqual([
+      { name: 'writer', path: null },
+      { name: 'editor', path: null },
+    ]);
+  });
+});
+
+describe('failClosedDenier: every path is denied but a manifest file at the repository root', () => {
+  test('the root manifest files stay readable; every other path is denied', () => {
+    const denier = failClosedDenier('kortix.yaml');
+    for (const path of ['kortix.yaml', 'kortix.yml', 'kortix.toml', './kortix.yaml', '/kortix.yaml']) expect([path, denier.isDenied(path)]).toEqual([path, false]);
+    for (const path of ['README.md', 'docs/kortix.yaml', 'agents/writer.md', 'shared/team.yaml', 'kortix.json']) expect([path, denier.isDenied(path)]).toEqual([path, true]);
+  });
+
+  test('an archive of the repository or of a folder is refused; the manifest file alone is not', () => {
+    const denier = failClosedDenier('kortix.yaml');
+    expect([denier.containsDenied(''), denier.containsDenied('docs'), denier.containsDenied('kortix.yaml')]).toEqual([true, true, false]);
+  });
+
+  test('a manifest path below the repository root is denied too: a skill folder can hold it', () => {
+    const denier = failClosedDenier('config/kortix.yaml');
+    expect([denier.isDenied('config/kortix.yaml'), denier.isDenied('kortix.yaml')]).toEqual([true, true]);
+    expect(failClosedDenier(null).isDenied('kortix.yaml')).toBe(false);
   });
 });

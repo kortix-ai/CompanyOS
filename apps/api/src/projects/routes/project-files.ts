@@ -306,6 +306,9 @@ export function registerProjectFilesRoutes(): void {
       if (callerSessionId !== null && body.ref !== callerSessionId) {
         return c.json({ error: 'A session may only write its own branch; use a change request for other branches' }, 403);
       }
+      // A branch that does not exist answers so before the scope reads its config: that read would fail closed.
+      const gitProject = await withProjectGitAuth(loaded.row);
+      if (!(await remoteBranchExists(gitProject, body.ref))) return c.json({ error: 'Branch not found' }, 404);
       // The paths are the head's and those of the branch written: a prompt file moved there is denied too.
       const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), body.ref);
       if (denier?.isDenied(path)) return c.json({ error: 'File not found' }, 404);
@@ -314,8 +317,6 @@ export function registerProjectFilesRoutes(): void {
       const syntaxError = body.ref === loaded.row.defaultBranch ? manifestSyntaxErrorOf(path, body.content, loaded.row.manifestPath) : null;
       if (syntaxError) return c.json({ error: syntaxError, code: 'manifest_invalid' }, 409);
       try {
-        const gitProject = await withProjectGitAuth(loaded.row);
-        if (!(await remoteBranchExists(gitProject, body.ref))) return c.json({ error: 'Branch not found' }, 404);
         const result = await commitFileToBranch(gitProject, {
           path, content: body.content, branch: body.ref,
           message: `Edit ${path}`,

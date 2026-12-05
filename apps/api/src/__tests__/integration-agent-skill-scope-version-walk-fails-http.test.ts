@@ -4,9 +4,7 @@
  * closed when that earlier commit cannot be found.
  *
  * A commit whose root manifest is not YAML reads as the newest earlier commit
- * whose root is (`rootNotYaml` reads as `valid`). A commit whose `imports:` do
- * not resolve also declares what the newest earlier commit whose imports
- * resolve declares (`importGone` adds `resolved`). When the search for that
+ * whose root is (`rootNotYaml` reads as `valid`). When the search for that
  * commit fails, or the read of the commit it found fails, a scoped-out member
  * reads no file at the commit, and the owner reads every file. The fixture:
  * `helpers/agent-skill-scope-commits.ts`.
@@ -18,9 +16,6 @@ const manifestIo = await import('../projects/manifest-io');
 const configSource = await import('../projects/config-source');
 const { logger } = await import('../lib/logger');
 
-const ROOT = 'default_agent: editor\nagents:\n  editor:\n    prompt_file: agents/editor.md\nimports:\n  - shared/team.yaml\n';
-const TEAM = 'agents:\n  writer:\n    prompt_file: prompts/writer.md\nskills:\n  notes: lib/skills/notes\n';
-
 let w: ScopedCommits;
 const restores: Array<() => void> = [];
 
@@ -29,8 +24,6 @@ beforeAll(async () => {
   w = await scopedCommits('agent-skill-scope-version-walk-fails', {
     valid: { files: { ...OLD_FILES, 'kortix.yaml': OLD_ROOT } },
     rootNotYaml: { files: { ...OLD_FILES, 'kortix.yaml': NOT_YAML }, parent: 'valid' },
-    resolved: { files: { ...OLD_FILES, 'kortix.yaml': ROOT, 'shared/team.yaml': TEAM } },
-    importGone: { files: { ...OLD_FILES, 'kortix.yaml': ROOT }, parent: 'resolved' },
   });
 });
 
@@ -42,8 +35,8 @@ afterAll(async () => {
   await w?.remove();
 });
 
-function walkFails(walk: 'lastGoodManifestCommit' | 'lastResolvedManifestCommit'): () => number {
-  const spy = spyOn(manifestIo, walk).mockRejectedValue(new Error('synthetic history read outage'));
+function walkFails(): () => number {
+  const spy = spyOn(manifestIo, 'lastGoodManifestCommit').mockRejectedValue(new Error('synthetic history read outage'));
   const warn = spyOn(logger, 'warn');
   restores.push(() => spy.mockRestore(), () => warn.mockRestore());
   return () => warn.mock.calls.filter((call) => String(call[0]).startsWith('[resource-denier]')).length;
@@ -77,25 +70,14 @@ async function expectNoFile(commit: string): Promise<void> {
 
 describe('the search for an earlier commit fails', () => {
   test('a commit whose root manifest is not YAML: a scoped-out member reads no file there', async () => {
-    const warnings = walkFails('lastGoodManifestCommit');
+    const warnings = walkFails();
     await expectNoFile('rootNotYaml');
     // One warn line for each of OUT's three reads.
-    expect(warnings()).toBe(3);
-  });
-
-  test('a commit whose imports do not resolve: a scoped-out member reads no file there', async () => {
-    const warnings = walkFails('lastResolvedManifestCommit');
-    await expectNoFile('importGone');
     expect(warnings()).toBe(3);
   });
 
   test('a commit whose root manifest is not YAML, and the read of the earlier commit fails: a scoped-out member reads no file there', async () => {
     manifestReadFailsAt('valid');
     await expectNoFile('rootNotYaml');
-  });
-
-  test('a commit whose imports do not resolve, and the read of the earlier commit fails: a scoped-out member reads no file there', async () => {
-    manifestReadFailsAt('resolved');
-    await expectNoFile('importGone');
   });
 });

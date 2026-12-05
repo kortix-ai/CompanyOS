@@ -41,6 +41,9 @@ export const OLD_FILES: Record<string, string> = {
   'docs/guide.md': 'A guide.\n',
 };
 
+/** The manifest files at the repository root: a scope that fails closed still serves them. */
+const ROOT_MANIFESTS = ['kortix.yaml', 'kortix.yml', 'kortix.toml'];
+
 /** One commit: exactly its files, and the commit before it (the head when absent). A parent is listed before its child. */
 export interface CommitSpec {
   files: Record<string, string>;
@@ -50,6 +53,12 @@ export interface CommitSpec {
 export interface ScopedCommits {
   /** OUT gets 404 for `path` at `commit`; IN and the owner get the file. OUT still reads `docs/guide.md` there. */
   expectHidden(commit: string, path: string): Promise<void>;
+  /**
+   * The config at `commit` cannot decide the scope: OUT and IN get 404 for
+   * every file of the commit but a root manifest file, which they read; the
+   * owner reads every file.
+   */
+  expectNoFile(commit: string): Promise<void>;
   /** Each named commit's SHA. */
   shas: Record<string, string>;
   /** `GET files/content` of `path` at `commit`, as `who`. */
@@ -90,6 +99,17 @@ export async function scopedCommits(label: string, commits: Record<string, Commi
         expect([commit, path, who, res.status, res.body.content]).toEqual([commit, path, who, 200, commits[commit]!.files[path]]);
       }
       expect([commit, (await read('OUT', 'docs/guide.md', commit)).status]).toEqual([commit, 200]);
+    },
+    async expectNoFile(commit) {
+      for (const [path, content] of Object.entries(commits[commit]!.files)) {
+        const manifest = ROOT_MANIFESTS.includes(path);
+        for (const who of ['OUT', 'IN'] as const) {
+          const res = await read(who, path, commit);
+          expect([commit, path, who, res.status, manifest ? res.body.content : res.body]).toEqual([commit, path, who, manifest ? 200 : 404, manifest ? content : { error: 'File not found' }]);
+        }
+        const owner = await read('OWNER', path, commit);
+        expect([commit, path, 'OWNER', owner.status, owner.body.content]).toEqual([commit, path, 'OWNER', 200, content]);
+      }
     },
     async remove() {
       await project.remove();

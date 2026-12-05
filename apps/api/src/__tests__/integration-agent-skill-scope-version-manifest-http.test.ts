@@ -1,44 +1,104 @@
 /**
  * Integration test (the app over HTTP, real Postgres, a real local git
- * upstream): a read at a commit whose `imports:` do not resolve hides an
- * agent's or a skill's files at the paths its root manifest names, as the
- * head config reads a root whose imports fail.
+ * upstream): a read at a commit whose manifest cannot be read whole fails
+ * closed, as the head config does. A member the scope applies to reads no
+ * file there but the root manifest; the owner reads every file.
  *
  * The fixture (`helpers/agent-skill-scope-commits.ts`) declares the head
  * paths. Each commit holds the old layout (`prompts/writer.md`,
- * `lib/skills/notes/`), and its manifest names the old paths:
- * - `missing`: the manifest imports a file the commit does not hold;
- * - `notYaml`: the same, and the imported file is not YAML.
- * At both, OUT reads neither old path; IN and the owner read both.
+ * `lib/skills/notes/`):
+ * - `lsTree`: the manifest names the old paths, and the git listing of the
+ *   manifest files fails at that commit;
+ * - `missing`: the manifest names the old paths and imports a file the
+ *   commit does not hold;
+ * - `notYaml`: the same, and the imported file is not YAML;
+ * - `legacyBroken`: a `kortix.toml` that is not TOML;
+ * - `legacyListing`: a `kortix.toml` whose conversion reads the commit's
+ *   file listing, and that listing fails in git.
+ * A legacy manifest that converts decides the scope by its conversion, as the
+ * runtime reads it:
+ * - `legacyImports`: a `kortix_version: 2` manifest that imports
+ *   `shared/team.yaml`, which declares `writer` by its `file:` at the old path.
  */
-import { afterAll, beforeAll, describe, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { IMPORTS, NOT_YAML, OLD_FILES, OLD_ROOT, scopedCommits, type ScopedCommits } from './helpers/agent-skill-scope-commits';
 
+const mirror = await import('../projects/git/mirror');
+
+/** A legacy manifest: the conversion finds `writer`'s prompt file and the `notes` folder in the commit's listing. */
+const LEGACY = 'kortix_version = 1\n\n[[agents]]\nname = "writer"\n\n[[agents]]\nname = "editor"\n';
+/** A `kortix_version: 2` root that imports `shared/team.yaml`. */
+const LEGACY_IMPORTING = 'kortix_version: 2\ndefault_agent: editor\nagents:\n  editor:\n    file: agents/editor.md\nimports:\n  - shared/team.yaml\n';
+
 let w: ScopedCommits;
+const restores: Array<() => void> = [];
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agent-skill-scope-version-manifest-http');
   w = await scopedCommits('agent-skill-scope-version-manifest', {
+    lsTree: { files: { ...OLD_FILES, 'kortix.yaml': OLD_ROOT } },
     missing: { files: { ...OLD_FILES, 'kortix.yaml': OLD_ROOT + IMPORTS } },
     notYaml: { files: { ...OLD_FILES, 'kortix.yaml': OLD_ROOT + IMPORTS, 'shared/team.yaml': NOT_YAML } },
+    legacyBroken: { files: { ...OLD_FILES, 'kortix.toml': 'kortix_version = 1\n[[agents]\nname = "writer"\n' } },
+    legacyListing: { files: { ...OLD_FILES, 'kortix.toml': LEGACY } },
+    legacyImports: { files: { ...OLD_FILES, 'kortix.yaml': LEGACY_IMPORTING, 'shared/team.yaml': 'agents:\n  writer:\n    file: prompts/writer.md\n' } },
   });
+});
+
+afterEach(() => {
+  while (restores.length) restores.pop()!();
 });
 
 afterAll(async () => {
   await w?.remove();
 });
 
+/** Every git call that matches `fails` exits 128, as a tree the store cannot read. */
+function gitFails(fails: (args: string[]) => boolean): () => number {
+  const real = mirror.runGitCapture;
+  let failed = 0;
+  const spy = spyOn(mirror, 'runGitCapture').mockImplementation((async (args: string[], ...rest: unknown[]) => {
+    if (!fails(args)) return (real as (...a: unknown[]) => unknown)(args, ...rest);
+    failed += 1;
+    return { exitCode: 128, stdout: '', stderr: 'fatal: synthetic tree read failure' };
+  }) as typeof real);
+  restores.push(() => spy.mockRestore());
+  return () => failed;
+}
+
+describe('a commit whose manifest files cannot be listed', () => {
+  test('the ls-tree of the manifest files fails: a member the scope applies to reads only the root manifest there, never "no manifest"', async () => {
+    const sha = w.shas.lsTree!;
+    const failed = gitFails((args) => args[1] === 'ls-tree' && args.includes('kortix.toml') && args.includes(sha));
+    await w.expectNoFile('lsTree');
+    expect(failed()).toBeGreaterThan(0);
+  });
+});
+
 describe('a commit whose imports do not resolve', () => {
-  test('an import the commit does not hold: the skill folder the root declares is hidden', async () => {
-    await w.expectHidden('missing', 'lib/skills/notes/SKILL.md');
+  test('an import the commit does not hold: a member the scope applies to reads only the root manifest there', async () => {
+    await w.expectNoFile('missing');
   });
 
-  test("an import the commit does not hold: the agent's prompt file the root declares is hidden", async () => {
-    await w.expectHidden('missing', 'prompts/writer.md');
+  test('an imported file that is not YAML: a member the scope applies to reads only the root manifest there', async () => {
+    await w.expectNoFile('notYaml');
+  });
+});
+
+describe('a commit whose legacy manifest does not convert', () => {
+  test('a kortix.toml that is not TOML: a member the scope applies to reads only the root manifest there', async () => {
+    await w.expectNoFile('legacyBroken');
   });
 
-  test("an imported file that is not YAML: the skill folder and the agent's prompt file the root declares are hidden", async () => {
-    await w.expectHidden('notYaml', 'lib/skills/notes/SKILL.md');
-    await w.expectHidden('notYaml', 'prompts/writer.md');
+  test('the file listing the conversion reads fails: a member the scope applies to reads only the root manifest there', async () => {
+    const failed = gitFails((args) => args[0] === 'ls-tree' && args[1] === '-r' && args[2] === '--name-only');
+    await w.expectNoFile('legacyListing');
+    expect(failed()).toBeGreaterThan(0);
+  });
+});
+
+describe('a commit whose legacy manifest declares imports', () => {
+  test("a kortix_version 2 manifest: the prompt file its imported file names by `file:` is hidden there", async () => {
+    await w.expectHidden('legacyImports', 'prompts/writer.md');
   });
 });

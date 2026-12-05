@@ -9,6 +9,7 @@ import {
   locateIssues,
   ManifestImportError,
   type ManifestIssue,
+  MANIFEST_IMPORTS_KEY,
   MANIFEST_SYNTAX_ISSUE_PATH,
   isManifestSyntaxError,
   manifestCandidatePaths,
@@ -28,7 +29,7 @@ import { listManagedSkills } from '../../skills/catalog';
 import { runtimeManifest } from '../manifest-io';
 import { type FileManifestIssue, type ManifestHealth, manifestHealthOf, manifestHealthWithout } from '../lib/manifest-health';
 import { configReaderAt, rethrowConfigVolumeUnavailable, type ConfigManifestFile, type ConfigRefReader, type ConfigStoreProject } from '../config-source';
-import { isRepoFileNotFoundError } from './files';
+import { isRepoFileNotFoundError, ManifestRefNotFoundError } from './files';
 import type { GitBackedProject, ProjectConfigSummary, ProjectFileEntry } from './types';
 
 /** A strict read (a saved summary build) rethrows every error except "not in this version". */
@@ -188,11 +189,18 @@ export function disconnectedProjectConfig(): ProjectConfigSummary {
 
 type ManifestRead = ConfigManifestFile | null;
 
+/** The path of the error a legacy manifest that does not convert reports (`manifest_health`). */
+export const LEGACY_SYNTAX_ISSUE_PATH = '<toml>';
+
 /**
  * The manifest at the reader's version, imports resolved the way the runtime
  * resolves them. A broken `imports:` degrades to the root file alone and
- * becomes an `imports` error: the summary must not report "no manifest" (the
- * UI would offer to create one). `failed`: the store read itself failed.
+ * becomes an error at `imports` (`MANIFEST_IMPORTS_KEY`): the summary must not
+ * report "no manifest" (the UI would offer to create one). The read is strict
+ * (`strictRef`): a failed listing of the manifest candidates, or a config
+ * volume version the volume does not know, is a failed read, never "no
+ * manifest". A git branch that does not exist yet holds no manifest.
+ * `failed`: the store read itself failed.
  */
 async function readProjectManifest(
   reader: ConfigRefReader,
@@ -200,10 +208,11 @@ async function readProjectManifest(
 ): Promise<{ found: ManifestRead; importError: ManifestIssue | null; failed: boolean }> {
   let importError: ManifestIssue | null = null;
   try {
-    const found = await reader.readManifestFile().catch((err) => {
+    const found = await reader.readManifestFile({ strictRef: true }).catch((err) => {
+      if (err instanceof ManifestRefNotFoundError) return null;
       if (!(err instanceof ManifestImportError)) throw err;
-      importError = { path: 'imports', message: err.message, severity: 'error' };
-      return reader.readManifestFile({ resolveImports: false });
+      importError = { path: MANIFEST_IMPORTS_KEY, message: err.message, severity: 'error' };
+      return reader.readManifestFile({ strictRef: true, resolveImports: false });
     });
     return { found, importError, failed: false };
   } catch (err) {
@@ -242,7 +251,7 @@ function projectManifestHealth(
         fix: 'legacy-format',
         ...(versionLine >= 0 ? { line: versionLine + 1, column: 1 } : {}),
       },
-      ...(legacy.error ? [{ path: '<toml>', message: `Syntax error: ${legacy.error}. No agent runs until it is fixed.`, severity: 'error' as const }] : []),
+      ...(legacy.error ? [{ path: LEGACY_SYNTAX_ISSUE_PATH, message: `Syntax error: ${legacy.error}. No agent runs until it is fixed.`, severity: 'error' as const }] : []),
       ...legacy.dropped.map((note) => ({ path: 'kortix_version', message: `Not carried over: ${note}`, severity: 'warning' as const, fix: 'legacy-format', ...(versionLine >= 0 ? { line: versionLine + 1, column: 1 } : {}) })),
       ...converted,
     ];
@@ -429,7 +438,9 @@ export async function loadRepoConfigSummary(
   let source: string | null = found && !found.imports ? found.content : null;
   let imports = found?.imports;
   try {
-    if (found) manifest = found.imports?.raw ?? parseManifestText(found.content);
+    // A legacy file reads as its conversion (`content`), as the runtime runs
+    // it: its `imports.raw` is the merged document before the conversion.
+    if (found) manifest = found.imports && !found.legacy ? found.imports.raw : parseManifestText(found.content);
   } catch (err) {
     // Not YAML: the project runs the last commit's file that is
     // (`readManifest`), and with none only My Kortix. `manifest_health` names

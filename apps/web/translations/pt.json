@@ -21791,7 +21791,8 @@
       "triggerOnCall": "Ao ser chamado",
       "triggerDueNow": "Pendente agora",
       "textdc20b3d5d2cd": "Biblioteca",
-      "text2b938243440a": "Espaço de trabalho · DPA"
+      "text2b938243440a": "Espaço de trabalho · DPA",
+      "connectorEventsTab": "Eventos"
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -27802,7 +27803,10 @@
       "title": "Configurações do espaço de trabalho",
       "groups": {
         "workspace": "Espaço de trabalho",
-        "library": "Biblioteca",
+        "agents": "Agentes",
+        "automation": "Automação",
+        "data": "Dados e acesso",
+        "infrastructure": "Infraestrutura",
         "evals": "Avaliações",
         "people": "Pessoas",
         "billing": "Cobrança",
@@ -28876,7 +28880,11 @@
     "startedByEvent": "Iniciada por um evento",
     "pageTitle": "Eventos",
     "pageDescription": "O que aconteceu neste espaço de trabalho e o que reagiu a isso.",
-    "setUpTrigger": "Configurar um trigger"
+    "setUpTrigger": "Configurar um trigger",
+    "titleScheduleFired": "Agendamento disparado",
+    "titleWebhookReceived": "Webhook recebido",
+    "titleFiredManually": "Gatilho executado manualmente",
+    "trigger": "Gatilho"
   },
   "botPage": {
     "title": "Bots",
@@ -29286,5 +29294,12 @@
     "connectRowTitle": "Conectar um repositório existente",
     "connectRowDescription": "Aponte este workspace para um repositório do GitHub que você já tem. Ele precisa de um arquivo de manifesto na raiz.",
     "connectAction": "Conectar"
+  },
+  "connectorEvents": {
+    "intro": "Os eventos que este conector emite. Um trigger pode executar um agente ou um app em qualquer um deles.",
+    "createTrigger": "Criar trigger",
+    "createTriggerFor": "Criar um trigger para {event}",
+    "appConnector": "Conector de app",
+    "appConnectorWith": "Conector de app · {app}"
   }
 }

@@ -21791,7 +21791,8 @@
       "triggerOnCall": "Na poziv",
       "triggerDueNow": "Na redu sada",
       "textdc20b3d5d2cd": "Библиотека",
-      "text2b938243440a": "Радни простор · DPA"
+      "text2b938243440a": "Радни простор · DPA",
+      "connectorEventsTab": "Događaji"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -27802,7 +27803,10 @@
       "title": "Подешавања радног простора",
       "groups": {
         "workspace": "Радни простор",
-        "library": "Библиотека",
+        "agents": "Агенти",
+        "automation": "Аутоматизација",
+        "data": "Подаци и приступ",
+        "infrastructure": "Инфраструктура",
         "evals": "Евалуације",
         "people": "Људи",
         "billing": "Наплата",
@@ -28876,7 +28880,11 @@
     "startedByEvent": "Покренуо догађај",
     "pageTitle": "Događaji",
     "pageDescription": "Šta se desilo u ovom radnom prostoru i šta je na to reagovalo.",
-    "setUpTrigger": "Podesite okidač"
+    "setUpTrigger": "Podesite okidač",
+    "titleScheduleFired": "Распоред покренут",
+    "titleWebhookReceived": "Webhook примљен",
+    "titleFiredManually": "Окидач покренут ручно",
+    "trigger": "Окидач"
   },
   "botPage": {
     "title": "Ботови",
@@ -29286,5 +29294,12 @@
     "connectRowTitle": "Poveži postojeći repozitorijum",
     "connectRowDescription": "Usmeri ovaj radni prostor na GitHub repozitorijum koji već imaš. Potrebna mu je datoteka manifesta u korenu.",
     "connectAction": "Poveži"
+  },
+  "connectorEvents": {
+    "intro": "Događaji koje ovaj konektor emituje. Okidač može da pokrene agenta ili aplikaciju na bilo kom od njih.",
+    "createTrigger": "Napravi okidač",
+    "createTriggerFor": "Napravi okidač za {event}",
+    "appConnector": "Konektor aplikacije",
+    "appConnectorWith": "Konektor aplikacije · {app}"
   }
 }

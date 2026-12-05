@@ -21791,7 +21791,8 @@
       "triggerOnCall": "呼び出し時",
       "triggerDueNow": "実行待ち",
       "textdc20b3d5d2cd": "ライブラリ",
-      "text2b938243440a": "ワークスペース · DPA"
+      "text2b938243440a": "ワークスペース · DPA",
+      "connectorEventsTab": "イベント"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -27802,7 +27803,10 @@
       "title": "ワークスペースの設定",
       "groups": {
         "workspace": "ワークスペース",
-        "library": "ライブラリ",
+        "agents": "エージェント",
+        "automation": "自動化",
+        "data": "データとアクセス",
+        "infrastructure": "インフラ",
         "evals": "評価",
         "people": "メンバー",
         "billing": "請求",
@@ -28876,7 +28880,11 @@
     "startedByEvent": "イベントによって開始",
     "pageTitle": "イベント",
     "pageDescription": "このワークスペースで起きたことと、それに反応したもの。",
-    "setUpTrigger": "トリガーを設定"
+    "setUpTrigger": "トリガーを設定",
+    "titleScheduleFired": "スケジュール実行",
+    "titleWebhookReceived": "Webhook を受信",
+    "titleFiredManually": "トリガーを手動実行",
+    "trigger": "トリガー"
   },
   "botPage": {
     "title": "ボット",
@@ -29286,5 +29294,12 @@
     "connectRowTitle": "既存のリポジトリを接続",
     "connectRowDescription": "このワークスペースを既存の GitHub リポジトリに接続します。ルートにマニフェストファイルが必要です。",
     "connectAction": "接続"
+  },
+  "connectorEvents": {
+    "intro": "このコネクタが発行するイベントです。トリガーはそのどれでもエージェントやアプリを実行できます。",
+    "createTrigger": "トリガーを作成",
+    "createTriggerFor": "{event} のトリガーを作成",
+    "appConnector": "アプリコネクタ",
+    "appConnectorWith": "アプリコネクタ · {app}"
   }
 }

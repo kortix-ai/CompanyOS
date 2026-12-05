@@ -21836,7 +21836,8 @@
       "triggerOnCall": "On call",
       "triggerDueNow": "Due now",
       "textdc20b3d5d2cd": "Library",
-      "text2b938243440a": "Workspace · DPA"
+      "text2b938243440a": "Workspace · DPA",
+      "connectorEventsTab": "Events"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -27802,7 +27803,10 @@
       "title": "Workspace settings",
       "groups": {
         "workspace": "Workspace",
-        "library": "Library",
+        "agents": "Agents",
+        "automation": "Automation",
+        "data": "Data & access",
+        "infrastructure": "Infrastructure",
         "evals": "Evals",
         "people": "People",
         "billing": "Billing",
@@ -28876,7 +28880,11 @@
     "startedByEvent": "Started by an event",
     "pageTitle": "Events",
     "pageDescription": "What happened in this workspace, and what reacted to it.",
-    "setUpTrigger": "Set up a trigger"
+    "setUpTrigger": "Set up a trigger",
+    "titleScheduleFired": "Schedule fired",
+    "titleWebhookReceived": "Webhook received",
+    "titleFiredManually": "Trigger run by hand",
+    "trigger": "Trigger"
   },
   "botPage": {
     "title": "Bots",
@@ -29286,5 +29294,12 @@
     "connectRowTitle": "Connect an existing repository",
     "connectRowDescription": "Point this workspace at a GitHub repository you already have. It needs a manifest file at its root.",
     "connectAction": "Connect"
+  },
+  "connectorEvents": {
+    "intro": "The events this connector emits. A trigger can run an agent or an App on any of them.",
+    "createTrigger": "Create trigger",
+    "createTriggerFor": "Create a trigger on {event}",
+    "appConnector": "App connector",
+    "appConnectorWith": "App connector · {app}"
   }
 }

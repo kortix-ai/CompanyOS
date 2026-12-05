@@ -21791,7 +21791,8 @@
       "triggerOnCall": "Bei Aufruf",
       "triggerDueNow": "Jetzt fällig",
       "textdc20b3d5d2cd": "Bibliothek",
-      "text2b938243440a": "Workspace · AVV"
+      "text2b938243440a": "Workspace · AVV",
+      "connectorEventsTab": "Ereignisse"
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -27802,7 +27803,10 @@
       "title": "Workspace-Einstellungen",
       "groups": {
         "workspace": "Workspace",
-        "library": "Bibliothek",
+        "agents": "Agenten",
+        "automation": "Automatisierung",
+        "data": "Daten & Zugriff",
+        "infrastructure": "Infrastruktur",
         "evals": "Evals",
         "people": "Personen",
         "billing": "Abrechnung",
@@ -28876,7 +28880,11 @@
     "startedByEvent": "Durch ein Ereignis gestartet",
     "pageTitle": "Ereignisse",
     "pageDescription": "Was in diesem Workspace passiert ist und was darauf reagiert hat.",
-    "setUpTrigger": "Trigger einrichten"
+    "setUpTrigger": "Trigger einrichten",
+    "titleScheduleFired": "Zeitplan ausgelöst",
+    "titleWebhookReceived": "Webhook empfangen",
+    "titleFiredManually": "Trigger manuell ausgeführt",
+    "trigger": "Trigger"
   },
   "botPage": {
     "title": "Bots",
@@ -29286,5 +29294,12 @@
     "connectRowTitle": "Bestehendes Repository verbinden",
     "connectRowDescription": "Verknüpft diesen Workspace mit einem vorhandenen GitHub-Repository. Es braucht eine Manifestdatei im Stammverzeichnis.",
     "connectAction": "Verbinden"
+  },
+  "connectorEvents": {
+    "intro": "Die Ereignisse, die dieser Connector auslöst. Ein Trigger kann bei jedem davon einen Agenten oder eine App starten.",
+    "createTrigger": "Trigger erstellen",
+    "createTriggerFor": "Trigger für {event} erstellen",
+    "appConnector": "App-Connector",
+    "appConnectorWith": "App-Connector · {app}"
   }
 }

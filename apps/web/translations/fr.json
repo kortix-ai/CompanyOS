@@ -21791,7 +21791,8 @@
       "triggerOnCall": "À l'appel",
       "triggerDueNow": "À exécuter",
       "textdc20b3d5d2cd": "Bibliothèque",
-      "text2b938243440a": "Espace de travail · DPA"
+      "text2b938243440a": "Espace de travail · DPA",
+      "connectorEventsTab": "Événements"
     },
     "publicShareConfirm": {
       "title": "Créer un lien public ?",
@@ -27802,7 +27803,10 @@
       "title": "Paramètres de l'espace de travail",
       "groups": {
         "workspace": "Espace de travail",
-        "library": "Bibliothèque",
+        "agents": "Agents",
+        "automation": "Automatisation",
+        "data": "Données et accès",
+        "infrastructure": "Infrastructure",
         "evals": "Évals",
         "people": "Personnes",
         "billing": "Facturation",
@@ -28876,7 +28880,11 @@
     "startedByEvent": "Lancée par un événement",
     "pageTitle": "Événements",
     "pageDescription": "Ce qui s'est passé dans cet espace de travail, et ce qui y a réagi.",
-    "setUpTrigger": "Créer un déclencheur"
+    "setUpTrigger": "Créer un déclencheur",
+    "titleScheduleFired": "Planification déclenchée",
+    "titleWebhookReceived": "Webhook reçu",
+    "titleFiredManually": "Déclencheur lancé à la main",
+    "trigger": "Déclencheur"
   },
   "botPage": {
     "title": "Bots",
@@ -29286,5 +29294,12 @@
     "connectRowTitle": "Connecter un dépôt existant",
     "connectRowDescription": "Associez cet espace de travail à un dépôt GitHub que vous avez déjà. Il doit contenir un fichier manifeste à sa racine.",
     "connectAction": "Connecter"
+  },
+  "connectorEvents": {
+    "intro": "Les événements émis par ce connecteur. Un déclencheur peut lancer un agent ou une app sur chacun d'eux.",
+    "createTrigger": "Créer un déclencheur",
+    "createTriggerFor": "Créer un déclencheur sur {event}",
+    "appConnector": "Connecteur d'app",
+    "appConnectorWith": "Connecteur d'app · {app}"
   }
 }

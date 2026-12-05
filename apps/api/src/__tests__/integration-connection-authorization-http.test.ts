@@ -1068,6 +1068,34 @@ describe('connection owner authorization over HTTP', () => {
     expect(authorizationUrl.searchParams.get('resource')).toBe('https://example.test');
   });
 
+  test("no metadata-document client for an issuer on another site than the connection's server", async () => {
+    // The connection's server is https://example.test; the issuer is a real-looking provider elsewhere.
+    const DISCOVERY_URL = 'https://authn.other-site.test/.well-known/oauth-authorization-server';
+    const fetchImpl = async (input: string | URL | Request) =>
+      String(input) === DISCOVERY_URL
+        ? Response.json({
+            issuer: 'https://authn.other-site.test',
+            authorization_endpoint: 'https://authn.other-site.test/oauth/authorize',
+            token_endpoint: 'https://authn.other-site.test/oauth/token',
+            code_challenge_methods_supported: ['S256'],
+            client_id_metadata_document_supported: true,
+          })
+        : new Response('not found', { status: 404 });
+    await expect(
+      registerConnectionOAuth2Client(
+        {
+          identity: { accountId: ACCOUNT, projectId: PROJECT, connectorId: USER_CONNECTOR, connectionId: ALICE_CONNECTION },
+          registration: { issuer: 'https://authn.other-site.test', discovery_url: DISCOVERY_URL },
+          callbackUrl: 'https://api.example.test/v1/connectors/oauth2/callback',
+          clientMetadataUrl: 'https://api.example.test/v1/connectors/oauth2/client-metadata.json',
+          createdBy: ALICE,
+        },
+        { fetchImpl },
+      ),
+    ).rejects.toThrow('Client ID Metadata Documents');
+    expect((await loadOAuth2Application(ALICE_CONNECTION))?.application.token_url).not.toContain('other-site');
+  });
+
   test('a callback from a different issuer is refused before the code is redeemed', async () => {
     const alice = await mint(ALICE);
     // Record the issuer this connection is bound to (RFC 9207 / SEP-2352).

@@ -15,6 +15,7 @@ import type { OAuth2ApplicationInput, OAuth2ClientRegistrationInput } from '@kor
 import { HTTPException } from 'hono/http-exception';
 import type { NativeOAuth2ClientUrls } from './oauth2-callback-url';
 import { clientMetadataDocumentEndpoints, clientMetadataDocumentIsFetchable } from './oauth2-client-metadata';
+import { issuerSharesResourceSite } from './oauth2-issuer-site';
 import { closedRegistrationMessage, closedRegistrationVendor } from './oauth2-closed-registration';
 import { type OAuth2LifecycleRuntime, fetchAuthorizationServerMetadata } from './oauth2-lifecycle';
 import { OAuth2RegistrationRefusedError, registerOAuth2Client } from './oauth2-registration';
@@ -92,7 +93,8 @@ async function registeredApplication(
  * the request's word is not enough. With a `registrationEndpoint` (the one
  * that refused Kortix) the metadata must name that endpoint. Without one the
  * metadata must name none (tldraw): a server that registers Kortix keeps
- * registration as its path. Null too when no
+ * registration as its path, and the issuer must sit on the site of
+ * `resourceUrl`, the MCP server the connection stores. Null too when no
  * server can fetch the document (an http or private-host API).
  */
 export async function clientMetadataDocumentApplication(
@@ -100,12 +102,14 @@ export async function clientMetadataDocumentApplication(
   registrationEndpoint: string | undefined,
   clientMetadataUrl: string,
   runtime: OAuth2LifecycleRuntime = {},
+  resourceUrl?: string,
 ): Promise<OAuth2ApplicationInput | null> {
   if (!clientMetadataDocumentIsFetchable(clientMetadataUrl) || !registration.discovery_url) return null;
   const metadata = await fetchAuthorizationServerMetadata(registration.discovery_url, runtime).catch(() => null);
   const endpoints = metadata ? clientMetadataDocumentEndpoints(metadata) : null;
   if (!metadata || !endpoints) return null;
   if (metadata.registration_endpoint !== registrationEndpoint) return null;
+  if (!registrationEndpoint && !issuerSharesResourceSite(metadata.issuer, resourceUrl)) return null;
   if (registration.issuer && metadata.issuer !== registration.issuer) return null;
   const { authorizationUrl, tokenUrl, revocationUrl } = endpoints;
   return {

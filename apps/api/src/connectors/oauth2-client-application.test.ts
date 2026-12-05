@@ -143,7 +143,7 @@ describe('a server that reads CIMD and has no registration endpoint (tldraw): no
 
   test("the document URL as a public client, on the endpoints the server's own metadata names; no device flow", async () => {
     const { runtime, calls } = serving(CLERK);
-    expect(await clientMetadataDocumentApplication(tldraw, undefined, DOCUMENT, runtime)).toEqual({
+    expect(await clientMetadataDocumentApplication(tldraw, undefined, DOCUMENT, runtime, 'https://mcp.tldraw.com/mcp')).toEqual({
       issuer: 'https://clerk.tldraw.com',
       discovery_url: CLERK_DISCOVERY,
       authorization_url: 'https://clerk.tldraw.com/oauth/authorize',
@@ -166,7 +166,15 @@ describe('a server that reads CIMD and has no registration endpoint (tldraw): no
       { ...CLERK, issuer: 'https://attacker.example.test' },
     ];
     for (const metadata of cases) {
-      expect(await clientMetadataDocumentApplication(tldraw, undefined, DOCUMENT, serving(metadata).runtime)).toBeNull();
+      expect(
+        await clientMetadataDocumentApplication(tldraw, undefined, DOCUMENT, serving(metadata).runtime, 'https://mcp.tldraw.com/mcp'),
+      ).toBeNull();
+    }
+  });
+
+  test("null when the connection's server is on another site than the issuer, or has no URL", async () => {
+    for (const serverUrl of ['https://mcp.other-site.test/mcp', undefined]) {
+      expect(await clientMetadataDocumentApplication(tldraw, undefined, DOCUMENT, serving(CLERK).runtime, serverUrl)).toBeNull();
     }
   });
 });

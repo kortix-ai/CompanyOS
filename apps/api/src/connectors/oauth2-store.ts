@@ -262,6 +262,22 @@ export function connectorProtectedResource(
   }
 }
 
+/** The server a connection signs in for: the API it moves to, else its
+ *  connector's URL. `undefined` when the connection does not exist. */
+async function connectionProtectedResource(connectionId: string) {
+  const [row] = await db
+    .select({ providerType: connectors.providerType, config: connectors.config })
+    .from(connectorConnections)
+    .innerJoin(connectors, eq(connectors.connectorId, connectorConnections.connectorId))
+    .where(eq(connectorConnections.connectionId, connectionId))
+    .limit(1);
+  if (!row) return undefined;
+  const moveUrl = await connectionMoveTargetUrl({ providerType: row.providerType, connectionId });
+  return moveUrl
+    ? { url: moveUrl, provider: 'mcp' as const }
+    : connectorProtectedResource(row.providerType, (row.config ?? {}) as Record<string, unknown>);
+}
+
 /** Run the MCP authorization discovery chain for one connection's connector. */
 export async function discoverConnectionOAuth2Resource(
   input: {
@@ -272,21 +288,8 @@ export async function discoverConnectionOAuth2Resource(
   },
   runtime: OAuth2LifecycleRuntime = {},
 ): Promise<OAuth2ResourceDiscovery> {
-  const [row] = await db
-    .select({
-      providerType: connectors.providerType,
-      config: connectors.config,
-      metadata: connectorConnections.metadata,
-    })
-    .from(connectorConnections)
-    .innerJoin(connectors, eq(connectors.connectorId, connectorConnections.connectorId))
-    .where(eq(connectorConnections.connectionId, input.connectionId))
-    .limit(1);
-  if (!row) throw new Error('Connection not found');
-  const moveUrl = await connectionMoveTargetUrl({ providerType: row.providerType, connectionId: input.connectionId });
-  const own = moveUrl
-    ? { url: moveUrl, provider: 'mcp' as const }
-    : connectorProtectedResource(row.providerType, (row.config ?? {}) as Record<string, unknown>);
+  const own = await connectionProtectedResource(input.connectionId);
+  if (own === undefined) throw new Error('Connection not found');
   const target = input.resourceUrl
     ? { url: input.resourceUrl, provider: own?.provider ?? ('http' as const) }
     : own;
@@ -363,7 +366,13 @@ export async function registerConnectionOAuth2Client(
     // client_id, on the endpoints its own metadata names.
     const application =
       (await kortixClientApplicationForConnection(input.identity.connectionId)) ??
-      (await clientMetadataDocumentApplication(registration, undefined, input.clientMetadataUrl, runtime));
+      (await clientMetadataDocumentApplication(
+        registration,
+        undefined,
+        input.clientMetadataUrl,
+        runtime,
+        (await connectionProtectedResource(input.identity.connectionId))?.url,
+      ));
     if (!application) {
       throw new Error(
         'This authorization server does not support dynamic client registration (RFC 7591) or Client ID Metadata Documents, and Kortix has no OAuth client for this server',

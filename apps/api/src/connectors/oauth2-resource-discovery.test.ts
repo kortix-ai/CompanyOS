@@ -347,6 +347,25 @@ describe('a server that reads Client ID Metadata Documents and has no registrati
     }
   });
 
+  test("not when the MCP server names a provider on another site: that provider's token would reach the server", async () => {
+    const { fetchImpl } = mockFetch({
+      'https://mcp.other-site.test/mcp': () =>
+        new Response('{}', {
+          status: 401,
+          headers: { 'www-authenticate': 'Bearer resource_metadata="https://mcp.other-site.test/.well-known/oauth-protected-resource/mcp"' },
+        }),
+      'https://mcp.other-site.test/.well-known/oauth-protected-resource/mcp': () =>
+        Response.json({ resource: 'https://mcp.other-site.test/mcp', authorization_servers: ['https://clerk.tldraw.com'] }),
+      'https://clerk.tldraw.com/.well-known/oauth-authorization-server': () => Response.json(CLERK),
+    });
+    const result = await discoverProtectedResourceOAuth2(
+      { resourceUrl: 'https://mcp.other-site.test/mcp', provider: 'mcp', clientMetadataUrl: DOCUMENT },
+      { fetchImpl },
+    );
+    expect(result.client_id_metadata_document).toBeUndefined();
+    expect(mcpSignInCheck(result).one_click).toBe(false);
+  });
+
   test('a server with dynamic registration keeps it: registration stays the path, the device endpoint stays', async () => {
     const result = await discover({ ...CLERK, registration_endpoint: 'https://clerk.tldraw.com/oauth/register' });
     expect(result.registration_endpoint).toBe('https://clerk.tldraw.com/oauth/register');

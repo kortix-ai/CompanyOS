@@ -19,6 +19,7 @@ import { config } from '../config';
 import { kortixClientApplication } from './mcp-apps';
 import { nativeOAuth2ClientUrls } from './oauth2-callback-url';
 import { clientMetadataDocumentEndpoints, clientMetadataDocumentIsFetchable } from './oauth2-client-metadata';
+import { issuerSharesResourceSite } from './oauth2-issuer-site';
 import {
   type AuthorizationServerMetadata,
   type OAuth2LifecycleRuntime,
@@ -214,7 +215,8 @@ function deploymentClientMetadataUrl(): string {
 /**
  * Kortix can sign in with its Client ID Metadata Document URL as the
  * client_id, with no registration: the server reads CIMD, publishes no
- * registration endpoint, is the issuer discovery named, and owns its
+ * registration endpoint, is the issuer discovery named, sits on the MCP
+ * server's own site, and owns its
  * endpoints; and a server can fetch the document (a public https API). The
  * same checks `clientMetadataDocumentApplication` makes when Kortix registers.
  */
@@ -222,9 +224,11 @@ function signsInWithClientMetadataDocument(
   authorizationServer: AuthorizationServerMetadata,
   issuer: string | undefined,
   clientMetadataUrl: string,
+  resourceUrl: string,
 ): boolean {
   return (
     !authorizationServer.registration_endpoint &&
+    issuerSharesResourceSite(issuer, resourceUrl) &&
     clientMetadataDocumentIsFetchable(clientMetadataUrl) &&
     authorizationServer.issuer === issuer &&
     clientMetadataDocumentEndpoints(authorizationServer) !== null
@@ -332,6 +336,7 @@ export async function discoverProtectedResourceOAuth2(
     authorizationServer,
     issuer,
     input.clientMetadataUrl ?? deploymentClientMetadataUrl(),
+    input.resourceUrl,
   );
   if (!authorizationServer.registration_endpoint && !clientMetadataDocument) {
     warnings.push(

@@ -24,6 +24,8 @@
  *
  *   bun apps/api/scripts/probe-one-click-mcp.ts   (~2 min, 32 parallel probes)
  */
+import { issuerSharesResourceSite } from "../src/connectors/oauth2-issuer-site";
+
 const output = new URL("../src/connectors/one-click-mcp.json", import.meta.url)
   .pathname;
 const toolsOutput = new URL("../src/connectors/mcp-tools.json", import.meta.url)
@@ -242,11 +244,12 @@ async function probe(url: string) {
     prm: prmUrl,
     asMeta: as.url,
     registration: m.registration_endpoint,
-    // Runtime discovery also requires the issuer that PRM named.
+    // Runtime discovery also requires the issuer that PRM named, on the MCP server's site.
     cimd:
       m.client_id_metadata_document_supported === true &&
       cimdEndpointsOwnedByIssuer(m) &&
-      (!prm?.authorization_servers?.[0] || m.issuer === prm.authorization_servers[0]),
+      (!prm?.authorization_servers?.[0] || m.issuer === prm.authorization_servers[0]) &&
+      issuerSharesResourceSite(m.issuer, url),
     pkce: m.code_challenge_methods_supported,
     scopes: (prm?.scopes_supported ?? m.scopes_supported)?.slice?.(0, 12),
   };

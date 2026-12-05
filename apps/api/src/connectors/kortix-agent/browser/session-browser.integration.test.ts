@@ -442,7 +442,9 @@ test('a session that holds a Browser account browses in that account’s browser
   // A session that may no longer use the account (its grant revoked): its own browser, never the account's.
   const revoked = await launch(attended, ON, async () => false);
   expect(revoked).toMatchObject({ kind: 'cloud', browser: 'session', account: null });
-  await closeSessionBrowser({ projectId: project.project_id, sessionId: attended, userId: USER, runId: (revoked as { run_id: string }).run_id });
+  // While the session holds the account's lease, agent-browser's close leaves its own browser parked; the connector's close deletes it.
+  expect(await closeSessionBrowser({ projectId: project.project_id, sessionId: attended, userId: USER, runId: (revoked as { run_id: string }).run_id })).toEqual({ closed: false });
+  expect(await closeOwnSessionBrowser({ sessionId: attended })).toEqual({ closed: true });
   // The launch does not extend the lease the connector granted.
   const [after] = await db.select({ end: browserAccounts.leaseExpiresAt }).from(browserAccounts).where(eq(browserAccounts.connectionId, connectionId));
   expect(after!.end!.getTime()).toBe(lease!.end!.getTime());
@@ -572,6 +574,9 @@ test('opening an account parks the session’s own browser (its CDP clients cut 
   expect(calls.slice(before)).toEqual([{ method: 'POST', path: `/v1/browsers/${ownBrowser}/cdp-url`, body: { ttl_seconds: 60, rotate: true }, key: null }]);
   expect(status.get(ownBrowser)).toBe('running');
   expect(await launch(sessionId)).toMatchObject({ kind: 'cloud', browser: 'account', account: 'Docs (park)' });
+  // agent-browser, relaunching into the account, closes the browser it left: it stays parked.
+  expect(await closeSessionBrowser({ projectId: project.project_id, sessionId, userId: USER, runId: own.run_id })).toEqual({ closed: false });
+  expect(status.get(ownBrowser)).toBe('running');
   // Parked, not deleted: the run stays open while the account is in use.
   expect((await openRun(sessionId))!.runId).toBe(own.run_id);
   await closeForCaller({ projectId: project.project_id, connectionId, caller, save: true });

@@ -691,6 +691,9 @@ export async function closeSessionBrowser(input: { projectId: string; sessionId:
     .limit(1);
   if (!run || run.closedAt) return { closed: false };
   if (run.purpose === 'session') {
+    // agent-browser closes the browser it leaves when it relaunches into a Browser account the session opened:
+    // that browser is parked (parkOwnSessionBrowser), and closing the account returns to it.
+    if (await accountForSession(input.projectId, input.sessionId)) return { closed: false };
     await closeOwnRun(run, 'closed', { deleteBrowser: true });
     return { closed: true };
   }

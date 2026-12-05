@@ -27,7 +27,8 @@ kortix t                # same thing, short
 kortixt                 # one word — installed beside `kortix`; bind it to a key
 
 # A cloud engineering desk in one keystroke: a fresh session in one workspace,
-# the workspace's agent (or --agent <name>), the sandbox shell open and focused.
+# the workspace's agent (or --agent <name>), and its sandbox shell full screen
+# in this terminal. Alt+J returns to the TUI, Alt+K opens the shell again.
 kortixt --project <workspace-id> --new --terminal
 ```
 
@@ -135,6 +136,7 @@ except `KORTIX_TOKEN`, which the CLI reads too (see Troubleshooting).
 | `KORTIX_CONFIG_FILE` | Read hosts from this file instead of `~/.config/kortix/config.json`. |
 | `KORTIX_TUI_THEME` | `dark` or `light`. Otherwise `COLORFGBG` decides, defaulting to dark. |
 | `KORTIX_TUI_SIDEBAR` | `1` shows the sidebar, `0` hides it, for this run. Unset: the saved `/sidebar` choice (hidden the first time). |
+| `KORTIX_TUI_TERMINAL` | `1` opens the session terminal full screen at boot (`kortixt --terminal` sets it). Needs a session: `KORTIX_SESSION_ID`, or `KORTIX_TUI_NEW=1`. See [The terminal, full screen](#the-terminal-full-screen). |
 | `KORTIX_TUI_VERSION` | Printed on the boot screen. `kortix tui` sets it to the CLI's version; a source run prints `dev`. |
 | `KORTIX_TUI_AUTO_FORWARD` | `0` disables auto-forwarding a sandbox port the moment it's noticed (see [Ports](#ports)). Default: on. |
 
@@ -319,6 +321,7 @@ instead: `Alt+B` is `CSI 98 ; 3 u`.
 | Chord the app keeps | Action |
 | --- | --- |
 | `Alt+J` | Move focus back to the chat input. The panel stays open and the shell keeps running. `Tab` from the input returns. |
+| `Alt+K` | Open this shell full screen. See [The terminal, full screen](#the-terminal-full-screen). |
 | `Alt+T` | Close the panel. |
 | `Alt+P` / `Alt+L` | Open the Ports panel / the Links panel. |
 | `Alt+Y` / `Alt+X` / `Alt+Enter` | Copy the connect command / close the panel / reconnect. |
@@ -328,6 +331,52 @@ A program in the shell never receives the chords in the second table. Claude
 Code binds `Alt+P` (model) and `Alt+T` (thinking): use its `/model` and
 `/config` commands there. On a stock macOS terminal without Option as Meta, Option+B reaches the
 shell as `∫`, not as `Alt+B`. `F13` and above are not sent.
+
+### The terminal, full screen
+
+The panel is an emulator in 40 % of the window. For a day of work, `Alt+K`,
+`/terminal full` or `kortixt … --terminal` hands your whole terminal to the
+session's shell. The TUI suspends: it leaves the alternate screen, turns mouse
+reporting off and releases the keyboard. The attach client of
+`kortix sessions shell` then runs in the same process, with no emulator in
+between:
+
+- Bytes pass unchanged in both directions. Your own terminal draws the output,
+  so its scrollback, selection, links and fonts work.
+- The shell has the size of the whole window (`stty size`), and a resize
+  reaches it.
+- A lost connection reconnects and continues at the exact byte. The window
+  title names the state (reconnecting, asleep, waking, not answering). Nothing
+  is printed into the stream.
+- It is the shell the panel and `kortix sessions shell <id>` attach to: the
+  session's first running terminal, or a new one when none runs.
+- Opening it again continues where you left. Your main screen still shows the
+  earlier output, so the shell sends only the bytes printed since, the side
+  panel's included, and nothing is printed twice. A full-screen program that
+  is still running repaints. A shell that was replaced meanwhile starts as a
+  first open.
+
+| Key | Action |
+| --- | --- |
+| `Alt+J` | Return to the TUI. The chat input has the keyboard and the shell keeps running. |
+| `exit`, `Ctrl+D` | The shell ends. The TUI returns and shows the exit code. |
+| `Ctrl+C` twice within 2 s | Return to the TUI, only while the session is not live (asleep, not answering). |
+
+Every other key is the shell's: `Alt+K`, `Alt+T` and `Ctrl+Q` included. The
+first open of a terminal prints one dim line that names `Alt+J`, then the
+recent output. A later open prints no such line.
+
+`Alt+J` is read from the raw input, in the three encodings a terminal sends
+for it: `ESC j`, the kitty form `CSI 106 ; 3 u`, and the modifyOtherKeys form
+`CSI 27 ; 3 ; 106 ~`. It counts only as one read of exactly those bytes. `Esc`
+and then `j` are two key presses for the shell (vim: leave insert mode, move
+down), however close together.
+
+While the full screen is open the panel is closed: two clients of one shell
+would both answer the queries a program sends. It opens again on return. A
+sandbox whose daemon does not list `terminal.resume` gets the previous
+protocol: the full screen works, without the exact resume. Before the session
+is ready the request waits, and the terminal opens when the runtime is up.
 
 ### Layout: `/ui`
 
@@ -418,7 +467,7 @@ is `/feedback`.
 | `/header` | `/titlebar` | Panels: Show or hide the title row above the transcript. |
 | `/tray` | `/statusline` | Panels: Show or hide the row under the input. |
 | `/title` |  | Panels: Let the terminal window's title follow the session, or not. |
-| `/terminal` | `/shell` `Alt+t / Ctrl+t` | Panels: Open or close a shell in this session's sandbox. |
+| `/terminal [full]` | `/shell` `Alt+t / Ctrl+t` | Panels: Open or close a shell in this session's sandbox. `full` takes the whole terminal; Alt+J returns. |
 | `/ports` | `Alt+p` | Panels: Forward sandbox ports to this machine. |
 | `/links` | `Alt+l` | Panels: Open a URL from the transcript or the terminal. |
 | `/files [path]` | `Alt+f` | Screens: Browse this session's files. |
@@ -458,6 +507,7 @@ _60 commands._
 | `Ctrl+p` | Pick a session above the input. Same as /sessions. |
 | `Ctrl+n` | Start a new session. Same as /new. |
 | `Alt+t / Ctrl+t` | Toggle the terminal panel. |
+| `Alt+k` | Open the session terminal full screen: your own terminal, attached to the same shell as the panel. Alt+J returns. Same as /terminal full. |
 | `Alt+b` | Show or hide the sidebar. Same as /sidebar; the choice is remembered. |
 | `Alt+i` | Show or hide the info panel. Same as /info. |
 | `Alt+[ / Ctrl+PgUp` | Open the previous session tab. |
@@ -542,7 +592,7 @@ _60 commands._
 | `Alt+y` | Copy `kortix sessions shell <id>` to the clipboard. |
 | `Alt+x` | Close the terminal panel. |
 | `Alt+Enter` | Reconnect the terminal now. |
-| `any other key` | Every other key goes to the remote shell: Ctrl+C, Tab, Shift+Tab, F1–F12 and Alt chords included. Quit the TUI with Ctrl+Q; Alt+T, Alt+P and Alt+L still toggle the panel and open the Ports and Links panels. |
+| `any other key` | Every other key goes to the remote shell: Ctrl+C, Tab, Shift+Tab, F1–F12 and Alt chords included. Quit the TUI with Ctrl+Q; Alt+K, Alt+T, Alt+P and Alt+L still open the full screen, toggle the panel and open the Ports and Links panels. |
 
 ### Files
 
@@ -959,7 +1009,7 @@ _60 commands._
 | `PgUp` | Page up. |
 | `Enter` | Open the row. |
 
-_372 bindings._
+_373 bindings._
 
 ## Tests
 

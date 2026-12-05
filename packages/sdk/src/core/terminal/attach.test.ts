@@ -242,6 +242,18 @@ describe('connect', () => {
     expect(h.statuses).toEqual([{ state: 'live' }]);
   });
 
+  test('reports the position a later attach continues from, also after the attach ended', async () => {
+    const h = setup();
+    expect(h.attachment.position).toBeUndefined();
+    const socket = await h.start({ from: 100, total: 100 });
+    expect(h.attachment.position).toEqual({ epoch: 'epoch-a', offset: 100 });
+    socket.bytes('12345');
+    expect(h.attachment.position).toEqual({ epoch: 'epoch-a', offset: 105 });
+    h.attachment.detach();
+    await h.attachment.done;
+    expect(h.attachment.position).toEqual({ epoch: 'epoch-a', offset: 105 });
+  });
+
   test('each attempt carries the next connection number, the position and the epoch', async () => {
     const h = setup();
     const socket = await h.start({ from: 100, total: 100 });

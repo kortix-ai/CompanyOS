@@ -21,6 +21,7 @@ import {
   terminalModeDelta,
   updateKortixPty,
   type KortixPty,
+  type TerminalAttachEnd,
   type TerminalAttachStatus,
   type TerminalAttachment,
 } from '@kortix/sdk';
@@ -31,7 +32,7 @@ import { kortixFromAuth, withKortixScope } from '../api/sdk.ts';
 import { emitJson, surfaceApiError, fail } from '../command-helpers.ts';
 import { readRuntimeCapabilities } from '../session-runtime.ts';
 import { C, help, pad, status } from '../style.ts';
-import { loadSessionForChat, resolveRunningSessionId, type ResolvedSession } from './sessions-chat.ts';
+import { loadSessionForChat, resolveRunningSessionId } from './sessions-chat.ts';
 import { installTerminalGuard, writeAllSync } from './sessions-shell-guard.ts';
 import {
   TitleLine,
@@ -178,7 +179,22 @@ export async function runSessionsShell(argv: string[]): Promise<number> {
     );
   }
 
-  return runTerminal({ resolved, runtimeUrl, pty, resume, label, exec: command !== null });
+  const result = await runTerminal({
+    ptyId: pty.id,
+    // A command's terminal is read from its first byte: a command that ended
+    // before this connect still delivers all its output and its exit code.
+    ...(command !== null && pty.epoch ? { from: { epoch: pty.epoch, offset: 0 } } : {}),
+    resume,
+    label,
+    sessionId: resolved.session.session_id,
+    exec: command !== null,
+    scope: (work) => withKortixScope(resolved.auth, work),
+    connectUrl: ({ ptyId, wake }) => getKortixPtyWebSocketUrl(ptyId, runtimeUrl, { wake }),
+    probe: () => probeAnswer(() => resolved.handle.get({ showErrors: false })),
+    resizePty: (ptyId, size) => updateKortixPty(runtimeUrl, ptyId, { size }),
+    removePty: (ptyId) => removeKortixPty(runtimeUrl, ptyId),
+  });
+  return result.code;
 }
 
 /**
@@ -279,16 +295,58 @@ function createCommandPty(runtimeUrl: string, command: readonly string[]): Promi
   });
 }
 
-interface TerminalRun {
-  resolved: ResolvedSession;
-  runtimeUrl: string;
-  pty: KortixPty;
+/**
+ * What `runTerminal` needs from its host. The CLI command fills it from a
+ * resolved session; the TUI's full-screen terminal fills it from its own
+ * client. Nothing here is a CLI type.
+ */
+export interface TerminalRun {
+  /** The terminal to attach to. */
+  ptyId: string;
+  /**
+   * The first connect continues at this byte of this incarnation of the
+   * terminal: a position an earlier run returned, or offset 0 of a terminal
+   * the host just created. Absent: a fresh attach, which replays recent output.
+   */
+  from?: { epoch: string; offset: number };
   /** The daemon resumes at the exact byte. False: the previous protocol. */
   resume: boolean;
   /** The session's name, for the window title and the leave line. */
   label: string;
+  /** The session id the leave line names for the reattach. */
+  sessionId: string;
   /** A command terminal: it needs no TTY, and it is removed at the end. */
-  exec: boolean;
+  exec?: boolean;
+  /** Runs one piece of network work as the person: the host's client scope. */
+  scope<T>(work: () => Promise<T>): Promise<T>;
+  /** The socket URL of the terminal for one attempt, without the protocol query. */
+  connectUrl(input: { ptyId: string; wake: boolean }): Promise<string>;
+  /** The state of the session's sandbox. */
+  probe(): Promise<'running' | 'stopped' | 'gone'>;
+  /** The previous protocol has no resize message: the size goes over HTTP. */
+  resizePty?(ptyId: string, size: { cols: number; rows: number }): Promise<unknown>;
+  /** Removes a command terminal at the end. */
+  removePty?(ptyId: string): Promise<unknown>;
+  /**
+   * True when one read of stdin is the host's chord to leave. The read is not
+   * sent to the remote shell, the shell keeps running, and no line is printed:
+   * the host says what it wants in its own interface.
+   */
+  leaveChord?(bytes: Uint8Array): boolean;
+}
+
+/** How a run ended. `code` is the exit code `kortix sessions shell` returns for it. */
+export interface TerminalRunResult {
+  code: number;
+  end: TerminalAttachEnd;
+  /** The person left: by the host's chord, or by Ctrl-C twice while the session was not live. */
+  left: 'chord' | 'interrupt' | null;
+  /**
+   * The next byte this client needs. Passed as `from` to a later run, that run
+   * continues here and prints nothing twice. Undefined when the attach never
+   * started and with the previous protocol.
+   */
+  position?: { epoch: string; offset: number };
 }
 
 function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
@@ -334,8 +392,9 @@ async function within(work: Promise<void>, ms: number): Promise<void> {
  * person leaves. Stdin bytes go to the remote shell unchanged, and its output
  * bytes go to stdout unchanged and unbuffered. Returns the exit code.
  */
-async function runTerminal(run: TerminalRun): Promise<number> {
-  const { resolved, runtimeUrl, pty, resume, label, exec } = run;
+export async function runTerminal(run: TerminalRun): Promise<TerminalRunResult> {
+  const { resume, label } = run;
+  const exec = run.exec === true;
   const stdin = process.stdin;
   const stdinTTY = stdin.isTTY === true;
   const stdoutTTY = process.stdout.isTTY === true;
@@ -343,8 +402,9 @@ async function runTerminal(run: TerminalRun): Promise<number> {
 
   let attachment: TerminalAttachment | null = null;
   let state: TerminalAttachStatus['state'] = 'connecting';
-  /** The person left a session that was not live. */
-  let left = false;
+  let left: TerminalRunResult['left'] = null;
+  /** The daemon's id once it is known: a restarted terminal has another one. */
+  const ptyId = (): string => attachment?.ptyId ?? run.ptyId;
 
   const out = (bytes: Uint8Array): void => {
     if (writeAllSync(bytes, (chunk, offset, length) => writeSync(1, chunk, offset, length), pauseBriefly)) return;
@@ -362,7 +422,7 @@ async function runTerminal(run: TerminalRun): Promise<number> {
 
   const removeTerminal = async (): Promise<void> => {
     try {
-      await withKortixScope(resolved.auth, () => removeKortixPty(runtimeUrl, attachment?.ptyId ?? pty.id));
+      await run.scope(async () => run.removePty?.(ptyId()));
     } catch {
       // Already gone.
     }
@@ -407,9 +467,7 @@ async function runTerminal(run: TerminalRun): Promise<number> {
     resizeTimer = setTimeout(() => {
       resizeTimer = null;
       const size = terminalSize();
-      withKortixScope(resolved.auth, async () =>
-        updateKortixPty(runtimeUrl, attachment?.ptyId ?? pty.id, { size }),
-      ).catch(() => {});
+      run.scope(async () => run.resizePty?.(ptyId(), size)).catch(() => {});
     }, 100);
   };
   const onResize = (): void => {
@@ -421,11 +479,22 @@ async function runTerminal(run: TerminalRun): Promise<number> {
     attachment?.resize(size.cols, size.rows);
   };
 
+  /** A person comes back to a terminal they left: the stream continues at `from`. */
+  const continued = run.from !== undefined && !exec && stdoutTTY;
+  let repaintAsked = false;
+  /** A program repaints when its terminal changes size: one row less, and back. */
+  const askRepaint = (): void => {
+    const size = terminalSize();
+    if (size.rows < 2) return;
+    attachment?.resize(size.cols, size.rows - 1);
+    attachment?.resize(size.cols, size.rows);
+  };
+
   const live = attachTerminal({
-    ptyId: pty.id,
+    ptyId: run.ptyId,
     connectUrl: ({ query, wake }) =>
-      withKortixScope(resolved.auth, async () => {
-        const url = await getKortixPtyWebSocketUrl(attachment?.ptyId ?? pty.id, runtimeUrl, { wake });
+      run.scope(async () => {
+        const url = await run.connectUrl({ ptyId: ptyId(), wake });
         if (!query) return url;
         return `${url}${url.includes('?') ? '&' : '?'}${query}`;
       }),
@@ -436,15 +505,18 @@ async function runTerminal(run: TerminalRun): Promise<number> {
       if (!guard.restored) out(bytes);
     },
     resume,
-    // A command's terminal is read from its first byte: a command that ended
-    // before this connect still delivers all its output and its exit code.
-    ...(exec && pty.epoch ? { from: { epoch: pty.epoch, offset: 0 } } : {}),
-    probe: () =>
-      withKortixScope(resolved.auth, () => probeAnswer(() => resolved.handle.get({ showErrors: false }))),
+    ...(run.from ? { from: run.from } : {}),
+    probe: () => run.scope(() => run.probe()),
     onStatus: (next) => {
       state = next.state;
       title.status(next);
       if (!resume && next.state === 'live' && stdoutTTY) patchSize();
+      if (next.state === 'live' && continued && !repaintAsked) {
+        repaintAsked = true;
+        // The alternate screen starts empty here, and a continued stream holds
+        // only what the program printed since. Make the program repaint.
+        if (attachment !== null && attachment.modes.altScreen !== 0) askRepaint();
+      }
     },
     onNotice: (text) => {
       if (stdoutTTY && !guard.restored) out(encoder.encode(`\r\n\x1b[2m[${text}]\x1b[0m\r\n`));
@@ -464,8 +536,13 @@ async function runTerminal(run: TerminalRun): Promise<number> {
   const onData = (chunk: Buffer): void => {
     const bytes = new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
     if (stdinTTY) {
+      if (run.leaveChord?.(bytes) === true) {
+        left = 'chord';
+        live.detach();
+        return;
+      }
       if (leaveKeys.press(bytes, state === 'live')) {
-        left = true;
+        left = 'interrupt';
         live.detach();
         return;
       }
@@ -496,14 +573,22 @@ async function runTerminal(run: TerminalRun): Promise<number> {
   guard.restore();
   if (exec) await within(removeTerminal(), 3000);
 
-  if (left) {
+  const position = live.position;
+  const result = (code: number): TerminalRunResult => ({
+    code,
+    end,
+    left,
+    ...(position ? { position } : {}),
+  });
+  if (left === 'chord') return result(0);
+  if (left === 'interrupt') {
     const line = exec
       ? `Left ${label}; the command's terminal was removed.`
-      : `Left ${label}; the shell is still running. Reattach: kortix sessions shell ${resolved.session.session_id}`;
+      : `Left ${label}; the shell is still running. Reattach: kortix sessions shell ${run.sessionId}`;
     // The cursor may sit in the middle of a line the remote shell drew.
     process.stderr.write(`${stdoutTTY ? '\n' : ''}${line}\n`);
-    return 130;
+    return result(130);
   }
   if (end.kind === 'failed') process.stderr.write(`${status.err(end.message)}\n`);
-  return exitCodeForEnd(end);
+  return result(exitCodeForEnd(end));
 }

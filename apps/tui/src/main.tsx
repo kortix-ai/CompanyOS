@@ -51,6 +51,7 @@ import {
 } from './auth/hosts.ts';
 import { type BootStep, BootScreen } from './features/boot/boot-screen.tsx';
 import { LoginScreen } from './features/login/index.ts';
+import { fullTerminalAtBoot } from './features/terminal/full-screen.ts';
 import { registerEmbeddedTerminal } from './features/terminal/register.ts';
 import { initKortix, kortix } from './kortix.ts';
 import type { UiPrefs } from './layout/ui-prefs.ts';
@@ -69,7 +70,11 @@ export interface RunTuiOptions {
   sessionId?: string | null;
   /** Create a session in the project at boot and open it (`kortixt --new`). */
   newSession?: { agentName?: string } | null;
-  /** Open the sandbox terminal panel at boot, focused (`--terminal`). */
+  /**
+   * Open the session terminal full screen at boot (`--terminal`,
+   * `KORTIX_TUI_TERMINAL=1`): the person's own terminal attached to the shell.
+   * `Alt+J` returns to the TUI. Needs a session.
+   */
   openTerminal?: boolean;
   /**
    * Draw the sidebar at boot. Undefined: the saved `/sidebar` choice
@@ -195,8 +200,8 @@ export async function resolveProjectId(
 interface RootProps {
   /** The account the boot project belongs to (may differ from the host's active account). */
   initialAccountId: string | null;
-  /** `--terminal`: open the sandbox terminal panel at boot. */
-  initialTerminalOpen: boolean;
+  /** `--terminal`: open the session terminal full screen at boot. */
+  initialTerminalFull: boolean;
   /** The layout at boot. */
   initialUi: UiPrefs;
   /** The first-run layout picker was answered before. */
@@ -227,7 +232,7 @@ function Root({
   initialProjectId,
   initialSessionId,
   initialAccountId,
-  initialTerminalOpen,
+  initialTerminalFull,
   initialUi: bootUi,
   onboarded,
   onQuit,
@@ -285,7 +290,7 @@ function Root({
       projectId={projectId}
       accountId={initialAccountId ?? (host.accountId || null)}
       initialSessionId={initialSessionId}
-      initialTerminalOpen={initialTerminalOpen}
+      initialTerminalFull={initialTerminalFull}
       initialUi={bootUi}
       onboarded={onboarded}
       onQuit={onQuit}
@@ -474,7 +479,7 @@ export async function runTui(options: RunTuiOptions): Promise<number> {
             initialProjectId={projectId}
             initialSessionId={initialSessionId}
             initialAccountId={bootAccountId}
-            initialTerminalOpen={Boolean(options.openTerminal) && Boolean(initialSessionId)}
+            initialTerminalFull={fullTerminalAtBoot(options.openTerminal, initialSessionId)}
             initialUi={
               options.showSidebar === undefined
                 ? initialUi()

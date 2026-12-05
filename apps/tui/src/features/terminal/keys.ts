@@ -59,16 +59,17 @@ export const TERMINAL_KEYMAP: readonly Binding[] = [
     chords: [],
     description:
       'Every other key goes to the remote shell: Ctrl+C, Tab, Shift+Tab, F1–F12 and Alt chords ' +
-      'included. Quit the TUI with Ctrl+Q; Alt+T, Alt+P and Alt+L still toggle the panel and ' +
-      'open the Ports and Links panels.',
+      'included. Quit the TUI with Ctrl+Q; Alt+K, Alt+T, Alt+P and Alt+L still open the full ' +
+      'screen, toggle the panel and open the Ports and Links panels.',
   },
 ] as const;
 
 /**
- * The five chords the APP keeps while the terminal is focused. The panel
+ * The six chords the APP keeps while the terminal is focused. The panel
  * swallows them (`preventDefault`) so the shell never sees them:
  *
  *   Alt+J   move focus back to the chat input (`terminal.leave`)
+ *   Alt+K   open this terminal full screen (`panel.terminalFull`)
  *   Alt+T   toggle the panel
  *   Alt+P   open the Ports panel
  *   Alt+L   open the Links panel — the URL a CLI just printed is exactly
@@ -85,11 +86,19 @@ export const TERMINAL_KEYMAP: readonly Binding[] = [
  */
 export const TERMINAL_RESERVED_CHORDS: readonly Chord[] = [
   { key: 'j', alt: true },
+  { key: 'k', alt: true },
   { key: 't', alt: true },
   { key: 'p', alt: true },
   { key: 'l', alt: true },
   { key: 'q', ctrl: true },
 ] as const;
+
+/**
+ * The key row above the shell: the way out, the full screen, and close. It
+ * fits the narrowest wide panel (44 columns). `Alt+Y` is named beside the
+ * command it copies, and `Alt+Enter` by the status line below the shell.
+ */
+export const TERMINAL_PANEL_HINT = 'Alt+J chat · Alt+K full screen · Alt+X close';
 
 /** True when the app, not the shell, owns this key while the panel is focused. */
 export function isReservedWhileTerminalFocused(event: KeyEvent): boolean {

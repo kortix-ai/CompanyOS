@@ -139,6 +139,19 @@ describe('the terminal keeps every key that is not reserved', () => {
     expect(globalKeyAction(key('∆', { sequence: '∆' }), state({ focus }))).toEqual(leave);
   });
 
+  test('Alt+K opens the full-screen terminal from the panel and from every other region', () => {
+    const full = { kind: 'full-terminal' } as const;
+    for (const from of ['terminal', 'composer', 'transcript', 'sidebar', 'screen'] as Focus[]) {
+      expect(globalKeyAction(key('k', { meta: true }), state({ focus: from }))).toEqual(full);
+    }
+    expect(globalKeyAction(key('k', { meta: true, option: true }), state({ focus }))).toEqual(full);
+    // A stock macOS terminal sends Option+K as the character.
+    expect(globalKeyAction(key('˚', { sequence: '˚' }), state({ focus }))).toEqual(full);
+    // A plain k is a letter: the shell's, and the composer's.
+    expect(globalKeyAction(key('k'), state({ focus }))).toBeNull();
+    expect(globalKeyAction(key('k'), state({ focus: 'composer' }))).toBeNull();
+  });
+
   test('Alt+J is a terminal chord only: elsewhere the app leaves it alone', () => {
     for (const other of ['sidebar', 'transcript', 'composer', 'screen'] as Focus[]) {
       expect(globalKeyAction(key('j', { meta: true }), state({ focus: other }))).toBeNull();

@@ -33,6 +33,15 @@ createRoot(renderer).render(<App />);
   Returns `{ render, unmount }`. There is no `render()` helper export.
 - `renderer.destroy()` leaves the alternate screen and restores the cursor.
   Verified: the byte stream ends with `ESC[?1049l ESC[?25h`.
+- `renderer.suspend()` / `renderer.resume()` give the tty away and take it
+  back without unmounting the React tree (`features/terminal/full-screen.ts`
+  hands it to the session's shell). Measured on a pty: `suspend()` writes the
+  mouse modes off (`ESC[?1003l ESC[?1002l ESC[?1000l ESC[?1006l`),
+  `ESC[>4;0m` (modifyOtherKeys off), `ESC[?2004l`, `ESC[?1049l`, shows the
+  cursor, then leaves raw mode, removes its stdin listener and pauses stdin.
+  State updates still run while suspended and nothing is drawn. `resume()`
+  enters the alternate screen again, turns the mouse back on and repaints
+  every cell.
 
 ## Intrinsic elements
 

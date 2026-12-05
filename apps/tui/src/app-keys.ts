@@ -14,7 +14,7 @@
  *  1. A single-character binding (`?`) must stand down while a text input has
  *     focus, or it is a character the user cannot type.
  *  2. While the terminal panel has focus the app keeps exactly
- *     `TERMINAL_RESERVED_CHORDS` — Alt+J, Alt+T, Alt+P, Alt+L, Ctrl+Q — and
+ *     `TERMINAL_RESERVED_CHORDS` — Alt+J, Alt+K, Alt+T, Alt+P, Alt+L, Ctrl+Q — and
  *     nothing else. `Ctrl+C`, `Tab` and `Shift+Tab` are the shell's; a shell
  *     without `Ctrl+C` or completion is not a shell. `Alt+J` is the way out.
  *  3. An open overlay owns the keyboard, except for quit: `?` must not be a
@@ -72,6 +72,8 @@ export type AppKeyAction =
   | { kind: 'arm-quit' }
   | { kind: 'focus'; step: 1 | -1 }
   | { kind: 'toggle-terminal' }
+  /** Alt+K: the session terminal on the person's own terminal, full screen. */
+  | { kind: 'full-terminal' }
   | { kind: 'toggle-sidebar' }
   | { kind: 'toggle-info' }
   /** Alt+[ / Alt+]: the previous or next session tab. */
@@ -159,6 +161,7 @@ export function globalKeyAction(key: KeyEvent, state: AppKeyState): AppKeyAction
   if (matchesBinding(key, 'focus.next')) return { kind: 'focus', step: 1 };
   if (matchesBinding(key, 'focus.prev')) return { kind: 'focus', step: -1 };
   if (matchesBinding(key, 'panel.terminal')) return { kind: 'toggle-terminal' };
+  if (matchesBinding(key, 'panel.terminalFull')) return { kind: 'full-terminal' };
   // Ports (Alt+P) is reserved while the terminal is focused too — see
   // `TERMINAL_RESERVED_CHORDS` — so it is tested here, before the terminal
   // keeps the rest.

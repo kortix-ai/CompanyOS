@@ -126,6 +126,12 @@ export interface TerminalAttachment {
   readonly modes: TerminalModes;
   /** The daemon's id of the terminal, known after the first start. */
   readonly ptyId: string | undefined;
+  /**
+   * The next byte this client needs, and the incarnation it belongs to. A later
+   * attach that passes it as `from` continues there: nothing shows twice.
+   * Undefined before the first start and with the previous protocol.
+   */
+  readonly position: { epoch: string; offset: number } | undefined;
   /** Resolves once, when the attach is over. It never rejects. */
   readonly done: Promise<TerminalAttachEnd>;
 }
@@ -1033,6 +1039,9 @@ export function attachTerminal(options: TerminalAttachOptions): TerminalAttachme
     },
     get ptyId() {
       return ptyId;
+    },
+    get position() {
+      return epoch === undefined ? undefined : { epoch, offset: position };
     },
     done,
   };

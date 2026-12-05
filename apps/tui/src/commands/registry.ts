@@ -290,7 +290,9 @@ export const COMMANDS = [
   {
     name: 'terminal',
     aliases: ['shell'],
-    description: "Open or close a shell in this session's sandbox.",
+    args: '[full]',
+    description:
+      "Open or close a shell in this session's sandbox. `full` takes the whole terminal; Alt+J returns.",
     group: 'view',
     binding: 'panel.terminal',
     needs: 'session',

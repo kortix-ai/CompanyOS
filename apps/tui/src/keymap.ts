@@ -227,6 +227,19 @@ export const KEYMAP: readonly Binding[] = [
     description: 'Toggle the terminal panel.',
   },
   {
+    // `Alt+K` by the same test as `Alt+J` (`features/terminal/keys.ts`): the
+    // default keymaps of bash, zsh, fish, Claude Code, Gemini CLI, OpenCode and
+    // pi leave it unbound (checked 2026-12-05), it is two plain bytes (`ESC k`)
+    // on a legacy terminal, and Option+K (`˚`) is not a dead key on a Mac. It
+    // sits next to `J`, the chord that comes back.
+    id: 'panel.terminalFull',
+    scope: 'global',
+    chords: [chord('k', { alt: true })],
+    description:
+      'Open the session terminal full screen: your own terminal, attached to the same shell ' +
+      'as the panel. Alt+J returns. Same as /terminal full.',
+  },
+  {
     id: 'panel.sidebar',
     scope: 'global',
     chords: [chord('b', { alt: true })],

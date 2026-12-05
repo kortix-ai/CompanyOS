@@ -43,19 +43,20 @@ import { Panel, type ToastKind } from '../../ui/index.ts';
 import { bootStatus } from '../session/transcript/boot-status.ts';
 import { ConnectHint, connectCommand } from './connect-hint.tsx';
 import { encodeTerminalKey } from './encode-key.ts';
-import { isReservedWhileTerminalFocused, matchesTerminalBinding } from './keys.ts';
+import { SESSION_PTY_BODY } from './full-screen.ts';
+import {
+  TERMINAL_PANEL_HINT,
+  isReservedWhileTerminalFocused,
+  matchesTerminalBinding,
+} from './keys.ts';
 import { openPtyWebSocket } from './open-socket.ts';
 import { PtySession, type PtySessionState, type PtySocket, ptyPanelTitle } from './pty-session.ts';
 import { registerEmbeddedTerminal } from './register.ts';
 
 registerEmbeddedTerminal();
 
-/** Same title + env the CLI's `sessions shell` creates, so all three surfaces
- *  reuse ONE ambient shell per session instead of spawning one each. */
-const PTY_CREATE_BODY = {
-  title: 'Session terminal',
-  env: { TERM: 'xterm-256color', COLORTERM: 'truecolor' },
-} as const;
+/** One ambient shell per session, shared with the full screen and the CLI. */
+const PTY_CREATE_BODY = SESSION_PTY_BODY;
 
 /** Rows the connect hint costs: heading, install, connect, keys, blank. */
 const HINT_ROWS = 5;
@@ -404,7 +405,7 @@ export function TerminalPanel({
     >
       <box flexDirection="column" flexGrow={1} paddingLeft={1} paddingRight={1}>
         {/* Alt+Enter is named by the status line below, when it applies. */}
-        <ConnectHint sessionId={sessionId} hint="Alt+J chat · Alt+X close · Alt+Y copy" />
+        <ConnectHint sessionId={sessionId} hint={TERMINAL_PANEL_HINT} />
         {ready && ptyId ? (
           <embedded-terminal
             ref={attachTerminal}

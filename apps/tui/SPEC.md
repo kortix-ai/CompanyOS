@@ -352,6 +352,7 @@ The full list is generated: `pnpm --filter @kortix/tui keymap` (README
 | `Ctrl+N` | `/new` (the draft) |
 | `Alt+B` | `/sidebar` |
 | `Alt+T` | `/terminal` |
+| `Alt+K` | `/terminal full`: the session's shell on the whole terminal (the TUI suspends); `Alt+J` returns |
 | `Alt+F` `Alt+R` `Alt+A` `Alt+C` `Alt+U` | `/files` `/review` `/apps` `/customize` `/account` |
 | `Alt+H` | `/hosts` |
 | `Esc` | close the menu or picker / back / clear the input; ×3 on an empty busy input stops the turn |

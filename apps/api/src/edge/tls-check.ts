@@ -23,6 +23,7 @@ import { appTlsCheckStatus, customDomainTlsCheckStatus, type AppExistsCheck, typ
 import { resolvePreviewHost } from '../sandbox-proxy/preview-hosts';
 import { listLiveSandboxHostLabels } from '../sandbox-proxy/backend';
 import { previewPortInUse } from '../sandbox-proxy/preview-ports-in-use';
+import { approvePreviewCertificateName } from './certificate-names';
 import { createSnapshotSet } from '../shared/snapshot-set';
 
 // The gate is anonymous, and every TLS handshake on a name Caddy has no
@@ -61,12 +62,14 @@ const defaultPreviewPorts: PreviewPortCheck = (sandboxLabel, port) => previewPor
  *
  * A stopped sandbox counts, so its certificate is issued too — opening the
  * preview is expected to wake it, not to fail TLS. An archived or failed one
- * does not: it serves nothing. A port nobody opened: 404.
+ * does not: it serves nothing. A port nobody opened: 404. A new name past
+ * the deployment's weekly budget: 404.
  */
 export async function previewTlsCheckStatus(
   domain: string | null | undefined,
   sandboxExists: SandboxExistsCheck = defaultSandboxExists,
   previewPorts: PreviewPortCheck = defaultPreviewPorts,
+  previewName: PreviewNameCheck = approvePreviewCertificateName,
 ): Promise<200 | 403 | 404> {
   if (!domain) return 403;
   const matched = resolvePreviewHost(domain);
@@ -74,13 +77,19 @@ export async function previewTlsCheckStatus(
   // `*.localhost` previews never use ACME; accept without a database round-trip.
   if (matched.local) return 200;
   if (!(await sandboxExists(matched.sandboxLabel))) return 404;
-  return previewPorts(matched.sandboxLabel.toLowerCase(), matched.port) ? 200 : 404;
+  if (!previewPorts(matched.sandboxLabel.toLowerCase(), matched.port)) return 404;
+  // An opened port: a name new to the deployment spends its weekly budget (certificate-names.ts).
+  return (await previewName(domain)) ? 200 : 404;
 }
+
+/** Whether this preview host name may get a certificate: certificate-names.ts. */
+export type PreviewNameCheck = (hostname: string) => Promise<boolean>;
 
 type EdgeDeps = {
   appExists?: AppExistsCheck;
   sandboxExists?: SandboxExistsCheck;
   previewPorts?: PreviewPortCheck;
+  previewName?: PreviewNameCheck;
   customDomain?: CustomDomainCheck;
 };
 
@@ -96,7 +105,7 @@ export async function edgeTlsCheckStatus(
 ): Promise<200 | 403 | 404> {
   const app = await appTlsCheckStatus(domain, deps.appExists);
   if (app !== 403) return app;
-  const preview = await previewTlsCheckStatus(domain, deps.sandboxExists, deps.previewPorts);
+  const preview = await previewTlsCheckStatus(domain, deps.sandboxExists, deps.previewPorts, deps.previewName);
   if (preview !== 403) return preview;
   return customDomainTlsCheckStatus(domain, deps.customDomain);
 }

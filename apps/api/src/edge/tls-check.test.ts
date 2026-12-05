@@ -17,6 +17,18 @@ mock.module('../sandbox-proxy/backend', () => ({
   invalidatePreviewLink: () => {},
 }));
 mock.module('../apps/public-proxy', () => ({ loadPublicAppState: async () => null, listServedAppLabels: async () => [] }));
+// The deployment's weekly budget of new preview names (a database table): a fake that records each ask.
+let namesLeft = Number.POSITIVE_INFINITY;
+const nameAsks: string[] = [];
+mock.module('./certificate-names', () => ({
+  NEW_PREVIEW_NAMES_PER_WEEK: 25,
+  approvePreviewCertificateName: async (hostname: string) => {
+    nameAsks.push(hostname);
+    if (namesLeft <= 0) return false;
+    namesLeft -= 1;
+    return true;
+  },
+}));
 
 const { createEdgeApp, edgeTlsCheckStatus, previewTlsCheckStatus } = await import('./tls-check');
 const { notePreviewPortInUse, previewPortInUse } = await import('../sandbox-proxy/preview-ports-in-use');
@@ -145,19 +157,34 @@ describe('preview certificates per sandbox', () => {
     expect(previewPortInUse('sbx-renewals', 4000, 90 * day)).toBe(true);
   });
 
-  test('one sandbox, and one member or account, add at most 16 new ports a day; reopening a port is free', () => {
+  test('one sandbox, and one member or account, add at most 8 new ports in 7 days; reopening a port is free', () => {
     const day = 24 * 60 * 60 * 1000;
     const t0 = 1_000 * day;
-    for (let port = 3000; port < 3016; port++) expect(notePreviewPortInUse('sbx-busy', port, `user:member-${port}`, t0)).toBe(true);
-    expect(notePreviewPortInUse('sbx-busy', 3016, 'user:member-new', t0)).toBe(false);
-    expect(previewPortInUse('sbx-busy', 3016, t0)).toBe(false);
-    expect(notePreviewPortInUse('sbx-busy', 3000, 'user:member-3000', t0 + 1)).toBe(true);
-    expect(notePreviewPortInUse('sbx-busy', 3016, 'user:member-new', t0 + day)).toBe(true);
+    for (let port = 3000; port < 3008; port++) expect(notePreviewPortInUse('sbx-busy', port, `user:member-${port}`, t0)).toBe(true);
+    expect(notePreviewPortInUse('sbx-busy', 3008, 'user:member-new', t0 + 6 * day)).toBe(false);
+    expect(previewPortInUse('sbx-busy', 3008, t0 + 6 * day)).toBe(false);
+    expect(notePreviewPortInUse('sbx-busy', 3000, 'user:member-3000', t0 + 6 * day)).toBe(true);
+    expect(notePreviewPortInUse('sbx-busy', 3008, 'user:member-new', t0 + 7 * day)).toBe(true);
 
     // One member across many sandboxes.
-    for (let i = 0; i < 16; i++) expect(notePreviewPortInUse(`sbx-many-${i}`, 3000, 'user:member-wide', t0)).toBe(true);
-    expect(notePreviewPortInUse('sbx-many-16', 3000, 'user:member-wide', t0)).toBe(false);
-    expect(notePreviewPortInUse('sbx-many-16', 3000, 'account:acct-share', t0)).toBe(true);
+    for (let i = 0; i < 8; i++) expect(notePreviewPortInUse(`sbx-many-${i}`, 3000, 'user:member-wide', t0)).toBe(true);
+    expect(notePreviewPortInUse('sbx-many-8', 3000, 'user:member-wide', t0)).toBe(false);
+    expect(notePreviewPortInUse('sbx-many-8', 3000, 'account:acct-share', t0)).toBe(true);
+  });
+
+  test("an opened port whose name is new waits when the deployment's weekly budget of new names is spent", async () => {
+    notePreviewPortInUse(LABEL, 7000, 'user:member-1');
+    namesLeft = 0;
+    try {
+      expect(await previewTlsCheckStatus(`dev-p7000-${LABEL}.p.acme.com`, exists)).toBe(404);
+    } finally {
+      namesLeft = Number.POSITIVE_INFINITY;
+    }
+    expect(await previewTlsCheckStatus(`dev-p7000-${LABEL}.p.acme.com`, exists)).toBe(200);
+    // A port nobody opened never reaches the budget, so a flood costs no database query.
+    nameAsks.length = 0;
+    for (let port = 20_000; port < 20_100; port++) await previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists);
+    expect(nameAsks).toEqual([]);
   });
 });
 

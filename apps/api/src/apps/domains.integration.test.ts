@@ -409,7 +409,10 @@ describe('one account and the Cloudflare token every account shares', () => {
     await spendEdgeBudget(seconds(11));
     for (const row of rows) held.set(row.hostname, { state: 'active' });
 
-    expect((await domains.runAppDomainsTick(seconds(11), deps(seconds(11)))).checked).toBe(13);
+    // Five of one account per tick: 13 domains take three ticks.
+    expect((await domains.runAppDomainsTick(seconds(11), deps(seconds(11)))).checked).toBe(5);
+    expect((await domains.runAppDomainsTick(seconds(22), deps(seconds(22)))).checked).toBe(5);
+    expect((await domains.runAppDomainsTick(seconds(33), deps(seconds(33)))).checked).toBe(3);
     const states = await db.select({ status: appDomains.status }).from(appDomains).where(eq(appDomains.accountId, ACCOUNT_ID));
     expect(states.every((state) => state.status === 'active')).toBe(true);
     expect(charges).toHaveLength(13);
@@ -728,6 +731,29 @@ describe('the worker tick', () => {
     expect(await db.select().from(appDomains).where(inArray(appDomains.domainId, [orphan.domainId]))).toEqual([]);
     const [checked] = await db.select().from(appDomains).where(eq(appDomains.domainId, open.domainId));
     expect(checked!.status).toBe('connecting');
+  });
+
+  test('a pile of new pending rows never keeps a connecting domain unchecked: each batch gives one account 5 rows, oldest first', async () => {
+    // A serving domain waiting for its certificate, last checked an hour ago.
+    const [serving] = await db.insert(appDomains).values({
+      appId: APP_ID, projectId: PROJECT_ID, accountId: ACCOUNT_ID, hostname: 'live.shop.example', verificationToken: 't',
+      status: 'connecting', edgeHostnameId: 'ch-live.shop.example', verifiedAt: at(-1), createdAt: at(-1),
+      lastCheckedAt: new Date(T0.getTime() - 60 * 60 * 1000),
+    }).returning();
+    held.set('live.shop.example', { state: 'active' });
+    // 120 throwaway pending rows, never checked, the newest added last.
+    await db.insert(appDomains).values(Array.from({ length: 120 }, (_, i) => ({
+      appId: OTHER_APP_ID, projectId: PROJECT_ID, accountId: ACCOUNT_ID, hostname: `junk${i}.shop.example`, verificationToken: `t${i}`,
+      createdAt: new Date(T0.getTime() - (120 - i) * 1000),
+    })));
+
+    expect((await domains.runAppDomainsTick(T0, deps(T0))).checked).toBe(6);
+    const [live] = await db.select().from(appDomains).where(eq(appDomains.domainId, serving!.domainId));
+    expect(live!.status).toBe('active');
+    expect(charges).toHaveLength(1);
+    const checkedJunk = await db.select({ hostname: appDomains.hostname }).from(appDomains)
+      .where(and(like(appDomains.hostname, 'junk%'), isNotNull(appDomains.lastCheckedAt)));
+    expect(checkedJunk.map((row) => row.hostname).sort()).toEqual(['junk0.shop.example', 'junk1.shop.example', 'junk2.shop.example', 'junk3.shop.example', 'junk4.shop.example']);
   });
 
   test('a pending domain is checked by the worker for 7 days, then only when someone verifies it', async () => {

@@ -6493,6 +6493,17 @@ export const appDomainEdgeReleases = kortixSchema.table('app_domain_edge_release
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+/**
+ * Preview host names the self-host on-demand TLS gate approved
+ * (apps/api/src/edge/certificate-names.ts). New names spend a deployment-wide
+ * budget under the CA's weekly limit per registered domain; a name approved
+ * once renews without spending it.
+ */
+export const edgeCertificateNames = kortixSchema.table('edge_certificate_names', {
+  hostname: text('hostname').primaryKey(),
+  approvedAt: timestamp('approved_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [index('edge_certificate_names_approved_at_idx').on(table.approvedAt)]);
+
 export const appDomainEdgeBudgets = kortixSchema.table('app_domain_edge_budgets', {
   accountId: uuid('account_id').primaryKey().references(() => accounts.accountId, { onDelete: 'cascade' }),
   tokens: doublePrecision('tokens').notNull(),

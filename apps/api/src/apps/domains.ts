@@ -30,7 +30,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { appDomainEdgeReleases, appDomains, apps } from '@kortix/db';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { APP_DOMAIN_CREDITS_PER_MONTH, APP_DOMAIN_MONTHLY_PRICE_USD } from '../billing/services/tiers';
 import { settleAndCheckAutoTopup } from '../billing/services/wallet-debits';
 import { config } from '../config';
@@ -239,6 +239,35 @@ export async function addAppDomain(input: { app: AppRow; hostname: string; userI
 }
 
 const held = (status: string) => (SERVING_DOMAIN_STATUSES as readonly string[]).includes(status);
+
+/** Rows one tick checks per batch, and per account in a batch. */
+const CHECKS_PER_TICK = 100;
+const CHECKS_PER_ACCOUNT_PER_TICK = 5;
+
+/**
+ * The open domains of live Apps that one tick checks: the longest unchecked
+ * first, at most 5 of one account, so no account fills the batch. A row never
+ * checked sorts by when it was added, so adding rows never jumps the queue.
+ */
+async function openBatch(where: SQL): Promise<AppDomainRow[]> {
+  const due = sql`coalesce(${appDomains.lastCheckedAt}, ${appDomains.createdAt})`;
+  const ranked = db.select({
+    domainId: appDomains.domainId,
+    due: sql<Date>`${due}`.as('due'),
+    rank: sql<number>`row_number() over (partition by ${appDomains.accountId} order by ${due})`.as('rank'),
+  }).from(appDomains)
+    .innerJoin(apps, eq(apps.appId, appDomains.appId))
+    .where(and(isNull(apps.deletedAt), isNull(appDomains.removedAt), where))
+    .as('ranked');
+  const picked = await db.select({ domainId: ranked.domainId }).from(ranked)
+    .where(lte(ranked.rank, CHECKS_PER_ACCOUNT_PER_TICK))
+    .orderBy(asc(ranked.due))
+    .limit(CHECKS_PER_TICK);
+  if (picked.length === 0) return [];
+  return db.select().from(appDomains)
+    .where(inArray(appDomains.domainId, picked.map((row) => row.domainId)))
+    .orderBy(asc(sql`coalesce(${appDomains.lastCheckedAt}, ${appDomains.createdAt})`));
+}
 
 /** Whether any domain holds this hostname: it is `connecting` or `active`. */
 async function hostnameHeld(hostname: string): Promise<boolean> {
@@ -677,19 +706,15 @@ export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps 
   let checked = 0;
   if (edge) {
     const pendingSince = new Date(now.getTime() - PENDING_AUTO_CHECK_MS);
-    const open = await db.select({ domain: appDomains }).from(appDomains)
-      .innerJoin(apps, eq(apps.appId, appDomains.appId))
-      .where(and(
-        isNull(apps.deletedAt),
-        isNull(appDomains.removedAt),
-        or(
-          eq(appDomains.status, 'connecting'),
-          and(eq(appDomains.status, 'pending'), gt(appDomains.createdAt, pendingSince)),
-        ),
-      ))
-      .orderBy(asc(sql`coalesce(${appDomains.lastCheckedAt}, 'epoch'::timestamptz)`))
-      .limit(100);
-    for (const { domain } of open) {
+    // Two batches, so pending rows, which cost an account nothing to add, never
+    // keep a serving `connecting` domain from going active (and charged) or
+    // from its 14-day deadline. `connecting` rows each hold a Worker route, so
+    // the zone's route pool bounds them.
+    const open = [
+      ...(await openBatch(eq(appDomains.status, 'connecting'))),
+      ...(await openBatch(and(eq(appDomains.status, 'pending'), gt(appDomains.createdAt, pendingSince))!)),
+    ];
+    for (const domain of open) {
       await checkAppDomain(domain, { ...deps, edge, now }).catch((error: unknown) => {
         logger.warn('[app-domains] check failed', { domainId: domain.domainId, error: error instanceof Error ? error.message : String(error) });
       });

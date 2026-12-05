@@ -114,7 +114,9 @@ attach or a status read, each a few calls), from a budget in Postgres
 (`kortix.app_domain_edge_budgets`) that every API process spends from, and 12
 checks a minute per API process (past that, a domain answers its last check).
 The worker never spends the budget: each 2-minute tick checks at most 100
-domains, removes at most 100 and releases at most 100 hostnames. A detach
+`connecting` and at most 100 `pending` domains, at most 5 of one account in
+each batch, longest unchecked first, and removes at most 100 and releases at
+most 100 hostnames. A detach
 never waits for the budget either: each one follows an attach that was
 budgeted, so an account cannot keep its removed domains on the zone. A removed
 domain counts toward the cap of 20 until its row is deleted.

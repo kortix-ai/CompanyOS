@@ -27252,9 +27252,24 @@
     "none": "クラウドブラウザーはまだありません。",
     "noneHint": "エージェントがページを開くと起動します。",
     "starting": "クラウドブラウザーを起動しています…",
+    "startingIn": "クラウドブラウザを起動しています…（約 {seconds} 秒）",
     "startingHint": "コールドスタートには最大 1 分かかることがあります。",
     "stopped": "クラウドブラウザーは停止しました。",
-    "stoppedHint": "アイドル状態か、閉じられました。エージェントがページを開くと再び起動します。"
+    "stoppedHint": "アイドル状態か、閉じられました。エージェントがページを開くと再び起動します。",
+    "requested": "あなたを待っています: {reason}",
+    "done": "完了",
+    "captchaAuto": "CAPTCHA: 自動 · {solved} 件解決",
+    "captchaAsk": "CAPTCHA: あなたに確認します"
+  },
+  "browserRequest": {
+    "waiting": "Kortix がブラウザであなたを必要としています",
+    "finished": "Kortix に戻しました",
+    "fallbackReason": "あなたにしかできない手順",
+    "subtitleWaiting": "操作を引き継いでこの手順を行い、完了を押してください。",
+    "subtitleHolding": "あなたが操作中です。終わったらブラウザパネルで完了を押してください。",
+    "subtitleDone": "Kortix は同じページで続けます。",
+    "takeOver": "操作を引き継ぐ",
+    "preparing": "準備中…"
   },
   "browserDefaults": {
     "title": "クラウドブラウザー",

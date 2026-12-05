@@ -27252,9 +27252,24 @@
     "none": "Pas encore de navigateur cloud.",
     "noneHint": "Il démarre quand l’agent ouvre une page.",
     "starting": "Démarrage du navigateur cloud…",
+    "startingIn": "Démarrage du navigateur cloud… (~{seconds} s)",
     "startingHint": "Un démarrage à froid peut prendre jusqu’à une minute.",
     "stopped": "Le navigateur cloud s’est arrêté.",
-    "stoppedHint": "Il était inactif ou a été fermé. Il redémarre quand l’agent ouvre une page."
+    "stoppedHint": "Il était inactif ou a été fermé. Il redémarre quand l’agent ouvre une page.",
+    "requested": "En attente de vous : {reason}",
+    "done": "Terminé",
+    "captchaAuto": "Captcha : automatique · {solved} résolus",
+    "captchaAsk": "Captcha : on vous le demandera"
+  },
+  "browserRequest": {
+    "waiting": "Kortix a besoin de vous dans le navigateur",
+    "finished": "Rendu à Kortix",
+    "fallbackReason": "Une étape que vous seul pouvez faire",
+    "subtitleWaiting": "Prenez la main, faites cette étape, puis appuyez sur Terminé.",
+    "subtitleHolding": "Vous avez la main. Appuyez sur Terminé dans le panneau du navigateur une fois fini.",
+    "subtitleDone": "Kortix continue sur la même page.",
+    "takeOver": "Prendre la main",
+    "preparing": "Préparation…"
   },
   "browserDefaults": {
     "title": "Navigateur cloud",

@@ -27252,9 +27252,24 @@
     "none": "Noch kein Cloud-Browser.",
     "noneHint": "Er startet, sobald der Agent eine Seite öffnet.",
     "starting": "Cloud-Browser wird gestartet…",
+    "startingIn": "Der Cloud-Browser startet… (~{seconds} s)",
     "startingHint": "Ein Kaltstart kann bis zu einer Minute dauern.",
     "stopped": "Der Cloud-Browser wurde beendet.",
-    "stoppedHint": "Er war inaktiv oder wurde geschlossen. Er startet wieder, sobald der Agent eine Seite öffnet."
+    "stoppedHint": "Er war inaktiv oder wurde geschlossen. Er startet wieder, sobald der Agent eine Seite öffnet.",
+    "requested": "Wartet auf dich: {reason}",
+    "done": "Fertig",
+    "captchaAuto": "Captcha: automatisch · {solved} gelöst",
+    "captchaAsk": "Captcha: du wirst gefragt"
+  },
+  "browserRequest": {
+    "waiting": "Kortix braucht dich im Browser",
+    "finished": "An Kortix zurückgegeben",
+    "fallbackReason": "Ein Schritt, den nur du machen kannst",
+    "subtitleWaiting": "Übernimm, erledige diesen Schritt und drücke dann Fertig.",
+    "subtitleHolding": "Du hast die Steuerung. Drücke Fertig im Browser-Panel, wenn du fertig bist.",
+    "subtitleDone": "Kortix macht auf derselben Seite weiter.",
+    "takeOver": "Übernehmen",
+    "preparing": "Wird vorbereitet…"
   },
   "browserDefaults": {
     "title": "Cloud-Browser",

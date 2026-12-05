@@ -212,11 +212,18 @@ export class ReceivePackCommandParser {
  */
 export const MAX_COMMAND_SECTION_BYTES = 1024 * 1024;
 
+/**
+ * The bytes a push-option section may hold, its flush-pkt included: 1 MiB, the
+ * command section's bound. git sends one pkt-line per `git push -o` option, so
+ * a real section holds a few hundred bytes.
+ */
+export const MAX_PUSH_OPTION_SECTION_BYTES = 1024 * 1024;
+
 /** What a whole receive-pack body holds after its command section. */
 export type PackAfterCommands =
   /** The pack, or null when the body carries none. */
   | { status: 'ok'; pack: Uint8Array | null }
-  /** The push-option section is not whole pkt-lines that end with a flush-pkt. */
+  /** The push-option section is not whole pkt-lines that end with a flush-pkt within its bound. */
   | { status: 'invalid'; reason: string };
 
 /**
@@ -224,8 +231,9 @@ export type PackAfterCommands =
  * and, when the commands ask for `push-options`, after the push-option section
  * and its flush-pkt. Each push-option header goes through `pktLineLength`. A
  * malformed header ends the walk at once, and a body that ends inside the
- * section is invalid too. Bytes after the section that do not start with the
- * `PACK` signature are no pack.
+ * section, or a section past `MAX_PUSH_OPTION_SECTION_BYTES`, is invalid too.
+ * Bytes after the section that do not start with the `PACK` signature are no
+ * pack.
  */
 export function packAfterCommands(
   body: Uint8Array,
@@ -233,7 +241,9 @@ export function packAfterCommands(
 ): PackAfterCommands {
   let offset = commands.commandBytes;
   if (commands.capabilities.includes('push-options')) {
+    const end = commands.commandBytes + MAX_PUSH_OPTION_SECTION_BYTES;
     for (;;) {
+      if (offset + 4 > end) return { status: 'invalid', reason: 'push-option section is implausibly large' };
       if (offset + 4 > body.length) return { status: 'invalid', reason: 'truncated push-option section' };
       const length = pktLineLength(body, offset);
       if (length === null) return { status: 'invalid', reason: 'malformed pkt-line length' };

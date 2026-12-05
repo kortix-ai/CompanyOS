@@ -6,7 +6,7 @@
  * App connector's.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { accountMembers, apps, connectorConnections, connectors, projectTriggerRuntime } from '@kortix/db';
+import { accountMembers, apps, connectorConnections, connectors, projects, projectTriggerRuntime } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { insertIntoView } from '../__tests__/helpers/compat-views';
@@ -16,6 +16,7 @@ import type { ConnectorEventType } from './connector-events';
 const { ConnectorEventsRefusal, connectorAccountForApp, ingestConnectorEvents, listenedConnectorEvents, parseConnectorEventsBody } = await import('./app-connector-events');
 const { getEvent } = await import('../events/log');
 const { workspaceEventCatalog } = await import('../projects/events/catalog');
+const { handlerMayRead } = await import('../projects/events/visibility');
 
 let project: SeededProject;
 let appId: string;
@@ -28,7 +29,7 @@ const DECLARED: ConnectorEventType[] = [{
 beforeAll(async () => {
   project = await seedProject('app-connector-events');
   await insertIntoView(db, accountMembers, [{ userId: crypto.randomUUID(), accountId: project.account_id, accountRole: 'owner' }]);
-  [{ appId }] = await db.insert(apps).values({ projectId: project.project_id, accountId: project.account_id, slug: 'crm-connector', name: 'CRM connector', routeKey: `crm-${crypto.randomUUID().slice(0, 8)}`, accessMode: 'project' } as never).returning({ appId: apps.appId }) as [{ appId: string }];
+  [{ appId }] = await db.insert(apps).values({ projectId: project.project_id, accountId: project.account_id, slug: 'crm-connector', name: 'CRM connector', routeKey: `crm-${crypto.randomUUID().slice(0, 8)}`, accessMode: 'private' } as never).returning({ appId: apps.appId }) as [{ appId: string }];
   await db.insert(connectors).values([
     { accountId: project.account_id, projectId: project.project_id, slug: 'crm', name: 'CRM', providerType: 'app', config: { app: 'crm-connector' }, events: DECLARED },
     { accountId: project.account_id, projectId: project.project_id, slug: 'phone', name: 'Phone', providerType: 'channel', config: { platform: 'phone' } },
@@ -59,11 +60,14 @@ test('the same id records once', async () => {
   expect(await post([{ type: 'deal.won', id: 'deal-41-won', subject: 'deal:41', data: { amount: 1200 } }])).toMatchObject({ accepted: 0, deduped: 1, runs: 0 });
 });
 
-test('the event reads as the App: its source is the connector, its audience the App', async () => {
+test('the event reads as the App: its source is the connector, its audience the App; a kortix.yaml trigger may react to it', async () => {
   const { listEvents } = await import('../events/log');
   const [event] = await listEvents(project.project_id, { types: ['connector.crm.deal.won'], audiences: 'all' });
   const full = await getEvent(project.project_id, event!.id, 'all');
   expect(full).toMatchObject({ type: 'connector.crm.deal.won', source: 'connector:crm', subject: 'deal:41', data: { amount: 1200 }, audience: [`app:${appId}`] });
+  // A kortix.yaml trigger (no owner) reacts to it though the App is private: the workspace binds the connector to that App.
+  const [row] = await db.select().from(projects).where(eq(projects.projectId, project.project_id));
+  expect(await handlerMayRead({ project: row!, ownerUserId: null, pinnedSessionId: null, event: full! })).toBe(true);
 });
 
 test('an undeclared type, an unknown connector and an App that serves none are refused with the fix', async () => {
@@ -103,4 +107,15 @@ test("a polling App gets the connector's default shared account for that one pol
   await db.insert(connectorConnections).values({ accountId: project.account_id, projectId: project.project_id, connectorId: crm!.connectorId, label: 'sales' } as never);
   expect(await connectorAccountForApp(project.project_id, 'crm-connector', null)).toEqual({ connector: 'crm', label: 'sales', credential: null });
   await expect(connectorAccountForApp(project.project_id, 'crm-connector', 'billing')).rejects.toBeInstanceOf(ConnectorEventsRefusal);
+});
+
+test("a kortix.yaml trigger does not read a connector event the App did not post, or of a connector bound to another App", async () => {
+  const [row] = await db.select().from(projects).where(eq(projects.projectId, project.project_id));
+  const { listEvents } = await import('../events/log');
+  const [event] = await listEvents(project.project_id, { types: ['connector.crm.deal.won'], audiences: 'all' });
+  const full = (await getEvent(project.project_id, event!.id, 'all'))!;
+  const mayRead = (patch: Partial<typeof full>) => handlerMayRead({ project: row!, ownerUserId: null, pinnedSessionId: null, event: { ...full, ...patch } });
+  expect(await mayRead({ actor: { type: 'agent', id: 'app:someone-else' } })).toBe(false);
+  expect(await mayRead({ source: 'connector:phone', type: 'connector.phone.deal.won' })).toBe(false);
+  expect(await mayRead({ type: 'connector.other.deal.won' })).toBe(false);
 });

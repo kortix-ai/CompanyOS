@@ -10,7 +10,8 @@
  * names, the root files, and each fixed folder as one tree) and the held
  * paths, at the last export commit and at the branch tip. Only a change
  * there sends the next version to one whole tree; after any other push the
- * next version exports from its changed paths.
+ * next version exports from its changed paths. App source and memory are
+ * content, never config, even where the volume held them.
  *
  * Each push below adds 10,001 app files (`apps/site/`). Git compares them
  * before every path the test changes after them (`kortix.yml`, `notes/`,
@@ -110,6 +111,24 @@ describe('the drift check of the config git export past 10,000 changed paths', (
     );
 
     expect(await exportNext(w, 2)).toEqual([]);
+    expect(changesBetween(w.bare, pushed, 'main')).toBe('A\tprompts/hello.md');
+  });
+
+  test('held app source and memory that the push writes: content is never config, so the next version exports from its changed paths', async () => {
+    await retireAll();
+    // The path index names the volume's app source and memory; the export never writes them, so git lacks them.
+    const w = await exported({ ...BASE, 'apps/site/held.js': 'volume app\n', 'memory/held.md': 'volume memory\n' });
+    const pushed = pushBlobs(
+      w.bare,
+      [
+        ...filesUnder(w.bare, 'apps/site', CONFIG_DRIFT_SCAN_PATHS + 1),
+        ['apps/site/held.js', blobOf(w.bare, 'a person writes the app\n')],
+        ['memory/held.md', blobOf(w.bare, 'a person writes memory\n')],
+      ],
+      'a person adds 10,001 app files and writes held app source and memory',
+    );
+
+    expect(await exportNext(w, 1)).toEqual([]);
     expect(changesBetween(w.bare, pushed, 'main')).toBe('A\tprompts/hello.md');
   });
 });

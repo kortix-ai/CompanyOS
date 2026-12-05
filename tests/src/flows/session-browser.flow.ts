@@ -132,7 +132,7 @@ flow(
       await ctx.step('workspace defaults: the session defaults, every value checked server-side, a change kept', async () => {
         const d = (await owner.get(R.defaults, { params })).status(200).json<{ settings: Record<string, unknown>; countries: string[]; regions: unknown[] }>();
         const s = d.settings;
-        if (s.country !== 'US' || s.proxy !== 'managed' || s.display !== 'headful' || s.idle_minutes !== 10 || s.max_minutes !== 240) {
+        if (s.country !== 'US' || s.proxy !== 'managed' || s.display !== 'headless' || s.idle_minutes !== 10 || s.max_minutes !== 240) {
           throw new Error(`defaults: ${JSON.stringify(s)}`);
         }
         if (!d.countries.includes('DE') || !Array.isArray(d.regions) || d.regions.length !== 0) throw new Error(JSON.stringify(d));
@@ -141,7 +141,9 @@ flow(
         expectCode(await put({ country: 'XX' }), 400, 'browser_settings_invalid', 'country');
         expectCode(await put({ max_minutes: 1 }), 400, 'browser_settings_invalid', 'max_minutes');
         expectCode(await put({ proxy: 'custom', custom_proxy: { server: 'socks5://127.0.0.1:1080' } }), 400, 'browser_settings_invalid', 'custom_proxy');
-        (await put({ country: 'DE', display: 'headless', idle_minutes: 5 })).status(200).body().has('$.settings.country', 'DE').has('$.settings.display', 'headless');
+        // Proxy credentials live only on a Browser account: the workspace default refuses any custom proxy.
+        expectCode(await put({ proxy: 'custom', custom_proxy: { server: 'socks5://user:pass@proxy.example.com:1080' } }), 400, 'browser_settings_invalid', 'proxy');
+        (await put({ country: 'DE', display: 'headful', idle_minutes: 5 })).status(200).body().has('$.settings.country', 'DE').has('$.settings.display', 'headful');
         (await owner.get(R.defaults, { params })).status(200).body().has('$.settings.country', 'DE').has('$.settings.idle_minutes', 5).has('$.settings.max_minutes', 240);
       });
     } finally {

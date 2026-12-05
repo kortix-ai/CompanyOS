@@ -19,8 +19,9 @@ not a Chromium in this computer. Nothing changes in how you call it:
   control. While they hold it, your clicks, typing and navigation are refused
   with an error that names the handoff; reading the page still works. Wait and
   try again, or ask them in the chat.
-- It leaves through a residential network in the workspace's country, with a
-  desktop fingerprint. Sites see a normal visitor from that country.
+- It is headless unless the workspace picks headful; the person can watch
+  either way. By default it leaves through a residential network in the
+  workspace's country, with a desktop fingerprint: sites see a normal visitor.
 - When the session uses a Browser account (`kortix connectors call
   kortix-browser open`), this browser IS that account's browser, signed in.
 - Drive the tab in front. A tab behind another one (the person opened a tab
@@ -30,6 +31,16 @@ not a Chromium in this computer. Nothing changes in how you call it:
   or when you run `agent-browser close`. The next command starts a fresh one,
   signed out. Do not run `agent-browser close` in the middle of a task.
 </overview>
+
+<tips>
+- A site you revisit or sign in to: use its Browser account (kortix-browser-accounts
+  skill). A saved profile loads about 2x faster and sends about 30x fewer bytes.
+- Google search through this browser often gets Google's "unusual traffic" page
+  (residential network): use web search for searching, the browser for the pages.
+- A captcha image challenge or a "verify you are human" page is not solved by
+  the browser alone: ask the person to take control and solve it.
+- Never use a login page as a liveness check: open the account's own page.
+</tips>
 
 <limits>
 The browser runs in the cloud, so it cannot reach this computer:

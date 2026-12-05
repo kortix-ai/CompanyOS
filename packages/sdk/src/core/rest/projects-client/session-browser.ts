@@ -19,7 +19,7 @@ export interface SessionBrowser {
   headful: boolean;
   /** ISO country the residential network leaves from. */
   country: string | null;
-  /** `managed` (residential), `custom` or `none`. */
+  /** `managed` (residential) or `none`. */
   proxy: string;
   /** A person holds control: the agent's input waits until `expires_at` or a release. */
   takeover: { active: boolean; instructions: string | null; expires_at: string | null } | null;
@@ -79,8 +79,8 @@ export async function getBrowserDefaults(projectId: string) {
 }
 
 /**
- * Change the fields named in `settings`; the others keep their value. A custom
- * proxy's sign-in goes into a workspace secret, never back to the client.
+ * Change the fields named in `settings`; the others keep their value. The
+ * network is `managed` or `none` (a custom proxy belongs on a Browser account).
  * Applies to session browsers started after the change.
  */
 export async function updateBrowserDefaults(projectId: string, settings: BrowserSettingsInput) {

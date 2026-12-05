@@ -6,10 +6,10 @@
  *
  * Proves: the flag off answers `local` and asks Platinum nothing; the first
  * launch creates one restricted-CDP browser with no profile, the workspace
- * defaults (managed residential exit, headful for a person's session, idle and
- * longest-run timeouts) and opens a `browser` compute window on the session;
- * the next launch reuses it with a fresh CDP URL; a session nobody watches gets
- * a headless browser; a cold start answers `session_browser_starting` and the
+ * defaults (managed residential exit, headless, idle and longest-run timeouts)
+ * and opens a `browser` compute window on the session; the next launch reuses
+ * it with a fresh CDP URL; a session nobody watches stays headless even when the
+ * workspace picks headful; a cold start answers `session_browser_starting` and the
  * next launch picks up the same create (same Idempotency-Key); `close` deletes
  * the browser and closes its run and window with Platinum's proxy bytes; the
  * window costs what a sandbox of the same size costs; an empty wallet gets the
@@ -45,6 +45,7 @@ const { closeSessionBrowser, launchSessionBrowser, sessionBrowserView, sweepSess
 
 const USER = crypto.randomUUID();
 const ON = { experimental: { session_browser: true } };
+const ON_HEADFUL = { ...ON, browser_defaults: { country: 'US', settings: { display: 'headful' } } };
 
 interface Call {
   method: string;
@@ -166,11 +167,11 @@ test('flag off: the in-sandbox Chromium, and Platinum is never asked', async () 
 
 test('first launch: one restricted browser with the workspace defaults, metered as a browser on the session', async () => {
   const answer = await launch(attended);
-  expect(answer).toMatchObject({ kind: 'cloud', browser: 'session', account: null, headful: true, cdp_url: 'wss://cdp.invalid/brw_s1?t=create' });
+  expect(answer).toMatchObject({ kind: 'cloud', browser: 'session', account: null, headful: false, cdp_url: 'wss://cdp.invalid/brw_s1?t=create' });
   const create = calls.find((c) => c.method === 'POST' && c.path === '/v1/browsers')!;
   expect(create.body).toMatchObject({
     cdp_access: 'restricted',
-    headful: true,
+    headful: false,
     proxy: { type: 'managed', country: 'US' },
     fingerprint: { country: 'US' },
     idle_timeout_minutes: 10,
@@ -193,14 +194,14 @@ test('the next launch reuses the browser with a fresh CDP URL', async () => {
   expect(await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON })).toMatchObject({
     kind: 'session',
     state: 'running',
-    headful: true,
+    headful: false,
     country: 'US',
     proxy: 'managed',
   });
 });
 
-test('a session nobody watches gets a headless browser', async () => {
-  expect(await launch(unattended)).toMatchObject({ kind: 'cloud', headful: false });
+test('a session nobody watches stays headless even when the workspace picks headful', async () => {
+  expect(await launch(unattended, ON_HEADFUL)).toMatchObject({ kind: 'cloud', headful: false });
   expect(created.get('brw_s2')).toMatchObject({ headful: false });
 });
 

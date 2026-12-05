@@ -390,7 +390,7 @@ export function registerSessionBrowserRoutes(): void {
       tags: ['projects'],
       summary: 'Set the workspace’s cloud browser defaults',
       description:
-        'Change the fields you name; the others keep their value. Applies to session browsers started after the change. A custom proxy’s username and password go into the workspace secret BROWSER_PROXY_WORKSPACE (connector-only), never into the settings. Needs project.settings.write.',
+        'Change the fields you name; the others keep their value. Applies to session browsers started after the change. The network is `managed` or `none`: a custom proxy (and its credentials) is set on a Browser account, never on the workspace. Needs project.settings.write.',
       ...auth,
       request: {
         params: workspaceParams,
@@ -415,8 +415,10 @@ export function registerSessionBrowserRoutes(): void {
         euBoundary: (await accountDataBoundary(loaded.row.accountId).catch(() => null)) === 'eu',
       });
       if (!parsed.ok) return c.json({ error: parsed.error, code: 'browser_settings_invalid', field: parsed.field }, 400);
-      const settings = parsed.settings;
-      const saved = await saveWorkspaceBrowserDefaults(projectId, settings, { previousMetadata: loaded.row.metadata, credentials: parsed.customProxy ?? null });
+      if (parsed.settings.proxy === 'custom') {
+        return c.json({ error: 'A custom proxy is set on a Browser account. Pick managed or none for the workspace.', code: 'browser_settings_invalid', field: 'proxy' }, 400);
+      }
+      const saved = await saveWorkspaceBrowserDefaults(projectId, parsed.settings);
       if (!saved) return c.json({ error: 'Not found' }, 404);
       return c.json(
         { settings: saved, countries: [...BROWSER_COUNTRIES], regions: regions && regions.length >= 2 ? regions : [] },

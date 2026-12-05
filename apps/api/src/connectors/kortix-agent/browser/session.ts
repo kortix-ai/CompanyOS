@@ -49,8 +49,7 @@ import { db } from '../../../shared/db';
 import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../../workspaces/rows';
 import { BrowserAccountError, closeForCaller, openForCaller, requireFunded } from './accounts';
 import * as platinum from './platinum';
-import { openProxyCredentials, sealProxyCredentials } from './proxy-credentials';
-import { type BrowserSettings, type CustomProxyCredentials, DEFAULT_BROWSER_SETTINGS, browserCreateFields, settingsFromStored, settingsToStored } from './settings';
+import { type BrowserSettings, DEFAULT_BROWSER_SETTINGS, browserCreateFields, settingsFromStored, settingsToStored } from './settings';
 import { EU_BOUNDARY_COUNTRIES } from './site';
 import { meterBrowserAlive, meterBrowserClosed, meterBrowserOpened } from './usage';
 
@@ -71,27 +70,6 @@ type RunRow = typeof browserAccountRuns.$inferSelect;
 
 /** Where `project.metadata` keeps the workspace's browser defaults: `{country, settings}` (./settings.ts settingsToStored). */
 export const BROWSER_DEFAULTS_METADATA_KEY = 'browser_defaults';
-/**
- * Where the workspace default's custom proxy credentials live: sealed with the
- * project secret envelope inside `browser_defaults` (`proxy_credentials_enc`), as a
- * Browser account's are on its row (./proxy-credentials.ts). Written only by the
- * browser-defaults route (project settings write), read only to create a session
- * browser, never in a view, a secret list or a log.
- */
-export const WORKSPACE_PROXY_CREDENTIALS_KEY = 'proxy_credentials_enc';
-
-function workspaceProxyCredentialsEnc(projectMetadata: unknown): string | null {
-  const meta = (projectMetadata && typeof projectMetadata === 'object' ? projectMetadata : {}) as Record<string, unknown>;
-  const stored = meta[BROWSER_DEFAULTS_METADATA_KEY] as Record<string, unknown> | undefined;
-  const enc = stored && typeof stored === 'object' ? stored[WORKSPACE_PROXY_CREDENTIALS_KEY] : null;
-  return typeof enc === 'string' && enc ? enc : null;
-}
-
-/** The workspace default's custom proxy credentials, or null when none are stored or they cannot be opened. */
-export function readWorkspaceProxyCredentials(projectId: string, projectMetadata: unknown): CustomProxyCredentials | null {
-  return openProxyCredentials({ projectId, proxyCredentialsEnc: workspaceProxyCredentialsEnc(projectMetadata) });
-}
-
 /**
  * A session's browser lives as long as its session: the defaults let one run
  * four hours in one go and pause after ten idle minutes. A paused browser is
@@ -126,24 +104,19 @@ export function readWorkspaceBrowserDefaults(projectMetadata: unknown): BrowserS
   const stored = meta[BROWSER_DEFAULTS_METADATA_KEY] as { country?: unknown; settings?: unknown } | undefined;
   if (!stored || typeof stored !== 'object') return { ...SESSION_BROWSER_DEFAULTS };
   const settings = (stored.settings && typeof stored.settings === 'object' ? stored.settings : {}) as Record<string, unknown>;
-  return settingsFromStored(typeof stored.country === 'string' ? stored.country : SESSION_BROWSER_DEFAULTS.country, {
+  const read = settingsFromStored(typeof stored.country === 'string' ? stored.country : SESSION_BROWSER_DEFAULTS.country, {
     idle_minutes: SESSION_BROWSER_DEFAULTS.idle_minutes,
     max_minutes: SESSION_BROWSER_DEFAULTS.max_minutes,
     ...settings,
   });
+  // A custom proxy's credentials live only on a Browser account (./proxy-credentials.ts): the workspace default never has one.
+  return read.proxy === 'custom' ? { ...read, proxy: 'none', custom_proxy: null } : read;
 }
 
 /** Keep the workspace's browser defaults; the settings as stored, or null when the workspace is gone. */
-export async function saveWorkspaceBrowserDefaults(
-  projectId: string,
-  settings: BrowserSettings,
-  proxy: { previousMetadata: unknown; credentials: CustomProxyCredentials | null },
-): Promise<BrowserSettings | null> {
-  // New credentials replace the sealed ones; none given keeps them while the proxy stays custom.
-  const enc =
-    settings.proxy !== 'custom' ? null : proxy.credentials ? sealProxyCredentials(projectId, proxy.credentials) : workspaceProxyCredentialsEnc(proxy.previousMetadata);
+export async function saveWorkspaceBrowserDefaults(projectId: string, settings: BrowserSettings): Promise<BrowserSettings | null> {
   const [row] = await updateProjectRowsReturning(eq(projectsView.projectId, projectId), {
-    metadata: metadataMerge({ [BROWSER_DEFAULTS_METADATA_KEY]: { ...settingsToStored(settings), ...(enc ? { [WORKSPACE_PROXY_CREDENTIALS_KEY]: enc } : {}) } }),
+    metadata: metadataMerge({ [BROWSER_DEFAULTS_METADATA_KEY]: settingsToStored(settings) }),
     updatedAt: new Date(),
   });
   return row ? readWorkspaceBrowserDefaults(row.metadata) : null;
@@ -159,11 +132,8 @@ export function sessionIsAttended(session: { origin: string; initiatorType: stri
 }
 
 /** The fields of POST /v1/browsers for a session's own browser. */
-export function sessionBrowserCreateFields(
-  settings: BrowserSettings,
-  opts: { attended: boolean; customProxy: CustomProxyCredentials | null },
-): Record<string, unknown> {
-  const fields = browserCreateFields(settings, { purpose: 'agent', customProxy: opts.customProxy });
+export function sessionBrowserCreateFields(settings: BrowserSettings, opts: { attended: boolean }): Record<string, unknown> {
+  const fields = browserCreateFields(settings, { purpose: 'agent', customProxy: null });
   if (!opts.attended) fields.headful = false;
   return fields;
 }
@@ -355,19 +325,11 @@ async function ensureOwnBrowser(session: SessionRow, input: LaunchInput, setting
     return local('platinum_slow', 'The cloud browser did not start in 90 seconds. Using the browser inside the sandbox.');
   }
 
-  const customProxy =
-    settings.proxy === 'custom' && settings.custom_proxy
-      ? readWorkspaceProxyCredentials(session.projectId, input.projectMetadata)
-      : null;
-  if (settings.proxy === 'custom' && !customProxy) {
-    await closeOwnRun(run, 'proxy_missing', { deleteBrowser: false });
-    return local('proxy_missing', 'The workspace’s custom proxy secret is missing. A person sets it again in Settings → Browser. Using the browser inside the sandbox.');
-  }
   let browser: platinum.PlatinumBrowser;
   try {
     browser = await platinum.createBrowser({
       profileId: null,
-      fields: sessionBrowserCreateFields(settings, { attended, customProxy }),
+      fields: sessionBrowserCreateFields(settings, { attended }),
       maxDurationMinutes: settings.max_minutes,
       metadata: platinumMetadata(session, run.runId),
       idempotencyKey: `kortix-session-browser-${run.runId}`,

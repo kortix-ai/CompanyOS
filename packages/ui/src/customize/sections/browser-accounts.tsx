@@ -128,6 +128,7 @@ export function BrowserSettingsFields({
   stored,
   countries,
   withCountry,
+  customProxy = true,
 }: {
   draft: SettingsDraft;
   onChange: (next: SettingsDraft) => void;
@@ -136,6 +137,8 @@ export function BrowserSettingsFields({
   stored: BrowserSettings | null;
   countries: readonly string[];
   withCountry: boolean;
+  /** Offer a custom proxy: a Browser account only (its credentials live on the account). */
+  customProxy?: boolean;
 }) {
   const t = useTranslations('connectorPages');
   const set = <K extends keyof SettingsDraft>(key: K, value: SettingsDraft[K]) => onChange({ ...draft, [key]: value });
@@ -169,12 +172,12 @@ export function BrowserSettingsFields({
             <SelectContent>
               <SelectItem value="managed">{t('browserAccountsNetworkManaged')}</SelectItem>
               <SelectItem value="none">{t('browserAccountsNetworkNone')}</SelectItem>
-              <SelectItem value="custom">{t('browserAccountsNetworkCustom')}</SelectItem>
+              {customProxy ? <SelectItem value="custom">{t('browserAccountsNetworkCustom')}</SelectItem> : null}
             </SelectContent>
           </Select>
         </Field>
       </div>
-      {draft.proxy === 'custom' ? (
+      {customProxy && draft.proxy === 'custom' ? (
         <>
           <Field>
             <FieldLabel htmlFor="browser-account-proxy-server">{t('browserAccountsProxyServer')}</FieldLabel>

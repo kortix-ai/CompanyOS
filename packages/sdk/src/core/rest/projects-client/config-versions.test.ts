@@ -75,7 +75,7 @@ describe('saveConfigChange', () => {
       },
     ]);
     expect(result.status).toBe('applied');
-    expect(result.version.id).toBe(V2);
+    expect(result.version?.id).toBe(V2);
     expect(result.noop).toBe(false);
     expect(result.held).toBeUndefined();
   });
@@ -87,7 +87,9 @@ describe('saveConfigChange', () => {
   });
 
   test('a held change (202) carries held, change_request and message', async () => {
-    const held = {
+    // P4.4's 202 body: `status: 'held'`, no `version`, no `noop` (nothing was saved).
+    const held: ConfigChangeResult = {
+      status: 'held',
       held: true,
       change_request: { cr_id: 'cr-1', number: 4, url: 'http://test.local/workspaces/ws-1/review?id=cr%3Acr-1' },
       message: 'Nothing was saved yet: a person must merge change request #4 to apply this change.',
@@ -96,6 +98,9 @@ describe('saveConfigChange', () => {
     const result = await saveConfigChange(WS, { files: [{ path: 'kortix.yaml', content: 'x' }], removes: [], base: V1, message: 'm' });
     const isHeld: true | undefined = result.held;
     expect(isHeld).toBe(true);
+    expect(result.status).toBe('held');
+    expect(result.version).toBeUndefined();
+    expect(result.noop).toBeUndefined();
     expect(result.change_request).toEqual(held.change_request);
     expect(result.message).toBe(held.message);
   });
@@ -213,7 +218,7 @@ describe('restoreConfig', () => {
       method: 'POST',
       body: { version: V1, paths: ['kortix.yaml'], message: 'Back to the old name' },
     });
-    expect(result.version.id).toBe(V2);
+    expect(result.version?.id).toBe(V2);
   });
 
   test('a restore that changes nothing answers noop', async () => {

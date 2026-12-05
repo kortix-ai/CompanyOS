@@ -127,20 +127,23 @@ export interface ListConfigVersionsOptions {
 }
 
 /**
- * What a write answers: the version the head is now. `noop` is true when the
- * change equals the head and no version was made.
+ * What a write answers.
  *
- * An agent session whose change needs a person's review gets `held: true`
- * (HTTP 202): nothing was saved; the change waits as the change request
- * `change_request`, and `message` says so in one sentence. A person reads,
- * merges or closes it through the change request calls. `held`,
- * `change_request` and `message` are absent on a saved change and on servers
- * without held changes.
+ * - `status: 'applied'` (HTTP 200): `version` is the version the head is now;
+ *   `noop` is true when the change equals the head and no version was made.
+ * - `status: 'held'` (HTTP 202): an agent session's change needs a person.
+ *   Nothing was saved: `version` and `noop` are absent, `held` is true, the
+ *   change waits as the change request `change_request`, and `message` says so
+ *   in one sentence. A person reads, merges or closes it through the change
+ *   request calls.
+ *
+ * `held`, `change_request` and `message` are absent on a saved change and on
+ * servers without held changes.
  */
 export interface ConfigChangeResult {
-  status: 'applied';
-  version: ConfigVersion;
-  noop: boolean;
+  status: 'applied' | 'held';
+  version?: ConfigVersion;
+  noop?: boolean;
   held?: true;
   change_request?: { cr_id: string; number: number; url: string };
   message?: string;

@@ -1995,11 +1995,12 @@ await config.revert(versions[0].id, { message: 'Undo the rename' });
 
 - Functions: `saveConfigChange`, `listConfigVersions`, `getConfigVersion`,
   `restoreConfig`, `revertConfigVersion`. Each takes the workspace id first.
-- Writes answer `ConfigChangeResult`: the head `version`, and `noop: true`
-  when nothing changed. An agent session's change that needs a person
-  answers `held: true` with `change_request` (HTTP 202). Nothing was saved.
-  A person merges or closes it with the change request calls
-  (`useChangeRequests`).
+- Writes answer `ConfigChangeResult`. A saved change has `status: 'applied'`,
+  the head `version`, and `noop: true` when nothing changed. An agent
+  session's change that needs a person answers HTTP 202 with
+  `status: 'held'`, `held: true` and `change_request`, and no `version`:
+  nothing was saved. A person merges or closes it with the change request
+  calls (`useChangeRequests`).
 - A refusal rejects with `ApiError`: `.status`, `.code`, and the body in
   `.details` (`ConfigChangeRefusal`). 409 `config_conflict` names the
   changed paths in `files`: read again and resend on the new `head`. 422

@@ -104,7 +104,7 @@ describe('useConfigVersions', () => {
 
   test('a held change also refreshes the change requests, where it waits for a person', async () => {
     const { save } = useConfigVersions('W1') as any;
-    await save.onSuccess({ held: true, change_request: { cr_id: 'cr-1', number: 1, url: 'u' }, message: 'held' });
+    await save.onSuccess({ status: 'held', held: true, change_request: { cr_id: 'cr-1', number: 1, url: 'u' }, message: 'held' });
     expect(invalidated).toEqual([[...qk.project.scope('W1')], [...changeRequestsKey('W1')]]);
   });
 });

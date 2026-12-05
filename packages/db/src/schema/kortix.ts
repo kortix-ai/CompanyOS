@@ -6,6 +6,7 @@ import {
   check,
   customType,
   date,
+  doublePrecision,
   foreignKey,
   index,
   integer,
@@ -6470,6 +6471,18 @@ export const appDomains = kortixSchema.table(
     index('app_domains_hostname_idx').on(table.hostname),
   ],
 );
+
+/**
+ * Each account's budget of edge operations for its custom domains (an attach,
+ * a status read or a detach, apps/api/src/apps/domain-edge-budget.ts). A token
+ * bucket: `tokens` left as of `refilled_at`. Every API process and the worker
+ * spend from the same row, because every account shares one Cloudflare token.
+ */
+export const appDomainEdgeBudgets = kortixSchema.table('app_domain_edge_budgets', {
+  accountId: uuid('account_id').primaryKey().references(() => accounts.accountId, { onDelete: 'cascade' }),
+  tokens: doublePrecision('tokens').notNull(),
+  refilledAt: timestamp('refilled_at', { withTimezone: true }).notNull(),
+});
 
 /** Member and group allow-list for an App with restricted access. */
 export const appAccessGrants = kortixSchema.table(

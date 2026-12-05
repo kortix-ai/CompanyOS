@@ -241,6 +241,7 @@ export {
   apps,
   appAccessGrants,
   appDomains,
+  appDomainEdgeBudgets,
   appLinks,
   appConvexInstances,
   projectSigningKeys,

@@ -104,9 +104,12 @@ its hostname (`connecting` or `active`) takes one. An account holds at most 20
 domains (`MAX_DOMAINS_PER_ACCOUNT`), so one account cannot fill the pool. When
 the zone is full, route creation fails and the domain's `message` shows
 Cloudflare's refusal: ask Cloudflare for a higher limit. Every account shares
-one API token, so each API process runs at most 4 Cloudflare calls at once, and
-an account gets 12 add or verify checks a minute (past that, a domain answers
-its last check).
+one API token, so each API process runs at most 4 Cloudflare calls at once. An
+account gets 12 edge operations a minute (an attach, a status read or a
+detach, each a few calls), from a budget in Postgres
+(`kortix.app_domain_edge_budgets`) that every API process and the worker spend
+from. An account also gets 12 add or verify checks a minute per API process
+(past that, a domain answers its last check).
 
 One-time setup per zone:
 

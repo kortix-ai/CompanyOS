@@ -29,7 +29,7 @@ export type EdgeHostnameState =
 
 export class DomainEdgeError extends Error {
   constructor(
-    readonly code: 'app_domain_taken' | 'app_domain_edge_unavailable',
+    readonly code: 'app_domain_taken' | 'app_domain_edge_unavailable' | 'app_domain_edge_busy',
     message: string,
   ) {
     super(message);

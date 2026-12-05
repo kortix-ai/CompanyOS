@@ -2038,6 +2038,13 @@
       "when": 1796437657902,
       "tag": "20261205022737_app_domains",
       "breakpoints": true
+    },
+    {
+      "idx": 291,
+      "version": "7",
+      "when": 1796439116900,
+      "tag": "20261205025156_app_domain_edge_budgets",
+      "breakpoints": true
     }
   ]
 }

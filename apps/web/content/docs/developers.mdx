@@ -3926,7 +3926,10 @@ credits, **Check DNS** connects it again.
    `kortix apps domains verify <app> app.acme.com --wait` to wait until the
    domain is active (up to 10 minutes by default). A domain checked in the
    last 10 seconds, and every check past 12 a minute in one account, answers
-   the last check.
+   the last check. Every account shares Kortix's Cloudflare account, so one
+   account gets 12 edge operations a minute (connecting a domain, reading its
+   certificate status, taking it off the edge). Past that, a check keeps the
+   domain's state and says so, and a removal finishes within a minute.
 
 A root domain (`acme.com`) cannot hold a CNAME record. Use your DNS
 provider's ALIAS, ANAME or CNAME flattening, pointed at the same value. When

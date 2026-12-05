@@ -8,7 +8,7 @@
  */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { accounts, appDomains, apps, projects, sessionSandboxes } from '@kortix/db';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, like } from 'drizzle-orm';
 
 process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
 
@@ -45,6 +45,8 @@ const held = new Map<string, EdgeHostnameState>();
 /** The edge does not answer a detach. */
 let edgeDown = false;
 const edgeCalls: string[] = [];
+/** Every status read the edge answered. */
+const statusReads: string[] = [];
 const edge: DomainEdge = {
   kind: 'cloudflare',
   attach: async (hostname) => {
@@ -52,7 +54,10 @@ const edge: DomainEdge = {
     if (!held.has(hostname)) held.set(hostname, { state: 'pending', detail: 'Waiting for the CNAME record.' });
     return { edgeHostnameId: `ch-${hostname}` };
   },
-  status: async (hostname) => held.get(hostname) ?? { state: 'failed', detail: 'Cloudflare no longer holds this hostname.' },
+  status: async (hostname) => {
+    statusReads.push(hostname);
+    return held.get(hostname) ?? { state: 'failed', detail: 'Cloudflare no longer holds this hostname.' };
+  },
   detach: async (hostname) => {
     if (edgeDown) throw new Error('Cloudflare did not answer');
     edgeCalls.push(`detach ${hostname}`);
@@ -85,6 +90,7 @@ beforeEach(async () => {
   cnames.clear();
   held.clear();
   edgeCalls.length = 0;
+  statusReads.length = 0;
   charges.length = 0;
   walletDown = false;
   edgeDown = false;
@@ -332,6 +338,59 @@ describe('removing a domain', () => {
     for (const row of rows) results.push(await domains.checkAppDomainNow(row, deps(at(0))));
     expect(results.slice(0, 12).every((result) => result.lastCheckedAt !== null)).toBe(true);
     expect(results[12]!.lastCheckedAt).toBeNull();
+  });
+});
+
+describe('one account and the Cloudflare token every account shares', () => {
+  /** `count` domains of one account that hold their hostname and wait for the certificate. */
+  async function connecting(count: number) {
+    const rows = await db.insert(appDomains).values(Array.from({ length: count }, (_, i) => ({
+      appId: OTHER_APP_ID, projectId: PROJECT_ID, accountId: ACCOUNT_ID, hostname: `e${i}.shop.example`, verificationToken: `t${i}`,
+      status: 'connecting' as const, edgeHostnameId: `ch-e${i}.shop.example`, verifiedAt: T0, createdAt: T0,
+    }))).returning();
+    for (const row of rows) held.set(row.hostname, { state: 'pending', detail: 'Issuing the certificate.' });
+    return rows;
+  }
+  const seconds = (s: number) => new Date(T0.getTime() + s * 1000);
+
+  test('adds sent at once never pass the 5-per-App cap', async () => {
+    const results = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => add(`p${i}.shop.example`)));
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(5);
+    for (const result of results) {
+      if (result.status === 'rejected') expect(result.reason).toMatchObject({ code: 'app_domain_limit' });
+    }
+    expect(await domains.listAppDomains(APP_ID)).toHaveLength(5);
+  });
+
+  test('the worker and every web process spend one budget: 12 edge operations a minute per account', async () => {
+    const rows = await connecting(13);
+    expect((await domains.runAppDomainsTick(seconds(0), deps(seconds(0)))).checked).toBe(13);
+    expect(statusReads).toHaveLength(12);
+    const [waiting] = await db.select().from(appDomains)
+      .where(and(eq(appDomains.accountId, ACCOUNT_ID), isNotNull(appDomains.lastError), like(appDomains.lastError, '%12 edge operations%')));
+    expect(waiting?.status).toBe('connecting');
+
+    // A check in another process, one second later: the same budget, still spent.
+    const row = rows.find((candidate) => candidate.domainId === waiting!.domainId)!;
+    await domains.checkAppDomain(row, deps(seconds(1)), true);
+    expect(statusReads).toHaveLength(12);
+    // One operation comes back every 5 seconds.
+    await domains.checkAppDomain(row, deps(seconds(5)), true);
+    expect(statusReads).toHaveLength(13);
+  });
+
+  test('a removal past the budget stops serving and billing at once; the worker detaches it when the budget allows', async () => {
+    const rows = await connecting(12);
+    await domains.runAppDomainsTick(seconds(0), deps(seconds(0)));
+    expect(statusReads).toHaveLength(12);
+
+    await domains.requestAppDomainRemoval(rows[0]!, edge, seconds(1));
+    expect(edgeCalls).not.toContain(`detach ${rows[0]!.hostname}`);
+    expect(await domains.findAppDomain(OTHER_APP_ID, rows[0]!.domainId)).toBeNull();
+    expect(await serves(rows[0]!.hostname)).toBeNull();
+
+    expect((await domains.runAppDomainsTick(seconds(60), deps(seconds(60)))).removed).toBe(1);
+    expect(edgeCalls).toContain(`detach ${rows[0]!.hostname}`);
   });
 });
 

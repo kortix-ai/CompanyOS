@@ -41,6 +41,7 @@ import { isUniqueViolation as uniqueViolation } from '../shared/postgres-errors'
 import { TokenBucketRateLimiter } from '../shared/rate-limit';
 import { type DnsLookup, dohDnsLookup, ownershipProven, ownershipRecord, pointsAtTarget } from './domain-dns';
 import { type DomainEdge, DomainEdgeError, domainCnameTarget, domainEdge } from './domain-edge';
+import { budgetedEdge } from './domain-edge-budget';
 import { normalizeCustomHostname } from './domain-hostname';
 import { forgetCustomDomain, SERVING_DOMAIN_STATUSES } from './domain-lookup';
 import { AppAccountUnfundedError, assertAppAccountFunded } from './limits';
@@ -199,26 +200,33 @@ export async function addAppDomain(input: { app: AppRow; hostname: string; userI
   if (claims.some((claim) => held(claim.status))) {
     throw new AppDomainError('app_domain_taken', `${hostname} is already connected to another App. Remove it there first.`, 409);
   }
-  const [counts] = await db.select({
-    app: sql<number>`count(*) filter (where ${appDomains.appId} = ${input.app.appId})::int`,
-    account: sql<number>`count(*)::int`,
-  }).from(appDomains).where(and(eq(appDomains.accountId, input.app.accountId), isNull(appDomains.removedAt)));
-  if ((counts?.app ?? 0) >= MAX_DOMAINS_PER_APP) {
-    throw new AppDomainError('app_domain_limit', `An App has at most ${MAX_DOMAINS_PER_APP} custom domains. Remove one first.`, 409);
-  }
-  if ((counts?.account ?? 0) >= MAX_DOMAINS_PER_ACCOUNT) {
-    throw new AppDomainError('app_domain_limit', `An account has at most ${MAX_DOMAINS_PER_ACCOUNT} custom domains across its Apps. Remove one first.`, 409);
-  }
   try {
-    const [row] = await db.insert(appDomains).values({
-      appId: input.app.appId,
-      projectId: input.app.projectId,
-      accountId: input.app.accountId,
-      hostname,
-      verificationToken: randomBytes(16).toString('hex'),
-      createdBy: input.userId,
-    }).returning();
-    return { row: row!, created: true };
+    // The caps bound one account's share of the zone's Worker routes. Adds of
+    // one account wait for each other, so adds sent at once cannot all read
+    // the same count.
+    const row = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`app-domains:${input.app.accountId}`}, 0))`);
+      const [counts] = await tx.select({
+        app: sql<number>`count(*) filter (where ${appDomains.appId} = ${input.app.appId})::int`,
+        account: sql<number>`count(*)::int`,
+      }).from(appDomains).where(and(eq(appDomains.accountId, input.app.accountId), isNull(appDomains.removedAt)));
+      if ((counts?.app ?? 0) >= MAX_DOMAINS_PER_APP) {
+        throw new AppDomainError('app_domain_limit', `An App has at most ${MAX_DOMAINS_PER_APP} custom domains. Remove one first.`, 409);
+      }
+      if ((counts?.account ?? 0) >= MAX_DOMAINS_PER_ACCOUNT) {
+        throw new AppDomainError('app_domain_limit', `An account has at most ${MAX_DOMAINS_PER_ACCOUNT} custom domains across its Apps. Remove one first.`, 409);
+      }
+      const [inserted] = await tx.insert(appDomains).values({
+        appId: input.app.appId,
+        projectId: input.app.projectId,
+        accountId: input.app.accountId,
+        hostname,
+        verificationToken: randomBytes(16).toString('hex'),
+        createdBy: input.userId,
+      }).returning();
+      return inserted!;
+    });
+    return { row, created: true };
   } catch (error) {
     // Two adds of one hostname on this App at once: the unique index keeps one.
     if (!uniqueViolation(error)) throw error;
@@ -292,8 +300,9 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
   const now = deps.now ?? new Date();
   if (row.removedAt) return row;
   if (!force && checkedRecently(row, now)) return row;
-  const edge = deps.edge === undefined ? domainEdge() : deps.edge;
-  if (!edge) throw new AppDomainError('app_domains_unavailable', 'Custom domains are not set up on this Kortix deployment.', 503);
+  const anyEdge = deps.edge === undefined ? domainEdge() : deps.edge;
+  if (!anyEdge) throw new AppDomainError('app_domains_unavailable', 'Custom domains are not set up on this Kortix deployment.', 503);
+  const edge = budgetedEdge(anyEdge, row.accountId, now);
   const dns = deps.dns ?? dohDnsLookup();
   const target = domainCnameTarget();
   let patch: Partial<AppDomainRow>;
@@ -304,8 +313,9 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
     if (error instanceof DomainEdgeError && error.code === 'app_domain_taken') {
       patch = { status: 'failed', lastError: message };
     } else {
-      // DNS or the edge did not answer: keep the state, say what failed, retry later.
-      logger.warn('[app-domains] check failed', { domainId: row.domainId, error: message });
+      // DNS or the edge did not answer, or the account's edge budget is spent:
+      // keep the state, say what failed, retry later.
+      if (!edgeBusy(error)) logger.warn('[app-domains] check failed', { domainId: row.domainId, error: message });
       patch = { lastError: `The check could not finish: ${message}. It retries in a few minutes.` };
     }
   }
@@ -476,7 +486,8 @@ export async function chargeDueAppDomains(
         continue;
       }
     } catch (error) {
-      logger.warn('[app-domains] funding check failed', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
+      // An unpaid domain whose detach waits for the account's edge budget: the next pass retries.
+      if (!edgeBusy(error)) logger.warn('[app-domains] funding check failed', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
       continue;
     }
     try {
@@ -497,7 +508,7 @@ export async function chargeDueAppDomains(
 
 /** A renewal the account cannot pay: off the edge, `failed`, and no charge until it is verified again. */
 async function disconnectUnpaid(row: AppDomainRow, reason: string, edge: DomainEdge | null, now: Date): Promise<void> {
-  if (edge) await detachOwn(row, edge);
+  if (edge) await detachOwn(row, budgetedEdge(edge, row.accountId, now));
   await db.update(appDomains)
     .set({
       status: 'failed',
@@ -510,6 +521,8 @@ async function disconnectUnpaid(row: AppDomainRow, reason: string, edge: DomainE
   forgetCustomDomain(row.hostname);
   logger.warn('[app-domains] domain disconnected: its account cannot pay', { domainId: row.domainId });
 }
+
+const edgeBusy = (error: unknown) => error instanceof DomainEdgeError && error.code === 'app_domain_edge_busy';
 
 const checkedRecently = (row: AppDomainRow, now: Date) =>
   row.lastCheckedAt !== null && now.getTime() - row.lastCheckedAt.getTime() < RECHECK_AFTER_MS;
@@ -537,27 +550,29 @@ export async function checkAppDomainNow(row: AppDomainRow, deps: DomainCheckDeps
  * hostname, so no other App can take it, until the worker's next tick
  * finishes the detach.
  */
-export async function requestAppDomainRemoval(row: AppDomainRow, edge: DomainEdge | null = domainEdge()): Promise<void> {
-  const now = new Date();
+export async function requestAppDomainRemoval(row: AppDomainRow, edge: DomainEdge | null = domainEdge(), now = new Date()): Promise<void> {
   await db.update(appDomains)
     .set({ removedAt: now, nextChargeAt: null, updatedAt: now })
     .where(and(eq(appDomains.domainId, row.domainId), isNull(appDomains.removedAt)));
   forgetCustomDomain(row.hostname);
   try {
-    await removeAppDomain(row, edge);
+    await removeAppDomain(row, edge, now);
   } catch (error) {
+    if (edgeBusy(error)) return;
     logger.warn('[app-domains] removal left for the worker', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
   }
 }
 
 /** Take the hostname off the edge, then delete the row. Billing stops with the row. */
-export async function removeAppDomain(row: AppDomainRow, edge: DomainEdge | null = domainEdge()): Promise<void> {
+export async function removeAppDomain(row: AppDomainRow, edge: DomainEdge | null = domainEdge(), now = new Date()): Promise<void> {
   // Only a domain that holds its hostname now has anything on the edge: every
   // move out of `connecting` or `active` took it off already, and a claim that
   // lost never had it. Read the status now, not the caller's copy.
   const [current] = await db.select({ status: appDomains.status, edgeHostnameId: appDomains.edgeHostnameId })
     .from(appDomains).where(eq(appDomains.domainId, row.domainId));
-  if (current && held(current.status) && edge) await detachOwn({ ...row, edgeHostnameId: current.edgeHostnameId }, edge);
+  if (current && held(current.status) && edge) {
+    await detachOwn({ ...row, edgeHostnameId: current.edgeHostnameId }, budgetedEdge(edge, row.accountId, now));
+  }
   await db.delete(appDomains).where(eq(appDomains.domainId, row.domainId));
   forgetCustomDomain(row.hostname);
 }
@@ -578,9 +593,11 @@ export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps 
     .limit(100);
   for (const { domain } of orphaned) {
     try {
-      await removeAppDomain(domain, edge);
+      await removeAppDomain(domain, edge, now);
       removed++;
     } catch (error) {
+      // The account's edge budget is spent: a later tick finishes it.
+      if (edgeBusy(error)) continue;
       logger.warn('[app-domains] cleanup failed', { domainId: domain.domainId, error: error instanceof Error ? error.message : String(error) });
     }
   }

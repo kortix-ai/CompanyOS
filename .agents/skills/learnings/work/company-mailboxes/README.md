@@ -1,5 +1,5 @@
 ---
-title: Company mailboxes as Email channel inboxes (Gmail, Microsoft 365, the IdP)
+title: Company mailboxes as Email channel inboxes (Gmail, Microsoft 365, IMAP/SMTP, the IdP)
 status: parked (Marko, 2026-12-05): design done, API draft on branch `email-native-mailboxes`, not built
 owner: Marko
 updated: 2026-12-05
@@ -33,12 +33,26 @@ IDP with flawless back and forth, but maybe not now".
   with Kortix's Google client (`gmail.modify`). Its trigger polls; there is no
   push into a session.
 
+## Target (Marko, 2026-12-05)
+
+"Cleanest possible Google + Microsoft based email accounts", all under
+Kortix Email with different providers, and general IMAP/SMTP for every
+other mail system. One connector, `kortix_email`; Add inbox offers:
+
+| Option | `provider` | Sign-in | New mail | Sending |
+|---|---|---|---|---|
+| Kortix address | `resend` (managed) | none | Resend webhook | Resend |
+| Google | `gmail` | Google OAuth | Pub/Sub push + `history.list` | Gmail API |
+| Microsoft | `microsoft` | Microsoft OAuth | Graph change notifications | Graph |
+| Other | `imap` | address + password or app password | IMAP | SMTP |
+| Own Resend key (advanced) | `resend` | API key | Resend webhook | Resend |
+
 ## The design (decided in the draft)
 
-1. **One channel, three providers.** Each `kortix_email` account gets
-   `provider`: `resend` (today), `gmail` or `microsoft`. Sessions, sender
-   policy, the agent binding, delivery health and the agent's action names
-   stay the same.
+1. **One channel, four providers.** Each `kortix_email` account gets
+   `provider`: `resend` (today), `gmail`, `microsoft` or `imap`. Sessions,
+   sender policy, the agent binding, delivery health and the agent's action
+   names stay the same.
 2. **Connect with OAuth, the git-hosting pattern**
    (`projects/git-hosting.ts`): a pending account, Kortix's OAuth application
    on it, an authorization-code session bound to the browser (cookie
@@ -76,6 +90,31 @@ IDP with flawless back and forth, but maybe not now".
    Microsoft. Sessions cost credits as on every channel.
 9. **EU data boundary.** Mail stays in the customer's own tenant; the new
    hosts still need their line in `apps/api/src/accounts/data-boundary.ts`.
+
+## IMAP/SMTP (the `imap` provider)
+
+- **Setup.** The person types the address; Kortix fills the servers from
+  Thunderbird's provider database (`autoconfig.thunderbird.net`) or the
+  domain's MX, and asks only for the password or an app password. A test
+  logs in to IMAP and SMTP before the account is saved.
+- **Credential.** Host, port, user and password, encrypted as the account's
+  connection credential (like an own Resend key).
+- **New mail.** Step 1: the leader job reads INBOX every minute from a cursor
+  of `UIDVALIDITY` + the last UID (a changed `UIDVALIDITY` restarts from
+  now). Step 2: IMAP IDLE, one open connection per mailbox on the leader (the
+  Discord gateway pattern, `worker/jobs/discord-gateway.ts`).
+- **Sending.** SMTP submission (587 STARTTLS or 465 TLS, `nodemailer` is
+  already an API dependency), then IMAP `APPEND` of the copy to the Sent
+  folder (found by the `\Sent` special-use flag): most servers do not file
+  SMTP mail themselves.
+- **Threads.** IMAP has no thread id: the thread is the first Message-ID of
+  `References` (else `In-Reply-To`, else the message's own). Replies set
+  `In-Reply-To` and `References`.
+- **Security.** Hosts the person typed go through the egress guard (no
+  private addresses) and TLS is required.
+- **Not for Microsoft 365 or Gmail.** Microsoft 365 turned off password IMAP
+  (Graph only). Gmail uses its API (push, real threads); IMAP is for every
+  other mail system.
 
 ## Provider facts (read in the vendors' docs 2026-12-05)
 
@@ -123,8 +162,9 @@ the inbox appears with its status.
 - D4. Google Marketplace listing and its review time for the IdP step.
 - D5. Microsoft shared mailboxes need no license but cannot be created
   through Graph (believed, not verified).
-- D6. A generic fallback for any other mail system: forwarding plus a
-  verified domain on Resend, or IMAP/SMTP.
+- D6. Decided 2026-12-05: IMAP/SMTP is the provider for every other mail
+  system (section above). Open: a library for IMAP (`imapflow` on Bun, not
+  checked), and IDLE in step 1 or step 2.
 
 ## The draft
 

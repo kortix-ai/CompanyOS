@@ -50,6 +50,10 @@ export interface CommitSpec {
 export interface ScopedCommits {
   /** OUT gets 404 for `path` at `commit`; IN and the owner get the file. OUT still reads `docs/guide.md` there. */
   expectHidden(commit: string, path: string): Promise<void>;
+  /** Each named commit's SHA. */
+  shas: Record<string, string>;
+  /** `GET files/content` of `path` at `commit`, as `who`. */
+  read(who: Who, path: string, commit: string): Promise<{ status: number; body: any }>;
   /** Deletes the project, its account and tokens, and the upstream. */
   remove(): Promise<void>;
 }
@@ -77,6 +81,8 @@ export async function scopedCommits(label: string, commits: Record<string, Commi
   const project = await scopedProject(label, upstream.repoUrl, [['agent', 'writer'], ['skill', 'notes'], ['skill', K]]);
   const read = (who: Who, path: string, commit: string) => project.jsonAs(who, `/files/content?path=${path}&ref=${shas[commit]}`);
   return {
+    shas,
+    read,
     async expectHidden(commit, path) {
       expect([commit, path, await read('OUT', path, commit)]).toEqual([commit, path, { status: 404, body: { error: 'File not found' } }]);
       for (const who of ['IN', 'OWNER'] as const) {

@@ -257,6 +257,13 @@ export function registerAgentConfigRoutes(): void {
         );
       }
 
+      // A built-in agent the project runs (My Kortix, slug `mykortix`) is listed by
+      // /detail but declared nowhere in kortix.yaml. Its config is
+      // platform-owned: answer the read-only view, never the roster 404. No
+      // grant names a built-in agent, so no scope hides it, also while the
+      // scope cannot be decided: My Kortix is the agent that repairs the config.
+      const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
+
       // An agent outside the caller's agent scope answers as an undeclared one,
       // and the declared list leaves it out (the file routes' rule).
       const hidden = await hiddenResourcesForRequest({
@@ -266,15 +273,10 @@ export function registerAgentConfigRoutes(): void {
         actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
         row: loaded.row,
       });
-      if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
+      if (!builtinKey && hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       const read = readAgentBlockV2(manifest, agentName);
       if (!read.ok) return c.json({ error: read.error, code: 'manifest_malformed' }, 400);
-
-      // A built-in agent the project runs (My Kortix, slug `mykortix`) is listed by
-      // /detail but declared nowhere in kortix.yaml. Its config is
-      // platform-owned: answer the read-only view, never the roster 404.
-      const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentConfigView(builtinKey, read.defaultAgent));
 
       // A name the manifest does not declare is a 404, not an empty success:

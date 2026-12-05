@@ -83,17 +83,18 @@ export async function declaredResourcesAt(
 /**
  * The resources the manifest at version `at` declares. A root that is not
  * YAML reads as the newest earlier version whose root is (`earlier.yamlRoot`),
- * as `readManifest` reads a head that is not YAML. With no such version, or
- * when that read fails, the version declares nothing.
+ * as `readManifest` reads a head that is not YAML. With no such version, the
+ * version declares nothing. A read that fails, in this search too, throws:
+ * the scope then fails closed (`resourceDenierAtRef`).
  */
 async function resourcesAt(source: ConfigSource, at: string, earlier: EarlierVersions): Promise<DeclaredResources> {
   const read = await manifestAt(source, at);
   if (!read) return {};
   const declared = manifestResources(read.found);
   if (declared) return withImports(source, at, read, declared, earlier);
-  const good = await earlier.yamlRoot(at, read.found.path).catch(() => null);
+  const good = await earlier.yamlRoot(at, read.found.path);
   if (!good) return {};
-  const goodRead = await manifestAt(source, good).catch(() => null);
+  const goodRead = await manifestAt(source, good);
   const goodDeclared = goodRead && manifestResources(goodRead.found);
   return goodRead && goodDeclared ? withImports(source, good, goodRead, goodDeclared, earlier) : {};
 }
@@ -102,7 +103,7 @@ async function resourcesAt(source: ConfigSource, at: string, earlier: EarlierVer
  * `declared`, read at `at`. When the imports at `at` fail, the root names only
  * its own agents and skills: the version also declares those of the newest
  * earlier version whose imports resolve (`earlier.resolved`), so the files of
- * an imported agent or skill stay in the scope there.
+ * an imported agent or skill stay in the scope there. A failed search throws.
  */
 async function withImports(
   source: ConfigSource,
@@ -112,8 +113,8 @@ async function withImports(
   earlier: EarlierVersions,
 ): Promise<DeclaredResources> {
   if (read.resolved) return declared;
-  const good = await earlier.resolved(at, read.found.path).catch(() => null);
-  const goodRead = good ? await manifestAt(source, good).catch(() => null) : null;
+  const good = await earlier.resolved(at, read.found.path);
+  const goodRead = good ? await manifestAt(source, good) : null;
   const resolved = goodRead?.resolved ? manifestResources(goodRead.found) : null;
   if (!resolved) return declared;
   return {

@@ -24,6 +24,7 @@ import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
+import { MANIFEST_SYNTAX_ISSUE_PATH } from '@kortix/manifest-schema';
 
 /**
  * Load a project's config WITH its repo file list: a registered skill's
@@ -282,7 +283,7 @@ export function buildResourceDenier(
  */
 const DENY_EVERY_PATH: ResourceDenier = { isDenied: () => true, containsDenied: () => true, denied: [] };
 
-/** {@link DENY_EVERY_PATH} for a route that names an agent or a skill: every agent and skill is hidden. */
+/** {@link DENY_EVERY_PATH} for a route that names an agent or a skill: every declared agent and skill is hidden. */
 const HIDE_EVERY_RESOURCE: HiddenResources = { agent: () => true, skill: () => true };
 
 /** The one warn line of a fail-closed answer: `read` names the config read that failed. */
@@ -294,16 +295,34 @@ function logFailClosed(ctx: ResourceAccessContext, read: string, err: unknown): 
 }
 
 /**
- * Route helper: build a denier for the current request, loading the config only
- * when the project actually scopes something (the common case is zero work — two
- * memo hits and out). Returns null = no filtering needed. When the scope applies
- * and the head config cannot be read, every path is denied ({@link DENY_EVERY_PATH}).
+ * Why a loaded head config cannot decide the scope, or null when it can. The
+ * config loader does not throw when the manifest read fails: it answers a
+ * config with no agent and no skill. That config cannot decide the scope:
+ * - `manifest_health.state` is `unreadable`: the manifest read failed (a
+ *   fetch error, a timeout, a file over the byte limit);
+ * - the manifest does not parse and the config holds no manifest: the read of
+ *   the last version that parses failed, or no version parses (repair mode).
+ * A project with no manifest (`missing`) decides it: it declares nothing.
  */
-export async function resourceDenierForRequest(ctx: ScopedRequest): Promise<ResourceDenier | null> {
+export function undecidedScopeReason(config: Pick<ProjectConfigSummary, 'manifest' | 'manifest_health'>): string | null {
+  if (config.manifest_health.state === 'unreadable') return 'the manifest read failed';
+  const syntaxError = config.manifest_health.issues.some((issue) => issue.path === MANIFEST_SYNTAX_ISSUE_PATH);
+  if (syntaxError && Object.keys(config.manifest).length === 0) return 'the manifest does not parse, and no version that parses was read';
+  return null;
+}
+
+/**
+ * The file denier of a head config the caller already loaded (`GET detail`):
+ * {@link denierFromConfig}, or {@link DENY_EVERY_PATH} when the scope applies
+ * and the config cannot decide it ({@link undecidedScopeReason}). The same
+ * rule as every file route.
+ */
+export async function headFileDenier(config: ProjectConfigSummary, ctx: ResourceAccessContext): Promise<ResourceDenier | null> {
+  const undecided = undecidedScopeReason(config);
+  if (!undecided) return denierFromConfig(config, ctx);
   if (!(await scopeApplies(ctx))) return null;
-  const scope = await headScope(ctx);
-  if (!scope) return DENY_EVERY_PATH;
-  return buildResourceDenier(scope.config, scope.okAgents, scope.okSkills);
+  logFailClosed(ctx, 'the head config', undecided);
+  return DENY_EVERY_PATH;
 }
 
 type ScopedRequest = ResourceAccessContext & { row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string } };
@@ -321,8 +340,9 @@ async function scopeApplies(ctx: ResourceAccessContext): Promise<boolean> {
 
 /**
  * After {@link scopeApplies}: the head config and the caller's accessible sets,
- * or null when the head config cannot be read. The null answer logs its one
- * warn line here, and the caller fails closed.
+ * or null when the head config cannot be read or cannot decide the scope
+ * ({@link undecidedScopeReason}). The null answer logs its one warn line
+ * here, and the caller fails closed.
  */
 async function headScope(ctx: ScopedRequest): Promise<{ config: ProjectConfigSummary; okAgents: Set<string>; okSkills: Set<string> } | null> {
   let config: ProjectConfigSummary;
@@ -330,6 +350,11 @@ async function headScope(ctx: ScopedRequest): Promise<{ config: ProjectConfigSum
     config = await loadConfigWithFiles(ctx.row);
   } catch (err) {
     logFailClosed(ctx, 'the head config', err);
+    return null;
+  }
+  const undecided = undecidedScopeReason(config);
+  if (undecided) {
+    logFailClosed(ctx, 'the head config', undecided);
     return null;
   }
   return { config, ...(await accessibleResourceSets(config, ctx)) };
@@ -342,11 +367,11 @@ export interface HiddenResources {
 }
 
 /**
- * The resources {@link resourceDenierForRequest} hides the files of, by id, for
- * a route that names an agent or a skill instead of a path. The same rule: a
- * resource the head config declares and the caller may not access. Null when
- * nothing is hidden. When the scope applies and the head config cannot be
- * read, every agent and skill is hidden ({@link HIDE_EVERY_RESOURCE}).
+ * The resources {@link resourceDenierAtRef} hides the files of at the head, by
+ * id, for a route that names an agent or a skill instead of a path. The same
+ * rule: a resource the head config declares and the caller may not access.
+ * Null when nothing is hidden. When the scope applies and the head config
+ * cannot decide it ({@link headScope}), every declared agent and skill is hidden ({@link HIDE_EVERY_RESOURCE}).
  */
 export async function hiddenResourcesForRequest(ctx: ScopedRequest): Promise<HiddenResources | null> {
   if (!(await scopeApplies(ctx))) return null;
@@ -362,8 +387,9 @@ export async function hiddenResourcesForRequest(ctx: ScopedRequest): Promise<Hid
 const MAX_VERSION_CONFIGS = 3;
 
 /**
- * {@link resourceDenierForRequest} for a read of the repository at `refs`: a
- * path is denied when the head config or the config at any of `refs` makes it
+ * The file denier of a read of the repository at `refs`, for a caller the
+ * agent and skill scope applies to (null for any other caller): a path is
+ * denied when the head config or the config at any of `refs` makes it
  * the file of an agent or a skill outside the caller's scope. A prompt file
  * moved or a skill folder renamed since that version is then denied at its old
  * path there too. `refs` is one ref, or a function that lists them (a commit

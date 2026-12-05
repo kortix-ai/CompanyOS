@@ -18,7 +18,7 @@ import { MANIFEST_SYNTAX_ISSUE_PATH } from '@kortix/manifest-schema';
 import { addMyKortixAgent, projectBuiltinAgents } from './my-kortix-agent';
 import { featureFlagsEnvValue } from './feature-flag-env';
 import { managedSkillFeatureFlag } from '../../skills/catalog';
-import { denierFromConfig, filterConfigResourcesForUser } from './project-resources';
+import { filterConfigResourcesForUser, headFileDenier } from './project-resources';
 import type { AppEnv } from '../../types';
 import { errorMessage } from '../../shared/error-message';
 
@@ -111,8 +111,10 @@ export async function loadProjectDetailConfig(
     }),
   };
   // …and hide the raw FILES of those resources from the file list (visibility
-  // isolation). Reuses the config already loaded — no extra git round-trip.
-  const denier = await denierFromConfig(rawConfig, denierCtx);
+  // isolation). Reuses the config already loaded — no extra git round-trip. A
+  // config that cannot decide the scope (its manifest read failed) hides every
+  // file from a caller the scope applies to, as the file routes do.
+  const denier = await headFileDenier(rawConfig, denierCtx);
   const visibleFiles = denier ? files.filter((f) => !denier.isDenied(f.path)) : files;
   // Per-CAPABILITY filtering (distinct from the per-resource grants above): the
   // /detail bundle serves several read surfaces behind ONE project.read floor, so

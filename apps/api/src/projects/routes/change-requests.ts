@@ -19,6 +19,7 @@ import {
   withLastActivity,
 } from '../change-requests';
 import {
+  type DiffHideAt,
   getBranchDiff,
   getDiffBetweenShas,
   invalidateProjectMirror,
@@ -48,6 +49,7 @@ import { mayPromptSession } from '../lib/change-request-prompt';
 import { readableCr } from '../lib/change-request-read';
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
+import { resourceDenierAtRef } from '../lib/project-resources';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -849,11 +851,26 @@ export function registerChangeRequestsRoutes(): void {
 
       const projectForGit = await withProjectGitAuth(loaded.row);
 
+      // An agent or skill file outside the caller's scope is left out of `files`,
+      // the counts and the patch, under its new or its old name, at the head's
+      // paths and at those of both ends and their merge base (the file routes' rule).
+      const hideAt: DiffHideAt = ({ base, head, mergeBase }) =>
+        resourceDenierAtRef(
+          {
+            userId: loaded.userId,
+            accountId: loaded.row.accountId,
+            projectId,
+            actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
+            row: loaded.row,
+          },
+          async () => [base, head, mergeBase],
+        );
+
       try {
         const useSnapshot = cr.status === 'merged' && cr.baseCommitSha && cr.headCommitSha;
         const diff = useSnapshot
-          ? await getDiffBetweenShas(projectForGit, cr.baseCommitSha!, cr.headCommitSha!)
-          : await getBranchDiff(projectForGit, cr.baseRef, cr.headRef);
+          ? await getDiffBetweenShas(projectForGit, cr.baseCommitSha!, cr.headCommitSha!, hideAt)
+          : await getBranchDiff(projectForGit, cr.baseRef, cr.headRef, hideAt);
         return c.json({
           cr_id: cr.crId,
           base_ref: cr.baseRef,

@@ -3,41 +3,66 @@
  * upstream): the agent and skill scope fails closed. When the scope applies to
  * the caller and a config the decision needs cannot be read, the file routes
  * hide every path, and the routes that name an agent or a skill hide every
- * agent and skill. The workspace: `helpers/agent-skill-scope-workspace.ts`
+ * declared agent and skill. The workspace: `helpers/agent-skill-scope-workspace.ts`
  * (OUT is scoped out of the `writer` agent and the `notes` skill).
  * - The config at a version cannot be read: no file at that version is listed,
- *   found or read, the old paths of the moved `writer` prompt and `notes`
- *   skill included. One warn line per request.
+ *   found or read, and a change request diff names no file. One warn line per request.
  * - The parent of a commit cannot be read: the commit's diff names no file.
- * - The head config cannot be read: no file is listed, read, archived or
- *   written, and every agent and skill answers as an undeclared one.
+ * - The head config cannot be read (no saved summary, and the store, the
+ *   manifest read, or the read of the last manifest that parses fails): no
+ *   file is listed, read, archived or written, `GET detail` lists no file,
+ *   and every declared agent and skill answers as an undeclared one. My
+ *   Kortix stays readable.
+ * - A project with no manifest keeps its answers: nothing is hidden.
  * - The owner, who is not scoped, gets the same answers with the same broken
  *   config as with a readable one.
  * - A readable config gives the scoped answers it gave before.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { WRITER_PROMPT, scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
+import { changeRequests } from '@kortix/db';
+import { db } from '../shared/db';
+import { WRITER_PROMPT, scopedProject, scopedWorkspace, type ScopedProject, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
+import { createLocalGitUpstream, type LocalGitUpstream } from './helpers/local-git-upstream';
 
 const configSummary = await import('../projects/config-summary/service');
+const configSource = await import('../projects/config-source');
 const resourceConfigAt = await import('../projects/lib/resource-config-at');
 const commits = await import('../projects/git/commits');
 const { logger } = await import('../lib/logger');
 
 let w: ScopedWorkspace;
+let crId: string;
+/** A project whose manifest turns My Kortix on, with OUT scoped out of `writer`. */
+let mk: ScopedProject;
+let mkUpstream: LocalGitUpstream;
 const restores: Array<() => void> = [];
+const restoreAll = () => {
+  while (restores.length) restores.pop()!();
+};
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agent-skill-scope-fail-closed-http');
   w = await scopedWorkspace('agent-skill-scope-fail-closed');
+  // An open change request of `main` into `old`: the head commit's changes.
+  [{ crId }] = await db
+    .insert(changeRequests)
+    .values({ accountId: w.accountId, projectId: w.projectId, number: 1, title: 'Move writer and notes', baseRef: 'old', headRef: 'main', createdBy: crypto.randomUUID() })
+    .returning({ crId: changeRequests.crId });
+  mkUpstream = createLocalGitUpstream('agent-skill-scope-fail-closed-mk', {
+    'kortix.yaml': 'builtin_agents:\n  my_kortix: true\ndefault_agent: editor\nagents:\n  writer:\n    prompt_file: agents/writer.md\n  editor:\n    prompt_file: agents/editor.md\n',
+    'agents/writer.md': 'You write.\n',
+    'agents/editor.md': 'You edit.\n',
+  });
+  mk = await scopedProject('agent-skill-scope-fail-closed-mk', mkUpstream.repoUrl, [['agent', 'writer']]);
 });
 
-afterEach(() => {
-  while (restores.length) restores.pop()!();
-});
+afterEach(restoreAll);
 
 afterAll(async () => {
   await w?.remove();
+  await mk?.remove();
+  mkUpstream?.remove();
 });
 
 /** Every config read at a version (a commit, a branch other than the default) fails. */
@@ -46,9 +71,49 @@ function versionConfigFails(): void {
   restores.push(() => spy.mockRestore());
 }
 
-/** The head config read fails. */
-function headConfigFails(): void {
-  const spy = spyOn(configSummary, 'savedProjectConfig').mockRejectedValue(new Error('synthetic head config outage'));
+/** No saved config summary serves the head: the scope reads it from the store, as after a push. */
+function noSavedSummary(): void {
+  const spy = spyOn(configSummary, 'savedProjectConfig').mockResolvedValue(null);
+  restores.push(() => spy.mockRestore());
+}
+
+/** No saved summary, and every config store reader of the request answers through `override`. */
+function headReader(override: Partial<Record<'readManifestFile' | 'readServedManifest', (...args: unknown[]) => Promise<unknown>>>): void {
+  noSavedSummary();
+  const real = configSource.configReaderAt;
+  const spy = spyOn(configSource, 'configReaderAt').mockImplementation((async (...args: Parameters<typeof real>) => {
+    const reader = await real(...args);
+    return new Proxy(reader, {
+      get(target, prop, receiver) {
+        const replaced = override[prop as keyof typeof override];
+        if (replaced) return (...callArgs: unknown[]) => replaced.call(target, ...callArgs);
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+  }) as typeof real);
+  restores.push(() => spy.mockRestore());
+}
+
+/** The head manifest read fails in the store (a fetch error, a timeout, a file over the byte limit). */
+function headManifestReadFails(): void {
+  headReader({ readManifestFile: async () => { throw new Error('synthetic manifest fetch outage'); } });
+}
+
+/** The head manifest is not YAML, and the read of the last version that parses fails. */
+function headManifestDoesNotParse(): void {
+  headReader({
+    async readManifestFile(this: Awaited<ReturnType<typeof configSource.configReaderAt>>, ...args: unknown[]) {
+      const found = await this.readManifestFile(...(args as Parameters<typeof this.readManifestFile>));
+      return found && { ...found, content: 'agents: [unclosed\n', rootContent: 'agents: [unclosed\n', imports: undefined };
+    },
+    readServedManifest: async () => { throw new Error('synthetic last good manifest outage'); },
+  });
+}
+
+/** The head config store cannot be opened (a credential or connection failure). */
+function headStoreFails(): void {
+  noSavedSummary();
+  const spy = spyOn(configSource, 'configReaderAt').mockRejectedValue(new Error('synthetic config store outage'));
   restores.push(() => spy.mockRestore());
 }
 
@@ -99,32 +164,41 @@ describe('the config at a version cannot be read', () => {
     versionConfigFails();
     const warnings = scopeWarnings();
     const res = await w.jsonAs('OUT', `/commits/${w.headSha}/diff`);
-    expect(res.status).toBe(200);
-    for (const path of ['agents/editor.md', 'kortix.yaml', 'writer', 'notes']) expect(res.body.patch ?? '').not.toContain(path);
+    expect([res.status, res.body.patch]).toEqual([200, '']);
     expect(warnings()).toBe(1);
   });
 
-  test('the owner, who is not scoped, gets every file at the version', async () => {
+  test('a change request diff names no file, and its counts are zero', async () => {
+    versionConfigFails();
+    const warnings = scopeWarnings();
+    const res = await w.jsonAs('OUT', `/change-requests/${crId}/diff`);
+    expect(res.status).toBe(200);
+    expect([res.body.files, res.body.patch, res.body.files_changed, res.body.additions, res.body.deletions]).toEqual([[], '', 0, 0, 0]);
+    expect(warnings()).toBe(1);
+  });
+
+  test('the owner, who is not scoped, gets every file at the version and the whole change request diff', async () => {
     versionConfigFails();
     expect(await listed('OWNER', '?ref=old')).toEqual(OLD_FILES);
     const res = await w.jsonAs('OWNER', '/files/content?path=prompts/writer.md&ref=old');
     expect([res.status, res.body.content]).toEqual([200, 'You write. Old private prompt.\n']);
+    const diff = await w.jsonAs('OWNER', `/change-requests/${crId}/diff`);
+    expect([diff.body.files_changed, diff.body.additions, diff.body.deletions]).toEqual([5, 10, 2]);
   });
 });
 
-describe("the parent of a commit cannot be read", () => {
+describe('the parent of a commit cannot be read', () => {
   test("a scoped-out member's commit diff names no file", async () => {
     const spy = spyOn(commits, 'commitParents').mockRejectedValue(new Error('synthetic parent read outage'));
     restores.push(() => spy.mockRestore());
     const res = await w.jsonAs('OUT', `/commits/${w.headSha}/diff`);
-    expect(res.status).toBe(200);
-    for (const path of ['agents/editor.md', 'kortix.yaml', 'skills/pdf']) expect(res.body.patch ?? '').not.toContain(path);
+    expect([res.status, res.body.patch]).toEqual([200, '']);
   });
 });
 
 describe('the head config cannot be read', () => {
-  test('a scoped-out member gets no file: not listed, not read, not archived', async () => {
-    headConfigFails();
+  const noFile = async (fail: () => void) => {
+    fail();
     const warnings = scopeWarnings();
     expect(await listed('OUT')).toEqual([]);
     for (const path of ['agents/writer.md', 'skills/notes/SKILL.md', 'docs/guide.md']) {
@@ -136,10 +210,32 @@ describe('the head config cannot be read', () => {
     await archive.arrayBuffer();
     // One warn line per request: five requests.
     expect(warnings()).toBe(5);
+  };
+
+  test('the manifest read fails: a scoped-out member gets no file, not listed, not read, not archived', async () => {
+    await noFile(headManifestReadFails);
   });
 
-  test('every agent and skill answers as an undeclared one', async () => {
-    headConfigFails();
+  test('the manifest does not parse and the last version that parses cannot be read: a scoped-out member gets no file', async () => {
+    await noFile(headManifestDoesNotParse);
+  });
+
+  test('the config store cannot be opened: a scoped-out member gets no file', async () => {
+    await noFile(headStoreFails);
+  });
+
+  test('GET detail lists no file to a scoped-out member, and every file to the owner', async () => {
+    headManifestReadFails();
+    const warnings = scopeWarnings();
+    const out = await w.jsonAs('OUT', '/detail');
+    expect([out.status, out.body.files]).toEqual([200, []]);
+    expect(warnings()).toBe(1);
+    const owner = await w.jsonAs('OWNER', '/detail');
+    expect((owner.body.files as Array<{ path: string }>).map((f) => f.path).sort()).toEqual(HEAD_FILES);
+  });
+
+  test('every declared agent and skill answers as an undeclared one', async () => {
+    headManifestReadFails();
     for (const name of ['writer', 'editor']) {
       const res = await w.jsonAs('OUT', `/agents/${name}/config`);
       expect([name, res.status, res.body.code]).toEqual([name, 404, 'agent_not_found']);
@@ -149,8 +245,16 @@ describe('the head config cannot be read', () => {
     expect((catalog.body.skills as Array<{ group: string }>).filter((s) => s.group === 'project')).toEqual([]);
   });
 
-  test('the owner, who is not scoped, gets every file, agent and skill', async () => {
-    headConfigFails();
+  test('My Kortix stays readable, and the declared agents are hidden', async () => {
+    headManifestReadFails();
+    const builtin = await mk.jsonAs('OUT', '/agents/mykortix/config');
+    expect(builtin.status).toBe(200);
+    const declared = await mk.jsonAs('OUT', '/agents/editor/config');
+    expect([declared.status, declared.body.code]).toEqual([404, 'agent_not_found']);
+  });
+
+  test('the owner, who is not scoped, gets every file and agent', async () => {
+    headManifestReadFails();
     versionConfigFails();
     expect(await listed('OWNER')).toEqual(HEAD_FILES);
     const prompt = await w.jsonAs('OWNER', '/files/content?path=agents/writer.md');
@@ -160,13 +264,35 @@ describe('the head config cannot be read', () => {
 
   // Last: on a scope that fails open this write lands on `main`.
   test("a scoped-out member's edit of a hidden agent's prompt is not written", async () => {
-    headConfigFails();
+    headManifestReadFails();
     const bytes = Buffer.from(WRITER_PROMPT);
     const revision = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     const res = await w.send('OUT', 'PUT', '/files/content', { path: 'agents/writer.md', ref: 'main', content: 'Overwritten.\n', expected_revision: revision });
     expect([res.status, res.body]).toEqual([404, { error: 'File not found' }]);
-    restores.pop()!();
+    restoreAll();
     const read = await w.jsonAs('OWNER', '/files/content?path=agents/writer.md');
     expect(read.body.content).toBe(WRITER_PROMPT);
+  });
+});
+
+describe('a project with no manifest', () => {
+  test('keeps its answers: no file is hidden, and no warn line is written', async () => {
+    headReader({ readManifestFile: async () => null });
+    const warnings = scopeWarnings();
+    expect(await listed('OUT')).toEqual(HEAD_FILES);
+    expect((await w.jsonAs('OUT', '/files/content?path=agents/writer.md')).status).toBe(200);
+    expect(warnings()).toBe(0);
+  });
+});
+
+// Last: on a write route that checks only the head config this write lands on `old`.
+describe('a readable config: the edit route checks the paths of the branch written', () => {
+  test("a scoped-out member's edit of a hidden agent's prompt at its path on another branch is not written", async () => {
+    const old = 'You write. Old private prompt.\n';
+    const revision = createHash('sha1').update(`blob ${Buffer.byteLength(old)}\0`).update(old).digest('hex');
+    const res = await w.send('OUT', 'PUT', '/files/content', { path: 'prompts/writer.md', ref: 'old', content: 'Overwritten.\n', expected_revision: revision });
+    expect([res.status, res.body]).toEqual([404, { error: 'File not found' }]);
+    const read = await w.jsonAs('OWNER', '/files/content?path=prompts/writer.md&ref=old');
+    expect(read.body.content).toBe(old);
   });
 });

@@ -1,7 +1,7 @@
 /**
  * Integration test (real Postgres, the real app, Platinum faked at `fetch`,
  * git from a local bare repository): the agent and skill scope of the file
- * routes (`resourceDenierForRequest` → `loadConfigWithFiles`) comes from the
+ * routes (`resourceDenierAtRef` → `loadConfigWithFiles`) comes from the
  * store that serves the workspace (Config Volume Plan P3.7).
  *
  * Git's manifest registers no skill. The config volume's newest version

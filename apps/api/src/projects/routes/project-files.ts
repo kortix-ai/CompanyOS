@@ -42,7 +42,7 @@ import {
 } from '../git/files';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
-import { resourceDenierAtRef, resourceDenierForRequest } from '../lib/project-resources';
+import { resourceDenierAtRef } from '../lib/project-resources';
 import { CommitSchema, projectsApp } from '../lib/app';
 import { isGitRefNotFoundError } from '../git/mirror';
 import { withProjectGitAuth } from '../lib/git';
@@ -306,10 +306,8 @@ export function registerProjectFilesRoutes(): void {
       if (callerSessionId !== null && body.ref !== callerSessionId) {
         return c.json({ error: 'A session may only write its own branch; use a change request for other branches' }, 403);
       }
-      const denier = await resourceDenierForRequest({
-        userId: loaded.userId, accountId: loaded.row.accountId, projectId,
-        actingTokenId: c.get('iamTokenId'), row: loaded.row,
-      });
+      // The paths are the head's and those of the branch written: a prompt file moved there is denied too.
+      const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), body.ref);
       if (denier?.isDenied(path)) return c.json({ error: 'File not found' }, 404);
       // The push gate's rule for an edit made here: the default branch never
       // gets a kortix.yaml that is not YAML (the git proxy checks pushes).

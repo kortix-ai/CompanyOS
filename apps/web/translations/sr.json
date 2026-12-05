@@ -1422,13 +1422,9 @@
           "name": "Kortix Agentic Payments",
           "description": "Platne kartice za agente: osoba daje agentu karticu sa beleškom o tome šta sme da kupi, kao kad je pošalje kolegi, a agent njome plaća na naplati. U izradi: kartica se čuva cela, uključujući CVC."
         },
-        "browser_accounts": {
-          "name": "Browser конектор",
-          "description": "Browser конектор: сваки налог је профил прегледача у облаку који остаје пријављен на један сајт. Пријавиш се једном кроз приказ уживо; агенти користе сајт као тај налог и никад не виде лозинку. У изради."
-        },
-        "session_browser": {
-          "name": "Pregledač u oblaku za sesije",
-          "description": "Agenti pregledaju veb u pregledaču u oblaku umesto u pregledaču na svom računaru. Pratiš ga uživo u panelu „Pregledač u oblaku“ sesije i preuzimaš kontrolu kada stranici trebaš. Saobraćaj izlazi preko rezidencijalne mreže u zemlji radnog prostora. U izradi."
+        "platinum_browser": {
+          "name": "Platinum pregledač",
+          "description": "Agenti pregledaju veb u Platinum pregledaču koji možeš da pratiš uživo i preuzmeš, i mogu da koriste tvoje sačuvane naloge na sajtovima bez uvida u lozinke."
         },
         "phone_channel": {
           "name": "Telefonski kanal",

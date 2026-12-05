@@ -1422,13 +1422,9 @@
           "name": "Kortix Agentic Payments",
           "description": "Tarjetas de pago para agentes: una persona da a un agente una tarjeta con una nota sobre lo que puede comprar, como si se la enviara a un compañero de trabajo, y el agente paga con ella en el checkout. En desarrollo: la tarjeta se guarda completa, CVC incluido."
         },
-        "browser_accounts": {
-          "name": "Conector Browser",
-          "description": "El conector Browser: cada cuenta es un perfil de navegador en la nube que mantiene la sesión iniciada en un sitio. Inicias sesión una vez en una vista en vivo; los agentes usan el sitio como esa cuenta y nunca ven la contraseña. En desarrollo."
-        },
-        "session_browser": {
-          "name": "Navegador en la nube para sesiones",
-          "description": "Los agentes navegan en un navegador en la nube en lugar del navegador de su ordenador. Lo ves en directo en el panel «Navegador en la nube» de la sesión y tomas el control cuando una página te necesita. Sale por una red residencial del país del espacio de trabajo. En desarrollo."
+        "platinum_browser": {
+          "name": "Navegador Platinum",
+          "description": "Los agentes navegan en un navegador Platinum que puedes ver en directo y controlar, y pueden usar tus cuentas de sitios web guardadas sin ver las contraseñas."
         },
         "phone_channel": {
           "name": "Canal telefónico",

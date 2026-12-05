@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * `SessionCloudBrowser` — the session's cloud browser, live (flag `session_browser`).
+ * `SessionCloudBrowser` — the session's cloud browser, live (flag `platinum_browser`).
  *
  * With the flag on, the agent's agent-browser drives a Platinum browser instead
  * of the Chromium in its computer. This panel frames Platinum's live view of

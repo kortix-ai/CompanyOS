@@ -1,5 +1,5 @@
 /**
- * Real-Postgres contract for the session browser (flag `session_browser`,
+ * Real-Postgres contract for the session browser (flag `platinum_browser`,
  * ./session.ts) on a Kortix-managed deployment (billing on). Only Platinum is
  * fake (`setPlatinumBrowsersFetchForTests`); the rows, the compute meter, the
  * wallet and the sweep are real.
@@ -31,7 +31,7 @@ Object.assign(process.env, {
 });
 process.env.API_KEY_SECRET ||= 'session-browser-test-secret-0123456789abcdef';
 
-const { browserAccountRuns, browserAccounts, connectorConnections, connectors, creditAccounts, creditLedger, projectSessions, sandboxComputeSessions, sessionSandboxes } =
+const { browserAccountRuns, browserAccounts, connectorActions, connectorConnections, connectors, creditAccounts, creditLedger, projectSessions, sandboxComputeSessions, sessionSandboxes } =
   await import('@kortix/db');
 const { and, eq, isNull, sql } = await import('drizzle-orm');
 const { db } = await import('../../../shared/db');
@@ -40,13 +40,17 @@ const { invalidateAccountBilling } = await import('../../../billing/services/bil
 const { checkBillingAdmission } = await import('../../../billing/services/billing-gate');
 const { calculateComputeCost, endComputeSession, startComputeSession } = await import('../../../billing/services/compute-metering');
 const { kortixAgentMcpUrl } = await import('../host');
+const { kortixAgentTools, toolListing } = await import('../catalog');
+const { normalizeMcp } = await import('../../normalize');
+const { handleCall } = await import('../../gateway');
+const { makeDbGatewayDeps } = await import('../../db-deps-gateway');
 const { setPlatinumBrowsersFetchForTests } = await import('./platinum');
 const { openForCaller } = await import('./accounts');
 const { BROWSER_SPEC } = await import('./usage');
 const { closeSessionBrowser, launchSessionBrowser, sessionBrowserLiveLink, sessionBrowserView, sweepSessionBrowsers, takeOverSessionBrowser } = await import('./session');
 
 const USER = crypto.randomUUID();
-const ON = { experimental: { session_browser: true } };
+const ON = { experimental: { platinum_browser: true } };
 const ON_HEADFUL = { ...ON, browser_defaults: { country: 'US', settings: { display: 'headful' } } };
 
 interface Call {
@@ -162,7 +166,7 @@ afterAll(async () => {
 
 test('flag off: the in-sandbox Chromium, and Platinum is never asked', async () => {
   const before = calls.length;
-  expect(await launch(attended, { experimental: { session_browser: false } })).toMatchObject({ kind: 'local', reason: 'flag_off' });
+  expect(await launch(attended, { experimental: { platinum_browser: false } })).toMatchObject({ kind: 'local', reason: 'flag_off' });
   expect(calls.length).toBe(before);
   expect(await openRun(attended)).toBeNull();
 });
@@ -224,7 +228,7 @@ test('a cold start: `starting`, then the next launch picks up the same create', 
 
 test('no region in the defaults: the browser runs next to the session boxes; a region the defaults name wins', async () => {
   const lastCreate = () => calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').at(-1)!;
-  const us = { experimental: { session_browser: true, us_region: true } };
+  const us = { experimental: { platinum_browser: true, us_region: true } };
   const inUs = await fixtures.seedSession(project, USER);
   await seedBox(inUs, 'active');
   await launch(inUs, us);
@@ -250,6 +254,70 @@ test('agent-browser close deletes the browser and closes its run and window with
   // Another session's run is not this session's to close.
   const other = (await openRun(unattended))!;
   expect(await closeSessionBrowser({ projectId: project.project_id, sessionId: attended, userId: USER, runId: other.runId })).toEqual({ closed: false });
+});
+
+test('the Browser connector with no account: open is the session’s own fresh browser, the panel shows it, agent-browser drives it, close deletes it', async () => {
+  const session = await fixtures.seedSession(project, USER);
+  await seedBox(session, 'active');
+  const connectorId = crypto.randomUUID();
+  await db.insert(connectors).values({
+    connectorId,
+    accountId: project.account_id,
+    projectId: project.project_id,
+    slug: 'kortix-browser',
+    name: 'Browser',
+    providerType: 'mcp',
+    config: { url: kortixAgentMcpUrl('browser'), auth: { type: 'bearer' } },
+  });
+  for (const action of normalizeMcp(kortixAgentTools('browser').map(toolListing) as never[])) {
+    await db.insert(connectorActions).values({
+      connectorId,
+      path: action.path,
+      name: action.name,
+      description: action.description,
+      inputSchema: action.inputSchema as Record<string, unknown>,
+      risk: action.risk,
+      binding: action.binding as Record<string, unknown>,
+    });
+  }
+  // The agent's own call through the real gateway, naming no account (no `--account`).
+  const agent = (actionPath: string) =>
+    handleCall(
+      makeDbGatewayDeps({ userId: USER, accountId: project.account_id, projectId: project.project_id, sessionId: session, subject: { userId: USER, groupIds: [] }, agentGrant: null } as never),
+      { projectId: project.project_id, accountId: project.account_id, subject: { userId: USER, groupIds: [] }, sessionId: session, connectorSlug: 'kortix-browser', actionPath, args: {} },
+    );
+  const creates = () => calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').length;
+  try {
+    const before = creates();
+    const opened = (await agent('open')) as { status: string; risk: string; output: Record<string, unknown> };
+    // No account reaches no one's identity: the gateway runs it as a read, so no workspace asks first.
+    expect(opened).toMatchObject({ status: 'ok', risk: 'read' });
+    const { caller_only: secret, ...visible } = opened.output;
+    expect(visible).toMatchObject({ browser: 'fresh', signed_in: 'no: a fresh browser with no saved login' });
+    expect(JSON.stringify(visible)).not.toContain('wss://');
+    expect(creates()).toBe(before + 1);
+    const run = (await openRun(session))!;
+    expect(run).toMatchObject({ purpose: 'session', browserAccountId: null, userId: USER });
+    const create = calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').at(-1)!;
+    expect(create.body).toMatchObject({ cdp_access: 'restricted', metadata: { kortix_purpose: 'session', kortix_session: session } });
+    expect(create.body.profile_id).toBeUndefined();
+    expect((secret as { cdp_url: string }).cdp_url).toBe(`wss://cdp.invalid/${run.platinumBrowserId}?t=create`);
+
+    // The session's Cloud browser panel shows this browser, live.
+    const person = { projectId: project.project_id, sessionId: session, mayUseAccount: async () => true };
+    expect(await sessionBrowserView({ ...person, projectMetadata: ON })).toMatchObject({ kind: 'session', state: 'running', account: null });
+    expect((await sessionBrowserLiveLink({ ...person, mode: 'view' })).url).toBe(`https://live.invalid/#${run.platinumBrowserId}-view`);
+    // agent-browser in the session launches into the same browser; open again returns it too. No second create.
+    expect(await launch(session)).toMatchObject({ kind: 'cloud', browser: 'session', run_id: run.runId });
+    expect(await agent('open')).toMatchObject({ status: 'ok' });
+    expect(creates()).toBe(before + 1);
+
+    expect(await agent('close')).toMatchObject({ status: 'ok', output: { closed: true } });
+    expect(status.get(run.platinumBrowserId!)).toBe('deleted');
+    expect(await openRun(session)).toBeNull();
+  } finally {
+    await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
+  }
 });
 
 test('a session browser open 10 minutes costs what a sandbox of its size costs for 10 minutes', async () => {
@@ -356,6 +424,7 @@ test('a session that holds a Browser account browses in that account’s browser
   });
   // A person who may not use the account sees no browser and gets no link, whatever they may do with the session.
   const asked: string[] = [];
+  const callsBefore = calls.length;
   const nobody = async (id: string) => (asked.push(id), false);
   const owner = async (id: string) => id === connectionId;
   expect(await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON, mayUseAccount: nobody })).toBeNull();
@@ -363,7 +432,7 @@ test('a session that holds a Browser account browses in that account’s browser
   expect(await sessionBrowserLiveLink({ ...scope, mode: 'view' }).catch((e) => e)).toMatchObject({ status: 409, code: 'session_browser_none' });
   expect(await takeOverSessionBrowser({ ...scope, personName: null }).catch((e) => e)).toMatchObject({ status: 409, code: 'session_browser_none' });
   expect(asked).toEqual([connectionId, connectionId, connectionId]);
-  expect(calls.some((c) => c.path.endsWith('/live-url') || c.path.endsWith('/handoff'))).toBe(false);
+  expect(calls.slice(callsBefore).some((c) => c.path.endsWith('/live-url') || c.path.endsWith('/handoff'))).toBe(false);
   expect(await sessionBrowserLiveLink({ projectId: project.project_id, sessionId: attended, mode: 'view', mayUseAccount: owner })).toMatchObject({ url: expect.stringContaining('-view') });
 });
 

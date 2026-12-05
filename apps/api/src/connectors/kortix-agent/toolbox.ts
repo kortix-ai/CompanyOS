@@ -13,11 +13,8 @@
  * call log. The account holds no state: its credential only names the
  * workspace.
  */
-import { HTTPException } from 'hono/http-exception';
-import { getProxyServices } from '../../router/config/proxy-services';
-import { callKortixProxy } from '../../router/routes/proxy/handlers';
 import { getToolMarkup } from '../../config';
-import { reserveToolAmount, settleToolAmount } from '../../router/routes/proxy/helpers';
+import { reserveToolAmount, settleToolAmount } from '../../router/services/tool-amount';
 import { accountKeyOfWorkspace } from '../../workspaces/rows';
 import { offerable, treg, tregConfigured, type TregEndpoint, tregMeta } from './treg';
 import { type AgentTool, i, optInt, optStr, READ, reqStr, s, schema, ToolInputError, WRITE } from './tool';
@@ -27,43 +24,22 @@ type Service = 'tavily' | 'firecrawl' | 'serper';
 /** One billed call; the provider's JSON, or a tool error a model can act on. */
 export type WebCall = (input: { projectId: string; service: Service; path: string; body: Record<string, unknown> }) => Promise<unknown>;
 
-const billedCall: WebCall = async ({ projectId, service, path, body }) => {
-  // Read fresh: a workspace moved to another account bills the new one at once.
-  const accountId = await accountKeyOfWorkspace(projectId);
-  if (!accountId) throw new ToolInputError('this workspace has no billing account');
-  let response: Response;
-  try {
-    response = await callKortixProxy({
-      service: getProxyServices()[service]!,
-      accountId,
-      method: 'POST',
-      subPath: path,
-      headers: new Headers({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(body),
-    });
-  } catch (error) {
-    // No credits (402), a busy billing store (503), a refused URL (400): the agent can act on each.
-    if (error instanceof HTTPException) throw new ToolInputError(`${error.status === 402 ? 'not enough credits' : 'refused'}: ${error.message}`);
-    throw error;
-  }
-  const text = await response.text();
-  let json: unknown = null;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    // not JSON: the status and text below
-  }
-  if (!response.ok) {
-    const message = (json as { message?: string; error?: string } | null)?.message ?? (json as { error?: string } | null)?.error ?? text.slice(0, 300);
-    throw new ToolInputError(`${service} answered ${response.status}: ${message}`);
-  }
-  return json;
+/** The billed web call: the router installs it when its routes register (router/routes/proxy/toolbox-web-call.ts). */
+let billedCall: WebCall = async () => {
+  throw new ToolInputError('Kortix Toolbox web tools are not available on this process');
 };
+/** Called once by the router; never by tests (they use setWebCallForTests). */
+export function installToolboxWebCall(fn: WebCall): void {
+  billedCall = fn;
+  if (!testCall) call = fn;
+}
+let testCall = false;
 
-let call: WebCall = billedCall;
+let call: WebCall = (input) => billedCall(input);
 /** Tests replace the billed call; never called in production. */
 export function setWebCallForTests(next: WebCall | null): void {
-  call = next ?? billedCall;
+  testCall = next !== null;
+  call = next ?? ((input) => billedCall(input));
 }
 
 interface TavilyResult { title?: string; url?: string; content?: string; score?: number; published_date?: string }

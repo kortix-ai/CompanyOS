@@ -72,6 +72,13 @@ function startApi() {
       if (req.method === 'DELETE' && url.pathname === `/v1/workspaces/${PROJECT_ID}/apps/${APP_ID}`) {
         return Response.json(HELD, { status: 202 });
       }
+      // The held change request, and its merge by a caller whose agent and skill scope hides a held path: 404, no path named.
+      if (req.method === 'GET' && url.pathname === `/v1/workspaces/${PROJECT_ID}/change-requests/${CR_ID}`) {
+        return Response.json({ change_request: { cr_id: CR_ID, number: 7, title: 'synthetic: held', status: 'open', base_ref: 'main', head_ref: `held:${SESSION_ID}` } });
+      }
+      if (req.method === 'POST' && url.pathname === `/v1/workspaces/${PROJECT_ID}/change-requests/${CR_ID}/merge`) {
+        return Response.json({ error: 'File not found. Nothing was merged.', code: 'config_file_not_found' }, { status: 404 });
+      }
       return Response.json({ error: 'not found' }, { status: 404 });
     },
   });
@@ -152,6 +159,14 @@ test('a held App delete (the SDK App client, not the CLI API client): exit 3, th
   expect(run.stdout).toContain('change request #7');
   expect(run.stdout).toContain('Nothing was saved yet');
   expect(`${run.stdout}${run.stderr}`).not.toContain('deleted board');
+});
+
+test("cr merge of a held change the caller's scope refuses (404 config_file_not_found): exit 1, the API's sentence, never a merge line", async () => {
+  const run = await runCli(['cr', 'merge', CR_ID]);
+  expect(requests).toContain(`POST /v1/workspaces/${PROJECT_ID}/change-requests/${CR_ID}/merge`);
+  expect(run.code).toBe(1);
+  expect(run.stderr).toContain('File not found. Nothing was merged.');
+  expect(`${run.stdout}${run.stderr}`).not.toContain('Merged');
 });
 
 test('a held scope change (another writer, another error path): exit 3, the change request, nothing saved', async () => {

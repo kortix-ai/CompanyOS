@@ -43,6 +43,9 @@ export const ROSTER = [
 
 export const DAY = 24 * 60 * 60 * 1000;
 
+/** A value the secret scan flags (a GitHub token's shape). Synthetic, assembled at runtime: no literal a secret scanner flags. */
+export const FAKE_TOKEN = ['ghp', Array.from({ length: 36 }, (_, i) => 'aB3dE5gH7jK9mN2pQ4sT6vW8yZ'[(i * 7) % 26]).join('')].join('_');
+
 export function heldChangeFixtures(fake: FakePlatinum, suite: { prefix: string }) {
   const { fileAt, tipOf, workspace, remove } = writeRefusalFixtures(fake, suite);
 

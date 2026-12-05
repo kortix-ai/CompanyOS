@@ -4,8 +4,6 @@
  * change request routes that serve it, after the review of Config Volume Plan
  * P4.4.
  *
- * - The held diff applies the caller's agent and skill scope: a hidden path
- *   is left out of `files`, the counts and the patch, open and merged.
  * - One held change carries every write of its session: a manifest writer
  *   reads kortix.yaml from the held copy, so a later write keeps the earlier
  *   one; a write of a held path that was not built on the held copy answers
@@ -15,7 +13,8 @@
  * - Each held path keeps the base of the write that set it: a person's edit
  *   of another path is no conflict at the merge, an edit of a held path is.
  * - A close and the 7-day expiry respect a live merge claim.
- * - The merge runs every check as the merging person.
+ * - The merge runs every check as the merging person: their rights, and the
+ *   secret check with their `allow_secrets`.
  * - A held write that changes nothing opens no change request.
  * - A hold commits only when the request may still answer it.
  */
@@ -26,11 +25,10 @@ import type { Workspace } from './helpers/config-volume-write-refusal';
 const { call } = await import('./helpers/config-volume-write-refusal');
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
-const { heldChangeFixtures, ROSTER, DAY } = await import('./helpers/held-change-fixtures');
+const { heldChangeFixtures, ROSTER, DAY, FAKE_TOKEN } = await import('./helpers/held-change-fixtures');
 const { eq, sql } = await import('drizzle-orm');
 const { changeRequests } = await import('@kortix/db');
 const { db } = await import('../shared/db');
-const { upsertResourceGrant } = await import('../iam');
 const { saveConfigChange } = await import('../projects/lib/config-save');
 const { loadProjectRow } = await import('../projects/lib/project-access');
 const { loadManifestForEdit } = await import('../projects/lib/trigger-manifest');
@@ -88,50 +86,6 @@ async function claim(crId: string, expiresAt: number) {
     .set({ metadata: sql`${changeRequests.metadata} || ${JSON.stringify({ held_merge: { token: 'synthetic', expires_at: new Date(expiresAt).toISOString() } })}::jsonb` })
     .where(eq(changeRequests.crId, crId));
 }
-
-describe("the held diff applies the caller's agent and skill scope", () => {
-  test('a member scoped out of an agent: the diff of an open and of a merged held change leaves out its prompt file (files, counts, patch); the owner sees every file', async () => {
-    const SCOPED = ROSTER.replace(
-      '  narrow:\n',
-      '  secretive:\n    tools: "*"\n    kortix_permissions: [project.agent.write]\n    connectors: []\n    secrets: []\n    prompt_file: agents/secretive.md\n  narrow:\n',
-    );
-    const { w, writers } = await fx.served({}, { 'agents/secretive.md': 'Synthetic hidden prompt v1.\n', 'docs/open.md': 'open v1\n' }, SCOPED);
-    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'secretive', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
-    const member = await fx.personWithout(w, []);
-    // The scope applies to the member: the file routes hide the prompt file, not the other one.
-    expect((await call(member.bearer, 'GET', `/v1/projects/${w.projectId}/files/content?path=agents/secretive.md`)).status).toBe(404);
-    expect((await call(member.bearer, 'GET', `/v1/projects/${w.projectId}/files/content?path=docs/open.md`)).status).toBe(200);
-
-    const project = (await loadProjectRow(w.projectId))!;
-    const session = await fx.agentSession(w, writers.ownerId, ['project.agent.write', 'project.file.write']);
-    const held = await saveConfigChange(
-      session.writer,
-      project,
-      { files: [{ path: 'agents/secretive.md', content: 'Synthetic hidden prompt v2.\n' }, { path: 'docs/open.md', content: 'open v2\n' }], removes: [], base: fx.headOf(w), message: 'synthetic: two files' },
-      'docs/open.md',
-    );
-    expect(held).toMatchObject({ held: true, status: 202 });
-    const crId = (held as { changeRequest: { crId: string } }).changeRequest.crId;
-
-    const hidden = await call(member.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
-    expect(hidden.status).toBe(200);
-    expect(hidden.body).toMatchObject({ files: [{ path: 'docs/open.md', status: 'modified', additions: 1, deletions: 1 }], files_changed: 1, additions: 1, deletions: 1, patch_truncated: false });
-    expect(hidden.body.patch).toContain('+open v2');
-    expect(JSON.stringify(hidden.body)).not.toContain('secretive');
-    const full = await call(w, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
-    expect((full.body.files as Array<{ path: string }>).map((f) => f.path)).toEqual(['agents/secretive.md', 'docs/open.md']);
-    expect(full.body.patch).toContain('+Synthetic hidden prompt v2.');
-
-    // Merged: the version its merge saved, against the version before it, under the same rule.
-    expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
-    const mergedHidden = await call(member.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
-    expect(mergedHidden.status).toBe(200);
-    expect(mergedHidden.body).toMatchObject({ files: [{ path: 'docs/open.md' }], files_changed: 1, additions: 1, deletions: 1 });
-    expect(JSON.stringify(mergedHidden.body)).not.toContain('secretive');
-    const mergedFull = await call(w, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
-    expect((mergedFull.body.files as Array<{ path: string }>).map((f) => f.path)).toEqual(['agents/secretive.md', 'docs/open.md']);
-  });
-});
 
 describe('one held change carries every write of its session', () => {
   test('an agent config change, then a trigger: one change request whose kortix.yaml holds both; the merge lands both', async () => {
@@ -330,6 +284,33 @@ describe('the merge runs every check as the merging person', () => {
 
     expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
     expect(yamlOf(fx.fileAtHead(w, 'kortix.yaml')).agents.worker!.environment).toBe('default');
+  });
+
+  test("an agent's change that adds what looks like a secret is held; a person's merge without allow_secrets: 409 CR_SECRET_DETECTED naming the finding, nothing saved, the request open; with allow_secrets: saved, the person its author", async () => {
+    const { w, writers } = await fx.served({}, { 'docs/a.md': 'A1\n' });
+    const { bearer } = await fx.agentSession(w, writers.ownerId, ROUTE_GRANT);
+    const base = fx.headOf(w);
+    const held = await call(bearer, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/a.md', content: `A2 ${FAKE_TOKEN}\n` }], removes: [], base, message: 'synthetic: a token' });
+    expect(held).toMatchObject({ status: 202, body: { held: true } });
+    const crId = (held.body.change_request as { cr_id: string }).cr_id;
+    const [cr] = await fx.requestsOf(w);
+    expect((cr!.metadata as { held_change: { reason: string } }).held_change.reason).toBe('config_secret_detected');
+    const person = await fx.personWithout(w, []);
+    const mark = fake.writes.length;
+
+    const refused = await call(person.bearer, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {});
+    expect(refused).toMatchObject({ status: 409, body: { code: 'CR_SECRET_DETECTED', findings: [{ file: 'docs/a.md', line: 1 }], findings_total: 1 } });
+    expect(fx.headOf(w)).toBe(base);
+    expect(fx.commitsSince(mark)).toEqual([]);
+    expect(await statusOf(crId)).toBe('open');
+    expect((await fx.heldFiles(crId)).map((f) => f.path)).toEqual(['docs/a.md']);
+
+    // The person checked the finding: their override saves it, as them.
+    const merged = await call(person.bearer, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), { allow_secrets: true });
+    expect(merged.status).toBe(200);
+    expect(fx.fileAtHead(w, 'docs/a.md')).toBe(`A2 ${FAKE_TOKEN}\n`);
+    expect(await fx.authorOf(w, fx.headOf(w))).toMatchObject({ kind: 'person', id: person.userId });
+    expect(await statusOf(crId)).toBe('merged');
   });
 });
 

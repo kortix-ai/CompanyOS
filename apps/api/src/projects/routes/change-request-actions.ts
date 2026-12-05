@@ -14,7 +14,7 @@ import { heldChangeOf, mergeHeldChange } from '../held-changes';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
-import { changeRequestReadFilter, readableCr } from '../lib/change-request-read';
+import { changeRequestReadFilter, heldChangeScope, readableCr } from '../lib/change-request-read';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -113,7 +113,8 @@ export function registerChangeRequestActionsRoutes(): void {
       }
 
       const merged = held
-        ? // `applyConfigChange` with the held files and base, as this person (held-changes.ts).
+        ? // `applyConfigChange` with the held files and base, as this person, within their agent and skill scope:
+          // a held path it hides answers 404, as the diff leaves it out (held-changes.ts).
           await mergeHeldChange({
             actor: await actorOf(c, loaded.row.accountId),
             authType: c.get('authType') as string | undefined,
@@ -122,6 +123,7 @@ export function registerChangeRequestActionsRoutes(): void {
             message: normalizeString(body.message),
             allowSecrets: body.allow_secrets === true,
             mergedBy: loaded.userId,
+            scope: heldChangeScope(c, loaded),
           })
         : await mergeChangeRequest({
             caller: {

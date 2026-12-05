@@ -47,13 +47,22 @@
  * deadline).
  *
  * The change request routes serve it with no client change: list and read as
- * any request (the git-only fields are null), the diff
- * ({@link heldChangeDiff}, within the caller's agent and skill scope), the
+ * any request (the git-only fields are null; the record names no file of a
+ * secret finding, {@link heldDetail}), the diff ({@link heldChangeDiff}), the
  * merge preview ({@link heldMergePreview}), the merge ({@link mergeHeldChange}),
- * close. A reopen is refused (the files are gone), and so is a revert (no
- * merge commit).
+ * close. The diff and the merge ask the caller's agent and skill scope
+ * ({@link HeldScope}): the diff leaves out a path it hides, the merge of a
+ * change that writes one answers 404. A reopen is refused (the files are
+ * gone), and so is a revert (no merge commit).
  */
-import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_MESSAGE_BYTES, CONFIG_CHANGE_MAX_PATHS, type ConfigAuthor } from '@kortix/api-contract';
+import {
+  CONFIG_CHANGE_MAX_BYTES,
+  CONFIG_CHANGE_MAX_MESSAGE_BYTES,
+  CONFIG_CHANGE_MAX_PATHS,
+  CONFIG_FILE_HIDDEN_CODE,
+  type ConfigAuthor,
+  type ConfigChangeRefused,
+} from '@kortix/api-contract';
 import { changeRequests, configHeldFiles } from '@kortix/db';
 import { changeRequestReviewPath } from '@kortix/shared/change-request-links';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
@@ -120,8 +129,8 @@ export const HELD_FOR_AUTOMERGE = 'automerge';
  * `metadata.held_change` (served): the version the change is based on (the
  * first change's), the author it was written as, and why it waits: `automerge`
  * or the code of the check that refused it (`detail`: that refusal's
- * sentence). A refusal reason stays when a later change of the session needs
- * no check. `version_id`: the version the merge saved.
+ * sentence, {@link heldDetail}). A refusal reason stays when a later change of
+ * the session needs no check. `version_id`: the version the merge saved.
  */
 export interface HeldChangeRecord {
   base: string;
@@ -129,6 +138,19 @@ export interface HeldChangeRecord {
   reason: string;
   detail: string | null;
   version_id?: string;
+}
+
+/**
+ * The `detail` of a held change's record: the sentence of the check that held
+ * it. Every reader of the request reads the record, whatever their agent and
+ * skill scope, and a secret finding's sentence names a file and a line: the
+ * record keeps the count of findings only. The merge names each finding, to a
+ * person whose scope shows every held file.
+ */
+function heldDetail(refusal: ConfigChangeRefused): string {
+  if (!refusal.findings?.length) return refusal.error;
+  const total = refusal.findings_total ?? refusal.findings.length;
+  return `The change adds what looks like a secret (${total === 1 ? '1 finding' : `${total} findings`}). A person who checked each finding merges it with allow_secrets; the merge names them.`;
 }
 
 /** The record of a held change request; null for any other request. */
@@ -393,7 +415,7 @@ export async function holdConfigChange(input: {
         };
       }
       const reason = held.needs_person?.code ?? null;
-      const detail = held.needs_person?.error ?? null;
+      const detail = held.needs_person ? heldDetail(held.needs_person) : null;
       let row: ChangeRequestRow;
       if (open) {
         const prior = heldChangeOf(open);
@@ -607,8 +629,16 @@ async function releaseHeldMerge(crId: string, token: string): Promise<void> {
     .where(and(eq(changeRequests.crId, crId), sql`${changeRequests.metadata} -> ${HELD_MERGE_KEY} ->> 'token' = ${token}`));
 }
 
-function refuse<S extends MergeRefusal['status']>(status: S, code: string, body: Record<string, unknown>): MergeRefusal & { status: S } {
+/** A refusal of a held change's merge: a git merge's, or 404 when the merging person's scope hides a held path ({@link hiddenPath}). */
+export type HeldMergeRefusal = Omit<MergeRefusal, 'status'> & { status: MergeRefusal['status'] | 404 };
+
+function refuse<S extends HeldMergeRefusal['status']>(status: S, code: string, body: Record<string, unknown>): HeldMergeRefusal & { status: S } {
   return { ok: false, status, code, body: { ...body, code } };
+}
+
+/** 404 `config_file_not_found`: the merging person's agent and skill scope hides a held path. As a file route answers a hidden path, no path is named. */
+function hiddenPath(): HeldMergeRefusal & { status: 404 } {
+  return refuse(404, CONFIG_FILE_HIDDEN_CODE, { error: 'File not found. Nothing was merged.' });
 }
 
 /** 409 `CR_HELD_BASE_UNAVAILABLE`: the version a held change is based on is not served (the workspace left its volume, or the version is gone). */
@@ -699,6 +729,21 @@ export async function afterHeldChangeMerged(merged: { project: Pick<ProjectRow, 
   logger.info('[held-changes] a held config change merged', { projectId: merged.project.projectId, crId: merged.row.crId, versionId: merged.versionId });
 }
 
+/**
+ * The caller's agent and skill scope over a held change: the paths it hides
+ * at the head and at `versions`, or null when it hides none. The routes build
+ * it with the rule of every file route (`heldChangeScope`, on
+ * `resourceDenierAtRef`). The diff leaves out what it hides, and the merge
+ * refuses a change that writes it, both at the held change's bases
+ * ({@link heldBases}).
+ */
+export type HeldScope = (versions: string[]) => Promise<{ isDenied: (path: string) => boolean } | null>;
+
+/** The versions a held change's files were written on: its record's base, then each other base of a held file. */
+function heldBases(base: string, files: Array<Pick<HeldFile, 'base'>>): string[] {
+  return [base, ...new Set(files.map((f) => f.base).filter((b) => b !== base))];
+}
+
 export interface HeldMergeInput {
   /** The merging person; the route refuses a session principal before this (403 `CR_HELD_NEEDS_PERSON`). */
   actor: Actor;
@@ -712,21 +757,29 @@ export interface HeldMergeInput {
   allowSecrets: boolean;
   /** Stored as `merged_by`. */
   mergedBy: string;
+  /** The merging person's agent and skill scope: the diff's ({@link heldChangeDiff}), asked at the same versions. */
+  scope: HeldScope;
 }
+
+/** {@link mergeHeldChange}'s answer: a merge's, or 404 when the merging person's scope hides a held path. */
+export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { status: 404 });
 
 /**
  * Merge held request `input.cr`: `applyConfigChange` with its files, removes
  * and base, as the merging person, so every check runs with that person's
- * rights and a secret needs their `allowSecrets`. A file another write moved
- * since the base answers 409 `MERGE_CONFLICT`, nothing saved, the request open
- * with its files. Applied: the request is `merged` (`merged_by`, `merged_at`,
- * `metadata.held_change.version_id`; the git-only fields stay null) and its
- * files are deleted, in one transaction. The merge claims the request first
- * (`HELD_MERGE_CLAIM_MS`): a second merge at the same time answers 409
- * `CR_HELD_MERGE_BUSY`. The answer is today's merge body; `merge` names the
- * version (`merge_commit_sha`), and the version it was saved on.
+ * rights and a secret needs their `allowSecrets`. A held path the person's
+ * agent and skill scope hides, at the head or at a held base, answers 404
+ * `config_file_not_found` that names no path, before any answer names a held
+ * path: nothing saved, the request open with its files. A file another write
+ * moved since the base answers 409 `MERGE_CONFLICT`, nothing saved, the
+ * request open with its files. Applied: the request is `merged` (`merged_by`,
+ * `merged_at`, `metadata.held_change.version_id`; the git-only fields stay
+ * null) and its files are deleted, in one transaction. The merge claims the
+ * request first (`HELD_MERGE_CLAIM_MS`): a second merge at the same time
+ * answers 409 `CR_HELD_MERGE_BUSY`. The answer is today's merge body; `merge`
+ * names the version (`merge_commit_sha`), and the version it was saved on.
  */
-export async function mergeHeldChange(input: HeldMergeInput): Promise<MergeChangeRequestResult> {
+export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeResult> {
   const { cr, project } = input;
   const record = heldChangeOf(cr);
   if (!record) return filesGone(cr);
@@ -752,6 +805,13 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<MergeChang
     if (!cv) {
       await release();
       return baseUnavailable(cr);
+    }
+    // The person's scope, before an answer names a held path (a conflict, a secret finding). The diff's versions: a
+    // merge never lands a path its diff hides.
+    const hidden = await input.scope(heldBases(record.base, files));
+    if (hidden && files.some((f) => hidden.isDenied(f.path))) {
+      await release();
+      return hiddenPath();
     }
     headBefore = await readLiveConfigHead(cv).catch(() => null);
     const conflicts = await movedSinceTheirBases(cv, record.base, files);
@@ -863,13 +923,6 @@ async function fileAt(cv: ConfigVolume, path: string, at: string): Promise<{ siz
 }
 
 /**
- * What the caller may see of a held diff: the paths the agent and skill scope
- * hides at the head and at `versions` (`resourceDenierAtRef`, as the file
- * routes and the git diff apply it), or null when the scope hides nothing.
- */
-export type HeldDiffHide = (versions: string[]) => Promise<{ isDenied: (path: string) => boolean } | null>;
-
-/**
  * The diff of held request `cr`, in the diff route's shape.
  *
  * Open: its files, each against the base its write read. Every read is
@@ -892,7 +945,7 @@ export type HeldDiffHide = (versions: string[]) => Promise<{ isDenied: (path: st
  * and at the head. A path it denies is left out of `files`, the counts and
  * the patch, before any read of it.
  */
-export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId'>, cr: ChangeRequestRow, hide?: HeldDiffHide): Promise<HeldDiffResult> {
+export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId'>, cr: ChangeRequestRow, hide?: HeldScope): Promise<HeldDiffResult> {
   const record = heldChangeOf(cr);
   if (!record || cr.status === 'closed') return filesGone(cr);
   const cv = await findConfigVolume(project.projectId);
@@ -904,7 +957,7 @@ export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId'>, cr:
     }
     const files = await heldFilesOf(cr.crId);
     if (files.length === 0) return filesGone(cr);
-    const denier = hide ? await hide([record.base, ...new Set(files.map((f) => f.base).filter((b) => b !== record.base))]) : null;
+    const denier = hide ? await hide(heldBases(record.base, files)) : null;
     return { ok: true, diff: await openDiff(cv, record.base, denier ? files.filter((f) => !denier.isDenied(f.path)) : files) };
   } catch (error) {
     if (isUnknownVersion(error)) return baseUnavailable(cr);
@@ -958,7 +1011,7 @@ async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promi
 }
 
 /** A merged held change: the version its merge saved, against the version before it, within the caller's scope (`hide`). */
-async function versionDiff(cv: ConfigVolume, projectId: string, versionId: string, hide: HeldDiffHide | undefined): Promise<HeldDiff> {
+async function versionDiff(cv: ConfigVolume, projectId: string, versionId: string, hide: HeldScope | undefined): Promise<HeldDiff> {
   const parent = await volumeVersionParent(cv, versionId);
   const denier = hide ? await hide(parent ? [versionId, parent] : [versionId]) : null;
   const view = denier ? { visible: (path: string) => !denier.isDenied(path) } : {};

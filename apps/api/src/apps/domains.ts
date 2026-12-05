@@ -354,12 +354,14 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
   try {
     patch = await nextState(row, { dns, edge, enforce: anyEdge, target, now, funded: deps.funded ?? appDomainFunding });
   } catch (error) {
+    // The account's edge budget refused the check: nothing was checked, so
+    // nothing is stored, and the worker's next check is not delayed by it.
+    if (edgeBusy(error)) return row;
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof DomainEdgeError && error.code === 'app_domain_taken') {
       patch = { status: 'failed', lastError: message };
     } else {
-      // DNS or the edge did not answer, or the account's edge budget is spent:
-      // keep the state, say what failed, retry later.
+      // DNS or the edge did not answer: keep the state, say what failed, retry later.
       patch = { lastError: unfinished(row, error) };
     }
   }
@@ -406,10 +408,10 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
   return updated;
 }
 
-/** The `lastError` of a check that DNS or the edge did not let finish. Logged unless the budget was spent. */
+/** The `lastError` of a check that DNS or the edge did not let finish. */
 function unfinished(row: Pick<AppDomainRow, 'domainId'>, error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  if (!edgeBusy(error)) logger.warn('[app-domains] check failed', { domainId: row.domainId, error: message });
+  logger.warn('[app-domains] check failed', { domainId: row.domainId, error: message });
   return `The check could not finish: ${message}. It retries in a few minutes.`;
 }
 
@@ -715,7 +717,9 @@ export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps 
       ...(await openBatch(and(eq(appDomains.status, 'pending'), gt(appDomains.createdAt, pendingSince))!)),
     ];
     for (const domain of open) {
-      await checkAppDomain(domain, { ...deps, edge, now }).catch((error: unknown) => {
+      // Forced: a person's check a few seconds ago never stands in for the
+      // worker's, the one that moves a serving domain to `active` and charges it.
+      await checkAppDomain(domain, { ...deps, edge, now }, true).catch((error: unknown) => {
         logger.warn('[app-domains] check failed', { domainId: domain.domainId, error: error instanceof Error ? error.message : String(error) });
       });
       checked++;

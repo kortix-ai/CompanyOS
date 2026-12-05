@@ -20,6 +20,7 @@ const {
   verifyAppEdgeRequest,
 } = await import('./public-proxy');
 const { createAppAccessToken } = await import('./access');
+const { appFrameAncestors } = await import('./public-proxy-status');
 const { config } = await import('../config');
 
 describe('Apps public edge', () => {
@@ -514,9 +515,7 @@ describe('Apps public edge', () => {
     const result = appPublicResponseHeaders(headers);
 
     expect(result.get('x-frame-options')).toBeNull();
-    expect(result.get('content-security-policy')).toBe(
-      "default-src 'self'; script-src 'self'; frame-ancestors 'self' https://kortix.com https://*.kortix.com http://localhost:* http://127.0.0.1:*",
-    );
+    expect(result.get('content-security-policy')).toBe(`default-src 'self'; script-src 'self'; ${appFrameAncestors()}`);
     expect(result.get('content-security-policy-report-only')).toBe("img-src 'self'");
   });
 
@@ -556,9 +555,7 @@ describe('Apps public edge', () => {
       'content-security-policy': ", frame-ancestors https://sandbox.example.test; img-src 'self'",
     }));
 
-    expect(result.get('content-security-policy')).toBe(
-      "img-src 'self'; frame-ancestors 'self' https://kortix.com https://*.kortix.com http://localhost:* http://127.0.0.1:*",
-    );
+    expect(result.get('content-security-policy')).toBe(`img-src 'self'; ${appFrameAncestors()}`);
   });
 
   test('an App cannot mark its own response shareable at the edge, and the API origin never caches it', () => {
@@ -580,10 +577,11 @@ describe('Apps public edge', () => {
         new Headers({ 'content-security-policy': "default-src 'self'; frame-ancestors 'none'" }),
       );
       const csp = result.get('content-security-policy') || '';
-      // The operator's own frontend origin — and a wildcard for its domain — must
-      // appear, or the dashboard preview iframe is blocked on self-host.
+      // The operator's own frontend origin must appear, or the dashboard
+      // preview iframe is blocked on self-host. Never a wildcard for its
+      // domain: the instance's Apps and previews are served under it.
       expect(csp).toContain('https://sampleco.kortix.cloud');
-      expect(csp).toContain('https://*.kortix.cloud');
+      expect(csp).not.toContain('https://*.kortix.cloud');
       // Managed cloud + localhost stay allowed too.
       expect(csp).toContain('https://kortix.com');
       expect(csp).toContain('http://localhost:*');
@@ -594,14 +592,21 @@ describe('Apps public edge', () => {
     }
   });
 
+  test('only exact Kortix web app origins may frame an App: no tenant App or preview host', () => {
+    const framers = appFrameAncestors();
+    expect(framers).toContain('https://kortix.com');
+    expect(framers).toContain('https://dev.kortix.com');
+    // The only wildcards are local ports.
+    expect(framers.split(' ').filter((source) => source.includes('*'))).toEqual(['http://localhost:*', 'http://127.0.0.1:*']);
+  });
+
   test('does not duplicate localhost when FRONTEND_URL is a dev origin', () => {
     const original = config.FRONTEND_URL;
     try {
       config.FRONTEND_URL = 'http://localhost:3000';
-      const result = appPublicResponseHeaders(new Headers());
-      expect(result.get('content-security-policy')).toBe(
-        "frame-ancestors 'self' https://kortix.com https://*.kortix.com http://localhost:* http://127.0.0.1:*",
-      );
+      const csp = appPublicResponseHeaders(new Headers()).get('content-security-policy') || '';
+      expect(csp.match(/localhost/g)).toHaveLength(1);
+      expect(csp).toContain('http://localhost:*');
     } finally {
       config.FRONTEND_URL = original;
     }

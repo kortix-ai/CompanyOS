@@ -8,7 +8,7 @@
  */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
 import { accounts, appDeployments, appDomainEdgeReleases, appDomains, apps, projects, sessionSandboxes } from '@kortix/db';
-import { and, eq, inArray, isNotNull, like } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, like } from 'drizzle-orm';
 
 process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
 
@@ -391,9 +391,12 @@ describe('one account and the Cloudflare token every account shares', () => {
     const rows = await connecting(13);
     for (const row of rows) await domains.checkAppDomain(row, { ...deps(seconds(0)), budgeted: true }, true);
     expect(statusReads).toHaveLength(12);
-    const [waiting] = await db.select().from(appDomains)
-      .where(and(eq(appDomains.accountId, ACCOUNT_ID), isNotNull(appDomains.lastError), like(appDomains.lastError, '%12 edge operations%')));
-    expect(waiting?.status).toBe('connecting');
+    // The budget refused the 13th: nothing was checked, so nothing is stored.
+    const unchecked = await db.select().from(appDomains)
+      .where(and(eq(appDomains.accountId, ACCOUNT_ID), isNull(appDomains.lastCheckedAt)));
+    expect(unchecked).toHaveLength(1);
+    const waiting = unchecked[0]!;
+    expect(waiting).toMatchObject({ status: 'connecting', lastError: null });
 
     // A check in another process, one second later: the same budget, still spent.
     const row = rows.find((candidate) => candidate.domainId === waiting!.domainId)!;
@@ -417,6 +420,24 @@ describe('one account and the Cloudflare token every account shares', () => {
     const states = await db.select({ status: appDomains.status }).from(appDomains).where(eq(appDomains.accountId, ACCOUNT_ID));
     expect(states.every((state) => state.status === 'active')).toBe(true);
     expect(charges).toHaveLength(13);
+  });
+
+  test("a check the budget refused stores nothing, and a person's recent check never delays the worker's", async () => {
+    const [row] = await connecting(1);
+    await spendEdgeBudget(seconds(0));
+    const answered = await domains.checkAppDomain(row!, { ...deps(seconds(0)), budgeted: true }, true);
+    expect(answered).toEqual(row!);
+    const [stored] = await db.select().from(appDomains).where(eq(appDomains.domainId, row!.domainId));
+    expect(stored).toMatchObject({ lastCheckedAt: null, lastError: null, status: 'connecting' });
+
+    // A person's check one second before the tick: the worker still reads the
+    // status, moves the serving domain to active and starts its charge.
+    held.set(row!.hostname, { state: 'active' });
+    await db.update(appDomains).set({ lastCheckedAt: seconds(1) }).where(eq(appDomains.domainId, row!.domainId));
+    await domains.runAppDomainsTick(seconds(2), deps(seconds(2)));
+    const [active] = await db.select().from(appDomains).where(eq(appDomains.domainId, row!.domainId));
+    expect(active?.status).toBe('active');
+    expect(charges).toEqual([`app-domain:${row!.domainId}:0`]);
   });
 
   test('a removal never waits for the budget: it leaves the edge at once', async () => {

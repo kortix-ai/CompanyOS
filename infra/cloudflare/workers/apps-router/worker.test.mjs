@@ -2,6 +2,9 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import worker, { setStartingRetryDelaysForTests, signAppRequest } from './worker.mjs';
 
+/** Who may frame an App on its Kortix host: the Kortix web app origins, exactly. */
+const FRAMERS =
+  "frame-ancestors 'self' https://kortix.com https://www.kortix.com https://dev.kortix.com https://staging.kortix.com https://kortix.cloud https://www.kortix.cloud http://localhost:* http://127.0.0.1:*";
 const originalFetch = globalThis.fetch;
 const originalCaches = globalThis.caches;
 afterEach(() => {
@@ -93,9 +96,11 @@ describe('Kortix Apps Cloudflare router', () => {
     );
     expect(response.headers.get('x-kortix-app-environment')).toBe('dev');
     expect(response.headers.get('content-security-policy')).toBe(
-      "frame-ancestors 'self' https://kortix.com https://*.kortix.com http://localhost:* http://127.0.0.1:*",
+      FRAMERS,
     );
     expect(response.headers.get('x-frame-options')).toBeNull();
+    // Exact Kortix web app origins only: no tenant App or preview host can frame an App.
+    expect(response.headers.get('content-security-policy')).not.toContain('*.kortix.com');
   });
 
   test('a client with no User-Agent reaches the API with one; a client User-Agent passes through', async () => {
@@ -131,7 +136,7 @@ describe('Kortix Apps Cloudflare router', () => {
 
     expect(response.headers.get('x-frame-options')).toBeNull();
     expect(response.headers.get('content-security-policy')).toBe(
-      "default-src 'self'; frame-ancestors 'self' https://kortix.com https://*.kortix.com http://localhost:* http://127.0.0.1:*",
+      `default-src 'self'; ${FRAMERS}`,
     );
   });
 

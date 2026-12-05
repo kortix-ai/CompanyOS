@@ -1,6 +1,22 @@
 const ENVIRONMENTS = new Set(['dev', 'staging', 'prod', 'preview']);
-const APP_FRAME_ANCESTORS =
-  "frame-ancestors 'self' https://kortix.com https://*.kortix.com http://localhost:* http://127.0.0.1:*";
+/**
+ * Who may frame an App on its Kortix host: the Kortix web app (its dashboard
+ * previews Apps), as exact origins. Never a wildcard such as
+ * `https://*.kortix.com`: every tenant's App and sandbox preview is served
+ * under kortix.com, and it would let one tenant frame another tenant's App.
+ * The same list as the API's appFrameAncestors() for cloud.
+ */
+const APP_FRAME_ANCESTORS = [
+  "frame-ancestors 'self'",
+  'https://kortix.com',
+  'https://www.kortix.com',
+  'https://dev.kortix.com',
+  'https://staging.kortix.com',
+  'https://kortix.cloud',
+  'https://www.kortix.cloud',
+  'http://localhost:*',
+  'http://127.0.0.1:*',
+].join(' ');
 
 function withoutFrameAncestors(value) {
   return value

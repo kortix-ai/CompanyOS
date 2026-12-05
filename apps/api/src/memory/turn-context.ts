@@ -10,7 +10,8 @@
  * that mounts the project folder also lists workspace memory, the folder's
  * `Memory/`, last (`workspaceTurnLayer`), in a space or not; a thread that
  * does not mount the live folder is told where workspace memory is, the line
- * /drives/README.md carries. Null when the
+ * /drives/README.md carries; so is My Kortix's personal turn
+ * (`personalTurnMemory`). Null when the
  * thread lists no layer, its flags are off, or the project has no Drive: the
  * body is then forwarded byte for byte.
  */
@@ -25,6 +26,7 @@ import { db } from '../shared/db';
 import { ttlMemo } from '../shared/ttl-memo';
 import { layerFiles, pageIdOf, titleFromName, typeOf } from './files';
 import { botTurnMemory } from '../projects/surface';
+import { myKortixMemoryTurn } from './my-memory';
 import { dmAgentsOf, type Layer, WORKSPACE_MEMORY_DIR, WORKSPACE_MEMORY_DISPLAY_NAME, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
 import { volumeOps } from './volume-ops';
 import { layerFolders, type PlannedLayer, readThreadRow, type ThreadRow, threadPlan } from './thread-layers';
@@ -159,12 +161,14 @@ async function botTurnLayers(row: ThreadRow, sessionId: string, prompterUserId: 
  * (`planSessionDrives`, at `sessionProjectFolderLevel`) is its right to read
  * it. The turn reads the project row now, so a box that ran across the
  * import, whose /drives/README.md is from before, learns it on its next turn.
+ * `noteOnly`: a turn that lists no workspace layer (`personalTurnMemory`).
  */
-async function workspaceTurnLayer(row: ThreadRow, sessionId: string): Promise<{ layer: TurnLayer } | { note: string } | null> {
+async function workspaceTurnLayer(row: ThreadRow, sessionId: string, noteOnly = false): Promise<{ layer: TurnLayer } | { note: string } | null> {
   if (!resolveFeatureFlag(row.project_metadata, 'config_volume') || !projectFolderMade(row.project_metadata)) return null;
   const mounts = await readSessionDriveMounts(sessionId);
   const mountPath = mountedAt(WORKSPACE_MEMORY_DIR, mounts);
   if (!mountPath) return { note: PROJECT_FOLDER_UNMOUNTED_NOTE };
+  if (noteOnly) return null;
   const drive = await findProjectDrive(row.project_id);
   if (!drive) return null;
   const layer: Layer = {
@@ -305,4 +309,26 @@ export async function memoryTurnContext(projectId: string, sessionId: string, pr
     firstTurn: !thread.loaded,
     loaded: thread.layers.map((layer, i) => ({ layer_id: layer.key, scope: layer.scope, name: layer.name, version: 0, page_ids: pageIds[i]! })),
   };
+}
+
+/**
+ * The memory parts of My Kortix's personal turn (its DM, or no space;
+ * `sandbox-proxy/forward/turn-start.ts`), in order: the unmounted note, as
+ * every other turn carries it (`workspaceTurnLayer`), as a `## Memory`
+ * section, then the prompter's own index (`myKortixMemoryTurn`). The note
+ * comes first: the end is what gets cut. The personal turn lists no workspace
+ * layer and records no "Used memory".
+ */
+export async function personalTurnMemory(projectId: string, sessionId: string, prompterUserId: string): Promise<string[]> {
+  const [index, note] = await Promise.all([myKortixMemoryTurn(projectId, sessionId, prompterUserId), personalTurnNote(projectId, sessionId)]);
+  return [note, index?.system].filter((part): part is string => !!part);
+}
+
+/** The unmounted note of a personal turn; the flag is read first (30 s memo), so a project without `config_volume` runs no query. */
+async function personalTurnNote(projectId: string, sessionId: string): Promise<string | null> {
+  if (!(await workspaceMemoryOn(projectId))) return null;
+  const row = await readThreadRow(sessionId);
+  if (!row || row.project_id !== projectId) return null;
+  const workspace = await workspaceTurnLayer(row, sessionId, true);
+  return workspace && 'note' in workspace ? memorySystem([], workspace.note).system : null;
 }

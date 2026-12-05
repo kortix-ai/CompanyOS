@@ -383,8 +383,8 @@ export async function syncEnvBeforeTurnStart(
  * any agent: its space, the surface it started from, who started it, its
  * parent session; `sessionWhereTurn`, one read), then the memory the turn
  * lists. My Kortix in the person's DM with it, or in no space: the person's
- * own index (`myKortixMemoryTurn`) and, under `chat`, the board of the chat's
- * other threads. Any other thread filed in a space, My Kortix in a channel
+ * own index and the workspace memory note (`personalTurnMemory`) and, under
+ * `chat`, the board of the chat's other threads. Any other thread filed in a space, My Kortix in a channel
  * included: that space's memory layers (`memoryTurnContext`); a My Kortix
  * channel thread also gets the board. The first turn records the list
  * ("Used memory"). A `system` the client sent is always dropped: only the API
@@ -435,12 +435,12 @@ async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardState): Pr
     if (myKortix && myKortixTurnMemory(where?.space ?? null, isMyKortixAgentName) === 'personal') {
       const [memory, board] = await Promise.all([
         isPlatinumConfigured()
-          ? import('../../memory/my-memory').then(({ myKortixMemoryTurn }) => myKortixMemoryTurn(req.record.projectId, sessionId, req.userId))
-          : null,
+          ? import('../../memory/turn-context').then(({ personalTurnMemory }) => personalTurnMemory(req.record.projectId, sessionId, req.userId))
+          : [],
         chatThreadBoardTurn(req.record.projectId, sessionId, req.userId),
       ]);
       // The board before the memory list: the end is what gets cut.
-      put([board, memory?.system]);
+      put([board, ...memory]);
       return;
     }
     const board = myKortix ? await chatThreadBoardTurn(req.record.projectId, sessionId, req.userId) : null;

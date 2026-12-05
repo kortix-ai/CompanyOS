@@ -11,16 +11,16 @@
  * where workspace memory is, in /drives/README.md and in each turn.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accounts, memoryThreadLoads, projectSessions, projects, sessionSandboxes } from '@kortix/db';
+import { accounts, memoryThreadLoads, projectSessions, projectSpaces, projects, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { markProjectFolderMade } from '../drives/project-folder';
-import { ensureProjectDrive, sessionDriveNotes } from '../drives/service';
+import { ensurePersonalFolder, ensureProjectDrive, sessionDriveNotes } from '../drives/service';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { createPage, layerView, listPages, pageIdOf } from '../memory/files';
 import { resolveLayer, type Viewer } from '../memory/layers';
 import { searchMemory } from '../memory/search';
 import { recordThreadLoad, threadUsage } from '../memory/thread-loads';
-import { memoryTurnContext } from '../memory/turn-context';
+import { memoryTurnContext, personalTurnMemory } from '../memory/turn-context';
 import { setVolumeOpsForTests } from '../memory/volume-ops';
 import { config } from '../config';
 import { db } from '../shared/db';
@@ -30,13 +30,14 @@ import { FakeVolume } from './helpers/memory-fake-volume';
 (config as { PLATINUM_API_KEY?: string }).PLATINUM_API_KEY ||= 'test-key';
 
 // One workspace per account: each project has its own.
-const ACCOUNTS = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()] as const;
+const ACCOUNTS = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()] as const;
 const FLAGGED = crypto.randomUUID();
 const UNIMPORTED = crypto.randomUUID();
 const UNFLAGGED = crypto.randomUUID();
 const PLAIN = crypto.randomUUID();
 const LATE = crypto.randomUUID();
-const PROJECTS = [FLAGGED, UNIMPORTED, UNFLAGGED, PLAIN, LATE];
+const CHANNELS = crypto.randomUUID();
+const PROJECTS = [FLAGGED, UNIMPORTED, UNFLAGGED, PLAIN, LATE, CHANNELS];
 const WRITER = crypto.randomUUID();
 const READER = crypto.randomUUID();
 const ADMIN = crypto.randomUUID();
@@ -50,6 +51,10 @@ const UNIMPORTED_BARE = crypto.randomUUID();
 const UNFLAGGED_BARE = crypto.randomUUID();
 const PLAIN_THREAD = crypto.randomUUID();
 const LATE_THREAD = crypto.randomUUID();
+/** A My Kortix session (its personal turn) that does not mount the project folder. */
+const MY_KORTIX_THREAD = crypto.randomUUID();
+const TEAM_CHANNEL = crypto.randomUUID();
+const CHANNEL_THREAD = crypto.randomUUID();
 const UNMOUNTED_NOTE = 'This workspace’s memory is in its project folder (/Project/Memory), which this session does not mount. Do not use the repository memory/';
 const MADE = { made_at: '2026-12-05T00:00:00.000Z', git_sha: 'a'.repeat(40) };
 const ON = { experimental: { config_volume: true } };
@@ -62,6 +67,8 @@ const unflagged = at(UNFLAGGED, ACCOUNTS[2], { experimental: { drives: true, cha
 const plain = at(PLAIN, ACCOUNTS[3], { experimental: { drives: true, channels: true } });
 // The flag on; the import runs while a session that does not mount the folder is open.
 const late = at(LATE, ACCOUNTS[4], ON);
+// Imported, Channels on: a channel thread lists its channel's memory and the note.
+const channels = at(CHANNELS, ACCOUNTS[5], { experimental: { config_volume: true, drives: true, channels: true }, project_folder: MADE });
 
 type Rights = { admin?: boolean; read?: boolean; write?: boolean };
 /** A project member with the project rights the project folder follows; `admin` may change the project. */
@@ -82,7 +89,7 @@ beforeAll(async () => {
   const user = (id: string) => sql`(${id}::uuid, ${`pf-memory-${id.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`;
   await db.execute(sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES ${sql.join([WRITER, READER, ADMIN, NOBODY].map(user), sql`, `)}`);
   await db.insert(accounts).values(ACCOUNTS.map((accountId) => ({ accountId, name: 'pf-memory' })));
-  await db.insert(projects).values([flagged, unimported, unflagged, plain, late].map((p) => ({ ...p, name: 'pf-memory', repoUrl: 'https://example.test/m.git' })));
+  await db.insert(projects).values([flagged, unimported, unflagged, plain, late, channels].map((p) => ({ ...p, name: 'pf-memory', repoUrl: 'https://example.test/m.git' })));
   await db.insert(projectSessions).values([
     { sessionId: MOUNTED_THREAD, accountId: flagged.accountId, projectId: FLAGGED, branchName: 'm', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
     { sessionId: UNMOUNTED_THREAD, accountId: flagged.accountId, projectId: FLAGGED, branchName: 'u', createdBy: READER, agentName: 'worker', visibility: 'project' },
@@ -90,10 +97,16 @@ beforeAll(async () => {
     { sessionId: UNIMPORTED_BARE, accountId: unimported.accountId, projectId: UNIMPORTED, branchName: 'i', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
     { sessionId: UNFLAGGED_BARE, accountId: unflagged.accountId, projectId: UNFLAGGED, branchName: 'b', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
     { sessionId: PLAIN_THREAD, accountId: plain.accountId, projectId: PLAIN, branchName: 'p', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
-    { sessionId: LATE_THREAD, accountId: late.accountId, projectId: LATE, branchName: 'l', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
+    { sessionId: LATE_THREAD, accountId: late.accountId, projectId: LATE, branchName: 'l', createdBy: WRITER, agentName: 'mykortix', visibility: 'project' },
+    { sessionId: MY_KORTIX_THREAD, accountId: flagged.accountId, projectId: FLAGGED, branchName: 'k', createdBy: WRITER, agentName: 'mykortix', visibility: 'project' },
   ]);
+  await db.insert(projectSpaces).values({ spaceId: TEAM_CHANNEL, accountId: channels.accountId, projectId: CHANNELS, kind: 'channel', slug: 'team', name: 'team' });
+  await db.insert(projectSessions).values({ sessionId: CHANNEL_THREAD, accountId: channels.accountId, projectId: CHANNELS, branchName: 'c', createdBy: WRITER, agentName: 'worker', spaceId: TEAM_CHANNEL, visibility: 'project' });
   const drive = await ensureProjectDrive(flagged.accountId, FLAGGED);
+  // The writer's own My Kortix memory: the personal turn's index.
+  volume.put(`${await ensurePersonalFolder(drive, WRITER)}/Memory/mykortix/tone.md`, '# Tone\n\nShort answers.\n');
   const unflaggedDrive = await ensureProjectDrive(unflagged.accountId, UNFLAGGED);
+  await ensureProjectDrive(channels.accountId, CHANNELS);
   // The project folder as a session mounts it (`planSessionDrives`): `/Project` at /drives/project.
   const projectMount = (driveId: string) => ({ driveId, kind: 'project', mountPath: '/drives/project', readOnly: false, subdir: '/Project', role: 'drive' });
   await db.insert(sessionSandboxes).values([
@@ -190,6 +203,16 @@ describe('a flagged project the import made', () => {
     expect(turn.loaded).toEqual([]);
   });
 
+  test('My Kortix’s personal turn: the same note before the person’s own index when it does not mount the folder; none when it does', async () => {
+    const parts = await personalTurnMemory(FLAGGED, MY_KORTIX_THREAD, WRITER);
+    expect(parts).toHaveLength(2);
+    expect(parts[0]).toBe(`## Memory\n${UNMOUNTED_NOTE} for workspace memory: nobody reads it any more.`);
+    expect(parts[1]).toContain('tone');
+    const mounted = await personalTurnMemory(FLAGGED, MOUNTED_THREAD, WRITER);
+    expect(mounted.join('\n')).not.toContain('does not mount');
+    expect(mounted).toHaveLength(1);
+  });
+
   test('a person whose rights give no read on the project folder: the layer (so its pages), search by layer and search all refuse', async () => {
     await expect(resolveLayer(flagged, 'company', nobody())).rejects.toMatchObject({ status: 404, code: 'memory_not_found' });
     await expect(searchMemory(flagged, nobody(), { q: 'branches', layer: 'company', limit: 20 })).rejects.toMatchObject({ status: 404, code: 'memory_not_found' });
@@ -239,12 +262,14 @@ describe('a flagged project the import has not made yet', () => {
     expect((await memoryTurnContext(UNIMPORTED, UNIMPORTED_BARE, WRITER))?.system ?? '').not.toContain('does not mount');
   });
 
-  test('the import runs while a session is open: its README is from before, and its next turn says where workspace memory is', async () => {
+  test('the import runs while a session is open: its next turn, and a My Kortix personal turn, say where workspace memory is', async () => {
     expect(await memoryTurnContext(LATE, LATE_THREAD, WRITER)).toBeNull();
+    expect(await personalTurnMemory(LATE, LATE_THREAD, WRITER)).toEqual([]);
     await markProjectFolderMade(LATE, 'b'.repeat(40));
     const turn = (await memoryTurnContext(LATE, LATE_THREAD, WRITER))!;
     expect(turn.system).toContain(UNMOUNTED_NOTE);
     expect(turn.loaded).toEqual([]);
+    expect((await personalTurnMemory(LATE, LATE_THREAD, WRITER)).join('\n')).toContain(UNMOUNTED_NOTE);
   });
 
   test('reads as empty memory, never another file in /Project/Memory, and refuses a write until the import ran', async () => {
@@ -263,5 +288,17 @@ describe('a flagged project the import has not made yet', () => {
     } finally {
       volume.files.delete('/Project/Memory/stray.md');
     }
+  });
+});
+
+describe('a channel thread in an imported project, without the project folder mount', () => {
+  test('its turn lists the channel’s memory after the note, and its first turn records the channel layer as "Used memory"', async () => {
+    const turn = (await memoryTurnContext(CHANNELS, CHANNEL_THREAD, WRITER))!;
+    expect(turn.system).toContain(UNMOUNTED_NOTE);
+    expect(turn.system).toContain('### #team: not mounted in this thread');
+    expect(turn.system.indexOf(UNMOUNTED_NOTE)).toBeLessThan(turn.system.indexOf('### #team'));
+    expect(turn.system).not.toContain('### Workspace');
+    expect(turn.firstTurn).toBe(true);
+    expect(turn.loaded.map((layer) => [layer.layer_id, layer.scope])).toEqual([[TEAM_CHANNEL, 'channel']]);
   });
 });

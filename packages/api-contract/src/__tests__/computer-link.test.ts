@@ -9,7 +9,10 @@ import {
   encodeComputerFrame,
   encodeComputerMessage,
   parseComputerHello,
+  parseComputerForwarded,
   parseComputerLinkOpen,
+  parseComputerPorts,
+  parseComputerStreamOpen,
   parseComputerRequest,
   parseComputerResponse,
 } from '../computer-link';
@@ -166,5 +169,38 @@ describe('computer.link params', () => {
     expect(parseComputerLinkOpen({ ...open, runtimeUrl: 'file:///x' })).toBeNull();
     expect(parseComputerLinkOpen({ ...open, runtimeUrl: 'not a url' })).toBeNull();
     expect(parseComputerLinkOpen({ ...open, ticket: 'short' })).toBeNull();
+  });
+});
+
+describe('ports and streams', () => {
+  test('the stream frame kinds decode', () => {
+    for (const kind of [
+      ComputerFrameKind.PORTS,
+      ComputerFrameKind.STREAM_OPEN,
+      ComputerFrameKind.STREAM_DATA,
+      ComputerFrameKind.STREAM_END,
+      ComputerFrameKind.STREAM_RESET,
+      ComputerFrameKind.STREAM_WINDOW,
+      ComputerFrameKind.FORWARDED,
+    ]) {
+      expect(decodeComputerFrame(encodeComputerFrame(kind, 3))?.kind).toBe(kind);
+    }
+    expect(decodeComputerFrame(encodeComputerFrame(14 as ComputerFrameKind, 3))).toBeNull();
+  });
+
+  test('a ports list parses and keeps name and command; a bad port refuses the list', () => {
+    expect(parseComputerPorts({ ports: [{ port: 3000, name: 'node', cmd: 'next dev' }, { port: 5432 }] })).toEqual({
+      ports: [{ port: 3000, name: 'node', cmd: 'next dev' }, { port: 5432 }],
+    });
+    expect(parseComputerPorts({ ports: [{ port: 70000 }] })).toBeNull();
+    expect(parseComputerPorts({ ports: [{ port: 3000.5 }] })).toBeNull();
+    expect(parseComputerPorts({})).toBeNull();
+  });
+
+  test('a forwarded map and a stream open parse', () => {
+    expect(parseComputerForwarded({ forwarded: [{ port: 3000, local: 3001 }] })).toEqual({ forwarded: [{ port: 3000, local: 3001 }] });
+    expect(parseComputerForwarded({ forwarded: [{ port: 3000 }] })).toBeNull();
+    expect(parseComputerStreamOpen({ port: 5432 })).toEqual({ port: 5432 });
+    expect(parseComputerStreamOpen({ port: 0 })).toBeNull();
   });
 });

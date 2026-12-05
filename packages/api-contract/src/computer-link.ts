@@ -24,6 +24,20 @@
  * | CANCEL | sandbox → computer | the request's id | empty |
  * | PING | either | n | empty |
  * | PONG | either | the ping's n | empty |
+ * | PORTS | sandbox → computer | 0 | JSON `ComputerPortsMessage`: the sandbox's listening ports, on every change |
+ * | STREAM_OPEN | either | stream id | JSON `ComputerStreamOpen` |
+ * | STREAM_DATA | either | stream id | raw bytes, at most `COMPUTER_STREAM_CHUNK` |
+ * | STREAM_END | either | stream id | empty: the sender will send no more bytes (half-close) |
+ * | STREAM_RESET | either | stream id | JSON `{ code, message }`: the stream failed or was refused |
+ * | STREAM_WINDOW | either | stream id | u32 BE: more bytes the receiver accepts |
+ * | FORWARDED | computer → sandbox | 0 | JSON `ComputerForwardedMessage`: where each port is on the computer, on every change |
+ *
+ * A stream is one TCP connection. The computer opens odd stream ids (a
+ * connection to a forwarded port on its `localhost`, to the sandbox's port);
+ * the sandbox opens even ids (a connection to `kortixd local port` in the
+ * sandbox, to the computer's `localhost`). Each side may send
+ * `COMPUTER_STREAM_WINDOW` bytes before the first STREAM_WINDOW and then as
+ * many more as the receiver grants.
  *
  * A message is `jsonLength u32 BE | JSON (UTF-8) | bytes`. Bytes carry file
  * data (`fs.pread` results, `fs.pwrite` input) and a clipboard image.
@@ -63,6 +77,13 @@ export const ComputerFrameKind = {
   CANCEL: 4,
   PING: 5,
   PONG: 6,
+  PORTS: 7,
+  STREAM_OPEN: 8,
+  STREAM_DATA: 9,
+  STREAM_END: 10,
+  STREAM_RESET: 11,
+  STREAM_WINDOW: 12,
+  FORWARDED: 13,
 } as const;
 export type ComputerFrameKind = (typeof ComputerFrameKind)[keyof typeof ComputerFrameKind];
 
@@ -226,7 +247,7 @@ export function encodeComputerFrame(kind: ComputerFrameKind, id: number, body: U
 export function decodeComputerFrame(data: Uint8Array): ComputerFrame | null {
   if (data.byteLength < HEADER || data.byteLength > COMPUTER_LINK_MAX_FRAME) return null;
   const kind = data[0]!;
-  if (kind < ComputerFrameKind.HELLO || kind > ComputerFrameKind.PONG) return null;
+  if (kind < ComputerFrameKind.HELLO || kind > ComputerFrameKind.FORWARDED) return null;
   const id = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(1, false);
   return { kind: kind as ComputerFrameKind, id, body: data.subarray(HEADER) };
 }
@@ -402,6 +423,78 @@ export type ComputerLinkAnswer =
   | { status: 'linking'; computer: { name: string; os: string } }
   | { status: 'unavailable'; reason: ComputerLinkUnavailable; message: string };
 
+// ── Ports and streams ───────────────────────────────────────────────────────
+
+/** Bytes either side may send on a stream before the receiver grants more. */
+export const COMPUTER_STREAM_WINDOW = 1024 * 1024;
+/** The most bytes one STREAM_DATA frame carries. */
+export const COMPUTER_STREAM_CHUNK = 64 * 1024;
+/** A port the sandbox never offers: below this, and the daemon's own ports. */
+export const COMPUTER_PORT_MIN = 1024;
+/** How far the computer moves a port that is taken on its side (`port + 1` … `port + 19`). */
+export const COMPUTER_PORT_SHIFT_TRIES = 19;
+
+export interface ComputerPort {
+  port: number;
+  /** The listening program, when the sandbox can tell (`node`, `postgres`). */
+  name?: string;
+  /** Its command line, first 200 characters. */
+  cmd?: string;
+}
+
+/** The sandbox's listening ports on its loopback or all addresses, on every change. */
+export interface ComputerPortsMessage {
+  ports: ComputerPort[];
+}
+
+/**
+ * Where the computer listens for each sandbox port: `local` is the port on its
+ * `localhost`, the same number unless that one was taken there.
+ */
+export interface ComputerForwardedMessage {
+  forwarded: Array<{ port: number; local: number }>;
+}
+
+export function parseComputerForwarded(json: unknown): ComputerForwardedMessage | null {
+  if (!isRecord(json) || !Array.isArray(json.forwarded) || json.forwarded.length > 512) return null;
+  const forwarded: Array<{ port: number; local: number }> = [];
+  for (const entry of json.forwarded) {
+    if (!isRecord(entry) || !isPortNumber(entry.port) || !isPortNumber(entry.local)) return null;
+    forwarded.push({ port: entry.port, local: entry.local });
+  }
+  return { forwarded };
+}
+
+/**
+ * STREAM_OPEN body. From the computer: connect to `port` on the sandbox's
+ * loopback. From the sandbox: connect to `port` on the computer's loopback.
+ */
+export interface ComputerStreamOpen {
+  port: number;
+}
+
+export function parseComputerPorts(json: unknown): ComputerPortsMessage | null {
+  if (!isRecord(json) || !Array.isArray(json.ports) || json.ports.length > 512) return null;
+  const ports: ComputerPort[] = [];
+  for (const entry of json.ports) {
+    if (!isRecord(entry) || !isPortNumber(entry.port)) return null;
+    ports.push({
+      port: entry.port,
+      ...(isText(entry.name, 64) ? { name: entry.name } : {}),
+      ...(isText(entry.cmd, 200) ? { cmd: entry.cmd } : {}),
+    });
+  }
+  return { ports };
+}
+
+export function parseComputerStreamOpen(json: unknown): ComputerStreamOpen | null {
+  return isRecord(json) && isPortNumber(json.port) ? { port: json.port } : null;
+}
+
+function isPortNumber(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) >= 1 && (value as number) <= 65535;
+}
+
 // ── Status ──────────────────────────────────────────────────────────────────
 
 /** The daemon's read path for the person: `GET /kortix/computer`. */
@@ -428,6 +521,8 @@ export interface ComputerLinkStatus {
   unavailable: { reason: ComputerLinkUnavailable; message: string } | null;
   /** ISO time the current link opened. */
   since: string | null;
+  /** The sandbox's ports on the computer's `localhost`, as the computer last reported them. */
+  ports?: Array<{ port: number; local: number; name?: string }>;
 }
 
 /** A link with no request for this long is closed by the computer. The next need opens it again. */

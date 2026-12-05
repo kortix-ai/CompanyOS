@@ -56,12 +56,22 @@ let onStdinWrite: (child: string) => void = () => {};
 let hangs: (args: string[]) => boolean = () => false;
 /** Every child a check's abort killed, by its first argument. */
 let killed: string[] = [];
+/** Every child the check stopped itself (`child.kill`: its output passed a bound), by its first argument. */
+let stopped: string[] = [];
 
 function fakeSpawn(_cmd: string, args: string[], opts: { signal?: AbortSignal } = {}) {
   spawned.push(args);
-  const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; stdin: EventEmitter };
+  const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; stdin: EventEmitter; kill(signal?: string): boolean };
   child.stdout = new EventEmitter();
   child.stderr = new EventEmitter();
+  // A killed child exits on the signal, then closes with no exit code.
+  child.kill = (signal) => {
+    if (closed) return false;
+    stopped.push(args[0]!);
+    child.emit('exit', null, signal);
+    close(null);
+    return true;
+  };
   child.stdin = Object.assign(new EventEmitter(), {
     destroyed: false,
     write(chunk: Uint8Array) {
@@ -120,7 +130,7 @@ mock.module('./mirror', () => ({
 const realReadCache = await import('./read-cache');
 mock.module('./read-cache', () => ({ ...realReadCache, resolveRefSha: async () => STALE_MAIN_TIP }));
 
-const { pushedChangedPathsByRef, pushedManifestSyntaxError } = await import('./push-manifest-check');
+const { MAX_CHANGED_PATHS_PER_REF, pushedChangedPathsByRef, pushedManifestSyntaxError } = await import('./push-manifest-check');
 const { servedConfigPushDenials } = await import('../../git-proxy/ref-policy');
 const { logger } = await import('../../lib/logger');
 
@@ -198,6 +208,7 @@ beforeEach(() => {
   onStdinWrite = () => {};
   hangs = () => false;
   killed = [];
+  stopped = [];
 });
 
 afterEach(() => {
@@ -387,6 +398,58 @@ describe('pushedChangedPathsByRef budgets', () => {
     expect(gateOnNull(MOVES_MAIN).length).toBe(2);
     expect(gateOnNull(LEAVES_MAIN)).toEqual([]);
   }, 2_000);
+});
+
+// The gate classifies every listed path on the event loop, so one diff-tree
+// read takes at most MAX_CHANGED_PATHS_PER_REF of them. The real git output
+// and the kill of a real child are covered in push-manifest-check.test.ts.
+describe('a ref that changes more paths than the check takes (MAX_CHANGED_PATHS_PER_REF)', () => {
+  const main = MOVES_MAIN[0]!;
+  const feature = MOVES_MAIN[1]!;
+  /** `count` distinct paths. */
+  const many = (count: number) => Array.from({ length: count }, (_, i) => `notes/${i}.md`);
+  /** The diff-trees the check ran, as their last two arguments (from, to). */
+  const diffs = () => spawned.filter((args) => args[0] === 'diff-tree').map((args) => args.slice(-2));
+
+  test('the default branch: the bound decides with every path, one path more cannot: null, its diff-tree stopped, no git child for the next ref, and the gate refuses the push of main', async () => {
+    diffTreePaths = () => many(MAX_CHANGED_PATHS_PER_REF);
+    const atBound = await pushedChangedPathsByRef(project, [main], null);
+    await checkSettled();
+    expect(atBound?.get(main.ref)).toEqual(many(MAX_CHANGED_PATHS_PER_REF));
+    expect(stopped).toEqual([]);
+
+    spawned = [];
+    diffTreePaths = (args) => (args.at(-1) === main.newSha ? many(MAX_CHANGED_PATHS_PER_REF + 1) : ['kortix.yaml']);
+    const answer = await pushedChangedPathsByRef(project, MOVES_MAIN, null);
+    await checkSettled();
+    expect(answer).toBeNull();
+    expect(stopped).toEqual(['diff-tree']);
+    expect(diffs()).toEqual([[main.oldSha, main.newSha]]);
+    expect(gateOnNull(MOVES_MAIN)[0]!.reason).toContain('could not check this push of main');
+  });
+
+  test('another ref past the bound is undecided (its paths are null: the gate forwards it unchecked), its diff-tree is stopped, and the default branch is still decided', async () => {
+    diffTreePaths = (args) => (args.at(-1) === main.newSha ? ['notes.md'] : many(MAX_CHANGED_PATHS_PER_REF + 1));
+    const answer = await pushedChangedPathsByRef(project, MOVES_MAIN, null);
+    await checkSettled();
+    expect(answer).toEqual(new Map([[main.ref, ['notes.md']], [feature.ref, null]]));
+    expect(stopped).toEqual(['diff-tree']);
+    // No comparison with the default tip for a ref already undecided.
+    expect(diffs()).toEqual([[main.oldSha, main.newSha], [feature.oldSha, feature.newSha]]);
+  });
+
+  test("another ref whose new tip differs from the default tip in more paths than the check takes is undecided too: that comparison's diff-tree is stopped", async () => {
+    diffTreePaths = (args) => {
+      if (args.at(-1) === main.newSha) return ['notes.md'];
+      // The feature branch's own change, then its comparison with the default tip.
+      return args.at(-2) === MAIN_TIP ? many(MAX_CHANGED_PATHS_PER_REF + 1) : ['kortix.yaml'];
+    };
+    const answer = await pushedChangedPathsByRef(project, MOVES_MAIN, null);
+    await checkSettled();
+    expect(answer).toEqual(new Map([[main.ref, ['notes.md']], [feature.ref, null]]));
+    expect(stopped).toEqual(['diff-tree']);
+    expect(diffs()).toEqual([[main.oldSha, main.newSha], [feature.oldSha, feature.newSha], [MAIN_TIP, feature.newSha]]);
+  });
 });
 
 describe('the pack a check reads, held as chunks', () => {

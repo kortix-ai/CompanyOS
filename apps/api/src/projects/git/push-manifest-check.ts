@@ -51,6 +51,15 @@ export const MAX_GIT_OUTPUT_BYTES = 10 * 1024 * 1024;
  * refuses it from its size and never reads it.
  */
 export const MAX_MANIFEST_BYTES = 4 * YAML_TEXT_MAX_CHARS;
+/**
+ * The most paths one `diff-tree` read of the path check takes for a ref:
+ * 10,000. The gate classifies every listed path on the event loop, in one run
+ * for the at most 16 distinct refs of a push: measured at 0.6 to 0.8 µs a
+ * path, about 0.1 s for a push at the bound. Past the bound git is stopped
+ * (its child killed) and the ref is undecided: the default branch cannot be
+ * decided, and any other ref is forwarded unchecked.
+ */
+export const MAX_CHANGED_PATHS_PER_REF = 10_000;
 
 interface PushedManifestError {
   path: string;
@@ -61,12 +70,22 @@ interface PushedManifestError {
 
 const ZERO_SHA = /^0+$/;
 
+/** A git read of the check. `pastRecords`: it listed more records than its bound, and was stopped there. */
+type GitRead = { stdout: string; stderr: string; exitCode: number; pastRecords?: true };
+
+/**
+ * Run git with `input` on its stdin and read its output, at most
+ * MAX_GIT_OUTPUT_BYTES of it. `maxRecords`: the most NUL-terminated records
+ * (`-z`) the read takes from stdout; past it the child is killed and the
+ * read answers `pastRecords`.
+ */
 function runGitWithInput(
   args: string[],
   cwd: string,
   input: ByteChunks | null,
   signal?: AbortSignal,
-): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  maxRecords?: number,
+): Promise<GitRead> {
   return new Promise((resolve) => {
     if (signal?.aborted) return resolve({ stdout: '', stderr: 'aborted', exitCode: 1 });
     // The quarantine has no promisor remote: a missing object fails by name, never fetches.
@@ -76,16 +95,19 @@ function runGitWithInput(
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let written = 0;
+    let records = 0;
+    let pastRecords = false;
     // A killed child can still write into the quarantine until it exits, and
     // the caller removes the quarantine next: a stopped read answers on `exit`.
     let stopped: string | null = null;
     let exited = false;
+    const stoppedRead = (reason: string): GitRead => ({ stdout: '', stderr: reason, exitCode: 1, ...(pastRecords ? { pastRecords: true as const } : {}) });
     const stop = (reason: string) => {
       if (stopped !== null) return;
       stopped = reason;
       out.length = 0;
       err.length = 0;
-      if (exited) resolve({ stdout: '', stderr: reason, exitCode: 1 });
+      if (exited) resolve(stoppedRead(reason));
     };
     const keep = (into: Buffer[]) => (chunk: Buffer) => {
       if (stopped !== null) return;
@@ -96,7 +118,20 @@ function runGitWithInput(
       stop('git output passed the bound');
       child.kill('SIGKILL');
     };
-    child.stdout.on('data', keep(out));
+    const keepOut = keep(out);
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (stopped === null && maxRecords !== undefined) {
+        for (let at = chunk.indexOf(0); at !== -1 && records <= maxRecords; at = chunk.indexOf(0, at + 1)) records += 1;
+        if (records > maxRecords) {
+          // Past the record bound nothing more is read: the child is killed.
+          pastRecords = true;
+          stop('git listed more records than the read takes');
+          child.kill('SIGKILL');
+          return;
+        }
+      }
+      keepOut(chunk);
+    });
     child.stderr.on('data', keep(err));
     child.on('error', (error) => {
       // The abort has killed the child: the read answers when it exits.
@@ -106,7 +141,7 @@ function runGitWithInput(
     // `exit`, not `close`: a process the child started can hold its pipes open after it exits.
     child.on('exit', () => {
       exited = true;
-      if (stopped !== null) resolve({ stdout: '', stderr: stopped, exitCode: 1 });
+      if (stopped !== null) resolve(stoppedRead(stopped));
     });
     child.on('close', (code) => {
       if (stopped === null) {
@@ -152,15 +187,16 @@ function drained(child: ChildProcess, stdin: Writable): Promise<void> {
 /**
  * Run a read in the quarantine. An object the mirror's partial store does not
  * hold yet is fetched into the mirror (a real upstream object), then the read
- * runs again.
+ * runs again. `maxRecords`: as for `runGitWithInput`.
  */
 async function quarantineGit(
   quarantine: Quarantine,
   args: string[],
   input: ByteChunks | null = null,
-): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  maxRecords?: number,
+): Promise<GitRead> {
   for (let round = 0; ; round += 1) {
-    const result = await runGitWithInput(args, quarantine.path, input, quarantine.signal);
+    const result = await runGitWithInput(args, quarantine.path, input, quarantine.signal, maxRecords);
     if (result.exitCode === 0 || round >= MAX_BASE_FETCH_ROUNDS || quarantine.signal?.aborted) return result;
     const missing = missingObjectIdsFromGitError(result.stderr);
     if (missing.length === 0 || quarantine.signal?.aborted) return result;
@@ -266,13 +302,14 @@ async function inQuarantine<T>(
  * compared with where it left the default branch (`defaultTip`): their merge
  * base, or the default tip itself when they share no commit. Never a listing
  * of the whole tree. Null when git cannot list them, or a new ref has no
- * default branch to compare with.
+ * default branch to compare with; 'past-bound' when git lists more than
+ * MAX_CHANGED_PATHS_PER_REF of them (it is stopped there).
  */
 async function changedPaths(
   quarantine: Quarantine,
   update: { oldSha: string; newSha: string },
   defaultTip: string | null,
-): Promise<string[] | null> {
+): Promise<string[] | null | 'past-bound'> {
   let base = update.oldSha;
   if (ZERO_SHA.test(base)) {
     if (!defaultTip) return null;
@@ -282,7 +319,8 @@ async function changedPaths(
     if (quarantine.signal?.aborted) return null;
     await ensureCommitTrees(quarantine.mirror, [base]).catch(() => {});
   }
-  const listed = await quarantineGit(quarantine, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', base, update.newSha]);
+  const listed = await quarantineGit(quarantine, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', base, update.newSha], null, MAX_CHANGED_PATHS_PER_REF);
+  if (listed.pastRecords) return 'past-bound';
   return listed.exitCode === 0 ? listed.stdout.split('\0').filter(Boolean) : null;
 }
 
@@ -335,6 +373,9 @@ async function check(
  * only differs). A branch rebased onto, or merged with, a main that moved
  * therefore reports none of main's own changes, only its own. One more
  * `diff-tree` per moved ref that changes a path; never a whole-tree listing.
+ * Each `diff-tree` read lists at most MAX_CHANGED_PATHS_PER_REF paths: past
+ * it git is stopped and the ref is undecided (the default branch: the answer
+ * is null; any other ref: its paths are null).
  *
  * The pack is walked first (`refDeltaBases`), before any git process or
  * mirror fetch. Then the check fetches the default branch tip only (bounded
@@ -352,8 +393,9 @@ async function check(
  * Null when the check cannot decide the default branch, or cannot decide at
  * all: an entry of the pack inflates past its declared size, the fetch misses
  * its deadline, the pack does not index, a git read fails or passes
- * `MAX_GIT_OUTPUT_BYTES`, or the budget passes. The caller decides what null
- * means. `pack` may be the chunks the push gate holds: they are written to
+ * `MAX_GIT_OUTPUT_BYTES`, the default branch changes more than
+ * `MAX_CHANGED_PATHS_PER_REF` paths, or the budget passes. The caller decides
+ * what null means. `pack` may be the chunks the push gate holds: they are written to
  * `git index-pack` as they are.
  */
 export async function pushedChangedPathsByRef(
@@ -404,15 +446,36 @@ export async function pushedChangedPathsByRef(
   const abort = new AbortController();
   const read = async (quarantine: Quarantine): Promise<Map<string, string[] | null> | null> => {
     const byRef = new Map<string, string[] | null>(undecided.map((u) => [u.ref, null]));
+    // A read past MAX_CHANGED_PATHS_PER_REF leaves its ref undecided. The
+    // default branch then cannot be decided: the answer is null. Any other
+    // ref gets null paths: it is forwarded unchecked.
+    const pastBound = (ref: string) =>
+      logger.warn('[git-proxy] push path check: a ref changes more paths than the check lists; it is undecided', {
+        projectId: project.projectId,
+        defaultBranch: ref === defaultRef,
+        maxPaths: MAX_CHANGED_PATHS_PER_REF,
+      });
     for (const update of checked) {
       if (abort.signal.aborted) return null;
       const paths = await changedPaths(quarantine, update, defaultTip);
       if (!paths) return null;
+      if (paths === 'past-bound') {
+        pastBound(update.ref);
+        if (update.ref === defaultRef) return null;
+        byRef.set(update.ref, null);
+        continue;
+      }
       if (update.ref === defaultRef || !defaultTip || paths.length === 0) {
         byRef.set(update.ref, paths);
         continue;
       }
-      const differs = await quarantineGit(quarantine, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', defaultTip, update.newSha]);
+      // Bounded too: a ref far from the default branch differs from its tip in many paths.
+      const differs = await quarantineGit(quarantine, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', defaultTip, update.newSha], null, MAX_CHANGED_PATHS_PER_REF);
+      if (differs.pastRecords) {
+        pastBound(update.ref);
+        byRef.set(update.ref, null);
+        continue;
+      }
       if (differs.exitCode !== 0) return null;
       const fromDefault = new Set(differs.stdout.split('\0').filter(Boolean));
       byRef.set(update.ref, paths.filter((path) => fromDefault.has(path)));

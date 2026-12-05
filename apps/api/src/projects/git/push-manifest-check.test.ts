@@ -14,6 +14,7 @@ import { createLocalGitUpstream } from '../../__tests__/helpers/local-git-upstre
 import { partialStoresEnabled } from './object-store';
 import { MAX_WALK_ENTRY_BYTES, MAX_WALK_ENTRY_INPUT_BYTES, refDeltaBases } from './pack-ref-deltas';
 import {
+  MAX_CHANGED_PATHS_PER_REF,
   MAX_GIT_OUTPUT_BYTES,
   MAX_MANIFEST_BYTES,
   pushedChangedPathsByRef,
@@ -152,6 +153,32 @@ describe('a pack held as chunks (the push gate never joins one)', () => {
   });
 });
 
+/** Add `count` new files that share one blob on top of the upstream's main, and return the push it makes. */
+function addMany(count: number) {
+  git('reset', '-q', '--hard', 'main');
+  const oldSha = git('rev-parse', 'HEAD');
+  const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: work, input: 'one note\n' }).toString().trim();
+  const entries = Array.from({ length: count }, (_, i) => `100644 ${blob}\tnotes/${i % 100}/${i}.md\n`).join('');
+  execFileSync('git', ['update-index', '--add', '--index-info'], { cwd: work, input: entries });
+  git('commit', '-q', '-m', `add ${count} notes`);
+  const newSha = git('rev-parse', 'HEAD');
+  const pack = execFileSync('git', ['pack-objects', '--thin', '--stdout', '--revs', '-q'], { cwd: work, input: `${newSha}\n^${oldSha}\n` });
+  git('reset', '-q', '--hard', oldSha);
+  return { update: { oldSha, newSha }, pack: new Uint8Array(pack) };
+}
+
+describe('the paths a push changes, at the bound (MAX_CHANGED_PATHS_PER_REF)', () => {
+  test('a push to main that changes exactly the bound is decided with every path (git lists one record a path); one path more cannot be decided', async () => {
+    const main = (update: { oldSha: string; newSha: string }) => [{ ref: 'refs/heads/main', ...update }];
+    const atBound = addMany(MAX_CHANGED_PATHS_PER_REF);
+    const listed = (await pushedChangedPathsByRef(project, main(atBound.update), atBound.pack))?.get('refs/heads/main');
+    expect(listed).toHaveLength(MAX_CHANGED_PATHS_PER_REF);
+    expect(new Set(listed).size).toBe(MAX_CHANGED_PATHS_PER_REF);
+    const pastBound = addMany(MAX_CHANGED_PATHS_PER_REF + 1);
+    expect(await pushedChangedPathsByRef(project, main(pastBound.update), pastBound.pack)).toBeNull();
+  }, 30_000);
+});
+
 /** Write `files` (new or changed) on top of the upstream's main, commit them, and return the push it makes. */
 function pushOf(files: Record<string, string | Uint8Array>) {
   git('reset', '-q', '--hard', 'main');
@@ -181,6 +208,9 @@ describe('the git work of a push check', () => {
   // KORTIX_TEST_GIT=flood: `cat-file blob` and `diff-tree` write their pid, then
   // a duplicate key and comments past MAX_GIT_OUTPUT_BYTES, then sleep 30 s,
   // then write `ended`: a child the check did not stop runs to its end.
+  // KORTIX_TEST_GIT=paths: `diff-tree` writes its pid, then one path more than
+  // MAX_CHANGED_PATHS_PER_REF (well under the output bound), then sleeps 30 s
+  // and writes `ended`.
   const stub = mkdtempSync(join(tmpdir(), 'push-check-git-'));
   const calls = join(stub, 'calls');
   const pidFile = join(stub, 'git.pid');
@@ -192,6 +222,7 @@ describe('the git work of a push check', () => {
       `case "$KORTIX_TEST_GIT $1 $2" in\n` +
       `  'sleep index-pack '*) echo $$ > '${pidFile}'; exec sleep 30 ;;\n` +
       `  'flood cat-file blob' | 'flood diff-tree '*) echo $$ > '${pidFile}'; exec perl -e '$| = 1; print "a: 1\\na: 2\\n", "#" x ${MAX_GIT_OUTPUT_BYTES}; sleep 30; open(my $f, ">", q{${ended}})' ;;\n` +
+      `  'paths diff-tree '*) echo $$ > '${pidFile}'; exec perl -e '$| = 1; print "notes/$_.md\\0" for 0 .. ${MAX_CHANGED_PATHS_PER_REF}; sleep 30; open(my $f, ">", q{${ended}})' ;;\n` +
       `esac\n` +
       `exec '${realGit}' "$@"\n`,
   );
@@ -374,4 +405,19 @@ describe('the git work of a push check', () => {
       expect(await waitFor(() => !alive(pid!), 5_000)).toBe(true);
     }, 60_000);
   }
+
+  test('the path check: a diff-tree that lists more paths than the check takes is stopped there by its pid, the default branch cannot be decided, and it removes its repository only after that child exits', async () => {
+    process.env.KORTIX_TEST_GIT = 'paths';
+    const { update, pack } = pushOf({ 'kortix.yaml': `${GOOD}  docs:\n    always_on: false\n` });
+    // No deadline ends the read here: only the bound does. A check without the bound reads every
+    // path and answers after the child's 30 s sleep; this one answers once it stopped the child.
+    holdDeadline();
+    const removals = watchQuarantineRemovals();
+    expect(await pushedChangedPaths(project, update, pack)).toBeNull();
+    expect(existsSync(ended)).toBe(false);
+    expect(removals).toEqual([{ childAlive: false }]);
+    const pid = childPid();
+    expect(pid).not.toBeNull();
+    expect(await waitFor(() => !alive(pid!), 5_000)).toBe(true);
+  }, 60_000);
 });

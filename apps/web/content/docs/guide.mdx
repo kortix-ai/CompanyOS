@@ -1358,6 +1358,10 @@ Then run `kortix login`. Your browser opens, and you approve the sign-in there. 
 
 `kortix tui` opens a full Kortix client inside your terminal. One session fills the screen, and you do everything from its input: type `/` to list every command, `/sessions` to open another session, `/new` to start one, and `/drive` or `/approvals` to open that screen. With no session open, the first prompt you type starts one. `/sidebar` shows your workspaces and sessions in a sidebar, and the TUI remembers that choice. The TUI is experimental, so its commands and keys can change between releases.
 
+`kortix sessions shell <session_id>` opens a shell in a session's sandbox, in your own terminal. It behaves like a local tab: completion, the mouse and full-screen programs work as they do locally. When the connection drops, the shell reconnects by itself and continues at the byte where the output stopped. Nothing shows twice and nothing is lost, and the window title shows the state while it reconnects. Typing in the shell keeps the sandbox awake. The command exits with the shell's exit code. `kortix sessions shell <session_id> -- <command>` runs one command and exits with that command's code.
+
+In the TUI, `/terminal full` or `Alt+K` gives the session's shell the whole window, and `Alt+J` returns to the chat. `kortixt --project <workspace-id> --new --terminal` starts a new session and opens its shell this way.
+
 ### Other AI tools (MCP)
 
 The Kortix MCP server lets another AI tool, such as Claude, ChatGPT, Cursor or Codex, use Kortix. You install nothing: you add one URL to the tool and sign in. From there, the tool can:

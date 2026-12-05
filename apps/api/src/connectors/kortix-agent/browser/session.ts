@@ -1,10 +1,13 @@
 /**
  * The session browser: an agent session browses in a Platinum browser instead
- * of the Chromium baked into its sandbox (workspace flag `session_browser`).
+ * of the Chromium baked into its sandbox (workspace flag `platinum_browser`).
  *
+ *   agent   the Browser connector's `open` (./tools.ts): with an account, that account's
+ *           browser (./accounts.ts); with none, {@link openOwnSessionBrowser}
  *   box     boots with AGENT_BROWSER_PROVIDER=kortix (projects/lib/feature-flag-env.ts);
  *           every agent-browser command launches through `kortix secrets browser-plugin`
- *           (apps/cli/src/commands/browser-provider.ts), which calls {@link launchSessionBrowser}
+ *           (apps/cli/src/commands/browser-provider.ts), which calls {@link launchSessionBrowser}:
+ *           the browser the connector opened, else the same own browser
  *   person  watches the browser live in the session's Cloud browser panel and takes control
  *           ({@link sessionBrowserLiveLink}, {@link takeOverSessionBrowser}, {@link releaseSessionBrowser})
  *   worker  {@link sweepSessionBrowsers}: a browser goes when its session ends or idles
@@ -193,21 +196,14 @@ async function loadSession(projectId: string, sessionId: string): Promise<Sessio
  * it (the next launch picks the same browser up).
  */
 export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAnswer> {
-  if (!resolveFeatureFlag(input.projectMetadata, 'session_browser')) {
+  if (!resolveFeatureFlag(input.projectMetadata, 'platinum_browser')) {
     return local('flag_off', 'The cloud browser is off for this workspace. Using the browser inside the sandbox.');
   }
   if (!platinum.browsersConfigured()) {
     return local('not_configured', 'This deployment has no cloud browsers. Using the browser inside the sandbox.');
   }
   const session = await loadSession(input.projectId, input.sessionId);
-  // A cloud browser is billed like a sandbox of its size, so it is admitted like one:
-  // the account that cannot start a session gets the same 402 here (no silent fallback).
-  try {
-    await requireFunded(input.accountId);
-  } catch (error) {
-    if (error instanceof BrowserAccountError) throw new SessionBrowserError(error.status, error.code, error.message, error.details);
-    throw error;
-  }
+  await admit(input.accountId);
 
   // 1: a Browser account this session holds. Only the connector's `open` (through the gateway, its grant and audience
   // rules) gives a session an account's lease; the launch never opens, binds or extends one. It hands out a CDP URL to the
@@ -235,6 +231,24 @@ export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAn
   }
 
   // 2: the session's own browser.
+  return ownBrowser(session, input);
+}
+
+/**
+ * A cloud browser is billed like a sandbox of its size, so it is admitted like one:
+ * the account that cannot start a session gets the same 402 here (no silent fallback).
+ */
+async function admit(accountId: string): Promise<void> {
+  try {
+    await requireFunded(accountId);
+  } catch (error) {
+    if (error instanceof BrowserAccountError) throw new SessionBrowserError(error.status, error.code, error.message, error.details);
+    throw error;
+  }
+}
+
+/** The session's own browser (created with the workspace's defaults), or `local` when it cannot be used. */
+async function ownBrowser(session: SessionRow, input: Pick<LaunchInput, 'accountId' | 'userId' | 'projectMetadata'>): Promise<LaunchAnswer> {
   const boundary = await accountDataBoundary(input.accountId).catch(() => null);
   const settings = readWorkspaceBrowserDefaults(input.projectMetadata);
   // The same rule the settings save applies (./settings.ts), again here: a value saved before the boundary was on.
@@ -252,6 +266,50 @@ export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAn
     }
     throw error;
   }
+}
+
+/**
+ * The Browser connector's `open` with no account: the session's own Platinum
+ * browser, fresh, with no saved login. It is the browser agent-browser in the
+ * session launches into, and the one the session's Cloud browser panel shows.
+ * One browser per session: while the session holds a Browser account's
+ * browser, the answer names it and the call that comes next.
+ */
+export async function openOwnSessionBrowser(input: { projectId: string; sessionId: string; userId: string | null }): Promise<Extract<LaunchAnswer, { kind: 'cloud' }>> {
+  if (!platinum.browsersConfigured()) {
+    throw new SessionBrowserError(503, 'session_browser_unavailable', 'This deployment has no Platinum browsers. Browse with agent-browser: it uses the browser inside this computer.');
+  }
+  const [project] = await db
+    .select({ accountId: projectsView.accountId, metadata: projectsView.metadata })
+    .from(projectsView)
+    .where(eq(projectsView.projectId, input.projectId))
+    .limit(1);
+  if (!project) throw new SessionBrowserError(404, 'session_not_found', 'Session not found in this workspace.');
+  const session = await loadSession(input.projectId, input.sessionId);
+  const held = await accountForSession(input.projectId, input.sessionId);
+  if (held) {
+    throw new SessionBrowserError(
+      409,
+      'session_browser_account_open',
+      `This session has the Browser account “${held.label}” open, and a session has one browser. Use it: open --account "${held.label}". For a browser with no saved login, call close --account "${held.label}" first.`,
+    );
+  }
+  await admit(project.accountId);
+  const answer = await ownBrowser(session, { accountId: project.accountId, userId: input.userId, projectMetadata: project.metadata });
+  if (answer.kind === 'local') {
+    throw new SessionBrowserError(503, 'session_browser_unavailable', `${answer.message.replace(/ Using the browser inside the sandbox\.$/, '')} Browse with agent-browser for now: it uses the browser inside this computer.`, {
+      reason: answer.reason,
+    });
+  }
+  return answer;
+}
+
+/** The Browser connector's `close` with no account: the session's own browser is deleted. */
+export async function closeOwnSessionBrowser(input: { sessionId: string }): Promise<{ closed: boolean }> {
+  const run = await openOwnRun(input.sessionId);
+  if (!run) return { closed: false };
+  await closeOwnRun(run, 'closed', { deleteBrowser: true });
+  return { closed: true };
 }
 
 function platformReason(error: platinum.BrowserPlatformError): string {
@@ -289,7 +347,7 @@ function platinumMetadata(session: SessionRow, runId: string): Record<string, st
   };
 }
 
-async function ensureOwnBrowser(session: SessionRow, input: LaunchInput, settings: BrowserSettings, attended: boolean): Promise<LaunchAnswer> {
+async function ensureOwnBrowser(session: SessionRow, input: Pick<LaunchInput, 'userId' | 'projectMetadata'>, settings: BrowserSettings, attended: boolean): Promise<LaunchAnswer> {
   let run = await openOwnRun(session.sessionId);
   if (run?.platinumBrowserId) {
     const browser = await platinum.getBrowser(run.platinumBrowserId);

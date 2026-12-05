@@ -2,16 +2,16 @@
  * The session browser: `kortix` as an agent-browser browser provider
  * (`browser.provider`), and `kortix browser status`.
  *
- * With the workspace flag `session_browser` on, the API boots the box with
+ * With the workspace flag `platinum_browser` on, the API boots the box with
  * `AGENT_BROWSER_PROVIDER=kortix` (apps/api/src/projects/lib/feature-flag-env.ts).
  * Every agent-browser command then launches through this plugin instead of
  * starting the Chromium baked into the image:
  *
  *   browser.launch  asks the API for this session's cloud browser
- *                   (`POST /workspaces/:id/session-browser/launch`). The API
- *                   creates it on the first launch, or hands back the one the
- *                   session already has (or the Browser account this session
- *                   holds), with a fresh CDP URL. agent-browser connects to it.
+ *                   (`POST /workspaces/:id/session-browser/launch`): the one the
+ *                   Browser connector opened (a Browser account this session
+ *                   holds, or the session's own fresh browser), else a new own
+ *                   browser, with a fresh CDP URL. agent-browser connects to it.
  *   browser.close   `agent-browser close`: the API deletes the session's cloud
  *                   browser (an account's browser is saved and closed).
  *

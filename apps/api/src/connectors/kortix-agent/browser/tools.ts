@@ -1,15 +1,21 @@
 /**
- * `kortix_browser`: the Browser connector. `create_account` adds an account for
- * the person the agent works for (./accounts.ts createForCaller); every other tool acts on one
- * account (the account the gateway resolved: `--account`, the session's
- * binding, or the only one). The account and the caller come from the
- * per-call token (./call-token.ts), never from the arguments.
+ * `kortix_browser`: the Browser connector, the agent's one way to a Platinum
+ * browser. `open` with no account opens the session's own browser: fresh, no
+ * saved login (./session.ts openOwnSessionBrowser, the browser agent-browser in
+ * the session launches into). `open` with an account opens that account's
+ * saved sign-in (./accounts.ts). `create_account` adds an account for the
+ * person the agent works for (./accounts.ts createForCaller); `status` and
+ * `report_signed_out` act on one account (the account the gateway resolved:
+ * `--account`, the session's binding, or the only one). The account and the
+ * caller come from the per-call token (./call-token.ts), never from the
+ * arguments.
  *
- * Risk: `open` is a write (it acts as the person on the site): in a workspace
- * whose tool rules follow risk it asks a person first, and "allow for this
- * session" covers the rest of the session. The other tools, `create_account`
- * included, manage only Kortix's own accounts, lease and state, never the site,
- * so they run as reads.
+ * Risk: `open` with an account is a write (it acts as the person on the site):
+ * in a workspace whose tool rules follow risk it asks a person first, and
+ * "allow for this session" covers the rest of the session. With no account the
+ * gateway runs it as a read: it reaches no one's identity. The other tools,
+ * `create_account` included, manage only Kortix's own accounts, lease and
+ * state, never the site, so they run as reads.
  *
  * The CDP URL goes back under `caller_only`: `kortix connectors call …
  * --secrets-to <file>` writes it to a 0600 file and the transcript keeps only
@@ -26,6 +32,7 @@ import {
   statusForCaller,
   type BrowserCaller,
 } from './accounts';
+import { SessionBrowserError, closeOwnSessionBrowser, openOwnSessionBrowser } from './session';
 
 export interface BrowserToolState {
   projectId: string;
@@ -38,7 +45,7 @@ async function run<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof BrowserAccountError) {
+    if (error instanceof BrowserAccountError || error instanceof SessionBrowserError) {
       const held = typeof error.details.held_until === 'string' ? ` (held until ${error.details.held_until})` : '';
       const retry = typeof error.details.retry_after_seconds === 'number' ? ` (retry after ${error.details.retry_after_seconds} s)` : '';
       throw new ToolInputError(`${error.code}: ${error.message}${held}${retry}`);
@@ -48,6 +55,20 @@ async function run<T>(work: () => Promise<T>): Promise<T> {
 }
 
 type Ctx = Parameters<AgentTool['run']>[1];
+
+/** The calling session, for a call that names no account: the session's own browser. */
+function ownBrowserCaller(ctx: Ctx): { projectId: string; sessionId: string; userId: string | null } | null {
+  const state = ctx.state as unknown as { projectId: string; connectionId: string };
+  if (state.connectionId) return null;
+  const caller = (ctx as Ctx & { caller?: BrowserCaller }).caller;
+  if (caller?.actingAs) {
+    throw new ToolInputError('browser_account_acting_as: a browser cannot be opened while acting as a customer.');
+  }
+  if (!caller?.sessionId) {
+    throw new ToolInputError('browser_account_required: with no agent session, name the account with --account "<label>" (kortix connectors accounts kortix-browser).');
+  }
+  return { projectId: state.projectId, sessionId: caller.sessionId, userId: caller.userId };
+}
 
 function target(ctx: Ctx, writes = true): BrowserToolState {
   const state = ctx.state as unknown as { projectId: string; connectionId: string };
@@ -69,9 +90,9 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'create_account',
     title: 'Add a Browser account',
     description:
-      'Add a Browser account yourself, private to the person you work for; never send them to Settings for it. Reuse an account that fits first (kortix connectors accounts kortix-browser). No site_url: a blank profile for browsing any sites (testing, timing, scraping), signed in to nothing and ready at once: call open next. With site_url: that site’s sign-in profile; the answer carries person_url, the Kortix page where the person signs in and presses Done. Post person_url in the chat, call status with --account until state is "connected", then open. The defaults (headless, managed proxy in the US) fit; change a setting only with a reason.',
+      'Add a Browser account for a site that needs the person’s sign-in, private to them; never send them to Settings for it. Reuse an account that fits first (kortix connectors accounts kortix-browser). The answer carries person_url: post it in the chat; the person signs in there and presses Done. Call status with --account until state is "connected", then open --account. A site that needs no sign-in needs no account: call open with no --account.',
     inputSchema: schema({
-      site_url: s('The site’s sign-in page, e.g. https://www.example.com/login. Omit for a blank profile.'),
+      site_url: s('The site’s sign-in page, e.g. https://www.example.com/login.'),
       label: s('The account’s name, e.g. "Example (alice)". Default: the site’s host.'),
       country: s('ISO country of the browser and its managed proxy exit (default US).'),
       display: s('"headless" (default) or "headful" (only when a person must watch it live).'),
@@ -90,12 +111,23 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
   },
   {
     name: 'open',
-    title: 'Open the account’s browser',
+    title: 'Open a Platinum browser',
     description:
-      'Open the account’s cloud browser (pick it with --account): a blank profile, or a site signed in as the person. Run the call with --secrets-to <file>: the CDP URL is written there (caller_only.cdp_url), never print it. Connect with `agent-browser connect "$(jq -r .cdp_url <file>)"` or Playwright connectOverCDP, and use the first context: it holds the sign-in. One browser per account: calling open again from this session returns the same browser with a fresh URL and extends the lease; another session gets browser_account_busy. browser_account_starting means the browser is still starting: call open again after the given seconds. Call close when done so the account keeps what changed. Cookies cannot be read over this connection.\n\nBrowsers: headless by default; pass headful only if a person must watch it.\nUse the managed US proxy for sites that block datacenter IPs (travel, retail, social); skip it for Google search.\nReuse a saved profile for any site you revisit or sign in to; it loads ~2x faster and sends ~30x fewer bytes.\nA captcha image challenge or a Cloudflare "verify you are human" page is not solved by the browser alone: enable captcha solving or hand off.\nNever use a login page as a liveness check; check the account’s own page after the profile is restored.',
-    inputSchema: schema({ minutes: i('How long to hold the account, 5 to 240 minutes. Default 30. Calling open again extends it.') }),
+      'Open a Platinum browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in. --account "<label>": that account’s saved sign-in. Run it with --secrets-to <file> (the CDP URL is written there, never print it), then drive it: agent-browser connect "$(jq -r .cdp_url <file>)", agent-browser open <url>. Calling open again returns the same browser. Close it when done.',
+    inputSchema: schema({ minutes: i('With an account: how long to hold it, 5 to 240 minutes. Default 30. Calling open again extends it.') }),
     annotations: WRITE,
     async run(args, ctx) {
+      const own = ownBrowserCaller(ctx);
+      if (own) {
+        const opened = await run(() => openOwnSessionBrowser(own));
+        return {
+          browser: 'fresh',
+          headful: opened.headful,
+          signed_in: 'no: a fresh browser with no saved login',
+          connect: 'agent-browser connect "$(jq -r .cdp_url <secrets file>)"',
+          [CALLER_ONLY_KEY]: { cdp_url: opened.cdp_url },
+        };
+      }
       const t = target(ctx);
       const opened = await run(() => openForCaller({ ...t, minutes: args.minutes }));
       const { cdp_url, cdp_url_expires_at, ...rest } = opened;
@@ -109,12 +141,14 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
   },
   {
     name: 'close',
-    title: 'Close the account’s browser',
+    title: 'Close the browser',
     description:
-      'Save what changed (cookies and site storage) into the account and close its browser. Call it when the task is done. save: false closes without saving (use it after the site signed you out, or you broke the session by mistake).',
-    inputSchema: schema({ save: b('false: close without saving. Default true.') }),
+      'Close the browser when the task is done. No --account: the fresh browser is deleted. --account "<label>": what changed (cookies, site storage) is saved into the account first; save: false skips the save (after the site signed you out).',
+    inputSchema: schema({ save: b('With an account, false: close without saving. Default true.') }),
     annotations: READ,
     async run(args, ctx) {
+      const own = ownBrowserCaller(ctx);
+      if (own) return run(() => closeOwnSessionBrowser(own));
       const t = target(ctx);
       return run(() => closeForCaller({ ...t, save: args.save !== false }));
     },

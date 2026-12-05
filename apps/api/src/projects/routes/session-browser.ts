@@ -1,5 +1,5 @@
 /**
- * The session browser (connectors/kortix-agent/browser/session.ts), flag `session_browser`.
+ * The session browser (connectors/kortix-agent/browser/session.ts), flag `platinum_browser`.
  *
  * The session's box (session token only; the `kortix` agent-browser plugin calls these):
  *   POST /v1/projects/:id/session-browser/launch     the session's cloud browser: a fresh CDP URL, or {kind:"local"}
@@ -144,7 +144,7 @@ async function personSession(
   const projectId = workspaceIdParam(c as never);
   const loaded = await loadProjectForUser(c as never, projectId, 'read');
   if (!loaded) return { refusal: c.json({ error: 'Not found' }, 404) };
-  const flag = requireFeatureFlag(c, loaded.row.metadata, 'session_browser');
+  const flag = requireFeatureFlag(c, loaded.row.metadata, 'platinum_browser');
   if (flag) return { refusal: flag };
   if (callerKortixSessionId(c as never) !== null || isProjectSessionPrincipal(c as never) || c.get('authType') === 'service_account') {
     return { refusal: c.json({ error: 'Only a person watches or takes over a session’s browser.', code: 'session_browser_people_only' }, 403) };
@@ -265,7 +265,7 @@ export function registerSessionBrowserRoutes(): void {
     async (c) => {
       const box = await sessionBox(c as never);
       if ('refusal' in box) return box.refusal as never;
-      const enabled = resolveFeatureFlag(box.loaded.row.metadata, 'session_browser');
+      const enabled = resolveFeatureFlag(box.loaded.row.metadata, 'platinum_browser');
       const browser = enabled
         ? await sessionBrowserView({ projectId: box.loaded.row.projectId, sessionId: box.sessionId, projectMetadata: box.loaded.row.metadata })
         : null;
@@ -412,7 +412,7 @@ export function registerSessionBrowserRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      const flag = requireFeatureFlag(c as never, loaded.row.metadata, 'session_browser');
+      const flag = requireFeatureFlag(c as never, loaded.row.metadata, 'platinum_browser');
       if (flag) return flag as never;
       const regions = (await platinum.listRegions()) ?? [];
       return c.json(
@@ -441,7 +441,7 @@ export function registerSessionBrowserRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      const flag = requireFeatureFlag(c as never, loaded.row.metadata, 'session_browser');
+      const flag = requireFeatureFlag(c as never, loaded.row.metadata, 'platinum_browser');
       if (flag) return flag as never;
       // A person's setting: a credential held in a sandbox never rewrites what every later session browser is created with.
       if (callerKortixSessionId(c as never) !== null || isProjectSessionPrincipal(c as never) || c.get('authType') === 'service_account') {

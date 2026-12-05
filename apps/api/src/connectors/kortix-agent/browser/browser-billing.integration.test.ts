@@ -112,7 +112,7 @@ async function ranFor(windowSandboxId: string, minutes: number) {
 }
 
 beforeAll(async () => {
-  project = await fixtures.seedProject(`browser-billing-${crypto.randomUUID().slice(0, 8)}`, { metadata: { experimental: { browser_accounts: true } } });
+  project = await fixtures.seedProject(`browser-billing-${crypto.randomUUID().slice(0, 8)}`, { metadata: { experimental: { platinum_browser: true } } });
   await db.insert(creditAccounts).values({ accountId: project.account_id, tier: 'free', balance: String(BALANCE), nonExpiringCredits: String(BALANCE) });
   sessionId = await fixtures.seedSession(project, USER);
   const connectorId = crypto.randomUUID();

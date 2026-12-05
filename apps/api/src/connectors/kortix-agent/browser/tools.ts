@@ -42,12 +42,6 @@ import {
   sessionCaptchaState,
 } from './session';
 
-/**
- * When to hand the browser to the person, and what the browser does by itself (the coordinator's
- * measured policy, kept word for word in `open`).
- */
-const CAPTCHA_AND_PERSON_LINE =
-  "Captchas are solved automatically when the panel shows 'Captcha: auto'. If you're asked for a code, a 2FA prompt, a payment confirmation, or the same captcha keeps returning, call request_human with the reason; never guess codes.";
 
 export interface BrowserToolState {
   projectId: string;
@@ -129,7 +123,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     title: 'Open a Platinum browser',
     description:
       'Open a Platinum browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in. --account "<label>": that account’s saved sign-in. Run it with --secrets-to <file> (the CDP URL is written there, never print it), then drive it with agent-browser open <url>: agent-browser in this session drives this browser. Calling open again returns the same browser. Close it when done.\n\n' +
-      `${CAPTCHA_AND_PERSON_LINE} The answer's captcha field says it: auto (the browser solves them itself, billed per solve: wait up to 30 s and look again), off or unavailable (one that stays up goes to request_human). Headful does not change captchas.`,
+      'Captchas: when this answer or status shows captcha auto, the browser solves them itself, billed per solve: wait up to 30 s and look again. When it shows off, or one stays up, call request_human. Call request_human too for a sign-in code or two-factor prompt and a payment confirmation; never guess codes. Headful does not change captchas.',
     inputSchema: schema({ minutes: i('With an account: how long to hold it, 5 to 240 minutes. Default 30. Calling open again extends it.') }),
     annotations: WRITE,
     async run(args, ctx) {
@@ -176,7 +170,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'status',
     title: 'Browser or account status',
     description:
-      'No --account: the session’s browser now: whether it runs, whether the person has control, the request you are waiting on, and captcha (auto, off or unavailable, with the latest challenge: its type and solved, passed, pending or failed). --account "<label>": the account’s site and country, whether it is signed in (state: connected, signed_out, connecting: poll it after create_account until the person has signed in), whether its browser is open and by whom, and person_url: the Kortix page where a person connects it again.',
+      'No --account: the session’s browser now: whether it runs, whether the person has control, the request you are waiting on, and captcha (auto or off, with the latest challenge: its type and solved, passed, pending or failed). --account "<label>": the account’s site and country, whether it is signed in (state: connected, signed_out, connecting: poll it after create_account until the person has signed in), whether its browser is open and by whom, and person_url: the Kortix page where a person connects it again.',
     inputSchema: schema({}),
     annotations: READ,
     async run(_args, ctx) {

@@ -51,7 +51,7 @@ import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../../workspaces/rows';
 import { BrowserAccountError, closeForCaller, requireFunded } from './accounts';
-import { captchaCreateField, captchaSolvesBeforeClose, recordCaptchaSolves, sessionCaptchaView, type CaptchaView, SESSION_CAPTCHA_SOLVES } from './captcha';
+import { CAPTCHA_CREATE_FIELD, captchaViewOf, type CaptchaView } from './captcha';
 import { type BrowserRequest, notifyBrowserRequestEnded, readBrowserRequest, saveBrowserRequest, takeBrowserRequest } from './handoff';
 import { placeNextToBoxes } from './placement';
 import * as platinum from './platinum';
@@ -398,9 +398,9 @@ async function ensureOwnBrowser(session: SessionRow, input: Pick<LaunchInput, 'u
     browser = await platinum.createBrowser({
       profileId: null,
       // Next to the session's box unless the workspace names a region: every command is a round trip between them.
-      // CAPTCHAs solved where Platinum grants it, within what the session has left (./captcha.ts).
+      // CAPTCHAs solved where Platinum grants it (./captcha.ts).
       fields: await placeNextToBoxes(
-        { ...sessionBrowserCreateFields(settings, { attended }), ...(await captchaCreateField(session.sessionId)) },
+        { ...sessionBrowserCreateFields(settings, { attended }), ...CAPTCHA_CREATE_FIELD },
         session.projectId,
         input.projectMetadata,
       ),
@@ -445,11 +445,8 @@ async function ensureOwnBrowser(session: SessionRow, input: Pick<LaunchInput, 'u
 /** Delete the run's browser (reading its usage first), close the run and its compute window. Each step tolerates "already gone". */
 async function closeOwnRun(run: RunRow, reason: string, opts: { deleteBrowser: boolean }): Promise<void> {
   let usage: platinum.BrowserUsage | null = null;
-  let captchaSolved: number | null = null;
   if (run.platinumBrowserId && opts.deleteBrowser) {
-    const browser = await platinum.getBrowser(run.platinumBrowserId).catch(() => null);
-    usage = browser?.usage ?? null;
-    captchaSolved = await captchaSolvesBeforeClose(browser).catch(() => null);
+    usage = await platinum.getBrowser(run.platinumBrowserId).then((b) => b?.usage ?? null).catch(() => null);
     await platinum.deleteBrowser(run.platinumBrowserId);
   }
   if (!run.platinumBrowserId) {
@@ -467,9 +464,7 @@ async function closeOwnRun(run: RunRow, reason: string, opts: { deleteBrowser: b
     })
     .where(and(eq(browserAccountRuns.runId, run.runId), isNull(browserAccountRuns.closedAt)))
     .returning({ runId: browserAccountRuns.runId });
-  if (!closed) return;
-  await meterBrowserClosed(closed.runId);
-  await recordCaptchaSolves(run.sessionId, captchaSolved);
+  if (closed) await meterBrowserClosed(closed.runId);
 }
 
 /** Close the session's own browser, if it has one open. */
@@ -658,7 +653,7 @@ export async function sessionBrowserView(input: {
   const proxy = browser?.proxy as { type?: unknown; country?: unknown } | null | undefined;
   const [pending, captcha] = await Promise.all([
     readBrowserRequest(input.sessionId),
-    browser ? sessionCaptchaView(input.sessionId, browser).catch(() => null) : null,
+    browser ? captchaViewOf(browser).catch(() => null) : null,
   ]);
   return {
     kind: current.kind,
@@ -777,7 +772,7 @@ export async function sessionCaptchaState(projectId: string, sessionId: string):
   if (!current?.browserId) return null;
   const browser = await platinum.getBrowser(current.browserId).catch(() => null);
   if (!browser || !platinum.LIVE_BROWSER_STATUSES.has(browser.status)) return null;
-  return sessionCaptchaView(sessionId, browser).catch(() => null);
+  return captchaViewOf(browser).catch(() => null);
 }
 
 /** The connector's `status` with no account: the session's browser as the agent sees it, or null. */
@@ -885,62 +880,6 @@ async function sweepBrowserRequests(): Promise<number> {
     ended += 1;
   }
   return ended;
-}
-
-// ─── CAPTCHA: the agent-browser plugin's captcha.solve ─────────────────────
-
-export interface CaptchaSolveAnswer {
-  /** `solved`: the pass solved what was open. `none`: nothing open (it may already be solved). */
-  status: 'solved' | 'none' | 'failed' | 'off' | 'unavailable';
-  captcha: CaptchaView | null;
-  captchas: Array<{ type: string | null; outcome: string | null; code: string | null }>;
-  message: string;
-}
-
-const ASK_A_PERSON = 'Ask the person: kortix connectors call kortix-browser request_human \'{"reason":"Solve the captcha on <site>"}\'';
-
-/**
- * `agent-browser plugin run kortix captcha.solve`: a thin adapter over Platinum's solving in the
- * session's browser. A browser created with `captcha: auto` already solves what it meets; this
- * reports the state and runs one pass of Platinum's solver over the open pages now. Without
- * solving (not granted, or the session used its solves) it says so, and the agent asks the person.
- */
-export async function solveSessionCaptcha(input: { projectId: string; sessionId: string; type?: unknown; action?: unknown }): Promise<CaptchaSolveAnswer> {
-  const current = await currentBrowser(input.projectId, input.sessionId);
-  if (!current?.browserId) {
-    throw new SessionBrowserError(409, 'session_browser_none', 'This session has no browser open. Open the page first, then ask again.');
-  }
-  const browser = await platinum.getBrowser(current.browserId).catch(() => null);
-  if (!browser || !platinum.LIVE_BROWSER_STATUSES.has(browser.status)) {
-    throw new SessionBrowserError(409, 'session_browser_not_running', 'The browser is not running. Open the page again, then ask again.');
-  }
-  const captcha = await sessionCaptchaView(input.sessionId, browser);
-  if (captcha.mode !== 'auto') {
-    const why = captcha.mode === 'off' ? `This session used its ${SESSION_CAPTCHA_SOLVES} captcha solves.` : 'Captcha solving is not available for this browser.';
-    return { status: captcha.mode, captcha, captchas: [], message: `${why} ${ASK_A_PERSON}` };
-  }
-  const word = (v: unknown, max: number) => (typeof v === 'string' && /^[A-Za-z0-9_./ -]+$/.test(v) && v.length <= max ? v : undefined);
-  let items: platinum.CaptchaPassItem[];
-  try {
-    items = await platinum.solveCaptchaNow(current.browserId, { type: word(input.type, 40), action: word(input.action, 200) });
-  } catch (error) {
-    if (error instanceof platinum.BrowserPlatformError && (error.status === 403 || error.status === 404 || error.code === 'captcha_off')) {
-      return { status: 'unavailable', captcha: { ...captcha, mode: 'unavailable' }, captchas: [], message: `Captcha solving is not available for this browser. ${ASK_A_PERSON}` };
-    }
-    if (error instanceof platinum.BrowserPlatformError && error.code === 'platinum_timeout') {
-      return { status: 'failed', captcha, captchas: [], message: `The solve did not finish in time. Look at the page again; if the captcha is still there: ${ASK_A_PERSON}` };
-    }
-    throw asSessionBrowserError(error);
-  }
-  const captchas = items.map((item) => ({ type: item.type ?? null, outcome: item.outcome ?? null, code: item.code ?? null }));
-  const after = await sessionCaptchaView(input.sessionId, browser).catch(() => captcha);
-  if (captchas.length === 0) {
-    return { status: 'none', captcha: after, captchas, message: 'No open captcha on the page (the browser may have solved it already). Look at the page again.' };
-  }
-  if (captchas.some((c) => c.outcome === 'solved' || c.outcome === 'passed' || c.outcome === 'injected')) {
-    return { status: 'solved', captcha: after, captchas, message: 'Solved. Continue on the page (submit the form if the site needs it).' };
-  }
-  return { status: 'failed', captcha: after, captchas, message: `The captcha was not solved (${captchas.map((c) => c.code ?? c.outcome).join(', ')}). ${ASK_A_PERSON}` };
 }
 
 // ─── the worker: a browser goes when its session ends or idles ──────────────

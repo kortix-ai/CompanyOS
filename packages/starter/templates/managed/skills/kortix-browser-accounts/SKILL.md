@@ -85,15 +85,12 @@ stays up. Try first; never ask for what you can do, and never guess codes.
 </person>
 
 <captcha>
-Captchas are solved automatically when the panel shows 'Captcha: auto'. If you're asked for a code, a 2FA prompt, a payment confirmation, or the same captcha keeps returning, call request_human with the reason; never guess codes.
+Captcha solving is part of the cloud browser itself, never a separate app or
+plugin: read it from `status` (or `open`). `captcha: auto`: the browser solves
+captchas itself, billed per solve; when one shows, wait up to 30 s and look
+again. `captcha: off`, or one stays up: call request_human. `captcha_last` names
+the latest challenge and how it ended.
 
-- Solving is part of the cloud browser itself (no app to add): `open` and
-  `status` answer `captcha`: `auto` (the browser solves them, billed per solve,
-  up to 25 per session), `off` (the session used them) or `unavailable`.
-  `captcha_last` names the latest challenge and how it ended.
-- `auto`: when a captcha shows, wait up to 30 s and look again. Still up:
-  `agent-browser plugin run kortix captcha.solve` solves the open ones now.
-  It answers `unavailable` or `failed`: request_human.
 - Cloudflare's "checking your browser" page: wait, reload once, then a fresh
   browser (close, open). Still there: request_human.
 - A captcha on every page of a site: stop and tell the person the site

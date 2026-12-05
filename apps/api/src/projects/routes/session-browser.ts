@@ -5,7 +5,6 @@
  *   POST /v1/projects/:id/session-browser/launch     the session's cloud browser: a fresh CDP URL, or {kind:"local"}
  *   POST /v1/projects/:id/session-browser/close      `agent-browser close`: delete the session's browser
  *   GET  /v1/projects/:id/session-browser            `kortix browser status`
- *   POST /v1/projects/:id/session-browser/captcha/solve   `agent-browser plugin run kortix captcha.solve`: Platinum solves now
  *
  * A person who can see the session (the Cloud browser panel):
  *   GET  /v1/projects/:id/sessions/:sid/browser             what the browser is now
@@ -35,7 +34,6 @@ import {
   saveWorkspaceBrowserDefaults,
   sessionBrowserLiveLink,
   sessionBrowserView,
-  solveSessionCaptcha,
   takeOverSessionBrowser,
 } from '../../connectors/kortix-agent/browser/session';
 import { parseBrowserSettings } from '../../connectors/kortix-agent/browser/settings';
@@ -70,9 +68,8 @@ function refusal(c: Context, error: SessionBrowserError) {
 
 const CaptchaSchema = z
   .object({
-    mode: z.enum(['auto', 'off', 'unavailable']).openapi({ description: '`auto`: the browser solves CAPTCHAs itself. `off`: the session used its solves. `unavailable`: not solved here; the person is asked.' }),
-    solved: z.number(),
-    limit: z.number(),
+    mode: z.enum(['auto', 'off']).openapi({ description: '`auto`: the browser solves CAPTCHAs itself. `off`: it does not; the agent asks the person.' }),
+    solved: z.number().openapi({ description: 'What this browser solved.' }),
     last: z.object({ type: z.string(), status: z.string(), code: z.string().nullable(), host: z.string().nullable(), at: z.string().nullable() }).nullable(),
   })
   .openapi('SessionBrowserCaptcha');
@@ -90,7 +87,7 @@ const SessionBrowserViewSchema = z
       .object({ id: z.string(), reason: z.string(), requested_at: z.string(), expires_at: z.string() })
       .nullable()
       .openapi({ description: 'The agent asked for the person (`request_human`) and waits for Done: what for, and until when.' }),
-    captcha: CaptchaSchema.nullable().openapi({ description: 'CAPTCHA solving in this browser and the solves this session used. Null until the browser runs.' }),
+    captcha: CaptchaSchema.nullable().openapi({ description: 'CAPTCHA solving in this browser and its latest challenge, read from Platinum. Null until the browser runs.' }),
   })
   .openapi('SessionBrowser');
 
@@ -286,49 +283,6 @@ export function registerSessionBrowserRoutes(): void {
         ? await sessionBrowserView({ projectId: box.loaded.row.projectId, sessionId: box.sessionId, projectMetadata: box.loaded.row.metadata })
         : null;
       return c.json({ enabled, browser }, 200);
-    },
-  );
-
-  projectsApp.openapi(
-    createRoute({
-      method: 'post',
-      path: '/{workspaceId}/session-browser/captcha/solve',
-      tags: ['sessions'],
-      summary: 'Solve the CAPTCHAs open in the session’s cloud browser now',
-      description:
-        'For the `kortix` agent-browser plugin’s `captcha.solve`. A browser created with CAPTCHA solving solves what it meets by itself; this reports that state and runs one pass of Platinum’s solver over the open pages. `status`: `solved`, `none` (nothing open), `failed`, `off` (the session used its solves) or `unavailable` (not solved here: ask the person with `request_human`). Session tokens only. Up to about 90 s.',
-      ...auth,
-      request: {
-        params: workspaceParams,
-        body: { content: { 'application/json': { schema: lenientBody({ type: z.string().optional(), action: z.string().optional() }) } } },
-      },
-      responses: {
-        200: json(
-          z
-            .object({
-              status: z.enum(['solved', 'none', 'failed', 'off', 'unavailable']),
-              captcha: CaptchaSchema.nullable(),
-              captchas: z.array(z.object({ type: z.string().nullable(), outcome: z.string().nullable(), code: z.string().nullable() })),
-              message: z.string(),
-            })
-            .openapi('SessionBrowserCaptchaSolve'),
-          'What the pass did',
-        ),
-        ...errors(403, 404, 409, 502),
-      },
-    }),
-    async (c) => {
-      const box = await sessionBox(c as never);
-      if ('refusal' in box) return box.refusal as never;
-      const flag = requireFeatureFlag(c as never, box.loaded.row.metadata, 'platinum_browser');
-      if (flag) return flag as never;
-      const body = await readJsonObject(c);
-      try {
-        return c.json(await solveSessionCaptcha({ projectId: box.loaded.row.projectId, sessionId: box.sessionId, type: body.type, action: body.action }), 200);
-      } catch (error) {
-        if (error instanceof SessionBrowserError) return refusal(c as never, error) as never;
-        throw error;
-      }
     },
   );
 

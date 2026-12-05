@@ -17,9 +17,11 @@ import { projectSessions } from '@kortix/db';
 import { mintWireMessageIdAbove as mintWireMessageId } from '@kortix/sdk/wire-message-id';
 import { eq, sql } from 'drizzle-orm';
 import { logger } from '../../../lib/logger';
+import type { SERVER_MANAGED_SESSION_METADATA_KEYS } from '../../../projects/surface';
 import { db } from '../../../shared/db';
 
-const REQUEST_KEY = 'browser_request';
+/** Server-managed: the session routes refuse a client write of it (projects/lib/session-metadata-keys.ts). */
+const REQUEST_KEY = 'browser_request' satisfies (typeof SERVER_MANAGED_SESSION_METADATA_KEYS)[number];
 
 /** The agent's open request: the Platinum handoff that holds its input, and why. */
 export interface BrowserRequest {
@@ -76,10 +78,10 @@ export async function takeBrowserRequest(sessionId: string, handoffId: string): 
   return parseRequest(typeof rows[0]?.request === 'string' ? JSON.parse(rows[0].request) : rows[0]?.request);
 }
 
-export type RequestOutcome = 'done' | 'timeout' | 'browser_stopped';
+type RequestOutcome = 'done' | 'timeout' | 'browser_stopped';
 
-/** What the agent reads when the request ends. Exported for tests. */
-export function browserRequestEndedPrompt(reason: string, outcome: RequestOutcome): string {
+/** What the agent reads when the request ends. */
+function browserRequestEndedPrompt(reason: string, outcome: RequestOutcome): string {
   const what = JSON.stringify(reason);
   if (outcome === 'done') {
     return `The person finished in the browser: ${what}. You have the browser again, on the same tab. Check the page first (agent-browser snapshot -i), then continue the task.`;

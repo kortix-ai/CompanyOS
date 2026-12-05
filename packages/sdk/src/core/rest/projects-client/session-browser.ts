@@ -28,7 +28,7 @@ export interface SessionBrowser {
    * and until when. The person takes over to do it. Absent on an older server.
    */
   request?: SessionBrowserRequest | null;
-  /** CAPTCHA solving in this browser, and the solves this session used. Null until it runs; absent on an older server. */
+  /** CAPTCHA solving in this browser and its latest challenge, read from Platinum. Null until it runs; absent on an older server. */
   captcha?: SessionBrowserCaptcha | null;
 }
 
@@ -44,13 +44,12 @@ export interface SessionBrowserRequest {
 
 /**
  * CAPTCHA solving in the session's browser. `auto`: the browser solves CAPTCHAs itself.
- * `off`: the session used its `limit` solves. `unavailable`: not solved here. Off and
- * unavailable: the agent asks the person (`request_human`).
+ * `off`: it does not; the agent asks the person (`request_human`).
  */
 export interface SessionBrowserCaptcha {
-  mode: 'auto' | 'off' | 'unavailable';
+  mode: 'auto' | 'off';
+  /** What this browser solved. */
   solved: number;
-  limit: number;
   /** The latest challenge the browser met: its type and `solved`, `passed`, `pending` or `failed`. */
   last: { type: string; status: string; code: string | null; host: string | null; at: string | null } | null;
 }

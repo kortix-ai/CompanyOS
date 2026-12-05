@@ -48,8 +48,6 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/workspaces/:workspaceId/session-browser/close': 'POST /v1/projects/:workspaceId/session-browser/close',
   'GET /v1/projects/:workspaceId/session-browser': { action: 'session_browser.status', title: 'Viewed session browser status' },
   'GET /v1/workspaces/:workspaceId/session-browser': 'GET /v1/projects/:workspaceId/session-browser',
-  'POST /v1/projects/:workspaceId/session-browser/captcha/solve': { action: 'session_browser.captcha_solve', title: 'Solved CAPTCHAs in session browser' },
-  'POST /v1/workspaces/:workspaceId/session-browser/captcha/solve': 'POST /v1/projects/:workspaceId/session-browser/captcha/solve',
   'GET /v1/projects/:workspaceId/sessions/:sessionId/browser': { action: 'session_browser.read', title: 'Viewed session browser' },
   'GET /v1/workspaces/:workspaceId/sessions/:sessionId/browser': 'GET /v1/projects/:workspaceId/sessions/:sessionId/browser',
   'POST /v1/projects/:workspaceId/sessions/:sessionId/browser/live-url': { action: 'session_browser.live', title: 'Opened session browser live view' },

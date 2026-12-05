@@ -9,12 +9,10 @@
  * session; asking again answers the same request; the panel shows it; Take over
  * drives within it (no second handoff); Done ends it and queues one steer for the
  * agent, on the same browser; a request whose handoff timed out is told at the
- * next sweep; refusals. CAPTCHA: a create asks for `auto` within what the session
- * has left of 25; a Platinum that refuses the field gets the same create without
- * it, remembered; the connector's `status` says `auto` with the latest challenge;
- * a closing browser's solves count for its session; a session that used its 25
- * creates without it (`off`); the plugin's solve answers solved, none, failed and
- * unavailable.
+ * next sweep; refusals. CAPTCHA: every create asks Platinum for `auto` with its
+ * per-browser cap; the connector's `status` says `auto` with Platinum's latest
+ * challenge; a Platinum that refuses the field gets the same create without it,
+ * remembered, and the browser reports `off`.
  */
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test';
 
@@ -30,7 +28,7 @@ process.env.API_KEY_SECRET ||= 'browser-request-test-secret-0123456789abcdef';
 
 const { browserAccountRuns, connectorActions, connectors, creditAccounts, creditLedger, projectSessions, sandboxComputeSessions, sessionLifecycleCommands, sessionSandboxes } =
   await import('@kortix/db');
-const { and, eq, isNull, like, sql } = await import('drizzle-orm');
+const { and, eq, isNull, like } = await import('drizzle-orm');
 const { db } = await import('../../../shared/db');
 const fixtures = await import('../../../__tests__/helpers/integration-fixtures');
 const { kortixAgentMcpUrl } = await import('../host');
@@ -39,9 +37,7 @@ const { normalizeMcp } = await import('../../normalize');
 const { handleCall } = await import('../../gateway');
 const { makeDbGatewayDeps } = await import('../../db-deps-gateway');
 const { resetCaptchaRefusalForTests, setPlatinumBrowsersFetchForTests } = await import('./platinum');
-const { SESSION_CAPTCHA_SOLVES } = await import('./captcha');
-const { closeSessionBrowser, launchSessionBrowser, releaseSessionBrowser, sessionBrowserView, solveSessionCaptcha, sweepSessionBrowsers, takeOverSessionBrowser } =
-  await import('./session');
+const { launchSessionBrowser, releaseSessionBrowser, sessionBrowserView, sweepSessionBrowsers, takeOverSessionBrowser } = await import('./session');
 
 const USER = crypto.randomUUID();
 const ON = { experimental: { platinum_browser: true } };
@@ -60,8 +56,6 @@ const handoffs = new Map<string, { id: string; status: string; instructions: str
 const solved = new Map<string, number>();
 /** How Platinum answers a create that asks for `captcha`: accept it, or refuse it as an older Platinum does. */
 let captchaAnswer: 'accept' | 'unknown_key' = 'accept';
-/** The next manual pass's answer (POST /captcha/solve). */
-let nextPass: { status: number; body: unknown } = { status: 200, body: { captchas: [] } };
 
 setPlatinumBrowsersFetchForTests(async (url, init) => {
   const method = init?.method ?? 'GET';
@@ -108,7 +102,6 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
       solves: count ? [{ id: 'cap_1', type: 'recaptcha_v2', host: 'www.example.com', status: 'solved', code: null, created_at: '2026-12-05T12:00:00Z' }] : [],
     });
   }
-  if (method === 'POST' && browserId && path.endsWith('/captcha/solve')) return Response.json(nextPass.body, { status: nextPass.status });
   if (method === 'GET' && browserId) {
     const s = status.get(browserId);
     if (!s) return Response.json({ error: 'not found', code: 'not_found' }, { status: 404 });
@@ -299,62 +292,27 @@ test('request_human refusals: no browser, no reason, a person already in control
   expect(await steersFor(session)).toHaveLength(0);
 });
 
-test('captcha: auto within the session’s 25 solves; status says so with the latest challenge; solves at close count; a session that used them gets none', async () => {
+test('captcha: every browser asks Platinum for auto with its per-browser cap; status reads the latest challenge from Platinum', async () => {
   const session = await newSession();
   await launch(session);
-  expect(creates().at(-1)!.body.captcha).toEqual({ solve: 'auto', max_solves: SESSION_CAPTCHA_SOLVES });
-  const first = (await openRun(session))!;
-  solved.set(first.platinumBrowserId!, 3);
+  expect(creates().at(-1)!.body.captcha).toEqual({ solve: 'auto', max_solves: 25 });
+  const browserId = (await openRun(session))!.platinumBrowserId!;
+  solved.set(browserId, 3);
   expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({
-    captcha: { mode: 'auto', solved: 3, limit: 25, last: { type: 'recaptcha_v2', status: 'solved' } },
+    captcha: { mode: 'auto', solved: 3, last: { type: 'recaptcha_v2', status: 'solved' } },
   });
   expect(await agent(session, 'status')).toMatchObject({ output: { captcha: 'auto', captcha_last: { type: 'recaptcha_v2', status: 'solved' } } });
-
-  // The browser closes: its 3 solves stay with the session, and the next browser gets what is left.
-  await closeSessionBrowser({ projectId: project.project_id, sessionId: session, userId: USER, runId: first.runId });
-  expect((await sessionMeta(session)).browser_captcha_solves).toBe(3);
-  await launch(session);
-  expect(creates().at(-1)!.body.captcha).toEqual({ solve: 'auto', max_solves: 22 });
-  const second = (await openRun(session))!;
-  await closeSessionBrowser({ projectId: project.project_id, sessionId: session, userId: USER, runId: second.runId });
-
-  // The session used its 25: the next browser asks for none, and says so.
-  await db.update(projectSessions).set({ metadata: sql`${projectSessions.metadata} || '{"browser_captcha_solves":25}'::jsonb` }).where(eq(projectSessions.sessionId, session));
-  await launch(session);
-  expect(creates().at(-1)!.body.captcha).toBeUndefined();
-  expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({ captcha: { mode: 'off', solved: 25 } });
-  expect(await solveSessionCaptcha({ projectId: project.project_id, sessionId: session })).toMatchObject({ status: 'off' });
 });
 
-test('captcha refused by an older Platinum: the same create without it, remembered; status says unavailable', async () => {
+test('captcha refused by an older Platinum: the same create without it, remembered; the browser reports off, no error', async () => {
   captchaAnswer = 'unknown_key';
   const session = await newSession();
   const before = creates().length;
   expect(await launch(session)).toMatchObject({ kind: 'cloud' });
-  const tried = creates().slice(before);
-  expect(tried.map((c) => c.body.captcha)).toEqual([{ solve: 'auto', max_solves: 25 }, undefined]);
+  expect(creates().slice(before).map((c) => c.body.captcha)).toEqual([{ solve: 'auto', max_solves: 25 }, undefined]);
   // Remembered: the next create does not ask first.
-  const other = await newSession();
-  await launch(other);
+  await launch(await newSession());
   expect(creates().slice(before + 2).map((c) => c.body.captcha)).toEqual([undefined]);
-  expect(await agent(session, 'status')).toMatchObject({ output: { captcha: 'unavailable' } });
-  expect(await solveSessionCaptcha({ projectId: project.project_id, sessionId: session })).toMatchObject({ status: 'unavailable', message: expect.stringContaining('request_human') });
-});
-
-test('the plugin’s captcha.solve: solved, none, failed', async () => {
-  const session = await newSession();
-  await launch(session);
-  nextPass = { status: 200, body: { captchas: [{ type: 'recaptcha_v2', outcome: 'solved', url: 'https://www.example.com/' }] } };
-  expect(await solveSessionCaptcha({ projectId: project.project_id, sessionId: session, type: 'recaptcha_v2' })).toMatchObject({
-    status: 'solved',
-    captchas: [{ type: 'recaptcha_v2', outcome: 'solved' }],
-  });
-  expect(calls.filter((c) => c.path.endsWith('/captcha/solve')).at(-1)!.body).toEqual({ type: 'recaptcha_v2' });
-  nextPass = { status: 200, body: { captchas: [] } };
-  expect(await solveSessionCaptcha({ projectId: project.project_id, sessionId: session })).toMatchObject({ status: 'none' });
-  nextPass = { status: 200, body: { captchas: [{ type: 'cloudflare_challenge', outcome: 'failed', code: 'needs_own_exit' }] } };
-  expect(await solveSessionCaptcha({ projectId: project.project_id, sessionId: session })).toMatchObject({
-    status: 'failed',
-    message: expect.stringContaining('request_human'),
-  });
+  expect(await agent(session, 'status')).toMatchObject({ output: { captcha: 'off' } });
+  expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({ captcha: { mode: 'off', last: null } });
 });

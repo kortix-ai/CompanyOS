@@ -202,8 +202,6 @@
     "brokerProjectSecretRequest",
     "brokerWorkspaceSecretRequest",
     "browserKeyValueStorage",
-    "browserRequestCall",
-    "browserRequestIdOf",
     "buildChangeRequestRecoveryPrompt",
     "buildInstancePath",
     "buildLlmProviderCatalog",

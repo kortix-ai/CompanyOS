@@ -12,7 +12,7 @@
 import type { ToolCallBlock } from '../../session-log/types';
 import { toolKind } from '../tool-kind';
 
-export interface BrowserRequestCall {
+interface BrowserRequestCall {
   /** What the person should do, as the agent wrote it; null when the command does not show it. */
   reason: string | null;
 }
@@ -40,7 +40,7 @@ function unescape(value: string): string {
 }
 
 /** The `request_human` a call made, or null for any other call. `name` is the call's tool name, `input` its arguments. */
-export function browserRequestCall(name: string, input: unknown): BrowserRequestCall | null {
+function browserRequestCall(name: string, input: unknown): BrowserRequestCall | null {
   if (toolKind(name) !== 'bash') return null;
   const command = typeof (input as { command?: unknown } | null)?.command === 'string' ? (input as { command: string }).command : '';
   if (!command.includes('request_human')) return null;
@@ -51,7 +51,7 @@ export function browserRequestCall(name: string, input: unknown): BrowserRequest
 }
 
 /** The request id in a `request_human` answer, or null. */
-export function browserRequestIdOf(text: string): string | null {
+function browserRequestIdOf(text: string): string | null {
   return REQUEST_ID.exec(text)?.[1] ?? null;
 }
 
@@ -62,7 +62,7 @@ export function browserRequestIdOf(text: string): string | null {
  */
 export function toolCallBrowserRequest(
   call: Pick<ToolCallBlock, 'name' | 'input' | 'status' | 'result'>,
-): (BrowserRequestCall & { requestId: string | null }) | null {
+): { reason: string | null; requestId: string | null } | null {
   const asked = browserRequestCall(call.name, call.input);
   if (!asked) return null;
   const exit = call.result?.exit_code;

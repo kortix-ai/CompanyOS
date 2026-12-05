@@ -112,7 +112,7 @@ describe('sessionBrowserSandboxEnv', () => {
       expect(plugins).toHaveLength(1);
       const baked = AGENT_BROWSER_PLUGIN_CONFIG.plugins[0]!;
       expect(plugins[0]).toMatchObject({ name: 'kortix', command: baked.command, args: [...baked.args] });
-      expect(plugins[0]!.capabilities).toEqual(['credential.read', 'browser.provider', 'captcha.solve']);
+      expect(plugins[0]!.capabilities).toEqual(['credential.read', 'browser.provider']);
     });
   });
 });

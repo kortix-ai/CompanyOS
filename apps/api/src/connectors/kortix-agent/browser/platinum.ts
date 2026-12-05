@@ -264,10 +264,6 @@ export function captchaRefused(error: unknown): boolean {
 /** How long a refusal is remembered, so every create does not ask again first. */
 const CAPTCHA_REFUSAL_MEMO_MS = 10 * 60_000;
 let captchaRefusedUntil = 0;
-/** Whether Platinum refused CAPTCHA solving in the last 10 minutes (this process). */
-export function captchaRecentlyRefused(): boolean {
-  return captchaRefusedUntil > Date.now();
-}
 /** Tests start with no refusal remembered. */
 export function resetCaptchaRefusalForTests(): void {
   captchaRefusedUntil = 0;
@@ -280,7 +276,6 @@ function withoutCaptcha(fields: Record<string, unknown>): Record<string, unknown
 /** A browser's CAPTCHA report (GET /v1/browsers/:id/captcha): its totals and the latest challenge. */
 export interface CaptchaReport {
   solved: number;
-  failed: number;
   /** The latest challenge: its type, `solved`, `passed` (by waiting), `pending` or `failed` (with its code). */
   last: { type: string; status: string; code: string | null; host: string | null; at: string | null } | null;
 }
@@ -288,7 +283,7 @@ export interface CaptchaReport {
 /** What a browser solved and met last. Null when Platinum has no report (no CAPTCHA solving, or an older Platinum). */
 export async function captchaReport(browserId: string): Promise<CaptchaReport | null> {
   try {
-    const res = await call<{ totals?: { solved?: unknown; failed?: unknown }; solves?: unknown }>(
+    const res = await call<{ totals?: { solved?: unknown }; solves?: unknown }>(
       'GET',
       `/v1/browsers/${encodeURIComponent(browserId)}/captcha?limit=1`,
       undefined,
@@ -300,7 +295,6 @@ export async function captchaReport(browserId: string): Promise<CaptchaReport | 
     const text = (v: unknown) => (typeof v === 'string' && v ? v.slice(0, 200) : null);
     return {
       solved: Math.max(0, Number(totals.solved) || 0),
-      failed: Math.max(0, Number(totals.failed) || 0),
       last: first && typeof first.type === 'string' && typeof first.status === 'string'
         ? { type: first.type, status: first.status, code: text(first.code), host: text(first.host), at: text(first.settled_at) ?? text(first.created_at) }
         : null,
@@ -308,29 +302,6 @@ export async function captchaReport(browserId: string): Promise<CaptchaReport | 
   } catch {
     return null;
   }
-}
-
-/** One CAPTCHA the browser worked on in a manual pass: `outcome` solved, passed (by waiting), injected, or failed with a `code`. */
-export interface CaptchaPassItem {
-  type?: string;
-  url?: string;
-  outcome?: string;
-  code?: string;
-  error?: string;
-}
-
-/**
- * One pass of the browser's CAPTCHA agent over its open pages, now (POST /v1/browsers/:id/captcha/solve).
- * Only a browser created with `captcha` has the agent; a slow solve takes up to about a minute.
- */
-export async function solveCaptchaNow(browserId: string, input: { type?: string; action?: string }, timeoutMs = 90_000): Promise<CaptchaPassItem[]> {
-  const res = await call<{ captchas?: unknown }>(
-    'POST',
-    `/v1/browsers/${encodeURIComponent(browserId)}/captcha/solve`,
-    { ...(input.type ? { type: input.type } : {}), ...(input.action ? { action: input.action } : {}) },
-    { timeoutMs },
-  );
-  return Array.isArray(res.body?.captchas) ? (res.body.captchas as CaptchaPassItem[]) : [];
 }
 
 /**

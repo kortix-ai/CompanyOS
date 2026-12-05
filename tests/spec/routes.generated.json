@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2002,
-  "aliases": 795,
+  "count": 2000,
+  "aliases": 794,
   "routes": [
     {
       "method": "GET",
@@ -4615,11 +4615,6 @@
     },
     {
       "method": "POST",
-      "path": "/v1/projects/:workspaceId/session-browser/captcha/solve",
-      "aliasOf": "/v1/workspaces/:workspaceId/session-browser/captcha/solve"
-    },
-    {
-      "method": "POST",
       "path": "/v1/projects/:workspaceId/session-browser/close",
       "aliasOf": "/v1/workspaces/:workspaceId/session-browser/close"
     },
@@ -8077,10 +8072,6 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/session-browser"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/workspaces/:workspaceId/session-browser/captcha/solve"
     },
     {
       "method": "POST",

@@ -38,8 +38,6 @@ import { C, help, status } from '../style.ts';
 
 /** agent-browser stops waiting for a launch after ~30 s; the API answers `starting` before that. */
 const LAUNCH_DEADLINE_MS = 27_000;
-/** One solve pass waits up to ~90 s in the API (a slow reCAPTCHA); a little longer here. */
-const CAPTCHA_DEADLINE_MS = 95_000;
 /** A note older than this is about another attempt. */
 const NOTE_FRESH_MS = 15 * 60_000;
 /** The private agent-browser namespace of the in-sandbox fallback browser. */
@@ -48,17 +46,7 @@ export const LOCAL_NAMESPACE = 'kortix-local-browser';
 export interface PluginReply {
   success: boolean;
   browser?: { cdpUrl: string; directPage: boolean; metadata: Record<string, string>; cleanup: Record<string, string> };
-  /** A custom capability's answer (`captcha.solve`): what `agent-browser plugin run` prints. */
-  data?: Record<string, unknown>;
   error?: string;
-}
-
-/** What the API answers a CAPTCHA pass (`POST /workspaces/:id/session-browser/captcha/solve`). */
-export interface CaptchaAnswer {
-  status: 'solved' | 'none' | 'failed' | 'off' | 'unavailable';
-  captcha: { mode: string; solved: number; limit: number; last: { type: string; status: string; code: string | null } | null } | null;
-  captchas: Array<{ type: string | null; outcome: string | null; code: string | null }>;
-  message: string;
 }
 
 /** What the API answers a launch. `cdp_url` is a credential: it goes only into the plugin reply. */
@@ -111,12 +99,10 @@ export const deps: {
   runAgentBrowser: Runner;
   launch: (opts: CtxOpts, body: Record<string, unknown>) => Promise<LaunchAnswer>;
   close: (opts: CtxOpts, body: Record<string, unknown>) => Promise<void>;
-  solveCaptcha: (opts: CtxOpts, body: Record<string, unknown>) => Promise<CaptchaAnswer>;
 } = {
   runAgentBrowser,
   launch: apiLaunch,
   close: apiClose,
-  solveCaptcha: apiSolveCaptcha,
 };
 
 /** The fallback's agent-browser: no provider, its own namespace, the image's own launch settings. */
@@ -179,13 +165,6 @@ async function apiLaunch(opts: CtxOpts, body: Record<string, unknown>): Promise<
   return client.post<LaunchAnswer>(`/workspaces/${ctx.projectId}/session-browser/launch`, body);
 }
 
-async function apiSolveCaptcha(opts: CtxOpts, body: Record<string, unknown>): Promise<CaptchaAnswer> {
-  const ctx = await resolveProjectContext(opts);
-  if (!ctx) throw new Error('The kortix CLI has no session credential in this sandbox.');
-  const client = createApiClient({ apiBase: ctx.client.apiBase, token: ctx.auth.token, signal: AbortSignal.timeout(CAPTCHA_DEADLINE_MS) });
-  return client.post<CaptchaAnswer>(`/workspaces/${ctx.projectId}/session-browser/captcha/solve`, body);
-}
-
 async function apiClose(opts: CtxOpts, body: Record<string, unknown>): Promise<void> {
   const ctx = await resolveProjectContext(opts);
   if (!ctx) throw new Error('The kortix CLI has no session credential in this sandbox.');
@@ -238,31 +217,6 @@ export async function browserProviderLaunch(request: Record<string, unknown>, op
   };
 }
 
-/**
- * `captcha.solve` (`agent-browser plugin run kortix captcha.solve [--payload '{"type":"recaptcha_v2"}']`):
- * a thin adapter over Platinum's CAPTCHA solving in the session's browser. The API reports the
- * browser's state and runs one solver pass over the open pages. Solved or nothing open: success,
- * with the answer as `data`. Failed, off or unavailable: a failure whose text tells the agent to
- * ask the person (`request_human`), which `plugin run` prints with exit code 1.
- */
-export async function browserProviderCaptcha(request: Record<string, unknown>, opts: CtxOpts): Promise<PluginReply> {
-  const body: Record<string, unknown> = {};
-  if (typeof request.type === 'string') body.type = request.type;
-  if (typeof request.action === 'string') body.action = request.action;
-  let answer: CaptchaAnswer;
-  try {
-    answer = await deps.solveCaptcha(opts, body);
-  } catch (err) {
-    const apiBody = (err instanceof ApiError ? err.body : null) as { code?: unknown; error?: unknown } | null;
-    const code = typeof apiBody?.code === 'string' ? apiBody.code : err instanceof ApiError ? `http_${err.status}` : 'api_unreachable';
-    const message = typeof apiBody?.error === 'string' ? apiBody.error : err instanceof Error ? err.message : String(err);
-    return { success: false, error: `${code}: ${message}` };
-  }
-  const data = { status: answer.status, captcha: answer.captcha, captchas: answer.captchas, message: answer.message };
-  if (answer.status === 'solved' || answer.status === 'none') return { success: true, data };
-  return { success: false, error: `captcha_${answer.status}: ${answer.message}` };
-}
-
 /** `browser.close`: `agent-browser close` ends the browser it launched. */
 export async function browserProviderClose(request: Record<string, unknown>, opts: CtxOpts): Promise<PluginReply> {
   if (request.kind === 'local') {
@@ -308,7 +262,8 @@ interface StatusAnswer {
     takeover: null | { active: boolean; instructions?: string | null };
     /** The agent asked for the person and waits (an older API omits it). */
     request?: null | { reason: string; expires_at: string };
-    captcha?: CaptchaAnswer['captcha'];
+    /** CAPTCHA solving in the browser, and Platinum's latest challenge (an older API omits it). */
+    captcha?: null | { mode: string; solved: number; last: { type: string; status: string; code: string | null } | null };
   };
 }
 
@@ -348,7 +303,7 @@ export async function runBrowser(argv: string[]): Promise<number> {
     process.stdout.write(`     ${C.dim}Network:${C.reset} ${b.proxy}${b.country ? ` (${b.country})` : ''} · ${b.headful ? 'headful' : 'headless'}\n`);
     if (b.captcha) {
       const last = b.captcha.last ? ` · last: ${b.captcha.last.type} ${b.captcha.last.status}${b.captcha.last.code ? ` (${b.captcha.last.code})` : ''}` : '';
-      process.stdout.write(`     ${C.dim}Captcha:${C.reset} ${b.captcha.mode} · ${b.captcha.solved} of ${b.captcha.limit} solves used${last}\n`);
+      process.stdout.write(`     ${C.dim}Captcha:${C.reset} ${b.captcha.mode} · ${b.captcha.solved} solved${last}\n`);
     }
     if (b.request) {
       process.stdout.write(`     ${C.yellow}Waiting for the person: ${b.request.reason}. Your input is held until they press Done.${C.reset}\n`);

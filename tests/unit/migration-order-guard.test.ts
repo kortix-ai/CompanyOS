@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,6 +8,8 @@ import { REPO_ROOT } from '../src/fixtures/repo';
 // On 2026-10-07 a migration older than dev's newest merged, and every Deploy Dev
 // stopped at migrate (checkOrder). pre-push runs scripts/check-migration-order.sh,
 // which refuses a branch whose new migration sorts at or before origin/dev's newest.
+// The untrusted-name cases are in migration-order-names.test.ts and the CI job's
+// --merged mode in migration-order-ci.test.ts: each file stays under ~10 s.
 
 const SCRIPT = join(REPO_ROOT, 'scripts', 'check-migration-order.sh');
 const DIR = 'packages/db/migrations';
@@ -34,7 +36,18 @@ function repo(devRef = 'refs/remotes/origin/dev') {
       input: `${ref} ${sha} ${ref} ${'0'.repeat(40)}\n`,
       env: now ? { ...process.env, MIGRATION_ORDER_NOW: now } : process.env,
     });
-  return { add, push, git, dir };
+  // A staging branch with a release commit of its own; returns its tip.
+  const staging = () => {
+    const at = git('branch', '--show-current').stdout.trim();
+    git('switch', '-q', '-c', 'staging', 'feature');
+    writeFileSync(join(dir, 'release.txt'), 'release\n');
+    git('add', 'release.txt');
+    git('commit', '-q', '-m', 'staging release');
+    const tip = git('rev-parse', 'HEAD').stdout.trim();
+    git('switch', '-q', at);
+    return tip;
+  };
+  return { add, push, git, dir, staging };
 }
 
 // 2026-12-04 #13708 merged migrations stamped in local time (UTC+05:30), ~5 h
@@ -86,12 +99,16 @@ describe('migration-order guard', () => {
 
   it('allows a stage-fix branch that carries a migration origin/dev already has', () => {
     // A release fix lands on dev first, then is cherry-picked onto staging.
-    const { add, push, git } = repo();
-    const staging = git('rev-parse', 'HEAD').stdout.trim();
+    // staging has its own commit, so the stage-fix commit differs from dev's
+    // and the guard must look the file up on origin/dev.
+    const { add, push, git, staging } = repo();
     git('switch', '-q', 'dev');
-    git('update-ref', 'refs/remotes/origin/dev', add('20261007140000000_fix.sql'));
-    git('switch', '-q', '-c', 'stage-fix', staging);
-    expect(push(add('20261007140000000_fix.sql'), 'refs/heads/stage-fix/x').status).toBe(0);
+    const fix = add('20261007140000000_fix.sql');
+    git('update-ref', 'refs/remotes/origin/dev', fix);
+    git('switch', '-q', '-c', 'stage-fix', staging());
+    const picked = add('20261007140000000_fix.sql');
+    expect(picked).not.toBe(fix);
+    expect(push(picked, 'refs/heads/stage-fix/x').status).toBe(0);
     expect(push(add('20261007100000000_not_on_dev.sql'), 'refs/heads/stage-fix/x').status).toBe(1);
   });
 
@@ -128,12 +145,21 @@ describe('migration-order guard', () => {
   });
 
   describe('timestamp ahead of UTC', () => {
-    it('refuses a new migration dated 6 minutes ahead and names how far', () => {
+    it('refuses a new migration dated 6 minutes ahead and names how far, in UTC', () => {
       const { add, push } = repo();
       const r = push(add('20261204140600000_ahead.sql'), undefined, NOW);
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain(`${DIR}/20261204140600000_ahead.sql (0 h 6 min ahead)`);
-      expect(r.stderr).toContain('date -u');
+      expect(r.stderr).toContain(`${DIR}/20261204140600000_ahead.sql (2026-12-04T14:06:00Z, 0 h 6 min ahead)`);
+      expect(r.stderr).toContain('now 2026-12-04T14:00:00Z');
+      expect(r.stderr).toContain('date -u +%Y%m%d%H%M%S000');
+    });
+
+    it('checks the clock on a push with no dev ref, and skips only the order check', () => {
+      const { add, push } = repo('');
+      const r = push(add('20261204145500000_no_ref.sql'), undefined, NOW);
+      expect(r.status).toBe(1);
+      expect(r.stderr).toContain('order check skipped');
+      expect(r.stderr).toContain(`${DIR}/20261204145500000_no_ref.sql (2026-12-04T14:55:00Z, 0 h 55 min ahead)`);
     });
 
     it('allows a new migration dated 4 minutes ahead', () => {
@@ -150,13 +176,16 @@ describe('migration-order guard', () => {
 
     it('does not refuse a migration that origin/dev already has', () => {
       // dev holds a future-dated file (the 2026-12-04 state); a branch that
-      // carries it, or cherry-picks it, adds nothing new.
-      const { add, push, git } = repo();
-      const staging = git('rev-parse', 'HEAD').stdout.trim();
+      // cherry-picks it adds nothing new. Its own staging commit makes the
+      // picked commit differ from dev's.
+      const { add, push, git, staging } = repo();
       git('switch', '-q', 'dev');
-      git('update-ref', 'refs/remotes/origin/dev', add('20261204190000000_future_on_dev.sql'));
-      git('switch', '-q', '-c', 'stage-fix', staging);
-      expect(push(add('20261204190000000_future_on_dev.sql'), 'refs/heads/stage-fix/x', NOW).status).toBe(0);
+      const future = add('20261204190000000_future_on_dev.sql');
+      git('update-ref', 'refs/remotes/origin/dev', future);
+      git('switch', '-q', '-c', 'stage-fix', staging());
+      const picked = add('20261204190000000_future_on_dev.sql');
+      expect(picked).not.toBe(future);
+      expect(push(picked, 'refs/heads/stage-fix/x', NOW).status).toBe(0);
     });
 
     // Pinned clocks. Each case pins one branch of the date arithmetic: January and
@@ -189,8 +218,9 @@ describe('migration-order guard', () => {
       expect(r.stderr).not.toContain('5 min ahead');
     });
 
-    it('tells the developer to wait, not to re-stamp, while dev\'s newest is ahead of UTC', () => {
-      // The 2026-12-04 state: dev holds a 19:00 UTC stamp at 14:00 UTC.
+    it('names dev\'s future newest and says to wait for it, never to date after it', () => {
+      // The 2026-12-04 state: dev holds a 19:00 UTC stamp at 14:00 UTC. A fresh
+      // date -u stamp sorts before it, and a stamp after it is in the future too.
       const { add, push, git } = repo();
       const base = git('rev-parse', 'HEAD').stdout.trim();
       git('switch', '-q', 'dev');
@@ -198,8 +228,12 @@ describe('migration-order guard', () => {
       git('switch', '-q', '-c', 'next', base);
       const r = push(add('20261204140000000_fresh_date_u.sql'), undefined, NOW);
       expect(r.status).toBe(1);
-      expect(r.stderr).toContain('sort before origin/dev');
-      expect(r.stderr).toContain('Wait until after 2026-12-04 19:00:00 UTC');
+      expect(r.stderr).toContain(`sort at or before dev's newest migration, ${DIR}/20261204190000000_future_on_dev.sql`);
+      expect(r.stderr).toContain(
+        `dev's newest migration is dated ahead of UTC: ${DIR}/20261204190000000_future_on_dev.sql (2026-12-04T19:00:00Z, 5 h 0 min ahead)`,
+      );
+      expect(r.stderr).toContain('Do not date a migration after it');
+      expect(r.stderr).toContain('Wait until 2026-12-04T19:00:00Z, then re-date each from date -u +%Y%m%d%H%M%S000');
       expect(r.stderr).not.toContain('Rename each to a fresh timestamp');
     });
 
@@ -226,92 +260,6 @@ describe('migration-order guard', () => {
       } finally {
         process.env.PATH = saved;
       }
-    });
-
-    // A new file name comes from a branch the guard does not trust. It must never
-    // reach shell arithmetic, whichever shell runs the script (sh on macOS is bash).
-    for (const shell of ['sh', 'bash']) {
-      it(`${shell}: an untrusted file name is refused as invalid and runs nothing`, () => {
-        const { add, push, dir } = repo();
-        // The script runs in the repo directory, so a command that ran leaves ./ran.
-        const marker = join(dir, 'ran');
-        const sha = add('20991231235959000_x a[$(touch ran)]+1 .sql');
-        const r = push(sha, undefined, NOW, shell);
-        expect(r.status).toBe(1);
-        expect(r.stderr).toContain('invalid migration file name');
-        expect(existsSync(marker)).toBe(false);
-      });
-    }
-
-    // A refused name is printed with printf, never echo: dash and macOS sh expand
-    // the C escapes git writes into a quoted name back into control bytes.
-    for (const shell of ['sh', 'bash']) {
-      // 99 is a number is_int accepts: only printf keeps the forged line out of the
-      // report. 08 is refused by is_int alone and would abort the arithmetic.
-      for (const n of ['99', '08']) {
-        it(`${shell}: a newline in a name cannot forge a report line (future ${n})`, () => {
-          const { add, push } = repo();
-          const r = push(add(`20261006182246238_a\nfuture ${n} forged.sql`), undefined, NOW, shell);
-          expect(r.status).toBe(1);
-          expect(r.stderr).toContain('invalid migration file name');
-          expect(r.stderr).not.toContain('value too great');
-          expect(r.stderr).not.toContain('Illegal number');
-          const lines = r.stderr.split('\n');
-          expect(lines.filter((l) => l.startsWith('future') || l.includes('min ahead'))).toEqual([]);
-          expect(lines.filter((l) => /^\s*forged\.sql/.test(l))).toEqual([]);
-        });
-      }
-
-      it(`${shell}: ESC and CR bytes in a name never reach the report`, () => {
-        const { add, push } = repo();
-        const r = push(add('20261006182246238_a\x1b[31m\rb.sql'), undefined, NOW, shell);
-        expect(r.status).toBe(1);
-        expect(r.stderr).toContain('invalid migration file name');
-        expect(r.stderr).not.toContain('\x1b');
-        expect(r.stderr).not.toContain('\r');
-      });
-    }
-
-    // is_int guards the one arithmetic use. $(( 08 )) aborts the script (octal), so
-    // a leading zero is refused; 0 and -0 stay valid. Unreachable from a file name
-    // now that report lines use printf, so the function is run on its own.
-    for (const shell of ['sh', 'bash']) {
-      it(`${shell}: is_int accepts integers and refuses a leading zero`, () => {
-        const check = (v: string) =>
-          spawnSync(shell, ['-c', `eval "$(sed -n '/^is_int()/,/^}/p' "$1")"; is_int "$2"`, 'x', SCRIPT, v]).status;
-        for (const ok of ['0', '-0', '7', '601', '-7200', '2306051999']) expect(check(ok), ok).toBe(0);
-        for (const bad of ['', '-', '08', '05', '-05', '00', '1a', '1-2', '--1', '1 2']) expect(check(bad), bad).toBe(1);
-      });
-    }
-
-    it('refuses a name with a newline instead of skipping it', () => {
-      // Out of order too: before the fix this file passed with exit 0.
-      const { add, push } = repo();
-      const r = push(add('20261006182246238_new\nline.sql'));
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain('invalid migration file name');
-    });
-
-    it('refuses a 16-digit name instead of skipping it', () => {
-      const { add, push } = repo();
-      const r = push(add('2026100618224623_short.sql'));
-      expect(r.status).toBe(1);
-      expect(r.stderr).toContain('invalid migration file name');
-      expect(r.stderr).toContain(`${DIR}/2026100618224623_short.sql`);
-    });
-
-    it('refuses a name outside the lint-migrations name rule', () => {
-      for (const name of ['20261007134337000__double.sql', '20261007134337000_a.b.sql', '20261007134337000_ünï.sql', '20261007134337000_a b.sql']) {
-        const { add, push } = repo();
-        const r = push(add(name));
-        expect(r.status, name).toBe(1);
-        expect(r.stderr, name).toContain('invalid migration file name');
-      }
-    });
-
-    it('refuses a file in a subdirectory of the migrations folder', () => {
-      const { add, push } = repo();
-      expect(push(add('sub/20261007134337000_nested.sql')).status).toBe(1);
     });
 
     it('reads the real clock when MIGRATION_ORDER_NOW is unset', () => {

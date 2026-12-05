@@ -10,9 +10,8 @@
  *   remove come from the path index and are looked up at the parent one by
  *   one. The branch is never listed whole.
  * - A push since the last export: the drift check reads the comparison as a
- *   stream and stops at the first config path. It reads at most 10,000
- *   changed paths: a push of more counts as a config change, and the next
- *   version exports as one whole tree.
+ *   stream and stops at the first config path. A push of more than 10,000
+ *   changed paths: `integration-config-git-export-drift.test.ts`.
  * - A file of the version at the path of a large branch folder: the folder is
  *   looked up by its own path, and its files are read only up to the first
  *   one the commit keeps.
@@ -129,28 +128,6 @@ describe('the config git export on a branch or a push too large to list in one g
     expect(listedAt(v2, seen)).toEqual(['']);
     expect(fileAt(w.bare, 'main', 'kortix.yaml').toString()).toBe(MANIFEST);
     expect(changesBetween(w.bare, pushed, 'main')).toBe('M\tkortix.yaml\nA\tprompts/hello.md');
-  });
-
-  test.each([
-    [10_000, 'from its changed paths', []],
-    [10_001, 'as one whole tree', ['']],
-  ])('a push of %i files since the last export, none of them config: the drift check reads at most 10,000 changed paths, and the next version exports %s', async (n, _, listed) => {
-    await retireAll();
-    const w = await exported(BASE);
-    const row = blobOf(w.bare, 'row\n');
-    pushBlobs(
-      w.bare,
-      Array.from({ length: n }, (_, i) => [`data/f${String(i).padStart(5, '0')}`, row] as const),
-      `a person adds ${n} files`,
-    );
-    const v2 = fake.land(w.volumeId, { 'prompts/hello.md': 'Hello.\n' });
-    await setHead(w.projectId, v2);
-    const seen = fake.reads.length;
-    expect(await runConfigGitExportTick(at(1))).toBe(1);
-
-    expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, lastErrorCode: null });
-    expect(listedAt(v2, seen)).toEqual(listed);
-    expect(fileAt(w.bare, 'main', 'prompts/hello.md').toString()).toBe('Hello.\n');
   });
 
   test("a file of the version at the path of a branch folder of 9,000 files of 1,140-byte paths: the version's own file under it goes, the write is left out, ok with path_skipped", async () => {

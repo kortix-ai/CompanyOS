@@ -17,16 +17,19 @@
  *   sleep) stops reading, pushes nothing it did not build, and is `retrying`
  *   with `deadline_exceeded`. A version after the deadline is never started:
  *   no Platinum call names it, and the versions built before it are pushed.
+ *   The reads in flight at the deadline stop then, before their own timeout
+ *   (5 minutes from their start).
  *
  * A diff too large to read path by path, and a large branch folder:
  * `integration-config-git-export-large.test.ts`.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from 'bun:test';
 
 const { CONFIG_EXPORT_MAX_BYTES, CONFIG_EXPORT_MAX_FILES, CONFIG_EXPORT_RUN_MS, runConfigGitExportTick, setConfigExportClock } = await import(
   '../projects/config-git-export/export'
 );
 const { BASE, at, fake, filesAt, install, log, remove, retireAll, setHead, statusOf, tipOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
+const { settledOnFakeClock, untilOnFakeClock } = await import('./helpers/fake-clock');
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export-bounds');
@@ -210,5 +213,37 @@ describe('the bounds of the config git export', () => {
     expect(await runConfigGitExportTick(at(2))).toBe(1);
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v3, lastErrorCode: null });
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v3);
+  });
+
+  test('the deadline stops the reads in flight: 4 reads that start 4 minutes into the run end at its deadline, 1 minute later, before their own timeout; retrying with deadline_exceeded, nothing pushed', async () => {
+    await retireAll();
+    // 8 prompts after 2 other files of one whole tree: two waves of 4 reads at once.
+    const w = await workspace([{}, { ...BASE, ...many(8, 'prompts/slow') }]);
+    const tip = tipOf(w.bare);
+    const slow = /^content \/prompts\/slow\//;
+    jest.useFakeTimers();
+    let gate = fake.gate(slow, { volume: w.volumeId });
+    let heldAtDeadline = -1;
+    try {
+      const tick = runConfigGitExportTick(at(0));
+      await untilOnFakeClock(() => gate.pending() >= 4);
+      // The first wave answers after 4 minutes; the second is held from then on.
+      jest.advanceTimersByTime(4 * 60_000);
+      const first = gate;
+      gate = fake.gate(slow, { volume: w.volumeId });
+      first.release();
+      await untilOnFakeClock(() => gate.pending() >= 4);
+      jest.advanceTimersByTime(CONFIG_EXPORT_RUN_MS - 4 * 60_000);
+      heldAtDeadline = gate.pending();
+      gate.release();
+      await settledOnFakeClock(tick);
+    } finally {
+      gate.release();
+      jest.useRealTimers();
+    }
+
+    expect(heldAtDeadline).toBe(0);
+    expect(await statusOf(w.projectId)).toMatchObject({ status: 'retrying', attempts: 1, lastErrorCode: 'deadline_exceeded', lastVersionId: null, nextAttemptAt: at(1).toISOString() });
+    expect(tipOf(w.bare)).toBe(tip);
   });
 });

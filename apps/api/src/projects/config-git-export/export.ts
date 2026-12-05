@@ -30,10 +30,9 @@
  * folder). A changed path that is a folder at the version (`not_a_file`)
  * removes at most a file at exactly that path (a file that became a folder),
  * never a file under it. Any other version (the first export, a gap, a
- * branch whose config a push changed after the last export or that a push
- * of more than {@link CONFIG_DRIFT_SCAN_PATHS} paths changed, a diff of more
- * than {@link CONFIG_EXPORT_MAX_FILES} paths or of more entries than the diff
- * reader follows: `diff_too_large`) writes every file it holds and removes a
+ * branch whose config or held paths a push changed after the last export, a
+ * diff of more than {@link CONFIG_EXPORT_MAX_FILES} paths or of more entries
+ * than the diff reader follows: `diff_too_large`) writes every file it holds and removes a
  * path the parent commit holds and the version does not. Either way only a
  * path the volume held is removed: a person's own file on the branch stays,
  * also under a folder the volume removed. App source and memory
@@ -59,17 +58,21 @@
  * size, or a version exported from its changed paths). A version over a cap
  * is never exported: with a newer version pending, the run goes on with the
  * newest alone, as one whole tree; else it is `failed` at once with
- * `version_too_large`, and a new head retries. One project's run stops
- * reading at its deadline ({@link CONFIG_EXPORT_RUN_MS}; `deadline_exceeded`,
- * retried with backoff), and lets other work run between listing pages.
+ * `version_too_large`, and a new head retries. One project's run stops at
+ * its deadline ({@link CONFIG_EXPORT_RUN_MS}; `deadline_exceeded`, retried
+ * with backoff): no version starts after it, and every Platinum call of the
+ * run stops then, one in flight too. A git call ends on its own 30 s timeout,
+ * and the commits built before the deadline are pushed. The run lets other
+ * work run between listing pages.
  *
  * On the git side, no step lists the branch or a push whole, however large.
  * A path is looked up as one entry (`ls-tree` without `-r`): the paths a
  * version writes, the paths it removed or turned into a folder, and the held
  * paths it may remove. A branch folder at a written path is read only up to
  * its first file the commit keeps. The drift check reads a push's changed
- * paths up to the first config path, and at most
- * {@link CONFIG_DRIFT_SCAN_PATHS}. Every listing and comparison is read as a
+ * paths up to the first config path or held path, and at most
+ * {@link CONFIG_DRIFT_SCAN_PATHS}; past that, it looks up the config paths by
+ * name and the held paths at both commits. Every listing and comparison is read as a
  * stream: no cap on git's output, one record at most 10 MiB, 30 s per git
  * call. What a commit lists grows only with what it writes and removes:
  * removals come from the path index, not from the branch.
@@ -132,7 +135,7 @@ import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { projectsView } from '../../workspaces/rows';
-import { isConfigPath, isContentPath } from '../config-source/config-paths';
+import { configPathsByName, isConfigPath, isContentPath } from '../config-source/config-paths';
 import { configVolumeFlag } from '../config-source';
 import { gitAuthorName, gitManifestValidator, type ManifestValidator } from '../config-source/git';
 import type { ConfigTreeEntry } from '../config-source/types';
@@ -152,6 +155,7 @@ import {
   isExportablePath,
   isFileEntry,
   openExportTarget,
+  pathsDiffer,
   pathsUnder,
   pushExport,
   type ConfigExportErrorCode,
@@ -196,12 +200,15 @@ export const CONFIG_EXPORT_MAX_BYTES = 100 * 1024 * 1024;
 /** How long one project's run may read and build commits: 5 minutes. The worker runs one tick after another, so a slow run delays every project. */
 export const CONFIG_EXPORT_RUN_MS = 5 * MINUTE_MS;
 /**
- * The most changed paths the drift check reads: 10,000, the entries the diff
- * reader follows (10 pages of 1,000). It stops at the first config path; a
- * push since the last export that changes more paths than this counts as a
- * config change, and the next version exports as one whole tree (at most
- * {@link CONFIG_EXPORT_MAX_FILES} files). A whole tree removes only paths the
- * volume held, so counting a push as a change never breaks the rule.
+ * The most changed paths the drift check reads of a push: 10,000, the entries
+ * the diff reader follows (10 pages of 1,000). It stops at the first config
+ * path or held path. Past this bound it reads no more of the push and
+ * compares only the config paths and the held paths, at the last export
+ * commit and at the parent ({@link configPathsChanged}): one `ls-tree` entry
+ * per path per commit, at most 18 config paths (each fixed folder is one
+ * entry, its tree) and the held paths outside them, whatever the push's size.
+ * Only a change there sends the next version to one whole tree (at most
+ * {@link CONFIG_EXPORT_MAX_FILES} files).
  */
 export const CONFIG_DRIFT_SCAN_PATHS = 10_000;
 /** The first wait after a skip; it doubles per skip in a row up to the cap. */
@@ -223,9 +230,35 @@ export function setConfigExportClock(now: (() => number) | null): void {
   clock = now ?? (() => performance.now());
 }
 
-/** Throws `deadline_exceeded` once the run's time (`deadline`, on {@link clock}) is up. */
-function checkDeadline(deadline: number): void {
-  if (clock() >= deadline) throw new ConfigExportError('deadline_exceeded', 'The export run passed its deadline');
+const deadlineExceeded = (cause?: unknown) =>
+  new ConfigExportError('deadline_exceeded', 'The export run passed its deadline', cause === undefined ? undefined : { cause });
+
+/**
+ * One run's deadline, {@link CONFIG_EXPORT_RUN_MS} after its start on
+ * {@link clock}. `signal` aborts when a timer of that length fires, or at the
+ * first `check()` past it: every Platinum call of the run takes it, so a call
+ * in flight stops then too. `check()` throws `deadline_exceeded` once it has
+ * aborted. `stop()` clears the timer.
+ */
+interface Deadline {
+  signal: AbortSignal;
+  check(): void;
+  stop(): void;
+}
+
+function startDeadline(): Deadline {
+  const at = clock() + CONFIG_EXPORT_RUN_MS;
+  const controller = new AbortController();
+  const expire = () => controller.abort(deadlineExceeded());
+  const timer = setTimeout(expire, CONFIG_EXPORT_RUN_MS);
+  return {
+    signal: controller.signal,
+    check() {
+      if (clock() >= at) expire();
+      if (controller.signal.aborted) throw deadlineExceeded();
+    },
+    stop: () => clearTimeout(timer),
+  };
 }
 
 const tooLarge = () =>
@@ -320,13 +353,13 @@ interface Unexported {
   listed: string[];
 }
 
-/** The versions after the last exported one, oldest first. */
-async function unexportedVersions(cv: ConfigVolume, exported: string | null): Promise<Unexported> {
+/** The versions after the last exported one, oldest first. Each page stops with `signal`. */
+async function unexportedVersions(cv: ConfigVolume, exported: string | null, signal: AbortSignal): Promise<Unexported> {
   const newer: VolumeCommit[] = [];
   let anchored = false;
   let before: string | undefined;
   for (let page = 0; page < WALK_PAGES && !anchored; page++) {
-    const listed = await listVolumeCommits(cv.volume, WALK_PAGE, before ? { before } : {});
+    const listed = await listVolumeCommits(cv.volume, WALK_PAGE, { ...(before ? { before } : {}), signal });
     for (const commit of listed) {
       if (commit.id === exported) {
         anchored = true;
@@ -354,18 +387,19 @@ const isNotADirectory = (err: unknown) => err instanceof DriveStorageError && er
  * What version `at` holds at `path`: the file with its mode (the listing's,
  * else Platinum's stat); `gone` when it holds nothing there (Platinum's
  * `path_not_found`, or `409 not_a_directory` for a path under a file);
- * `not_a_file` when it holds a folder there (`409 not_a_file`).
+ * `not_a_file` when it holds a folder there (`409 not_a_file`). Both calls
+ * stop with `signal`.
  */
-async function readExportFile(cv: ConfigVolume, path: string, at: string, listedMode?: number): Promise<ExportFile | 'gone' | 'not_a_file'> {
+async function readExportFile(cv: ConfigVolume, path: string, at: string, signal: AbortSignal, listedMode?: number): Promise<ExportFile | 'gone' | 'not_a_file'> {
   let bytes: Uint8Array;
   try {
-    bytes = await readConfigFileBytes(cv, path, { at });
+    bytes = await readConfigFileBytes(cv, path, { at, signal });
   } catch (err) {
     if (err instanceof RepoFileNotFoundError || isNotADirectory(err)) return 'gone';
     if (isNotAFile(err)) return 'not_a_file';
     throw err;
   }
-  const mode = listedMode ?? (await statConfigFileMode(cv, path, at));
+  const mode = listedMode ?? (await statConfigFileMode(cv, path, at, signal));
   return { path, bytes, mode: gitMode(mode) };
 }
 
@@ -395,14 +429,14 @@ const byPathBytes = (a: { path: string }, b: { path: string }) => Buffer.compare
  * The files of version `at`, listed page by page: `version_too_large` as
  * soon as the listing names more than {@link CONFIG_EXPORT_MAX_FILES} files
  * or {@link CONFIG_EXPORT_MAX_BYTES} bytes, before any file is read (a file
- * listed with no size counts when it is read). Checks the deadline before
- * each page, and lets other work run between two pages.
+ * listed with no size counts when it is read). Stops at the run's deadline (a
+ * page in flight too), and lets other work run between two pages.
  */
-async function configFilesWithin(cv: ConfigVolume, at: string, deadline: number): Promise<ConfigTreeEntry[]> {
+async function configFilesWithin(cv: ConfigVolume, at: string, deadline: Deadline): Promise<ConfigTreeEntry[]> {
   const files: ConfigTreeEntry[] = [];
   let bytes = 0;
-  checkDeadline(deadline);
-  for await (const page of configTreePages(cv, at)) {
+  deadline.check();
+  for await (const page of configTreePages(cv, at, deadline.signal)) {
     for (const entry of page) {
       files.push(entry);
       if (Number.isFinite(entry.size)) bytes += entry.size!;
@@ -410,27 +444,27 @@ async function configFilesWithin(cv: ConfigVolume, at: string, deadline: number)
     // Leaving the loop stops the listing: no further page is read.
     if (files.length > CONFIG_EXPORT_MAX_FILES || bytes > CONFIG_EXPORT_MAX_BYTES) throw tooLarge();
     await new Promise<void>((resolve) => setImmediate(resolve));
-    checkDeadline(deadline);
+    deadline.check();
   }
   return files.sort(byPathBytes);
 }
 
 /**
  * Read `entries` at version `at`, {@link FILE_CONCURRENCY} at a time. The
- * reads stop (those in flight end first) with `version_too_large` once the
- * bytes read pass {@link CONFIG_EXPORT_MAX_BYTES}, and with
- * `deadline_exceeded` once the run's time is up.
+ * reads stop with `version_too_large` once the bytes read pass
+ * {@link CONFIG_EXPORT_MAX_BYTES} (those in flight end first), and with
+ * `deadline_exceeded` once the run's time is up (those in flight stop too).
  */
 async function readWithin(
   cv: ConfigVolume,
   at: string,
   entries: ReadonlyArray<{ path: string; mode?: number }>,
-  deadline: number,
+  deadline: Deadline,
 ): Promise<Array<ExportFile | 'gone' | 'not_a_file'>> {
   let bytes = 0;
   return mapWithConcurrency(entries, FILE_CONCURRENCY, async (entry) => {
-    checkDeadline(deadline);
-    const read = await readExportFile(cv, entry.path, at, entry.mode);
+    deadline.check();
+    const read = await readExportFile(cv, entry.path, at, deadline.signal, entry.mode);
     if (isFile(read) && (bytes += read.bytes.byteLength) > CONFIG_EXPORT_MAX_BYTES) throw tooLarge();
     return read;
   });
@@ -460,10 +494,10 @@ const isDiffTooLarge = (err: unknown) => err instanceof DriveStorageError && err
  * export, or more entries than the diff reader follows (`diff_too_large`), is
  * read as one whole tree, within the caps.
  */
-async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: number): Promise<VersionChange> {
+async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline): Promise<VersionChange> {
   let diff: string[];
   try {
-    diff = await volumeCommitChangedPaths(cv.volume, at);
+    diff = await volumeCommitChangedPaths(cv.volume, at, { signal: deadline.signal });
   } catch (err) {
     if (isDiffTooLarge(err)) return wholeVersion(cv, at, target, parent, heldAt, deadline);
     throw err;
@@ -501,7 +535,7 @@ async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTa
  * stays while the version holds it (git on Linux keeps HFS+ aliases). Within
  * the caps and the deadline ({@link configFilesWithin}, {@link readWithin}).
  */
-async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: number): Promise<VersionChange> {
+async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline): Promise<VersionChange> {
   const tree = (await configFilesWithin(cv, at, deadline)).filter((entry) => !isContentPath(entry.path));
   const kept = tree.filter((entry) => isExportablePath(entry.path));
   const read = await readWithin(cv, at, kept, deadline);
@@ -518,7 +552,7 @@ async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, 
  * the count only feeds the status, so it never stops the export. The log
  * names the error.
  */
-async function countUnkeepable(projectId: string, cv: ConfigVolume, at: string, deadline: number): Promise<number | null> {
+async function countUnkeepable(projectId: string, cv: ConfigVolume, at: string, deadline: Deadline): Promise<number | null> {
   try {
     return (await configFilesWithin(cv, at, deadline)).filter((entry) => !isContentPath(entry.path) && !isExportablePath(entry.path)).length;
   } catch (err) {
@@ -556,6 +590,15 @@ function errorCode(err: unknown): ConfigExportErrorCode {
   return 'git_failed';
 }
 
+/**
+ * The error code of a failure in a run: once its deadline stopped the run,
+ * `deadline_exceeded` for any error but an export error's own (a Platinum call
+ * the deadline stopped throws the volume client's 503); else {@link errorCode}.
+ */
+function runErrorCode(err: unknown, deadline: Deadline): ConfigExportErrorCode {
+  return deadline.signal.aborted && !(err instanceof ConfigExportError) ? 'deadline_exceeded' : errorCode(err);
+}
+
 /** The codes of a default branch manifest that keeps the export off it: `failed` at once; only a new head retries. */
 const REFUSALS: ReadonlySet<ConfigExportErrorCode> = new Set(['validator_present', 'manifest_unreadable']);
 /** The codes a retry of the same head cannot change: `failed` at once; only a new head retries. */
@@ -590,16 +633,37 @@ interface ExportRun {
  * that is config by the config rules or by the volume's path index (read on
  * the first path that needs it). The comparison is read as a stream, in
  * git's order, up to the first such path, and at most
- * {@link CONFIG_DRIFT_SCAN_PATHS} paths: a push of more counts as a change.
+ * {@link CONFIG_DRIFT_SCAN_PATHS} paths. Past them, the rest of the push is
+ * not read: {@link configPathsChanged} answers.
  */
 async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt): Promise<boolean> {
   let read = 0;
   for await (const path of changedPathsBetween(target, target.exported!.commit, parent)) {
-    if (++read > CONFIG_DRIFT_SCAN_PATHS) return true;
+    // Leaving the loop stops git.
+    if (++read > CONFIG_DRIFT_SCAN_PATHS) break;
     if (isContentPath(path)) continue;
     if (isConfigPath(path, { manifestPath }) || (await heldAt()).has(path)) return true;
   }
-  return false;
+  return read > CONFIG_DRIFT_SCAN_PATHS && configPathsChanged(target, parent, manifestPath, heldAt);
+}
+
+/**
+ * The drift check past {@link CONFIG_DRIFT_SCAN_PATHS} changed paths, by
+ * lookups at the export commit and the parent ({@link pathsDiffer}), whatever
+ * the push's size: first the config paths by name (the manifest names, the
+ * root files, and each fixed folder as one entry: its tree), then the held
+ * paths that are neither content nor config by name. A held path that is
+ * config by name is compared in the first step: as a config file, or under
+ * a fixed folder, whose tree differs whenever a path under it does. The same
+ * answer as reading every changed path, except a fixed folder that differs
+ * only by an empty folder (git never commits one), which counts as a change
+ * here.
+ */
+async function configPathsChanged(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt): Promise<boolean> {
+  const exported = target.exported!.commit;
+  if (await pathsDiffer(target, exported, parent, configPathsByName(manifestPath))) return true;
+  const held = [...(await heldAt())].filter((path) => !isContentPath(path) && !isConfigPath(path, { manifestPath }));
+  return pathsDiffer(target, exported, parent, { files: held, folders: [] });
 }
 
 /**
@@ -608,11 +672,25 @@ async function configDrifted(target: ExportTarget, parent: string, manifestPath:
  * commit an `ok` row without `path_skipped` names. While git's last export
  * is that commit, its version holds no path git cannot keep (0). Else the
  * count is unknown: a whole tree of this run counts it, else one listing.
+ * Within one run's deadline ({@link startDeadline}): a failure after it is
+ * `deadline_exceeded`.
  */
 async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, counted: string | null): Promise<ExportRun> {
-  const deadline = clock() + CONFIG_EXPORT_RUN_MS;
+  const deadline = startDeadline();
+  try {
+    return await exportWithin(project, cv, branch, authed, counted, deadline);
+  } catch (err) {
+    // A Platinum call the deadline stopped throws the volume client's 503.
+    throw deadline.signal.aborted && !(err instanceof ConfigExportError) ? deadlineExceeded(err) : err;
+  } finally {
+    deadline.stop();
+  }
+}
+
+/** {@link exportVersions} within `deadline`. */
+async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, counted: string | null, deadline: Deadline): Promise<ExportRun> {
   const target = await openExportTarget(authed, branch);
-  const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null);
+  const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null, deadline.signal);
   if (target.exported && !anchored) {
     logger.warn(`[config-git-export] project ${project.projectId}: the last exported version is not among the newest ${WALK_PAGE * WALK_PAGES}; exporting the head alone`);
   }
@@ -642,7 +720,7 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
   for (let i = 0; i < batch.length; i++) {
     const commit = batch[i]!;
     try {
-      checkDeadline(deadline);
+      deadline.check();
       // The path index up to this version (rows of the versions after it do not count), read only when a step needs it.
       let held: Set<string> | undefined;
       const heldAt = async () => (held ??= await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id))));
@@ -672,7 +750,7 @@ async function exportVersions(project: ProjectRow, cv: ConfigVolume, branch: str
       parent = next.sha;
       previous = commit.id;
     } catch (err) {
-      const code = errorCode(err);
+      const code = runErrorCode(err, deadline);
       if (REFUSALS.has(code)) throw err;
       if (code === 'version_too_large' && commit.id !== newest.id) {
         // Never exported: the run goes on with the newest version alone, as one whole tree.

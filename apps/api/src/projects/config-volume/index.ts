@@ -253,10 +253,11 @@ export async function configFileExistsAt(cv: ConfigVolume, path: string, at: str
 /**
  * The permission bits of `path` at version `at`, from Platinum's stat (a
  * listing names the mode only from hosts whose gateway sends it); null when
- * the stat names none (`0`). One Platinum call.
+ * the stat names none (`0`). One Platinum call, which stops with `signal` or
+ * its own 30 s timeout.
  */
-export async function statConfigFileMode(cv: ConfigVolume, path: string, at: string): Promise<number | null> {
-  const stat = await statVolumeFile(cv.volume, volumePath(path), at);
+export async function statConfigFileMode(cv: ConfigVolume, path: string, at: string, signal?: AbortSignal): Promise<number | null> {
+  const stat = await statVolumeFile(cv.volume, volumePath(path), at, signal ? { signal } : {});
   const bits = (stat.mode ?? 0) & 0o7777;
   return bits === 0 ? null : bits;
 }
@@ -717,17 +718,20 @@ function listedVersion(c: VolumeCommit): ConfigVersion {
  * The files of version `at`, one listing page at a time (Platinum's pages of
  * up to 5,000 entries; a folder is an entry, never a file), for a reader that
  * stops early: the config git export stops past its caps. Each page waits
- * while Platinum builds an index, and stops at its own 60 s timeout. Ends at
- * once when the version holds no file (`path_not_found`). Throws
- * `ConfigVersionInvalidError` for an unknown version. A caller that stops
- * iterating reads no further page.
+ * while Platinum builds an index, and stops with `signal` or its own 60 s
+ * timeout. Ends at once when the version holds no file (`path_not_found`).
+ * Throws `ConfigVersionInvalidError` for an unknown version. A caller that
+ * stops iterating reads no further page.
  */
-export async function* configTreePages(cv: ConfigVolume, at: string): AsyncGenerator<ConfigTreeEntry[]> {
+export async function* configTreePages(cv: ConfigVolume, at: string, signal?: AbortSignal): AsyncGenerator<ConfigTreeEntry[]> {
   let cursor: string | undefined;
   do {
     let page: { entries: VolumeEntry[]; next_cursor: string | null };
     try {
-      page = await whileIndexPending(() => listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at, signal: AbortSignal.timeout(60_000) }));
+      page = await whileIndexPending(() => {
+        const pageTimeout = AbortSignal.timeout(60_000);
+        return listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at, signal: signal ? AbortSignal.any([signal, pageTimeout]) : pageTimeout });
+      }, signal);
     } catch (err) {
       if (isUnknownVersion(err)) throw unknownVersionError(at, err);
       if (isMissingPath(err)) return;

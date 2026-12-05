@@ -685,9 +685,11 @@ export async function currentPage(browserId: string, timeoutMs = 2_000): Promise
     held = { cdpUrl: minted.cdp_url, until: now + (PAGE_READ_URL_TTL_S - 60) * 1_000 };
     pageReadUrls.set(browserId, held);
   }
-  const targets = await cdpCall(held.cdpUrl, 'Target.getTargets', timeoutMs).catch(() => null);
-  // A rotated URL (a Browser account closed, ./session.ts) is refused: the next read mints again.
-  if (!targets) pageReadUrls.delete(browserId);
+  const answer = await cdpCall(held.cdpUrl, 'Target.getTargets', timeoutMs).catch(() => 'refused' as const);
+  // A rotated URL (a Browser account closed, ./session.ts) is refused: the next read mints again. A late
+  // answer keeps the URL, so a slow browser costs no write per poll.
+  if (answer === 'refused') pageReadUrls.delete(browserId);
+  const targets = answer === 'refused' ? null : answer;
   const pages = ((targets?.targetInfos ?? []) as Array<{ type?: string; url?: string; title?: string; attached?: boolean }>).filter(
     (t) => t.type === 'page' && /^https?:/i.test(t.url ?? ''),
   );
@@ -695,14 +697,14 @@ export async function currentPage(browserId: string, timeoutMs = 2_000): Promise
   return page ? { url: page.url ?? '', title: page.title ?? '', read_at: new Date().toISOString() } : null;
 }
 
-/** One browser-level CDP call over a fresh socket: its result, or null when refused or late. */
-async function cdpCall(cdpUrl: string, method: string, timeoutMs: number): Promise<Record<string, unknown> | null> {
+/** One browser-level CDP call over a fresh socket: its result; `refused` when the socket closed first; null when late or an error. */
+async function cdpCall(cdpUrl: string, method: string, timeoutMs: number): Promise<Record<string, unknown> | 'refused' | null> {
   const ws = new WebSocket(cdpUrl);
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const answer = new Promise<Record<string, unknown> | null>((resolve) => {
+  const answer = new Promise<Record<string, unknown> | 'refused' | null>((resolve) => {
     timer = setTimeout(() => resolve(null), timeoutMs);
-    ws.onerror = () => resolve(null);
-    ws.onclose = () => resolve(null);
+    ws.onerror = () => resolve('refused');
+    ws.onclose = () => resolve('refused');
     ws.onopen = () => ws.send(JSON.stringify({ id: 1, method }));
     ws.onmessage = (event) => {
       try {

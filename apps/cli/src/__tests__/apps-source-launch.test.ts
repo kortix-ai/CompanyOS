@@ -123,4 +123,23 @@ describe('kortix apps launch: where the files go', () => {
     expect(again.stdout).toContain(`wrote ${join(dir, 'runner.js')}`);
     expect(readFileSync(join(dir, 'runner.js'), 'utf8')).toBe(runner);
   });
+
+  test.each([
+    ['another file takes the name', 'file'],
+    ['nothing is at the name', 'none'],
+  ])('live: a write fails part way and the half file was replaced before the cleanup (%s): the cleanup removes only the file this launch made, and the write error is the one reported', async (_swap, put) => {
+    const dir = join(box.mount, 'Apps', 'pricewatch');
+    const failed = await launchWatcher({
+      shellSetup: "trap '' XFSZ; ulimit -f 2",
+      env: { BUN_RUNTIME_TRANSPILER_CACHE_PATH: '0', WRITE_RACE_NAME: 'runner.js', WRITE_RACE_PUT: put },
+      preload: join(import.meta.dir, 'support', 'write-race.ts'),
+    });
+    expect(failed.code).not.toBe(0);
+    expect(failed.stderr).toContain(`Writing ${join(dir, 'runner.js')} failed`);
+    // The half file this launch made was renamed away: it is not at the name any more, so it is not removed by name.
+    expect(existsSync(join(dir, 'runner.js.half'))).toBe(true);
+    if (put === 'file') expect(readFileSync(join(dir, 'runner.js'), 'utf8')).toBe('another member’s file');
+    else expect(existsSync(join(dir, 'runner.js'))).toBe(false);
+    expect(readFileSync(join(box.repo, 'kortix.yaml'), 'utf8')).not.toContain('pricewatch');
+  });
 });

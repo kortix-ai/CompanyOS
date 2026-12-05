@@ -28,10 +28,13 @@ interface AppTemplate {
    * folder it leads to), or null when the source is `apps/<name>` of the
    * checkout. Every session of the workspace mounts the
    * project folder, and it has a size cap: with it, the steps install and
-   * build only in the stage folder (`kortix apps stage <name>`). The steps run
-   * in order in one shell that starts in the checkout. A step that works
-   * outside the checkout (the stage folder) enters it in a subshell, so each
-   * `kortix apps` call runs where it finds kortix.yaml.
+   * build only in the stage folder (`kortix apps stage <name>`). Every step
+   * starts in the checkout and stands alone: it sets what it needs and leaves
+   * the shell where it was, so the steps run in order in one shell or each in
+   * a new shell, as an agent's bash tool runs them. A step that works outside
+   * the checkout (the stage folder) enters it in a subshell, so each
+   * `kortix apps` call runs where it finds kortix.yaml. A path a step prints
+   * is shell-quoted.
    */
   nextSteps: (name: string, projectFolder: string | null) => string[];
 }
@@ -41,6 +44,11 @@ export interface AppTemplateSecret {
   name: string;
   app: string;
   command: string[];
+}
+
+/** `text` as one shell word: as it is when it holds only safe characters, else single-quoted. */
+function shellWord(text: string): string {
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 }
 
 /** `crm-data` → `CRM_DATA`: a slug as an env name. */
@@ -290,27 +298,31 @@ export const APP_TEMPLATES: Record<string, AppTemplate> = {
       { name: `${slugEnvName(name)}_ADMIN_KEY`, app: name, command: ['sh', '-c', 'cd /convex && ./generate_admin_key.sh'] },
     ],
     nextSteps: (name, projectFolder) => {
-      const connect = `export CONVEX_SELF_HOSTED_URL=<${name} URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$${slugEnvName(name)}_ADMIN_KEY"`;
-      const signIn = `kortix apps auth-env ${name} | while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done   # Kortix sign-in`;
+      // The convex CLI reads the App's URL and the admin key from its environment. Each step that runs it
+      // sets them for that command alone, so no step depends on the shell state of an earlier step.
+      const connect = `CONVEX_SELF_HOSTED_URL=<${name} URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$${slugEnvName(name)}_ADMIN_KEY"`;
+      const install = `{ [ -f package.json ] || npm init -y >/dev/null; } && npm i convex@${CONVEX_CLI_VERSION}`;
+      const signIn = `while IFS='=' read -r k v; do printf '%s' "$v" | ${connect} npx convex env set "$k"; done`;
+      const deploy = `${connect} npx convex@${CONVEX_CLI_VERSION} deploy`;
       const dashboard = `Apps tab → ${name} → Dashboard   # the Convex dashboard, signed in (project admins)`;
       if (projectFolder === null) {
+        // Each step enters apps/<name> in a subshell: the shell stays in the checkout, where every step starts.
         return [
-          `mkdir -p apps/${name} && cd apps/${name} && npm i convex@${CONVEX_CLI_VERSION}   # the App's code: apps/${name}/convex (any folder works; this is the default)`,
-          `${connect}   # in apps/${name}, for the convex CLI (a session has the secret in its env)`,
-          signIn,
-          `npx convex@${CONVEX_CLI_VERSION} deploy   # push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in)`,
+          `mkdir -p apps/${name} && (cd apps/${name} && ${install})   # the App's code: apps/${name}/convex (any folder works; this is the default)`,
+          `(cd apps/${name} && kortix apps auth-env ${name} | ${signIn})   # Kortix sign-in (a session has the admin key in its env)`,
+          `(cd apps/${name} && ${deploy})   # push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in)`,
           dashboard,
         ];
       }
       // The code stays in the project folder; npm and the convex CLI run in the stage folder, a copy outside it.
       // `kortix apps source` and `stage` find kortix.yaml only from the checkout: each step enters the stage
-      // folder in a subshell, so the shell stays in the checkout for the next step.
+      // folder in a subshell, so the shell stays in the checkout.
       const build = `BUILD="$(kortix apps stage ${name})"`;
+      const folder = shellWord(projectFolder);
       return [
-        `SRC="$(kortix apps source ${name})" && mkdir -p "$SRC" && ${build} && (cd "$BUILD" && npm i convex@${CONVEX_CLI_VERSION} && cp package.json package-lock.json "$SRC"/)   # run each step from the checkout: npm installs in the stage folder, never in the project folder, and package.json goes back to ${projectFolder} (each stage replaces the stage folder's files, not node_modules); the App's code: ${projectFolder}/convex`,
-        `${connect}   # for the convex CLI (a session has the secret in its env)`,
-        `${build} && kortix apps auth-env ${name} | (cd "$BUILD" && while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done)   # Kortix sign-in`,
-        `${build} && (cd "$BUILD" && npx convex@${CONVEX_CLI_VERSION} deploy)   # after each edit in ${projectFolder}: stage copies it, then push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in)`,
+        `SRC="$(kortix apps source ${name})" && mkdir -p "$SRC" && ${build} && (cd "$BUILD" && ${install} && cp package.json package-lock.json "$SRC"/)   # run each step from the checkout: npm installs in the stage folder, never in the project folder, and package.json goes back to ${folder}; each stage replaces the stage folder's files, not node_modules; the App's code: ${shellWord(`${projectFolder}/convex`)}`,
+        `${build} && kortix apps auth-env ${name} | (cd "$BUILD" && ${signIn})   # Kortix sign-in (a session has the admin key in its env)`,
+        `${build} && (cd "$BUILD" && ${deploy})   # after each edit in ${folder}: stage copies it, then push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in)`,
         dashboard,
       ];
     },
@@ -344,7 +356,7 @@ APP_TEMPLATES.watcher = {
   deployOrder: (name) => [name],
   // A Dockerfile App: the platform builds it, so no step installs anything.
   nextSteps: (name, projectFolder) => [
-    `${projectFolder ?? `apps/${name}`}/watch.js   # edit check(): what to watch; it returns what is true now`,
+    `${shellWord(`${projectFolder ?? `apps/${name}`}/watch.js`)}   # edit check(): what to watch; it returns what is true now`,
     projectFolder === null ? `kortix apps deploy apps/${name}   # after each edit` : `kortix apps deploy --manifest-app ${name}   # after each edit`,
     `kortix triggers add ${name}-work --type app --app ${name} --event status.changed --expect-event-within 30m --prompt "…" --apply   # the work, first`,
     `kortix apps events emit ${name} status.changed --data '{"status":"Test"}' --wait   # prove the work runs (a test- id)`,

@@ -8,7 +8,7 @@
  * fixtures are the states the API produces (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   api, archiveEntries, box, deployCall, deployment, commitCheckout, flagOff, git, PROJECT, runCli, sentRef, setUp, tearDown, writeFile,
@@ -30,6 +30,16 @@ describe('Drive provenance: only `--manifest-app <slug>` with no path, with the 
     const r = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
     expect(r.code).toBe(0);
     expect(sentRef()).toBe(ref);
+  });
+
+  test('live: an App folder that is a link to another folder of the project folder records that folder, whose files it uploads, and says so', async () => {
+    writeFile(join(box.mount, 'Apps', 'shop', 'from-shop.html'), '<!doctype html>');
+    symlinkSync('shop', join(box.mount, 'Apps', 'storefront'));
+    const r = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
+    expect(r.code).toBe(0);
+    expect(sentRef()).toBe('drive:/Project/Apps/shop');
+    expect(await archiveEntries()).toContain('from-shop.html');
+    expect(r.stderr).toContain(`${join(box.mount, 'Apps', 'storefront')} is a link to ${join(box.mount, 'Apps', 'shop')}`);
   });
 });
 

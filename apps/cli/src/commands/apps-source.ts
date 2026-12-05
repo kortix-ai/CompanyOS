@@ -1,6 +1,6 @@
 import {
   closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, realpathSync,
-  statSync, symlinkSync, writeSync, type Stats,
+  statSync, symlinkSync, unlinkSync, writeSync, type Stats,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { expectRelativePathOrAbsent, type ManifestIssue } from '@kortix/manifest-schema';
@@ -92,9 +92,14 @@ export interface ProjectFolderMount {
  * live, because the path is config.
  */
 export interface SourceFolder {
+  /** The folder the App path names. A link there leads to another folder: `drivePath` and `real` name that one. */
   path: string;
   location: 'drive' | 'checkout' | 'config';
-  /** For `drive`: the path in the project folder (`/Project/Apps/<slug>`). */
+  /**
+   * For `drive`: the path in the project folder (`/Project/Apps/<slug>`) of
+   * the folder whose files are used. When the named folder is a link inside
+   * the project folder, the folder it leads to.
+   */
   drivePath?: string;
   /** The real path that {@link sourceFolder} checked: {@link copyProjectFolderApp} reads only that folder. */
   real?: string;
@@ -153,9 +158,30 @@ export function sourceFolder(repoRoot: string, repoRelative: unknown, folder: Pr
       : `The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads out of the repository through a link, to ${real}. Name a folder inside the repository.`));
   }
   // The same rule for the folder a link leads to.
-  const reached = notOneApp(relative(root, real).split(sep).join('/'), found.location === 'drive' ? 'the whole project folder' : 'the whole repository');
+  const inRoot = relative(root, real).split(sep).join('/');
+  const reached = notOneApp(inRoot, found.location === 'drive' ? 'the whole project folder' : 'the whole repository');
   if (reached) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads through a link to ${real}: it ${reached}. Name the App's own folder (apps/<slug>).`));
-  return { ...found, real };
+  // The commands print the folder a link leads to, and a deploy records it (drive:<path>).
+  if (hasTerminalControl(inRoot)) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads through a link to ${JSON.stringify(real)}, whose name holds a control character. Name a folder without one.`));
+  // The files used are the real folder's: a deploy records it, and the copy walks to it by name.
+  return found.location === 'drive' ? { ...found, drivePath: `${PROJECT_FOLDER_DIR}/${inRoot}`, real } : { ...found, real };
+}
+
+/** For a `drive` source: the folder of the mount `folder` whose files are used. When the named folder is a link, the folder it leads to. */
+export function usedFolder(source: SourceFolder, folder: ProjectFolderMount): string {
+  return posix.join(folder.mountPath, source.drivePath!.slice(PROJECT_FOLDER_DIR.length));
+}
+
+/** For a `drive` source whose named folder is a link to another folder of the project folder: a note that names the folder whose files are used. Null otherwise. */
+export function linkedFolderNote(source: SourceFolder, folder: ProjectFolderMount): string | null {
+  if (source.location !== 'drive' || !source.drivePath) return null;
+  const used = usedFolder(source, folder);
+  return used === source.path ? null : `${terminalSafe(`note: ${source.path} is a link to ${used}, whose files are used`)}\n`;
+}
+
+/** `path` is inside the project folder mount `folder`, by its real path. */
+export function insideProjectFolder(folder: ProjectFolderMount, path: string): boolean {
+  return inside(realPath(folder.mountPath), realPath(path));
 }
 
 function locateSourceFolder(repoRoot: string, repoRelative: string, folder: ProjectFolderMount | null): SourceFolder {
@@ -196,7 +222,9 @@ const inside = (root: string, path: string) => path === root || path.startsWith(
  * lstat listed (device and inode), and a file is opened with O_NOFOLLOW and
  * must be a plain file. Anything else stops the copy. A link inside the App
  * keeps its text when it stays in the copy, else it is left out: a build could
- * write through it.
+ * write through it. Its text alone can look inside while it leads out through
+ * another link (`d/up -> ..`, `d/out -> up/../..`), so after the copy each
+ * link is followed in the copy, and one that leads out is left out too.
  *
  * `skip` names the files and folders not copied, at every depth. The copy is
  * synchronous from the first chdir to the last, so no other code runs while
@@ -227,7 +255,9 @@ export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: stri
     if (from !== checked) throw notChecked(from);
     const target = realPath(to);
     if (inside(from, target) || inside(target, from)) throw new Error(`The copy ${target} and the App folder ${from} overlap. Copy to another folder.`);
-    copyTree(to, to, '', skip, left);
+    const links: string[] = [];
+    copyTree(to, to, '', skip, left, links);
+    dropLinksOut(to, links, left);
     return left;
   } catch (error) {
     throw new Error(terminalSafe(message(error)));
@@ -237,35 +267,39 @@ export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: stri
 }
 
 /**
- * Create the file `name` with `content` in the App folder at `parts` below
- * `root` (the project folder mount, or the checkout), and the folders on the
- * way that do not exist. `checked` is the folder's real path that
- * {@link sourceFolder} checked. Returns false when the file exists: it is the
- * user's, and it is kept.
+ * Create the file `name` with `content` in the App folder `checked`, the real
+ * path that {@link sourceFolder} checked below `root` (the project folder
+ * mount, or the checkout), and the folders on the way that do not exist.
+ * Returns false when the file exists: it is the user's, and it is kept.
  *
  * A member can put a link in place of a folder of the project folder at any
- * time, also after the check. So the create enters each folder with chdir from
- * `root` (mkdir never follows a link), each folder on the way must be inside
- * `root`, and the folder the file goes in must be `checked`. The file is opened
- * with O_CREAT, O_EXCL and O_NOFOLLOW: an existing file or link is never
- * written through.
+ * time, also after the check. So the create walks from `root` to `checked`
+ * with chdir, one folder at a time (mkdir never follows a link), and each
+ * folder it enters must be the folder on the way to `checked` at that depth,
+ * by real path. A link put in place of a folder on the way gets no folder and
+ * no file where it leads: not in another folder, and not in a folder above.
+ * The file is opened with O_CREAT, O_EXCL and O_NOFOLLOW: an existing file or
+ * link is never written through. A file that fails part way (a full disk, a
+ * size limit) is removed: the next launch writes it in full.
  */
-export function createAppFile(root: string, parts: string[], checked: string, name: string, content: string): boolean {
-  const appFolder = join(root, ...parts);
+export function createAppFile(root: string, checked: string, name: string, content: string): boolean {
   const back = process.cwd();
   try {
     process.chdir(root);
     const top = process.cwd();
-    for (const part of parts) {
+    let expected = top;
+    for (const part of relative(top, checked).split(sep).filter(Boolean)) {
       try {
         mkdirSync(part);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
       }
       process.chdir(part);
-      if (!inside(top, process.cwd())) throw new Error(`The App folder ${appFolder} leads out of ${top} through a link, to ${process.cwd()}. Replace the link with the App's own folder.`);
+      expected = join(expected, part);
+      const here = process.cwd();
+      if (!inside(top, here)) throw new Error(`The App folder ${checked} leads out of ${top} through a link, to ${here}. Replace the link with the App's own folder.`);
+      if (here !== expected) throw new Error(`The App folder ${checked} changed after the check: it now leads to ${here}. Run the command again.`);
     }
-    if (process.cwd() !== checked) throw new Error(`The App folder ${appFolder} changed after the check: it now leads to ${process.cwd()}. Run the command again.`);
     let file: number;
     try {
       file = openSync(name, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o666);
@@ -277,6 +311,10 @@ export function createAppFile(root: string, parts: string[], checked: string, na
       const bytes = Buffer.from(content);
       // write(2) may take fewer bytes than it is given.
       for (let written = 0; written < bytes.length; ) written += writeSync(file, bytes, written, bytes.length - written);
+    } catch (error) {
+      // The file is this call's (O_EXCL), in the folder the process holds.
+      unlinkSync(name);
+      throw new Error(`Writing ${join(checked, name)} failed: ${message(error)}`);
     } finally {
       closeSync(file);
     }
@@ -292,8 +330,12 @@ const sameNode = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
 
 const changed = (path: string) => new Error(`${path} in the App folder changed while it was copied: a folder or file was replaced. Run the command again.`);
 
-/** Copy the folder the process is in to `to`. `copyRoot` is the top of the copy, `path` the folder's place in the App. */
-function copyTree(copyRoot: string, to: string, path: string, skip: (name: string) => boolean, left: string[]): void {
+/**
+ * Copy the folder the process is in to `to`. `copyRoot` is the top of the
+ * copy, `path` the folder's place in the App. A link whose text leads out of
+ * the copy goes to `left`; each link made goes to `links`.
+ */
+function copyTree(copyRoot: string, to: string, path: string, skip: (name: string) => boolean, left: string[], links: string[]): void {
   mkdirSync(to, { recursive: true });
   const self = statSync('.');
   for (const name of readdirSync('.')) {
@@ -303,18 +345,80 @@ function copyTree(copyRoot: string, to: string, path: string, skip: (name: strin
     const at = path ? `${path}/${name}` : name;
     if (entry.isSymbolicLink()) {
       const link = readlinkSync(name);
-      if (!isAbsolute(link) && inside(copyRoot, resolve(to, link))) symlinkSync(link, dest);
-      else left.push(at);
+      if (!isAbsolute(link) && inside(copyRoot, resolve(to, link))) {
+        symlinkSync(link, dest);
+        links.push(at);
+      } else left.push(at);
     } else if (entry.isDirectory()) {
       process.chdir(name);
       if (!sameNode(statSync('.'), entry)) throw changed(at);
-      copyTree(copyRoot, dest, at, skip, left);
+      copyTree(copyRoot, dest, at, skip, left, links);
       process.chdir('..');
       if (!sameNode(statSync('.'), self)) throw changed(path || '.');
     } else if (entry.isFile()) {
       copyFile(name, dest, at);
     }
     // A socket, a pipe or a device is no App source.
+  }
+}
+
+/**
+ * Where the link `link` leads: its text part by part from the link's folder,
+ * as the kernel takes it. A link on the way is followed; a part that is not
+ * there counts by its name (a build can make it). Null after 40 links, the
+ * kernel's limit (ELOOP).
+ */
+function linkTarget(link: string, hops = { left: 40 }): string | null {
+  if (--hops.left < 0) return null;
+  let text: string;
+  try {
+    text = readlinkSync(link);
+  } catch {
+    return null;
+  }
+  let at = isAbsolute(text) ? sep : dirname(link);
+  for (const part of text.split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part === '..') {
+      at = dirname(at);
+      continue;
+    }
+    const next = join(at, part);
+    let isLink = false;
+    try {
+      isLink = lstatSync(next).isSymbolicLink();
+    } catch {
+      // Not there: it counts by its name.
+    }
+    if (!isLink) {
+      at = next;
+      continue;
+    }
+    const reached = linkTarget(next, hops);
+    if (reached === null) return null;
+    at = reached;
+  }
+  return at;
+}
+
+/**
+ * Remove from the copy at `copyRoot` each link of `links` (paths in the App)
+ * that leads out of the copy through another link, and add it to `left`.
+ * Every link is followed with all links in place; after a removal the rest
+ * are followed again, until none leads out. The copy is this process's own,
+ * so nothing changes it meanwhile.
+ */
+function dropLinksOut(copyRoot: string, links: string[], left: string[]): void {
+  const root = realpathSync(copyRoot);
+  for (let kept = links; ; ) {
+    const out = kept.filter((at) => {
+      const reached = linkTarget(join(root, at));
+      return reached === null || !inside(root, reached);
+    });
+    if (out.length === 0) return;
+    for (const at of out) unlinkSync(join(root, at));
+    left.push(...out);
+    kept = kept.filter((at) => !out.includes(at));
   }
 }
 

@@ -119,6 +119,15 @@ export async function expectAllRefused(slug: string, message: string): Promise<v
   expect(api.uploaded).toBeNull();
 }
 
+/** What a terminal acts on: C0 but the newline, DEL, C1, and the text-direction controls. */
+export const TERMINAL_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
+
+/** The CLI printed no character that a terminal acts on. */
+export function expectPlain(r: { stdout: string; stderr: string }) {
+  expect(r.stdout).not.toMatch(TERMINAL_CONTROL);
+  expect(r.stderr).not.toMatch(TERMINAL_CONTROL);
+}
+
 export function app() {
   return {
     app_id: APP_ID, account_id: 'account_1', project_id: PROJECT, slug: 'storefront', name: 'storefront',
@@ -202,6 +211,10 @@ export interface RunOptions {
   cwd?: string;
   /** More environment for the CLI process (HOME is the box's `home`). */
   env?: Record<string, string>;
+  /** A file Bun loads in the CLI process before the CLI (`bun --preload`): a test that changes the box between two calls the CLI makes. */
+  preload?: string;
+  /** Shell commands run before the CLI starts, in the shell that then runs it: a resource limit such as `ulimit -f`. */
+  shellSetup?: string;
 }
 
 /** The real CLI as a process. */
@@ -216,7 +229,9 @@ export async function runCli(args: string[], opts: RunOptions = {}) {
     env.KORTIX_SESSION_ID = SESSION;
     env.KORTIX_PROJECT_ID = PROJECT;
   }
-  const proc = Bun.spawn({ cmd: [process.execPath, CLI_ENTRY, ...args, '--project', opts.project ?? PROJECT], cwd: opts.cwd ?? box.repo, env, stdout: 'pipe', stderr: 'pipe' });
+  const cli = [process.execPath, ...(opts.preload ? ['--preload', opts.preload] : []), CLI_ENTRY, ...args, '--project', opts.project ?? PROJECT];
+  const cmd = opts.shellSetup ? ['sh', '-c', `${opts.shellSetup}; exec "$0" "$@"`, ...cli] : cli;
+  const proc = Bun.spawn({ cmd, cwd: opts.cwd ?? box.repo, env, stdout: 'pipe', stderr: 'pipe' });
   const timeout = setTimeout(() => proc.kill(), 20_000);
   const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]).finally(() => clearTimeout(timeout));
   return { code, stdout, stderr };

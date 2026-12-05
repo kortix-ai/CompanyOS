@@ -182,6 +182,17 @@ describe('kortix apps stage', () => {
     expect(existsSync(join(box.tmp, 'outside-build', 'storefront'))).toBe(false);
   });
 
+  test('an App folder that is a link to another folder of the project folder: stage copies that folder and says so', async () => {
+    writeFile(join(box.mount, 'Apps', 'shop', 'index.html'), 'the shop’s page');
+    symlinkSync('shop', source());
+    const stage = join(box.tmp, 'stage', 'storefront');
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', stage]);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe(`${stage}\n`);
+    expect(r.stderr).toContain(`${source()} is a link to ${join(box.mount, 'Apps', 'shop')}`);
+    expect(readFileSync(join(stage, 'index.html'), 'utf8')).toBe('the shop’s page');
+  });
+
   test('read-only project folder: it still stages', async () => {
     api.drives = [projectFolder(true)];
     writeFile(join(source(), 'index.html'), 'x');

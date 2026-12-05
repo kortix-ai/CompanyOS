@@ -8,7 +8,7 @@ import { emitJson, fail, takeFlagBool, takeFlagValue } from '../command-helpers.
 import { resolveLocalManifest } from '../manifest.ts';
 import { terminalSafe } from '../token-denial.ts';
 import { loadManifestApps, type ContextOptions } from './apps-deploy.ts';
-import { copyProjectFolderApp, projectFolderMountFor, sourceFolder, type ProjectFolderMount, type SourceFolder } from './apps-source.ts';
+import { copyProjectFolderApp, linkedFolderNote, projectFolderMountFor, sourceFolder, type ProjectFolderMount, type SourceFolder } from './apps-source.ts';
 
 /** A slug names one folder: no separator and no dot segment. */
 function isAppSlug(value: string): boolean {
@@ -206,6 +206,9 @@ export async function stageCommand(rest: string[], options: ContextOptions, json
     if (tree) return refuse(`The stage folder ${path} is inside the git work tree ${tree}, and git does not ignore it: a commit there would take the copy. Pass --to a folder outside every git work tree, or one git ignores.`);
     const refused = claimStageFolder(path, { project_id: source.projectId!, slug });
     if (refused) return refuse(refused);
+    // Through a link, stage copies the folder the link leads to.
+    const linked = linkedFolderNote(source, source.mount!);
+    if (linked) process.stderr.write(linked);
     // The project folder is shared: the copy checks again what it reads (apps-source.ts).
     const links = copyProjectFolderApp(source.mount!, source.drivePath!, source.real!, path, notStaged);
     if (links.length) process.stderr.write(`note: ${links.length} symlink(s) point out of the App's folder and were not copied: ${terminalSafe(links.join(', '))}\n`);

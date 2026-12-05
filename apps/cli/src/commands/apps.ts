@@ -1,7 +1,6 @@
 import { appReleaseInputFromBlock, fixManifestText } from '@kortix/manifest-schema';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { PROJECT_FOLDER_DIR } from '@kortix/shared';
 import { APP_TEMPLATES, appTemplate, type AppTemplateSecret } from '@kortix/shared/app-templates';
 import { parseDocument } from 'yaml';
 import { basename, join, posix, resolve, sep } from 'node:path';
@@ -19,7 +18,10 @@ import { C, help, pad, status } from '../style.ts';
 import { terminalSafe } from '../token-denial.ts';
 import { accessCommand, accessLinkCommand } from './apps-access.ts';
 import { eventsCommand } from './apps-events.ts';
-import { copyProjectFolderApp, createAppFile, projectFolderImportSha, projectFolderLive, projectFolderMountFor, resolveProjectFolderMount, sourceFolder } from './apps-source.ts';
+import {
+  copyProjectFolderApp, createAppFile, insideProjectFolder, linkedFolderNote, projectFolderImportSha, projectFolderLive, projectFolderMountFor,
+  resolveProjectFolderMount, sourceFolder, usedFolder,
+} from './apps-source.ts';
 import { sourceCommand, stageCommand } from './apps-source-command.ts';
 import { addAppBlocks } from './apps-launch-yaml.ts';
 import { authEnvCommand, execCommand, labelsCommand, machinesCommand, releasesCommand, scaleCommand, volumesCommand } from './apps-fleet.ts';
@@ -82,6 +84,12 @@ Subcommands:
                                     watcher (a 24/7 watcher: Kortix calls its check
                                     on a schedule; it posts App events only on a
                                     change; edit watch.js in its source folder).
+                                    Run it from the checkout: it writes kortix.yaml
+                                    in the folder it runs in, and is refused inside
+                                    the project folder. Once the project folder is
+                                    live, the template's files go to the App's
+                                    folder there, and the steps it prints install
+                                    and build in the stage folder (see stage).
     --name <slug>                   Default: the template's default (convex: backend,
                                     watcher: watcher).
     --no-deploy                     Write kortix.yaml only.
@@ -579,13 +587,13 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
   // The project folder this box mounts, if any: the template's files go there (apps-source.ts).
   const folder = await projectFolderMountFor(options, 'kortix apps launch');
   if (folder === undefined) return 1;
+  // kortix.yaml is config: it belongs in the checkout, never in the folder every session shares.
+  if (folder && insideProjectFolder(folder, process.cwd())) {
+    return fail(terminalSafe(`kortix apps launch writes kortix.yaml in the folder it runs in, and ${process.cwd()} is inside the project folder ${folder.mountPath}, which every session of the workspace shares. Run it from the checkout.`));
+  }
   if (folder?.readOnly) return fail(`the project folder ${folder.mountPath} is read-only in this session, so the App's source cannot be written there`);
   // The files the Apps build from (a Dockerfile, a start script), each in an App folder that is checked first.
-  const files = Object.entries(template.files?.(slug) ?? {}).map(([file, content]) => {
-    const at = sourceFolder(process.cwd(), posix.dirname(file), folder);
-    const parts = (at.location === 'drive' ? at.drivePath!.slice(PROJECT_FOLDER_DIR.length) : posix.dirname(file)).split('/').filter(Boolean);
-    return { file, content, at, parts };
-  });
+  const files = Object.entries(template.files?.(slug) ?? {}).map(([file, content]) => ({ file, content, at: sourceFolder(process.cwd(), posix.dirname(file), folder) }));
   const path = resolve(process.cwd(), 'kortix.yaml');
   const text = readManifestOrNew(path);
   const doc = parseDocument(text);
@@ -594,11 +602,12 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
   if (taken.length > 0) return fail(`kortix.yaml already has apps.${taken.join(', apps.')}; pick another --name`);
   if (!json) process.stdout.write('\n');
   // The files first: a refused file leaves kortix.yaml as it was, so the same launch can run again.
-  for (const { file, content, at, parts } of files) {
+  for (const { file, content, at } of files) {
     const name = posix.basename(file);
     // The project folder is shared: the file goes only into the folder the check saw (apps-source.ts). One that exists is the user's: kept.
-    if (!createAppFile(at.location === 'drive' ? folder!.mountPath : process.cwd(), parts, at.real!, name, content)) continue;
-    if (!json) process.stdout.write(`  ${status.ok(`wrote ${folder ? join(at.path, name) : file}`)}\n`);
+    if (!createAppFile(at.location === 'drive' ? folder!.mountPath : process.cwd(), at.real!, name, content)) continue;
+    // Through a link, the folder it leads to: the file is there.
+    if (!json) process.stdout.write(`  ${status.ok(`wrote ${at.location === 'drive' ? join(usedFolder(at, folder!), name) : file}`)}\n`);
   }
   writeFileSync(path, fixManifestText(addAppBlocks(text, blocks)).text);
   if (!json) process.stdout.write(`  ${status.ok(`added ${Object.keys(blocks).map((name) => `apps.${name}`).join(', ')} to kortix.yaml`)}\n`);
@@ -615,11 +624,9 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
       }
     }
   }
-  // The steps name `apps/<slug>`; with the project folder mounted, the source is there.
-  const source = sourceFolder(process.cwd(), `apps/${slug}`, folder).path;
-  const steps = template.nextSteps(slug).map((line) =>
-    folder ? line.replaceAll(`kortix apps deploy apps/${slug}`, `kortix apps deploy --manifest-app ${slug}`).replaceAll(`apps/${slug}`, source) : line,
-  );
+  // Live, the steps name the App's folder in the project folder and install and build only in its stage folder.
+  const app = folder ? sourceFolder(process.cwd(), `apps/${slug}`, folder) : null;
+  const steps = template.nextSteps(slug, app?.location === 'drive' ? usedFolder(app, folder!) : null);
   if (json) emitJson({ template: template.name, apps: Object.keys(blocks), next_steps: steps });
   else {
     process.stdout.write(`\n  Next:\n${steps.map((line) => `    ${line}\n`).join('')}\n`);
@@ -776,6 +783,9 @@ async function deployOne(
       // (apps-source.ts copyProjectFolderApp).
       let archived = sourcePath;
       if (onDrive && !pathArgument) {
+        // Through a link, the deploy uses and records (drive:<path>) the folder the link leads to.
+        const linked = linkedFolderNote(onDrive, folder!);
+        if (linked) process.stderr.write(linked);
         copy = mkdtempSync(join(tmpdir(), 'kortix-app-source-'));
         archived = join(copy, basename(onDrive.path));
         // Files the archive leaves out anyway (apps-deploy.ts archiveAppDirectory) are not copied.

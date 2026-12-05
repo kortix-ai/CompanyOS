@@ -5,19 +5,25 @@
  * the folder it names. The CLI refuses what `kortix validate` refuses (an
  * absolute path, a `..` segment) and a folder that a link leads out of its
  * root, in `source`, `stage` and `deploy`, before it copies or uploads
- * anything. Any member can also change the shared project folder while a
- * command runs: `stage` and `deploy` check again what they read, and `launch`
- * writes its template files only in the folder it checked. A path that
- * is not one App's folder: apps-source-one-app.test.ts. The CLI runs as a
- * process (support/apps-source-harness.ts).
+ * anything. A link inside an App folder that leads out of it, also through
+ * other links, is left out of a copy. A folder replaced by a link while a
+ * command runs: apps-source-swaps.test.ts. A path that is not one App's
+ * folder: apps-source-one-app.test.ts. The CLI runs as a process
+ * (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, archiveEntries, box, commitCheckout, deployCall, expectAllRefused, flagOff, live, runCli, setUp, tearDown, writeFile, writeManifest } from './support/apps-source-harness.ts';
 
 /** A folder outside the checkout and the project folder: a teammate's own files. */
 const outside = () => join(box.tmp, 'outside');
+
+/** The links a `stage` (`copied`) or `deploy` (`deployed`) note says it left out, sorted. */
+function leftOut(stderr: string, verb: 'copied' | 'deployed'): string[] {
+  const note = stderr.split('\n').find((line) => line.includes(`point out of the App's folder and were not ${verb}: `));
+  return note ? note.split(`were not ${verb}: `)[1]!.split(', ').sort() : [];
+}
 
 beforeEach(() => {
   setUp();
@@ -79,144 +85,88 @@ describe('a link inside an App folder of the project folder', () => {
     expect(entries).toContain('home.html');
     expect(entries).not.toContain('secret.txt');
   });
-});
-
-describe('a folder of the project folder replaced by a link after the check', () => {
-  /** The CLI checked `Apps/storefront`; then a member puts a link in place of `Apps`, so the same name leads to `elsewhere/storefront`, a teammate’s own files. */
-  const swapped = () => join(box.tmp, 'swapped');
-  function swapApps() {
-    if (existsSync(swapped())) return;
-    writeFileSync(swapped(), '');
-    renameSync(join(box.mount, 'Apps'), join(box.mount, 'Apps.before'));
-    symlinkSync(join(box.tmp, 'elsewhere'), join(box.mount, 'Apps'));
-  }
-
-  beforeEach(() => {
-    writeFile(join(box.mount, 'Apps', 'storefront', 'index.html'), '<!doctype html>');
-    writeFile(join(box.tmp, 'elsewhere', 'storefront', 'secret.txt'), 'a teammate’s file');
-  });
-
-  test('live: deploy reads what it checked: the link, put in place while the deploy talks to the API, is refused, and nothing is uploaded', async () => {
-    api.onRequest = (method, path) => {
-      if (method === 'POST' && path.endsWith('/apps')) swapApps();
-    };
-    const r = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
-    expect(existsSync(swapped())).toBe(true);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain('leads out of the project folder through a link');
-    expect(api.uploaded).toBeNull();
-    expect(deployCall()).toBeUndefined();
-  });
-
-  test('live: deploy reads the App folder it checked: a link to another App put in its place while the deploy talks to the API is refused, and nothing is uploaded', async () => {
-    writeFile(join(box.mount, 'Apps', 'other', 'secret.txt'), 'another App’s file');
-    api.onRequest = (method, path) => {
-      if (method !== 'POST' || !path.endsWith('/apps') || existsSync(swapped())) return;
-      writeFileSync(swapped(), '');
-      renameSync(join(box.mount, 'Apps', 'storefront'), join(box.mount, 'Apps', 'storefront.before'));
-      symlinkSync('other', join(box.mount, 'Apps', 'storefront'));
-    };
-    const r = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
-    expect(existsSync(swapped())).toBe(true);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain('changed after the check');
-    expect(api.uploaded).toBeNull();
-    expect(deployCall()).toBeUndefined();
-  });
-
-  test('live: deploy reads the archive it checked: a link to another folder put in place of its folder while the deploy talks to the API is refused, and nothing is uploaded', async () => {
-    writeManifest({ site: 'web/site.tar.gz' });
-    writeFile(join(box.mount, 'web', 'site.tar.gz'), 'the archive that was checked');
-    writeFile(join(box.mount, 'other', 'site.tar.gz'), 'another archive');
-    api.onRequest = (method, path) => {
-      if (method !== 'POST' || !path.endsWith('/apps') || existsSync(swapped())) return;
-      writeFileSync(swapped(), '');
-      renameSync(join(box.mount, 'web'), join(box.mount, 'web.before'));
-      symlinkSync('other', join(box.mount, 'web'));
-    };
-    const r = await runCli(['apps', 'deploy', '--manifest-app', 'site', '--no-wait']);
-    expect(existsSync(swapped())).toBe(true);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain('changed after the check');
-    expect(api.uploaded).toBeNull();
-    expect(deployCall()).toBeUndefined();
-  });
-
-  /** `kortix apps stage storefront` with a git that runs the shell command `swap` when stage first asks about its stage folder. */
-  async function stageWithSwap(swap: string) {
-    // The CLI reads git config before the check; the stage folder's work-tree test (`rev-parse`) runs after it.
-    const bin = join(box.tmp, 'bin');
-    writeFile(join(bin, 'git'), [
-      '#!/bin/sh',
-      `case "$*" in *rev-parse*) if [ ! -e '${swapped()}' ]; then : > '${swapped()}'; ${swap}; fi ;; esac`,
-      `exec '${Bun.which('git')}' "$@"`,
-      '',
-    ].join('\n'));
-    chmodSync(join(bin, 'git'), 0o755);
-    return runCli(['apps', 'stage', 'storefront'], { env: { PATH: `${bin}:${process.env.PATH}` } });
-  }
-
-  test('live: stage reads what it checked: the link, put in place when stage asks git about its stage folder (after the check), is refused, and nothing is copied', async () => {
-    const r = await stageWithSwap(`mv '${join(box.mount, 'Apps')}' '${join(box.mount, 'Apps.before')}'; ln -s '${join(box.tmp, 'elsewhere')}' '${join(box.mount, 'Apps')}'`);
-    expect(existsSync(swapped())).toBe(true);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain('leads out of the project folder through a link');
-    expect(existsSync(join(box.home, '.cache', 'kortix', 'build', 'storefront', 'secret.txt'))).toBe(false);
-  });
-
-  test('live: stage reads the App folder it checked: a link to another App put in its place after the check is refused, and nothing is copied', async () => {
-    writeFile(join(box.mount, 'Apps', 'other', 'secret.txt'), 'another App’s file');
-    const storefront = join(box.mount, 'Apps', 'storefront');
-    const r = await stageWithSwap(`mv '${storefront}' '${storefront}.before'; ln -s other '${storefront}'`);
-    expect(existsSync(swapped())).toBe(true);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain('changed after the check');
-    expect(existsSync(join(box.home, '.cache', 'kortix', 'build', 'storefront', 'secret.txt'))).toBe(false);
-  });
 
   /**
-   * `kortix apps launch --template watcher --name pricewatch --no-deploy`, with kortix.yaml a FIFO. launch checks
-   * where the template files go, then reads kortix.yaml: the shell that writes kortix.yaml puts a link to `target`
-   * in place of the project folder's `swap` (`Apps/pricewatch`, or `Apps` on the way to it) when launch opens it.
-   * It then puts a plain kortix.yaml at the path, so a later read or write of kortix.yaml finds the same text.
+   * By its text alone, each link stays in the App folder. On disk `d/up` is the App folder, so `d/out`
+   * (up/../..) is the folder two above it, and `x` reaches through `d/out` to any file below that.
    */
-  async function launchWithSwap(swap: string, target: string) {
-    const yaml = join(box.repo, 'kortix.yaml');
-    const text = readFileSync(yaml, 'utf8');
-    writeFileSync(join(box.tmp, 'kortix.yaml.plain'), text);
-    rmSync(yaml);
-    expect(Bun.spawnSync(['mkfifo', yaml]).exitCode).toBe(0);
-    const swapped = join(box.mount, swap);
-    const writer = Bun.spawn(['sh', '-c', [
-      `exec 3>'${yaml}'`,
-      `mv '${swapped}' '${swapped}.before'`,
-      `ln -s '${target}' '${swapped}'`,
-      `mv '${join(box.tmp, 'kortix.yaml.plain')}' '${yaml}'`,
-      `printf '%s' "$MANIFEST" >&3`,
-    ].join('; ')], { env: { ...process.env, MANIFEST: text } });
-    const r = await runCli(['apps', 'launch', '--template', 'watcher', '--name', 'pricewatch', '--no-deploy']);
-    // A launch that never opens kortix.yaml leaves the shell waiting for a reader.
-    writer.kill();
-    await writer.exited;
-    return { r, text, swapped };
+  function linkChain(app: string) {
+    writeFile(join(app, 'index.html'), '<!doctype html>');
+    mkdirSync(join(app, 'd'));
+    symlinkSync('..', join(app, 'd', 'up'));
+    symlinkSync('up/../..', join(app, 'd', 'out'));
+    symlinkSync('d/out/outside/secret.txt', join(app, 'x'));
   }
 
-  test.each([
-    ['Apps/pricewatch', 'another App’s folder', 'other', 'changed after the check'],
-    ['Apps/pricewatch', 'a folder outside the project folder', '<elsewhere>', 'through a link, to'],
-    ['Apps', 'a folder outside the project folder', '<elsewhere>', 'through a link, to'],
-  ])('live: launch writes the template files only in the App folder it checked: a link in place of %s to %s, put there after the check, is refused, and nothing is written', async (swap, _, link, message) => {
-    writeFile(join(box.mount, 'Apps', 'pricewatch', 'README.md'), 'the App folder that was checked');
-    writeFile(join(box.mount, 'Apps', 'other', 'secret.txt'), 'another App’s file');
-    // `other` is relative to Apps; `elsewhere` (beforeEach) holds a teammate's own files.
-    const target = link === '<elsewhere>' ? join(box.tmp, 'elsewhere') : join(box.mount, 'Apps', link);
-    const before = readdirSync(target).sort();
-    const { r, text, swapped } = await launchWithSwap(swap, link === '<elsewhere>' ? target : link);
-    expect(lstatSync(swapped).isSymbolicLink()).toBe(true);
+  test('live: a chain of links that leads out of the App folder is left out of the stage folder, and stage names each link of it', async () => {
+    linkChain(join(box.mount, 'Apps', 'storefront'));
+    // Two folders above the stage folder is box.tmp, which holds outside/secret.txt.
+    const stage = join(box.tmp, 'stage', 'storefront');
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', stage]);
+    expect(r.code).toBe(0);
+    expect(leftOut(r.stderr, 'copied')).toEqual(['d/out', 'x']);
+    expect(lstatSync(join(stage, 'd', 'up')).isSymbolicLink()).toBe(true);
+    expect(() => lstatSync(join(stage, 'd', 'out'))).toThrow();
+    expect(() => lstatSync(join(stage, 'x'))).toThrow();
+    expect(readFileSync(join(stage, 'index.html'), 'utf8')).toBe('<!doctype html>');
+  });
+
+  test('live: a chain of links that leads out of the App folder is left out of the deploy, and the deploy names each link of it', async () => {
+    linkChain(join(box.mount, 'Apps', 'storefront'));
+    const r = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']);
+    expect(r.code).toBe(0);
+    expect(leftOut(r.stderr, 'deployed')).toEqual(['d/out', 'x']);
+    const entries = await archiveEntries();
+    expect(entries).toContain('index.html');
+    expect(entries).toContain('d/up');
+    expect(entries).not.toContain('d/out');
+    expect(entries).not.toContain('x');
+  });
+
+  test('live: a link that comes back into the stage folder only through a link that leads out is left out too: once that link is gone, it leads out', async () => {
+    const app = join(box.mount, 'Apps', 'storefront');
+    writeFile(join(app, 'a', 'b', 'index.html'), '<!doctype html>');
+    mkdirSync(join(app, 'd'));
+    symlinkSync('..', join(app, 'd', 'up'));
+    // In the stage folder: `d/out` is the folder above it. Through it, `m` reaches box.tmp/up, a link back into `a/b`.
+    symlinkSync('up/..', join(app, 'd', 'out'));
+    symlinkSync('d/out/../up/..', join(app, 'm'));
+    symlinkSync(join('stage', 'storefront', 'a', 'b'), join(box.tmp, 'up'));
+    const stage = join(box.tmp, 'stage', 'storefront');
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', stage]);
+    expect(r.code).toBe(0);
+    // Without `d/out`, `m` is d/up/.. : the folder above the stage folder.
+    expect(leftOut(r.stderr, 'copied')).toEqual(['d/out', 'm']);
+    expect(lstatSync(join(stage, 'd', 'up')).isSymbolicLink()).toBe(true);
+    expect(() => lstatSync(join(stage, 'm'))).toThrow();
+  });
+
+  test('live: a loop of links leads nowhere: stage leaves it out and names it; a link to a file a build makes later stays', async () => {
+    const app = join(box.mount, 'Apps', 'storefront');
+    writeFile(join(app, 'index.html'), '<!doctype html>');
+    symlinkSync('b', join(app, 'a'));
+    symlinkSync('a', join(app, 'b'));
+    symlinkSync('dist/app.js', join(app, 'latest.js'));
+    const stage = join(box.tmp, 'stage', 'storefront');
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', stage]);
+    expect(r.code).toBe(0);
+    expect(leftOut(r.stderr, 'copied')).toEqual(['a', 'b']);
+    expect(readdirSync(stage).sort()).toEqual(['.kortix-stage', 'index.html', 'latest.js']);
+    expect(readlinkSync(join(stage, 'latest.js'))).toBe('dist/app.js');
+  });
+});
+
+describe('a copy that would hold the App folder', () => {
+  test('live: a deploy whose temp folder is inside the App folder (TMPDIR there) is refused before it copies, and nothing is copied or uploaded', async () => {
+    const app = join(box.mount, 'Apps', 'storefront');
+    writeFile(join(app, 'index.html'), '<!doctype html>');
+    mkdirSync(join(app, 'tmp'));
+    const r = await runCli(['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait'], { env: { TMPDIR: join(app, 'tmp') } });
     expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain(message);
-    // No file and no folder in the folder the link leads to.
-    expect(readdirSync(swapped).sort()).toEqual(before);
-    expect(readFileSync(join(box.repo, 'kortix.yaml'), 'utf8')).toBe(text);
+    expect(r.stderr).toContain(`and the App folder ${app} overlap`);
+    expect(readdirSync(join(app, 'tmp'))).toEqual([]);
+    expect(readdirSync(app).sort()).toEqual(['index.html', 'tmp']);
+    expect(api.uploaded).toBeNull();
+    expect(deployCall()).toBeUndefined();
   });
 });

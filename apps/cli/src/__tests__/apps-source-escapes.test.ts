@@ -1,85 +1,38 @@
 /**
  * Values that another member controls never reach the terminal as control
- * sequences (CWE-150): an App's `path` in kortix.yaml, a file name in the
- * project folder, a stage marker, a live deployment's source. A manifest path
- * that holds a control character is refused: no App folder needs one, and
- * `$(kortix apps source <slug>)` gets the real path or nothing. The CLI runs
- * as a process (support/apps-source-harness.ts).
+ * sequences (CWE-150): a folder or file name in the project folder, a stage
+ * marker, a live deployment's source, an App name in kortix.yaml. An App's
+ * `path` in kortix.yaml: apps-source-escapes-path.test.ts. The CLI runs as a
+ * process (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, box, commitCheckout, deployment, flagOff, git, PROJECT, runCli, setUp, tearDown, writeFile } from './support/apps-source-harness.ts';
+import { api, box, commitCheckout, deployment, expectPlain, flagOff, git, PROJECT, runCli, setUp, tearDown, writeFile } from './support/apps-source-harness.ts';
 
 beforeEach(setUp);
 afterEach(tearDown);
 
-/** What a terminal acts on: C0 but the newline, DEL, C1, and the text-direction controls. */
-const TERMINAL_CONTROL = /[\u0000-\u0009\u000b-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/;
-
-function expectPlain(r: { stdout: string; stderr: string }) {
-  expect(r.stdout).not.toMatch(TERMINAL_CONTROL);
-  expect(r.stderr).not.toMatch(TERMINAL_CONTROL);
-}
-
-/** kortix.yaml with the App `evil` at `path`, a YAML double-quoted scalar (`\x1b` is ESC). */
-function manifestWithPath(path: string) {
-  writeFileSync(join(box.repo, 'kortix.yaml'), ['apps:', '  evil:', `    path: "${path}"`, '    type: static', ''].join('\n'));
-}
-
-const PATHS = [
-  ['an OSC 52 clipboard write', 'apps/evil\\x1b]52;c;aGk=\\x07'],
-  ['a C1 CSI that clears the screen', 'apps/evil\\u009b2J'],
-] as const;
-
-describe('an App path in kortix.yaml that holds a control character', () => {
-  test.each(PATHS)('kortix apps source refuses %s with the project folder live and off, and prints none of it', async (_, path) => {
-    manifestWithPath(path);
-    for (const state of [() => {}, flagOff]) {
-      state();
-      const r = await runCli(['apps', 'source', 'evil']);
-      expect(r.code).not.toBe(0);
-      expect(r.stdout).toBe('');
-      expect(r.stderr).toContain('control character');
+describe('values from the project folder, a stage folder and a live deployment', () => {
+  test.each([
+    ['live, in the project folder', () => join(box.mount, 'Apps'), () => {}],
+    ['flag off, in the checkout', () => join(box.repo, 'apps'), flagOff],
+  ])('%s: an App folder that is a link to a folder whose name holds a control character is refused in source, stage and deploy, before any copy or upload, and the refusal prints none of it', async (_, apps, state) => {
+    state();
+    // The deploy records the folder a link leads to (drive:<path>), and launch prints it.
+    writeFile(join(apps(), 'shop\u001b]0;owned\u0007', 'index.html'), '<!doctype html>');
+    symlinkSync('shop\u001b]0;owned\u0007', join(apps(), 'storefront'));
+    for (const args of [['apps', 'source', 'storefront'], ['apps', 'stage', 'storefront'], ['apps', 'deploy', '--manifest-app', 'storefront', '--no-wait']]) {
+      const r = await runCli(args);
+      expect(r.code, args.join(' ')).not.toBe(0);
+      expect(r.stdout, args.join(' ')).toBe('');
+      expect(r.stderr, args.join(' ')).toContain('control character');
       expectPlain(r);
     }
-  });
-
-  test.each([
-    ['a mapping', '{ dir: "apps/evil\\u009b2J", note: "\\u202eexe.txt" }'],
-    ['a list', '["apps/evil\\u009b2J", "\\u202e"]'],
-  ])('a path that is %s, not a string, is refused in source, stage and deploy, with the project folder live and off, and the refusal prints none of its characters', async (_, yaml) => {
-    writeFileSync(join(box.repo, 'kortix.yaml'), ['apps:', '  evil:', `    path: ${yaml}`, '    type: static', ''].join('\n'));
-    for (const state of [() => {}, flagOff]) {
-      state();
-      for (const args of [['apps', 'source', 'evil'], ['apps', 'stage', 'evil'], ['apps', 'deploy', '--manifest-app', 'evil', '--no-wait']]) {
-        const r = await runCli(args);
-        expect(r.code, args.join(' ')).not.toBe(0);
-        expect(r.stdout, args.join(' ')).toBe('');
-        expect(r.stderr, args.join(' ')).toContain('The App path in kortix.yaml must be a string path.');
-        expectPlain(r);
-      }
-    }
     expect(existsSync(join(box.home, '.cache'))).toBe(false);
     expect(api.uploaded).toBeNull();
   });
 
-  test('kortix apps stage and kortix apps deploy refuse it before they copy or upload anything', async () => {
-    manifestWithPath(PATHS[0][1]);
-    const stage = await runCli(['apps', 'stage', 'evil']);
-    expect(stage.code).not.toBe(0);
-    expect(stage.stdout).toBe('');
-    expectPlain(stage);
-    expect(existsSync(join(box.home, '.cache'))).toBe(false);
-    const deploy = await runCli(['apps', 'deploy', '--manifest-app', 'evil', '--no-wait']);
-    expect(deploy.code).not.toBe(0);
-    expect(deploy.stderr).toContain('control character');
-    expectPlain(deploy);
-    expect(api.uploaded).toBeNull();
-  });
-});
-
-describe('values from the project folder, a stage folder and a live deployment', () => {
   test('the note on a skipped symlink prints its project folder file name without control characters', async () => {
     const source = join(box.mount, 'Apps', 'storefront');
     writeFile(join(source, 'index.html'), '<!doctype html>');

@@ -1,14 +1,15 @@
 /**
- * `kortix apps source|launch` and the App source rule (Config Volume Plan
- * P6.3). A workspace keeps App source in its project folder (`/Project` of
- * Files, mounted in a box at `/drives/project`) only while the folder is live:
- * the flag `config_volume` is on AND the import made the folder
+ * `kortix apps source` and the App source rule (Config Volume Plan P6.3). A
+ * workspace keeps App source in its project folder (`/Project` of Files,
+ * mounted in a box at `/drives/project`) only while the folder is live: the
+ * flag `config_volume` is on AND the import made the folder
  * (`metadata.project_folder.made_at`), the API's `projectFolderLive`. Only
- * then is the session's `/Project` mount read. The fixtures are the states the
- * API produces (support/apps-source-harness.ts).
+ * then is the session's `/Project` mount read. `kortix apps launch`:
+ * apps-source-launch.test.ts. The fixtures are the states the API produces
+ * (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { projectFolderPath } from '../commands/apps-source.ts';
 import { api, box, drivesCalls, flagOff, MANIFEST, OTHER, projectFolder, runCli, setUp, sharedFolderAtProject, tearDown, writeFile } from './support/apps-source-harness.ts';
@@ -203,53 +204,5 @@ describe('kortix apps source', () => {
     expect(r.code).not.toBe(0);
     expect(r.stderr).toContain('kortix.yaml');
     expect(r.stderr).toContain('checkout');
-  });
-});
-
-describe('kortix apps launch', () => {
-  test('live: the template files go to the Drive, kortix.yaml keeps path: apps/<slug>, the steps name the Drive folder', async () => {
-    const r = await runCli(['apps', 'launch', '--template', 'watcher', '--name', 'pricewatch', '--no-deploy']);
-    expect(r.code).toBe(0);
-    const dir = join(box.mount, 'Apps', 'pricewatch');
-    for (const file of ['Dockerfile', 'runner.js', 'watch.js']) expect(existsSync(join(dir, file))).toBe(true);
-    expect(existsSync(join(box.repo, 'apps', 'pricewatch'))).toBe(false);
-    expect(readFileSync(join(box.repo, 'kortix.yaml'), 'utf8')).toContain('path: apps/pricewatch');
-    expect(r.stdout).toContain(`wrote ${join(dir, 'watch.js')}`);
-    expect(r.stdout).toContain('kortix apps deploy --manifest-app pricewatch');
-    expect(r.stdout).not.toMatch(/(^|[\s'"])apps\/pricewatch/m);
-  });
-
-  test('live, /Project skipped: refuses before it writes anything', async () => {
-    Object.assign(api, { drives: [], skipped: [{ driveId: 'drive-1', name: '/Project', reason: 'too_large' }] });
-    const before = readFileSync(join(box.repo, 'kortix.yaml'), 'utf8');
-    const r = await runCli(['apps', 'launch', '--template', 'watcher', '--name', 'pricewatch', '--no-deploy']);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain('too_large');
-    expect(readFileSync(join(box.repo, 'kortix.yaml'), 'utf8')).toBe(before);
-    expect(existsSync(join(box.repo, 'apps', 'pricewatch'))).toBe(false);
-  });
-
-  test('live, /Project read-only: refuses before it writes anything', async () => {
-    api.drives = [projectFolder(true)];
-    const before = readFileSync(join(box.repo, 'kortix.yaml'), 'utf8');
-    const r = await runCli(['apps', 'launch', '--template', 'watcher', '--name', 'pricewatch', '--no-deploy']);
-    expect(r.code).not.toBe(0);
-    expect(r.stderr).toContain('read-only');
-    expect(readFileSync(join(box.repo, 'kortix.yaml'), 'utf8')).toBe(before);
-    expect(existsSync(join(box.mount, 'Apps', 'pricewatch'))).toBe(false);
-  });
-
-  test.each([
-    ['flag off', { flag: false, imported: false }],
-    ['flag on, not imported', { flag: true, imported: false }],
-  ])('%s, a person’s folder shared at /Project is mounted: the files go to apps/<slug> in the checkout', async (_state, state) => {
-    Object.assign(api, state, { drives: [sharedFolderAtProject()] });
-    const r = await runCli(['apps', 'launch', '--template', 'watcher', '--name', 'pricewatch', '--no-deploy']);
-    expect(r.code).toBe(0);
-    expect(existsSync(join(box.repo, 'apps', 'pricewatch', 'watch.js'))).toBe(true);
-    expect(existsSync(join(box.mount, 'Apps', 'pricewatch'))).toBe(false);
-    expect(r.stdout).toContain('wrote apps/pricewatch/watch.js');
-    expect(r.stdout).toContain('kortix apps deploy apps/pricewatch');
-    expect(drivesCalls()).toHaveLength(0);
   });
 });

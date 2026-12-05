@@ -174,7 +174,8 @@ interface TunnelAgentHooks {
   /** The computer woke from sleep (a clock jump). Computer links redial at once. */
   onWake?: () => void;
   /** The grants changed (a sync or a revocation). Tells whether a grant still holds. */
-  onPermissionsChanged?: (granted: (permissionId: string) => boolean) => void;
+  /** `fileGrants`: every active filesystem grant after the change. */
+  onPermissionsChanged?: (granted: (permissionId: string) => boolean, fileGrants: LocalPermission[]) => void;
 }
 
 type TerminalCloseReason = 'credential-rejected' | 'replaced';
@@ -505,7 +506,10 @@ export class TunnelAgent {
 
   private permissionsChanged(): void {
     try {
-      this.hooks.onPermissionsChanged?.((permissionId) => this.permissionGuard.getPermission(permissionId) !== null);
+      this.hooks.onPermissionsChanged?.(
+        (permissionId) => this.permissionGuard.getPermission(permissionId) !== null,
+        this.permissionGuard.permissionsFor('filesystem'),
+      );
     } catch {}
   }
 

@@ -107,6 +107,8 @@ export class ComputerLinks {
   private readonly system: ComputerSystem;
   private readonly now: () => number;
   private readonly log: (line: string) => void;
+  /** Every active filesystem grant of this computer, from the last permission sync. */
+  private fileGrants: LocalPermission[] = [];
   private readonly entries = new Map<string, Entry>();
   private readonly noticeAt = new Map<string, number>();
   private identity: { hostname: string; user: string } | null = null;
@@ -182,8 +184,13 @@ export class ComputerLinks {
     for (const entry of this.entries.values()) entry.client.wake();
   }
 
-  /** The grants changed: a link whose filesystem grant is gone closes. */
-  revalidate(granted: (permissionId: string) => boolean): void {
+  /**
+   * The grants changed: a link whose filesystem grant is gone closes. With
+   * `fileGrants`, every active filesystem grant of this computer: a link takes
+   * their union (a pairing holds read, write and delete as separate grants).
+   */
+  revalidate(granted: (permissionId: string) => boolean, fileGrants?: LocalPermission[]): void {
+    if (fileGrants) this.fileGrants = fileGrants;
     for (const entry of [...this.entries.values()]) {
       const id = entry.permission?.permissionId;
       if (id && !granted(id)) entry.client.stop('the filesystem grant was revoked');
@@ -228,14 +235,33 @@ export class ComputerLinks {
     return 'access to this computer needs the owner to allow it again';
   }
 
+  /**
+   * What this computer's file grants allow together: the union of their
+   * operations and paths. A grant without an operation list allows every
+   * operation; one without paths does not narrow.
+   */
+  private grantScope(permission: LocalPermission | null): { operations: string[] | null; paths: string[] | null } {
+    const grants = this.fileGrants.length > 0 ? this.fileGrants : permission ? [permission] : [];
+    let operations: string[] | null = [];
+    let paths: string[] | null = [];
+    for (const grant of grants) {
+      const scope = (grant.scope ?? {}) as { operations?: unknown; paths?: unknown };
+      if (!Array.isArray(scope.operations)) operations = null;
+      else if (operations) operations.push(...scope.operations.filter((o): o is string => typeof o === 'string'));
+      if (!Array.isArray(scope.paths) || scope.paths.length === 0) paths = null;
+      else if (paths) paths.push(...scope.paths.filter((p): p is string => typeof p === 'string'));
+    }
+    if (grants.length === 0) return { operations: null, paths: null };
+    return { operations, paths };
+  }
+
   private policy(permission: LocalPermission | null): ComputerPolicy {
-    const scope = (permission?.scope ?? {}) as { operations?: unknown; paths?: unknown };
-    const operations = Array.isArray(scope.operations) ? scope.operations.filter((o): o is string => typeof o === 'string') : null;
+    const { operations, paths } = this.grantScope(permission);
     const narrow: string[][] = [];
     const allowed = this.options.config.allowedPaths ?? [];
     // The default `allowedPaths` is the home folder: only a narrower list narrows the link.
     if (allowed.length > 0 && !(allowed.length === 1 && resolve(allowed[0]!) === resolve(this.computerHome))) narrow.push(allowed);
-    if (Array.isArray(scope.paths) && scope.paths.length > 0) narrow.push(scope.paths.filter((p): p is string => typeof p === 'string'));
+    if (paths && paths.length > 0) narrow.push(paths);
     // This agent's own program folders run code. One that holds the home folder (the script run from ~) would refuse every write: skipped.
     const home = resolve(this.computerHome);
     const programDirs = [dirname(process.execPath), ...(process.argv[1] ? [dirname(resolve(process.argv[1]))] : [])].filter(
@@ -255,14 +281,14 @@ export class ComputerLinks {
   }
 
   private answers(policy: ComputerPolicy, target: ComputerLinkOpen, permission: LocalPermission | null): ComputerAnswers {
-    const operations = (permission?.scope as { operations?: unknown } | undefined)?.operations;
+    const { operations } = this.grantScope(permission);
     return new ComputerAnswers({
       policy,
       os: this.os,
       desktop: this.desktopEnabled(),
       system: this.system,
       ...(target.sessionTitle ? { sessionTitle: target.sessionTitle } : {}),
-      allowDelete: Array.isArray(operations) ? operations.includes('delete') : true,
+      allowDelete: operations ? operations.includes('delete') : true,
       now: this.now,
     });
   }

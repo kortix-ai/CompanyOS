@@ -258,7 +258,7 @@ async function withAgent(home: string, run: (relay: FakeRelay, links: ComputerLi
   const agent = new TunnelAgent(
     cfg,
     registry,
-    { onWake: () => links.wake(), onPermissionsChanged: (granted) => links.revalidate(granted) },
+    { onWake: () => links.wake(), onPermissionsChanged: (granted, fileGrants) => links.revalidate(granted, fileGrants) },
     { home, accessHoldMs: 200, watchdogIntervalMs: 20 },
   );
   const originalWrite = process.stdout.write;
@@ -373,6 +373,19 @@ describe('the links manager', () => {
     });
     expect(FakeLinkSocket.made[0]!.headers['X-Tunnel-Id']).toBe('00000000-0000-4000-8000-000000000001');
     expect(FakeLinkSocket.made[0]!.headers['User-Agent']).toStartWith('kortix-agent-tunnel/');
+  });
+
+  test('the link takes every file grant of this computer: separate read and write grants are not read only', async () => {
+    const home = tempHome();
+    const { links } = manager(home, { config: config({ enabledCapabilities: ['filesystem'] }) });
+    const read = { permissionId: 'r', capability: 'filesystem', scope: { operations: ['read', 'list'] } };
+    const write = { permissionId: 'w', capability: 'filesystem', scope: { operations: ['write'] } };
+    links.revalidate(() => true, [read, write]);
+    // The API names one grant on the call: the read one.
+    links.open(open('ses_1'), read);
+    FakeLinkSocket.made[0]!.open();
+    const hello = JSON.parse(new TextDecoder().decode(FakeLinkSocket.made[0]!.frames()[0]!.body));
+    expect(hello.readOnly).toBe(false);
   });
 
   test('a first link in 12 h notifies once; a log line per open and close; status lists the links', async () => {

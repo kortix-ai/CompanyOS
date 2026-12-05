@@ -153,7 +153,7 @@ function startAgent(config: TunnelConfig, options: { service?: boolean } = {}): 
         computerLinks.useConfig(current);
       },
       onWake: () => computerLinks.wake(),
-      onPermissionsChanged: (granted) => computerLinks.revalidate(granted),
+      onPermissionsChanged: (granted, fileGrants) => computerLinks.revalidate(granted, fileGrants),
     },
     {
       persistent: options.service === true,

@@ -7,19 +7,18 @@ import { configureKortix } from '../../core/http/config';
 
 // KRTX-5451: a failing `/model-picker` must settle fast, so the picker can offer
 // a retry instead of a spinner that only a hard refresh ends. A real
-// QueryClient with the web app's default query retry (`apps/web` query-retry:
-// no 4xx, 3 transient retries) and the real REST client; only the network and
-// the REST client's retry wait are fake.
+// QueryClient with the web app's default query retry (`apps/web/src/lib/
+// query-retry.ts`: a 429 or a transient failure 3 times, no other 4xx) and the
+// real REST client; only the network and the REST client's retry wait are fake.
 
-function isClientError(error: unknown): boolean {
+function webAppRetry(failures: number, error: unknown): boolean {
   const status = error instanceof ApiError ? error.status : undefined;
-  return status !== undefined && status >= 400 && status < 500;
+  if (status !== undefined && status >= 400 && status < 500 && status !== 429) return false;
+  return failures < 3;
 }
 
 const client = new QueryClient({
-  defaultOptions: {
-    queries: { retry: (failures, error) => !isClientError(error) && failures < 3, retryDelay: 0 },
-  },
+  defaultOptions: { queries: { retry: webAppRetry, retryDelay: 0 } },
 });
 
 type GatewayQuery = FetchQueryOptions<ProviderListResponse> & { queryKey: readonly unknown[] };
@@ -48,13 +47,15 @@ configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' }
 
 const originalFetch = globalThis.fetch;
 let pickerRequests = 0;
-let pickerStatus = 503;
+/** The HTTP status `/model-picker` answers with; `null` = the request never connects. */
+let pickerStatus: number | null = 503;
 
 beforeEach(() => {
   client.clear();
   pickerRequests = 0;
   const picker = async () => {
     pickerRequests += 1;
+    if (pickerStatus === null) throw new TypeError('fetch failed');
     const body =
       pickerStatus === 200
         ? { models: { 'glm-5.3-flash': { name: 'GLM 5.3 Flash' } } }
@@ -82,13 +83,26 @@ describe('useRuntimeProviders gateway catalog recovery', () => {
     expect(pickerRequests).toBe(3);
   });
 
-  test('a 401 from a dead token is final after one request', async () => {
-    pickerStatus = 401;
+  test('a transport failure settles after the 3 attempts of the REST client', async () => {
+    pickerStatus = null;
 
     await expect(client.fetchQuery(gatewayQuery())).rejects.toThrow();
 
-    expect(pickerRequests).toBe(1);
+    expect(pickerRequests).toBe(3);
   });
+
+  // A 4xx is final for this request: a dead token (401), a denial (403), a
+  // missing route (404), a bad request (400) or a rate limit (429). Retrying
+  // replays the failure and logs a warn line on the API per attempt.
+  for (const status of [400, 401, 403, 404, 429]) {
+    test(`a ${status} is final after one request`, async () => {
+      pickerStatus = status;
+
+      await expect(client.fetchQuery(gatewayQuery())).rejects.toThrow();
+
+      expect(pickerRequests).toBe(1);
+    });
+  }
 
   test('a retry after the failure loads the catalog without a page reload', async () => {
     pickerStatus = 503;

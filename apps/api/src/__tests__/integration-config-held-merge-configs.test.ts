@@ -11,6 +11,13 @@
  *   head, so the check reads the head's config, not the base's.
  * - When the config the change saves on does not compile, every trigger of
  *   the config the change makes counts as new.
+ *
+ * The head the merge saves on, for any held change:
+ * - The merge answers `fast_forward` as the merge preview answers
+ *   `can_fast_forward`: whether the version was saved on the held change's
+ *   base.
+ * - The merge compares the held paths with the live head, not with the
+ *   database's record of it, which can lag the volume.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
@@ -20,6 +27,9 @@ const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { heldChangeFixtures, ROSTER } = await import('./helpers/held-change-fixtures');
 const { statusOf } = await import('./helpers/held-scope-fixtures');
 const { heldMergeTriggerFixtures, cronTrigger } = await import('./helpers/held-merge-trigger-fixtures');
+const { eq } = await import('drizzle-orm');
+const { configVolumes } = await import('@kortix/db');
+const { db } = await import('../shared/db');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 
 const fake = fakePlatinum();
@@ -115,5 +125,42 @@ describe('the trigger agent checks of a merge read the config each save attempt 
     expect((await call(w, 'POST', mergePath(w, crId), {})).status).toBe(200);
     expect(triggerAgentAtHead(w, 'side-kept')).toBe('wide');
     expect(fx.fileAtHead(w, 'kortix.yaml')).not.toContain('missing.yaml');
+  });
+});
+
+describe('the head a merge saves on', () => {
+  test('the merge answers fast_forward as the merge preview answers can_fast_forward: true for a held change on the head; false for a held change whose base another write moved past, which merges on the head', async () => {
+    const { w, writers } = await fx.served();
+    const previewPath = (crId: string) => fx.changeRequestsPath(w, `/${crId}/merge-preview`);
+
+    const onHead = await holdConfig(w, writers.ownerId, { 'prompts/notes.md': 'Synthetic notes.\n' });
+    const base = fx.headOf(w);
+    expect(await call(w, 'GET', previewPath(onHead))).toMatchObject({ status: 200, body: { base_sha: base, merge_base: base, can_fast_forward: true } });
+    expect(await call(w, 'POST', mergePath(w, onHead), {})).toMatchObject({ status: 200, body: { merge: { fast_forward: true, base_sha_before: base } } });
+
+    const behind = await holdConfig(w, writers.ownerId, { 'prompts/notes.md': 'Synthetic notes, edited.\n' });
+    const heldBase = fx.headOf(w);
+    await ownerSaves(w, { 'prompts/other.md': 'Another synthetic note.\n' });
+    const head = fx.headOf(w);
+    expect(await call(w, 'GET', previewPath(behind))).toMatchObject({ status: 200, body: { base_sha: head, merge_base: heldBase, can_fast_forward: false } });
+    expect(await call(w, 'POST', mergePath(w, behind), {})).toMatchObject({ status: 200, body: { merge: { fast_forward: false, base_sha_before: head } } });
+    expect(fx.fileAtHead(w, 'prompts/notes.md')).toBe('Synthetic notes, edited.\n');
+    expect(fx.fileAtHead(w, 'prompts/other.md')).toBe('Another synthetic note.\n');
+  });
+
+  test("the database's record of the head lags the volume and names a version older than the held change's base: the merge compares the held paths with the live head, so the write that made the base is no conflict, and the change saves on the live head in one save", async () => {
+    const { w, writers } = await fx.served();
+    const older = fx.headOf(w);
+    await ownerSaves(w, { 'prompts/notes.md': 'Synthetic notes.\n' });
+    const crId = await holdConfig(w, writers.ownerId, { 'prompts/notes.md': 'Synthetic notes, held.\n' });
+    const base = fx.headOf(w);
+    // The update of the record after the save that made `base` failed: the record still names the version before it.
+    await db.update(configVolumes).set({ headVersionId: older }).where(eq(configVolumes.projectId, w.projectId));
+    const mark = fake.writes.length;
+
+    expect(await call(w, 'POST', mergePath(w, crId), {})).toMatchObject({ status: 200, body: { merge: { fast_forward: true, base_sha_before: base } } });
+    expect(fx.commitsSince(mark).map((x) => x.outcome)).toEqual(['fast']);
+    expect(await statusOf(crId)).toBe('merged');
+    expect(fx.fileAtHead(w, 'prompts/notes.md')).toBe('Synthetic notes, held.\n');
   });
 });

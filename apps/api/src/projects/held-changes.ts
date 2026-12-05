@@ -799,19 +799,18 @@ function triggerRefusalMessage(cr: Pick<ChangeRequestRow, 'number'>, refusal: Tr
 }
 
 /**
- * The held paths another write moved since the base each was written on, in
- * byte order; null when every path has the change's own `base` and that base
- * is the head. Else the paths of each base are compared at the head, one
- * base at a time, by the rule of a retry (`volumePathsMoved`): an empty list
- * means the change may be saved on the head, so the first save attempt and
- * its checks read the head's config, not a stale base's.
+ * The held paths another write moved between the base each was written on
+ * and `head`, in byte order: the paths of each base are compared at `head`,
+ * one base at a time, by the rule of a retry (`volumePathsMoved`, which reads
+ * nothing for a base that is `head`). An empty list means the change may be
+ * saved on `head`, so the first save attempt and its checks read the head's
+ * config, not a stale base's.
  */
-async function movedSinceTheirBases(cv: ConfigVolume, base: string, files: HeldFile[]): Promise<string[] | null> {
+async function movedSinceTheirBases(cv: ConfigVolume, head: string, files: HeldFile[]): Promise<string[]> {
   const byBase = new Map<string, string[]>();
   for (const file of files) byBase.set(file.base, [...(byBase.get(file.base) ?? []), file.path]);
-  if (byBase.size === 1 && byBase.has(base) && base === cv.head) return null;
   const moved: string[] = [];
-  for (const [from, paths] of byBase) moved.push(...(await volumePathsMoved(cv, from, cv.head!, paths)));
+  for (const [from, paths] of byBase) moved.push(...(await volumePathsMoved(cv, from, head, paths)));
   return moved.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 }
 
@@ -1001,17 +1000,18 @@ export interface HeldMergeInput {
 export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { status: 404 });
 
 /**
- * Merge held request `input.cr`: `applyConfigChange` with its files, removes
- * and base, as the merging person, so every check runs with that person's
- * rights and a secret needs their `allowSecrets`. A held path the person's
- * agent and skill scope hides ({@link hiddenInHeldChange}: at the head, at a
- * held base or by the held config, and every held path when that scope
- * cannot be decided) answers 404 `config_file_not_found` that names no path,
- * before any answer names a held path: nothing saved, the request open with
- * its files. A file another write
- * moved since the base answers 409 `MERGE_CONFLICT`, nothing saved, the
- * request open with its files. A trigger the change adds or changes asks the
- * merging person the agent checks of the trigger routes, on the config each
+ * Merge held request `input.cr`: `applyConfigChange` with its files and
+ * removes on the live head (the database's record of the head only when the
+ * live read fails), as the merging person, so every check runs with that
+ * person's rights and a secret needs their `allowSecrets`. A held path the
+ * person's agent and skill scope hides ({@link hiddenInHeldChange}: at the
+ * head, at a held base or by the held config, and every held path when that
+ * scope cannot be decided) answers 404 `config_file_not_found` that names no
+ * path, before any answer names a held path: nothing saved, the request open
+ * with its files. A held file another write moved between its base and the
+ * head answers 409 `MERGE_CONFLICT`, nothing saved, the request open with its
+ * files. A trigger the change adds or changes asks the merging person the
+ * agent and pinned-session checks of the trigger routes, on the config each
  * save attempt makes ({@link triggerAgentCheck}): a refusal answers 403
  * `agent_not_accessible`, nothing saved, the request open with its files.
  * Applied: the request is `merged` (`merged_by`,
@@ -1019,7 +1019,9 @@ export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { s
  * null) and its files are deleted, in one transaction. The merge claims the
  * request first (`HELD_MERGE_CLAIM_MS`): a second merge at the same time
  * answers 409 `CR_HELD_MERGE_BUSY`. The answer is today's merge body; `merge`
- * names the version (`merge_commit_sha`), and the version it was saved on.
+ * names the version (`merge_commit_sha`) and the version it was saved on;
+ * `fast_forward` is true when that is the held change's base, as the merge
+ * preview's `can_fast_forward` answers.
  */
 export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeResult> {
   const { cr, project } = input;
@@ -1056,13 +1058,15 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
       return hiddenPath();
     }
     headBefore = await readLiveConfigHead(cv).catch(() => null);
-    const conflicts = await movedSinceTheirBases(cv, record.base, files);
-    if (conflicts?.length) {
+    // The live head. The database's record of it can lag the volume: it serves only when the live read fails.
+    const head = headBefore ?? cv.head!;
+    const conflicts = await movedSinceTheirBases(cv, head, files);
+    if (conflicts.length) {
       await release();
       return mergeConflict(cr, conflicts);
     }
     // No held path moved since its base: the change saves on the head, as a save whose own paths did not move does.
-    base = conflicts ? cv.head! : record.base;
+    base = head;
     const description = cr.description && cr.description !== cr.title ? `\n\n${cr.description}` : '';
     const message = input.message ?? `Merge CR #${cr.number}: ${cr.title}${description}`;
     outcome = await applyConfigChange(
@@ -1117,7 +1121,8 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
     row: merged.row,
     body: {
       change_request: serializeChangeRequest(merged.row),
-      merge: { merge_commit_sha: versionId, fast_forward: baseBefore === base, base_sha_before: baseBefore, base_sha_after: versionId },
+      // `fast_forward` as the merge preview's `can_fast_forward`: saved on the held change's base, so no write landed since.
+      merge: { merge_commit_sha: versionId, fast_forward: baseBefore === record.base, base_sha_before: baseBefore, base_sha_after: versionId },
       also_merged: [],
     },
   };

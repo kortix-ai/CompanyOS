@@ -84,6 +84,13 @@ const BASE = 'ab'.repeat(20);
 const OTHER_BASE = 'cd'.repeat(20);
 const zeros = (bytes: number) => Buffer.alloc(bytes);
 const writtenTotal = () => inflates.reduce((sum, call) => sum + (call.written ?? 0), 0);
+/** `bytes` held as chunks cut at `cuts` (offsets), the way the push gate holds a pack: never joined. */
+const chunked = (bytes: Uint8Array, cuts: number[]) => {
+  const edges = [0, ...cuts, bytes.length];
+  return { chunks: edges.slice(1).map((end, i) => bytes.subarray(edges[i]!, end)), length: bytes.length };
+};
+/** `bytes` cut every `size` bytes. */
+const every = (bytes: Uint8Array, size: number) => chunked(bytes, Array.from({ length: Math.ceil(bytes.length / size) - 1 }, (_, i) => (i + 1) * size));
 const blob = (): Entry => ({ type: BLOB, data: Buffer.from('a new file\n') });
 const delta = (base: string): Entry => ({ type: REF_DELTA, data: Buffer.from('a delta of a few bytes'), base });
 
@@ -161,5 +168,29 @@ describe('refDeltaBases', () => {
       BASE,
       OTHER_BASE,
     ]);
+  });
+
+  describe('a pack held as chunks (the push gate never joins one)', () => {
+    test('cut at any one offset, or into 1-byte chunks: the same bases as the whole pack', () => {
+      const whole = pack([blob(), delta(BASE), blob(), delta(OTHER_BASE)]);
+      for (let cut = 1; cut < whole.length; cut += 1) expect(refDeltaBases(chunked(whole, [cut]))).toEqual([BASE, OTHER_BASE]);
+      expect(refDeltaBases(every(whole, 1))).toEqual([BASE, OTHER_BASE]);
+    });
+
+    test('an entry whose zlib stream crosses a chunk edge is inflated from one window of at most 512 KiB; a stream past 512 KiB still stops the walk', () => {
+      const under = pack([delta(BASE), { type: BLOB, data: Buffer.alloc(0), zlib: emptyBlocks(400 * 1024) }, delta(OTHER_BASE)]);
+      expect(refDeltaBases(every(under, 64 * 1024))).toEqual([BASE, OTHER_BASE]);
+      for (const call of inflates) expect(call.input).toBeLessThanOrEqual(ENTRY_INPUT_CAP);
+      inflates = [];
+      const over = pack([delta(BASE), { type: BLOB, data: Buffer.alloc(0), zlib: emptyBlocks(600 * 1024) }, delta(OTHER_BASE)]);
+      expect(refDeltaBases(every(over, 64 * 1024))).toEqual([BASE]);
+      for (const call of inflates) expect(call.input).toBeLessThanOrEqual(ENTRY_INPUT_CAP);
+    });
+
+    test('the size bound holds on chunks: a bomb that declares its size, cut into 100-byte chunks, is never inflated', () => {
+      const bomb = pack([{ type: BLOB, data: zeros(16 * MiB) }, delta(BASE)]);
+      expect(refDeltaBases(every(bomb, 100))).toEqual([]);
+      expect(writtenTotal()).toBe(0);
+    });
   });
 });

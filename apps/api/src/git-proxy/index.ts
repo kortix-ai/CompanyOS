@@ -31,17 +31,14 @@ import type { AppEnv } from '../types';
 import { deriveRequestContext } from '../middleware/iam-request-context';
 import { getAgentGrant } from '../middleware/agent-scope';
 import {
-  MAX_COMMAND_SECTION_BYTES,
   acceptedRefsOf,
   encodeReportStatus,
   isDelete,
-  parseReceivePackCommands,
   wantsSideband,
   type RefUpdate,
 } from './receive-pack';
 import { duplicateRefDenials, evaluateRefUpdates, principalLabel, servedConfigPushDenials, type RefDenial } from './ref-policy';
 import { isRepositoryDisconnectedError } from '../shared/repository-health';
-import { joinChunks } from '../shared/join-chunks';
 import { annotateGitTransfer, bindGitProxyPrincipal, gitAuditOutcome, gitPushRefSummary } from './audit';
 import { denialsAfterScopes, sessionMayBypassGrantReview } from './ref-scopes';
 import {
@@ -60,6 +57,8 @@ import { eq } from 'drizzle-orm';
 import { auth, makeOpenApiApp } from '../openapi';
 import { loadGitProject } from '../projects/lib/git';
 import { beforeAnswerEnds } from './answer-end';
+import { PushBody, type PackRead } from './push-body';
+import { pushBufferHeld, PUSH_BUFFER_RETRY_AFTER_SECONDS } from './push-buffer-budget';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import {
   MAX_CHECKED_PUSH_BYTES,
@@ -219,6 +218,8 @@ async function forwardAuthorized(
   pushedRefs: readonly RefUpdate[] = [],
   /** The client asked for a sideband-framed receive-pack answer. */
   sideband = false,
+  /** Aborts the upstream request: the push gate's upload deadline (push-body.ts). */
+  signal?: AbortSignal,
 ): Promise<Response> {
   const projectId = auth.project.projectId;
   if (suffix === '/git-receive-pack') {
@@ -302,6 +303,7 @@ async function forwardAuthorized(
         // @ts-ignore — Bun extensions: stream the request body, don't decompress.
         duplex: 'half',
         decompress: false,
+        ...(signal ? { signal } : {}),
       });
     }
   } catch (err) {
@@ -313,7 +315,17 @@ async function forwardAuthorized(
     // A migration may have committed while this push was in flight: the push
     // then landed only on the retained source. Report it as failed, so the
     // client pushes again to the new remote. The receive-pack answer is small.
-    const answer = await res.arrayBuffer();
+    // An upload aborted at its deadline fails the answer's read too.
+    let answer: ArrayBuffer;
+    try {
+      answer = await res.arrayBuffer();
+    } catch (error) {
+      logger.warn('[git-proxy] the upstream answer of a push could not be read', {
+        projectId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return c.text('git upstream unreachable', 502);
+    }
     const blocked = await pushBlockedByMigration(auth);
     if (blocked) return c.text(blocked, 409);
     res = new Response(answer, { status: res.status, headers: res.headers });
@@ -549,11 +561,19 @@ function notifyPushedBranches(projectId: string, updates: readonly RefUpdate[]):
  * rather than a transport error. Otherwise returns the body to forward: the
  * bytes already consumed, followed by the untouched remainder of the stream.
  * Nothing is uploaded to the upstream on a refusal.
+ *
+ * A checked push reads its pack under the pack buffer budget and the read
+ * deadline (push-body.ts). A push to a workspace served from its config
+ * volume that finds the budget spent answers 503 with `Retry-After`; one whose
+ * client stops sending answers 408. Both close the connection, since the
+ * client is mid-send. The manifest check alone forwards such a push
+ * unchecked, as it does a pack over MAX_CHECKED_PUSH_BYTES.
  */
 async function gateReceivePack(
   c: Context<AppEnv>,
   auth: Extract<GitProxyAuth, { ok: true }>,
-): Promise<Response | { body: ReadableStream<Uint8Array>; updates: RefUpdate[]; sideband: boolean }> {
+  body: PushBody | null,
+): Promise<Response | { body: ReadableStream<Uint8Array>; signal: AbortSignal; updates: RefUpdate[]; sideband: boolean }> {
   // git never content-encodes a receive-pack body (it gzips upload-pack
   // requests only, verified against git 2.39.1). If one ever arrives encoded we
   // cannot read the commands, so we refuse instead of forwarding unexamined.
@@ -561,29 +581,15 @@ async function gateReceivePack(
   if (encoding) {
     return c.text(`git proxy cannot inspect a ${encoding}-encoded push`, 400);
   }
-  const stream: ReadableStream<Uint8Array> | null = c.req.raw.body;
-  if (!stream) return c.text('empty receive-pack request', 400);
+  if (!body) return c.text('empty receive-pack request', 400);
 
-  const reader = stream.getReader();
-  const chunks: Uint8Array[] = [];
-  let buffered = 0;
-  let parsed = parseReceivePackCommands(new Uint8Array(0));
-  while (parsed.status === 'need-more') {
-    if (buffered > MAX_COMMAND_SECTION_BYTES) {
-      reader.cancel().catch(() => {});
-      return c.text('receive-pack command section is implausibly large', 400);
-    }
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-    buffered += value.length;
-    parsed = parseReceivePackCommands(joinChunks(chunks, buffered));
+  const commands = await body.readCommands();
+  if (commands.status === 'stalled') return pushCut(c, auth, 'stalled', 'commands');
+  if (commands.status !== 'ok') {
+    body.cancel();
+    return c.text(commands.status === 'too-large' ? 'receive-pack command section is implausibly large' : commands.reason, 400);
   }
-  if (parsed.status !== 'ok') {
-    reader.cancel().catch(() => {});
-    const reason = parsed.status === 'invalid' ? parsed.reason : 'truncated receive-pack request';
-    return c.text(reason, 400);
-  }
+  const parsed = commands.parsed;
 
   // Pure policy first: it needs no I/O and answers every ordinary push. Only a
   // denial is worth an authorization check, so a session pushing its own branch
@@ -623,30 +629,27 @@ async function gateReceivePack(
   }
   // The checks below read the pack: a push to the default branch, and any
   // push to a workspace served from its config volume, is buffered (up to
-  // MAX_CHECKED_PUSH_BYTES). Undefined: larger, not read whole.
-  const readPack = async (): Promise<Uint8Array | null | undefined> => {
-    while (buffered <= MAX_CHECKED_PUSH_BYTES) {
-      const { done, value } = await reader.read();
-      if (done) return packOf(joinChunks(chunks, buffered), parsed);
-      chunks.push(value);
-      buffered += value.length;
-    }
-    return undefined;
-  };
+  // MAX_CHECKED_PUSH_BYTES, under the pack buffer budget), once.
+  const readPack = () => body.readPack(MAX_CHECKED_PUSH_BYTES, parsed);
   // A workspace served from its config volume refuses a push that changes a
   // config path on any ref: its config lives on the volume, and changes go
   // there with `kortix config push`. The default branch is the guard: a push
   // that moves it and cannot be checked is refused. Other refs are best
   // effort: unchecked, they are forwarded.
-  if (denials.length === 0) denials.push(...(await servedConfigPushRefusals(auth, parsed.updates, readPack)));
+  if (denials.length === 0) {
+    const served = await servedConfigPushRefusals(auth, parsed.updates, readPack);
+    if (!Array.isArray(served)) return pushCut(c, auth, served.cut, 'pack', parsed.updates);
+    denials.push(...served);
+  }
   // A push that lands a kortix.yaml that is not YAML on the default branch is
   // refused: the project would run its last good version until a fix. Every
-  // case the check cannot decide is forwarded.
+  // case the check cannot decide is forwarded: a pack over the cap, past the
+  // budget, or past the read deadline too.
   if (denials.length === 0 && toDefault.length === 1) {
-    const pack = await readPack();
-    if (pack) {
+    const read = await readPack();
+    if (read.kind === 'read' && read.pack) {
       const project = await loadGitProject({ row: auth.project }).catch(() => null);
-      const error = project ? await pushedManifestSyntaxError(project, toDefault[0]!, pack) : null;
+      const error = project ? await pushedManifestSyntaxError(project, toDefault[0]!, read.pack) : null;
       if (error) {
         const reason = pushedManifestRefusal(error);
         // Nothing is forwarded, so no ref of this push moves.
@@ -666,7 +669,7 @@ async function gateReceivePack(
     // Refuse before a single pack byte is uploaded. The client is mid-send;
     // git handles an early response and prints our per-ref reasons, so there is
     // no need to drain the pack we are rejecting (verified against git 2.39.1).
-    reader.cancel().catch(() => {});
+    body.cancel();
     const denied = new Map(denials.map((d) => [d.ref, d.reason]));
     console.warn('[git-proxy] push refused', {
       projectId: auth.project.projectId,
@@ -690,26 +693,46 @@ async function gateReceivePack(
     });
   }
 
-  // Allowed: replay what we read, then hand the rest of the stream straight
-  // through. The pack itself is never buffered.
-  const prefix = joinChunks(chunks, buffered);
-  return {
-    updates: parsed.updates,
-    sideband: wantsSideband(parsed.capabilities),
-    body: new ReadableStream<Uint8Array>({
-      start(controller) {
-        if (prefix.length > 0) controller.enqueue(prefix);
-      },
-      async pull(controller) {
-        const { done, value } = await reader.read();
-        if (done) controller.close();
-        else controller.enqueue(value);
-      },
-      cancel(reason) {
-        reader.cancel(reason).catch(() => {});
-      },
-    }),
-  };
+  // Allowed: replay what we read, as the blocks it was read into, then hand
+  // the rest of the stream straight through.
+  return { updates: parsed.updates, sideband: wantsSideband(parsed.capabilities), ...body.forward() };
+}
+
+/**
+ * The answer to a push the gate stops reading: 503 with `Retry-After` when
+ * the pack buffer budget is spent ('busy'), 408 when the client stopped
+ * sending ('stalled'). The client is mid-send, so the connection closes after
+ * the answer: no unread body byte is left on it. git prints the status
+ * (`HTTP 503`), not the text.
+ */
+function pushCut(
+  c: Context<AppEnv>,
+  auth: Extract<GitProxyAuth, { ok: true }>,
+  cut: 'busy' | 'stalled',
+  reading: 'commands' | 'pack',
+  updates: readonly RefUpdate[] = [],
+): Response {
+  const status = cut === 'busy' ? 503 : 408;
+  logger.warn('[git-proxy] push cut before it was checked', {
+    projectId: auth.project.projectId,
+    principal: principalLabel(auth.principal),
+    cut,
+    reading,
+    held: pushBufferHeld(),
+  });
+  annotateGitTransfer({
+    action: 'git.push',
+    projectId: auth.project.projectId,
+    outcome: gitAuditOutcome(status, false),
+    ...(updates.length > 0 ? { refs: gitPushRefSummary(updates) } : {}),
+  });
+  if (cut === 'busy') {
+    return c.text(`the git server is checking other pushes; push again in ${PUSH_BUFFER_RETRY_AFTER_SECONDS} s\n`, 503, {
+      'Retry-After': String(PUSH_BUFFER_RETRY_AFTER_SECONDS),
+      Connection: 'close',
+    });
+  }
+  return c.text(`the push stopped sending its ${reading === 'commands' ? 'commands' : 'pack'}; push again\n`, 408, { Connection: 'close' });
 }
 
 /** The reason git prints for a push whose mark on a session could not be written. */
@@ -783,8 +806,8 @@ const MAX_CHECKED_SERVED_REFS = 16;
 async function servedConfigPushRefusals(
   auth: Extract<GitProxyAuth, { ok: true }>,
   updates: readonly RefUpdate[],
-  readPack: () => Promise<Uint8Array | null | undefined>,
-): Promise<RefDenial[]> {
+  readPack: () => Promise<PackRead>,
+): Promise<RefDenial[] | { cut: 'busy' | 'stalled' }> {
   const ctx = { defaultBranch: auth.project.defaultBranch };
   const moved = updates.filter((u) => !isDelete(u));
   if (moved.length === 0) return [];
@@ -797,30 +820,16 @@ async function servedConfigPushRefusals(
   if (distinct.size > MAX_CHECKED_SERVED_REFS) {
     return servedConfigPushDenials(updates, { kind: 'too-many-refs', max: MAX_CHECKED_SERVED_REFS }, ctx);
   }
-  const pack = await readPack();
-  if (pack === undefined) return servedConfigPushDenials(updates, { kind: 'too-large', maxBytes: MAX_CHECKED_PUSH_BYTES }, ctx);
+  const read = await readPack();
+  // Past the budget or the read deadline the push is cut (503 or 408), whatever refs it moves.
+  if (read.kind === 'busy' || read.kind === 'stalled') return { cut: read.kind };
+  if (read.kind === 'too-large') return servedConfigPushDenials(updates, { kind: 'too-large', maxBytes: MAX_CHECKED_PUSH_BYTES }, ctx);
   const project = await loadGitProject({ row: auth.project }).catch(() => null);
-  const byRef = project ? await pushedChangedPathsByRef(project, [...distinct.values()], pack) : null;
+  const byRef = project ? await pushedChangedPathsByRef(project, [...distinct.values()], read.pack) : null;
   if (!byRef) return servedConfigPushDenials(updates, { kind: 'unreadable' }, ctx);
   // An undecided ref (null) refuses nothing: it is forwarded unchecked.
   const refused = new Map(moved.map((u) => [u.ref, refusedServedConfigPaths(rule, byRef.get(distinct.get(keyOf(u))!.ref) ?? [])]));
   return servedConfigPushDenials(updates, { kind: 'paths', refused }, ctx);
-}
-
-/** The pack of a receive-pack body: after the commands and any push options. Null when there is none. */
-function packOf(body: Uint8Array, parsed: { commandBytes: number; capabilities: string[] }): Uint8Array | null {
-  let offset = parsed.commandBytes;
-  if (parsed.capabilities.includes('push-options')) {
-    for (;;) {
-      if (offset + 4 > body.length) return null;
-      const length = parseInt(new TextDecoder('latin1').decode(body.subarray(offset, offset + 4)), 16);
-      if (!Number.isFinite(length)) return null;
-      offset += length === 0 ? 4 : length;
-      if (length === 0) break;
-    }
-  }
-  const magic = new TextDecoder('latin1').decode(body.subarray(offset, offset + 4));
-  return magic === 'PACK' ? body.subarray(offset) : null;
 }
 
 // info/refs and project-snapshot carry a query schema, and the
@@ -981,26 +990,34 @@ gitProxyApp.openapi(
     c.set('agentGrant', auth.agentGrant ?? null);
     // Ref policy runs HERE, between authorization and transmission — the only
     // point where both the principal and the refs it wants to move are known.
-    const gated = await gateReceivePack(c, auth);
-    if (gated instanceof Response) return gated;
-    const res = await forwardAuthorized(
-      c,
-      auth,
-      'write',
-      '/git-receive-pack',
-      gated.body,
-      gated.updates,
-      gated.sideband,
-    );
-    // Every ref's old → new sha on the push's row. An HTTP 2xx means the
-    // upstream accepted the transfer; its per-ref report-status is not parsed.
-    annotateGitTransfer({
-      action: 'git.push',
-      projectId: auth.project.projectId,
-      outcome: gitAuditOutcome(res.status, false),
-      refs: gitPushRefSummary(gated.updates),
-    });
-    return res;
+    // The bytes the gate holds for the push go back to the pack buffer budget
+    // when the request ends: answered, refused, failed, or cut.
+    const pushBody = c.req.raw.body ? new PushBody(c.req.raw.body, auth.project.accountId) : null;
+    try {
+      const gated = await gateReceivePack(c, auth, pushBody);
+      if (gated instanceof Response) return gated;
+      const res = await forwardAuthorized(
+        c,
+        auth,
+        'write',
+        '/git-receive-pack',
+        gated.body,
+        gated.updates,
+        gated.sideband,
+        gated.signal,
+      );
+      // Every ref's old → new sha on the push's row. An HTTP 2xx means the
+      // upstream accepted the transfer; its per-ref report-status is not parsed.
+      annotateGitTransfer({
+        action: 'git.push',
+        projectId: auth.project.projectId,
+        outcome: gitAuditOutcome(res.status, false),
+        refs: gitPushRefSummary(gated.updates),
+      });
+      return res;
+    } finally {
+      pushBody?.release();
+    }
   },
 );
 

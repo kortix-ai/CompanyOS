@@ -1,6 +1,7 @@
 // Pure pack reading for the push gate (push-manifest-check.ts): no I/O.
 
 import { inflateSync } from 'node:zlib';
+import { byteChunks, ChunkCursor, type ByteChunks } from '../../shared/byte-chunks';
 
 /**
  * The most one entry may inflate to in the walk: 8 MiB (8,388,608 bytes).
@@ -33,7 +34,14 @@ export const MAX_WALK_MILLIS = 50;
  * bounded: each inflate reads at most MAX_WALK_ENTRY_INPUT_BYTES and writes at
  * most min(the entry's declared size, MAX_WALK_ENTRY_BYTES, what is left of
  * MAX_WALK_TOTAL_BYTES), and no entry starts after MAX_WALK_MILLIS. The
- * longest the walk holds the event loop is that budget plus one entry.
+ * longest the walk holds the event loop is that budget plus one entry's
+ * inflates (at most two, below).
+ *
+ * The pack may be held as chunks (the push gate's blocks): nothing is joined.
+ * An entry is first inflated from the view of the chunk it starts in. Only
+ * when its zlib stream runs past that chunk's end is it inflated again, from
+ * one copy of at most MAX_WALK_ENTRY_INPUT_BYTES that spans the chunks: at
+ * most one such copy per chunk edge, since one entry crosses each edge.
  *
  * Past a bound, or at an entry it cannot read (truncated, or not inflating to
  * its declared size), the walk stops and returns the bases it found before
@@ -44,12 +52,16 @@ export const MAX_WALK_MILLIS = 50;
  * base, so a delta after the stop indexes only when the mirror already holds
  * its base; otherwise the push check cannot decide that push.
  */
-export function refDeltaBases(pack: Uint8Array): string[] | null {
-  const buf = Buffer.from(pack.buffer, pack.byteOffset, pack.byteLength);
-  if (buf.length < 12 || buf.toString('latin1', 0, 4) !== 'PACK') return null;
-  const version = buf.readUInt32BE(4);
+export function refDeltaBases(pack: Uint8Array | ByteChunks): string[] | null {
+  const bytes = pack instanceof Uint8Array ? byteChunks(pack) : pack;
+  const at = new ChunkCursor(bytes);
+  const total = bytes.length;
+  if (total < 12) return null;
+  const head = asBuffer(at.range(0, 12));
+  if (head.length < 12 || head.toString('latin1', 0, 4) !== 'PACK') return null;
+  const version = head.readUInt32BE(4);
   if (version !== 2 && version !== 3) return null;
-  const count = buf.readUInt32BE(8);
+  const count = head.readUInt32BE(8);
   if (count > MAX_WALK_ENTRIES) return null;
   const bases = new Set<string>();
   const found = () => [...bases];
@@ -57,41 +69,73 @@ export function refDeltaBases(pack: Uint8Array): string[] | null {
   let offset = 12;
   let inflatedLeft = MAX_WALK_TOTAL_BYTES;
   for (let entry = 0; entry < count; entry += 1) {
-    if (offset >= buf.length || performance.now() - started >= MAX_WALK_MILLIS) return found();
-    let byte = buf[offset++]!;
+    if (offset >= total || performance.now() - started >= MAX_WALK_MILLIS) return found();
+    let byte = at.byteAt(offset++);
+    if (byte === undefined) return found();
     const type = (byte >> 4) & 7;
     // The declared size: the inflated size of the object, or of the delta.
     let size = byte & 0x0f;
     for (let shift = 4; byte & 0x80; shift += 7) {
-      if (offset >= buf.length || shift > 49) return found();
-      byte = buf[offset++]!;
+      if (shift > 49) return found();
+      byte = at.byteAt(offset++);
+      if (byte === undefined) return found();
       size += (byte & 0x7f) * 2 ** shift;
     }
     if (size > MAX_WALK_ENTRY_BYTES || size > inflatedLeft) return found();
     if (type === 6) {
       // OFS_DELTA: a variable-length offset back into this pack.
       do {
-        if (offset >= buf.length) return found();
-        byte = buf[offset++]!;
+        byte = at.byteAt(offset++);
+        if (byte === undefined) return found();
       } while (byte & 0x80);
     } else if (type === 7) {
-      if (offset + 20 > buf.length) return found();
-      bases.add(buf.toString('hex', offset, offset + 20));
+      if (offset + 20 > total) return found();
+      const base = asBuffer(at.range(offset, offset + 20));
+      if (base.length < 20) return found();
+      bases.add(base.toString('hex'));
       offset += 20;
     }
-    try {
-      // A stream longer than the input slice throws; past `maxOutputLength` the inflate stops and throws.
-      const input = buf.subarray(offset, offset + MAX_WALK_ENTRY_INPUT_BYTES);
-      const inflated = inflateSync(input, { info: true, maxOutputLength: Math.max(size, 1) }) as unknown as {
-        buffer: Buffer;
-        engine: { bytesWritten: number };
-      };
-      if (inflated.buffer.length !== size) return found();
-      offset += inflated.engine.bytesWritten;
-      inflatedLeft -= size;
-    } catch {
-      return found();
-    }
+    const read = inflateEntry(at, offset, Math.min(total, offset + MAX_WALK_ENTRY_INPUT_BYTES), size);
+    if (read === null) return found();
+    offset += read;
+    inflatedLeft -= size;
   }
   return found();
+}
+
+/**
+ * Inflate the entry whose zlib stream starts at `offset` and may run to
+ * `end` (at most MAX_WALK_ENTRY_INPUT_BYTES on): the compressed bytes it
+ * read, or null (a bad stream, one that does not inflate to `size`, or one
+ * longer than the input bound). First from the view of the chunk it starts
+ * in; when the stream runs past that chunk, once more from one copy of
+ * [offset, end).
+ */
+function inflateEntry(at: ChunkCursor, offset: number, end: number, size: number): number | null {
+  const view = at.viewAt(offset, end - offset);
+  const first = inflateOne(view, size);
+  if (first !== 'truncated') return first;
+  if (offset + view.length >= end) return null;
+  const second = inflateOne(at.range(offset, end), size);
+  return second === 'truncated' ? null : second;
+}
+
+/** One bounded inflate of `input`: the bytes it read, null for a bad stream or size, 'truncated' when the stream runs past `input`. */
+function inflateOne(input: Uint8Array, size: number): number | null | 'truncated' {
+  try {
+    // Past `maxOutputLength` the inflate stops and throws.
+    const inflated = inflateSync(asBuffer(input), { info: true, maxOutputLength: Math.max(size, 1) }) as unknown as {
+      buffer: Buffer;
+      engine: { bytesWritten: number };
+    };
+    return inflated.buffer.length === size ? inflated.engine.bytesWritten : null;
+  } catch (error) {
+    // zlib names a stream cut short by its input Z_BUF_ERROR.
+    return (error as { code?: unknown }).code === 'Z_BUF_ERROR' ? 'truncated' : null;
+  }
+}
+
+/** A Buffer over the same memory as `bytes`: no copy. */
+function asBuffer(bytes: Uint8Array): Buffer {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }

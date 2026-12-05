@@ -44,13 +44,29 @@ let provenAt = 0;
 let provenSince: Array<number | undefined> = [];
 /** The quarantine path of the last check, to wait for its removal. */
 let quarantinePath = '';
+/** The byte count of each write to a git child's stdin, by the child's first argument. */
+let stdinWrites: Array<{ child: string; bytes: number }> = [];
+/** A child that never answers until it is killed (its check's budget passes). */
+let hangs: (args: string[]) => boolean = () => false;
+/** Every child a check's abort killed, by its first argument. */
+let killed: string[] = [];
 
 function fakeSpawn(_cmd: string, args: string[], opts: { signal?: AbortSignal } = {}) {
   spawned.push(args);
   const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; stdin: unknown };
   child.stdout = new EventEmitter();
   child.stderr = new EventEmitter();
-  child.stdin = { on() {}, end() {} };
+  child.stdin = {
+    destroyed: false,
+    on() {},
+    off() {},
+    once() {},
+    write(chunk: Uint8Array) {
+      stdinWrites.push({ child: args[0]!, bytes: chunk.length });
+      return true;
+    },
+    end() {},
+  };
   if (args[0] === 'init') {
     quarantinePath = args.at(-1)!;
     mkdirSync(join(quarantinePath, 'objects', 'info'), { recursive: true });
@@ -62,9 +78,13 @@ function fakeSpawn(_cmd: string, args: string[], opts: { signal?: AbortSignal } 
     child.emit('close', code);
   };
   // A killed child (SIGKILL) closes with no exit code.
-  opts.signal?.addEventListener('abort', () => close(null));
+  opts.signal?.addEventListener('abort', () => {
+    if (!closed) killed.push(args[0]!);
+    close(null);
+  });
   queueMicrotask(() => {
     if (opts.signal?.aborted) return close(null);
+    if (hangs(args)) return;
     if (args[0] === 'diff-tree') child.stdout.emit('data', Buffer.from(diffTreePaths(args).map((path) => `${path}\0`).join('')));
     close(0);
     afterAnswer(args);
@@ -95,7 +115,7 @@ mock.module('./mirror', () => ({
 const realReadCache = await import('./read-cache');
 mock.module('./read-cache', () => ({ ...realReadCache, resolveRefSha: async () => STALE_MAIN_TIP }));
 
-const { pushedChangedPathsByRef } = await import('./push-manifest-check');
+const { pushedChangedPathsByRef, pushedManifestSyntaxError } = await import('./push-manifest-check');
 const { servedConfigPushDenials } = await import('../../git-proxy/ref-policy');
 const { logger } = await import('../../lib/logger');
 
@@ -163,6 +183,9 @@ beforeEach(() => {
   provenAt = 0;
   provenSince = [];
   quarantinePath = '';
+  stdinWrites = [];
+  hangs = () => false;
+  killed = [];
 });
 
 afterEach(() => {
@@ -352,4 +375,31 @@ describe('pushedChangedPathsByRef budgets', () => {
     expect(gateOnNull(MOVES_MAIN).length).toBe(2);
     expect(gateOnNull(LEAVES_MAIN)).toEqual([]);
   }, 2_000);
+});
+
+describe('the pack a check reads, held as chunks', () => {
+  /** THIN_PACK cut into three chunks, the way the push gate holds a pack: never joined. */
+  const cut = [5, 17];
+  const THIN_CHUNKS = { chunks: [THIN_PACK.subarray(0, cut[0]), THIN_PACK.subarray(cut[0], cut[1]), THIN_PACK.subarray(cut[1])], length: THIN_PACK.length };
+
+  test('reaches index-pack as the chunks it is held in: one write per chunk, none as long as the pack', async () => {
+    const answer = await pushedChangedPathsByRef(project, LEAVES_MAIN, THIN_CHUNKS);
+    await checkSettled();
+    expect(answer).not.toBeNull();
+    expect(storeFetches).toContainEqual([DELTA_BASE]);
+    expect(stdinWrites.filter((w) => w.child === 'index-pack').map((w) => w.bytes)).toEqual(THIN_CHUNKS.chunks.map((c) => c.length));
+  });
+
+  test('the manifest check passes its 15 s budget: null (the push is forwarded), and the index-pack child it waits on is killed', async () => {
+    hangs = (args) => args[0] === 'index-pack';
+    const pending = pushedManifestSyntaxError(project, MOVES_MAIN[0]!, THIN_CHUNKS);
+    for (let turn = 0; turn < 1000 && !spawned.some((args) => args[0] === 'index-pack'); turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(spawned.map((args) => args[0])).toContain('index-pack');
+    jest.advanceTimersByTime(15_000);
+    expect(await pending).toBeNull();
+    await checkSettled();
+    expect(killed).toEqual(['index-pack']);
+  });
 });

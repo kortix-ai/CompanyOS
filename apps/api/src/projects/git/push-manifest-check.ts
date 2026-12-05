@@ -6,13 +6,16 @@
 //
 // The pack is indexed into a temporary bare repository whose
 // `objects/info/alternates` names the project's mirror, then the new file is
-// read from it. The pushed objects never enter the mirror. Every case the
+// read from it. The pushed objects never enter the mirror. The pack arrives as
+// the chunks the push gate read it into (shared/byte-chunks.ts) and reaches
+// `git index-pack` one chunk per write: no second copy of it is joined. Every case the
 // manifest check cannot decide answers "no error": a push is never refused
 // because that check failed. The path list answers null instead, and its
 // caller decides (it refuses a push that moves the default branch).
 
 import { isManifestSyntaxError, manifestCandidatePaths, parseManifestText } from '@kortix/manifest-schema';
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
+import type { Writable } from 'node:stream';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,13 +25,17 @@ import { missingObjectIdsFromGitError } from './object-store';
 import { refDeltaBases } from './pack-ref-deltas';
 import type { GitBackedProject } from './types';
 import { traceGitCall } from '../../lib/git-trace';
+import { byteChunks, type ByteChunks } from '../../shared/byte-chunks';
 
 /**
  * A push larger than this is not checked: the manifest check forwards it as
  * it is; a workspace served from its config volume refuses it.
  */
 export const MAX_CHECKED_PUSH_BYTES = 32 * 1024 * 1024;
-/** The whole check, indexing included. Past it the push is forwarded unchecked. */
+/**
+ * The whole check, indexing included: 15 s. Past it the push is forwarded
+ * unchecked, and the git children the check still runs are killed.
+ */
 const CHECK_TIMEOUT_MS = 15_000;
 /** Rounds of fetching the bases a thin pack needs. */
 const MAX_BASE_FETCH_ROUNDS = 3;
@@ -45,7 +52,7 @@ const ZERO_SHA = /^0+$/;
 function runGitWithInput(
   args: string[],
   cwd: string,
-  input: Uint8Array | null,
+  input: ByteChunks | null,
   signal?: AbortSignal,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   return new Promise((resolve) => {
@@ -63,7 +70,38 @@ function runGitWithInput(
       resolve({ stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), exitCode: code ?? 1 }),
     );
     child.stdin.on('error', () => {});
-    child.stdin.end(input ?? undefined);
+    void writeChunks(child, child.stdin, input);
+  });
+}
+
+/**
+ * Write `input` to the child's stdin one chunk per write, each after the last
+ * drained, then end it: the chunks are never joined. Stops when stdin or the
+ * child closes, or when the holder empties `input.chunks` in place (the push
+ * let its bytes go).
+ */
+async function writeChunks(child: ChildProcess, stdin: Writable, input: ByteChunks | null): Promise<void> {
+  for (let index = 0; input && index < input.chunks.length; index += 1) {
+    if (stdin.destroyed) return;
+    if (!stdin.write(input.chunks[index]!)) await drained(child, stdin);
+  }
+  if (!stdin.destroyed) stdin.end();
+}
+
+/** Resolves once `stdin` drains, errors or closes, or the child closes. */
+function drained(child: ChildProcess, stdin: Writable): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      stdin.off('drain', done);
+      stdin.off('error', done);
+      stdin.off('close', done);
+      child.off('close', done);
+      resolve();
+    };
+    stdin.once('drain', done);
+    stdin.once('error', done);
+    stdin.once('close', done);
+    child.once('close', done);
   });
 }
 
@@ -75,7 +113,7 @@ function runGitWithInput(
 async function quarantineGit(
   quarantine: Quarantine,
   args: string[],
-  input: Uint8Array | null = null,
+  input: ByteChunks | null = null,
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   for (let round = 0; ; round += 1) {
     const result = await runGitWithInput(args, quarantine.path, input, quarantine.signal);
@@ -114,7 +152,7 @@ type Quarantine = { path: string; mirror: string; signal?: AbortSignal };
 async function inQuarantine<T>(
   project: GitBackedProject,
   updates: readonly { oldSha: string; newSha: string }[],
-  pack: Uint8Array | null,
+  pack: ByteChunks | null,
   undecided: T,
   read: (quarantine: Quarantine) => Promise<T>,
   opts: { repoPath?: string; signal?: AbortSignal } = {},
@@ -188,7 +226,8 @@ async function changedPaths(
 async function check(
   project: GitBackedProject,
   update: { oldSha: string; newSha: string },
-  pack: Uint8Array,
+  pack: ByteChunks,
+  signal: AbortSignal,
 ): Promise<PushedManifestError | null> {
   const candidates = manifestCandidatePaths(project.manifestPath);
   return inQuarantine(project, [update], pack, null, async (quarantine) => {
@@ -211,7 +250,7 @@ async function check(
       if (err.column !== undefined) error.column = err.column;
       return error;
     }
-  });
+  }, { signal });
 }
 
 /**
@@ -239,12 +278,13 @@ async function check(
  *
  * Null when the check cannot decide the default branch, or cannot decide at
  * all: the fetch misses its deadline, the pack does not index, git fails, or
- * the budget passes. The caller decides what null means.
+ * the budget passes. The caller decides what null means. `pack` may be the
+ * chunks the push gate holds: they are written to `git index-pack` as they are.
  */
 export async function pushedChangedPathsByRef(
   project: GitBackedProject,
   updates: readonly { ref: string; oldSha: string; newSha: string }[],
-  pack: Uint8Array | null,
+  pack: Uint8Array | ByteChunks | null,
 ): Promise<Map<string, string[] | null> | null> {
   // The default branch tip only, never the whole mirror: a session push must
   // not pay a fetch of every branch. The fetch shares the mirror's lock with
@@ -301,7 +341,8 @@ export async function pushedChangedPathsByRef(
   };
   const timer = setTimeout(() => abort.abort(), CHECK_TIMEOUT_MS);
   try {
-    return await withDeadline(inQuarantine(project, updates, pack, null, read, { repoPath, signal: abort.signal }), CHECK_TIMEOUT_MS).catch((error) => {
+    const chunks = pack instanceof Uint8Array ? byteChunks(pack) : pack;
+    return await withDeadline(inQuarantine(project, updates, chunks, null, read, { repoPath, signal: abort.signal }), CHECK_TIMEOUT_MS).catch((error) => {
       logger.warn('[git-proxy] push path check failed', {
         projectId: project.projectId,
         error: error instanceof Error ? error.message : String(error),
@@ -325,23 +366,27 @@ function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
 /**
  * The syntax error of the manifest a push to the default branch would land,
  * or null: the file parses, the push does not change it, or the check could
- * not decide (it never blocks on its own failure).
+ * not decide (it never blocks on its own failure). Past `CHECK_TIMEOUT_MS`
+ * the answer is null, the check's git children are killed and none starts.
+ * `pack` may be the chunks the push gate holds.
  */
 export async function pushedManifestSyntaxError(
   project: GitBackedProject,
   update: { oldSha: string; newSha: string },
-  pack: Uint8Array,
+  pack: Uint8Array | ByteChunks,
 ): Promise<PushedManifestError | null> {
+  const abort = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => {
       logger.warn('[git-proxy] push manifest check timed out; the push is forwarded', { projectId: project.projectId });
+      abort.abort();
       resolve(null);
     }, CHECK_TIMEOUT_MS);
   });
   try {
     return await Promise.race([
-      check(project, update, pack).catch((error) => {
+      check(project, update, pack instanceof Uint8Array ? byteChunks(pack) : pack, abort.signal).catch((error) => {
         logger.warn('[git-proxy] push manifest check failed; the push is forwarded', {
           projectId: project.projectId,
           error: error instanceof Error ? error.message : String(error),

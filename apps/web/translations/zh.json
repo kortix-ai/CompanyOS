@@ -23125,6 +23125,7 @@
     "browserAccountsCancel": "取消",
     "browserAccountsOpening": "正在打开浏览器…",
     "browserAccountsStarting": "正在启动浏览器。冷启动可能需要一分钟。",
+    "browserAccountsPreparingRegion": "正在您所在的区域准备浏览器。首次可能需要一分钟。",
     "browserAccountsContinue": "继续",
     "browserAccountsFrameTitle": "{site} 的浏览器",
     "browserAccountsDisconnected": "窗口已断开连接。请关闭后重新打开。",

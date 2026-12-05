@@ -23125,6 +23125,7 @@
     "browserAccountsCancel": "Abbrechen",
     "browserAccountsOpening": "Browser wird geöffnet …",
     "browserAccountsStarting": "Der Browser startet. Ein Kaltstart kann eine Minute dauern.",
+    "browserAccountsPreparingRegion": "Der Browser wird in Ihrer Region vorbereitet. Beim ersten Mal dort kann das eine Minute dauern.",
     "browserAccountsContinue": "Weiter",
     "browserAccountsFrameTitle": "Browser für {site}",
     "browserAccountsDisconnected": "Das Fenster hat die Verbindung verloren. Schließe es und öffne es erneut.",

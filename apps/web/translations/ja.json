@@ -23125,6 +23125,7 @@
     "browserAccountsCancel": "キャンセル",
     "browserAccountsOpening": "ブラウザを開いています…",
     "browserAccountsStarting": "ブラウザを起動しています。コールドスタートには 1 分ほどかかることがあります。",
+    "browserAccountsPreparingRegion": "お使いのリージョンでブラウザを準備しています。初回は 1 分ほどかかることがあります。",
     "browserAccountsContinue": "続ける",
     "browserAccountsFrameTitle": "{site} のブラウザ",
     "browserAccountsDisconnected": "ウィンドウの接続が切れました。閉じてからもう一度開いてください。",

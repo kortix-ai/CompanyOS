@@ -22,6 +22,8 @@ export class BrowserPlatformError extends Error {
     message: string,
     readonly status: number,
     readonly code: string | null = null,
+    /** `state` and the retry hint (`Retry-After`, `retry_after_s`) when the answer carried them. */
+    readonly details: { state?: string; retryAfterS?: number } = {},
   ) {
     super(message);
     this.name = 'BrowserPlatformError';
@@ -84,6 +86,33 @@ export interface CreateBrowserInput {
   idempotencyKey: string;
   /** How long this call waits. A cold start can take a minute; the create goes on in Platinum. */
   waitMs: number;
+  /**
+   * How long this call keeps asking while Platinum copies the browser template to the region
+   * (its first create there, {@link replicating}). 0: answer at once; the caller asks again later.
+   */
+  replicatingBudgetMs?: number;
+}
+
+/** A create's total wait for a template copy: about a minute, then the caller falls back. */
+export const REPLICATING_BUDGET_MS = 60_000;
+/** One wait between two asks: Platinum's Retry-After, kept to 1..15 s. */
+const REPLICATING_STEP_MAX_MS = 15_000;
+
+let sleepImpl = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** Tests skip the waits between asks; never called in production. */
+export function setPlatinumSleepForTests(fn: ((ms: number) => Promise<void>) | null): void {
+  sleepImpl = fn ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+}
+
+/**
+ * Platinum is copying the browser template to the browser's region (the first create there,
+ * `409 template_not_resident` with `state: replicating` and a retry hint). The same create
+ * succeeds once the copy lands; `state: failed` is a real failure.
+ */
+export function replicating(error: unknown): error is BrowserPlatformError {
+  if (!(error instanceof BrowserPlatformError) || error.code !== 'template_not_resident') return false;
+  // POST /v1/browsers passes the sandbox create's 409 on; a Platinum that drops its `state` still says what it does.
+  return error.details.state === 'replicating' || (error.details.state === undefined && /being copied/.test(error.message));
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
@@ -143,13 +172,14 @@ async function call<T>(
     parsed = null;
   }
   if (!res.ok && !(opts.okStatuses ?? []).includes(res.status)) {
-    const record = (parsed && typeof parsed === 'object' ? parsed : {}) as { error?: unknown; code?: unknown };
+    const record = (parsed && typeof parsed === 'object' ? parsed : {}) as { error?: unknown; code?: unknown; state?: unknown; retry_after_s?: unknown };
     const message = typeof record.error === 'string' ? record.error : `HTTP ${res.status}`;
-    throw new BrowserPlatformError(
-      `Platinum ${method} ${pathLabel(path)}: ${message}`,
-      res.status,
-      typeof record.code === 'string' ? record.code : null,
-    );
+    const header = Number(res.headers.get('retry-after'));
+    const retryAfterS = Number.isFinite(header) && header > 0 ? header : typeof record.retry_after_s === 'number' ? record.retry_after_s : undefined;
+    throw new BrowserPlatformError(`Platinum ${method} ${pathLabel(path)}: ${message}`, res.status, typeof record.code === 'string' ? record.code : null, {
+      ...(typeof record.state === 'string' ? { state: record.state } : {}),
+      ...(retryAfterS !== undefined ? { retryAfterS } : {}),
+    });
   }
   return { status: res.status, body: parsed as T };
 }
@@ -177,25 +207,37 @@ export async function deleteProfile(profileId: string): Promise<void> {
  * lost answer).
  */
 export async function createBrowser(input: CreateBrowserInput): Promise<PlatinumBrowser> {
-  const res = await call<PlatinumBrowser>(
-    'POST',
-    '/v1/browsers',
-    {
-      ...input.fields,
-      ...(input.profileId ? { profile_id: input.profileId } : {}),
-      cdp_access: 'restricted',
-      max_duration_minutes: input.maxDurationMinutes,
-      on_expire: 'delete',
-      metadata: input.metadata,
-    },
-    { timeoutMs: input.waitMs, idempotencyKey: input.idempotencyKey },
-  );
-  return res.body;
+  const body = {
+    ...input.fields,
+    ...(input.profileId ? { profile_id: input.profileId } : {}),
+    cdp_access: 'restricted',
+    max_duration_minutes: input.maxDurationMinutes,
+    on_expire: 'delete',
+    metadata: input.metadata,
+  };
+  const budgetMs = input.replicatingBudgetMs ?? REPLICATING_BUDGET_MS;
+  const started = Date.now();
+  let slept = 0;
+  for (;;) {
+    try {
+      // A refused create leaves no browser behind in Platinum, so the same key creates afresh.
+      return (await call<PlatinumBrowser>('POST', '/v1/browsers', body, { timeoutMs: input.waitMs, idempotencyKey: input.idempotencyKey })).body;
+    } catch (error) {
+      if (!replicating(error)) throw error;
+      const stepMs = Math.min(REPLICATING_STEP_MAX_MS, Math.max(1_000, (error.details.retryAfterS ?? 15) * 1_000));
+      if (Math.max(Date.now() - started, slept) + stepMs > budgetMs) throw error;
+      await sleepImpl(stepMs);
+      slept += stepMs;
+    }
+  }
 }
 
-/** A create that is still starting: Platinum is still on it (`409 in_progress`), or this call stopped waiting. */
+/**
+ * A create that is still starting: Platinum is still on it (`409 in_progress`), this call stopped
+ * waiting, or Platinum is still copying the template to the region ({@link replicating}).
+ */
 export function stillStarting(error: unknown): boolean {
-  return error instanceof BrowserPlatformError && (error.code === 'in_progress' || error.code === 'platinum_timeout');
+  return error instanceof BrowserPlatformError && (error.code === 'in_progress' || error.code === 'platinum_timeout' || replicating(error));
 }
 
 /**

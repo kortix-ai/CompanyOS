@@ -109,7 +109,8 @@ test('a command section sent in 64-byte chunks is parsed once: one header read p
   try {
     expect(await commandsOf(push(chunks, true))).toEqual(whole);
     expect(whole.updates).toHaveLength(lines);
-    // The flush-pkt is one more line.
+    // The flush-pkt is one more line. The lower bound proves the spy sees the parser's reads.
+    expect(headers.mock.calls.length).toBeGreaterThanOrEqual(lines + 1);
     expect(headers.mock.calls.length).toBeLessThanOrEqual(lines + 1 + chunks.length);
   } finally {
     headers.mockRestore();

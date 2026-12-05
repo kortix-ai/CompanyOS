@@ -229,6 +229,7 @@ describe('the git work of a push check', () => {
   chmodSync(join(stub, 'git'), 0o755);
   const realPath = process.env.PATH;
   const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
   const realRm = fsPromises.rm;
   let deadline: { mockRestore(): void } | undefined;
   let removal: { mockRestore(): void } | undefined;
@@ -250,16 +251,38 @@ describe('the git work of a push check', () => {
     }
     return ready();
   }
-  /** Hold the check's 15 s deadline (CHECK_TIMEOUT_MS) instead of arming it: `fire()` runs it now. */
+  /**
+   * Hold every 15 s timer (CHECK_TIMEOUT_MS) instead of arming it, until the
+   * code clears it. `fire()` runs the one timer still held: the check's
+   * deadline. The path check also gives its default-branch fetch a 15 s
+   * deadline, cleared once that fetch answered; `fire()` fails unless exactly
+   * one timer is held, so it never runs that one, whatever the order.
+   */
   function holdDeadline(): { fire(): void } {
-    let held: (() => void) | undefined;
-    const spy = spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number, ...args: unknown[]) => {
+    const held = new Map<object, () => void>();
+    const arm = spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number, ...args: unknown[]) => {
       if (ms !== 15_000) return realSetTimeout(run, ms, ...args);
-      held = run;
-      return 0 as unknown as ReturnType<typeof setTimeout>;
+      const handle = {};
+      held.set(handle, run);
+      return handle as unknown as ReturnType<typeof setTimeout>;
     }) as typeof setTimeout);
-    deadline = spy;
-    return { fire: () => held?.() };
+    const clear = spyOn(globalThis, 'clearTimeout').mockImplementation(((handle?: Parameters<typeof clearTimeout>[0]) => {
+      if (!held.delete(handle as unknown as object)) realClearTimeout(handle);
+    }) as typeof clearTimeout);
+    deadline = {
+      mockRestore: () => {
+        arm.mockRestore();
+        clear.mockRestore();
+      },
+    };
+    return {
+      fire: () => {
+        expect(held.size).toBe(1);
+        const [handle, run] = [...held][0]!;
+        held.delete(handle);
+        run();
+      },
+    };
   }
   /** For each temporary repository the check removes: whether the stub git child was still alive then. */
   function watchQuarantineRemovals(): Array<{ childAlive: boolean }> {

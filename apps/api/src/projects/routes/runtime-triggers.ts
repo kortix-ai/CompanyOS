@@ -290,6 +290,9 @@ export function registerRuntimeTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/triggers/scheduling-state',
+      operationId: 'triggers.scheduling_state.get',
+      'x-kortix-action': 'project.trigger.read',
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Whether triggers are paused, and what the caller may do',
       description:
@@ -314,6 +317,9 @@ export function registerRuntimeTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/triggers/runtime/{id}',
+      operationId: 'triggers.runtime.get',
+      'x-kortix-action': 'project.trigger.read',
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Read one runtime trigger',
       description: 'The runtime trigger, with `scheduling`. A session-target one takes the loop gates; an agent-target one project.trigger.read.',

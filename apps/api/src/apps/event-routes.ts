@@ -128,7 +128,7 @@ export function registerAppEventRoutes(): void {
 
   appEventsApp.openapi(
     createRoute({
-      method: 'get', path: '/{workspaceId}/apps/{appId}/connector-account', tags: ['apps'],
+      method: 'get', path: '/{workspaceId}/apps/{appId}/connector-account', operationId: 'apps.connector_account.get', 'x-kortix-action': 'none', 'x-kortix-exposure': 'internal', tags: ['apps'],
       summary: 'The account an App connector polls with',
       description:
         "For an App that serves a connector: the connector's default shared account and its credential, for this one poll. " +
@@ -157,7 +157,7 @@ export function registerAppEventRoutes(): void {
 
   appEventsApp.openapi(
     createRoute({
-      method: 'get', path: '/{workspaceId}/apps/{appId}/connector-subscriptions', tags: ['apps'],
+      method: 'get', path: '/{workspaceId}/apps/{appId}/connector-subscriptions', operationId: 'apps.connector_subscriptions.list', 'x-kortix-action': 'none', 'x-kortix-exposure': 'internal', tags: ['apps'],
       summary: 'The connector events anyone listens to',
       description:
         'For an App that serves a connector: per connector, the declared event types at least one enabled Event trigger names. ' +
@@ -178,7 +178,7 @@ export function registerAppEventRoutes(): void {
 
   appEventsApp.openapi(
     createRoute({
-      method: 'post', path: '/{workspaceId}/apps/{appId}/connector-events', tags: ['apps'],
+      method: 'post', path: '/{workspaceId}/apps/{appId}/connector-events', operationId: 'apps.connector_events.emit', 'x-kortix-action': 'none', 'x-kortix-exposure': 'internal', tags: ['apps'],
       summary: 'Emit events as an App connector',
       description:
         'For an App that serves a connector (`connectors: - slug: <name>, provider: app, app: <app>`): each event lands in the ' +

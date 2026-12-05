@@ -282,6 +282,9 @@ export function registerEventsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/events',
+      operationId: 'events.list',
+      'x-kortix-action': 'project.trigger.read',
+      'x-kortix-exposure': 'agent',
       tags: ['events'],
       summary: 'Read the workspace event log',
       description:
@@ -314,6 +317,9 @@ export function registerEventsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/events/catalog',
+      operationId: 'events.catalog.get',
+      'x-kortix-action': 'project.trigger.read',
+      'x-kortix-exposure': 'agent',
       tags: ['events'],
       summary: 'Every event type the workspace can listen to',
       description:
@@ -347,6 +353,9 @@ export function registerEventsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/events/types',
+      operationId: 'events.types.list',
+      'x-kortix-action': 'project.trigger.read',
+      'x-kortix-exposure': 'agent',
       tags: ['events'],
       summary: 'The event types of the workspace',
       description: 'Every type recorded in the last `days` days (default 30, at most 90), with its count and when it was last seen, most frequent first.',
@@ -377,6 +386,9 @@ export function registerEventsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/events/stream',
+      operationId: 'events.stream',
+      'x-kortix-action': 'project.trigger.read',
+      'x-kortix-exposure': 'agent',
       tags: ['events'],
       summary: 'Tail the workspace event log',
       description:
@@ -406,6 +418,9 @@ export function registerEventsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/events/{eventId}',
+      operationId: 'events.get',
+      'x-kortix-action': 'project.trigger.read',
+      'x-kortix-exposure': 'agent',
       tags: ['events'],
       summary: 'One event and its place in the graph',
       description:
@@ -454,6 +469,9 @@ export function registerEventsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/events',
+      operationId: 'events.emit',
+      'x-kortix-action': 'project.trigger.fire',
+      'x-kortix-exposure': 'agent',
       tags: ['events'],
       summary: 'Emit custom events',
       description:

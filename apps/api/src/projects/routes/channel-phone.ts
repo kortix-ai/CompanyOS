@@ -77,6 +77,9 @@ export function registerChannelPhoneRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/phone/available',
+      operationId: 'channels.phone.available.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Search phone numbers that can be bought',
       ...auth,
@@ -119,6 +122,9 @@ export function registerChannelPhoneRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/phone/numbers',
+      operationId: 'channels.phone.numbers.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'List the phone numbers (accounts of the phone connector)',
       ...auth,
@@ -147,6 +153,9 @@ export function registerChannelPhoneRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/channels/phone/numbers',
+      operationId: 'channels.phone.numbers.create',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Buy a phone number (a new account of the phone connector)',
       ...auth,
@@ -167,6 +176,9 @@ export function registerChannelPhoneRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/channels/phone/numbers/{connectionId}',
+      operationId: 'channels.phone.numbers.update',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Update a phone number: its agent, who reaches it, what a call does, how the agent sounds on a call, who it may contact first',
       ...auth,
@@ -197,6 +209,9 @@ export function registerChannelPhoneRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/channels/phone/numbers/{connectionId}',
+      operationId: 'channels.phone.numbers.delete',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Remove a phone number. One Kortix bought goes back to the carrier and cannot be recovered; one from the workspace\'s own Telnyx account stays there, unrouted',
       ...auth,

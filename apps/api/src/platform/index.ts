@@ -42,6 +42,9 @@ platformApp.openapi(
   createRoute({
     method: 'get',
     path: '/regions',
+    operationId: 'platform.regions.list',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'agent',
     tags: ['platform'],
     summary: 'List the workspace regions this deployment offers',
     responses: {

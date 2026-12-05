@@ -91,6 +91,9 @@ export function registerMessageReactionRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/reactions',
+      operationId: 'reactions.list',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'List reactions on threads',
       description:
@@ -118,6 +121,9 @@ export function registerMessageReactionRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/sessions/{sessionId}/reactions',
+      operationId: 'reactions.add',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'React to a thread message',
       description:
@@ -157,6 +163,9 @@ export function registerMessageReactionRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/sessions/{sessionId}/reactions',
+      operationId: 'reactions.remove',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'Remove a reaction from a thread message',
       description:
@@ -188,6 +197,9 @@ export function registerMessageReactionRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/agents/{agentName}/feedback',
+      operationId: 'agents.feedback.get',
+      'x-kortix-action': 'project.agent.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: "Count reactions on an agent's replies",
       description:

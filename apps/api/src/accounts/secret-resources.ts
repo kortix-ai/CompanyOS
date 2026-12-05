@@ -505,7 +505,7 @@ export function registerSecretResourceRoutes() {
   // Pause or resume one account, and set or clear its usage limit. The gateway reads both on
   // every call (`secrets/account-routing.ts` `accountHold`).
   accountsRouter.openapi(createRoute({
-    method: 'patch', path: '/{workspaceId}/secret-resources/{secretId}', tags: ['secrets'],
+    method: 'patch', path: '/{workspaceId}/secret-resources/{secretId}', operationId: 'secret_resources.controls.set', 'x-kortix-action': 'account.write', 'x-kortix-exposure': 'agent', tags: ['secrets'],
     summary: 'Pause or resume one account, or set its usage limit', ...auth,
     request: { params: SecretIdParam, body: { content: { 'application/json': { schema: Controls } } } },
     responses: { 200: json(View, 'Secret metadata with its controls'), ...errors(400, 403, 404) },

@@ -425,6 +425,9 @@ export function registerSessionRemindersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/reminders/{reminderId}',
+      operationId: 'sessions.reminders.get',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Read one loop',
       description: 'The loop, with `scheduling`: whether it fires on its own while the workspace pauses triggers, and what the caller may do about it.',

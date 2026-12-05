@@ -369,6 +369,9 @@ export function registerSessionGroupsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/session-groups/{groupId}/memory/update',
+      operationId: 'session_groups.memory.update',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'Update a session group\'s memory now',
       description:

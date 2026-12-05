@@ -903,6 +903,9 @@ export function registerProjectSettingsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/region',
+      operationId: 'settings.region.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Read the workspace region',
       ...auth,
@@ -924,6 +927,9 @@ export function registerProjectSettingsRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/region',
+      operationId: 'settings.region.set',
+      'x-kortix-action': 'project.settings.write',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set the workspace region',
       ...auth,

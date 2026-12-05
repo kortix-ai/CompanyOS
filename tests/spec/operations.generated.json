@@ -323,6 +323,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/admin/api/instance-admins/:userId",
+    "typed": true,
+    "operation_id": "admin.instance_admins.remove",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Remove a user's instance admin role",
+    "tags": [
+      "admin"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/auth/mfa/factors/:factorId",
     "typed": true,
     "operation_id": "auth.mfa.factors.delete",
@@ -617,6 +629,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId",
+    "typed": true,
+    "operation_id": "apps.domains.delete",
+    "action": "project.app.write",
+    "exposure": "agent",
+    "summary": "Remove a custom domain",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/apps/:appId/machines/:machineId",
     "typed": true,
     "operation_id": "apps.machines.delete",
@@ -682,7 +706,7 @@
     "operation_id": "artifacts.folders.delete",
     "action": "project.artifact.write",
     "exposure": "agent",
-    "summary": "Delete a gallery folder; its subfolders and artifacts move up one level",
+    "summary": "Delete a gallery folder; its subfolders, artifacts and Apps move up one level",
     "tags": [
       "workspaces"
     ]
@@ -713,6 +737,30 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId",
+    "typed": true,
+    "operation_id": "bots.channels.remove",
+    "action": "project.write",
+    "exposure": "human",
+    "summary": "Remove a Bot from a channel",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId",
+    "typed": true,
+    "operation_id": "bots.members.remove",
+    "action": "project.write",
+    "exposure": "human",
+    "summary": "Stop sharing a Bot with a person or a group",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/branding",
     "typed": true,
     "operation_id": "branding.reset",
@@ -737,15 +785,25 @@
   },
   {
     "method": "DELETE",
-    "path": "/v1/workspaces/:workspaceId/calendar/:itemId",
+    "path": "/v1/workspaces/:workspaceId/browser-accounts/:connectionId",
     "typed": true,
-    "operation_id": "calendar.delete",
+    "operation_id": "browser_accounts.delete",
     "action": "project.read",
-    "exposure": "agent",
-    "summary": "Delete a calendar item",
+    "exposure": "human",
+    "summary": "Disconnect a Browser workspace",
     "tags": [
       "workspaces"
     ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/calendar/:itemId",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "DELETE",
@@ -827,6 +885,18 @@
     "action": "project.connector.write",
     "exposure": "agent",
     "summary": "Disconnect the email channel (removes the default inbox)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/channels/phone/numbers/:connectionId",
+    "typed": true,
+    "operation_id": "channels.phone.numbers.delete",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Remove a phone number. One Kortix bought goes back to the carrier and cannot be recovered; one from the workspace's own Telnyx workspace stays there, unrouted",
     "tags": [
       "workspaces"
     ]
@@ -1290,14 +1360,12 @@
   {
     "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.files.delete",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Delete a file or folder of a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "DELETE",
@@ -1319,6 +1387,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Revoke a public session share",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/reactions",
+    "typed": true,
+    "operation_id": "reactions.remove",
+    "action": "project.session.start",
+    "exposure": "human",
+    "summary": "Remove a reaction from a thread message",
     "tags": [
       "workspaces"
     ]
@@ -1508,26 +1588,22 @@
   {
     "method": "GET",
     "path": "/health/live",
-    "typed": true,
-    "operation_id": "system.health.live_unversioned",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Liveness: 503 when the event loop lags past the threshold (unversioned, the kubelet probe)",
-    "tags": [
-      "system"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
     "path": "/health/ready",
-    "typed": true,
-    "operation_id": "system.health.ready_unversioned",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Readiness (unversioned, the load balancer target health check): 503 until boot finishes and while draining",
-    "tags": [
-      "system"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
@@ -1873,6 +1949,30 @@
   },
   {
     "method": "GET",
+    "path": "/v1/admin/api/instance-admins",
+    "typed": true,
+    "operation_id": "admin.instance_admins.list",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "List instance admins",
+    "tags": [
+      "admin"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/admin/api/instance-admins/candidates",
+    "typed": true,
+    "operation_id": "admin.instance_admins.candidates",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Find users to make instance admins",
+    "tags": [
+      "admin"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/admin/api/projects",
     "typed": true,
     "operation_id": "admin.projects.list",
@@ -1966,6 +2066,16 @@
     "tags": [
       "apps"
     ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/apps/icons/:token",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
@@ -2339,6 +2449,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/connectors/oauth2/client-metadata.json",
+    "typed": true,
+    "operation_id": "connectors.oauth2.client_metadata.get",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Read the public OAuth client metadata document",
+    "tags": [
+      "connectors"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/connectors/workspaces/:workspaceId/catalog",
     "typed": true,
     "operation_id": "connectors.catalog.list",
@@ -2404,7 +2526,7 @@
     "operation_id": "connectors.agents.list",
     "action": "project.connector.write",
     "exposure": "agent",
-    "summary": "Every agent: may it use this connector, and under which rule set",
+    "summary": "Every agent: may it call this connector through an account it may use, and under which rule set",
     "tags": [
       "connector"
     ]
@@ -2489,30 +2611,6 @@
     "action": "project.connector.write",
     "exposure": "agent",
     "summary": "Browse the connectors catalog by category",
-    "tags": [
-      "connector"
-    ]
-  },
-  {
-    "method": "GET",
-    "path": "/v1/connectors/workspaces/:workspaceId/pipedream/apps",
-    "typed": true,
-    "operation_id": "connectors.pipedream.apps.list",
-    "action": "project.connector.write",
-    "exposure": "agent",
-    "summary": "Browse the Pipedream app catalogue",
-    "tags": [
-      "connector"
-    ]
-  },
-  {
-    "method": "GET",
-    "path": "/v1/connectors/workspaces/:workspaceId/pipedream/sections",
-    "typed": true,
-    "operation_id": "connectors.pipedream.sections.list",
-    "action": "project.connector.write",
-    "exposure": "agent",
-    "summary": "Browse the Pipedream catalogue by category",
     "tags": [
       "connector"
     ]
@@ -2772,7 +2870,7 @@
     "operation_id": "system.health.live",
     "action": "none",
     "exposure": "internal",
-    "summary": "Liveness: 503 when the event loop lags past the threshold",
+    "summary": "Liveness probe: 503 while the event loop lags past the threshold",
     "tags": [
       "system"
     ]
@@ -2784,7 +2882,7 @@
     "operation_id": "system.health.ready",
     "action": "none",
     "exposure": "internal",
-    "summary": "Readiness: 503 until boot finishes and while draining",
+    "summary": "Readiness probe: 503 until the schema is ready and while the process drains",
     "tags": [
       "system"
     ]
@@ -3081,6 +3179,18 @@
     "action": "none",
     "exposure": "internal",
     "summary": "Instance GitHub identity + git backend status",
+    "tags": [
+      "platform"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/platform/regions",
+    "typed": true,
+    "operation_id": "platform.regions.list",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "List the workspace regions this deployment offers",
     "tags": [
       "platform"
     ]
@@ -3785,6 +3895,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/agents/:agentName/feedback",
+    "typed": true,
+    "operation_id": "agents.feedback.get",
+    "action": "project.agent.read",
+    "exposure": "agent",
+    "summary": "Count reactions on an agent's replies",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/approvals",
     "typed": true,
     "operation_id": "approvals.list",
@@ -3857,6 +3979,30 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/apps/:appId/connector-account",
+    "typed": true,
+    "operation_id": "apps.connector_account.get",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "The account an App connector polls with",
+    "tags": [
+      "apps"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/apps/:appId/connector-subscriptions",
+    "typed": true,
+    "operation_id": "apps.connector_subscriptions.list",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "The connector events anyone listens to",
+    "tags": [
+      "apps"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/apps/:appId/deployments",
     "typed": true,
     "operation_id": "apps.deployments.list",
@@ -3887,6 +4033,30 @@
     "action": "project.app.deploy",
     "exposure": "agent",
     "summary": "Get App runtime logs",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/apps/:appId/domains",
+    "typed": true,
+    "operation_id": "apps.domains.list",
+    "action": "project.app.read",
+    "exposure": "agent",
+    "summary": "List an App's custom domains",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId",
+    "typed": true,
+    "operation_id": "apps.domains.get",
+    "action": "project.app.read",
+    "exposure": "agent",
+    "summary": "Get a custom domain",
     "tags": [
       "workspaces"
     ]
@@ -4121,6 +4291,78 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots",
+    "typed": true,
+    "operation_id": "bots.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List the Bots the caller can use",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId",
+    "typed": true,
+    "operation_id": "bots.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read one Bot",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/channels",
+    "typed": true,
+    "operation_id": "bots.channels.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List a Bot's channels",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/inbox",
+    "typed": true,
+    "operation_id": "bots.inbox.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List a Bot's inbox",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/members",
+    "typed": true,
+    "operation_id": "bots.members.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List the people and groups a Bot is shared with",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/runs",
+    "typed": true,
+    "operation_id": "bots.runs.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List a Bot's runs",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/branches",
     "typed": true,
     "operation_id": "branches.list",
@@ -4145,6 +4387,42 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/browser-accounts",
+    "typed": true,
+    "operation_id": "browser_accounts.list",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "List Browser workspaces",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/browser-accounts/:connectionId",
+    "typed": true,
+    "operation_id": "browser_accounts.get",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Get a Browser workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/browser-defaults",
+    "typed": true,
+    "operation_id": "browser_defaults.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "The workspace’s cloud browser defaults",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/browser-logins",
     "typed": true,
     "operation_id": "browser_logins.list",
@@ -4158,38 +4436,32 @@
   {
     "method": "GET",
     "path": "/v1/workspaces/:workspaceId/calendar",
-    "typed": true,
-    "operation_id": "calendar.list",
-    "action": "project.read",
-    "exposure": "agent",
-    "summary": "List calendar items",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
     "path": "/v1/workspaces/:workspaceId/calendar/:itemId",
-    "typed": true,
-    "operation_id": "calendar.get",
-    "action": "project.read",
-    "exposure": "agent",
-    "summary": "Read a calendar item and its comments",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
     "path": "/v1/workspaces/:workspaceId/calendar/people",
-    "typed": true,
-    "operation_id": "calendar.people.list",
-    "action": "project.read",
-    "exposure": "agent",
-    "summary": "List who can be assigned or mentioned",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
@@ -4505,6 +4777,42 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/channels/health",
+    "typed": true,
+    "operation_id": "channels.health.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Delivery health of the workspace's channels",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/channels/phone/available",
+    "typed": true,
+    "operation_id": "channels.phone.available.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Search phone numbers that can be bought",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/channels/phone/numbers",
+    "typed": true,
+    "operation_id": "channels.phone.numbers.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List the phone numbers (workspaces of the phone connector)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/channels/slack/file",
     "typed": true,
     "operation_id": "channels.slack.file.download",
@@ -4762,7 +5070,7 @@
     "operation_id": "connectors.moves.list",
     "action": "project.read",
     "exposure": "agent",
-    "summary": "List Pipedream and Composio connectors and the Kortix app each moves to",
+    "summary": "List Composio connectors and the Kortix app each moves to",
     "tags": [
       "workspaces"
     ]
@@ -4775,6 +5083,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "List the custom LLM providers of a workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/data-boundary",
+    "typed": true,
+    "operation_id": "workspaces.data_boundary.get",
+    "action": "account.read",
+    "exposure": "agent",
+    "summary": "The workspace's EU data boundary and where each part of its data is",
     "tags": [
       "workspaces"
     ]
@@ -4799,6 +5119,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Read whether dictation is available and what it costs",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/environments",
+    "typed": true,
+    "operation_id": "environments.list",
+    "action": "project.agent.read",
+    "exposure": "agent",
+    "summary": "List the environments kortix.yaml declares",
     "tags": [
       "workspaces"
     ]
@@ -4943,6 +5275,66 @@
     "action": "project.file.read",
     "exposure": "agent",
     "summary": "Results of one task across jobs",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/events",
+    "typed": true,
+    "operation_id": "events.list",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Read the workspace event log",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/events/:eventId",
+    "typed": true,
+    "operation_id": "events.get",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "One event and its place in the graph",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/events/catalog",
+    "typed": true,
+    "operation_id": "events.catalog.get",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Every event type the workspace can listen to",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/events/stream",
+    "typed": true,
+    "operation_id": "events.stream",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Tail the workspace event log",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/events/types",
+    "typed": true,
+    "operation_id": "events.types.list",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "The event types of the workspace",
     "tags": [
       "workspaces"
     ]
@@ -5183,6 +5575,30 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Get the workspace Git connection",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/git/providers",
+    "typed": true,
+    "operation_id": "git.providers.list",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "List Git hosting providers and their connection state",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/git/providers/:provider/repositories",
+    "typed": true,
+    "operation_id": "git.providers.repositories.list",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "List repositories the Git hosting connection can reach",
     "tags": [
       "workspaces"
     ]
@@ -5813,6 +6229,30 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/reactions",
+    "typed": true,
+    "operation_id": "reactions.list",
+    "action": "project.session.read",
+    "exposure": "agent",
+    "summary": "List reactions on threads",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/region",
+    "typed": true,
+    "operation_id": "settings.region.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read the workspace region",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/reminders",
     "typed": true,
     "operation_id": "reminders.list",
@@ -5969,6 +6409,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/session-browser",
+    "typed": true,
+    "operation_id": "sessions.browser.box.get",
+    "action": "project.read",
+    "exposure": "internal",
+    "summary": "The calling session’s cloud browser",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/session-groups",
     "typed": true,
     "operation_id": "session_groups.list",
@@ -6029,6 +6481,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/browser",
+    "typed": true,
+    "operation_id": "sessions.browser.get",
+    "action": "project.session.read",
+    "exposure": "human",
+    "summary": "The session’s cloud browser",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config",
     "typed": true,
     "operation_id": "sessions.config.get",
@@ -6042,62 +6506,52 @@
   {
     "method": "GET",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.files.list",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "List a folder of a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files/content",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.files.content.get",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Download a file of a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files/stat",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.files.stat",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Read the metadata of a file of a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/head",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.head.get",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Read the head commit of a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/mounts",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.mounts.list",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "List the drives a session box keeps in sync",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "GET",
@@ -6191,6 +6645,18 @@
     "action": "project.session.read",
     "exposure": "agent",
     "summary": "Read which model a session's requests were served by and what they cost",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/network",
+    "typed": true,
+    "operation_id": "sessions.network.get",
+    "action": "project.session.read",
+    "exposure": "agent",
+    "summary": "Show a session's network policy and blocked connections",
     "tags": [
       "workspaces"
     ]
@@ -6323,6 +6789,18 @@
     "action": "project.session.start",
     "exposure": "agent",
     "summary": "List the loops of a session",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/reminders/:reminderId",
+    "typed": true,
+    "operation_id": "sessions.reminders.get",
+    "action": "project.session.read",
+    "exposure": "agent",
+    "summary": "Read one loop",
     "tags": [
       "workspaces"
     ]
@@ -6611,6 +7089,30 @@
     "action": "project.trigger.read",
     "exposure": "agent",
     "summary": "List the connector events a connector or an app can trigger on",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/triggers/runtime/:id",
+    "typed": true,
+    "operation_id": "triggers.runtime.get",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Read one runtime trigger",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/triggers/scheduling-state",
+    "typed": true,
+    "operation_id": "triggers.scheduling_state.get",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Whether triggers are paused, and what the caller may do",
     "tags": [
       "workspaces"
     ]
@@ -6937,15 +7439,37 @@
   },
   {
     "method": "PATCH",
-    "path": "/v1/workspaces/:workspaceId/calendar/:itemId",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId",
     "typed": true,
-    "operation_id": "calendar.update",
-    "action": "project.read",
-    "exposure": "agent",
-    "summary": "Change a calendar item",
+    "operation_id": "bots.update",
+    "action": "project.write",
+    "exposure": "human",
+    "summary": "Change a Bot",
     "tags": [
       "workspaces"
     ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/workspaces/:workspaceId/browser-accounts/:connectionId",
+    "typed": true,
+    "operation_id": "browser_accounts.update",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Change a Browser workspace’s settings",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/workspaces/:workspaceId/calendar/:itemId",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "PATCH",
@@ -7009,12 +7533,36 @@
   },
   {
     "method": "PATCH",
+    "path": "/v1/workspaces/:workspaceId/channels/phone/numbers/:connectionId",
+    "typed": true,
+    "operation_id": "channels.phone.numbers.update",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Update a phone number: its agent, who reaches it, what a call does, how the agent sounds on a call, who it may contact first",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PATCH",
     "path": "/v1/workspaces/:workspaceId/connections/:connectionId",
     "typed": true,
     "operation_id": "connections.update",
     "action": "project.connector.connections.manage",
     "exposure": "agent",
     "summary": "Rename connection",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/workspaces/:workspaceId/data-boundary",
+    "typed": true,
+    "operation_id": "workspaces.data_boundary.set",
+    "action": "account.write",
+    "exposure": "human",
+    "summary": "Turn the EU data boundary on or off",
     "tags": [
       "workspaces"
     ]
@@ -7213,6 +7761,18 @@
   },
   {
     "method": "PATCH",
+    "path": "/v1/workspaces/:workspaceId/region",
+    "typed": true,
+    "operation_id": "settings.region.set",
+    "action": "project.settings.write",
+    "exposure": "agent",
+    "summary": "Set the workspace region",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PATCH",
     "path": "/v1/workspaces/:workspaceId/sandbox-provider",
     "typed": true,
     "operation_id": "sandbox_provider.update",
@@ -7237,12 +7797,24 @@
   },
   {
     "method": "PATCH",
+    "path": "/v1/workspaces/:workspaceId/secret-resources/:secretId",
+    "typed": true,
+    "operation_id": "secret_resources.controls.set",
+    "action": "account.write",
+    "exposure": "agent",
+    "summary": "Pause or resume one workspace, or set its usage limit",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PATCH",
     "path": "/v1/workspaces/:workspaceId/session-groups/:groupId",
     "typed": true,
     "operation_id": "session_groups.update",
     "action": "project.session.start",
     "exposure": "agent",
-    "summary": "Rename a session group, or change its description or icon",
+    "summary": "Rename a session group, or change its description, instructions or icon",
     "tags": [
       "workspaces"
     ]
@@ -7278,7 +7850,7 @@
     "operation_id": "sessions.reminders.update",
     "action": "project.session.start",
     "exposure": "agent",
-    "summary": "Pause or resume a loop",
+    "summary": "Pause or resume a loop, or let it run while triggers are paused",
     "tags": [
       "workspaces"
     ]
@@ -7350,7 +7922,7 @@
     "operation_id": "triggers.runtime.update",
     "action": "project.trigger.update",
     "exposure": "agent",
-    "summary": "Pause or resume a runtime trigger",
+    "summary": "Pause or resume a runtime trigger, or let it run while triggers are paused",
     "tags": [
       "workspaces"
     ]
@@ -7775,6 +8347,18 @@
     "action": "none",
     "exposure": "internal",
     "summary": "Start acting as an account",
+    "tags": [
+      "admin"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/admin/api/projects/:id/config-volume/import",
+    "typed": true,
+    "operation_id": "admin.projects.config_volume.import",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Import a workspace's config from git into its config volume (operator)",
     "tags": [
       "admin"
     ]
@@ -8547,18 +9131,6 @@
   },
   {
     "method": "POST",
-    "path": "/v1/connectors/webhook/pipedream",
-    "typed": true,
-    "operation_id": "connectors.pipedream.webhook",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Pipedream webhook (HMAC-signed, no user auth)",
-    "tags": [
-      "connector"
-    ]
-  },
-  {
-    "method": "POST",
     "path": "/v1/connectors/workspaces/:workspaceId/attachments",
     "typed": true,
     "operation_id": "connectors.attachments.create",
@@ -8947,6 +9519,18 @@
     "action": "none",
     "exposure": "internal",
     "summary": "Relay a sandbox in-guest boot timeline for server-side persistence",
+    "tags": [
+      "platform"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/platform/egress-pin",
+    "typed": true,
+    "operation_id": "platform.egress_pin.set",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Pin the calling sandbox's egress address for its IP family",
     "tags": [
       "platform"
     ]
@@ -9387,6 +9971,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/webhooks/phone/telnyx",
+    "typed": true,
+    "operation_id": "webhooks.phone.telnyx.receive",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Telnyx message and call webhook (Ed25519 signature verified)",
+    "tags": [
+      "channels"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/webhooks/sandbox/daytona",
     "typed": true,
     "operation_id": "webhooks.sandbox.daytona.receive",
@@ -9639,12 +10235,48 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/apps/:appId/connector-events",
+    "typed": true,
+    "operation_id": "apps.connector_events.emit",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Emit events as an App connector",
+    "tags": [
+      "apps"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/apps/:appId/deployments",
     "typed": true,
     "operation_id": "apps.deployments.create",
     "action": "project.app.deploy",
     "exposure": "agent",
     "summary": "Deploy an App",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/apps/:appId/domains",
+    "typed": true,
+    "operation_id": "apps.domains.create",
+    "action": "project.app.write",
+    "exposure": "agent",
+    "summary": "Connect a custom domain to an App",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId/verify",
+    "typed": true,
+    "operation_id": "apps.domains.verify",
+    "action": "project.app.write",
+    "exposure": "agent",
+    "summary": "Verify a custom domain",
     "tags": [
       "workspaces"
     ]
@@ -9975,12 +10607,132 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots",
+    "typed": true,
+    "operation_id": "bots.create",
+    "action": "project.write",
+    "exposure": "human",
+    "summary": "Create a Bot",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/archive",
+    "typed": true,
+    "operation_id": "bots.archive",
+    "action": "project.write",
+    "exposure": "human",
+    "summary": "Archive a Bot",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/chat",
+    "typed": true,
+    "operation_id": "bots.chat.open",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Get or create the Bot's chat",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/inbox",
+    "typed": true,
+    "operation_id": "bots.inbox.create",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Raise an inbox item",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/inbox/:itemId/resolve",
+    "typed": true,
+    "operation_id": "bots.inbox.resolve",
+    "action": "project.write",
+    "exposure": "human",
+    "summary": "Answer an inbox item",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/unarchive",
+    "typed": true,
+    "operation_id": "bots.unarchive",
+    "action": "project.write",
+    "exposure": "human",
+    "summary": "Unarchive a Bot",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/branding/assets/:kind",
     "typed": true,
     "operation_id": "branding.assets.upload",
     "action": "account.write",
     "exposure": "agent",
     "summary": "Upload a branding asset (logo, icon, or favicon)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/browser-accounts",
+    "typed": true,
+    "operation_id": "browser_accounts.create",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Add a Browser workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/browser-accounts/:connectionId/connect",
+    "typed": true,
+    "operation_id": "browser_accounts.connect",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Reconnect a Browser workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/browser-accounts/:connectionId/connect/cancel",
+    "typed": true,
+    "operation_id": "browser_accounts.connect.cancel",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Close a Browser workspace sign-in",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/browser-accounts/:connectionId/connect/complete",
+    "typed": true,
+    "operation_id": "browser_accounts.connect.complete",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Save a Browser workspace sign-in",
     "tags": [
       "workspaces"
     ]
@@ -10000,26 +10752,22 @@
   {
     "method": "POST",
     "path": "/v1/workspaces/:workspaceId/calendar",
-    "typed": true,
-    "operation_id": "calendar.create",
-    "action": "project.read",
-    "exposure": "agent",
-    "summary": "Create a calendar item",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "POST",
     "path": "/v1/workspaces/:workspaceId/calendar/:itemId/comments",
-    "typed": true,
-    "operation_id": "calendar.comments.create",
-    "action": "project.read",
-    "exposure": "agent",
-    "summary": "Comment on a calendar item",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "POST",
@@ -10131,6 +10879,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/change-requests/:crId/revert",
+    "typed": true,
+    "operation_id": "change_requests.revert",
+    "action": "project.gitops.merge",
+    "exposure": "agent",
+    "summary": "Revert a merged change request",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/channels/discord/allowed-users",
     "typed": true,
     "operation_id": "channels.discord.allowed_users.add",
@@ -10215,6 +10975,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/channels/phone/numbers",
+    "typed": true,
+    "operation_id": "channels.phone.numbers.create",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Buy a phone number (a new account of the phone connector)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/channels/slack/bind-thread",
     "typed": true,
     "operation_id": "channels.slack.bind_thread",
@@ -10244,7 +11016,7 @@
     "operation_id": "channels.slack.file.upload",
     "action": "project.connector.write",
     "exposure": "agent",
-    "summary": "Upload a file to Slack",
+    "summary": "Upload files to Slack in one message",
     "tags": [
       "workspaces"
     ]
@@ -10460,7 +11232,7 @@
     "operation_id": "connections.connect",
     "action": "project.connector.connections.manage",
     "exposure": "agent",
-    "summary": "Start Pipedream OAuth for a connection",
+    "summary": "Start the hosted sign-in for a connection",
     "tags": [
       "workspaces"
     ]
@@ -10472,7 +11244,7 @@
     "operation_id": "connections.connect.finalize",
     "action": "project.connector.connections.manage",
     "exposure": "agent",
-    "summary": "Finalize Pipedream OAuth for a connection",
+    "summary": "Finalize the hosted sign-in for a connection",
     "tags": [
       "workspaces"
     ]
@@ -10580,7 +11352,7 @@
     "operation_id": "connectors.move",
     "action": "project.connector.write",
     "exposure": "agent",
-    "summary": "Move a Pipedream or Composio connector to its Kortix app",
+    "summary": "Move a Composio connector to its Kortix app",
     "tags": [
       "workspaces"
     ]
@@ -10593,6 +11365,18 @@
     "action": "project.connector.connections.manage",
     "exposure": "agent",
     "summary": "Get or create a connector's shared OAuth2 connection",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/data-boundary/delete-sessions",
+    "typed": true,
+    "operation_id": "workspaces.data_boundary.sessions.delete",
+    "action": "account.write",
+    "exposure": "human",
+    "summary": "Delete the sessions that keep a sandbox outside the EU",
     "tags": [
       "workspaces"
     ]
@@ -10671,6 +11455,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/events",
+    "typed": true,
+    "operation_id": "events.emit",
+    "action": "project.trigger.fire",
+    "exposure": "agent",
+    "summary": "Emit custom events",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/gateway/keys",
     "typed": true,
     "operation_id": "gateway.keys.create",
@@ -10737,6 +11533,42 @@
     "action": "project.members.manage",
     "exposure": "agent",
     "summary": "Add a Git repository collaborator",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/migrate",
+    "typed": true,
+    "operation_id": "git.migrate",
+    "action": "project.connector.write",
+    "exposure": "human",
+    "summary": "Copy managed Git history to an external repository and switch the workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/providers/:provider/connect",
+    "typed": true,
+    "operation_id": "git.providers.connect",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Start an OAuth connection to a Git hosting provider",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/providers/:provider/repositories",
+    "typed": true,
+    "operation_id": "git.providers.repositories.create",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Create an empty repository on the Git hosting provider",
     "tags": [
       "workspaces"
     ]
@@ -11437,6 +12269,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/secrets/service-account",
+    "typed": true,
+    "operation_id": "secrets.service_account.create",
+    "action": "project.credentials.issue",
+    "exposure": "agent",
+    "summary": "Create a member service account directly into an App-only secret",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/secrets/sync",
     "typed": true,
     "operation_id": "secrets.sync",
@@ -11449,12 +12293,48 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/session-browser/close",
+    "typed": true,
+    "operation_id": "sessions.browser.box.close",
+    "action": "project.read",
+    "exposure": "internal",
+    "summary": "Close the session’s cloud browser",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/session-browser/launch",
+    "typed": true,
+    "operation_id": "sessions.browser.box.launch",
+    "action": "project.read",
+    "exposure": "internal",
+    "summary": "Launch the session’s cloud browser",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/session-groups",
     "typed": true,
     "operation_id": "session_groups.create",
     "action": "project.session.start",
     "exposure": "agent",
     "summary": "Create a session group",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/session-groups/:groupId/memory/update",
+    "typed": true,
+    "operation_id": "session_groups.memory.update",
+    "action": "project.session.start",
+    "exposure": "human",
+    "summary": "Update a session group's memory now",
     "tags": [
       "workspaces"
     ]
@@ -11497,6 +12377,42 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/browser/live-url",
+    "typed": true,
+    "operation_id": "sessions.browser.live_url.create",
+    "action": "project.session.read",
+    "exposure": "human",
+    "summary": "A live view of the session’s cloud browser",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/browser/release",
+    "typed": true,
+    "operation_id": "sessions.browser.release",
+    "action": "project.session.read",
+    "exposure": "human",
+    "summary": "Give control of the session’s cloud browser back to the agent",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/browser/takeover",
+    "typed": true,
+    "operation_id": "sessions.browser.takeover",
+    "action": "project.session.read",
+    "exposure": "human",
+    "summary": "Take control of the session’s cloud browser",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/commit-push",
     "typed": true,
     "operation_id": "sessions.commit_push",
@@ -11522,38 +12438,32 @@
   {
     "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files/move",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.files.move",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Move a file of a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files/upload",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.files.upload.create",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Plan a block upload to a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files/upload/:uploadId/commit",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.files.upload.commit",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Commit a block upload to a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "POST",
@@ -11994,7 +12904,7 @@
     "operation_id": "triggers.create",
     "action": "project.trigger.create",
     "exposure": "agent",
-    "summary": "Create a workspace trigger (cron, webhook, event or app)",
+    "summary": "Create a workspace trigger (a schedule, a webhook, a connector event or any workspace event)",
     "tags": [
       "workspaces"
     ]
@@ -12223,6 +13133,18 @@
     "action": "none",
     "exposure": "internal",
     "summary": "Mark the account's SSO primary domain verified or unverified",
+    "tags": [
+      "admin"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/admin/api/instance-admins/:userId",
+    "typed": true,
+    "operation_id": "admin.instance_admins.set",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Make a user an instance admin",
     "tags": [
       "admin"
     ]
@@ -12553,12 +13475,48 @@
   },
   {
     "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId",
+    "typed": true,
+    "operation_id": "bots.channels.set",
+    "action": "project.write",
+    "exposure": "human",
+    "summary": "Add a Bot to a channel",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId",
+    "typed": true,
+    "operation_id": "bots.members.set",
+    "action": "project.write",
+    "exposure": "human",
+    "summary": "Share a Bot with a person or a group",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
     "path": "/v1/workspaces/:workspaceId/branding",
     "typed": true,
     "operation_id": "branding.set",
     "action": "account.write",
     "exposure": "agent",
     "summary": "Update organization branding (product name)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/browser-defaults",
+    "typed": true,
+    "operation_id": "browser_defaults.set",
+    "action": "project.settings.write",
+    "exposure": "agent",
+    "summary": "Set the workspace’s cloud browser defaults",
     "tags": [
       "workspaces"
     ]
@@ -13010,26 +13968,22 @@
   {
     "method": "PUT",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files/content",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.files.content.set",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Write a file of a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "PUT",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files/upload/:uploadId/blocks/:sha",
-    "typed": true,
-    "operation_id": "sessions.drive_sync.files.upload.blocks.set",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Send one block of a block upload to a synced drive",
-    "tags": [
-      "workspaces"
-    ]
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
   },
   {
     "method": "PUT",
@@ -13111,6 +14065,18 @@
     "action": "project.session.stop",
     "exposure": "agent",
     "summary": "Replace one session provider secret pool",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/reactions",
+    "typed": true,
+    "operation_id": "reactions.add",
+    "action": "project.session.start",
+    "exposure": "human",
+    "summary": "React to a thread message",
     "tags": [
       "workspaces"
     ]

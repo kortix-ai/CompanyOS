@@ -1323,8 +1323,8 @@
           "description": "让代理和用户在会话上安排一次性或重复的检查。每次触发都会重新提示该会话。在触发器列表中新增循环，以及会话循环标记和 `kortix loop`。"
         },
         "us_region": {
-          "name": "美国区域",
-          "description": "在美国东部区域运行此工作区的新会话。正在运行的会话在重启前保持其当前区域。"
+          "name": "美国沙箱",
+          "description": "在美国而非欧洲运行此工作区的沙箱和文件。首次会话或文件之前可以更改；之后如需迁移，请联系支持团队。Kortix 服务器和数据库位置不变。"
         },
         "event_triggers": {
           "name": "Composio 事件触发器",
@@ -1441,9 +1441,10 @@
         "offBody": "频道、记忆、文件和链接都会保留。所有人都会重新看到会话列表。",
         "turnOff": "关闭"
       },
-      "wip": "Work in progress",
-      "wipNote": "暂不推荐：可能会更改或无法正常工作。",
       "onCount": "已开启 {on}/{total}",
+      "showExperimental": "显示实验性",
+      "experimentalNote": "实验性功能开关可能会更改或无法正常工作。",
+      "experimentalHidden": "已隐藏 {count} 个实验性功能开关。它们可能会更改或无法正常工作。",
       "groups": {
         "experience": {
           "title": "体验",
@@ -2420,7 +2421,19 @@
       "mergeInto": "合并到 {branch}",
       "readyToMerge": "可以合并",
       "mergedInto": "已合并到 {branch}",
-      "closedNote": "未合并即关闭"
+      "closedNote": "未合并即关闭",
+      "mergedAutomatically": "已自动合并",
+      "reverted": "已撤销",
+      "checking": "检查中",
+      "held": "等待有人审阅并合并。",
+      "heldRetry": "尚未合并。下次推送时会再次检查。",
+      "heldFix": "未合并。修复后推送：推送会再次检查。",
+      "revertedIn": "已在提交 {sha} 中撤销。",
+      "revert": "撤销",
+      "revertTitle": "撤销变更请求 #{number}？",
+      "revertDescription": "在 {branch} 上新建一个提交，撤回此变更请求合并的内容。之后的提交会保留。",
+      "revertedToast": "变更请求 #{number} 已撤销",
+      "revertFailed": "无法撤销变更请求。"
     }
   },
   "agents": {
@@ -3057,7 +3070,7 @@
         },
         "dpa": {
           "question": "我可以签署数据处理协议（DPA）吗？",
-          "answer": "可以，所有套餐都支持，且签署是可选的。所有者或管理员在“设置 → 安全”中打开并在 Documenso 上签署，Documenso 会通过邮件发送已签署的副本。"
+          "answer": "可以，所有套餐都支持，且签署是可选的。所有者或管理员在“工作区设置 → 常规 → 合规”中打开并在 Documenso 上签署，Documenso 会通过邮件发送已签署的副本。"
         },
         "computer": {
           "question": "云计算机何时消耗积分？",
@@ -22429,14 +22442,14 @@
   },
   "dataBoundary": {
     "label": "欧盟数据边界",
-    "description": "将沙箱和文件保留在欧盟内。关闭 Composio 连接器。",
+    "description": "将此工作区的数据保留在欧盟内。",
     "noPermissionDescription": "将此工作区的数据保留在欧盟内。只有工作区所有者和管理员可以更改此设置。",
     "modelsNoticeTitle": "欧盟数据边界已开启",
     "enableTitle": "开启欧盟数据边界？",
-    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人的 Composio 连接器都将关闭。模型、频道、网页搜索、语音输入和移动应用通知仍可使用，它们通过欧盟以外的服务运行。",
+    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人在欧盟以外运行的连接器都将关闭。模型、频道、网页搜索、语音输入和移动应用通知仍可使用，它们通过欧盟以外的服务运行。",
     "enableConfirm": "开启",
     "disableTitle": "关闭欧盟数据边界？",
-    "disableDescription": "Composio 连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
+    "disableDescription": "所有连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
     "disableConfirm": "关闭",
     "enabledToast": "欧盟数据边界已开启",
     "disabledToast": "欧盟数据边界已关闭",
@@ -23734,14 +23747,14 @@
     "whoCanAccess": "谁可以访问",
     "whoCanAccessFolder": "谁可以访问 {name}",
     "accessPanelDescription": "有权访问的智能体会获得此文件夹及其中的所有内容，所有可以使用它们的人也一样。",
-    "accessPanelRoot": "打开一个文件夹，选择哪些智能体可以使用它。每个人的个人文件夹只对本人开放，除非工作区所有者在安全设置中允许管理员打开。",
+    "accessPanelRoot": "打开一个文件夹，选择哪些智能体可以使用它。每个人的个人文件夹只对本人开放，除非工作区所有者在“工作区设置 → 常规”中允许管理员打开。",
     "audienceEveryoneDescription": "在此工作区中工作的所有人，以及其中的每个会话。",
     "audienceAdmins": "仅管理员",
     "audienceAdminsShort": "工作区管理员可以打开并共享它",
     "audienceAdminsDescription": "工作区管理员可以打开它。在你添加智能体之前，没有智能体会获得它。",
     "audienceOnlyYou": "仅你自己",
     "audienceOnlyOwner": "仅 {name}",
-    "audienceOwnerDescription": "个人文件夹只对本人开放。只有当工作区所有者在安全设置中允许时，工作区管理员才能打开它，并且所有者能看到每次打开。",
+    "audienceOwnerDescription": "个人文件夹只对本人开放。只有当工作区所有者在“工作区设置 → 常规”中允许时，工作区管理员才能打开它，并且所有者能看到每次打开。",
     "audienceSpecific": "指定智能体",
     "audienceSpecificDescription": "所选智能体的每个会话都会挂载它。可以使用其中任一智能体的人以及工作区管理员都能打开它。",
     "inheritedEveryoneNote": "此工作区中的所有人已通过 {path} 获得访问权限。如需缩小范围，请在那里更改。",
@@ -27491,6 +27504,34 @@
     "emailDescription": "可选。如需已签署的 DPA，请发送邮件至 legal@kortix.com。",
     "email": "发邮件给 legal"
   },
+  "workspaceLegalDocuments": {
+    "title": "法律文件",
+    "open": "打开",
+    "terms": {
+      "label": "服务条款",
+      "description": "约束你使用 Kortix 的条款。"
+    },
+    "privacy": {
+      "label": "隐私政策",
+      "description": "Kortix 如何收集、使用和保护个人数据。"
+    },
+    "subprocessors": {
+      "label": "子处理者",
+      "description": "处理客户数据的第三方。新增前提前 30 天通知。"
+    },
+    "security": {
+      "label": "安全",
+      "description": "Kortix 如何隔离会话、代管凭据并把关审批。"
+    },
+    "compliance": {
+      "label": "合规",
+      "description": "单点登录、目录同步、角色和审计日志。已通过 SOC 2 Type I 验证。"
+    },
+    "imprint": {
+      "label": "法律声明",
+      "description": "Kortix 背后的公司及联系方式。"
+    }
+  },
   "contextReset": {
     "pill": "新上下文 · 完整历史已保留",
     "pillRunning": "正在腾出上下文…",
@@ -27641,8 +27682,8 @@
       "submit": "创建工作区",
       "restricted": "此服务器仅为受邀人员创建工作区。请管理员邀请 {email}。",
       "freeCreditsRule": "只有你的第一个工作区能获得每月免费额度。",
-      "euDataBoundary": "将此工作区的数据保留在欧盟内",
-      "euDataBoundaryHint": "沙箱和文件保留在欧盟内。Composio 连接器将关闭。之后可以在“安全”中更改。"
+      "euDataBoundary": "欧盟数据边界",
+      "euDataBoundaryHint": "将此工作区的数据保留在欧盟内。之后可在工作区设置中更改。"
     },
     "settings": {
       "title": "工作区设置",
@@ -27681,7 +27722,6 @@
         "apps": "应用",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "安全",
         "repo": "代码仓库",
         "dangerZone": "危险区域",
         "evalDatasets": "数据集",
@@ -27713,7 +27753,6 @@
       "keyPermissionsRetry": "重试",
       "keyExpiryRenews": "使用时自动续期",
       "personalKeysEmpty": "没有个人密钥。kortix login 会创建一个;用于脚本的密钥在工作区的设置 › API 密钥中创建。",
-      "securityDescription": "登录规则、谁可以打开谁的会话,以及每个 API 密钥遵循的规则。",
       "rolesDescription": "内置角色和自定义角色。在成员中分配。",
       "builtInRoles": "内置角色",
       "memberGroupsEnterprise": "群组属于 Enterprise 功能。",

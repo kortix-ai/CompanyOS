@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1952,
-  "aliases": 771,
+  "count": 1957,
+  "aliases": 773,
   "routes": [
     {
       "method": "GET",
@@ -2421,6 +2421,10 @@
       "path": "/v1/platform/github-app/status"
     },
     {
+      "method": "GET",
+      "path": "/v1/platform/regions"
+    },
+    {
       "method": "POST",
       "path": "/v1/platform/runtime-projection"
     },
@@ -4344,6 +4348,16 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/reactions",
       "aliasOf": "/v1/workspaces/:workspaceId/reactions"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/region",
+      "aliasOf": "/v1/workspaces/:workspaceId/region"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/projects/:workspaceId/region",
+      "aliasOf": "/v1/workspaces/:workspaceId/region"
     },
     {
       "method": "GET",
@@ -7697,6 +7711,14 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/reactions"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/region"
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/workspaces/:workspaceId/region"
     },
     {
       "method": "GET",

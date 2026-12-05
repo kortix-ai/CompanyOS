@@ -823,8 +823,8 @@ const catalog = {
           "description": "Let agents and people schedule check-ins on a session, once or on repeat. Each fire re-prompts that session. Adds loops to the Triggers list, the session loop chip, and `kortix loop`."
         },
         "us_region": {
-          "name": "US Region",
-          "description": "Run this workspace's new sessions in the US East region. A running session keeps its region until it restarts."
+          "name": "US sandboxes",
+          "description": "Run this workspace's sandboxes and Files in the United States instead of Europe. It changes until the first session or file; after that, contact support to move them. The Kortix servers and database stay where they are."
         },
         "event_triggers": {
           "name": "Composio event triggers",
@@ -941,9 +941,10 @@ const catalog = {
         "offBody": "Channels, memory, files and links stay saved. The session list comes back for everyone.",
         "turnOff": "Turn off"
       },
-      "wip": "Work in progress",
-      "wipNote": "Not recommended yet: it can change or break.",
       "onCount": "{on} of {total} on",
+      "showExperimental": "Show experimental",
+      "experimentalNote": "Experimental flags can change or break.",
+      "experimentalHidden": "{count, plural, one {# experimental flag is hidden} other {# experimental flags are hidden}}. They can change or break.",
       "groups": {
         "experience": {
           "title": "Experience",
@@ -1833,7 +1834,19 @@ const catalog = {
       "mergeInto": "Merge into {branch}",
       "readyToMerge": "ready to merge",
       "mergedInto": "Merged into {branch}",
-      "closedNote": "Closed without merging"
+      "closedNote": "Closed without merging",
+      "mergedAutomatically": "Merged automatically",
+      "reverted": "Reverted",
+      "checking": "Checking",
+      "held": "Waits for a person to review and merge it.",
+      "heldRetry": "Not merged yet. It is checked again on the next push.",
+      "heldFix": "Not merged. Fix it and push: the push checks it again.",
+      "revertedIn": "Reverted in commit {sha}.",
+      "revert": "Revert",
+      "revertTitle": "Revert change request #{number}?",
+      "revertDescription": "A new commit on {branch} takes back what this change request merged. Later commits stay.",
+      "revertedToast": "Change request #{number} reverted",
+      "revertFailed": "Could not revert the change request."
     }
   },
   "agents": {
@@ -7255,14 +7268,14 @@ const catalog = {
   },
   "dataBoundary": {
     "label": "EU data boundary",
-    "description": "Keeps sandboxes and files in the EU. Turns off Composio connectors.",
+    "description": "Keeps this workspace's data in the EU.",
     "noPermissionDescription": "Keeps this workspace's data in the EU. Only workspace owners and admins can change this.",
     "modelsNoticeTitle": "The EU data boundary is on",
     "enableTitle": "Turn on the EU data boundary?",
-    "enableDescription": "Sandboxes and files stay in the EU, and Composio connectors turn off for everyone in this workspace. Models, channels, web search, dictation, and mobile notifications still work, through services outside the EU.",
+    "enableDescription": "Sandboxes and files stay in the EU, and connectors that run outside the EU turn off for everyone in this workspace. Models, channels, web search, dictation, and mobile notifications still work, through services outside the EU.",
     "enableConfirm": "Turn on",
     "disableTitle": "Turn off the EU data boundary?",
-    "disableDescription": "Composio connectors work again, and new sandboxes and files can be created outside the EU.",
+    "disableDescription": "All connectors work again, and new sandboxes and files can be created outside the EU.",
     "disableConfirm": "Turn off",
     "enabledToast": "EU data boundary on",
     "disabledToast": "EU data boundary off",
@@ -8454,14 +8467,14 @@ const catalog = {
     "whoCanAccess": "Who can access",
     "whoCanAccessFolder": "Who can access {name}",
     "accessPanelDescription": "Agents with access get this folder and everything in it, and so does everyone who may use them.",
-    "accessPanelRoot": "Open a folder to choose which agents get it. Each person's own folder opens only for them, unless a workspace owner lets admins open it in Security.",
+    "accessPanelRoot": "Open a folder to choose which agents get it. Each person's own folder opens only for them, unless a workspace owner lets admins open it in Workspace settings → General.",
     "audienceEveryoneDescription": "Everyone who works in this workspace, and every session in it.",
     "audienceAdmins": "Admins only",
     "audienceAdminsShort": "Workspace managers can open and share it",
     "audienceAdminsDescription": "Workspace managers can open it. No agent gets it until you add one.",
     "audienceOnlyYou": "Only you",
     "audienceOnlyOwner": "Only {name}",
-    "audienceOwnerDescription": "A person's own folder opens only for them. Workspace admins open it only when a workspace owner allows it in Security, and its owner sees each open.",
+    "audienceOwnerDescription": "A person's own folder opens only for them. Workspace admins open it only when a workspace owner allows it in Workspace settings → General, and its owner sees each open.",
     "audienceSpecific": "Specific agents",
     "audienceSpecificDescription": "Every session of the agents you pick mounts it. Everyone who may use one of them can open it, plus workspace managers.",
     "inheritedEveryoneNote": "Everyone in this workspace already has access through {path}. Change it there to narrow it.",
@@ -10942,7 +10955,6 @@ const catalog = {
         "apps": "Apps",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "Security",
         "repo": "Repository",
         "dangerZone": "Danger zone",
         "evalDatasets": "Datasets",
@@ -10974,7 +10986,6 @@ const catalog = {
       "keyPermissionsRetry": "Try again",
       "keyExpiryRenews": "Renews on use",
       "personalKeysEmpty": "No personal keys. kortix login makes one; keys for a script are made in a workspace's Settings › API keys.",
-      "securityDescription": "Sign-in, session access and API key rules.",
       "rolesDescription": "Built-in and custom roles. Assign them from Members.",
       "builtInRoles": "Built-in roles",
       "memberGroupsEnterprise": "Groups are part of Enterprise.",

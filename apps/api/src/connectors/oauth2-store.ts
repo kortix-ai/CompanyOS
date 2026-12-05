@@ -19,7 +19,7 @@ import { HTTPException } from 'hono/http-exception';
 import { connectionRowIsReachable } from '../projects/lib/connection-access';
 import { decryptNamedProjectSecret, decryptProjectSecret, encryptProjectSecret } from '../projects/secrets';
 import { SecretUndecryptableError } from '../secrets/undecryptable';
-import { db, withDbTransaction } from '../shared/db';
+import { afterDbCommit, db, withDbTransaction } from '../shared/db';
 import { isUniqueViolation } from '../shared/postgres-errors';
 import { isUuid } from '../shared/validate';
 import { config } from '../config';
@@ -900,17 +900,41 @@ async function anotherConnectionHoldsGrant(connectionId: string, application: OA
   });
 }
 
-/**
- * Disconnect: revoke the token upstream, delete the local credential, mark the
- * connection revoked. A Kortix Google connection skips the upstream revoke
- * while another live connection holds the same grant
- * (`anotherConnectionHoldsGrant`); the account's last connection revokes it.
- */
-export async function revokeConnectionOAuth2(connectionId: string, runtime: OAuth2LifecycleRuntime = {}): Promise<void> {
-  return withDbTransaction(() => revokeConnectionOAuth2Locked(connectionId, runtime));
+interface UpstreamRevocation {
+  application: OAuth2ApplicationInput;
+  token: string;
+  tokenTypeHint: 'access_token' | 'refresh_token';
 }
 
-async function revokeConnectionOAuth2Locked(connectionId: string, runtime: OAuth2LifecycleRuntime): Promise<void> {
+/**
+ * Disconnect: delete the local credential, mark the connection revoked, then
+ * revoke the token upstream. A Kortix Google connection skips the upstream
+ * revoke while another live connection holds the same grant
+ * (`anotherConnectionHoldsGrant`); the account's last connection revokes it.
+ *
+ * The upstream calls run after the commit: the revocation URL is part of the
+ * connection's application, and a slow endpoint must not hold a pooled
+ * connection. A failed call does not undo the disconnect; it is logged.
+ */
+export async function revokeConnectionOAuth2(connectionId: string, runtime: OAuth2LifecycleRuntime = {}): Promise<void> {
+  const upstream: UpstreamRevocation[] = [];
+  await withDbTransaction(() => revokeConnectionOAuth2Locked(connectionId, upstream));
+  const revokeUpstream = async () => {
+    for (const call of upstream) {
+      await revokeOAuth2Token(call.application, call.token, call.tokenTypeHint, runtime).catch((error: unknown) => {
+        logger.warn('[oauth2] upstream token revocation failed after disconnect', {
+          connectionId,
+          tokenTypeHint: call.tokenTypeHint,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    }
+  };
+  // Called inside an outer transaction: revoke once that one commits.
+  if (!afterDbCommit(() => void revokeUpstream())) await revokeUpstream();
+}
+
+async function revokeConnectionOAuth2Locked(connectionId: string, upstream: UpstreamRevocation[]): Promise<void> {
   await assertGitHostingConnectionsUnreferenced(eq(connectorConnections.connectionId, connectionId));
   // An application or a token this server cannot decrypt cannot be revoked
   // upstream. The local credential is still deleted: a revoke must not fail on
@@ -935,19 +959,9 @@ async function revokeConnectionOAuth2Locked(connectionId: string, runtime: OAuth
         : false;
     if (app && stored && app.application.revocation_url && !sharedGrant) {
       if (stored.token.refresh_token) {
-        await revokeOAuth2Token(
-          app.application,
-          stored.token.refresh_token,
-          'refresh_token',
-          runtime,
-        ).catch(() => undefined);
+        upstream.push({ application: app.application, token: stored.token.refresh_token, tokenTypeHint: 'refresh_token' });
       }
-      await revokeOAuth2Token(
-        app.application,
-        stored.token.access_token,
-        'access_token',
-        runtime,
-      ).catch(() => undefined);
+      upstream.push({ application: app.application, token: stored.token.access_token, tokenTypeHint: 'access_token' });
     }
     await db
       .delete(connectionCredentials)

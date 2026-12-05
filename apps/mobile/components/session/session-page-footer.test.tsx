@@ -120,6 +120,8 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/markdown/inline-code': { MarkdownActionsProvider: Pass },
   '@/components/session/FloatingMenuButton': { FLOATING_MENU_CLEARANCE: 72 },
   '@/components/session/SessionTurn': { SessionTurn: host('session-turn') },
+  // A wrapper around the list: the generated empty stub renders nothing, so the transcript needs a pass-through.
+  '@/components/session/SessionChangeRequestsProvider': { SessionChangeRequestsProvider: Pass },
   '@/components/session/composer-bottom-fade': { composerSafeAreaPadding: (inset: number) => Math.max(0, inset - 12) },
   '@/lib/review/use-review': { useReviewItems: () => query() },
   '@/stores/session-prompt-request-store': {

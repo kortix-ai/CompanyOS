@@ -10,12 +10,18 @@
  * the config does not name is listed too (`withKortixSkills`).
  *
  * The scope fails closed on a config it cannot read whole
- * (`UndecidedScopeError`): the manifest read failed, its imports do not
- * resolve, a legacy file does not convert, a declaration has a shape no
- * reader takes, or the root is not YAML and no earlier version whose root is
- * was read whole. A root that is not YAML reads as the newest earlier version
- * whose root is, as the runtime reads it (`readManifest`). A config with no
- * manifest declares nothing.
+ * (`UndecidedScopeError`): the manifest read failed, the ref it was read at
+ * does not resolve, its imports do not resolve, a legacy file does not
+ * convert, a declaration has a shape no reader takes, or the root is not YAML
+ * and no earlier version whose root is was read whole. A root that is not
+ * YAML reads as the newest earlier version whose root is, as the runtime
+ * reads it (`readManifest`). A ref that resolves and holds no manifest
+ * declares nothing.
+ *
+ * A legacy manifest reads as its conversion. An agent the conversion found
+ * only in the OpenCode agents folder gets `agents/<name>.md` as its prompt
+ * file, which the version may not hold: the agent also owns the folder file
+ * the conversion read its prompt from (`promptSource`).
  */
 import { isManifestSyntaxError, MANIFEST_IMPORTS_KEY, MANIFEST_SYNTAX_ISSUE_PATH, parseManifestText } from '@kortix/manifest-schema';
 import type { GitBackedProject } from '../git';
@@ -29,11 +35,17 @@ import { findConfigVolume, listConfigVersions } from '../config-volume';
 import { lastGoodManifestCommit, parsesAsYaml } from '../manifest-io';
 import { sessionReadRef } from './session-read-ref';
 
-/** What the scope reads from a config: each agent's name and prompt file, each skill's name and SKILL.md. */
+/**
+ * What the scope reads from a config: each agent's name, prompt file and the
+ * file a legacy conversion read its prompt from, each skill's name and SKILL.md.
+ */
 export type DeclaredResources = {
-  agents?: ReadonlyArray<{ name: string; path?: string | null }>;
+  agents?: ReadonlyArray<{ name: string; path?: string | null; promptSource?: string }>;
   skills?: ReadonlyArray<{ name: string; path: string }>;
 };
+
+/** A legacy conversion's agent name → the file it read that agent's prompt from, when it names another file. */
+type PromptSources = Readonly<Record<string, string>> | undefined;
 
 /** A config that cannot decide the agent and skill scope; the message says why. The scope then fails closed. */
 export class UndecidedScopeError extends Error {
@@ -63,35 +75,45 @@ const PARTIAL_READS: ReadonlySet<string> = new Set([MANIFEST_IMPORTS_KEY, LEGACY
  * cannot decide the scope:
  * - the manifest was not read (`manifest_health.state` is not `ok`, `issues`
  *   or `missing`);
+ * - the ref it was read at does not resolve (`signals.refResolved` false):
+ *   `missing` there is no answer;
  * - it was read in part ({@link PARTIAL_READS});
  * - it does not parse, and the loader read no version that parses (repair mode);
  * - a declaration has a shape no reader takes ({@link scopeDeclarations}).
  * A manifest that does not parse decides by the last version that parses,
- * which the loader reads whole. A config with no manifest declares nothing.
+ * which the loader reads whole. A ref that resolves and holds no manifest
+ * declares nothing.
  */
-export function headDeclaredResources(config: Pick<ProjectConfigSummary, 'manifest' | 'manifest_health'>): DeclaredResources {
+export function headDeclaredResources(
+  config: Pick<ProjectConfigSummary, 'manifest' | 'manifest_health'> & Partial<Pick<ProjectConfigSummary, 'signals' | 'legacy_prompt_sources'>>,
+): DeclaredResources {
   const health = config.manifest_health;
   if (!READ_STATES.has(health.state)) throw new UndecidedScopeError(`the manifest was not read (${health.state})`);
+  if (config.signals?.refResolved === false) throw new UndecidedScopeError('the ref the manifest was read at does not resolve');
   const partial = health.issues.find((issue) => issue.severity === 'error' && PARTIAL_READS.has(issue.path));
   if (partial) throw new UndecidedScopeError(`the manifest was read in part: ${partial.message}`);
   const syntaxError = health.issues.some((issue) => issue.path === MANIFEST_SYNTAX_ISSUE_PATH);
   if (syntaxError && Object.keys(config.manifest).length === 0) throw new UndecidedScopeError('the manifest does not parse, and no version that parses was read');
-  return withKortixSkills(scopeDeclarations(config.manifest));
+  return withKortixSkills(scopeDeclarations(config.manifest, config.legacy_prompt_sources));
 }
 
 /**
  * Every agent and skill the merged manifest document `raw` declares, with its
  * file: an agent's `prompt_file` (none without one), a skill's folder. The
  * validator's verdict is not read: an agent the runtime turns off or drops (an
- * invalid name, a block it rejects) still owns its prompt file. Throws
- * `UndecidedScopeError` for a declaration whose file cannot be read: an
+ * invalid name, a block it rejects) still owns its prompt file. A legacy
+ * conversion's `promptSources` add the file each moved prompt was read from.
+ * Throws `UndecidedScopeError` for a declaration whose file cannot be read: an
  * `agents` or `skills` that is not a map, an agent block that is not a map, a
  * `prompt_file` that is not text, or a skill folder that is not text or is the
  * repository root.
  */
-export function scopeDeclarations(raw: Record<string, unknown>): DeclaredResources {
+export function scopeDeclarations(raw: Record<string, unknown>, promptSources?: PromptSources): DeclaredResources {
   return {
-    agents: Object.entries(declarationMap(raw.agents, 'agents')).map(([name, block]) => ({ name, path: agentPromptFile(name, block) })),
+    agents: Object.entries(declarationMap(raw.agents, 'agents')).map(([name, block]) => {
+      const promptSource = promptSources && Object.hasOwn(promptSources, name) ? promptSources[name] : undefined;
+      return { name, path: agentPromptFile(name, block), ...(promptSource ? { promptSource } : {}) };
+    }),
     skills: Object.entries(declarationMap(raw.skills, 'skills')).map(([name, folder]) => ({ name, path: `${skillFolder(name, folder)}/SKILL.md` })),
   };
 }
@@ -169,12 +191,12 @@ async function resourcesAt(
   const found = await source.readManifestAt(at, { strictRef: true });
   if (!found) return {};
   const raw = wholeDocument(found);
-  if (raw) return scopeDeclarations(raw);
+  if (raw) return scopeDeclarations(raw, found.legacy?.promptSources);
   const good = await lastParsing(at, found.path);
   const goodFound = good ? await source.readManifestAt(good, { strictRef: true }) : null;
   const goodRaw = goodFound ? wholeDocument(goodFound) : null;
   if (!goodRaw) throw new UndecidedScopeError(`the manifest at ${at} does not parse, and no earlier version that parses was read`);
-  return scopeDeclarations(goodRaw);
+  return scopeDeclarations(goodRaw, goodFound?.legacy?.promptSources);
 }
 
 /**

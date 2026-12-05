@@ -856,13 +856,7 @@ export function registerChangeRequestsRoutes(): void {
       // paths and at those of both ends and their merge base (the file routes' rule).
       const hideAt: DiffHideAt = ({ base, head, mergeBase }) =>
         resourceDenierAtRef(
-          {
-            userId: loaded.userId,
-            accountId: loaded.row.accountId,
-            projectId,
-            actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-            row: loaded.row,
-          },
+          { actor: loaded.actor, projectId, row: loaded.row },
           async () => [base, head, mergeBase],
         );
 

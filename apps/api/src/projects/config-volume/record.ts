@@ -320,6 +320,7 @@ async function convertLegacy(
       overlay: conversion.overlay,
       dropped: conversion.dropped,
       deletes: conversion.changes.filter((change) => change.action === 'delete').map((change) => change.path),
+      promptSources: conversion.promptSources,
     },
   };
 }

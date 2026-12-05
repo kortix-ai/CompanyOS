@@ -30,6 +30,11 @@ export interface ProjectConfigSummary {
   /** Server-decided manifest health: what a client renders about kortix.yaml
    *  (it never parses the manifest itself). See `../lib/manifest-health`. */
   manifest_health: ManifestHealth;
+  /** A legacy manifest's conversion: agent name → the file it read the agent's
+   *  prompt from, when it names another prompt file (an agent found only in
+   *  the OpenCode agents folder). The agent and skill scope hides that file
+   *  with the agent. Server-side only: `GET detail` leaves it out. */
+  legacy_prompt_sources?: Record<string, string>;
   env: { required: string[]; optional: string[] };
   /** The project's default agent. */
   default_agent: string | null;

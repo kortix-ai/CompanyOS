@@ -805,6 +805,8 @@ interface ManifestLegacy {
   dropped: string[];
   /** The files the conversion replaces (`kortix.toml`, the OpenCode config and agent files): the first write deletes them. */
   deletes: string[];
+  /** Agent name → the file the conversion read its prompt from, when it names another prompt file (`LegacyConversion.promptSources`). */
+  promptSources?: Record<string, string>;
   /** Set when the legacy file could not be read at all (a TOML syntax error). */
   error?: string;
 }
@@ -861,6 +863,7 @@ async function convertLegacyRead<T extends { path: string; content: string; root
       overlay: conversion.overlay,
       dropped: conversion.dropped,
       deletes: conversion.changes.filter((change) => change.action === 'delete').map((change) => change.path),
+      promptSources: conversion.promptSources,
     },
   };
 }
@@ -914,12 +917,14 @@ function gitManifestImportReader(repoPath: string, ref: string): ManifestImportR
       // `--literal-pathspecs`: the import names a path, never pathspec magic. `-z`: every name as it is
       // (git quotes a name with a non-ASCII byte, a `"` or a control byte otherwise). The write path's
       // checks list the same way (`listRepoFiles`), so what is checked is what is served.
-      const listed = await cache('import-ls-tree-z', path, () => runGitCapture(['--literal-pathspecs', 'ls-tree', '-r', '-z', ref, '--', path], repoPath));
-      if (listed.exitCode !== 0) {
-        throw new Error(
-          `git ls-tree ${ref} -- ${path} failed (exit ${listed.exitCode}): ${listed.stderr.trim() || 'no output'}`,
-        );
-      }
+      // A failed listing throws inside the load: a read that throws is not cached, so the next read lists again.
+      const listed = await cache('import-ls-tree-z', path, async () => {
+        const captured = await runGitCapture(['--literal-pathspecs', 'ls-tree', '-r', '-z', ref, '--', path], repoPath);
+        if (captured.exitCode !== 0) {
+          throw new Error(`git ls-tree ${ref} -- ${path} failed (exit ${captured.exitCode}): ${captured.stderr.trim() || 'no output'}`);
+        }
+        return captured;
+      });
       const entries = lsTreeBlobs(listed.stdout);
       // The resolver reads every file it lists: fetch them in one request.
       await ensureStoreObjects(repoPath, entries.map((entry) => entry.revision), { maxBytes: FILE_READ_MAX_BYTES });

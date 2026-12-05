@@ -118,6 +118,8 @@ export interface ConfigManifestLegacy {
   dropped: string[];
   /** The legacy files the first write deletes. */
   deletes: string[];
+  /** Agent name → the file the conversion read its prompt from, when it names another prompt file. */
+  promptSources?: Record<string, string>;
   /** Set when the legacy file could not be read at all. */
   error?: string;
 }

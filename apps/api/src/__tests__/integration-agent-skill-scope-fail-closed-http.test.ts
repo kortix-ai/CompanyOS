@@ -24,6 +24,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'b
 import { createHash } from 'node:crypto';
 import { changeRequests } from '@kortix/db';
 import { db } from '../shared/db';
+import { actorForUser } from '../iam/actor';
 import { WRITER_PROMPT, scopedProject, scopedWorkspace, type ScopedProject, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
 import { createLocalGitUpstream, type LocalGitUpstream } from './helpers/local-git-upstream';
 
@@ -214,7 +215,7 @@ describe('more versions than one request may read', () => {
   test('a scoped-out member is denied every path but the manifest, with one warn line', async () => {
     const row = (await loadProjectRow(w.projectId))!;
     const warnings = scopeWarnings();
-    const denier = await resourceDenierAtRef({ userId: w.users.OUT, accountId: w.accountId, projectId: w.projectId, row }, async () => ['old', 'swap', 'odd', 'drop']);
+    const denier = await resourceDenierAtRef({ actor: actorForUser(w.users.OUT, w.accountId), projectId: w.projectId, row }, async () => ['old', 'swap', 'odd', 'drop']);
     expect(['docs/guide.md', 'README.md', 'kortix.yaml'].map((path) => denier?.isDenied(path))).toEqual([true, true, false]);
     expect(warnings()).toBe(1);
   });

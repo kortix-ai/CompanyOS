@@ -18,7 +18,11 @@
  * A legacy manifest that converts decides the scope by its conversion, as the
  * runtime reads it:
  * - `legacyImports`: a `kortix_version: 2` manifest that imports
- *   `shared/team.yaml`, which declares `writer` by its `file:` at the old path.
+ *   `shared/team.yaml`, which declares `writer` by its `file:` at the old path;
+ * - `legacyFolder`: a `kortix.toml` that declares `editor` alone, and `writer`
+ *   only in the OpenCode agents folder: the conversion names
+ *   `agents/writer.md`, which the commit does not hold, and reads the folder
+ *   file.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { IMPORTS, NOT_YAML, OLD_FILES, OLD_ROOT, scopedCommits, type ScopedCommits } from './helpers/agent-skill-scope-commits';
@@ -29,6 +33,8 @@ const mirror = await import('../projects/git/mirror');
 const LEGACY = 'kortix_version = 1\n\n[[agents]]\nname = "writer"\n\n[[agents]]\nname = "editor"\n';
 /** A `kortix_version: 2` root that imports `shared/team.yaml`. */
 const LEGACY_IMPORTING = 'kortix_version: 2\ndefault_agent: editor\nagents:\n  editor:\n    file: agents/editor.md\nimports:\n  - shared/team.yaml\n';
+/** A `kortix.toml` that declares `editor` alone. */
+const LEGACY_FOLDER = 'kortix_version = 1\n\n[[agents]]\nname = "editor"\n';
 
 let w: ScopedCommits;
 const restores: Array<() => void> = [];
@@ -42,6 +48,7 @@ beforeAll(async () => {
     legacyBroken: { files: { ...OLD_FILES, 'kortix.toml': 'kortix_version = 1\n[[agents]\nname = "writer"\n' } },
     legacyListing: { files: { ...OLD_FILES, 'kortix.toml': LEGACY } },
     legacyImports: { files: { ...OLD_FILES, 'kortix.yaml': LEGACY_IMPORTING, 'shared/team.yaml': 'agents:\n  writer:\n    file: prompts/writer.md\n' } },
+    legacyFolder: { files: { ...OLD_FILES, 'kortix.toml': LEGACY_FOLDER, 'harnesses/opencode/agents/writer.md': '---\ndescription: Writes.\n---\nYou write. Old folder prompt.\n' } },
   });
 });
 
@@ -100,5 +107,11 @@ describe('a commit whose legacy manifest does not convert', () => {
 describe('a commit whose legacy manifest declares imports', () => {
   test("a kortix_version 2 manifest: the prompt file its imported file names by `file:` is hidden there", async () => {
     await w.expectHidden('legacyImports', 'prompts/writer.md');
+  });
+});
+
+describe('a commit whose legacy manifest finds an agent only in the OpenCode folder', () => {
+  test('the folder file the conversion read the prompt from is hidden there', async () => {
+    await w.expectHidden('legacyFolder', 'harnesses/opencode/agents/writer.md');
   });
 });

@@ -8,19 +8,22 @@
  *
  * `main` declares the `writer` agent (`agents/writer.md`), the `editor` agent
  * and the `notes` skill (`skills/notes/`). IN is granted `writer` and `notes`;
- * OUT is scoped out of both. Both are project managers; the owner is not
- * scoped.
+ * OUT is scoped out of both. Both are project managers. IAM lets IN and the
+ * owner use every agent and skill, so the scope does not apply to them.
  * - The head cannot decide the scope: the manifest `ls-tree` fails, its
  *   imports fail (a missing file, a file that is not YAML), a legacy file does
- *   not convert or its listing fails, or `agents:` is not a map. A member the
- *   scope applies to then gets no file but the root manifest: not listed, not
- *   read, not in `GET detail`. The owner gets every file.
+ *   not convert or its listing fails, `agents:` is not a map, or the default
+ *   branch does not resolve when its manifest is read. OUT then gets no file
+ *   but the root manifest: not listed, not read, not in `GET detail`. IN and
+ *   the owner get every file.
  * - An agent the validator rejects still counts: its prompt file stays hidden.
  * - A legacy `kortix_version: 2` manifest with imports decides by its
  *   conversion, as the runtime reads it: `file:` is the prompt file, and a
- *   folder with a SKILL.md is a skill.
- * - A branch with no manifest, and a default branch nobody pushed, keep their
- *   answers: nothing is hidden, and no warn line is written.
+ *   folder with a SKILL.md is a skill. An agent found only in the OpenCode
+ *   agents folder owns the folder file the conversion read its prompt from.
+ * - An import listing that fails is not kept: the next read decides.
+ * - A branch with no manifest keeps its answers: nothing is hidden, and no
+ *   warn line is written.
  * - Repair mode: a scoped manager reads the root manifest and commits a fix
  *   to a branch, and writes no other file there.
  * - A write to a branch that does not exist answers `Branch not found`.
@@ -58,8 +61,12 @@ const FILES: Record<string, string> = {
 };
 const PRIVATE = ['agents/writer.md', 'skills/notes/SKILL.md'];
 
-/** Branch name → its files besides `FILES`. `orphan`: a history of its own, with no earlier manifest. */
-const BRANCHES: Record<string, { files: Record<string, string>; orphan?: boolean }> = {
+/** A `kortix.toml` that declares `editor` alone: `writer` is found only in the OpenCode folder. */
+const LEGACY_FOLDER = 'kortix_version = 1\n\n[[agents]]\nname = "editor"\n';
+/** `writer`'s prompt in the OpenCode agents folder, with the frontmatter the conversion moves out. */
+const FOLDER_WRITER = '---\ndescription: Writes.\n---\nYou write. Folder prompt.\n';
+/** Branch name → its files besides `FILES`, less `without`. `orphan`: a history of its own, with no earlier manifest. */
+const BRANCHES: Record<string, { files: Record<string, string>; without?: string[]; orphan?: boolean }> = {
   // `main`'s files in a commit no other test reads: the git read cache holds nothing of it.
   lsTree: { files: { 'kortix.yaml': MANIFEST } },
   importMissing: { files: { 'kortix.yaml': IMPORTING } },
@@ -70,6 +77,12 @@ const BRANCHES: Record<string, { files: Record<string, string>; orphan?: boolean
   legacyImports: { files: { 'kortix.yaml': LEGACY_IMPORTING, 'shared/team.yaml': 'agents:\n  writer:\n    file: agents/writer.md\n' } },
   legacyListing: { files: { 'kortix.toml': LEGACY } },
   legacyBroken: { files: { 'kortix.toml': 'kortix_version = 1\n[[agents]\nname = "writer"\n' } },
+  // No `agents/writer.md`: the conversion names it as `writer`'s prompt, and reads the folder file.
+  legacyFolder: { files: { 'kortix.toml': LEGACY_FOLDER, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER }, without: ['agents/writer.md'] },
+  // `shared/team.yaml` declares `writer` and `notes`; its listing fails on the first read only.
+  importOnce: { files: { 'kortix.yaml': IMPORTING, 'shared/team.yaml': 'agents:\n  writer:\n    prompt_file: agents/writer.md\nskills:\n  notes: skills/notes\n' } },
+  // `main`'s files in a commit no other test reads: the branch stops resolving when the manifest is read.
+  refGone: { files: { 'kortix.yaml': MANIFEST } },
   noManifest: { files: {} },
   repair: { files: { 'kortix.yaml': NOT_YAML }, orphan: true },
   repairFix: { files: { 'kortix.yaml': NOT_YAML }, orphan: true },
@@ -86,10 +99,10 @@ beforeAll(async () => {
   execFileSync('git', ['clone', '-q', upstream.repoUrl, work], { stdio: 'pipe' });
   const git = (...args: string[]) =>
     execFileSync('git', ['-c', 'user.name=Kortix Test', '-c', 'user.email=test@kortix.invalid', ...args], { cwd: work, stdio: 'pipe' }).toString().trim();
-  for (const [name, { files, orphan }] of Object.entries(BRANCHES)) {
+  for (const [name, { files, without = [], orphan }] of Object.entries(BRANCHES)) {
     git('checkout', '-q', ...(orphan ? ['--orphan', name] : ['-B', name, 'main']));
     git('rm', '-rqf', '--ignore-unmatch', '.');
-    for (const [path, content] of Object.entries({ ...FILES, ...files })) {
+    for (const [path, content] of Object.entries({ ...FILES, ...files }).filter(([path]) => !without.includes(path))) {
       mkdirSync(dirname(join(work, path)), { recursive: true });
       writeFileSync(join(work, path), content);
     }
@@ -124,14 +137,14 @@ function scopeWarnings(): () => number {
   return () => spy.mock.calls.filter((call) => String(call[0]).startsWith('[resource-denier]')).length;
 }
 
-/** Every git call that matches `fails` exits 128, as a tree the store cannot read. */
-function gitFails(fails: (args: string[]) => boolean): () => number {
+/** Every git call that matches `fails` exits 128 with `stderr`: by default, a tree the store cannot read. */
+function gitFails(fails: (args: string[]) => boolean, stderr = 'fatal: synthetic tree read failure'): () => number {
   const real = mirror.runGitCapture;
   let failed = 0;
   const spy = spyOn(mirror, 'runGitCapture').mockImplementation((async (args: string[], ...rest: unknown[]) => {
     if (!fails(args)) return (real as (...a: unknown[]) => unknown)(args, ...rest);
     failed += 1;
-    return { exitCode: 128, stdout: '', stderr: 'fatal: synthetic tree read failure' };
+    return { exitCode: 128, stdout: '', stderr };
   }) as typeof real);
   restores.push(() => spy.mockRestore());
   return () => failed;
@@ -144,24 +157,23 @@ const listed = async (who: Who) => {
 };
 
 /**
- * The head cannot decide the scope: OUT and IN get no file but the root
- * manifest (`manifest`), with one warn line per request; the owner gets every
- * file.
+ * The head cannot decide the scope: OUT gets no file but the root manifest
+ * (`manifest`), with one warn line per request. The scope does not apply to
+ * IN: IN reads every file, and writes no warn line. The owner gets every file.
  */
 async function expectNoFile(manifest: string): Promise<void> {
   const warnings = scopeWarnings();
   expect(await listed('OUT')).toEqual([manifest]);
-  for (const who of ['OUT', 'IN'] as const) {
-    for (const path of [...PRIVATE, 'docs/guide.md', 'README.md']) {
-      const res = await p.jsonAs(who, `/files/content?path=${path}`);
-      expect([who, path, res.status, res.body]).toEqual([who, path, 404, { error: 'File not found' }]);
-    }
+  for (const path of [...PRIVATE, 'docs/guide.md', 'README.md']) {
+    const res = await p.jsonAs('OUT', `/files/content?path=${path}`);
+    expect([path, res.status, res.body]).toEqual([path, 404, { error: 'File not found' }]);
+    expect([path, (await p.jsonAs('IN', `/files/content?path=${path}`)).status]).toEqual([path, 200]);
   }
   expect((await p.jsonAs('OUT', `/files/content?path=${manifest}`)).status).toBe(200);
   const detail = await p.jsonAs('OUT', '/detail');
   expect([detail.status, (detail.body.files as Array<{ path: string }>).map((f) => f.path)]).toEqual([200, [manifest]]);
-  // One warn line per request: the listing, eight reads, the manifest read, the detail.
-  expect(warnings()).toBe(11);
+  // One warn line per OUT request: the listing, four reads, the manifest read, the detail.
+  expect(warnings()).toBe(7);
   const owner = await listed('OWNER');
   expect(owner).toEqual(expect.arrayContaining([...PRIVATE, 'docs/guide.md', 'README.md', manifest]));
   expect((await p.jsonAs('OWNER', '/files/content?path=agents/writer.md')).body.content).toBe(WRITER);
@@ -196,6 +208,27 @@ describe('a head manifest that is read whole decides the scope', () => {
 
   test("an agent the validator rejects still counts: its prompt file stays hidden from OUT", async () => {
     await headAt('rejected');
+    await expectScoped(PRIVATE);
+  });
+
+  test('a legacy kortix.toml whose agent is found only in the OpenCode folder: the folder file the conversion read stays hidden from OUT', async () => {
+    await headAt('legacyFolder');
+    await expectScoped(['harnesses/opencode/agents/writer.md', 'skills/notes/SKILL.md']);
+    // GET detail names the folder file to no one: OUT's file list leaves it out, and the map of moved prompts stays server-side.
+    for (const who of ['OUT', 'OWNER'] as const) {
+      const detail = await p.jsonAs(who, '/detail');
+      const files = (detail.body.files as Array<{ path: string }>).map((f) => f.path);
+      expect([who, detail.status, 'legacy_prompt_sources' in detail.body.config, files.includes('harnesses/opencode/agents/writer.md')]).toEqual([who, 200, false, who === 'OWNER']);
+    }
+  });
+
+  test('an import listing that fails once is not kept: the next read lists it again and decides the scope', async () => {
+    await headAt('importOnce');
+    const failed = gitFails((args) => args[1] === 'ls-tree' && args[2] === '-r' && args.includes('shared/team.yaml'));
+    expect((await p.jsonAs('OUT', '/files/content?path=docs/guide.md')).status).toBe(404);
+    expect(failed()).toBeGreaterThan(0);
+    restores.splice(0).reverse().forEach((restore) => restore());
+    await headAt('importOnce');
     await expectScoped(PRIVATE);
   });
 });
@@ -234,6 +267,30 @@ describe('a head manifest that cannot be read whole hides every file but the roo
   });
 });
 
+describe('a default branch that does not resolve when its manifest is read cannot decide the scope', () => {
+  test('the manifest ls-tree answers "not a valid object name": OUT reads only the root manifest, never as for "no manifest"', async () => {
+    await headAt('refGone');
+    const failed = gitFails((args) => args[1] === 'ls-tree' && args.includes('kortix.yml') && args.includes('kortix.toml'), 'fatal: Not a valid object name refGone');
+    const warnings = scopeWarnings();
+    for (const path of [...PRIVATE, 'docs/guide.md']) {
+      expect([path, await p.jsonAs('OUT', `/files/content?path=${path}`)]).toEqual([path, { status: 404, body: { error: 'File not found' } }]);
+    }
+    expect((await p.jsonAs('OUT', '/files/content?path=kortix.yaml')).status).toBe(200);
+    expect(warnings()).toBe(4);
+    expect(failed()).toBeGreaterThan(0);
+    expect((await p.jsonAs('OWNER', '/files/content?path=agents/writer.md')).body.content).toBe(WRITER);
+  });
+
+  test('a default branch nobody pushed: the owner reads "no manifest"; for OUT the scope fails closed, with one warn line', async () => {
+    await headAt('never-pushed');
+    const warnings = scopeWarnings();
+    const owner = await p.jsonAs('OWNER', '/detail');
+    expect([owner.status, owner.body.config.manifest_health.state, warnings()]).toEqual([200, 'missing', 0]);
+    const out = await p.jsonAs('OUT', '/detail');
+    expect([out.status, out.body.files, warnings()]).toEqual([200, [], 1]);
+  });
+});
+
 describe('a head with no manifest keeps its answers', () => {
   test('a branch with no manifest: nothing is hidden, and no warn line is written', async () => {
     await headAt('noManifest');
@@ -242,14 +299,6 @@ describe('a head with no manifest keeps its answers', () => {
     expect(warnings()).toBe(0);
   });
 
-  test('a default branch nobody pushed: the manifest reads as missing, and no warn line is written', async () => {
-    await headAt('never-pushed');
-    const warnings = scopeWarnings();
-    const owner = await p.jsonAs('OWNER', '/detail');
-    expect([owner.status, owner.body.config.manifest_health.state]).toEqual([200, 'missing']);
-    expect((await p.jsonAs('OUT', '/detail')).status).toBe(200);
-    expect(warnings()).toBe(0);
-  });
 });
 
 describe('writes while the scope fails closed', () => {

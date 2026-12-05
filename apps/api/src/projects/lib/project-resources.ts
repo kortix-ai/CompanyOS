@@ -12,8 +12,8 @@
  * routes, the picker the UI renders, and the list-filter all agree on the key.
  */
 import type { ProjectConfigSummary } from '../git/types';
-import { actorSeesEveryObject, filterAccessibleObjects, hasAnyResourceGrants } from '../../iam';
-import { actorForToken } from '../../iam/actor';
+import { filterAccessibleObjects, objectRuleFor, type ObjectRule } from '../../iam';
+import type { Actor } from '../../iam/actor';
 import { loadProjectConfig } from '../git';
 import { configReaderAt } from '../config-source';
 import type { ProjectFileEntry } from '../git/types';
@@ -143,32 +143,19 @@ export function projectHasResource(
   return set.some((r) => r.id === resourceId);
 }
 
-/** The request context every resource-access read carries. */
+/**
+ * The request context every resource-access read carries: the request's own
+ * actor (`loadProjectForUser`'s `actor`, from `actorOf`) and the project. The
+ * actor keeps how the request authenticated: a service account bearer is a
+ * service account, not a person.
+ */
 interface ResourceAccessContext {
-  userId: string;
-  accountId: string;
+  actor: Actor;
   projectId: string;
-  actingTokenId?: string;
 }
 
-/**
- * The agent ids / skill slugs a caller may access: one actor read, then both
- * `filterAccessibleObjects` round-trips together. Agents key on their name,
- * skills on their directory slug — the same ids the grant store keys on.
- */
-async function accessibleResourceSets(
-  config: DeclaredResources,
-  ctx: ResourceAccessContext,
-): Promise<{ okAgents: Set<string>; okSkills: Set<string> }> {
-  const agentIds = (config.agents ?? []).map((a) => a.name);
-  const skillIds = (config.skills ?? []).map((s) => skillSlugFromPath(s.path) ?? s.name);
-  const actor = await actorForToken(ctx.userId, ctx.accountId, ctx.actingTokenId);
-  const [okAgents, okSkills] = await Promise.all([
-    filterAccessibleObjects(actor, ctx.projectId, 'agent', agentIds),
-    filterAccessibleObjects(actor, ctx.projectId, 'skill', skillIds),
-  ]);
-  return { okAgents: new Set(okAgents), okSkills: new Set(okSkills) };
-}
+/** An agent's grant id is its name; a skill's is its directory slug, as the grant store keys them. */
+const skillId = (skill: { name: string; path: string }) => skillSlugFromPath(skill.path) ?? skill.name;
 
 /**
  * Return a copy of the config with `agents`/`skills` narrowed to the ones the
@@ -179,11 +166,16 @@ export async function filterConfigResourcesForUser(
   config: ProjectConfigSummary,
   ctx: ResourceAccessContext,
 ): Promise<ProjectConfigSummary> {
-  const { okAgents, okSkills } = await accessibleResourceSets(config, ctx);
+  const [agents, skills] = await Promise.all([
+    filterAccessibleObjects(ctx.actor, ctx.projectId, 'agent', (config.agents ?? []).map((a) => a.name)),
+    filterAccessibleObjects(ctx.actor, ctx.projectId, 'skill', (config.skills ?? []).map(skillId)),
+  ]);
+  const okAgents = new Set(agents);
+  const okSkills = new Set(skills);
   return {
     ...config,
     agents: (config.agents ?? []).filter((a) => okAgents.has(a.name)),
-    skills: (config.skills ?? []).filter((s) => okSkills.has(skillSlugFromPath(s.path) ?? s.name)),
+    skills: (config.skills ?? []).filter((s) => okSkills.has(skillId(s))),
   };
 }
 
@@ -197,10 +189,10 @@ export async function filterConfigResourcesForUser(
 // The same canonical form the git reads use, so `.//x`, `x/` and `a//x` match `x`.
 const trimPath = canonicalTreePath;
 
-/** An agent's own prompt file. A declared agent with none is `kortix.yaml#agents.<name>`. */
+/** An agent's own file, whatever its extension. A declared agent with none is `kortix.yaml#agents.<name>`. */
 function agentFile(path: string | null | undefined): string | null {
   const file = path ? trimPath(path) : '';
-  return file.endsWith('.md') && !file.includes('#') ? file : null;
+  return file && !file.includes('#') ? file : null;
 }
 
 export interface ResourceDenier {
@@ -213,17 +205,47 @@ export interface ResourceDenier {
   denied: string[];
 }
 
+/** The object rules of IAM the agent and skill scope applies to one request ({@link scopeRules}). */
+interface ScopeRules {
+  agent: ObjectRule;
+  skill: ObjectRule;
+}
+
 /**
- * Build a denier from an already-loaded config + the member's accessible set.
- * Returns null when nothing is denied (admin/owner/SA, or every resource is
- * accessible) so callers can skip filtering entirely.
+ * IAM's agent and skill rules for this request (`objectRuleFor`), or null
+ * when the scope does not apply: IAM lets the caller use every agent and
+ * every skill (an owner, an admin, a service account, or a manager whom no
+ * grant row leaves out). The scope asks IAM's question and no other: an
+ * agent with no grant row is closed to a member-tier caller because IAM
+ * closes it, in a workspace with grant rows or none. A request the scope does
+ * not apply to loads no config and reads no version.
+ */
+async function scopeRules(ctx: ResourceAccessContext): Promise<ScopeRules | null> {
+  const [agent, skill] = await Promise.all([
+    objectRuleFor(ctx.actor, ctx.projectId, 'agent'),
+    objectRuleFor(ctx.actor, ctx.projectId, 'skill'),
+  ]);
+  return agent.everyUsable && skill.everyUsable ? null : { agent, skill };
+}
+
+/** The denier of `declared` under `rules`: the files of every declared agent and skill IAM closes to the caller. */
+function deniedBy(declared: DeclaredResources, rules: ScopeRules): ResourceDenier | null {
+  const okAgents = new Set((declared.agents ?? []).map((a) => a.name).filter((name) => rules.agent.usable(name)));
+  const okSkills = new Set((declared.skills ?? []).map(skillId).filter((slug) => rules.skill.usable(slug)));
+  return buildResourceDenier(declared, okAgents, okSkills);
+}
+
+/**
+ * Build a denier from an already-loaded config and the caller's object rules.
+ * Returns null when nothing is denied (IAM lets the caller use every declared
+ * agent and skill) so callers can skip filtering entirely.
  */
 export async function denierFromConfig(
   config: DeclaredResources,
   ctx: ResourceAccessContext,
 ): Promise<ResourceDenier | null> {
-  const { okAgents, okSkills } = await accessibleResourceSets(config, ctx);
-  return buildResourceDenier(config, okAgents, okSkills);
+  const rules = await scopeRules(ctx);
+  return rules ? deniedBy(config, rules) : null;
 }
 
 /**
@@ -238,18 +260,18 @@ export function buildResourceDenier(
   okAgent: Set<string>,
   okSkill: Set<string>,
 ): ResourceDenier | null {
-  // Denied agents → block their own prompt file (`prompt_file`). One without a
+  // Denied agents → block their own prompt file (`prompt_file`), and the file
+  // a legacy conversion read that prompt from (`promptSource`). One without a
   // file only has its block in the shared manifest, which stays readable.
   const deniedExact = new Set<string>();
   for (const a of config.agents ?? []) {
-    const file = okAgent.has(a.name) ? null : agentFile(a.path);
-    if (file) deniedExact.add(file);
+    if (okAgent.has(a.name)) continue;
+    for (const file of [agentFile(a.path), agentFile(a.promptSource)]) if (file) deniedExact.add(file);
   }
   // Denied skills → block the whole skill directory (SKILL.md + references/…).
   const deniedPrefixes: string[] = [];
   for (const s of config.skills ?? []) {
-    const slug = skillSlugFromPath(s.path) ?? s.name;
-    if (!okSkill.has(slug)) {
+    if (!okSkill.has(skillId(s))) {
       const trimmed = trimPath(s.path);
       const dir = trimmed.slice(0, trimmed.lastIndexOf('/') + 1); // ".../skills/<slug>/"
       if (dir) deniedPrefixes.push(dir);
@@ -298,7 +320,7 @@ export function failClosedDenier(manifestPath: string | null): ResourceDenier {
 const HIDE_EVERY_RESOURCE: HiddenResources = { agent: () => true, skill: () => true };
 
 /** The one warn line of a fail-closed answer: `read` names the config read that failed. */
-function logFailClosed(ctx: ResourceAccessContext, read: string, err: unknown): void {
+function logFailClosed(ctx: Pick<ResourceAccessContext, 'projectId'>, read: string, err: unknown): void {
   logger.warn(`[resource-denier] ${read} could not be read; hiding every agent and skill file`, {
     projectId: ctx.projectId,
     error: errorMessage(err),
@@ -307,50 +329,41 @@ function logFailClosed(ctx: ResourceAccessContext, read: string, err: unknown): 
 
 /**
  * The file denier of a head config the caller already loaded (`GET detail`):
- * {@link denierFromConfig}, or {@link failClosedDenier} when the scope applies
- * and the config cannot decide it (`headDeclaredResources` throws). The same
- * rule as every file route.
+ * the files of what IAM closes to the caller ({@link scopeRules}), or
+ * {@link failClosedDenier} when the scope applies and the config cannot
+ * decide it (`headDeclaredResources` throws). The same rule as every file
+ * route.
  */
 export async function headFileDenier(config: ProjectConfigSummary, ctx: ResourceAccessContext, manifestPath: string | null): Promise<ResourceDenier | null> {
+  const rules = await scopeRules(ctx);
+  if (!rules) return null;
   let declared: DeclaredResources;
   try {
     declared = headDeclaredResources(config);
   } catch (err) {
-    if (!(await scopeApplies(ctx))) return null;
     logFailClosed(ctx, 'the head config', err);
     return failClosedDenier(manifestPath);
   }
-  return denierFromConfig(declared, ctx);
+  return deniedBy(declared, rules);
 }
 
 type ScopedRequest = ResourceAccessContext & { row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string } };
 
 /**
- * Does the agent and skill scope apply to this request? Not when the project
- * grants no agent or skill, and not when the caller sees every object
- * (`actorSeesEveryObject`, the gate `filterAccessibleObjects` takes): such a
- * request loads no config and reads no version.
+ * After {@link scopeRules}: the resources the head config declares, or null
+ * when the head config cannot be read or cannot decide the scope
+ * (`headDeclaredResources` throws). The head config is the saved config
+ * summary when one may be served (`loadConfigWithFiles`), and a live read
+ * only without one. The null answer logs its one warn line here, and the
+ * caller fails closed.
  */
-async function scopeApplies(ctx: ResourceAccessContext): Promise<boolean> {
-  if (!(await hasAnyResourceGrants(ctx.projectId))) return false;
-  return !(await actorSeesEveryObject(await actorForToken(ctx.userId, ctx.accountId, ctx.actingTokenId)));
-}
-
-/**
- * After {@link scopeApplies}: the resources the head config declares and the
- * caller's accessible sets, or null when the head config cannot be read or
- * cannot decide the scope (`headDeclaredResources` throws). The null answer
- * logs its one warn line here, and the caller fails closed.
- */
-async function headScope(ctx: ScopedRequest): Promise<{ declared: DeclaredResources; okAgents: Set<string>; okSkills: Set<string> } | null> {
-  let declared: DeclaredResources;
+async function headScope(ctx: ScopedRequest): Promise<DeclaredResources | null> {
   try {
-    declared = headDeclaredResources(await loadConfigWithFiles(ctx.row));
+    return headDeclaredResources(await loadConfigWithFiles(ctx.row));
   } catch (err) {
     logFailClosed(ctx, 'the head config', err);
     return null;
   }
-  return { declared, ...(await accessibleResourceSets(declared, ctx)) };
 }
 
 /** The agents and skills a caller is scoped out of, by id: an agent by name, a skill by its slug. */
@@ -362,16 +375,17 @@ export interface HiddenResources {
 /**
  * The resources {@link resourceDenierAtRef} hides the files of at the head, by
  * id, for a route that names an agent or a skill instead of a path. The same
- * rule: a resource the head config declares and the caller may not access.
+ * rule: a resource the head config declares and IAM closes to the caller.
  * Null when nothing is hidden. When the scope applies and the head config
  * cannot decide it ({@link headScope}), every declared agent and skill is hidden ({@link HIDE_EVERY_RESOURCE}).
  */
 export async function hiddenResourcesForRequest(ctx: ScopedRequest): Promise<HiddenResources | null> {
-  if (!(await scopeApplies(ctx))) return null;
-  const scope = await headScope(ctx);
-  if (!scope) return HIDE_EVERY_RESOURCE;
-  const agents = new Set((scope.declared.agents ?? []).map((a) => a.name).filter((name) => !scope.okAgents.has(name)));
-  const skills = new Set((scope.declared.skills ?? []).map((s) => skillSlugFromPath(s.path) ?? s.name).filter((slug) => !scope.okSkills.has(slug)));
+  const rules = await scopeRules(ctx);
+  if (!rules) return null;
+  const declared = await headScope(ctx);
+  if (!declared) return HIDE_EVERY_RESOURCE;
+  const agents = new Set((declared.agents ?? []).map((a) => a.name).filter((name) => !rules.agent.usable(name)));
+  const skills = new Set((declared.skills ?? []).map(skillId).filter((slug) => !rules.skill.usable(slug)));
   if (agents.size === 0 && skills.size === 0) return null;
   return { agent: (name) => agents.has(name), skill: (slug) => skills.has(slug) };
 }
@@ -381,9 +395,9 @@ const MAX_VERSION_CONFIGS = 3;
 
 /**
  * The file denier of a read of the repository at `refs`, for a caller the
- * agent and skill scope applies to (null for any other caller): a path is
- * denied when the head config or the config at any of `refs` makes it
- * the file of an agent or a skill outside the caller's scope. A prompt file
+ * agent and skill scope applies to ({@link scopeRules}; null for any other
+ * caller): a path is denied when the head config or the config at any of
+ * `refs` makes it the file of an agent or a skill IAM closes to the caller. A prompt file
  * moved or a skill folder renamed since that version is then denied at its old
  * path there too. `refs` is one ref, or a function that lists them (a commit
  * and its first parent), called only when the scope applies to the caller.
@@ -397,10 +411,11 @@ export async function resourceDenierAtRef(
   ctx: ScopedRequest,
   refs: string | (() => Promise<Array<string | null | undefined>>),
 ): Promise<ResourceDenier | null> {
-  if (!(await scopeApplies(ctx))) return null;
+  const rules = await scopeRules(ctx);
+  if (!rules) return null;
   const failClosed = failClosedDenier(ctx.row.manifestPath);
-  const scope = await headScope(ctx);
-  if (!scope) return failClosed;
+  const declared = await headScope(ctx);
+  if (!declared) return failClosed;
   let versions: string[];
   try {
     const listed = typeof refs === 'string' ? [refs] : await refs();
@@ -413,13 +428,13 @@ export async function resourceDenierAtRef(
   }
   let gitProject: ReturnType<typeof withProjectGitAuth> | undefined;
   const git = () => (gitProject ??= withProjectGitAuth(ctx.row));
-  const atRefs = await Promise.allSettled(versions.map(async (ref) => denierFromConfig(await declaredResourcesAt(ctx.row, ref, git), ctx)));
+  const atRefs = await Promise.allSettled(versions.map(async (ref) => deniedBy(await declaredResourcesAt(ctx.row, ref, git), rules)));
   const failed = atRefs.find((result) => result.status === 'rejected');
   if (failed) {
     logFailClosed(ctx, 'the config at a version', failed.reason);
     return failClosed;
   }
-  const head = buildResourceDenier(scope.declared, scope.okAgents, scope.okSkills);
+  const head = deniedBy(declared, rules);
   const deniers = [head, ...atRefs.map((result) => (result.status === 'fulfilled' ? result.value : null))].filter((d): d is ResourceDenier => d !== null);
   if (deniers.length <= 1) return deniers[0] ?? null;
   return {

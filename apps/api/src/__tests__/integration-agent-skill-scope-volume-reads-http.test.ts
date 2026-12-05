@@ -6,15 +6,16 @@
  *
  * Version V1 holds the `writer` agent's prompt at `prompts/writer.md` and the
  * `notes` skill at `lib/skills/notes/`; V2 moves them to `agents/writer.md`
- * and `skills/notes/`. The head config names the V2 paths only. One member
- * (IN) is granted both; another (OUT) is scoped out of both.
+ * and `skills/notes/`. The head config names the V2 paths only. Every member
+ * is manager tier. One member (IN) is granted both, so IAM lets IN use every
+ * agent and skill; another (OUT) is scoped out of both.
  * - `files/content`, `files/raw`, `files` and `files/search` at V1 leave out,
  *   or answer as missing, the V1 paths.
  * - V10 holds V2's files, and its manifest is not YAML. `files/content` at
  *   V10 answers the V2 paths as missing: V2, the newest earlier version whose
  *   root is YAML, names them, as the head config reads a head that is not YAML.
- * - A version whose manifest cannot be read whole fails closed: IN and OUT
- *   read only `kortix.yaml` there, and the owner reads every file. V4 and V5
+ * - A version whose manifest cannot be read whole fails closed: OUT reads
+ *   only `kortix.yaml` there; IN and the owner read every file. V4 and V5
  *   hold V1's files, and their manifest also imports a file: V4 does not hold
  *   it, V5 holds it as text that is not YAML. V6 holds V1's files, and its
  *   manifest is not YAML: it reads as V5, whose imports fail. V7 holds V1's
@@ -30,7 +31,7 @@
  *   moved to `private/writer.md`, a path the git branch never names): it hides
  *   the paths the V3 manifest names.
  * - The in-scope member and the owner see every file.
- * - The owner's reads load no config and read no parent version.
+ * - The owner's and IN's reads load no config and read no parent version.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
@@ -162,16 +163,16 @@ const jsonAs = async (who: Who, path: string) => {
 };
 const paths = (entries: Array<{ path: string }>) => entries.map((e) => e.path).sort();
 
-/** The config at `version` cannot decide the scope: OUT and IN get 404 for every file of `files` but `kortix.yaml`, which they read; the owner reads every file. */
+/** The config at `version` cannot decide the scope: OUT gets 404 for every file of `files` but `kortix.yaml`, which OUT reads; IN, who may use every agent and skill, and the owner read every file. */
 async function expectNoFile(version: string, files: Record<string, string>): Promise<void> {
   for (const [path, content] of Object.entries(files)) {
     const manifest = path === 'kortix.yaml';
-    for (const who of ['OUT', 'IN'] as const) {
+    const out = await jsonAs('OUT', `/files/content?path=${path}&ref=${version}`);
+    expect([version, path, out.status, manifest ? out.body.content : out.body]).toEqual([version, path, manifest ? 200 : 404, manifest ? content : { error: 'File not found' }]);
+    for (const who of ['IN', 'OWNER'] as const) {
       const res = await jsonAs(who, `/files/content?path=${path}&ref=${version}`);
-      expect([version, path, who, res.status, manifest ? res.body.content : res.body]).toEqual([version, path, who, manifest ? 200 : 404, manifest ? content : { error: 'File not found' }]);
+      expect([version, path, who, res.status, res.body.content]).toEqual([version, path, who, 200, content]);
     }
-    const owner = await jsonAs('OWNER', `/files/content?path=${path}&ref=${version}`);
-    expect([version, path, 'OWNER', owner.status, owner.body.content]).toEqual([version, path, 'OWNER', 200, content]);
   }
 }
 
@@ -268,7 +269,7 @@ describe('reads at a config volume version', () => {
 });
 
 describe('a caller who sees every object', () => {
-  test("the owner's version diff, version-diff and files/content at a version load no config and read no parent version", async () => {
+  test("the owner's and IN's version diff, version-diff and files/content at a version load no config and read no parent version", async () => {
     const seams = {
       headConfig: spyOn(configSummary, 'savedProjectConfig'),
       versionConfig: spyOn(resourceConfigAt, 'declaredResourcesAt'),
@@ -285,6 +286,8 @@ describe('a caller who sees every object', () => {
     };
     try {
       expect(await reads('OWNER')).toEqual({ headConfig: false, versionConfig: false, parents: false });
+      // IAM lets IN use every agent and skill: the scope reads no config for IN either.
+      expect(await reads('IN')).toEqual({ headConfig: false, versionConfig: false, parents: false });
       // The same reads by a scoped-out member pass every seam: the counters see the loads.
       expect(await reads('OUT')).toEqual({ headConfig: true, versionConfig: true, parents: true });
     } finally {

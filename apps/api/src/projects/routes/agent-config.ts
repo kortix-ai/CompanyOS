@@ -266,13 +266,7 @@ export function registerAgentConfigRoutes(): void {
 
       // An agent outside the caller's agent scope answers as an undeclared one,
       // and the declared list leaves it out (the file routes' rule).
-      const hidden = await hiddenResourcesForRequest({
-        userId: loaded.userId,
-        accountId: loaded.row.accountId,
-        projectId,
-        actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-        row: loaded.row,
-      });
+      const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row });
       if (!builtinKey && hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       const read = readAgentBlockV2(manifest, agentName);
@@ -510,13 +504,7 @@ export function registerAgentConfigRoutes(): void {
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
 
       // An agent outside the caller's agent scope is not read or written: it answers as an undeclared one, as on GET.
-      const hidden = await hiddenResourcesForRequest({
-        userId: loaded.userId,
-        accountId: loaded.row.accountId,
-        projectId,
-        actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-        row: loaded.row,
-      });
+      const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row });
       if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       if (typeof governanceBlock.environment === 'string') {

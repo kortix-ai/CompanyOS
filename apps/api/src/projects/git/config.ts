@@ -199,26 +199,33 @@ export const LEGACY_SYNTAX_ISSUE_PATH = '<toml>';
  * report "no manifest" (the UI would offer to create one). The read is strict
  * (`strictRef`): a failed listing of the manifest candidates, or a config
  * volume version the volume does not know, is a failed read, never "no
- * manifest". A git branch that does not exist yet holds no manifest.
+ * manifest". A git ref that does not resolve (a branch nobody pushed yet)
+ * reads as no manifest, and `refMissing` says why: the summary's
+ * `signals.refResolved` is false, and the agent and skill scope cannot decide
+ * from it. A strict read throws there instead.
  * `failed`: the store read itself failed.
  */
 async function readProjectManifest(
   reader: ConfigRefReader,
   strict = false,
-): Promise<{ found: ManifestRead; importError: ManifestIssue | null; failed: boolean }> {
+): Promise<{ found: ManifestRead; importError: ManifestIssue | null; failed: boolean; refMissing: boolean }> {
   let importError: ManifestIssue | null = null;
+  let refMissing = false;
   try {
     const found = await reader.readManifestFile({ strictRef: true }).catch((err) => {
-      if (err instanceof ManifestRefNotFoundError) return null;
+      if (err instanceof ManifestRefNotFoundError && !strict) {
+        refMissing = true;
+        return null;
+      }
       if (!(err instanceof ManifestImportError)) throw err;
       importError = { path: MANIFEST_IMPORTS_KEY, message: err.message, severity: 'error' };
       return reader.readManifestFile({ strictRef: true, resolveImports: false });
     });
-    return { found, importError, failed: false };
+    return { found, importError, failed: false, refMissing };
   } catch (err) {
-    // A saved summary must never record a failed read as the commit's config.
+    // A saved summary must never record a failed read, or a ref that does not resolve, as the commit's config.
     if (strict) throw err;
-    return { found: null, importError: null, failed: true };
+    return { found: null, importError: null, failed: true, refMissing: false };
   }
 }
 
@@ -437,6 +444,7 @@ export async function loadRepoConfigSummary(
   let manifest: Record<string, unknown> = {};
   let source: string | null = found && !found.imports ? found.content : null;
   let imports = found?.imports;
+  let promptSources = found?.legacy?.promptSources;
   try {
     // A legacy file reads as its conversion (`content`), as the runtime runs
     // it: its `imports.raw` is the merged document before the conversion.
@@ -453,8 +461,10 @@ export async function loadRepoConfigSummary(
       manifest = lastGood.raw;
       source = lastGood.imports ? null : (lastGood.source ?? null);
       imports = lastGood.imports;
+      promptSources = lastGood.legacy?.promptSources;
     } else {
       source = null;
+      promptSources = undefined;
     }
     health = withSyntaxErrorConsequence(health, lastGood?.fallback?.commit ?? null);
   }
@@ -509,12 +519,13 @@ export async function loadRepoConfigSummary(
 
   return {
     is_kortix_repo: Boolean(found),
-    signals: { manifest: Boolean(found), declaredAgents: loadedAgents.specs.length > 0 },
+    signals: { manifest: Boolean(found), declaredAgents: loadedAgents.specs.length > 0, refResolved: !read.refMissing },
     // The root file's own text. `manifest`/`env`/agents come from the merged
     // document when the root declares `imports:`.
     manifest_raw: found?.rootContent ?? null,
     manifest,
     manifest_health: health,
+    ...(promptSources && Object.keys(promptSources).length > 0 ? { legacy_prompt_sources: promptSources } : {}),
     env: envRequirements(manifest),
     default_agent: loadedAgents.defaultAgent ?? null,
     agent_discovery: 'declarative',

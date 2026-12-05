@@ -6,7 +6,8 @@
  * skill at `skills/notes/`, and the first Kortix skill (K) at `tools/<K>/`.
  * Each commit holds exactly the files its test names, as a branch off its
  * parent (the head when it names none). IN is granted `writer`, `notes` and
- * K; OUT none of them. Both are project managers, as is the owner.
+ * K; OUT none of them. Both are project managers, as is the owner. IAM lets IN
+ * and the owner use every agent and skill, so the scope does not apply to them.
  */
 import { expect } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -54,9 +55,9 @@ export interface ScopedCommits {
   /** OUT gets 404 for `path` at `commit`; IN and the owner get the file. OUT still reads `docs/guide.md` there. */
   expectHidden(commit: string, path: string): Promise<void>;
   /**
-   * The config at `commit` cannot decide the scope: OUT and IN get 404 for
-   * every file of the commit but a root manifest file, which they read; the
-   * owner reads every file.
+   * The config at `commit` cannot decide the scope: OUT gets 404 for every
+   * file of the commit but a root manifest file, which OUT reads. IN and the
+   * owner read every file.
    */
   expectNoFile(commit: string): Promise<void>;
   /** Each named commit's SHA. */
@@ -103,12 +104,12 @@ export async function scopedCommits(label: string, commits: Record<string, Commi
     async expectNoFile(commit) {
       for (const [path, content] of Object.entries(commits[commit]!.files)) {
         const manifest = ROOT_MANIFESTS.includes(path);
-        for (const who of ['OUT', 'IN'] as const) {
+        const out = await read('OUT', path, commit);
+        expect([commit, path, out.status, manifest ? out.body.content : out.body]).toEqual([commit, path, manifest ? 200 : 404, manifest ? content : { error: 'File not found' }]);
+        for (const who of ['IN', 'OWNER'] as const) {
           const res = await read(who, path, commit);
-          expect([commit, path, who, res.status, manifest ? res.body.content : res.body]).toEqual([commit, path, who, manifest ? 200 : 404, manifest ? content : { error: 'File not found' }]);
+          expect([commit, path, who, res.status, res.body.content]).toEqual([commit, path, who, 200, content]);
         }
-        const owner = await read('OWNER', path, commit);
-        expect([commit, path, 'OWNER', owner.status, owner.body.content]).toEqual([commit, path, 'OWNER', 200, content]);
       }
     },
     async remove() {

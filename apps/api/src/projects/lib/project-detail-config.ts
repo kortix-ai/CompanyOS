@@ -78,14 +78,9 @@ export async function loadProjectDetailConfig(
     if (reader) files = await listLive(reader);
     rawConfig = reader ? await loadProjectConfig(loaded.row, files, ref, reader) : disconnectedProjectConfig();
   }
-  // Per-resource scoping: hide agents/skills this member isn't granted (owner/
-  // admins/SAs see everything). No-op when the project has no resource grants.
-  const denierCtx = {
-    userId: loaded.userId,
-    accountId: loaded.row.accountId,
-    projectId,
-    actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-  };
+  // Per-resource scoping: hide the agents/skills IAM closes to this caller
+  // (owner/admins/SAs see everything), with the request's own actor.
+  const denierCtx = { actor: loaded.actor, projectId };
   const filteredConfig = await filterConfigResourcesForUser(rawConfig, denierCtx);
   // My Kortix (slug `mykortix`) is listed first when kortix.yaml sets
   // `builtin_agents.my_kortix: true`. Off: the config is exactly the
@@ -105,6 +100,8 @@ export async function loadProjectDetailConfig(
   const enabledFlags = new Set(featureFlagsEnvValue(loaded.row.metadata).split(','));
   const config = {
     ...withAgents,
+    // Server-side only: which file each moved legacy prompt was read from.
+    legacy_prompt_sources: undefined,
     skills: withAgents.skills.filter((skill) => {
       const flag = managedSkillFeatureFlag(skill.name);
       return !flag || enabledFlags.has(flag);

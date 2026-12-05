@@ -6,7 +6,9 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { MANIFEST_IMPORTS_KEY, MANIFEST_SYNTAX_ISSUE_PATH } from '@kortix/manifest-schema';
-import { kortixSkillsBesides, LEGACY_SYNTAX_ISSUE_PATH } from '../git/config';
+import type { ConfigRefReader } from '../config-source';
+import { kortixSkillsBesides, LEGACY_SYNTAX_ISSUE_PATH, loadRepoConfigSummary } from '../git/config';
+import { ManifestRefNotFoundError } from '../git/files';
 import type { ProjectConfigSummary } from '../git/types';
 import { failClosedDenier } from './project-resources';
 import { headDeclaredResources, scopeDeclarations, UndecidedScopeError } from './resource-config-at';
@@ -41,6 +43,10 @@ describe('headDeclaredResources: a head config that cannot decide the scope thro
   test('a declaration whose file cannot be read', () => {
     expect(() => headDeclaredResources(config('ok', { agents: ['writer'] }))).toThrow(UndecidedScopeError);
   });
+
+  test('the ref the manifest was read at does not resolve: "missing" is no answer there', () => {
+    expect(() => headDeclaredResources({ ...config('missing', {}), signals: { manifest: false, refResolved: false } })).toThrow(UndecidedScopeError);
+  });
 });
 
 describe('headDeclaredResources: a head config that decides the scope', () => {
@@ -66,6 +72,41 @@ describe('headDeclaredResources: a head config that decides the scope', () => {
 
   test('a manifest that does not parse decides it by the last version that parses', () => {
     expect(headDeclaredResources(config('issues', { agents: { writer: WRITER } }, [MANIFEST_SYNTAX_ISSUE_PATH])).agents).toEqual([{ name: 'writer', path: 'agents/writer.md' }]);
+  });
+
+  test('a ref that resolves and holds no manifest declares nothing', () => {
+    expect(headDeclaredResources({ ...config('missing', {}), signals: { manifest: false, refResolved: true } }).agents).toEqual([]);
+  });
+
+  test('a legacy conversion that moves a folder agent\'s prompt: the agent keeps the file the conversion read it from', () => {
+    const converted = { ...config('issues', { agents: { writer: WRITER, editor: { prompt_file: 'agents/editor.md' } } }), legacy_prompt_sources: { writer: 'harnesses/opencode/agents/writer.md' } };
+    expect(headDeclaredResources(converted).agents).toEqual([
+      { name: 'writer', path: 'agents/writer.md', promptSource: 'harnesses/opencode/agents/writer.md' },
+      { name: 'editor', path: 'agents/editor.md' },
+    ]);
+  });
+});
+
+describe('loadRepoConfigSummary: a ref that does not resolve is not a ref with no manifest', () => {
+  const project = { projectId: '00000000-0000-4000-a000-000000000001', repoUrl: 'git://stub', defaultBranch: 'main', manifestPath: 'kortix.yaml' };
+  /** A store whose manifest read answers `read`. */
+  const reader = (read: () => Promise<unknown>) => ({ readManifestFile: read, prefetchFiles: async () => {}, listFiles: async () => [] }) as unknown as ConfigRefReader;
+  const refGone = reader(async () => { throw new ManifestRefNotFoundError('main'); });
+
+  test('the live read: the health says "missing", and the signals say the ref did not resolve', async () => {
+    const config = await loadRepoConfigSummary(project as never, [], 'main', { reader: refGone });
+    expect([config.manifest_health.state, config.signals.refResolved]).toEqual(['missing', false]);
+  });
+
+  test('a saved summary build fails: it never records "no manifest" for a ref that does not resolve', async () => {
+    await expect(loadRepoConfigSummary(project as never, [], 'main', { strict: true, reader: refGone })).rejects.toBeInstanceOf(ManifestRefNotFoundError);
+  });
+
+  test('a ref that resolves and holds no manifest: "missing", and the ref resolved', async () => {
+    for (const strict of [false, true]) {
+      const config = await loadRepoConfigSummary(project as never, [], 'main', { strict, reader: reader(async () => null) });
+      expect([strict, config.manifest_health.state, config.signals.refResolved]).toEqual([strict, 'missing', true]);
+    }
   });
 });
 

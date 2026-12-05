@@ -23,6 +23,7 @@ import {
   type ComputerStat,
 } from '../../shared/computer-link';
 import type { ComputerPolicy, PolicyAccess, PolicyOs, PolicyResult } from './policy';
+import { rewriteLocalUrl } from './ports';
 
 // ── Commands ────────────────────────────────────────────────────────────────
 
@@ -173,6 +174,8 @@ export interface ComputerAnswersOptions {
   sessionTitle?: string;
   /** Grant scope: unlink and rmdir need `delete` when the scope lists operations. */
   allowDelete?: boolean;
+  /** This computer's local port for a sandbox port, when it is forwarded. */
+  localPort?: (port: number) => number | undefined;
   now?: () => number;
 }
 
@@ -458,8 +461,9 @@ export class ComputerAnswers {
         } catch {
           return fail('EINVAL', 'not a valid link');
         }
+        const url = this.options.localPort ? rewriteLocalUrl(request.url, this.options.localPort) : request.url;
         const [command, ...args] =
-          os === 'macos' ? ['open', request.url] : os === 'linux' ? ['xdg-open', request.url] : ['rundll32.exe', 'url.dll,FileProtocolHandler', request.url];
+          os === 'macos' ? ['open', url] : os === 'linux' ? ['xdg-open', url] : ['rundll32.exe', 'url.dll,FileProtocolHandler', url];
         const result = await system.run(command!, args, { timeoutMs: 10_000, ...(signal ? { signal } : {}) });
         if (result.code !== 0) return fail('EIO', `${command} exited ${result.code}`);
         return ok();

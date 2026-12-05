@@ -192,6 +192,23 @@ export interface ComputerLinkClientOptions {
   timers?: LinkTimers;
   limits?: Partial<LinkLimits>;
   onState?: (state: LinkState, reason: string) => void;
+  /** Ports and streams over this link. */
+  channel?: LinkChannel;
+}
+
+/**
+ * What rides on the link besides requests: the sandbox's ports and TCP
+ * streams (`ports.ts`, `streams.ts`).
+ */
+export interface LinkChannel {
+  /** The link is up (the hello is sent); `send` works until `down()`. */
+  up(send: (kind: ComputerFrameKind, id: number, body?: Uint8Array) => boolean): void;
+  /** The socket is gone (it may redial). */
+  down(): void;
+  /** PORTS and STREAM_* frames. */
+  frame(kind: number, id: number, body: Uint8Array): void;
+  /** Forwarded ports or open streams: the link is in use and never idle. */
+  busy(): boolean;
 }
 
 interface Job {
@@ -222,6 +239,7 @@ export class ComputerLinkClient {
   private lastNeedAt: number;
   private pingId = 0;
   private generation = 0;
+  private channelIsUp = false;
   private readonly queue: Job[] = [];
   private readonly running = new Map<number, Job>();
 
@@ -302,6 +320,7 @@ export class ComputerLinkClient {
     this.stopTicker();
     const socket = this.socket;
     this.socket = null;
+    this.channelDown();
     for (const job of this.running.values()) {
       job.cancelled = true;
       job.controller.abort();
@@ -317,7 +336,7 @@ export class ComputerLinkClient {
 
   private dial(): void {
     if (this.stopped) return;
-    if (this.timers.now() - this.lastNeedAt >= this.limits.idleMs) {
+    if (this.idle()) {
       this.stop('idle');
       return;
     }
@@ -343,6 +362,7 @@ export class ComputerLinkClient {
       if (this.socket !== socket || generation !== this.generation) return;
       this.socket = null;
       this.stopTicker();
+      this.channelDown();
       for (const job of this.running.values()) {
         job.cancelled = true;
         job.controller.abort();
@@ -370,6 +390,14 @@ export class ComputerLinkClient {
       this.sendFrame(socket, ComputerFrameKind.HELLO, 0, new TextEncoder().encode(JSON.stringify(this.options.hello())));
       this.setState('linked');
       this.startTicker();
+      if (this.options.channel) {
+        this.channelIsUp = true;
+        this.options.channel.up((kind, id, body) => {
+          if (this.socket !== socket || generation !== this.generation) return false;
+          this.sendFrame(socket, kind, id, body);
+          return true;
+        });
+      }
     });
     socket.addEventListener('message', (event: { data: unknown }) => {
       if (this.socket !== socket) return;
@@ -417,6 +445,27 @@ export class ComputerLinkClient {
     }, ms);
   }
 
+  /**
+   * No request for the idle window, and nothing forwarded or streaming: a link
+   * with ports or streams is in use, and its idle time starts when they end.
+   */
+  private idle(): boolean {
+    const now = this.timers.now();
+    if (this.options.channel?.busy()) {
+      this.lastNeedAt = now;
+      return false;
+    }
+    return now - this.lastNeedAt >= this.limits.idleMs;
+  }
+
+  private channelDown(): void {
+    if (!this.channelIsUp) return;
+    this.channelIsUp = false;
+    try {
+      this.options.channel?.down();
+    } catch {}
+  }
+
   private startTicker(): void {
     this.stopTicker();
     this.lastTick = this.timers.now();
@@ -433,7 +482,7 @@ export class ComputerLinkClient {
     const slept = now - this.lastTick > this.limits.pingMs + LINK_CLOCK_JUMP_MS;
     this.lastTick = now;
     if (slept) return this.wake();
-    if (now - this.lastNeedAt >= this.limits.idleMs) return this.stop('idle');
+    if (this.idle()) return this.stop('idle');
     if (now - this.lastFrameAt > this.limits.deadAfterMs) {
       this.detach(4000, 'dead');
       this.scheduleRedial();
@@ -473,8 +522,11 @@ export class ComputerLinkClient {
       case ComputerFrameKind.CANCEL:
         this.cancel(frame.id);
         return;
+      case ComputerFrameKind.PONG:
+        return; // Liveness only.
       default:
-        return; // PONG: liveness only.
+        this.options.channel?.frame(frame.kind, frame.id, frame.body);
+        return;
     }
   }
 

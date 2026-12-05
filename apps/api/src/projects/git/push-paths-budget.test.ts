@@ -46,6 +46,10 @@ let provenSince: Array<number | undefined> = [];
 let quarantinePath = '';
 /** The byte count of each write to a git child's stdin, by the child's first argument. */
 let stdinWrites: Array<{ child: string; bytes: number }> = [];
+/** What a write to a child's stdin returns: false = full, the writer must wait for 'drain'. */
+let stdinAccepts: (args: string[]) => boolean = () => true;
+/** The stdin of the last child of each first argument, to emit 'drain' on. */
+let stdinOf: Record<string, EventEmitter> = {};
 /** A child that never answers until it is killed (its check's budget passes). */
 let hangs: (args: string[]) => boolean = () => false;
 /** Every child a check's abort killed, by its first argument. */
@@ -53,20 +57,18 @@ let killed: string[] = [];
 
 function fakeSpawn(_cmd: string, args: string[], opts: { signal?: AbortSignal } = {}) {
   spawned.push(args);
-  const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; stdin: unknown };
+  const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter; stdin: EventEmitter };
   child.stdout = new EventEmitter();
   child.stderr = new EventEmitter();
-  child.stdin = {
+  child.stdin = Object.assign(new EventEmitter(), {
     destroyed: false,
-    on() {},
-    off() {},
-    once() {},
     write(chunk: Uint8Array) {
       stdinWrites.push({ child: args[0]!, bytes: chunk.length });
-      return true;
+      return stdinAccepts(args);
     },
     end() {},
-  };
+  });
+  stdinOf[args[0]!] = child.stdin;
   if (args[0] === 'init') {
     quarantinePath = args.at(-1)!;
     mkdirSync(join(quarantinePath, 'objects', 'info'), { recursive: true });
@@ -184,6 +186,8 @@ beforeEach(() => {
   provenSince = [];
   quarantinePath = '';
   stdinWrites = [];
+  stdinAccepts = () => true;
+  stdinOf = {};
   hangs = () => false;
   killed = [];
 });
@@ -401,5 +405,24 @@ describe('the pack a check reads, held as chunks', () => {
     expect(await pending).toBeNull();
     await checkSettled();
     expect(killed).toEqual(['index-pack']);
+  });
+
+  test('the push lets its pack go while index-pack is still reading: no further chunk is written', async () => {
+    hangs = (args) => args[0] === 'index-pack';
+    // index-pack's stdin is full after each write: the writer waits for 'drain'.
+    stdinAccepts = (args) => args[0] !== 'index-pack';
+    const pack = { chunks: [...THIN_CHUNKS.chunks], length: THIN_CHUNKS.length };
+    const pending = pushedManifestSyntaxError(project, MOVES_MAIN[0]!, pack);
+    for (let turn = 0; turn < 1000 && !stdinWrites.some((w) => w.child === 'index-pack'); turn += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    // The push ends and empties the list in place (push-body.ts), then stdin drains.
+    pack.chunks.length = 0;
+    stdinOf['index-pack']!.emit('drain');
+    for (let turn = 0; turn < 10; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    jest.advanceTimersByTime(15_000);
+    expect(await pending).toBeNull();
+    await checkSettled();
+    expect(stdinWrites.filter((w) => w.child === 'index-pack').map((w) => w.bytes)).toEqual([THIN_CHUNKS.chunks[0]!.length]);
   });
 });

@@ -9,6 +9,7 @@
  * apps/api/src/apps/domains.integration.test.ts.
  */
 import { flow } from "../core/flow";
+import { CliSandbox } from "../fixtures/cli";
 
 flow(
   "APP-16",
@@ -128,6 +129,48 @@ flow(
       (await owner.del("/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId", { params })).status(204);
       (await owner.get("/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId", { params })).status(404);
       (await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname }, { params: app(1) })).status(201);
+    });
+
+    await ctx.step("the real CLI: add prints the records, ls lists, verify keeps it pending, remove needs --yes", async () => {
+      const cli = new CliSandbox("app16");
+      try {
+        const pat = await ctx.fixtures.pat({ name: ctx.fixtures.name("cli-app16") });
+        const login = await cli.login(pat, { noProject: true, account: project.accountId });
+        if (login.exitCode !== 0) throw new Error(`kortix login: ${login.stderr}`);
+        const P = ["--project", project.id];
+        const cliHost = domain("cli");
+
+        const added = await cli.run(["apps", "domains", "add", appIds[1]!, cliHost, ...P]);
+        if (added.exitCode !== 0) throw new Error(`kortix apps domains add: ${added.exitCode} ${added.stderr}`);
+        for (const expected of [`_kortix.${cliHost}`, "kortix-verify=", "CNAME", "30 credits per 30 days"]) {
+          if (!added.stdout.includes(expected)) throw new Error(`add printed no ${expected}: ${added.stdout.slice(0, 600)}`);
+        }
+
+        const listed = await cli.run(["apps", "domains", appIds[1]!, ...P, "--json"]);
+        if (listed.exitCode !== 0) throw new Error(`kortix apps domains: ${listed.exitCode} ${listed.stderr}`);
+        const hostnames = (JSON.parse(listed.stdout) as { domains: Array<{ hostname: string }> }).domains.map((entry) => entry.hostname).sort();
+        if (JSON.stringify(hostnames) !== JSON.stringify([hostname, cliHost].sort())) throw new Error(`ls listed ${hostnames.join(", ")}`);
+
+        const verified = await cli.run(["apps", "domains", "verify", appIds[1]!, cliHost, ...P, "--json"]);
+        if (verified.exitCode !== 0 || JSON.parse(verified.stdout).status !== "pending") {
+          throw new Error(`kortix apps domains verify: ${verified.exitCode} ${verified.stderr} ${verified.stdout.slice(0, 300)}`);
+        }
+
+        const taken = await cli.run(["apps", "domains", "add", appIds[0]!, cliHost, ...P]);
+        if (taken.exitCode === 0 || !/another App/.test(taken.stderr + taken.stdout)) {
+          throw new Error(`a taken domain: ${taken.exitCode} ${taken.stderr}`);
+        }
+
+        const unconfirmed = await cli.run(["apps", "domains", "remove", appIds[1]!, cliHost, ...P]);
+        if (unconfirmed.exitCode === 0 || !/--yes/.test(unconfirmed.stderr)) throw new Error(`remove without --yes: ${unconfirmed.exitCode} ${unconfirmed.stderr}`);
+        const removed = await cli.run(["apps", "domains", "remove", appIds[1]!, cliHost, ...P, "--yes"]);
+        if (removed.exitCode !== 0) throw new Error(`kortix apps domains remove: ${removed.exitCode} ${removed.stderr}`);
+        const after = await owner.get("/v1/workspaces/:workspaceId/apps/:appId/domains", { params: app(1) });
+        after.status(200);
+        if (after.json<any>().domains.some((entry: { hostname: string }) => entry.hostname === cliHost)) throw new Error("the removed domain is still listed");
+      } finally {
+        cli.dispose();
+      }
     });
 
     await ctx.step("cleanup: deleting the Apps", async () => {

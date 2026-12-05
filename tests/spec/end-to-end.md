@@ -2112,7 +2112,10 @@ checks DNS now; without the TXT record the domain stays `pending` and
 (`GET /v1/edge/tls-check?domain=<hostname>` → **403**) and the App's
 `custom_domains` stays `[]`. `DELETE …/domains/:domainId` → **204**, the
 domain reads 404, and the hostname can be added to another App. A
-non-member is refused (403/404); the project.app.write gate is APP-4's. A new App carries
+non-member is refused (403/404); the project.app.write gate is APP-4's. The real CLI does the same:
+`kortix apps domains add <app> <domain>` prints both records and the price,
+`kortix apps domains <app> --json` lists, `verify` answers `pending`, a domain
+on another App exits nonzero, and `remove` needs `--yes`. A new App carries
 `custom_domains: []` and the capability `custom_domains`. Past `pending`
 (TXT found → `connecting`, served; certificate issued → `active`, 30 credits
 per 30 days; DNS missing 14 days or edge refusal → `failed`, off the edge) is

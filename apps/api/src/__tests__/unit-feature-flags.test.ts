@@ -683,3 +683,19 @@ test('agent_vault keeps the choice a workspace made under its earlier key, agent
   expect(resolveFeatureFlag({ experimental: { agent_authenticator: true, agent_vault: false } }, 'agent_vault')).toBe(false);
   expect(resolveFeatureFlag({}, 'agent_vault')).toBe(false);
 });
+
+describe('experimental flags (Marko, 2026-12-04)', () => {
+  const listed = REGISTERED_FEATURE_FLAGS.filter((f) => !f.withdrawn && !f.catalogHidden);
+
+  test('a listed flag that is not experimental is on by default for every project', () => {
+    const notExperimental = listed.filter((f) => !f.wip);
+    expect(notExperimental.map((f) => f.key).sort()).toEqual(['reminders', 'shared_drives']);
+    for (const f of notExperimental) expect(f.platformDefault()).toBe(true);
+  });
+
+  test('the catalog carries the experimental mark', () => {
+    expect(findCatalogFlag('agent_rail').wip).toBe(true);
+    expect(findCatalogFlag('us_region').wip).toBe(true);
+    expect(findCatalogFlag('reminders').wip).toBe(false);
+  });
+});

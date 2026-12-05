@@ -79,7 +79,9 @@ import type { AccountRole, ProjectRole } from './access';
 import type { AnalyticsSource } from '../middleware/analytics-source';
 import { captureProductEvent } from '../shared/product-analytics';
 import { recordAuditEvent } from '../shared/audit';
-import { enableAccountDataBoundary } from '../accounts/data-boundary';
+import { accountDataBoundary, dataBoundaryRefusal, enableAccountDataBoundary } from '../accounts/data-boundary';
+import { isWorkspaceRegionId, offeredWorkspaceRegions, WORKSPACE_REGION_METADATA_KEY, type WorkspaceRegionId } from '../platform/services/sandbox-region';
+import { INVALID_WORKSPACE_REGION_CODE } from './workspace-region';
 import {
   type NewWorkspaceCaller,
   newWorkspaceCallerDenial,
@@ -202,10 +204,37 @@ export function dataBoundaryOnExistingAccount(body: Record<string, unknown>): Pr
   return {
     status: 400,
     body: {
-      error: 'data_boundary applies only to a new workspace. Turn the EU data boundary on in Security instead.',
+      error: 'data_boundary applies only to a new workspace. Turn the EU data boundary on in Workspace settings → General instead.',
       code: INVALID_DATA_BOUNDARY_CODE,
     },
   };
+}
+
+/**
+ * `region` on a create: where the new workspace's Files and sessions run
+ * (projects/workspace-region.ts). Absent or null: the deployment default.
+ * Refused with 400 when this deployment does not offer it, and with 403
+ * `data_boundary` for `us` when the workspace keeps its data in the EU: the
+ * request's own `data_boundary: 'eu'`, or the existing account's switch.
+ */
+export async function workspaceRegionRefusal(
+  body: Record<string, unknown>,
+  input: { boundary: 'eu' | null; accountId?: string },
+): Promise<ProvisionResult | null> {
+  const value = body.region ?? null;
+  if (value === null) return null;
+  const offered = offeredWorkspaceRegions();
+  if (!isWorkspaceRegionId(value) || !offered.some((r) => r.id === value)) {
+    return {
+      status: 400,
+      body: { error: `region must be one of: ${offered.map((r) => `'${r.id}'`).join(', ')}`, code: INVALID_WORKSPACE_REGION_CODE },
+    };
+  }
+  if (value === 'us') {
+    const boundary = input.boundary ?? (input.accountId ? await accountDataBoundary(input.accountId) : null);
+    if (boundary) return { status: 403, body: { ...dataBoundaryRefusal('sandbox_region') } };
+  }
+  return null;
 }
 
 /**
@@ -259,6 +288,8 @@ export async function buildNewWorkspaceProvisionContext(
   if (conflict) return { result: conflict };
   const boundary = requestedDataBoundary(body);
   if ('result' in boundary) return boundary;
+  const regionRefused = await workspaceRegionRefusal(body, { boundary: boundary.boundary });
+  if (regionRefused) return { result: regionRefused };
   const validated = await validateProvisionRequest(body, ownGit);
   if ('result' in validated) return validated;
   const delegationDenied = await ownGit?.delegationDenial?.();
@@ -523,6 +554,8 @@ interface ProvisionRequest {
   idempotencyKey: string | null;
   icon: string | null;
   iconGlyph: ReturnType<typeof normalizeProjectGlyph>;
+  /** The region the create asked for (validated by {@link workspaceRegionRefusal}); null = the deployment default. */
+  region: WorkspaceRegionId | null;
   starterTemplate: ReturnType<typeof normalizeStarterTemplateId>;
   ownGit?: PreparedOwnGit;
 }
@@ -625,6 +658,7 @@ async function validateProvisionRequest(
       idempotencyKey,
       icon,
       iconGlyph,
+      region: isWorkspaceRegionId(body.region) ? body.region : null,
       starterTemplate,
       ownGit,
     },
@@ -797,7 +831,7 @@ async function deleteMintedRepo(
 /** Insert the project row. The loser of an idempotency-key race deletes the repo it minted. */
 async function insertProvisionedProject(
   emit: ProvisionEmit,
-  { provider, backend, name, idempotencyKey, icon, iconGlyph, ownGit }: ProvisionRequest,
+  { provider, backend, name, idempotencyKey, icon, iconGlyph, region, ownGit }: ProvisionRequest,
   scope: ProvisionContext['scope'],
   {
     projectId,
@@ -860,6 +894,7 @@ async function insertProvisionedProject(
       // keep the v1 adopt-to-govern behavior untouched.
       require_declared_agents: true,
       ...(iconGlyph ? { icon_glyph: iconGlyph } : icon ? { icon } : {}),
+      ...(region ? { [WORKSPACE_REGION_METADATA_KEY]: region } : {}),
     },
     updatedAt: now,
   };

@@ -60,7 +60,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'open',
     title: 'Open the account’s browser',
     description:
-      'Open a cloud browser signed in as this Browser account (pick it with --account). Run the call with --secrets-to <file>: the CDP URL is written there (caller_only.cdp_url), never print it. Connect with `agent-browser connect "$(jq -r .cdp_url <file>)"` or Playwright connectOverCDP, and use the first context: it holds the sign-in. One browser per account: calling open again from this session returns the same browser with a fresh URL and extends the lease; another session gets browser_account_busy. browser_account_starting means the browser is still starting: call open again after the given seconds. Call close when done so the account keeps what changed. Cookies cannot be read over this connection.',
+      'Open a cloud browser signed in as this Browser account (pick it with --account). Run the call with --secrets-to <file>: the CDP URL is written there (caller_only.cdp_url), never print it. Connect with `agent-browser connect "$(jq -r .cdp_url <file>)"` or Playwright connectOverCDP, and use the first context: it holds the sign-in. One browser per account: calling open again from this session returns the same browser with a fresh URL and extends the lease; another session gets browser_account_busy. browser_account_starting means the browser is still starting: call open again after the given seconds. Call close when done so the account keeps what changed. Cookies cannot be read over this connection.\n\nBrowsers: headless by default; pass headful only if a person must watch it.\nUse the managed US proxy for sites that block datacenter IPs (travel, retail, social); skip it for Google search.\nReuse a saved profile for any site you revisit or sign in to; it loads ~2x faster and sends ~30x fewer bytes.\nA captcha image challenge or a Cloudflare "verify you are human" page is not solved by the browser alone: enable captcha solving or hand off.\nNever use a login page as a liveness check; check the account’s own page after the profile is restored.',
     inputSchema: schema({ minutes: i('How long to hold the account, 5 to 240 minutes. Default 30. Calling open again extends it.') }),
     annotations: WRITE,
     async run(args, ctx) {
@@ -69,7 +69,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
       const { cdp_url, cdp_url_expires_at, ...rest } = opened;
       return {
         ...rest,
-        signed_in: rest.state === 'connected' ? 'expected' : 'no: the account is signed out; call close, then send the person status.person_url to connect it again',
+        signed_in: rest.state === 'connected' ? 'expected: confirm on the account’s own page, never by loading the login page' : 'no: the account is signed out; call close, then send the person status.person_url to connect it again',
         connect: 'agent-browser connect "$(jq -r .cdp_url <secrets file>)"',
         [CALLER_ONLY_KEY]: { cdp_url, cdp_url_expires_at },
       };

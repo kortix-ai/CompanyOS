@@ -473,7 +473,7 @@ export function ProjectSidebar({
           peek ? null : (
             // `-mr-2.5` puts the Forward caret on the list's icon column: its
             // right edge meets the `+` and the filter glyphs below.
-            <div className="kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar -mr-2.5 flex w-[calc(100%+0.625rem)] items-center justify-end">
+            <div className="kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar kx-project-sidebar-toolbar -mr-2.5 flex w-[calc(100%+0.625rem)] items-center justify-end">
               <DesktopWindowNav
                 toggleLabel={t('collapse')}
                 toggleHint={

@@ -38,7 +38,7 @@ const { ManifestWriteRefusedError } = await import('../projects/manifest-io');
 
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('config-held-changes');
-const { fileAt, workspace, remove } = writeRefusalFixtures(fake, { prefix: 'kortix-cv-held-' });
+const { fileAt, tipOf, workspace, remove } = writeRefusalFixtures(fake, { prefix: 'kortix-cv-held-' });
 const previousLocalDev = process.env.KORTIX_LOCAL_DEV;
 // The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
 const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
@@ -329,6 +329,19 @@ describe('when a change is held', () => {
     expect(fileAt(w.bare, 'kortix.yaml')).toContain('default_agent: narrow');
     expect(await requestsOf(w)).toEqual([]);
   });
+
+  test('a workspace served from git, at the write door: a change check 5 refuses still refuses the agent (422), nothing held, git unchanged', async () => {
+    const w = await workspace('off', { main: { 'kortix.yaml': ROSTER } });
+    const writers = await seedConfigWriters(w.projectId, w.accountId, 'cvhc');
+    const { writer } = await agentSession(w, writers.ownerId, ['project.agent.write']);
+    const project = (await loadProjectRow(w.projectId))!;
+    const tip = tipOf(w.bare);
+    const secret = ROSTER.replace('default_agent: worker', `default_agent: worker\n# synthetic ${FAKE_TOKEN}`);
+    const saved = await saveConfigChange(writer, project, { files: [{ path: 'kortix.yaml', content: secret }], removes: [], base: tip, message: 'synthetic: secret on git' }, 'kortix.yaml');
+    expect(saved).toMatchObject({ ok: false, status: 422, code: 'config_secret_detected' });
+    expect(tipOf(w.bare)).toBe(tip);
+    expect(await requestsOf(w)).toEqual([]);
+  });
 });
 
 describe('the change request routes serve a held change', () => {
@@ -432,6 +445,29 @@ describe('the change request routes serve a held change', () => {
     const [cr] = await requestsOf(w);
     expect(cr!.status).toBe('open');
     expect(await heldFiles(crId)).toHaveLength(1);
+  });
+
+  test('a live merge claim: a second merge answers 409 CR_HELD_MERGE_BUSY, the session\'s next change 503 config_busy; nothing saved, the files kept', async () => {
+    const { w, writers } = await served();
+    const agent = as(w, writers.agentToken);
+    const held = await call(agent, 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'narrow' });
+    const crId = (held.body.change_request as { cr_id: string }).cr_id;
+    // A merge that runs right now holds the claim (as claimHeldMerge writes it).
+    await db
+      .update(changeRequests)
+      .set({ metadata: sql`${changeRequests.metadata} || ${JSON.stringify({ held_merge: { token: 'synthetic', expires_at: new Date(Date.now() + 60_000).toISOString() } })}::jsonb` })
+      .where(eq(changeRequests.crId, crId));
+    const base = headOf(w);
+
+    expect(await call(w, 'POST', changeRequestsPath(w, `/${crId}/merge`), {})).toMatchObject({ status: 409, body: { code: 'CR_HELD_MERGE_BUSY' } });
+    expect(await call(agent, 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'narrow' })).toMatchObject({ status: 503, body: { code: 'config_busy' } });
+    expect(headOf(w)).toBe(base);
+    const files = await heldFiles(crId);
+    expect(files).toHaveLength(1);
+    expect(files[0]!.content).toContain('default_agent: narrow');
+    // The claim is internal: the read serves no held_merge key.
+    const read = await call(w, 'GET', changeRequestsPath(w, `/${crId}`));
+    expect((read.body.change_request as { metadata: Record<string, unknown> }).metadata.held_merge).toBeUndefined();
   });
 
   test('an agent session never merges a held change, also one that holds project.gitops.merge: 403 CR_HELD_NEEDS_PERSON, nothing saved', async () => {

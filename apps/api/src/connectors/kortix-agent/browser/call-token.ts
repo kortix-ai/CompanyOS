@@ -19,12 +19,14 @@ export interface BrowserCallClaims {
   connectionId: string;
   sessionId: string | null;
   userId: string | null;
+  /** The call was made while a platform operator acts as the customer: the tools that write refuse it. */
+  actingAs?: boolean;
 }
 
 export function mintBrowserCallToken(claims: BrowserCallClaims): string {
   return signChannelState(
     'browser-account-call',
-    { p: claims.projectId, k: claims.connectorId, c: claims.connectionId, s: claims.sessionId, u: claims.userId },
+    { p: claims.projectId, k: claims.connectorId, c: claims.connectionId, s: claims.sessionId, u: claims.userId, ...(claims.actingAs ? { a: 1 } : {}) },
     TOKEN_TTL_MS,
   );
 }
@@ -33,7 +35,7 @@ export function mintBrowserCallToken(claims: BrowserCallClaims): string {
 export function readBrowserCallToken(token: string): BrowserCallClaims | null {
   const claims = verifyChannelState('browser-account-call', token);
   if (!claims) return null;
-  const { p, k, c, s, u } = claims as Record<string, unknown>;
+  const { p, k, c, s, u, a } = claims as Record<string, unknown>;
   if (typeof p !== 'string' || !isUuid(p) || typeof k !== 'string' || !isUuid(k) || typeof c !== 'string' || !isUuid(c)) return null;
   return {
     projectId: p,
@@ -41,5 +43,6 @@ export function readBrowserCallToken(token: string): BrowserCallClaims | null {
     connectionId: c,
     sessionId: typeof s === 'string' && s ? s : null,
     userId: typeof u === 'string' && u ? u : null,
+    actingAs: a === 1,
   };
 }

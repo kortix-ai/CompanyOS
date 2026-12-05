@@ -1061,6 +1061,18 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
     return { status: 'denied', reason: 'action_not_found', ...(suggestions.length > 0 ? { suggestions } : {}) };
   }
 
+  // Browser account tools write durable state on the account (`open` creates and binds a browser,
+  // `close` saves the sealed profile, `report_signed_out` flips the account's state). A platform
+  // operator acting as a customer may only read the account's status.
+  if (isBrowserAccountsConnector(connector) && input.actionPath !== 'status') {
+    const { getImpersonationContext } = await import('../shared/impersonation');
+    if (getImpersonationContext()) {
+      const message = 'Browser accounts cannot be changed while acting as a customer. Only status is available.';
+      await audit(deps, input, connector, 'denied', null, { reason: 'impersonation_forbidden' });
+      return { status: 'denied', reason: 'impersonation_forbidden', message };
+    }
+  }
+
   // A channel call carries only the arguments its action declares: the gates
   // below check those, and an undeclared `body` would replace the whole
   // request they checked (buildHttpRequest sends it verbatim). A Kortix

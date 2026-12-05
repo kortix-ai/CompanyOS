@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import { UNKNOWN_DAEMON_ROUTE_ERROR } from '@kortix/api-contract/runtime-relay'
+import { parseTerminalConnectQuery, type TerminalConnectParams } from '@kortix/api-contract/terminal'
 import type { DaemonServer } from '@/harness/contract/server'
 import type { ServerWebSocket } from 'bun'
 import type { Config } from '@/lib/config/config'
@@ -33,6 +34,7 @@ import {
   PTY_ABANDONED_AFTER_MS,
   type PtyAttachHandle,
   type PtyRegistry,
+  type TerminalAttachHandle,
 } from '@/routes/kortix/pty'
 import { KORTIX_USER_CONTEXT_HEADER, verifyKortixUserContext } from '@/lib/kortix-api/kortix-user-context'
 
@@ -51,6 +53,10 @@ type PtyWsData = {
   // mints a brand new pty (see `websocket.open` below).
   ptyId?: string
   handle?: PtyAttachHandle
+  // Set when the client asked for terminal protocol v2 (`?v=2`): binary
+  // frames are terminal bytes, text frames are control messages.
+  terminal?: TerminalConnectParams
+  terminalHandle?: TerminalAttachHandle
 }
 
 function jsonError(status: number, body: Record<string, unknown>): Response {
@@ -92,7 +98,13 @@ function prepareKortixPtyWsUpgrade(
     return { ok: false, response: jsonError(401, { error: 'unauthorized', reason: auth.reason }) }
   }
 
-  return { ok: true, data: { ptyId } }
+  const wantsV2 = url.searchParams.get('v') === '2'
+  const terminal = wantsV2 ? parseTerminalConnectQuery(url.searchParams) : null
+  if (wantsV2 && !terminal) {
+    return { ok: false, response: jsonError(400, { error: 'invalid terminal connect parameters' }) }
+  }
+
+  return { ok: true, data: { ptyId, ...(terminal ? { terminal } : {}) } }
 }
 
 export function buildDaemonApp(
@@ -338,6 +350,23 @@ export function startProxy(
         if (isBridgeWsData(ws.data)) return chromeBridge.bridgeSocket.open(ws as ServerWebSocket<BridgeWsData>)
         const state = ws.data
         const requestedId = state.ptyId
+        if (state.terminal) {
+          const attached = ptyRegistry.attachTerminal(requestedId, state.terminal, {
+            sendBytes: (bytes) => {
+              ws.sendBinary(bytes)
+            },
+            sendMessage: (message) => {
+              ws.sendText(JSON.stringify(message))
+            },
+            close: (code, reason) => {
+              try { ws.close(code, reason) } catch {}
+            },
+          })
+          if (!attached) return
+          state.ptyId = attached.id
+          state.terminalHandle = attached.handle
+          return
+        }
         const result = ptyRegistry.attachOrCreate(requestedId, {
           onData: (chunk) => {
             try { ws.send(chunk) } catch {}
@@ -366,10 +395,18 @@ export function startProxy(
       },
       message(ws: ServerWebSocket<PtyWsData | BridgeWsData>, message: string | Buffer) {
         if (isBridgeWsData(ws.data)) return chromeBridge.bridgeSocket.message(ws as ServerWebSocket<BridgeWsData>, message)
-        ws.data.handle?.write(typeof message === 'string' ? message : message.toString())
+        if (ws.data.terminalHandle) {
+          if (typeof message === 'string') ws.data.terminalHandle.message(message)
+          else ws.data.terminalHandle.write(message)
+          return
+        }
+        // Bytes go to the PTY as bytes: decoding a frame to a string breaks a
+        // character that a client split across two frames.
+        ws.data.handle?.write(message)
       },
       close(ws: ServerWebSocket<PtyWsData | BridgeWsData>) {
         if (isBridgeWsData(ws.data)) return chromeBridge.bridgeSocket.close(ws as ServerWebSocket<BridgeWsData>)
+        ws.data.terminalHandle?.detach()
         ws.data.handle?.detach()
       },
     },

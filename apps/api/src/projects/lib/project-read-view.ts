@@ -27,7 +27,7 @@ import { PROJECT_ACTIONS } from '../../iam/actions';
 import { isAgentPrincipalActor } from '../../iam/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { db } from '../../shared/db';
-import { uuidsIn } from '../../shared/validate';
+import { UUID_IN_TEXT_PATTERN, uuidsIn } from '../../shared/validate';
 import { loadProjectForUser, projectCapabilityAllowed } from './http-project-access';
 import { sessionListViewerSql } from './session-list';
 import { loadVisibleSession, viewerManagerStanding } from './session-visibility';
@@ -52,6 +52,11 @@ export interface ProjectReadView {
    * session (`<id>`, `origin/<id>`, `<id>~2`) is refused.
    */
   refsVisible(...refs: Array<string | null | undefined>): Promise<boolean>;
+  /**
+   * SQL twin of `refsVisible`: rows whose ref columns name no session the
+   * caller may not open. Undefined when every ref is visible (no filter).
+   */
+  refsWhere(...refColumns: AnyColumn[]): SQL | undefined;
   /** Of these session ids, the ones the caller may read the work of. */
   visibleSessionIds(ids: readonly string[]): Promise<Set<string>>;
   /**
@@ -77,6 +82,22 @@ export async function callerManagesProject(c: Context, loaded: LoadedProject): P
     ),
   );
 }
+
+/**
+ * The SQL `uuidsIn` of these ref columns: one row per UUID-shaped substring,
+ * as `ref_uuid.m[1]`, matched with its case, as `refsVisible` matches it.
+ */
+function refUuidsSql(refColumns: AnyColumn[]): SQL {
+  const text = sql.join(refColumns.map((column) => sql`coalesce(${column}, '')`), sql` || ' ' || `);
+  return sql`regexp_matches(${text}, ${UUID_IN_TEXT_PATTERN}, 'gi') as ref_uuid(m)`;
+}
+
+/** The session named by the current `refUuidsSql` row, among `sessions`. */
+const refSessionIn = (sessions: SQL | undefined) =>
+  db
+    .select({ one: sql`1` })
+    .from(projectSessions)
+    .where(and(sql`${projectSessions.sessionId} = ref_uuid.m[1]`, sessions));
 
 export async function projectReadView(c: Context, loaded: LoadedProject): Promise<ProjectReadView> {
   const bound = callerKortixSessionId(c);
@@ -127,6 +148,7 @@ export async function projectReadView(c: Context, loaded: LoadedProject): Promis
         where: () => undefined,
         allows: async () => true,
         refsVisible: async () => true,
+        refsWhere: () => undefined,
         visibleSessionIds: async (ids) => new Set(ids),
         openableSessionIds: visibleSessionIds,
       };
@@ -166,6 +188,8 @@ export async function projectReadView(c: Context, loaded: LoadedProject): Promis
         const ids = refs.flatMap((ref) => (ref ? uuidsIn(ref) : []));
         return ids.length === 0 || (await hiddenAmong(ids)).size === 0;
       },
+      refsWhere: (...refColumns) =>
+        sql`not exists (select 1 from ${refUuidsSql(refColumns)} where ${exists(refSessionIn(inHiddenSpace))})`,
       visibleSessionIds: fullVisible,
       openableSessionIds: visibleSessionIds,
     };
@@ -180,6 +204,8 @@ export async function projectReadView(c: Context, loaded: LoadedProject): Promis
       const visible = await visibleSessionIds(ids);
       return ids.every((id) => visible.has(id));
     },
+    refsWhere: (...refColumns) =>
+      sql`not exists (select 1 from ${refUuidsSql(refColumns)} where ${notExists(refSessionIn(visibleSql))})`,
     // A correlated EXISTS, not `IN (visible ids)`: under the OR the IN form is
     // always a hashed subplan that reads (and detoasts the metadata of) every
     // session of the project, ~600 ms on a 15k-session project for 4 pending

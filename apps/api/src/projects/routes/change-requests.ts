@@ -7,6 +7,7 @@ import { db } from '../../shared/db';
 import {
   CHANGE_REQUEST_LIST_DEFAULT_LIMIT,
   CHANGE_REQUEST_LIST_MAX_LIMIT,
+  changeRequestRowsVisible,
   decodeChangeRequestCursor,
   getCrById,
   insertChangeRequest,
@@ -64,6 +65,13 @@ import { workspaceIdParam } from '../../shared/route-params';
 // v1 is intentionally minimal: open / merged / closed, head_ref + base_ref,
 // head/base commit SHAs auto-refreshed on read. No reviews, no comments,
 // no mirrored revision history — git remains the source of truth.
+
+/**
+ * Create's answer for a `head_ref` or `base_ref` that does not exist: git's
+ * error for the missing branch, which the branch resolution below returns as
+ * a 400. A branch the caller may not open gets exactly this answer.
+ */
+const BRANCH_NOT_FOUND_ANSWER = { error: 'fatal: Needed a single revision' } as const;
 
 /**
  * Refresh the CR's cached head/base SHAs against the live git tips. Used by
@@ -178,7 +186,7 @@ export function registerChangeRequestsRoutes(): void {
           originSessionId: originSessionId ?? undefined,
           limit,
           cursor: cursor ?? undefined,
-          visibleTo: view.where(changeRequests.originSessionId, changeRequests.createdBy),
+          visibleTo: changeRequestRowsVisible(view),
         }),
       );
     },
@@ -300,6 +308,12 @@ export function registerChangeRequestsRoutes(): void {
       const baseRef = baseDecision.baseRef;
       if (baseRef === headRef) {
         return c.json({ error: 'head_ref and base_ref must differ' }, 400);
+      }
+      // A request reads both its branches (`readableCr`). A branch of a session
+      // the caller may not open gets the answer of a branch that does not
+      // exist, so the answer does not tell the two apart.
+      if (!(await (await projectReadView(c, loaded)).refsVisible(baseRef, headRef))) {
+        return c.json(BRANCH_NOT_FOUND_ANSWER, 400);
       }
 
       // Resolve current tips so the CR has anchored SHAs from the start, and
@@ -658,7 +672,7 @@ export function registerChangeRequestsRoutes(): void {
       });
       cr = (await getCrById(crId, projectId))!;
       const view = await projectReadView(c, loaded);
-      const replaced = await supersededByFor(projectId, [cr], view.where(changeRequests.originSessionId, changeRequests.createdBy));
+      const replaced = await supersededByFor(projectId, [cr], changeRequestRowsVisible(view));
 
       return c.json({ change_request: serializeChangeRequest(cr, replaced.get(cr.crId) ?? null) });
     },

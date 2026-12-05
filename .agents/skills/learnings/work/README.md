@@ -18,6 +18,7 @@ planned, in flight, or parked, so another person or agent can pick it up.
 
 | Topic | Status |
 |---|---|
+| [`local-terminal/`](local-terminal/README.md) | building (`local-terminal`): the session terminal as a main coding environment: exact-byte resume (protocol v2), a passthrough attach client, then a link to the person's computer (ports, clipboard, browser, exec); P0 terminal core in progress |
 | [`calendar-removal/`](calendar-removal/README.md) | planned (Marko, 2026-12-04): Calendar code, flag and routes removed (branch `flags-groups`, old calls `410`); step 2 drops `kortix.calendar_*` tables one release after step 1 is live in prod |
 | [`agentic-payments/`](agentic-payments/README.md) | v1 in draft PR #13618 (flag `agent_payments`): a card per agent as a person would send it to a coworker, with a note, no enforced limits; build-out parked with research: Ramp/Mercury single-use cards, Stripe Issuing, x402; Plaid is no payment rail |
 | [`workspace-regions/`](workspace-regions/README.md) | parked, intent only (Marko, 2026-12-04): the workspace region (today: sandboxes and volumes only, branch `sandbox-region`) also dictates the API server, the database and storage; proper regional boundaries, EU first; D1–D6 open |

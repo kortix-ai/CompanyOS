@@ -35,7 +35,7 @@ const FALLBACK_SETTINGS: BrowserSettings = {
   locale: null,
   timezone: null,
   region: null,
-  idle_minutes: 10,
+  idle_minutes: 0,
   max_minutes: 60,
 };
 

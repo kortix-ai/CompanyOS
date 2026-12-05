@@ -37,6 +37,7 @@ export interface BrowserUsage {
 export interface PlatinumBrowser {
   id: string;
   status: string;
+  created_at?: string;
   /** The browser's sandbox: the id Platinum's billing events name. */
   sandbox_id?: string | null;
   cdp_url?: string;
@@ -232,6 +233,41 @@ export async function saveProfile(browserId: string, profileId: string): Promise
 export async function resumeBrowser(browserId: string, timeoutMs = 60_000): Promise<PlatinumBrowser> {
   const res = await call<PlatinumBrowser>('POST', `/v1/browsers/${encodeURIComponent(browserId)}/resume`, {}, { timeoutMs, okStatuses: [409] });
   return res.body;
+}
+
+/** When a browser's sandbox last started and stopped, as Platinum bills it (GET /v1/sandboxes/:id). */
+export interface SandboxTimes {
+  state: string | null;
+  startedAt: Date | null;
+  stoppedAt: Date | null;
+}
+
+/**
+ * The browser's sandbox times: Platinum bills compute from `startedAt` until
+ * `stoppedAt` (a pause) or the delete. Null when Platinum did not answer or no
+ * longer has the sandbox: a caller falls back to its own clock.
+ */
+export async function getSandboxTimes(sandboxId: string): Promise<SandboxTimes | null> {
+  try {
+    const res = await call<Record<string, unknown> | null>('GET', `/v1/sandboxes/${encodeURIComponent(sandboxId)}`, undefined, {
+      okStatuses: [404],
+      timeoutMs: 5_000,
+    });
+    if (res.status === 404 || !res.body) return null;
+    const at = (value: unknown): Date | null => {
+      if (typeof value !== 'string' && typeof value !== 'number') return null;
+      const date = new Date(value);
+      return Number.isFinite(date.getTime()) ? date : null;
+    };
+    const body = res.body;
+    return {
+      state: typeof body.state === 'string' ? body.state : null,
+      startedAt: at(body.startedAt ?? body.started_at),
+      stoppedAt: at(body.stoppedAt ?? body.stopped_at),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export interface PlatinumRegion {

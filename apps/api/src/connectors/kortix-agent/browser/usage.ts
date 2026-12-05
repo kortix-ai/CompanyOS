@@ -6,8 +6,13 @@
  * `browser_account_runs` row and one compute window of workload `browser`
  * (`sandbox_id` = `run_id`): billing/services/compute-metering.ts opens it,
  * settles it every 5 minutes at the platform's compute list price, and closes
- * it, exactly as for a session's sandbox. The window carries the agent's
- * session, so the browser's time shows in that session's costs.
+ * it, exactly as for a session's sandbox. The window opens at Platinum's own
+ * start of the browser's sandbox and stops at its pause, so Kortix charges the
+ * seconds Platinum bills. A paused browser's disk is charged like a stopped
+ * sandbox's (billing/services/box-disk-charges.ts). A browser Kortix never
+ * recorded (a create whose answer was lost, a create that failed after its
+ * sandbox ran) is charged when Kortix finds and deletes it. The window carries
+ * the agent's session, so the browser's time shows in that session's costs.
  *
  * Residential proxy: Platinum bills the managed exit per byte under the
  * browser's sandbox id, in the same billing feed as every sandbox's
@@ -19,9 +24,11 @@
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { browserAccountRuns } from '@kortix/db';
+import { getLatestComputeSession, getOpenComputeSession } from '../../../billing/repositories/compute-sessions';
 import { endComputeSession, markComputeSessionAlive, pauseComputeSession, startComputeSession } from '../../../billing/services/compute-metering';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
+import { getSandboxTimes } from './platinum';
 
 type RunRow = typeof browserAccountRuns.$inferSelect;
 
@@ -31,12 +38,15 @@ export const BROWSER_SPEC = { cpuCores: 2, memoryGb: 2, diskGb: 10, gpuCount: 0 
 /**
  * Open the compute window of a browser that just started, or that runs again
  * after an idle pause (Platinum resumes a paused browser when a client
- * connects). Idempotent: an open window is reused. Never throws: a missed open
+ * connects). `startedAt`: when Platinum started its sandbox (Platinum bills
+ * from there, before the create answers); the window opens there.
+ * Idempotent: an open window is reused. Never throws: a missed open
  * under-bills, it never blocks the browser.
  */
-export async function meterBrowserOpened(run: RunRow, connectionId: string): Promise<void> {
+export async function meterBrowserOpened(run: RunRow, connectionId: string | null, startedAt: Date | null = null): Promise<void> {
   try {
     await startComputeSession({
+      startedAt,
       sandboxId: run.runId,
       accountId: run.accountId,
       sessionId: run.sessionId,
@@ -46,7 +56,7 @@ export async function meterBrowserOpened(run: RunRow, connectionId: string): Pro
       workloadType: 'browser',
       metadata: {
         browser_account_id: run.browserAccountId,
-        connection_id: connectionId,
+        ...(connectionId ? { connection_id: connectionId } : {}),
         platinum_browser_id: run.platinumBrowserId,
         purpose: run.purpose,
       },
@@ -65,12 +75,41 @@ export async function meterBrowserAlive(runId: string): Promise<void> {
 
 /**
  * An idle timeout paused the browser: Platinum bills only its disk now, so the
- * compute window stops (the run stays open; the next start reopens a window).
+ * compute window stops at `stoppedAt`, Platinum's own stop (the run stays open;
+ * the next start reopens a window). Its disk while paused is charged as a
+ * stopped box's (billing/services/box-disk-charges.ts).
  */
-export async function meterBrowserPaused(runId: string): Promise<void> {
-  await pauseComputeSession(runId).catch((error) =>
+export async function meterBrowserPaused(runId: string, stoppedAt: Date | null = null): Promise<void> {
+  await pauseComputeSession(runId, stoppedAt ?? undefined).catch((error) =>
     logger.warn('[browser-connector] compute window not paused; the next tick retries', { runId, error: String(error) }),
   );
+}
+
+/**
+ * The browser runs (the sweep saw it): a window that an idle pause closed opens
+ * again at Platinum's restart of the sandbox, not at the sweep's minute.
+ */
+export async function meterBrowserRunning(run: RunRow, connectionId: string | null): Promise<void> {
+  if (await getOpenComputeSession(run.runId)) return;
+  const times = run.platinumSandboxId ? await getSandboxTimes(run.platinumSandboxId) : null;
+  await meterBrowserOpened(run, connectionId, times?.startedAt ?? null);
+}
+
+/**
+ * The browser is paused (its idle timeout): its window stops at Platinum's stop.
+ * A whole wake between two sweeps (an agent connected, then it idled again) is
+ * found from Platinum's times, a start after the last window's end, and billed.
+ */
+export async function meterBrowserIdle(run: RunRow, connectionId: string | null): Promise<void> {
+  const times = run.platinumSandboxId ? await getSandboxTimes(run.platinumSandboxId) : null;
+  if (!(await getOpenComputeSession(run.runId))) {
+    const last = await getLatestComputeSession(run.runId);
+    const lastEnd = last ? Math.max(last.endedAt ? new Date(last.endedAt).getTime() : -Infinity, new Date(last.lastBilledAt).getTime()) : -Infinity;
+    const missedWake = times?.startedAt && times.stoppedAt && times.startedAt.getTime() > lastEnd && times.stoppedAt > times.startedAt;
+    if (!missedWake) return;
+    await meterBrowserOpened(run, connectionId, times.startedAt);
+  }
+  await meterBrowserPaused(run.runId, times?.stoppedAt ?? null);
 }
 
 /** Close the browser's compute window. The invariant sweep closes it too, from the closed run. */

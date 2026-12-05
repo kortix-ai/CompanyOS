@@ -4,7 +4,9 @@
  * a sandbox. Its compute window settles through the same meter at the same list
  * rate as a session sandbox of the same size (2 vCPU / 2 GB / 10 GB), into the
  * same wallet as a `compute_debit`; its managed-proxy bytes are debited through
- * the residential-proxy feed's charge path as a `proxy_debit`; and a workspace
+ * the residential-proxy feed's charge path as a `proxy_debit`; its window runs
+ * on Platinum's own start, pause and resume times; a paused browser's disk is
+ * the workspace's; a browser Kortix never recorded is charged when found; and a workspace
  * whose wallet cannot pay is refused a new browser with the same `402` a session
  * start answers, before Platinum is asked for anything. Only Platinum is fake.
  */
@@ -31,26 +33,40 @@ const { calculateComputeCost, endComputeSession, startComputeSession } = await i
 const { residentialProxyChargeDeps, syncResidentialProxyCharges } = await import('../../../billing/services/residential-proxy-charges');
 const { kortixAgentMcpUrl } = await import('../host');
 const { setPlatinumBrowsersFetchForTests } = await import('./platinum');
-const { closeForCaller, openForCaller, startConnect } = await import('./accounts');
+const { closeForCaller, deleteBrowserAccount, openForCaller, startConnect } = await import('./accounts');
+const { sweepBrowserAccounts } = await import('./sweep');
+const { resolveBoxOwners } = await import('../../../billing/services/box-disk-charges');
 const { BROWSER_SPEC } = await import('./usage');
 
 const USER = crypto.randomUUID();
 const creates: Array<Record<string, unknown>> = [];
 let n = 0;
+/** Platinum's state per browser and per sandbox, as the fake answers it. */
+const browserStatus = new Map<string, string>();
+const sandboxTimes = new Map<string, { state: string; startedAt: string; stoppedAt: string | null }>();
+/** Browsers Platinum lists for an account (GET /v1/browsers?metadata[kortix_browser_account]=…). */
+const listed = new Map<string, Array<Record<string, unknown>>>();
+const secondsAgo = (s: number) => new Date(Date.now() - s * 1000).toISOString();
 
 setPlatinumBrowsersFetchForTests(async (url, init) => {
   const method = init?.method ?? 'GET';
-  const path = new URL(url).pathname;
+  const parsed = new URL(url);
+  const path = parsed.pathname;
   const browserId = /^\/v1\/browsers\/(brw_[^/]+)/.exec(path)?.[1];
+  const sandboxId = /^\/v1\/sandboxes\/(sbx_[^/]+)$/.exec(path)?.[1];
   if (method === 'POST' && path === '/v1/browsers') {
     n += 1;
     creates.push(JSON.parse(String(init?.body ?? '{}')));
+    // The sandbox started 40 s before the create answered (a profile load, Chromium's start).
+    sandboxTimes.set(`sbx_bill${n}`, { state: 'running', startedAt: secondsAgo(40), stoppedAt: null });
     return Response.json({ id: `brw_bill${n}`, status: 'running', sandbox_id: `sbx_bill${n}`, cdp_url: `wss://cdp.invalid/brw_bill${n}` }, { status: 201 });
   }
   if (method === 'POST' && browserId && path.endsWith('/save-profile')) return Response.json({ cookie_count: 3, origins: ['https://www.example.com'] });
-  if (method === 'GET' && browserId) return Response.json({ id: browserId, status: 'running', usage: { running_seconds: 600, residential_bytes: 52_428_800 } });
+  if (method === 'GET' && browserId) return Response.json({ id: browserId, status: browserStatus.get(browserId) ?? 'running', usage: { running_seconds: 600, residential_bytes: 52_428_800 } });
   if (method === 'DELETE' && browserId) return Response.json({ id: browserId, status: 'deleted' });
-  if (method === 'GET' && path === '/v1/browsers') return Response.json({ rows: [] });
+  if (method === 'DELETE' && path.startsWith('/v1/browsers/profiles/')) return Response.json({ deleted: true });
+  if (method === 'GET' && sandboxId) return sandboxTimes.has(sandboxId) ? Response.json({ id: sandboxId, ...sandboxTimes.get(sandboxId) }) : Response.json({ error: 'not found' }, { status: 404 });
+  if (method === 'GET' && path === '/v1/browsers') return Response.json({ rows: listed.get(parsed.searchParams.get('metadata[kortix_browser_account]') ?? '') ?? [] });
   return Response.json({ error: `unexpected ${method} ${path}` }, { status: 500 });
 });
 
@@ -176,6 +192,107 @@ test('the browser\'s managed-proxy bytes are debited through the residential fee
   expect(Math.abs(Number(proxy[0]!.amount))).toBeCloseTo(0.425, 6);
   expect(proxy[0]!.description).toBe(`Residential proxy · ${sessionId} · 52.4 MB`);
   expect(before - (await balance())).toBeCloseTo(0.425, 6);
+});
+
+async function windowsOf(runId: string) {
+  return db.select().from(sandboxComputeSessions).where(eq(sandboxComputeSessions.sandboxId, runId)).orderBy(asc(sandboxComputeSessions.createdAt));
+}
+const near = (a: string | Date, b: string, ms = 2_000) => Math.abs(new Date(a).getTime() - new Date(b).getTime()) < ms;
+
+test('the window opens at Platinum\'s start of the sandbox, stops at its idle pause and opens again at its resume', async () => {
+  const caller = { sessionId, userId: USER };
+  await openForCaller({ projectId: project.project_id, connectionId, caller });
+  const [run] = await db.select().from(browserAccountRuns).where(and(eq(browserAccountRuns.accountId, project.account_id), sql`${browserAccountRuns.closedAt} IS NULL`));
+  const sandbox = run!.platinumSandboxId!;
+  // Platinum bills from its sandbox's start, 40 s before the create answered: so does the window.
+  let windows = await windowsOf(run!.runId);
+  expect(windows).toHaveLength(1);
+  expect(near(windows[0]!.startedAt, sandboxTimes.get(sandbox)!.startedAt)).toBe(true);
+
+  // The idle timeout paused it 20 s ago: the sweep stops the window there, not at its own minute.
+  browserStatus.set(run!.platinumBrowserId, 'paused');
+  sandboxTimes.set(sandbox, { state: 'stopped', startedAt: sandboxTimes.get(sandbox)!.startedAt, stoppedAt: secondsAgo(20) });
+  await sweepBrowserAccounts();
+  windows = await windowsOf(run!.runId);
+  expect(windows).toHaveLength(1);
+  expect(windows[0]).toMatchObject({ state: 'stopped' });
+  expect(near(windows[0]!.endedAt!, sandboxTimes.get(sandbox)!.stoppedAt!)).toBe(true);
+  await sweepBrowserAccounts();
+  expect(await windowsOf(run!.runId)).toHaveLength(1);
+
+  // An agent connected: Platinum resumed it 5 s ago. The next window opens at the resume.
+  browserStatus.set(run!.platinumBrowserId, 'running');
+  sandboxTimes.set(sandbox, { state: 'running', startedAt: secondsAgo(5), stoppedAt: null });
+  await sweepBrowserAccounts();
+  windows = await windowsOf(run!.runId);
+  expect(windows).toHaveLength(2);
+  expect(windows[1]).toMatchObject({ state: 'active', workloadType: 'browser' });
+  expect(near(windows[1]!.startedAt, sandboxTimes.get(sandbox)!.startedAt)).toBe(true);
+
+  // A whole wake between two sweeps (resumed, then idle again) is billed from Platinum's times.
+  browserStatus.set(run!.platinumBrowserId, 'paused');
+  sandboxTimes.set(sandbox, { state: 'stopped', startedAt: sandboxTimes.get(sandbox)!.startedAt, stoppedAt: secondsAgo(1) });
+  await sweepBrowserAccounts();
+  const wakeStart = secondsAgo(-1);
+  await new Promise((r) => setTimeout(r, 1_200));
+  sandboxTimes.set(sandbox, { state: 'stopped', startedAt: wakeStart, stoppedAt: secondsAgo(0) });
+  await sweepBrowserAccounts();
+  windows = await windowsOf(run!.runId);
+  expect(windows).toHaveLength(3);
+  expect(windows[2]).toMatchObject({ state: 'stopped' });
+  expect(near(windows[2]!.startedAt, wakeStart)).toBe(true);
+
+  // A paused browser's disk belongs to the workspace, like a stopped sandbox's.
+  const owners = await resolveBoxOwners([sandbox]);
+  expect(owners.get(sandbox)).toMatchObject({ accountId: project.account_id, projectId: project.project_id, sessionId, kortixSandboxId: run!.runId });
+
+  browserStatus.set(run!.platinumBrowserId, 'running');
+  await closeForCaller({ projectId: project.project_id, connectionId, caller });
+});
+
+test('a browser Kortix never recorded (a lost create answer) is charged from its sandbox\'s start when Kortix deletes it', async () => {
+  const strayConnection = crypto.randomUUID();
+  const [connectorRow] = await db.select({ connectorId: connectors.connectorId }).from(connectors).where(eq(connectors.projectId, project.project_id));
+  await db.insert(connectorConnections).values({
+    connectionId: strayConnection,
+    accountId: project.account_id,
+    projectId: project.project_id,
+    connectorId: connectorRow!.connectorId,
+    label: 'Stray (demo@example.test)',
+    status: 'active',
+    ownerType: 'project',
+  });
+  const [account] = await db
+    .insert(browserAccounts)
+    .values({
+      connectionId: strayConnection,
+      accountId: project.account_id,
+      projectId: project.project_id,
+      connectorId: connectorRow!.connectorId,
+      siteOrigin: 'https://www.example.com',
+      startUrl: 'https://www.example.com/login',
+      country: 'US',
+      state: 'connected',
+      platinumProfileId: 'bpf_stray',
+    })
+    .returning();
+  sandboxTimes.set('sbx_stray', { state: 'running', startedAt: secondsAgo(300), stoppedAt: null });
+  listed.set(account!.browserAccountId, [
+    { id: 'brw_stray', status: 'running', sandbox_id: 'sbx_stray', metadata: { kortix_purpose: 'agent', kortix_session: sessionId } },
+    { id: 'brw_gone', status: 'deleted', sandbox_id: 'sbx_gone' },
+  ]);
+  const before = (await debits('compute_debit')).length;
+
+  await deleteBrowserAccount({ projectId: project.project_id, connectionId: strayConnection });
+
+  const runs = await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.browserAccountId, account!.browserAccountId));
+  expect(runs).toHaveLength(1);
+  expect(runs[0]).toMatchObject({ platinumBrowserId: 'brw_stray', platinumSandboxId: 'sbx_stray', sessionId, purpose: 'agent', closeReason: 'stray' });
+  const [window] = await windowsOf(runs[0]!.runId);
+  expect(window).toMatchObject({ state: 'finalized', workloadType: 'browser', cpuCores: 2, memoryGb: 2, diskGb: 10 });
+  // 300 s at the sandbox rate, within the second the test itself takes.
+  expect(Number(window!.costUsd)).toBeCloseTo(calculateComputeCost(BROWSER_SPEC, 300), 3);
+  expect((await debits('compute_debit')).length).toBe(before + 1);
 });
 
 test('an empty wallet: a new browser is refused with the 402 a session start answers, before Platinum is asked', async () => {

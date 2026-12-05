@@ -28,7 +28,7 @@ import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { closeAccountBrowser, closeRun, destroyPlatinumSide, openBrowserRun, sweepCandidates, updateBrowserAccountRow } from './accounts';
 import { getBrowser, LIVE_BROWSER_STATUSES, resumeBrowser, saveProfile, browsersConfigured } from './platinum';
-import { meterBrowserAlive, meterBrowserOpened, meterBrowserPaused } from './usage';
+import { meterBrowserAlive, meterBrowserIdle, meterBrowserRunning } from './usage';
 
 /** How long after a lease ends the sweep keeps trying to resume a paused agent browser for its save. */
 const RESUME_FOR_SAVE_GRACE_MS = 15 * 60_000;
@@ -75,16 +75,16 @@ export async function sweepBrowserAccounts(): Promise<BrowserAccountsSweepResult
       const run = await openBrowserRun(browserId);
       if (browser && LIVE_BROWSER_STATUSES.has(browser.status)) {
         if (run) {
-          // Running again after an idle pause: its compute window opens again (a no-op when open).
-          if (browser.status === 'running' && row.connectionId) await meterBrowserOpened(run, row.connectionId);
+          // Running again after an idle pause: its compute window opens again at Platinum's restart.
+          if (browser.status === 'running') await meterBrowserRunning(run, row.connectionId);
           await meterBrowserAlive(run.runId);
         }
         result.browsersAlive += 1;
         continue;
       }
       if (browser?.status === 'paused' && row.leaseKind === 'agent') {
-        // The idle timeout paused it: the agent keeps it (a connect resumes it); its compute stops.
-        if (run) await meterBrowserPaused(run.runId);
+        // The idle timeout paused it: the agent keeps it (a connect resumes it); its compute stops at Platinum's stop.
+        if (run) await meterBrowserIdle(run, row.connectionId);
         result.browsersPaused += 1;
         continue;
       }

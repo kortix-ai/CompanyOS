@@ -96,9 +96,9 @@ describe('one browser per account', () => {
 describe('browser settings', () => {
   const ctx = { current: DEFAULT_BROWSER_SETTINGS, regions: ['eu-west', 'us-east'], euBoundary: false };
 
-  test('defaults: managed residential exit in the US, headful, auto OS, follow the country, 10 idle / 60 max minutes', () => {
+  test('defaults: managed residential exit in the US, headful, auto OS, follow the country, no idle pause, 60 max minutes', () => {
     expect(parseBrowserSettings(undefined, ctx)).toEqual({ ok: true, customProxy: null, settings: { ...DEFAULT_BROWSER_SETTINGS } });
-    expect(DEFAULT_BROWSER_SETTINGS).toMatchObject({ proxy: 'managed', display: 'headful', os: 'auto', locale: null, timezone: null, region: null, idle_minutes: 10, max_minutes: 60 });
+    expect(DEFAULT_BROWSER_SETTINGS).toMatchObject({ proxy: 'managed', display: 'headful', os: 'auto', locale: null, timezone: null, region: null, idle_minutes: 0, max_minutes: 60 });
   });
 
   test('an update changes only the fields it names', () => {
@@ -195,8 +195,9 @@ describe('browser settings', () => {
       headful: true,
       fingerprint: { country: 'US' },
       proxy: { type: 'managed', country: 'US' },
-      idle_timeout_minutes: 10,
     });
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, idle_minutes: 10 }, { purpose: 'agent', customProxy: null })).toMatchObject({ idle_timeout_minutes: 10 });
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, idle_minutes: 10 }, { purpose: 'connect', customProxy: null })).not.toHaveProperty('idle_timeout_minutes');
     expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE', display: 'headless', os: 'windows', locale: 'de-AT', timezone: 'Europe/Vienna', region: 'eu-west' }, { purpose: 'connect', customProxy: null })).toEqual({
       headful: false,
       fingerprint: { country: 'DE', platform: 'windows', locale: 'de-AT', timezone: 'Europe/Vienna' },
@@ -236,6 +237,19 @@ describe('the per-call token', () => {
   });
 });
 
+describe('who pays for the managed exit', () => {
+  test('the residential charge feed runs wherever Kortix charges and Browser accounts can open a browser', async () => {
+    const { residentialProxyBillingRuns } = await import('../../../worker/jobs/residential-proxy-billing');
+    const on = { KORTIX_BILLING_INTERNAL_ENABLED: true, PLATINUM_API_KEY: 'pt_x', PLATINUM_API_URL: 'https://platinum.invalid', KORTIX_PLATINUM_RESIDENTIAL_PROXY: false };
+    expect(residentialProxyBillingRuns(on)).toBe(true);
+    expect(residentialProxyBillingRuns({ ...on, PLATINUM_API_URL: '', KORTIX_PLATINUM_RESIDENTIAL_PROXY: true })).toBe(true);
+    expect(residentialProxyBillingRuns({ ...on, PLATINUM_API_URL: '' })).toBe(false);
+    // A deployment that charges nothing (self-host on its own Platinum key) runs no charge feed.
+    expect(residentialProxyBillingRuns({ ...on, KORTIX_BILLING_INTERNAL_ENABLED: false })).toBe(false);
+    expect(residentialProxyBillingRuns({ ...on, PLATINUM_API_KEY: '' })).toBe(false);
+  });
+});
+
 describe('the browser Kortix asks Platinum for', () => {
   afterEach(() => platinum.setPlatinumBrowsersFetchForTests(null));
 
@@ -246,7 +260,7 @@ describe('the browser Kortix asks Platinum for', () => {
       return Response.json({ id: 'brw_1', status: 'running', sandbox_id: 'sbx_1', cdp_url: 'wss://cdp.invalid/x' }, { status: 201 });
     });
     expect(platinum.browsersConfigured()).toBe(true);
-    const fields = browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE', display: 'headless' }, { purpose: 'agent', customProxy: null });
+    const fields = browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE', display: 'headless', idle_minutes: 10 }, { purpose: 'agent', customProxy: null });
     const browser = await platinum.createBrowser({ profileId: 'bpf_1', fields, maxDurationMinutes: 70, metadata: { kortix_project: 'p' }, idempotencyKey: 'kortix-agent-x-1', waitMs: 5_000 });
     expect(browser).toMatchObject({ id: 'brw_1', sandbox_id: 'sbx_1' });
     expect(seen[0]!.url).toBe('https://platinum.invalid/v1/browsers');

@@ -37,7 +37,7 @@ import {
   settingsToStored,
 } from './settings';
 import { defaultAccountLabel, parseSiteUrl } from './site';
-import { type BrowserAccountUsage, meterBrowserAlive, meterBrowserClosed, meterBrowserOpened, usageForAccounts } from './usage';
+import { type BrowserAccountUsage, meterBrowserAlive, meterBrowserClosed, meterBrowserOpened, meterBrowserPaused, usageForAccounts } from './usage';
 
 /** A refusal a person or an agent can act on: `code` is stable, `message` says what to do. */
 export class BrowserAccountError extends Error {
@@ -291,7 +291,9 @@ async function ensureBrowser(
       platinumSandboxId: browser.sandbox_id ?? null,
     })
     .returning();
-  await meterBrowserOpened(run!, connectionId);
+  // Platinum bills from its sandbox's start, seconds (on a slow start, a minute) before the create answers.
+  const times = browser.sandbox_id ? await platinum.getSandboxTimes(browser.sandbox_id) : null;
+  await meterBrowserOpened(run!, connectionId, times?.startedAt ?? null);
   return { row: updated, browser };
 }
 
@@ -315,13 +317,60 @@ async function customProxyFor(row: AccountRow, settings: BrowserSettings, caller
   return credentials;
 }
 
-/** Every browser Platinum holds for the account except `keep`: a create nobody waited for, a lost answer. */
+/**
+ * Every browser Platinum holds for the account except `keep`: a create nobody
+ * waited for, a lost answer, a create that failed after its sandbox ran. Each
+ * is deleted and charged like any browser (./usage.ts): one Kortix never
+ * recorded gets a run from its sandbox's start to now.
+ * TODO(platinum #4104): a failed create whose sandbox Platinum already deleted
+ * is not found here; `usage.final` on the deleted browser would let Kortix
+ * charge its seconds too.
+ */
 async function deleteStrayBrowsers(row: AccountRow, keep: string | null): Promise<void> {
   const rows = await platinum.listBrowsers({ kortix_browser_account: row.browserAccountId });
   for (const browser of rows) {
     if (browser.id === keep || browser.status === 'deleted') continue;
+    await recordStrayRun(row, browser);
+    const usage = await platinum.getBrowser(browser.id).then((b) => b?.usage ?? null).catch(() => null);
     await platinum.deleteBrowser(browser.id);
-    await closeRun(browser.id, 'stray', null);
+    await closeRun(browser.id, 'stray', usage);
+  }
+}
+
+/** A run for a browser Kortix did not record, with its compute window open from its sandbox's start (and stopped at its pause). */
+async function recordStrayRun(row: AccountRow, browser: platinum.PlatinumBrowser): Promise<void> {
+  const [known] = await db
+    .select({ runId: browserAccountRuns.runId })
+    .from(browserAccountRuns)
+    .where(eq(browserAccountRuns.platinumBrowserId, browser.id))
+    .limit(1);
+  if (known) return;
+  const times = browser.sandbox_id ? await platinum.getSandboxTimes(browser.sandbox_id) : null;
+  // A sandbox that never started is not billed by Platinum.
+  if (!times?.startedAt) return;
+  const metadata = (browser as { metadata?: Record<string, unknown> }).metadata ?? {};
+  const purpose: LeaseKind = metadata.kortix_purpose === 'connect' ? 'connect' : 'agent';
+  const sessionId = typeof metadata.kortix_session === 'string' && metadata.kortix_session ? metadata.kortix_session : null;
+  const [run] = await db
+    .insert(browserAccountRuns)
+    .values({
+      browserAccountId: row.browserAccountId,
+      accountId: row.accountId,
+      projectId: row.projectId,
+      sessionId,
+      userId: null,
+      purpose,
+      platinumBrowserId: browser.id,
+      platinumSandboxId: browser.sandbox_id ?? null,
+      openedAt: times.startedAt,
+    })
+    .returning();
+  await meterBrowserOpened(run!, row.connectionId, times.startedAt);
+  if (times.stoppedAt && times.stoppedAt > times.startedAt && (times.state === 'stopped' || times.state === 'archived')) {
+    await meterBrowserPaused(run!.runId, times.stoppedAt);
+  } else {
+    // Platinum lists it as running: the window bills up to now (the liveness clamp needs the evidence).
+    await meterBrowserAlive(run!.runId);
   }
 }
 

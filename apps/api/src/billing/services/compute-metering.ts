@@ -93,6 +93,32 @@ export interface StartComputeOpts {
    */
   workloadType?: ComputeWorkloadType;
   appRuntimeId?: string | null;
+  /**
+   * When the provider says the box started, if the caller knows it: the window
+   * opens there instead of at this call (a Platinum browser bills from its
+   * sandbox's start, seconds before its create answers). Never later than now,
+   * never earlier than the end of this sandbox id's previous window, and never
+   * more than {@link MAX_BACKDATED_START_MS} back.
+   */
+  startedAt?: Date | null;
+}
+
+/**
+ * The furthest back a window may open from a provider's start time: a Platinum
+ * browser's longest life (its 240-minute cap plus the 10-minute hard-stop
+ * margin), so a browser found only at its deletion is charged whole.
+ */
+export const MAX_BACKDATED_START_MS = 250 * 60_000;
+
+/** The instant a new window opens: now, or the provider's start, clamped (see {@link StartComputeOpts.startedAt}). */
+async function windowStart(opts: StartComputeOpts, now: Date): Promise<Date> {
+  const asked = opts.startedAt?.getTime();
+  if (asked === undefined || !Number.isFinite(asked) || asked >= now.getTime()) return now;
+  const previous = await getLatestComputeSession(opts.sandboxId);
+  const previousEnd = previous
+    ? Math.max(previous.endedAt ? new Date(previous.endedAt).getTime() : -Infinity, new Date(previous.lastBilledAt).getTime())
+    : -Infinity;
+  return new Date(Math.max(asked, previousEnd, now.getTime() - MAX_BACKDATED_START_MS));
 }
 
 /**
@@ -139,7 +165,7 @@ export async function startComputeSession(opts: StartComputeOpts): Promise<strin
   // PostgreSQL defaults retain microseconds, but JavaScript Date reads only
   // milliseconds. Pin both timestamps to one JavaScript instant so the first
   // billing window cannot include a sub-millisecond interval before started_at.
-  const startedAt = new Date().toISOString();
+  const startedAt = (await windowStart(opts, new Date())).toISOString();
   const row = await insertComputeSession({
     accountId: opts.accountId,
     sandboxId: opts.sandboxId,

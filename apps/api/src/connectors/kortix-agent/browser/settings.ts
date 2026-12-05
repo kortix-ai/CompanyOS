@@ -76,7 +76,9 @@ export const DEFAULT_BROWSER_SETTINGS: Readonly<BrowserSettings> = Object.freeze
   locale: null,
   timezone: null,
   region: null,
-  idle_minutes: 10,
+  // TODO(platinum #4063): 10 once a resumed browser's managed-proxy bytes are billed again;
+  // until then an idle pause would make the bytes after the resume free (to nobody's account).
+  idle_minutes: 0,
   max_minutes: 60,
 });
 

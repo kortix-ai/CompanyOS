@@ -23,8 +23,8 @@ causes, its effects, its runs and the sessions it started.
 </model>
 
 <events>
-`GET /v1/workspaces/<id>/events/catalog` lists every type this workspace can
-listen to, by source: Kortix, each connected channel, each App connector, each
+`kortix events catalog` (`--json`; `GET /v1/workspaces/<id>/events/catalog`)
+lists every type this workspace can listen to, by source: Kortix, each connected channel, each App connector, each
 with its subject and data fields. Kortix records these. Their domains are reserved (an emit of `email.message.received`
 is refused), except `work.*`: anyone emits a claim.
 

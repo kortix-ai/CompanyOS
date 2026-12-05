@@ -167,6 +167,14 @@ describe('a kortix_version 2 project', () => {
     expect(changes.some((c) => c.action === 'delete' && c.path === 'harnesses/opencode/agents/helper.md')).toBe(true);
   });
 
+  test('promptSources: a prompt the conversion moves names the file it was read from; a prompt read in place names none', () => {
+    const files = { ...FILES, 'harnesses/opencode/agents/helper.md': '---\ndescription: Helps the lead.\n---\nYou help.\n' };
+    const { raw, promptSources } = convertLegacyManifest(parseManifestText(V2), 2, 'kortix.yaml', repo(files));
+    const agents = raw.agents as Record<string, Record<string, unknown>>;
+    expect([agents.helper!.prompt_file, agents.lead!.prompt_file]).toEqual(['agents/helper.md', 'agents/lead.md']);
+    expect(promptSources).toEqual({ helper: 'harnesses/opencode/agents/helper.md' });
+  });
+
   test('a block key the conversion does not read is kept as written: an inline prompt runs, a typo is reported at its line', () => {
     const text = 'kortix_version: 2\nagents:\n  helper:\n    prompt: You help.\n    descripton: Helps.\n    env: [HELPDESK_TOKEN]\n';
     const { raw, dropped } = convertLegacyManifest(parseManifestText(text), 2, 'kortix.yaml', repo({}));

@@ -3,50 +3,42 @@
  *
  * Only the PURE core (`buildResourceDenier`, `unit-resource-denier.test.ts`)
  * was pinned before; the DB-backed wrapper that maps a loaded config to agent
- * names / skill slugs, resolves the actor and runs the two
- * `filterAccessibleObjects` reads had no test. KRTX-1499 extracts that block
- * into one helper, so these pins capture the wrapper's contract first: the id
- * mapping (agent → `name`, skill → directory slug), the actor read from the
- * request context, the per-type accessible sets, and the denier they build.
- * The IAM collaborators are stubbed with `mock.module` — this pins the
- * wrapper's wiring, not the engine.
+ * names / skill slugs and asks IAM for each type's object rule
+ * (`objectRuleFor`) had no test. These pins capture the wrapper's contract:
+ * the id mapping (agent → `name`, skill → directory slug), the request's own
+ * actor passed to IAM, one rule per type, and the denier they build. The IAM
+ * collaborator is stubbed with `mock.module` — this pins the wrapper's
+ * wiring, not the engine.
  */
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { ProjectConfigSummary } from '../git/types';
 import * as realIam from '../../iam';
-import * as realActor from '../../iam/actor';
+import type { Actor } from '../../iam/actor';
 
 const USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const ACCOUNT = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const PROJECT = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-const TOKEN = 'tok-1';
 
-type FilterCall = { actorId: string; projectId: string; type: string; ids: string[] };
 let accessibleByType: Record<string, string[]> = {};
-const actorCalls: Array<{ userId: string; accountId: string; tokenId: string | undefined }> = [];
-const filterCalls: FilterCall[] = [];
+/** The types whose stubbed rule passes every object, as IAM's `everyUsable` promises. */
+let everyUsableTypes: string[] = [];
+const ruleCalls: Array<{ actor: Actor; projectId: string; type: string }> = [];
+const usableCalls: Array<{ type: string; id: string }> = [];
 
-// Spread the real modules: `mock.module` replaces them WHOLESALE, so a stub
+// Spread the real module: `mock.module` replaces it WHOLESALE, so a stub
 // that omits a name breaks every other importer in this file's graph
 // (scope-push.test.ts idiom).
 mock.module('../../iam', () => ({
   ...realIam,
-  filterAccessibleObjects: async (
-    actor: { userId: string },
-    projectId: string,
-    type: string,
-    ids: string[],
-  ) => {
-    filterCalls.push({ actorId: actor.userId, projectId, type, ids: [...ids] });
-    return accessibleByType[type] ?? [];
-  },
-  hasAnyResourceGrants: async () => true,
-}));
-mock.module('../../iam/actor', () => ({
-  ...realActor,
-  actorForToken: async (userId: string, accountId: string, tokenId?: string) => {
-    actorCalls.push({ userId, accountId, tokenId });
-    return { userId, accountId, credential: { kind: 'jwt' } };
+  objectRuleFor: async (actor: Actor, projectId: string, type: string) => {
+    ruleCalls.push({ actor, projectId, type });
+    return {
+      usable: (id: string) => {
+        usableCalls.push({ type, id });
+        return everyUsableTypes.includes(type) || (accessibleByType[type] ?? []).includes(id);
+      },
+      everyUsable: everyUsableTypes.includes(type),
+    };
   },
 }));
 
@@ -65,7 +57,7 @@ const CONFIG = {
     { name: 'release-bot', path: '.opencode/agent/release-bot.md', description: null, mode: null, source: 'opencode' },
     { name: 'free-bot', path: '.opencode/agent/free-bot.md', description: null, mode: null, source: 'opencode' },
     // A kortix.yaml (manifest-declared) agent has no separate file — never produces a deny path.
-    { name: 'manifest-bot', path: '(manifest)', description: null, mode: null, source: 'kortix.yaml' },
+    { name: 'manifest-bot', path: 'kortix.yaml#agents.manifest-bot', description: null, mode: null, source: 'kortix.yaml' },
   ],
   skills: [
     { name: 'Lead Research', path: '.opencode/skills/lead-research/SKILL.md', description: null },
@@ -74,23 +66,32 @@ const CONFIG = {
   commands: [],
 } as unknown as ProjectConfigSummary;
 
-const CTX = { userId: USER, accountId: ACCOUNT, projectId: PROJECT, actingTokenId: TOKEN };
+/** The request's actor: a service account bearer, which IAM must see as one (never re-derived from a user id). */
+const ACTOR: Actor = { userId: USER, accountId: ACCOUNT, credential: { kind: 'service_account', serviceAccountId: USER }, ctx: {} };
+const CTX = { actor: ACTOR, projectId: PROJECT };
 
 beforeEach(() => {
   accessibleByType = {};
-  actorCalls.length = 0;
-  filterCalls.length = 0;
+  everyUsableTypes = [];
+  ruleCalls.length = 0;
+  usableCalls.length = 0;
 });
 
 describe('denierFromConfig — the DB-backed wrapper', () => {
-  test('resolves the actor from the context and filters each resource type once', async () => {
+  test("asks IAM for each type's rule once, with the request's own actor, and each declared object by its grant id", async () => {
     accessibleByType = { agent: ['release-bot', 'free-bot', 'manifest-bot'], skill: ['lead-research', 'open-skill'] };
     await denierFromConfig(CONFIG, CTX);
-    expect(actorCalls).toEqual([{ userId: USER, accountId: ACCOUNT, tokenId: TOKEN }]);
-    expect(filterCalls).toEqual([
-      { actorId: USER, projectId: PROJECT, type: 'agent', ids: ['release-bot', 'free-bot', 'manifest-bot'] },
+    expect(ruleCalls).toEqual([
+      { actor: ACTOR, projectId: PROJECT, type: 'agent' },
+      { actor: ACTOR, projectId: PROJECT, type: 'skill' },
+    ]);
+    expect(usableCalls).toEqual([
+      { type: 'agent', id: 'release-bot' },
+      { type: 'agent', id: 'free-bot' },
+      { type: 'agent', id: 'manifest-bot' },
       // Skills map to their directory slug, never the display name.
-      { actorId: USER, projectId: PROJECT, type: 'skill', ids: ['lead-research', 'open-skill'] },
+      { type: 'skill', id: 'lead-research' },
+      { type: 'skill', id: 'open-skill' },
     ]);
   });
 
@@ -114,6 +115,20 @@ describe('denierFromConfig — the DB-backed wrapper', () => {
     expect(denier!.isDenied('.opencode/skills/open-skill/SKILL.md')).toBe(false);
     // The manifest agent is not a file, so it never denies a path.
     expect(denier!.isDenied('kortix.yaml')).toBe(false);
+  });
+
+  test('one rule that passes every object does not end the scope: the other type keeps its denied files', async () => {
+    accessibleByType = { agent: ['free-bot', 'manifest-bot'], skill: ['open-skill'] };
+    everyUsableTypes = ['agent'];
+    expect((await denierFromConfig(CONFIG, CTX))?.denied).toEqual(['.opencode/skills/lead-research/']);
+    everyUsableTypes = ['skill'];
+    expect((await denierFromConfig(CONFIG, CTX))?.denied).toEqual(['.opencode/agent/release-bot.md']);
+  });
+
+  test('both rules pass every object: no object is asked about, and nothing is denied', async () => {
+    everyUsableTypes = ['agent', 'skill'];
+    expect(await denierFromConfig(CONFIG, CTX)).toBeNull();
+    expect(usableCalls).toEqual([]);
   });
 
   test('a subtree containing a denied resource is refused', async () => {

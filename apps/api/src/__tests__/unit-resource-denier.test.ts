@@ -162,6 +162,17 @@ describe('buildResourceDenier — an agent with its own prompt file', () => {
   test('a denied declared agent with no file of its own leaves the shared manifest readable', () => {
     expect(buildResourceDenier(declared, new Set(['kortix', 'hidden-bot']), new Set())).toBeNull();
   });
+  test('a prompt file that is not markdown is denied like any other: the agent still owns it', () => {
+    const plain = { agents: [{ name: 'text-bot', path: 'prompts/text-bot.txt' }, { name: 'bare-bot', path: 'prompts/bare-bot' }] };
+    const denier = buildResourceDenier(plain, new Set(), new Set())!;
+    expect([denier.isDenied('prompts/text-bot.txt'), denier.isDenied('prompts/bare-bot'), denier.isDenied('prompts/other.txt')]).toEqual([true, true, false]);
+  });
+  test('a legacy folder agent: the file the conversion read the prompt from is denied with the prompt file it names', () => {
+    const legacy = { agents: [{ name: 'writer', path: 'agents/writer.md', promptSource: 'harnesses/opencode/agents/writer.md' }] };
+    const denier = buildResourceDenier(legacy, new Set(), new Set())!;
+    expect([denier.isDenied('agents/writer.md'), denier.isDenied('harnesses/opencode/agents/writer.md'), denier.containsDenied('harnesses/opencode')]).toEqual([true, true, true]);
+    expect(buildResourceDenier(legacy, new Set(['writer']), new Set())).toBeNull();
+  });
 });
 
 describe('buildResourceDenier — an agent without a prompt file never yields a deny path', () => {

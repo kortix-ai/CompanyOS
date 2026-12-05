@@ -1,3 +1,4 @@
+import { unavailableBackoffMs } from '@/services/computer-link/requester'
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -562,6 +563,14 @@ describe('ready() and the link request', () => {
     expect(await service.link.ready(2000)).toBe(false)
     expect(Date.now() - t0).toBeLessThan(50)
     expect(posts.length).toBe(1)
+  })
+
+  test('an offline computer is asked again after 5 s; every other reason after 30 s', () => {
+    // Offline is most often a computer that is reconnecting right now.
+    expect(unavailableBackoffMs('computer_offline')).toBe(5_000)
+    for (const reason of ['not_private', 'no_computer', 'agent_outdated', 'access_off', 'no_file_access'] as const) {
+      expect(unavailableBackoffMs(reason)).toBe(30_000)
+    }
   })
 
   test('an API without the route (404): false, no new request for 10 min', async () => {

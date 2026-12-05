@@ -8,7 +8,7 @@
  * | Answer | Next request |
  * | --- | --- |
  * | `linking` | after the dial lands, or `DIAL_WAIT_MS` without one |
- * | `unavailable` | 30 s later (the reason and message are kept for status) |
+ * | `unavailable` | 30 s later, 5 s for an offline computer (the reason and message are kept for status) |
  * | HTTP 404 (an API without the route) | 10 min later |
  * | network error, any other status, a malformed body | 5 s, doubling to 1 min |
  *
@@ -29,6 +29,13 @@ import { logger } from '@/lib/log/logger'
 /** How long a `linking` answer holds the next request back while the computer dials. */
 export const DIAL_WAIT_MS = 30_000
 export const UNAVAILABLE_BACKOFF_MS = 30_000
+/** An offline computer is most often one reconnecting right now: it is asked again sooner. */
+export const OFFLINE_BACKOFF_MS = 5_000
+
+/** How long an unavailable answer stands before the next request. */
+export function unavailableBackoffMs(reason: string): number {
+  return reason === 'computer_offline' ? OFFLINE_BACKOFF_MS : UNAVAILABLE_BACKOFF_MS
+}
 export const UNSUPPORTED_BACKOFF_MS = 10 * 60_000
 export const ERROR_BACKOFF_MS = 5_000
 export const ERROR_BACKOFF_MAX_MS = 60_000
@@ -182,7 +189,7 @@ export function createComputerLinkRequester(config: () => RequesterConfig): Comp
     const answer = parseAnswer(await res.json().catch(() => null))
     if (!answer) return failed('malformed answer')
     failures = 0
-    if (answer.status === 'unavailable') return settle(answer.reason, answer.message, UNAVAILABLE_BACKOFF_MS)
+    if (answer.status === 'unavailable') return settle(answer.reason, answer.message, unavailableBackoffMs(answer.reason))
     computer = answer.computer
     // The dial may already have landed (the computer dials as soon as it is asked).
     if (!pending) return

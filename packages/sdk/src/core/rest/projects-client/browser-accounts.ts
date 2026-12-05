@@ -20,7 +20,7 @@ export interface BrowserSettings {
   /** `managed`: a residential address in `country` that stays the same across opens. `none`: the browser's own datacenter address. `custom`: your proxy. */
   proxy: 'managed' | 'none' | 'custom';
   /** The custom proxy: the project secret holding its server and sign-in, and its server (`scheme://host:port`). Never the credentials. */
-  custom_proxy: { secret: string; server: string } | null;
+  custom_proxy: { server: string } | null;
   /** `headful`: a real browser window. `headless`: no window. */
   display: 'headful' | 'headless';
   /** The OS the browser presents. `auto`: the platform's default. */
@@ -82,7 +82,9 @@ export interface BrowserAccount {
  */
 export type BrowserAccountSignIn =
   | { status: 'ready'; live_url: string; expires_at: string }
-  | { status: 'starting'; retry_after_ms: number };
+  | { status: 'starting'; retry_after_ms: number }
+  /** A blank profile (no site): connected already. */
+  | { status: 'not_needed' };
 
 export interface AddBrowserAccountInput {
   /** The sign-in page, e.g. `https://www.example.com/login`. */

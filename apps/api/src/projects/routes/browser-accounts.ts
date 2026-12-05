@@ -15,6 +15,8 @@
  * Every route needs the `browser_accounts` flag (403 `feature_disabled`), a
  * person's own credential (a session or agent token gets 403
  * `browser_account_people_only`: a live link drives the signed-in browser), and
+ * writes refuse a platform operator acting as the customer (the act-as deny-list
+ * in shared/impersonation.ts, and `personAccess` again here), and
  * the account: your own, or a workspace account you manage. Reading needs only
  * to be able to use the account.
  */
@@ -50,6 +52,7 @@ import { PROJECT_ACTIONS } from '../../iam';
 import { isProjectSessionPrincipal } from '../../middleware/agent-scope';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
+import { getImpersonationContext } from '../../shared/impersonation';
 import { workspaceIdParam } from '../../shared/route-params';
 import { isUuid } from '../../shared/validate';
 import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
@@ -65,9 +68,9 @@ const BrowserSettingsSchema = z
       description: '`managed`: a residential address in `country` that stays the same across opens. `none`: the browser’s own datacenter address. `custom`: your proxy.',
     }),
     custom_proxy: z
-      .object({ secret: z.string(), server: z.string() })
+      .object({ server: z.string() })
       .nullable()
-      .openapi({ description: 'The custom proxy: the project secret that holds its server and sign-in, and the server (`scheme://host:port`). Never the credentials.' }),
+      .openapi({ description: 'The custom proxy\u2019s server (`scheme://host:port`). Never its credentials: those are sealed on the account and only its own browser reads them.' }),
     display: z.enum(BROWSER_DISPLAYS as unknown as ['headful', 'headless']),
     os: z.enum(BROWSER_OSES as unknown as ['auto', 'windows', 'mac', 'linux']).openapi({ description: 'The OS the browser presents. `auto`: the platform’s default.' }),
     locale: z.string().nullable().openapi({ description: 'BCP 47, e.g. de-DE. Null follows the country.' }),
@@ -86,7 +89,7 @@ const SettingsInputSchema = z
       .object({ server: z.string(), username: z.string().optional(), password: z.string().optional() })
       .nullable()
       .optional()
-      .openapi({ description: 'With `proxy: custom`: the server (`http://`, `https://` or `socks5://` with host and port) and its sign-in. Stored as a connector-only project secret. Omit to keep the stored one.' }),
+      .openapi({ description: 'With `proxy: custom`: the server (`http://`, `https://` or `socks5://` with host and port) and its sign-in. Sealed on the account: not a project secret, and only changed through this route. Omit to keep the stored one.' }),
     display: z.enum(['headful', 'headless']).optional(),
     os: z.enum(['auto', 'windows', 'mac', 'linux']).optional(),
     locale: z.string().nullable().optional(),
@@ -123,10 +126,11 @@ const LiveViewSchema = z
   .discriminatedUnion('status', [
     z.object({ status: z.literal('ready'), live_url: z.string(), expires_at: z.string() }),
     z.object({ status: z.literal('starting'), retry_after_ms: z.number() }),
+    z.object({ status: z.literal('not_needed') }),
   ])
   .openapi('BrowserAccountSignIn', {
     description:
-      '`ready`: the sign-in live view for this person only (treat `live_url` as a secret). `starting`: Platinum is still starting the browser; call `connect` again after `retry_after_ms` to get the same browser.',
+      '`ready`: the sign-in live view for this person only (treat `live_url` as a secret). `starting`: Platinum is still starting the browser; call `connect` again after `retry_after_ms` to get the same browser. `not_needed`: a blank profile with no site, connected already.',
   });
 
 const accountParams = z.object({ workspaceId: z.string(), connectionId: z.string() });
@@ -148,6 +152,12 @@ async function personAccess(c: Context, projectId: string): Promise<{ loaded: Lo
         },
         403,
       ),
+    };
+  }
+  // A write while a platform operator acts as this customer: refused (the act-as deny-list says so first; this is the second lock).
+  if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && getImpersonationContext()) {
+    return {
+      refusal: c.json({ error: 'Browser accounts cannot be changed while acting as a customer.', code: 'browser_account_people_only' }, 403),
     };
   }
   return { loaded };
@@ -271,7 +281,7 @@ export function registerBrowserAccountsRoutes(): void {
           content: {
             'application/json': {
               schema: lenientBody({
-                site_url: z.string().openapi({ description: 'The sign-in page, e.g. https://www.example.com/login' }),
+                site_url: z.string().optional().openapi({ description: 'The sign-in page, e.g. https://www.example.com/login. Omit for a blank profile: signed in to nothing, connected at once (`connect.status: not_needed`).' }),
                 label: z.string().optional().openapi({ description: 'The account name agents pick it by, e.g. "LinkedIn (alice@acme)". Default: the site host.' }),
                 owner: z.enum(['me', 'workspace']).optional(),
                 country: z.string().optional(),

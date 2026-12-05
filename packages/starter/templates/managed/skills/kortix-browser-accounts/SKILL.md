@@ -1,6 +1,6 @@
 ---
 name: kortix-browser-accounts
-description: "Use a website as a specific account, signed in, in a cloud browser: each account of the Browser connector is a browser profile a person signed in to one site (LinkedIn, a vendor portal, any web app without an API), on the same machine and network country every time. Load when a task needs you to act on a website as a person's or the company's account, or when a Browser account is signed out."
+description: "Load for any browser task: visiting, testing or timing sites, scraping, or acting on a website as a person's or the company's account. The Browser connector opens a cloud browser from an account: a blank profile, or a profile a person signed in to one site (LinkedIn, a vendor portal, any web app without an API). You add the account yourself with create_account. Also when a Browser account is signed out."
 metadata:
   kortix-feature-flag: browser_accounts
 ---
@@ -8,17 +8,16 @@ metadata:
 <skill name="kortix-browser-accounts">
 
 <overview>
-The **Browser** connector holds websites as accounts. Each account is one
-cloud browser profile that a person signed in to one site, once: its cookies
-and site storage, the machine the site sees, and the country its traffic
-leaves from. You open that browser signed in, drive it, and close it. You
-never see the password, and your connection cannot read its cookies.
+The **Browser** connector holds cloud browser profiles as accounts. A profile
+is blank (for browsing any sites), or a person signed it in to one site, once:
+its cookies and site storage, the machine the site sees, and the country its
+traffic leaves from. You open that browser, drive it, and close it. You never
+see a password, and your connection cannot read its cookies.
 
 Each account is named by its person, for example "LinkedIn (alice@acme)".
 List them: `kortix connectors accounts kortix-browser`. With several, pass
 `--account "<label>"` on every call. You reach only the accounts shared with
-you or your person. When none fits, ask a person to add one (Connectors →
-Browser → Add account).
+you or your person. When none fits, add one yourself (below).
 
 One browser per account at a time. If another session holds it, `open`
 answers `browser_account_busy` with the time it frees up.
@@ -27,6 +26,24 @@ The workspace's rules decide whether `open` needs a person's approval (Allow,
 Ask, Block). When a call answers with an approval link, give the link to a
 person and stop; Kortix resumes you after the decision.
 </overview>
+
+<create>
+`kortix connectors call kortix-browser create_account '<json>'` adds an account
+for the person you work for, private to them. Do it yourself; never send the
+person to Settings for it.
+- Browsing, testing, timing, scraping, no sign-in: `'{"label":"Scratch"}'`
+  (no `site_url`). The blank profile is ready at once: go to "use".
+- A site that needs a sign-in: `'{"site_url":"https://www.example.com/login","label":"Example (alice)"}'`.
+  The answer has `person_url`: post it in the chat and tell the person to sign
+  in there (two-factor included) and press Done. Then call
+  `kortix connectors call kortix-browser status --account "<label>"` until
+  `state` is `connected`, and continue. Never type their password.
+- The defaults fit: headless, managed proxy in the US (`"proxy":"none"` for
+  Google search). Set `country`, `display`, `os`, `proxy`, `idle_minutes` or
+  `max_minutes` only with a reason.
+- An account shared with the whole workspace is added by a person who manages
+  the workspace's accounts.
+</create>
 
 <use>
 1. Open it and keep the CDP URL out of the transcript:

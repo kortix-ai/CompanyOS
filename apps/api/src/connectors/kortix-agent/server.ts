@@ -76,7 +76,7 @@ export function setKortixAgentClockForTests(fn: (() => number) | null, wait?: (m
   sleep = wait ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 }
 
-type Caller = { sessionId: string | null; userId: string | null };
+type Caller = { sessionId: string | null; userId: string | null; actingAs?: boolean };
 
 async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountState, caller: Caller | null): Promise<Answer> {
   const name = rpc.params.name;
@@ -138,8 +138,9 @@ async function answer(service: KortixAgentService, request: Request): Promise<An
     if (service === 'browser') {
       const claims = readBrowserCallToken(token);
       if (!claims) throw new InvalidAccountToken('The Browser connector answers only the Kortix connector gateway');
-      state = { projectId: claims.projectId, connectorId: claims.connectorId, connectionId: claims.connectionId, service, data: {} };
-      caller = { sessionId: claims.sessionId, userId: claims.userId };
+      // `create_account` runs before any account exists: its token names none.
+      state = { projectId: claims.projectId, connectorId: claims.connectorId, connectionId: claims.connectionId ?? '', service, data: {} };
+      caller = { sessionId: claims.sessionId, userId: claims.userId, actingAs: claims.actingAs };
     } else {
       state = decodeAccountState(token, service);
     }

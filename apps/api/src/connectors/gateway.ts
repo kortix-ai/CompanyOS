@@ -41,7 +41,7 @@ import type { SlackBlock } from '../channels/slack/answer-blocks';
 import { isSlackBlockRejection } from '../channels/slack/agent-blocks';
 import { configuredTimeoutMs, withTimeout } from '../shared/with-timeout';
 import { invalidArgsReason, undeclaredArgReason } from './args-validate';
-import { kortixAgentServiceForUrl } from './kortix-agent/host';
+import { isAccountCreatingAction, isAccountCreatingActionName, kortixAgentServiceForUrl } from './kortix-agent/host';
 /**
  * Connector gateway — the chokepoint every tool call goes through. Resolves the
  * connector + action, resolves the credential SERVER-SIDE, runs the call,
@@ -318,10 +318,16 @@ export interface GatewayDeps {
   browserCallToken?(input: {
     projectId: string;
     connectorId: string;
-    connectionId: string;
+    connectionId: string | null;
     sessionId: string | null;
     userId: string | null;
   }): string | null;
+  /**
+   * The connector with no account resolved, for a Kortix agent-identity
+   * connector's account-creating action (kortix-agent/host.ts): the caller may
+   * have no account yet. Null: no such connector.
+   */
+  loadAccountlessConnector?(projectId: string, slug: string): Promise<GatewayConnector | null>;
   /** Private attachment staging/claim lifecycle for native email actions. */
   attachmentStore?: ConnectorAttachmentStore;
   /** Connector-scoped policies (relative patterns over the connector's tool paths). */
@@ -961,13 +967,16 @@ function resolveBrowserExecutionContext(
   connector: GatewayConnector,
 ): { args: Record<string, unknown>; secretOverride: string | null } {
   const args = { ...(input.args ?? {}) };
-  if (!deps.browserCallToken || !connector.connectionId) return { args, secretOverride: null };
+  // Only the account-creating action runs with no account.
+  if (!deps.browserCallToken || (!connector.connectionId && !isAccountCreatingAction(connector.baseUrl, input.actionPath))) {
+    return { args, secretOverride: null };
+  }
   return {
     args,
     secretOverride: deps.browserCallToken({
       projectId: input.projectId,
       connectorId: connector.connectorId,
-      connectionId: connector.connectionId,
+      connectionId: connector.connectionId ?? null,
       sessionId: input.sessionId ?? null,
       userId: input.subject.userId ?? null,
     }),
@@ -1031,8 +1040,15 @@ export class CredentialNotSharedError extends Error {
   }
 }
 
+/** An account-creating action (`create_account`) runs as no account: the caller may have none yet. */
+async function accountCreatingTarget(deps: GatewayDeps, input: CallInput): Promise<{ slug: string; connector: GatewayConnector } | null> {
+  if (!deps.loadAccountlessConnector || !isAccountCreatingActionName(input.actionPath)) return null;
+  const connector = await deps.loadAccountlessConnector(input.projectId, input.connectorSlug);
+  return connector && isAccountCreatingAction(connector.baseUrl, input.actionPath) ? { slug: input.connectorSlug, connector } : null;
+}
+
 export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<CallResult> {
-  const resolved = await resolveConnectorForCall(deps, input);
+  const resolved = (await accountCreatingTarget(deps, input)) ?? (await resolveConnectorForCall(deps, input));
   const fullPath = `${resolved.slug}.${input.actionPath}`;
 
   const selection = await selectComputerAccountForCall(deps, input, resolved.slug, resolved.connector);
@@ -1059,6 +1075,18 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
       ...(suggestions.length > 0 ? { suggestions } : {}),
     });
     return { status: 'denied', reason: 'action_not_found', ...(suggestions.length > 0 ? { suggestions } : {}) };
+  }
+
+  // Browser account tools write durable state on the account (`open` creates and binds a browser,
+  // `close` saves the sealed profile, `report_signed_out` flips the account's state). A platform
+  // operator acting as a customer may only read the account's status.
+  if (isBrowserAccountsConnector(connector) && input.actionPath !== 'status') {
+    const { getImpersonationContext } = await import('../shared/impersonation');
+    if (getImpersonationContext()) {
+      const message = 'Browser accounts cannot be changed while acting as a customer. Only status is available.';
+      await audit(deps, input, connector, 'denied', null, { reason: 'impersonation_forbidden' });
+      return { status: 'denied', reason: 'impersonation_forbidden', message };
+    }
   }
 
   // A channel call carries only the arguments its action declares: the gates

@@ -30,7 +30,8 @@
  * folder). A changed path that is a folder at the version (`not_a_file`)
  * removes at most a file at exactly that path (a file that became a folder),
  * never a file under it. Any other version (the first export, a gap, a
- * branch whose config a push changed after the last export, a diff of more
+ * branch whose config a push changed after the last export or that a push
+ * of more than {@link CONFIG_DRIFT_SCAN_PATHS} paths changed, a diff of more
  * than {@link CONFIG_EXPORT_MAX_FILES} paths or of more entries than the diff
  * reader follows: `diff_too_large`) writes every file it holds and removes a
  * path the parent commit holds and the version does not. Either way only a
@@ -61,6 +62,17 @@
  * `version_too_large`, and a new head retries. One project's run stops
  * reading at its deadline ({@link CONFIG_EXPORT_RUN_MS}; `deadline_exceeded`,
  * retried with backoff), and lets other work run between listing pages.
+ *
+ * On the git side, no step lists the branch or a push whole, however large.
+ * A path is looked up as one entry (`ls-tree` without `-r`): the paths a
+ * version writes, the paths it removed or turned into a folder, and the held
+ * paths it may remove. A branch folder at a written path is read only up to
+ * its first file the commit keeps. The drift check reads a push's changed
+ * paths up to the first config path, and at most
+ * {@link CONFIG_DRIFT_SCAN_PATHS}. Every listing and comparison is read as a
+ * stream: no cap on git's output, one record at most 10 MiB, 30 s per git
+ * call. What a commit lists grows only with what it writes and removes:
+ * removals come from the path index, not from the branch.
  *
  * A path of the version that git cannot keep (`isExportablePath`: `..`,
  * `.git` and its NTFS and HFS+ aliases) is left out before it is read: never
@@ -137,11 +149,11 @@ import {
   buildExportCommit,
   changedPathsBetween,
   entriesAt,
-  filesUnder,
   isExportablePath,
+  isFileEntry,
   openExportTarget,
+  pathsUnder,
   pushExport,
-  treePaths,
   type ConfigExportErrorCode,
   type ExportFile,
   type ExportTarget,
@@ -183,6 +195,15 @@ export const CONFIG_EXPORT_MAX_FILES = 5_000;
 export const CONFIG_EXPORT_MAX_BYTES = 100 * 1024 * 1024;
 /** How long one project's run may read and build commits: 5 minutes. The worker runs one tick after another, so a slow run delays every project. */
 export const CONFIG_EXPORT_RUN_MS = 5 * MINUTE_MS;
+/**
+ * The most changed paths the drift check reads: 10,000, the entries the diff
+ * reader follows (10 pages of 1,000). It stops at the first config path; a
+ * push since the last export that changes more paths than this counts as a
+ * config change, and the next version exports as one whole tree (at most
+ * {@link CONFIG_EXPORT_MAX_FILES} files). A whole tree removes only paths the
+ * volume held, so counting a push as a change never breaks the rule.
+ */
+export const CONFIG_DRIFT_SCAN_PATHS = 10_000;
 /** The first wait after a skip; it doubles per skip in a row up to the cap. */
 const SKIP_FIRST_MINUTES = 10;
 /** The longest wait between two retries, or two looks at a skipped project. */
@@ -354,7 +375,7 @@ const isFile = (read: ExportFile | 'gone' | 'not_a_file'): read is ExportFile =>
 interface VersionChange {
   writes: ExportFile[];
   deletes: string[];
-  /** The path index the removals were chosen from (the paths the volume held up to this version); empty when nothing was to be removed. */
+  /** The path index the removals were chosen from (the paths the volume held up to this version); empty when it was not read (no parent, or nothing there to remove). */
   held: ReadonlySet<string>;
   /**
    * The paths git cannot keep that the version holds: counted on a whole
@@ -422,18 +443,22 @@ const isDiffTooLarge = (err: unknown) => err instanceof DriveStorageError && err
  * A version whose parent was exported: the paths Platinum's diff names
  * (files, and folders as their own entries), read at the version.
  * - A file: written.
- * - Gone (`path_not_found`): the file at that path in `parent`, or every
- *   file under it when it is a folder there (a removed folder), is removed.
+ * - Gone (`path_not_found`): the file at that path in `parent` is removed;
+ *   when it is a folder there (a removed folder), every file under it that
+ *   the volume held.
  * - A folder now (`not_a_file`): at most the file at exactly that path is
  *   removed (a file that became a folder), never a file under it: the folder
- *   still holds them. One listing of exactly those paths finds it, never
- *   what a folder of the branch holds.
+ *   still holds them.
+ * The parent is never listed under a path: one lookup of exactly the gone
+ * and folder paths, then one of the held paths under each removed folder
+ * (`entriesAt`). So a large branch folder costs one entry, never its files.
  * Only a path the volume held is removed (the path index up to this
- * version): a file a push added under a removed folder stays. A path git
- * cannot keep is left out before it is read; app source and memory are never
- * touched, also under a removed folder. A diff that names more paths than
- * one version may export, or more entries than the diff reader follows
- * (`diff_too_large`), is read as one whole tree, within the caps.
+ * version, read only when the parent holds something to remove): a file a
+ * push added under a removed folder stays. A path git cannot keep is left
+ * out before it is read; app source and memory are never touched, also
+ * under a removed folder. A diff that names more paths than one version may
+ * export, or more entries than the diff reader follows (`diff_too_large`), is
+ * read as one whole tree, within the caps.
  */
 async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: number): Promise<VersionChange> {
   let diff: string[];
@@ -447,14 +472,20 @@ async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTa
   const paths = changed.filter(isExportablePath);
   if (paths.length > CONFIG_EXPORT_MAX_FILES) return wholeVersion(cv, at, target, parent, heldAt, deadline);
   const read = await readWithin(cv, at, paths.map((path) => ({ path })), deadline);
-  const gone = await filesUnder(target, parent, paths.filter((_, i) => read[i] === 'gone'));
-  // A folder now: only a file at exactly its path in the parent goes (a file that became a folder).
-  const replaced = await entriesAt(target, parent, paths.filter((_, i) => read[i] === 'not_a_file'));
-  const removed = [...new Set([...gone, ...replaced])].filter((path) => !isContentPath(path));
-  const held = removed.length > 0 ? await heldAt() : new Set<string>();
+  const gone = paths.filter((_, i) => read[i] === 'gone');
+  const folders = paths.filter((_, i) => read[i] === 'not_a_file');
+  const there = await entriesAt(target, parent, [...gone, ...folders]);
+  // A file at a gone path, or at a path that is a folder now (a file that became a folder), goes.
+  const files = [...gone, ...folders].filter((path) => isFileEntry(there.get(path)));
+  // A removed folder: the held paths under it, each looked up at the parent.
+  const removedFolders = gone.filter((path) => there.get(path)?.type === 'tree');
+  const held = files.length > 0 || removedFolders.length > 0 ? await heldAt() : new Set<string>();
+  const under = [...pathsUnder(held, removedFolders)];
+  const inside = await entriesAt(target, parent, under);
+  const removed = new Set([...files, ...under.filter((path) => isFileEntry(inside.get(path)))]);
   return {
     writes: read.filter(isFile),
-    deletes: removed.filter((path) => held.has(path)),
+    deletes: [...removed].filter((path) => held.has(path) && !isContentPath(path)),
     held,
     unkeepable: paths.length < changed.length ? null : 'carried',
   };
@@ -464,19 +495,21 @@ async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTa
  * Any other version: every file it holds; and a path of the parent commit is
  * removed only when the version does not hold it and the volume held it
  * (`held`: the path index up to this version). Never from `manifest_path`.
- * A path git cannot keep is left out before it is read, and a parent's copy
- * of it stays while the version holds it (git on Linux keeps HFS+ aliases).
- * Within the caps and the deadline ({@link configFilesWithin},
- * {@link readWithin}).
+ * The parent is never listed whole: each held path the version lacks is
+ * looked up there (`entriesAt`), and a file or a symlink there goes. A path
+ * git cannot keep is left out before it is read, and a parent's copy of it
+ * stays while the version holds it (git on Linux keeps HFS+ aliases). Within
+ * the caps and the deadline ({@link configFilesWithin}, {@link readWithin}).
  */
 async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: number): Promise<VersionChange> {
   const tree = (await configFilesWithin(cv, at, deadline)).filter((entry) => !isContentPath(entry.path));
   const kept = tree.filter((entry) => isExportablePath(entry.path));
   const read = await readWithin(cv, at, kept, deadline);
   const holds = new Set(tree.map((entry) => entry.path));
-  const removed = (await treePaths(target, parent)).filter((path) => !holds.has(path) && !isContentPath(path));
-  const held = removed.length > 0 ? await heldAt() : new Set<string>();
-  return { writes: read.filter(isFile), deletes: removed.filter((path) => held.has(path)), held, unkeepable: tree.length - kept.length };
+  const held = parent ? await heldAt() : new Set<string>();
+  const lacks = [...held].filter((path) => !holds.has(path) && !isContentPath(path));
+  const there = await entriesAt(target, parent, lacks);
+  return { writes: read.filter(isFile), deletes: lacks.filter((path) => there.get(path)?.type === 'blob'), held, unkeepable: tree.length - kept.length };
 }
 
 /**
@@ -554,13 +587,19 @@ interface ExportRun {
 /**
  * Has a push changed the branch's config since the last export? A path that
  * differs between the export commit and the parent, that is not content, and
- * that is config by the volume's path index or by the config rules.
+ * that is config by the config rules or by the volume's path index (read on
+ * the first path that needs it). The comparison is read as a stream, in
+ * git's order, up to the first such path, and at most
+ * {@link CONFIG_DRIFT_SCAN_PATHS} paths: a push of more counts as a change.
  */
-async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: () => Promise<Set<string>>): Promise<boolean> {
-  const changed = (await changedPathsBetween(target, target.exported!.commit, parent)).filter((path) => !isContentPath(path));
-  if (changed.length === 0) return false;
-  const held = await heldAt();
-  return changed.some((path) => held.has(path) || isConfigPath(path, { manifestPath }));
+async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt): Promise<boolean> {
+  let read = 0;
+  for await (const path of changedPathsBetween(target, target.exported!.commit, parent)) {
+    if (++read > CONFIG_DRIFT_SCAN_PATHS) return true;
+    if (isContentPath(path)) continue;
+    if (isConfigPath(path, { manifestPath }) || (await heldAt()).has(path)) return true;
+  }
+  return false;
 }
 
 /**

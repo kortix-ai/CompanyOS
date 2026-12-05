@@ -226,3 +226,34 @@ export function moveTip(bare: string, message = 'a push that is not config'): st
   git(root, '--git-dir', bare, 'update-ref', 'refs/heads/main', moved, tip);
   return moved;
 }
+
+/** The blob of `text` in the remote's store. */
+export const blobOf = (bare: string, text: string) => execFileSync('git', ['--git-dir', bare, 'hash-object', '-w', '--stdin'], { input: text }).toString().trim();
+
+/**
+ * A person's push onto the remote's `main`, made with git's plumbing in a
+ * throwaway index: no clone and no checkout, so a push of thousands of files
+ * builds in about a second. Each path gets its blob ({@link blobOf}). Answers
+ * the new tip.
+ */
+export function pushBlobs(bare: string, files: ReadonlyArray<readonly [path: string, blob: string]>, message: string): string {
+  const tip = tipOf(bare);
+  const env = { ...process.env, GIT_INDEX_FILE: join(root, `index-push-${tip}`) };
+  const run = (args: string[], input?: string) => execFileSync('git', ['--git-dir', bare, ...args], { env, input }).toString().trim();
+  run(['read-tree', tip]);
+  run(['update-index', '-z', '--index-info'], files.map(([path, blob]) => `100644 ${blob}\t${path}\0`).join(''));
+  const pushed = run(['-c', 'user.name=Kortix Test', '-c', 'user.email=test@kortix.invalid', 'commit-tree', run(['write-tree']), '-p', tip, '-m', message]);
+  run(['update-ref', 'refs/heads/main', pushed, tip]);
+  return pushed;
+}
+
+/**
+ * `n` file paths under `folder`, each `bytes` long (ASCII): 250-byte folder
+ * names, then the file's name. No name is over 255 bytes, as file systems
+ * and Platinum take them.
+ */
+export function longPaths(folder: string, n: number, bytes: number): string[] {
+  let prefix = `${folder}/`;
+  while (bytes - prefix.length > 255) prefix += `${'d'.repeat(250)}/`;
+  return Array.from({ length: n }, (_, i) => `${prefix}${`f${String(i).padStart(5, '0')}`.padEnd(bytes - prefix.length, 'x')}`);
+}

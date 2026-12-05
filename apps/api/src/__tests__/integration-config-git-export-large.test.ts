@@ -19,11 +19,12 @@
  *   git call's output is capped at 10 MiB). The version exports, and the
  *   branch folder keeps every file.
  */
-import { execFileSync } from 'node:child_process';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 
 const { CONFIG_EXPORT_MAX_FILES, runConfigGitExportTick } = await import('../projects/config-git-export/export');
-const { BASE, at, fake, fileAt, install, log, out, remove, retireAll, root, setHead, statusOf, tipOf, trailerOf, v, workspace } = await import('./helpers/config-git-export');
+const { BASE, at, blobOf, fake, fileAt, install, log, longPaths, out, pushBlobs, remove, retireAll, root, setHead, statusOf, trailerOf, v, workspace } = await import(
+  './helpers/config-git-export'
+);
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-git-export-large');
@@ -113,25 +114,21 @@ describe('the config git export of large diffs and large branch folders', () => 
     await runConfigGitExportTick(at(0));
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v(1) });
 
-    // A person pushes data/big/ with 45,000 files of 200-byte paths: listing it whole prints about 11.4 MB, over the 10 MiB cap of one git call.
-    // `data/` is no config folder, so the push is no config change. Built with git's plumbing: one blob, one tree.
-    const blob = execFileSync('git', ['--git-dir', w.bare, 'hash-object', '-w', '--stdin'], { input: 'row\n' }).toString().trim();
-    const name = (i: number) => `f${String(i).padStart(5, '0')}`.padEnd(200 - 'data/big/'.length, 'x');
-    const big = Array.from({ length: 45_000 }, (_, i) => `100644 blob ${blob}\t${name(i)}\n`).join('');
-    const mktree = (input: string) => execFileSync('git', ['--git-dir', w.bare, 'mktree'], { input }).toString().trim();
-    const data = mktree(`040000 tree ${mktree(big)}\tbig\n`);
-    const tip = tipOf(w.bare);
-    const rootTree = mktree(`${out(root, '--git-dir', w.bare, 'ls-tree', tip)}\n040000 tree ${data}\tdata\n`);
-    const pushed = out(root, '--git-dir', w.bare, 'commit-tree', rootTree, '-p', tip, '-m', 'a person adds a data folder');
-    out(root, '--git-dir', w.bare, 'update-ref', 'refs/heads/main', pushed, tip);
+    // A person pushes data/big/ with 9,000 files of 1,140-byte paths: listing it whole prints about 10.7 MB, over the 10 MiB cap of one
+    // captured git call. `data/` is no config folder, and the push changes fewer paths than the drift check reads (10,000): no config
+    // change, so the version exports from its changed paths. Built with git's plumbing: one blob, one index.
+    const row = blobOf(w.bare, 'row\n');
+    const pushed = pushBlobs(w.bare, longPaths('data/big', 9_000, 1_140).map((path) => [path, row] as const), 'a person adds a data folder');
 
     // The version adds a file there: Platinum's diff names the new folders data and data/big, and the file.
     const v2 = fake.land(w.volumeId, { 'data/big/prompt.md': 'Prompt.\n' });
     await setHead(w.projectId, v2);
+    const seen = fake.reads.length;
     expect(await runConfigGitExportTick(at(1))).toBe(1);
 
     expect(await statusOf(w.projectId)).toMatchObject({ status: 'ok', lastVersionId: v2, lastErrorCode: null });
     expect(trailerOf(log(w.bare, 'main', 1)[0]!.body)).toBe(v2);
+    expect(readsAt(v2, seen, 'list')).toEqual([]);
     // Against the person's push, the export added one file and changed nothing else.
     expect(out(root, '--git-dir', w.bare, 'diff-tree', '-r', '--name-status', pushed, 'main')).toBe('A\tdata/big/prompt.md');
     expect(fileAt(w.bare, 'main', 'data/big/prompt.md').toString()).toBe('Prompt.\n');

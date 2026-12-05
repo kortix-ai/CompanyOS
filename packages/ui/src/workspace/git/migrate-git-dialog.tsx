@@ -31,8 +31,8 @@ import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHea
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { successToast } from '../../primitives/toast';
 import {
-  GIT_PROVIDERS,
   PROVIDER_LABEL,
+  availableGitProviders,
   createTarget,
   destinationReady,
   emptyDestination,
@@ -182,7 +182,7 @@ export function MigrateGitDialog({
                 }}
               >
                 <TabsList className="w-full">
-                  {GIT_PROVIDERS.filter(provider => provider === 'github' || providerStatus(providersQuery.data?.providers, provider)?.configured).map((provider) => (
+                  {availableGitProviders(providersQuery.data?.providers).map((provider) => (
                     <TabsTrigger key={provider} value={provider} size="sm" className="flex-1">
                       {PROVIDER_LABEL[provider]}
                     </TabsTrigger>

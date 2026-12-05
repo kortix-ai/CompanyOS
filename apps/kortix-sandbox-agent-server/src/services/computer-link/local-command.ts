@@ -328,6 +328,7 @@ function statusText(status: ComputerLinkStatus, reason: { reason: string; messag
   }
   lines.push(`Mount: /computer ${status.mount.state}${status.mount.detail ? `: ${status.mount.detail}` : ''}`)
   if (status.mapped.length > 0) lines.push(`Mapped: ${status.mapped.join(', ')}`)
+  for (const p of status.ports ?? []) lines.push(`Port: ${p.port}${p.name ? ` (${p.name})` : ''} is localhost:${p.local} on your computer`)
   return `${lines.join('\n')}\n`
 }
 
@@ -335,6 +336,8 @@ function statusText(status: ComputerLinkStatus, reason: { reason: string; messag
 
 const USAGE = `usage: kortixd local <command>
   status [--json]                 the computer this session is linked to
+  ports [--json]                  this sandbox's ports on your computer, and the reverse ports
+  port <n> [--stop]               your computer's localhost:<n> in this sandbox
   open <url>                      open a link in your browser
   copy                            stdin to your clipboard
   paste                           your clipboard (text) to stdout
@@ -364,6 +367,33 @@ async function run(sub: string | undefined, args: string[], io: LocalIo): Promis
         reason: { reason: string; message: string } | null
       }
       return io.stdout(args.includes('--json') ? `${JSON.stringify(status, null, 2)}\n` : statusText(status, reason))
+    }
+    case 'ports': {
+      const result = (await call('ports')) as {
+        linked: boolean
+        sandbox: Array<{ port: number; name?: string; cmd?: string; local?: number }>
+        reverse: Array<{ port: number; bound: number }>
+      }
+      if (args.includes('--json')) return io.stdout(`${JSON.stringify({ sandbox: result.sandbox, reverse: result.reverse }, null, 2)}\n`)
+      const lines: string[] = []
+      if (result.sandbox.length === 0) lines.push('No sandbox port is offered to your computer.')
+      for (const p of result.sandbox) {
+        const where = p.local !== undefined ? `localhost:${p.local} on your computer` : result.linked ? 'waiting for your computer' : 'not linked'
+        lines.push(`${p.port}${p.name ? ` ${p.name}` : ''} -> ${where}`)
+      }
+      for (const r of result.reverse) lines.push(`localhost:${r.bound} in this sandbox -> localhost:${r.port} on your computer`)
+      return io.stdout(`${lines.join('\n')}\n`)
+    }
+    case 'port': {
+      const port = args.find((a) => /^\d+$/.test(a))
+      if (!port) throw fail('usage: kortixd local port <n> [--stop]')
+      if (args.includes('--stop')) {
+        const { stopped } = (await call('port', { port: Number(port), stop: true })) as { stopped: boolean }
+        if (!stopped) throw fail(`port ${port} is not forwarded from your computer`)
+        return
+      }
+      const { bound } = (await call('port', { port: Number(port) })) as { bound: number }
+      return io.stdout(`localhost:${bound}\n`)
     }
     case 'open':
     case 'xdg-open': {

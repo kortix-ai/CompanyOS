@@ -103,6 +103,17 @@ async function handle(service: ComputerLinkService, op: string, args: Record<str
       await ensure(service, 'notify')
       await link.call({ op: 'notify', title: text(args.title, 256) || 'Kortix', body: text(args.body, 4096) })
       return {}
+    case 'port': {
+      const port = Number(args.port)
+      if (!Number.isInteger(port) || port < 1 || port > 65535) throw new LocalError('failed', `not a port: ${String(args.port)}`)
+      if (args.stop === true) return { port, stopped: await service.reverse.remove(port) }
+      const bound = await service.reverse.add(port)
+      // Ask for the link now, so the first connection finds it up.
+      void link.ready(0)
+      return { ...bound, linked: link.linked() }
+    }
+    case 'ports':
+      return { linked: link.linked(), sandbox: service.sandboxPorts(), reverse: service.reverse.list() }
     default:
       throw new LocalError('failed', `unknown op: ${op}`)
   }

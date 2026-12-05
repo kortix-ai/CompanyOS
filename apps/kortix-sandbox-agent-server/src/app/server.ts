@@ -16,7 +16,8 @@ import { startSampling } from '@/lib/loop-lag'
 import { kortixEventBus, sessionLogEventBus } from '@/services/event-bus/kortix-event-bus'
 import { createEnvRpcRouter } from '@/routes/kortix/env-rpc'
 import { createChromeRouter } from '@/routes/kortix/chrome'
-import { chromeBridge, isBridgeWsData, KORTIX_CHROME_BRIDGE_PATH, type BridgeWsData } from '@/services/chrome/chrome-bridge'
+import { CDP_PORT, chromeBridge, isBridgeWsData, KORTIX_CHROME_BRIDGE_PATH, type BridgeWsData } from '@/services/chrome/chrome-bridge'
+import { llmProxyBaseUrl } from '@/services/llm-proxy/llm-proxy'
 import { COMPUTER_LINK_PATH } from '@kortix/api-contract/computer-link'
 import { createComputerRouter } from '@/routes/kortix/computer'
 import { isComputerLinkWsData, MAX_LINK_PAYLOAD, type ComputerLinkWsData } from '@/services/computer-link/link'
@@ -235,6 +236,21 @@ export function buildDaemonApp(
 
 export type ProxyServer = DaemonServer
 
+/**
+ * The daemon's own listeners, never offered to the person's computer: the
+ * service port, static web, the egress shim, the CDP bridge and the LLM
+ * proxy. The port watcher also skips every socket this process owns.
+ */
+export function daemonPorts(cfg: Config): number[] {
+  const ports = [cfg.servicePort, cfg.staticPort, egressShimPort(), CDP_PORT]
+  const llm = llmProxyBaseUrl()
+  if (llm) {
+    const port = Number(new URL(llm).port)
+    if (port > 0) ports.push(port)
+  }
+  return ports
+}
+
 export function startProxy(
   cfg: Config,
   harness: HarnessService,
@@ -258,8 +274,10 @@ export function startProxy(
   // Constructed once, outside reload() — pty state must survive a config
   // hot-swap (warm-snapshot restore) exactly like `runtime`/`bootState` do.
   const ownsComputerLink = computerLink === undefined
-  const computer = computerLink ?? createComputerLinkService(cfg)
+  const computer = computerLink ?? createComputerLinkService(cfg, { excludedPorts: () => daemonPorts(currentCfg) })
   computer.link.setConfig(cfg)
+  // The sandbox's ports reach the computer once this server carries the link.
+  computer.start()
   // A person attaching a terminal links their computer before they type a path.
   const ptyRegistry = createPtyRegistry(cfg, { onAttach: () => void computer.link.ready(0) })
   // Box telemetry: a `[resources]` log line every minute and on every
@@ -454,7 +472,7 @@ export function startProxy(
     async stop() {
       proxyResourceMonitor.stop()
       if (resourceMonitor === proxyResourceMonitor) resourceMonitor = null
-      if (ownsComputerLink) computer.link.stop()
+      if (ownsComputerLink) computer.stop()
       server.stop(true)
     },
   }

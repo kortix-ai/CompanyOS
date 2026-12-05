@@ -181,6 +181,91 @@ describe('the person terminal', () => {
     expect(out).not.toContain(join(dir, 'xdg-open'))
   })
 
+  describe('claude, signed in', () => {
+    const names = ['KORTIX_CLAUDE_PATH', 'KORTIX_LLM_PROXY_URL', 'KORTIX_LLM_PROXY_DISABLE', 'KORTIX_LLM_BASE_URL', 'ANTHROPIC_API_KEY'] as const
+    const saved: Record<string, string | undefined> = {}
+    beforeEach(() => {
+      for (const name of names) saved[name] = process.env[name]
+    })
+    afterEach(() => {
+      for (const name of names) {
+        if (saved[name] === undefined) delete process.env[name]
+        else process.env[name] = saved[name]
+      }
+    })
+
+    const probe =
+      'printf "%s|%s|%s|%s|%s|" "$PATH" "${ANTHROPIC_BASE_URL-unset}" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" "${ANTHROPIC_API_KEY-unset}" "${CLAUDE_CONFIG_DIR-unset}"; command -v claude; sleep 5'
+
+    async function terminal(): Promise<string[]> {
+      const registry = createPtyRegistry(testConfig({ workspace: '/tmp' }))
+      const meta = registry.create({ command: '/bin/sh', args: ['-c', probe] })
+      let out = ''
+      for (let i = 0; i < 100 && out.split('|').length < 6; i++) {
+        await Bun.sleep(20)
+        out = registry.attach(meta.id, { onData: () => {}, onExit: () => {} })?.replay ?? ''
+      }
+      registry.remove(meta.id)
+      return out.trim().split('|').map((v) => v.trim())
+    }
+
+    function fakeClaude(): string {
+      const bin = join(root, 'claude', 'bin')
+      mkdirSync(bin, { recursive: true })
+      writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho claude\n', { mode: 0o755 })
+      return join(bin, 'claude')
+    }
+
+    test('a person terminal: claude on PATH, its calls to the gateway through the proxy placeholder, no other login, no CLAUDE_CONFIG_DIR', async () => {
+      writeShims(['/opt/kortix/kortixd'], dir)
+      process.env.KORTIX_CLAUDE_PATH = fakeClaude()
+      process.env.KORTIX_LLM_PROXY_URL = 'http://127.0.0.1:9911/'
+      process.env.ANTHROPIC_API_KEY = 'sk-a-project-secret'
+      const [path, base, token, apiKey, configDir, claude] = await terminal()
+      expect(path!.split(':').slice(0, 2)).toEqual([dir, join(root, 'claude', 'bin')])
+      expect(base).toBe('http://127.0.0.1:9911/claude-code')
+      expect(token).toBe('sk-ant-oat01-kortix-gateway-placeholder')
+      expect(apiKey).toBe('unset')
+      expect(configDir).toBe('unset')
+      expect(claude).toBe(join(root, 'claude', 'bin', 'claude'))
+
+      // The agent's shells spread the daemon's own env (harness/pi/tools.ts): none of this is in it.
+      for (const name of ['ANTHROPIC_BASE_URL', 'CLAUDE_CODE_OAUTH_TOKEN']) expect(process.env[name]).toBeUndefined()
+      expect(process.env.BROWSER).not.toBe(join(dir, 'xdg-open'))
+      expect((process.env.PATH ?? '').split(':')).not.toContain(dir)
+      const agent = Bun.spawnSync(['/bin/sh', '-c', 'printf "%s|%s" "${ANTHROPIC_BASE_URL-unset}" "${CLAUDE_CODE_OAUTH_TOKEN-unset}"'], { env: process.env })
+      expect(agent.stdout.toString()).toBe('unset|unset')
+    })
+
+    test('without the proxy the gateway takes the session token; without a gateway only PATH changes', async () => {
+      process.env.KORTIX_CLAUDE_PATH = fakeClaude()
+      process.env.KORTIX_LLM_PROXY_DISABLE = '1'
+      process.env.KORTIX_LLM_PROXY_URL = 'http://127.0.0.1:9911'
+      process.env.KORTIX_LLM_BASE_URL = 'https://gateway.example/v1'
+      const savedToken = process.env.KORTIX_TOKEN
+      process.env.KORTIX_TOKEN = 'kortix_sb_test_token'
+      try {
+        const [, base, token] = await terminal()
+        expect(base).toBe('https://gateway.example/v1/claude-code')
+        expect(token).toBe('kortix_sb_test_token')
+        delete process.env.KORTIX_LLM_BASE_URL
+        const [path, base2, token2] = await terminal()
+        expect(path!.split(':')[0]).toBe(join(root, 'claude', 'bin'))
+        expect([base2, token2]).toEqual(['unset', 'unset'])
+      } finally {
+        if (savedToken === undefined) delete process.env.KORTIX_TOKEN
+        else process.env.KORTIX_TOKEN = savedToken
+      }
+    })
+
+    test('no claude installed: nothing is added', async () => {
+      process.env.KORTIX_CLAUDE_PATH = join(root, 'no-claude')
+      process.env.KORTIX_LLM_PROXY_URL = 'http://127.0.0.1:9911'
+      const [, base, token] = await terminal()
+      expect([base, token]).toEqual(['unset', 'unset'])
+    })
+  })
+
   test('a person attaching a terminal asks for the link without waiting', async () => {
     const posts: string[] = []
     const api = Bun.serve({
@@ -193,7 +278,7 @@ describe('the person terminal', () => {
       },
     })
     const cfg = testConfig({ servicePort: 0, workspace: '/tmp', apiUrl: `http://127.0.0.1:${api.port}/v1` })
-    const service = createComputerLinkService(cfg)
+    const service = createComputerLinkService(cfg, { portPollUnlinkedMs: 60_000 })
     const daemon = startProxy(cfg, fakeHarness(), Date.now(), { timeline: [] }, undefined, null, service)
     try {
       const ctx = signTestUserContext({ userId: 'user_1', sandboxId: 'sandbox_1', sandboxRole: 'owner' }, TEST_SANDBOX_TOKEN)
@@ -207,7 +292,7 @@ describe('the person terminal', () => {
       expect(service.link.linked()).toBe(false)
       ws.close()
     } finally {
-      service.link.stop()
+      service.stop()
       await daemon.stop()
       api.stop(true)
     }

@@ -99,6 +99,8 @@ export interface ComputerLink extends ComputerFs {
   call<O extends ComputerOp>(request: Extract<ComputerRequest, { op: O }>, bytes?: Uint8Array): Promise<ComputerAnswer<O>>
   /** Why there is no computer: the last answer that was not a link. */
   unavailable(): Unavailable | null
+  /** The computer as the API last named it (the name the person gave it), or null. */
+  namedComputer(): { name: string; os: string } | null
   /** The newest config: the API URL and the sandbox token (a warm restore replaces both). */
   setConfig(config: RequesterConfig): void
   /** Check a dial before the WebSocket upgrade: the signed user context and the ticket. */
@@ -108,6 +110,14 @@ export interface ComputerLink extends ComputerFs {
     message(ws: ServerWebSocket<ComputerLinkWsData>, message: string | Buffer): void
     close(ws: ServerWebSocket<ComputerLinkWsData>, code: number, reason: string): void
   }
+  /** Send a frame on the current link. False when no computer is linked. */
+  send(kind: ComputerFrameKind, id: number, body?: Uint8Array): boolean
+  /** Bytes queued on the link's socket and not yet sent. */
+  buffered(): number
+  /** Stream frames (STREAM_*) and FORWARDED from the computer. */
+  onFrame(listener: (frame: ComputerFrame) => void): () => void
+  /** The link closed, for any reason. */
+  onDown(listener: () => void): () => void
   /** Close the link and stop asking for one. */
   stop(): void
 }
@@ -214,6 +224,8 @@ export function createComputerLink(initial: RequesterConfig, opts: ComputerLinkO
   const inFlight = new Map<number, Pending>()
   const queue: Queued[] = []
   const helloListeners = new Set<(hello: ComputerHello) => void>()
+  const frameListeners = new Set<(frame: ComputerFrame) => void>()
+  const downListeners = new Set<() => void>()
   const readyWaiters = new Set<(ok: boolean) => void>()
 
   const isLinked = () => current !== null && current.hello !== null && !current.ended
@@ -276,6 +288,15 @@ export function createComputerLink(initial: RequesterConfig, opts: ComputerLinkO
     if (current === conn) {
       current = null
       failAll(`the link to the computer closed: ${reason}`)
+    }
+    if (conn.hello) {
+      for (const listener of [...downListeners]) {
+        try {
+          listener()
+        } catch (err) {
+          logger.warn('[computer-link] link-down listener failed', { err: (err as Error).message })
+        }
+      }
     }
     if (conn.hello) {
       logger.info('[computer-link] link closed', { computer: conn.hello.hostname, reason, openMs: Date.now() - conn.since })
@@ -401,6 +422,7 @@ export function createComputerLink(initial: RequesterConfig, opts: ComputerLinkO
     since: () => (isLinked() && current ? new Date(current.since) : null),
     call,
     unavailable: () => (isLinked() ? null : requester.lastUnavailable()),
+    namedComputer: () => requester.lastComputer(),
     setConfig(next) {
       config = { apiUrl: next.apiUrl, sandboxToken: next.sandboxToken }
     },
@@ -443,6 +465,28 @@ export function createComputerLink(initial: RequesterConfig, opts: ComputerLinkO
     },
     async rename(from, to) {
       await call({ op: 'fs.rename', from, to })
+    },
+    send(kind, id, body) {
+      const conn = current
+      if (!conn || !conn.hello || conn.ended) return false
+      send(conn, kind, id, body)
+      return true
+    },
+    buffered() {
+      const conn = current
+      return conn && !conn.ended ? conn.ws.getBufferedAmount() : 0
+    },
+    onFrame(listener) {
+      frameListeners.add(listener)
+      return () => {
+        frameListeners.delete(listener)
+      }
+    },
+    onDown(listener) {
+      downListeners.add(listener)
+      return () => {
+        downListeners.delete(listener)
+      }
     },
     onHello(listener) {
       helloListeners.add(listener)
@@ -507,6 +551,15 @@ export function createComputerLink(initial: RequesterConfig, opts: ComputerLinkO
           case ComputerFrameKind.PING:
             return send(conn, ComputerFrameKind.PONG, frame.id)
           case ComputerFrameKind.PONG:
+            return
+          case ComputerFrameKind.STREAM_OPEN:
+          case ComputerFrameKind.STREAM_DATA:
+          case ComputerFrameKind.STREAM_END:
+          case ComputerFrameKind.STREAM_RESET:
+          case ComputerFrameKind.STREAM_WINDOW:
+          case ComputerFrameKind.FORWARDED:
+            // The body views a buffer Bun reuses for the next message.
+            for (const listener of [...frameListeners]) listener({ kind: frame.kind, id: frame.id, body: new Uint8Array(frame.body) })
             return
           default:
             return refuse(conn, 'unexpected frame kind')

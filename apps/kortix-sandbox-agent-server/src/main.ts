@@ -48,6 +48,7 @@ async function main() {
     createComputerLinkService,
     startComputerLink,
     startProxy,
+    daemonPorts,
     installShutdownHandlers,
   } = await loadDaemon()
   registerHarnessAssets((cfg) => resolveHarness(cfg).assets)
@@ -75,7 +76,7 @@ async function main() {
   bootMark('static-web')
   // The person's computer: `/computer` and its paths mount now, before any
   // link, so that the first access asks for one. Shims and `kortixd local` too.
-  const computer = createComputerLinkService(cfg)
+  const computer = createComputerLinkService(cfg, { excludedPorts: () => daemonPorts(cfg) })
   const computerLink = startComputerLink(computer)
   const serve: HarnessBootContext['serve'] = (harness, projectEnv) => {
     const proxy = startProxy(cfg, harness, bootTime, bootState, projectEnv, staticWeb.port, computer)

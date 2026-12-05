@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import type { Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -108,8 +108,12 @@ let service: ComputerLinkService
 let socket: Server
 let computer: FakeComputer | null
 
+const savedStateDir = process.env.KORTIX_RUNTIME_STATE_DIR
+
 beforeEach(async () => {
   stateDir = mkdtempSync(join(tmpdir(), 'kortixd-local-'))
+  // The daemon in this process keeps its reverse ports here too.
+  process.env.KORTIX_RUNTIME_STATE_DIR = stateDir
   computer = null
   apiAnswer = () => Response.json({ status: 'unavailable', reason: 'computer_offline', message: 'Your computer is offline.' })
   api = Bun.serve({
@@ -123,16 +127,18 @@ beforeEach(async () => {
     },
   })
   const cfg = testConfig({ servicePort: 0, workspace: '/tmp', apiUrl: `http://127.0.0.1:${api.port}/v1` })
-  service = createComputerLinkService(cfg)
+  service = createComputerLinkService(cfg, { portPollUnlinkedMs: 60_000 })
   daemon = startProxy(cfg, fakeHarness(), Date.now(), { timeline: [] }, undefined, null, service)
   socket = await serveLocalSocket(service, localSocketPath({ KORTIX_RUNTIME_STATE_DIR: stateDir }))
 })
 
 afterEach(async () => {
   socket.close()
-  service.link.stop()
+  service.stop()
   await daemon.stop()
   api.stop(true)
+  if (savedStateDir === undefined) delete process.env.KORTIX_RUNTIME_STATE_DIR
+  else process.env.KORTIX_RUNTIME_STATE_DIR = savedStateDir
   rmSync(stateDir, { recursive: true, force: true })
 })
 
@@ -208,6 +214,37 @@ describe('kortixd local without a computer', () => {
     expect(status.code).toBe(0)
     expect(status.text).toContain('Computer: not linked')
     expect(status.text).toContain('Why: computer_offline: Your computer is offline.')
+  })
+})
+
+describe('kortixd local port and ports', () => {
+  test('a reverse port: bound at its own number, listed, kept in the state dir, stopped', async () => {
+    const port = 20000 + Math.floor(Math.random() * 10000)
+    const add = await local(['port', String(port)])
+    expect(add).toMatchObject({ code: 0, text: `localhost:${port}\n`, stderr: '' })
+    expect(JSON.parse(readFileSync(join(stateDir, 'computer-ports.json'), 'utf8'))).toEqual({ ports: [port] })
+    const list = await local(['ports', '--json'])
+    expect(list.code).toBe(0)
+    expect(JSON.parse(list.text).reverse).toEqual([{ port, bound: port }])
+    expect((await local(['ports'])).text).toContain(`localhost:${port} in this sandbox -> localhost:${port} on your computer`)
+    expect(await local(['port', String(port), '--stop'])).toMatchObject({ code: 0 })
+    expect(JSON.parse((await local(['ports', '--json'])).text).reverse).toEqual([])
+    expect((await local(['port', String(port), '--stop'])).code).toBe(1)
+    expect((await local(['port'])).code).toBe(1)
+  })
+
+  test('a port that is taken in the sandbox binds another; a port below 1024 binds a free one', async () => {
+    const taken = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } })
+    try {
+      const moved = await local(['port', String(taken.port)])
+      expect(moved.code).toBe(0)
+      expect(moved.text).toMatch(/^localhost:\d+\n$/)
+      expect(moved.text).not.toBe(`localhost:${taken.port}\n`)
+      const low = await local(['port', '80'])
+      expect(low.text).not.toBe('localhost:80\n')
+    } finally {
+      taken.stop(true)
+    }
   })
 })
 

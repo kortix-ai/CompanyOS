@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { createConnection } from 'node:net'
 import { join } from 'node:path'
 import {
   COMPUTER_LINK_CLOSE_REFUSED,
@@ -9,6 +10,7 @@ import {
   COMPUTER_LINK_PATH,
   COMPUTER_LINK_TICKET,
   COMPUTER_STATUS_PATH,
+  COMPUTER_STREAM_WINDOW,
   ComputerFrameKind,
   decodeComputerFrame,
   decodeComputerMessage,
@@ -74,6 +76,12 @@ class FakeComputer {
   readonly closed: Promise<{ code: number; reason: string }>
   answer: ((request: ComputerRequest, bytes: Uint8Array) => Answer | null) | null = null
   pong = true
+  /** PORTS, STREAM_* and FORWARDED frames from the daemon, in order. */
+  readonly frames: Array<{ kind: number; id: number; body: Uint8Array }> = []
+  /** Per stream: the bytes the daemon sent and the credit this computer granted it. */
+  readonly streams = new Map<number, { data: Uint8Array[]; received: number; credit: number; ended: boolean; reset: unknown; grantsFromDaemon: number }>()
+  /** Answer a stream the daemon opens (an even id) by sending its bytes back. */
+  echoStreams = false
 
   constructor(port: number, ticket: string, ctx: string | null = userContext()) {
     this.ws = new WebSocket(`ws://127.0.0.1:${port}${COMPUTER_LINK_PATH}?ticket=${encodeURIComponent(ticket)}`, {
@@ -102,8 +110,54 @@ class FakeComputer {
         this.requests.push({ id: frame.id, request, bytes })
         const answer = this.answer?.(request, bytes)
         if (answer) this.respond(frame.id, answer)
+      } else {
+        const body = new Uint8Array(frame.body)
+        this.frames.push({ kind: frame.kind, id: frame.id, body })
+        const stream = this.stream(frame.id)
+        if (frame.kind === ComputerFrameKind.STREAM_DATA) {
+          stream.data.push(body)
+          stream.received += body.byteLength
+          // The daemon must never send past the credit this computer granted.
+          if (stream.received > stream.credit) throw new Error(`stream ${frame.id}: ${stream.received} bytes past a credit of ${stream.credit}`)
+          if (this.echoStreams && frame.id % 2 === 0) {
+            this.send(ComputerFrameKind.STREAM_DATA, frame.id, body)
+            this.send(ComputerFrameKind.STREAM_WINDOW, frame.id, u32(body.byteLength))
+          }
+        } else if (frame.kind === ComputerFrameKind.STREAM_END) {
+          stream.ended = true
+          if (this.echoStreams && frame.id % 2 === 0) this.send(ComputerFrameKind.STREAM_END, frame.id)
+        } else if (frame.kind === ComputerFrameKind.STREAM_RESET) {
+          stream.reset = JSON.parse(new TextDecoder().decode(body))
+        } else if (frame.kind === ComputerFrameKind.STREAM_WINDOW) {
+          stream.grantsFromDaemon += new DataView(body.buffer, body.byteOffset, 4).getUint32(0, false)
+        }
       }
     }
+  }
+
+  stream(id: number) {
+    let stream = this.streams.get(id)
+    if (!stream) {
+      stream = { data: [], received: 0, credit: COMPUTER_STREAM_WINDOW, ended: false, reset: null, grantsFromDaemon: 0 }
+      this.streams.set(id, stream)
+    }
+    return stream
+  }
+
+  send(kind: number, id: number, body?: Uint8Array): void {
+    this.ws.send(encodeComputerFrame(kind as ComputerFrameKind, id, body))
+  }
+
+  /** Grant the daemon more credit on a stream. */
+  grant(id: number, n: number): void {
+    this.stream(id).credit += n
+    this.send(ComputerFrameKind.STREAM_WINDOW, id, u32(n))
+  }
+
+  /** The last PORTS list. */
+  ports(): Array<{ port: number; name?: string; cmd?: string }> {
+    const last = this.frames.filter((f) => f.kind === ComputerFrameKind.PORTS).at(-1)
+    return last ? (JSON.parse(new TextDecoder().decode(last.body)) as { ports: Array<{ port: number; name?: string; cmd?: string }> }).ports : []
   }
 
   respond(id: number, answer: Answer): void {
@@ -117,6 +171,51 @@ class FakeComputer {
   }
 }
 
+function u32(n: number): Uint8Array {
+  const out = new Uint8Array(4)
+  new DataView(out.buffer).setUint32(0, n, false)
+  return out
+}
+
+const json = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
+
+async function until(check: () => boolean, ms = 3000, what = 'the condition'): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`)
+    await Bun.sleep(5)
+  }
+}
+
+/** A TCP echo server in another process (the daemon never offers its own pid's ports), on a dev port. */
+async function echoServer(): Promise<{ port: number; stop(): Promise<void> }> {
+  const script = `
+    const net = require('node:net')
+    const port = Number(process.argv.at(-1))
+    const server = net.createServer({ allowHalfOpen: true }, (c) => c.pipe(c))
+    server.on('error', () => { console.log('busy'); process.exit(1) })
+    server.listen(port, '127.0.0.1', () => console.log('ready'))
+  `
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const port = 3000 + Math.floor(Math.random() * 6900)
+    const proc = Bun.spawn([process.execPath, '-e', script, String(port)], { stdout: 'pipe', stderr: 'ignore' })
+    const reader = proc.stdout.getReader()
+    const { value } = await reader.read()
+    reader.releaseLock()
+    if (new TextDecoder().decode(value).includes('ready')) {
+      return {
+        port,
+        async stop() {
+          proc.kill()
+          await proc.exited
+        },
+      }
+    }
+    await proc.exited
+  }
+  throw new Error('no free dev port for the echo server')
+}
+
 /** The Kortix API's `POST /v1/computer/link`. */
 let api: ReturnType<typeof Bun.serve>
 let posts: Array<{ ticket: string; authorization: string | null; userAgent: string | null }>
@@ -127,7 +226,9 @@ let started: { stop(): Promise<void>; started: Promise<void> } | null
 
 function startDaemon(opts: Parameters<typeof createComputerLinkService>[1] = {}): void {
   const cfg = testConfig({ servicePort: 0, workspace: '/tmp', apiUrl: `http://127.0.0.1:${api.port}/v1` })
-  service = createComputerLinkService(cfg, { helloTimeoutMs: 400, requestTimeoutMs: 400, ...opts })
+  // Other processes on a test host open ports too: unless a test watches for
+  // new listeners, the unlinked watcher reads only once (its baseline).
+  service = createComputerLinkService(cfg, { helloTimeoutMs: 400, requestTimeoutMs: 400, portPollUnlinkedMs: 60_000, ...opts })
   daemon = startProxy(cfg, fakeHarness(), Date.now(), { timeline: [] }, undefined, null, service)
 }
 
@@ -159,7 +260,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await started?.stop()
-  service.link.stop()
+  service.stop()
   await daemon.stop()
   api.stop(true)
   if (savedStateDir === undefined) delete process.env.KORTIX_RUNTIME_STATE_DIR
@@ -168,12 +269,12 @@ afterEach(async () => {
 })
 
 /** The real flow: the API is asked, it tells the computer, the computer dials with the ticket and says hello. */
-async function linkComputer(over: Partial<ComputerHello> = {}): Promise<FakeComputer> {
+async function linkComputer(over: Partial<ComputerHello> = {}, name = 'test-mac'): Promise<FakeComputer> {
   let dialed: FakeComputer | null = null
   apiAnswer = (ticket) => {
     dialed = new FakeComputer(daemon.port, ticket)
     void dialed.opened.then(() => dialed!.hello(over))
-    return Response.json({ status: 'linking', computer: { name: 'test-mac', os: 'macos' } })
+    return Response.json({ status: 'linking', computer: { name, os: 'macos' } })
   }
   expect(await service.link.ready(3000)).toBe(true)
   return dialed!
@@ -513,6 +614,7 @@ describe('GET /kortix/computer', () => {
       mapped: [],
       unavailable: null,
       since: null,
+      ports: [],
     })
     await Bun.sleep(50)
     expect(posts.length).toBe(0)
@@ -568,5 +670,166 @@ describe('GET /kortix/computer', () => {
     expect(status.mount).toEqual({ state: 'failed', detail: 'fuse: /dev/fuse is not available' })
     expect(status.mapped).toEqual([])
     expect(mapCalls).toEqual([])
+  })
+})
+
+describe('ports and streams', () => {
+  let echo: { port: number; stop(): Promise<void> } | null = null
+  afterEach(async () => {
+    await echo?.stop()
+    echo = null
+  })
+
+  test('PORTS names the listener right after HELLO; the daemon never offers its own ports', async () => {
+    echo = await echoServer()
+    startDaemon()
+    const computer = await linkComputer()
+    await until(() => computer.ports().some((p) => p.port === echo!.port), 3000, 'the echo port in PORTS')
+    const offered = computer.ports().find((p) => p.port === echo!.port)!
+    expect(offered.name).toBe('bun')
+    expect(offered.cmd).toContain('bun -e')
+    expect(computer.ports().map((p) => p.port)).not.toContain(daemon.port)
+    // A port that stops listening is dropped after its 2 s grace.
+    await echo.stop()
+    echo = null
+    await until(() => !computer.ports().some((p) => p.port === offered.port), 4000, 'the port dropped')
+  })
+
+  test('a stream to an offered port: 3 MiB round-trip byte for byte, the window honored, END half-closes', async () => {
+    echo = await echoServer()
+    startDaemon()
+    const computer = await linkComputer()
+    await until(() => service.ports.isOffered(echo!.port))
+    const data = new Uint8Array(3 * 1024 * 1024)
+    for (let i = 0; i < data.byteLength; i += 65536) data.set(crypto.getRandomValues(new Uint8Array(Math.min(65536, data.byteLength - i))), i)
+    const id = 1
+    const mine = computer.stream(id)
+    computer.send(ComputerFrameKind.STREAM_OPEN, id, json({ port: echo.port }))
+    // This computer sends only what the daemon grants: 1 MiB, then its STREAM_WINDOW steps.
+    let sent = 0
+    const sendWithinCredit = () => {
+      while (sent < data.byteLength && sent < COMPUTER_STREAM_WINDOW + mine.grantsFromDaemon) {
+        const n = Math.min(64 * 1024, data.byteLength - sent, COMPUTER_STREAM_WINDOW + mine.grantsFromDaemon - sent)
+        computer.send(ComputerFrameKind.STREAM_DATA, id, data.subarray(sent, sent + n))
+        sent += n
+      }
+    }
+    sendWithinCredit()
+    // No grant from this computer yet: the daemon stops at exactly 1 MiB of echo.
+    await until(() => mine.received === COMPUTER_STREAM_WINDOW, 5000, '1 MiB of echo')
+    await Bun.sleep(200)
+    sendWithinCredit()
+    expect(mine.received).toBe(COMPUTER_STREAM_WINDOW)
+    expect(mine.grantsFromDaemon).toBeGreaterThan(0)
+    expect(mine.grantsFromDaemon % (256 * 1024)).toBe(0)
+
+    computer.grant(id, 8 * 1024 * 1024)
+    while (sent < data.byteLength) {
+      sendWithinCredit()
+      await Bun.sleep(2)
+    }
+    computer.send(ComputerFrameKind.STREAM_END, id)
+    await until(() => mine.ended, 5000, "the daemon's END")
+    const back = Buffer.concat(mine.data)
+    expect(back.byteLength).toBe(data.byteLength)
+    expect(back.equals(Buffer.from(data))).toBe(true)
+    expect(mine.reset).toBeNull()
+    await until(() => service.streams.count() === 0, 2000, 'the stream to close')
+  })
+
+  test('a port not offered is refused (not_offered); a port that stopped answering is reset (connect_failed); a RESET closes the connection', async () => {
+    echo = await echoServer()
+    startDaemon()
+    const computer = await linkComputer()
+    await until(() => service.ports.isOffered(echo!.port))
+
+    computer.send(ComputerFrameKind.STREAM_OPEN, 3, json({ port: 1 }))
+    computer.send(ComputerFrameKind.STREAM_OPEN, 4, json({ port: echo.port }))
+    await until(() => computer.stream(3).reset !== null && computer.stream(4).reset !== null)
+    expect(computer.stream(3).reset).toMatchObject({ code: 'not_offered' })
+    expect(computer.stream(4).reset).toMatchObject({ code: 'bad_stream' })
+
+    computer.send(ComputerFrameKind.STREAM_OPEN, 5, json({ port: echo.port }))
+    computer.send(ComputerFrameKind.STREAM_DATA, 5, new TextEncoder().encode('ping'))
+    await until(() => computer.stream(5).received === 4)
+    computer.send(ComputerFrameKind.STREAM_RESET, 5, json({ code: 'closed', message: 'the browser tab closed' }))
+    await until(() => service.streams.count() === 0)
+
+    const port = echo.port
+    await echo.stop()
+    echo = null
+    // Still offered for its 2 s grace, but nothing answers now.
+    expect(service.ports.isOffered(port)).toBe(true)
+    computer.send(ComputerFrameKind.STREAM_OPEN, 7, json({ port }))
+    await until(() => computer.stream(7).reset !== null)
+    expect(computer.stream(7).reset).toMatchObject({ code: 'connect_failed' })
+  })
+
+  test('a new listener while no computer is linked asks for a link', async () => {
+    startDaemon({ portPollUnlinkedMs: 50 })
+    await Bun.sleep(150)
+    const before = posts.length
+    echo = await echoServer()
+    await until(() => posts.length > before, 3000, 'a link request')
+  })
+
+  test('a reverse port carries a sandbox connection to the computer; while unlinked it refuses at once', async () => {
+    startDaemon()
+    const reversePort = 20000 + Math.floor(Math.random() * 10000)
+    const { bound } = await service.reverse.add(reversePort)
+    expect(bound).toBeGreaterThan(0)
+    let dialed: FakeComputer | null = null
+    apiAnswer = (ticket) => {
+      dialed = new FakeComputer(daemon.port, ticket)
+      void dialed.opened.then(() => dialed!.hello())
+      return Response.json({ status: 'linking', computer: { name: 'test-mac', os: 'macos' } })
+    }
+    // Unlinked: the connection closes at once, with no byte, and asks for a link.
+    const refused = await new Promise<string>((resolve) => {
+      const socket = createConnection({ port: bound, host: '127.0.0.1' })
+      let got = ''
+      socket.on('data', (d) => (got += d.toString()))
+      socket.on('close', () => resolve(got))
+      socket.on('error', () => {})
+    })
+    expect(refused).toBe('')
+
+    await until(() => service.link.linked(), 3000, 'the link the refused connection asked for')
+    const computer = dialed!
+    computer.echoStreams = true
+    const reply = await new Promise<string>((resolve, reject) => {
+      const socket = createConnection({ port: bound, host: '127.0.0.1', allowHalfOpen: true })
+      let got = ''
+      socket.on('connect', () => socket.end('hello computer'))
+      socket.on('data', (d) => (got += d.toString()))
+      socket.on('end', () => resolve(got))
+      socket.on('error', reject)
+    })
+    expect(reply).toBe('hello computer')
+    const open = computer.frames.find((f) => f.kind === ComputerFrameKind.STREAM_OPEN)!
+    expect(open.id % 2).toBe(0)
+    expect(JSON.parse(new TextDecoder().decode(open.body))).toEqual({ port: reversePort })
+    expect(service.reverse.list()).toEqual([{ port: reversePort, bound }])
+    // The daemon's own listener is never offered back to the computer.
+    await Bun.sleep(300)
+    expect(service.ports.isOffered(bound)).toBe(false)
+  })
+
+  test('FORWARDED shows in the status ports; the name the person gave the computer wins over its hostname', async () => {
+    echo = await echoServer()
+    startDaemon()
+    const computer = await linkComputer({}, 'Work laptop')
+    await until(() => service.ports.isOffered(echo!.port))
+    computer.send(ComputerFrameKind.FORWARDED, 0, json({ forwarded: [{ port: echo.port, local: echo.port + 1 }] }))
+    await Bun.sleep(50)
+    const status = await getStatus()
+    expect(status.computer?.name).toBe('Work laptop')
+    expect(status.ports).toEqual([{ port: echo.port, local: echo.port + 1, name: 'bun' }])
+  })
+
+  test('the hostname names the computer when the API named none', async () => {
+    startDaemon()
+    await linkComputer({ hostname: 'adas-mbp' }, '')
+    expect((await getStatus()).computer?.name).toBe('adas-mbp')
   })
 })

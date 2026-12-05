@@ -78,13 +78,16 @@ export function startComputerLink(service: ComputerLinkService): StartedComputer
     (err: Error) => logger.warn('[computer-link] local socket not served', { err: err.message }),
   )
 
-  const started = Promise.all([mount.then(() => map(MACOS_MAP_PATHS)), shims, local]).then(() => {})
+  // `kortixd local port` listeners from before this start.
+  const reverse = service.reverse.restore().catch((err: Error) => logger.warn('[computer-link] reverse ports not restored', { err: err.message }))
+
+  const started = Promise.all([mount.then(() => map(MACOS_MAP_PATHS)), shims, local, reverse]).then(() => {})
 
   return {
     started,
     async stop() {
       unsubscribe()
-      service.link.stop()
+      service.stop()
       socket?.close()
       socket = null
       await started.catch(() => {})

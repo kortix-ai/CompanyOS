@@ -14,9 +14,9 @@
  * goes to the real tool at once.
  *
  * Only the terminals the PTY registry creates get the directory on PATH and
- * `BROWSER` (`personTerminalEnv`). The agent's own tools never do.
+ * `BROWSER` (`personTerminalEnv` in `terminal-env.ts`). The agent's own tools never do.
  */
-import { chmodSync, existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 
@@ -102,16 +102,4 @@ export function writeShims(command: string[] = daemonCommand(), dir: string = sh
     renameSync(tmp, path)
   }
   return dir
-}
-
-/**
- * The env a person's terminal adds: the shim directory first on PATH and
- * `BROWSER` at its `xdg-open`. Empty until the daemon wrote the shims.
- */
-export function personTerminalEnv(env: Record<string, string | undefined> = process.env): Record<string, string> {
-  const dir = shimDir(env)
-  const browser = join(dir, 'xdg-open')
-  if (!existsSync(browser)) return {}
-  const rest = (env.PATH ?? '').split(':').filter((entry) => entry && entry !== dir)
-  return { PATH: [dir, ...rest].join(':'), BROWSER: browser }
 }

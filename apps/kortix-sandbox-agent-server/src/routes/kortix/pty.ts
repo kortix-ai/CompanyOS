@@ -22,7 +22,7 @@ import {
   verifyKortixUserContext,
 } from '@/lib/kortix-api/kortix-user-context'
 import { logger } from '@/lib/log/logger'
-import { personTerminalEnv } from '@/services/computer-link/shims'
+import { personTerminalEnv } from '@/services/computer-link/terminal-env'
 
 import { ByteRing } from './pty-ring'
 
@@ -429,15 +429,16 @@ export function createPtyRegistry(cfg: Config, hooks: PtyRegistryHooks = {}): Pt
     const command = opts.command?.trim() || process.env.SHELL || '/bin/bash'
     const args = opts.args ?? (opts.command ? [] : ['-l'])
     const cwd = opts.cwd || cfg.workspace
-    // A person's terminal: the computer-link shims first on PATH and BROWSER,
-    // so `xclip`, `open <url>` and the rest reach the person's computer.
-    const env = {
+    // A person's terminal: the computer-link shims first on PATH and BROWSER
+    // (`xclip`, `open <url>` reach the person's computer) and `claude` signed in.
+    const env: Record<string, string | undefined> = {
       ...process.env,
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
       ...personTerminalEnv(process.env),
       ...(opts.env ?? {}),
     }
+    for (const name of Object.keys(env)) if (env[name] === undefined) delete env[name]
 
     const baseModes = new TerminalModeTracker()
     const entry: PtyEntry = {

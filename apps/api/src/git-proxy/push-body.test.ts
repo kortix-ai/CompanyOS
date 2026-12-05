@@ -2,14 +2,16 @@
  * The default bounds of one push body, as numbers, on a fake clock: the
  * command section has 10 s, the pack 60 s from the first pack read, and the
  * upstream 60 s to take the bytes the gate holds. A push holds its command
- * section plus whole blocks, the first one 64 KiB. The walk past the
+ * section plus whole blocks, the first one 64 KiB. The command section is
+ * parsed once, however the client splits it into chunks. The walk past the
  * push-option section validates each pkt-line length and stops at the
  * section's 1 MiB bound. The gate's answers to each (400, 408, 502, 503) are
  * covered over HTTP by receive-pack-gate.test.ts.
  */
-import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
 import { PushBody, type PackRead, type ParsedCommands } from './push-body';
 import { pushBufferHeld } from './push-buffer-budget';
+import * as receivePack from './receive-pack';
 
 const KiB = 1024;
 const MAX_PACK = 32 * 1024 * KiB;
@@ -90,6 +92,28 @@ test('the upstream has 60 s to take the bytes the gate holds: at 60,000 ms the u
   expect(signal.aborted).toBe(false);
   jest.advanceTimersByTime(1);
   expect(signal.aborted).toBe(true);
+});
+
+// The client decides how the body is split into chunks. The push hands each
+// chunk to one command parser once: every pkt-line header is read once, plus
+// once more for each chunk that ends inside a line. A parse of the whole
+// section so far on every chunk reads each header once per chunk instead.
+test('a command section sent in 64-byte chunks is parsed once: one header read per line and per chunk, and the answer of one chunk', async () => {
+  const lines = 600;
+  // Capabilities ride on the first command only.
+  const line = (index: number) => pkt(`${'0'.repeat(40)} ${'a'.repeat(39)}1 refs/heads/feature-${index}${index === 0 ? '\0report-status' : ''}\n`);
+  const section = Buffer.from(Array.from({ length: lines }, (_, index) => line(index)).join('') + '0000', 'latin1');
+  const whole = await commandsOf(push([new Uint8Array(section)], true));
+  const chunks = Array.from({ length: Math.ceil(section.length / 64) }, (_, index) => new Uint8Array(section.subarray(index * 64, (index + 1) * 64)));
+  const headers = spyOn(receivePack, 'pktLineLength');
+  try {
+    expect(await commandsOf(push(chunks, true))).toEqual(whole);
+    expect(whole.updates).toHaveLength(lines);
+    // The flush-pkt is one more line.
+    expect(headers.mock.calls.length).toBeLessThanOrEqual(lines + 1 + chunks.length);
+  } finally {
+    headers.mockRestore();
+  }
 });
 
 test('an upstream that took every held byte is never aborted, however long the rest takes', async () => {

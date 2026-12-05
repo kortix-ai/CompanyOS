@@ -221,6 +221,7 @@ import { CompactionMarker } from './turn/compaction-divider';
 import { QuestionPrompt } from './QuestionPrompt';
 import { PermissionPromptCard } from './PermissionPromptCard';
 import { MarkdownActionsProvider } from '@/components/markdown/inline-code';
+import { SessionChangeRequestsProvider } from './SessionChangeRequestsProvider';
 import { ToolFilePreviewHost, useToolFilePreviewStore } from '@/components/session/tool/shared/navigation';
 import { SandboxPreviewSheet } from '@/components/session/SandboxPreviewSheet';
 import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
@@ -2373,6 +2374,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           textInputNativeID={composerInputNativeID}>
         <ConnectorHandoffContext.Provider value={connectorHandoffApi}>
         <MarkdownActionsProvider value={markdownActions}>
+        <SessionChangeRequestsProvider projectId={projectId} sessionId={projectSessionId} busy={isBusy}>
         <FlatList
           ref={flatListRef}
           style={LIST_DRAWS_UNDER_KEYBOARD}
@@ -2438,6 +2440,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           }
           onScrollToIndexFailed={handleScrollToIndexFailed}
         />
+        </SessionChangeRequestsProvider>
         </MarkdownActionsProvider>
         </ConnectorHandoffContext.Provider>
         </ComposerGestureArea>

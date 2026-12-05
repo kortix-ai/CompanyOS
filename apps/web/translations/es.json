@@ -2421,7 +2421,19 @@
       "mergeInto": "Fusionar en {branch}",
       "readyToMerge": "lista para fusionar",
       "mergedInto": "Fusionada en {branch}",
-      "closedNote": "Cerrada sin fusionar"
+      "closedNote": "Cerrada sin fusionar",
+      "mergedAutomatically": "Fusionada automáticamente",
+      "reverted": "Revertida",
+      "checking": "Comprobando",
+      "held": "Espera a que una persona la revise y la fusione.",
+      "heldRetry": "Aún no fusionada. Se vuelve a comprobar en el próximo push.",
+      "heldFix": "No fusionada. Corrígelo y haz push: el push la vuelve a comprobar.",
+      "revertedIn": "Revertida en el commit {sha}.",
+      "revert": "Revertir",
+      "revertTitle": "¿Revertir la solicitud de cambio #{number}?",
+      "revertDescription": "Un nuevo commit en {branch} deshace lo que fusionó esta solicitud de cambio. Los commits posteriores se mantienen.",
+      "revertedToast": "Solicitud de cambio #{number} revertida",
+      "revertFailed": "No se pudo revertir la solicitud de cambio."
     }
   },
   "agents": {

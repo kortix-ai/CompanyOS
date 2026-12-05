@@ -593,8 +593,10 @@ async function cdpRound(cdpUrl: string, timeoutMs: number): Promise<boolean> {
     }
     if (typeof message.id !== 'number') return;
     const waiter = pending.get(message.id);
+    // The id comes from the remote end: call only a callback this socket stored.
+    if (typeof waiter !== 'function') return;
     pending.delete(message.id);
-    waiter?.(message.error ? null : (message.result ?? {}));
+    waiter(message.error ? null : (message.result ?? {}));
   };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const work = (async () => {

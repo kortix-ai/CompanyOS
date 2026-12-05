@@ -11,13 +11,14 @@
  * receive-pack-gate.test.ts): a push that moves the default branch is refused,
  * any other push is forwarded.
  */
-import { afterEach, beforeEach, describe, expect, jest, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
 const sha = (c: string) => c.repeat(40);
+const ZERO = sha('0');
 const MAIN_TIP = sha('d');
 /** What a mirror whose fetch failed still holds for main. */
 const STALE_MAIN_TIP = sha('e');
@@ -30,8 +31,17 @@ let mirrorFetches: string[] = [];
 let storeFetches: string[][] = [];
 /** Runs after a git child answered: a test moves the clock here. */
 let afterAnswer: (args: string[]) => void = () => {};
+/** Runs when a mirror fetch starts: a test moves the clock here. */
+let onMirrorFetch: (name: string, ids: readonly string[]) => void = () => {};
+/** The paths a `diff-tree` child lists, by its arguments. */
+let diffTreePaths: (args: string[]) => string[] = () => ['kortix.yaml'];
+/** The default-branch fetch. A successful one proves the tip it fetched (`provenAt`). */
 let refreshMirror: () => Promise<string> = async () => '/mirror';
+/** The default tip the mirror proves, and when it was proven. */
 let provenTip: string | null = MAIN_TIP;
+let provenAt = 0;
+/** The oldest proof each call of the proof check accepted (`undefined`: any inside the interval). */
+let provenSince: Array<number | undefined> = [];
 /** The quarantine path of the last check, to wait for its removal. */
 let quarantinePath = '';
 
@@ -55,7 +65,7 @@ function fakeSpawn(_cmd: string, args: string[], opts: { signal?: AbortSignal } 
   opts.signal?.addEventListener('abort', () => close(null));
   queueMicrotask(() => {
     if (opts.signal?.aborted) return close(null);
-    if (args[0] === 'diff-tree') child.stdout.emit('data', Buffer.from('kortix.yaml\0'));
+    if (args[0] === 'diff-tree') child.stdout.emit('data', Buffer.from(diffTreePaths(args).map((path) => `${path}\0`).join('')));
     close(0);
     afterAnswer(args);
   });
@@ -66,12 +76,20 @@ const realChildProcess = await import('node:child_process');
 mock.module('node:child_process', () => ({ ...realChildProcess, spawn: fakeSpawn }));
 mock.module('./mirror', () => ({
   refreshMirror: () => refreshMirror(),
-  provenMirrorTip: async () => provenTip,
+  // The real rule: a proof counts when it is not older than the oldest the caller accepts.
+  provenMirrorTip: async (_project: unknown, _ref: string, since?: number) => {
+    provenSince.push(since);
+    return since === undefined || provenAt >= since ? provenTip : null;
+  },
   ensureStoreObjects: async (_repo: string, ids: string[]) => {
     mirrorFetches.push('ensureStoreObjects');
     storeFetches.push(ids);
+    onMirrorFetch('ensureStoreObjects', ids);
   },
-  ensureCommitTrees: async () => { mirrorFetches.push('ensureCommitTrees'); },
+  ensureCommitTrees: async (_repo: string, revs: string[]) => {
+    mirrorFetches.push('ensureCommitTrees');
+    onMirrorFetch('ensureCommitTrees', revs);
+  },
   lsTreeBlobs: () => [],
 }));
 const realReadCache = await import('./read-cache');
@@ -79,6 +97,7 @@ mock.module('./read-cache', () => ({ ...realReadCache, resolveRefSha: async () =
 
 const { pushedChangedPathsByRef } = await import('./push-manifest-check');
 const { servedConfigPushDenials } = await import('../../git-proxy/ref-policy');
+const { logger } = await import('../../lib/logger');
 
 const project = { projectId: 'p-budget', defaultBranch: 'main', manifestPath: 'kortix.yaml' } as never;
 const MOVES_MAIN = [
@@ -134,8 +153,15 @@ beforeEach(() => {
   mirrorFetches = [];
   storeFetches = [];
   afterAnswer = () => {};
-  refreshMirror = async () => '/mirror';
+  onMirrorFetch = () => {};
+  diffTreePaths = () => ['kortix.yaml'];
+  refreshMirror = async () => {
+    provenAt = Date.now();
+    return '/mirror';
+  };
   provenTip = MAIN_TIP;
+  provenAt = 0;
+  provenSince = [];
   quarantinePath = '';
 });
 
@@ -203,18 +229,114 @@ describe('pushedChangedPathsByRef budgets', () => {
     }
   });
 
-  test('the default-branch fetch fails (the mirror is stale, the tip unproven): null with no git child, main-moving push refused, other forwarded', async () => {
+  test('no proof of the default tip and the default branch unmoved: every ref is undecided (forwarded), with no git child and no mirror fetch', async () => {
     provenTip = null;
-    for (const updates of [MOVES_MAIN, LEAVES_MAIN]) {
-      spawned = [];
-      const answer = await pushedChangedPathsByRef(project, updates, null);
+    const answer = await pushedChangedPathsByRef(project, LEAVES_MAIN, null);
+    await checkSettled();
+    expect(answer).toEqual(new Map(LEAVES_MAIN.map((u) => [u.ref, null])));
+    expect(spawned).toEqual([]);
+    expect(mirrorFetches).toEqual([]);
+  });
+
+  test("the default tip counts only with a proof newer than the start of the check's own fetch: an older proof and a failed fetch leave the other refs undecided", async () => {
+    // An earlier push proved main. This check's fetch starts 1 s later, inside
+    // the 60 s interval, and fails: the old mirror and no new proof.
+    provenAt = Date.now();
+    jest.advanceTimersByTime(1_000);
+    let fetchStartedAt = 0;
+    refreshMirror = async () => {
+      fetchStartedAt = Date.now();
+      jest.advanceTimersByTime(300);
+      return '/mirror';
+    };
+    const answer = await pushedChangedPathsByRef(project, LEAVES_MAIN, null);
+    await checkSettled();
+    expect(provenSince).toEqual([fetchStartedAt]);
+    expect(answer).toEqual(new Map(LEAVES_MAIN.map((u) => [u.ref, null])));
+    expect(spawned).toEqual([]);
+  });
+
+  describe('no proof of the default tip: the default branch is decided by its own change, other refs are undecided', () => {
+    const main = MOVES_MAIN[0]!;
+    const feature = MOVES_MAIN[1]!;
+    /** The diff-trees the check ran, as their last two arguments (from, to). */
+    const diffs = () => spawned.filter((args) => args[0] === 'diff-tree').map((args) => args.slice(-2));
+
+    test('the default branch changes config (the gate refuses the push): its paths, and the feature branch undecided with no git child for it', async () => {
+      provenTip = null;
+      const answer = await pushedChangedPathsByRef(project, MOVES_MAIN, null);
+      await checkSettled();
+      expect(answer).toEqual(new Map([[main.ref, ['kortix.yaml']], [feature.ref, null]]));
+      // Main's own change only: nothing for the feature branch, nothing against a default tip.
+      expect(diffs()).toEqual([[main.oldSha, main.newSha]]);
+    });
+
+    test('the default branch changes no config while the feature branch does (the gate forwards the push): main content only, the feature branch undecided', async () => {
+      provenTip = null;
+      diffTreePaths = (args) => (args.at(-1) === main.newSha ? ['notes.md'] : ['kortix.yaml']);
+      const answer = await pushedChangedPathsByRef(project, MOVES_MAIN, null);
+      await checkSettled();
+      expect(answer).toEqual(new Map([[main.ref, ['notes.md']], [feature.ref, null]]));
+      expect(diffs()).toEqual([[main.oldSha, main.newSha]]);
+    });
+  });
+
+  // One test per step an abort must stop: the budget passes during the step
+  // before it, and no git child or mirror fetch starts after that.
+  describe('the budget passes just before a step: that step never starts', () => {
+    const NEW_REF = [{ ref: 'refs/heads/feature', oldSha: ZERO, newSha: sha('4') }];
+
+    test("during the fetch of the old tips: their trees are not fetched, and no git child starts after init", async () => {
+      onMirrorFetch = (name) => {
+        if (name === 'ensureStoreObjects') jest.advanceTimersByTime(15_000);
+      };
+      const answer = await pushedChangedPathsByRef(project, LEAVES_MAIN, null);
       await checkSettled();
       expect(answer).toBeNull();
-      expect(spawned).toEqual([]);
-      expect(mirrorFetches).toEqual([]);
-    }
-    expect(gateOnNull(MOVES_MAIN).length).toBe(2);
-    expect(gateOnNull(LEAVES_MAIN)).toEqual([]);
+      expect(mirrorFetches).toEqual(['ensureStoreObjects']);
+      expect(spawned.map((args) => args[0])).toEqual(['init']);
+    });
+
+    test('during the pre-fetch of the pack\'s bases: index-pack never starts, and no "did not index" warning is logged', async () => {
+      const warn = spyOn(logger, 'warn');
+      try {
+        onMirrorFetch = (name, ids) => {
+          if (name === 'ensureStoreObjects' && ids.includes(DELTA_BASE)) jest.advanceTimersByTime(15_000);
+        };
+        const answer = await pushedChangedPathsByRef(project, LEAVES_MAIN, THIN_PACK);
+        await checkSettled();
+        expect(answer).toBeNull();
+        // The old tips, their trees, the bases; nothing after the budget passed.
+        expect(mirrorFetches).toEqual(['ensureStoreObjects', 'ensureCommitTrees', 'ensureStoreObjects']);
+        expect(spawned.map((args) => args[0])).toEqual(['init']);
+        expect(warn.mock.calls.map(([message]) => message)).not.toContain('[git-proxy] push check skipped: the pack did not index');
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    test("during a new ref's merge-base: the merge base's trees are not fetched, and no diff-tree starts", async () => {
+      afterAnswer = (args) => {
+        if (args[0] === 'merge-base') jest.advanceTimersByTime(15_000);
+      };
+      const answer = await pushedChangedPathsByRef(project, NEW_REF, null);
+      await checkSettled();
+      expect(answer).toBeNull();
+      // The new tip's trees (a push with no pack), then nothing after the merge-base.
+      expect(mirrorFetches).toEqual(['ensureCommitTrees']);
+      expect(spawned.map((args) => args[0])).toEqual(['init', 'merge-base']);
+    });
+
+    test("during the fetch of the new tips' trees (a push with no pack): no git child starts after init", async () => {
+      onMirrorFetch = (name) => {
+        if (name === 'ensureCommitTrees') jest.advanceTimersByTime(15_000);
+      };
+      const answer = await pushedChangedPathsByRef(project, NEW_REF, null);
+      await checkSettled();
+      expect(answer).toBeNull();
+      expect(mirrorFetches).toEqual(['ensureCommitTrees']);
+      expect(spawned.map((args) => args[0])).toEqual(['init']);
+    });
   });
 
   test('the default-branch fetch misses its deadline: null with no git child, main-moving push refused, other forwarded', async () => {

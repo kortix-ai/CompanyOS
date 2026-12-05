@@ -305,11 +305,11 @@ export type ServedConfigPushCheck =
  * The default branch is the guard; other refs are best effort. A push the
  * gate could not check (over the bytes or the refs it reads, unreadable,
  * timed out) is refused only when it moves the default branch, with a
- * reason that says so. Otherwise it is forwarded unchecked: the merge and
- * the revert refuse a served config write to the default branch on their
- * own. On a ref other than the default branch the reason also says to
- * rebase onto the current default branch: refused files that are not the
- * pusher's change came from an older default branch.
+ * reason that says so and what to do. Otherwise it is forwarded unchecked:
+ * the merge and the revert refuse a served config write to the default
+ * branch on their own. On a ref other than the default branch the reason
+ * also says to rebase onto the current default branch: refused files that
+ * are not the pusher's change came from an older default branch.
  */
 export function servedConfigPushDenials(
   updates: readonly RefUpdate[],
@@ -325,7 +325,7 @@ export function servedConfigPushDenials(
         ? `${SERVED}: this push moves ${main} and is over the ${Math.floor(check.maxBytes / (1024 * 1024))} MiB the proxy checks for config changes; push the large files to another branch and merge them with a change request`
         : check.kind === 'too-many-refs'
           ? `${SERVED}: this push moves ${main} with more than ${check.max} refs, more than the proxy checks for config changes; push ${main} on its own`
-          : `${SERVED}: the proxy could not check this push of ${main} for config changes; push again, or push to another branch and merge it with a change request`;
+          : `${SERVED}: the proxy could not check this push of ${main} for config changes; push again, push it in smaller parts, or merge it from another branch with a change request`;
     return updates.map((u) => ({ ref: u.ref, reason }));
   }
   const refusedRefs = updates.filter((u) => (check.refused.get(u.ref)?.length ?? 0) > 0);

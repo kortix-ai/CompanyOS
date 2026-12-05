@@ -97,8 +97,8 @@ mock.module('../projects', () => ({
 // (`refusedServedConfigPaths`) stays real.
 /** The served rule the gate reads; null = git serves the workspace. */
 let servedRule: { projectId: string; rules: { manifestPath: string } | null } | null = null;
-/** The changed paths per ref the stand-in answers; null = the pack could not be read. */
-let changedPaths: Map<string, string[]> | null = new Map();
+/** The changed paths per ref the stand-in answers; null = the pack could not be read; a null ref = undecided. */
+let changedPaths: Map<string, string[] | null> | null = new Map();
 /** Every path read the gate asked for, as the refs it named. */
 let pathReads: string[][] = [];
 /** The ref updates of every path read, as the stand-in received them. */
@@ -500,7 +500,7 @@ describe('a workspace served from its config volume', () => {
     servedRule = null;
     changedPaths = new Map();
   });
-  const serve = (paths: Record<string, string[]> | null) => {
+  const serve = (paths: Record<string, string[] | null> | null) => {
     servedRule = { projectId: PROJECT_ID, rules: { manifestPath: 'kortix.yaml' } };
     changedPaths = paths ? new Map(Object.entries(paths)) : null;
     pathReads = [];
@@ -612,6 +612,22 @@ describe('a workspace served from its config volume', () => {
     const forwarded = await push('--force', 'origin', 'HEAD:refs/heads/feature');
     expect(forwarded.code).toBe(0);
     expect(upstreamReceived).toEqual(['refs/heads/feature']);
+  });
+
+  test('a ref the check left undecided (no fresh proof of the default tip) is forwarded; the default branch is still refused for its own config change', async () => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    serve({ 'refs/heads/main': ['kortix.yaml'], 'refs/heads/feature': null });
+    const refused = await push('--force', 'origin', 'HEAD:refs/heads/feature', `${DEFAULT_BRANCH}:refs/heads/main`);
+    expect(refused.code).not.toBe(0);
+    expect(refused.output).toContain('"kortix config push" (refused: kortix.yaml)');
+    expect(refused.output).toContain('feature (not pushed: another ref of this push was refused)');
+    expect(upstreamReceived).toEqual([]);
+
+    serve({ 'refs/heads/main': ['notes.md'], 'refs/heads/feature': null });
+    const forwarded = await push('--force', 'origin', 'HEAD:refs/heads/feature', `${DEFAULT_BRANCH}:refs/heads/main`);
+    expect(forwarded.output).not.toContain('[remote rejected]');
+    expect(forwarded.code).toBe(0);
+    expect([...upstreamReceived].sort()).toEqual(['refs/heads/feature', 'refs/heads/main']);
   });
 
   test('forwards a push that only deletes a branch, without reading paths', async () => {

@@ -769,7 +769,9 @@ const MAX_CHECKED_SERVED_REFS = 16;
  * MAX_CHECKED_SERVED_REFS distinct moved refs, a pack it cannot read, or
  * the check's time budget. Any other push the gate cannot check is
  * forwarded: the merge and the revert refuse a served config write to the
- * default branch on their own.
+ * default branch on their own. So is a ref the check left undecided (its
+ * paths are null: the default branch's tip had no proof from the check's
+ * own fetch), while the default branch in the same push is still decided.
  *
  * None for a workspace git serves (flag `config_volume` off, or no volume
  * head) and for a push that only deletes refs: then the flag decision is the
@@ -800,6 +802,7 @@ async function servedConfigPushRefusals(
   const project = await loadGitProject({ row: auth.project }).catch(() => null);
   const byRef = project ? await pushedChangedPathsByRef(project, [...distinct.values()], pack) : null;
   if (!byRef) return servedConfigPushDenials(updates, { kind: 'unreadable' }, ctx);
+  // An undecided ref (null) refuses nothing: it is forwarded unchecked.
   const refused = new Map(moved.map((u) => [u.ref, refusedServedConfigPaths(rule, byRef.get(distinct.get(keyOf(u))!.ref) ?? [])]));
   return servedConfigPushDenials(updates, { kind: 'paths', refused }, ctx);
 }

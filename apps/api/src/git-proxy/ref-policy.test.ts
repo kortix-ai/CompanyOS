@@ -307,12 +307,21 @@ describe('servedConfigPushDenials: a push to a workspace served from its config 
       expect(servedConfigPushDenials([update(own), remove(main)], TOO_LARGE, ctx)).toEqual([]);
     });
 
-    test('unreadable, moving main: every ref is refused with its own reason, the deletion included', () => {
+    test('unreadable, moving main: every ref is refused with its own reason, the deletion included; the reason says what to do', () => {
       const denials = servedConfigPushDenials([update(main), remove('refs/heads/old')], { kind: 'unreadable' }, ctx);
+      const reason =
+        'served_from_config_volume: the proxy could not check this push of main for config changes; push again, push it in smaller parts, or merge it from another branch with a change request';
       expect(denials).toEqual([
-        { ref: main, reason: 'served_from_config_volume: the proxy could not check this push of main for config changes; push again, or push to another branch and merge it with a change request' },
-        { ref: 'refs/heads/old', reason: 'served_from_config_volume: the proxy could not check this push of main for config changes; push again, or push to another branch and merge it with a change request' },
+        { ref: main, reason },
+        { ref: 'refs/heads/old', reason },
       ]);
+    });
+
+    test('unreadable: the whole reason fits the 200 characters git shows for a default branch name of up to 22 characters', () => {
+      const branch = 'release-2026-candidate';
+      const [denial] = servedConfigPushDenials([update(`refs/heads/${branch}`)], { kind: 'unreadable' }, { defaultBranch: branch });
+      expect(denial!.reason.length).toBeLessThanOrEqual(200);
+      expect(denial!.reason.endsWith('or merge it from another branch with a change request')).toBe(true);
     });
 
     test('unreadable, main not moved: forwarded', () => {

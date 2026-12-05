@@ -106,9 +106,10 @@ type Quarantine = { path: string; mirror: string; signal?: AbortSignal };
 /**
  * Index `pack` into a temporary bare repository over the project's mirror,
  * run `read` there, and remove it. `undecided` when the pack does not index
- * or `opts.signal` aborts. Without a pack (a push of commits the upstream
- * already holds) the new tips' trees are fetched into the mirror instead.
- * `opts.repoPath`: the mirror, already refreshed by the caller.
+ * or `opts.signal` aborts before `read` runs; `read` checks the signal
+ * itself. Without a pack (a push of commits the upstream already holds) the
+ * new tips' trees are fetched into the mirror instead. `opts.repoPath`: the
+ * mirror, already refreshed by the caller.
  */
 async function inQuarantine<T>(
   project: GitBackedProject,
@@ -139,7 +140,7 @@ async function inQuarantine<T>(
     if (aborted()) return undecided;
     if (!pack) {
       await ensureCommitTrees(repoPath, updates.map((u) => u.newSha)).catch(() => {});
-      return aborted() ? undecided : await read(quarantine);
+      return await read(quarantine);
     }
     // The rest of a thin pack's bases: fetched into the mirror by id, so the pack indexes.
     const bases = refDeltaBases(pack);
@@ -226,24 +227,29 @@ async function check(
  * `diff-tree` per moved ref that changes a path; never a whole-tree listing.
  *
  * Fetches the default branch tip only (bounded by `CHECK_TIMEOUT_MS`), plus
- * the old tips a thin pack needs, by id. A push that moves another ref reads
- * the default tip only when the mirror proves it fresh (`provenMirrorTip`): a
- * failed fetch leaves the old mirror and no proof. The check then has its own
- * `CHECK_TIMEOUT_MS`; past it no git child or mirror fetch starts and the
- * running git children are killed. The caller bounds the number of refs.
+ * the old tips a thin pack needs, by id. Another ref is compared with the
+ * default tip only when this check's own fetch proved it (`provenMirrorTip`,
+ * no proof older than the fetch's start): a failed fetch leaves the old
+ * mirror, and an earlier proof does not see a move made since. Without that
+ * proof the default branch is still decided by its own change, and every
+ * other ref is undecided: its paths are null (the caller forwards it, best
+ * effort). The check then has its own `CHECK_TIMEOUT_MS`; past it no git
+ * child or mirror fetch starts and the running git children are killed. The
+ * caller bounds the number of refs.
  *
- * Null when the check cannot decide for any ref: the fetch misses its
- * deadline, the default tip has no fresh proof, the pack does not index, git
- * fails, or the budget passes. The caller decides what null means.
+ * Null when the check cannot decide the default branch, or cannot decide at
+ * all: the fetch misses its deadline, the pack does not index, git fails, or
+ * the budget passes. The caller decides what null means.
  */
 export async function pushedChangedPathsByRef(
   project: GitBackedProject,
   updates: readonly { ref: string; oldSha: string; newSha: string }[],
   pack: Uint8Array | null,
-): Promise<Map<string, string[]> | null> {
+): Promise<Map<string, string[] | null> | null> {
   // The default branch tip only, never the whole mirror: a session push must
   // not pay a fetch of every branch. The fetch shares the mirror's lock with
   // other readers, so it cannot be aborted; it has its own bound.
+  const fetchStartedAt = Date.now();
   const repoPath = await withDeadline(
     refreshMirror(project, true, { freshRef: project.defaultBranch, branchOnly: true }),
     CHECK_TIMEOUT_MS,
@@ -256,23 +262,29 @@ export async function pushedChangedPathsByRef(
   });
   if (!repoPath) return null;
   const defaultRef = `refs/heads/${project.defaultBranch}`;
-  // Another ref is compared with the default tip, so a stale tip (a failed
-  // fetch returns the old mirror) would hide or invent config changes.
+  // Another ref is compared with the default tip, so a stale tip would hide
+  // or invent config changes on it.
+  const others = updates.filter((u) => u.ref !== defaultRef);
   let defaultTip: string | null = null;
-  if (updates.some((u) => u.ref !== defaultRef)) {
-    defaultTip = await provenMirrorTip(project, project.defaultBranch).catch(() => null);
+  if (others.length > 0) {
+    defaultTip = await provenMirrorTip(project, project.defaultBranch, fetchStartedAt).catch(() => null);
     if (!defaultTip) {
-      logger.warn('[git-proxy] push path check: the default branch tip is not proven fresh', { projectId: project.projectId });
-      return null;
+      logger.warn('[git-proxy] push path check: the default branch tip is not proven fresh; refs other than the default branch are forwarded unchecked', {
+        projectId: project.projectId,
+        refs: others.length,
+      });
     }
   }
+  const checked = defaultTip ? updates : updates.filter((u) => u.ref === defaultRef);
+  const undecided = defaultTip ? [] : others;
+  if (checked.length === 0) return new Map(undecided.map((u) => [u.ref, null]));
   // The check's budget starts after the fetch. Past it every git child is
   // killed, no git child or mirror fetch starts, the loop stops, and the
   // answer is null (a mirror fetch already in flight ends on its own timeout).
   const abort = new AbortController();
-  const read = async (quarantine: Quarantine): Promise<Map<string, string[]> | null> => {
-    const byRef = new Map<string, string[]>();
-    for (const update of updates) {
+  const read = async (quarantine: Quarantine): Promise<Map<string, string[] | null> | null> => {
+    const byRef = new Map<string, string[] | null>(undecided.map((u) => [u.ref, null]));
+    for (const update of checked) {
       if (abort.signal.aborted) return null;
       const paths = await changedPaths(quarantine, update, defaultTip);
       if (!paths) return null;

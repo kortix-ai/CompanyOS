@@ -225,7 +225,7 @@ describe('the per-call token', () => {
   test('it names the account, the session and the person', () => {
     expect(readBrowserCallToken(mintBrowserCallToken(claims))).toEqual({ ...claims, actingAs: false });
     expect(readBrowserCallToken(mintBrowserCallToken({ ...claims, actingAs: true }))?.actingAs).toBe(true);
-    expect(readBrowserCallToken(mintBrowserCallToken({ ...claims, sessionId: null }))).toEqual({ ...claims, sessionId: null });
+    expect(readBrowserCallToken(mintBrowserCallToken({ ...claims, sessionId: null }))).toEqual({ ...claims, sessionId: null, actingAs: false });
   });
 
   test('a changed payload, a foreign token and garbage are refused', () => {

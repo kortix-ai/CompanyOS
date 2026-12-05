@@ -170,6 +170,10 @@ export type FeatureFlagKey =
   | 'agent_vault'
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
   | 'agent_payments'
+  /** Library: Apps and artifacts in one page at /apps, with a tab per kind and shared folders. Client-only, off by default. */
+  | 'library'
+  /** Desktop toolbar: the desktop app's title bar holds the sidebar toggle with Back and Forward. Client-only, off by default. */
+  | 'desktop_toolbar'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -246,6 +250,8 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'change_request_lifecycle',
   'agent_vault',
   'agent_payments',
+  'library',
+  'desktop_toolbar',
 ] as const;
 
 /**

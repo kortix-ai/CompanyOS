@@ -1429,6 +1429,14 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "サイドバーのレールでホームの下にあるボットのページ。各自がボットとプライベートにチャットします。ボットはバックグラウンドで動き、必要なときに質問し、結果を届けます。"
+        },
+        "desktop_toolbar": {
+          "name": "Desktop toolbar",
+          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+        },
+        "library": {
+          "name": "Library",
+          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
         }
       },
       "channelsSwitch": {
@@ -28614,6 +28622,7 @@
   "appCreate": {
     "title": "アプリを作成",
     "description": "内容を伝えると、エージェントが作成してアプリにデプロイします。スライド、シート、ドキュメントも作成できます。",
+    "descriptionAppsOnly": "内容を伝えると、エージェントが作成してアプリにデプロイします。",
     "placeholder": "チームが毎朝チェックインするページ",
     "templatesHeading": "テンプレートから始める",
     "kindsLabel": "テンプレートの種類",

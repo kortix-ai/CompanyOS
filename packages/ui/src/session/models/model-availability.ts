@@ -119,3 +119,20 @@ export function isModelRequiredButUnavailable({
   if (modelsLoading || entitlementsPending) return false;
   return modelRequired && !lockForQuestion && !selectedModel;
 }
+
+/**
+ * What a send does when no model can run it (KRTX-5442). Enter and Send both
+ * open the provider setup when this viewer can reach the provider modal, so
+ * Send stays clickable in that state. Without the modal (no project, or a host
+ * without it) the send is refused with the no-model toast and Send stays off.
+ */
+export function noModelSendAction({
+  modelUnavailable,
+  canConnectProvider,
+}: {
+  modelUnavailable: boolean;
+  canConnectProvider: boolean;
+}): 'send' | 'open-provider-setup' | 'refuse' {
+  if (!modelUnavailable) return 'send';
+  return canConnectProvider ? 'open-provider-setup' : 'refuse';
+}

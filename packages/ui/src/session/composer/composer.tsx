@@ -52,6 +52,7 @@ import {
   isModelRequiredButUnavailable,
   NO_MODEL_AVAILABLE_ACTION_MESSAGE,
   NO_MODEL_AVAILABLE_MESSAGE,
+  noModelSendAction,
   resolveAvailableSelectedModel,
   modelRejectingAttachedImages,
 } from '../models/model-availability';
@@ -1441,8 +1442,14 @@ function ComposerImpl(props: SessionChatInputProps) {
     onTypeAhead: handleTypeAhead,
   });
 
-  const { hasSelectableModels, isSelectableModel, entitlementsPending } =
-    useModelConnectionGate(models);
+  const {
+    hasSelectableModels,
+    isSelectableModel,
+    entitlementsPending,
+    canConnectProvider,
+    openConnectProvider,
+    modal: providerModal,
+  } = useModelConnectionGate(models);
   const availableSelectedModel = entitlementsPending
     ? selectedModel
     : resolveAvailableSelectedModel(selectedModel, isSelectableModel);
@@ -1478,7 +1485,10 @@ function ComposerImpl(props: SessionChatInputProps) {
    * prompt and runs under the agent that asked it.
    */
   const agentUnavailable = noAccessibleAgents && !lockForQuestion;
-  const submitDisabled = disabled || modelUnavailable || agentUnavailable || lockForApproval;
+  const noModelAction = noModelSendAction({ modelUnavailable, canConnectProvider });
+  // Send stays clickable with no model when it can open the provider setup instead.
+  const submitDisabled =
+    disabled || noModelAction === 'refuse' || agentUnavailable || lockForApproval;
   /** A failed upload refuses Send. The Send control's tooltip says why. */
   const attachmentFailed = attachmentsBlockSend(promptAttachmentItems);
   /** The selected model cannot read an attached image: the tray under the card and Send say so. */
@@ -1833,7 +1843,12 @@ function ComposerImpl(props: SessionChatInputProps) {
         errorToast(NO_AGENT_ACCESS_LABEL, { description: NO_AGENT_ACCESS_HINT });
         return;
       }
-      if (modelUnavailable) {
+      // Enter and Send alike: the draft stays in the editor and nothing is sent.
+      if (noModelAction === 'open-provider-setup') {
+        openConnectProvider('providers');
+        return;
+      }
+      if (noModelAction === 'refuse') {
         errorToast(NO_MODEL_AVAILABLE_MESSAGE, {
           description: NO_MODEL_AVAILABLE_ACTION_MESSAGE,
         });
@@ -2089,7 +2104,8 @@ function ComposerImpl(props: SessionChatInputProps) {
     },
     [
       agentUnavailable,
-      modelUnavailable,
+      noModelAction,
+      openConnectProvider,
       modelRejectingImages,
       lockForApproval,
       disabled,
@@ -2237,7 +2253,8 @@ function ComposerImpl(props: SessionChatInputProps) {
         prefillId,
         landedPrefillId,
         submittedPrefillId: submittedPrefillIdRef.current,
-        submitDisabled,
+        // A prefill never opens the provider setup by itself: it waits for a model.
+        submitDisabled: submitDisabled || modelUnavailable,
         loading: modelsLoading || entitlementsPending,
       })
     ) {
@@ -2245,7 +2262,15 @@ function ComposerImpl(props: SessionChatInputProps) {
     }
     submittedPrefillIdRef.current = prefillId as number;
     handleSubmitRef.current();
-  }, [submitWhenReady, prefillId, landedPrefillId, submitDisabled, modelsLoading, entitlementsPending]);
+  }, [
+    submitWhenReady,
+    prefillId,
+    landedPrefillId,
+    submitDisabled,
+    modelUnavailable,
+    modelsLoading,
+    entitlementsPending,
+  ]);
 
   /**
    * Up/Down through prompt history. Only from an empty composer, or while a
@@ -2395,6 +2420,7 @@ function ComposerImpl(props: SessionChatInputProps) {
         parentClassName,
       )}
     >
+      {providerModal}
       <ComposerAboveCard {...props} {...aboveProps} />
       <ComposerCard {...props} {...cardProps} />
     </div>

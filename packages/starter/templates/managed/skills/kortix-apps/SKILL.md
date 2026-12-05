@@ -100,11 +100,14 @@ Each prints one absolute path and nothing else. Run both from the checkout
   between the path check and the end of the copy stops the command: run it
   again. When another session edits
   the same App, run `stage` again before the build. The copy leaves out a link
-  that leads out of the App folder, and the command names each one.
+  that leads out of the App folder, also through other links, and the command
+  names each one.
 - **Only a deploy with no path records the Drive source.**
   `kortix apps deploy --manifest-app <slug>` takes the App's folder from
   `kortix.yaml`, uploads `$SRC` without `node_modules` and, with the project
-  folder live, records `source_ref: drive:/Project/Apps/<slug>`. Use it for an
+  folder live, records `source_ref: drive:/Project/Apps/<slug>`. When
+  `Apps/<slug>` is a link to another folder of the project folder, `stage` and
+  the deploy use that folder, the deploy records it, and both say so. Use it for an
   App the platform builds (`type: dockerfile` or `bundle`) and for a static
   folder you do not build. A deploy of a path (`$BUILD/dist`, the stage
   folder, any folder, `$SRC` itself) records no Drive source: the CLI never
@@ -128,10 +131,15 @@ Each prints one absolute path and nothing else. Run both from the checkout
   live it holds only the copy from the import commit, which is older than the
   project folder. Never write `kortix apps source … || echo apps/<slug>`.
 - `kortix apps deploy` with no path and `kortix apps launch` use the same
-  rule; `kortix.yaml` keeps `path: apps/<slug>` in both cases. `launch`
-  writes the template's files before `kortix.yaml`, and only in the folder
-  that it checked. A folder that another session replaces after the check
-  stops `launch` before `kortix.yaml` changes: run it again.
+  rule; `kortix.yaml` keeps `path: apps/<slug>` in both cases. Run `launch`
+  from the checkout: it writes `kortix.yaml` in the folder it runs in, and it
+  is refused inside the project folder. `launch` writes the template's files
+  before `kortix.yaml`, and only in the folder that it checked. A folder that
+  another session replaces after the check stops `launch` before it makes a
+  folder or a file where the link leads, and before `kortix.yaml` changes: run
+  it again. A file that `launch` fails to write in full (a full disk) is
+  removed, so the next run writes it. With the project folder live, the steps
+  `launch` prints install and build in `$BUILD`, never in `$SRC`.
 - Files in the project folder are live: there is nothing to commit or push.
   Files keeps versions of the whole Drive, and a workspace admin can restore
   one, which also reverts every other file. Before a risky edit, copy the

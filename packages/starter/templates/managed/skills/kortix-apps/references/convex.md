@@ -62,13 +62,15 @@ signed in, with no click.
 Its dashboard block runs an image with shell plumbing (or asks for the admin
 key and shows as its own card). Bring it up to date:
 
-1. Get the two files. `launch` writes them to the App's source folder
-   (`kortix apps source backend`), whatever directory it runs in, and keeps a
-   file that is already there. Move the old folder aside first:
+1. Get the two files. `launch` writes them and keeps a file that is already
+   there. Move the old folder aside first:
    `SRC=$(kortix apps source backend); mv "$SRC/dashboard" "$SRC/dashboard.old"`,
    then run `kortix apps launch --template convex --no-deploy` in a scratch
-   directory (its `kortix.yaml` is throwaway), check `$SRC/dashboard/`, and
-   remove `dashboard.old`.
+   directory outside the project folder (its `kortix.yaml` is throwaway; inside
+   the project folder `launch` is refused). With the project folder live,
+   `launch` writes the files to `$SRC/dashboard/`. Otherwise it writes them to
+   `apps/backend/dashboard/` of the scratch directory: copy that folder to
+   `$SRC/dashboard/`. Check `$SRC/dashboard/`, and remove `dashboard.old`.
 2. Replace the `backend-dashboard` block with the block above, and add
    `display: { preview: none }` to the `backend` block if it is missing.
 3. Write the key without printing it:

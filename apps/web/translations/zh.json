@@ -1429,6 +1429,10 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "侧边栏中“首页”下方的机器人页面。每个人都可以和机器人私聊。机器人在后台工作，需要你时会询问，并带回结果。"
+        },
+        "library": {
+          "name": "Library",
+          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
         }
       },
       "channelsSwitch": {
@@ -1444,7 +1448,7 @@
       "onCount": "已开启 {on}/{total}",
       "showExperimental": "显示实验性",
       "experimentalNote": "实验性功能开关可能会更改或无法正常工作。",
-      "experimentalHidden": "已隐藏 {count} 个实验性功能开关。它们可能会更改或无法正常工作。",
+      "experimentalHidden": "已隐藏 {count, plural, other {#}} 个实验性功能开关。它们可能会更改或无法正常工作。",
       "groups": {
         "experience": {
           "title": "体验",
@@ -28582,6 +28586,7 @@
   "appCreate": {
     "title": "创建应用",
     "description": "描述你的需求，智能体会构建并部署到你的应用中。它也能制作幻灯片、表格和文档。",
+    "descriptionAppsOnly": "描述你的需求，智能体会构建并部署到你的应用中。",
     "placeholder": "一个让团队每天早上签到的页面",
     "templatesHeading": "从模板开始",
     "kindsLabel": "模板类型",

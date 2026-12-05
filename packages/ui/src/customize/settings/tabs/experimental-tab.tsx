@@ -224,6 +224,7 @@ export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGrou
   channels: 'experience',
   desktop_tabs: 'experience',
   kortix_bot: 'experience',
+  library: 'experience',
   review_swipe: 'experience',
   session_groups: 'experience',
   sidebar_rail: 'experience',

@@ -118,6 +118,7 @@ export function ProjectSidebar({
 }) {
   const t = useTranslations('sidebar');
   const tLibrary = useTranslations('appsList');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tCommon = useTranslations('common');
   const { state, setOpenMobile, toggleSidebar, peek } = useSidebar();
   const isExpanded = state === 'expanded';
@@ -129,6 +130,7 @@ export function ProjectSidebar({
   // The icon rail (`sidebar_rail`), desktop only. Off, or on a phone, the
   // sidebar is the one without a rail: every `railed` branch below falls through.
   const railFlag = useFeatureFlag(projectId, 'sidebar_rail').enabled;
+  const libraryOn = useFeatureFlag(projectId, 'library').enabled === true;
   // The agent rail (`agent_rail`): the rail lists the primary agents, the shared
   // pages and Customize; the panel shows one agent or workspace settings. It
   // takes over `sidebar_rail`.
@@ -164,7 +166,9 @@ export function ProjectSidebar({
     showingPage === 'bots'
       ? t('iconRail.bot')
       : showingPage === 'apps'
-        ? tLibrary('library')
+        ? libraryOn
+          ? tLibrary('library')
+          : tI18nComplete.raw('text89dd748442c1')
         : showingPage === 'goals'
           ? t('goals')
           : '';

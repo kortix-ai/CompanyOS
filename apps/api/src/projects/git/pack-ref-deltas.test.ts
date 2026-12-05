@@ -1,7 +1,8 @@
 // The walk of a pushed pack's REF_DELTA bases, on packs built byte by byte.
 // It runs in the API process on client bytes, so its work has bounds: past a
-// work bound it stops and git decides; past the inflate cap the pack cannot be
-// checked. The clock is stubbed where a test depends on it.
+// bound it stops and names the bases found so far. An entry that inflates
+// past its declared size makes the pack one the check cannot decide. The
+// clock is stubbed where a test depends on it.
 import { describe, expect, spyOn, test } from 'bun:test';
 import { constants, deflateSync } from 'node:zlib';
 import {
@@ -84,10 +85,10 @@ describe('refDeltaBases', () => {
     expect(refDeltaBases(pack([blob(), delta(BASE), blob(), delta(OTHER_BASE)]))).toEqual([BASE, OTHER_BASE]);
   });
 
-  test('an entry that declares more than the walk total cannot be checked, and is never inflated', () => {
-    // Not a zlib stream: an inflate of it would fail, so the answer comes from the declared size alone.
+  test('an entry that declares more than the walk total stops the walk like any entry past the entry bound: the bases before it are named', () => {
+    // A large file (a database dump of 150 MiB, say) is one the walk does not read, not one the check refuses.
     const declaredPastTotal: Entry = { type: BLOB, data: Buffer.alloc(0), declared: MAX_WALK_TOTAL_BYTES + 1, zlib: Buffer.from('not zlib') };
-    expect(refDeltaBases(pack([delta(BASE), declaredPastTotal, delta(OTHER_BASE)]))).toBe('over-cap');
+    expect(refDeltaBases(pack([delta(BASE), declaredPastTotal, delta(OTHER_BASE)]))).toEqual([BASE]);
   });
 
   test('an entry that inflates past its declared size cannot be checked: its inflate stops at that size', () => {
@@ -98,14 +99,14 @@ describe('refDeltaBases', () => {
     expect(refDeltaBases(pack([{ type: BLOB, data: Buffer.from('x'), declared: 0 }]))).toBe('over-cap');
   });
 
-  test('entries that together inflate past the walk total cannot be checked; below the total they are walked', () => {
+  test('the entry that takes the walk past its total stops it: the bases before that entry are named; below the total every entry is walked', () => {
     const data = Buffer.alloc(MAX_WALK_ENTRY_BYTES);
     const full: Entry = { type: BLOB, data, zlib: deflateSync(data) };
     const fill = (count: number) => Array.from({ length: count }, () => full);
-    // The full entries fill the total exactly: the delta after them passes it.
+    // `toTotal` full entries fill the total exactly, so with the first delta the last of them passes it.
     const toTotal = MAX_WALK_TOTAL_BYTES / MAX_WALK_ENTRY_BYTES;
-    expect(withStillClock(() => refDeltaBases(pack([...fill(toTotal - 1), delta(BASE)])))).toEqual([BASE]);
-    expect(withStillClock(() => refDeltaBases(pack([...fill(toTotal), delta(BASE)])))).toBe('over-cap');
+    expect(withStillClock(() => refDeltaBases(pack([delta(OTHER_BASE), ...fill(toTotal - 1), delta(BASE)])))).toEqual([OTHER_BASE, BASE]);
+    expect(withStillClock(() => refDeltaBases(pack([delta(OTHER_BASE), ...fill(toTotal), delta(BASE)])))).toEqual([OTHER_BASE]);
   });
 
   test('an entry that declares more than the entry bound stops the walk: the bases before it are named', () => {

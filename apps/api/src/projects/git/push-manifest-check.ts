@@ -65,25 +65,43 @@ function runGitWithInput(
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let written = 0;
-    let overflowed = false;
+    // A killed child can still write into the quarantine until it exits, and
+    // the caller removes the quarantine next: a stopped read answers on `exit`.
+    let stopped: string | null = null;
+    let exited = false;
+    const stop = (reason: string) => {
+      if (stopped !== null) return;
+      stopped = reason;
+      out.length = 0;
+      err.length = 0;
+      if (exited) resolve({ stdout: '', stderr: reason, exitCode: 1 });
+    };
     const keep = (into: Buffer[]) => (chunk: Buffer) => {
-      if (overflowed) return;
+      if (stopped !== null) return;
       written += chunk.length;
       if (written <= MAX_GIT_OUTPUT_BYTES) return void into.push(chunk);
       // Past the bound nothing is read: the child is killed, and the read cannot decide.
-      overflowed = true;
-      out.length = 0;
-      err.length = 0;
-      child.kill('SIGKILL');
       logger.warn('[git-proxy] push check: a git read passed the output bound and was stopped', { command: args.slice(0, 2).join(' ') });
-      resolve({ stdout: '', stderr: 'git output passed the bound', exitCode: 1 });
+      stop('git output passed the bound');
+      child.kill('SIGKILL');
     };
     child.stdout.on('data', keep(out));
     child.stderr.on('data', keep(err));
-    child.on('error', (error) => resolve({ stdout: '', stderr: error.message, exitCode: 1 }));
-    child.on('close', (code) =>
-      resolve({ stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), exitCode: code ?? 1 }),
-    );
+    child.on('error', (error) => {
+      // The abort has killed the child: the read answers when it exits.
+      if (error.name === 'AbortError') return stop(error.message);
+      resolve({ stdout: '', stderr: error.message, exitCode: 1 });
+    });
+    // `exit`, not `close`: a process the child started can hold its pipes open after it exits.
+    child.on('exit', () => {
+      exited = true;
+      if (stopped !== null) resolve({ stdout: '', stderr: stopped, exitCode: 1 });
+    });
+    child.on('close', (code) => {
+      if (stopped === null) {
+        resolve({ stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), exitCode: code ?? 1 });
+      }
+    });
     child.stdin.on('error', () => {});
     child.stdin.end(input ?? undefined);
   });
@@ -127,10 +145,12 @@ type Quarantine = { path: string; mirror: string; signal?: AbortSignal };
 
 /**
  * Index `pack` into a temporary bare repository over the project's mirror,
- * run `read` there, and remove it. `undecided` when the pack passes the walk's
- * cap (it is never indexed), does not index, or `opts.signal` aborts before
- * `read` runs. Without a pack (a push of commits the upstream already holds)
- * the new tip's trees are fetched into the mirror instead.
+ * run `read` there, and remove it. `undecided` when an entry of the pack
+ * inflates past its declared size (it is never indexed), the pack does not
+ * index, or `opts.signal` aborts before `read` runs. A pack does not index
+ * when its walk stopped before a delta whose base the mirror lacks
+ * (`refDeltaBases`). Without a pack (a push of commits the upstream already
+ * holds) the new tip's trees are fetched into the mirror instead.
  */
 async function inQuarantine<T>(
   project: GitBackedProject,
@@ -143,7 +163,7 @@ async function inQuarantine<T>(
   // The thin pack's bases, fetched into the mirror by id below, so the pack indexes.
   const bases = pack ? refDeltaBases(pack) : null;
   if (bases === 'over-cap') {
-    logger.warn('[git-proxy] push check skipped: the pack passes the walk cap', { projectId: project.projectId });
+    logger.warn('[git-proxy] push check skipped: a pack entry inflates past its declared size', { projectId: project.projectId });
     return undecided;
   }
   const aborted = () => opts.signal?.aborted === true;
@@ -225,9 +245,11 @@ async function check(
 
 /**
  * The paths a push to a branch changes, read from its pack, or null when the
- * check cannot decide (the pack passes the walk's cap or does not index, a git
- * read fails or passes `MAX_GIT_OUTPUT_BYTES`, or `CHECK_TIMEOUT_MS` passes).
- * A caller that refuses on a path refuses on null too.
+ * check cannot decide: the pack is not indexed (`inQuarantine`), a git read
+ * fails or passes `MAX_GIT_OUTPUT_BYTES`, or `CHECK_TIMEOUT_MS` passes. A new
+ * branch lists every path of its tree, so one whose paths take more than
+ * `MAX_GIT_OUTPUT_BYTES` (about 100,000 paths of 100 bytes) is null too. A
+ * caller that refuses on a path refuses on null too.
  */
 export async function pushedChangedPaths(
   project: GitBackedProject,
@@ -261,7 +283,8 @@ export async function pushedChangedPaths(
 /**
  * The syntax error of the manifest a push to the default branch would land,
  * or null: the file parses, the push does not change it, or the check could
- * not decide (it never blocks on its own failure).
+ * not decide (it never blocks on its own failure). It cannot decide in the
+ * cases `pushedChangedPaths` names, and when a read of the file fails.
  */
 export async function pushedManifestSyntaxError(
   project: GitBackedProject,

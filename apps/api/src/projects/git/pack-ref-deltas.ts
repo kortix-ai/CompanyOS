@@ -11,16 +11,20 @@ export const MAX_WALK_ENTRY_BYTES = 8 * 1024 * 1024;
  * The most the walk may inflate, all entries together: 128 MiB. A pack of
  * real files stays below it (the last 300 commits of this repository: a
  * 28 MiB pack, 86 MiB inflated). An entry that declares more than is left
- * makes the pack one the push check cannot decide.
+ * stops the walk.
  */
 export const MAX_WALK_TOTAL_BYTES = 128 * 1024 * 1024;
 /**
- * The most compressed bytes one entry's inflate may read: 512 KiB. A zlib
+ * The most compressed bytes one entry's inflate may read: 1 MiB. A zlib
  * stream can cost inflate work without any output, so no output bound limits
- * it, and one synchronous inflate cannot be stopped by the clock. A longer
- * stream stops the walk.
+ * it, and one synchronous inflate cannot be stopped by the clock. The worst
+ * 1 MiB stream measured costs 94 ms of CPU (Bun 1.4.4, Linux arm64, one core
+ * of an Apple M5 Max), so there a walk holds the event loop for at most
+ * ~140 ms: MAX_WALK_MILLIS, then one entry. A slower core takes longer. A
+ * longer stream stops the walk: an incompressible file over ~1 MiB, such as
+ * a large image.
  */
-export const MAX_WALK_ENTRY_INPUT_BYTES = 512 * 1024;
+export const MAX_WALK_ENTRY_INPUT_BYTES = 1024 * 1024;
 /** The most entries a pack may declare and still be walked. */
 export const MAX_WALK_ENTRIES = 10_000;
 /**
@@ -37,20 +41,23 @@ export const MAX_WALK_MILLIS = 50;
  * which only inflating it reveals, so the walk runs in the API process and is
  * bounded: each inflate reads at most MAX_WALK_ENTRY_INPUT_BYTES and writes at
  * most the entry's declared size, no entry declares more than
- * MAX_WALK_ENTRY_BYTES, an entry header reads at most 8 bytes of type and size
- * then MAX_WALK_OFS_OFFSET_BYTES of offset or 20 of base, and no entry starts
- * after MAX_WALK_MILLIS.
+ * MAX_WALK_ENTRY_BYTES or more than is left of MAX_WALK_TOTAL_BYTES, an entry
+ * header reads at most 8 bytes of type and size then MAX_WALK_OFS_OFFSET_BYTES
+ * of offset or 20 of base, and no entry starts after MAX_WALK_MILLIS.
  *
  * Past one of those bounds, or at an entry it cannot read (truncated, or
  * inflating to less than its declared size), the walk stops and returns the
- * bases it found before that entry: the caller fetches them by id and
- * `git index-pack` decides the rest. Null ("no bases known") for bytes that
- * are not a pack, an unknown version, or a pack that declares more than
- * MAX_WALK_ENTRIES entries (nothing is inflated).
+ * bases it found before that entry. The caller fetches those by id. A later
+ * delta whose base the mirror does not hold yet (a partial store holds a file
+ * only once it was read) then cannot be resolved: `git index-pack` fails and
+ * names no object, so the push check cannot decide that push. The
+ * config-volume rule then refuses it, and the manifest check forwards it.
+ * Null (no base known, with the same outcome) for bytes that are not a pack,
+ * an unknown version, or a pack that declares more than MAX_WALK_ENTRIES
+ * entries (nothing is inflated).
  *
- * 'over-cap': an entry inflates past its declared size, or declares more than
- * is left of MAX_WALK_TOTAL_BYTES. The push check cannot decide such a pack
- * and does not index it.
+ * 'over-cap': an entry inflates past its declared size. `git index-pack`
+ * refuses such a pack too, so the push check does not index it.
  */
 export function refDeltaBases(pack: Uint8Array): string[] | null | 'over-cap' {
   const buf = Buffer.from(pack.buffer, pack.byteOffset, pack.byteLength);
@@ -75,8 +82,9 @@ export function refDeltaBases(pack: Uint8Array): string[] | null | 'over-cap' {
       byte = buf[offset++]!;
       size += (byte & 0x7f) * 2 ** shift;
     }
-    if (size > inflatedLeft) return 'over-cap';
+    // The entry bound first, then what is left of the total: past either, the walk stops.
     if (size > MAX_WALK_ENTRY_BYTES) return found();
+    if (size > inflatedLeft) return found();
     if (type === 6) {
       // OFS_DELTA: a variable-length offset back into this pack.
       let offsetBytes = 0;

@@ -27244,7 +27244,21 @@
     "startingIn": "Pokreće se pregledač u oblaku… (~{seconds} s)",
     "startingHint": "Hladno pokretanje može trajati do jednog minuta.",
     "stopped": "Pregledač u oblaku je zaustavljen.",
-    "stoppedHint": "Bio je neaktivan ili je zatvoren. Ponovo se pokreće kada agent otvori stranicu."
+    "stoppedHint": "Bio je neaktivan ili je zatvoren. Ponovo se pokreće kada agent otvori stranicu.",
+    "requested": "Čeka tebe: {reason}",
+    "done": "Gotovo",
+    "captchaAuto": "Captcha: automatski · rešeno {solved}",
+    "captchaAsk": "Captcha: bićeš pitan"
+  },
+  "browserRequest": {
+    "waiting": "Kortix te treba u pregledaču",
+    "finished": "Vraćeno Kortixu",
+    "fallbackReason": "Korak koji samo ti možeš da uradiš",
+    "subtitleWaiting": "Preuzmi kontrolu, uradi ovaj korak, pa pritisni Gotovo.",
+    "subtitleHolding": "Ti imaš kontrolu. Pritisni Gotovo u panelu pregledača kada završiš.",
+    "subtitleDone": "Kortix nastavlja na istoj stranici.",
+    "takeOver": "Preuzmi kontrolu",
+    "preparing": "Priprema…"
   },
   "browserDefaults": {
     "title": "Pregledač u oblaku",

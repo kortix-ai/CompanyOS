@@ -27,6 +27,7 @@ import { connectConnection, revokeConnections } from '../../connection-status';
 import { upsertConnectorInManifest } from '../../manifest-crud';
 import { KORTIX_AGENT_SLUGS, KORTIX_AGENT_TITLES, kortixAgentMcpUrl, kortixAgentServiceForUrl } from '../host';
 import { ensureKortixAgentAccount } from '../provision';
+import { CAPTCHA_CREATE_FIELD } from './captcha';
 import { CONNECT_LEASE_MINUTES, agentLeaseMinutes, decideLease, holderFor, type LeaseKind } from './lease';
 import { placeNextToBoxes } from './placement';
 import * as platinum from './platinum';
@@ -277,7 +278,11 @@ async function ensureBrowser(
   // The settings as they are now: a change since the last open applies here.
   const settings = accountSettings(current);
   // Chromium next to the session boxes unless the account names a region; its exit stays the account's (./placement.ts).
-  const fields = await placeNextToBoxes(browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings) }), current.projectId);
+  // CAPTCHAs solved where Platinum grants it (./captcha.ts); Platinum never moves a profile's exit for one.
+  const fields = await placeNextToBoxes(
+    { ...browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings) }), ...CAPTCHA_CREATE_FIELD },
+    current.projectId,
+  );
   if (!current.pendingBrowserKey) {
     const claimed = await claimCreate(current, purpose);
     if (!claimed.pendingBrowserKey) {

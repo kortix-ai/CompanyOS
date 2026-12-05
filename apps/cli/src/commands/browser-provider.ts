@@ -262,6 +262,10 @@ interface StatusAnswer {
     takeover: null | { active: boolean; instructions?: string | null };
     /** While starting: when the start began and how long one typically takes (an older API omits it). */
     starting?: null | { since: string; typical_seconds: number };
+    /** The agent asked for the person and waits (an older API omits it). */
+    request?: null | { reason: string; expires_at: string };
+    /** CAPTCHA solving in the browser, and Platinum's latest challenge (an older API omits it). */
+    captcha?: null | { mode: string; solved: number; last: { type: string; status: string; code: string | null } | null };
   };
 }
 
@@ -306,7 +310,13 @@ export async function runBrowser(argv: string[]): Promise<number> {
     const what = b.kind === 'account' ? `Browser account ${b.account ?? ''}`.trim() : 'Session cloud browser';
     process.stdout.write(`${status.ok(`${what}: ${browserStateLine(b.state, b.starting, Date.now())}`)}\n`);
     process.stdout.write(`     ${C.dim}Network:${C.reset} ${b.proxy}${b.country ? ` (${b.country})` : ''} · ${b.headful ? 'headful' : 'headless'}\n`);
-    if (b.takeover?.active) {
+    if (b.captcha) {
+      const last = b.captcha.last ? ` · last: ${b.captcha.last.type} ${b.captcha.last.status}${b.captcha.last.code ? ` (${b.captcha.last.code})` : ''}` : '';
+      process.stdout.write(`     ${C.dim}Captcha:${C.reset} ${b.captcha.mode} · ${b.captcha.solved} solved${last}\n`);
+    }
+    if (b.request) {
+      process.stdout.write(`     ${C.yellow}Waiting for the person: ${b.request.reason}. Your input is held until they press Done.${C.reset}\n`);
+    } else if (b.takeover?.active) {
       process.stdout.write(`     ${C.yellow}A person has control. Your input is held until they release it.${C.reset}\n`);
     }
   }

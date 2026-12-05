@@ -27244,7 +27244,21 @@
     "startingIn": "Iniciando o navegador na nuvem… (~{seconds} s)",
     "startingHint": "Uma inicialização a frio pode levar até um minuto.",
     "stopped": "O navegador na nuvem parou.",
-    "stoppedHint": "Ficou ocioso ou foi fechado. Ele inicia de novo quando o agente abre uma página."
+    "stoppedHint": "Ficou ocioso ou foi fechado. Ele inicia de novo quando o agente abre uma página.",
+    "requested": "Aguardando você: {reason}",
+    "done": "Concluído",
+    "captchaAuto": "Captcha: automático · {solved} resolvidos",
+    "captchaAsk": "Captcha: você será chamado"
+  },
+  "browserRequest": {
+    "waiting": "O Kortix precisa de você no navegador",
+    "finished": "Devolvido ao Kortix",
+    "fallbackReason": "Uma etapa que só você pode fazer",
+    "subtitleWaiting": "Assuma o controle, faça esta etapa e pressione Concluído.",
+    "subtitleHolding": "Você está no controle. Pressione Concluído no painel do navegador ao terminar.",
+    "subtitleDone": "O Kortix continua na mesma página.",
+    "takeOver": "Assumir o controle",
+    "preparing": "Preparando…"
   },
   "browserDefaults": {
     "title": "Navegador na nuvem",

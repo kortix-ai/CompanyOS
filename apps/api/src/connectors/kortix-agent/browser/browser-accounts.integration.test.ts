@@ -1021,10 +1021,10 @@ test('create_account refuses a shared session, a shared account, a custom proxy 
   }
 });
 
-test('a call token that names no account runs only create_account, open and close; status needs an account', async () => {
+test('a call token that names no account: status reads the session’s browser; report_signed_out needs an account', async () => {
   const { mintBrowserCallToken } = await import('./call-token');
   await emptyWorkspace();
-  try {
+  const call = async (name: string) => {
     const response = await dispatchKortixAgentMcp(
       new Request(kortixAgentMcpUrl('browser'), {
         method: 'POST',
@@ -1032,12 +1032,18 @@ test('a call token that names no account runs only create_account, open and clos
           authorization: `Bearer ${mintBrowserCallToken({ projectId: EMPTY_PROJECT, connectorId: EMPTY_CONNECTOR, connectionId: null, sessionId: EMPTY_SESSION, userId: OWNER })}`,
           'content-type': 'application/json',
         },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'status', arguments: {} } }),
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }),
       }),
     );
-    const { result } = (await response.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
-    expect(result.isError).toBe(true);
-    expect(result.content[0]!.text).toContain('browser_account_required');
+    return ((await response.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } }).result;
+  };
+  try {
+    const status = await call('status');
+    expect(status.isError).toBeFalsy();
+    expect(JSON.parse(status.content[0]!.text)).toMatchObject({ browser: null });
+    const signedOut = await call('report_signed_out');
+    expect(signedOut.isError).toBe(true);
+    expect(signedOut.content[0]!.text).toContain('browser_account_required');
   } finally {
     await dropEmptyWorkspace();
   }

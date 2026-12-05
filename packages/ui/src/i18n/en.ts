@@ -10448,7 +10448,21 @@ const catalog = {
     "startingIn": "Starting the cloud browser… (~{seconds} s)",
     "startingHint": "A cold start can take up to a minute.",
     "stopped": "The cloud browser stopped.",
-    "stoppedHint": "It was idle or closed. It starts again when the agent opens a page."
+    "stoppedHint": "It was idle or closed. It starts again when the agent opens a page.",
+    "requested": "Waiting for you: {reason}",
+    "done": "Done",
+    "captchaAuto": "Captcha: auto · {solved} solved",
+    "captchaAsk": "Captcha: you'll be asked"
+  },
+  "browserRequest": {
+    "waiting": "Kortix needs you in the browser",
+    "finished": "Handed back to Kortix",
+    "fallbackReason": "A step only you can do",
+    "subtitleWaiting": "Take over, do this step, then press Done.",
+    "subtitleHolding": "You have control. Press Done in the browser panel when you finish.",
+    "subtitleDone": "Kortix continues on the same page.",
+    "takeOver": "Take over",
+    "preparing": "Preparing…"
   },
   "browserDefaults": {
     "title": "Cloud browser",

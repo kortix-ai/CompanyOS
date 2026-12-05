@@ -54,6 +54,8 @@ agent-browser open https://example.com && agent-browser get title
   with its pages as you left them.
 - While the person has control, your clicks and typing are refused; reading
   the page works. Wait, or ask them in the chat.
+- `kortix connectors call kortix-browser status` (no `--account`): the
+  session's browser now, the request you wait on, and `captcha`.
 </use>
 
 <reading>
@@ -77,6 +79,34 @@ full `snapshot` runs to tens of thousands of tokens.
   cannot see images gets nothing from one. Take a screenshot only to show
   the person.
 </reading>
+
+<person>
+Some steps only the person can do: a sign-in code or two-factor prompt, a
+payment or checkout confirmation, a consent only they may give, a captcha that
+stays up. Try first; never ask for what you can do, and never guess codes.
+
+1. On the page that needs them:
+   `kortix connectors call kortix-browser request_human '{"reason":"Sign in to Example"}'`
+   (one line they read).
+2. End your turn with one short line. The chat shows them a card; they take
+   over the browser in the Cloud browser panel and press Done.
+3. Kortix resumes you on the same tab. Check the page
+   (`agent-browser snapshot -i`), then continue.
+</person>
+
+<captcha>
+Captcha solving is part of the cloud browser itself, never a separate app or
+plugin: read it from `status` (or `open`). `captcha: auto`: the browser solves
+captchas itself, billed per solve; when one shows, wait up to 30 s and look
+again. `captcha: off`, or one stays up: call request_human. `captcha_last` names
+the latest challenge and how it ended.
+
+- Cloudflare's "checking your browser" page: wait, reload once, then a fresh
+  browser (close, open). Still there: request_human.
+- A captcha on every page of a site: stop and tell the person the site
+  refuses automation.
+- Solve only on sites the person may automate.
+</captcha>
 
 <accounts>
 A site that needs a person's sign-in: add the account yourself, private to
@@ -114,11 +144,6 @@ The browser runs in the cloud, so it cannot reach this computer:
   your reach.
 - Google search often answers "unusual traffic" here: use web search for
   searching, the browser for the pages.
-- **Captchas**: this browser does not solve them yet (no setting turns it
-  on). A reCAPTCHA image challenge or a "verify you are human" page needs a
-  person: ask them to take control in the Cloud browser panel, then continue.
-  Captcha solving is part of the cloud browser itself, never a separate app,
-  catalog connector or third-party plugin.
 - Headful does not change captcha or bot-detection results; never create an
   account just to compare modes.
 - `kortix browser status` says where agent-browser runs and why. **local**

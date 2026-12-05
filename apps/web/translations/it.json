@@ -27244,7 +27244,21 @@
     "startingIn": "Avvio del browser cloud… (~{seconds} s)",
     "startingHint": "Un avvio a freddo può richiedere fino a un minuto.",
     "stopped": "Il browser cloud si è fermato.",
-    "stoppedHint": "Era inattivo o è stato chiuso. Si riavvia quando l’agente apre una pagina."
+    "stoppedHint": "Era inattivo o è stato chiuso. Si riavvia quando l’agente apre una pagina.",
+    "requested": "In attesa di te: {reason}",
+    "done": "Fatto",
+    "captchaAuto": "Captcha: automatico · {solved} risolti",
+    "captchaAsk": "Captcha: ti verrà chiesto"
+  },
+  "browserRequest": {
+    "waiting": "Kortix ha bisogno di te nel browser",
+    "finished": "Restituito a Kortix",
+    "fallbackReason": "Un passaggio che solo tu puoi fare",
+    "subtitleWaiting": "Prendi il controllo, fai questo passaggio, poi premi Fatto.",
+    "subtitleHolding": "Hai il controllo. Premi Fatto nel pannello del browser quando hai finito.",
+    "subtitleDone": "Kortix continua sulla stessa pagina.",
+    "takeOver": "Prendi il controllo",
+    "preparing": "Preparazione…"
   },
   "browserDefaults": {
     "title": "Browser cloud",

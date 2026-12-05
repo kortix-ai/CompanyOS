@@ -54,8 +54,12 @@ export async function sweepBrowserAccounts(): Promise<BrowserAccountsSweepResult
         if (browser?.status === 'paused' || browser?.status === 'resuming') {
           // An idle timeout paused it; Platinum saves only a running browser.
           const resumed = await resumeBrowser(row.platinumBrowserId).catch(() => null);
+          const running = resumed?.status === 'running' || (await getBrowser(row.platinumBrowserId))?.status === 'running';
           const graceLeft = row.leaseExpiresAt && Date.now() - row.leaseExpiresAt.getTime() < RESUME_FOR_SAVE_GRACE_MS;
-          if (resumed?.status !== 'running' && (await getBrowser(row.platinumBrowserId))?.status !== 'running' && graceLeft) continue; // next tick
+          if (!running && graceLeft) continue; // next tick
+          // The resume and the save run the browser: their seconds are charged like any (from Platinum's restart).
+          const run = running ? await openBrowserRun(row.platinumBrowserId) : null;
+          if (run) await meterBrowserRunning(run, row.connectionId);
         }
         saved = await saveProfile(row.platinumBrowserId, row.platinumProfileId).then(() => true).catch(() => false);
       }

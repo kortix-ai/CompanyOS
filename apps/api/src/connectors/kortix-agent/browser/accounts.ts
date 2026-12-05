@@ -278,23 +278,42 @@ async function ensureBrowser(
     pendingBrowserKey: null,
     ...(purpose === 'agent' ? { lastUsedAt: new Date() } : {}),
   });
-  const [run] = await db
-    .insert(browserAccountRuns)
-    .values({
-      browserAccountId: row.browserAccountId,
-      accountId: row.accountId,
-      projectId: row.projectId,
-      sessionId: caller.sessionId,
-      userId: caller.userId,
-      purpose,
-      platinumBrowserId: browser.id,
-      platinumSandboxId: browser.sandbox_id ?? null,
-    })
-    .returning();
-  // Platinum bills from its sandbox's start, seconds (on a slow start, a minute) before the create answers.
-  const times = browser.sandbox_id ? await platinum.getSandboxTimes(browser.sandbox_id) : null;
-  await meterBrowserOpened(run!, connectionId, times?.startedAt ?? null);
+  const { run } = await recordBrowserRun({
+    browserAccountId: row.browserAccountId,
+    accountId: row.accountId,
+    projectId: row.projectId,
+    sessionId: caller.sessionId,
+    userId: caller.userId,
+    purpose,
+    platinumBrowserId: browser.id,
+    platinumSandboxId: browser.sandbox_id ?? null,
+  });
+  // A run already closed (a concurrent cleanup recorded this browser as a stray and deleted it) was charged there.
+  if (!run.closedAt) {
+    // Platinum bills from its sandbox's start, seconds (on a slow start, a minute) before the create answers.
+    const times = browser.sandbox_id ? await platinum.getSandboxTimes(browser.sandbox_id) : null;
+    await meterBrowserOpened(run, connectionId, times?.startedAt ?? null);
+  }
   return { row: updated, browser };
+}
+
+type RunRow = typeof browserAccountRuns.$inferSelect;
+
+/**
+ * The run of one Platinum browser: the one already recorded, or a new one.
+ * One run per browser, so one compute window and one charge, however many
+ * callers race (a create that answers while a lease change records the same
+ * browser as a stray): a transaction-scoped advisory lock on the browser id
+ * orders them, and the second finds the first's run.
+ */
+export async function recordBrowserRun(values: typeof browserAccountRuns.$inferInsert): Promise<{ run: RunRow; created: boolean }> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`kortix.browser_account_runs:${values.platinumBrowserId}`}, 0))`);
+    const [existing] = await tx.select().from(browserAccountRuns).where(eq(browserAccountRuns.platinumBrowserId, values.platinumBrowserId)).limit(1);
+    if (existing) return { run: existing, created: false };
+    const [run] = await tx.insert(browserAccountRuns).values(values).returning();
+    return { run: run!, created: true };
+  });
 }
 
 /** A custom proxy's server and credentials, read from its project secret for this open. */
@@ -351,26 +370,25 @@ async function recordStrayRun(row: AccountRow, browser: platinum.PlatinumBrowser
   const metadata = (browser as { metadata?: Record<string, unknown> }).metadata ?? {};
   const purpose: LeaseKind = metadata.kortix_purpose === 'connect' ? 'connect' : 'agent';
   const sessionId = typeof metadata.kortix_session === 'string' && metadata.kortix_session ? metadata.kortix_session : null;
-  const [run] = await db
-    .insert(browserAccountRuns)
-    .values({
-      browserAccountId: row.browserAccountId,
-      accountId: row.accountId,
-      projectId: row.projectId,
-      sessionId,
-      userId: null,
-      purpose,
-      platinumBrowserId: browser.id,
-      platinumSandboxId: browser.sandbox_id ?? null,
-      openedAt: times.startedAt,
-    })
-    .returning();
-  await meterBrowserOpened(run!, row.connectionId, times.startedAt);
+  const { run, created } = await recordBrowserRun({
+    browserAccountId: row.browserAccountId,
+    accountId: row.accountId,
+    projectId: row.projectId,
+    sessionId,
+    userId: null,
+    purpose,
+    platinumBrowserId: browser.id,
+    platinumSandboxId: browser.sandbox_id ?? null,
+    openedAt: times.startedAt,
+  });
+  // A create that answered meanwhile recorded it first: that run carries its charge.
+  if (!created) return;
+  await meterBrowserOpened(run, row.connectionId, times.startedAt);
   if (times.stoppedAt && times.stoppedAt > times.startedAt && (times.state === 'stopped' || times.state === 'archived')) {
-    await meterBrowserPaused(run!.runId, times.stoppedAt);
+    await meterBrowserPaused(run.runId, times.stoppedAt);
   } else {
     // Platinum lists it as running: the window bills up to now (the liveness clamp needs the evidence).
-    await meterBrowserAlive(run!.runId);
+    await meterBrowserAlive(run.runId);
   }
 }
 
@@ -867,6 +885,12 @@ export interface OpenResult {
   cdp_url_expires_at: string;
 }
 
+/** The browser is paused (or pausing): its idle timeout stopped it. Unknown counts as not paused. */
+async function browserPaused(browserId: string): Promise<boolean> {
+  const browser = await platinum.getBrowser(browserId).catch(() => null);
+  return browser?.status === 'paused' || browser?.status === 'pausing';
+}
+
 function callerHolder(caller: BrowserCaller): string {
   const holder = holderFor(caller);
   if (!holder) throw new BrowserAccountError(403, 'browser_account_no_caller', 'Open a Browser account from a Kortix session.');
@@ -887,8 +911,10 @@ export async function openForCaller(input: { projectId: string; connectionId: st
   const holder = callerHolder(input.caller);
   const minutes = agentLeaseMinutes(input.minutes, accountSettings(loaded).max_minutes);
   const decision = decideLease(loaded, holder, 'agent', new Date());
-  // A new browser needs a funded workspace; the holder's open browser (or its create still starting) does not.
-  if (!(decision.kind === 'mine' && (loaded.platinumBrowserId || loaded.pendingBrowserKey))) await requireFunded(loaded.accountId);
+  // A new browser needs a funded workspace; the holder's running browser (or its create still starting) does not.
+  // One its idle timeout paused does: connecting to it resumes it, and its compute is charged again.
+  const holdsBrowser = decision.kind === 'mine' && (loaded.platinumBrowserId || loaded.pendingBrowserKey);
+  if (!holdsBrowser || (loaded.platinumBrowserId && (await browserPaused(loaded.platinumBrowserId)))) await requireFunded(loaded.accountId);
   const leased = await leaseOrBusy(input.projectId, input.connectionId, loaded, holder, 'agent', minutes);
   const base = { account: connection.label, site: leased.siteOrigin, state: leased.state, lease_expires_at: leased.leaseExpiresAt!.toISOString() };
   const reuse = decision.kind === 'mine' && leased.platinumBrowserId ? leased.platinumBrowserId : null;

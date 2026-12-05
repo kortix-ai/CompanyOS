@@ -301,8 +301,8 @@ describe('the browser Kortix asks Platinum for', () => {
     });
   });
 
-  test('mode auto (a session browser): sent as is; a Platinum that refuses it (not granted, or older) gets the managed exit in the country, remembered for a while; never with a profile', async () => {
-    platinum.resetAutoRefusalForTests();
+  test('mode auto (a session browser): sent as is; a Platinum that refuses it (not granted, or older) opens on the datacenter network, remembered for a while', async () => {
+    platinum.resetCreateRefusalsForTests();
     const seen: Record<string, unknown>[] = [];
     let answer: 'ok' | 'not_granted' | 'unknown_field' = 'ok';
     platinum.setPlatinumBrowsersFetchForTests(async (_url, init) => {
@@ -319,27 +319,21 @@ describe('the browser Kortix asks Platinum for', () => {
     answer = 'not_granted';
     seen.length = 0;
     expect(await platinum.createBrowser(input)).toMatchObject({ id: 'brw_1' });
-    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined], [undefined, { type: 'managed', country: 'DE' }]]);
-    // Remembered: the next open asks for the managed exit at once.
+    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined], [undefined, undefined]]);
+    // Remembered: the next open goes direct at once.
     seen.length = 0;
     await platinum.createBrowser(input);
-    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([[undefined, { type: 'managed', country: 'DE' }]]);
-    platinum.resetAutoRefusalForTests();
+    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([[undefined, undefined]]);
+    platinum.resetCreateRefusalsForTests();
     answer = 'unknown_field';
     seen.length = 0;
     await platinum.createBrowser(input);
-    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined], [undefined, { type: 'managed', country: 'DE' }]]);
+    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined], [undefined, undefined]]);
     // Any other refusal is the caller's, never retried.
-    platinum.resetAutoRefusalForTests();
+    platinum.resetCreateRefusalsForTests();
     platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'body: Unrecognized key: "extra"', code: 'bad_request' }, { status: 400 }));
     expect(await platinum.createBrowser(input).catch((e) => (e as { code?: string }).code)).toBe('bad_request');
-    // A profile's browser never asks for mode auto, even when handed the field: its managed address.
-    answer = 'ok';
-    seen.length = 0;
-    platinum.setPlatinumBrowsersFetchForTests(async (_url, init) => { seen.push(JSON.parse(String(init?.body ?? '{}'))); return Response.json({ id: 'brw_2', status: 'running' }, { status: 201 }); });
-    await platinum.createBrowser({ ...input, profileId: 'bpf_1' });
-    expect(seen.map((b) => [b.mode, b.proxy, b.profile_id])).toEqual([[undefined, { type: 'managed', country: 'DE' }, 'bpf_1']]);
-    platinum.resetAutoRefusalForTests();
+    platinum.resetCreateRefusalsForTests();
   });
 
   test('a create still starting is not a failure: Platinum still on it, or this call stopped waiting', async () => {

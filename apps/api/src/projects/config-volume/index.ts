@@ -75,7 +75,7 @@ import { logger } from '../../lib/logger';
 import { resolveProjectSandboxRegion } from '../../platform/services/sandbox-region';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
-import { compareUtf8 } from '../../shared/utf8-order';
+import { sortUtf8By } from '../../shared/utf8-order';
 import { projectsView } from '../../workspaces/rows';
 import { ConfigPathInvalidError, ConfigVersionInvalidError, type ConfigTreeEntry, type ConfigWrite, type ConfigWriteResult } from '../config-source/types';
 import { RepoFileNotFoundError } from '../git/files';
@@ -529,7 +529,8 @@ export async function readConfigFile(cv: ConfigVolume, path: string, opts: { at?
  * {@link CONFIG_LIST_PAGE_ENTRIES} entries (folders count) throws
  * {@link CONFIG_LISTING_TOO_LARGE_CODE} after reading that many.
  * `beforePage` runs before each page is read: a throw stops the listing
- * there.
+ * there. The files are sorted once, with `sortUtf8By`: 50,000 files (10
+ * pages) in at most 232 ms (measured in `shared/utf8-order.ts`).
  */
 export async function readConfigTree(
   cv: ConfigVolume,
@@ -560,7 +561,7 @@ export async function readConfigTree(
     if (isMissingPath(err)) return [];
     throw err;
   }
-  return files.sort(byPathBytes);
+  return sortedByPath(files);
 }
 
 type ListedEntry = VolumeEntry & { mode?: unknown };
@@ -573,8 +574,8 @@ const treeEntry = (e: ListedEntry): ConfigTreeEntry => ({
   ...(Number.isInteger(e.mode) ? { mode: (e.mode as number) & 0o777 } : {}),
 });
 
-/** Byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`), with no allocation per comparison. */
-const byPathBytes = (a: ConfigTreeEntry, b: ConfigTreeEntry) => compareUtf8(a.path, b.path);
+/** Sorts `files` in byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`), with no allocation per comparison. */
+const sortedByPath = (files: ConfigTreeEntry[]) => sortUtf8By(files, (file) => file.path);
 
 /** The entries one page of {@link readConfigTree} asks for: the volume client's default page. */
 export const CONFIG_LIST_PAGE_ENTRIES = 5_000;
@@ -621,12 +622,12 @@ export async function firstConfigFiles(cv: ConfigVolume, opts: { at: string; max
       for (const e of listed.entries as ListedEntry[]) {
         if (e.type !== 'file') continue;
         files.push(treeEntry(e));
-        if (files.length === opts.maxFiles) return { files: files.sort(byPathBytes), complete: false };
+        if (files.length === opts.maxFiles) return { files: sortedByPath(files), complete: false };
       }
       cursor = listed.next_cursor ?? undefined;
-      if (!cursor) return { files: files.sort(byPathBytes), complete: true };
+      if (!cursor) return { files: sortedByPath(files), complete: true };
     }
-    return { files: files.sort(byPathBytes), complete: false };
+    return { files: sortedByPath(files), complete: false };
   } catch (err) {
     if (isUnknownVersion(err)) throw unknownVersionError(opts.at, err);
     if (isMissingPath(err)) return { files: [], complete: true };

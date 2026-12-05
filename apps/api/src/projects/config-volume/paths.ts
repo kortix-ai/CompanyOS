@@ -15,7 +15,7 @@ import { configVersionPaths } from '@kortix/db';
 import { and, desc, eq, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
-import { compareUtf8 } from '../../shared/utf8-order';
+import { sortUtf8 } from '../../shared/utf8-order';
 import { ConfigPathInvalidError } from '../config-source/types';
 import { normalizeTreePath } from '../git/mirror';
 import { cleanAuthorId, configAttribution } from './attribution';
@@ -290,6 +290,6 @@ export async function versionPathLists(projectId: string, versionIds: readonly s
     else lists.set(row.version_id, [row.path]);
   }
   const samples = new Map<string, { paths: string[]; truncated: boolean }>();
-  for (const [id, list] of lists) samples.set(id, { paths: list.sort(compareUtf8).slice(0, max), truncated: list.length > max });
+  for (const [id, list] of lists) samples.set(id, { paths: sortUtf8(list).slice(0, max), truncated: list.length > max });
   return samples;
 }

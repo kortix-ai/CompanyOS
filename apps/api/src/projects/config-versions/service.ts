@@ -50,6 +50,11 @@
  *   ONE per-process budget, {@link CONFIG_VERSION_PATHS_IN_FLIGHT_MAX}
  *   (100,000): a load that does not fit waits, first come first served, until
  *   another gives its paths back or the request's deadline passes.
+ * - A sort here orders at most 2,000 paths (the detail's and a revert's diff
+ *   sample; 200 per version in the list) with {@link sortUtf8}: at most
+ *   3.6 ms for 2,000 paths of 1,024 bytes. The write path's compile sorts
+ *   each listing it reads, at most 50,000 files (10 pages): at most 232 ms
+ *   (the measurements are in `shared/utf8-order.ts`).
  *
  * Who may save directly is decided in ONE place, {@link directApplyRefusal}
  * (P4.4 replaces its agent answer with a held change):
@@ -122,8 +127,8 @@
  * read in flight; it stops when the last request that waits on it passes its
  * deadline. Every Platinum call of the list and the detail stops with the
  * request's deadline: the versions, the version list, the listings, the diffs
- * and the file reads. Paths are sorted with {@link compareUtf8}, which
- * allocates nothing.
+ * and the file reads. Paths are sorted with {@link sortUtf8}, which
+ * allocates nothing per comparison.
  * - Files: the detail lists the version in Platinum's path order, in pages of
  *   `CONFIG_VERSION_FILES_MAX` + 1 entries, and stops at
  *   `CONFIG_VERSION_FILES_MAX` + 1 files or after 10 pages
@@ -188,7 +193,7 @@ import type { Actor } from '../../iam/actor';
 import { authorize } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
-import { compareUtf8 } from '../../shared/utf8-order';
+import { sortUtf8 } from '../../shared/utf8-order';
 import { grantHolds } from '../agents/automerge-grant';
 import { applyConfigChange, type ApplyConfigChangeOptions, type ConfigChange, type ConfigChangeGuard, type ConfigChangeOutcome } from '../config-source/apply-change';
 import { isContentPath } from '../config-source/config-paths';
@@ -479,7 +484,7 @@ function changedPathSample(cv: ConfigVolume, id: string, max: number, deadline?:
     (signal) =>
       holdingPaths(2 * max, signal, async () => {
         const page = await volumeCommitFirstChangedPaths(cv.volume, id, { limit: max, signal });
-        const paths = page.paths.sort(compareUtf8);
+        const paths = sortUtf8(page.paths);
         return { paths: paths.slice(0, max), truncated: page.more || paths.length > max };
       }),
     undefined,
@@ -807,13 +812,13 @@ const withCallerMessage = (first: string, message: string | undefined) => (messa
 function textChange(writes: Map<string, Uint8Array>, removes: string[], base: string, message: string): ConfigChange | ({ ok: false } & ConfigRouteRefusal) {
   const files: ConfigChange['files'] = [];
   const binary: string[] = [];
-  for (const path of [...writes.keys()].sort(compareUtf8)) {
+  for (const path of sortUtf8([...writes.keys()])) {
     const content = textOf(writes.get(path)!);
     if (content === null) binary.push(path);
     else files.push({ path, content });
   }
   if (binary.length) return refusal(422, CONFIG_FILE_NOT_TEXT_CODE, 'These files are not UTF-8 text; a config change writes text only. Nothing was saved.', { paths: binary });
-  return { files, removes: [...removes].sort(compareUtf8), base, message };
+  return { files, removes: sortUtf8([...removes]), base, message };
 }
 
 /** A restore or a revert found more to write, remove or compare than one change holds; the reads stop at once. */
@@ -1089,7 +1094,7 @@ export async function revertConfigVersion(
   });
   if (tooLarge) return tooLarge;
   if (conflicts.length) {
-    conflicts.sort(compareUtf8);
+    sortUtf8(conflicts);
     return refusal(409, CONFIG_CONFLICT_CODE, `The head changed ${conflicts.join(', ')} after ${id}; nothing was saved. Edit those files instead.`, { files: conflicts });
   }
   if (tally.writes.size === 0 && tally.removes.length === 0) return headAnswer(cv, project.projectId, head, deadline);

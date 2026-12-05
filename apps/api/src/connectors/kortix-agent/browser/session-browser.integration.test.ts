@@ -6,7 +6,7 @@
  *
  * Proves: the flag off answers `local` and asks Platinum nothing; the first
  * launch creates one restricted-CDP browser with no profile, the workspace
- * defaults (the datacenter network, headless, idle and longest-run timeouts)
+ * defaults (network auto: Platinum picks it per site; headless; idle and longest-run timeouts)
  * and opens a `browser` compute window on the session; the next launch reuses
  * it with a fresh CDP URL; a session nobody watches stays headless even when the
  * workspace picks headful; a cold start answers `session_browser_starting` and the
@@ -125,7 +125,7 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
     const s = status.get(browserId);
     if (!s) return Response.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const c = created.get(browserId) ?? {};
-    return Response.json({ id: browserId, status: s, headful: c.headful === true, proxy: c.proxy ?? null, sandbox_id: `sbx_${browserId.slice(4)}`, usage: { running_seconds: 600, residential_bytes: 2_097_152 }, handoff: null });
+    return Response.json({ id: browserId, status: s, headful: c.headful === true, proxy: c.proxy ?? null, mode: c.mode ?? null, sandbox_id: `sbx_${browserId.slice(4)}`, usage: { running_seconds: 600, residential_bytes: 2_097_152 }, handoff: null });
   }
   if (method === 'DELETE' && browserId) {
     status.set(browserId, 'deleted');
@@ -194,6 +194,7 @@ test('first launch: one restricted browser with the workspace defaults, metered 
   expect(create.body).toMatchObject({
     cdp_access: 'restricted',
     headful: false,
+    mode: 'auto',
     fingerprint: { country: 'US' },
     idle_timeout_minutes: 10,
     max_duration_minutes: 240,
@@ -201,7 +202,7 @@ test('first launch: one restricted browser with the workspace defaults, metered 
     metadata: { kortix_purpose: 'session', kortix_session: attended },
   });
   expect(create.body.profile_id).toBeUndefined();
-  // The datacenter network: no proxy asked (the residential exit is the agent's per-site choice, or the workspace's).
+  // Platinum picks the network per site (mode auto): no fixed proxy. The residential exit is the agent's per-site choice.
   expect(create.body.proxy).toBeUndefined();
   const run = await openRun(attended);
   expect(run).toMatchObject({ purpose: 'session', browserAccountId: null, platinumBrowserId: 'brw_s1', platinumSandboxId: 'sbx_s1', userId: USER });
@@ -219,7 +220,7 @@ test('the next launch reuses the browser with a fresh CDP URL', async () => {
     state: 'running',
     headful: false,
     country: 'US',
-    proxy: 'none',
+    proxy: 'auto',
     starting: null,
   });
 });

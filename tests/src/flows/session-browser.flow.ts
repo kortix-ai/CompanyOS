@@ -133,7 +133,7 @@ flow(
       await ctx.step('workspace defaults: the session defaults, every value checked server-side, a change kept', async () => {
         const d = (await owner.get(R.defaults, { params })).status(200).json<{ settings: Record<string, unknown>; countries: string[]; regions: unknown[] }>();
         const s = d.settings;
-        if (s.country !== 'US' || s.proxy !== 'none' || s.display !== 'headless' || s.idle_minutes !== 10 || s.max_minutes !== 240) {
+        if (s.country !== 'US' || s.proxy !== 'auto' || s.display !== 'headless' || s.idle_minutes !== 10 || s.max_minutes !== 240) {
           throw new Error(`defaults: ${JSON.stringify(s)}`);
         }
         if (!d.countries.includes('DE') || !Array.isArray(d.regions) || d.regions.length !== 0) throw new Error(JSON.stringify(d));

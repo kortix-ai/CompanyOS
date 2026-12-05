@@ -86,16 +86,19 @@ export const BROWSER_DEFAULTS_METADATA_KEY = 'browser_defaults';
  * four hours in one go and pause after ten idle minutes. A paused browser is
  * deleted by the sweep; the next agent-browser command starts a new one.
  *
- * Its network is the datacenter's own (`none`) unless the workspace picks the
- * managed residential exit: measured on dev (2026-12-05), a residential create
- * took 2.6-12.8 s against 2.6 s direct, a first Wikipedia page 0.9-3.3 s (half
- * of them a block page) against 0.2-0.4 s, and every residential byte is billed.
- * The agent asks for the residential exit per site (`open` with network
- * `residential`, ./tools.ts). A Browser account keeps its own sticky exit.
+ * Its network is `auto` (./settings.ts): Platinum picks it per site, the
+ * datacenter address first. A Platinum that does not offer `auto` to the org
+ * keeps the datacenter address (./platinum.ts createBrowser), never the managed
+ * residential exit: measured on dev (2026-12-05), a residential create took
+ * 2.6-12.8 s against 2.6 s direct, a first Wikipedia page 0.9-3.3 s (half of
+ * them a block page) against 0.2-0.4 s, and every residential byte is billed.
+ * The agent asks for the residential exit itself for a site that blocks
+ * datacenter IPs (`open` with network `residential`, ./tools.ts). A Browser
+ * account keeps its own sticky exit.
  */
 export const SESSION_BROWSER_DEFAULTS: Readonly<BrowserSettings> = Object.freeze({
   ...DEFAULT_BROWSER_SETTINGS,
-  proxy: 'none',
+  proxy: 'auto',
   idle_minutes: 10,
   max_minutes: 240,
 });
@@ -157,7 +160,7 @@ export function sessionIsAttended(session: { origin: string; initiatorType: stri
 
 /** The fields of POST /v1/browsers for a session's own browser. */
 export function sessionBrowserCreateFields(settings: BrowserSettings, opts: { attended: boolean }): Record<string, unknown> {
-  const fields = browserCreateFields(settings, { purpose: 'agent', customProxy: null });
+  const fields = browserCreateFields(settings, { purpose: 'agent', customProxy: null, profile: false });
   if (!opts.attended) fields.headful = false;
   return fields;
 }
@@ -838,7 +841,7 @@ export async function sessionBrowserView(input: {
     account: current.account,
     headful: browser?.headful ?? false,
     country: typeof proxy?.country === 'string' ? proxy.country : (current.kind === 'session' ? settings.country : null),
-    proxy: proxy ? (proxy.type === 'managed' ? 'managed' : 'custom') : 'none',
+    proxy: browser?.mode === 'auto' ? 'auto' : proxy ? (proxy.type === 'managed' ? 'managed' : 'custom') : 'none',
     takeover: handoff ? { active: handoff.status === 'active', instructions: handoff.instructions ?? null, expires_at: handoff.expires_at ?? null } : null,
     starting: browser?.status === 'starting' && current.openedAt ? { since: current.openedAt.toISOString(), typical_seconds } : null,
     request: openRequest(pending, handoff),

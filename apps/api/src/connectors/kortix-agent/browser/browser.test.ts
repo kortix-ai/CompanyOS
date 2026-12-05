@@ -256,6 +256,61 @@ describe('who pays for the managed exit', () => {
 });
 
 describe('the browser Kortix asks Platinum for', () => {
+  test('network auto: refused for a Browser account (one address for its sign-in), taken for the session-browser defaults; sent as mode auto only with no profile', () => {
+    const ctx = { current: DEFAULT_BROWSER_SETTINGS, regions: ['eu-west', 'us-east'], euBoundary: false };
+    expect(parseBrowserSettings({ proxy: 'auto' }, ctx)).toMatchObject({ ok: false, field: 'proxy' });
+    expect(parseBrowserSettings({ proxy: 'auto' }, { ...ctx, sessionDefaults: true })).toMatchObject({ ok: true, settings: { proxy: 'auto' } });
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'auto' }, { purpose: 'agent', customProxy: null, profile: false })).toEqual({
+      headful: false,
+      fingerprint: { country: 'US' },
+      mode: 'auto',
+    });
+    // An account's browser (a profile) keeps one managed address, whatever it is handed.
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'auto' }, { purpose: 'agent', customProxy: null })).toEqual({
+      headful: false,
+      fingerprint: { country: 'US' },
+      proxy: { type: 'managed', country: 'US' },
+    });
+  });
+
+  test('mode auto refused (not granted, or an older Platinum): the same create on the datacenter address, never the residential exit; remembered; any other 400 is the caller’s', async () => {
+    platinum.resetCreateRefusalsForTests();
+    const seen: Record<string, unknown>[] = [];
+    let answer: 'ok' | 'not_granted' | 'unknown_field' = 'ok';
+    platinum.setPlatinumBrowsersFetchForTests(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      seen.push(body);
+      if (body.mode === 'auto' && answer === 'not_granted') return Response.json({ error: 'mode "auto" is not enabled for this organization', code: 'auto_mode_not_enabled' }, { status: 403 });
+      if (body.mode === 'auto' && answer === 'unknown_field') return Response.json({ error: 'body: Unrecognized key: "mode"', code: 'bad_request' }, { status: 400 });
+      return Response.json({ id: 'brw_1', status: 'running', sandbox_id: 'sbx_1', cdp_url: 'wss://cdp.invalid/x' }, { status: 201 });
+    });
+    try {
+      const fields = browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE', proxy: 'auto' }, { purpose: 'agent', customProxy: null, profile: false });
+      const input = { profileId: null, fields, maxDurationMinutes: 70, metadata: {}, idempotencyKey: 'kortix-session-browser-x', waitMs: 5_000 };
+      await platinum.createBrowser(input);
+      expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined]]);
+      answer = 'not_granted';
+      seen.length = 0;
+      expect(await platinum.createBrowser(input)).toMatchObject({ id: 'brw_1' });
+      expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined], [undefined, undefined]]);
+      // Remembered: the next create leaves it out at once.
+      seen.length = 0;
+      await platinum.createBrowser(input);
+      expect(seen.map((b) => [b.mode, b.proxy])).toEqual([[undefined, undefined]]);
+      platinum.resetCreateRefusalsForTests();
+      answer = 'unknown_field';
+      seen.length = 0;
+      await platinum.createBrowser(input);
+      expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined], [undefined, undefined]]);
+      platinum.resetCreateRefusalsForTests();
+      platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'body: Unrecognized key: "extra"', code: 'bad_request' }, { status: 400 }));
+      expect(await platinum.createBrowser(input).catch((e) => (e as { code?: string }).code)).toBe('bad_request');
+    } finally {
+      platinum.resetCreateRefusalsForTests();
+      platinum.setPlatinumBrowsersFetchForTests(null);
+    }
+  });
+
   afterEach(() => platinum.setPlatinumBrowsersFetchForTests(null));
 
   test('restricted CDP and the account\'s settings, deleted at its hard stop', async () => {

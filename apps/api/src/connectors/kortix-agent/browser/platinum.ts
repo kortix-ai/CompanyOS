@@ -48,6 +48,8 @@ export interface PlatinumBrowser {
   headful?: boolean;
   /** `{type: 'managed', country}` or a custom proxy's public part; null without one. */
   proxy?: Record<string, unknown> | null;
+  /** `auto`: Platinum picks the network per site (a session's own browser). */
+  mode?: string | null;
   metadata?: Record<string, string>;
   /** The active handoff, or the last one to end (GET only). */
   handoff?: Handoff | null;
@@ -239,43 +241,60 @@ export async function createBrowser(input: CreateBrowserInput): Promise<Platinum
       }
     }
   };
-  // CAPTCHA solving is granted per Platinum org: a Platinum that refuses it (not granted, not set up,
-  // or older than the field) gets the same create without it, and the refusal is remembered.
-  const asked = input.fields.captcha !== undefined;
-  const fields = asked && captchaRefusedUntil > Date.now() ? withoutCaptcha(input.fields) : input.fields;
-  try {
-    return await post(fields);
-  } catch (error) {
-    // Refused before Platinum makes anything; its Idempotency-Key replays by key alone, so the same key is free.
-    if (fields.captcha === undefined || !captchaRefused(error)) throw error;
-    captchaRefusedUntil = Date.now() + CAPTCHA_REFUSAL_MEMO_MS;
-    return await post(withoutCaptcha(fields));
+  // Fields a Platinum org may not be granted ({@link OPTIONAL_FIELDS}): one refused is dropped and the create asked
+  // again (refused before Platinum makes anything; its Idempotency-Key replays by key alone, so the same key is free).
+  let fields = withoutRefused(input.fields);
+  for (;;) {
+    try {
+      return await post(fields);
+    } catch (error) {
+      const field = refusedField(error, fields);
+      if (!field) throw error;
+      refusedUntil.set(field, Date.now() + REFUSAL_MEMO_MS);
+      fields = withoutRefused(fields);
+    }
   }
 }
 
 /**
- * Platinum refused `captcha`: the org is not granted it (`403 captcha_solving_not_enabled`), the
- * installation has no solver (`503 captcha_solving_unavailable`), or the Platinum is older than
- * the field (`400 … Unrecognized key: "captcha"`).
+ * Create fields that a Platinum may refuse while the rest of the create stands: each is granted per
+ * Platinum org, and an older Platinum does not know it. A refused one is dropped, and the refusal is
+ * remembered for a while, so every create does not ask first.
+ *   captcha  CAPTCHA solving: `403 captcha_solving_not_enabled`, `503 captcha_solving_unavailable`.
+ *   mode     `auto`, Platinum picks the network per site (a session's own browser): `403
+ *            auto_mode_not_enabled`. Dropped, the browser keeps its datacenter address (no proxy),
+ *            never the residential exit.
  */
-export function captchaRefused(error: unknown): boolean {
-  if (!(error instanceof BrowserPlatformError)) return false;
-  return (
-    (error.status === 403 && error.code === 'captcha_solving_not_enabled') ||
-    (error.status === 503 && error.code === 'captcha_solving_unavailable') ||
-    (error.status === 400 && /unrecognized key[^"]*"captcha"/i.test(error.message))
-  );
+const OPTIONAL_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  captcha: ['captcha_solving_not_enabled', 'captcha_solving_unavailable'],
+  mode: ['auto_mode_not_enabled'],
+};
+/** How long a refusal is remembered. */
+const REFUSAL_MEMO_MS = 10 * 60_000;
+// replica-local: the optional create fields this process saw Platinum refuse, and until when to leave them out.
+const refusedUntil = new Map<string, number>();
+
+/** The optional field of `fields` that this answer refused, if any. */
+export function refusedField(error: unknown, fields: Record<string, unknown>): string | null {
+  if (!(error instanceof BrowserPlatformError)) return null;
+  for (const [field, codes] of Object.entries(OPTIONAL_FIELDS)) {
+    if (fields[field] === undefined) continue;
+    if ((error.status === 403 || error.status === 503) && error.code && codes.includes(error.code)) return field;
+    if (error.status === 400 && new RegExp(`unrecognized key[^"]*"${field}"`, 'i').test(error.message)) return field;
+  }
+  return null;
 }
-/** How long a refusal is remembered, so every create does not ask again first. */
-const CAPTCHA_REFUSAL_MEMO_MS = 10 * 60_000;
-let captchaRefusedUntil = 0;
+
+function withoutRefused(fields: Record<string, unknown>): Record<string, unknown> {
+  const now = Date.now();
+  const out = { ...fields };
+  for (const field of Object.keys(OPTIONAL_FIELDS)) if ((refusedUntil.get(field) ?? 0) > now) delete out[field];
+  return out;
+}
+
 /** Tests start with no refusal remembered. */
-export function resetCaptchaRefusalForTests(): void {
-  captchaRefusedUntil = 0;
-}
-function withoutCaptcha(fields: Record<string, unknown>): Record<string, unknown> {
-  const { captcha: _captcha, ...rest } = fields;
-  return rest;
+export function resetCreateRefusalsForTests(): void {
+  refusedUntil.clear();
 }
 
 /** A browser's CAPTCHA report (GET /v1/browsers/:id/captcha): its totals and the latest challenge. */

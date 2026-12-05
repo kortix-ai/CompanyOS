@@ -332,6 +332,17 @@ export async function mintControlLink(browserId: string, ttlSeconds: number): Pr
  * TODO(platinum ask: `start_url` on create): drop this CDP round trip when create opens the page.
  */
 export async function openPage(cdpUrl: string, url: string, timeoutMs = 15_000, opts: { onlyIfBlank?: boolean } = {}): Promise<void> {
+  return openPageImpl(cdpUrl, url, timeoutMs, opts);
+}
+
+type OpenPage = (cdpUrl: string, url: string, timeoutMs: number, opts: { onlyIfBlank?: boolean }) => Promise<void>;
+let openPageImpl: OpenPage = openPageOverCdp;
+/** Tests replace the CDP navigation; never called in production. */
+export function setOpenPageForTests(fn: OpenPage | null): void {
+  openPageImpl = fn ?? openPageOverCdp;
+}
+
+async function openPageOverCdp(cdpUrl: string, url: string, timeoutMs: number, opts: { onlyIfBlank?: boolean }): Promise<void> {
   const ws = new WebSocket(cdpUrl);
   let nextId = 1;
   const pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>();

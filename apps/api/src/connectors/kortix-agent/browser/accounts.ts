@@ -666,12 +666,17 @@ export async function startConnect(input: { projectId: string; connectionId: str
   const holder = `user:${input.userId}`;
   const decision = decideLease(loaded, holder, 'connect', new Date());
   if (decision.kind === 'mine' && decision.browserId) {
-    // A browser Platinum restarted comes back on a blank tab: open the sign-in page again.
+    // The sign-in page first (a browser Platinum restarted comes back on a blank tab): a control link has no address bar.
     const startUrl = loaded.startUrl;
-    await platinum
+    const onPage = await platinum
       .mintCdpUrl(decision.browserId, 120)
       .then((cdp) => platinum.openPage(cdp.cdp_url, startUrl, OPEN_PAGE_WAIT_MS, { onlyIfBlank: true }))
-      .catch(() => {});
+      .then(() => true)
+      .catch((error) => {
+        logPlatformFailure('sign-in page not open yet', error);
+        return false;
+      });
+    if (!onPage && !(await signInPageWaitedOut(decision.browserId))) return { status: 'starting', retry_after_ms: 3_000 };
     const link = await platinum.mintControlLink(decision.browserId, CONNECT_LEASE_MINUTES * 60).catch((error) => {
       if (platinum.notReadyYet(error)) return null;
       throw asAccountError(error);
@@ -688,11 +693,18 @@ export async function startConnect(input: { projectId: string; connectionId: str
     const opened = await ensureBrowser(row, input.connectionId, 'connect', { sessionId: null, userId: input.userId }, CONNECT_WAIT_MS);
     if (!opened) return { status: 'starting', retry_after_ms: 3_000 };
     row = opened.row;
-    if (opened.browser.cdp_url) {
-      await platinum.openPage(opened.browser.cdp_url, row.startUrl, OPEN_PAGE_WAIT_MS).catch((error) => {
-        logger.warn('[browser-connector] could not open the sign-in page; the person can type it', { error: String(error) });
+    // A control link has no address bar: the person gets the view once the sign-in page is open
+    // (the next call retries it, the `mine` branch above).
+    const browserId = opened.browser.id;
+    const startUrl = row.startUrl;
+    const onPage = await (opened.browser.cdp_url ? Promise.resolve(opened.browser.cdp_url) : platinum.mintCdpUrl(browserId, 120).then((c) => c.cdp_url))
+      .then((cdpUrl) => platinum.openPage(cdpUrl, startUrl, OPEN_PAGE_WAIT_MS))
+      .then(() => true)
+      .catch((error) => {
+        logPlatformFailure('sign-in page not open yet', error);
+        return false;
       });
-    }
+    if (!onPage) return { status: 'starting', retry_after_ms: 3_000 };
     // The browser exists from here on: a link Platinum cannot mint yet is retried
     // by the next call (the `mine` branch above), never a reason to tear it down.
     const link = await platinum.mintControlLink(opened.browser.id, CONNECT_LEASE_MINUTES * 60).catch((error) => {
@@ -706,6 +718,15 @@ export async function startConnect(input: { projectId: string; connectionId: str
     await closeBrowser(row, 'connect_failed').catch(() => {});
     throw asAccountError(error);
   }
+}
+
+/** How long a sign-in browser may fail to open its page before the person gets the view anyway. */
+const SIGN_IN_PAGE_PATIENCE_MS = 90_000;
+
+/** The sign-in browser has run long enough that a page that will not open should not hold the person back. */
+async function signInPageWaitedOut(browserId: string): Promise<boolean> {
+  const run = await openRun(browserId);
+  return !run || Date.now() - run.openedAt.getTime() > SIGN_IN_PAGE_PATIENCE_MS;
 }
 
 /** A Platinum failure in the log: its status and code, never a URL or a token. */

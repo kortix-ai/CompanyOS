@@ -41,7 +41,8 @@ const { kortixAgentTools, toolListing } = await import('../catalog');
 const { kortixAgentMcpUrl } = await import('../host');
 const { dispatchKortixAgentMcp } = await import('../server');
 const { ensureKortixAgentAccount } = await import('../provision');
-const { setPlatinumBrowsersFetchForTests } = await import('./platinum');
+const platinumModule = await import('./platinum');
+const { setPlatinumBrowsersFetchForTests } = platinumModule;
 const { sweepBrowserAccounts } = await import('./sweep');
 const { cancelConnect, completeConnect, deleteBrowserAccount, getBrowserAccountView, startConnect, updateBrowserAccountSettings } = await import('./accounts');
 const { decryptProjectSecret } = await import('../../../projects/surface');
@@ -75,6 +76,12 @@ const byKey = new Map<string, string>();
 const tags = new Map<string, Record<string, string>>();
 /** GET answers: a browser id → its status, or 404 when absent. */
 const browserStatus = new Map<string, string>();
+
+/** Pages Kortix opened over CDP before handing out a live view: [browser, url]. */
+const pagesOpened: Array<[string, string]> = [];
+platinumModule.setOpenPageForTests(async (cdpUrl, url) => {
+  pagesOpened.push([/brw_[^/?]+/.exec(cdpUrl)?.[0] ?? cdpUrl, url]);
+});
 
 setPlatinumBrowsersFetchForTests(async (url, init) => {
   const method = init?.method ?? 'GET';
@@ -269,6 +276,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  platinumModule.setOpenPageForTests(null);
   setPlatinumBrowsersFetchForTests(null);
   await db.delete(sandboxComputeSessions).where(eq(sandboxComputeSessions.accountId, ACCOUNT));
   await db.delete(browserAccountRuns).where(eq(browserAccountRuns.accountId, ACCOUNT));
@@ -293,6 +301,10 @@ test('connect: Done with no cookie keeps the window open; with a sign-in it save
   const browserId = (await accountRow(pending))!.platinumBrowserId!;
   expect(calls.find((c) => c.method === 'POST' && c.path === '/v1/browsers/profiles')?.body).toMatchObject({ exportable: false });
   expect(calls.find((c) => c.path === `/v1/browsers/${browserId}/live-url`)?.body).toEqual({ mode: 'control', ttl_seconds: 1200 });
+  // The live view opens on the sign-in page: Kortix navigated the browser there first (a control link has no address bar).
+  expect(pagesOpened).toContainEqual([browserId, 'https://www.example.com/login']);
+  const linkCall = calls.findIndex((c) => c.path === `/v1/browsers/${browserId}/live-url`);
+  expect(linkCall).toBeGreaterThan(calls.findIndex((c) => c.path === `/v1/browsers/${browserId}/cdp-url`));
   const run = (await runOf(browserId))!;
   expect(run).toMatchObject({ purpose: 'connect', userId: OWNER, sessionId: null, closedAt: null });
   expect(await windowOf(run.runId)).toMatchObject({ workloadType: 'browser', state: 'active', actorUserId: OWNER, cpuCores: 2, memoryGb: 2, diskGb: 10 });

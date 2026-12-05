@@ -3257,9 +3257,14 @@ Rules:
 - `kortix apps deploy <path>` uses the block whose `path` is that path.
   `--manifest-app <slug>` names a block. A flag you pass wins over the block.
 - `kortix apps source [<slug>]` prints the folder that holds an App's source:
-  the block's `path` (default `apps/<slug>`) in the checkout, or `Apps/<slug>`
-  in the workspace's project folder when the session mounts it at
-  `/drives/project`. `kortix.yaml` keeps `path: apps/<slug>` either way.
+  the block's `path` (default `apps/<slug>`) in the checkout, or the same path
+  in the workspace's project folder (`Apps/<slug>`, mounted at
+  `/drives/project`) when the workspace's `config_volume` flag is on. With the
+  flag on and no mount, it fails with the reason: the checkout is never read.
+  `kortix apps stage <slug>` prints the folder to install and build in: the
+  source folder, or a scratch copy of the project folder's source. A deploy of
+  project folder source records `source_ref: drive:/Project/Apps/<slug>`.
+  `kortix.yaml` keeps `path: apps/<slug>` either way.
 - `kortix validate` applies the API's release config rules. The API refuses a
   bad config with `400 app_config_invalid` and `issues: [{ path, message }]`.
   It checks the machine size at deploy: see

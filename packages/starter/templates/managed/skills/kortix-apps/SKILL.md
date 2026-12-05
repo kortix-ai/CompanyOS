@@ -59,35 +59,53 @@ which never changes. The folder that holds its files depends on the workspace.
 **Ask the CLI; never guess:**
 
 ```bash
-kortix apps source storefront      # prints one absolute path, nothing else
-SRC=$(kortix apps source storefront)
+SRC=$(kortix apps source storefront)     # edit the source here
+BUILD=$(kortix apps stage storefront)    # install and build here
 ```
 
-| This session | `kortix apps source storefront` prints |
-| --- | --- |
-| mounts the workspace's project folder (`/drives/project`) | `/drives/project/Apps/storefront`: in Files, Project → Apps → storefront |
-| has no such mount | `<checkout>/apps/storefront` |
+Each prints one absolute path and nothing else.
 
-- Edit, build and deploy in the folder it prints. With the project folder
-  mounted, the checkout's `apps/<slug>` is not the source: do not create or
-  edit it, and nothing deploys from it.
-- Every path below that starts with `apps/<slug>` means `$SRC`. Where a command
-  needs the file path, it shows `"$(kortix apps source <slug>)/…"`.
+| The workspace | `source` prints | `stage` prints |
+| --- | --- | --- |
+| flag `config_volume` off | `<checkout>/apps/storefront` | the same folder |
+| flag on, the session mounts the project folder (`/drives/project`) | `/drives/project/Apps/storefront` (Files: Project → Apps → storefront) | a scratch copy, `/workspace/.kortix/build/storefront` |
+| flag on, the folder is not mounted | an error: the reason and the fix | the same error |
+
+- **Edit in `$SRC`. Install and build in `$BUILD`.** Never run `npm install` or
+  a build in the project folder: `node_modules` and build output would fill a
+  folder that every session of the workspace mounts and that has a size cap.
+  A folder past the cap is not mounted in the next session. `stage` copies the
+  source without `node_modules`, replaces its copy on every run and keeps the
+  `node_modules` it installed before. Run it after each edit. It works when the
+  project folder is read-only; only the edit needs write access.
+- **Deploy from `$BUILD`** and name the App's block, so its settings apply and
+  the deploy records the Drive source: `kortix apps deploy "$BUILD/dist"
+  --manifest-app storefront`. Add `apps.<slug>` with `path: apps/<slug>` to
+  `kortix.yaml` before the first deploy for this. A deploy of the checkout copy
+  of such an App is refused without `--force`.
+- Every path below that starts with `apps/<slug>` is `$SRC` for an edit and
+  `$BUILD` for a command that builds.
+- **When `source` or `stage` fails, stop and report its message.** Never read
+  or deploy `apps/<slug>` in the checkout instead: with the flag on it holds
+  only the copy from the import commit, which is older than the project
+  folder. Never write `kortix apps source … || echo apps/<slug>`.
 - `kortix apps deploy` with no path and `kortix apps launch` use the same
   rule; `kortix.yaml` keeps `path: apps/<slug>` in both cases.
-- Files in the project folder are live: there is nothing to commit or push, and
-  no git history. Copy a folder before a risky change.
-- Every file in the project folder counts against the folder's mount size cap:
-  a folder past the cap is not mounted in the next session. Delete
-  `node_modules` and build output you do not deploy when the build is done.
+- Files in the project folder are live: there is nothing to commit or push.
+  Files keeps versions of the whole Drive, and a workspace admin can restore
+  one, which also reverts every other file. Before a risky edit, copy the
+  source folder without `node_modules` (`cp -r` then delete `node_modules`).
+  The repository still holds the copy from the import commit, which is not
+  current.
 
 ## Deploy
 
 ```bash
 kortix apps launch --template convex           # a ready-made backend App, deployed
-kortix apps deploy "$(kortix apps source storefront)/dist" --slug storefront --name Storefront --type static --spa --listed
-kortix apps deploy "$(kortix apps source api)" --slug api --type dockerfile --on-demand \
+kortix apps deploy "$(kortix apps stage storefront)/dist" --slug storefront --name Storefront --type static --spa --listed
+kortix apps deploy "$(kortix apps stage api)" --slug api --type dockerfile --on-demand \
   --command '["node","server.js"]' --port 3000 --readiness-path /health
+kortix apps deploy "$(kortix apps stage storefront)/dist" --manifest-app storefront   # later: the block in kortix.yaml sets the rest
 ```
 
 Deploy waits up to 1200 s for `ready`. Updates reuse `--app <slug>` or its manifest block, never a new slug.
@@ -311,7 +329,7 @@ Kortix signs members into a static UI (`crm`, access `project`). Its
 `/_kortix/apps/backend` carries HTTP/WebSocket to the volume-backed Convex backend.
 Every function checks `requireKortixMember`.
 
-### Layout (under the source folders: `kortix apps source <slug>`)
+### Layout (in each App's source folder: `kortix apps source <slug>`)
 
 ```text
 apps/backend/                  # Convex functions for App "backend" (references/convex.md)
@@ -332,8 +350,8 @@ kortix.yaml                    # apps.backend and apps.backend-dashboard (the te
 ```
 
 Create `.gitignore` before `npm install`; every session downloads the repository.
-With the project folder mounted, the App folders are not in the repository:
-there, delete `node_modules` after the build instead.
+With the project folder mounted, install in the stage folder (`kortix apps
+stage`), never in the source folder: nothing in the Drive ignores `node_modules`.
 
 ### Build it, in this order
 
@@ -365,8 +383,8 @@ there, delete `node_modules` after the build instead.
    every drag-and-drop action also has a click path; responsive at 1280 px.
 8. **Build, deploy and link the UI.**
    ```sh
-   (cd "$(kortix apps source crm)" && npm run build)
-   kortix apps deploy "$(kortix apps source crm)/dist" --slug crm --name "CRM" --type static --spa --access project
+   BUILD=$(kortix apps stage crm) && (cd "$BUILD" && npm ci && npm run build)
+   kortix apps deploy "$BUILD/dist" --slug crm --name "CRM" --type static --spa --access project
    kortix apps link crm --uses backend
    ```
    Never `public` for internal data: a public App has no signed-in member.
@@ -384,7 +402,7 @@ with the live UI: add before you remove.
 | --- | --- |
 | The UI | `kortix apps rollback crm <vN>` (a new release from vN) |
 | The backend's image or config | `kortix apps rollback backend <vN>`: the volume keeps its data |
-| Convex code | In the checkout: `git checkout <good-sha> -- apps/backend/convex`, push it again (references/convex.md), commit. In the project folder (no git history): copy the folder back from the copy you made first, push it again |
+| Convex code | Flag off: `git checkout <good-sha> -- apps/backend/convex`, stage and push it again (references/convex.md), commit. Flag on: copy the folder back from the copy you made first, stage and push it again |
 | Data | `kortix apps volumes restore backend data <snapshot>`, only with the user's consent: it drops every later change |
 
 ## Verify before you report (mandatory)

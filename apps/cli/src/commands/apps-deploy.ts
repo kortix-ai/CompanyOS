@@ -19,7 +19,6 @@ import * as tar from 'tar';
 import { kortixFromAuth, withKortixScope } from '../api/sdk.ts';
 import { resolveProjectContext, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { loadLocalManifest } from '../manifest.ts';
-import { appSourcePath, type ProjectFolderMount } from './apps-source.ts';
 import { C, status } from '../style.ts';
 import { fromWorkspaceAlias } from '../command-argv.ts';
 
@@ -269,19 +268,14 @@ export function loadManifestApps(cwd: string): { root: string; blocks: Record<st
  * Without it, `kortix apps deploy apps/web --app web` ignored the block (its
  * `spa: true` among others).
  */
-export function matchingManifestApp(
-  cwd: string,
-  input: { app?: string; path?: string },
-  folder: ProjectFolderMount | null = null,
-): string | undefined {
+export function matchingManifestApp(cwd: string, input: { app?: string; path?: string }): string | undefined {
   const loaded = loadManifestApps(cwd);
   if (!loaded) return undefined;
   if (input.app && loaded.blocks[input.app]) return input.app;
   if (!input.path) return undefined;
   const wanted = resolvePath(cwd, input.path);
-  // A block's `path` is its place in the workspace; its source is where `appSourcePath` puts it.
   return Object.entries(loaded.blocks)
-    .find(([, block]) => appSourcePath(loaded.root, block.path ?? '.', folder) === wanted)?.[0];
+    .find(([, block]) => resolvePath(loaded.root, block.path ?? '.') === wanted)?.[0];
 }
 
 export function loadManifestAppDefaults(
@@ -577,7 +571,9 @@ export async function waitForDeployment(
 }
 
 /** Git ancestry is checked before staging: a refusal must upload nothing. */
-export async function deployProvenance(apps: AppsHandle, app: App, path: string | undefined, force: boolean) {
+export async function deployProvenance(apps: AppsHandle, app: App, path: string | undefined, force: boolean, driveRef?: string) {
+  // The App's source is a folder of Files (apps-source.ts): no work tree, so no ancestry. Record where it came from.
+  if (driveRef) return { source_ref: driveRef, source_force: force };
   if (!path) return force ? { source_force: true } : {};
   // An archive can be built elsewhere: its parent checkout is not provenance.
   if (!(await stat(path)).isDirectory()) return force ? { source_force: true } : {};
@@ -595,6 +591,10 @@ export async function deployProvenance(apps: AppsHandle, app: App, path: string 
   if (!force && app.active_deployment_id) {
     const live = (await apps.deployments.list(app.app_id))
       .find((row) => row.deployment_id === app.active_deployment_id);
+    // A deploy of a checkout copy would replace the newer Drive source that is live.
+    if (live?.source_ref?.startsWith('drive:')) {
+      throw new Error(`Live v${live.version} was deployed from the project folder (${live.source_ref}); a git checkout copy can be older. Deploy the Drive source (\`kortix apps stage <slug>\` builds it), or pass --force`);
+    }
     if (live?.source_commit) {
       const known = () => git('cat-file', '-e', `${live.source_commit}^{commit}`).status === 0;
       if (!known()) git('fetch', '--all', '--quiet');

@@ -1,7 +1,6 @@
 ---
 recorded: 2026-12-05T14:07:20Z
 incident_date: 2026-12-05
-supersedes: 2026-09-18T065617Z-a-disabled-react-query-is-ispending-forever-never-restate-it.md
 ---
 # Retry a read in one layer, and gate a list only on the data it renders
 
@@ -11,4 +10,4 @@ supersedes: 2026-09-18T065617Z-a-disabled-react-query-is-ispending-forever-never
 
 **Incident:** 2026-12-05, KRTX-5451. The chat model picker spun until a hard refresh. `useRuntimeProviders` retried 10 times, its inner `fetchQuery` 3 times, the REST client 2 times: one failed `/model-picker` load made 132 requests over minutes, then showed "No models available". `useModelConnectionGate` also held the list on the project row and the billing account state, which no row reads.
 
-**Enforcement:** `packages/sdk/src/react/use-runtime-sessions/providers-recovery.test.ts` (a failed load settles after 3 requests; a retry loads the catalog). `packages/ui/src/session/models/model-selector-loading.test.tsx` (a loaded catalog renders while other reads are in flight; a failure offers a retry). The superseded entry's enforcer, `entitlements-pending.test.ts`, is deleted with the gate it guarded.
+**Enforcement:** `packages/sdk/src/react/use-runtime-sessions/providers-recovery.test.ts` (a failed load settles after 3 requests; a retry loads the catalog). `packages/ui/src/session/models/model-selector-loading.test.tsx` (a loaded catalog renders while other reads are in flight; a failure offers a retry). The model gate no longer reads any query, so the 2026-09-18 rule (never restate `enabled`) has no call site there; `entitlements-pending.test.ts` still pins that rule.

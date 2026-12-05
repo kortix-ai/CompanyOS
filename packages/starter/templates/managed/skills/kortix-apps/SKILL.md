@@ -53,6 +53,9 @@ Default/template layout: `apps/<slug>/`, matching the manifest key.
 Static UI builds to `apps/storefront/dist`; server `apps/api/` holds a Dockerfile;
 `apps/backend/` holds `package.json` + `convex/`. `path` is free-form:
 team/topic nesting such as `apps/sales/crm` or `apps/ops/fieldops-backend` is allowed.
+It stays inside the repository: `source`, `stage` and `deploy` refuse an
+absolute path, a `..` segment, and a folder that a link leads out of the
+checkout or the project folder.
 
 `apps/<slug>` is the App's place in the workspace: the `path` in `kortix.yaml`,
 which never changes. The folder that holds its files depends on the workspace.

@@ -355,7 +355,13 @@ jobs:
           test "$status" = 404
           tr -d '\r' < "$headers" | grep -Eiq '^x-kortix-app-environment: dev$'
           tr -d '\r' < "$headers" | grep -Eiq '^content-security-policy:.*frame-ancestors'
-          tr -d '\r' < "$headers" | grep -Fq 'https://*.kortix.com'
+          # Exact Kortix web origins only (shared/web-origins.ts): a wildcard
+          # would let any tenant App or preview frame this App.
+          tr -d '\r' < "$headers" | grep -Fq 'https://dev.kortix.com'
+          if tr -d '\r' < "$headers" | grep -Fq 'https://*.kortix.com'; then
+            echo "::error::frame-ancestors lists https://*.kortix.com."
+            exit 1
+          fi
           if tr -d '\r' < "$headers" | grep -Eiq '^x-frame-options:'; then
             echo "::error::Apps response contains X-Frame-Options."
             exit 1

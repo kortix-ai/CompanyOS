@@ -277,13 +277,12 @@ export function buildResourceDenier(
 /**
  * The denier when the scope applies to the caller and a config the decision
  * needs cannot decide it: every path is denied (fail closed) but a manifest
- * file at the repository root, so a scoped manager can read and fix the
- * manifest that broke the scope. A read answers as for a missing file, a
- * listing holds the manifest alone, and an archive is refused, so the answer
- * says no more than the answer for a denied path. The scope never denies a
- * manifest file at the root: an agent's file is a `.md` file, and a skill
- * folder is never the root. A manifest path below the root is denied too: a
- * skill folder can hold it.
+ * file at the repository root. That file is config, not an agent's or a
+ * skill's file, and a scoped manager reads it to fix the manifest that broke
+ * the scope. A read answers as for a missing file, a listing holds the
+ * manifest alone, and an archive is refused, so the answer says no more than
+ * the answer for a denied path. A manifest path below the root is denied too:
+ * a skill folder can hold it.
  */
 export function failClosedDenier(manifestPath: string | null): ResourceDenier {
   const yaml = manifestCandidatePaths(manifestPath);

@@ -249,7 +249,7 @@ export async function mintDriveLink(browserId: string, ttlSeconds: number): Prom
  * opens on the sign-in page instead of a blank tab.
  * TODO(platinum ask: `start_url` on create): drop this CDP round trip when create opens the page.
  */
-export async function openPage(cdpUrl: string, url: string, timeoutMs = 15_000): Promise<void> {
+export async function openPage(cdpUrl: string, url: string, timeoutMs = 15_000, opts: { onlyIfBlank?: boolean } = {}): Promise<void> {
   const ws = new WebSocket(cdpUrl);
   let nextId = 1;
   const pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>();
@@ -279,8 +279,11 @@ export async function openPage(cdpUrl: string, url: string, timeoutMs = 15_000):
   });
   const work = (async () => {
     await opened;
-    const { targetInfos } = (await send('Target.getTargets')) as { targetInfos?: Array<{ targetId: string; type: string }> };
-    let targetId = targetInfos?.find((t) => t.type === 'page')?.targetId;
+    const { targetInfos } = (await send('Target.getTargets')) as { targetInfos?: Array<{ targetId: string; type: string; url?: string }> };
+    const first = targetInfos?.find((t) => t.type === 'page');
+    // A person may be half-way through a sign-in: only a blank tab is navigated again.
+    if (opts.onlyIfBlank && first && first.url && !/^(about:blank|chrome:\/\/newtab)/.test(first.url)) return;
+    let targetId = first?.targetId;
     if (!targetId) targetId = String(((await send('Target.createTarget', { url: 'about:blank' })) as { targetId?: string }).targetId ?? '');
     const { sessionId } = (await send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId?: string };
     await send('Page.navigate', { url }, sessionId);

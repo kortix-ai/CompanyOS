@@ -505,6 +505,12 @@ export async function startConnect(input: { projectId: string; connectionId: str
   const holder = `user:${input.userId}`;
   const decision = decideLease(loaded, holder, 'connect', new Date());
   if (decision.kind === 'mine' && decision.browserId) {
+    // A browser Platinum restarted comes back on a blank tab: open the sign-in page again.
+    const startUrl = loaded.startUrl;
+    await platinum
+      .mintCdpUrl(decision.browserId, 120)
+      .then((cdp) => platinum.openPage(cdp.cdp_url, startUrl, OPEN_PAGE_WAIT_MS, { onlyIfBlank: true }))
+      .catch(() => {});
     const link = await platinum.mintDriveLink(decision.browserId, CONNECT_LEASE_MINUTES * 60).catch((error) => {
       if (platinum.notReadyYet(error)) return null;
       throw asAccountError(error);

@@ -242,6 +242,21 @@ async function handleKortixProxy(
   method: string,
   accountId: string,
 ) {
+  return callKortixProxy({ service, accountId, method, subPath, queryString, headers: buildForwardHeaders(c), body: await getRequestBody(c, method) });
+}
+
+/** A Kortix account's call with Kortix's key, billed to `accountId`: the route above, and Kortix Toolbox in-process. */
+export async function callKortixProxy(input: {
+  service: ProxyServiceConfig;
+  accountId: string;
+  method: string;
+  subPath: string;
+  queryString?: string;
+  headers?: Headers;
+  body: ArrayBuffer | string | undefined;
+}): Promise<Response> {
+  const { service, accountId, method, subPath } = input;
+  const queryString = input.queryString ?? '';
   const matchedRoute = matchAllowedRoute(method, subPath, service.allowedRoutes);
   if (!matchedRoute) {
     throw new HTTPException(403, {
@@ -249,7 +264,7 @@ async function handleKortixProxy(
     });
   }
 
-  const requestBody = await getRequestBody(c, method);
+  const requestBody = input.body;
   const kortixKey = service.getKortixApiKey();
   if (!kortixKey) {
     const fallback = await serveWebFallback(service, subPath, requestBody, 'no key');
@@ -260,7 +275,7 @@ async function handleKortixProxy(
   }
 
   const targetUrl = `${service.targetBaseUrl}${subPath}${queryString}`;
-  const headers = buildForwardHeaders(c);
+  const headers = new Headers(input.headers);
   // Strip Kortix-specific and auth headers — upstream gets injected key only
   headers.delete('x-kortix-token');
   headers.delete('x-api-key');

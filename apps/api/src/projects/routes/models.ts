@@ -146,6 +146,9 @@ export function registerModelsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/llm-catalog',
+      operationId: 'llm_catalog.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List the models available to a project',
       ...auth,
@@ -212,6 +215,9 @@ export function registerModelsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/model-picker',
+      operationId: 'model_picker.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List models for the project model picker',
       ...auth,
@@ -260,6 +266,9 @@ export function registerModelsRoutes(): void {
 
   projectsApp.openapi(createRoute({
     method: 'get', path: '/{workspaceId}/model-access', tags: ['projects'],
+    operationId: 'model_access.get',
+    'x-kortix-action': 'project.read',
+    'x-kortix-exposure': 'agent',
     summary: 'Read project provider and model access', ...auth,
     request: { params: z.object({ workspaceId: z.string() }) },
     responses: { 200: { description: 'OK', content: { 'application/json': { schema: z.any() } } }, ...errors(403, 404) },
@@ -278,6 +287,9 @@ export function registerModelsRoutes(): void {
 
   projectsApp.openapi(createRoute({
     method: 'put', path: '/{workspaceId}/model-access', tags: ['projects'],
+    operationId: 'model_access.set',
+    'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+    'x-kortix-exposure': 'agent',
     summary: 'Enable or disable a project provider or model', ...auth,
     request: { params: z.object({ workspaceId: z.string() }),
       body: { content: { 'application/json': { schema: modelAccessChangeBody } } } },
@@ -313,6 +325,9 @@ export function registerModelsRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/model-enablement',
+      operationId: 'model_enablement.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Enable or disable project models',
       ...auth,
@@ -382,6 +397,9 @@ export function registerModelsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/llm-catalog/providers',
+      operationId: 'llm_catalog.providers.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List LLM providers of a project',
       ...auth,
@@ -426,6 +444,9 @@ export function registerModelsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/model-defaults',
+      operationId: 'model_defaults.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Get the project default model',
       ...auth,
@@ -476,6 +497,9 @@ export function registerModelsRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/model-defaults',
+      operationId: 'model_defaults.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set the project default model',
       ...auth,
@@ -583,6 +607,9 @@ export function registerModelsRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/model-defaults',
+      operationId: 'model_defaults.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_MODEL_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Clear the project default model',
       ...auth,

@@ -13,6 +13,9 @@ export function registerNativeOAuth2CallbackRoutes(app: OpenAPIHono): void {
   app.openAPIRegistry.registerPath({
     method: 'get',
     path: '/client-metadata.json',
+    operationId: 'connectors.oauth2.client_metadata.get',
+    'x-kortix-action': 'none',
+    'x-kortix-exposure': 'internal',
     tags: ['connectors'],
     summary: 'Read the public OAuth client metadata document',
     security: [],

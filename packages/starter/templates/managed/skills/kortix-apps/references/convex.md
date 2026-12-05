@@ -95,16 +95,17 @@ App is unreachable from here, and give the user the commands to run.
 **1. Install** (once per App; the stage folder keeps `node_modules` between runs):
 
 ```sh
-mkdir -p "$(kortix apps source backend)"   # the source folder, first time only
+SRC=$(kortix apps source backend) && mkdir -p "$SRC"   # from the checkout: source and stage find kortix.yaml only there
 BUILD=$(kortix apps stage backend) && cd "$BUILD"
 npm init -y >/dev/null && npm install convex@1.46.0 @kortix/sdk
 npm install -D typescript @types/node
 npx convex ai-files install             # Convex's agent rules and skills (below)
+cp package.json package-lock.json "$SRC"/
 ```
 
-`npm init` writes `package.json` into `$BUILD`: copy it to the source folder
-(`cp package.json package-lock.json "$(kortix apps source backend)"/`) so the
-next `stage` keeps it. A file only in `$BUILD` is lost at the next `stage`.
+`npm init` writes `package.json` into `$BUILD`: the `cp` puts it in the source
+folder, so the next `stage` keeps it. A file only in `$BUILD` is lost at the
+next `stage`.
 
 Read `convex/_generated/ai/guidelines.md` before your first change. Keep
 `convex` at the version the template pins (1.46.0): a newer CLI can need
@@ -121,7 +122,7 @@ kortix apps auth-env backend | while IFS='=' read -r k v; do printf '%s' "$v" | 
 npx convex codegen --init                   # once: convex/tsconfig.json and convex/_generated
 ```
 
-Copy `convex/tsconfig.json` to the source folder too. `convex/_generated` is
+Copy `convex/tsconfig.json` to `$SRC/convex/` too. `convex/_generated` is
 regenerated: run `npx convex codegen` after each `stage`.
 
 `auth-env` sets `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` and
@@ -143,11 +144,12 @@ kortix apps machines backend                # the machine: state, release, volum
 Read the code in `convex/` of the source folder too. When the deployed functions and the
 repo code differ, ask the user which one is current.
 
-**4. Change.** Edit the code in the source folder, run `kortix apps stage
-backend`, then push from `$BUILD` (`cd "$BUILD" && npx convex codegen`), the
-functions and the data:
+**4. Change.** Edit the code in `$SRC`. Stage it again from the checkout (the
+stage folder holds no `kortix.yaml`), then push the functions and the data from
+`$BUILD`:
 
 ```sh
+BUILD=$(cd /workspace && kortix apps stage backend) && cd "$BUILD" && npx convex codegen
 npx convex deploy -y                                           # functions, schema, indexes
 npx convex env set SOME_API_BASE https://api.example.com       # a secret: omit the value, pipe it in on stdin
 npx convex run tasks:create '{"title":"…"}'                     # run a function as admin

@@ -8785,7 +8785,7 @@ export const browserAccountRuns = kortixSchema.table(
   (table) => [
     check('browser_account_runs_purpose_check', sql`${table.purpose} IN ('connect', 'agent')`),
     index('browser_account_runs_account_idx').on(table.browserAccountId, table.openedAt),
-    index('browser_account_runs_browser_idx').on(table.platinumBrowserId),
+    uniqueIndex('browser_account_runs_browser_uniq').on(table.platinumBrowserId),
     index('browser_account_runs_sandbox_idx').on(table.platinumSandboxId),
   ],
 );

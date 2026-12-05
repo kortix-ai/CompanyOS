@@ -334,17 +334,15 @@ async function claimCreate(row: AccountRow, purpose: LeaseKind): Promise<Account
  * The run of one Platinum browser: the one already recorded, or a new one.
  * One run per browser, so one compute window and one charge, however many
  * callers race (a create that answers while a lease change records the same
- * browser as a stray): a transaction-scoped advisory lock on the browser id
- * orders them, and the second finds the first's run.
+ * browser as a stray): `browser_account_runs_browser_uniq` admits one row per
+ * browser id, the insert is an upsert that does nothing on a conflict, and the
+ * loser reads the winner's run.
  */
 export async function recordBrowserRun(values: typeof browserAccountRuns.$inferInsert): Promise<{ run: RunRow; created: boolean }> {
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`kortix.browser_account_runs:${values.platinumBrowserId}`}, 0))`);
-    const [existing] = await tx.select().from(browserAccountRuns).where(eq(browserAccountRuns.platinumBrowserId, values.platinumBrowserId)).limit(1);
-    if (existing) return { run: existing, created: false };
-    const [run] = await tx.insert(browserAccountRuns).values(values).returning();
-    return { run: run!, created: true };
-  });
+  const [run] = await db.insert(browserAccountRuns).values(values).onConflictDoNothing({ target: browserAccountRuns.platinumBrowserId }).returning();
+  if (run) return { run, created: true };
+  const [existing] = await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.platinumBrowserId, values.platinumBrowserId)).limit(1);
+  return { run: existing!, created: false };
 }
 
 /** A custom proxy's server and credentials, read from its project secret for this open. */

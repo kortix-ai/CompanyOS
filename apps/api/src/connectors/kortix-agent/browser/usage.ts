@@ -26,6 +26,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import { browserAccountRuns, creditAccounts } from '@kortix/db';
 import { getLatestComputeSession, getOpenComputeSession } from '../../../billing/repositories/compute-sessions';
 import { endComputeSession, markComputeSessionAlive, pauseComputeSession, startComputeSession } from '../../../billing/services/compute-metering';
+import { config } from '../../../config';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { getSandboxTimes } from './platinum';
@@ -137,9 +138,9 @@ export async function browserRunForSandbox(platinumSandboxId: string): Promise<{
     .where(eq(browserAccountRuns.platinumSandboxId, platinumSandboxId))
     .limit(1);
   if (!run) return null;
-  // No credit account, nothing to debit: not charged, as its compute is not metered (compute-metering
+  // While charging is on, no credit account means nothing to debit: not charged, as its compute is not metered (compute-metering
   // startComputeSession). Answering it would stop the whole feed on a debit that can never land.
-  if (!run.creditAccount) return null;
+  if (config.KORTIX_BILLING_INTERNAL_ENABLED && !run.creditAccount) return null;
   return { accountId: run.accountId, sessionId: run.sessionId ?? `browser-account:${run.browserAccountId}` };
 }
 

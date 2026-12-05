@@ -27230,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Cloud-Browser",
+    "title": "Platinum-Browser",
     "account": "Konto: {name}",
     "residential": "Residential, {country}",
     "customProxy": "Eigener Proxy",
@@ -27240,17 +27240,21 @@
     "returnControl": "Steuerung zurückgeben",
     "takeOver": "Steuerung übernehmen",
     "openTab": "In neuem Tab öffnen",
-    "none": "Noch kein Cloud-Browser.",
+    "none": "Noch kein Platinum-Browser.",
     "noneHint": "Er startet, sobald der Agent eine Seite öffnet.",
-    "starting": "Cloud-Browser wird gestartet…",
-    "startingIn": "Der Cloud-Browser startet… (~{seconds} s)",
+    "starting": "Platinum-Browser wird gestartet…",
+    "startingIn": "Der Platinum-Browser startet… (~{seconds} s)",
     "startingHint": "Ein Kaltstart kann bis zu einer Minute dauern.",
-    "stopped": "Der Cloud-Browser wurde beendet.",
+    "stopped": "Der Platinum-Browser wurde beendet.",
     "stoppedHint": "Er war inaktiv oder wurde geschlossen. Er startet wieder, sobald der Agent eine Seite öffnet.",
     "requested": "Wartet auf dich: {reason}",
     "done": "Fertig",
     "captchaAuto": "Captcha: automatisch · {solved} gelöst",
-    "captchaAsk": "Captcha: du wirst gefragt"
+    "captchaAsk": "Captcha: du wirst gefragt",
+    "captchaSolving": "Captcha wird gelöst…",
+    "captchaSolved": "Captcha gelöst",
+    "captchaFailed": "Captcha braucht dich",
+    "onPage": "Auf {host}"
   },
   "browserRequest": {
     "waiting": "Kortix braucht dich im Browser",
@@ -27263,12 +27267,12 @@
     "preparing": "Wird vorbereitet…"
   },
   "browserDefaults": {
-    "title": "Cloud-Browser",
-    "description": "Wie der Cloud-Browser jeder Sitzung ist: Netzwerk, Anzeige, Fingerabdruck und Zeitlimits. Eine Sitzung mit einem Browser-Konto nutzt dessen Einstellungen. Änderungen gelten für Browser, die nach dem Speichern starten.",
+    "title": "Platinum-Browser",
+    "description": "Wie der Platinum-Browser jeder Sitzung ist: Netzwerk, Anzeige, Fingerabdruck und Zeitlimits. Eine Sitzung mit einem Browser-Konto nutzt dessen Einstellungen. Änderungen gelten für Browser, die nach dem Speichern starten.",
     "headlessHint": "Eine Sitzung, die niemand beobachtet (Trigger, Zeitplan, Kanal), läuft immer headless. Gleiche Größe, gleicher Preis.",
     "save": "Speichern",
     "saving": "Wird gespeichert…",
-    "saved": "Cloud-Browser-Standards gespeichert"
+    "saved": "Platinum-Browser-Standards gespeichert"
   },
   "voiceCall": {
     "title": "Sprachanruf",

@@ -27230,7 +27230,7 @@
     "escape": "Échap"
   },
   "sessionCloudBrowser": {
-    "title": "Navigateur cloud",
+    "title": "Navigateur Platinum",
     "account": "Compte : {name}",
     "residential": "Résidentiel, {country}",
     "customProxy": "Proxy personnalisé",
@@ -27240,17 +27240,21 @@
     "returnControl": "Rendre la main",
     "takeOver": "Prendre la main",
     "openTab": "Ouvrir dans un nouvel onglet",
-    "none": "Pas encore de navigateur cloud.",
+    "none": "Pas encore de navigateur Platinum.",
     "noneHint": "Il démarre quand l’agent ouvre une page.",
-    "starting": "Démarrage du navigateur cloud…",
-    "startingIn": "Démarrage du navigateur cloud… (~{seconds} s)",
+    "starting": "Démarrage du navigateur Platinum…",
+    "startingIn": "Démarrage du navigateur Platinum… (~{seconds} s)",
     "startingHint": "Un démarrage à froid peut prendre jusqu’à une minute.",
-    "stopped": "Le navigateur cloud s’est arrêté.",
+    "stopped": "Le navigateur Platinum s’est arrêté.",
     "stoppedHint": "Il était inactif ou a été fermé. Il redémarre quand l’agent ouvre une page.",
     "requested": "En attente de vous : {reason}",
     "done": "Terminé",
     "captchaAuto": "Captcha : automatique · {solved} résolus",
-    "captchaAsk": "Captcha : on vous le demandera"
+    "captchaAsk": "Captcha : on vous le demandera",
+    "captchaSolving": "Résolution d’un captcha…",
+    "captchaSolved": "Captcha résolu",
+    "captchaFailed": "Le captcha a besoin de vous",
+    "onPage": "Sur {host}"
   },
   "browserRequest": {
     "waiting": "Kortix a besoin de vous dans le navigateur",
@@ -27263,12 +27267,12 @@
     "preparing": "Préparation…"
   },
   "browserDefaults": {
-    "title": "Navigateur cloud",
-    "description": "Ce qu’est le navigateur cloud de chaque session : réseau, affichage, empreinte et délais. Une session qui utilise un compte de navigateur prend les réglages de ce compte. Les changements s’appliquent aux navigateurs démarrés après l’enregistrement.",
+    "title": "Navigateur Platinum",
+    "description": "Ce qu’est le navigateur Platinum de chaque session : réseau, affichage, empreinte et délais. Une session qui utilise un compte de navigateur prend les réglages de ce compte. Les changements s’appliquent aux navigateurs démarrés après l’enregistrement.",
     "headlessHint": "Une session que personne ne regarde (déclencheur, planification, canal) tourne toujours sans affichage. Même taille, même prix.",
     "save": "Enregistrer",
     "saving": "Enregistrement…",
-    "saved": "Réglages par défaut du navigateur cloud enregistrés"
+    "saved": "Réglages par défaut du navigateur Platinum enregistrés"
   },
   "voiceCall": {
     "title": "Appel vocal",

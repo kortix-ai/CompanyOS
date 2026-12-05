@@ -20,6 +20,11 @@
  * card in the transcript opens the panel and takes control in one click
  * (`requestCloudBrowserTakeover`). The subtitle shows CAPTCHA solving: `auto`
  * with the session's solves, or that the person is asked.
+ *
+ * One line above the live view says what the browser does now (the view's
+ * `activity`): waiting for the person, who has control, a CAPTCHA being solved,
+ * solved or needing the person, or the site it shows. This viewer's own
+ * control shows at once; the rest follows the view's 5-second poll.
  */
 
 import { useTranslations } from '../../i18n';
@@ -157,6 +162,27 @@ export function SessionCloudBrowser({
     await watch();
   };
 
+  const activity = browser?.activity ?? null;
+  const activityLine = (() => {
+    if (activity?.kind === 'waiting') return t('requested', { reason: activity.detail ?? '' });
+    // This viewer's own control shows at once; the view's line follows on its next poll.
+    if (control) return t('userControl');
+    switch (activity?.kind) {
+      case 'control':
+        return t('heldElsewhere');
+      case 'captcha_solving':
+        return t('captchaSolving');
+      case 'captcha_solved':
+        return t('captchaSolved');
+      case 'captcha_failed':
+        return t('captchaFailed');
+      case 'page':
+        return t('onPage', { host: activity.detail ?? '' });
+      default:
+        return t('agentControl');
+    }
+  })();
+
   const subtitle = browser
     ? [
         browser.kind === 'account' && browser.account ? t('account', { name: browser.account }) : null,
@@ -176,10 +202,7 @@ export function SessionCloudBrowser({
         {subtitle && <span className="text-muted-foreground hidden truncate text-xs @md/cloudbrowser:inline">{subtitle}</span>}
         <div className="flex-1" />
         {live && (
-          <div className="flex shrink-0 items-center gap-2 pr-1">
-            <span className="text-muted-foreground hidden truncate text-xs @lg/cloudbrowser:inline">
-              {control ? t('userControl') : request ? t('requested', { reason: request.reason }) : heldElsewhere ? t('heldElsewhere') : t('agentControl')}
-            </span>
+          <div className="flex shrink-0 items-center pr-1">
             <Button
               variant={control ? 'secondary' : 'default'}
               size="xs"
@@ -206,6 +229,12 @@ export function SessionCloudBrowser({
           <CloseButton onClose={onClose} />
         </ButtonGroup>
       </div>
+
+      {live && (
+        <p data-slot="cloud-browser-activity" className="border-border text-muted-foreground shrink-0 truncate border-b px-3 py-1.5 text-xs">
+          {activityLine}
+        </p>
+      )}
 
       <div
         data-slot="cloud-browser-screen"

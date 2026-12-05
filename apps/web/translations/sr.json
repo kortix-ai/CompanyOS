@@ -27230,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Pregledač u oblaku",
+    "title": "Platinum pregledač",
     "account": "Nalog: {name}",
     "residential": "Rezidencijalna, {country}",
     "customProxy": "Sopstveni proksi",
@@ -27240,17 +27240,21 @@
     "returnControl": "Vrati kontrolu",
     "takeOver": "Preuzmi kontrolu",
     "openTab": "Otvori u novoj kartici",
-    "none": "Još nema pregledača u oblaku.",
+    "none": "Još nema Platinum pregledača.",
     "noneHint": "Pokreće se kada agent otvori stranicu.",
-    "starting": "Pokreće se pregledač u oblaku…",
-    "startingIn": "Pokreće se pregledač u oblaku… (~{seconds} s)",
+    "starting": "Pokreće se Platinum pregledač…",
+    "startingIn": "Pokreće se Platinum pregledač… (~{seconds} s)",
     "startingHint": "Hladno pokretanje može trajati do jednog minuta.",
-    "stopped": "Pregledač u oblaku je zaustavljen.",
+    "stopped": "Platinum pregledač je zaustavljen.",
     "stoppedHint": "Bio je neaktivan ili je zatvoren. Ponovo se pokreće kada agent otvori stranicu.",
     "requested": "Čeka tebe: {reason}",
     "done": "Gotovo",
     "captchaAuto": "Captcha: automatski · rešeno {solved}",
-    "captchaAsk": "Captcha: bićeš pitan"
+    "captchaAsk": "Captcha: bićeš pitan",
+    "captchaSolving": "Rešava se captcha…",
+    "captchaSolved": "Captcha je rešena",
+    "captchaFailed": "Captcha traži tebe",
+    "onPage": "Na {host}"
   },
   "browserRequest": {
     "waiting": "Kortix te treba u pregledaču",
@@ -27263,12 +27267,12 @@
     "preparing": "Priprema…"
   },
   "browserDefaults": {
-    "title": "Pregledač u oblaku",
-    "description": "Kakav je pregledač u oblaku svake sesije: mreža, prikaz, otisak i vremenska ograničenja. Sesija koja koristi nalog pregledača preuzima podešavanja tog naloga. Izmene važe za pregledače pokrenute nakon čuvanja.",
+    "title": "Platinum pregledač",
+    "description": "Kakav je Platinum pregledač svake sesije: mreža, prikaz, otisak i vremenska ograničenja. Sesija koja koristi nalog pregledača preuzima podešavanja tog naloga. Izmene važe za pregledače pokrenute nakon čuvanja.",
     "headlessHint": "Sesija koju niko ne prati (okidač, raspored, kanal) uvek radi bez prikaza. Ista veličina i cena.",
     "save": "Sačuvaj",
     "saving": "Čuvanje…",
-    "saved": "Podrazumevana podešavanja pregledača u oblaku su sačuvana"
+    "saved": "Podrazumevana podešavanja Platinum pregledača su sačuvana"
   },
   "voiceCall": {
     "title": "Гласовни позив",

@@ -27230,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Navegador na nuvem",
+    "title": "Navegador Platinum",
     "account": "Conta: {name}",
     "residential": "Residencial, {country}",
     "customProxy": "Proxy próprio",
@@ -27240,17 +27240,21 @@
     "returnControl": "Devolver o controle",
     "takeOver": "Assumir o controle",
     "openTab": "Abrir em nova aba",
-    "none": "Ainda não há navegador na nuvem.",
+    "none": "Ainda não há navegador Platinum.",
     "noneHint": "Ele inicia quando o agente abre uma página.",
-    "starting": "Iniciando o navegador na nuvem…",
-    "startingIn": "Iniciando o navegador na nuvem… (~{seconds} s)",
+    "starting": "Iniciando o navegador Platinum…",
+    "startingIn": "Iniciando o navegador Platinum… (~{seconds} s)",
     "startingHint": "Uma inicialização a frio pode levar até um minuto.",
-    "stopped": "O navegador na nuvem parou.",
+    "stopped": "O navegador Platinum parou.",
     "stoppedHint": "Ficou ocioso ou foi fechado. Ele inicia de novo quando o agente abre uma página.",
     "requested": "Aguardando você: {reason}",
     "done": "Concluído",
     "captchaAuto": "Captcha: automático · {solved} resolvidos",
-    "captchaAsk": "Captcha: você será chamado"
+    "captchaAsk": "Captcha: você será chamado",
+    "captchaSolving": "Resolvendo um captcha…",
+    "captchaSolved": "Captcha resolvido",
+    "captchaFailed": "O captcha precisa de você",
+    "onPage": "Em {host}"
   },
   "browserRequest": {
     "waiting": "O Kortix precisa de você no navegador",
@@ -27263,12 +27267,12 @@
     "preparing": "Preparando…"
   },
   "browserDefaults": {
-    "title": "Navegador na nuvem",
-    "description": "Como é o navegador na nuvem de cada sessão: rede, tela, impressão digital e tempos limite. Uma sessão que usa uma conta de navegador usa as configurações dessa conta. As alterações valem para navegadores iniciados depois de salvar.",
+    "title": "Navegador Platinum",
+    "description": "Como é o navegador Platinum de cada sessão: rede, tela, impressão digital e tempos limite. Uma sessão que usa uma conta de navegador usa as configurações dessa conta. As alterações valem para navegadores iniciados depois de salvar.",
     "headlessHint": "Uma sessão que ninguém acompanha (um gatilho, um agendamento, um canal) sempre roda sem interface. Mesmo tamanho e preço.",
     "save": "Salvar",
     "saving": "Salvando…",
-    "saved": "Padrões do navegador na nuvem salvos"
+    "saved": "Padrões do navegador Platinum salvos"
   },
   "voiceCall": {
     "title": "Chamada de voz",

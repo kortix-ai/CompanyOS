@@ -231,7 +231,7 @@ export async function ensureBrowserConnector(projectId: string, accountId: strin
  * Kortix billing off (a self-hosted deployment on its own Platinum key) the
  * gate admits and nothing is debited, as for its sandboxes.
  */
-async function requireFunded(accountId: string): Promise<void> {
+export async function requireFunded(accountId: string): Promise<void> {
   const gate = await checkBillingAdmission(accountId);
   if (gate.ok) return;
   throw new BrowserAccountError(402, gate.reason, gate.message, {
@@ -404,9 +404,11 @@ async function claimCreate(row: AccountRow, purpose: LeaseKind): Promise<Account
  * loser reads the winner's run.
  */
 export async function recordBrowserRun(values: typeof browserAccountRuns.$inferInsert): Promise<{ run: RunRow; created: boolean }> {
+  const browserId = values.platinumBrowserId;
+  if (!browserId) throw new Error('recordBrowserRun: a run is recorded with its Platinum browser id (a session create row is written by ./session.ts)');
   const [run] = await db.insert(browserAccountRuns).values(values).onConflictDoNothing({ target: browserAccountRuns.platinumBrowserId }).returning();
   if (run) return { run, created: true };
-  const [existing] = await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.platinumBrowserId, values.platinumBrowserId)).limit(1);
+  const [existing] = await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.platinumBrowserId, browserId)).limit(1);
   return { run: existing!, created: false };
 }
 

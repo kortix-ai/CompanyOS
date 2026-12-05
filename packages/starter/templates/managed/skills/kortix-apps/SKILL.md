@@ -128,7 +128,10 @@ Each prints one absolute path and nothing else. Run both from the checkout
   live it holds only the copy from the import commit, which is older than the
   project folder. Never write `kortix apps source … || echo apps/<slug>`.
 - `kortix apps deploy` with no path and `kortix apps launch` use the same
-  rule; `kortix.yaml` keeps `path: apps/<slug>` in both cases.
+  rule; `kortix.yaml` keeps `path: apps/<slug>` in both cases. `launch`
+  writes the template's files before `kortix.yaml`, and only in the folder
+  that it checked. A folder that another session replaces after the check
+  stops `launch` before `kortix.yaml` changes: run it again.
 - Files in the project folder are live: there is nothing to commit or push.
   Files keeps versions of the whole Drive, and a workspace admin can restore
   one, which also reverts every other file. Before a risky edit, copy the

@@ -3982,6 +3982,11 @@ that already exists is kept). It then:
    prints the key. Every launch writes the key again.
 3. Deploys `backend-dashboard`.
 
+Once the project folder is live, the dashboard's files go to
+`Apps/backend/dashboard` in it. `launch` writes them before `kortix.yaml`, and
+only in the folder that it checked. A folder that another session replaces
+after the check stops `launch` before `kortix.yaml` changes: run it again.
+
 There are two Apps because Convex ships the backend and the dashboard as two
 images, and a Kortix App runs one image. The **Apps** page shows them as one:
 the dashboard is the backend's **Dashboard** tab. The backend runs 24/7 with its

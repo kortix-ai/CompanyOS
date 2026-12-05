@@ -247,16 +247,15 @@ const envSchema = z.object({
   // 'false' stops the Apps deployment worker; 'static' drives only static deployments.
   KORTIX_APPS_WORKER_ENABLED: optStr,
   // App custom domains on Kortix Cloud (apps/domains.ts): Cloudflare for SaaS
-  // custom hostnames on the Apps zone, one Worker route per hostname to the
-  // apps-router Worker, and a KV entry hostname -> environment the Worker reads.
-  // The token needs Zone: SSL and Certificates Edit + Workers Routes Edit, and
-  // Account: Workers KV Storage Edit. Unset on self-host: there Caddy serves a
-  // verified domain directly (on-demand TLS).
+  // custom hostnames on the Apps zone, and one Worker route per hostname to
+  // the script `<KORTIX_APPS_DOMAINS_WORKER>-<INTERNAL_KORTIX_ENV>`
+  // (infra/cloudflare/workers/apps-router/wrangler.domains.toml). The token
+  // needs, on that zone only: SSL and Certificates Edit, Workers Routes Edit.
+  // Unset on self-host: there Caddy serves a verified domain directly
+  // (on-demand TLS).
   KORTIX_APPS_DOMAINS_CLOUDFLARE_API_TOKEN: optStr,
   KORTIX_APPS_DOMAINS_CLOUDFLARE_ZONE_ID: optStr,
-  KORTIX_APPS_DOMAINS_CLOUDFLARE_ACCOUNT_ID: optStr,
-  KORTIX_APPS_DOMAINS_KV_NAMESPACE_ID: optStr,
-  KORTIX_APPS_DOMAINS_WORKER: z.string().trim().optional().default('kortix-apps-router'),
+  KORTIX_APPS_DOMAINS_WORKER: z.string().trim().optional().default('kortix-apps-domains'),
   // The CNAME target customers point their domain at. Default: `cname.<Apps base domain>`.
   KORTIX_APPS_DOMAINS_CNAME_TARGET: optStr,
   // Global background-worker switch. API-only and migration-shadow deployments
@@ -1575,9 +1574,7 @@ export const config = {
   KORTIX_APPS_WORKER_ENABLED: env.KORTIX_APPS_WORKER_ENABLED,
   KORTIX_APPS_DOMAINS_CLOUDFLARE_API_TOKEN: env.KORTIX_APPS_DOMAINS_CLOUDFLARE_API_TOKEN,
   KORTIX_APPS_DOMAINS_CLOUDFLARE_ZONE_ID: env.KORTIX_APPS_DOMAINS_CLOUDFLARE_ZONE_ID,
-  KORTIX_APPS_DOMAINS_CLOUDFLARE_ACCOUNT_ID: env.KORTIX_APPS_DOMAINS_CLOUDFLARE_ACCOUNT_ID,
-  KORTIX_APPS_DOMAINS_KV_NAMESPACE_ID: env.KORTIX_APPS_DOMAINS_KV_NAMESPACE_ID,
-  KORTIX_APPS_DOMAINS_WORKER: env.KORTIX_APPS_DOMAINS_WORKER || 'kortix-apps-router',
+  KORTIX_APPS_DOMAINS_WORKER: env.KORTIX_APPS_DOMAINS_WORKER || 'kortix-apps-domains',
   KORTIX_APPS_DOMAINS_CNAME_TARGET: env.KORTIX_APPS_DOMAINS_CNAME_TARGET,
   KORTIX_WORKERS_ENABLED: env.KORTIX_WORKERS_ENABLED,
   KORTIX_PROCESS_ROLE: env.KORTIX_PROCESS_ROLE,

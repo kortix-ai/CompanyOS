@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import worker, { setStartingRetryDelaysForTests, signAppRequest } from './worker.mjs';
 
 const originalFetch = globalThis.fetch;
@@ -384,5 +385,86 @@ describe('Kortix Apps Cloudflare router', () => {
         expect(response.status).toBe(answer.status);
       }
     });
+  });
+});
+
+
+describe('custom domains', () => {
+  test('the kortix-apps-domains script of an environment forwards to that API, signed for the custom host', async () => {
+    let forwarded;
+    globalThis.fetch = async (request) => {
+      forwarded = request;
+      return new Response('hello', {
+        status: 200,
+        headers: { 'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'" },
+      });
+    };
+    const request = new Request('https://app.acme.test/pricing?plan=pro');
+    const response = await worker.fetch(request, { ...env, CUSTOM_DOMAIN_ENVIRONMENT: 'prod' });
+
+    expect(forwarded.url).toBe('https://api.kortix.com/pricing?plan=pro');
+    expect(forwarded.headers.get('x-kortix-app-host')).toBe('app.acme.test');
+    const timestamp = forwarded.headers.get('x-kortix-app-timestamp');
+    expect(forwarded.headers.get('x-kortix-app-signature')).toBe(
+      await signAppRequest(request, timestamp, env.PROD_EDGE_SECRET),
+    );
+    expect(response.headers.get('x-kortix-app-environment')).toBe('prod');
+    // The owner's domain keeps the App's own framing policy.
+    expect(response.headers.get('x-frame-options')).toBe('DENY');
+    expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+  });
+
+  test('the App router answers 404 for a host outside the Apps base domain and reaches no API', async () => {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return new Response('unexpected');
+    };
+    for (const host of ['app.acme.test', 'dev-hello-0123456789abcdef.acme.test']) {
+      const response = await worker.fetch(new Request(`https://${host}/`), env);
+      expect(response.status).toBe(404);
+    }
+    expect(calls).toBe(0);
+  });
+
+  test('an App host keeps its own environment, whichever script serves it', async () => {
+    let forwarded;
+    globalThis.fetch = async (request) => {
+      forwarded = request;
+      return new Response('ok');
+    };
+    const host = 'dev-hello-0123456789abcdef.apps.kortix.com';
+    await worker.fetch(new Request(`https://${host}/`), { ...env, CUSTOM_DOMAIN_ENVIRONMENT: 'prod' });
+    expect(forwarded.url).toBe('https://dev-api.kortix.com/');
+  });
+});
+
+describe('deploy config', () => {
+  const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+  /** `KEY = value` lines of one TOML table, sorted. */
+  const table = (text, name) => {
+    const header = new RegExp(`^\\[${name.replaceAll('.', '\\.')}\\]$`, 'm').exec(text);
+    const rest = text.slice(header.index + header[0].length);
+    const next = rest.search(/^\[/m);
+    return (next === -1 ? rest : rest.slice(0, next))
+      .split('\n').map((line) => line.trim()).filter((line) => /^[A-Z_]+ = /.test(line)).sort();
+  };
+
+  test('no custom-domain script lists routes, so a deploy never deletes the routes the API made', () => {
+    const domains = read('./wrangler.domains.toml');
+    expect(domains).not.toMatch(/^\s*routes?\s*=/m);
+    for (const environment of ['dev', 'staging', 'prod', 'preview']) {
+      expect(domains).toContain(`name = "kortix-apps-domains-${environment}"`);
+      expect(table(domains, `env.${environment}.vars`)).toContain(`CUSTOM_DOMAIN_ENVIRONMENT = "${environment}"`);
+    }
+  });
+
+  test('every custom-domain script forwards to the same API origins as the App router', () => {
+    const origins = table(read('./wrangler.toml'), 'vars');
+    for (const environment of ['dev', 'staging', 'prod', 'preview']) {
+      const vars = table(read('./wrangler.domains.toml'), `env.${environment}.vars`)
+        .filter((line) => !line.startsWith('CUSTOM_DOMAIN_ENVIRONMENT'));
+      expect(vars).toEqual(origins);
+    }
   });
 });

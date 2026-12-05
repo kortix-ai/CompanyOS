@@ -853,6 +853,21 @@ jobs:
           printf '%s' "$PROD_EDGE_SECRET" | npx --yes wrangler@4.34.0 secret put PROD_EDGE_SECRET
           printf '%s' "$PREVIEW_EDGE_SECRET" | npx --yes wrangler@4.34.0 secret put PREVIEW_EDGE_SECRET
           npx --yes wrangler@4.34.0 secret list --format json | jq -e 'map(.name) | sort == ["DEV_EDGE_SECRET", "PREVIEW_EDGE_SECRET", "PROD_EDGE_SECRET", "STAGING_EDGE_SECRET"]'
+      # One script per environment serves the custom domains connected to Apps
+      # (wrangler.domains.toml). Its config lists no routes, so this deploy
+      # leaves the per-domain routes the API created. Each script holds only
+      # its own environment's signing secret.
+      - name: Deploy the custom-domain Workers
+        working-directory: infra/cloudflare/workers/apps-router
+        run: |
+          set -euo pipefail
+          for environment in dev staging prod preview; do
+            secret="$(tr '[:lower:]' '[:upper:]' <<<"$environment")_EDGE_SECRET"
+            npx --yes wrangler@4.34.0 deploy -c wrangler.domains.toml --env "$environment"
+            printf '%s' "${!secret}" | npx --yes wrangler@4.34.0 secret put "$secret" -c wrangler.domains.toml --env "$environment"
+            npx --yes wrangler@4.34.0 secret list -c wrangler.domains.toml --env "$environment" --format json \
+              | jq -e --arg secret "$secret" 'map(.name) == [$secret]'
+          done
 
   # ── Move the self-host `:dev` channel tag onto the image that just deployed ─
   # `kortix self-host init/update --tag dev` (or `--channel dev` once that

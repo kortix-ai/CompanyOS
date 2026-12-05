@@ -2,15 +2,16 @@
  * The edge that serves an App custom domain.
  *
  * Kortix Cloud (`cloudflare`): Cloudflare for SaaS on the Apps zone. Attaching
- * a hostname creates three things, each idempotent:
+ * a hostname creates two things, each idempotent:
  *   1. a custom hostname: Cloudflare validates it over HTTP once the
  *      customer's CNAME points at the zone, and issues its certificate;
- *   2. a KV entry `<hostname>` -> `<environment>` (dev | staging | prod |
- *      preview): the apps-router Worker reads it to pick the API it forwards
- *      to, because a custom hostname carries no environment prefix;
- *   3. a Worker route `<hostname>/*` to the apps-router Worker. A per-hostname
- *      route instead of `*\/*`: a catch-all route would also run the Worker for
- *      every other host on the zone. A zone holds 1,000 routes.
+ *   2. a Worker route `<hostname>/*` to the script `kortix-apps-domains-<env>`
+ *      (the apps-router code, one script per environment, deployed without
+ *      routes of its own: wrangler.domains.toml). The script forwards to its
+ *      environment's API, so the route also records which environment holds
+ *      the hostname. A per-hostname route instead of `*\/*`: a catch-all route
+ *      would also run the Worker for every other host on the zone. A zone holds
+ *      1,000 routes, shared by every environment.
  *
  * Self-host and local (`direct`): no edge to configure. The operator's Caddy
  * issues the certificate on demand once `/v1/edge/tls-check` accepts the
@@ -71,8 +72,7 @@ interface CustomHostname {
 export interface CloudflareEdgeSettings {
   apiToken: string;
   zoneId: string;
-  accountId: string;
-  kvNamespaceId: string;
+  /** The script name prefix: environment E routes its hostnames to `<worker>-<E>`. */
   worker: string;
   environment: string;
   fetchImpl?: typeof fetch;
@@ -84,11 +84,12 @@ class CloudflareApiError extends Error {
   }
 }
 
+interface WorkerRoute { id: string; pattern: string; script?: string }
+
 export function cloudflareDomainEdge(settings: CloudflareEdgeSettings): DomainEdge {
   const fetchImpl = settings.fetchImpl ?? fetch;
   const zone = `${CLOUDFLARE_API}/zones/${settings.zoneId}`;
-  const kvKey = (hostname: string) =>
-    `${CLOUDFLARE_API}/accounts/${settings.accountId}/storage/kv/namespaces/${settings.kvNamespaceId}/values/${encodeURIComponent(hostname)}`;
+  const script = `${settings.worker}-${settings.environment}`;
 
   async function call<T>(url: string, init: RequestInit = {}): Promise<T> {
     let response: Response;
@@ -97,8 +98,7 @@ export function cloudflareDomainEdge(settings: CloudflareEdgeSettings): DomainEd
         ...init,
         headers: {
           authorization: `Bearer ${settings.apiToken}`,
-          ...(init.body && typeof init.body === 'string' && init.body.startsWith('{') ? { 'content-type': 'application/json' } : {}),
-          ...init.headers,
+          ...(typeof init.body === 'string' ? { 'content-type': 'application/json' } : {}),
         },
         signal: AbortSignal.timeout(CLOUDFLARE_TIMEOUT_MS),
       });
@@ -117,16 +117,11 @@ export function cloudflareDomainEdge(settings: CloudflareEdgeSettings): DomainEd
     return body.result;
   }
 
-  async function kvGet(hostname: string): Promise<string | null> {
-    const response = await fetchImpl(kvKey(hostname), {
-      headers: { authorization: `Bearer ${settings.apiToken}` },
-      signal: AbortSignal.timeout(CLOUDFLARE_TIMEOUT_MS),
-    }).catch((error: unknown) => {
-      throw new DomainEdgeError('app_domain_edge_unavailable', `Cloudflare did not answer: ${error instanceof Error ? error.message : String(error)}`);
-    });
-    if (response.status === 404) return null;
-    if (!response.ok) throw new DomainEdgeError('app_domain_edge_unavailable', `Cloudflare KV answered HTTP ${response.status}`);
-    return (await response.text()).trim() || null;
+  /** The Worker route of `hostname`, whichever script it points at. */
+  async function routeOf(hostname: string): Promise<WorkerRoute | null> {
+    const pattern = `${hostname}/*`;
+    const routes = await call<WorkerRoute[]>(`${zone}/workers/routes`);
+    return routes.find((route) => route.pattern === pattern) ?? null;
   }
 
   async function findCustomHostname(hostname: string): Promise<CustomHostname | null> {
@@ -142,24 +137,12 @@ export function cloudflareDomainEdge(settings: CloudflareEdgeSettings): DomainEd
       });
     } catch (error) {
       if (!(error instanceof CloudflareApiError && error.codes.includes(DUPLICATE_CUSTOM_HOSTNAME))) throw error;
-      // Already on the zone: an earlier attach of this environment that did not
-      // finish. (Another environment's would have a KV entry, checked first.)
+      // Already on the zone with no route of another environment (checked
+      // first): an earlier attach of this environment that did not finish.
       const existing = await findCustomHostname(hostname);
       if (!existing) throw error;
       return existing;
     }
-  }
-
-  async function ensureRoute(hostname: string): Promise<void> {
-    const pattern = `${hostname}/*`;
-    const routes = await call<Array<{ id: string; pattern: string; script?: string }>>(`${zone}/workers/routes`);
-    const existing = routes.find((route) => route.pattern === pattern);
-    if (existing?.script === settings.worker) return;
-    if (existing) {
-      await call(`${zone}/workers/routes/${existing.id}`, { method: 'PUT', body: JSON.stringify({ pattern, script: settings.worker }) });
-      return;
-    }
-    await call(`${zone}/workers/routes`, { method: 'POST', body: JSON.stringify({ pattern, script: settings.worker }) });
   }
 
   async function wrap<T>(work: () => Promise<T>): Promise<T> {
@@ -174,8 +157,10 @@ export function cloudflareDomainEdge(settings: CloudflareEdgeSettings): DomainEd
   return {
     kind: 'cloudflare',
     attach: (hostname) => wrap(async () => {
-      const owner = await kvGet(hostname);
-      if (owner && owner !== settings.environment) {
+      // The zone serves every environment. The route's script names the
+      // environment that holds a hostname, so it is checked first.
+      const route = await routeOf(hostname);
+      if (route && route.script !== script) {
         throw new DomainEdgeError('app_domain_taken', `${hostname} is connected to an App on another Kortix environment.`);
       }
       const custom = await ensureCustomHostname(hostname);
@@ -183,8 +168,7 @@ export function cloudflareDomainEdge(settings: CloudflareEdgeSettings): DomainEd
       if (/_timed_out$|^expired$/.test(custom.ssl?.status ?? '')) {
         await call(`${zone}/custom_hostnames/${custom.id}`, { method: 'PATCH', body: JSON.stringify({ ssl: SSL_SETTINGS }) });
       }
-      await call(kvKey(hostname), { method: 'PUT', body: settings.environment, headers: { 'content-type': 'text/plain' } });
-      await ensureRoute(hostname);
+      if (!route) await call(`${zone}/workers/routes`, { method: 'POST', body: JSON.stringify({ pattern: `${hostname}/*`, script }) });
       return { edgeHostnameId: custom.id };
     }),
 
@@ -195,21 +179,15 @@ export function cloudflareDomainEdge(settings: CloudflareEdgeSettings): DomainEd
             throw error;
           })
         : await findCustomHostname(hostname);
-      if (!custom) return { state: 'failed', detail: 'Cloudflare no longer holds this hostname. Verify again to reconnect it.' };
+      if (!custom) return { state: 'failed', detail: 'Cloudflare no longer holds this hostname.' };
       return customHostnameState(custom);
     }),
 
     detach: (hostname, edgeHostnameId) => wrap(async () => {
-      // The zone, its routes and its custom hostnames are shared by every
-      // environment: never take down a hostname another environment holds.
-      const owner = await kvGet(hostname);
-      if (owner && owner !== settings.environment) return;
-      const pattern = `${hostname}/*`;
-      const routes = await call<Array<{ id: string; pattern: string }>>(`${zone}/workers/routes`);
-      for (const route of routes.filter((entry) => entry.pattern === pattern)) {
-        await call(`${zone}/workers/routes/${route.id}`, { method: 'DELETE' });
-      }
-      if (owner) await call(kvKey(hostname), { method: 'DELETE' });
+      const route = await routeOf(hostname);
+      // Never take down a hostname another environment holds.
+      if (route && route.script !== script) return;
+      if (route) await call(`${zone}/workers/routes/${route.id}`, { method: 'DELETE' });
       const custom = edgeHostnameId ? { id: edgeHostnameId } : await findCustomHostname(hostname);
       if (!custom) return;
       await call(`${zone}/custom_hostnames/${custom.id}`, { method: 'DELETE' }).catch((error: unknown) => {
@@ -257,14 +235,10 @@ export const directDomainEdge: DomainEdge = {
 export function domainEdge(): DomainEdge | null {
   const token = config.KORTIX_APPS_DOMAINS_CLOUDFLARE_API_TOKEN;
   const zoneId = config.KORTIX_APPS_DOMAINS_CLOUDFLARE_ZONE_ID;
-  const accountId = config.KORTIX_APPS_DOMAINS_CLOUDFLARE_ACCOUNT_ID;
-  const kvNamespaceId = config.KORTIX_APPS_DOMAINS_KV_NAMESPACE_ID;
-  if (token && zoneId && accountId && kvNamespaceId) {
+  if (token && zoneId) {
     return cloudflareDomainEdge({
       apiToken: token,
       zoneId,
-      accountId,
-      kvNamespaceId,
       worker: config.KORTIX_APPS_DOMAINS_WORKER,
       environment: config.INTERNAL_KORTIX_ENV,
     });

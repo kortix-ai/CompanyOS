@@ -24,17 +24,32 @@ function embeddableAppHeaders(upstreamHeaders) {
   return headers;
 }
 
+/**
+ * The environment a hostname belongs to. An App host carries it as its first
+ * label prefix (`dev-<slug>-<key>.apps.kortix.com`). A custom domain an App's
+ * owner connected (`app.acme.com`) carries none: it reaches one of the
+ * `kortix-apps-domains-<env>` scripts (wrangler.domains.toml) through its own
+ * route, and that script's CUSTOM_DOMAIN_ENVIRONMENT names the environment.
+ */
+function environmentOf(hostname, env) {
+  const base = (env.APPS_BASE_DOMAIN || 'apps.kortix.com').toLowerCase();
+  if (hostname.endsWith(`.${base}`)) return { environment: hostname.split('-', 1)[0], customDomain: false };
+  if (env.CUSTOM_DOMAIN_ENVIRONMENT) return { environment: env.CUSTOM_DOMAIN_ENVIRONMENT, customDomain: true };
+  return null;
+}
+
 function backendFor(hostname, env) {
-  const environment = hostname.split('-', 1)[0];
-  if (!ENVIRONMENTS.has(environment)) return null;
+  const found = environmentOf(hostname, env);
+  if (!found || !ENVIRONMENTS.has(found.environment)) return null;
   return {
-    environment,
+    environment: found.environment,
+    customDomain: found.customDomain,
     backend: {
       dev: env.DEV_API_ORIGIN,
       staging: env.STAGING_API_ORIGIN,
       prod: env.PROD_API_ORIGIN,
       preview: env.PREVIEW_API_ORIGIN,
-    }[environment],
+    }[found.environment],
   };
 }
 
@@ -233,10 +248,12 @@ export default {
     // Cloudflare attaches the accepted socket to this non-standard property.
     // Constructing a new Response would drop it and break WebSocket upgrades.
     if (response.status === 101 || response.webSocket) return response;
+    // Kortix frames an App on its Kortix host only. On the owner's own domain
+    // the App's framing headers stand as the App sent them.
     const output = new Response(response.body, {
       status: response.status,
       statusText: response.statusText,
-      headers: embeddableAppHeaders(response.headers),
+      headers: selected.customDomain ? new Headers(response.headers) : embeddableAppHeaders(response.headers),
     });
     output.headers.set('x-kortix-app-environment', selected.environment);
     if (retries) output.headers.set('x-kortix-edge-retries', String(retries));

@@ -22,6 +22,7 @@ import {
   verifyKortixUserContext,
 } from '@/lib/kortix-api/kortix-user-context'
 import { logger } from '@/lib/log/logger'
+import { personTerminalEnv } from '@/services/computer-link/shims'
 
 import { ByteRing } from './pty-ring'
 
@@ -255,8 +256,21 @@ function foregroundGroup(pid: number): number | null {
  * `server.reload()` config hot-swaps — the registry is constructed once in
  * `startProxy` and threaded through, never rebuilt on reload.
  */
-export function createPtyRegistry(cfg: Config): PtyRegistry {
+export interface PtyRegistryHooks {
+  /** A person attached to a terminal (either protocol). Called without waiting. */
+  onAttach?: () => void
+}
+
+export function createPtyRegistry(cfg: Config, hooks: PtyRegistryHooks = {}): PtyRegistry {
   const entries = new Map<string, PtyEntry>()
+
+  function attached(): void {
+    try {
+      hooks.onAttach?.()
+    } catch (err) {
+      logger.warn('[pty] attach hook failed', { err: (err as Error).message })
+    }
+  }
 
   /** The one place a `KortixPtyMeta` is built from a live entry. */
   function snapshot(entry: PtyEntry): KortixPtyMeta {
@@ -415,10 +429,13 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
     const command = opts.command?.trim() || process.env.SHELL || '/bin/bash'
     const args = opts.args ?? (opts.command ? [] : ['-l'])
     const cwd = opts.cwd || cfg.workspace
+    // A person's terminal: the computer-link shims first on PATH and BROWSER,
+    // so `xclip`, `open <url>` and the rest reach the person's computer.
     const env = {
       ...process.env,
       TERM: 'xterm-256color',
       COLORTERM: 'truecolor',
+      ...personTerminalEnv(process.env),
       ...(opts.env ?? {}),
     }
 
@@ -487,6 +504,7 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
 
   function buildHandle(entry: PtyEntry, viewer: Viewer): PtyAttachHandle {
     entry.viewers.add(viewer)
+    attached()
     // Attaching is itself evidence someone is here, even before they type —
     // otherwise a viewer that opens a long-idle pty and just looks at it
     // would find it still counted "abandoned" until the first keystroke.
@@ -614,6 +632,7 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
 
       resize(live, params.cols, params.rows)
       live.lastActivityAt = Date.now()
+      attached()
       const client: TerminalClient = { window, n, conn, cursor: 0, acked: 0, closed: false }
       live.clients.add(client)
 

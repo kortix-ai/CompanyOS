@@ -17,6 +17,10 @@ import { kortixEventBus, sessionLogEventBus } from '@/services/event-bus/kortix-
 import { createEnvRpcRouter } from '@/routes/kortix/env-rpc'
 import { createChromeRouter } from '@/routes/kortix/chrome'
 import { chromeBridge, isBridgeWsData, KORTIX_CHROME_BRIDGE_PATH, type BridgeWsData } from '@/services/chrome/chrome-bridge'
+import { COMPUTER_LINK_PATH } from '@kortix/api-contract/computer-link'
+import { createComputerRouter } from '@/routes/kortix/computer'
+import { isComputerLinkWsData, MAX_LINK_PAYLOAD, type ComputerLinkWsData } from '@/services/computer-link/link'
+import { createComputerLinkService, type ComputerLinkService } from '@/services/computer-link/service'
 import { createHarnessControlRouter } from '@/routes/kortix/harness-control'
 import { createDriveSyncRouter } from '@/routes/kortix/drive-sync'
 import { startDriveSyncFromEnv } from '@/services/drive-sync/drive-sync'
@@ -116,6 +120,7 @@ export function buildDaemonApp(
   staticWebPort: number | null = null,
   ptyRegistry?: PtyRegistry,
   agentEnvFile?: string,
+  computerLink: ComputerLinkService = createComputerLinkService(cfg),
 ): Hono {
   const app = new Hono()
 
@@ -154,6 +159,8 @@ export function buildDaemonApp(
   kortixRouter.route('/env-rpc/', envRpcRouter)
   // Kortix in Chrome: attach/release/status for `kortix chrome` (the bridge socket upgrades in startProxy).
   kortixRouter.route('/chrome', createChromeRouter(cfg))
+  // The person's computer: GET /kortix/computer is its status (the link socket upgrades in startProxy).
+  kortixRouter.route('/computer', createComputerRouter(cfg, computerLink))
 
   // Kortix Drive off Platinum: the API's pre-stop request for the final push.
   kortixRouter.route('/drive-sync', createDriveSyncRouter(cfg))
@@ -235,6 +242,9 @@ export function startProxy(
   bootState: SandboxBootState = { timeline: [] },
   projectEnv?: ProjectEnvStore,
   staticWebPort: number | null = null,
+  // The daemon's computer link, which main.ts creates and starts (mount, shims,
+  // `kortixd local`). Without one the server holds its own, never started.
+  computerLink?: ComputerLinkService,
 ): ProxyServer {
   // Mutable so restore-time reload() can hot-swap the handler in place; the
   // indirection below re-reads `app` per request, so reassigning it is enough.
@@ -247,7 +257,11 @@ export function startProxy(
   startDriveSyncFromEnv(cfg)
   // Constructed once, outside reload() — pty state must survive a config
   // hot-swap (warm-snapshot restore) exactly like `runtime`/`bootState` do.
-  const ptyRegistry = createPtyRegistry(cfg)
+  const ownsComputerLink = computerLink === undefined
+  const computer = computerLink ?? createComputerLinkService(cfg)
+  computer.link.setConfig(cfg)
+  // A person attaching a terminal links their computer before they type a path.
+  const ptyRegistry = createPtyRegistry(cfg, { onAttach: () => void computer.link.ready(0) })
   // Box telemetry: a `[resources]` log line every minute and on every
   // runtime state change, `[resources] pressure` when a threshold is crossed.
   resourceMonitor?.stop()
@@ -306,9 +320,9 @@ export function startProxy(
   // ownership boundary, enforced by eslint.config.mjs); absent on a
   // runtime with no such concept, which never blocks.
   registerAgentSwapBlocker('config-convergence', () => harness.control.convergenceInFlight?.() ?? false)
-  let app = buildDaemonApp(cfg, harness, bootTime, bootState, projectEnv, staticWebPort, ptyRegistry)
+  let app = buildDaemonApp(cfg, harness, bootTime, bootState, projectEnv, staticWebPort, ptyRegistry, undefined, computer)
 
-  const server = Bun.serve<PtyWsData | BridgeWsData>({
+  const server = Bun.serve<PtyWsData | BridgeWsData | ComputerLinkWsData>({
     port: cfg.servicePort,
     hostname: '0.0.0.0',
     // SSE streams from runtime can be long-lived with no traffic; default 10s
@@ -333,9 +347,18 @@ export function startProxy(
         if (srv.upgrade(req, { data: { chromeBridge: true } satisfies BridgeWsData })) return undefined
         return jsonError(500, { error: 'websocket upgrade failed' })
       }
+      if (isWsUpgrade && url.pathname === COMPUTER_LINK_PATH) {
+        const prep = computer.link.prepareUpgrade(req)
+        if (!prep.ok) return prep.response
+        if (srv.upgrade(req, { data: { computerLink: true } satisfies ComputerLinkWsData })) return undefined
+        return jsonError(500, { error: 'websocket upgrade failed' })
+      }
       return app.fetch(req, srv)
     },
     websocket: {
+      // Bun's default (16 MiB) unless a clipboard image frame from the person's
+      // computer needs more: one setting covers every socket on this server.
+      maxPayloadLength: Math.max(16 * 1024 * 1024, MAX_LINK_PAYLOAD),
       // Lookup-or-create: a normal "open a terminal" must always succeed
       // with a working shell. A requested id that names a running pty
       // reattaches (a genuine reconnect resumes the same shell +
@@ -346,9 +369,10 @@ export function startProxy(
       // itself ended, e.g. the user typed `exit`) closes without recreating
       // — that's a real end-of-session the client should surface, not
       // silently paper over.
-      open(ws: ServerWebSocket<PtyWsData | BridgeWsData>) {
+      open(ws: ServerWebSocket<PtyWsData | BridgeWsData | ComputerLinkWsData>) {
         if (isBridgeWsData(ws.data)) return chromeBridge.bridgeSocket.open(ws as ServerWebSocket<BridgeWsData>)
-        const state = ws.data
+        if (isComputerLinkWsData(ws.data)) return computer.link.socket.open(ws as ServerWebSocket<ComputerLinkWsData>)
+        const state = ws.data as PtyWsData
         const requestedId = state.ptyId
         if (state.terminal) {
           const attached = ptyRegistry.attachTerminal(requestedId, state.terminal, {
@@ -393,21 +417,25 @@ export function startProxy(
           try { ws.send(result.handle.replay) } catch {}
         }
       },
-      message(ws: ServerWebSocket<PtyWsData | BridgeWsData>, message: string | Buffer) {
+      message(ws: ServerWebSocket<PtyWsData | BridgeWsData | ComputerLinkWsData>, message: string | Buffer) {
         if (isBridgeWsData(ws.data)) return chromeBridge.bridgeSocket.message(ws as ServerWebSocket<BridgeWsData>, message)
-        if (ws.data.terminalHandle) {
-          if (typeof message === 'string') ws.data.terminalHandle.message(message)
-          else ws.data.terminalHandle.write(message)
+        if (isComputerLinkWsData(ws.data)) return computer.link.socket.message(ws as ServerWebSocket<ComputerLinkWsData>, message)
+        const state = ws.data as PtyWsData
+        if (state.terminalHandle) {
+          if (typeof message === 'string') state.terminalHandle.message(message)
+          else state.terminalHandle.write(message)
           return
         }
         // Bytes go to the PTY as bytes: decoding a frame to a string breaks a
         // character that a client split across two frames.
-        ws.data.handle?.write(message)
+        state.handle?.write(message)
       },
-      close(ws: ServerWebSocket<PtyWsData | BridgeWsData>) {
+      close(ws: ServerWebSocket<PtyWsData | BridgeWsData | ComputerLinkWsData>, code: number, reason: string) {
         if (isBridgeWsData(ws.data)) return chromeBridge.bridgeSocket.close(ws as ServerWebSocket<BridgeWsData>)
-        ws.data.terminalHandle?.detach()
-        ws.data.handle?.detach()
+        if (isComputerLinkWsData(ws.data)) return computer.link.socket.close(ws as ServerWebSocket<ComputerLinkWsData>, code, reason)
+        const state = ws.data as PtyWsData
+        state.terminalHandle?.detach()
+        state.handle?.detach()
       },
     },
   })
@@ -419,12 +447,14 @@ export function startProxy(
     port: boundPort,
     reload(next: Config) {
       currentCfg = next
-      app = buildDaemonApp(next, harness, bootTime, bootState, projectEnv, staticWebPort, ptyRegistry)
+      computer.link.setConfig(next)
+      app = buildDaemonApp(next, harness, bootTime, bootState, projectEnv, staticWebPort, ptyRegistry, undefined, computer)
       logger.info('[proxy] reloaded with session config', { projectId: next.projectId })
     },
     async stop() {
       proxyResourceMonitor.stop()
       if (resourceMonitor === proxyResourceMonitor) resourceMonitor = null
+      if (ownsComputerLink) computer.link.stop()
       server.stop(true)
     },
   }

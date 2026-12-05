@@ -453,9 +453,13 @@ describe('terminal protocol v2', () => {
     try {
       const pty = await createPty(daemon.port, {
         command: 'bash',
-        args: ['-c', 'printf "history\\n\\033[?1049h\\033[?1000h\\033[?1006hfull-screen"; sleep 30'],
+        // The program waits for the first client: printed before it connects,
+        // the alternate screen would already be on and a fresh start shows nothing.
+        args: ['-c', 'stty -echo; read go; printf "history\\n\\033[?1049h\\033[?1000h\\033[?1006hfull-screen"; sleep 30'],
       })
       const first = new Client(daemon.port, pty.id, { client: 'w1.1' })
+      await first.started()
+      first.type('go\n')
       await first.until(() => first.text.includes('full-screen'), 'the program')
       const second = new Client(daemon.port, pty.id, { client: 'w2.1' })
       await second.started()

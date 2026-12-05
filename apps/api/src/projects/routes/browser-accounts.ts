@@ -126,10 +126,11 @@ const LiveViewSchema = z
   .discriminatedUnion('status', [
     z.object({ status: z.literal('ready'), live_url: z.string(), expires_at: z.string() }),
     z.object({ status: z.literal('starting'), retry_after_ms: z.number() }),
+    z.object({ status: z.literal('not_needed') }),
   ])
   .openapi('BrowserAccountSignIn', {
     description:
-      '`ready`: the sign-in live view for this person only (treat `live_url` as a secret). `starting`: Platinum is still starting the browser; call `connect` again after `retry_after_ms` to get the same browser.',
+      '`ready`: the sign-in live view for this person only (treat `live_url` as a secret). `starting`: Platinum is still starting the browser; call `connect` again after `retry_after_ms` to get the same browser. `not_needed`: a blank profile with no site, connected already.',
   });
 
 const accountParams = z.object({ workspaceId: z.string(), connectionId: z.string() });
@@ -280,7 +281,7 @@ export function registerBrowserAccountsRoutes(): void {
           content: {
             'application/json': {
               schema: lenientBody({
-                site_url: z.string().openapi({ description: 'The sign-in page, e.g. https://www.example.com/login' }),
+                site_url: z.string().optional().openapi({ description: 'The sign-in page, e.g. https://www.example.com/login. Omit for a blank profile: signed in to nothing, connected at once (`connect.status: not_needed`).' }),
                 label: z.string().optional().openapi({ description: 'The account name agents pick it by, e.g. "LinkedIn (alice@acme)". Default: the site host.' }),
                 owner: z.enum(['me', 'workspace']).optional(),
                 country: z.string().optional(),

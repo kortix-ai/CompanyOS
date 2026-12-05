@@ -6504,6 +6504,23 @@ export const edgeCertificateNames = kortixSchema.table('edge_certificate_names',
   approvedAt: timestamp('approved_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [index('edge_certificate_names_approved_at_idx').on(table.approvedAt)]);
 
+/**
+ * Preview ports people opened (apps/api/src/sandbox-proxy/preview-ports-in-use.ts):
+ * the self-host on-demand TLS gate issues a preview certificate only for these.
+ * Shared by every API replica. `opener` is `user:<id>` or `account:<id>`.
+ */
+export const previewPortOpens = kortixSchema.table('preview_port_opens', {
+  sandboxLabel: text('sandbox_label').notNull(),
+  port: integer('port').notNull(),
+  opener: text('opener').notNull(),
+  firstOpenedAt: timestamp('first_opened_at', { withTimezone: true }).notNull(),
+  lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }).notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.sandboxLabel, table.port] }),
+  index('preview_port_opens_opener_idx').on(table.opener, table.firstOpenedAt),
+  index('preview_port_opens_last_opened_at_idx').on(table.lastOpenedAt),
+]);
+
 export const appDomainEdgeBudgets = kortixSchema.table('app_domain_edge_budgets', {
   accountId: uuid('account_id').primaryKey().references(() => accounts.accountId, { onDelete: 'cascade' }),
   tokens: doublePrecision('tokens').notNull(),

@@ -59,6 +59,7 @@ import {
   touchPublicShare,
 } from '../shared/session-public-shares';
 import { notePreviewPortInUse } from './preview-ports-in-use';
+import { logger } from '../lib/logger';
 
 export interface ResolvedPreviewRequest {
   target: ResolvedPreviewHost;
@@ -267,7 +268,10 @@ export async function establishPreviewSession(
   const result = await authorizePreviewSession(req, url, target);
   if ('refusal' in result) return result;
   // A preview someone may open: its port may get its certificate (preview-ports-in-use.ts).
-  notePreviewPortInUse(target.sandboxLabel, target.port, result.opener);
+  // A failed note never fails the open; at worst the self-host gate refuses the certificate.
+  await notePreviewPortInUse(target.sandboxLabel, target.port, result.opener).catch((error: unknown) => {
+    logger.warn('[preview] could not note the opened port', { port: target.port, error: error instanceof Error ? error.message : String(error) });
+  });
   return { session: result.session };
 }
 

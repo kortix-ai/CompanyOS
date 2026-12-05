@@ -70,10 +70,19 @@ mock.module('../shared/session-public-shares', () => ({
   touchPublicShare: async () => {},
 }));
 
+// The shared list of opened ports (a database table): record what an open notes.
+const notes: Array<[string, number, string]> = [];
+mock.module('./preview-ports-in-use', () => ({
+  NEW_PREVIEW_PORTS_PER_WEEK: 8,
+  listOpenedPreviewPorts: async () => [],
+  notePreviewPortInUse: async (label: string, port: number, opener: string) => {
+    notes.push([label, port, opener]);
+    return true;
+  },
+}));
 const { handlePreviewOriginRequest } = await import('./preview-origin');
 const { preparePreviewHostWsUpgrade } = await import('./ws-proxy');
 const { mintPreviewSession } = await import('./preview-session');
-const { previewPortInUse } = await import('./preview-ports-in-use');
 
 const HOST = 'p8081-sbx-known.localhost:8008';
 
@@ -753,13 +762,14 @@ describe('preview navigation tickets', () => {
 
 describe('the ports whose certificate the self-host TLS gate issues', () => {
   test('a member opening a preview marks its port in use; a refused open does not', async () => {
+    notes.length = 0;
     const [refusedReq, refusedUrl] = request('/?token=bad', {}, 'p8090-sbx-known.localhost:8008');
     expect((await handlePreviewOriginRequest(refusedReq, refusedUrl))?.status).toBe(401);
-    expect(previewPortInUse('sbx-known', 8090)).toBe(false);
+    expect(notes).toEqual([]);
 
     const [req, url] = request('/?token=good', {}, 'p8090-sbx-known.localhost:8008');
     expect((await handlePreviewOriginRequest(req, url))?.status).not.toBe(401);
-    expect(previewPortInUse('sbx-known', 8090)).toBe(true);
+    expect(notes).toEqual([['sbx-known', 8090, 'user:user-1']]);
   });
 });
 

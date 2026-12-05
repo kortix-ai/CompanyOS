@@ -117,9 +117,19 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
+// The shared list of opened ports (a database table): record what the route notes.
+const notes: Array<[string, number, string]> = [];
+mock.module('../sandbox-proxy/preview-ports-in-use', () => ({
+  NEW_PREVIEW_PORTS_PER_WEEK: 8,
+  listOpenedPreviewPorts: async () => [],
+  notePreviewPortInUse: async (label: string, port: number, opener: string) => {
+    notes.push([label, port, opener]);
+    return true;
+  },
+}));
+
 const { publicShareApp } = await import('../sandbox-proxy/routes/public-share');
 const { config } = await import('../config');
-const { previewPortInUse } = await import('../sandbox-proxy/preview-ports-in-use');
 const { sandboxHostLabel } = await import('../sandbox-proxy/preview-hosts');
 
 function app() {
@@ -134,11 +144,11 @@ describe('public session preview shares', () => {
     (config as { KORTIX_PREVIEW_BASE_DOMAIN?: string }).KORTIX_PREVIEW_BASE_DOMAIN = 'p.acme.com';
     try {
       shareRow.port = 3456;
-      expect(previewPortInUse(sandboxHostLabel(EXTERNAL_ID), 3456)).toBe(false);
+      notes.length = 0;
       const res = await app().request(`/v1/p/public-share/${SHARE_TOKEN}`);
       expect(res.status).toBe(200);
       expect(((await res.json()) as any).share.public_url).toContain('-p3456-');
-      expect(previewPortInUse(sandboxHostLabel(EXTERNAL_ID), 3456)).toBe(true);
+      expect(notes).toEqual([[sandboxHostLabel(EXTERNAL_ID), 3456, `account:${ACCOUNT_ID}`]]);
     } finally {
       (config as { KORTIX_PREVIEW_BASE_DOMAIN?: string }).KORTIX_PREVIEW_BASE_DOMAIN = before;
     }

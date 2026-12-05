@@ -22,7 +22,7 @@ import { errors, json, makeOpenApiApp } from '../openapi';
 import { appTlsCheckStatus, customDomainTlsCheckStatus, type AppExistsCheck, type CustomDomainCheck } from '../apps/edge';
 import { resolvePreviewHost } from '../sandbox-proxy/preview-hosts';
 import { listLiveSandboxHostLabels } from '../sandbox-proxy/backend';
-import { previewPortInUse } from '../sandbox-proxy/preview-ports-in-use';
+import { listOpenedPreviewPorts } from '../sandbox-proxy/preview-ports-in-use';
 import { approvePreviewCertificateName } from './certificate-names';
 import { createSnapshotSet } from '../shared/snapshot-set';
 
@@ -41,18 +41,19 @@ export type SandboxExistsCheck = (sandboxLabel: string) => Promise<boolean>;
 const liveSandboxLabels = createSnapshotSet(listLiveSandboxHostLabels);
 const defaultSandboxExists: SandboxExistsCheck = (sandboxLabel) => liveSandboxLabels(sandboxLabel.toLowerCase());
 
-/** Whether this sandbox's preview port may get a certificate now. */
-export type PreviewPortCheck = (sandboxLabel: string, port: number) => boolean;
+/** Whether someone opened this sandbox's preview port (sandbox-proxy/preview-ports-in-use.ts). */
+export type PreviewPortCheck = (sandboxLabel: string, port: number) => Promise<boolean>;
 
 /**
  * A preview host names a port, and any of 65,535 ports reaches a live sandbox.
  * Every certificate spends the deployment's shared ACME quota, so only a port
  * someone opened gets one: a member's open (`POST /v1/p/ticket` runs before the
- * browser reaches the host) or a public share link that resolved
- * (sandbox-proxy/preview-ports-in-use.ts). An anonymous ask records nothing, so
- * no flood of made-up ports can cost a real preview its certificate.
+ * browser reaches the host) or a public share link that resolved. The list is
+ * shared by every API replica and read at most every 2 s, so an anonymous ask
+ * records nothing and a flood of made-up ports costs no query each.
  */
-const defaultPreviewPorts: PreviewPortCheck = (sandboxLabel, port) => previewPortInUse(sandboxLabel, port);
+const openedPreviewPorts = createSnapshotSet(listOpenedPreviewPorts);
+const defaultPreviewPorts: PreviewPortCheck = (sandboxLabel, port) => openedPreviewPorts(`${sandboxLabel.toLowerCase()}:${port}`);
 
 /**
  * The status for a preview hostname:
@@ -76,10 +77,15 @@ export async function previewTlsCheckStatus(
   if (!matched) return 403;
   // `*.localhost` previews never use ACME; accept without a database round-trip.
   if (matched.local) return 200;
+  // Only the spelling Kortix builds: `p03000` reaches port 3000 too, but it is
+  // another name to the CA, and it would not count against the budget below.
+  // A `:port` suffix or a trailing dot never reaches the CA; it counts as the
+  // host it names.
+  if (domain.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '') !== matched.hostname) return 404;
   if (!(await sandboxExists(matched.sandboxLabel))) return 404;
-  if (!previewPorts(matched.sandboxLabel.toLowerCase(), matched.port)) return 404;
+  if (!(await previewPorts(matched.sandboxLabel.toLowerCase(), matched.port))) return 404;
   // An opened port: a name new to the deployment spends its weekly budget (certificate-names.ts).
-  return (await previewName(domain)) ? 200 : 404;
+  return (await previewName(matched.hostname)) ? 200 : 404;
 }
 
 /** Whether this preview host name may get a certificate: certificate-names.ts. */

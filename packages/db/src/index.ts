@@ -244,6 +244,7 @@ export {
   appDomainEdgeBudgets,
   appDomainEdgeReleases,
   edgeCertificateNames,
+  previewPortOpens,
   appLinks,
   appConvexInstances,
   projectSigningKeys,

@@ -17,6 +17,12 @@ mock.module('../sandbox-proxy/backend', () => ({
   invalidatePreviewLink: () => {},
 }));
 mock.module('../apps/public-proxy', () => ({ loadPublicAppState: async () => null, listServedAppLabels: async () => [] }));
+// The shared list of opened ports (a database table): the default gate reads it through a snapshot set.
+mock.module('../sandbox-proxy/preview-ports-in-use', () => ({
+  NEW_PREVIEW_PORTS_PER_WEEK: 8,
+  notePreviewPortInUse: async () => true,
+  listOpenedPreviewPorts: async () => ['sbx-01bbbbbbbbbbbbbbbbbbbbbbbb:9090'],
+}));
 // The deployment's weekly budget of new preview names (a database table): a fake that records each ask.
 let namesLeft = Number.POSITIVE_INFINITY;
 const nameAsks: string[] = [];
@@ -31,12 +37,13 @@ mock.module('./certificate-names', () => ({
 }));
 
 const { createEdgeApp, edgeTlsCheckStatus, previewTlsCheckStatus } = await import('./tls-check');
-const { notePreviewPortInUse, previewPortInUse } = await import('../sandbox-proxy/preview-ports-in-use');
 
 const LABEL = 'sbx-01bbbbbbbbbbbbbbbbbbbbbbbb';
 const exists = async (label: string) => label === LABEL;
-// A member opened this sandbox's preview on 8081, the port the host tests below ask about.
-notePreviewPortInUse(LABEL, 8081, 'user:member-1');
+// The ports members opened (a shared table in production): 8081, the port the host tests below ask about.
+const opened = new Set<string>([`${LABEL}:8081`]);
+const openedPorts = async (label: string, port: number) => opened.has(`${label}:${port}`);
+const open = (label: string, port: number) => opened.add(`${label}:${port}`);
 /** No custom domain is connected: the custom-domain check never reads the database. */
 const noCustomDomain = async () => false;
 
@@ -48,21 +55,21 @@ beforeEach(() => {
 
 describe('previewTlsCheckStatus', () => {
   test('issues for a preview host whose sandbox exists', async () => {
-    expect(await previewTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, exists)).toBe(200);
+    expect(await previewTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, exists, openedPorts)).toBe(200);
   });
 
   test('refuses a hostname that is not a preview shape', async () => {
     for (const host of ['acme.com', 'api.acme.com', 'random.p.acme.com', 'dev-p8081-x.evil.com', '']) {
-      expect(await previewTlsCheckStatus(host, exists)).toBe(403);
+      expect(await previewTlsCheckStatus(host, exists, openedPorts)).toBe(403);
     }
   });
 
   test('refuses another environment’s label — it is not this instance to serve', async () => {
-    expect(await previewTlsCheckStatus(`prod-p8081-${LABEL}.p.acme.com`, exists)).toBe(403);
+    expect(await previewTlsCheckStatus(`prod-p8081-${LABEL}.p.acme.com`, exists, openedPorts)).toBe(403);
   });
 
   test('a well-formed host for a sandbox that does not exist gets no certificate', async () => {
-    expect(await previewTlsCheckStatus('dev-p8081-sbx-nope.p.acme.com', exists)).toBe(404);
+    expect(await previewTlsCheckStatus('dev-p8081-sbx-nope.p.acme.com', exists, openedPorts)).toBe(404);
   });
 
   test('a local preview needs no ACME and no lookup', async () => {
@@ -74,7 +81,7 @@ describe('previewTlsCheckStatus', () => {
 
   test('refuses everything when this instance serves no preview domain', async () => {
     configState.KORTIX_PREVIEW_BASE_DOMAIN = undefined;
-    expect(await previewTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, exists)).toBe(403);
+    expect(await previewTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, exists, openedPorts)).toBe(403);
   });
 });
 
@@ -82,17 +89,17 @@ describe('edgeTlsCheckStatus — one gate for both wildcard families', () => {
   const appExists = async () => true;
 
   test('answers for a preview host', async () => {
-    expect(await edgeTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, { appExists, sandboxExists: exists, customDomain: noCustomDomain })).toBe(200);
+    expect(await edgeTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, { appExists, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain })).toBe(200);
   });
 
   test('answers for an App host', async () => {
     expect(
-      await edgeTlsCheckStatus('dev-store-aaaaaaaaaaaaaaaa.apps.acme.com', { appExists, sandboxExists: exists, customDomain: noCustomDomain }),
+      await edgeTlsCheckStatus('dev-store-aaaaaaaaaaaaaaaa.apps.acme.com', { appExists, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain }),
     ).toBe(200);
   });
 
   test('refuses a hostname belonging to neither family', async () => {
-    expect(await edgeTlsCheckStatus('anything.acme.com', { appExists, sandboxExists: exists, customDomain: noCustomDomain })).toBe(403);
+    expect(await edgeTlsCheckStatus('anything.acme.com', { appExists, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain })).toBe(403);
   });
 
   test('an App host for a missing App still refuses, without falling through to previews', async () => {
@@ -100,13 +107,14 @@ describe('edgeTlsCheckStatus — one gate for both wildcard families', () => {
       await edgeTlsCheckStatus('dev-store-aaaaaaaaaaaaaaaa.apps.acme.com', {
         appExists: async () => false,
         sandboxExists: exists,
+        previewPorts: openedPorts,
       }),
     ).toBe(404);
   });
 });
 
 describe('GET /tls-check', () => {
-  const app = createEdgeApp({ appExists: async () => true, sandboxExists: exists, customDomain: noCustomDomain });
+  const app = createEdgeApp({ appExists: async () => true, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain });
 
   test('200 with a body Caddy accepts', async () => {
     const res = await app.request(`/tls-check?domain=dev-p8081-${LABEL}.p.acme.com`);
@@ -129,62 +137,44 @@ describe('GET /tls-check', () => {
 
 describe('preview certificates per sandbox', () => {
   test('a port gets a certificate only once a member opened it or a share link to it resolved', async () => {
-    const ask = (port: number) => previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists);
+    const ask = (port: number) => previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists, openedPorts);
     expect(await ask(5173)).toBe(404);
-    notePreviewPortInUse(LABEL, 5173, 'user:member-1');
+    open(LABEL, 5173);
     expect(await ask(5173)).toBe(200);
     expect(await ask(5174)).toBe(404);
     // An opened port of a sandbox that serves nothing any more: refused.
-    notePreviewPortInUse('sbx-nope', 5173, 'user:member-1');
-    expect(await previewTlsCheckStatus('dev-p5173-sbx-nope.p.acme.com', exists)).toBe(404);
+    open('sbx-nope', 5173);
+    expect(await previewTlsCheckStatus('dev-p5173-sbx-nope.p.acme.com', exists, openedPorts)).toBe(404);
   });
 
-  test('anonymous asks for made-up ports record nothing, so they never cost an opened preview its certificate', async () => {
-    notePreviewPortInUse(LABEL, 3000, 'user:member-1');
-    for (let port = 10_000; port < 11_000; port++) {
-      expect(await previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists)).toBe(404);
-    }
-    expect(previewPortInUse(LABEL, 10_000)).toBe(false);
-    expect(await previewTlsCheckStatus(`dev-p3000-${LABEL}.p.acme.com`, exists)).toBe(200);
-  });
-
-  test('an opened port keeps its certificate renewals for 90 days after its last open', () => {
-    const day = 24 * 60 * 60 * 1000;
-    notePreviewPortInUse('sbx-renewals', 4000, 'user:member-2', 0);
-    expect(previewPortInUse('sbx-renewals', 4000, 89 * day)).toBe(true);
-    expect(previewPortInUse('sbx-renewals', 4000, 90 * day)).toBe(false);
-    notePreviewPortInUse('sbx-renewals', 4000, 'user:member-2', 90 * day);
-    expect(previewPortInUse('sbx-renewals', 4000, 90 * day)).toBe(true);
-  });
-
-  test('one sandbox, and one member or account, add at most 8 new ports in 7 days; reopening a port is free', () => {
-    const day = 24 * 60 * 60 * 1000;
-    const t0 = 1_000 * day;
-    for (let port = 3000; port < 3008; port++) expect(notePreviewPortInUse('sbx-busy', port, `user:member-${port}`, t0)).toBe(true);
-    expect(notePreviewPortInUse('sbx-busy', 3008, 'user:member-new', t0 + 6 * day)).toBe(false);
-    expect(previewPortInUse('sbx-busy', 3008, t0 + 6 * day)).toBe(false);
-    expect(notePreviewPortInUse('sbx-busy', 3000, 'user:member-3000', t0 + 6 * day)).toBe(true);
-    expect(notePreviewPortInUse('sbx-busy', 3008, 'user:member-new', t0 + 7 * day)).toBe(true);
-
-    // One member across many sandboxes.
-    for (let i = 0; i < 8; i++) expect(notePreviewPortInUse(`sbx-many-${i}`, 3000, 'user:member-wide', t0)).toBe(true);
-    expect(notePreviewPortInUse('sbx-many-8', 3000, 'user:member-wide', t0)).toBe(false);
-    expect(notePreviewPortInUse('sbx-many-8', 3000, 'account:acct-share', t0)).toBe(true);
+  test('the gate reads the ports every replica noted', async () => {
+    expect(await previewTlsCheckStatus(`dev-p9090-${LABEL}.p.acme.com`, exists)).toBe(200);
   });
 
   test("an opened port whose name is new waits when the deployment's weekly budget of new names is spent", async () => {
-    notePreviewPortInUse(LABEL, 7000, 'user:member-1');
+    open(LABEL, 7000);
     namesLeft = 0;
     try {
-      expect(await previewTlsCheckStatus(`dev-p7000-${LABEL}.p.acme.com`, exists)).toBe(404);
+      expect(await previewTlsCheckStatus(`dev-p7000-${LABEL}.p.acme.com`, exists, openedPorts)).toBe(404);
     } finally {
       namesLeft = Number.POSITIVE_INFINITY;
     }
-    expect(await previewTlsCheckStatus(`dev-p7000-${LABEL}.p.acme.com`, exists)).toBe(200);
+    expect(await previewTlsCheckStatus(`dev-p7000-${LABEL}.p.acme.com`, exists, openedPorts)).toBe(200);
     // A port nobody opened never reaches the budget, so a flood costs no database query.
     nameAsks.length = 0;
-    for (let port = 20_000; port < 20_100; port++) await previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists);
+    for (let port = 20_000; port < 20_100; port++) await previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists, openedPorts);
     expect(nameAsks).toEqual([]);
+  });
+
+  test('every spelling of one host spends one name; a spelling the CA would see as another name is refused', async () => {
+    open(LABEL, 5175);
+    nameAsks.length = 0;
+    const canonical = `dev-p5175-${LABEL}.p.acme.com`;
+    for (const spelling of [canonical, `${canonical}.`, `${canonical}:443`, `${canonical}.:1`, canonical.toUpperCase()]) {
+      expect(await previewTlsCheckStatus(spelling, exists, openedPorts)).toBe(200);
+    }
+    expect(new Set(nameAsks)).toEqual(new Set([canonical]));
+    expect(await previewTlsCheckStatus(`dev-p05175-${LABEL}.p.acme.com`, exists, openedPorts)).toBe(404);
   });
 });
 
@@ -196,6 +186,7 @@ describe('GET /tls-check under a flood', () => {
     const app = createEdgeApp({
       appExists: async (label) => label === 'dev-store-aaaaaaaaaaaaaaaa',
       sandboxExists: exists,
+      previewPorts: openedPorts,
       customDomain: async (hostname) => hostname === 'app.shop.example',
     });
     for (let i = 0; i < 300; i++) {
@@ -213,8 +204,8 @@ describe('GET /tls-check under a flood', () => {
 describe('alias base domains (self-host domain move)', () => {
   test('issues for a preview host under an alias base, and only for a real sandbox', async () => {
     configState.KORTIX_PREVIEW_BASE_DOMAIN_ALIASES = 'p.old-acme.cloud';
-    expect(await previewTlsCheckStatus(`dev-p8081-${LABEL}.p.old-acme.cloud`, exists)).toBe(200);
-    expect(await previewTlsCheckStatus('dev-p8081-sbx-01cccccccccccccccccccccccc.p.old-acme.cloud', exists)).toBe(404);
-    expect(await previewTlsCheckStatus(`dev-p8081-${LABEL}.p.unrelated.cloud`, exists)).toBe(403);
+    expect(await previewTlsCheckStatus(`dev-p8081-${LABEL}.p.old-acme.cloud`, exists, openedPorts)).toBe(200);
+    expect(await previewTlsCheckStatus('dev-p8081-sbx-01cccccccccccccccccccccccc.p.old-acme.cloud', exists, openedPorts)).toBe(404);
+    expect(await previewTlsCheckStatus(`dev-p8081-${LABEL}.p.unrelated.cloud`, exists, openedPorts)).toBe(403);
   });
 });

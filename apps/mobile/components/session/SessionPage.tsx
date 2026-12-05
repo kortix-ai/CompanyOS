@@ -130,6 +130,7 @@ import {
   sessionLogTurns,
   sessionLogMessageDelivery,
   sessionPromptActions,
+  type SessionLogMessage,
   type SessionLogThread,
   type SessionLogTurn,
   type SessionPrompt,
@@ -300,6 +301,11 @@ function emptyThread(threadId: string): SessionLogThread {
     schema: SESSION_LOG_SCHEMA, v: SESSION_LOG_MINOR, thread_id: threadId, parent_thread_id: null, spawned_by: null,
     agent: null, title: null, created_at: '', messages: [],
   };
+}
+
+/** A user bubble painted for a prompt the log does not hold yet: this device's optimistic send or the SDK's inbox copy. */
+function isPaintedPrompt(sessionId: string, message: SessionLogMessage): boolean {
+  return isOptimisticMessage(sessionId, message.message_id) || sessionLogMessageDelivery(message) !== null;
 }
 
 /** Returns the previous array while its elements are reference-equal to `next`. */
@@ -618,11 +624,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const queuedMessages = useShallowStableArray(useMemo(() => {
     if (inboxRows.length === 0 || isSubThread) return EMPTY_PROMPTS;
     const confirmedIds = new Set(
-      storeThread?.messages.filter((message) =>
-        message.role === 'user' && message.kind === 'turn' &&
-        !isOptimisticMessage(sessionId, message.message_id) &&
-        !sessionLogMessageDelivery(message),
-      ).map((message) => message.message_id),
+      // Any real message claims its id, whatever its role: a row naming an
+      // id the transcript already holds is not waiting.
+      storeThread?.messages.filter((message) => !isPaintedPrompt(sessionId, message)).map((message) => message.message_id),
     );
     return pendingQueueRows(inboxRows, sent, confirmedIds);
   }, [inboxRows, isSubThread, sent, sessionId, storeThread]));
@@ -672,10 +676,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     }
   }, [sessionId, storedFailedSends, failedSends]);
   const thread = useMemo(() => {
-    // One place per prompt: a queue row's bubble waits in the queue.
+    // One place per prompt: a queue row's bubble waits in the queue. Only a
+    // bubble painted for a prompt (this device's send, or the SDK's copy of an
+    // inbox row) is hidden; any member can pick a row's ids, so a real
+    // message is never dropped by one.
     let shown = storeThread;
     const queuedIds = new Set(queuedMessages.flatMap((row) => [row.message_id, row.wire_message_id]));
-    const kept = shown?.messages.filter((message) => !queuedIds.has(message.message_id));
+    const kept = shown?.messages.filter((message) => !(queuedIds.has(message.message_id) && isPaintedPrompt(sessionId, message)));
     if (shown && kept && kept.length < shown.messages.length) shown = { ...shown, messages: kept };
     if (Object.keys(failedSends).length === 0) return shown;
     return threadWithFailedSends(shown ?? emptyThread(sessionId), failedSends);

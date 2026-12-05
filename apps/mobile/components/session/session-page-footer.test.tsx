@@ -399,3 +399,11 @@ test('a re-minted delivery hands both of its ids to the SDK, which pairs the ech
   // `useSessionLogThread` registers wire -> message_id from these rows (use-session-log.test.ts, "prompts option").
   expect(logOptions?.prompts).toEqual({ prompts, sent });
 });
+
+test('a queue row naming a real message id never hides that message', async () => {
+  // Any member can pick a prompt's ids; this row names the assistant reply.
+  prompts = [queued('x', { message_id: 'msg_a0' })];
+  expect(await renderQueue(rowsOf(1, false))).toEqual([]);
+  const [turn] = allOf('session-turn');
+  expect(turn.props.turn.assistant.map((message: { message_id: string }) => message.message_id)).toEqual(['msg_a0']);
+});

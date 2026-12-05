@@ -25,13 +25,19 @@
 #   --pr <number>     The same for a pull request's head. Run it right before
 #                     gh pr merge, which runs no hook (the contributing skill).
 #   --merged <base>   CI: the "Migrations are sequential" job of
-#                     .github/workflows/db-migrations.yml, on the push to dev and
-#                     the release pull request. The clock rule on EVERY migration
-#                     in HEAD's tree: it needs no base, a cancelled run cannot skip
-#                     a file, and the job stays red while dev holds a future stamp.
-#                     The order rule on <base>...HEAD. An empty <base> (a manual
-#                     run) skips the order rule; a <base> that is not a commit
-#                     fails. Reports go to stdout, each header an ::error::.
+#                     .github/workflows/db-migrations.yml, on a push to dev and on
+#                     the release pull request that change packages/db/**. The
+#                     clock rule on EVERY migration in HEAD's tree: it needs no
+#                     base, a cancelled run cannot skip a file, and the job stays
+#                     red while dev holds a future stamp. The order rule on
+#                     <base>...HEAD. An empty <base> (a manual run) skips the order
+#                     rule; a <base> that is not a commit fails and names the check
+#                     to run by hand. MIGRATION_ORDER_APPLIED=true, which the
+#                     workflow sets on dev and on the release pull request, says a
+#                     database may have applied the files: wait, never rename.
+#                     Without it, a future file may be the branch's own, and the
+#                     advice covers both cases. Reports go to stdout, each header
+#                     an ::error::.
 #
 # The local modes compare against origin/dev, or upstream/dev in a fork
 # checkout, whichever has the newer migration. They read the local ref, so fetch
@@ -253,6 +259,10 @@ redate() {
   fi
 }
 
+# On dev and on the release pull request a database may have applied the files.
+applied=""
+[ "$mode" != merged ] || [ "${MIGRATION_ORDER_APPLIED:-}" != true ] || applied=1
+
 status=0
 if [ "$mode" = push ] && [ -z "$base" ]; then
   echo "migration-order: no origin/dev or upstream/dev ref with migrations: order check skipped, clock check run." >&2
@@ -260,6 +270,14 @@ if [ "$mode" = push ] && [ -z "$base" ]; then
 fi
 if [ -n "$bad_base" ]; then
   header "the base $bad_base is not a commit in this clone (a force-push or a new branch), so the order check cannot run."
+  tip=$(git rev-parse HEAD)
+  if [ "$bad_base" = "$zero" ]; then
+    printf '  The clock check ran. The push created the branch, so check its order against dev by hand: sh scripts/check-migration-order.sh --head %s\n' \
+      "$tip" >&3
+  else
+    printf '  The clock check ran, and a re-run fails the same way. To check the order, run sh scripts/check-migration-order.sh --merged %s on a checkout of %s, in a clone that has %s (the clone that force-pushed still has it).\n' \
+      "$bad_base" "$tip" "$bad_base" >&3
+  fi
   status=1
 elif [ "$mode" = merged ] && [ -z "$base" ]; then
   echo "migration-order: no base commit (a manual run): order check skipped, clock check run." >&3
@@ -271,13 +289,21 @@ if [ -n "$order" ]; then
   [ "$mode" != merged ] || redate ", in a new pull request"
   status=1
 fi
-if [ -n "$future" ] && [ "$mode" = merged ]; then
+if [ -n "$future" ] && [ -n "$applied" ]; then
   last=$(iso "$(printf '%s\n' "$future" | head -n 1 | cut -d ' ' -f 2)")
   header "these migrations are dated more than 5 minutes ahead of UTC (now $(now_iso)). Do not rename them. Re-run this job after $last."
   list_ahead "$future"
   echo "  Do not rename a merged migration: a database may have applied it, a rename is a delete plus an add, and a missing applied file fails every later migrate." >&3
   echo "  Until $last, no branch can merge a migration: a new one must sort after it, and a stamp that does is in the future too." >&3
   echo "  Wait until $last, then re-run this job." >&3
+  status=1
+elif [ -n "$future" ] && [ "$mode" = merged ]; then
+  # A manual run on another branch: a future file there may be its own.
+  header "these migrations are dated more than 5 minutes ahead of UTC (now $(now_iso)):"
+  list_ahead "$future"
+  echo "  Every later migration must sort after them, so no other branch can merge a migration until then." >&3
+  echo "  Do not rename a file that dev has: a database may have applied it. Wait until its time, then run this check again." >&3
+  echo "  Re-date a file that only this branch has from date -u +%Y%m%d%H%M%S000." >&3
   status=1
 elif [ -n "$future" ]; then
   header "these new migrations are dated more than 5 minutes ahead of UTC (now $(now_iso)):"

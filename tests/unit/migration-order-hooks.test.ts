@@ -8,8 +8,10 @@ import { REPO_ROOT } from '../src/fixtures/repo';
 // 2026-12-05: #13788, #13804 and #13807 merged stamps 54, 18 and 6 min ahead of
 // UTC, each dated after the one before. pre-commit runs
 // `check-migration-order.sh --staged`: it refuses a staged new migration more
-// than 5 min ahead of UTC, a `git mv` re-date included. A fake clock
-// (MIGRATION_ORDER_NOW) replaces the real one; nothing sleeps.
+// than 5 min ahead of UTC, a `git mv` re-date included. pre-push runs the same
+// script on the pushed commits. The last two describes run a real `git commit`
+// and a real `git push` through .githooks. A fake clock (MIGRATION_ORDER_NOW)
+// replaces the real one; nothing sleeps.
 
 const SCRIPT = join(REPO_ROOT, 'scripts', 'check-migration-order.sh');
 const HOOKS = join(REPO_ROOT, '.githooks');
@@ -169,5 +171,23 @@ describe('pre-commit hook: a real git commit', () => {
     expect(commit.status, commit.stderr).toBe(0);
     expect(moved).toBe(true);
     expect(git('ls-tree', '--name-only', 'HEAD', `${DIR}/`).stdout).toContain('20261205135900000_app.sql');
+  });
+});
+
+describe('pre-push hook: a real git push', () => {
+  // The push runs .githooks/pre-push, so a hook that stops calling the script
+  // fails here. The commit runs no hook: pre-push is the check under test.
+  it('refuses to push a new migration dated 55 minutes ahead, and the remote never gets the branch', () => {
+    const { git, commit } = repo();
+    const remote = mkdtempSync(join(tmpdir(), 'migration-remote-'));
+    expect(spawnSync('git', ['init', '-q', '--bare', remote]).status).toBe(0);
+    git('remote', 'add', 'origin', remote);
+    expect(git('push', '-q', 'origin', 'dev').status).toBe(0);
+    git('fetch', '-q', 'origin');
+    commit('a future migration', { [`${DIR}/20261205145500000_app.sql`]: 'select 2;\n' });
+    const push = git('-c', `core.hooksPath=${HOOKS}`, 'push', '-q', 'origin', 'feature');
+    expect(push.status).toBe(1);
+    expect(push.stderr).toContain(`${DIR}/20261205145500000_app.sql (2026-12-05T14:55:00Z, 0 h 55 min ahead)`);
+    expect(spawnSync('git', ['--git-dir', remote, 'rev-parse', '-q', '--verify', 'refs/heads/feature']).status).not.toBe(0);
   });
 });

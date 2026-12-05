@@ -47,9 +47,14 @@ on:
       - '.github/workflows/db-migrations.yml'
   workflow_dispatch:
 
+# A push to dev never cancels the run of the push before it: the "Migrations are
+# sequential" job checks the order of each push's own range only (AGENTS.md:
+# push runs queue). GitHub keeps one pending run per group, so a third push
+# while one run is in progress still replaces the second push's queued run.
+# Pull request and manual runs still cancel a stale run.
 concurrency:
   group: db-migrations-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'push' }}
 
 permissions:
   contents: read
@@ -118,9 +123,14 @@ jobs:
       # future stamp, and the job stays red while one is on dev. It checks the
       # order of the migrations added since BASE. An empty BASE (a manual run)
       # skips the order check; a BASE missing from the clone fails the job.
+      # MIGRATION_ORDER_APPLIED: on dev and on the release pull request a
+      # database may have applied these files, so the job says to wait and
+      # never to rename. A manual run of another branch gets advice for a file
+      # only that branch has, too.
       - name: New migrations sort after every merged one, and none is dated ahead of UTC
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          MIGRATION_ORDER_APPLIED: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
         run: sh scripts/check-migration-order.sh --merged "$BASE"
 
   shadow-db:

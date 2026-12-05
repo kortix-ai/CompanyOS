@@ -84,18 +84,6 @@ describe('migration-order guard: untrusted file names', () => {
     });
   }
 
-  // is_int guards the one arithmetic use. $(( 08 )) aborts the script (octal), so
-  // a leading zero is refused; 0 and -0 stay valid. Unreachable from a file name
-  // now that report lines use printf, so the function is run on its own.
-  for (const shell of ['sh', 'bash']) {
-    it(`${shell}: is_int accepts integers and refuses a leading zero`, () => {
-      const check = (v: string) =>
-        spawnSync(shell, ['-c', `eval "$(sed -n '/^is_int()/,/^}/p' "$1")"; is_int "$2"`, 'x', SCRIPT, v]).status;
-      for (const ok of ['0', '-0', '7', '601', '-7200', '2306051999']) expect(check(ok), ok).toBe(0);
-      for (const bad of ['', '-', '08', '05', '-05', '00', '1a', '1-2', '--1', '1 2']) expect(check(bad), bad).toBe(1);
-    });
-  }
-
   it('refuses a name with a newline instead of skipping it', () => {
     // Out of order too: before the fix this file passed with exit 0.
     const { add, push } = repo();

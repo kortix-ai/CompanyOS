@@ -135,15 +135,30 @@ export function CreatingCard() {
   );
 }
 
-/** "[glyph] Slides · Updated 3 hours ago", then the item's own marks (who can see it, whether it is up). */
-function ItemMeta({ kind, updatedAt, space, children }: { kind: LibraryKind; updatedAt: string; space?: string; children?: ReactNode }) {
+/**
+ * "[glyph] Slides · Updated 3 hours ago", then the item's own marks (who can see it, whether it is up).
+ * An App leads with its own icon (its kind glyph when it has none).
+ */
+function ItemMeta({
+  kind,
+  app,
+  updatedAt,
+  space,
+  children,
+}: {
+  kind: LibraryKind;
+  app?: App;
+  updatedAt: string;
+  space?: string;
+  children?: ReactNode;
+}) {
   const t = useTranslations('artifacts');
   const tApps = useTranslations('appsList');
   const locale = useLocale();
   const Glyph = KIND_ICON[kind];
   return (
     <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-      <Glyph className="size-3.5 shrink-0" aria-hidden />
+      {app ? <AppIcon app={app} glyph={Glyph} className="size-3.5 shrink-0" /> : <Glyph className="size-3.5 shrink-0" aria-hidden />}
       <span className="shrink-0">{tApps(`kind.${kind}`)}</span>
       <span aria-hidden>·</span>
       <span className="truncate">
@@ -484,7 +499,7 @@ export const AppArtifactCard = memo(function AppArtifactCard({
           >
             {app.name}
           </button>
-          <ItemMeta kind="app" updatedAt={app.updated_at} space={space}>
+          <ItemMeta kind="app" app={app} updatedAt={app.updated_at} space={space}>
             {app.external_url ? null : <span aria-hidden>·</span>}
             <StatusMark app={app} />
           </ItemMeta>

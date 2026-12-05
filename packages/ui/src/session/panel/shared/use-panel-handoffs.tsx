@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useTranslations } from '../../../i18n';
 import { narrationToolName, normalizeActivityToolName } from '@kortix/sdk';
 import { useClearFocusedToolCall, useFocusedAgent, useFocusedToolCallId, useKortixComputerStore } from '../../../internal/stores/kortix-computer-store';
 import { SubagentPanel } from '../../agents/subagent-view';
@@ -21,6 +22,9 @@ export function usePanelHandoffs({
   sessionId, projectId, projectSessionId, isRunning, outcome, apps, files, steps, calls,
   detail, handleOpenOutput, openDetail, closeDetail, openTerminal, openAudit, openReminders, openDesktop, openBrowser, openFiles,
 }: Handoffs) {
+  const tCloudBrowser = useTranslations('sessionCloudBrowser');
+  // A string, so the effect below depends on the text, never on the translator's identity.
+  const cloudBrowserTitle = tCloudBrowser('title');
   // Payoff (W2): present the primary deliverable exactly once, at the finish,
   // and only when the user hasn't taken the wheel themselves this run.
   //
@@ -226,7 +230,7 @@ export function usePanelHandoffs({
       // The session's cloud browser (flag `session_browser`): Platinum's live view, with take control.
       openDetail({
         key: 'cloud-browser',
-        title: 'Cloud browser',
+        title: cloudBrowserTitle,
         hideHeader: true,
         padded: false,
         body: <SessionCloudBrowser projectId={projectId} projectSessionId={projectSessionId} onClose={closeDetail} />,
@@ -249,6 +253,7 @@ export function usePanelHandoffs({
     openFiles,
     openDetail,
     closeDetail,
+    cloudBrowserTitle,
   ]);
 
   return { pendingQuickView };

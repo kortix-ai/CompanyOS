@@ -7878,6 +7878,7 @@ const catalog = {
     "browserAccountsCancel": "Cancel",
     "browserAccountsOpening": "Opening the browser…",
     "browserAccountsStarting": "Starting the browser. A cold start can take a minute.",
+    "browserAccountsPreparingRegion": "Preparing the browser in your region. The first time there can take a minute.",
     "browserAccountsContinue": "Continue",
     "browserAccountsFrameTitle": "Browser for {site}",
     "browserAccountsDisconnected": "The window lost its connection. Close it and open it again.",

@@ -48,6 +48,7 @@ import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../../workspaces/rows';
 import { BrowserAccountError, closeForCaller, requireFunded } from './accounts';
+import { placeNextToBoxes } from './placement';
 import * as platinum from './platinum';
 import { type BrowserSettings, DEFAULT_BROWSER_SETTINGS, browserCreateFields, settingsFromStored, settingsToStored } from './settings';
 import { EU_BOUNDARY_COUNTRIES } from './site';
@@ -336,13 +337,22 @@ async function ensureOwnBrowser(session: SessionRow, input: LaunchInput, setting
   try {
     browser = await platinum.createBrowser({
       profileId: null,
-      fields: sessionBrowserCreateFields(settings, { attended }),
+      // Next to the session's box unless the workspace names a region: every command is a round trip between them.
+      fields: await placeNextToBoxes(sessionBrowserCreateFields(settings, { attended }), session.projectId, input.projectMetadata),
       maxDurationMinutes: settings.max_minutes,
       metadata: platinumMetadata(session, run.runId),
       idempotencyKey: `kortix-session-browser-${run.runId}`,
       waitMs: LAUNCH_WAIT_MS,
+      // agent-browser waits ~30 s for a launch: a template copy is asked about again by the next launch (same key).
+      replicatingBudgetMs: 0,
     });
   } catch (error) {
+    if (platinum.replicating(error)) {
+      throw new SessionBrowserError(409, 'session_browser_starting', 'The cloud browser is being prepared in this region (its first use there, about a minute). Run the command again: it picks up the same browser.', {
+        retry_after_seconds: error.details.retryAfterS ?? 15,
+        preparing_region: true,
+      });
+    }
     if (platinum.stillStarting(error)) {
       throw new SessionBrowserError(409, 'session_browser_starting', 'The cloud browser is still starting (a cold start can take a minute). Run the command again: it picks up the same browser.', {
         retry_after_seconds: 10,

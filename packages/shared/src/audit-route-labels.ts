@@ -596,7 +596,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/projects/:workspaceId/apps/:appId/domains/:domainId/verify': { action: 'app.domain.verify', title: 'Verified Kortix App custom domain' },
   'GET /v1/projects/:workspaceId/region': { action: 'project.region.read', title: 'Viewed workspace region' },
   'GET /v1/projects/:workspaceId/events/catalog': { action: 'project.event_catalog.read', title: 'Viewed event catalog' },
-  'PATCH /v1/projects/:workspaceId/region': { action: 'project.region.update', title: 'Moved workspace region' },
+  'PATCH /v1/projects/:workspaceId/region': { action: 'project.region.change', title: 'Changed workspace region', events: ['project.region.update'] },
   'GET /v1/apps/icons/:token': { action: 'app.icon.read', title: 'Viewed Kortix App icon' },
   'GET /v1/projects/:workspaceId/apps/:appId/deployments/:deploymentId': { action: 'app.deployment.read', title: 'Viewed Kortix App deployment' },
   'DELETE /v1/projects/:workspaceId/apps/:appId/deployments/:deploymentId': { action: 'app.deployment.delete', title: 'Deleted Kortix App deployment' },

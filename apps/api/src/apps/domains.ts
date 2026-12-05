@@ -29,7 +29,7 @@
  * in the worker (worker/jobs/app-domains.ts).
  */
 import { randomBytes } from 'node:crypto';
-import { appDomains, apps } from '@kortix/db';
+import { appDomainEdgeReleases, appDomains, apps } from '@kortix/db';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { APP_DOMAIN_CREDITS_PER_MONTH, APP_DOMAIN_MONTHLY_PRICE_USD } from '../billing/services/tiers';
 import { settleAndCheckAutoTopup } from '../billing/services/wallet-debits';
@@ -238,6 +238,14 @@ export async function addAppDomain(input: { app: AppRow; hostname: string; userI
 }
 
 const held = (status: string) => (SERVING_DOMAIN_STATUSES as readonly string[]).includes(status);
+
+/** Whether any domain holds this hostname: it is `connecting` or `active`. */
+async function hostnameHeld(hostname: string): Promise<boolean> {
+  const [holder] = await db.select({ domainId: appDomains.domainId }).from(appDomains)
+    .where(and(eq(appDomains.hostname, hostname), inArray(appDomains.status, [...SERVING_DOMAIN_STATUSES])))
+    .limit(1);
+  return Boolean(holder);
+}
 
 /** Whether another App's domain holds this hostname: it is `connecting` or `active`. */
 async function heldElsewhere(row: Pick<AppDomainRow, 'domainId' | 'hostname'>): Promise<boolean> {
@@ -599,9 +607,13 @@ export async function requestAppDomainRemoval(row: AppDomainRow, edge: DomainEdg
 export async function removeAppDomain(row: AppDomainRow, edge: DomainEdge | null = domainEdge(), now = new Date()): Promise<void> {
   // Only a domain that holds its hostname now has anything on the edge: every
   // move out of `connecting` or `active` took it off already, and a claim that
-  // lost never had it. Read the status now, not the caller's copy.
-  const [current] = await db.select({ status: appDomains.status, edgeHostnameId: appDomains.edgeHostnameId })
-    .from(appDomains).where(eq(appDomains.domainId, row.domainId));
+  // lost never had it. Read the status now, not the caller's copy. Marked
+  // removed first: this removal detaches the hostname itself, so the delete
+  // below queues nothing for the edge (app_domains_queue_edge_release).
+  const [current] = await db.update(appDomains)
+    .set({ removedAt: sql`coalesce(${appDomains.removedAt}, ${now.toISOString()}::timestamptz)`, nextChargeAt: null })
+    .where(eq(appDomains.domainId, row.domainId))
+    .returning({ status: appDomains.status, edgeHostnameId: appDomains.edgeHostnameId });
   if (current && held(current.status) && edge) {
     await detachOwn({ ...row, edgeHostnameId: current.edgeHostnameId }, budgetedEdge(edge, row.accountId, now));
   }
@@ -612,9 +624,10 @@ export async function removeAppDomain(row: AppDomainRow, edge: DomainEdge | null
 /* ─── The worker tick ───────────────────────────────────────────────────── */
 
 /**
- * One pass of worker/jobs/app-domains.ts: remove the domains of deleted Apps
- * and finish the removals the edge did not answer,
- * check the domains still on their way, and charge the periods that came.
+ * One pass of worker/jobs/app-domains.ts: remove the domains of deleted Apps,
+ * finish the removals the edge did not answer, take off the edge the hostnames
+ * a cascade deleted, check the domains still on their way, and charge the
+ * periods that came.
  */
 export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps = {}): Promise<{ removed: number; checked: number; charged: number }> {
   const edge = deps.edge === undefined ? domainEdge() : deps.edge;
@@ -631,6 +644,23 @@ export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps 
       // The account's edge budget is spent: a later tick finishes it.
       if (edgeBusy(error)) continue;
       logger.warn('[app-domains] cleanup failed', { domainId: domain.domainId, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  // Hostnames a cascade deleted with their rows (an account, workspace or App
+  // deleted outright), still on the edge. Enforcement: never budgeted, and at
+  // most one per domain that was attached.
+  if (edge) {
+    const releases = await db.select().from(appDomainEdgeReleases).orderBy(asc(appDomainEdgeReleases.createdAt)).limit(100);
+    for (const release of releases) {
+      try {
+        // Another App may hold the hostname again by now: the edge hostname is its.
+        if (!(await hostnameHeld(release.hostname))) await edge.detach(release.hostname, release.edgeHostnameId);
+        await db.delete(appDomainEdgeReleases).where(eq(appDomainEdgeReleases.releaseId, release.releaseId));
+        removed++;
+      } catch (error) {
+        logger.warn('[app-domains] edge release failed', { releaseId: release.releaseId, error: error instanceof Error ? error.message : String(error) });
+      }
     }
   }
 

@@ -18,10 +18,13 @@ mock.module('../sandbox-proxy/backend', () => ({
 }));
 mock.module('../apps/public-proxy', () => ({ loadPublicAppState: async () => null, listServedAppLabels: async () => [] }));
 
-const { createEdgeApp, edgeTlsCheckStatus, previewPortBudget, previewTlsCheckStatus } = await import('./tls-check');
+const { createEdgeApp, edgeTlsCheckStatus, previewTlsCheckStatus } = await import('./tls-check');
+const { notePreviewPortInUse, previewPortInUse } = await import('../sandbox-proxy/preview-ports-in-use');
 
 const LABEL = 'sbx-01bbbbbbbbbbbbbbbbbbbbbbbb';
 const exists = async (label: string) => label === LABEL;
+// A member opened this sandbox's preview on 8081, the port the host tests below ask about.
+notePreviewPortInUse(LABEL, 8081);
 /** No custom domain is connected: the custom-domain check never reads the database. */
 const noCustomDomain = async () => false;
 
@@ -113,17 +116,32 @@ describe('GET /tls-check', () => {
 });
 
 describe('preview certificates per sandbox', () => {
-  test('one sandbox gets certificates for at most 16 ports a day; a port it has keeps answering', async () => {
-    let now = 0;
-    const previewPorts = previewPortBudget(() => now);
-    const ask = (port: number) => previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists, previewPorts);
-    for (let port = 3000; port < 3016; port++) expect(await ask(port)).toBe(200);
-    expect(await ask(3016)).toBe(404);
-    expect(await ask(3000)).toBe(200);
-    // A made-up sandbox never takes a slot.
-    expect(await previewTlsCheckStatus('dev-p3016-sbx-nope.p.acme.com', exists, previewPorts)).toBe(404);
-    now += 24 * 60 * 60 * 1000;
-    expect(await ask(3016)).toBe(200);
+  test('a port gets a certificate only once a member opened it or a share link to it resolved', async () => {
+    const ask = (port: number) => previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists);
+    expect(await ask(5173)).toBe(404);
+    notePreviewPortInUse(LABEL, 5173);
+    expect(await ask(5173)).toBe(200);
+    expect(await ask(5174)).toBe(404);
+    // An opened port of a sandbox that serves nothing any more: refused.
+    notePreviewPortInUse('sbx-nope', 5173);
+    expect(await previewTlsCheckStatus('dev-p5173-sbx-nope.p.acme.com', exists)).toBe(404);
+  });
+
+  test('anonymous asks for made-up ports record nothing, so they never cost an opened preview its certificate', async () => {
+    notePreviewPortInUse(LABEL, 3000);
+    for (let port = 10_000; port < 11_000; port++) {
+      expect(await previewTlsCheckStatus(`dev-p${port}-${LABEL}.p.acme.com`, exists)).toBe(404);
+    }
+    expect(previewPortInUse(LABEL, 10_000)).toBe(false);
+    expect(await previewTlsCheckStatus(`dev-p3000-${LABEL}.p.acme.com`, exists)).toBe(200);
+  });
+
+  test('an opened port keeps its certificate renewals for 90 days after its last open', () => {
+    notePreviewPortInUse(LABEL, 4000, 0);
+    expect(previewPortInUse(LABEL, 4000, 89 * 24 * 60 * 60 * 1000)).toBe(true);
+    expect(previewPortInUse(LABEL, 4000, 90 * 24 * 60 * 60 * 1000)).toBe(false);
+    notePreviewPortInUse(LABEL, 4000, 90 * 24 * 60 * 60 * 1000);
+    expect(previewPortInUse(LABEL, 4000, 90 * 24 * 60 * 60 * 1000)).toBe(true);
   });
 });
 

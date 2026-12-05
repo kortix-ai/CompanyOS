@@ -22,6 +22,7 @@ import { errors, json, makeOpenApiApp } from '../openapi';
 import { appTlsCheckStatus, customDomainTlsCheckStatus, type AppExistsCheck, type CustomDomainCheck } from '../apps/edge';
 import { resolvePreviewHost } from '../sandbox-proxy/preview-hosts';
 import { listLiveSandboxHostLabels } from '../sandbox-proxy/backend';
+import { previewPortInUse } from '../sandbox-proxy/preview-ports-in-use';
 import { createSnapshotSet } from '../shared/snapshot-set';
 
 // The gate is anonymous, and every TLS handshake on a name Caddy has no
@@ -39,37 +40,18 @@ export type SandboxExistsCheck = (sandboxLabel: string) => Promise<boolean>;
 const liveSandboxLabels = createSnapshotSet(listLiveSandboxHostLabels);
 const defaultSandboxExists: SandboxExistsCheck = (sandboxLabel) => liveSandboxLabels(sandboxLabel.toLowerCase());
 
-/** Distinct preview ports one sandbox gets certificates for in 24 h. */
-const PREVIEW_PORTS_PER_SANDBOX = 16;
-const PREVIEW_PORT_WINDOW_MS = 24 * 60 * 60 * 1000;
-
-/** Whether this sandbox may get a certificate for this preview port now. */
+/** Whether this sandbox's preview port may get a certificate now. */
 export type PreviewPortCheck = (sandboxLabel: string, port: number) => boolean;
 
 /**
  * A preview host names a port, and any of 65,535 ports reaches a live sandbox.
- * Every certificate spends the deployment's shared ACME quota, so one sandbox
- * gets certificates for at most 16 distinct ports a day. A port it already has
- * keeps answering. Kept in memory: a self-host runs one API process, and a
- * restart only lets each sandbox start its count again.
+ * Every certificate spends the deployment's shared ACME quota, so only a port
+ * someone opened gets one: a member's open (`POST /v1/p/ticket` runs before the
+ * browser reaches the host) or a public share link that resolved
+ * (sandbox-proxy/preview-ports-in-use.ts). An anonymous ask records nothing, so
+ * no flood of made-up ports can cost a real preview its certificate.
  */
-export function previewPortBudget(clock: () => number = Date.now): PreviewPortCheck {
-  const approved = new Map<string, Map<number, number>>();
-  return (sandboxLabel, port) => {
-    const now = clock();
-    const ports = approved.get(sandboxLabel) ?? new Map<number, number>();
-    for (const [known, at] of ports) if (now - at >= PREVIEW_PORT_WINDOW_MS) ports.delete(known);
-    if (!ports.has(port)) {
-      if (ports.size >= PREVIEW_PORTS_PER_SANDBOX) return false;
-      ports.set(port, now);
-    }
-    approved.set(sandboxLabel, ports);
-    return true;
-  };
-}
-
-// replica-local: the preview ports each sandbox got a certificate for, per process.
-const defaultPreviewPorts = previewPortBudget();
+const defaultPreviewPorts: PreviewPortCheck = (sandboxLabel, port) => previewPortInUse(sandboxLabel, port);
 
 /**
  * The status for a preview hostname:
@@ -79,7 +61,7 @@ const defaultPreviewPorts = previewPortBudget();
  *
  * A stopped sandbox counts, so its certificate is issued too — opening the
  * preview is expected to wake it, not to fail TLS. An archived or failed one
- * does not: it serves nothing. A sandbox past its 16 ports of the day: 404.
+ * does not: it serves nothing. A port nobody opened: 404.
  */
 export async function previewTlsCheckStatus(
   domain: string | null | undefined,

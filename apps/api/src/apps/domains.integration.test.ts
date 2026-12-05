@@ -7,7 +7,7 @@
  * the wallet are recorded fakes; the table and every query are real.
  */
 import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
-import { accounts, appDeployments, appDomains, apps, projects, sessionSandboxes } from '@kortix/db';
+import { accounts, appDeployments, appDomainEdgeReleases, appDomains, apps, projects, sessionSandboxes } from '@kortix/db';
 import { and, eq, inArray, isNotNull, like } from 'drizzle-orm';
 
 process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
@@ -84,6 +84,8 @@ const deps = (now: Date) => ({ dns, edge, charge, funded, now });
 
 async function cleanup() {
   await db.delete(appDomains).where(eq(appDomains.projectId, PROJECT_ID));
+  // Each DB suite file has its own database: what the deletes above queued is this file's.
+  await db.delete(appDomainEdgeReleases);
   await db.delete(apps).where(eq(apps.projectId, PROJECT_ID));
   await db.delete(projects).where(eq(projects.projectId, PROJECT_ID));
   await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT_ID));
@@ -435,6 +437,57 @@ describe('the row records everything the edge holds for it', () => {
     await expect(domains.checkAppDomain(row, { ...deps(at(0)), edge: racing }, true)).rejects.toMatchObject({ code: 'app_domain_not_found' });
     expect(held.has('app.shop.example')).toBe(false);
     expect(await db.select().from(appDomains).where(eq(appDomains.domainId, row.domainId))).toEqual([]);
+  });
+});
+
+describe('a domain deleted outright', () => {
+  async function connected() {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    const checked = await domains.checkAppDomain(row, deps(at(0)), true);
+    expect(checked.status).toBe('connecting');
+    return checked;
+  }
+
+  test('a domain deleted with its account, workspace or App leaves the edge at the next tick', async () => {
+    const row = await connected();
+    // A hard delete of the App cascades to its domains, as an account or workspace deletion does.
+    await db.delete(apps).where(eq(apps.appId, APP_ID));
+    expect(await db.select().from(appDomains).where(eq(appDomains.domainId, row.domainId))).toEqual([]);
+    expect(held.has('app.shop.example')).toBe(true);
+
+    await domains.runAppDomainsTick(at(1), deps(at(1)));
+    expect(edgeCalls).toContain('detach app.shop.example');
+    expect(held.has('app.shop.example')).toBe(false);
+    expect(await db.select().from(appDomainEdgeReleases)).toEqual([]);
+  });
+
+  test('a hostname another App holds again by then stays on the edge', async () => {
+    await connected();
+    await db.delete(apps).where(eq(apps.appId, APP_ID));
+    const { row: next } = await add('app.shop.example', OTHER_APP_ID);
+    proveOwnership(next);
+    expect((await domains.checkAppDomain(next, deps(at(1)), true)).status).toBe('connecting');
+    edgeCalls.length = 0;
+
+    await domains.runAppDomainsTick(at(1), deps(at(1)));
+    expect(edgeCalls).not.toContain('detach app.shop.example');
+    expect(held.has('app.shop.example')).toBe(true);
+    expect(await db.select().from(appDomainEdgeReleases)).toEqual([]);
+  });
+
+  test('a removal Kortix runs itself queues nothing: it takes the hostname off the edge first', async () => {
+    const row = await connected();
+    await domains.requestAppDomainRemoval(row, edge, at(0));
+    await db.update(apps).set({ deletedAt: at(0) }).where(eq(apps.appId, OTHER_APP_ID));
+    const { row: other } = await db.insert(appDomains).values({
+      appId: OTHER_APP_ID, projectId: PROJECT_ID, accountId: ACCOUNT_ID, hostname: 'blog.shop.example', verificationToken: 't',
+      status: 'active', edgeHostnameId: 'ch-blog.shop.example',
+    }).returning().then(([inserted]) => ({ row: inserted! }));
+    expect(other.status).toBe('active');
+    await domains.runAppDomainsTick(at(1), deps(at(1)));
+    expect(edgeCalls.filter((call) => call.startsWith('detach '))).toEqual(['detach app.shop.example', 'detach blog.shop.example']);
+    expect(await db.select().from(appDomainEdgeReleases)).toEqual([]);
   });
 });
 

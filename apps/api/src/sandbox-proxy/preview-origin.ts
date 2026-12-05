@@ -58,6 +58,7 @@ import {
   resolvePublicShare,
   touchPublicShare,
 } from '../shared/session-public-shares';
+import { notePreviewPortInUse } from './preview-ports-in-use';
 
 export interface ResolvedPreviewRequest {
   target: ResolvedPreviewHost;
@@ -258,6 +259,17 @@ export interface PreviewRefusal {
  * handshake, and only the caller knows which it is.
  */
 export async function establishPreviewSession(
+  req: Request,
+  url: URL,
+  target: ResolvedPreviewHost,
+): Promise<{ session: PreviewSession } | { refusal: PreviewRefusal }> {
+  const result = await authorizePreviewSession(req, url, target);
+  // A preview someone may open: its port keeps its certificate (preview-ports-in-use.ts).
+  if ('session' in result) notePreviewPortInUse(target.sandboxLabel, target.port);
+  return result;
+}
+
+async function authorizePreviewSession(
   req: Request,
   url: URL,
   target: ResolvedPreviewHost,

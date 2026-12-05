@@ -118,6 +118,9 @@ afterEach(() => {
 });
 
 const { publicShareApp } = await import('../sandbox-proxy/routes/public-share');
+const { config } = await import('../config');
+const { previewPortInUse } = await import('../sandbox-proxy/preview-ports-in-use');
+const { sandboxHostLabel } = await import('../sandbox-proxy/preview-hosts');
 
 function app() {
   const hono = new Hono();
@@ -126,6 +129,21 @@ function app() {
 }
 
 describe('public session preview shares', () => {
+  test("a share link that resolves to the preview's own host marks its port in use, so its certificate may be issued", async () => {
+    const before = config.KORTIX_PREVIEW_BASE_DOMAIN;
+    (config as { KORTIX_PREVIEW_BASE_DOMAIN?: string }).KORTIX_PREVIEW_BASE_DOMAIN = 'p.acme.com';
+    try {
+      shareRow.port = 3456;
+      expect(previewPortInUse(sandboxHostLabel(EXTERNAL_ID), 3456)).toBe(false);
+      const res = await app().request(`/v1/p/public-share/${SHARE_TOKEN}`);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as any).share.public_url).toContain('-p3456-');
+      expect(previewPortInUse(sandboxHostLabel(EXTERNAL_ID), 3456)).toBe(true);
+    } finally {
+      (config as { KORTIX_PREVIEW_BASE_DOMAIN?: string }).KORTIX_PREVIEW_BASE_DOMAIN = before;
+    }
+  });
+
   test('returns public metadata without authenticated preview auth', async () => {
     const res = await app().request(new Request(`http://localhost:8008/v1/p/public-share/${SHARE_TOKEN}`));
     expect(res.status).toBe(200);

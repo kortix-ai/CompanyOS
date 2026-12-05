@@ -6478,6 +6478,21 @@ export const appDomains = kortixSchema.table(
  * bucket: `tokens` left as of `refilled_at`. Every API process and the worker
  * spend from the same row, because every account shares one Cloudflare token.
  */
+/**
+ * Hostnames the edge may still hold after a cascade deleted their domain row
+ * (an account, workspace or App deleted outright). The trigger
+ * app_domains_queue_edge_release fills it; the worker takes each hostname off
+ * the edge unless another App holds it by then (apps/api/src/apps/domains.ts).
+ * A removal Kortix runs itself marks `removed_at` and detaches first, so it
+ * queues nothing.
+ */
+export const appDomainEdgeReleases = kortixSchema.table('app_domain_edge_releases', {
+  releaseId: uuid('release_id').defaultRandom().primaryKey(),
+  hostname: text('hostname').notNull(),
+  edgeHostnameId: text('edge_hostname_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const appDomainEdgeBudgets = kortixSchema.table('app_domain_edge_budgets', {
   accountId: uuid('account_id').primaryKey().references(() => accounts.accountId, { onDelete: 'cascade' }),
   tokens: doublePrecision('tokens').notNull(),

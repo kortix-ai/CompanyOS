@@ -73,6 +73,7 @@ mock.module('../shared/session-public-shares', () => ({
 const { handlePreviewOriginRequest } = await import('./preview-origin');
 const { preparePreviewHostWsUpgrade } = await import('./ws-proxy');
 const { mintPreviewSession } = await import('./preview-session');
+const { previewPortInUse } = await import('./preview-ports-in-use');
 
 const HOST = 'p8081-sbx-known.localhost:8008';
 
@@ -749,3 +750,16 @@ describe('preview navigation tickets', () => {
     expect(forwarded).toBe(0);
   });
 });
+
+describe('the ports whose certificate the self-host TLS gate issues', () => {
+  test('a member opening a preview marks its port in use; a refused open does not', async () => {
+    const [refusedReq, refusedUrl] = request('/?token=bad', {}, 'p8090-sbx-known.localhost:8008');
+    expect((await handlePreviewOriginRequest(refusedReq, refusedUrl))?.status).toBe(401);
+    expect(previewPortInUse('sbx-known', 8090)).toBe(false);
+
+    const [req, url] = request('/?token=good', {}, 'p8090-sbx-known.localhost:8008');
+    expect((await handlePreviewOriginRequest(req, url))?.status).not.toBe(401);
+    expect(previewPortInUse('sbx-known', 8090)).toBe(true);
+  });
+});
+

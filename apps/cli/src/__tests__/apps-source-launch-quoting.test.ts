@@ -13,8 +13,14 @@ import { runSteps } from './support/apps-source-steps.ts';
 beforeEach(setUp);
 afterEach(tearDown);
 
-describe('kortix apps launch: a folder name with shell syntax in the steps', () => {
-  const NAME = "my $HOME 'app' `touch pwned` $(touch pwned)";
+/**
+ * The first name holds a single quote, which the quoting must escape. The second
+ * holds none: its only unsafe characters are a space, `$`, parentheses and a
+ * backtick, so a safe set that admits them prints the path as it is.
+ */
+const NAMES = ["my $HOME 'app' `touch pwned` $(touch pwned)", 'plain `touch pwned` $(touch pwned) dir'];
+
+describe.each(NAMES)('kortix apps launch: a folder named %s in the steps', (NAME) => {
   /** The name as one single-quoted shell word. */
   const quote = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
   const folder = () => join(box.mount, NAME);
@@ -57,7 +63,9 @@ describe('kortix apps launch: a folder name with shell syntax in the steps', () 
     expect(readdirSync(join(box.mount, 'Apps')).sort()).toEqual(['backend']);
     expect(pwned()).toEqual([]);
   });
+});
 
+describe('kortix apps launch: a folder name with a control character', () => {
   test('a folder whose name holds a newline is refused before launch writes anything: the steps never print it', async () => {
     mkdirSync(join(box.mount, 'bad\nname'));
     symlinkSync(join('..', 'bad\nname'), join(box.mount, 'Apps', 'pricewatch'));

@@ -7,7 +7,8 @@
  * works in the stage folder enters it in a subshell. Each step stands alone:
  * it sets what it needs, so an agent's bash tool, which starts a new shell
  * for each call, runs the steps one at a time. The quoting of a path the
- * steps print: apps-source-launch-quoting.test.ts. Where the files go:
+ * steps print: apps-source-launch-quoting.test.ts. A placeholder pasted
+ * unreplaced: apps-source-launch-paste.test.ts. Where the files go:
  * apps-source-launch.test.ts. The CLI runs as a process
  * (support/apps-source-harness.ts).
  */
@@ -49,13 +50,16 @@ describe('kortix apps launch: the next steps it prints (--json next_steps)', () 
     expect(drivesCalls()).toHaveLength(0);
   });
 
-  test.each([['live', () => {}], ['flag off', flagOff]])('%s, convex: every step that runs the convex CLI sets the App URL and the admin key itself, with the same URL placeholder, and no step exports them', async (_state, state) => {
+  test.each([['live', () => {}], ['flag off', flagOff]])('%s, convex: every step that runs the convex CLI sets the App URL and the admin key itself, with the same quoted URL placeholder, say where the URL comes from, and no step exports them', async (_state, state) => {
     state();
     const steps = await nextSteps('convex');
     const cli = steps.filter((step) => step.includes('npx '));
     expect(cli).toHaveLength(2);
     for (const step of cli) {
-      expect(step).toContain('CONVEX_SELF_HOSTED_URL=<backend URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx ');
+      // Single-quoted: `<` and `>` of a placeholder pasted unreplaced would be redirections.
+      expect(step).toContain(`CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx `);
+      // The step says where the URL comes from.
+      expect(step).toContain('kortix apps show backend --json, field .app.url');
       expect(step).not.toContain('export ');
     }
     expect(steps.filter((step) => step.includes('export '))).toEqual([]);

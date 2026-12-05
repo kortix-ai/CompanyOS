@@ -7,8 +7,8 @@ import { chmodSync, existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { box, CLI_ENTRY, cliEnv, PROJECT, runCli, writeFile } from './apps-source-harness.ts';
 
-export const nextSteps = async (template: string) => {
-  const r = await runCli(['apps', 'launch', '--template', template, '--no-deploy', '--json']);
+export const nextSteps = async (template: string, name?: string) => {
+  const r = await runCli(['apps', 'launch', '--template', template, ...(name ? ['--name', name] : []), '--no-deploy', '--json']);
   expect(r.code).toBe(0);
   return (JSON.parse(r.stdout) as { next_steps: string[] }).next_steps;
 };
@@ -22,7 +22,8 @@ export const nextSteps = async (template: string) => {
  * (the fake API has no App to sign in to). `npm` and `npx` record the folder
  * they run in and what they get.
  */
-export async function runSteps(steps: string[], edit: string, mode: 'one' | 'fresh' = 'one') {
+export async function runSteps(steps: string[], edit: string, mode: 'one' | 'fresh' = 'one', opts: { slug?: string; url?: string | null } = {}) {
+  const { slug = 'backend', url = 'https://backend.example.test' } = opts;
   const bin = join(box.tmp, 'bin');
   const log = join(box.tmp, 'steps.log');
   writeFile(join(bin, 'kortix'), [
@@ -47,8 +48,8 @@ export async function runSteps(steps: string[], edit: string, mode: 'one' | 'fre
     '',
   ].join('\n'));
   for (const file of ['kortix', 'npm', 'npx']) chmodSync(join(bin, file), 0o755);
-  // Every step but the one in the Apps tab, with the URL the user fills in.
-  const commands = steps.filter((step) => !step.includes('→')).map((step) => step.replace(/<[\w-]+ URL>/g, 'https://backend.example.test'));
+  // Every step but the one in the Apps tab, with the URL the user fills in (`url`; null leaves the placeholder as printed, a step pasted unreplaced).
+  const commands = steps.filter((step) => !step.includes('→')).map((step) => (url === null ? step : step.replace(/<[\w-]+ URL>/g, url)));
   const script = [
     ...commands.slice(0, -1),
     'mkdir -p "$EDIT_DIR" && printf \'export {}\' > "$EDIT"',
@@ -62,7 +63,7 @@ export async function runSteps(steps: string[], edit: string, mode: 'one' | 'fre
   for (const text of scripts) {
     const proc = Bun.spawn(['sh', '-c', text], {
       cwd: box.repo,
-      env: { ...cliEnv(), PATH: `${bin}:${process.env.PATH}`, BACKEND_ADMIN_KEY: 'synthetic-admin-key', EDIT: edit, EDIT_DIR: dirname(edit) },
+      env: { ...cliEnv(), PATH: `${bin}:${process.env.PATH}`, [`${slug.toUpperCase().replace(/-/g, '_')}_ADMIN_KEY`]: 'synthetic-admin-key', EDIT: edit, EDIT_DIR: dirname(edit) },
       stdout: 'pipe',
       stderr: 'pipe',
     });

@@ -300,7 +300,10 @@ export const APP_TEMPLATES: Record<string, AppTemplate> = {
     nextSteps: (name, projectFolder) => {
       // The convex CLI reads the App's URL and the admin key from its environment. Each step that runs it
       // sets them for that command alone, so no step depends on the shell state of an earlier step.
-      const connect = `CONVEX_SELF_HOSTED_URL=<${name} URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$${slugEnvName(name)}_ADMIN_KEY"`;
+      // The placeholder is single-quoted: pasted unreplaced, it sets a wrong URL and the convex CLI fails. Unquoted,
+      // `<` and `>` are redirections, and a folder named like the App would create a file named after the admin key.
+      const connect = `CONVEX_SELF_HOSTED_URL='<${name} URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$${slugEnvName(name)}_ADMIN_KEY"`;
+      const urlFrom = `<${name} URL> is the App's URL: kortix apps show ${name} --json, field .app.url`;
       const install = `{ [ -f package.json ] || npm init -y >/dev/null; } && npm i convex@${CONVEX_CLI_VERSION}`;
       const signIn = `while IFS='=' read -r k v; do printf '%s' "$v" | ${connect} npx convex env set "$k"; done`;
       const deploy = `${connect} npx convex@${CONVEX_CLI_VERSION} deploy`;
@@ -309,8 +312,8 @@ export const APP_TEMPLATES: Record<string, AppTemplate> = {
         // Each step enters apps/<name> in a subshell: the shell stays in the checkout, where every step starts.
         return [
           `mkdir -p apps/${name} && (cd apps/${name} && ${install})   # the App's code: apps/${name}/convex (any folder works; this is the default)`,
-          `(cd apps/${name} && kortix apps auth-env ${name} | ${signIn})   # Kortix sign-in (a session has the admin key in its env)`,
-          `(cd apps/${name} && ${deploy})   # push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in)`,
+          `(cd apps/${name} && kortix apps auth-env ${name} | ${signIn})   # Kortix sign-in (a session has the admin key in its env); ${urlFrom}`,
+          `(cd apps/${name} && ${deploy})   # push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in); ${urlFrom}`,
           dashboard,
         ];
       }
@@ -321,8 +324,8 @@ export const APP_TEMPLATES: Record<string, AppTemplate> = {
       const folder = shellWord(projectFolder);
       return [
         `SRC="$(kortix apps source ${name})" && mkdir -p "$SRC" && ${build} && (cd "$BUILD" && ${install} && cp package.json package-lock.json "$SRC"/)   # run each step from the checkout: npm installs in the stage folder, never in the project folder, and package.json goes back to ${folder}; each stage replaces the stage folder's files, not node_modules; the App's code: ${shellWord(`${projectFolder}/convex`)}`,
-        `${build} && kortix apps auth-env ${name} | (cd "$BUILD" && ${signIn})   # Kortix sign-in (a session has the admin key in its env)`,
-        `${build} && (cd "$BUILD" && ${deploy})   # after each edit in ${folder}: stage copies it, then push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in)`,
+        `${build} && kortix apps auth-env ${name} | (cd "$BUILD" && ${signIn})   # Kortix sign-in (a session has the admin key in its env); ${urlFrom}`,
+        `${build} && (cd "$BUILD" && ${deploy})   # after each edit in ${folder}: stage copies it, then push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in); ${urlFrom}`,
         dashboard,
       ];
     },

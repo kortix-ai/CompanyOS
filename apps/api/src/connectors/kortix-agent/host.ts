@@ -90,3 +90,18 @@ export function reservedKortixAgentSlugRefusal(slug: string, provider: string, u
  * still apply.
  */
 export const isPerCallerConnectorSlug = (slug: string): boolean => reservedService(slug) !== null;
+
+/**
+ * The action of a Kortix agent-identity connector that adds an account. It
+ * runs as no account (the caller may have none yet), so the gateway resolves
+ * the connector without one for it. A service that lets an agent add its own
+ * accounts declares its action here; every other action needs an account.
+ */
+const ACCOUNT_CREATING_ACTIONS: Partial<Record<KortixAgentService, string>> = { browser: 'create_account' };
+
+export const isAccountCreatingActionName = (actionPath: string): boolean => Object.values(ACCOUNT_CREATING_ACTIONS).includes(actionPath);
+
+export function isAccountCreatingAction(baseUrl: string | null | undefined, actionPath: string): boolean {
+  const service = baseUrl ? kortixAgentServiceForUrl(baseUrl) : null;
+  return service !== null && ACCOUNT_CREATING_ACTIONS[service] === actionPath;
+}

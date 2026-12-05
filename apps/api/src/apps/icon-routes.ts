@@ -15,5 +15,14 @@ export function registerAppIconRoutes(): void {
     const claim = appIconClaim(c.req.param('token') ?? '');
     return claim ? `icon:${claim.deploymentId}` : null;
   }));
-  appIconsApp.get('/:token', async (c) => serveAppIcon(c.req.param('token'), c.req.header('if-none-match') ?? null));
+  appIconsApp.get('/:token', async (c) => {
+    const res = await serveAppIcon(c.req.param('token'), c.req.header('if-none-match') ?? null);
+    // Behind the edge the public rate limiter sets `Cache-Control: no-store`
+    // on the context first, and Hono copies the context's headers over a
+    // Response the route builds. Set the icon's own value on the context so a
+    // browser keeps the icon as long as its token is valid.
+    const cacheControl = res.headers.get('cache-control');
+    if (cacheControl) c.header('Cache-Control', cacheControl);
+    return res;
+  });
 }

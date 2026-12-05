@@ -1,7 +1,7 @@
 'use client';
 
 import { CheckCircleIcon, ClockIcon, TrashIcon, XCircleIcon } from '@phosphor-icons/react';
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 
 import { type App, type AppDomain } from '@kortix/sdk';
 import { useAppDomains } from '@kortix/sdk/react';
@@ -19,7 +19,7 @@ import { Skeleton } from '@kortix/ui/skeleton';
 import { STATUS_TEXT } from '@kortix/ui/status';
 import { successToast } from '@kortix/ui/toast';
 
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 
 /**
  * The custom domains of one App (capability `custom_domains`): add a domain,
@@ -47,7 +47,7 @@ export function AppDomainsModal({
   return (
     <>
       <Modal open={open} onOpenChange={onOpenChange}>
-        <ModalContent className="lg:max-w-xl" data-testid="app-domains-modal">
+        <ModalContent className="lg:max-w-2xl" data-testid="app-domains-modal">
           <ModalHeader>
             <ModalTitle>{t('title')}</ModalTitle>
             <ModalDescription>{t('description', { app: app.name })}</ModalDescription>
@@ -90,9 +90,11 @@ export function AppDomainsModal({
                     ))}
                   </ul>
                 ) : null}
-                <p className="text-muted-foreground text-xs">
-                  {t('price', { credits: list.credits_per_month, max: list.max_domains })}
-                </p>
+                <div className="text-muted-foreground space-y-1 text-xs">
+                  {/* Said once for the list, while a domain still needs its records. */}
+                  {list.domains.some((domain) => domain.status !== 'active') ? <p>{t('rootHint')}</p> : null}
+                  <p>{t('price', { credits: list.credits_per_month, max: list.max_domains })}</p>
+                </div>
               </>
             )}
           </ModalBody>
@@ -121,10 +123,12 @@ export function AppDomainsModal({
   );
 }
 
-/** The hostname field and Add domain. A refusal (taken, invalid, no credits) arrives as the app's error toast. */
+/** The hostname field and Add domain. A refusal (taken, invalid, no credits) shows under the field. */
 function AddDomainForm({ add }: { add: ReturnType<typeof useAppDomains>['add'] }) {
   const t = useTranslations('appDomains');
   const [hostname, setHostname] = useState('');
+  const errorId = useId();
+  const error = add.error ? add.error.message || t('addError') : null;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -133,28 +137,40 @@ function AddDomainForm({ add }: { add: ReturnType<typeof useAppDomains>['add'] }
   };
 
   return (
-    <form onSubmit={submit} className="flex items-center gap-2">
-      <Input
-        size="md"
-        value={hostname}
-        onChange={(event) => setHostname(event.target.value)}
-        placeholder={t('addPlaceholder')}
-        aria-label={t('addLabel')}
-        autoComplete="off"
-        spellCheck={false}
-        disabled={add.isPending}
-        data-testid="app-domain-input"
-      />
-      <Button
-        type="submit"
-        size="lg"
-        className="shrink-0"
-        disabled={add.isPending || hostname.trim() === ''}
-        aria-busy={add.isPending || undefined}
-      >
-        {add.isPending ? <Loading className="size-4 shrink-0" /> : null}
-        {t('add')}
-      </Button>
+    <form onSubmit={submit} className="space-y-1.5">
+      <div className="flex items-center gap-2">
+        <Input
+          size="md"
+          value={hostname}
+          onChange={(event) => {
+            setHostname(event.target.value);
+            if (add.error) add.reset();
+          }}
+          placeholder={t('addPlaceholder')}
+          aria-label={t('addLabel')}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          disabled={add.isPending}
+          data-testid="app-domain-input"
+        />
+        <Button
+          type="submit"
+          size="lg"
+          className="shrink-0"
+          disabled={add.isPending || hostname.trim() === ''}
+          aria-busy={add.isPending || undefined}
+        >
+          {add.isPending ? <Loading className="size-4 shrink-0" /> : null}
+          {t('add')}
+        </Button>
+      </div>
+      {error ? (
+        <p id={errorId} role="alert" className="text-destructive text-xs" data-testid="app-domain-error">
+          {error}
+        </p>
+      ) : null}
     </form>
   );
 }
@@ -181,8 +197,12 @@ function DomainRow({
   onRemove: () => void;
 }) {
   const t = useTranslations('appDomains');
+  const locale = useLocale();
   const { Icon, tone } = STATE_GLYPH[domain.status];
   const settled = domain.status === 'active';
+  // The records already say what is missing; the message adds only a failure's
+  // reason, or what Kortix waits for once every record is found (the certificate).
+  const showMessage = Boolean(domain.message) && (domain.status === 'failed' || domain.dns_records.every((record) => record.done));
   return (
     <li className="space-y-3 px-3 py-3" data-testid="app-domain-row" data-status={domain.status}>
       <div className="flex items-center gap-3">
@@ -205,7 +225,9 @@ function DomainRow({
           <p className="text-muted-foreground text-xs">
             {t(`status.${domain.status}`)}
             {domain.status === 'active' && domain.next_charge_at
-              ? ` · ${t('nextCharge', { date: new Date(domain.next_charge_at).toLocaleDateString() })}`
+              ? ` · ${t('nextCharge', {
+                  date: new Date(domain.next_charge_at).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric' }),
+                })}`
               : null}
           </p>
         </div>
@@ -218,7 +240,7 @@ function DomainRow({
               </Button>
             )}
             <Hint label={t('removeLabel', { hostname: domain.hostname })}>
-              <Button size="icon-sm" variant="secondary" aria-label={t('removeLabel', { hostname: domain.hostname })} onClick={onRemove}>
+              <Button size="icon-base" variant="secondary" aria-label={t('removeLabel', { hostname: domain.hostname })} onClick={onRemove}>
                 <TrashIcon className="size-3.5 shrink-0" />
               </Button>
             </Hint>
@@ -227,10 +249,10 @@ function DomainRow({
       </div>
       {settled ? null : (
         <div className="space-y-2 pl-8">
-          {domain.message ? <p className="text-muted-foreground text-xs">{domain.message}</p> : null}
-          <ul className="divide-border border-border divide-y rounded-md border">
+          {showMessage ? <p className="text-muted-foreground text-xs">{domain.message}</p> : null}
+          <ul className="divide-border divide-y">
             {domain.dns_records.map((record) => (
-              <li key={record.type} className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-start gap-2 px-3 py-2 text-xs">
+              <li key={record.type} className="grid grid-cols-[3.5rem_minmax(0,1fr)_auto] items-start gap-2 py-2 text-xs">
                 <span className="text-muted-foreground font-mono">{record.type}</span>
                 <div className="min-w-0 space-y-0.5">
                   <p className="text-foreground font-mono [overflow-wrap:anywhere]">{record.name}</p>
@@ -243,7 +265,6 @@ function DomainRow({
               </li>
             ))}
           </ul>
-          <p className="text-muted-foreground text-xs">{t('rootHint')}</p>
         </div>
       )}
     </li>

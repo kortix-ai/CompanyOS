@@ -503,7 +503,8 @@ export function AppDetailModal({
               {appCan(app, 'custom_domains') ? (
                 <SettingsRow
                   label={tDomains('settingsLabel')}
-                  description={app.custom_domains?.length ? app.custom_domains.join(', ') : tDomains('settingsNone')}
+                  // Active domains only: a pending one is not served yet.
+                  description={app.custom_domains?.length ? app.custom_domains.join(', ') : undefined}
                 >
                   <Button size="sm" variant="secondary" onClick={() => setOverlay('domains')} data-testid="app-domains-open">
                     {tDomains('settingsManage')}

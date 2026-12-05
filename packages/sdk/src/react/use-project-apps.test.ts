@@ -181,6 +181,16 @@ describe('Kortix Apps React Query bindings', () => {
     ]);
   });
 
+  // A refused add (taken, invalid, no credits) belongs at the hostname field. An own onError
+  // replaces the client's default mutations.onError, so a host's generic error toast stays silent
+  // and the host reads the ApiError from add.error. Verify and remove keep the default.
+  test('a refused domain add stays in add.error instead of the client default error handler', () => {
+    const domains = useAppDomains('project-1', 'app-1') as any;
+    expect(typeof domains.add.onError).toBe('function');
+    expect(domains.verify.onError).toBeUndefined();
+    expect(domains.remove.onError).toBeUndefined();
+  });
+
   test('volume mutations refresh the volumes list only', () => {
     const volumes = useAppVolumes('project-1', 'app-1') as any;
     expect(volumes.queryKey).toEqual(appVolumesKey('project-1', 'app-1'));

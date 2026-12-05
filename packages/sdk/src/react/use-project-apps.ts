@@ -301,6 +301,8 @@ const SETTLED_DOMAIN = new Set(['active', 'failed']);
  * An App's custom domains (capability `custom_domains`), with add, verify and
  * remove. Polled every 15 s while a domain is `pending` or `connecting`: Kortix
  * checks DNS by itself, so a record the owner just added shows up unasked.
+ * A refused `add` is not passed to the client's default mutation error
+ * handler: read it from `add.error` (an `ApiError` with `code`).
  */
 export function useAppDomains(projectId: string | null | undefined, appId: string | null | undefined) {
   const queryClient = useQueryClient();
@@ -319,7 +321,13 @@ export function useAppDomains(projectId: string | null | undefined, appId: strin
     invalidateProjectApps(queryClient, projectId),
   ]);
   const opts = { onSuccess: invalidate };
-  const add = useMutation({ mutationFn: (hostname: string) => addAppDomain(projectId as string, appId as string, hostname), ...opts });
+  // A refusal (`app_domain_invalid`, `app_domain_taken`, a 402, …) stays in `add.error` for the
+  // host to show at its hostname field: an own onError replaces the client's default handler.
+  const add = useMutation({
+    mutationFn: (hostname: string) => addAppDomain(projectId as string, appId as string, hostname),
+    ...opts,
+    onError: () => undefined,
+  });
   const verify = useMutation({ mutationFn: (domainId: string) => verifyAppDomain(projectId as string, appId as string, domainId), ...opts });
   const remove = useMutation({ mutationFn: (domainId: string) => removeAppDomain(projectId as string, appId as string, domainId), ...opts });
   return { ...query, add, verify, remove };

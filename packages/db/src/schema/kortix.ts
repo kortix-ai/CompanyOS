@@ -6381,6 +6381,12 @@ export const apps = kortixSchema.table(
     /** The external site allows framing (its X-Frame-Options / CSP frame-ancestors, read when the URL was set). */
     externalFrameable: boolean('external_frameable').default(false).notNull(),
     /**
+     * The external site's icon, an https URL: its page's `<link rel="icon">`,
+     * else `/favicon.ico` on its origin. Read when the URL was set
+     * (apps/external.ts). Null for every App Kortix runs.
+     */
+    externalIconUrl: text('external_icon_url'),
+    /**
      * The gallery folder the App is filed in (the folders artifacts use).
      * Grouping only: it never changes who may open the App. Null: the root.
      * Not in kortix.yaml: a deploy never moves an App between folders.
@@ -6698,6 +6704,13 @@ export const appDeployments = kortixSchema.table(
     buildSpec: jsonb('build_spec').default({}).notNull(),
     /** The resolved release config (`@kortix/shared/app-config` AppReleaseConfig). Null on a release from before it. */
     config: jsonb('config'),
+    /**
+     * A static release's icon: the site path of the file a browser shows in
+     * its tab (the `<link rel="icon">` of `index.html`, else `favicon.ico`).
+     * Set when the files are published (apps/site-icon.ts). Null: no icon, a
+     * server release, or a release published before the column.
+     */
+    iconPath: text('icon_path'),
     /** The deploy strategy this release ran with: rolling, immediate, bluegreen or canary. */
     strategy: varchar('strategy', { length: 16 }),
     /** The release command's outcome: null (none), running, succeeded or failed. */
@@ -8709,9 +8722,16 @@ export const browserAccounts = kortixSchema.table(
     /**
      * The account's other browser settings (connectors/kortix-agent/browser/settings.ts):
      * proxy, display, OS, locale, timezone, region, timeouts. Applied at every open. A
-     * custom proxy's credentials are a project secret named here, never stored in this row.
+     * custom proxy's credentials are never in this column: they are `proxyCredentialsEnc`.
      */
     settings: jsonb('settings').default({}).$type<Record<string, unknown>>().notNull(),
+    /**
+     * The custom proxy's server and sign-in, sealed with the project secret envelope. Written
+     * only by the Browser account routes (which check the manage gate), read only when the
+     * account's own browser opens. It is not a project secret: no secrets route lists, writes
+     * or binds it, and no connector resolves it. Null: no custom proxy stored.
+     */
+    proxyCredentialsEnc: text('proxy_credentials_enc'),
     /** `connecting` until the first sign-in is saved; `signed_out` when an agent reported the sign-in page. */
     state: varchar('state', { length: 16 })
       .$type<'connecting' | 'connected' | 'signed_out'>()

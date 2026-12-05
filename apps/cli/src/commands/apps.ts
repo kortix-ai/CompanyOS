@@ -427,6 +427,16 @@ function displaySummary(app: App): string | null {
   return parts.length ? parts.join(' · ') : null;
 }
 
+/**
+ * Whether Kortix found the App's icon: a static release reads it from its
+ * index.html at publish. A server App has none to find, so it prints nothing.
+ */
+function iconSummary(app: App): string | null {
+  if (app.icon_url) return 'yes';
+  if (app.hosting_type !== 'static' || !app.active_deployment_id) return null;
+  return 'none: link one in index.html, then deploy (kortix system-skills file kortix-apps references/web-static.md)';
+}
+
 /** The facts `show`, `create` and `set` print about an App. */
 function appLines(app: App): string {
   const row = (label: string, value: string | null | undefined) =>
@@ -438,6 +448,7 @@ function appLines(app: App): string {
     row('uses', app.uses?.length ? app.uses.join(', ') : 'none') +
     row('used by', app.used_by?.length ? app.used_by.join(', ') : null) +
     row('shown', displaySummary(app)) +
+    row('icon', iconSummary(app)) +
     (app.external_url ? '' : row('machine', `${app.machine.cpu} vCPU · ${app.machine.memory_gb} GB · ${app.machine.disk_gb} GB disk`)) +
     runModeRows(app)
   );

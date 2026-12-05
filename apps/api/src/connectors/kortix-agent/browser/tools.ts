@@ -46,11 +46,14 @@ async function run<T>(work: () => Promise<T>): Promise<T> {
 
 type Ctx = Parameters<AgentTool['run']>[1];
 
-function target(ctx: Ctx): BrowserToolState {
+function target(ctx: Ctx, writes = true): BrowserToolState {
   const state = ctx.state as unknown as { projectId: string; connectionId: string };
   const caller = (ctx as Ctx & { caller?: BrowserCaller }).caller;
   if (!caller || (!caller.sessionId && !caller.userId)) {
     throw new ToolInputError('browser_account_no_caller: call the Browser connector through the Kortix connector gateway (kortix connectors call).');
+  }
+  if (writes && caller.actingAs) {
+    throw new ToolInputError('browser_account_acting_as: Browser accounts cannot be changed while acting as a customer. Only status is available.');
   }
   return { projectId: state.projectId, connectionId: state.connectionId, caller };
 }
@@ -95,7 +98,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     inputSchema: schema({}),
     annotations: READ,
     async run(_args, ctx) {
-      return run(() => statusForCaller(target(ctx)));
+      return run(() => statusForCaller(target(ctx, false)));
     },
   },
   {

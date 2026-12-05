@@ -277,6 +277,7 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "GET|v1|agent-marks|:file",
   "GET|v1|approval-links|:token",
   "GET|v1|apps|edge|tls-check",
+  "GET|v1|apps|icons|:token",
   "GET|v1|artifacts|meta|:artifactId",
   "GET|v1|artifacts|p|:artifactId",
   "GET|v1|artifacts|p|:artifactId|*",

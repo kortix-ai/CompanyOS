@@ -47,6 +47,7 @@ import {
   specToBody,
   triggerFilterMatches,
   type TriggerFireSource,
+  editTriggerFieldsInManifest,
   upsertTriggerInManifest,
 } from '../lib/triggers';
 import { clearTriggerAutoPause } from '../lib/trigger-run-caps';
@@ -128,19 +129,25 @@ export function registerTriggersRoutes(): void {
   // retrying funnel (`mutateManifestWithRetry`), and its refusals keep their
   // status and code (`result.body`). The volume also runs its own checks:
   // the `project.trigger.*` section actions the routes already ask, the
-  // source actions of an entry whose re-render changed (a PATCH of
-  // `{ enabled: false }` on a hand-written `type: log` entry that hears
-  // `change_request.merged` asks `project.gitops.read`, which the route skips
-  // for that PATCH), and the secret scan, so a person's prompt that looks
-  // like a secret answers 422 `config_secret_detected` there (git saves both).
+  // source actions of an entry whose source changed, and the secret scan, so
+  // a person's prompt that looks like a secret answers 422
+  // `config_secret_detected` there (git saves it).
+  //
+  // A PATCH of delivery-safe keys only (`{ enabled: false }`, `name`, the run
+  // caps; `patchNeedsSourceCheck` is false) changes just those keys in the
+  // entry as written (`editTriggerFieldsInManifest`), and the file changes
+  // only on their lines (`serializeManifest`). The volume then sees no source
+  // change and the secret scan no other added line, as the route intends.
+  // Any other PATCH renders the whole entry (`upsertTriggerInManifest`).
   //
   // Known limits on the volume:
-  // - A PATCH re-renders the whole trigger entry (`upsertTriggerInManifest`),
-  //   and the secret scan reads every line whose text changed as added. A
-  //   hand-written entry whose prompt holds an old provider-prefixed key that
-  //   git accepted therefore answers 422 even on `{ enabled: false }`. To stop
-  //   it, pause the workspace's triggers (`PATCH /triggers/activation`) and
-  //   remove the key from the prompt.
+  // - The secret scan reads every line whose text changed as added. A PATCH
+  //   that changes a key holding a map or a list (`on:`, `run:`, `filter`)
+  //   writes that entry whole, so a hand-written line whose text the render
+  //   changes (a quoted or folded prompt that holds an old provider-prefixed
+  //   key git accepted) answers 422. To stop the trigger, disable it (a
+  //   delivery-safe PATCH) or pause the workspace's triggers
+  //   (`PATCH /triggers/activation`), then remove the key from the prompt.
   // - A create whose save outcome is not known (`config_save_unknown`) returns
   //   before the runtime writes: if the version landed, the trigger has no
   //   space, no session access (it defaults to private), no follow and no
@@ -728,7 +735,14 @@ export function registerTriggersRoutes(): void {
             }
           }
 
-          const next = upsertTriggerInManifest(manifest, draftToSpec(draft, manifest.path));
+          // A PATCH of delivery-safe keys only (the one that skipped the source check) changes just
+          // those keys in the entry as written: a full render would rewrite its other keys, which
+          // the config volume reads as a changed source (asking the source actions again) and its
+          // secret scan reads as added lines. Any other PATCH renders the whole entry.
+          const nextSpec = draftToSpec(draft, manifest.path);
+          const next = needsSourceCheck
+            ? upsertTriggerInManifest(manifest, nextSpec)
+            : editTriggerFieldsInManifest(manifest, current, nextSpec, Object.keys(body));
           // An empty prompt is a program agent's payload input; any other agent needs one (extractTriggers knows the agents).
           const refused = extractTriggers({ ...manifest, raw: next.raw }).errors.find((e) => e.slug === draft.slug);
           if (refused) return { ok: false, error: refused.error, status: 400 };

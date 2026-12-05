@@ -1323,8 +1323,8 @@
           "description": "Agenten und Personen können Check-ins für eine Sitzung planen, einmalig oder wiederkehrend. Jede Auslösung spricht diese Sitzung erneut an. Fügt Schleifen zur Trigger-Liste, den Schleifen-Chip der Sitzung und `kortix loop` hinzu."
         },
         "us_region": {
-          "name": "US-Region",
-          "description": "Neue Sitzungen dieses Workspace in der Region US-Ost ausführen. Eine laufende Sitzung behält ihre Region bis zum Neustart."
+          "name": "US-Sandboxes",
+          "description": "Sandboxes und Dateien dieses Workspace in den USA statt in Europa ausführen. Änderbar bis zur ersten Sitzung oder Datei; danach kontaktiere den Support für einen Umzug. Die Kortix-Server und die Datenbank bleiben, wo sie sind."
         },
         "event_triggers": {
           "name": "Composio-Ereignis-Trigger",
@@ -1441,9 +1441,10 @@
         "offBody": "Kanäle, Speicher, Dateien und Links bleiben gespeichert. Die Sitzungsliste kommt für alle zurück.",
         "turnOff": "Ausschalten"
       },
-      "wip": "Work in progress",
-      "wipNote": "Noch nicht empfohlen: Kann sich ändern oder ausfallen.",
       "onCount": "{on} von {total} an",
+      "showExperimental": "Experimentelle anzeigen",
+      "experimentalNote": "Experimentelle Feature-Flags können sich ändern oder ausfallen.",
+      "experimentalHidden": "{count, plural, one {# experimentelles Feature-Flag ist ausgeblendet} other {# experimentelle Feature-Flags sind ausgeblendet}}. Sie können sich ändern oder ausfallen.",
       "groups": {
         "experience": {
           "title": "Erlebnis",
@@ -2420,7 +2421,19 @@
       "mergeInto": "In {branch} zusammenführen",
       "readyToMerge": "bereit zum Zusammenführen",
       "mergedInto": "In {branch} zusammengeführt",
-      "closedNote": "Ohne Zusammenführen geschlossen"
+      "closedNote": "Ohne Zusammenführen geschlossen",
+      "mergedAutomatically": "Automatisch zusammengeführt",
+      "reverted": "Rückgängig gemacht",
+      "checking": "Wird geprüft",
+      "held": "Wartet darauf, dass eine Person sie prüft und zusammenführt.",
+      "heldRetry": "Noch nicht zusammengeführt. Beim nächsten Push wird sie erneut geprüft.",
+      "heldFix": "Nicht zusammengeführt. Behebe es und pushe: Der Push prüft sie erneut.",
+      "revertedIn": "Rückgängig gemacht in Commit {sha}.",
+      "revert": "Rückgängig machen",
+      "revertTitle": "Änderungsanfrage #{number} rückgängig machen?",
+      "revertDescription": "Ein neuer Commit auf {branch} nimmt zurück, was diese Änderungsanfrage zusammengeführt hat. Spätere Commits bleiben.",
+      "revertedToast": "Änderungsanfrage #{number} rückgängig gemacht",
+      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden."
     }
   },
   "agents": {
@@ -3057,7 +3070,7 @@
         },
         "dpa": {
           "question": "Kann ich einen Auftragsverarbeitungsvertrag (DPA) unterschreiben?",
-          "answer": "Ja, in jedem Plan, und es ist optional. Ein Owner oder Admin öffnet ihn unter Einstellungen → Sicherheit und unterschreibt ihn auf Documenso, das die unterschriebene Kopie per E-Mail schickt."
+          "answer": "Ja, in jedem Plan, und es ist optional. Ein Owner oder Admin öffnet ihn unter Workspace-Einstellungen → Allgemein → Compliance und unterschreibt ihn auf Documenso, das die unterschriebene Kopie per E-Mail schickt."
         },
         "computer": {
           "question": "Wann verbraucht ein Cloud-Computer Credits?",
@@ -22429,14 +22442,14 @@
   },
   "dataBoundary": {
     "label": "EU-Datengrenze",
-    "description": "Hält Sandboxes und Dateien in der EU. Schaltet Composio-Connectoren aus.",
+    "description": "Hält die Daten dieses Workspace in der EU.",
     "noPermissionDescription": "Hält die Daten dieses Workspace in der EU. Nur Workspace-Inhaber und Admins können das ändern.",
     "modelsNoticeTitle": "Die EU-Datengrenze ist an",
     "enableTitle": "EU-Datengrenze einschalten?",
-    "enableDescription": "Sandboxes und Dateien bleiben in der EU, und Composio-Connectoren werden für alle in diesem Workspace ausgeschaltet. Modelle, Kanäle, Websuche, Diktat und Benachrichtigungen der Mobile-App funktionieren weiter, über Dienste außerhalb der EU.",
+    "enableDescription": "Sandboxes und Dateien bleiben in der EU, und Connectoren, die außerhalb der EU laufen, werden für alle in diesem Workspace ausgeschaltet. Modelle, Kanäle, Websuche, Diktat und Benachrichtigungen der Mobile-App funktionieren weiter, über Dienste außerhalb der EU.",
     "enableConfirm": "Einschalten",
     "disableTitle": "EU-Datengrenze ausschalten?",
-    "disableDescription": "Composio-Connectoren funktionieren wieder, und neue Sandboxes und Dateien können außerhalb der EU entstehen.",
+    "disableDescription": "Alle Connectoren funktionieren wieder, und neue Sandboxes und Dateien können außerhalb der EU entstehen.",
     "disableConfirm": "Ausschalten",
     "enabledToast": "EU-Datengrenze an",
     "disabledToast": "EU-Datengrenze aus",
@@ -23734,14 +23747,14 @@
     "whoCanAccess": "Wer hat Zugriff",
     "whoCanAccessFolder": "Wer auf {name} zugreifen kann",
     "accessPanelDescription": "Agenten mit Zugriff erhalten diesen Ordner und alles darin, ebenso alle, die sie nutzen dürfen.",
-    "accessPanelRoot": "Öffne einen Ordner, um festzulegen, welche Agents ihn bekommen. Der eigene Ordner einer Person öffnet sich nur für sie, außer ein Workspace-Inhaber erlaubt es Admins unter Sicherheit.",
+    "accessPanelRoot": "Öffne einen Ordner, um festzulegen, welche Agents ihn bekommen. Der eigene Ordner einer Person öffnet sich nur für sie, außer ein Workspace-Inhaber erlaubt es Admins unter Workspace-Einstellungen → Allgemein.",
     "audienceEveryoneDescription": "Alle, die in diesem Workspace arbeiten, und jede Sitzung darin.",
     "audienceAdmins": "Nur Admins",
     "audienceAdminsShort": "Workspace-Admins können ihn öffnen und teilen",
     "audienceAdminsDescription": "Workspace-Admins können ihn öffnen. Kein Agent erhält ihn, bis du einen hinzufügst.",
     "audienceOnlyYou": "Nur du",
     "audienceOnlyOwner": "Nur {name}",
-    "audienceOwnerDescription": "Der eigene Ordner einer Person öffnet sich nur für sie. Workspace-Admins öffnen ihn nur, wenn ein Workspace-Inhaber das unter Sicherheit erlaubt, und der Inhaber sieht jedes Öffnen.",
+    "audienceOwnerDescription": "Der eigene Ordner einer Person öffnet sich nur für sie. Workspace-Admins öffnen ihn nur, wenn ein Workspace-Inhaber das unter Workspace-Einstellungen → Allgemein erlaubt, und der Inhaber sieht jedes Öffnen.",
     "audienceSpecific": "Bestimmte Agenten",
     "audienceSpecificDescription": "Jede Sitzung der ausgewählten Agenten bindet ihn ein. Alle, die einen davon nutzen dürfen, können ihn öffnen, plus Workspace-Admins.",
     "inheritedEveryoneNote": "Alle in diesem Workspace haben bereits über {path} Zugriff. Ändere es dort, um ihn einzuschränken.",
@@ -27491,6 +27504,34 @@
     "emailDescription": "Optional. Schreib an legal@kortix.com für einen unterschriebenen DPA.",
     "email": "E-Mail schreiben"
   },
+  "workspaceLegalDocuments": {
+    "title": "Rechtliche Dokumente",
+    "open": "Öffnen",
+    "terms": {
+      "label": "Nutzungsbedingungen",
+      "description": "Die Bedingungen, die deine Nutzung von Kortix regeln."
+    },
+    "privacy": {
+      "label": "Datenschutzerklärung",
+      "description": "Wie Kortix personenbezogene Daten erhebt, nutzt und schützt."
+    },
+    "subprocessors": {
+      "label": "Unterauftragsverarbeiter",
+      "description": "Dritte, die Kundendaten verarbeiten. Neue kündigen wir 30 Tage vorher an."
+    },
+    "security": {
+      "label": "Sicherheit",
+      "description": "Wie Kortix Sitzungen isoliert, Zugangsdaten vermittelt und Freigaben prüft."
+    },
+    "compliance": {
+      "label": "Compliance",
+      "description": "Single Sign-on, Verzeichnissync, Rollen und ein Audit-Log. SOC 2 Typ I geprüft."
+    },
+    "imprint": {
+      "label": "Impressum",
+      "description": "Das Unternehmen hinter Kortix und wie du es erreichst."
+    }
+  },
   "contextReset": {
     "pill": "Neuer Kontext · voller Verlauf bleibt",
     "pillRunning": "Kontext wird frei…",
@@ -27641,8 +27682,8 @@
       "submit": "Workspace erstellen",
       "restricted": "Dieser Server erstellt Workspaces nur für eingeladene Personen. Bitte einen Admin, {email} einzuladen.",
       "freeCreditsRule": "Nur dein erster Workspace erhält die monatlichen Gratis-Credits.",
-      "euDataBoundary": "Daten dieses Workspace in der EU halten",
-      "euDataBoundaryHint": "Sandboxes und Dateien bleiben in der EU. Composio-Connectoren sind aus. Du kannst das später unter Sicherheit ändern."
+      "euDataBoundary": "EU-Datengrenze",
+      "euDataBoundaryHint": "Hält die Daten dieses Workspace in der EU. Später in den Workspace-Einstellungen änderbar."
     },
     "settings": {
       "title": "Workspace-Einstellungen",
@@ -27681,7 +27722,6 @@
         "apps": "Apps",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "Sicherheit",
         "repo": "Repository",
         "dangerZone": "Gefahrenzone",
         "evalDatasets": "Datensätze",
@@ -27713,7 +27753,6 @@
       "keyPermissionsRetry": "Erneut versuchen",
       "keyExpiryRenews": "Verlängert sich bei Nutzung",
       "personalKeysEmpty": "Keine persönlichen Schlüssel. kortix login erstellt einen; Schlüssel für ein Skript erstellst du in den Einstellungen eines Workspace › API-Schlüssel.",
-      "securityDescription": "Anmelderegeln, wer welche Sitzungen öffnen darf, und die Regeln für jeden API-Schlüssel.",
       "rolesDescription": "Integrierte und eigene Rollen. Weise sie unter Mitglieder zu.",
       "builtInRoles": "Integrierte Rollen",
       "memberGroupsEnterprise": "Gruppen sind Teil von Enterprise.",

@@ -5,7 +5,7 @@
  * own GitHub, GitLab or Bitbucket repository, history included, in one action.
  *
  * Opened from the managed notice in Workspace settings › Git and from the
- * Workspace config row of Security › Data boundary. On success the server
+ * Workspace config row of General › Compliance › Data boundary. On success the server
  * answers the project with `git_connection.managed: false`, which hides both
  * nudges.
  *

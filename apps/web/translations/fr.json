@@ -1323,8 +1323,8 @@
           "description": "Permet aux agents et aux personnes de planifier des points de contrôle sur une session, une fois ou de façon récurrente. Chaque déclenchement relance cette session. Ajoute les boucles à la liste des Déclencheurs, l’indicateur de boucles de la session et `kortix loop`."
         },
         "us_region": {
-          "name": "Région États-Unis",
-          "description": "Exécutez les nouvelles sessions de cet espace de travail dans la région Est des États-Unis. Une session en cours garde sa région jusqu’à son redémarrage."
+          "name": "Sandboxes aux États-Unis",
+          "description": "Exécuter les sandboxes et les fichiers de ce workspace aux États-Unis plutôt qu’en Europe. Modifiable jusqu’à la première session ou le premier fichier ; ensuite, contactez le support pour les déplacer. Les serveurs et la base de données Kortix ne changent pas."
         },
         "event_triggers": {
           "name": "Déclencheurs d’événements Composio",
@@ -1441,9 +1441,10 @@
         "offBody": "Les canaux, la mémoire, les fichiers et les liens restent enregistrés. La liste des sessions revient pour tout le monde.",
         "turnOff": "Désactiver"
       },
-      "wip": "Work in progress",
-      "wipNote": "Pas encore recommandé : peut changer ou cesser de fonctionner.",
       "onCount": "{on} sur {total} activées",
+      "showExperimental": "Afficher les expérimentaux",
+      "experimentalNote": "Les indicateurs de fonctionnalité expérimentaux peuvent changer ou cesser de fonctionner.",
+      "experimentalHidden": "{count, plural, one {# indicateur de fonctionnalité expérimental est masqué} other {# indicateurs de fonctionnalité expérimentaux sont masqués}}. Ils peuvent changer ou cesser de fonctionner.",
       "groups": {
         "experience": {
           "title": "Expérience",
@@ -2420,7 +2421,19 @@
       "mergeInto": "Fusionner dans {branch}",
       "readyToMerge": "prête à fusionner",
       "mergedInto": "Fusionnée dans {branch}",
-      "closedNote": "Fermée sans fusion"
+      "closedNote": "Fermée sans fusion",
+      "mergedAutomatically": "Fusionnée automatiquement",
+      "reverted": "Annulée",
+      "checking": "Vérification",
+      "held": "Attend qu’une personne la relise et la fusionne.",
+      "heldRetry": "Pas encore fusionnée. Elle est vérifiée à nouveau au prochain push.",
+      "heldFix": "Non fusionnée. Corrigez-la et faites un push : le push la vérifie à nouveau.",
+      "revertedIn": "Annulée dans le commit {sha}.",
+      "revert": "Annuler la fusion",
+      "revertTitle": "Annuler la demande de modification #{number} ?",
+      "revertDescription": "Un nouveau commit sur {branch} retire ce que cette demande de modification a fusionné. Les commits suivants restent.",
+      "revertedToast": "Demande de modification #{number} annulée",
+      "revertFailed": "Impossible d’annuler la demande de modification."
     }
   },
   "agents": {
@@ -3057,7 +3070,7 @@
         },
         "dpa": {
           "question": "Puis-je signer un accord de traitement des données (DPA) ?",
-          "answer": "Oui, sur tous les plans, et c’est facultatif. Un propriétaire ou un administrateur l’ouvre depuis Paramètres → Sécurité et le signe sur Documenso, qui envoie la copie signée par e-mail."
+          "answer": "Oui, sur tous les plans, et c’est facultatif. Un propriétaire ou un administrateur l’ouvre depuis Paramètres de l’espace de travail → Général → Conformité et le signe sur Documenso, qui envoie la copie signée par e-mail."
         },
         "computer": {
           "question": "Quand un ordinateur cloud consomme-t-il des crédits ?",
@@ -22429,14 +22442,14 @@
   },
   "dataBoundary": {
     "label": "Frontière de données UE",
-    "description": "Garde les sandboxes et les fichiers dans l'UE. Désactive les connecteurs Composio.",
+    "description": "Garde les données de ce workspace dans l’UE.",
     "noPermissionDescription": "Garde les données de ce workspace dans l'UE. Seuls les propriétaires et admins du workspace peuvent modifier ce réglage.",
     "modelsNoticeTitle": "La frontière de données UE est activée",
     "enableTitle": "Activer la frontière de données UE ?",
-    "enableDescription": "Les sandboxes et les fichiers restent dans l'UE, et les connecteurs Composio sont désactivés pour tous dans ce workspace. Les modèles, les canaux, la recherche web, la dictée et les notifications de l'app mobile fonctionnent toujours, via des services hors de l'UE.",
+    "enableDescription": "Les sandboxes et les fichiers restent dans l'UE, et les connecteurs qui fonctionnent hors de l'UE sont désactivés pour tous dans ce workspace. Les modèles, les canaux, la recherche web, la dictée et les notifications de l'app mobile fonctionnent toujours, via des services hors de l'UE.",
     "enableConfirm": "Activer",
     "disableTitle": "Désactiver la frontière de données UE ?",
-    "disableDescription": "Les connecteurs Composio fonctionnent de nouveau, et les sandboxes et fichiers créés ensuite peuvent se trouver hors de l'UE.",
+    "disableDescription": "Tous les connecteurs fonctionnent de nouveau, et les sandboxes et fichiers créés ensuite peuvent se trouver hors de l'UE.",
     "disableConfirm": "Désactiver",
     "enabledToast": "Frontière de données UE activée",
     "disabledToast": "Frontière de données UE désactivée",
@@ -23734,14 +23747,14 @@
     "whoCanAccess": "Qui a accès",
     "whoCanAccessFolder": "Qui peut accéder à {name}",
     "accessPanelDescription": "Les agents ayant accès reçoivent ce dossier et tout son contenu, tout comme les personnes autorisées à les utiliser.",
-    "accessPanelRoot": "Ouvrez un dossier pour choisir quels agents y ont accès. Le dossier personnel de chacun ne s'ouvre que pour lui, sauf si un propriétaire du workspace l'autorise aux admins dans Sécurité.",
+    "accessPanelRoot": "Ouvrez un dossier pour choisir quels agents y ont accès. Le dossier personnel de chacun ne s'ouvre que pour lui, sauf si un propriétaire du workspace l'autorise aux admins dans Paramètres de l'espace de travail → Général.",
     "audienceEveryoneDescription": "Toutes les personnes qui travaillent dans cet espace de travail, et chaque session qu’il contient.",
     "audienceAdmins": "Administrateurs uniquement",
     "audienceAdminsShort": "Les administrateurs de l’espace de travail peuvent l’ouvrir et le partager",
     "audienceAdminsDescription": "Les admins de l’espace de travail peuvent l’ouvrir. Aucun agent ne le reçoit tant que vous n’en ajoutez pas un.",
     "audienceOnlyYou": "Vous uniquement",
     "audienceOnlyOwner": "{name} uniquement",
-    "audienceOwnerDescription": "Le dossier personnel d'une personne ne s'ouvre que pour elle. Les admins du workspace ne l'ouvrent que si un propriétaire du workspace l'autorise dans Sécurité, et son propriétaire voit chaque ouverture.",
+    "audienceOwnerDescription": "Le dossier personnel d'une personne ne s'ouvre que pour elle. Les admins du workspace ne l'ouvrent que si un propriétaire du workspace l'autorise dans Paramètres de l'espace de travail → Général, et son propriétaire voit chaque ouverture.",
     "audienceSpecific": "Agents choisis",
     "audienceSpecificDescription": "Chaque session des agents choisis le monte. Toute personne autorisée à utiliser l’un d’eux peut l’ouvrir, ainsi que les admins de l’espace de travail.",
     "inheritedEveryoneNote": "Tout le monde dans cet espace de travail a déjà accès via {path}. Modifiez-le là-bas pour le restreindre.",
@@ -27491,6 +27504,34 @@
     "emailDescription": "Facultatif. Écrivez à legal@kortix.com pour obtenir un DPA signé.",
     "email": "Écrire à legal"
   },
+  "workspaceLegalDocuments": {
+    "title": "Documents juridiques",
+    "open": "Ouvrir",
+    "terms": {
+      "label": "Conditions d'utilisation",
+      "description": "Les conditions qui régissent votre utilisation de Kortix."
+    },
+    "privacy": {
+      "label": "Politique de confidentialité",
+      "description": "Comment Kortix collecte, utilise et protège les données personnelles."
+    },
+    "subprocessors": {
+      "label": "Sous-traitants",
+      "description": "Tiers qui traitent les données clients. Tout nouveau est annoncé 30 jours avant."
+    },
+    "security": {
+      "label": "Sécurité",
+      "description": "Comment Kortix isole les sessions, gère les identifiants et contrôle les validations."
+    },
+    "compliance": {
+      "label": "Conformité",
+      "description": "SSO, synchronisation d'annuaire, rôles et journal d'audit. SOC 2 Type I vérifié."
+    },
+    "imprint": {
+      "label": "Mentions légales",
+      "description": "L'entreprise derrière Kortix et comment la joindre."
+    }
+  },
   "contextReset": {
     "pill": "Nouveau contexte · historique complet conservé",
     "pillRunning": "Libération du contexte…",
@@ -27641,8 +27682,8 @@
       "submit": "Créer un espace de travail",
       "restricted": "Ce serveur crée des espaces de travail uniquement pour les personnes invitées. Demandez à un administrateur d'inviter {email}.",
       "freeCreditsRule": "Seul votre premier espace de travail reçoit les crédits gratuits mensuels.",
-      "euDataBoundary": "Garder les données de ce workspace dans l'UE",
-      "euDataBoundaryHint": "Les sandboxes et les fichiers restent dans l'UE. Les connecteurs Composio sont désactivés. Vous pouvez changer cela plus tard dans Sécurité."
+      "euDataBoundary": "Frontière de données UE",
+      "euDataBoundaryHint": "Garde les données de ce workspace dans l’UE. Modifiable plus tard dans les paramètres du workspace."
     },
     "settings": {
       "title": "Paramètres de l'espace de travail",
@@ -27681,7 +27722,6 @@
         "apps": "Applications",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "Sécurité",
         "repo": "Dépôt",
         "dangerZone": "Zone de danger",
         "evalDatasets": "Jeux de données",
@@ -27713,7 +27753,6 @@
       "keyPermissionsRetry": "Réessayer",
       "keyExpiryRenews": "Se renouvelle à l'usage",
       "personalKeysEmpty": "Aucune clé personnelle. kortix login en crée une ; les clés pour un script se créent dans Paramètres › Clés API d'un espace de travail.",
-      "securityDescription": "Règles de connexion, qui peut ouvrir quelles sessions et les règles de chaque clé API.",
       "rolesDescription": "Rôles intégrés et personnalisés. Attribuez-les depuis Membres.",
       "builtInRoles": "Rôles intégrés",
       "memberGroupsEnterprise": "Les groupes font partie d’Enterprise.",

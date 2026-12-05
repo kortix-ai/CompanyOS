@@ -21,9 +21,12 @@
  *   (`ConfigReadDeadlineError`).
  * - `readManifest`: on a memo hit one query (the pointers), no Platinum call;
  *   a replica that has not loaded the version adds one query. A miss compiles
- *   (see `compileConfigVersion`).
+ *   (see `compileConfigVersion`), each listing within `maxListPages` pages when
+ *   the caller gives it, and then within the bounds of a compile on a request
+ *   path (`CONFIG_COMPILE_MAX_LIST_PAGES` pages in all,
+ *   `CONFIG_COMPILE_MAX_READ_BYTES` of files).
  * - `readManifestAt`: one query (the row), plus one for a version this
- *   replica has not loaded.
+ *   replica has not loaded; a miss compiles as `readManifest` does.
  * - `prefetchFiles`: nothing (the volume client has no batch read).
  */
 import { ManifestImportError, ManifestSyntaxError } from '@kortix/manifest-schema';
@@ -305,17 +308,17 @@ export function volumeConfigReader(project: { projectId: string; manifestPath: s
    * the next read follows the rule for no last valid version. Any other
    * failure throws.
    */
-  async function compile(cv: ConfigVolume, versionId: string, deadline: ReturnType<typeof startDeadline>): Promise<void> {
+  async function compile(cv: ConfigVolume, versionId: string, deadline: ReturnType<typeof startDeadline>, maxListPages: number | undefined): Promise<void> {
     try {
-      await deadline.within(compileConfigVersion(cv, versionId, { manifestPath }), versionId);
+      await deadline.within(compileConfigVersion(cv, versionId, { manifestPath, ...(maxListPages !== undefined ? { maxListPages } : {}) }), versionId);
     } catch (err) {
       if (err instanceof ConfigVersionInvalidError && (await deadline.within(dropLastValid(projectId, versionId), versionId))) return;
       throw err;
     }
   }
 
-  /** The compiled read at `at` (head when absent), compiling on `uncompiled`; null when the workspace has no head. */
-  async function compiledRead(at: string | undefined): Promise<Exclude<CompiledConfigRead, { status: 'uncompiled' }> | null> {
+  /** The compiled read at `at` (head when absent), compiling on `uncompiled` (each listing within `maxListPages` when given); null when the workspace has no head. */
+  async function compiledRead(at: string | undefined, maxListPages?: number): Promise<Exclude<CompiledConfigRead, { status: 'uncompiled' }> | null> {
     const deadline = startDeadline(projectId);
     let cv: ConfigVolume | null | undefined;
     try {
@@ -328,7 +331,7 @@ export function volumeConfigReader(project: { projectId: string; manifestPath: s
         }
         cv ??= await deadline.within(findConfigVolume(projectId), null);
         if (!cv) return null;
-        await compile(cv, read.versionId, deadline);
+        await compile(cv, read.versionId, deadline, maxListPages);
       }
     } finally {
       deadline.cancel();
@@ -367,7 +370,7 @@ export function volumeConfigReader(project: { projectId: string; manifestPath: s
     async readManifest(opts) {
       let read: Awaited<ReturnType<typeof compiledRead>>;
       try {
-        read = await compiledRead(undefined);
+        read = await compiledRead(undefined, opts?.maxListPages);
       } catch (err) {
         // An outage is never "no manifest", whatever `rethrowReadErrors` says.
         const unavailable = volumeReadUnavailable(projectId, err);
@@ -386,7 +389,7 @@ export function volumeConfigReader(project: { projectId: string; manifestPath: s
       assertVolumeVersion(at);
       let read: Awaited<ReturnType<typeof compiledRead>>;
       try {
-        read = await compiledRead(at);
+        read = await compiledRead(at, opts?.maxListPages);
       } catch (err) {
         // A version this volume does not know (another workspace's id too): absent, unless strictRef.
         if (err instanceof ConfigVersionInvalidError && !opts?.strictRef) return null;

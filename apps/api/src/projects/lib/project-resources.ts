@@ -274,18 +274,36 @@ export function buildResourceDenier(
 }
 
 /**
+ * The denier when the scope applies to the caller and a config the decision
+ * needs cannot be read: every path is denied (fail closed). A read answers as
+ * for a missing file, a listing is empty, and an archive is refused, so the
+ * answer says no more than the answer for a denied path. The version routes
+ * hide every path on the same condition.
+ */
+const DENY_EVERY_PATH: ResourceDenier = { isDenied: () => true, containsDenied: () => true, denied: [] };
+
+/** {@link DENY_EVERY_PATH} for a route that names an agent or a skill: every agent and skill is hidden. */
+const HIDE_EVERY_RESOURCE: HiddenResources = { agent: () => true, skill: () => true };
+
+/** The one warn line of a fail-closed answer: `read` names the config read that failed. */
+function logFailClosed(ctx: ResourceAccessContext, read: string, err: unknown): void {
+  logger.warn(`[resource-denier] ${read} could not be read; hiding every agent and skill file`, {
+    projectId: ctx.projectId,
+    error: errorMessage(err),
+  });
+}
+
+/**
  * Route helper: build a denier for the current request, loading the config only
  * when the project actually scopes something (the common case is zero work — two
- * memo hits and out). Returns null = no filtering needed. On a config-load
- * failure with active scoping we log and return null (fail-open here is bounded:
- * the airtight version is the git-proxy tier that stops the files reaching the
- * sandbox at all; /detail degrades identically during the same outage).
+ * memo hits and out). Returns null = no filtering needed. When the scope applies
+ * and the head config cannot be read, every path is denied ({@link DENY_EVERY_PATH}).
  */
-export async function resourceDenierForRequest(ctx: ResourceAccessContext & {
-  row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string };
-}): Promise<ResourceDenier | null> {
-  const scope = await requestScope(ctx);
-  return scope && buildResourceDenier(scope.config, scope.okAgents, scope.okSkills);
+export async function resourceDenierForRequest(ctx: ScopedRequest): Promise<ResourceDenier | null> {
+  if (!(await scopeApplies(ctx))) return null;
+  const scope = await headScope(ctx);
+  if (!scope) return DENY_EVERY_PATH;
+  return buildResourceDenier(scope.config, scope.okAgents, scope.okSkills);
 }
 
 type ScopedRequest = ResourceAccessContext & { row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string } };
@@ -301,22 +319,17 @@ async function scopeApplies(ctx: ResourceAccessContext): Promise<boolean> {
   return !(await actorSeesEveryObject(await actorForToken(ctx.userId, ctx.accountId, ctx.actingTokenId)));
 }
 
-/** The head config and the caller's accessible sets, or null when the scope does not apply (or the config fails to load, as above). */
-async function requestScope(ctx: ScopedRequest): Promise<{ config: ProjectConfigSummary; okAgents: Set<string>; okSkills: Set<string> } | null> {
-  if (!(await scopeApplies(ctx))) return null;
-  return headScope(ctx);
-}
-
-/** {@link requestScope} after its gate: the head config load and the accessible sets. */
+/**
+ * After {@link scopeApplies}: the head config and the caller's accessible sets,
+ * or null when the head config cannot be read. The null answer logs its one
+ * warn line here, and the caller fails closed.
+ */
 async function headScope(ctx: ScopedRequest): Promise<{ config: ProjectConfigSummary; okAgents: Set<string>; okSkills: Set<string> } | null> {
   let config: ProjectConfigSummary;
   try {
     config = await loadConfigWithFiles(ctx.row);
   } catch (err) {
-    console.warn('[resource-denier] config load failed; skipping file-path scoping', {
-      projectId: ctx.projectId,
-      error: errorMessage(err),
-    });
+    logFailClosed(ctx, 'the head config', err);
     return null;
   }
   return { config, ...(await accessibleResourceSets(config, ctx)) };
@@ -332,13 +345,13 @@ export interface HiddenResources {
  * The resources {@link resourceDenierForRequest} hides the files of, by id, for
  * a route that names an agent or a skill instead of a path. The same rule: a
  * resource the head config declares and the caller may not access. Null when
- * nothing is hidden.
+ * nothing is hidden. When the scope applies and the head config cannot be
+ * read, every agent and skill is hidden ({@link HIDE_EVERY_RESOURCE}).
  */
-export async function hiddenResourcesForRequest(ctx: ResourceAccessContext & {
-  row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string };
-}): Promise<HiddenResources | null> {
-  const scope = await requestScope(ctx);
-  if (!scope) return null;
+export async function hiddenResourcesForRequest(ctx: ScopedRequest): Promise<HiddenResources | null> {
+  if (!(await scopeApplies(ctx))) return null;
+  const scope = await headScope(ctx);
+  if (!scope) return HIDE_EVERY_RESOURCE;
   const agents = new Set((scope.config.agents ?? []).map((a) => a.name).filter((name) => !scope.okAgents.has(name)));
   const skills = new Set((scope.config.skills ?? []).map((s) => skillSlugFromPath(s.path) ?? s.name).filter((slug) => !scope.okSkills.has(slug)));
   if (agents.size === 0 && skills.size === 0) return null;
@@ -357,8 +370,9 @@ const MAX_VERSION_CONFIGS = 3;
  * and its first parent), called only when the scope applies to the caller,
  * and at most {@link MAX_VERSION_CONFIGS} distinct ones are loaded. The
  * default branch reads the head config alone. Each other version reads its
- * manifest alone (`declaredResourcesAt`). A config at a ref that fails to load
- * leaves the other deniers, as a head config that fails to load leaves none.
+ * manifest alone (`declaredResourcesAt`). When the head config, the list of
+ * refs, or the config at any ref cannot be read, every path is denied
+ * ({@link DENY_EVERY_PATH}), with one warn line for the request.
  */
 export async function resourceDenierAtRef(
   ctx: ScopedRequest,
@@ -366,29 +380,26 @@ export async function resourceDenierAtRef(
 ): Promise<ResourceDenier | null> {
   if (!(await scopeApplies(ctx))) return null;
   const scope = await headScope(ctx);
-  const head = scope && buildResourceDenier(scope.config, scope.okAgents, scope.okSkills);
-  const deniers: ResourceDenier[] = head ? [head] : [];
+  if (!scope) return DENY_EVERY_PATH;
+  let versions: string[];
   try {
     const listed = typeof refs === 'string' ? [refs] : await refs();
-    const versions = [...new Set(listed.filter((ref): ref is string => !!ref && ref !== ctx.row.defaultBranch))];
     // Each version is one more config read: the list is capped, so no request fans out.
-    versions.splice(MAX_VERSION_CONFIGS);
-    if (versions.length > 0) {
-      let gitProject: ReturnType<typeof withProjectGitAuth> | undefined;
-      const git = () => (gitProject ??= withProjectGitAuth(ctx.row));
-      const atRefs = await Promise.all(versions.map(async (ref) => {
-        try {
-          return await denierFromConfig(await declaredResourcesAt(ctx.row, ref, git), ctx);
-        } catch (err) {
-          logger.warn('[resource-denier] config load at ref failed; scoping without it', { projectId: ctx.projectId, error: errorMessage(err) });
-          return null;
-        }
-      }));
-      for (const denier of atRefs) if (denier) deniers.push(denier);
-    }
+    versions = [...new Set(listed.filter((ref): ref is string => !!ref && ref !== ctx.row.defaultBranch))].slice(0, MAX_VERSION_CONFIGS);
   } catch (err) {
-    logger.warn('[resource-denier] version list failed; scoping by the head config', { projectId: ctx.projectId, error: errorMessage(err) });
+    logFailClosed(ctx, 'the version list', err);
+    return DENY_EVERY_PATH;
   }
+  let gitProject: ReturnType<typeof withProjectGitAuth> | undefined;
+  const git = () => (gitProject ??= withProjectGitAuth(ctx.row));
+  const atRefs = await Promise.allSettled(versions.map(async (ref) => denierFromConfig(await declaredResourcesAt(ctx.row, ref, git), ctx)));
+  const failed = atRefs.find((result) => result.status === 'rejected');
+  if (failed) {
+    logFailClosed(ctx, 'the config at a version', failed.reason);
+    return DENY_EVERY_PATH;
+  }
+  const head = buildResourceDenier(scope.config, scope.okAgents, scope.okSkills);
+  const deniers = [head, ...atRefs.map((result) => (result.status === 'fulfilled' ? result.value : null))].filter((d): d is ResourceDenier => d !== null);
   if (deniers.length <= 1) return deniers[0] ?? null;
   return {
     isDenied: (path) => deniers.some((d) => d.isDenied(path)),

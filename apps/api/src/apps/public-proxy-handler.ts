@@ -88,6 +88,13 @@ async function routeAppPublicRequest(
   // On the owner's own domain Kortix frames nothing (appPublicResponseHeaders).
   const ownDomain = matched.customDomain === true;
   const page = (response: Response) => (ownDomain ? kortixPageOnOwnDomain(response) : response);
+  // A URL parser reads `//host/...` (or `/\host/...`) as another host, so a
+  // redirect built from such a path would leave the App. No App path starts
+  // so: refuse it, as the Apps router does. This also covers a custom domain
+  // and a self-host, where no Worker sits in front of the API.
+  if (/^\/[\/\\]/.test(url.pathname)) {
+    return page(Response.json({ error: 'Invalid App path' }, { status: 400 }));
+  }
   if (!verifyAppEdgeRequest(request, url, matched.local, matched.publicHost)) {
     return Response.json({ error: 'Invalid App edge signature' }, { status: 403 });
   }

@@ -121,6 +121,31 @@ describe('Apps public edge', () => {
     expect(response).toBeNull();
   });
 
+  test('the access-link bounce only ever names a path on the App', async () => {
+    const app = {
+      appId: '11111111-1111-4111-8111-111111111111',
+      accountId: '99999999-9999-4999-8999-999999999999',
+      projectId: '22222222-2222-4222-8222-222222222222',
+      name: 'Private App',
+      accessMode: 'private',
+      accessPasswordHash: null,
+      accessRevision: 7,
+      createdBy: '33333333-3333-4333-8333-333333333333',
+      updatedAt: new Date('2026-08-07T19:00:00.000Z'),
+    };
+    const token = createAppAccessToken({
+      appId: app.appId,
+      kind: 'kortix',
+      userId: app.createdBy,
+      revision: app.accessRevision,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    const url = new URL(`https://dev-private-aaaaaaaaaaaaaaaa.apps.kortix.com//evil.example/x?__kortix_access=${token}`);
+    const exchanged = await authorizeAppRequest(new Request(url), url, app, async () => true);
+    expect(exchanged?.status).toBe(303);
+    expect(exchanged?.headers.get('location')).toBe('/');
+  });
+
   test('requires Kortix access by default and exchanges a scoped link into a host-only cookie', async () => {
     const app = {
       appId: '11111111-1111-4111-8111-111111111111',

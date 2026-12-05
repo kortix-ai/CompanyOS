@@ -1436,11 +1436,11 @@
         },
         "desktop_toolbar": {
           "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+          "description": "Dans l'application de bureau, la barre de titre contient le bouton de la barre latérale avec Précédent et Suivant, le bas de la barre latérale affiche l'espace de travail, Rechercher et Aide sur une ligne, et les Paramètres affichent la même barre d'outils à la place de votre nom. Désactivée, l'application de bureau garde son ancienne barre de titre. L'application web ne change pas."
         },
         "library": {
           "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+          "description": "Une seule page Library pour tout ce que créent les agents : les Apps qu'ils déploient et les documents, présentations, feuilles et pages qu'ils publient partagent une grille, une recherche et un ensemble de dossiers, avec un onglet par type et Créer pour les présentations et les feuilles. Désactivée, Apps et Artifacts sont deux pages avec leurs propres lignes dans la barre latérale. En cours de développement."
         }
       },
       "channelsSwitch": {
@@ -2267,7 +2267,9 @@
     "addFavorite": "Ajouter {model} aux favoris",
     "removeFavorite": "Retirer {model} des favoris",
     "groups": "Groupes de modèles",
-    "thinking": "Réflexion"
+    "thinking": "Réflexion",
+    "loadFailed": "Impossible de charger les modèles",
+    "retry": "Réessayer"
   },
   "sessionScope": {
     "resetDefault": "Rétablir la valeur par défaut",

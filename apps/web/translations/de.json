@@ -1436,11 +1436,11 @@
         },
         "desktop_toolbar": {
           "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+          "description": "In der Desktop-App enthält die Titelleiste den Seitenleisten-Schalter mit Zurück und Vorwärts, der Fuß der Seitenleiste zeigt den Arbeitsbereich, Suche und Hilfe in einer Zeile, und die Einstellungen zeigen dieselbe Werkzeugleiste anstelle deines Namens. Ausgeschaltet behält die Desktop-App ihre bisherige Titelleiste. Die Web-App bleibt unverändert."
         },
         "library": {
           "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+          "description": "Eine Library-Seite für alles, was Agenten erstellen: Die Apps, die sie bereitstellen, und die Dokumente, Folien, Tabellen und Seiten, die sie veröffentlichen, teilen sich ein Raster, eine Suche und eine Ordnerstruktur, mit einem Tab pro Art und Erstellen für Folien und Tabellen. Ausgeschaltet sind Apps und Artifacts zwei Seiten mit eigenen Zeilen in der Seitenleiste. In Arbeit."
         }
       },
       "channelsSwitch": {
@@ -2267,7 +2267,9 @@
     "addFavorite": "{model} zu Favoriten hinzufügen",
     "removeFavorite": "{model} aus Favoriten entfernen",
     "groups": "Modellgruppen",
-    "thinking": "Denken"
+    "thinking": "Denken",
+    "loadFailed": "Modelle konnten nicht geladen werden",
+    "retry": "Nochmal versuchen"
   },
   "sessionScope": {
     "resetDefault": "Auf Standard zurücksetzen",

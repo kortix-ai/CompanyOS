@@ -88,7 +88,6 @@ const READERS = [
   'apps/api/src',
   'apps/llm-gateway/src',
   'packages/llm-gateway/src',
-  'apps/kortix-sandbox-agent-server/src',
   'packages/voice/src',
 ];
 

@@ -1687,7 +1687,9 @@ const catalog = {
     "addFavorite": "Add {model} to favorites",
     "removeFavorite": "Remove {model} from favorites",
     "groups": "Model groups",
-    "thinking": "Thinking"
+    "thinking": "Thinking",
+    "loadFailed": "Could not load models",
+    "retry": "Try again"
   },
   "sessionScope": {
     "resetDefault": "Reset to default",

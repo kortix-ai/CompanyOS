@@ -78,7 +78,7 @@ flow(
       // No Platinum here: no region is listed, so the UI offers no region choice.
       if (!Array.isArray(body.regions) || body.regions.length !== 0) throw new Error(JSON.stringify(body.regions));
       const d = body.default_settings;
-      if (d.proxy !== 'managed' || d.display !== 'headful' || d.os !== 'auto' || d.country !== 'US' || d.idle_minutes !== 0 || d.max_minutes !== 60) {
+      if (d.proxy !== 'managed' || d.display !== 'headless' || d.os !== 'auto' || d.country !== 'US' || d.idle_minutes !== 0 || d.max_minutes !== 60) {
         throw new Error(`defaults: ${JSON.stringify(d)}`);
       }
     });

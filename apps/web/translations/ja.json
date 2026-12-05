@@ -1436,11 +1436,11 @@
         },
         "desktop_toolbar": {
           "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+          "description": "デスクトップアプリでは、タイトルバーにサイドバーの切り替えと「戻る」「進む」が入り、サイドバーの下部にワークスペース、検索、ヘルプが1行で並び、設定ではあなたの名前の代わりに同じツールバーが表示されます。オフにすると、デスクトップアプリは以前のタイトルバーのままです。Webアプリは変わりません。"
         },
         "library": {
           "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+          "description": "エージェントが作るものすべてをまとめる1つの Library ページです。デプロイしたアプリと、公開したドキュメント、スライド、シート、ページが1つのグリッド、1つの検索、1組のフォルダーを共有し、種類ごとのタブと、スライドとシートの新規作成があります。オフにすると、アプリと Artifacts はサイドバーにそれぞれの行を持つ2つのページです。開発中です。"
         }
       },
       "channelsSwitch": {
@@ -2267,7 +2267,9 @@
     "addFavorite": "{model} をお気に入りに追加",
     "removeFavorite": "{model} をお気に入りから削除",
     "groups": "モデルグループ",
-    "thinking": "思考"
+    "thinking": "思考",
+    "loadFailed": "モデルを読み込めませんでした",
+    "retry": "もう一度"
   },
   "sessionScope": {
     "resetDefault": "デフォルトに戻す",

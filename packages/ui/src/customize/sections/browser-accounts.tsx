@@ -22,6 +22,13 @@ import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHea
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { successToast } from '../../primitives/toast';
 
+/** Operating system names are product names: the same in every language. */
+const OS_NAMES = [
+  ['windows', 'Windows'],
+  ['mac', 'macOS'],
+  ['linux', 'Linux'],
+] as const;
+
 /** The Browser connector's slug, in either spelling. */
 export const isKortixBrowser = (slug: string) => /^kortix[_-]browser$/.test(slug);
 
@@ -221,9 +228,11 @@ function BrowserSettingsFields({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="auto">{t('browserAccountsOsAuto')}</SelectItem>
-              <SelectItem value="windows">Windows</SelectItem>
-              <SelectItem value="mac">macOS</SelectItem>
-              <SelectItem value="linux">Linux</SelectItem>
+              {OS_NAMES.map(([value, name]) => (
+                <SelectItem key={value} value={value}>
+                  {name}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </Field>

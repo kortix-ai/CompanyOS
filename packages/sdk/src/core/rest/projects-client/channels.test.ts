@@ -935,7 +935,7 @@ const NUMBER: PhoneNumber = {
   sender_policy: { mode: 'allow_all', allowed_numbers: [] },
   inbound_calls: 'agent',
   forward_to: null,
-  outbound: 'replies_only',
+  outbound: 'any',
   greeting: null,
   created_at: '2026-12-02T00:00:00.000Z',
 };
@@ -1005,16 +1005,14 @@ describe('phone numbers', () => {
     expect(updated.inbound_calls).toBe('socket');
   });
 
-  test('updatePhoneNumber sends who may reach it and who it may contact first', async () => {
+  test('updatePhoneNumber sends who may reach it and its greeting', async () => {
     nextResponse = { status: 200, body: NUMBER };
     await updatePhoneNumber('P1', 'c1', {
       sender_policy: { mode: 'restricted', allowed_numbers: ['+15550100003'] },
-      outbound: 'any',
       greeting: null,
     });
     expect(last().body).toEqual({
       sender_policy: { mode: 'restricted', allowed_numbers: ['+15550100003'] },
-      outbound: 'any',
       greeting: null,
     });
   });

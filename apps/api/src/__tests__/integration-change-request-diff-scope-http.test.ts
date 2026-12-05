@@ -13,15 +13,18 @@
  * - A change request (`odd` into `main`) that moves a hidden prompt to a path
  *   no config names, and adds a file to a hidden skill folder: a scoped-out
  *   member sees only the visible change.
+ * - A change request (`drop` into `old`) that deletes the hidden prompt and
+ *   skill, and whose head manifest names neither: only the merge base names
+ *   them, so the scope is read there too.
  * - An in-scope member and the owner get every file.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { changeRequests } from '@kortix/db';
 import { db } from '../shared/db';
-import { scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
+import { NOTES_DESCRIPTION, scopedWorkspace, type ScopedWorkspace, type Who } from './helpers/agent-skill-scope-workspace';
 
 let w: ScopedWorkspace;
-const cr: Record<'open' | 'merged' | 'odd', string> = { open: '', merged: '', odd: '' };
+const cr: Record<'open' | 'merged' | 'odd' | 'drop', string> = { open: '', merged: '', odd: '', drop: '' };
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-change-request-diff-scope-http');
@@ -33,9 +36,11 @@ beforeAll(async () => {
       { ...base, number: 1 },
       { ...base, number: 2, status: 'merged', baseCommitSha: w.oldSha, headCommitSha: w.headSha, mergedAt: new Date() },
       { ...base, number: 3, baseRef: 'main', headRef: 'odd' },
+      { ...base, number: 4, baseRef: 'old', headRef: 'drop' },
     ])
     .returning({ crId: changeRequests.crId, number: changeRequests.number });
-  for (const row of rows) cr[row.number === 1 ? 'open' : row.number === 2 ? 'merged' : 'odd'] = row.crId;
+  const names = { 1: 'open', 2: 'merged', 3: 'odd', 4: 'drop' } as const;
+  for (const row of rows) cr[names[row.number as keyof typeof names]] = row.crId;
 });
 
 afterAll(async () => {
@@ -80,5 +85,16 @@ describe('GET change-requests/:crId/diff', () => {
     const owner = await diffAs('OWNER', 'odd');
     expect(owner.files.length).toBe(3);
     expect(owner.patch).toContain('rename from agents/writer.md');
+  });
+
+  test('a change that deletes files only the merge base names: a scoped-out member sees only the visible change', async () => {
+    const out = await diffAs('OUT', 'drop');
+    expect(out.files.map((f) => f.path)).toEqual(['kortix.yaml']);
+    // kortix.yaml (-4): the writer and notes entries.
+    expect([out.files_changed, out.additions, out.deletions]).toEqual([1, 0, 4]);
+    for (const hidden of ['Old private prompt.', 'diff --git a/prompts/writer.md', 'diff --git a/lib/skills/notes', NOTES_DESCRIPTION]) expect(out.patch).not.toContain(hidden);
+    const owner = await diffAs('OWNER', 'drop');
+    expect(owner.files.map((f) => f.path).sort()).toEqual(['kortix.yaml', 'lib/skills/notes/SKILL.md', 'prompts/writer.md']);
+    expect(owner.patch).toContain('-You write. Old private prompt.');
   });
 });

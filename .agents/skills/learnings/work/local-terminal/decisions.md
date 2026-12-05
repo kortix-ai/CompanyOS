@@ -42,3 +42,37 @@ meets an old daemon (no `start` frame) falls back to the previous behavior.
 frames.** Resize, acknowledgement, liveness and exit travel beside the byte
 stream, never inside it. Nothing the protocol sends is ever typed into the
 shell or printed on the screen.
+
+**D7 (2026-12-05). Kortix Computer: any path on your computer works in your
+private sessions.** The person's connected computer (the computer agent,
+`@kortix/agent-tunnel`) is the backbone. The sandbox shows it at `/computer`
+(a FUSE mount the daemon serves) and maps the computer's own paths at their
+own place (`/Users`, `/var/folders`, `/private/var/folders` for a Mac; the
+home folder for Linux), so a path pasted, dragged or typed works as is.
+
+- The link is on demand: the daemon asks the API (`POST /v1/computer/link`,
+  its own session token and a fresh ticket) when something needs the computer
+  and when a person attaches a terminal. The API applies the one personal
+  resource rule (a private session acting for that person), picks that
+  person's online computer, and calls the agent's `computer.link` method on
+  the connection it already holds. The agent dials the session through the
+  preview proxy with its machine credential; the daemon accepts only its
+  current ticket. Same shape as Kortix in Chrome.
+- Not a terminal trigger only: the agent in a chat can read a path the person
+  pastes, too.
+- Clipboard, `open` and notifications go to the computer only in the person's
+  own terminal (shims on that terminal's `PATH`, `BROWSER`). The agent's own
+  tools keep the sandbox desktop and its browser.
+- Files need the computer's `filesystem` switch; clipboard, `open` and
+  notifications need its `desktop` switch. No new capability: the server
+  rejects an agent that registers more than three.
+- The computer answers with its own rules: home read and write, temp folders
+  read only, never the keys, logins and production env files, never a write to
+  a file that runs code. A refused path says so.
+- Link traffic never keeps a sandbox awake, and a link never wakes one.
+- Mount from a non-root daemon: the daemon opens `/dev/fuse`; a root helper
+  (`sudo` + system `python3`) copies that descriptor with `pidfd_getfd` and
+  mounts with it. Proved on a cloud sandbox on 2026-12-05.
+- Rejected: a file-based trigger from the terminal client (only the terminal
+  would get the computer); the CLI serving the link itself (not the computer
+  agent the person controls).

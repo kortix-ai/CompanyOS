@@ -52,7 +52,7 @@ See [`decisions.md`](decisions.md).
 | Phase | Ships | State |
 |---|---|---|
 | P0 | Terminal core: byte ring with offsets and exact resume in kortixd (protocol v2), the attach client in `@kortix/sdk`, `kortix sessions shell` on it, TUI key fixes and a full-screen terminal, terminal input keeps the sandbox awake | in review, #13837 |
-| P1 | Link transport on the computer agent; `kortix local open/copy/paste/notify`; the `xdg-open`, `xclip`, `wl-copy`, `wl-paste`, `pbcopy`, `pbpaste`, `notify-send` shims in the sandbox image | planned |
+| P1 | Kortix Computer link (D7): `/computer` mount and the computer's paths at their own place, on-demand link through the API and the computer agent, clipboard / open / notify in the person's terminal, the connect and status UX | building |
 | P2 | Ports in both directions over the link, raw TCP, discovery from real listeners | planned |
 | P3 | `kortix local exec` (streaming, stdin, signals, tty), `kortix local cp`, the computer's files in the sandbox | planned |
 | P4 | Terminal tabs, a shell that survives a daemon restart, restore after a sandbox restart, latency measurement | planned |

@@ -57,7 +57,7 @@ import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../.
 import { BrowserAccountError, closeForCaller, requireFunded } from './accounts';
 import { CAPTCHA_CREATE_FIELD, captchaViewOf, type CaptchaView } from './captcha';
 import { type BrowserRequest, notifyBrowserRequestEnded, readBrowserRequest, saveBrowserRequest, takeBrowserRequest } from './handoff';
-import { asksForWebsite } from './intent';
+import { asksForWebsite } from '@kortix/api-contract/browser-intent';
 import { placeNextToBoxes } from './placement';
 import * as platinum from './platinum';
 import { type BrowserSettings, DEFAULT_BROWSER_SETTINGS, browserCreateFields, settingsFromStored, settingsToStored } from './settings';

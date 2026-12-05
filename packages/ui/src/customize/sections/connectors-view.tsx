@@ -165,6 +165,7 @@ import {
   BrowserAccountDialog,
   type BrowserAccountDialogTarget,
   BrowserAccountMeta,
+  BrowserAccountSettingsDialog,
   browserAccountNeedsSignIn,
   isKortixBrowser,
   useBrowserAccountsByConnection,
@@ -573,6 +574,8 @@ export function ConnectionsList({
   const [settingsNumber, setSettingsNumber] = useState<PhoneNumber | null>(null);
   const browserAccounts = useBrowserAccountsByConnection(projectId, isBrowser);
   const [browserTarget, setBrowserTarget] = useState<BrowserAccountDialogTarget | null>(null);
+  const [browserSettingsId, setBrowserSettingsId] = useState<string | null>(null);
+  const browserSettingsAccount = browserSettingsId ? browserAccounts.byId.get(browserSettingsId) : undefined;
   const removeBrowserAccount = useRemoveBrowserAccount(projectId);
   // `?browser_account=<id>`: the link an agent sends a person when the account
   // needs a sign-in opens that account's sign-in window once it has loaded.
@@ -831,11 +834,16 @@ export function ConnectionsList({
       }
       menuItems={
         browserAccount ? (
-          browserAccount.state === 'connected' && browserAccount.in_use?.by !== 'agent' ? (
-            <DropdownMenuItem onClick={() => setBrowserTarget({ kind: 'reconnect', account: browserAccount })}>
-              {tConnectorPages('browserAccountsReconnect')}
+          <>
+            {browserAccount.state === 'connected' && browserAccount.in_use?.by !== 'agent' ? (
+              <DropdownMenuItem onClick={() => setBrowserTarget({ kind: 'reconnect', account: browserAccount })}>
+                {tConnectorPages('browserAccountsReconnect')}
+              </DropdownMenuItem>
+            ) : null}
+            <DropdownMenuItem onClick={() => setBrowserSettingsId(browserAccount.connection_id)}>
+              {tConnectorPages('browserAccountsSettings')}
             </DropdownMenuItem>
-          ) : null
+          </>
         ) : number ? (
           <DropdownMenuItem onClick={() => setSettingsNumber(number)}>{tNumbers('settingsMenu')}</DropdownMenuItem>
         ) : inbox ? (
@@ -945,10 +953,26 @@ export function ConnectionsList({
           projectId={projectId}
           target={browserTarget}
           countries={browserAccounts.countries}
+          regions={browserAccounts.regions}
+          defaults={browserAccounts.defaults}
           canShare={canManageConnections}
           onClose={() => {
             setBrowserTarget(null);
             refresh();
+            void browserAccounts.query.refetch();
+          }}
+        />
+      ) : null}
+
+      {isBrowser && browserSettingsAccount ? (
+        <BrowserAccountSettingsDialog
+          key={`settings:${browserSettingsAccount.connection_id}`}
+          projectId={projectId}
+          account={browserSettingsAccount}
+          countries={browserAccounts.countries}
+          regions={browserAccounts.regions}
+          onClose={() => {
+            setBrowserSettingsId(null);
             void browserAccounts.query.refetch();
           }}
         />

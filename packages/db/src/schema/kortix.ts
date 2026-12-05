@@ -8706,6 +8706,12 @@ export const browserAccounts = kortixSchema.table(
     startUrl: text('start_url').notNull(),
     /** ISO 3166-1 alpha-2: the managed proxy's exit country and the fingerprint's place. */
     country: varchar('country', { length: 2 }).default('US').notNull(),
+    /**
+     * The account's other browser settings (connectors/kortix-agent/browser/settings.ts):
+     * proxy, display, OS, locale, timezone, region, timeouts. Applied at every open. A
+     * custom proxy's credentials are a project secret named here, never stored in this row.
+     */
+    settings: jsonb('settings').default({}).$type<Record<string, unknown>>().notNull(),
     /** `connecting` until the first sign-in is saved; `signed_out` when an agent reported the sign-in page. */
     state: varchar('state', { length: 16 })
       .$type<'connecting' | 'connected' | 'signed_out'>()

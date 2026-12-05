@@ -8,6 +8,7 @@
  *   - useSignInBrowserAccount(projectId)         — reconnect one
  *   - useCompleteBrowserAccountSignIn(projectId) — Done: save the sign-in
  *   - useCancelBrowserAccountSignIn(projectId)   — close the sign-in window
+ *   - useUpdateBrowserAccountSettings(projectId) — change its browser settings (apply at the next open)
  *   - useRemoveBrowserAccount(projectId)         — disconnect one
  * Every write refreshes the Browser accounts and the workspace's account list.
  */
@@ -20,7 +21,9 @@ import {
   listBrowserAccounts,
   removeBrowserAccount,
   signInBrowserAccount,
+  updateBrowserAccountSettings,
   type AddBrowserAccountInput,
+  type BrowserSettingsInput,
 } from '../core/rest/projects-client';
 
 export const browserAccountKeys = {
@@ -66,6 +69,15 @@ export function useCompleteBrowserAccountSignIn(projectId: string) {
 export function useCancelBrowserAccountSignIn(projectId: string) {
   const invalidate = useInvalidate(projectId);
   return useMutation({ mutationFn: (connectionId: string) => cancelBrowserAccountSignIn(projectId, connectionId), onSettled: invalidate });
+}
+
+export function useUpdateBrowserAccountSettings(projectId: string) {
+  const invalidate = useInvalidate(projectId);
+  return useMutation({
+    mutationFn: ({ connectionId, settings }: { connectionId: string; settings: BrowserSettingsInput }) =>
+      updateBrowserAccountSettings(projectId, connectionId, settings),
+    onSuccess: invalidate,
+  });
 }
 
 export function useRemoveBrowserAccount(projectId: string) {

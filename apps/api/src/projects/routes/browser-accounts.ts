@@ -6,6 +6,7 @@
  *   GET    /v1/projects/:id/browser-accounts                          the Browser accounts you can see
  *   POST   /v1/projects/:id/browser-accounts                          add one; answers the sign-in live view
  *   GET    /v1/projects/:id/browser-accounts/:connectionId            one account
+ *   PATCH  /v1/projects/:id/browser-accounts/:connectionId            its browser settings (apply at the next open)
  *   POST   /v1/projects/:id/browser-accounts/:connectionId/connect    reconnect; answers the live view
  *   POST   /v1/projects/:id/browser-accounts/:connectionId/connect/complete   Done: save the sign-in
  *   POST   /v1/projects/:id/browser-accounts/:connectionId/connect/cancel     close the sign-in window
@@ -31,7 +32,18 @@ import {
   getBrowserAccountView,
   listBrowserAccounts,
   startConnect,
+  updateBrowserAccountSettings,
 } from '../../connectors/kortix-agent/browser/accounts';
+import { listRegions } from '../../connectors/kortix-agent/browser/platinum';
+import {
+  BROWSER_DISPLAYS,
+  BROWSER_OSES,
+  BROWSER_PROXY_MODES,
+  DEFAULT_BROWSER_SETTINGS,
+  IDLE_MINUTES_MAX,
+  MAX_MINUTES_MAX,
+  MAX_MINUTES_MIN,
+} from '../../connectors/kortix-agent/browser/settings';
 import { BROWSER_COUNTRIES } from '../../connectors/kortix-agent/browser/site';
 import { requireFeatureFlag } from '../../feature-flags/http-gate';
 import { PROJECT_ACTIONS } from '../../iam';
@@ -46,6 +58,45 @@ import { type ConnectionReachabilityActor, connectionIsReachable } from '../lib/
 import { audiencePersonId, loadConnectionAudience } from '../lib/connection-audience';
 import { requestAgentPrincipalReach } from '../lib/personal-resources';
 
+const BrowserSettingsSchema = z
+  .object({
+    country: z.string().openapi({ description: 'ISO country: the browser’s place (languages, timezone) and the managed exit’s country.' }),
+    proxy: z.enum(BROWSER_PROXY_MODES as unknown as ['managed', 'none', 'custom']).openapi({
+      description: '`managed`: a residential address in `country` that stays the same across opens. `none`: the browser’s own datacenter address. `custom`: your proxy.',
+    }),
+    custom_proxy: z
+      .object({ secret: z.string(), server: z.string() })
+      .nullable()
+      .openapi({ description: 'The custom proxy: the project secret that holds its server and sign-in, and the server (`scheme://host:port`). Never the credentials.' }),
+    display: z.enum(BROWSER_DISPLAYS as unknown as ['headful', 'headless']),
+    os: z.enum(BROWSER_OSES as unknown as ['auto', 'windows', 'mac', 'linux']).openapi({ description: 'The OS the browser presents. `auto`: the platform’s default.' }),
+    locale: z.string().nullable().openapi({ description: 'BCP 47, e.g. de-DE. Null follows the country.' }),
+    timezone: z.string().nullable().openapi({ description: 'IANA, e.g. Europe/Berlin. Null follows the country.' }),
+    region: z.string().nullable().openapi({ description: 'Where the browser runs. Null: the platform’s choice.' }),
+    idle_minutes: z.number().openapi({ description: `An agent’s browser pauses after this many idle minutes (0: never, at most ${IDLE_MINUTES_MAX}).` }),
+    max_minutes: z.number().openapi({ description: `The longest an agent keeps one browser open (${MAX_MINUTES_MIN}–${MAX_MINUTES_MAX}).` }),
+  })
+  .openapi('BrowserAccountSettings');
+
+const SettingsInputSchema = z
+  .object({
+    country: z.string().optional(),
+    proxy: z.enum(['managed', 'none', 'custom']).optional(),
+    custom_proxy: z
+      .object({ server: z.string(), username: z.string().optional(), password: z.string().optional() })
+      .nullable()
+      .optional()
+      .openapi({ description: 'With `proxy: custom`: the server (`http://`, `https://` or `socks5://` with host and port) and its sign-in. Stored as a connector-only project secret. Omit to keep the stored one.' }),
+    display: z.enum(['headful', 'headless']).optional(),
+    os: z.enum(['auto', 'windows', 'mac', 'linux']).optional(),
+    locale: z.string().nullable().optional(),
+    timezone: z.string().nullable().optional(),
+    region: z.string().nullable().optional(),
+    idle_minutes: z.number().optional(),
+    max_minutes: z.number().optional(),
+  })
+  .openapi('BrowserAccountSettingsInput', { description: 'Fields to set. Unnamed fields keep their value (their default for a new account). Checked server-side.' });
+
 const BrowserAccountSchema = z
   .object({
     connection_id: z.string(),
@@ -54,6 +105,7 @@ const BrowserAccountSchema = z
     owner_id: z.string().nullable(),
     site: z.object({ origin: z.string(), host: z.string(), start_url: z.string() }),
     country: z.string(),
+    settings: BrowserSettingsSchema,
     state: z.enum(['connecting', 'connected', 'signed_out']),
     state_reason: z.string().nullable(),
     in_use: z.object({ by: z.enum(['connect', 'agent']), until: z.string(), holder_is_you: z.boolean() }).nullable(),
@@ -180,7 +232,17 @@ export function registerBrowserAccountsRoutes(): void {
       ...auth,
       request: { params: z.object({ workspaceId: z.string() }) },
       responses: {
-        200: json(z.object({ accounts: z.array(BrowserAccountSchema), countries: z.array(z.string()) }), 'Browser accounts'),
+        200: json(
+          z.object({
+            accounts: z.array(BrowserAccountSchema),
+            countries: z.array(z.string()),
+            regions: z.array(z.object({ region: z.string(), label: z.string() })).openapi({
+              description: 'The regions a browser can run in. Offer a choice only when there are two or more.',
+            }),
+            default_settings: BrowserSettingsSchema,
+          }),
+          'Browser accounts',
+        ),
         ...errors(403, 404),
       },
     }),
@@ -189,8 +251,8 @@ export function registerBrowserAccountsRoutes(): void {
       const access = await personAccess(c, projectId);
       if ('refusal' in access) return access.refusal as never;
       const ids = await visibleConnectionIds(c, access.loaded);
-      const accounts = await listBrowserAccounts(projectId, ids, access.loaded.userId);
-      return c.json({ accounts, countries: [...BROWSER_COUNTRIES] }, 200);
+      const [accounts, regions] = await Promise.all([listBrowserAccounts(projectId, ids, access.loaded.userId), listRegions()]);
+      return c.json({ accounts, countries: [...BROWSER_COUNTRIES], regions: regions ?? [], default_settings: { ...DEFAULT_BROWSER_SETTINGS } }, 200);
     },
   );
 
@@ -201,7 +263,7 @@ export function registerBrowserAccountsRoutes(): void {
       tags: ['connectors'],
       summary: 'Add a Browser account',
       description:
-        'Add a Browser connector account (one Platinum browser profile) and open its sign-in browser. Answers the account and its sign-in: a `drive` live view (`live_url`) for this person only, or `starting` (call `connect` again). The person signs in there, then calls `connect/complete`. `owner: "me"` makes it private to them; `"workspace"` needs the connections-manage permission. `country` is the residential network exit and the browser\'s place (default US); in an account with the EU data boundary it must be an EU country.',
+        'Add a Browser connector account (one Platinum browser profile) and open its sign-in browser. Answers the account and its sign-in: a `drive` live view (`live_url`) for this person only, or `starting` (call `connect` again). The person signs in there, then calls `connect/complete`. `owner: "me"` makes it private to them; `"workspace"` needs the connections-manage permission. `country` is the residential network exit and the browser\'s place (default US); in an account with the EU data boundary it must be an EU country. `settings` sets the browser (network, display, OS, locale, timezone, region, timeouts); every open applies them.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -213,6 +275,7 @@ export function registerBrowserAccountsRoutes(): void {
                 label: z.string().optional().openapi({ description: 'The account name agents pick it by, e.g. "LinkedIn (alice@acme)". Default: the site host.' }),
                 owner: z.enum(['me', 'workspace']).optional(),
                 country: z.string().optional(),
+                settings: SettingsInputSchema.optional(),
               }),
             },
           },
@@ -243,6 +306,7 @@ export function registerBrowserAccountsRoutes(): void {
           label: typeof body.label === 'string' ? body.label : undefined,
           siteUrl: body.site_url,
           country: body.country,
+          settings: body.settings,
           euBoundary: (await accountDataBoundary(loaded.row.accountId)) === 'eu',
         });
         return c.json(created, 201);
@@ -270,6 +334,55 @@ export function registerBrowserAccountsRoutes(): void {
       if (!(await accountAllowed(c, access.loaded, connectionId, 'use'))) return notFound(c) as never;
       try {
         return c.json(await getBrowserAccountView(projectId, connectionId, access.loaded.userId), 200);
+      } catch (error) {
+        return refusal(c, error) as never;
+      }
+    },
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'patch',
+      path: '/{workspaceId}/browser-accounts/{connectionId}',
+      tags: ['connectors'],
+      summary: 'Change a Browser account’s settings',
+      description:
+        'Set the account\'s browser settings. They apply when its next browser opens (agent use, sign-in, reconnect); an open browser keeps its own. `identity_changed` names a changed country, OS or proxy on an account with a saved sign-in: the site then sees another address or machine and may ask to sign in again. `400 browser_account_settings_invalid` names the `field`.',
+      ...auth,
+      request: {
+        params: accountParams,
+        body: { content: { 'application/json': { schema: lenientBody({ settings: SettingsInputSchema }) } } },
+      },
+      responses: {
+        200: json(
+          z.object({
+            account: BrowserAccountSchema,
+            identity_changed: z.array(z.enum(['country', 'os', 'proxy'])),
+            applies: z.literal('next_open'),
+          }),
+          'The account with its new settings',
+        ),
+        ...errors(400, 403, 404),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const connectionId = c.req.param('connectionId');
+      const access = await personAccess(c, projectId);
+      if ('refusal' in access) return access.refusal as never;
+      if (!(await accountAllowed(c, access.loaded, connectionId, 'manage'))) return notFound(c) as never;
+      const body = await readJsonObject(c);
+      try {
+        return c.json(
+          await updateBrowserAccountSettings({
+            projectId,
+            connectionId,
+            userId: access.loaded.userId,
+            settings: body.settings,
+            euBoundary: (await accountDataBoundary(access.loaded.row.accountId)) === 'eu',
+          }),
+          200,
+        );
       } catch (error) {
         return refusal(c, error) as never;
       }

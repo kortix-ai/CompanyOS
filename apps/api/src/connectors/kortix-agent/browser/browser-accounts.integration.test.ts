@@ -8,16 +8,21 @@
  *
  * Proves: connect saves only a browser that holds a sign-in, and a first
  * connect that is cancelled leaves nothing; open makes a restricted-CDP browser
- * on the account's sealed profile with the managed exit in its country, hands
+ * on the account's sealed profile with the account's settings (managed exit in
+ * its country, display, OS, idle timeout, hard stop from its longest lease), hands
  * the CDP URL back only under caller_only, and opens a `browser` compute window
  * for the session; one browser per account; report_signed_out; close saves,
  * deletes, closes the run (with Platinum's proxy bytes) and the window; the
  * compute invariant counts a browser window as healthy only while its run is
  * open and closes it when the run closed; the proxy charge feed finds the
  * workspace by the browser's sandbox; the flag off refuses every call; a forged
- * Bearer is 401; the sweep ends an expired lease (saving first), stamps a
- * running browser alive, frees an account whose browser Platinum deleted, and
- * deletes a removed account's profile.
+ * Bearer is 401; a settings change applies at the next open and reports an
+ * identity change, a custom proxy's credentials live in a connector-only project
+ * secret that is read at open and removed with the proxy; the sweep ends an
+ * expired lease (saving first, resuming a browser an idle timeout paused),
+ * stamps a running browser alive, stops the compute window of an idle-paused
+ * browser and reopens it when it runs again, frees an account whose browser
+ * Platinum deleted, and deletes a removed account's profile.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 
@@ -25,7 +30,7 @@ process.env.PLATINUM_API_URL = 'https://platinum.invalid';
 process.env.PLATINUM_API_KEY = 'pt_test_browsers';
 process.env.API_KEY_SECRET ||= 'browser-accounts-test-secret-0123456789abcdef';
 
-const { accounts, browserAccountRuns, browserAccounts, connectorActions, connectorConnections, connectors, projectSessions, projects, sandboxComputeSessions } =
+const { accounts, browserAccountRuns, browserAccounts, connectorActions, connectorConnections, connectors, projectSecrets, projectSessions, projects, sandboxComputeSessions } =
   await import('@kortix/db');
 const { and, eq, isNull } = await import('drizzle-orm');
 const { db } = await import('../../../shared/db');
@@ -38,7 +43,8 @@ const { dispatchKortixAgentMcp } = await import('../server');
 const { ensureKortixAgentAccount } = await import('../provision');
 const { setPlatinumBrowsersFetchForTests } = await import('./platinum');
 const { sweepBrowserAccounts } = await import('./sweep');
-const { cancelConnect, completeConnect, deleteBrowserAccount, getBrowserAccountView, startConnect } = await import('./accounts');
+const { cancelConnect, completeConnect, deleteBrowserAccount, getBrowserAccountView, startConnect, updateBrowserAccountSettings } = await import('./accounts');
+const { decryptProjectSecret } = await import('../../../projects/surface');
 const { countBillingInvariantViolations, countStaleLivenessWindows, reconcileOrphanComputeSessions } = await import(
   '../../../billing/services/compute-invariant-sweep'
 );
@@ -112,6 +118,12 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
       },
       { status: 201 },
     );
+  }
+  if (method === 'GET' && path === '/v1/regions') return Response.json([{ region: 'eu-west', label: 'EU West' }, { region: 'us-east', label: 'US East' }]);
+  if (method === 'POST' && browserId && path.endsWith('/resume')) {
+    if (browserStatus.get(browserId) !== 'paused') return Response.json({ error: 'browser is not paused', code: 'browser_not_paused' }, { status: 409 });
+    browserStatus.set(browserId, 'running');
+    return Response.json({ id: browserId, status: 'running' });
   }
   if (method === 'POST' && browserId && path.endsWith('/cdp-url')) return Response.json({ cdp_url: `wss://cdp.invalid/${browserId}?t=fresh`, expires_at: '2026-12-05T12:30:00Z' });
   if (method === 'POST' && browserId && path.endsWith('/live-url')) {
@@ -204,6 +216,8 @@ async function addAccount(connectionId: string, label: string, state: 'connectin
     siteOrigin: 'https://www.example.com',
     startUrl: 'https://www.example.com/login',
     country: 'DE',
+    // The main account's own settings: every open must carry them.
+    settings: connectionId === CONNECTION ? { display: 'headless', os: 'windows', idle_minutes: 15, max_minutes: 90 } : {},
     state,
     platinumProfileId: profileId,
   });
@@ -343,8 +357,10 @@ test('open: a restricted-CDP browser on the sealed profile, the CDP URL only und
     profile_id: 'bpf_test',
     cdp_access: 'restricted',
     proxy: { type: 'managed', country: 'DE' },
-    fingerprint: { country: 'DE' },
-    max_duration_minutes: 250,
+    fingerprint: { country: 'DE', platform: 'windows' },
+    headful: false,
+    idle_timeout_minutes: 15,
+    max_duration_minutes: 100,
     on_expire: 'delete',
     metadata: { kortix_project: PROJECT, kortix_session: SESSION_A, kortix_purpose: 'agent' },
   });
@@ -402,6 +418,70 @@ test('close saves into the profile, deletes the browser, ends the lease, and clo
   expect(view.usage.seconds).toBeGreaterThanOrEqual(0);
 });
 
+test('settings: a change applies at the next open, and a changed country on a signed-in account is reported', async () => {
+  await db.update(browserAccounts).set({ lastSavedAt: new Date() }).where(eq(browserAccounts.connectionId, CONNECTION));
+  const changed = await updateBrowserAccountSettings({
+    projectId: PROJECT,
+    connectionId: CONNECTION,
+    userId: OWNER,
+    settings: { country: 'FR', display: 'headful', region: 'eu-west', locale: 'fr-BE' },
+    euBoundary: false,
+  });
+  expect(changed).toMatchObject({ identity_changed: ['country'], applies: 'next_open' });
+  expect(changed.account.settings).toMatchObject({ country: 'FR', display: 'headful', os: 'windows', region: 'eu-west', locale: 'fr-BE', idle_minutes: 15, max_minutes: 90 });
+  expect(await accountRow()).toMatchObject({ country: 'FR' });
+  // Refused server-side, with the field named; the stored settings stay.
+  await expect(updateBrowserAccountSettings({ projectId: PROJECT, connectionId: CONNECTION, userId: OWNER, settings: { region: 'mars-1' }, euBoundary: false })).rejects.toMatchObject({
+    status: 400,
+    code: 'browser_account_settings_invalid',
+    details: { field: 'region' },
+  });
+  await expect(updateBrowserAccountSettings({ projectId: PROJECT, connectionId: CONNECTION, userId: OWNER, settings: { country: 'US' }, euBoundary: true })).rejects.toMatchObject({
+    status: 403,
+    code: 'data_boundary',
+  });
+  output(await call(SESSION_A, 'open'));
+  const create = calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').at(-1)!;
+  expect(create.body).toMatchObject({
+    proxy: { type: 'managed', country: 'FR' },
+    fingerprint: { country: 'FR', platform: 'windows', locale: 'fr-BE' },
+    headful: true,
+    region: 'eu-west',
+  });
+  output(await call(SESSION_A, 'close'));
+});
+
+test('settings: a custom proxy is a connector-only project secret, read at open, removed with the proxy', async () => {
+  const changed = await updateBrowserAccountSettings({
+    projectId: PROJECT,
+    connectionId: CONNECTION,
+    userId: OWNER,
+    settings: { proxy: 'custom', custom_proxy: { server: 'socks5://proxy.example.com:1080', username: 'demo', password: 'synthetic-proxy-pw' } },
+    euBoundary: false,
+  });
+  expect(changed.identity_changed).toEqual(['proxy']);
+  const secret = changed.account.settings.custom_proxy!.secret;
+  expect(secret).toMatch(/^BROWSER_PROXY_[0-9A-F]{12}$/);
+  expect(changed.account.settings.custom_proxy!.server).toBe('socks5://proxy.example.com:1080');
+  // The row and the view hold no credential.
+  expect(JSON.stringify(await accountRow())).not.toContain('synthetic-proxy-pw');
+  expect(JSON.stringify(changed.account)).not.toContain('synthetic-proxy-pw');
+  const [row] = await db.select().from(projectSecrets).where(and(eq(projectSecrets.projectId, PROJECT), eq(projectSecrets.identifier, secret)));
+  expect(row).toMatchObject({ scope: 'connector', consumer: 'connector', strategy: 'broker', strategyLocked: true, ownerUserId: null });
+  expect(JSON.parse(decryptProjectSecret(PROJECT, row!.valueEnc))).toEqual({ server: 'socks5://proxy.example.com:1080', username: 'demo', password: 'synthetic-proxy-pw' });
+
+  output(await call(SESSION_A, 'open'));
+  const create = calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').at(-1)!;
+  expect(create.body.proxy).toEqual({ type: 'custom', server: 'socks5://proxy.example.com:1080', username: 'demo', password: 'synthetic-proxy-pw', country: 'FR' });
+  output(await call(SESSION_A, 'close'));
+
+  // Another field: the stored proxy stays. Leaving custom removes the secret.
+  expect((await updateBrowserAccountSettings({ projectId: PROJECT, connectionId: CONNECTION, userId: OWNER, settings: { os: 'mac' }, euBoundary: false })).identity_changed).toEqual(['os']);
+  await updateBrowserAccountSettings({ projectId: PROJECT, connectionId: CONNECTION, userId: OWNER, settings: { proxy: 'managed', country: 'DE', os: 'windows', display: 'headless', region: null, locale: null }, euBoundary: false });
+  expect(await db.select().from(projectSecrets).where(and(eq(projectSecrets.projectId, PROJECT), eq(projectSecrets.identifier, secret)))).toEqual([]);
+  await db.update(browserAccounts).set({ lastSavedAt: null }).where(eq(browserAccounts.connectionId, CONNECTION));
+});
+
 test('a browser window whose run closed without its meter is closed by the invariant sweep', async () => {
   await db.update(browserAccounts).set({ state: 'connected', stateReason: null }).where(eq(browserAccounts.connectionId, CONNECTION));
   output(await call(SESSION_A, 'open'));
@@ -455,6 +535,36 @@ test('the sweep: a running browser is stamped alive; one Platinum deleted frees 
   expect(await accountRow()).toMatchObject({ leaseHolder: null, platinumBrowserId: null });
   expect(await runOf(browserId)).toMatchObject({ closeReason: 'browser_gone' });
   expect((await windowOf(run.runId))?.endedAt).not.toBeNull();
+});
+
+test('the sweep: an idle-paused agent browser keeps its lease and run, its compute stops, and reopens when it runs again', async () => {
+  output(await call(SESSION_A, 'open'));
+  const browserId = (await accountRow())!.platinumBrowserId!;
+  const run = (await runOf(browserId))!;
+  browserStatus.set(browserId, 'paused');
+  const paused = await sweepBrowserAccounts();
+  expect(paused.browsersPaused).toBe(1);
+  expect(await accountRow()).toMatchObject({ leaseHolder: `session:${SESSION_A}`, platinumBrowserId: browserId });
+  expect(await runOf(browserId)).toMatchObject({ closedAt: null });
+  expect(await windowOf(run.runId)).toMatchObject({ state: 'stopped' });
+  // The agent connects again: Platinum resumes it, the next tick opens a window again.
+  browserStatus.set(browserId, 'running');
+  const running = await sweepBrowserAccounts();
+  expect(running.browsersAlive).toBe(1);
+  const windows = await db.select().from(sandboxComputeSessions).where(eq(sandboxComputeSessions.sandboxId, run.runId));
+  expect(windows.map((w) => w.state).sort()).toEqual(['active', 'stopped']);
+
+  // The lease ends while the idle timeout has it paused: resumed, saved, then deleted.
+  browserStatus.set(browserId, 'paused');
+  await db.update(browserAccounts).set({ leaseExpiresAt: new Date(Date.now() - 1_000) }).where(eq(browserAccounts.connectionId, CONNECTION));
+  const ended = await sweepBrowserAccounts();
+  expect(ended.leasesEnded).toBe(1);
+  const resumeAt = calls.findIndex((c) => c.path === `/v1/browsers/${browserId}/resume`);
+  const saveAt = calls.findIndex((c, i) => i > resumeAt && c.path === `/v1/browsers/${browserId}/save-profile`);
+  expect(resumeAt).toBeGreaterThanOrEqual(0);
+  expect(saveAt).toBeGreaterThan(resumeAt);
+  expect(await accountRow()).toMatchObject({ leaseHolder: null, platinumBrowserId: null });
+  expect((await db.select().from(sandboxComputeSessions).where(and(eq(sandboxComputeSessions.sandboxId, run.runId), isNull(sandboxComputeSessions.endedAt)))).length).toBe(0);
 });
 
 test('the sweep saves and ends an expired agent lease, then deletes a removed account’s profile', async () => {

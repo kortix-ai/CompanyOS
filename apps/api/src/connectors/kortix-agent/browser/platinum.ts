@@ -57,7 +57,8 @@ export interface SavedProfile {
 
 export interface CreateBrowserInput {
   profileId: string;
-  country: string;
+  /** The account's settings as create fields (./settings.ts browserCreateFields): proxy, fingerprint, display, region, idle timeout. */
+  fields: Record<string, unknown>;
   maxDurationMinutes: number;
   metadata: Record<string, string>;
   /** Sent again on a retry, it answers the same browser: `409 in_progress` while it starts. */
@@ -148,20 +149,19 @@ export async function deleteProfile(profileId: string): Promise<void> {
 }
 
 /**
- * A restricted-CDP browser from the account's profile, leaving through the
- * managed residential proxy in the account's country, with a fingerprint of
- * that country. Platinum deletes it at `max_duration_minutes` if Kortix never
- * does (a crashed API, a lost answer).
+ * A restricted-CDP browser from the account's profile, set up by the account's
+ * settings (network, fingerprint, display, region, idle timeout). Platinum
+ * deletes it at `max_duration_minutes` if Kortix never does (a crashed API, a
+ * lost answer).
  */
 export async function createBrowser(input: CreateBrowserInput): Promise<PlatinumBrowser> {
   const res = await call<PlatinumBrowser>(
     'POST',
     '/v1/browsers',
     {
+      ...input.fields,
       profile_id: input.profileId,
       cdp_access: 'restricted',
-      proxy: { type: 'managed', country: input.country },
-      fingerprint: { country: input.country },
       max_duration_minutes: input.maxDurationMinutes,
       on_expire: 'delete',
       metadata: input.metadata,
@@ -223,6 +223,49 @@ export async function saveProfile(browserId: string, profileId: string): Promise
     cookie_count: Number(res.body?.cookie_count ?? 0),
     origins: Array.isArray(res.body?.origins) ? res.body.origins.map(String) : [],
   };
+}
+
+/**
+ * Resume a paused browser (an idle timeout paused it) and wait up to `timeoutMs`
+ * for Chromium. A browser already running answers as it is.
+ */
+export async function resumeBrowser(browserId: string, timeoutMs = 60_000): Promise<PlatinumBrowser> {
+  const res = await call<PlatinumBrowser>('POST', `/v1/browsers/${encodeURIComponent(browserId)}/resume`, {}, { timeoutMs, okStatuses: [409] });
+  return res.body;
+}
+
+export interface PlatinumRegion {
+  region: string;
+  label: string;
+}
+
+// replica-local: the org's regions, read at most once a minute per process.
+const regionsCache = new Map<string, { at: number; regions: PlatinumRegion[] }>();
+
+/**
+ * The regions the org can create in now (GET /v1/regions). Null when Platinum
+ * did not answer: a caller that needs them refuses instead of guessing.
+ */
+export async function listRegions(): Promise<PlatinumRegion[] | null> {
+  const cached = regionsCache.get('org');
+  if (cached && Date.now() - cached.at < 60_000) return cached.regions;
+  try {
+    const res = await call<unknown>('GET', '/v1/regions', undefined, { timeoutMs: 5_000 });
+    const rows = Array.isArray(res.body) ? res.body : Array.isArray((res.body as { rows?: unknown })?.rows) ? (res.body as { rows: unknown[] }).rows : [];
+    const regions = rows
+      .map((r) => r as { region?: unknown; label?: unknown })
+      .filter((r): r is { region: string; label?: unknown } => typeof r.region === 'string' && r.region.length > 0)
+      .map((r) => ({ region: r.region, label: typeof r.label === 'string' && r.label ? r.label : r.region }));
+    regionsCache.set('org', { at: Date.now(), regions });
+    return regions;
+  } catch {
+    return null;
+  }
+}
+
+/** Tests start each case with no cached regions. */
+export function clearRegionsCacheForTests(): void {
+  regionsCache.clear();
 }
 
 /** A fresh CDP URL for the lease holder. Minting wakes nothing; connecting does. */

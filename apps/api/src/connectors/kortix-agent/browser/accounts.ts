@@ -14,6 +14,7 @@
  */
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { browserAccountRuns, browserAccounts, connectorConnections, connectors } from '@kortix/db';
+import { checkBillingAdmission } from '../../../billing/services/billing-gate';
 import { config } from '../../../config';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
@@ -22,9 +23,20 @@ import { connectConnection, revokeConnections } from '../../connection-status';
 import { upsertConnectorInManifest } from '../../manifest-crud';
 import { KORTIX_AGENT_SLUGS, KORTIX_AGENT_TITLES, kortixAgentMcpUrl, kortixAgentServiceForUrl } from '../host';
 import { ensureKortixAgentAccount } from '../provision';
-import { CONNECT_LEASE_MINUTES, MAX_AGENT_LEASE_MINUTES, agentLeaseMinutes, decideLease, holderFor, type LeaseKind } from './lease';
+import { CONNECT_LEASE_MINUTES, agentLeaseMinutes, decideLease, holderFor, type LeaseKind } from './lease';
 import * as platinum from './platinum';
-import { defaultAccountLabel, EU_BOUNDARY_COUNTRIES, parseCountry, parseSiteUrl } from './site';
+import { deleteProxySecret, proxySecretName, readProxySecret, storeProxySecret } from './proxy-secret';
+import {
+  type BrowserSettings,
+  browserCreateFields,
+  type CustomProxyCredentials,
+  DEFAULT_BROWSER_SETTINGS,
+  identityChanges,
+  parseBrowserSettings,
+  settingsFromStored,
+  settingsToStored,
+} from './settings';
+import { defaultAccountLabel, parseSiteUrl } from './site';
 import { type BrowserAccountUsage, meterBrowserAlive, meterBrowserClosed, meterBrowserOpened, usageForAccounts } from './usage';
 
 /** A refusal a person or an agent can act on: `code` is stable, `message` says what to do. */
@@ -56,6 +68,8 @@ export interface BrowserAccountView {
   owner_id: string | null;
   site: { origin: string; host: string; start_url: string };
   country: string;
+  /** The browser settings every open applies (./settings.ts). A custom proxy shows its server and secret name only. */
+  settings: BrowserSettings;
   state: 'connecting' | 'connected' | 'signed_out';
   state_reason: string | null;
   in_use: { by: LeaseKind; until: string; holder_is_you: boolean } | null;
@@ -74,8 +88,8 @@ export type ConnectLink = { status: 'ready'; live_url: string; expires_at: strin
 
 /** A sign-in browser's hard stop, a few minutes past its lease. */
 const CONNECT_MAX_MINUTES = CONNECT_LEASE_MINUTES + 5;
-/** An agent browser's hard stop: the longest lease, plus a margin for the sweep. */
-const AGENT_MAX_MINUTES = MAX_AGENT_LEASE_MINUTES + 10;
+/** An agent browser's hard stop: the account's longest lease, plus a margin for the sweep. */
+const AGENT_STOP_MARGIN_MINUTES = 10;
 /** How long a person's request waits for a starting browser: under the API's 25 s request deadline. */
 const CONNECT_WAIT_MS = 14_000;
 /** How long an agent's open waits before it answers `browser_account_starting`. */
@@ -109,6 +123,11 @@ async function updateAccount(browserAccountId: string, set: Partial<typeof brows
 
 const NO_USAGE: BrowserAccountUsage = { seconds: 0, proxy_bytes: 0 };
 
+/** The account's browser settings, whole (missing keys take their defaults). */
+export function accountSettings(row: Pick<AccountRow, 'country' | 'settings'>): BrowserSettings {
+  return settingsFromStored(row.country, row.settings);
+}
+
 function view(row: AccountRow, connection: ConnectionRow, viewerHolder: string | null, usage: BrowserAccountUsage, now = new Date()): BrowserAccountView {
   const site = parseSiteUrl(row.startUrl);
   const leased = row.leaseExpiresAt && row.leaseExpiresAt > now && row.leaseHolder;
@@ -119,6 +138,7 @@ function view(row: AccountRow, connection: ConnectionRow, viewerHolder: string |
     owner_id: connection.ownerId,
     site: { origin: row.siteOrigin, host: site.ok ? site.host : row.siteOrigin.replace(/^https:\/\//, ''), start_url: row.startUrl },
     country: row.country,
+    settings: accountSettings(row),
     state: row.state,
     state_reason: row.stateReason,
     in_use: leased
@@ -190,6 +210,26 @@ export async function ensureBrowserConnector(projectId: string, accountId: strin
   return installed;
 }
 
+/**
+ * A new browser spends compute and proxy bytes the workspace pays for, like a
+ * sandbox: the same admission gate a session create or wake runs, and the same
+ * `402` body (`code` insufficient_credits / subscription_required, `balance`,
+ * `billing_state`, `account_id`). A browser already open keeps working. With
+ * Kortix billing off (a self-hosted deployment on its own Platinum key) the
+ * gate admits and nothing is debited, as for its sandboxes.
+ */
+async function requireFunded(accountId: string): Promise<void> {
+  const gate = await checkBillingAdmission(accountId);
+  if (gate.ok) return;
+  throw new BrowserAccountError(402, gate.reason, gate.message, {
+    message: gate.message,
+    balance: gate.balance,
+    has_subscription: gate.hasSubscription,
+    billing_state: gate.billingState,
+    account_id: accountId,
+  });
+}
+
 function requireBrowsers(): void {
   if (!platinum.browsersConfigured()) {
     throw new BrowserAccountError(503, 'browser_accounts_unavailable', 'Browser accounts need Platinum, and this deployment has none configured.');
@@ -212,13 +252,16 @@ async function ensureBrowser(
   waitMs: number,
 ): Promise<{ row: AccountRow; browser: platinum.PlatinumBrowser } | null> {
   let current = row;
+  // The settings as they are now: a change since the last open applies here.
+  const settings = accountSettings(current);
+  const fields = browserCreateFields(settings, { purpose, customProxy: await customProxyFor(current, settings, caller) });
   if (!current.pendingBrowserKey) current = await updateAccount(row.browserAccountId, { pendingBrowserKey: `kortix-${purpose}-${row.browserAccountId}-${crypto.randomUUID()}` });
   let browser: platinum.PlatinumBrowser;
   try {
     browser = await platinum.createBrowser({
       profileId: current.platinumProfileId!,
-      country: current.country,
-      maxDurationMinutes: purpose === 'connect' ? CONNECT_MAX_MINUTES : AGENT_MAX_MINUTES,
+      fields,
+      maxDurationMinutes: purpose === 'connect' ? CONNECT_MAX_MINUTES : settings.max_minutes + AGENT_STOP_MARGIN_MINUTES,
       metadata: platinumMetadata(current, {
         kortix_purpose: purpose,
         ...(caller.sessionId ? { kortix_session: caller.sessionId.slice(0, 512) } : {}),
@@ -250,6 +293,26 @@ async function ensureBrowser(
     .returning();
   await meterBrowserOpened(run!, connectionId);
   return { row: updated, browser };
+}
+
+/** A custom proxy's server and credentials, read from its project secret for this open. */
+async function customProxyFor(row: AccountRow, settings: BrowserSettings, caller: BrowserCaller): Promise<CustomProxyCredentials | null> {
+  if (settings.proxy !== 'custom' || !settings.custom_proxy) return null;
+  const credentials = await readProxySecret({
+    projectId: row.projectId,
+    accountId: row.accountId,
+    name: settings.custom_proxy.secret,
+    sessionId: caller.sessionId,
+    userId: caller.userId,
+  });
+  if (!credentials) {
+    throw new BrowserAccountError(
+      409,
+      'browser_account_proxy_secret_missing',
+      `The account’s proxy secret ${settings.custom_proxy.secret} is missing, unreadable or not shared with you. Set the proxy again in the account’s settings.`,
+    );
+  }
+  return credentials;
 }
 
 /** Every browser Platinum holds for the account except `keep`: a create nobody waited for, a lost answer. */
@@ -296,12 +359,17 @@ export async function closeRun(browserId: string, reason: string, usage: platinu
 
 /** The open run of a browser, for liveness stamps. */
 async function openRunId(browserId: string): Promise<string | null> {
+  return (await openRun(browserId))?.runId ?? null;
+}
+
+/** The open run of a browser, whole: the sweep reopens its compute window after an idle pause. */
+async function openRun(browserId: string): Promise<typeof browserAccountRuns.$inferSelect | null> {
   const [run] = await db
-    .select({ runId: browserAccountRuns.runId })
+    .select()
     .from(browserAccountRuns)
     .where(and(eq(browserAccountRuns.platinumBrowserId, browserId), isNull(browserAccountRuns.closedAt)))
     .limit(1);
-  return run?.runId ?? null;
+  return run ?? null;
 }
 
 // ─── a person adds, signs in, removes ──────────────────────────────────────
@@ -314,8 +382,24 @@ export interface CreateBrowserAccountInput {
   label?: string;
   siteUrl: unknown;
   country?: unknown;
+  /** Browser settings (./settings.ts); unnamed fields take the defaults. `country` above wins over `settings.country`. */
+  settings?: unknown;
   /** Whether the Kortix account's EU data boundary is on. */
   euBoundary: boolean;
+}
+
+/** The org's region keys, read only when a request names a region. */
+async function regionKeysFor(raw: unknown): Promise<string[] | null> {
+  const named = raw && typeof raw === 'object' && typeof (raw as { region?: unknown }).region === 'string' && (raw as { region: string }).region.trim();
+  if (!named) return [];
+  return (await platinum.listRegions())?.map((r) => r.region) ?? null;
+}
+
+/** A refused setting: `403 data_boundary` when the EU boundary refused it, else `400` naming the field. */
+function settingsError(refusal: { field: string; error: string; boundary?: true }): BrowserAccountError {
+  return refusal.boundary
+    ? new BrowserAccountError(403, 'data_boundary', refusal.error, { feature: 'browser_accounts', field: refusal.field })
+    : new BrowserAccountError(400, 'browser_account_settings_invalid', refusal.error, { field: refusal.field });
 }
 
 /** A new Browser account, and the live view its person signs in through. */
@@ -323,13 +407,16 @@ export async function createBrowserAccount(input: CreateBrowserAccountInput): Pr
   requireBrowsers();
   const site = parseSiteUrl(input.siteUrl);
   if (!site.ok) throw new BrowserAccountError(400, 'browser_account_site_invalid', site.error);
-  const country = parseCountry(input.country);
-  if (!country) throw new BrowserAccountError(400, 'browser_account_country_invalid', 'Pick one of the listed countries.');
-  if (input.euBoundary && !EU_BOUNDARY_COUNTRIES.has(country)) {
-    throw new BrowserAccountError(403, 'data_boundary', 'This workspace keeps its data in the EU: pick an EU country for the account’s network location.', {
-      feature: 'browser_accounts',
-    });
-  }
+  const rawSettings = {
+    ...(input.settings && typeof input.settings === 'object' && !Array.isArray(input.settings) ? (input.settings as Record<string, unknown>) : {}),
+    ...(input.country !== undefined && input.country !== null && input.country !== '' ? { country: input.country } : {}),
+  };
+  const parsed = parseBrowserSettings(rawSettings, {
+    current: { ...DEFAULT_BROWSER_SETTINGS, ...(input.euBoundary ? { country: 'DE' as const } : {}) },
+    regions: await regionKeysFor(rawSettings),
+    euBoundary: input.euBoundary,
+  });
+  if (!parsed.ok) throw settingsError(parsed);
   const label = (typeof input.label === 'string' && input.label.trim() ? input.label.trim() : defaultAccountLabel(site.host)).slice(0, 255);
   const connector = await ensureBrowserConnector(input.projectId, input.accountId);
   const connection = await createConnectionRow({
@@ -350,15 +437,22 @@ export async function createBrowserAccount(input: CreateBrowserAccountInput): Pr
       connectorId: connector.connectorId,
       siteOrigin: site.origin,
       startUrl: site.startUrl,
-      country,
+      ...settingsToStored(parsed.settings),
       createdBy: input.userId,
     })
     .onConflictDoUpdate({
       // A removed account brought back under its old name starts a new identity.
       target: browserAccounts.connectionId,
-      set: { siteOrigin: site.origin, startUrl: site.startUrl, country, state: 'connecting', stateReason: null, updatedAt: new Date() },
+      set: { siteOrigin: site.origin, startUrl: site.startUrl, ...settingsToStored(parsed.settings), state: 'connecting', stateReason: null, updatedAt: new Date() },
     })
     .returning();
+  if (parsed.customProxy) {
+    // The proxy's credentials go to a project secret named on the row; the row never holds them.
+    const secret = proxySecretName(row!.browserAccountId);
+    await storeProxySecret({ projectId: input.projectId, name: secret, credentials: parsed.customProxy, userId: input.userId });
+    const withSecret = { ...parsed.settings, custom_proxy: { secret, server: parsed.settings.custom_proxy!.server } };
+    await updateAccount(row!.browserAccountId, settingsToStored(withSecret));
+  }
   let connect: ConnectLink;
   try {
     connect = await startConnect({ projectId: input.projectId, connectionId: connection.connectionId, userId: input.userId });
@@ -519,9 +613,9 @@ export async function startConnect(input: { projectId: string; connectionId: str
     return { status: 'ready', live_url: link.url, expires_at: link.expires_at };
   }
   // This person's sign-in browser is still starting: ask for it again, without taking a new lease.
-  let row = decision.kind === 'mine' && loaded.pendingBrowserKey
-    ? loaded
-    : await leaseOrBusy(input.projectId, input.connectionId, loaded, holder, 'connect', CONNECT_LEASE_MINUTES);
+  const continuing = decision.kind === 'mine' && !!loaded.pendingBrowserKey;
+  if (!continuing) await requireFunded(loaded.accountId);
+  let row = continuing ? loaded : await leaseOrBusy(input.projectId, input.connectionId, loaded, holder, 'connect', CONNECT_LEASE_MINUTES);
   try {
     row = await ensureProfile(row);
     const opened = await ensureBrowser(row, input.connectionId, 'connect', { sessionId: null, userId: input.userId }, CONNECT_WAIT_MS);
@@ -595,10 +689,54 @@ export async function cancelConnect(input: { projectId: string; connectionId: st
   return { account: await viewOne(current, connection, holder) };
 }
 
+export interface UpdateSettingsResult {
+  account: BrowserAccountView;
+  /** Settings that give the site another machine or network address; non-empty on an account with a saved sign-in. */
+  identity_changed: Array<'country' | 'os' | 'proxy'>;
+  /** Settings apply when the account's next browser opens; an open browser keeps its own. */
+  applies: 'next_open';
+}
+
+/**
+ * Change an account's browser settings. They apply at the next open: an open
+ * browser keeps the settings it was created with. A change of country, OS or
+ * proxy on an account with a saved sign-in is reported (`identity_changed`):
+ * the site sees another network address or machine and may ask to sign in again.
+ */
+export async function updateBrowserAccountSettings(input: {
+  projectId: string;
+  connectionId: string;
+  userId: string;
+  settings: unknown;
+  euBoundary: boolean;
+}): Promise<UpdateSettingsResult> {
+  const { row, connection } = await loadAccount(input.projectId, input.connectionId);
+  const before = accountSettings(row);
+  const parsed = parseBrowserSettings(input.settings, { current: before, regions: await regionKeysFor(input.settings), euBoundary: input.euBoundary });
+  if (!parsed.ok) throw settingsError(parsed);
+  let next = parsed.settings;
+  if (parsed.customProxy) {
+    const secret = before.custom_proxy?.secret || proxySecretName(row.browserAccountId);
+    await storeProxySecret({ projectId: row.projectId, name: secret, credentials: parsed.customProxy, userId: input.userId });
+    next = { ...next, custom_proxy: { secret, server: next.custom_proxy!.server } };
+  }
+  const updated = await updateAccount(row.browserAccountId, settingsToStored(next));
+  // Leaving the custom proxy removes its credentials.
+  if (before.custom_proxy && next.proxy !== 'custom') await deleteProxySecret(row.projectId, before.custom_proxy.secret);
+  const changed = identityChanges(before, next);
+  return {
+    account: await viewOne(updated, connection, `user:${input.userId}`),
+    identity_changed: row.lastSavedAt ? changed : [],
+    applies: 'next_open',
+  };
+}
+
 /** Disconnect: delete the open browser and the Platinum profile, then the account. */
 export async function deleteBrowserAccount(input: { projectId: string; connectionId: string }): Promise<void> {
   const { row } = await loadAccount(input.projectId, input.connectionId);
   await destroyPlatinumSide(row, 'deleted');
+  const custom = accountSettings(row).custom_proxy;
+  if (custom) await deleteProxySecret(row.projectId, custom.secret);
   await db.delete(browserAccounts).where(eq(browserAccounts.browserAccountId, row.browserAccountId));
   await revokeConnections(eq(connectorConnections.connectionId, input.connectionId), {
     set: { isDefault: false },
@@ -698,8 +836,10 @@ export async function openForCaller(input: { projectId: string; connectionId: st
     );
   }
   const holder = callerHolder(input.caller);
-  const minutes = agentLeaseMinutes(input.minutes);
+  const minutes = agentLeaseMinutes(input.minutes, accountSettings(loaded).max_minutes);
   const decision = decideLease(loaded, holder, 'agent', new Date());
+  // A new browser needs a funded workspace; the holder's open browser (or its create still starting) does not.
+  if (!(decision.kind === 'mine' && (loaded.platinumBrowserId || loaded.pendingBrowserKey))) await requireFunded(loaded.accountId);
   const leased = await leaseOrBusy(input.projectId, input.connectionId, loaded, holder, 'agent', minutes);
   const base = { account: connection.label, site: leased.siteOrigin, state: leased.state, lease_expires_at: leased.leaseExpiresAt!.toISOString() };
   const reuse = decision.kind === 'mine' && leased.platinumBrowserId ? leased.platinumBrowserId : null;
@@ -775,10 +915,19 @@ export async function statusForCaller(input: { projectId: string; connectionId: 
   const now = new Date();
   const live = !!row.leaseExpiresAt && row.leaseExpiresAt > now;
   const mine = live && holder !== null && row.leaseHolder === holder && row.leaseKind === 'agent';
+  const settings = accountSettings(row);
   return {
     account: connection.label,
     site: row.siteOrigin,
     country: row.country,
+    browser: {
+      network: settings.proxy === 'managed' ? `residential (${settings.country})` : settings.proxy === 'custom' ? 'custom proxy' : 'direct',
+      display: settings.display,
+      os: settings.os,
+      ...(settings.region ? { region: settings.region } : {}),
+      max_minutes: settings.max_minutes,
+      idle_minutes: settings.idle_minutes,
+    },
     state: row.state,
     ...(row.stateReason ? { state_reason: row.stateReason } : {}),
     open: mine ? { by_you: true, lease_expires_at: row.leaseExpiresAt!.toISOString() } : live ? { by_you: false, until: row.leaseExpiresAt!.toISOString() } : null,
@@ -808,6 +957,14 @@ export function asAccountError(error: unknown): Error {
   if (error instanceof platinum.BrowserPlatformError) {
     if (error.code === 'residential_proxy_requires_payment' || error.code === 'residential_proxy_unavailable') {
       return new BrowserAccountError(402, 'browser_account_proxy_unavailable', 'The residential network is not available on this deployment’s Platinum plan.');
+    }
+    if (error.code === 'proxy_invalid' || error.code === 'proxy_auth_failed' || error.code === 'proxy_unreachable') {
+      // The account's own proxy refused or did not answer: its settings need a person.
+      return new BrowserAccountError(502, 'browser_account_proxy_failed', `The account’s custom proxy failed (${error.code}). Check its server and sign-in in the account’s settings.`);
+    }
+    if (error.status === 400 && error.code === 'bad_request') {
+      // Platinum refused a setting Kortix accepted: say which, so a person can change it.
+      return new BrowserAccountError(400, 'browser_account_settings_rejected', `The browser platform refused the account’s settings: ${error.message}`);
     }
     if (error.code === 'proxy_exit_unreachable') {
       // The account's residential session (one per profile and country) answers nothing.
@@ -844,4 +1001,4 @@ export async function sweepCandidates(limit = 50): Promise<{ expired: AccountRow
   return { expired, open, orphaned: orphaned.map((r) => r.row) };
 }
 
-export { closeBrowser as closeAccountBrowser, openRunId as openBrowserRunId, updateAccount as updateBrowserAccountRow };
+export { closeBrowser as closeAccountBrowser, openRun as openBrowserRun, openRunId as openBrowserRunId, updateAccount as updateBrowserAccountRow };

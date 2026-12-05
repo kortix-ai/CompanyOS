@@ -10,6 +10,44 @@ import { unwrap } from './shared';
 
 export type BrowserAccountState = 'connecting' | 'connected' | 'signed_out';
 
+/**
+ * A Browser account's browser settings. Every browser opened on the account
+ * (agent use, sign-in, reconnect) gets them; a change applies at the next open.
+ */
+export interface BrowserSettings {
+  /** ISO country: the browser's place (languages, timezone) and the managed exit's country. */
+  country: string;
+  /** `managed`: a residential address in `country` that stays the same across opens. `none`: the browser's own datacenter address. `custom`: your proxy. */
+  proxy: 'managed' | 'none' | 'custom';
+  /** The custom proxy: the project secret holding its server and sign-in, and its server (`scheme://host:port`). Never the credentials. */
+  custom_proxy: { secret: string; server: string } | null;
+  /** `headful`: a real browser window. `headless`: no window. */
+  display: 'headful' | 'headless';
+  /** The OS the browser presents. `auto`: the platform's default. */
+  os: 'auto' | 'windows' | 'mac' | 'linux';
+  /** BCP 47, e.g. `de-DE`. Null follows the country. */
+  locale: string | null;
+  /** IANA, e.g. `Europe/Berlin`. Null follows the country. */
+  timezone: string | null;
+  /** Where the browser runs. Null: the platform's choice. Offered only when two or more regions are listed. */
+  region: string | null;
+  /** An agent's browser pauses after this many idle minutes. 0: never. */
+  idle_minutes: number;
+  /** The longest an agent keeps one browser open, in minutes. */
+  max_minutes: number;
+}
+
+/** Settings to set: unnamed fields keep their value. A custom proxy takes its server and sign-in once; they are stored as a project secret. */
+export type BrowserSettingsInput = Partial<Omit<BrowserSettings, 'custom_proxy'>> & {
+  custom_proxy?: { server: string; username?: string; password?: string } | null;
+};
+
+/** A region a browser can run in. */
+export interface BrowserRegion {
+  region: string;
+  label: string;
+}
+
 export interface BrowserAccount {
   /** The connector account id (`connector_connections.connection_id`). */
   connection_id: string;
@@ -22,6 +60,8 @@ export interface BrowserAccount {
   site: { origin: string; host: string; start_url: string };
   /** ISO country of the residential network exit and the browser's place. */
   country: string;
+  /** The browser settings every open applies. */
+  settings: BrowserSettings;
   /** `connecting`: never signed in. `signed_out`: an agent found the sign-in page; reconnect it. */
   state: BrowserAccountState;
   state_reason: string | null;
@@ -51,14 +91,18 @@ export interface AddBrowserAccountInput {
   /** `me` (default): private. `workspace`: everyone the account is shared with; needs the manage permission. */
   owner?: 'me' | 'workspace';
   country?: string;
+  /** The browser settings; unnamed fields take the defaults (`default_settings` of the list). */
+  settings?: BrowserSettingsInput;
 }
 
 const base = (projectId: string) => `/workspaces/${projectId}/browser-accounts`;
 const one = (projectId: string, connectionId: string) => `${base(projectId)}/${encodeURIComponent(connectionId)}`;
 
-/** The Browser accounts the caller can use or manage, and the countries an account may browse from. */
+/** The Browser accounts the caller can use or manage, the countries and regions an account may use, and the default settings. */
 export async function listBrowserAccounts(projectId: string) {
-  return unwrap(await backendApi.get<{ accounts: BrowserAccount[]; countries: string[] }>(base(projectId)));
+  return unwrap(
+    await backendApi.get<{ accounts: BrowserAccount[]; countries: string[]; regions: BrowserRegion[]; default_settings: BrowserSettings }>(base(projectId)),
+  );
 }
 
 /** Add a Browser account and open its sign-in browser: show the `ready` live view to the person (poll {@link signInBrowserAccount} while `starting`), then call {@link completeBrowserAccountSignIn}. */
@@ -69,6 +113,20 @@ export async function addBrowserAccount(projectId: string, input: AddBrowserAcco
       ...(input.label ? { label: input.label } : {}),
       ...(input.owner ? { owner: input.owner } : {}),
       ...(input.country ? { country: input.country } : {}),
+      ...(input.settings ? { settings: input.settings } : {}),
+    }),
+  );
+}
+
+/**
+ * Change a Browser account's settings. They apply when its next browser opens.
+ * `identity_changed` names a changed country, OS or proxy on an account with a
+ * saved sign-in: the site may ask to sign in again.
+ */
+export async function updateBrowserAccountSettings(projectId: string, connectionId: string, settings: BrowserSettingsInput) {
+  return unwrap(
+    await backendApi.patch<{ account: BrowserAccount; identity_changed: Array<'country' | 'os' | 'proxy'>; applies: 'next_open' }>(one(projectId, connectionId), {
+      settings,
     }),
   );
 }

@@ -19,7 +19,7 @@
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { browserAccountRuns } from '@kortix/db';
-import { endComputeSession, markComputeSessionAlive, startComputeSession } from '../../../billing/services/compute-metering';
+import { endComputeSession, markComputeSessionAlive, pauseComputeSession, startComputeSession } from '../../../billing/services/compute-metering';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 
@@ -28,7 +28,12 @@ type RunRow = typeof browserAccountRuns.$inferSelect;
 /** The reserved size of one Platinum browser. */
 export const BROWSER_SPEC = { cpuCores: 2, memoryGb: 2, diskGb: 10, gpuCount: 0 } as const;
 
-/** Open the compute window of a browser that just started. Never throws: a missed open under-bills, it never blocks the browser. */
+/**
+ * Open the compute window of a browser that just started, or that runs again
+ * after an idle pause (Platinum resumes a paused browser when a client
+ * connects). Idempotent: an open window is reused. Never throws: a missed open
+ * under-bills, it never blocks the browser.
+ */
 export async function meterBrowserOpened(run: RunRow, connectionId: string): Promise<void> {
   try {
     await startComputeSession({
@@ -55,6 +60,16 @@ export async function meterBrowserOpened(run: RunRow, connectionId: string): Pro
 export async function meterBrowserAlive(runId: string): Promise<void> {
   await markComputeSessionAlive(runId).catch((error) =>
     logger.warn('[browser-connector] liveness stamp failed', { runId, error: String(error) }),
+  );
+}
+
+/**
+ * An idle timeout paused the browser: Platinum bills only its disk now, so the
+ * compute window stops (the run stays open; the next start reopens a window).
+ */
+export async function meterBrowserPaused(runId: string): Promise<void> {
+  await pauseComputeSession(runId).catch((error) =>
+    logger.warn('[browser-connector] compute window not paused; the next tick retries', { runId, error: String(error) }),
   );
 }
 

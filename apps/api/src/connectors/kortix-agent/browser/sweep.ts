@@ -3,13 +3,18 @@
  *
  * 1. Ended leases: an agent that never called `close` (its session ended, it
  *    crashed) or a person who left the sign-in window. An agent's browser is
- *    saved into the profile first; a person's unfinished sign-in is not. Then
- *    the browser is deleted, and its run and compute window close.
+ *    saved into the profile first (one an idle timeout paused is resumed for
+ *    the save: Platinum saves only a running browser); a person's unfinished
+ *    sign-in is not. Then the browser is deleted, and its run and compute
+ *    window close.
  * 2. Open browsers: Platinum is asked about each. A running one gets a
  *    liveness stamp on its compute window (billing evidence,
- *    billing/services/compute-liveness.ts). One Platinum no longer runs
- *    (deleted at its hard stop, paused, failed) closes its run and window and
- *    frees the account.
+ *    billing/services/compute-liveness.ts), and a window again if an idle
+ *    pause had stopped it. An agent's browser that its idle timeout paused
+ *    keeps its lease and its run; only its compute window stops (Platinum
+ *    resumes it when the agent connects again). One Platinum no longer runs
+ *    (deleted at its hard stop, failed) closes its run and window and frees
+ *    the account.
  * 3. Removed accounts: the account row was deleted (a person, the workspace or
  *    the Kortix account went) or revoked. Its browser and Platinum profile are
  *    deleted, then its row. So nothing signed in outlives its account.
@@ -21,26 +26,37 @@ import { eq } from 'drizzle-orm';
 import { browserAccounts } from '@kortix/db';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
-import { closeAccountBrowser, closeRun, destroyPlatinumSide, openBrowserRunId, sweepCandidates, updateBrowserAccountRow } from './accounts';
-import { getBrowser, LIVE_BROWSER_STATUSES, saveProfile, browsersConfigured } from './platinum';
-import { meterBrowserAlive } from './usage';
+import { closeAccountBrowser, closeRun, destroyPlatinumSide, openBrowserRun, sweepCandidates, updateBrowserAccountRow } from './accounts';
+import { getBrowser, LIVE_BROWSER_STATUSES, resumeBrowser, saveProfile, browsersConfigured } from './platinum';
+import { meterBrowserAlive, meterBrowserOpened, meterBrowserPaused } from './usage';
+
+/** How long after a lease ends the sweep keeps trying to resume a paused agent browser for its save. */
+const RESUME_FOR_SAVE_GRACE_MS = 15 * 60_000;
 
 export interface BrowserAccountsSweepResult {
   leasesEnded: number;
   browsersAlive: number;
+  browsersPaused: number;
   browsersGone: number;
   accountsRemoved: number;
   errors: number;
 }
 
 export async function sweepBrowserAccounts(): Promise<BrowserAccountsSweepResult> {
-  const result: BrowserAccountsSweepResult = { leasesEnded: 0, browsersAlive: 0, browsersGone: 0, accountsRemoved: 0, errors: 0 };
+  const result: BrowserAccountsSweepResult = { leasesEnded: 0, browsersAlive: 0, browsersPaused: 0, browsersGone: 0, accountsRemoved: 0, errors: 0 };
   if (!browsersConfigured()) return result;
   const { expired, open, orphaned } = await sweepCandidates();
   for (const row of expired) {
     try {
       let saved = false;
       if (row.leaseKind === 'agent' && row.platinumBrowserId && row.platinumProfileId) {
+        const browser = await getBrowser(row.platinumBrowserId);
+        if (browser?.status === 'paused' || browser?.status === 'resuming') {
+          // An idle timeout paused it; Platinum saves only a running browser.
+          const resumed = await resumeBrowser(row.platinumBrowserId).catch(() => null);
+          const graceLeft = row.leaseExpiresAt && Date.now() - row.leaseExpiresAt.getTime() < RESUME_FOR_SAVE_GRACE_MS;
+          if (resumed?.status !== 'running' && (await getBrowser(row.platinumBrowserId))?.status !== 'running' && graceLeft) continue; // next tick
+        }
         saved = await saveProfile(row.platinumBrowserId, row.platinumProfileId).then(() => true).catch(() => false);
       }
       await closeAccountBrowser(row, 'lease_ended');
@@ -56,13 +72,23 @@ export async function sweepBrowserAccounts(): Promise<BrowserAccountsSweepResult
     if (!browserId) continue;
     try {
       const browser = await getBrowser(browserId);
+      const run = await openBrowserRun(browserId);
       if (browser && LIVE_BROWSER_STATUSES.has(browser.status)) {
-        const runId = await openBrowserRunId(browserId);
-        if (runId) await meterBrowserAlive(runId);
+        if (run) {
+          // Running again after an idle pause: its compute window opens again (a no-op when open).
+          if (browser.status === 'running' && row.connectionId) await meterBrowserOpened(run, row.connectionId);
+          await meterBrowserAlive(run.runId);
+        }
         result.browsersAlive += 1;
         continue;
       }
-      // Gone: Platinum stopped it (its hard stop, a pause, a failure). Nothing to save.
+      if (browser?.status === 'paused' && row.leaseKind === 'agent') {
+        // The idle timeout paused it: the agent keeps it (a connect resumes it); its compute stops.
+        if (run) await meterBrowserPaused(run.runId);
+        result.browsersPaused += 1;
+        continue;
+      }
+      // Gone: Platinum stopped it (its hard stop, a failure; a sign-in browser has no idle timeout). Nothing to save.
       if (browser) await closeAccountBrowser(row, `browser_${browser.status}`);
       else {
         await closeRun(browserId, 'browser_gone', null);

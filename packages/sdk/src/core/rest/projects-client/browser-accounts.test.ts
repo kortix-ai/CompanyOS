@@ -8,7 +8,9 @@ import {
   listBrowserAccounts,
   removeBrowserAccount,
   signInBrowserAccount,
+  updateBrowserAccountSettings,
   type BrowserAccount,
+  type BrowserSettings,
 } from './browser-accounts';
 
 type Call = { url: string; method: string; body: unknown };
@@ -27,6 +29,19 @@ beforeEach(() => {
 configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
 const last = () => calls[calls.length - 1]!;
 
+const settings: BrowserSettings = {
+  country: 'US',
+  proxy: 'managed',
+  custom_proxy: null,
+  display: 'headful',
+  os: 'auto',
+  locale: null,
+  timezone: null,
+  region: null,
+  idle_minutes: 10,
+  max_minutes: 60,
+};
+
 const account: BrowserAccount = {
   connection_id: 'c1',
   label: 'Example (demo@example.test)',
@@ -34,6 +49,7 @@ const account: BrowserAccount = {
   owner_id: 'u1',
   site: { origin: 'https://www.example.com', host: 'www.example.com', start_url: 'https://www.example.com/login' },
   country: 'US',
+  settings,
   state: 'connected',
   state_reason: null,
   in_use: null,
@@ -44,14 +60,39 @@ const account: BrowserAccount = {
 };
 const live = { status: 'ready' as const, live_url: 'https://live.example/#t', expires_at: '2026-12-05T10:20:00Z' };
 
-test('listBrowserAccounts GETs the workspace Browser accounts, with their usage', async () => {
-  next = { status: 200, body: { accounts: [account], countries: ['US', 'DE'] } };
+test('listBrowserAccounts GETs the workspace Browser accounts, with their usage, the regions and the default settings', async () => {
+  next = { status: 200, body: { accounts: [account], countries: ['US', 'DE'], regions: [{ region: 'eu-west', label: 'EU West' }], default_settings: settings } };
   const out = await listBrowserAccounts('p1');
   expect(last().method).toBe('GET');
   expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts');
   expect(out.accounts).toEqual([account]);
   expect(out.accounts[0]!.usage).toEqual({ seconds: 125, proxy_bytes: 3_145_728 });
   expect(out.countries).toEqual(['US', 'DE']);
+  expect(out.regions).toEqual([{ region: 'eu-west', label: 'EU West' }]);
+  expect(out.default_settings).toEqual(settings);
+});
+
+test('addBrowserAccount sends the browser settings, a custom proxy with its sign-in', async () => {
+  next = { status: 201, body: { account, connect: live } };
+  await addBrowserAccount('p1', {
+    siteUrl: 'https://www.example.com/login',
+    settings: { country: 'DE', display: 'headless', os: 'windows', proxy: 'custom', custom_proxy: { server: 'socks5://proxy.example.com:1080', username: 'u', password: 'p' } },
+  });
+  expect(JSON.parse(String(last().body))).toEqual({
+    site_url: 'https://www.example.com/login',
+    settings: { country: 'DE', display: 'headless', os: 'windows', proxy: 'custom', custom_proxy: { server: 'socks5://proxy.example.com:1080', username: 'u', password: 'p' } },
+  });
+});
+
+test('updateBrowserAccountSettings PATCHes the account and reports an identity change, applied at the next open', async () => {
+  next = { status: 200, body: { account: { ...account, settings: { ...settings, country: 'DE' } }, identity_changed: ['country'], applies: 'next_open' } };
+  const out = await updateBrowserAccountSettings('p1', 'c/1', { country: 'DE', timezone: null });
+  expect(last().method).toBe('PATCH');
+  expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts/c%2F1');
+  expect(JSON.parse(String(last().body))).toEqual({ settings: { country: 'DE', timezone: null } });
+  expect(out.identity_changed).toEqual(['country']);
+  expect(out.applies).toBe('next_open');
+  expect(out.account.settings.country).toBe('DE');
 });
 
 test('addBrowserAccount POSTs the site, label, owner and country, and returns the live view', async () => {

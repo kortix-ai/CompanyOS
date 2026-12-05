@@ -6,8 +6,9 @@
  *
  * The local profile points Platinum at an address nothing answers, so this
  * flow covers what runs without a browser: the flag gate, the sign-in page and
- * country checks, an add whose browser cannot open leaving no account behind,
- * and 404 for accounts that do not exist. The sign-in, an agent's browser and
+ * browser settings checks (server-side, each refusal naming its field), an add
+ * whose browser cannot open leaving no account behind, and 404 for accounts
+ * that do not exist. The sign-in, an agent's browser and
  * the removal of a Platinum profile run against real Platinum browsers (the
  * feature's E2E) and in browser-accounts.integration.test.ts.
  */
@@ -23,10 +24,11 @@ const R = {
   cancel: '/v1/projects/:projectId/browser-accounts/:connectionId/connect/cancel',
 } as const;
 
-function expectCode(r: { statusCode: number; json<T>(): T; text(): string }, status: number, code: string) {
+function expectCode(r: { statusCode: number; json<T>(): T; text(): string }, status: number, code: string, field?: string) {
   if (r.statusCode !== status) throw new Error(`expected ${status} ${code}, got ${r.statusCode}: ${r.text()}`);
-  const body = r.json<{ code?: string }>();
+  const body = r.json<{ code?: string; field?: string }>();
   if (body.code !== code) throw new Error(`expected ${code}, got ${r.text()}`);
+  if (field !== undefined && body.field !== field) throw new Error(`expected field ${field}, got ${r.text()}`);
 }
 
 async function openWorld(ctx: FlowContext) {
@@ -47,6 +49,7 @@ flow(
       `POST ${R.list}`,
       `GET ${R.one}`,
       `DELETE ${R.one}`,
+      `PATCH ${R.one}`,
       `POST ${R.connect}`,
       `POST ${R.complete}`,
       `POST ${R.cancel}`,
@@ -66,10 +69,18 @@ flow(
 
     await world.setFeature('browser_accounts', true);
 
-    await ctx.step('flag on: GET lists no account yet and the countries an account may browse from', async () => {
-      const body = (await owner.get(R.list, { params })).status(200).json<{ accounts: unknown[]; countries: string[] }>();
+    await ctx.step('flag on: GET lists no account yet, the countries, the regions, and the default browser settings', async () => {
+      const body = (await owner.get(R.list, { params }))
+        .status(200)
+        .json<{ accounts: unknown[]; countries: string[]; regions: unknown[]; default_settings: Record<string, unknown> }>();
       if (body.accounts.length !== 0) throw new Error(JSON.stringify(body.accounts));
       if (!body.countries.includes('US') || !body.countries.includes('DE')) throw new Error(JSON.stringify(body.countries));
+      // No Platinum here: no region is listed, so the UI offers no region choice.
+      if (!Array.isArray(body.regions) || body.regions.length !== 0) throw new Error(JSON.stringify(body.regions));
+      const d = body.default_settings;
+      if (d.proxy !== 'managed' || d.display !== 'headful' || d.os !== 'auto' || d.country !== 'US' || d.idle_minutes !== 10 || d.max_minutes !== 60) {
+        throw new Error(`defaults: ${JSON.stringify(d)}`);
+      }
     });
 
     await ctx.step('a bad sign-in page or country → 400 before any browser opens', async () => {
@@ -77,7 +88,21 @@ flow(
       expectCode(await owner.post(R.list, { site_url: 'https://localhost/login' }, { params }), 400, 'browser_account_site_invalid');
       expectCode(await owner.post(R.list, { site_url: 'https://10.0.0.7' }, { params }), 400, 'browser_account_site_invalid');
       expectCode(await owner.post(R.list, { site_url: 'https://user:pw@www.example.com' }, { params }), 400, 'browser_account_site_invalid');
-      expectCode(await owner.post(R.list, { site_url: 'https://www.example.com', country: 'XX' }, { params }), 400, 'browser_account_country_invalid');
+      expectCode(await owner.post(R.list, { site_url: 'https://www.example.com', country: 'XX' }, { params }), 400, 'browser_account_settings_invalid', 'country');
+    });
+
+    await ctx.step('bad browser settings → 400 naming the field, before any browser opens', async () => {
+      const add = (settings: Record<string, unknown>) => owner.post(R.list, { site_url: 'https://www.example.com', settings }, { params });
+      expectCode(await add({ display: 'vr' }), 400, 'browser_account_settings_invalid', 'display');
+      expectCode(await add({ os: 'android' }), 400, 'browser_account_settings_invalid', 'os');
+      expectCode(await add({ locale: 'German' }), 400, 'browser_account_settings_invalid', 'locale');
+      expectCode(await add({ timezone: 'Mars/Olympus' }), 400, 'browser_account_settings_invalid', 'timezone');
+      expectCode(await add({ idle_minutes: 1000 }), 400, 'browser_account_settings_invalid', 'idle_minutes');
+      expectCode(await add({ max_minutes: 1 }), 400, 'browser_account_settings_invalid', 'max_minutes');
+      expectCode(await add({ proxy: 'custom' }), 400, 'browser_account_settings_invalid', 'custom_proxy');
+      expectCode(await add({ proxy: 'custom', custom_proxy: { server: 'socks5://127.0.0.1:1080' } }), 400, 'browser_account_settings_invalid', 'custom_proxy');
+      // A region needs the org's region list; with none readable a new region is refused.
+      expectCode(await add({ region: 'eu-west' }), 400, 'browser_account_settings_invalid', 'region');
     });
 
     await ctx.step('an add whose browser cannot open (no Platinum here) → 502, and leaves no account behind', async () => {
@@ -94,6 +119,7 @@ flow(
         await owner.post(R.connect, {}, { params: missing }),
         await owner.post(R.complete, {}, { params: missing }),
         await owner.post(R.cancel, {}, { params: missing }),
+        await owner.patch(R.one, { settings: { display: 'headless' } }, { params: missing }),
         await owner.delete(R.one, { params: missing }),
       ]) {
         expectCode(r, 404, 'browser_account_not_found');

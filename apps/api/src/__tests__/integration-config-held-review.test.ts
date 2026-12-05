@@ -236,8 +236,15 @@ describe('each held path keeps the base of the write that set it', () => {
     // A person edits docs/x.md: the head moves.
     expect((await call(w, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/x.md', content: 'X2\n' }], removes: [], base: fx.headOf(w), message: 'synthetic: person edit' })).status).toBe(200);
     const moved = fx.headOf(w);
-    // The session read X2 and edits it: its write joins the held change.
-    const two = await call(bearer, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/x.md', content: 'X2\nX3\n' }], removes: [], base: moved, message: 'synthetic: agent edit' });
+    // The session read X2 and edits it. Its write also names kortix.yaml with the held bytes, so it joins the held change
+    // with a held path beside the new one: docs/x.md takes this write's base, kortix.yaml keeps its own.
+    const heldYaml = (await fx.heldFiles(crId)).find((f) => f.path === 'kortix.yaml')!.content!;
+    const two = await call(bearer, 'POST', configPath(w, '/changes'), {
+      files: [{ path: 'kortix.yaml', content: heldYaml }, { path: 'docs/x.md', content: 'X2\nX3\n' }],
+      removes: [],
+      base: moved,
+      message: 'synthetic: agent edit',
+    });
     expect(two).toMatchObject({ status: 202, body: { status: 'held', change_request: { cr_id: crId } } });
 
     const merged = await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {});

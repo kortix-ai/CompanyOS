@@ -4,11 +4,13 @@
  * On a workspace served from its config volume, the change of an agent
  * session that may not save it alone is not saved: the API answers 202 with
  * `held: true`, the change request a person merges, and one sentence. A 202 is
- * a 2xx, so a command would print its success line. The API client throws
- * {@link HeldChangeError} for such an answer to any write (`api/client.ts`),
- * and every error surface prints it with {@link reportHeldChange}: the
- * sentence, the change request, "Nothing was saved yet", exit 3. Exit 3 is the
- * CLI's "an answer, not a failure" code (a version conflict, a taken task).
+ * a 2xx, so a command would print its success line. The API client
+ * (`api/client.ts`, any write) and the App commands' SDK client
+ * (`commands/apps-deploy.ts`, App create, update and remove) throw
+ * {@link HeldChangeError} for such an answer, and the shared error path
+ * (`surfaceApiError`) prints it with {@link reportHeldChange}: the sentence,
+ * the change request, "Nothing was saved yet", exit 3. Exit 3 is the CLI's
+ * "an answer, not a failure" code (a version conflict, a taken task).
  */
 import { C, status } from './style.ts';
 

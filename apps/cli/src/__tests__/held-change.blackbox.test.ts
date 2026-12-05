@@ -15,6 +15,7 @@ const PROJECT_ID = '5a1e0c0a-0000-4000-8000-0000000000a1';
 const SESSION_ID = '5a1e0c0b-0000-4000-8000-0000000000b1';
 const ACCOUNT_ID = '5a1e0c0c-0000-4000-8000-0000000000c1';
 const CR_ID = '5a1e0c0d-0000-4000-8000-0000000000d1';
+const APP_ID = '5a1e0c0e-0000-4000-8000-0000000000e1';
 const AGENT_TOKEN = 'kortix_pat_synthetic_held_change_session';
 
 /** The held answer of the API (`HeldChangeAnswer`, apps/api/src/projects/held-changes.ts), synthetic. */
@@ -59,6 +60,16 @@ function startApi() {
         return Response.json({ ok: true, default_agent: 'narrow', ...HELD }, { status: 202 });
       }
       if (req.method === 'PUT' && url.pathname === `/v1/workspaces/${PROJECT_ID}/agents/narrow/scope`) {
+        return Response.json(HELD, { status: 202 });
+      }
+      // The App commands write through the SDK's App client, not the CLI's API client.
+      if (req.method === 'GET' && url.pathname === `/v1/workspaces/${PROJECT_ID}`) {
+        return Response.json({ project_id: PROJECT_ID, account_id: ACCOUNT_ID, name: 'Synthetic' });
+      }
+      if (req.method === 'GET' && url.pathname === `/v1/workspaces/${PROJECT_ID}/apps`) {
+        return Response.json({ apps: [{ app_id: APP_ID, slug: 'board', name: 'Board' }] });
+      }
+      if (req.method === 'DELETE' && url.pathname === `/v1/workspaces/${PROJECT_ID}/apps/${APP_ID}`) {
         return Response.json(HELD, { status: 202 });
       }
       return Response.json({ error: 'not found' }, { status: 404 });
@@ -132,6 +143,15 @@ test('a held change with --json: exit 3, stdout is the held answer as JSON', asy
   expect(run.code).toBe(3);
   const parsed = JSON.parse(run.stdout) as Record<string, unknown>;
   expect(parsed).toMatchObject({ held: true, change_request: { cr_id: CR_ID, number: 7 }, message: HELD.message });
+});
+
+test('a held App delete (the SDK App client, not the CLI API client): exit 3, the change request, never "deleted"', async () => {
+  const run = await runCli(['apps', 'rm', 'board', '--yes']);
+  expect(requests).toContain(`DELETE /v1/workspaces/${PROJECT_ID}/apps/${APP_ID}`);
+  expect(run.code).toBe(3);
+  expect(run.stdout).toContain('change request #7');
+  expect(run.stdout).toContain('Nothing was saved yet');
+  expect(`${run.stdout}${run.stderr}`).not.toContain('deleted board');
 });
 
 test('a held scope change (another writer, another error path): exit 3, the change request, nothing saved', async () => {

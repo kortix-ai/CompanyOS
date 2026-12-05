@@ -352,7 +352,7 @@ describe('when a change is held', () => {
     expect(both.agents.narrow!.kortix_permissions).toEqual(['project.agent.write', 'project.skill.write']);
   });
 
-  test('flag on, the agent may automerge, a grant escalation through the scope route and the secret grant route (check 4): held, one change request; nothing on the volume', async () => {
+  test('flag on, the agent may automerge, a grant escalation through the secret grant route and the scope route (check 4): held, one change request; nothing on the volume', async () => {
     const { w, writers } = await served({ automerge: true });
     await db.insert(projectSecrets).values({
       projectId: w.projectId,
@@ -365,17 +365,19 @@ describe('when a change is held', () => {
     });
     const { bearer, sessionId } = await agentSession(w, writers.ownerId, ['project.agent.write', 'project.secret.read', 'project.config.automerge']);
     const base = headOf(w);
-    // The session's grant names no secret: `narrow` may not get them all, nor SIDE_TWO. From git each route refuses it (403).
-    const scoped = await call(bearer, 'PUT', `/v1/projects/${w.projectId}/agents/narrow/scope`, { env: 'all' });
-    expect(scoped).toMatchObject({ status: 202, body: { held: true } });
+    // The session's grant names no secret: `narrow` may get neither SIDE_TWO nor them all. From git each route refuses it (403).
+    // Each route is the first to see its escalation against the head: the secret grant opens the change request, the scope joins it.
+    const granted = await call(bearer, 'POST', `/v1/projects/${w.projectId}/secrets/SIDE_TWO/grant`, { agent: 'narrow' });
+    expect(granted).toMatchObject({ status: 202, body: { held: true } });
     const [cr] = await requestsOf(w);
     expect(cr).toMatchObject({ status: 'open', headRef: `held:${sessionId}` });
     expect((cr!.metadata as { held_change: { reason: string } }).held_change.reason).toBe('agent_grant_escalation');
-    const granted = await call(bearer, 'POST', `/v1/projects/${w.projectId}/secrets/SIDE_TWO/grant`, { agent: 'narrow' });
-    expect(granted).toMatchObject({ status: 202, body: { held: true, change_request: { cr_id: cr!.crId, number: cr!.number } } });
+    expect((await heldFiles(cr!.crId)).map((f) => [f.path, f.content?.includes('SIDE_TWO')])).toEqual([['kortix.yaml', true]]);
+    const scoped = await call(bearer, 'PUT', `/v1/projects/${w.projectId}/agents/narrow/scope`, { env: 'all' });
+    expect(scoped).toMatchObject({ status: 202, body: { held: true, change_request: { cr_id: cr!.crId, number: cr!.number } } });
     expect(headOf(w)).toBe(base);
     expect(await requestsOf(w)).toHaveLength(1);
-    expect((await heldFiles(cr!.crId)).map((f) => [f.path, f.content?.includes('SIDE_TWO')])).toEqual([['kortix.yaml', true]]);
+    expect((await heldFiles(cr!.crId)).map((f) => f.path)).toEqual(['kortix.yaml']);
   });
 
   test("a person's change a route check covered, on a served workspace: the write path refuses it with the same 403 (the editor grants project.config.automerge without holding it), nothing saved, nothing held", async () => {

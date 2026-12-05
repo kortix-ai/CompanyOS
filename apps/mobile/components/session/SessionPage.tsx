@@ -128,7 +128,7 @@ import {
   SESSION_LOG_MINOR,
   SESSION_LOG_SCHEMA,
   sessionLogTurns,
-  sessionLogThreadWithPrompts,
+  sessionLogMessageDelivery,
   sessionPromptActions,
   type SessionLogThread,
   type SessionLogTurn,
@@ -529,11 +529,21 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     () => ({ projectId: projectId ?? '', sessionId: projectSessionId ?? '', runtimeSessionId: sessionId }),
     [projectId, projectSessionId, sessionId],
   );
-  // Without the first prompt's seed once the log holds its echo.
+  // The prompt inbox. The SDK already merges stamped polls, actions and
+  // stream observations; a second list reader could overwrite a fresh frame
+  // with a stale snapshot.
+  const { prompts: inboxRows, sent, refetch: refreshQueue, remove: removeQueued, retry: retryQueued } = useSessionPrompts(
+    projectId, projectSessionId, { enabled: !isSubThread },
+  );
+  const inbox = useMemo(() => ({ prompts: inboxRows, sent }), [inboxRows, sent]);
+  // Without the first prompt's seed once the log holds its echo. The inbox
+  // lets the SDK pair a re-minted echo with the bubble sent under the old id,
+  // and paint the prompts the log does not hold yet.
   const storeThread = useThreadWithoutEchoedSeed(
     sessionId,
     useSessionLogThread(threadSource, isSubThread ? sessionId : undefined, {
       throttleMs: TRANSCRIPT_RENDER_INTERVAL_MS,
+      prompts: inbox,
     })
   );
   const sessionStatus = useSessionStatus(sessionId);
@@ -605,17 +615,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   usePermissionSelfHeal(sessionId, healRows, { enabled: runtimeReady && !streamConnected });
 
   // ── Message Queue ──────────────────────────────────────────────────────
-  // The SDK already merges stamped polls, actions and stream observations.
-  // A second list reader could overwrite a fresh frame with a stale snapshot.
-  const { prompts: inboxRows, sent, refetch: refreshQueue, remove: removeQueued, retry: retryQueued } = useSessionPrompts(
-    projectId, projectSessionId, { enabled: !isSubThread },
-  );
   const queuedMessages = useShallowStableArray(useMemo(() => {
     if (inboxRows.length === 0 || isSubThread) return EMPTY_PROMPTS;
     const confirmedIds = new Set(
       storeThread?.messages.filter((message) =>
         message.role === 'user' && message.kind === 'turn' &&
-        !isOptimisticMessage(sessionId, message.message_id),
+        !isOptimisticMessage(sessionId, message.message_id) &&
+        !sessionLogMessageDelivery(message),
       ).map((message) => message.message_id),
     );
     return pendingQueueRows(inboxRows, sent, confirmedIds);
@@ -666,20 +672,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     }
   }, [sessionId, storedFailedSends, failedSends]);
   const thread = useMemo(() => {
-    // One place per prompt. A queue row's own bubble waits in the queue, and
-    // every other prompt the log does not hold yet (a receipt, the next turn)
-    // paints as its bubble under its own id.
+    // One place per prompt: a queue row's bubble waits in the queue.
     let shown = storeThread;
-    if (!isSubThread) {
-      const queuedIds = new Set(queuedMessages.flatMap((row) => [row.message_id, row.wire_message_id]));
-      const kept = shown?.messages.filter((message) => !queuedIds.has(message.message_id));
-      if (shown && kept && kept.length < shown.messages.length) shown = { ...shown, messages: kept };
-      const queuedPromptIds = new Set(queuedMessages.map((row) => row.prompt_id));
-      shown = sessionLogThreadWithPrompts(sessionId, shown, inboxRows.filter((row) => !queuedPromptIds.has(row.prompt_id)), sent);
-    }
+    const queuedIds = new Set(queuedMessages.flatMap((row) => [row.message_id, row.wire_message_id]));
+    const kept = shown?.messages.filter((message) => !queuedIds.has(message.message_id));
+    if (shown && kept && kept.length < shown.messages.length) shown = { ...shown, messages: kept };
     if (Object.keys(failedSends).length === 0) return shown;
     return threadWithFailedSends(shown ?? emptyThread(sessionId), failedSends);
-  }, [sessionId, storeThread, failedSends, isSubThread, inboxRows, queuedMessages, sent]);
+  }, [sessionId, storeThread, failedSends, queuedMessages]);
   // Handlers read the thread at call time (an edit's rewind).
   const threadRef = useRef(thread);
   threadRef.current = thread;

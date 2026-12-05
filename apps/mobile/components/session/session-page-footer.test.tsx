@@ -11,7 +11,7 @@ import { afterEach, beforeAll, expect, test } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { mockGraph } from '@/lib/testing/mock-graph';
-import type { SessionPrompt, SessionSentPrompt } from '@kortix/sdk';
+import { sessionLogThreadWithPrompts, type SessionLogThread, type SessionPrompt, type SessionSentPrompt } from '@kortix/sdk';
 import { threadOf } from '@/lib/testing/session-log';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -68,6 +68,8 @@ let prompts = EMPTY_PROMPTS;
 let sent: SessionSentPrompt[] = [];
 let optimistic = false;
 const calls: string[] = [];
+type LogOptions = { prompts?: { prompts: SessionPrompt[]; sent: SessionSentPrompt[] } };
+let logOptions: LogOptions | undefined;
 let busy = false;
 let thread: unknown = null;
 const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLoading: false });
@@ -146,7 +148,11 @@ const fakes: Record<string, Record<string, unknown>> = {
     usePendingPermissions: () => [],
   },
   '@kortix/sdk/react': {
-    useSessionLogThread: () => thread,
+    // The SDK's projection of the inbox the page passes; its re-mint pairing lives in the store.
+    useSessionLogThread: (_source: unknown, _thread: unknown, options?: LogOptions) => {
+      logOptions = options;
+      return options?.prompts ? sessionLogThreadWithPrompts('ses_test', thread as SessionLogThread, options.prompts.prompts, options.prompts.sent) : thread;
+    },
     useSessionLogRecord: () => null,
     useSessionStreamConnected: () => true,
     useSessionSync: () => ({ hasOlder: false, isLoadingOlder: false, loadOlder: noop, retryTranscript: noop }),
@@ -384,4 +390,12 @@ test('Send now and Remove act on the row they belong to', async () => {
   await press('Send now: question 1');
   await press('Remove from queue: question 0');
   expect(calls).toEqual(['retry b', 'remove a']);
+});
+
+test('a re-minted delivery hands both of its ids to the SDK, which pairs the echo with the bubble', async () => {
+  optimistic = true;
+  sent = [{ prompt_id: 'p', message_id: 'msg_wire', wire_message_id: 'msg_u0', text: 'question 0', attachments: [], author_user_id: null, created_at: '' }];
+  expect(await renderQueue(bubbleOnly())).toEqual([]);
+  // `useSessionLogThread` registers wire -> message_id from these rows (use-session-log.test.ts, "prompts option").
+  expect(logOptions?.prompts).toEqual({ prompts, sent });
 });

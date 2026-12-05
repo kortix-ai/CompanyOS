@@ -1,4 +1,6 @@
-import { posix, resolve } from 'node:path';
+import { realpathSync } from 'node:fs';
+import { basename, dirname, join, posix, resolve, sep } from 'node:path';
+import { expectRelativePathOrAbsent, type ManifestIssue } from '@kortix/manifest-schema';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
 import { getSessionDrives, type KortixProject, type SessionDrives } from '@kortix/sdk';
 
@@ -92,18 +94,55 @@ export interface SourceFolder {
   drivePath?: string;
 }
 
-/** Where the files at `repoRelative` are, with the project folder `folder` mounted (null: the checkout at `repoRoot` holds them). */
+/**
+ * Where the files at `repoRelative` are, with the project folder `folder`
+ * mounted (null: the checkout at `repoRoot` holds them). The path comes from
+ * kortix.yaml, which any member who commits may write, and a teammate's
+ * deploy uploads the folder it names: the folder stays inside its root (the
+ * checkout, or the project folder), by name and by real path.
+ */
 export function sourceFolder(repoRoot: string, repoRelative: string, folder: ProjectFolderMount | null): SourceFolder {
-  // The path comes from kortix.yaml, which any member who commits may write. The commands print the folder for `$(…)`.
+  // The commands print the folder for `$(…)`.
   if (hasTerminalControl(repoRelative)) {
     // JSON shows a C0 character as `\u001b`; terminalSafe replaces what JSON leaves (C1, text direction).
     throw new Error(`The App path ${terminalSafe(JSON.stringify(repoRelative))} in kortix.yaml holds a control character. Name a folder without one.`);
   }
+  // The rule `kortix validate` applies to an App path: relative to the repository, no `..` segment.
+  const issues: ManifestIssue[] = [];
+  expectRelativePathOrAbsent(repoRelative, 'path', issues);
+  if (issues[0]) throw new Error(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml ${issues[0].message} Name the App's own folder in the repository (apps/<slug>).`);
+  const found = locateSourceFolder(repoRoot, repoRelative, folder);
+  // A link in the checkout (committed) or in the project folder (made in Files) can still lead out.
+  const real = realPath(found.path);
+  if (!inside(realPath(found.location === 'drive' ? folder!.mountPath : repoRoot), real)) {
+    throw new Error(terminalSafe(found.location === 'drive'
+      ? `The App folder ${found.path} leads out of the project folder through a link, to ${real}. Replace the link with the App's own folder.`
+      : `The App path ${JSON.stringify(repoRelative)} in kortix.yaml leads out of the repository through a link, to ${real}. Name a folder inside the repository.`));
+  }
+  return found;
+}
+
+function locateSourceFolder(repoRoot: string, repoRelative: string, folder: ProjectFolderMount | null): SourceFolder {
   if (!folder) return { path: resolve(repoRoot, repoRelative), location: 'checkout' };
   const drivePath = projectFolderPath(repoRelative);
   if (drivePath === null) return { path: resolve(repoRoot, repoRelative), location: 'config' };
   return { path: posix.join(folder.mountPath, drivePath.slice(PROJECT_FOLDER_DIR.length)), location: 'drive', drivePath };
 }
+
+/** `path` with every link resolved. A part that does not exist yet keeps its name, under the real path of the nearest folder that does. */
+function realPath(path: string): string {
+  const missing: string[] = [];
+  for (let at = resolve(path); ; at = dirname(at)) {
+    try {
+      return join(realpathSync(at), ...missing);
+    } catch {
+      if (dirname(at) === at) return resolve(path);
+      missing.unshift(basename(at));
+    }
+  }
+}
+
+const inside = (root: string, path: string) => path === root || path.startsWith(root.endsWith(sep) ? root : `${root}${sep}`);
 
 /** `metadata.project_folder`, which the import writes (`PROJECT_FOLDER_METADATA_KEY` in apps/api/src/drives/project-folder.ts). */
 function importRecord(project: Pick<KortixProject, 'metadata'>): { made_at?: unknown; git_sha?: unknown } | undefined {

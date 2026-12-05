@@ -3256,6 +3256,40 @@ Rules:
   other blocks.
 - `kortix apps deploy <path>` uses the block whose `path` is that path.
   `--manifest-app <slug>` names a block. A flag you pass wins over the block.
+- `kortix apps source [<slug>]` prints the folder that holds an App's source:
+  the block's `path` (default `apps/<slug>`) in the checkout, or the same path
+  in the workspace's project folder (`Apps/<slug>`, mounted at
+  `/drives/project`) once that folder is live: the workspace's `config_volume`
+  flag is on and the project folder import made the folder. Live and not
+  mounted, it fails with the reason: the checkout is never read. A path under a
+  config folder (`agents/`, `skills/`, `tools/` …) stays in the checkout.
+  `kortix apps stage <slug>` prints the folder to install and build in: the
+  source folder, or a copy of the project folder's source in a stage folder
+  outside every git work tree (default `~/.cache/kortix/build/<slug>`). It
+  never empties a folder that it did not make, and it refuses a `--to` inside
+  the project folder. Only a deploy with no path
+  (`kortix apps deploy --manifest-app <slug>`, or `kortix apps deploy` for
+  every App of `kortix.yaml`) records `source_ref: drive:/Project/Apps/<slug>`:
+  the CLI computes it from `kortix.yaml` while the project folder is live.
+  When `Apps/<slug>` is a link to another folder of the project folder,
+  `stage` and that deploy use that folder, the deploy records it, and both
+  say so. `stage` and that deploy copy the project folder's source with no
+  snapshot. The copy leaves out a link that leads out of the App folder, also
+  through other links, and names it. A
+  folder that another session replaces between the path check and the end of
+  the copy stops the command. A
+  deploy of a path (a stage folder, a build, any folder) records no `drive:`
+  ref, whatever files it holds. `kortix.yaml` keeps `path: apps/<slug>` either
+  way. The `path` names one App's folder inside the repository: `source`,
+  `stage` and `deploy` refuse `.` (the whole repository), `apps` (the folder
+  of every App) and `memory`, in any case. They refuse a path through `.git`,
+  `.kortix`, `node_modules` or a `.env` name, an absolute path, and a `..`
+  segment. They refuse a folder that a link leads out of the checkout or the
+  project folder, or to one of the folders above, also a link that appears
+  while they read the folder. A
+  block with no `path` and no `image` names no source: `kortix apps deploy
+  --manifest-app <slug>` refuses it, and the deploy of every App skips it. To
+  deploy a folder for it, name the folder: `kortix apps deploy <folder>`.
 - `kortix validate` applies the API's release config rules. The API refuses a
   bad config with `400 app_config_invalid` and `issues: [{ path, message }]`.
   It checks the machine size at deploy: see
@@ -3939,7 +3973,8 @@ kortix apps launch --template convex   # --no-deploy writes kortix.yaml only
 
 Run it in the directory that holds your `kortix.yaml`. Without one, `launch`
 creates it. A slug that is already in the file is refused: pick another
-`--name`.
+`--name`. `kortix.yaml` is config, so `launch` run inside the project folder
+is refused: run it from the checkout.
 
 `launch` writes two blocks into `kortix.yaml` and the dashboard's two files,
 `apps/backend/dashboard/Dockerfile` and `apps/backend/dashboard/start.js` (a file
@@ -3950,6 +3985,14 @@ that already exists is kept). It then:
    secret `BACKEND_ADMIN_KEY` (the slug in capitals, `-` becomes `_`). It never
    prints the key. Every launch writes the key again.
 3. Deploys `backend-dashboard`.
+
+Once the project folder is live, the dashboard's files go to
+`Apps/backend/dashboard` in it. `launch` writes them before `kortix.yaml`, and
+only in the folder that it checked. A folder that another session replaces
+after the check stops `launch` before it makes a folder or a file where the
+link leads, and before `kortix.yaml` changes: run it again. A file that
+`launch` fails to write in full (a full disk) is removed, so the next run
+writes it.
 
 There are two Apps because Convex ships the backend and the dashboard as two
 images, and a Kortix App runs one image. The **Apps** page shows them as one:
@@ -3977,6 +4020,21 @@ npm install convex@1.46.0 @kortix/sdk
 export CONVEX_SELF_HOSTED_URL=<backend App URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY"
 kortix apps auth-env backend | while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done
 npx convex deploy
+```
+
+Once the project folder is live, keep the code in the source folder
+(`kortix apps source backend`) and install and push in the stage folder
+(`kortix apps stage backend`), never in the project folder: `node_modules`
+would fill a folder that every session mounts. The steps `launch` prints do
+that. Run them in order from the checkout: `source` and `stage` find
+`kortix.yaml` only there, so each step enters the stage folder in a subshell
+and the shell stays in the checkout.
+
+```bash
+SRC="$(kortix apps source backend)" && mkdir -p "$SRC" && BUILD="$(kortix apps stage backend)" && (cd "$BUILD" && npm i convex@1.46.0 && cp package.json package-lock.json "$SRC"/)   # each stage replaces the stage folder's files, not node_modules
+export CONVEX_SELF_HOSTED_URL=<backend App URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY"
+BUILD="$(kortix apps stage backend)" && kortix apps auth-env backend | (cd "$BUILD" && while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done)
+BUILD="$(kortix apps stage backend)" && (cd "$BUILD" && npx convex@1.46.0 deploy)   # after each edit in the source folder
 ```
 
 Use Convex CLI `1.46.0`: it matches the pinned backend.

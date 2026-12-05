@@ -23117,6 +23117,7 @@
     "browserAccountsCountryHint": "Le navigateur atteint toujours le site depuis une connexion internet résidentielle dans ce pays.",
     "browserAccountsCancel": "Annuler",
     "browserAccountsOpening": "Ouverture du navigateur…",
+    "browserAccountsStarting": "Démarrage du navigateur. Un démarrage à froid peut prendre une minute.",
     "browserAccountsContinue": "Continuer",
     "browserAccountsFrameTitle": "Navigateur pour {site}",
     "browserAccountsDisconnected": "La fenêtre a perdu la connexion. Fermez-la et rouvrez-la.",

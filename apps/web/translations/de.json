@@ -23117,6 +23117,7 @@
     "browserAccountsCountryHint": "Der Browser erreicht die Website immer über einen privaten Internetanschluss in diesem Land.",
     "browserAccountsCancel": "Abbrechen",
     "browserAccountsOpening": "Browser wird geöffnet …",
+    "browserAccountsStarting": "Der Browser startet. Ein Kaltstart kann eine Minute dauern.",
     "browserAccountsContinue": "Weiter",
     "browserAccountsFrameTitle": "Browser für {site}",
     "browserAccountsDisconnected": "Das Fenster hat die Verbindung verloren. Schließe es und öffne es erneut.",

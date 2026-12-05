@@ -67,7 +67,15 @@ const BrowserAccountSchema = z
   })
   .openapi('BrowserAccount');
 
-const LiveViewSchema = z.object({ live_url: z.string(), expires_at: z.string() }).openapi('BrowserAccountLiveView');
+const LiveViewSchema = z
+  .discriminatedUnion('status', [
+    z.object({ status: z.literal('ready'), live_url: z.string(), expires_at: z.string() }),
+    z.object({ status: z.literal('starting'), retry_after_ms: z.number() }),
+  ])
+  .openapi('BrowserAccountSignIn', {
+    description:
+      '`ready`: the sign-in live view for this person only (treat `live_url` as a secret). `starting`: Platinum is still starting the browser; call `connect` again after `retry_after_ms` to get the same browser.',
+  });
 
 const accountParams = z.object({ workspaceId: z.string(), connectionId: z.string() });
 
@@ -193,7 +201,7 @@ export function registerBrowserAccountsRoutes(): void {
       tags: ['connectors'],
       summary: 'Add a Browser account',
       description:
-        'Add a Browser connector account (one Platinum browser profile) and open its sign-in browser. Answers the account and a `drive` live view (`live_url`) for this person only: they sign in there, then call `connect/complete`. `owner: "me"` makes it private to them; `"workspace"` needs the connections-manage permission. `country` is the residential network exit and the browser\'s place (default US); in an account with the EU data boundary it must be an EU country.',
+        'Add a Browser connector account (one Platinum browser profile) and open its sign-in browser. Answers the account and its sign-in: a `drive` live view (`live_url`) for this person only, or `starting` (call `connect` again). The person signs in there, then calls `connect/complete`. `owner: "me"` makes it private to them; `"workspace"` needs the connections-manage permission. `country` is the residential network exit and the browser\'s place (default US); in an account with the EU data boundary it must be an EU country.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -275,7 +283,7 @@ export function registerBrowserAccountsRoutes(): void {
       tags: ['connectors'],
       summary: 'Reconnect a Browser account',
       description:
-        'Open the account\'s sign-in browser (the same profile, machine and network the agents use) and answer a `drive` live view for this person. Calling it again while the window is open answers a fresh link to the same browser. `409 browser_account_busy` while an agent has it open.',
+        'Open the account\'s sign-in browser (the same profile, machine and network the agents use) and answer a `drive` live view for this person, or `starting` while Platinum starts it. Calling it again answers the same browser (a fresh link once it runs). `409 browser_account_busy` while an agent has it open.',
       ...auth,
       request: { params: accountParams },
       responses: { 200: json(LiveViewSchema, 'The sign-in live view'), ...errors(402, 403, 404, 409, 429, 502, 503) },

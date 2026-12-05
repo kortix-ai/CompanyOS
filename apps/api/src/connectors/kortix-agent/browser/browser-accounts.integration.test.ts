@@ -61,6 +61,12 @@ const calls: PlatinumCall[] = [];
 let browsers = 0;
 let profiles = 0;
 let savedCookies = 4;
+/** Creates that answer `409 in_progress` before they land (a cold start). */
+let slowStarts = 0;
+/** Idempotency-Key → the browser it created. */
+const byKey = new Map<string, string>();
+/** Every browser's metadata, for the metadata listing. */
+const tags = new Map<string, Record<string, string>>();
 /** GET answers: a browser id → its status, or 404 when absent. */
 const browserStatus = new Map<string, string>();
 
@@ -74,18 +80,35 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
     profiles += 1;
     return Response.json({ id: `bpf_new${profiles}` }, { status: 201 });
   }
+  if (method === 'GET' && path === '/v1/browsers') {
+    const want = [...new URL(url).searchParams].filter(([k]) => k.startsWith('metadata[')).map(([k, v]) => [k.slice(9, -1), v] as const);
+    const rows = [...tags].filter(([, m]) => want.every(([k, v]) => m[k] === v)).map(([id]) => ({ id, status: browserStatus.get(id) ?? 'deleted' }));
+    return Response.json({ rows, total: rows.length });
+  }
   if (method === 'POST' && path === '/v1/browsers') {
-    browsers += 1;
-    const id = `brw_${browsers}`;
+    const key = (init?.headers as Record<string, string>)['Idempotency-Key']!;
+    let id = byKey.get(key);
+    if (!id) {
+      browsers += 1;
+      id = `brw_${browsers}`;
+      byKey.set(key, id);
+      tags.set(id, body.metadata as Record<string, string>);
+      browserStatus.set(id, 'starting');
+    }
+    if (slowStarts > 0) {
+      slowStarts -= 1;
+      return Response.json({ error: 'A create with this Idempotency-Key is still running', code: 'in_progress' }, { status: 409 });
+    }
     browserStatus.set(id, 'running');
+    const n = id.slice(4);
     // A sign-in browser answers no CDP URL here, so the test opens no WebSocket.
     const purpose = (body.metadata as Record<string, string> | undefined)?.kortix_purpose;
     return Response.json(
       {
         id,
         status: 'running',
-        sandbox_id: `sbx_${browsers}`,
-        ...(purpose === 'agent' ? { cdp_url: `wss://cdp.invalid/${id}?t=secret${browsers}`, cdp_url_expires_at: '2026-12-05T12:00:00Z' } : {}),
+        sandbox_id: `sbx_${n}`,
+        ...(purpose === 'agent' ? { cdp_url: `wss://cdp.invalid/${id}?t=secret${n}`, cdp_url_expires_at: '2026-12-05T12:00:00Z' } : {}),
       },
       { status: 201 },
     );
@@ -243,8 +266,16 @@ afterAll(async () => {
 test('connect: Done with no cookie keeps the window open; with a sign-in it saves, closes and connects', async () => {
   const pending = crypto.randomUUID();
   await addAccount(pending, 'Pending (demo2@example.test)', 'connecting', null);
+  // A cold start: the first answer is `starting`, the next one picks up the same browser.
+  slowStarts = 1;
+  expect(await startConnect({ projectId: PROJECT, connectionId: pending, userId: OWNER })).toEqual({ status: 'starting', retry_after_ms: 3_000 });
+  const key = (await accountRow(pending))!.pendingBrowserKey;
+  expect(key).toMatch(/^kortix-connect-/);
+  const before = browsers;
   const link = await startConnect({ projectId: PROJECT, connectionId: pending, userId: OWNER });
-  expect(link.live_url).toMatch(/^https:\/\/live\.invalid\/#brw_\d+-drive$/);
+  expect(link).toMatchObject({ status: 'ready', live_url: expect.stringMatching(/^https:\/\/live\.invalid\/#brw_\d+-drive$/) });
+  expect(browsers).toBe(before);
+  expect((await accountRow(pending))!.pendingBrowserKey).toBeNull();
   const browserId = (await accountRow(pending))!.platinumBrowserId!;
   expect(calls.find((c) => c.method === 'POST' && c.path === '/v1/browsers/profiles')?.body).toMatchObject({ exportable: false });
   expect(calls.find((c) => c.path === `/v1/browsers/${browserId}/live-url`)?.body).toEqual({ mode: 'drive', ttl_seconds: 1200 });
@@ -268,6 +299,27 @@ test('connect: Done with no cookie keeps the window open; with a sign-in it save
   await deleteBrowserAccount({ projectId: PROJECT, connectionId: pending });
   expect(calls.some((c) => c.method === 'DELETE' && c.path === '/v1/browsers/profiles/bpf_new1')).toBe(true);
   expect(await accountRow(pending)).toBeUndefined();
+});
+
+test('an agent open that outlives a cold start answers browser_account_starting, then the same browser', async () => {
+  slowStarts = 1;
+  expect(refusal(await call(SESSION_A, 'open'))).toContain('browser_account_starting');
+  const before = browsers;
+  expect(output(await call(SESSION_A, 'open')).reused).toBe(false);
+  expect(browsers).toBe(before);
+  output(await call(SESSION_A, 'close', { save: false }));
+});
+
+test('a create nobody waited for is found by its tags and deleted with the lease', async () => {
+  slowStarts = 1;
+  expect(refusal(await call(SESSION_A, 'open'))).toContain('browser_account_starting');
+  const stray = `brw_${browsers}`;
+  expect(browserStatus.get(stray)).toBe('starting');
+  // The session never came back: its lease runs out.
+  await db.update(browserAccounts).set({ leaseExpiresAt: new Date(Date.now() - 1_000) }).where(eq(browserAccounts.connectionId, CONNECTION));
+  expect((await sweepBrowserAccounts()).leasesEnded).toBe(1);
+  expect(browserStatus.has(stray)).toBe(false);
+  expect(await accountRow()).toMatchObject({ pendingBrowserKey: null, leaseHolder: null, platinumBrowserId: null });
 });
 
 test('a first connect that is cancelled leaves no account and no profile', async () => {
@@ -342,8 +394,12 @@ test('close saves into the profile, deletes the browser, ends the lease, and clo
   expect(await windowOf(run.runId)).toMatchObject({ state: 'finalized' });
   // Closing again is a no-op.
   expect(output(await call(SESSION_A, 'close')).closed).toBe(false);
+  // The account shows every closed run's proxy bytes, as Platinum reported them.
+  const runs = await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.browserAccountId, (await accountRow())!.browserAccountId));
   const view = await getBrowserAccountView(PROJECT, CONNECTION, OWNER);
-  expect(view.usage.proxy_bytes).toBe(1_048_576);
+  expect(view.usage.proxy_bytes).toBe(runs.reduce((sum, r) => sum + (r.proxyBytes ?? 0), 0));
+  expect(view.usage.proxy_bytes).toBeGreaterThanOrEqual(1_048_576);
+  expect(view.usage.seconds).toBeGreaterThanOrEqual(0);
 });
 
 test('a browser window whose run closed without its meter is closed by the invariant sweep', async () => {

@@ -8,7 +8,7 @@ import {
   useCompleteBrowserAccountSignIn,
   useSignInBrowserAccount,
 } from '@kortix/sdk/react';
-import type { BrowserAccount, BrowserAccountLiveView } from '@kortix/sdk';
+import type { BrowserAccount, BrowserAccountSignIn } from '@kortix/sdk';
 import { useEffect, useMemo, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -78,7 +78,9 @@ function safeLiveUrl(url: string | undefined): string | null {
  * stored, and the frame cannot navigate the Kortix tab (no top navigation).
  * Platinum's live page posts `{type: "platinum.live", event}` to its parent.
  */
-function LiveFrame({ view, title, onEvent }: { view: BrowserAccountLiveView; title: string; onEvent: (event: string) => void }) {
+type ReadySignIn = Extract<BrowserAccountSignIn, { status: 'ready' }>;
+
+function LiveFrame({ view, title, onEvent }: { view: ReadySignIn; title: string; onEvent: (event: string) => void }) {
   const src = safeLiveUrl(view.live_url);
   useEffect(() => {
     if (!src) return;
@@ -138,19 +140,34 @@ export function BrowserAccountDialog({
   const [owner, setOwner] = useState<'me' | 'workspace'>('me');
   const [country, setCountry] = useState('US');
   const [account, setAccount] = useState<BrowserAccount | null>(target.kind === 'add' ? null : target.account);
-  const [view, setView] = useState<BrowserAccountLiveView | null>(null);
+  const [signIn, setSignIn] = useState<BrowserAccountSignIn | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<string | null>(null);
+  const view = signIn?.status === 'ready' ? signIn : null;
 
   // Reconnect opens the browser as the dialog opens.
   useEffect(() => {
     if (target.kind !== 'reconnect') return;
     reconnect.mutate(target.account.connection_id, {
-      onSuccess: (next) => setView(next),
+      onSuccess: (next) => setSignIn(next),
       onError: (e: Error) => setError(e.message),
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per dialog
   }, []);
+
+  // A cold start answers `starting`: ask again for the same browser until it runs.
+  const connectionId = account?.connection_id ?? null;
+  useEffect(() => {
+    if (signIn?.status !== 'starting' || !connectionId) return;
+    const timer = setTimeout(() => {
+      reconnect.mutate(connectionId, {
+        onSuccess: (next) => setSignIn(next),
+        onError: (e: Error) => setError(e.message),
+      });
+    }, signIn.retry_after_ms);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-armed by each answer
+  }, [signIn, connectionId]);
 
   const submitAdd = () => {
     setError(null);
@@ -159,7 +176,7 @@ export function BrowserAccountDialog({
       {
         onSuccess: (created) => {
           setAccount(created.account);
-          setView(created.connect);
+          setSignIn(created.connect);
         },
         onError: (e: Error) => setError(e.message),
       },
@@ -179,7 +196,7 @@ export function BrowserAccountDialog({
   };
 
   const close = () => {
-    if (!account || !view) return onClose();
+    if (!account || !signIn) return onClose();
     // Closing a sign-in saves nothing; a first one that never finished removes the account.
     cancel.mutate(account.connection_id, { onSettled: () => onClose() });
   };
@@ -192,7 +209,7 @@ export function BrowserAccountDialog({
     </Alert>
   ) : null;
   const host = account?.site.host ?? '';
-  const asking = target.kind === 'add' && !view;
+  const asking = target.kind === 'add' && !signIn;
 
   return (
     <Modal open onOpenChange={(next) => !next && !pending && close()}>
@@ -268,7 +285,9 @@ export function BrowserAccountDialog({
               {view ? (
                 <LiveFrame view={view} title={t('browserAccountsFrameTitle', { site: host })} onEvent={setLive} />
               ) : !error ? (
-                <div className="bg-muted text-muted-foreground flex aspect-[16/10] w-full items-center justify-center rounded-md text-sm">{t('browserAccountsOpening')}</div>
+                <div className="bg-muted text-muted-foreground flex aspect-[16/10] w-full items-center justify-center rounded-md text-sm">
+                  {signIn?.status === 'starting' ? t('browserAccountsStarting') : t('browserAccountsOpening')}
+                </div>
               ) : null}
               {live === 'disconnected' ? <p className="text-muted-foreground text-xs">{t('browserAccountsDisconnected')}</p> : null}
               {errorNote}

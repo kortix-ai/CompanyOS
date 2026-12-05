@@ -60,12 +60,13 @@ export interface CreateBrowserInput {
   country: string;
   maxDurationMinutes: number;
   metadata: Record<string, string>;
-  idempotencyKey?: string;
+  /** Sent again on a retry, it answers the same browser: `409 in_progress` while it starts. */
+  idempotencyKey: string;
+  /** How long this call waits. A cold start can take a minute; the create goes on in Platinum. */
+  waitMs: number;
 }
 
 const DEFAULT_TIMEOUT_MS = 20_000;
-/** A create loads the profile before it answers. */
-const CREATE_TIMEOUT_MS = 120_000;
 
 /** Statuses of a browser that still exists and may run again. */
 export const LIVE_BROWSER_STATUSES: ReadonlySet<string> = new Set(['starting', 'running', 'unresponsive', 'resuming']);
@@ -165,9 +166,34 @@ export async function createBrowser(input: CreateBrowserInput): Promise<Platinum
       on_expire: 'delete',
       metadata: input.metadata,
     },
-    { timeoutMs: CREATE_TIMEOUT_MS, idempotencyKey: input.idempotencyKey },
+    { timeoutMs: input.waitMs, idempotencyKey: input.idempotencyKey },
   );
   return res.body;
+}
+
+/** A create that is still starting: Platinum is still on it (`409 in_progress`), or this call stopped waiting. */
+export function stillStarting(error: unknown): boolean {
+  return error instanceof BrowserPlatformError && (error.code === 'in_progress' || error.code === 'platinum_timeout');
+}
+
+/**
+ * A browser that exists but cannot take a link yet: Chromium restarting
+ * (`503 browser_not_ready`, it comes back within a minute) or still starting or
+ * resuming (`409 browser_not_running`). Retry; never tear it down for this.
+ */
+export function notReadyYet(error: unknown): boolean {
+  return (
+    error instanceof BrowserPlatformError &&
+    (error.code === 'browser_not_ready' || error.code === 'browser_not_running' || error.code === 'platinum_timeout')
+  );
+}
+
+/** Every browser tagged with these metadata pairs (deleted ones included), newest first. */
+export async function listBrowsers(metadata: Record<string, string>): Promise<PlatinumBrowser[]> {
+  const query = new URLSearchParams({ limit: '50' });
+  for (const [k, v] of Object.entries(metadata)) query.set(`metadata[${k}]`, v);
+  const res = await call<{ rows?: PlatinumBrowser[] }>('GET', `/v1/browsers?${query}`);
+  return Array.isArray(res.body?.rows) ? res.body.rows : [];
 }
 
 /** The browser, or null when Platinum no longer has it. */
@@ -181,7 +207,11 @@ export async function deleteBrowser(browserId: string): Promise<void> {
   await call('DELETE', `/v1/browsers/${encodeURIComponent(browserId)}`, undefined, { okStatuses: [404], timeoutMs: 60_000 });
 }
 
-/** Save the running browser into the profile; the answer names counts and origins, never values. */
+/**
+ * Save the running browser into the profile; the answer names counts and origins, never values.
+ * TODO(platinum ask: guarded save, `save-profile {require_origins}`): a save replaces the
+ * profile even when the browser holds no sign-in; callers check `cookie_count` after.
+ */
 export async function saveProfile(browserId: string, profileId: string): Promise<SavedProfile> {
   const res = await call<Partial<SavedProfile>>(
     'POST',
@@ -203,7 +233,11 @@ export async function mintCdpUrl(browserId: string, ttlSeconds: number): Promise
   return res.body;
 }
 
-/** A `drive` live link for the person signing in: tabs and an address bar, no script, no cookies. */
+/**
+ * A `drive` live link for the person signing in: tabs and an address bar, no script, no cookies.
+ * TODO(platinum ask: `allowed_origins` on live links): the person can browse any public site
+ * from the account's browser until the link or the lease ends.
+ */
 export async function mintDriveLink(browserId: string, ttlSeconds: number): Promise<LiveLink> {
   const res = await call<LiveLink>('POST', `/v1/browsers/${encodeURIComponent(browserId)}/live-url`, { mode: 'drive', ttl_seconds: ttlSeconds });
   return res.body;
@@ -213,6 +247,7 @@ export async function mintDriveLink(browserId: string, ttlSeconds: number): Prom
  * Open `url` in the browser's first page over its CDP URL (restricted CDP
  * allows navigation). Used before a person gets the live link, so the view
  * opens on the sign-in page instead of a blank tab.
+ * TODO(platinum ask: `start_url` on create): drop this CDP round trip when create opens the page.
  */
 export async function openPage(cdpUrl: string, url: string, timeoutMs = 15_000): Promise<void> {
   const ws = new WebSocket(cdpUrl);

@@ -7871,6 +7871,7 @@ const catalog = {
     "browserAccountsCountryHint": "The browser always reaches the site from a home internet address in this country.",
     "browserAccountsCancel": "Cancel",
     "browserAccountsOpening": "Opening the browser…",
+    "browserAccountsStarting": "Starting the browser. A cold start can take a minute.",
     "browserAccountsContinue": "Continue",
     "browserAccountsFrameTitle": "Browser for {site}",
     "browserAccountsDisconnected": "The window lost its connection. Close it and open it again.",

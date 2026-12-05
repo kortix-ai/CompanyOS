@@ -51,6 +51,7 @@ CREATE TABLE "kortix"."browser_accounts" (
 	"state_reason" text,
 	"platinum_profile_id" text,
 	"platinum_browser_id" text,
+	"pending_browser_key" text,
 	"lease_kind" varchar(8),
 	"lease_holder" text,
 	"lease_expires_at" timestamp with time zone,

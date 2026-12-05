@@ -225,7 +225,7 @@
     "BotUpdateInput",
     "BotVisibility",
     "BrowserAccount",
-    "BrowserAccountLiveView",
+    "BrowserAccountSignIn",
     "BrowserAccountState",
     "BuiltinSkill",
     "BuiltinSkillReference",

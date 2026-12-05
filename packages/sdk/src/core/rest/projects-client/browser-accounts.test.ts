@@ -1,6 +1,7 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 import { configureKortix } from '../../http/config';
 import {
+  type BrowserAccountSignIn,
   addBrowserAccount,
   cancelBrowserAccountSignIn,
   completeBrowserAccountSignIn,
@@ -41,7 +42,7 @@ const account: BrowserAccount = {
   last_used_at: null,
   created_at: '2026-12-05T10:00:00Z',
 };
-const live = { live_url: 'https://live.example/#t', expires_at: '2026-12-05T10:20:00Z' };
+const live = { status: 'ready' as const, live_url: 'https://live.example/#t', expires_at: '2026-12-05T10:20:00Z' };
 
 test('listBrowserAccounts GETs the workspace Browser accounts, with their usage', async () => {
   next = { status: 200, body: { accounts: [account], countries: ['US', 'DE'] } };
@@ -59,12 +60,16 @@ test('addBrowserAccount POSTs the site, label, owner and country, and returns th
   expect(last().method).toBe('POST');
   expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts');
   expect(JSON.parse(String(last().body))).toEqual({ site_url: 'https://www.example.com/login', label: 'Example (demo@example.test)', owner: 'me', country: 'DE' });
-  expect(out.connect.live_url).toBe(live.live_url);
+  expect(out.connect).toEqual(live);
 });
 
 test('reconnect (signInBrowserAccount), complete and cancel POST to the account sign-in routes', async () => {
+  next = { status: 200, body: { status: 'starting', retry_after_ms: 3000 } };
+  const starting = await signInBrowserAccount('p1', 'c/1');
+  expect(starting.status === 'starting' && starting.retry_after_ms).toBe(3000);
   next = { status: 200, body: live };
-  await signInBrowserAccount('p1', 'c/1');
+  const ready = await signInBrowserAccount('p1', 'c/1');
+  expect(ready.status === 'ready' && ready.live_url).toBe(live.live_url);
   expect(last().url).toBe('http://test.local/workspaces/p1/browser-accounts/c%2F1/connect');
   next = { status: 200, body: { account, saved: { cookie_count: 3, origins: ['https://www.example.com'] } } };
   const saved = await completeBrowserAccountSignIn('p1', 'c1');
@@ -92,4 +97,9 @@ test('the module no longer exports the deferred live-view and handoff calls', as
   const mod = (await import('./browser-accounts')) as Record<string, unknown>;
   expect(mod.openBrowserAccountLiveView).toBeUndefined();
   expect(mod.finishBrowserAccountHandoff).toBeUndefined();
+});
+
+test('BrowserAccountSignIn is ready (with the live link) or starting', () => {
+  const states: BrowserAccountSignIn[] = [live, { status: 'starting', retry_after_ms: 3000 }];
+  expect(states.map((s) => s.status)).toEqual(['ready', 'starting']);
 });

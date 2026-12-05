@@ -37,7 +37,8 @@ async function run<T>(work: () => Promise<T>): Promise<T> {
   } catch (error) {
     if (error instanceof BrowserAccountError) {
       const held = typeof error.details.held_until === 'string' ? ` (held until ${error.details.held_until})` : '';
-      throw new ToolInputError(`${error.code}: ${error.message}${held}`);
+      const retry = typeof error.details.retry_after_seconds === 'number' ? ` (retry after ${error.details.retry_after_seconds} s)` : '';
+      throw new ToolInputError(`${error.code}: ${error.message}${held}${retry}`);
     }
     throw error;
   }
@@ -59,7 +60,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'open',
     title: 'Open the account’s browser',
     description:
-      'Open a cloud browser signed in as this Browser account (pick it with --account). Run the call with --secrets-to <file>: the CDP URL is written there (caller_only.cdp_url), never print it. Connect with `agent-browser connect "$(jq -r .cdp_url <file>)"` or Playwright connectOverCDP, and use the first context: it holds the sign-in. One browser per account: calling open again from this session returns the same browser with a fresh URL and extends the lease; another session gets browser_account_busy. Call close when done so the account keeps what changed. Cookies cannot be read over this connection.',
+      'Open a cloud browser signed in as this Browser account (pick it with --account). Run the call with --secrets-to <file>: the CDP URL is written there (caller_only.cdp_url), never print it. Connect with `agent-browser connect "$(jq -r .cdp_url <file>)"` or Playwright connectOverCDP, and use the first context: it holds the sign-in. One browser per account: calling open again from this session returns the same browser with a fresh URL and extends the lease; another session gets browser_account_busy. browser_account_starting means the browser is still starting: call open again after the given seconds. Call close when done so the account keeps what changed. Cookies cannot be read over this connection.',
     inputSchema: schema({ minutes: i('How long to hold the account, 5 to 240 minutes. Default 30. Calling open again extends it.') }),
     annotations: WRITE,
     async run(args, ctx) {

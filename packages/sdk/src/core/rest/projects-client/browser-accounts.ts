@@ -34,11 +34,15 @@ export interface BrowserAccount {
   created_at: string;
 }
 
-/** The sign-in browser's live view, for this person only. Treat `live_url` as a secret. */
-export interface BrowserAccountLiveView {
-  live_url: string;
-  expires_at: string;
-}
+/**
+ * The sign-in browser for this person: `ready` with its live view (treat
+ * `live_url` as a secret), or `starting` while the cloud browser starts (a cold
+ * start can take a minute): call {@link signInBrowserAccount} again after
+ * `retry_after_ms` to get the same browser.
+ */
+export type BrowserAccountSignIn =
+  | { status: 'ready'; live_url: string; expires_at: string }
+  | { status: 'starting'; retry_after_ms: number };
 
 export interface AddBrowserAccountInput {
   /** The sign-in page, e.g. `https://www.example.com/login`. */
@@ -57,10 +61,10 @@ export async function listBrowserAccounts(projectId: string) {
   return unwrap(await backendApi.get<{ accounts: BrowserAccount[]; countries: string[] }>(base(projectId)));
 }
 
-/** Add a Browser account and open its sign-in browser: show `connect.live_url` to the person, then call {@link completeBrowserAccountSignIn}. */
+/** Add a Browser account and open its sign-in browser: show the `ready` live view to the person (poll {@link signInBrowserAccount} while `starting`), then call {@link completeBrowserAccountSignIn}. */
 export async function addBrowserAccount(projectId: string, input: AddBrowserAccountInput) {
   return unwrap(
-    await backendApi.post<{ account: BrowserAccount; connect: BrowserAccountLiveView }>(base(projectId), {
+    await backendApi.post<{ account: BrowserAccount; connect: BrowserAccountSignIn }>(base(projectId), {
       site_url: input.siteUrl,
       ...(input.label ? { label: input.label } : {}),
       ...(input.owner ? { owner: input.owner } : {}),
@@ -69,9 +73,9 @@ export async function addBrowserAccount(projectId: string, input: AddBrowserAcco
   );
 }
 
-/** Reconnect a Browser account: open its sign-in browser on the same profile. Answers the live view. */
+/** Reconnect a Browser account: open its sign-in browser on the same profile. Also the call to repeat while it is `starting`. */
 export async function signInBrowserAccount(projectId: string, connectionId: string) {
-  return unwrap(await backendApi.post<BrowserAccountLiveView>(`${one(projectId, connectionId)}/connect`, {}));
+  return unwrap(await backendApi.post<BrowserAccountSignIn>(`${one(projectId, connectionId)}/connect`, {}));
 }
 
 /** The person signed in: save it into the profile and close the sign-in browser. */

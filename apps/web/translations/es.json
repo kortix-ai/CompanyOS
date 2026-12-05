@@ -23117,6 +23117,7 @@
     "browserAccountsCountryHint": "El navegador siempre llega al sitio desde una conexión de internet doméstica en este país.",
     "browserAccountsCancel": "Cancelar",
     "browserAccountsOpening": "Abriendo el navegador…",
+    "browserAccountsStarting": "Iniciando el navegador. Un arranque en frío puede tardar un minuto.",
     "browserAccountsContinue": "Continuar",
     "browserAccountsFrameTitle": "Navegador para {site}",
     "browserAccountsDisconnected": "La ventana perdió la conexión. Ciérrala y ábrela de nuevo.",

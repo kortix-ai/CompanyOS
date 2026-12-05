@@ -8716,6 +8716,12 @@ export const browserAccounts = kortixSchema.table(
     platinumProfileId: text('platinum_profile_id'),
     /** The Platinum browser (`brw_…`) open on this account now, if any. */
     platinumBrowserId: text('platinum_browser_id'),
+    /**
+     * The Idempotency-Key of a browser create Platinum has not answered yet (a
+     * cold start can take a minute). A retried connect or open sends it again
+     * and gets that same browser, never a second one.
+     */
+    pendingBrowserKey: text('pending_browser_key'),
     /** `connect` (a person signs in) or `agent` (a session uses it). */
     leaseKind: varchar('lease_kind', { length: 8 }).$type<'connect' | 'agent'>(),
     /** `session:<id>` or `user:<id>`: who holds the open browser. */

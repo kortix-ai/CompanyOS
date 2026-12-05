@@ -1,5 +1,5 @@
 {
-  "id": "57c43a87-b105-4c05-b1e4-9416c0072dc7",
+  "id": "9fc4386b-d3b2-497e-8120-79ecaae4701e",
   "prevId": "458b7442-56ea-4dc0-8c81-c9b7f9f68dde",
   "version": "7",
   "dialect": "postgresql",
@@ -9057,6 +9057,12 @@
         },
         "platinum_browser_id": {
           "name": "platinum_browser_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_browser_key": {
+          "name": "pending_browser_key",
           "type": "text",
           "primaryKey": false,
           "notNull": false

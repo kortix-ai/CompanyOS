@@ -23117,6 +23117,7 @@
     "browserAccountsCountryHint": "ブラウザは常にこの国の家庭用インターネット回線からサイトにアクセスします。",
     "browserAccountsCancel": "キャンセル",
     "browserAccountsOpening": "ブラウザを開いています…",
+    "browserAccountsStarting": "ブラウザを起動しています。コールドスタートには 1 分ほどかかることがあります。",
     "browserAccountsContinue": "続ける",
     "browserAccountsFrameTitle": "{site} のブラウザ",
     "browserAccountsDisconnected": "ウィンドウの接続が切れました。閉じてからもう一度開いてください。",

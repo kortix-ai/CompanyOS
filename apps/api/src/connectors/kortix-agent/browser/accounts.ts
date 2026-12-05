@@ -65,15 +65,23 @@ export interface BrowserAccountView {
   created_at: string;
 }
 
-export interface ConnectLink {
-  live_url: string;
-  expires_at: string;
-}
+/**
+ * The sign-in window's state for the person: `ready` with this person's live
+ * link, or `starting` while Platinum starts the browser (a cold start can take
+ * a minute). Calling connect again re-asks for the same browser.
+ */
+export type ConnectLink = { status: 'ready'; live_url: string; expires_at: string } | { status: 'starting'; retry_after_ms: number };
 
 /** A sign-in browser's hard stop, a few minutes past its lease. */
 const CONNECT_MAX_MINUTES = CONNECT_LEASE_MINUTES + 5;
 /** An agent browser's hard stop: the longest lease, plus a margin for the sweep. */
 const AGENT_MAX_MINUTES = MAX_AGENT_LEASE_MINUTES + 10;
+/** How long a person's request waits for a starting browser: under the API's 25 s request deadline. */
+const CONNECT_WAIT_MS = 14_000;
+/** How long an agent's open waits before it answers `browser_account_starting`. */
+const AGENT_WAIT_MS = 45_000;
+/** Navigating the sign-in page is best effort: the person can type the address. */
+const OPEN_PAGE_WAIT_MS = 5_000;
 
 // ─── rows ────────────────────────────────────────────────────────────────────
 
@@ -190,25 +198,43 @@ function requireBrowsers(): void {
 
 // ─── browsers: open and close, with their run and compute window ───────────
 
-/** Create a browser on the account's profile, record its run, and open its compute window. */
-async function openBrowser(
+/**
+ * The account's browser on its profile: created (or, on a retry, found again
+ * through the same Idempotency-Key), recorded as a run, metered. Null while
+ * Platinum is still starting it: the key stays on the row, and the next call
+ * asks for that same browser.
+ */
+async function ensureBrowser(
   row: AccountRow,
   connectionId: string,
   purpose: LeaseKind,
   caller: BrowserCaller,
-  idempotencyKey: string,
-): Promise<{ row: AccountRow; browser: platinum.PlatinumBrowser }> {
-  const browser = await platinum.createBrowser({
-    profileId: row.platinumProfileId!,
-    country: row.country,
-    maxDurationMinutes: purpose === 'connect' ? CONNECT_MAX_MINUTES : AGENT_MAX_MINUTES,
-    metadata: platinumMetadata(row, {
-      kortix_purpose: purpose,
-      ...(caller.sessionId ? { kortix_session: caller.sessionId.slice(0, 512) } : {}),
-    }),
-    idempotencyKey,
+  waitMs: number,
+): Promise<{ row: AccountRow; browser: platinum.PlatinumBrowser } | null> {
+  let current = row;
+  if (!current.pendingBrowserKey) current = await updateAccount(row.browserAccountId, { pendingBrowserKey: `kortix-${purpose}-${row.browserAccountId}-${crypto.randomUUID()}` });
+  let browser: platinum.PlatinumBrowser;
+  try {
+    browser = await platinum.createBrowser({
+      profileId: current.platinumProfileId!,
+      country: current.country,
+      maxDurationMinutes: purpose === 'connect' ? CONNECT_MAX_MINUTES : AGENT_MAX_MINUTES,
+      metadata: platinumMetadata(current, {
+        kortix_purpose: purpose,
+        ...(caller.sessionId ? { kortix_session: caller.sessionId.slice(0, 512) } : {}),
+      }),
+      idempotencyKey: current.pendingBrowserKey!,
+      waitMs,
+    });
+  } catch (error) {
+    if (platinum.stillStarting(error)) return null;
+    throw error;
+  }
+  const updated = await updateAccount(current.browserAccountId, {
+    platinumBrowserId: browser.id,
+    pendingBrowserKey: null,
+    ...(purpose === 'agent' ? { lastUsedAt: new Date() } : {}),
   });
-  const updated = await updateAccount(row.browserAccountId, { platinumBrowserId: browser.id, ...(purpose === 'agent' ? { lastUsedAt: new Date() } : {}) });
   const [run] = await db
     .insert(browserAccountRuns)
     .values({
@@ -226,10 +252,21 @@ async function openBrowser(
   return { row: updated, browser };
 }
 
+/** Every browser Platinum holds for the account except `keep`: a create nobody waited for, a lost answer. */
+async function deleteStrayBrowsers(row: AccountRow, keep: string | null): Promise<void> {
+  const rows = await platinum.listBrowsers({ kortix_browser_account: row.browserAccountId });
+  for (const browser of rows) {
+    if (browser.id === keep || browser.status === 'deleted') continue;
+    await platinum.deleteBrowser(browser.id);
+    await closeRun(browser.id, 'stray', null);
+  }
+}
+
 /**
  * Delete the account's open browser (if any), close its run and compute
  * window, and clear the lease. Reads Platinum's usage first, for the account's
  * proxy total. Each step tolerates "already gone".
+ * TODO(platinum ask: final usage at delete): the read before delete misses the last minute.
  */
 async function closeBrowser(row: AccountRow, reason: string): Promise<AccountRow> {
   if (row.platinumBrowserId) {
@@ -238,7 +275,9 @@ async function closeBrowser(row: AccountRow, reason: string): Promise<AccountRow
     await platinum.deleteBrowser(browserId);
     await closeRun(browserId, reason, usage);
   }
-  return updateAccount(row.browserAccountId, { platinumBrowserId: null, leaseKind: null, leaseHolder: null, leaseExpiresAt: null });
+  // A create Platinum was still starting: find it by its tags and delete it too.
+  if (row.pendingBrowserKey) await deleteStrayBrowsers(row, null);
+  return updateAccount(row.browserAccountId, { platinumBrowserId: null, pendingBrowserKey: null, leaseKind: null, leaseHolder: null, leaseExpiresAt: null });
 }
 
 /** Close the open run of `browserId` and its compute window. */
@@ -421,14 +460,31 @@ function busyError(heldBy: LeaseKind, until: Date): BrowserAccountError {
       );
 }
 
-/** Take the lease, or answer why not. */
+/**
+ * Take the lease, or answer why not. A lease taken over after it ran out first
+ * retires the previous holder's browser (an agent's is saved into the profile),
+ * so no browser outlives its lease unrecorded.
+ */
 async function leaseOrBusy(projectId: string, connectionId: string, loaded: AccountRow, holder: string, kind: LeaseKind, minutes: number): Promise<AccountRow> {
   const decision = decideLease(loaded, holder, kind, new Date());
   if (decision.kind === 'busy') throw busyError(decision.heldBy, decision.until);
   const leased = await takeLease(loaded, holder, kind, minutes);
+  if (leased && decision.kind === 'free' && (leased.platinumBrowserId || leased.pendingBrowserKey)) return retireStaleBrowser(leased, loaded.leaseKind);
   if (leased) return leased;
   const again = decideLease((await loadAccount(projectId, connectionId)).row, holder, kind, new Date());
   throw again.kind === 'busy' ? busyError(again.heldBy, again.until) : new BrowserAccountError(409, 'browser_account_busy', 'The account changed hands. Try again.');
+}
+
+async function retireStaleBrowser(row: AccountRow, previousKind: LeaseKind | null): Promise<AccountRow> {
+  if (row.platinumBrowserId) {
+    const browserId = row.platinumBrowserId;
+    if (previousKind === 'agent' && row.platinumProfileId) await platinum.saveProfile(browserId, row.platinumProfileId).catch(() => null);
+    const usage = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
+    await platinum.deleteBrowser(browserId);
+    await closeRun(browserId, 'lease_ended', usage);
+  }
+  if (row.pendingBrowserKey) await deleteStrayBrowsers(row, null);
+  return updateAccount(row.browserAccountId, { platinumBrowserId: null, pendingBrowserKey: null });
 }
 
 async function ensureProfile(row: AccountRow): Promise<AccountRow> {
@@ -440,7 +496,8 @@ async function ensureProfile(row: AccountRow): Promise<AccountRow> {
 /**
  * Open (or reopen) the account's sign-in browser for a person: the same
  * profile, machine and network exit the agents use, on the sign-in page,
- * behind a `drive` live link only this person gets.
+ * behind a `drive` live link only this person gets. Answers `starting` while
+ * Platinum starts the browser; calling it again picks the same browser up.
  */
 export async function startConnect(input: { projectId: string; connectionId: string; userId: string }): Promise<ConnectLink> {
   requireBrowsers();
@@ -449,26 +506,48 @@ export async function startConnect(input: { projectId: string; connectionId: str
   const decision = decideLease(loaded, holder, 'connect', new Date());
   if (decision.kind === 'mine' && decision.browserId) {
     const link = await platinum.mintDriveLink(decision.browserId, CONNECT_LEASE_MINUTES * 60).catch((error) => {
+      if (platinum.notReadyYet(error)) return null;
       throw asAccountError(error);
     });
-    return { live_url: link.url, expires_at: link.expires_at };
+    if (!link) return { status: 'starting', retry_after_ms: 5_000 };
+    return { status: 'ready', live_url: link.url, expires_at: link.expires_at };
   }
-  let row = await leaseOrBusy(input.projectId, input.connectionId, loaded, holder, 'connect', CONNECT_LEASE_MINUTES);
+  // This person's sign-in browser is still starting: ask for it again, without taking a new lease.
+  let row = decision.kind === 'mine' && loaded.pendingBrowserKey
+    ? loaded
+    : await leaseOrBusy(input.projectId, input.connectionId, loaded, holder, 'connect', CONNECT_LEASE_MINUTES);
   try {
     row = await ensureProfile(row);
-    const opened = await openBrowser(row, input.connectionId, 'connect', { sessionId: null, userId: input.userId }, `kortix-connect-${row.browserAccountId}-${row.leaseExpiresAt!.getTime()}`);
+    const opened = await ensureBrowser(row, input.connectionId, 'connect', { sessionId: null, userId: input.userId }, CONNECT_WAIT_MS);
+    if (!opened) return { status: 'starting', retry_after_ms: 3_000 };
     row = opened.row;
     if (opened.browser.cdp_url) {
-      await platinum.openPage(opened.browser.cdp_url, row.startUrl).catch((error) => {
+      await platinum.openPage(opened.browser.cdp_url, row.startUrl, OPEN_PAGE_WAIT_MS).catch((error) => {
         logger.warn('[browser-connector] could not open the sign-in page; the person can type it', { error: String(error) });
       });
     }
-    const link = await platinum.mintDriveLink(opened.browser.id, CONNECT_LEASE_MINUTES * 60);
-    return { live_url: link.url, expires_at: link.expires_at };
+    // The browser exists from here on: a link Platinum cannot mint yet is retried
+    // by the next call (the `mine` branch above), never a reason to tear it down.
+    const link = await platinum.mintDriveLink(opened.browser.id, CONNECT_LEASE_MINUTES * 60).catch((error) => {
+      logPlatformFailure('drive link not minted yet', error);
+      return null;
+    });
+    if (!link) return { status: 'starting', retry_after_ms: 3_000 };
+    return { status: 'ready', live_url: link.url, expires_at: link.expires_at };
   } catch (error) {
+    logPlatformFailure('sign-in browser failed', error);
     await closeBrowser(row, 'connect_failed').catch(() => {});
     throw asAccountError(error);
   }
+}
+
+/** A Platinum failure in the log: its status and code, never a URL or a token. */
+function logPlatformFailure(what: string, error: unknown): void {
+  logger.warn(`[browser-connector] ${what}`, {
+    status: error instanceof platinum.BrowserPlatformError ? error.status : null,
+    code: error instanceof platinum.BrowserPlatformError ? error.code : null,
+    error: error instanceof Error ? error.message.slice(0, 300) : String(error),
+  });
 }
 
 /** The person pressed Done: save the browser into the profile, close it, mark the account connected. */
@@ -529,6 +608,7 @@ export async function destroyPlatinumSide(row: AccountRow, reason: string): Prom
     await platinum.deleteBrowser(browserId);
     await closeRun(browserId, reason, usage);
   }
+  await deleteStrayBrowsers(row, null);
   if (row.platinumProfileId) await platinum.deleteProfile(row.platinumProfileId);
 }
 
@@ -616,16 +696,29 @@ export async function openForCaller(input: { projectId: string; connectionId: st
   const decision = decideLease(loaded, holder, 'agent', new Date());
   const leased = await leaseOrBusy(input.projectId, input.connectionId, loaded, holder, 'agent', minutes);
   const base = { account: connection.label, site: leased.siteOrigin, state: leased.state, lease_expires_at: leased.leaseExpiresAt!.toISOString() };
-  const reuse = decision.kind === 'mine' && decision.browserId ? decision.browserId : null;
+  const reuse = decision.kind === 'mine' && leased.platinumBrowserId ? leased.platinumBrowserId : null;
   try {
     if (reuse) {
-      const cdp = await platinum.mintCdpUrl(reuse, minutes * 60);
+      const cdp = await platinum.mintCdpUrl(reuse, minutes * 60).catch((error) => {
+        if (!platinum.notReadyYet(error)) throw error;
+        throw new BrowserAccountError(409, 'browser_account_starting', 'The account’s browser is restarting. Call open again in 15 seconds: you get this same browser.', {
+          retry_after_seconds: 15,
+        });
+      });
       await updateAccount(leased.browserAccountId, { lastUsedAt: new Date() });
       const runId = await openRunId(reuse);
       if (runId) await meterBrowserAlive(runId);
       return { ...base, reused: true, cdp_url: cdp.cdp_url, cdp_url_expires_at: cdp.expires_at };
     }
-    const opened = await openBrowser(leased, input.connectionId, 'agent', input.caller, `kortix-agent-${leased.browserAccountId}-${leased.leaseExpiresAt!.getTime()}`);
+    const opened = await ensureBrowser(leased, input.connectionId, 'agent', input.caller, AGENT_WAIT_MS);
+    if (!opened) {
+      throw new BrowserAccountError(
+        409,
+        'browser_account_starting',
+        'The account’s browser is still starting (a cold start can take a minute). Call open again in 15 seconds: you get this same browser.',
+        { retry_after_seconds: 15 },
+      );
+    }
     const browser = opened.browser;
     // The create's own URL lasts an hour; a longer lease gets one that lasts it.
     const cdp =
@@ -634,8 +727,9 @@ export async function openForCaller(input: { projectId: string; connectionId: st
         : { cdp_url: browser.cdp_url, expires_at: browser.cdp_url_expires_at ?? '' };
     return { ...base, reused: false, cdp_url: cdp.cdp_url, cdp_url_expires_at: cdp.expires_at };
   } catch (error) {
-    // Hand the lease back unless this holder still has its earlier browser open.
-    if (!reuse) {
+    // A browser still starting keeps its lease and key; any other failure hands the lease back.
+    if (!(error instanceof BrowserAccountError)) logPlatformFailure('agent browser failed', error);
+    if (!reuse && !(error instanceof BrowserAccountError && error.code === 'browser_account_starting')) {
       const current = (await loadAccount(input.projectId, input.connectionId)).row;
       await closeBrowser(current, 'open_failed').catch(() => {});
     }
@@ -708,6 +802,10 @@ export function asAccountError(error: unknown): Error {
   if (error instanceof platinum.BrowserPlatformError) {
     if (error.code === 'residential_proxy_requires_payment' || error.code === 'residential_proxy_unavailable') {
       return new BrowserAccountError(402, 'browser_account_proxy_unavailable', 'The residential network is not available on this deployment’s Platinum plan.');
+    }
+    if (error.code === 'proxy_exit_unreachable') {
+      // The account's residential session (one per profile and country) answers nothing.
+      return new BrowserAccountError(502, 'browser_account_exit_unreachable', 'The account’s residential network address does not answer. Try again in a minute; if it keeps failing, reconnect the account.');
     }
     if (error.status === 429 || error.code === 'quota_exceeded' || error.code === 'pool_exceeded') {
       return new BrowserAccountError(429, 'browser_account_capacity', 'No browser is free right now. Try again in a minute.');

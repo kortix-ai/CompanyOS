@@ -65,7 +65,11 @@ export async function meterBrowserClosed(runId: string): Promise<void> {
   );
 }
 
-/** The workspace, and the session label, behind a Platinum sandbox that is a Browser account's browser. */
+/**
+ * The workspace, and the session label, behind a Platinum sandbox that is a Browser account's browser.
+ * `browser_account_runs.platinum_sandbox_id` is Kortix's own sandbox→browser index.
+ * TODO(platinum ask: `browser_id` and `metadata` on billing events): read the account from the event.
+ */
 export async function browserRunForSandbox(platinumSandboxId: string): Promise<{ accountId: string; sessionId: string } | null> {
   const [run] = await db
     .select({ accountId: browserAccountRuns.accountId, sessionId: browserAccountRuns.sessionId, browserAccountId: browserAccountRuns.browserAccountId })

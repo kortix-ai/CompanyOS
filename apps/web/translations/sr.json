@@ -23117,6 +23117,7 @@
     "browserAccountsCountryHint": "Прегледач увек приступа сајту са кућне интернет везе у овој земљи.",
     "browserAccountsCancel": "Откажи",
     "browserAccountsOpening": "Отварање прегледача…",
+    "browserAccountsStarting": "Покретање прегледача. Хладно покретање може да потраје минут.",
     "browserAccountsContinue": "Настави",
     "browserAccountsFrameTitle": "Прегледач за {site}",
     "browserAccountsDisconnected": "Прозор је изгубио везу. Затвори га и отвори поново.",

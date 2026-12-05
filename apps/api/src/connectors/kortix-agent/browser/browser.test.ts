@@ -117,7 +117,7 @@ describe('the browser Kortix asks Platinum for', () => {
       return Response.json({ id: 'brw_1', status: 'running', sandbox_id: 'sbx_1', cdp_url: 'wss://cdp.invalid/x' }, { status: 201 });
     });
     expect(platinum.browsersConfigured()).toBe(true);
-    const browser = await platinum.createBrowser({ profileId: 'bpf_1', country: 'DE', maxDurationMinutes: 250, metadata: { kortix_project: 'p' }, idempotencyKey: 'kortix-agent-x-1' });
+    const browser = await platinum.createBrowser({ profileId: 'bpf_1', country: 'DE', maxDurationMinutes: 250, metadata: { kortix_project: 'p' }, idempotencyKey: 'kortix-agent-x-1', waitMs: 5_000 });
     expect(browser).toMatchObject({ id: 'brw_1', sandbox_id: 'sbx_1' });
     expect(seen[0]!.url).toBe('https://platinum.invalid/v1/browsers');
     expect(seen[0]!.headers['Idempotency-Key']).toBe('kortix-agent-x-1');
@@ -130,6 +130,16 @@ describe('the browser Kortix asks Platinum for', () => {
       on_expire: 'delete',
       metadata: { kortix_project: 'p' },
     });
+  });
+
+  test('a create still starting is not a failure: Platinum still on it, or this call stopped waiting', async () => {
+    platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'still running', code: 'in_progress' }, { status: 409 }));
+    const input = { profileId: 'bpf_1', country: 'US', maxDurationMinutes: 25, metadata: {}, idempotencyKey: 'kortix-connect-x-2', waitMs: 50 };
+    expect(platinum.stillStarting(await platinum.createBrowser(input).catch((e) => e))).toBe(true);
+    platinum.setPlatinumBrowsersFetchForTests((_url, init) => new Promise((_, reject) => init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('timed out'), { name: 'TimeoutError' })))));
+    expect(platinum.stillStarting(await platinum.createBrowser(input).catch((e) => e))).toBe(true);
+    platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'bad', code: 'bad_request' }, { status: 400 }));
+    expect(platinum.stillStarting(await platinum.createBrowser(input).catch((e) => e))).toBe(false);
   });
 
   test('a sealed profile; "already gone" counts as deleted', async () => {
@@ -148,8 +158,11 @@ describe('the browser Kortix asks Platinum for', () => {
     platinum.setPlatinumBrowsersFetchForTests(async () =>
       Response.json({ error: 'buy credits first', code: 'residential_proxy_requires_payment' }, { status: 402 }),
     );
-    const paid = asAccountError(await platinum.createBrowser({ profileId: 'bpf_1', country: 'US', maxDurationMinutes: 25, metadata: {} }).catch((e) => e));
+    const paid = asAccountError(await platinum.createBrowser({ profileId: 'bpf_1', country: 'US', maxDurationMinutes: 25, metadata: {}, idempotencyKey: 'kortix-connect-x-1', waitMs: 5_000 }).catch((e) => e));
     expect(paid).toMatchObject({ status: 402, code: 'browser_account_proxy_unavailable' });
+    platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'exit gone', code: 'proxy_exit_unreachable' }, { status: 502 }));
+    const exit = asAccountError(await platinum.createBrowser({ profileId: 'bpf_1', country: 'US', maxDurationMinutes: 25, metadata: {}, idempotencyKey: 'kortix-connect-x-1', waitMs: 5_000 }).catch((e) => e));
+    expect(exit).toMatchObject({ status: 502, code: 'browser_account_exit_unreachable' });
     platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'slow down' }, { status: 429 }));
     expect(asAccountError(await platinum.mintCdpUrl('brw_01abc', 60).catch((e) => e))).toMatchObject({ status: 429, code: 'browser_account_capacity' });
     platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'boom' }, { status: 500 }));

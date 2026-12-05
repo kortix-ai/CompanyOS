@@ -1,6 +1,6 @@
 ---
 name: kortix-browser-accounts
-description: "The Platinum browser (Browser connector): a browser the person can watch live and take over. Opening a page needs no read of this skill: `agent-browser open <url>`, then `agent-browser snapshot -i` to act (`click @eN`, `fill @eN \"<text>\"`) or `agent-browser get text <css>` to read. Reading a public page needs no browser: scrape_webpage. Load it for a site that needs the person's sign-in (a Browser account: you add it with create_account), a step only the person can do (request_human), a captcha, a site that blocks the browser, a page served by this computer (localhost), or an agent-browser command that answers `Auto-launch failed: Plugin 'kortix'`."
+description: "The Platinum browser (Browser connector): a browser the person can watch live and take over. Opening a page needs no read of this skill: `agent-browser open <url>`, then `agent-browser snapshot -i` to act (`click @eN`, `fill @eN \"<text>\"`) or `agent-browser get text <css>` to read. When the person says open, visit, click, fill, submit, buy, book, sign in or screenshot, use the browser even when the answer is only text; any other read of a public page is scrape_webpage. Load it for a site that needs the person's sign-in (a Browser account: you add it with create_account), a step only the person can do (request_human), a captcha, a site that blocks the browser, a page served by this computer (localhost), or an agent-browser command that answers `Auto-launch failed: Plugin 'kortix'`."
 metadata:
   kortix-feature-flag: platinum_browser
 ---

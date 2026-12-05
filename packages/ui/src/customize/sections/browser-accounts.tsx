@@ -35,7 +35,7 @@ export const isKortixBrowser = (slug: string) => /^kortix[_-]browser$/.test(slug
 /** The settings a new account starts from when the API has not answered yet (the API's defaults). */
 const FALLBACK_SETTINGS: BrowserSettings = {
   country: 'US',
-  proxy: 'managed',
+  proxy: 'auto',
   custom_proxy: null,
   display: 'headful',
   os: 'auto',
@@ -173,6 +173,7 @@ function BrowserSettingsFields({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value="auto">{t('browserAccountsNetworkAuto')}</SelectItem>
               <SelectItem value="managed">{t('browserAccountsNetworkManaged')}</SelectItem>
               <SelectItem value="none">{t('browserAccountsNetworkNone')}</SelectItem>
               <SelectItem value="custom">{t('browserAccountsNetworkCustom')}</SelectItem>

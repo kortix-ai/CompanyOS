@@ -35,10 +35,9 @@ import { unannotatedActionRisk } from './action-risk';
 import { likelyToolRisk } from './policy-templates';
 import { alwaysAsks, decideKortixOperation, KORTIX_CONNECTOR_SLUG } from '../iam/kortix-rules';
 import { operationById } from '../shared/operation-registry';
-import { isPlatformConnectorSlug } from './kortix-agent/ensure';
+import { ensurePlatformConnectors, isPlatformConnectorSlug } from './kortix-agent/ensure';
 import {
   ensureComputerConnector,
-  syncProjectConnectors,
   rematerializeCatalogAfterCredentialUpdate,
   setMaterializedComputerConnectorPolicies,
 } from './sync';
@@ -199,9 +198,9 @@ export async function getConnectorPolicies(
     )[0];
   let [fromManifest, row] = await Promise.all([getConnectorPoliciesFromManifest(projectId, slug, policySet), readRow()]);
   // A platform connector (`kortix`, `kortix_toolbox`) is in every project, but a
-  // project whose connectors never synced has no row for it yet: sync it once.
+  // project whose connectors never synced has no row for it yet.
   if (!fromManifest && !row && isPlatformConnectorSlug(slug)) {
-    await syncProjectConnectors(projectId, '', { onlySlugs: new Set([slug]) });
+    await ensurePlatformConnectors(projectId, [slug]);
     row = await readRow();
   }
   if (!fromManifest && !row) return null;

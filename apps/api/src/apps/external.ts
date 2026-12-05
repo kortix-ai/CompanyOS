@@ -48,8 +48,8 @@ const EXTERNAL_PAGE_MAX_BYTES = 256 * 1024;
  * 256 KB of an HTML body is read. A site the API cannot reach (a private
  * address, a timeout) counts as frameable: the viewer's browser may reach
  * what the API cannot, and the App view keeps an "open in a new tab" control
- * for the frame that stays blank. Its icon is then `/favicon.ico` on its
- * origin, which that browser may reach too.
+ * for the frame that stays blank. It then has no icon: an icon URL is kept
+ * only on the origin the guard reached.
  */
 export async function probeExternalSite(
   url: string,
@@ -76,7 +76,9 @@ export async function probeExternalSite(
     }
     return { frameable, iconUrl: externalIconUrl(html, pageUrl) };
   } catch {
-    return { frameable: true, iconUrl: externalIconUrl(null, url) };
+    // The guard refused the address, or the page did not answer: no icon names
+    // a host the API did not reach, so the App keeps its glyph.
+    return { frameable: true, iconUrl: null };
   }
 }
 

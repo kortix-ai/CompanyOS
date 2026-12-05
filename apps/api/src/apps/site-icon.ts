@@ -68,13 +68,16 @@ export async function findSiteIcon(root: string, files: readonly SiteFile[]): Pr
 
 /**
  * The icon of an external App's page, as an https URL: its `rel="icon"` link
- * (else `apple-touch-icon`), else `/favicon.ico` on the page's origin. Null:
- * the page is not https, or its icon is not.
+ * (else `apple-touch-icon`) when it is on the page's own origin, else
+ * `/favicon.ico` on that origin. `pageUrl` is the page the SSRF guard fetched,
+ * so every viewer's browser loads the icon only from the origin the API
+ * checked: a page cannot point it at another host. Null: the page is not https.
  */
 export function externalIconUrl(html: string | null, pageUrl: string): string | null {
+  const page = new URL(pageUrl);
+  if (page.protocol !== 'https:') return null;
   const linked = html ? parseLinkMeta(html, pageUrl).iconUrl : null;
-  const icon = linked ?? new URL('/favicon.ico', pageUrl).href;
-  return icon.startsWith('https://') ? icon : null;
+  return linked && new URL(linked).origin === page.origin ? linked : new URL('/favicon.ico', page).href;
 }
 
 function apiBase(): string {

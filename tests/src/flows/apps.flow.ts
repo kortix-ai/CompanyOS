@@ -1971,12 +1971,12 @@ flow(
         (await owner.get("/v1/workspaces/:projectId/apps", { params: projectParams })).status(200).body().has("$.apps", []);
       });
 
-      await ctx.step("create with external_url: 201, url is the site, preview only, no cost, no warning; with no page read, its icon is the origin's /favicon.ico", async () => {
+      await ctx.step("create with external_url: 201, url is the site, preview only, no cost, no warning; a site the API cannot reach has no icon", async () => {
         const created = await owner.post("/v1/workspaces/:projectId/apps", { slug, name: "Ops dashboard", external_url: site }, { params: projectParams });
         created.status(201).body()
           .has("$.external_url", site)
           .has("$.url", site)
-          .has("$.icon_url", "https://127.0.0.1:9/favicon.ico")
+          .has("$.icon_url", null)
           .has("$.capabilities", ["preview"])
           .has("$.estimated_monthly_usd", 0)
           .has("$.active_deployment_id", null)

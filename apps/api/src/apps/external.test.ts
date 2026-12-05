@@ -52,7 +52,13 @@ test('the icon resolves against the page the guard reached, never the pinned IP'
   expect(none.iconUrl).toBe('https://tool.example.com/favicon.ico');
 });
 
-test('a site the API cannot reach is frameable, with the favicon.ico of its origin', async () => {
+test('a page that links an icon on another host gets the favicon.ico of the origin the guard reached', async () => {
+  const page = '<html><head><link rel="icon" href="https://internal.example.net/x.png"></head></html>';
+  const probed = await probeExternalSite('https://tool.example.com/', web, pinned(page, ['https://tool.example.com/']));
+  expect(probed.iconUrl).toBe('https://tool.example.com/favicon.ico');
+});
+
+test('a site the API cannot reach is frameable, with no icon', async () => {
   const refused = (async () => { throw new Error('private address'); }) as unknown as Parameters<typeof probeExternalSite>[2];
-  expect(await probeExternalSite('https://10.0.0.5/x', web, refused)).toEqual({ frameable: true, iconUrl: 'https://10.0.0.5/favicon.ico' });
+  expect(await probeExternalSite('https://10.0.0.5/x', web, refused)).toEqual({ frameable: true, iconUrl: null });
 });

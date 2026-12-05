@@ -3103,9 +3103,10 @@ kortix apps create grafana --name "Grafana" --url https://grafana.example.com
   it in a new tab when that happens.
 - The access policy decides who in the workspace sees the App. The site's own
   sign-in decides who can use it.
-- Kortix reads the site's icon (its `<link rel="icon">`, else `/favicon.ico`)
-  in the same request and shows it beside the App's name. An `http` icon is
-  not used.
+- Kortix reads the site's icon in the same request and shows it beside the
+  App's name: its `<link rel="icon">` when the icon is on the site's own
+  origin, else `/favicon.ico` on that origin. A site Kortix cannot reach has
+  no icon.
 - Move it to another URL with `kortix apps set grafana --url <https-url>`.
   Deploy, rollback, start, stop and sign-in tokens answer
   `409 app_capability_unsupported`.
@@ -3357,8 +3358,8 @@ The App's `icon_url` is the icon's address, or `null`. It is signed and needs
 no `Authorization` header, so an `<img>` can load it. It is valid for at least
 24 hours; read the App again for a fresh one. `GET /v1/apps/icons/<token>`
 answers `404` for a bad or expired token, a deleted App or a retired release.
-An external App's `icon_url` is the site's own icon, read when it is added or
-its URL changes. A server App's `icon_url` is `null`.
+An external App's `icon_url` is the site's own icon on the site's origin,
+read when it is added or its URL changes. A server App's `icon_url` is `null`.
 
 ### Processes, services and checks
 

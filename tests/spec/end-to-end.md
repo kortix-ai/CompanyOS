@@ -2097,8 +2097,9 @@ change can lock an admitted member out.
 `400`, nothing created) creates an App hosted elsewhere: `201`, `url` and
 `external_url` are the site, `active_deployment_id: null`,
 `estimated_monthly_usd: 0`. The same read gives the App's `icon_url`: the
-page's `rel="icon"` link, else the origin's `/favicon.ico`
-(`https://127.0.0.1:9/favicon.ico` for the unreachable test site). The API reads the site's `X-Frame-Options` and CSP
+page's `rel="icon"` link when it is on the origin the API fetched, else that
+origin's `/favicon.ico`; a site the API cannot reach (the test site) has
+`icon_url: null`. The API reads the site's `X-Frame-Options` and CSP
 `frame-ancestors` once, through the SSRF guard: a site that allows the web
 origin to frame it (or one the API cannot reach, such as a private address)
 gets `capabilities: ["preview"]` and `warnings: []`; one that refuses gets

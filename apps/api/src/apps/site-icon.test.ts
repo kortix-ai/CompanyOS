@@ -65,8 +65,16 @@ describe('externalIconUrl: the icon of an external App page', () => {
     expect(externalIconUrl(null, 'https://tool.example.com/app/')).toBe('https://tool.example.com/favicon.ico');
   });
 
-  test('an http icon is refused: an https page cannot show it', () => {
-    expect(externalIconUrl(page('<link rel="icon" href="http://cdn.example.com/icon.png">'), 'https://tool.example.com/')).toBeNull();
+  test('an icon on another origin is not used: the origin the API fetched is the only one viewers load from', () => {
+    expect(externalIconUrl(page('<link rel="icon" href="https://cdn.example.com/icon.png">'), 'https://tool.example.com/'))
+      .toBe('https://tool.example.com/favicon.ico');
+    expect(externalIconUrl(page('<link rel="icon" href="http://tool.example.com/icon.png">'), 'https://tool.example.com/'))
+      .toBe('https://tool.example.com/favicon.ico');
+    expect(externalIconUrl(page('<link rel="icon" href="https://tool.example.com:8443/icon.png">'), 'https://tool.example.com/'))
+      .toBe('https://tool.example.com/favicon.ico');
+  });
+
+  test('an http page has no icon', () => {
     expect(externalIconUrl(null, 'http://tool.example.com/')).toBeNull();
   });
 });

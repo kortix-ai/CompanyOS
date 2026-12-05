@@ -3,10 +3,11 @@
  * own; the answer lists the two DNS records it needs and what is missing. The
  * domain stays `pending` (nothing on the edge, nothing served, no certificate)
  * until its ownership TXT record appears. The same domain on the same App
- * answers the existing one; on another App it is refused; an App holds at most
- * 5. Removing a domain deletes it. DNS is not changed by this flow, so no
- * domain leaves `pending` here: the lifecycle past it is
- * apps/api/src/apps/domains.integration.test.ts.
+ * answers the existing one; on another App it is a separate claim with its own
+ * token, because an unproven claim holds nothing; an App holds at most 5.
+ * Removing a domain deletes it. DNS is not changed by this flow, so no domain
+ * leaves `pending` here: the lifecycle past it (the first proven claim wins,
+ * then another App is refused 409) is apps/api/src/apps/domains.integration.test.ts.
  */
 import { flow } from "../core/flow";
 import { CliSandbox } from "../fixtures/cli";
@@ -80,11 +81,17 @@ flow(
       domainId = added.json<any>().domain_id;
     });
 
-    await ctx.step("the same domain again answers the existing one; on another App it is refused 409", async () => {
+    await ctx.step("the same domain again answers the existing one; another App gets its own pending claim, which removing leaves the first intact", async () => {
       const again = await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname }, { params: app() });
       again.status(200).body().has("$.domain_id", domainId);
+      const first = again.json<any>().dns_records[0].value;
+      // An unproven claim holds nothing: nobody can keep a domain from its owner by adding it first.
       const elsewhere = await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname }, { params: app(1) });
-      elsewhere.status(409).body().has("$.code", "app_domain_taken");
+      elsewhere.status(201).body().has("$.status", "pending").has("$.hostname", hostname);
+      const claim = elsewhere.json<any>();
+      if (claim.domain_id === domainId || claim.dns_records[0].value === first) throw new Error("the second claim reused the first claim's id or token");
+      (await owner.del("/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId", { params: { ...app(1), domainId: claim.domain_id } })).status(204);
+      (await owner.get("/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId", { params: { ...app(), domainId } })).status(200).body().has("$.status", "pending");
     });
 
     await ctx.step("a value that is not one public domain name is refused 400 with a reason", async () => {
@@ -131,7 +138,7 @@ flow(
       (await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname }, { params: app(1) })).status(201);
     });
 
-    await ctx.step("the real CLI: add prints the records, ls lists, verify keeps it pending, remove needs --yes", async () => {
+    await ctx.step("the real CLI: add prints the records, ls lists, verify keeps it pending, a second App can claim it too, remove needs --yes", async () => {
       const cli = new CliSandbox("app16");
       try {
         const pat = await ctx.fixtures.pat({ name: ctx.fixtures.name("cli-app16") });
@@ -156,10 +163,11 @@ flow(
           throw new Error(`kortix apps domains verify: ${verified.exitCode} ${verified.stderr} ${verified.stdout.slice(0, 300)}`);
         }
 
-        const taken = await cli.run(["apps", "domains", "add", appIds[0]!, cliHost, ...P]);
-        if (taken.exitCode === 0 || !/another App/.test(taken.stderr + taken.stdout)) {
-          throw new Error(`a taken domain: ${taken.exitCode} ${taken.stderr}`);
-        }
+        // Another App's unproven claim blocks no one: this App makes its own.
+        const claimed = await cli.run(["apps", "domains", "add", appIds[0]!, cliHost, ...P]);
+        if (claimed.exitCode !== 0) throw new Error(`a second claim: ${claimed.exitCode} ${claimed.stderr}`);
+        const dropped = await cli.run(["apps", "domains", "remove", appIds[0]!, cliHost, ...P, "--yes"]);
+        if (dropped.exitCode !== 0) throw new Error(`removing the second claim: ${dropped.exitCode} ${dropped.stderr}`);
 
         const unconfirmed = await cli.run(["apps", "domains", "remove", appIds[1]!, cliHost, ...P]);
         if (unconfirmed.exitCode === 0 || !/--yes/.test(unconfirmed.stderr)) throw new Error(`remove without --yes: ${unconfirmed.exitCode} ${unconfirmed.stderr}`);

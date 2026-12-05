@@ -18,7 +18,8 @@ import { appPath } from './apps-paths';
  * - `connecting`: ownership proven; the App answers on the domain; waiting for
  *   the CNAME record and the certificate.
  * - `active`: served over HTTPS, and charged.
- * - `failed`: see `message`, fix it, then verify again.
+ * - `failed`: see `message`, fix it, then verify again. Also when another App
+ *   proved the hostname first, or a renewal could not be paid.
  */
 export type AppDomainStatus = 'pending' | 'connecting' | 'active' | 'failed';
 
@@ -82,7 +83,7 @@ export async function listAppDomains(projectId: string, appId: string): Promise<
  * Connect a domain. `hostname` may be typed as a URL (`https://App.acme.com/`).
  * Returns the domain, `pending` with the records to add; the same hostname on
  * the same App returns the existing domain. Refusals (`ApiError.code`):
- * `app_domain_invalid`, `app_domain_reserved`, `app_domain_taken` (on another
+ * `app_domain_invalid`, `app_domain_reserved`, `app_domain_taken` (proven by another
  * App), `app_domain_limit`, `app_domains_unavailable`, and a 402 when the
  * account has no credits.
  */

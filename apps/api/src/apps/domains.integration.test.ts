@@ -62,7 +62,10 @@ const charge: typeof domains.chargeAppDomainPeriod = async (input) => {
   if (walletDown) throw new Error('wallet unavailable');
   charges.push(`app-domain:${input.domainId}:${input.period}`);
 };
-const deps = (now: Date) => ({ dns, edge, charge, now });
+/** Whether the account can pay: null, or why it cannot. */
+let unfunded: string | null = null;
+const funded = async () => unfunded;
+const deps = (now: Date) => ({ dns, edge, charge, funded, now });
 
 async function cleanup() {
   await db.delete(appDomains).where(eq(appDomains.projectId, PROJECT_ID));
@@ -79,6 +82,7 @@ beforeEach(async () => {
   edgeCalls.length = 0;
   charges.length = 0;
   walletDown = false;
+  unfunded = null;
   await db.insert(accounts).values({ accountId: ACCOUNT_ID, name: 'custom domains test' });
   await db.insert(projects).values({
     projectId: PROJECT_ID, accountId: ACCOUNT_ID, name: 'custom domains test',
@@ -162,11 +166,13 @@ describe('connecting a domain', () => {
     expect(view.credits_per_month).toBe(30);
   });
 
-  test('the same hostname twice on one App answers the first; on another App it is refused', async () => {
+  test('the same hostname twice on one App answers the first; another App is refused once the first proved it', async () => {
     const first = await add('app.shop.example');
     const again = await add('https://app.shop.example/');
     expect(again.created).toBe(false);
     expect(again.row.domainId).toBe(first.row.domainId);
+    proveOwnership(first.row);
+    expect((await domains.checkAppDomain(first.row, deps(at(0)), true)).status).toBe('connecting');
     await expect(add('app.shop.example', OTHER_APP_ID)).rejects.toMatchObject({ code: 'app_domain_taken', status: 409 });
   });
 
@@ -187,6 +193,48 @@ describe('connecting a domain', () => {
     const reused = await domains.checkAppDomain(checked, deps(new Date(at(0).getTime() + 5_000)));
     expect(reused.status).toBe('pending');
     expect(edgeCalls).toEqual([]);
+  });
+});
+
+describe('one hostname, several claims', () => {
+  test('an unproven claim blocks no one: the App whose TXT record appears first gets the hostname', async () => {
+    const squatter = await add('app.shop.example', OTHER_APP_ID);
+    const owner = await add('app.shop.example');
+    expect(owner.created).toBe(true);
+
+    proveOwnership(owner.row);
+    expect((await domains.checkAppDomain(owner.row, deps(at(0)), true)).status).toBe('connecting');
+    expect(await serves('app.shop.example')).toBe(ROUTE_KEY);
+
+    // The other claim, even with its own TXT record, now fails at its next check,
+    // and never touches the edge the owner holds.
+    proveOwnership(squatter.row);
+    const lost = await domains.checkAppDomain(squatter.row, deps(at(0)), true);
+    expect(lost.status).toBe('failed');
+    expect(lost.lastError).toContain('another App');
+    expect(edgeCalls).toEqual(['attach app.shop.example']);
+    expect(await serves('app.shop.example')).toBe(ROUTE_KEY);
+  });
+
+  test('two claims proven at the same moment: the database keeps one, and the loser never detaches the winner', async () => {
+    const winner = await add('app.shop.example', OTHER_APP_ID);
+    const loser = await add('app.shop.example');
+    proveOwnership(loser.row);
+    // The winner connects while the loser's check is between its first read and its write.
+    const racing: DnsLookup = {
+      ...dns,
+      txt: async (name) => {
+        await db.update(appDomains).set({ status: 'connecting', edgeHostnameId: 'ch-app.shop.example' })
+          .where(eq(appDomains.domainId, winner.row.domainId));
+        return dns.txt(name);
+      },
+    };
+    const lost = await domains.checkAppDomain(loser.row, { ...deps(at(0)), dns: racing }, true);
+    expect(lost.status).toBe('failed');
+    expect(lost.edgeHostnameId).toBeNull();
+    expect(lost.lastError).toContain('another App');
+    expect(edgeCalls).not.toContain('detach app.shop.example');
+    expect(await serves('app.shop.example')).toBe('dddddddddddd0004');
   });
 });
 
@@ -266,6 +314,43 @@ describe('billing', () => {
     walletDown = false;
     expect(await domains.chargeDueAppDomains(at(0), charge)).toBe(1);
     expect(charges).toEqual([`app-domain:${active.domainId}:0`]);
+  });
+
+  test('the worker connects a domain only for an account that can pay', async () => {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    unfunded = 'No credits left.';
+    await domains.runAppDomainsTick(at(0), deps(at(0)));
+    let [stored] = await db.select().from(appDomains).where(eq(appDomains.domainId, row.domainId));
+    expect(stored!.status).toBe('pending');
+    expect(stored!.lastError).toContain('No credits left.');
+    expect(edgeCalls).toEqual([]);
+
+    unfunded = null;
+    await domains.runAppDomainsTick(at(1), deps(at(1)));
+    [stored] = await db.select().from(appDomains).where(eq(appDomains.domainId, row.domainId));
+    expect(stored!.status).toBe('connecting');
+  });
+
+  test('a renewal the account cannot pay disconnects the domain and stops its charge; verifying after a top-up restarts it', async () => {
+    const active = await activeDomain(at(0));
+    unfunded = 'No credits left.';
+    expect(await domains.chargeDueAppDomains(at(30), charge, { edge, funded })).toBe(0);
+    let [row] = await db.select().from(appDomains).where(eq(appDomains.domainId, active.domainId));
+    expect(row!.status).toBe('failed');
+    expect(row!.nextChargeAt).toBeNull();
+    expect(row!.edgeHostnameId).toBeNull();
+    expect(row!.lastError).toContain('No credits left.');
+    expect(edgeCalls.at(-1)).toBe('detach app.shop.example');
+    expect(await serves('app.shop.example')).toBeNull();
+    expect(await domains.chargeDueAppDomains(at(60), charge, { edge, funded })).toBe(0);
+    expect(charges).toEqual([`app-domain:${active.domainId}:0`]);
+
+    unfunded = null;
+    held.set('app.shop.example', { state: 'active' });
+    row = await domains.checkAppDomain(row!, deps(at(61)), true);
+    expect(row.status).toBe('active');
+    expect(charges).toEqual([`app-domain:${active.domainId}:0`, `app-domain:${active.domainId}:1`]);
   });
 
   test('a removed domain leaves the edge and is never charged again', async () => {

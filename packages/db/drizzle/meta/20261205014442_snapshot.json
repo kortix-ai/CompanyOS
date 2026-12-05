@@ -1,5 +1,5 @@
 {
-  "id": "9f6cfe0a-18e8-4373-9960-a5290deaefaa",
+  "id": "51aa64fd-8fab-461c-9c82-e2dd7fcccce2",
   "prevId": "9d4721d8-16a4-4b51-a8e0-5d72413af721",
   "version": "7",
   "dialect": "postgresql",
@@ -3833,9 +3833,31 @@
         }
       },
       "indexes": {
-        "app_domains_hostname_unique": {
-          "name": "app_domains_hostname_unique",
+        "app_domains_hostname_held": {
+          "name": "app_domains_hostname_held",
           "columns": [
+            {
+              "expression": "hostname",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "status IN ('connecting', 'active')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "app_domains_app_hostname_unique": {
+          "name": "app_domains_app_hostname_unique",
+          "columns": [
+            {
+              "expression": "app_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "hostname",
               "isExpression": false,
@@ -3848,11 +3870,11 @@
           "method": "btree",
           "with": {}
         },
-        "app_domains_app_idx": {
-          "name": "app_domains_app_idx",
+        "app_domains_hostname_idx": {
+          "name": "app_domains_hostname_idx",
           "columns": [
             {
-              "expression": "app_id",
+              "expression": "hostname",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

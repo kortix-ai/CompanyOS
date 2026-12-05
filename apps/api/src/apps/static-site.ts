@@ -499,10 +499,10 @@ export async function encodeSiteBody(sha256: string, encoding: 'br' | 'gzip', by
 }
 
 /** A plain-text answer that, like every App response, no Cloudflare cache keeps. */
-function plain(status: number, body: string, extra: Record<string, string> = {}): Response {
+function plain(status: number, body: string, extra: Record<string, string> = {}, ownDomain = false): Response {
   return new Response(body, {
     status,
-    headers: appPublicResponseHeaders(new Headers({ 'content-type': 'text/plain; charset=utf-8', ...extra })),
+    headers: appPublicResponseHeaders(new Headers({ 'content-type': 'text/plain; charset=utf-8', ...extra }), { ownDomain }),
   });
 }
 
@@ -514,11 +514,14 @@ export async function serveStaticDeployment(input: {
   deploymentId: string;
   spa: boolean;
   publicApp: boolean;
+  /** Served on the owner's own domain: see appPublicResponseHeaders. */
+  ownDomain?: boolean;
   storage?: SiteStorage;
 }): Promise<Response> {
   const { request, url } = input;
+  const ownDomain = input.ownDomain === true;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
-    return plain(405, 'Method not allowed', { allow: 'GET, HEAD' });
+    return plain(405, 'Method not allowed', { allow: 'GET, HEAD' }, ownDomain);
   }
   const manifest = await loadSiteManifest(input.deploymentId);
   const resolved = resolveSitePath(url.pathname, (path) => manifest.has(path), {
@@ -526,13 +529,13 @@ export async function serveStaticDeployment(input: {
     navigation: isNavigation(request, url.pathname),
   });
   if (!resolved) {
-    return plain(404, 'Not found');
+    return plain(404, 'Not found', {}, ownDomain);
   }
   if ('redirect' in resolved) {
     return plain(308, '', {
       location: `${resolved.redirect}${url.search}`,
       'cache-control': `${input.publicApp ? 'public' : 'private'}, max-age=0, must-revalidate`,
-    });
+    }, ownDomain);
   }
   const file = manifest.get(resolved.path)!;
   // Weak: the identity, gzip and Brotli bodies share it (RFC 9110 §8.8.1).
@@ -545,7 +548,7 @@ export async function serveStaticDeployment(input: {
     'x-content-type-options': 'nosniff',
     // On the 304 too: a cache must not reuse one encoding for another client.
     vary: 'accept-encoding',
-  }));
+  }), { ownDomain });
   if (input.publicApp) headers.set(APP_EDGE_CACHEABLE_HEADER, 'public');
   const ifNoneMatch = (request.headers.get('if-none-match') ?? '').split(/\s*,\s*/).map((tag) => tag.replace(/^W\//, ''));
   if (resolved.status === 200 && ifNoneMatch.includes(`"${file.sha256}"`)) {
@@ -570,7 +573,7 @@ export async function serveStaticDeployment(input: {
     await forgetMissingBlob(storage, input.accountId, file).catch((error) => {
       logger.error('[apps] forgetting a missing static blob failed', { error: String(error) });
     });
-    return plain(503, 'This file is temporarily unavailable', { 'retry-after': '5' });
+    return plain(503, 'This file is temporarily unavailable', { 'retry-after': '5' }, ownDomain);
   };
   let body: Uint8Array | ReadableStream<Uint8Array>;
   try {
@@ -590,7 +593,7 @@ export async function serveStaticDeployment(input: {
     }
   } catch (error) {
     logger.error('[apps] static file read failed', { deploymentId: input.deploymentId, error: String(error) });
-    return plain(503, 'This file is temporarily unavailable', { 'retry-after': '5' });
+    return plain(503, 'This file is temporarily unavailable', { 'retry-after': '5' }, ownDomain);
   }
   if (range) headers.set('content-range', `bytes ${range.start}-${range.end}/${size}`);
   headers.set('content-length', String(body instanceof Uint8Array ? body.byteLength : range ? range.end - range.start + 1 : size));

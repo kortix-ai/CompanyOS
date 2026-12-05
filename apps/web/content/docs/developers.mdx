@@ -3905,6 +3905,9 @@ external App holds none: it is hosted elsewhere.
 **Price.** Each active domain costs 30 credits per 30 days. The first charge
 comes when the domain first serves HTTPS, then one every 30 days. A domain
 that is not active yet costs nothing. Removing a domain stops its charge.
+Kortix connects a domain only for an account that can pay. A renewal the
+account cannot pay disconnects the domain and marks it `failed`. After you add
+credits, **Check DNS** connects it again.
 
 **Connect a domain.**
 
@@ -3937,6 +3940,11 @@ Kortix stops checking a `pending` domain after 7 days; **Check DNS** still
 works. A `connecting` domain whose CNAME record does not reach Kortix within
 14 days is disconnected and marked `failed`.
 
+Adding a domain reserves nothing. Several Apps can wait for the same domain.
+The first App whose TXT record Kortix finds gets the domain, and every other
+App's claim fails. So nobody can keep a domain from its owner by adding it
+first.
+
 The App keeps its access mode on every domain. A `public` or `password` App
 works on the custom domain. A `members` App sends the visitor to Kortix to
 sign in, and opens there on its Kortix URL.
@@ -3947,7 +3955,7 @@ A hostname belongs to one App at a time. Refusals:
 |---|---|---|
 | `app_domain_invalid` | 400 | Not a public domain name |
 | `app_domain_reserved` | 400 | A name of this Kortix deployment, such as `*.apps.kortix.com` |
-| `app_domain_taken` | 409 | The hostname is connected to another App. Remove it there first |
+| `app_domain_taken` | 409 | Another App proved this domain first and holds it. Remove it there first |
 | `app_domain_limit` | 409 | The App already holds 5 domains |
 | `app_domains_unavailable` | 503 | This deployment cannot serve custom domains |
 

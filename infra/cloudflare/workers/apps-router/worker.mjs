@@ -196,12 +196,19 @@ export default {
     if (!edgeSecret) {
       return Response.json({ error: 'Kortix Apps edge is not configured' }, { status: 503 });
     }
+    // A URL parser reads `//host/...` as a new host. No App path starts so.
+    if (/^\/[\/\\]/.test(url.pathname)) {
+      return Response.json({ error: 'Invalid App path' }, { status: 400 });
+    }
     const edge = edgeCacheEntry(request, url);
     if (edge) {
       const hit = await caches.default.match(edge.key).catch(() => undefined);
       if (hit) return fromEdge(hit);
     }
-    const target = new URL(`${url.pathname}${url.search}`, selected.backend);
+    // Copy the path onto the API origin; resolving it could change the host.
+    const target = new URL(selected.backend);
+    target.pathname = url.pathname;
+    target.search = url.search;
     // Each attempt gets its own timestamp and signature.
     const forward = async () => {
       const timestamp = String(Date.now());

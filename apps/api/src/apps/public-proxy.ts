@@ -3,5 +3,5 @@ export { APP_AUTHORIZATION_HEADER, appCredentialFromRequest, resolveAppViewerUse
 export { resolveAppHost } from './hostnames';
 export { resolveAppRequest, resolveServedAppRequest, appEdgeSignature, verifyAppEdgeRequest } from './public-proxy-edge';
 export { loadPublicAppState, loadPublicApp, appRuntimeNeedsWake, ensureAppRuntimeRunning } from './public-proxy-runtime';
-export { appUpstreamHeaders, appPublicResponseHeaders } from './public-proxy-headers';
+export { appUpstreamHeaders, appPublicResponseHeaders, kortixPageOnOwnDomain } from './public-proxy-headers';
 export { handleAppPublicRequest } from './public-proxy-handler';

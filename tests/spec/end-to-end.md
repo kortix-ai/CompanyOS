@@ -2104,7 +2104,8 @@ removes it from the list.
 two `dns_records`: TXT `_kortix.<hostname>` = `kortix-verify=<32 hex>`
 (ownership) and CNAME `<hostname>` → `cname_target` (routing). The same
 hostname on the same App → **200** with the existing domain; on another App →
-**409** `app_domain_taken`; a sixth domain → **409** `app_domain_limit`; a
+**201**, a separate `pending` claim with its own token (an unproven claim
+holds nothing), and removing it leaves the first; a sixth domain → **409** `app_domain_limit`; a
 value that is not one public domain name (a path, port, wildcard, IP address,
 `.localhost`) → **400** `app_domain_invalid`; one of the deployment's own
 domains → **400** `app_domain_reserved`. `POST …/domains/:domainId/verify`
@@ -2115,11 +2116,13 @@ checks DNS now; without the TXT record the domain stays `pending` and
 domain reads 404, and the hostname can be added to another App. A
 non-member is refused (403/404); the project.app.write gate is APP-4's. The real CLI does the same:
 `kortix apps domains add <app> <domain>` prints both records and the price,
-`kortix apps domains <app> --json` lists, `verify` answers `pending`, a domain
-on another App exits nonzero, and `remove` needs `--yes`. A new App carries
+`kortix apps domains <app> --json` lists, `verify` answers `pending`, another
+App can add the same pending domain (exit 0), and `remove` needs `--yes`. A new App carries
 `custom_domains: []` and the capability `custom_domains`. Past `pending`
-(TXT found → `connecting`, served; certificate issued → `active`, 30 credits
-per 30 days; DNS missing 14 days or edge refusal → `failed`, off the edge) is
+(TXT found → `connecting`, served, and the hostname held: the first proven
+claim wins and another App's add or check is refused; certificate issued →
+`active`, 30 credits per 30 days, a renewal the account cannot pay → `failed`,
+off the edge; DNS missing 14 days or edge refusal → `failed`, off the edge) is
 `apps/api/src/apps/domains.integration.test.ts`: the local profile changes no
 public DNS.
 

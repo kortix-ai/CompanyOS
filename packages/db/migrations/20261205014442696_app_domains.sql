@@ -49,7 +49,10 @@ CREATE TABLE "kortix"."app_domains" (
 --> statement-breakpoint
 ALTER TABLE "kortix"."app_domains" ADD CONSTRAINT "app_domains_app_id_apps_app_id_fk" FOREIGN KEY ("app_id") REFERENCES "kortix"."apps"("app_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "kortix"."app_domains" ADD CONSTRAINT "app_domains_project_id_projects_project_id_fk" FOREIGN KEY ("project_id") REFERENCES "kortix"."projects"("project_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE UNIQUE INDEX "app_domains_hostname_unique" ON "kortix"."app_domains" USING btree ("hostname");--> statement-breakpoint
-CREATE INDEX "app_domains_app_idx" ON "kortix"."app_domains" USING btree ("app_id");--> statement-breakpoint
+-- A hostname is held only once its ownership is proven (connecting, active):
+-- a pending or failed claim must never lock the real owner out.
+CREATE UNIQUE INDEX "app_domains_hostname_held" ON "kortix"."app_domains" USING btree ("hostname") WHERE status IN ('connecting', 'active');--> statement-breakpoint
+CREATE UNIQUE INDEX "app_domains_app_hostname_unique" ON "kortix"."app_domains" USING btree ("app_id","hostname");--> statement-breakpoint
+CREATE INDEX "app_domains_hostname_idx" ON "kortix"."app_domains" USING btree ("hostname");--> statement-breakpoint
 ALTER TABLE "kortix"."app_domains" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 REVOKE ALL ON TABLE "kortix"."app_domains" FROM anon, authenticated;

@@ -254,7 +254,8 @@ kortix apps domains remove <app> app.acme.com --yes      # stops serving and sto
 
 1. Before `add`, tell the user the price from `credits_per_month` (credits per
    30 days, charged from the moment the domain is active). Never quote a
-   number you did not read.
+   number you did not read. An account with no credits cannot connect a
+   domain, and a renewal it cannot pay disconnects the domain.
 2. Write both records of `dns_records` at the domain's DNS provider through the
    user's connector for it (`kortix connectors catalog cloudflare`, then
    `kortix connectors show <slug>.<action>` before each call). No connector:

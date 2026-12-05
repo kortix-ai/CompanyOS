@@ -57,6 +57,19 @@ const env = {
 };
 
 describe('Kortix Apps Cloudflare router', () => {
+  test('a path that starts with // never leaves the API origin: it is refused before any fetch', async () => {
+    let fetched = 0;
+    globalThis.fetch = async () => {
+      fetched += 1;
+      return new Response('attacker page');
+    };
+    for (const path of ['//evil.example/x', '/\\evil.example/x']) {
+      const response = await worker.fetch(new Request(`https://dev-hello-0123456789abcdef.apps.kortix.com${path}`), env);
+      expect(response.status).toBe(400);
+    }
+    expect(fetched).toBe(0);
+  });
+
   test('selects the API by the hostname environment and replaces internal headers', async () => {
     let forwarded;
     globalThis.fetch = async (request) => {

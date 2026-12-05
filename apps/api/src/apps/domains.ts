@@ -10,32 +10,39 @@
  *      └────────────── failed ◀── edge refused / 14 days without DNS
  *
  *   1. Add: the hostname is stored `pending` with a random token. Nothing is on
- *      the edge yet, so an unproven domain costs nothing.
+ *      the edge yet, so an unproven domain costs nothing. A claim holds nothing
+ *      either: several Apps may claim one hostname, and the first whose TXT
+ *      record appears gets it (the others fail with "another App"). Only a
+ *      proven domain (`connecting`, `active`) holds its hostname.
  *   2. Ownership: a TXT record `_kortix.<hostname>` = `kortix-verify=<token>`.
  *      Without it, anyone could connect a domain whose DNS still points at
  *      Kortix after its owner left (a dangling CNAME).
- *   3. Connect: Kortix asks the edge to serve the hostname (domain-edge.ts). The
- *      App answers on it from here on; the edge waits for the CNAME and the
- *      certificate.
+ *   3. Connect: only for an account that can pay. Kortix asks the edge to serve
+ *      the hostname (domain-edge.ts). The App answers on it from here on; the
+ *      edge waits for the CNAME and the certificate.
  *   4. Active: HTTPS works. The first 30-day period is charged now, then one
- *      every 30 days until the domain is removed.
+ *      every 30 days until the domain is removed. A renewal the account cannot
+ *      pay takes the domain off the edge (`failed`); verifying it after a
+ *      top-up connects it again.
  *
  * Checks run when a person or agent asks (POST …/verify) and every 2 minutes
  * in the worker (worker/jobs/app-domains.ts).
  */
 import { randomBytes } from 'node:crypto';
 import { appDomains, apps } from '@kortix/db';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { APP_DOMAIN_CREDITS_PER_MONTH, APP_DOMAIN_MONTHLY_PRICE_USD } from '../billing/services/tiers';
 import { settleAndCheckAutoTopup } from '../billing/services/wallet-debits';
 import { config } from '../config';
 import { logger } from '../lib/logger';
 import { creditGateExemptEnv } from '../router/services/credit-gate-env';
 import { db } from '../shared/db';
+import { isUniqueViolation as uniqueViolation } from '../shared/postgres-errors';
 import { type DnsLookup, dohDnsLookup, ownershipProven, ownershipRecord, pointsAtTarget } from './domain-dns';
 import { type DomainEdge, DomainEdgeError, domainCnameTarget, domainEdge } from './domain-edge';
 import { normalizeCustomHostname } from './domain-hostname';
-import { forgetCustomDomain } from './domain-lookup';
+import { forgetCustomDomain, SERVING_DOMAIN_STATUSES } from './domain-lookup';
+import { AppAccountUnfundedError, assertAppAccountFunded } from './limits';
 
 export const MAX_DOMAINS_PER_APP = 5;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -170,9 +177,11 @@ export async function addAppDomain(input: { app: AppRow; hostname: string; userI
   if (!checked.ok) throw new AppDomainError(checked.code, checked.message, 400);
   const hostname = checked.hostname;
 
-  const [existing] = await db.select().from(appDomains).where(eq(appDomains.hostname, hostname)).limit(1);
-  if (existing) {
-    if (existing.appId === input.app.appId) return { row: existing, created: false };
+  const claims = await db.select().from(appDomains).where(eq(appDomains.hostname, hostname));
+  const own = claims.find((claim) => claim.appId === input.app.appId);
+  if (own) return { row: own, created: false };
+  // Only a proven domain holds its hostname; another App's unproven claim does not.
+  if (claims.some((claim) => held(claim.status))) {
     throw new AppDomainError('app_domain_taken', `${hostname} is already connected to another App. Remove it there first.`, 409);
   }
   const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(appDomains).where(eq(appDomains.appId, input.app.appId));
@@ -190,13 +199,33 @@ export async function addAppDomain(input: { app: AppRow; hostname: string; userI
     }).returning();
     return { row: row!, created: true };
   } catch (error) {
-    // Two adds of one hostname at once: the unique index lets one win.
-    if ((error as { code?: string }).code === '23505') {
-      throw new AppDomainError('app_domain_taken', `${hostname} is already connected to an App.`, 409);
-    }
-    throw error;
+    // Two adds of one hostname on this App at once: the unique index keeps one.
+    if (!uniqueViolation(error)) throw error;
+    const [row] = await db.select().from(appDomains)
+      .where(and(eq(appDomains.appId, input.app.appId), eq(appDomains.hostname, hostname)));
+    if (!row) throw error;
+    return { row, created: false };
   }
 }
+
+const held = (status: string) => (SERVING_DOMAIN_STATUSES as readonly string[]).includes(status);
+const takenMessage = (hostname: string) =>
+  `${hostname} is connected to another App, whose owner proved it first. It must be removed there before this App can use it.`;
+
+/** Why an account cannot pay for a domain, or null when it can. */
+export type DomainFunding = (accountId: string) => Promise<string | null>;
+
+/** The check App runtimes pass to run (limits.ts). Billing off: every account can pay. */
+export const appDomainFunding: DomainFunding = async (accountId) => {
+  if (!billingOn()) return null;
+  try {
+    await assertAppAccountFunded(accountId);
+    return null;
+  } catch (error) {
+    if (error instanceof AppAccountUnfundedError) return error.message;
+    throw error;
+  }
+};
 
 /* ─── Check ─────────────────────────────────────────────────────────────── */
 
@@ -204,6 +233,7 @@ export interface DomainCheckDeps {
   dns?: DnsLookup;
   edge?: DomainEdge | null;
   charge?: typeof chargeAppDomainPeriod;
+  funded?: DomainFunding;
   now?: Date;
 }
 
@@ -220,7 +250,7 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
   const target = domainCnameTarget();
   let patch: Partial<AppDomainRow>;
   try {
-    patch = await nextState(row, { dns, edge, target, now });
+    patch = await nextState(row, { dns, edge, target, now, funded: deps.funded ?? appDomainFunding });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (error instanceof DomainEdgeError && error.code === 'app_domain_taken') {
@@ -231,24 +261,50 @@ export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = 
       patch = { lastError: `The check could not finish: ${message}. It retries in a few minutes.` };
     }
   }
-  if (patch.status === 'active' && row.status !== 'active') {
-    patch = { ...patch, ...(await startBilling(row, now, deps.charge ?? chargeAppDomainPeriod)) };
+  let updated: AppDomainRow | undefined;
+  try {
+    [updated] = await db.update(appDomains)
+      .set({ ...patch, lastCheckedAt: now, updatedAt: now })
+      .where(eq(appDomains.domainId, row.domainId))
+      .returning();
+  } catch (error) {
+    if (!uniqueViolation(error)) throw error;
+    // Another App proved the hostname between this check's read and its write.
+    // The edge hostname is that App's now (one environment's attach answers the
+    // same one): never detach it.
+    [updated] = await db.update(appDomains)
+      .set({ status: 'failed', edgeHostnameId: null, lastError: takenMessage(row.hostname), lastCheckedAt: now, updatedAt: now })
+      .where(eq(appDomains.domainId, row.domainId))
+      .returning();
   }
-  const [updated] = await db.update(appDomains)
-    .set({ ...patch, lastCheckedAt: now, updatedAt: now })
-    .where(eq(appDomains.domainId, row.domainId))
-    .returning();
   if (!updated) throw new AppDomainError('app_domain_not_found', 'The domain was removed.', 404);
+  // Charged only once the domain is stored active: a check that lost its write charges nothing.
+  if (updated.status === 'active' && row.status !== 'active') {
+    const billing = await startBilling(updated, now, deps.charge ?? chargeAppDomainPeriod);
+    [updated] = await db.update(appDomains)
+      .set({ ...billing, updatedAt: now })
+      .where(eq(appDomains.domainId, row.domainId))
+      .returning();
+    if (!updated) throw new AppDomainError('app_domain_not_found', 'The domain was removed.', 404);
+  }
   if (updated.status !== row.status) forgetCustomDomain(row.hostname);
   return updated;
 }
 
 async function nextState(
   row: AppDomainRow,
-  ctx: { dns: DnsLookup; edge: DomainEdge; target: string | null; now: Date },
+  ctx: { dns: DnsLookup; edge: DomainEdge; target: string | null; now: Date; funded: DomainFunding },
 ): Promise<Partial<AppDomainRow>> {
   const { dns, edge, target, now } = ctx;
   if (row.status === 'pending' || row.status === 'failed') {
+    const [holder] = await db.select({ domainId: appDomains.domainId }).from(appDomains)
+      .where(and(
+        eq(appDomains.hostname, row.hostname),
+        ne(appDomains.domainId, row.domainId),
+        inArray(appDomains.status, [...SERVING_DOMAIN_STATUSES]),
+      ))
+      .limit(1);
+    if (holder) return { status: 'failed', lastError: takenMessage(row.hostname) };
     if (!(await ownershipProven(dns, row.hostname, row.verificationToken))) {
       const record = ownershipRecord(row.hostname, row.verificationToken);
       return {
@@ -256,6 +312,8 @@ async function nextState(
         lastError: `The TXT record ${record.name} with the value ${record.value} was not found yet. DNS changes can take a few minutes to appear.`,
       };
     }
+    const unpaid = await ctx.funded(row.accountId);
+    if (unpaid) return { lastError: `${unpaid} Add credits, then verify again.` };
     const { edgeHostnameId } = await edge.attach(row.hostname);
     // verifiedAt: when ownership was last proven, and where the 14-day connect deadline starts.
     const attached = { status: 'connecting' as const, edgeHostnameId, verifiedAt: now, lastError: null };
@@ -344,13 +402,37 @@ async function startBilling(row: AppDomainRow, now: Date, charge: typeof chargeA
   }
 }
 
-/** Charge every domain whose period came. Returns how many periods were charged. */
-export async function chargeDueAppDomains(now = new Date(), charge = chargeAppDomainPeriod): Promise<number> {
+/**
+ * Charge every active domain whose period came. Returns how many periods were
+ * charged. A domain whose account cannot pay is taken off the edge instead,
+ * like an App runtime (idle-reaper.ts): `failed`, no next charge.
+ */
+export async function chargeDueAppDomains(
+  now = new Date(),
+  charge = chargeAppDomainPeriod,
+  deps: { edge?: DomainEdge | null; funded?: DomainFunding } = {},
+): Promise<number> {
+  const edge = deps.edge === undefined ? domainEdge() : deps.edge;
+  const funded = deps.funded ?? appDomainFunding;
+  // One funding check per account per pass, however many domains it has.
+  const verdicts = new Map<string, Promise<string | null>>();
   const due = await db.select().from(appDomains)
-    .where(and(isNotNull(appDomains.nextChargeAt), lte(appDomains.nextChargeAt, now)))
+    .where(and(eq(appDomains.status, 'active'), isNotNull(appDomains.nextChargeAt), lte(appDomains.nextChargeAt, now)))
     .limit(500);
   let charged = 0;
   for (const row of due) {
+    try {
+      let verdict = verdicts.get(row.accountId);
+      if (!verdict) verdicts.set(row.accountId, verdict = funded(row.accountId));
+      const unpaid = await verdict;
+      if (unpaid) {
+        await disconnectUnpaid(row, unpaid, edge, now);
+        continue;
+      }
+    } catch (error) {
+      logger.warn('[app-domains] funding check failed', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
+      continue;
+    }
     try {
       await charge({ accountId: row.accountId, domainId: row.domainId, hostname: row.hostname, period: row.chargedPeriods });
     } catch (error) {
@@ -365,6 +447,22 @@ export async function chargeDueAppDomains(now = new Date(), charge = chargeAppDo
     charged++;
   }
   return charged;
+}
+
+/** A renewal the account cannot pay: off the edge, `failed`, and no charge until it is verified again. */
+async function disconnectUnpaid(row: AppDomainRow, reason: string, edge: DomainEdge | null, now: Date): Promise<void> {
+  if (edge) await edge.detach(row.hostname, row.edgeHostnameId);
+  await db.update(appDomains)
+    .set({
+      status: 'failed',
+      edgeHostnameId: null,
+      nextChargeAt: null,
+      lastError: `${row.hostname} was disconnected because its 30-day renewal could not be paid: ${reason} Add credits, then verify again.`,
+      updatedAt: now,
+    })
+    .where(and(eq(appDomains.domainId, row.domainId), eq(appDomains.chargedPeriods, row.chargedPeriods)));
+  forgetCustomDomain(row.hostname);
+  logger.warn('[app-domains] domain disconnected: its account cannot pay', { domainId: row.domainId });
 }
 
 /* ─── Remove ────────────────────────────────────────────────────────────── */
@@ -420,6 +518,6 @@ export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps 
     }
   }
 
-  const charged = await chargeDueAppDomains(now, deps.charge ?? chargeAppDomainPeriod);
+  const charged = await chargeDueAppDomains(now, deps.charge ?? chargeAppDomainPeriod, { edge, funded: deps.funded });
   return { removed, checked, charged };
 }

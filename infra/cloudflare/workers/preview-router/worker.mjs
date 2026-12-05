@@ -72,7 +72,11 @@ export default {
       return Response.json({ error: 'Kortix preview edge is not configured' }, { status: 503 });
     }
 
-    const target = new URL(`${url.pathname}${url.search}`, selected.backend);
+    // Copy the path onto the API origin: resolving a `//host/...` path
+    // against it would send the request, and its cookies, to that host.
+    const target = new URL(selected.backend);
+    target.pathname = url.pathname;
+    target.search = url.search;
     const timestamp = String(Date.now());
     const headers = new Headers(request.headers);
     // A client must never be able to hand itself the edge's authority by

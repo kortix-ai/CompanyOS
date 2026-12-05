@@ -6424,7 +6424,8 @@ export const apps = kortixSchema.table(
  *   connecting  ownership proven: the edge holds the hostname, and waits for
  *               its DNS to point at Kortix and its certificate.
  *   active      serving over HTTPS.
- *   failed      the edge refused the hostname; `last_error` says why.
+ *   failed      the edge refused the hostname, another App proved it first, or
+ *               the account could not pay; `last_error` says why.
  *
  * Billing: `charged_periods` 30-day periods charged so far; the next one is due
  * at `next_charge_at` (null until the domain is first active).
@@ -6458,8 +6459,12 @@ export const appDomains = kortixSchema.table(
   (table) => [
     check('app_domains_status_check', sql`${table.status} IN ('pending', 'connecting', 'active', 'failed')`),
     check('app_domains_charged_periods_check', sql`${table.chargedPeriods} >= 0`),
-    uniqueIndex('app_domains_hostname_unique').on(table.hostname),
-    index('app_domains_app_idx').on(table.appId),
+    // A hostname is held only once its ownership is proven (`connecting`,
+    // `active`). A pending or failed claim holds nothing, so an unproven claim
+    // never locks the real owner out: the first App whose TXT record appears wins.
+    uniqueIndex('app_domains_hostname_held').on(table.hostname).where(sql`status IN ('connecting', 'active')`),
+    uniqueIndex('app_domains_app_hostname_unique').on(table.appId, table.hostname),
+    index('app_domains_hostname_idx').on(table.hostname),
   ],
 );
 

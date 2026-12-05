@@ -8,6 +8,7 @@ const {
   appPublicUnavailableResponse,
   appPublicResponseHeaders,
   appPublicStatusResponse,
+  kortixPageOnOwnDomain,
   appColdStartUpstreamResponse,
   appProviderStoppedResponse,
   appRuntimeNeedsWake,
@@ -517,6 +518,34 @@ describe('Apps public edge', () => {
       "default-src 'self'; script-src 'self'; frame-ancestors 'self' https://kortix.com https://*.kortix.com http://localhost:* http://127.0.0.1:*",
     );
     expect(result.get('content-security-policy-report-only')).toBe("img-src 'self'");
+  });
+
+  test("on the owner's own domain, the App's framing policy stands and Kortix adds no framer", () => {
+    const own = appPublicResponseHeaders(new Headers({
+      'x-frame-options': 'DENY',
+      'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+    }), { ownDomain: true });
+    expect(own.get('x-frame-options')).toBe('DENY');
+    expect(own.get('content-security-policy')).toBe("default-src 'self'; frame-ancestors 'none'");
+    expect(own.get('cloudflare-cdn-cache-control')).toBe('no-store');
+
+    // An App that says nothing about framing can be framed by its own origin only.
+    expect(appPublicResponseHeaders(new Headers({ 'content-security-policy': "img-src 'self'" }), { ownDomain: true })
+      .get('content-security-policy')).toBe("img-src 'self'; frame-ancestors 'self'");
+    expect(appPublicResponseHeaders(new Headers(), { ownDomain: true }).get('content-security-policy')).toBe("frame-ancestors 'self'");
+    // X-Frame-Options alone is a framing policy: it stands, and no CSP is added.
+    const xfo = appPublicResponseHeaders(new Headers({ 'x-frame-options': 'SAMEORIGIN' }), { ownDomain: true });
+    expect(xfo.get('x-frame-options')).toBe('SAMEORIGIN');
+    expect(xfo.get('content-security-policy')).toBeNull();
+  });
+
+  test("a Kortix page on the owner's own domain can be framed by that origin only", async () => {
+    const page = kortixPageOnOwnDomain(appPublicStatusResponse(
+      new Request('https://app.shop.example/', { headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } }),
+      { name: 'Shop' },
+      { status: 'starting' },
+    ));
+    expect(page.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'self'");
   });
 
   test('strips frame-ancestors from every policy in a comma-separated CSP list', () => {

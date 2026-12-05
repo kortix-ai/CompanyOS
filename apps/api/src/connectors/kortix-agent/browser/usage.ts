@@ -21,7 +21,7 @@
  *
  * CAPTCHA solves: Platinum bills each successful solve under the browser's
  * sandbox id in the same feed (billing/services/captcha-solve-charges.ts);
- * each new charge adds to its run ({@link recordCaptchaSolves}).
+ * each new charge adds to its run ({@link addChargedCaptchaSolves}).
  *
  * Shown on the account: the run durations, the proxy bytes Platinum reported
  * for each browser just before Kortix deleted it, and the solves charged.
@@ -157,7 +157,7 @@ export async function browserRunForSandbox(
 }
 
 /** Add charged CAPTCHA solves, and their cost in micro-USD, to a browser's run. */
-export async function recordCaptchaSolves(runId: string, solves: number, micros: number): Promise<void> {
+export async function addChargedCaptchaSolves(runId: string, solves: number, micros: number): Promise<void> {
   await db
     .update(browserAccountRuns)
     .set({

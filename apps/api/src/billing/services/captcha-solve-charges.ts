@@ -17,7 +17,7 @@
 import { logger } from '../../lib/logger';
 import type { SettleInput, SettleResult } from '../wallet';
 import { settleAndCheckAutoTopup } from './wallet-debits';
-import { browserRunForSandbox, recordCaptchaSolves } from '../../connectors/kortix-agent/browser/usage';
+import { addChargedCaptchaSolves, browserRunForSandbox } from '../../connectors/kortix-agent/browser/usage';
 import { platinumChargeFeedDeps, syncPlatinumCharges, type PlatinumChargeFeedDeps } from './platinum-charge-feed';
 
 export const CAPTCHA_SOLVE_EVENT_TYPE = 'browser.captcha_solve';
@@ -36,7 +36,7 @@ export const captchaSolveChargeDeps: CaptchaSolveChargeDeps = {
   ...platinumChargeFeedDeps,
   run: browserRunForSandbox,
   settle: settleAndCheckAutoTopup,
-  counted: recordCaptchaSolves,
+  counted: addChargedCaptchaSolves,
 };
 
 /** Debit every CAPTCHA solve Platinum published since the last tick. */

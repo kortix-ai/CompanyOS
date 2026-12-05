@@ -74,6 +74,8 @@ interface StartSandboxPortProxyOpts {
 
 interface ProxyWsData {
   upstreamUrl: string;
+  /** Sent as `Authorization: Bearer` on the upstream upgrade, never in its URL. */
+  bearer: string;
   upstream?: WebSocket;
   ready?: boolean;
   queue?: Array<string | Buffer | ArrayBuffer | Uint8Array>;
@@ -101,9 +103,10 @@ export function startSandboxPortProxy(opts: StartSandboxPortProxyOpts): RunningS
       const incoming = new URL(req.url);
       if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
         const upstream = new URL(`${baseWs}${incoming.pathname}${incoming.search}`);
-        upstream.searchParams.set('token', (await opts.getToken?.()) || opts.token);
+        // A local client's own query must not carry a credential upstream either.
+        upstream.searchParams.delete('token');
         const upgraded = bunServer.upgrade(req, {
-          data: { upstreamUrl: upstream.toString() },
+          data: { upstreamUrl: upstream.toString(), bearer: (await opts.getToken?.()) || opts.token },
         });
         return upgraded ? undefined : new Response('WebSocket upgrade failed', { status: 500 });
       }
@@ -117,7 +120,7 @@ export function startSandboxPortProxy(opts: StartSandboxPortProxyOpts): RunningS
         ws.data.ready = false;
         let upstream: WebSocket;
         try {
-          upstream = openKortixWebSocket(ws.data.upstreamUrl);
+          upstream = openKortixWebSocket(ws.data.upstreamUrl, { bearer: ws.data.bearer });
         } catch {
           try {
             ws.close(1011, 'upstream connect failed');

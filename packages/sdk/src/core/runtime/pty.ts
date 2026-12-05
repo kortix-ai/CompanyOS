@@ -12,7 +12,7 @@
  * `triggers.ts`) rather than reading the module-global "active runtime" —
  * a caller keyed to a specific sandbox instance must talk to THAT instance.
  */
-import { getAuthToken } from '../http/auth';
+import { authorizeSandboxWebSocketUrl } from '../session/preview-auth';
 import { stripTrailingSlashes } from '../../platform/strings';
 import { sandboxBaseUrl, sandboxRequest } from './sandbox-request';
 
@@ -72,10 +72,11 @@ export function removeKortixPty(baseUrl: string, ptyId: string): Promise<void> {
 }
 
 /**
- * WebSocket URL for a terminal's live stream — same http→ws conversion,
- * mixed-content upgrade, and `?token=` query auth (WebSocket can't set
- * custom headers) the OpenCode-backed terminal used, just pointed at
- * `/kortix/pty` instead of OpenCode's `/pty`.
+ * WebSocket URL for a terminal's live stream — same http→ws conversion and
+ * mixed-content upgrade the OpenCode-backed terminal used, pointed at
+ * `/kortix/pty`. A browser WebSocket cannot set a header, so the URL carries a
+ * single-use `?ws_ticket=` (`authorizeSandboxWebSocketUrl`), never the session
+ * token. Resolve it once per dial: a ticket opens one socket.
  *
  * `opts.wake` marks the attach as USER-INITIATED (the panel opened, or a person
  * pressed a control). A parked sandbox refuses the upgrade with 503, which the
@@ -109,15 +110,7 @@ export async function getKortixPtyWebSocketUrl(
     }
   })();
   const connectUrl = `${wsBase}/kortix/pty/${encodeURIComponent(ptyId)}/connect`;
-  const params = new URLSearchParams();
-  // Browser WebSocket API doesn't support custom headers, so inject the auth
-  // token as a query param for the daemon (via the backend proxy) to check.
-  const token = await getAuthToken();
-  if (token) params.set('token', token);
-  if (opts?.wake) params.set('wake', '1');
-  const query = params.toString();
-  if (!query) return connectUrl;
-  return `${connectUrl}${connectUrl.includes('?') ? '&' : '?'}${query}`;
+  return authorizeSandboxWebSocketUrl(opts?.wake ? `${connectUrl}?wake=1` : connectUrl);
 }
 
 // ── Attach-side rules, shared by every host that owns a PTY socket ─────────

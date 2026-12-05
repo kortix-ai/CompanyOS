@@ -7,8 +7,10 @@
 // upgrade has to happen at the `Bun.serve()` level.
 //
 // This module:
-//   1. authenticates the upgrade via the `?token=` query param (browsers can't
-//      set Authorization headers on a WebSocket) — mirroring `combinedAuth`,
+//   1. authenticates the upgrade. A browser cannot set an Authorization header
+//      on a WebSocket, so it dials with a single-use `?ws_ticket=` minted by
+//      `POST /v1/p/ws-ticket` (ws-ticket.ts). A native client (the CLI) sends
+//      `Authorization: Bearer`. `?token=` is deprecated: see below.
 //   2. resolves the upstream WS URL + headers (Daytona preview link + service
 //      key + signed user-context), and
 //   3. pipes bytes both ways once Bun upgrades the client socket.
@@ -17,7 +19,10 @@
 // ════════════════════════════════════════════════════════════════════════════
 
 import { authenticatePreviewPrincipalDetailed } from './preview-auth';
-import { bindPreviewResource, bindPreviewSession } from './preview-audit';
+import { bindPreviewResource, bindPreviewSession, previewActorFields } from './preview-audit';
+import { redeemWsTicket, WS_TICKET_PARAM } from './ws-ticket';
+import { bindAuditPrincipal } from '../shared/audit-scope';
+import { bearerToken } from '../shared/bearer-token';
 import { resolvePreviewWsUpstream } from './forward';
 import { invalidatePreviewLink, resolveSandboxIngress } from './backend';
 import { establishPreviewSession, resolvePreviewRequest, sessionFromCookies } from './preview-origin';
@@ -166,9 +171,21 @@ export function matchPreviewWsPath(
  * Authenticate + resolve everything needed to upgrade a preview WS.
  * On success returns the `data` payload to hand to `server.upgrade`.
  * On failure returns an HTTP status + message for the caller to respond with.
+ *
+ * Credentials, first match wins:
+ *   1. `?ws_ticket=` — a browser socket (PTY, voice, Chrome bridge). Single-use,
+ *      60 s, bound to this sandbox and port. A ticket that fails refuses the
+ *      upgrade; it never falls through to another credential.
+ *   2. `Authorization: Bearer` — a native client (the CLI port proxy).
+ *   3. `?token=` — DEPRECATED (CASA ADA 2.1.1: a session token in a URL).
+ *      Still accepted for clients already installed: desktop builds, CLI and
+ *      Chrome extension versions from before the ticket. The access log and
+ *      Sentry redact it (lib/redact-url-secrets.ts), and it is stripped before
+ *      the upstream. No new client may send it.
  */
 export async function preparePreviewWsUpgrade(
   url: URL,
+  headers?: Headers,
 ): Promise<
   | { ok: true; data: PreviewWsData }
   | { ok: false; status: number; message: string }
@@ -181,8 +198,33 @@ export async function preparePreviewWsUpgrade(
   // caller; this names the sandbox, so the owner sees who opened it.
   bindPreviewResource(sandboxId, port);
 
+  const ticket = url.searchParams.get(WS_TICKET_PARAM);
+  if (ticket !== null) {
+    const session = redeemWsTicket(ticket, sandboxId, port);
+    if (!session) return { ok: false, status: 401, message: 'unauthorized' };
+    bindAuditPrincipal(
+      previewActorFields({
+        kind: session.principalKind,
+        principalId: session.userId,
+        sandboxAuthored: session.sandboxAuthored,
+        method: 'ws_ticket',
+        callerSessionId: session.callerSessionId,
+      }),
+    );
+    return resolveUpgradeForPrincipal({
+      sandboxId,
+      port,
+      remainingPath,
+      search: url.search,
+      userId: session.userId,
+      callerSessionId: session.callerSessionId,
+    });
+  }
+
+  /** @deprecated `?token=`: see the credential order above. */
+  const legacyQueryToken = url.searchParams.get('token');
   const principal = await authenticatePreviewPrincipalDetailed(
-    url.searchParams.get('token'),
+    bearerToken(headers?.get('Authorization')) ?? legacyQueryToken,
     sandboxId,
   );
   if (!principal) return { ok: false, status: 401, message: 'unauthorized' };
@@ -200,8 +242,8 @@ export async function preparePreviewWsUpgrade(
 /**
  * Upgrade a WebSocket that arrived on a preview ORIGIN.
  *
- * The path form authenticates with `?token=` because it has nowhere else to put
- * a credential. An app on its own origin does not have that option at all: it
+ * The path form authenticates with `?ws_ticket=` because a browser has nowhere
+ * else to put a credential. An app on its own origin does not have that option at all: it
  * writes `new WebSocket('/hmr')`, and neither a header nor a query parameter is
  * reachable from that call — which is exactly why the origin proxy issues a
  * cookie. WebSocket handshakes are ordinary HTTP requests and carry it.
@@ -282,6 +324,7 @@ async function resolveUpgradeForPrincipal(input: {
   // means nothing to the daemon — strip it with the credentials.
   const wakeRequested = upstreamQuery.get('wake') === '1';
   upstreamQuery.delete('token');
+  upstreamQuery.delete(WS_TICKET_PARAM);
   upstreamQuery.delete('preview_ticket');
   upstreamQuery.delete('public_share');
   upstreamQuery.delete('wake');

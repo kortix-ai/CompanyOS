@@ -71,16 +71,20 @@ test('a wait stops when its signal aborts: it rejects with the reason and leaves
   expect(budget.waiting).toBe(2);
   stop.abort(new Error('deadline'));
   await expect(large).rejects.toThrow('deadline');
-  const giveBackSmall = await small;
+  // The aborted ask left the queue, and the small one behind it was granted at once (an ask left behind would block it for ever).
   expect({ waiting: budget.waiting, inUse: budget.inUse }).toEqual({ waiting: 0, inUse: 60 });
+  const giveBackSmall = await small;
   giveBackSmall();
   giveBackFirst();
   expect(budget.inUse).toBe(0);
 });
 
-test('an ask over the ceiling could never fit: a RangeError; a signal that aborted already holds nothing', async () => {
+test('an ask over the ceiling could never fit: a RangeError at once, and it never waits; a signal that aborted already holds nothing', async () => {
   const budget = new PathBudget(100);
-  await expect(budget.hold(101)).rejects.toThrow(RangeError);
+  const over = budget.hold(101);
+  // Refused before the queue: an ask there would wait for ever, and so would an await of it.
+  expect(budget.waiting).toBe(0);
+  await expect(over).rejects.toThrow(RangeError);
   await expect(budget.hold(1, AbortSignal.abort(new Error('gone')))).rejects.toThrow('gone');
   expect({ inUse: budget.inUse, waiting: budget.waiting }).toEqual({ inUse: 0, waiting: 0 });
 });

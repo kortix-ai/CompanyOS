@@ -9,7 +9,10 @@
  *   (a rename names two), with `paths_truncated` when it changed more; while
  *   in flight, each such read holds 200 paths of the per-process budget and
  *   weighs 105,632 in the memo. A version the index names shows at most that
- *   many of its indexed paths, in byte order.
+ *   many of its indexed paths, in byte order, from at most one more row of
+ *   the index, read in the index's order.
+ * - Paths sort as UTF-8 bytes: a sample from the diff, from the index, and
+ *   the files of a detail.
  * - The detail: at most `CONFIG_VERSION_FILES_MAX` paths, from one diff page
  *   of that many changes, or from the index; the sides of its changed files
  *   come from one diff page: past it, `paths_truncated`, and the diff names
@@ -222,6 +225,21 @@ describe('the list names a fixed sample of each version', () => {
     });
     expect(v3.paths.slice(0, 3)).toEqual(['Z.md', 'a.md', 'p/00000.md']);
     expect(v2.paths).toEqual(indexed(LIST_PATHS_PER_VERSION));
+    expect(w.diffCalls()).toEqual([]);
+  });
+
+  test(`the list reads at most ${LIST_PATHS_PER_VERSION + 1} index rows of a version, in the index's order: a path the database sorts after them is never named, though byte order puts it first`, async () => {
+    const w = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' } });
+    const lower = Array.from({ length: LIST_PATHS_PER_VERSION + 1 }, (_, i) => `p/${String(i).padStart(5, '0')}.md`);
+    // The index's primary key orders paths by the database's collation (en-US), which puts Z.md after p/; byte order puts it first.
+    const [order] = await db.execute<{ after: boolean }>(sql`select ${'Z.md'}::text > ${lower.at(-1)!}::text as after`);
+    expect(order!.after).toBe(true);
+    await w.indexPaths(V(2), ['Z.md', ...lower]);
+    w.mark();
+    const r = await w.call('GET', '/config/versions');
+    expect(r.status).toBe(200);
+    const v2 = r.body.versions.find((v: { id: string }) => v.id === V(2));
+    expect({ paths: v2.paths, truncated: v2.paths_truncated ?? false }).toEqual({ paths: lower.slice(0, LIST_PATHS_PER_VERSION), truncated: true });
     expect(w.diffCalls()).toEqual([]);
   });
 });

@@ -1240,6 +1240,55 @@ The root barrel reads catalog helpers from `@kortix/llm-catalog/lite`, which
 never includes the ~7.6 MB models.dev snapshot, so a bundler that does not
 tree-shake (Metro) stays small.
 
+## Session terminal
+
+`attachTerminal` attaches a local terminal to a terminal in the session's
+sandbox and keeps the attach through a lost connection. It reconnects at the
+exact byte, so no output is lost or shown twice. It keeps the local terminal
+in the modes the remote program set (mouse, alternate screen, bracketed
+paste) and restores them when the attach ends. The socket, the timers and
+the sinks are injected: the function runs in a browser, Bun, Node and React
+Native.
+
+```ts
+import {
+  TERMINAL_RESUME_CAPABILITY, attachTerminal, createKortixPty, getKortixPtyWebSocketUrl,
+} from '@kortix/sdk';
+
+const session = kortix.session(projectId, sessionId);
+const { runtimeUrl } = await session.ensureReady();
+const { health } = await session.health();
+const pty = await createKortixPty(runtimeUrl, { title: 'Session terminal' });
+
+const terminal = attachTerminal({
+  ptyId: pty.id,
+  connectUrl: async ({ query, wake }) => {
+    const url = await getKortixPtyWebSocketUrl(pty.id, runtimeUrl, { wake });
+    return query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url;
+  },
+  openSocket: (url) => new WebSocket(url),
+  size: () => ({ cols: 120, rows: 40 }),
+  write: (bytes) => screen.write(bytes),        // output for your terminal emulator
+  resume: health?.capabilities?.includes(TERMINAL_RESUME_CAPABILITY) ?? false,
+  onStatus: (status) => showStatus(status.state), // live, reconnecting, asleep, waking, unresponsive
+  timers: { now: () => Date.now(), setTimeout, clearTimeout },
+  windowId: crypto.randomUUID().replaceAll('-', ''),
+});
+
+screen.onData((bytes) => terminal.input(bytes)); // keys, as bytes
+screen.onResize((cols, rows) => terminal.resize(cols, rows));
+const end = await terminal.done;                 // exit (with the code), detached or failed
+```
+
+`terminal.detach()` leaves and keeps the remote shell running. Pass `probe` to
+report a stopped sandbox as `asleep`: the next key wakes it and is not typed.
+Pass `from: { epoch: pty.epoch, offset: 0 }` for a terminal you just created:
+the attach then reads its output from the first byte, also when its command
+ended before the client connected.
+With `resume: false` the attach speaks the previous protocol: it reconnects,
+but the daemon replays its last output instead of resuming, and the host
+resizes with `updateKortixPty`.
+
 ## Errors
 
 One typed hierarchy, produced by **every** HTTP layer — `backendApi`, the

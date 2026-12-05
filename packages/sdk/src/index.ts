@@ -547,6 +547,29 @@ export * from './core/turns';
 export * from './transcript';
 
 /**
+ * The session terminal. `attachTerminal` is one attach that outlives its
+ * connection: it resumes at the exact byte and keeps the local terminal in the
+ * modes the remote program expects. The socket, the timers and the sinks are
+ * injected. The REST half (`createKortixPty`, …) is in `core/runtime/pty`.
+ */
+export {
+  attachTerminal,
+  type TerminalAttachEnd,
+  type TerminalAttachOptions,
+  type TerminalAttachStatus,
+  type TerminalAttachTimers,
+  type TerminalAttachment,
+  type TerminalSocketLike,
+} from './core/terminal/attach';
+export {
+  TERMINAL_RESUME_CAPABILITY,
+  TerminalModeTracker,
+  initialTerminalModes,
+  terminalModeDelta,
+  type TerminalModes,
+} from './core/terminal/protocol';
+
+/**
  * Kortix Apps — the viewer, in the browser. An App hosted by Kortix is opened
  * by someone Kortix already authenticated, so `getToken: kortixAppViewerToken()`
  * is the whole of its auth. See `core/auth/app-viewer.ts`. (Kept across the

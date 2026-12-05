@@ -264,6 +264,23 @@ describe('when a change is held', () => {
     expect((await heldFiles(cr!.crId)).map((f) => f.path)).toEqual(['kortix.yaml']);
   });
 
+  test('the trigger writer: an agent session that may not automerge disables a trigger: 202 with the held fields, nothing on the volume, the trigger stays on', async () => {
+    const CRON = `${ROSTER}triggers:\n  - slug: side-cron\n    type: cron\n    cron: "0 9 * * *"\n    prompt: synthetic\n`;
+    const { w, writers } = await served({}, { 'kortix.yaml': CRON });
+    const { bearer, sessionId } = await agentSession(w, writers.ownerId, ['project.trigger.update']);
+    const base = headOf(w);
+    const r = await call(bearer, 'PATCH', `/v1/projects/${w.projectId}/triggers/side-cron`, { enabled: false });
+    const [cr] = await requestsOf(w);
+    expect(r).toMatchObject({ status: 202, body: { held: true, change_request: { cr_id: cr!.crId, number: cr!.number }, message: expect.stringContaining(`change request #${cr!.number}`) } });
+    expect(headOf(w)).toBe(base);
+    expect(cr).toMatchObject({ status: 'open', headRef: `held:${sessionId}` });
+    expect((cr!.metadata as { held_change: { reason: string } }).held_change.reason).toBe('automerge');
+    expect((await heldFiles(cr!.crId)).map((f) => [f.path, f.content?.includes('enabled: false')])).toEqual([['kortix.yaml', true]]);
+    const listed = await call(w, 'GET', `/v1/projects/${w.projectId}/triggers`);
+    expect(listed.status).toBe(200);
+    expect((listed.body.triggers as Array<{ slug: string; enabled: boolean }>).find((t) => t.slug === 'side-cron')).toMatchObject({ enabled: true });
+  });
+
   test('flag on, the agent may automerge, a section it may not touch (check 3): held through the agent config route, the reason names the permission (workspace.sandbox.write); nothing on the volume', async () => {
     const { w, writers } = await served({ automerge: true });
     const { bearer, sessionId } = await agentSession(w, writers.ownerId, ['project.agent.write', 'project.config.automerge']);
@@ -327,6 +344,19 @@ describe('when a change is held', () => {
     expect(headOf(w)).toBe(base);
     expect(await requestsOf(w)).toHaveLength(1);
     expect((await heldFiles(cr!.crId)).map((f) => [f.path, f.content?.includes('SIDE_TWO')])).toEqual([['kortix.yaml', true]]);
+  });
+
+  test("a person's change a route check covered, on a served workspace: the write path refuses it with the same 403 (the editor grants project.config.automerge without holding it), nothing saved, nothing held", async () => {
+    const { w, writers } = await served();
+    const editor = as(w, (await createAccountToken({ accountId: w.accountId, userId: writers.editor.userId, name: 'synthetic-editor' })).secretKey);
+    const read = await call(w, 'GET', `/v1/projects/${w.projectId}/agents/worker/config`);
+    expect(read.status).toBe(200);
+    const block = read.body.block as { kortix_permissions: string[] };
+    const base = headOf(w);
+    const r = await call(editor, 'PUT', `/v1/projects/${w.projectId}/agents/worker/config`, { ...block, kortix_permissions: [...block.kortix_permissions, 'project.config.automerge'] });
+    expect(r).toMatchObject({ status: 403, body: { action: 'project.config.automerge' } });
+    expect(headOf(w)).toBe(base);
+    expect(await requestsOf(w)).toEqual([]);
   });
 
   test("a person's change: 200 saved, no change request; a system write: saved, no change request", async () => {

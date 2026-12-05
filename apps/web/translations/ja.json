@@ -26018,6 +26018,38 @@
     "linkReceiving": "受信を有効にする",
     "linkInboxes": "Resend Inboxes について"
   },
+  "appDomains": {
+    "title": "カスタムドメイン",
+    "description": "所有するドメインで {app} を公開します。",
+    "settingsLabel": "カスタムドメイン",
+    "settingsNone": "なし",
+    "settingsManage": "ドメインを管理",
+    "addLabel": "ドメイン",
+    "addPlaceholder": "app.example.com",
+    "add": "ドメインを追加",
+    "price": "有効なドメインは 30 日ごとに {credits} クレジットです。1 つの App につき最大 {max} ドメインです。",
+    "unavailable": "この Kortix 環境ではカスタムドメインが設定されていません。",
+    "loadError": "ドメインを読み込めませんでした",
+    "loadErrorHint": "{app} は Kortix のアドレスで引き続き応答します。",
+    "retry": "再試行",
+    "status": {
+      "pending": "DNS レコードが必要",
+      "connecting": "接続中",
+      "active": "有効",
+      "failed": "失敗"
+    },
+    "nextCharge": "次回の請求 {date}",
+    "verify": "DNS を確認",
+    "removeLabel": "{hostname} を削除",
+    "remove": "削除",
+    "removeTitle": "{hostname} を削除しますか?",
+    "removeDescription": "{app} は {hostname} での応答をすぐに停止し、請求も止まります。再び使うには、ドメインをもう一度追加してください。",
+    "removed": "ドメインを削除しました",
+    "recordFound": "検出済み",
+    "recordMissing": "未設定",
+    "recordCopy": "{type} の値をコピー",
+    "rootHint": "ルートドメイン (example.com) には CNAME レコードを設定できません。ALIAS、ANAME、またはフラット化された CNAME レコードを使ってください。"
+  },
   "emailInboxes": {
     "homeManaged": "Kortix 管理",
     "homeOwn": "あなたの Resend アカウント",

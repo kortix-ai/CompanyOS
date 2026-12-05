@@ -26018,6 +26018,38 @@
     "linkReceiving": "Ativar recebimento",
     "linkInboxes": "Sobre o Resend Inboxes"
   },
+  "appDomains": {
+    "title": "Domínios personalizados",
+    "description": "Publique {app} em um domínio que você possui.",
+    "settingsLabel": "Domínios personalizados",
+    "settingsNone": "Nenhum",
+    "settingsManage": "Gerenciar domínios",
+    "addLabel": "Domínio",
+    "addPlaceholder": "app.example.com",
+    "add": "Adicionar domínio",
+    "price": "Cada domínio ativo custa {credits} créditos a cada 30 dias. Até {max} domínios por App.",
+    "unavailable": "Os domínios personalizados não estão configurados nesta instalação do Kortix.",
+    "loadError": "Não foi possível carregar os domínios",
+    "loadErrorHint": "{app} continua respondendo no endereço do Kortix.",
+    "retry": "Tentar novamente",
+    "status": {
+      "pending": "Faltam registros DNS",
+      "connecting": "Conectando",
+      "active": "Ativo",
+      "failed": "Falhou"
+    },
+    "nextCharge": "próxima cobrança {date}",
+    "verify": "Verificar DNS",
+    "removeLabel": "Remover {hostname}",
+    "remove": "Remover",
+    "removeTitle": "Remover {hostname}?",
+    "removeDescription": "{app} para de responder em {hostname} na hora, e a cobrança para. Para usar o domínio de novo, adicione-o novamente.",
+    "removed": "Domínio removido",
+    "recordFound": "Encontrado",
+    "recordMissing": "Faltando",
+    "recordCopy": "Copiar valor {type}",
+    "rootHint": "Um domínio raiz (example.com) não aceita registro CNAME: use um registro ALIAS, ANAME ou CNAME achatado."
+  },
   "emailInboxes": {
     "homeManaged": "Gerenciada pelo Kortix",
     "homeOwn": "Sua conta Resend",

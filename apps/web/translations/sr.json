@@ -26018,6 +26018,38 @@
     "linkReceiving": "Uključi prijem",
     "linkInboxes": "O Resend Inboxes"
   },
+  "appDomains": {
+    "title": "Sopstveni domeni",
+    "description": "Objavi {app} na domenu koji poseduješ.",
+    "settingsLabel": "Sopstveni domeni",
+    "settingsNone": "Nema",
+    "settingsManage": "Upravljaj domenima",
+    "addLabel": "Domen",
+    "addPlaceholder": "app.example.com",
+    "add": "Dodaj domen",
+    "price": "Svaki aktivni domen košta {credits} kredita na 30 dana. Najviše {max} domena po App-u.",
+    "unavailable": "Sopstveni domeni nisu podešeni na ovoj Kortix instalaciji.",
+    "loadError": "Domeni nisu učitani",
+    "loadErrorHint": "{app} i dalje odgovara na svojoj Kortix adresi.",
+    "retry": "Pokušaj ponovo",
+    "status": {
+      "pending": "Nedostaju DNS zapisi",
+      "connecting": "Povezivanje",
+      "active": "Aktivan",
+      "failed": "Neuspešno"
+    },
+    "nextCharge": "sledeća naplata {date}",
+    "verify": "Proveri DNS",
+    "removeLabel": "Ukloni {hostname}",
+    "remove": "Ukloni",
+    "removeTitle": "Ukloniti {hostname}?",
+    "removeDescription": "{app} odmah prestaje da odgovara na {hostname}, i naplata prestaje. Da bi ponovo koristio domen, dodaj ga ponovo.",
+    "removed": "Domen uklonjen",
+    "recordFound": "Pronađen",
+    "recordMissing": "Nedostaje",
+    "recordCopy": "Kopiraj {type} vrednost",
+    "rootHint": "Osnovni domen (example.com) ne prima CNAME zapis: koristi ALIAS, ANAME ili poravnati CNAME zapis."
+  },
   "emailInboxes": {
     "homeManaged": "Kortix upravlja",
     "homeOwn": "Tvoj Resend nalog",

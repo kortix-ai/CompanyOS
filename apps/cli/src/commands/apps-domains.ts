@@ -20,7 +20,8 @@ const WAIT_INTERVAL_MS = 10_000;
 function statusLabel(value: AppDomain['status']): string {
   if (value === 'active') return `${C.green}active${C.reset}`;
   if (value === 'failed') return `${C.red}failed${C.reset}`;
-  return `${C.yellow}${value}${C.reset}`;
+  // Pending and connecting wait: dim, like every idle state in the CLI.
+  return dim(value);
 }
 
 /** The domain list as text: hostname, status, what is next; then the price and the limit. */
@@ -47,7 +48,7 @@ export function domainRecordsText(domain: AppDomain): string {
   if (domain.message) out += `  ${domain.message}\n`;
   out += `\n${row([['TYPE', 7], ['NAME', 36], ['VALUE', 48], ['', 8]])}`;
   for (const record of domain.dns_records) {
-    out += row([[record.type, 7], [record.name, 36], [record.value, 48], [record.done ? `${C.green}done${C.reset}` : `${C.yellow}missing${C.reset}`, 8]]);
+    out += row([[record.type, 7], [record.name, 36], [record.value, 48], [record.done ? `${C.green}done${C.reset}` : dim('missing'), 8]]);
   }
   out += `\n  ${dim('TXT proves the domain is yours. CNAME sends its traffic to Kortix.')}\n`;
   out += `  ${dim('A root domain (acme.com) takes no CNAME: use an ALIAS, ANAME or flattened CNAME record.')}\n`;

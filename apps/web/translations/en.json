@@ -26018,6 +26018,38 @@
     "linkReceiving": "Turn on receiving",
     "linkInboxes": "About Resend Inboxes"
   },
+  "appDomains": {
+    "title": "Custom domains",
+    "description": "Serve {app} on a domain you own.",
+    "settingsLabel": "Custom domains",
+    "settingsNone": "None",
+    "settingsManage": "Manage domains",
+    "addLabel": "Domain",
+    "addPlaceholder": "app.example.com",
+    "add": "Add domain",
+    "price": "Each active domain costs {credits} credits per 30 days. Up to {max} domains per App.",
+    "unavailable": "Custom domains are not set up on this Kortix deployment.",
+    "loadError": "Could not load the domains",
+    "loadErrorHint": "{app} keeps answering on its Kortix address.",
+    "retry": "Try again",
+    "status": {
+      "pending": "Needs DNS records",
+      "connecting": "Connecting",
+      "active": "Active",
+      "failed": "Failed"
+    },
+    "nextCharge": "next charge {date}",
+    "verify": "Check DNS",
+    "removeLabel": "Remove {hostname}",
+    "remove": "Remove",
+    "removeTitle": "Remove {hostname}?",
+    "removeDescription": "{app} stops answering on {hostname} at once, and its charge stops. To use the domain again, add it again.",
+    "removed": "Domain removed",
+    "recordFound": "Found",
+    "recordMissing": "Missing",
+    "recordCopy": "Copy {type} value",
+    "rootHint": "A root domain (example.com) takes no CNAME record: use an ALIAS, ANAME or flattened CNAME record."
+  },
   "emailInboxes": {
     "homeManaged": "Kortix managed",
     "homeOwn": "Your Resend account",

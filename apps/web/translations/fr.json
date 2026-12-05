@@ -26018,6 +26018,38 @@
     "linkReceiving": "Activer la réception",
     "linkInboxes": "À propos de Resend Inboxes"
   },
+  "appDomains": {
+    "title": "Domaines personnalisés",
+    "description": "Servez {app} sur un domaine qui vous appartient.",
+    "settingsLabel": "Domaines personnalisés",
+    "settingsNone": "Aucun",
+    "settingsManage": "Gérer les domaines",
+    "addLabel": "Domaine",
+    "addPlaceholder": "app.example.com",
+    "add": "Ajouter le domaine",
+    "price": "Chaque domaine actif coûte {credits} crédits par période de 30 jours. Jusqu’à {max} domaines par App.",
+    "unavailable": "Les domaines personnalisés ne sont pas configurés sur ce déploiement Kortix.",
+    "loadError": "Impossible de charger les domaines",
+    "loadErrorHint": "{app} reste accessible à son adresse Kortix.",
+    "retry": "Réessayer",
+    "status": {
+      "pending": "Enregistrements DNS manquants",
+      "connecting": "Connexion en cours",
+      "active": "Actif",
+      "failed": "Échec"
+    },
+    "nextCharge": "prochain débit le {date}",
+    "verify": "Vérifier le DNS",
+    "removeLabel": "Retirer {hostname}",
+    "remove": "Retirer",
+    "removeTitle": "Retirer {hostname} ?",
+    "removeDescription": "{app} cesse aussitôt de répondre sur {hostname}, et le débit s’arrête. Pour réutiliser le domaine, ajoutez-le à nouveau.",
+    "removed": "Domaine retiré",
+    "recordFound": "Trouvé",
+    "recordMissing": "Manquant",
+    "recordCopy": "Copier la valeur {type}",
+    "rootHint": "Un domaine racine (example.com) n’accepte pas d’enregistrement CNAME : utilisez un enregistrement ALIAS, ANAME ou CNAME aplati."
+  },
   "emailInboxes": {
     "homeManaged": "Gérée par Kortix",
     "homeOwn": "Votre compte Resend",

@@ -26018,6 +26018,38 @@
     "linkReceiving": "开启接收",
     "linkInboxes": "关于 Resend Inboxes"
   },
+  "appDomains": {
+    "title": "自定义域名",
+    "description": "在你拥有的域名上提供 {app}。",
+    "settingsLabel": "自定义域名",
+    "settingsNone": "无",
+    "settingsManage": "管理域名",
+    "addLabel": "域名",
+    "addPlaceholder": "app.example.com",
+    "add": "添加域名",
+    "price": "每个生效的域名每 30 天收取 {credits} 积分。每个 App 最多 {max} 个域名。",
+    "unavailable": "此 Kortix 部署未配置自定义域名。",
+    "loadError": "无法加载域名",
+    "loadErrorHint": "{app} 仍可通过其 Kortix 地址访问。",
+    "retry": "重试",
+    "status": {
+      "pending": "缺少 DNS 记录",
+      "connecting": "正在连接",
+      "active": "已生效",
+      "failed": "失败"
+    },
+    "nextCharge": "下次扣费 {date}",
+    "verify": "检查 DNS",
+    "removeLabel": "移除 {hostname}",
+    "remove": "移除",
+    "removeTitle": "移除 {hostname}?",
+    "removeDescription": "{app} 会立即停止在 {hostname} 上响应,扣费也随之停止。如需再次使用该域名,请重新添加。",
+    "removed": "域名已移除",
+    "recordFound": "已找到",
+    "recordMissing": "缺失",
+    "recordCopy": "复制 {type} 值",
+    "rootHint": "根域名 (example.com) 不能使用 CNAME 记录:请使用 ALIAS、ANAME 或扁平化的 CNAME 记录。"
+  },
   "emailInboxes": {
     "homeManaged": "Kortix 托管",
     "homeOwn": "你的 Resend 账户",

@@ -26018,6 +26018,38 @@
     "linkReceiving": "Empfang aktivieren",
     "linkInboxes": "Über Resend Inboxes"
   },
+  "appDomains": {
+    "title": "Eigene Domains",
+    "description": "{app} unter einer Domain bereitstellen, die dir gehört.",
+    "settingsLabel": "Eigene Domains",
+    "settingsNone": "Keine",
+    "settingsManage": "Domains verwalten",
+    "addLabel": "Domain",
+    "addPlaceholder": "app.example.com",
+    "add": "Domain hinzufügen",
+    "price": "Jede aktive Domain kostet {credits} Credits pro 30 Tage. Bis zu {max} Domains pro App.",
+    "unavailable": "Eigene Domains sind in dieser Kortix-Installation nicht eingerichtet.",
+    "loadError": "Die Domains konnten nicht geladen werden",
+    "loadErrorHint": "{app} bleibt unter seiner Kortix-Adresse erreichbar.",
+    "retry": "Erneut versuchen",
+    "status": {
+      "pending": "DNS-Einträge fehlen",
+      "connecting": "Wird verbunden",
+      "active": "Aktiv",
+      "failed": "Fehlgeschlagen"
+    },
+    "nextCharge": "nächste Abbuchung {date}",
+    "verify": "DNS prüfen",
+    "removeLabel": "{hostname} entfernen",
+    "remove": "Entfernen",
+    "removeTitle": "{hostname} entfernen?",
+    "removeDescription": "{app} antwortet sofort nicht mehr unter {hostname}, und die Abbuchung endet. Um die Domain wieder zu nutzen, füge sie erneut hinzu.",
+    "removed": "Domain entfernt",
+    "recordFound": "Gefunden",
+    "recordMissing": "Fehlt",
+    "recordCopy": "{type}-Wert kopieren",
+    "rootHint": "Eine Hauptdomain (example.com) kann keinen CNAME-Eintrag haben: Nutze einen ALIAS-, ANAME- oder abgeflachten CNAME-Eintrag."
+  },
   "emailInboxes": {
     "homeManaged": "Von Kortix verwaltet",
     "homeOwn": "Dein Resend-Konto",

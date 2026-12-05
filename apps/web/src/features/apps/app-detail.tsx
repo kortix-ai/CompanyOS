@@ -72,6 +72,7 @@ import {
 } from '@kortix/ui/apps';
 import { AppAccessModal } from './app-access';
 import { AppConnectDialog } from './app-connect';
+import { AppDomainsModal } from './app-domains';
 import { AppMachinesPanel, AppVolumesPanel } from './app-fleet';
 import { AppOverview } from './app-overview';
 import { AppReleasesPanel } from './app-releases';
@@ -113,6 +114,7 @@ export function AppDetailModal({
   inline?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tDomains = useTranslations('appDomains');
   const appCopy = localizedAppCopy(tI18nComplete);
   const apps = useProjectApps(projectId);
   const triggers = useProjectTriggers(projectId);
@@ -142,7 +144,7 @@ export function AppDetailModal({
   // list owns the unfolded row itself, so a click there re-renders the list,
   // not this modal and the live App frame under it.
   const [logFocusId, setLogFocusId] = useState<string | null>(null);
-  const [overlay, setOverlay] = useState<'settings' | 'access' | 'delete' | 'connect' | null>(null);
+  const [overlay, setOverlay] = useState<'settings' | 'access' | 'delete' | 'connect' | 'domains' | null>(null);
   // Apps shown as tabs of this one (`display.parent`): a backend's dashboard.
   // An App that hides its own thumbnail opens on its first tab.
   const children = childApps(apps.data ?? [], app, canAdmin);
@@ -498,6 +500,16 @@ export function AppDetailModal({
                   </Button>
                 </SettingsRow>
               ) : null}
+              {appCan(app, 'custom_domains') ? (
+                <SettingsRow
+                  label={tDomains('settingsLabel')}
+                  description={app.custom_domains?.length ? app.custom_domains.join(', ') : tDomains('settingsNone')}
+                >
+                  <Button size="sm" variant="secondary" onClick={() => setOverlay('domains')} data-testid="app-domains-open">
+                    {tDomains('settingsManage')}
+                  </Button>
+                </SettingsRow>
+              ) : null}
             </SettingsRowGroup>
             {canWrite ? (
               <SettingsRowGroup>
@@ -535,6 +547,15 @@ export function AppDetailModal({
       />
       {overlay === 'connect' ? (
         <AppConnectDialog app={app} onOpenChange={(next) => setOverlay(next ? 'connect' : null)} />
+      ) : null}
+      {overlay === 'domains' ? (
+        <AppDomainsModal
+          projectId={projectId}
+          app={app}
+          canWrite={canWrite}
+          open
+          onOpenChange={(next) => setOverlay(next ? 'domains' : null)}
+        />
       ) : null}
       {overlay === 'access' ? (
         <AppAccessModal
@@ -646,7 +667,7 @@ export function AppTitleBar({
           )}
           {notice ? (
             <button type="button" className="shrink-0" onClick={onNotice}>
-              <Badge size="xs" variant={notice.tone}>
+              <Badge variant={notice.tone}>
                 {notice.label}
               </Badge>
             </button>
@@ -676,7 +697,7 @@ export function AppTitleBar({
       <ButtonGroup className="shrink-0">
         {openUrl ? (
           <Hint label={tI18nComplete('text06ce842278f6', { value0: openUrl.host })} side="bottom">
-            <Button asChild variant="secondary" size="icon" className="active:scale-[0.96]">
+            <Button asChild variant="secondary" size="icon-sm" className="active:scale-[0.96]">
               <a
                 href={openUrl.href}
                 target="_blank"

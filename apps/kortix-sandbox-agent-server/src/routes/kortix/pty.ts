@@ -93,6 +93,11 @@ export interface KortixPtyMeta {
   status: 'running' | 'exited'
   pid: number
   exitCode?: number
+  /**
+   * This shell's incarnation, minted when it is spawned. A client that resumes
+   * with another epoch was reading a shell that is gone.
+   */
+  epoch: string
   /** Live WS viewers attached right now (see `PtyRegistry.attach`). */
   attachedViewers: number
   /** Milliseconds since the last input, output, or attach on this pty. */
@@ -134,8 +139,6 @@ interface TerminalClient {
 interface PtyEntry {
   meta: Omit<KortixPtyMeta, 'attachedViewers' | 'idleMs'>
   proc: ReturnType<typeof Bun.spawn>
-  /** This shell's incarnation. A client resuming with another epoch was reading a shell that is gone. */
-  epoch: string
   ring: ByteRing
   /** Modes at `ring.total`. */
   modes: TerminalModeTracker
@@ -150,6 +153,8 @@ interface PtyEntry {
   /** Last input, output, or attach. DEF-D's idle clock. */
   lastActivityAt: number
   exitedAt?: number
+  /** The signal that ended the shell, when one did. */
+  exitSignal?: string
 }
 
 export interface PtyAttachHandle {
@@ -300,7 +305,7 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
       client.conn.sendMessage({
         t: 'start',
         id: entry.meta.id,
-        epoch: entry.epoch,
+        epoch: entry.meta.epoch,
         from: offset,
         total: entry.ring.total,
         reason,
@@ -309,7 +314,7 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
         rows: entry.rows,
       })
     } catch {}
-    if (reason !== 'resume' && onAltScreen) repaint(entry)
+    if (reason !== 'resume' && onAltScreen && entry.meta.status === 'running') repaint(entry)
   }
 
   function output(entry: PtyEntry, bytes: Uint8Array): void {
@@ -329,6 +334,23 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
     }
   }
 
+  /**
+   * Where a connecting client continues: at the byte it names when this is
+   * the shell it was reading and the ring still holds that byte, else from a
+   * fresh position with the reason why.
+   */
+  function begin(entry: PtyEntry, client: TerminalClient, params: TerminalConnectParams, existed: boolean): void {
+    if (params.from === undefined) {
+      start(entry, client, 'fresh')
+    } else if (!existed || params.epoch !== entry.meta.epoch || params.from > entry.ring.total) {
+      start(entry, client, 'new')
+    } else if (params.from < entry.ring.base) {
+      start(entry, client, 'gap')
+    } else {
+      start(entry, client, 'resume', params.from)
+    }
+  }
+
   function exitReason(exitCode: number | null | undefined): string {
     return `pty exited${exitCode === null || exitCode === undefined ? '' : ` (${exitCode})`}`
   }
@@ -337,6 +359,7 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
     entry.meta.status = 'exited'
     entry.exitedAt = Date.now()
     if (exitCode !== null) entry.meta.exitCode = exitCode
+    if (signal !== null) entry.exitSignal = signal
     for (const viewer of entry.viewers) {
       try { viewer.onExit(exitCode) } catch {}
     }
@@ -380,9 +403,9 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
         cwd,
         status: 'running',
         pid: 0,
+        epoch: randomUUID().replace(/-/g, ''),
       },
       proc: undefined as unknown as ReturnType<typeof Bun.spawn>,
-      epoch: randomUUID().replace(/-/g, ''),
       ring: new ByteRing(TERMINAL_RING_BYTES, (dropped) => baseModes.observe(dropped)),
       modes: new TerminalModeTracker(),
       baseModes,
@@ -526,7 +549,13 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
       const { window, n } = splitTerminalClientId(params.client)
       let entry = id ? entries.get(id) : undefined
       if (entry && entry.meta.status !== 'running') {
-        try { conn.sendMessage({ t: 'exit', code: entry.meta.exitCode ?? null, signal: null }) } catch {}
+        // The shell ended. The client still gets the output it has not seen,
+        // then the exit code: a command that finishes before its client
+        // connects loses nothing.
+        const late: TerminalClient = { window, n, conn, cursor: 0, acked: 0, closed: false }
+        begin(entry, late, params, true)
+        pump(entry, late, true)
+        try { conn.sendMessage({ t: 'exit', code: entry.meta.exitCode ?? null, signal: entry.exitSignal ?? null }) } catch {}
         try { conn.close(1000, exitReason(entry.meta.exitCode)) } catch {}
         return null
       }
@@ -557,15 +586,7 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
       const client: TerminalClient = { window, n, conn, cursor: 0, acked: 0, closed: false }
       live.clients.add(client)
 
-      if (params.from === undefined) {
-        start(live, client, 'fresh')
-      } else if (!existed || params.epoch !== live.epoch || params.from > live.ring.total) {
-        start(live, client, 'new')
-      } else if (params.from < live.ring.base) {
-        start(live, client, 'gap')
-      } else {
-        start(live, client, 'resume', params.from)
-      }
+      begin(live, client, params, existed)
       pump(live, client)
 
       return {

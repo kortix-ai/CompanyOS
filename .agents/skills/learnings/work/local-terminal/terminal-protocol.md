@@ -64,6 +64,12 @@ makes the program repaint (a resize to one row less and back).
 The daemon may send `start` again on a live connection (reason `gap`) when a
 client falls behind the ring. The client applies it like a first `start`.
 
+A terminal whose shell has exited still answers an attach: `start`, the
+bytes the client asked for, `exit`, then close `1000`. `GET` and `POST
+/kortix/pty` rows carry the terminal's `epoch`, so a client that created a
+terminal can attach with `from=0` and read its output from the first byte.
+A command that ends before its client connects loses nothing.
+
 ## Client to daemon
 
 ```jsonc

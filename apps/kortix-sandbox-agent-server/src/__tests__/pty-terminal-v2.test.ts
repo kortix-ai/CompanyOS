@@ -351,10 +351,42 @@ describe('terminal protocol v2', () => {
       expect(client.messages.at(-1)).toEqual({ t: 'exit', code: 7, signal: null })
       expect(client.closed).toEqual({ code: 1000, reason: 'pty exited (7)' })
 
-      // A client that connects after the exit learns the same code.
+      // A client that connects after the exit still gets the output, then the same code.
       const late = new Client(daemon.port, pty.id, { client: 'w2.1' })
       await late.until(() => late.closed !== null, 'the close')
-      expect(late.messages).toEqual([{ t: 'exit', code: 7, signal: null }])
+      expect(late.start.reason).toBe('fresh')
+      expect(late.text).toContain('last-words')
+      expect(late.messages.at(-1)).toEqual({ t: 'exit', code: 7, signal: null })
+      expect(late.closed).toEqual({ code: 1000, reason: 'pty exited (7)' })
+    } finally {
+      await daemon.stop()
+    }
+  })
+
+  it('gives a command that ended before its client connected its whole output from byte 0', async () => {
+    const daemon = startDaemon()
+    try {
+      const res = await fetch(`http://127.0.0.1:${daemon.port}/kortix/pty`, {
+        method: 'POST',
+        headers: authHeaders(),
+        body: JSON.stringify({ command: 'bash', args: ['-c', 'echo fast-output; exit 4'] }),
+      })
+      const pty = (await res.json()) as { id: string; epoch: string }
+      expect(pty.epoch.length).toBeGreaterThan(8)
+      // Let the command end with nobody attached.
+      const listed = async (): Promise<string> => {
+        const list = (await (await fetch(`http://127.0.0.1:${daemon.port}/kortix/pty`, { headers: authHeaders() })).json()) as Array<{ id: string; status: string }>
+        return list.find((row) => row.id === pty.id)?.status ?? 'gone'
+      }
+      for (let i = 0; i < 100 && (await listed()) !== 'exited'; i++) await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(await listed()).toBe('exited')
+
+      const client = new Client(daemon.port, pty.id, { client: 'w1.1', from: 0, epoch: pty.epoch })
+      await client.until(() => client.closed !== null, 'the close')
+      expect(client.start.reason).toBe('resume')
+      expect(client.start.from).toBe(0)
+      expect(client.text).toBe('fast-output\r\n')
+      expect(client.messages.at(-1)).toEqual({ t: 'exit', code: 4, signal: null })
     } finally {
       await daemon.stop()
     }

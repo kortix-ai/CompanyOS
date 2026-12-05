@@ -25,6 +25,7 @@ for (const key of Object.getOwnPropertyNames(win)) {
  */
 const gate = {
   canConnectProvider: true,
+  hasModel: false,
   openConnectProvider: mock((_tab?: string) => {}),
 };
 mock.module('../models/use-model-connection-gate', () => ({
@@ -34,8 +35,8 @@ mock.module('../models/use-model-connection-gate', () => ({
     openConnectProvider: gate.openConnectProvider,
     openUpgrade: () => {},
     modal: null,
-    hasSelectableModels: false,
-    isSelectableModel: () => false,
+    hasSelectableModels: gate.hasModel,
+    isSelectableModel: () => gate.hasModel,
     entitlementsPending: false,
     showUpgradeOption: false,
   }),
@@ -48,6 +49,7 @@ const { TooltipProvider } = await import('../../primitives/tooltip');
 const { Composer } = await import('./composer');
 
 const DRAFT = 'Summarize the open tasks';
+const MODEL = { providerID: 'synthetic', modelID: 'synthetic-model' };
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
@@ -67,7 +69,7 @@ async function mount() {
             <Composer
               onSend={onSend}
               models={[]}
-              selectedModel={null}
+              selectedModel={gate.hasModel ? MODEL : null}
               modelRequired
               prefill={{ text: DRAFT, id: 1, mode: 'replace' }}
             />
@@ -106,6 +108,7 @@ async function clickSend() {
 
 beforeEach(() => {
   gate.canConnectProvider = true;
+  gate.hasModel = false;
   gate.openConnectProvider.mockClear();
   onSend.mockClear();
 });
@@ -116,7 +119,7 @@ afterEach(() => {
   root = null;
 });
 
-describe('a send with no model to run it', () => {
+describe('composer send and the provider setup', () => {
   test('Enter opens the provider setup once, keeps the draft and sends nothing', async () => {
     await mount();
     expect(draft()).toBe(DRAFT);
@@ -153,5 +156,23 @@ describe('a send with no model to run it', () => {
     expect(gate.openConnectProvider).not.toHaveBeenCalled();
     expect(onSend).not.toHaveBeenCalled();
     expect(draft()).toBe(DRAFT);
+  });
+
+  test('with a usable model Enter submits the draft and never opens the setup', async () => {
+    gate.hasModel = true;
+    await mount();
+    await pressEnter();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0]?.[0]).toBe(DRAFT);
+    expect(gate.openConnectProvider).not.toHaveBeenCalled();
+  });
+
+  test('with a usable model Send submits the draft and never opens the setup', async () => {
+    gate.hasModel = true;
+    await mount();
+    await clickSend();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    expect(onSend.mock.calls[0]?.[0]).toBe(DRAFT);
+    expect(gate.openConnectProvider).not.toHaveBeenCalled();
   });
 });

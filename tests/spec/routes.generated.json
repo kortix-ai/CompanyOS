@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1947,
-  "aliases": 768,
+  "count": 1957,
+  "aliases": 773,
   "routes": [
     {
       "method": "GET",
@@ -2653,6 +2653,31 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/apps/:appId/deployments/:deploymentId/logs",
       "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/deployments/:deploymentId/logs"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/apps/:appId/domains",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/domains"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/apps/:appId/domains",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/domains"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/apps/:appId/domains/:domainId",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/apps/:appId/domains/:domainId",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/apps/:appId/domains/:domainId/verify",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId/verify"
     },
     {
       "method": "GET",
@@ -5906,6 +5931,26 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/apps/:appId/deployments/:deploymentId/logs"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/domains"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/domains"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId/verify"
     },
     {
       "method": "GET",

@@ -110,7 +110,7 @@ flow(
         .has("$.estimated_monthly_usd", 39.95)
         .has("$.warnings", [])
         // One primitive: clients branch on capabilities. No labels, services or uses until set.
-        .has("$.capabilities", ["deployments", "rollback", "preview", "member_tokens"])
+        .has("$.capabilities", ["deployments", "rollback", "preview", "member_tokens", "custom_domains"])
         .has("$.labels", [])
         .has("$.services", [])
         .has("$.uses", []);

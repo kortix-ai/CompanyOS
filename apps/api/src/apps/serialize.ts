@@ -16,6 +16,7 @@ import { groupScale, releaseConfigOf, servingGroups } from './release-config';
 import { appVmFor } from '@kortix/shared/app-config';
 import type { AppAccessMode } from './access';
 import { type AppHostingType, appCapabilities } from './capabilities';
+import { activeDomainsByApp } from './domains';
 import { type AppLinkSlugs, appLinkSlugs } from './links';
 import { projectIssuer } from './tokens';
 
@@ -89,6 +90,7 @@ function serializeApp(
   release: ActiveRelease | null,
   links: AppLinkSlugs,
   fleet: Fleet,
+  customDomains: string[],
 ) {
   const issuer = projectIssuer(row.projectId);
   const hostingType = release?.hostingType ?? null;
@@ -109,6 +111,8 @@ function serializeApp(
     url: row.externalUrl ?? appPublicUrl(row),
     /** Set: the App is hosted elsewhere at this https URL; Kortix lists and frames it, and never deploys it. */
     external_url: row.externalUrl,
+    /** The custom domains that serve the App over HTTPS now (`app.acme.com`); the rest are under …/domains. */
+    custom_domains: customDomains,
     access_mode: row.accessMode as AppAccessMode,
     access_revision: row.accessRevision,
     desired_state: row.desiredState,
@@ -174,10 +178,11 @@ export type AppJson = ReturnType<typeof serializeApp>;
  * may open; absent = all.
  */
 export async function appsJson(rows: AppRow[], viewerId: string, openable?: Set<string>): Promise<AppJson[]> {
-  const [releases, links, fleet] = await Promise.all([
+  const [releases, links, fleet, domains] = await Promise.all([
     activeReleases(rows),
     appLinkSlugs(rows.map((row) => row.appId), viewerId),
     fleets(rows),
+    activeDomainsByApp(rows.map((row) => row.appId)),
   ]);
   return rows.map((row) =>
     serializeApp(
@@ -186,6 +191,7 @@ export async function appsJson(rows: AppRow[], viewerId: string, openable?: Set<
       row.activeDeploymentId ? (releases.get(row.activeDeploymentId) ?? null) : null,
       links.get(row.appId) ?? { uses: [], usedBy: [] },
       fleet.get(row.appId)!,
+      domains.get(row.appId) ?? [],
     ),
   );
 }

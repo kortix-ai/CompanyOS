@@ -1,0 +1,139 @@
+/**
+ * APP-16: custom domains of an App. A project writer connects a domain they
+ * own; the answer lists the two DNS records it needs and what is missing. The
+ * domain stays `pending` (nothing on the edge, nothing served, no certificate)
+ * until its ownership TXT record appears. The same domain on the same App
+ * answers the existing one; on another App it is refused; an App holds at most
+ * 5. Removing a domain deletes it. DNS is not changed by this flow, so no
+ * domain leaves `pending` here: the lifecycle past it is
+ * apps/api/src/apps/domains.integration.test.ts.
+ */
+import { flow } from "../core/flow";
+
+flow(
+  "APP-16",
+  {
+    domain: "apps",
+    routes: [
+      "POST /v1/workspaces/:projectId/apps",
+      "GET /v1/workspaces/:projectId/apps/:appId",
+      "DELETE /v1/workspaces/:projectId/apps/:appId",
+      "GET /v1/workspaces/:workspaceId/apps/:appId/domains",
+      "POST /v1/workspaces/:workspaceId/apps/:appId/domains",
+      "GET /v1/workspaces/:workspaceId/apps/:appId/domains/:domainId",
+      "POST /v1/workspaces/:workspaceId/apps/:appId/domains/:domainId/verify",
+      "DELETE /v1/workspaces/:workspaceId/apps/:appId/domains/:domainId",
+      "GET /v1/edge/tls-check",
+    ],
+  },
+  async (ctx) => {
+    const project = await ctx.fixtures.project({ managedGit: true });
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const projectParams = { projectId: project.id };
+    const slug = (name: string) => ctx.fixtures.name(name).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 40).replace(/-+$/, "");
+    /** A unique domain under the reserved `.example` top-level domain: it never resolves. */
+    const domain = (label: string) => `${label}.${slug("shop")}.example`;
+    const appIds: string[] = [];
+    const app = (index = 0) => ({ workspaceId: project.id, appId: appIds[index]! });
+
+    await ctx.step("two Apps exist, and a new App serves on no custom domain", async () => {
+      for (const name of ["domains", "domains-other"]) {
+        const created = await owner.post("/v1/workspaces/:projectId/apps", { slug: slug(name), name: "ke2e domains" }, { params: projectParams });
+        created.status(201).body().has("$.custom_domains", []);
+        appIds.push(created.json<any>().app_id);
+      }
+    });
+
+    await ctx.step("the domain list says custom domains are available, the CNAME target, the price and the limit", async () => {
+      const list = await owner.get("/v1/workspaces/:workspaceId/apps/:appId/domains", { params: app() });
+      list.status(200).body()
+        .has("$.available", true)
+        .has("$.credits_per_month", 30)
+        .has("$.max_domains", 5)
+        .has("$.domains", [])
+        .matches("$.cname_target", /^cname\./);
+    });
+
+    let domainId = "";
+    const hostname = domain("app");
+    await ctx.step("adding a domain answers 201 pending, with the TXT and CNAME records it needs", async () => {
+      const added = await owner.post(
+        "/v1/workspaces/:workspaceId/apps/:appId/domains",
+        { hostname: `https://${hostname.toUpperCase()}/` },
+        { params: app() },
+      );
+      added.status(201).body()
+        .has("$.hostname", hostname)
+        .has("$.status", "pending")
+        .has("$.url", `https://${hostname}`)
+        .has("$.credits_per_month", 30)
+        .has("$.next_charge_at", null)
+        .has("$.dns_records[0].type", "TXT")
+        .has("$.dns_records[0].name", `_kortix.${hostname}`)
+        .matches("$.dns_records[0].value", /^kortix-verify=[0-9a-f]{32}$/)
+        .has("$.dns_records[0].done", false)
+        .has("$.dns_records[1].type", "CNAME")
+        .has("$.dns_records[1].name", hostname)
+        .has("$.dns_records[1].done", false)
+        .exists("$.message");
+      domainId = added.json<any>().domain_id;
+    });
+
+    await ctx.step("the same domain again answers the existing one; on another App it is refused 409", async () => {
+      const again = await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname }, { params: app() });
+      again.status(200).body().has("$.domain_id", domainId);
+      const elsewhere = await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname }, { params: app(1) });
+      elsewhere.status(409).body().has("$.code", "app_domain_taken");
+    });
+
+    await ctx.step("a value that is not one public domain name is refused 400 with a reason", async () => {
+      for (const bad of ["not a domain", "app.example.test:8443", "*.shop.example", "203.0.113.7", "printer.localhost"]) {
+        const refused = await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname: bad }, { params: app() });
+        refused.status(400).body().has("$.code", "app_domain_invalid").exists("$.error");
+      }
+    });
+
+    await ctx.step("verify checks DNS and keeps a domain without its TXT record pending, with what is missing", async () => {
+      const verified = await owner.post(
+        "/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId/verify",
+        {},
+        { params: { ...app(), domainId } },
+      );
+      verified.status(200).body().has("$.status", "pending").exists("$.last_checked_at").matches("$.message", /_kortix\./);
+    });
+
+    await ctx.step("a pending domain gets no certificate, and the App payload lists no live custom domain", async () => {
+      (await ctx.client.as(ctx.P.ANON).get("/v1/edge/tls-check", { query: { domain: hostname } })).status(403);
+      (await owner.get("/v1/workspaces/:projectId/apps/:appId", { params: { projectId: project.id, appId: appIds[0]! } }))
+        .status(200).body().has("$.custom_domains", []);
+    });
+
+    await ctx.step("an App holds at most 5 domains", async () => {
+      for (const label of ["b", "c", "d", "e"]) {
+        (await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname: domain(label) }, { params: app() })).status(201);
+      }
+      const sixth = await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname: domain("f") }, { params: app() });
+      sixth.status(409).body().has("$.code", "app_domain_limit");
+      (await owner.get("/v1/workspaces/:workspaceId/apps/:appId/domains", { params: app() })).status(200).body().has("$.domains.length", 5);
+    });
+
+    await ctx.step("a non-member can neither read nor add a domain", async () => {
+      const outsider = ctx.client.as(ctx.P.NONMEMBER);
+      (await outsider.get("/v1/workspaces/:workspaceId/apps/:appId/domains", { params: app() })).status([403, 404]);
+      (await outsider.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname: domain("outsider") }, { params: app() })).status([403, 404]);
+    });
+
+    await ctx.step("removing a domain answers 204; it is gone, and the hostname is free for another App", async () => {
+      const params = { ...app(), domainId };
+      (await owner.del("/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId", { params })).status(204);
+      (await owner.get("/v1/workspaces/:workspaceId/apps/:appId/domains/:domainId", { params })).status(404);
+      (await owner.post("/v1/workspaces/:workspaceId/apps/:appId/domains", { hostname }, { params: app(1) })).status(201);
+    });
+
+    await ctx.step("cleanup: deleting the Apps", async () => {
+      for (const appId of appIds) {
+        (await owner.del("/v1/workspaces/:projectId/apps/:appId", { params: { projectId: project.id, appId } })).status([200, 204]);
+      }
+    });
+  },
+);

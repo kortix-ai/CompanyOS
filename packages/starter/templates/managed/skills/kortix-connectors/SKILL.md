@@ -16,7 +16,7 @@ First matching layer wins: workspace `policies:` (unoverrideable) → agent's pr
 profile base `policies:` → `sensitive: true` approval → `policy.default_mode`.
 Gateway holds credentials, enforces, executes and audits; sandbox holds only `KORTIX_TOKEN`.
 
-Every connector declares the events it emits, next to its actions: `GET /v1/workspaces/<id>/events/catalog` lists them all, by source (Kortix, each channel, each App connector). A connected app's events (a new email, an issue) are workspace events, `connector.<app>.<type>`, once a connector event trigger subscribes to them (`kortix triggers events --connector <slug>`, flag `event_triggers`). An App connector's events land as `connector.<slug>.<type>` when it posts them. Hook any of them: `kortix-events`.
+Every connector declares the events it emits, next to its actions: `kortix events catalog` lists them all, by source (Kortix, each channel, each App connector). A connected app's events (a new email, an issue) are workspace events, `connector.<app>.<type>`, once a connector event trigger subscribes to them (`kortix triggers events --connector <slug>`, flag `event_triggers`). An App connector's events land as `connector.<slug>.<type>` when it posts them. Hook any of them: `kortix-events`.
 </model>
 
 <fast-path>

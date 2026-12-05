@@ -122,6 +122,15 @@ kortix apps auth-env backend | while IFS='=' read -r k v; do printf '%s' "$v" | 
 npx convex codegen --init                   # once: convex/tsconfig.json and convex/_generated
 ```
 
+The `export` lines hold only in the shell that ran them. When each bash call
+starts a new shell, put the two variables before each command that runs
+`npx convex`, as the steps `launch` prints do:
+`CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx convex deploy -y`.
+`<backend URL>` is the App's URL (`kortix apps show backend --json`, field
+`.app.url`). Replace it before you run the line. Keep it single-quoted: a
+placeholder left in without quotes makes the shell run `<` and `>` as
+redirections.
+
 Copy `convex/tsconfig.json` to `$SRC/convex/` too. `convex/_generated` is
 regenerated: run `npx convex codegen` after each `stage`.
 

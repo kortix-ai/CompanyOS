@@ -1444,7 +1444,7 @@
       "onCount": "{total} 件中 {on} 件がオン",
       "showExperimental": "試験運用を表示",
       "experimentalNote": "試験運用の機能フラグは、変更されたり動作しなくなったりする可能性があります。",
-      "experimentalHidden": "試験運用の機能フラグ {count} 件を非表示にしています。変更されたり動作しなくなったりする可能性があります。",
+      "experimentalHidden": "試験運用の機能フラグ {count, plural, other {#}} 件を非表示にしています。変更されたり動作しなくなったりする可能性があります。",
       "groups": {
         "experience": {
           "title": "エクスペリエンス",

@@ -2,21 +2,29 @@
  * A change request reads only branches its caller may open.
  *
  * A request names a base and a head branch. A session branch is named by its
- * session id, and the branch list and the file routes refuse a branch of a
- * session the caller may not open (`projectReadView(...).refsVisible`). The
- * change request routes ask the same question of the request's two branches:
+ * session id. The branch list leaves out a branch of a session the caller may
+ * not open, and the file, commit and eval reads answer it as a branch that
+ * does not exist (`projectReadView(...).refsVisible`;
+ * integration-branch-ref-read-visibility-http.test.ts). The change request
+ * routes ask the same question of the request's two branches:
  *
  * - create refuses a `head_ref` or `base_ref` the caller may not open with the
  *   answer it gives for a branch that does not exist, and writes no row;
  * - GET, the diff, the merge preview, merge and revert answer 404 (the answer
  *   for a request that does not exist) for a request that names such a branch,
- *   even one the caller created; the list and the review inbox leave it out;
+ *   even one the caller created; the list, the review inbox (its list, its
+ *   one-item read and its Needs you count), `superseded_by`, `also_merged` and
+ *   `also_reverted` leave it out;
+ * - a UUID in upper case is matched with its case in the list's SQL as in the
+ *   one-request read, so both leave out the same request;
  * - the session's own person reads it, and a request on the caller's own
  *   session branch works end to end.
  *
  * The caller is a person with a custom role: every Manager action but
  * `project.members.manage`, so it may push and reads only its own work and
  * the sessions it may open. The hidden branch is a Manager's private session's.
+ * (A Manager outside a private channel, and session tokens of a spawn chain:
+ * integration-change-request-ref-reach-http.test.ts.)
  *
  * Real HTTP routes, real PostgreSQL, a real local git upstream.
  */
@@ -64,7 +72,7 @@ const rowsNaming = (ref: string) =>
     ));
 
 /** A request row WRITER created, as an old row written before the create refused it. */
-async function insertRequest(number: number, headRef: string, baseRef = 'main'): Promise<void> {
+async function insertRequest(number: number, headRef: string, baseRef = 'main', status: 'open' | 'closed' = 'open'): Promise<void> {
   await db.insert(changeRequests).values({
     accountId: world.project.account_id,
     projectId: world.project.project_id,
@@ -72,10 +80,35 @@ async function insertRequest(number: number, headRef: string, baseRef = 'main'):
     title: `Change ${number}`,
     baseRef,
     headRef,
+    status,
     createdBy: WRITER,
     originSessionId: null,
   });
 }
+
+/** `GET /change-requests/<number>` as `token`: the request's `superseded_by`. */
+const supersededBy = async (number: number, token: string): Promise<{ number: number } | null> => {
+  const res = await send('GET', `${number}`, token);
+  const body = (await res.json()) as { change_request: { superseded_by: { number: number } | null } };
+  expect(res.status, JSON.stringify(body)).toBe(200);
+  return body.change_request.superseded_by;
+};
+
+/** `GET /review/items/cr:<id>` as `token`: the status. */
+const inboxItem = async (number: number, token: string): Promise<number> => {
+  const res = await app.request(`/v1/projects/${world.project.project_id}/review/items/cr:${(await world.row(number)).crId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  return res.status;
+};
+
+/** `GET /review/summary` as `token`: `needs_you_total`. */
+const needsYou = async (token: string): Promise<number> => {
+  const res = await app.request(`/v1/projects/${world.project.project_id}/review/summary`, { headers: { Authorization: `Bearer ${token}` } });
+  const body = (await res.json()) as { needs_you_total: number };
+  expect(res.status, JSON.stringify(body)).toBe(200);
+  return body.needs_you_total;
+};
 
 const listed = async (token: string): Promise<number[]> => {
   const res = await app.request(`${base()}?status=all`, { headers: { Authorization: `Bearer ${token}` } });
@@ -174,11 +207,13 @@ describe("a request that names a branch the caller may not open answers 404, eve
     expect(world.tip('main')).toBe(tip);
     expect(await listed(writer)).not.toContain(101);
     expect(await inbox(writer)).not.toContain(hidden.branch);
+    expect(await inboxItem(101, writer)).toBe(404);
     // The session's person reads it, lists it and sees it in the inbox.
     const shown = await send('GET', '101', manager);
     expect(shown.status, await shown.clone().text()).toBe(200);
     expect(await listed(manager)).toContain(101);
     expect(await inbox(manager)).toContain(hidden.branch);
+    expect(await inboxItem(101, manager)).toBe(200);
   });
 
   test('base: GET and diff answer 404 to the creator; the list leaves it out', async () => {
@@ -203,6 +238,54 @@ describe("a request that names a branch the caller may not open answers 404, eve
     expect(row.status).toBe('merged');
     expect(row.revertCommitSha).toBeNull();
     expect(world.tip('main')).toBe(tip);
+  });
+});
+
+describe('what names other requests leaves out a request on a branch the caller may not open', () => {
+  test('superseded_by: a closed request names no replacement on a hidden branch', async () => {
+    world.providerPush('writer-revised', { 'notes/writer-revised.md': 'revised\n' });
+    await insertRequest(110, 'writer-revised', 'main', 'closed');
+    // The replacement: the same head, into the hidden branch.
+    await insertRequest(111, 'writer-revised', hidden.branch);
+    expect(await supersededBy(110, writer)).toBeNull();
+    expect(await supersededBy(110, manager)).toMatchObject({ number: 111 });
+  });
+
+  test('also_merged and also_reverted: a merge and its revert that carried a request on a hidden branch do not name it', async () => {
+    const carried = await world.session('builder', world.MANAGER, { branchIsSessionId: true });
+    world.providerPush(carried.branch, { 'notes/carried.md': 'carried\n' });
+    // WRITER's branch is stacked on the hidden one: its merge carries the hidden request.
+    world.providerPush('writer-stack', { 'notes/writer-stack.md': 'stack\n' }, carried.branch);
+    await insertRequest(120, carried.branch);
+    await insertRequest(121, 'writer-stack');
+    const merged = await send('POST', '121/merge', writer, {});
+    const mergedBody = (await merged.json()) as { also_merged: unknown[] };
+    expect(merged.status, JSON.stringify(mergedBody)).toBe(200);
+    expect((await world.row(120)).status).toBe('merged');
+    expect(mergedBody.also_merged).toEqual([]);
+    const reverted = await send('POST', '121/revert', writer, {});
+    const revertedBody = (await reverted.json()) as { also_reverted: unknown[] };
+    expect(reverted.status, JSON.stringify(revertedBody)).toBe(200);
+    expect((await world.row(120)).revertCommitSha).not.toBeNull();
+    expect(revertedBody.also_reverted).toEqual([]);
+  });
+
+  test('the Needs you count: one open request on a hidden branch does not count; one the caller may read does', async () => {
+    const [writerBefore, managerBefore] = [await needsYou(writer), await needsYou(manager)];
+    await insertRequest(130, 'writer-work');
+    await insertRequest(131, hidden.branch);
+    // Exact deltas: a count that fails reads 0 and fails here too.
+    expect((await needsYou(writer)) - writerBefore).toBe(1);
+    expect((await needsYou(manager)) - managerBefore).toBe(2);
+  });
+
+  test('a UUID in upper case: the list and the one-request read leave out the same request', async () => {
+    await insertRequest(140, hidden.branch.toUpperCase());
+    expect(await listed(writer)).not.toContain(140);
+    expect((await send('GET', '140', writer)).status).toBe(404);
+    // The full view reads both.
+    expect(await listed(manager)).toContain(140);
+    expect((await send('GET', '140', manager)).status).toBe(200);
   });
 });
 

@@ -5,8 +5,9 @@
  * never reaches, nor answers with, a request its caller may not read.
  *
  * A request reads its two branches, so it is readable only when the caller
- * may open both (`refsVisible`): a session branch is named by its session id,
- * and the file routes refuse a branch of a session the caller may not open.
+ * may open both (`refsVisible`). A session branch is named by its session id;
+ * the file, commit and eval routes read a branch of a session the caller may
+ * not open as a ref that does not exist, and session create refuses it as a base.
  *
  * Its own module, not a route file: both change request route files call it,
  * and a route module never imports another route module.

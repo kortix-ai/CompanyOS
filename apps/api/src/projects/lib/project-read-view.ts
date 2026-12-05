@@ -26,7 +26,9 @@ import { type AnyColumn, type SQL, and, eq, exists, inArray, isNull, notExists, 
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { isAgentPrincipalActor } from '../../iam/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import type { PgColumn } from 'drizzle-orm/pg-core';
 import { db } from '../../shared/db';
+import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import { UUID_IN_TEXT_PATTERN, uuidsIn } from '../../shared/validate';
 import { loadProjectForUser, projectCapabilityAllowed } from './http-project-access';
 import { sessionListViewerSql } from './session-list';
@@ -49,7 +51,10 @@ export interface ProjectReadView {
   /**
    * May the caller read these git refs? A session branch is named by its
    * session id, so a ref that contains a UUID the caller may not open as a
-   * session (`<id>`, `origin/<id>`, `<id>~2`) is refused.
+   * session (`<id>`, `origin/<id>`, `<id>~2`) is refused. A session-bound
+   * credential also reads the branches of its spawn ancestors
+   * (`spawnAncestorIds`): a worker opens change requests into its
+   * coordinator's branch.
    */
   refsVisible(...refs: Array<string | null | undefined>): Promise<boolean>;
   /**
@@ -86,9 +91,13 @@ export async function callerManagesProject(c: Context, loaded: LoadedProject): P
 /**
  * The SQL `uuidsIn` of these ref columns: one row per UUID-shaped substring,
  * as `ref_uuid.m[1]`, matched with its case, as `refsVisible` matches it.
+ * The columns are the outer row's, always qualified (`qualifiedColumn`).
  */
 function refUuidsSql(refColumns: AnyColumn[]): SQL {
-  const text = sql.join(refColumns.map((column) => sql`coalesce(${column}, '')`), sql` || ' ' || `);
+  const text = sql.join(
+    refColumns.map((column) => sql`coalesce(${qualifiedColumn(column as PgColumn)}, '')`),
+    sql` || ' ' || `,
+  );
   return sql`regexp_matches(${text}, ${UUID_IN_TEXT_PATTERN}, 'gi') as ref_uuid(m)`;
 }
 
@@ -98,6 +107,41 @@ const refSessionIn = (sessions: SQL | undefined) =>
     .select({ one: sql`1` })
     .from(projectSessions)
     .where(and(sql`${projectSessions.sessionId} = ref_uuid.m[1]`, sessions));
+
+/**
+ * A branch name no repository holds. A git read of a ref the caller may not
+ * open (`readableGitRef`) reads this one instead, so the caller gets exactly
+ * the answer for a ref that does not exist.
+ */
+export const NO_SUCH_REF = 'kortix-no-such-ref';
+
+/** `ref`, or `NO_SUCH_REF` when it names a branch the caller may not open (`refsVisible`). */
+export async function readableGitRef(c: Context, loaded: LoadedProject, ref: string): Promise<string> {
+  return (await (await projectReadView(c, loaded)).refsVisible(ref)) ? ref : NO_SUCH_REF;
+}
+
+/** Spawn-chain levels a session-bound credential reaches up for its ref checks. Real chains are 1-3 deep. */
+const MAX_SPAWN_ANCESTOR_DEPTH = 8;
+
+/**
+ * The sessions of `projectId` that spawned `sessionId`, its parent and so on
+ * up to `MAX_SPAWN_ANCESTOR_DEPTH` levels: `metadata.spawned_by_session` and
+ * `parent_session_id`. One bounded read per level.
+ */
+export async function spawnAncestorIds(projectId: string, sessionId: string): Promise<Set<string>> {
+  const out = new Set<string>();
+  let frontier = [sessionId];
+  for (let depth = 0; depth < MAX_SPAWN_ANCESTOR_DEPTH && frontier.length > 0; depth += 1) {
+    const rows = await db
+      .select({ spawnedBy: sql<string | null>`${projectSessions.metadata} ->> 'spawned_by_session'`, parent: projectSessions.parentSessionId })
+      .from(projectSessions)
+      .where(and(eq(projectSessions.projectId, projectId), inArray(projectSessions.sessionId, frontier)));
+    const next = rows.flatMap((row) => [row.spawnedBy, row.parent]).filter((id): id is string => !!id && id !== sessionId && !out.has(id));
+    for (const id of next) out.add(id);
+    frontier = [...new Set(next)];
+  }
+  return out;
+}
 
 export async function projectReadView(c: Context, loaded: LoadedProject): Promise<ProjectReadView> {
   const bound = callerKortixSessionId(c);
@@ -194,18 +238,25 @@ export async function projectReadView(c: Context, loaded: LoadedProject): Promis
       openableSessionIds: visibleSessionIds,
     };
   }
+  // A session-bound credential also opens its spawn ancestors' branches, for the ref checks only.
+  const ancestors = bound === null ? new Set<string>() : await spawnAncestorIds(loaded.row.projectId, bound);
+  const ancestorList = [...ancestors];
   return {
     full: false,
     visibleSessionIds,
     openableSessionIds: visibleSessionIds,
     refsVisible: async (...refs) => {
-      const ids = refs.flatMap((ref) => (ref ? uuidsIn(ref) : []));
+      const ids = refs.flatMap((ref) => (ref ? uuidsIn(ref) : [])).filter((id) => !ancestors.has(id));
       if (ids.length === 0) return true;
       const visible = await visibleSessionIds(ids);
       return ids.every((id) => visible.has(id));
     },
-    refsWhere: (...refColumns) =>
-      sql`not exists (select 1 from ${refUuidsSql(refColumns)} where ${notExists(refSessionIn(visibleSql))})`,
+    refsWhere: (...refColumns) => {
+      const notAncestor = ancestorList.length === 0
+        ? undefined
+        : sql`ref_uuid.m[1] not in (${sql.join(ancestorList.map((id) => sql`${id}`), sql`, `)})`;
+      return sql`not exists (select 1 from ${refUuidsSql(refColumns)} where ${and(notAncestor, notExists(refSessionIn(visibleSql)))})`;
+    },
     // A correlated EXISTS, not `IN (visible ids)`: under the OR the IN form is
     // always a hashed subplan that reads (and detoasts the metadata of) every
     // session of the project, ~600 ms on a 15k-session project for 4 pending

@@ -280,7 +280,7 @@ export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: stri
  * no file where it leads: not in another folder, and not in a folder above.
  * The file is opened with O_CREAT, O_EXCL and O_NOFOLLOW: an existing file or
  * link is never written through. A file that fails part way (a full disk, a
- * size limit) is removed: the next launch writes it in full.
+ * size limit) is removed, but only while its name still names the file this call made: the next launch writes it in full.
  */
 export function createAppFile(root: string, checked: string, name: string, content: string): boolean {
   const back = process.cwd();
@@ -312,8 +312,7 @@ export function createAppFile(root: string, checked: string, name: string, conte
       // write(2) may take fewer bytes than it is given.
       for (let written = 0; written < bytes.length; ) written += writeSync(file, bytes, written, bytes.length - written);
     } catch (error) {
-      // The file is this call's (O_EXCL), in the folder the process holds.
-      unlinkSync(name);
+      removeOwnFile(file, name);
       throw new Error(`Writing ${join(checked, name)} failed: ${message(error)}`);
     } finally {
       closeSync(file);
@@ -327,6 +326,20 @@ export function createAppFile(root: string, checked: string, name: string, conte
 }
 
 const sameNode = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
+
+/**
+ * Remove `name` (in the folder the process holds) only while it still names
+ * the file open as `file`, the one this call made with O_EXCL: another member
+ * can rename the half file away and put another file at `name`, and that file
+ * is theirs. A failed remove does not replace the write error the caller reports.
+ */
+function removeOwnFile(file: number, name: string): void {
+  try {
+    if (sameNode(fstatSync(file), lstatSync(name))) unlinkSync(name);
+  } catch {
+    // The file is gone or moved: nothing of this call is at the name.
+  }
+}
 
 const changed = (path: string) => new Error(`${path} in the App folder changed while it was copied: a folder or file was replaced. Run the command again.`);
 

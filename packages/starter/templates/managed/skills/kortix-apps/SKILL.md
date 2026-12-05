@@ -142,8 +142,10 @@ shell stays in the checkout. From inside `$BUILD`, stage again with
   folder or a file where the link leads, and before `kortix.yaml` changes: run
   it again. A file that `launch` fails to write in full (a full disk) is
   removed, so the next run writes it. With the project folder live, the steps
-  `launch` prints install and build in `$BUILD`, never in `$SRC`: run them in
-  order from the checkout.
+  `launch` prints install and build in `$BUILD`, never in `$SRC`. Every
+  step starts in the checkout and sets what it needs (the convex steps set
+  `CONVEX_SELF_HOSTED_URL` and `CONVEX_SELF_HOSTED_ADMIN_KEY` before each
+  `npx convex`), so run them in order in one shell or each in a new shell.
 - Files in the project folder are live: there is nothing to commit or push.
   Files keeps versions of the whole Drive, and a workspace admin can restore
   one, which also reverts every other file. Before a risky edit, copy the

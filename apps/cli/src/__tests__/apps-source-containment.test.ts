@@ -141,6 +141,19 @@ describe('a link inside an App folder of the project folder', () => {
     expect(() => lstatSync(join(stage, 'm'))).toThrow();
   });
 
+  test('live: an absolute link is never kept, also when its text names a file inside the stage folder: stage leaves it out and names it; a relative link that stays inside is kept', async () => {
+    const app = join(box.mount, 'Apps', 'storefront');
+    writeFile(join(app, 'index.html'), '<!doctype html>');
+    const stage = join(box.tmp, 'stage', 'storefront');
+    symlinkSync(join(stage, 'index.html'), join(app, 'abs.html'));
+    symlinkSync('index.html', join(app, 'home.html'));
+    const r = await runCli(['apps', 'stage', 'storefront', '--to', stage]);
+    expect(r.code).toBe(0);
+    expect(leftOut(r.stderr, 'copied')).toEqual(['abs.html']);
+    expect(() => lstatSync(join(stage, 'abs.html'))).toThrow();
+    expect(readlinkSync(join(stage, 'home.html'))).toBe('index.html');
+  });
+
   test('live: a loop of links leads nowhere: stage leaves it out and names it; a link to a file a build makes later stays', async () => {
     const app = join(box.mount, 'Apps', 'storefront');
     writeFile(join(app, 'index.html'), '<!doctype html>');

@@ -4015,26 +4015,30 @@ Connect and push your Convex code, for example from `apps/backend/`. A session h
 `BACKEND_ADMIN_KEY` in its environment:
 
 ```bash
-cd apps/backend
-npm install convex@1.46.0 @kortix/sdk
-export CONVEX_SELF_HOSTED_URL=<backend App URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY"
-kortix apps auth-env backend | while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done
-npx convex deploy
+mkdir -p apps/backend && (cd apps/backend && { [ -f package.json ] || npm init -y >/dev/null; } && npm i convex@1.46.0 @kortix/sdk)
+(cd apps/backend && kortix apps auth-env backend | while IFS='=' read -r k v; do printf '%s' "$v" | CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx convex env set "$k"; done)
+(cd apps/backend && CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx convex@1.46.0 deploy)
 ```
+
+`<backend URL>` is the App's URL: `kortix apps show backend --json`, field
+`.app.url`. Replace it before you run a line: it is single-quoted, so a line
+that keeps it sets a wrong URL and the convex CLI fails. Each line sets the two
+variables for its own command and starts in the checkout, so the lines run in
+one shell or each in a new shell (an agent's bash tool starts a new shell for
+each command).
 
 Once the project folder is live, keep the code in the source folder
 (`kortix apps source backend`) and install and push in the stage folder
 (`kortix apps stage backend`), never in the project folder: `node_modules`
 would fill a folder that every session mounts. The steps `launch` prints do
-that. Run them in order from the checkout: `source` and `stage` find
-`kortix.yaml` only there, so each step enters the stage folder in a subshell
-and the shell stays in the checkout.
+that. Every step starts in the checkout (`source` and `stage` find
+`kortix.yaml` only there), sets what it needs, and enters the stage folder in a
+subshell, so the steps run in order in one shell or each in a new shell.
 
 ```bash
-SRC="$(kortix apps source backend)" && mkdir -p "$SRC" && BUILD="$(kortix apps stage backend)" && (cd "$BUILD" && npm i convex@1.46.0 && cp package.json package-lock.json "$SRC"/)   # each stage replaces the stage folder's files, not node_modules
-export CONVEX_SELF_HOSTED_URL=<backend App URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY"
-BUILD="$(kortix apps stage backend)" && kortix apps auth-env backend | (cd "$BUILD" && while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done)
-BUILD="$(kortix apps stage backend)" && (cd "$BUILD" && npx convex@1.46.0 deploy)   # after each edit in the source folder
+SRC="$(kortix apps source backend)" && mkdir -p "$SRC" && BUILD="$(kortix apps stage backend)" && (cd "$BUILD" && { [ -f package.json ] || npm init -y >/dev/null; } && npm i convex@1.46.0 && cp package.json package-lock.json "$SRC"/)   # each stage replaces the stage folder's files, not node_modules
+BUILD="$(kortix apps stage backend)" && kortix apps auth-env backend | (cd "$BUILD" && while IFS='=' read -r k v; do printf '%s' "$v" | CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx convex env set "$k"; done)
+BUILD="$(kortix apps stage backend)" && (cd "$BUILD" && CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx convex@1.46.0 deploy)   # after each edit in the source folder; <backend URL> as above
 ```
 
 Use Convex CLI `1.46.0`: it matches the pinned backend.

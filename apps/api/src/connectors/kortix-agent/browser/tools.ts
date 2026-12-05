@@ -128,8 +128,8 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'open',
     title: 'Open a Platinum browser',
     description:
-      'Open a Platinum browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in. --account "<label>": that account’s saved sign-in. Run it with --secrets-to <file> (the CDP URL is written there, never print it), then drive it: agent-browser connect "$(jq -r .cdp_url <file>)", agent-browser open <url>. Calling open again returns the same browser. Close it when done.\n\n' +
-      `${CAPTCHA_AND_PERSON_LINE} The answer's captcha field says it: auto (the browser solves them itself, billed per solve: wait up to 30 s and look again), off or unavailable (one that stays up goes to request_human).`,
+      'Open a Platinum browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in. --account "<label>": that account’s saved sign-in. Run it with --secrets-to <file> (the CDP URL is written there, never print it), then drive it with agent-browser open <url>: agent-browser in this session drives this browser. Calling open again returns the same browser. Close it when done.\n\n' +
+      `${CAPTCHA_AND_PERSON_LINE} The answer's captcha field says it: auto (the browser solves them itself, billed per solve: wait up to 30 s and look again), off or unavailable (one that stays up goes to request_human). Headful does not change captchas.`,
     inputSchema: schema({ minutes: i('With an account: how long to hold it, 5 to 240 minutes. Default 30. Calling open again extends it.') }),
     annotations: WRITE,
     async run(args, ctx) {
@@ -141,7 +141,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
           headful: opened.headful,
           signed_in: 'no: a fresh browser with no saved login',
           ...captchaForAgent(await sessionCaptchaState(own.projectId, own.sessionId).catch(() => null)),
-          connect: 'agent-browser connect "$(jq -r .cdp_url <secrets file>)"',
+          next: 'agent-browser open <url>: agent-browser in this session drives this browser',
           [CALLER_ONLY_KEY]: { cdp_url: opened.cdp_url },
         };
       }
@@ -153,7 +153,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
         ...rest,
         signed_in: rest.state === 'connected' ? 'expected: confirm on the account’s own page, never by loading the login page' : 'no: the account is signed out; call close, then send the person status.person_url to connect it again',
         ...captchaForAgent(captcha),
-        connect: 'agent-browser connect "$(jq -r .cdp_url <secrets file>)"',
+        next: 'agent-browser open <url>: agent-browser in this session drives this browser',
         [CALLER_ONLY_KEY]: { cdp_url, cdp_url_expires_at },
       };
     },

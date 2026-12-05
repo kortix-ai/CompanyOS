@@ -157,6 +157,19 @@ interface PtyEntry {
   exitSignal?: string
 }
 
+export interface PtySpawnOptions {
+  command?: string
+  args?: string[]
+  cwd?: string
+  title?: string
+  env?: Record<string, string>
+  /**
+   * `false` starts the terminal with input echo off. For a command that reads
+   * piped input: the terminal must not print that input back into the output.
+   */
+  echo?: boolean
+}
+
 export interface PtyAttachHandle {
   /** Buffered recent output to flush to the viewer immediately on attach. */
   replay: string
@@ -167,7 +180,7 @@ export interface PtyAttachHandle {
 
 export interface PtyRegistry {
   list(): KortixPtyMeta[]
-  create(opts: { command?: string; args?: string[]; cwd?: string; title?: string; env?: Record<string, string> }): KortixPtyMeta
+  create(opts: PtySpawnOptions): KortixPtyMeta
   update(id: string, opts: { title?: string; size?: { rows: number; cols: number } }): KortixPtyMeta | null
   remove(id: string): boolean
   /** Attach a live viewer to a running pty — used by the WS bridge in proxy.ts. */
@@ -208,6 +221,8 @@ export type AttachOrCreateResult =
 
 /** How long an exited terminal stays listed, so a client that reconnects late still learns its exit code. */
 const EXITED_ENTRY_TTL_MS = 10 * 60_000
+/** `ECHO` in termios `c_lflag`: the same bit on Linux and macOS. */
+const TERMIOS_ECHO = 0o10
 /** One binary frame carries at most this much. */
 const TERMINAL_FRAME_BYTES = 64 * 1024
 
@@ -380,7 +395,7 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
   // its existing tab/URL/list-cache key working unmodified).
   function spawnEntry(
     id: string,
-    opts: { command?: string; args?: string[]; cwd?: string; title?: string; env?: Record<string, string> },
+    opts: PtySpawnOptions,
     size: { cols: number; rows: number } = { cols: 80, rows: 24 },
   ): PtyEntry {
     const command = opts.command?.trim() || process.env.SHELL || '/bin/bash'
@@ -434,6 +449,9 @@ export function createPtyRegistry(cfg: Config): PtyRegistry {
         },
       },
     })
+
+    // Before any client can send input: the flag is set in the same tick as the spawn.
+    if (opts.echo === false && proc.terminal) proc.terminal.localFlags &= ~TERMIOS_ECHO
 
     entry.proc = proc
     entry.meta.pid = proc.pid
@@ -649,6 +667,7 @@ export function createPtyRouter(cfg: Config, registry: PtyRegistry): Hono {
       cwd?: unknown
       title?: unknown
       env?: unknown
+      echo?: unknown
     }
     if (body.command !== undefined && typeof body.command !== 'string') {
       return c.json({ error: 'command must be a string' }, 400)
@@ -666,6 +685,7 @@ export function createPtyRouter(cfg: Config, registry: PtyRegistry): Hono {
           body.env && typeof body.env === 'object' && !Array.isArray(body.env)
             ? (body.env as Record<string, string>)
             : undefined,
+        echo: body.echo === false ? false : undefined,
       })
       return c.json(created)
     } catch (err) {

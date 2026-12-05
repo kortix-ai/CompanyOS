@@ -392,6 +392,23 @@ describe('terminal protocol v2', () => {
     }
   })
 
+  it('starts a terminal with echo off when asked: piped input is not printed back', async () => {
+    const daemon = startDaemon()
+    try {
+      const pty = await createPty(daemon.port, { command: 'cat', echo: false })
+      const client = new Client(daemon.port, pty.id, { client: 'w1.1' })
+      await client.started()
+      // Sent at once: no program had time to change the terminal settings itself.
+      client.type('a\nb\n')
+      await client.until(() => client.text.includes('b'), 'the output')
+      client.type('\x04')
+      await client.until(() => client.closed !== null, 'the close')
+      expect(client.text).toBe('a\r\nb\r\n')
+    } finally {
+      await daemon.stop()
+    }
+  })
+
   it('resizes from the connect size and from a resize message, and answers a ping', async () => {
     const daemon = startDaemon()
     try {

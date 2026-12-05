@@ -1,9 +1,10 @@
 import { appReleaseInputFromBlock, fixManifestText } from '@kortix/manifest-schema';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { PROJECT_FOLDER_DIR } from '@kortix/shared';
 import { APP_TEMPLATES, appTemplate, type AppTemplateSecret } from '@kortix/shared/app-templates';
 import { parseDocument } from 'yaml';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, join, posix, resolve, sep } from 'node:path';
 import type { App, AppDeployment, CreateAppInput, UpdateAppInput } from '@kortix/sdk';
 
 import { splitHelp, toWorkspaceAlias } from '../command-argv.ts';
@@ -18,7 +19,7 @@ import { C, help, pad, status } from '../style.ts';
 import { terminalSafe } from '../token-denial.ts';
 import { accessCommand, accessLinkCommand } from './apps-access.ts';
 import { eventsCommand } from './apps-events.ts';
-import { copyProjectFolderApp, projectFolderImportSha, projectFolderLive, projectFolderMountFor, resolveProjectFolderMount, sourceFolder } from './apps-source.ts';
+import { copyProjectFolderApp, createAppFile, projectFolderImportSha, projectFolderLive, projectFolderMountFor, resolveProjectFolderMount, sourceFolder } from './apps-source.ts';
 import { sourceCommand, stageCommand } from './apps-source-command.ts';
 import { addAppBlocks } from './apps-launch-yaml.ts';
 import { authEnvCommand, execCommand, labelsCommand, machinesCommand, releasesCommand, scaleCommand, volumesCommand } from './apps-fleet.ts';
@@ -579,27 +580,28 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
   const folder = await projectFolderMountFor(options, 'kortix apps launch');
   if (folder === undefined) return 1;
   if (folder?.readOnly) return fail(`the project folder ${folder.mountPath} is read-only in this session, so the App's source cannot be written there`);
+  // The files the Apps build from (a Dockerfile, a start script), each in an App folder that is checked first.
+  const files = Object.entries(template.files?.(slug) ?? {}).map(([file, content]) => {
+    const at = sourceFolder(process.cwd(), posix.dirname(file), folder);
+    const parts = (at.location === 'drive' ? at.drivePath!.slice(PROJECT_FOLDER_DIR.length) : posix.dirname(file)).split('/').filter(Boolean);
+    return { file, content, at, parts };
+  });
   const path = resolve(process.cwd(), 'kortix.yaml');
   const text = readManifestOrNew(path);
   const doc = parseDocument(text);
   const blocks = template.blocks(slug);
   const taken = Object.keys(blocks).filter((name) => doc.hasIn(['apps', name]));
   if (taken.length > 0) return fail(`kortix.yaml already has apps.${taken.join(', apps.')}; pick another --name`);
-  writeFileSync(path, fixManifestText(addAppBlocks(text, blocks)).text);
-  if (!json) process.stdout.write(`\n  ${status.ok(`added ${Object.keys(blocks).map((name) => `apps.${name}`).join(', ')} to kortix.yaml`)}\n`);
-  // The files the Apps build from (a Dockerfile, a start script). One that exists is the user's: kept.
-  for (const [file, content] of Object.entries(template.files?.(slug) ?? {})) {
-    const target = sourceFolder(process.cwd(), file, folder).path;
-    mkdirSync(dirname(target), { recursive: true });
-    // `wx` creates only: no check-then-write window in which a user's file could be replaced.
-    try {
-      writeFileSync(target, content, { flag: 'wx' });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
-      throw error;
-    }
-    if (!json) process.stdout.write(`  ${status.ok(`wrote ${folder ? target : file}`)}\n`);
+  if (!json) process.stdout.write('\n');
+  // The files first: a refused file leaves kortix.yaml as it was, so the same launch can run again.
+  for (const { file, content, at, parts } of files) {
+    const name = posix.basename(file);
+    // The project folder is shared: the file goes only into the folder the check saw (apps-source.ts). One that exists is the user's: kept.
+    if (!createAppFile(at.location === 'drive' ? folder!.mountPath : process.cwd(), parts, at.real!, name, content)) continue;
+    if (!json) process.stdout.write(`  ${status.ok(`wrote ${folder ? join(at.path, name) : file}`)}\n`);
   }
+  writeFileSync(path, fixManifestText(addAppBlocks(text, blocks)).text);
+  if (!json) process.stdout.write(`  ${status.ok(`added ${Object.keys(blocks).map((name) => `apps.${name}`).join(', ')} to kortix.yaml`)}\n`);
   if (!noDeploy) {
     const secrets = template.secrets?.(slug) ?? [];
     const ctx = secrets.length > 0 ? await context(options) : null;

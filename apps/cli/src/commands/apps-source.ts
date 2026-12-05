@@ -236,6 +236,58 @@ export function copyProjectFolderApp(folder: ProjectFolderMount, drivePath: stri
   }
 }
 
+/**
+ * Create the file `name` with `content` in the App folder at `parts` below
+ * `root` (the project folder mount, or the checkout), and the folders on the
+ * way that do not exist. `checked` is the folder's real path that
+ * {@link sourceFolder} checked. Returns false when the file exists: it is the
+ * user's, and it is kept.
+ *
+ * A member can put a link in place of a folder of the project folder at any
+ * time, also after the check. So the create enters each folder with chdir from
+ * `root` (mkdir never follows a link), each folder on the way must be inside
+ * `root`, and the folder the file goes in must be `checked`. The file is opened
+ * with O_CREAT, O_EXCL and O_NOFOLLOW: an existing file or link is never
+ * written through.
+ */
+export function createAppFile(root: string, parts: string[], checked: string, name: string, content: string): boolean {
+  const appFolder = join(root, ...parts);
+  const back = process.cwd();
+  try {
+    process.chdir(root);
+    const top = process.cwd();
+    for (const part of parts) {
+      try {
+        mkdirSync(part);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      }
+      process.chdir(part);
+      if (!inside(top, process.cwd())) throw new Error(`The App folder ${appFolder} leads out of ${top} through a link, to ${process.cwd()}. Replace the link with the App's own folder.`);
+    }
+    if (process.cwd() !== checked) throw new Error(`The App folder ${appFolder} changed after the check: it now leads to ${process.cwd()}. Run the command again.`);
+    let file: number;
+    try {
+      file = openSync(name, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o666);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw error;
+    }
+    try {
+      const bytes = Buffer.from(content);
+      // write(2) may take fewer bytes than it is given.
+      for (let written = 0; written < bytes.length; ) written += writeSync(file, bytes, written, bytes.length - written);
+    } finally {
+      closeSync(file);
+    }
+    return true;
+  } catch (error) {
+    throw new Error(terminalSafe(message(error)));
+  } finally {
+    process.chdir(back);
+  }
+}
+
 const sameNode = (a: Stats, b: Stats) => a.dev === b.dev && a.ino === b.ino;
 
 const changed = (path: string) => new Error(`${path} in the App folder changed while it was copied: a folder or file was replaced. Run the command again.`);

@@ -6,12 +6,13 @@
  * absolute path, a `..` segment) and a folder that a link leads out of its
  * root, in `source`, `stage` and `deploy`, before it copies or uploads
  * anything. Any member can also change the shared project folder while a
- * command runs: `stage` and `deploy` check again what they read. A path that
+ * command runs: `stage` and `deploy` check again what they read, and `launch`
+ * writes its template files only in the folder it checked. A path that
  * is not one App's folder: apps-source-one-app.test.ts. The CLI runs as a
  * process (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, archiveEntries, box, commitCheckout, deployCall, expectAllRefused, flagOff, live, runCli, setUp, tearDown, writeFile, writeManifest } from './support/apps-source-harness.ts';
 
@@ -171,5 +172,51 @@ describe('a folder of the project folder replaced by a link after the check', ()
     expect(r.code).not.toBe(0);
     expect(r.stderr).toContain('changed after the check');
     expect(existsSync(join(box.home, '.cache', 'kortix', 'build', 'storefront', 'secret.txt'))).toBe(false);
+  });
+
+  /**
+   * `kortix apps launch --template watcher --name pricewatch --no-deploy`, with kortix.yaml a FIFO. launch checks
+   * where the template files go, then reads kortix.yaml: the shell that writes kortix.yaml puts a link to `target`
+   * in place of the project folder's `swap` (`Apps/pricewatch`, or `Apps` on the way to it) when launch opens it.
+   * It then puts a plain kortix.yaml at the path, so a later read or write of kortix.yaml finds the same text.
+   */
+  async function launchWithSwap(swap: string, target: string) {
+    const yaml = join(box.repo, 'kortix.yaml');
+    const text = readFileSync(yaml, 'utf8');
+    writeFileSync(join(box.tmp, 'kortix.yaml.plain'), text);
+    rmSync(yaml);
+    expect(Bun.spawnSync(['mkfifo', yaml]).exitCode).toBe(0);
+    const swapped = join(box.mount, swap);
+    const writer = Bun.spawn(['sh', '-c', [
+      `exec 3>'${yaml}'`,
+      `mv '${swapped}' '${swapped}.before'`,
+      `ln -s '${target}' '${swapped}'`,
+      `mv '${join(box.tmp, 'kortix.yaml.plain')}' '${yaml}'`,
+      `printf '%s' "$MANIFEST" >&3`,
+    ].join('; ')], { env: { ...process.env, MANIFEST: text } });
+    const r = await runCli(['apps', 'launch', '--template', 'watcher', '--name', 'pricewatch', '--no-deploy']);
+    // A launch that never opens kortix.yaml leaves the shell waiting for a reader.
+    writer.kill();
+    await writer.exited;
+    return { r, text, swapped };
+  }
+
+  test.each([
+    ['Apps/pricewatch', 'another App’s folder', 'other', 'changed after the check'],
+    ['Apps/pricewatch', 'a folder outside the project folder', '<elsewhere>', 'through a link, to'],
+    ['Apps', 'a folder outside the project folder', '<elsewhere>', 'through a link, to'],
+  ])('live: launch writes the template files only in the App folder it checked: a link in place of %s to %s, put there after the check, is refused, and nothing is written', async (swap, _, link, message) => {
+    writeFile(join(box.mount, 'Apps', 'pricewatch', 'README.md'), 'the App folder that was checked');
+    writeFile(join(box.mount, 'Apps', 'other', 'secret.txt'), 'another App’s file');
+    // `other` is relative to Apps; `elsewhere` (beforeEach) holds a teammate's own files.
+    const target = link === '<elsewhere>' ? join(box.tmp, 'elsewhere') : join(box.mount, 'Apps', link);
+    const before = readdirSync(target).sort();
+    const { r, text, swapped } = await launchWithSwap(swap, link === '<elsewhere>' ? target : link);
+    expect(lstatSync(swapped).isSymbolicLink()).toBe(true);
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain(message);
+    // No file and no folder in the folder the link leads to.
+    expect(readdirSync(swapped).sort()).toEqual(before);
+    expect(readFileSync(join(box.repo, 'kortix.yaml'), 'utf8')).toBe(text);
   });
 });

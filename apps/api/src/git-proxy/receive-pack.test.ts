@@ -16,6 +16,8 @@ import {
   isDelete,
   parseReceivePackCommands,
   pktLine,
+  pktLineLength,
+  ReceivePackCommandParser,
   wantsSideband,
 } from './receive-pack';
 
@@ -157,6 +159,60 @@ describe('parseReceivePackCommands', () => {
   test('the buffering bound is far above any real push', () => {
     // A one-ref push is ~160 bytes; the bound must not be reachable in practice.
     expect(MAX_COMMAND_SECTION_BYTES).toBeGreaterThan(REAL_PUSH_PREFIX.length * 1000);
+  });
+});
+
+// The client decides how the body is split into chunks. After every chunk, the
+// parser answers what one parse of all the bytes so far answers.
+describe('ReceivePackCommandParser', () => {
+  const LINE = pktLineStr(`${OLD} ${NEW} refs/heads/main\n`);
+
+  test.each([
+    ['a real push and its pack', REAL_PUSH_PREFIX + 'PACK\x00\x00\x00\x02binary-garbage\xff'],
+    ['a real push from a shallow client', REAL_SHALLOW_PUSH_PREFIX],
+    [
+      'a multi-ref push',
+      pktLineStr(`${ZERO} ${NEW} refs/heads/feature\0 report-status side-band-64k\n`) +
+        pktLineStr(`${OLD} ${ZERO} refs/heads/stale\n`) +
+        LINE +
+        '0000',
+    ],
+    ['a non-hex length header', 'zzzz' + 'x'.repeat(10)],
+    ['a length below the 4-byte minimum after a valid line', LINE + '0002ab' + '0000'],
+    ['a command with too few fields', pktLineStr(`${OLD} refs/heads/main\n`) + '0000'],
+    ['a garbage object id', pktLineStr(`nope ${NEW} refs/heads/main\n`) + LINE + '0000'],
+    ['a malformed shallow line', pktLineStr('shallow not-a-sha') + LINE + '0000'],
+    ['an unqualified ref name after a valid line', LINE + pktLineStr(`${OLD} ${NEW} main\n`) + '0000'],
+  ])('%s: every chunk size gets the answer of the bytes so far', (_label, body) => {
+    const all = bytes(body);
+    for (const size of [1, 2, 3, 7, 64, all.length]) {
+      const parser = new ReceivePackCommandParser();
+      for (let start = 0; start < all.length; start += size) {
+        const end = Math.min(start + size, all.length);
+        expect(parser.push(all.subarray(start, end))).toEqual(parseReceivePackCommands(all.subarray(0, end)));
+      }
+    }
+  });
+});
+
+describe('pktLineLength', () => {
+  const at = (header: string) => pktLineLength(bytes(header), 0);
+
+  test('reads four hex digits in either case; 0000 is a flush-pkt', () => {
+    expect(at('0000')).toBe(0);
+    expect(at('0004')).toBe(4);
+    expect(at('009e')).toBe(0x9e);
+    expect(at('FFFF')).toBe(0xffff);
+  });
+
+  test('refuses a header that is not four hex digits', () => {
+    for (const header of ['zzzz', '+004', ' 004', '0x08', '04zz', '10g0', '-004']) {
+      expect(at(header)).toBeNull();
+    }
+  });
+
+  test('refuses a length of 1 to 3', () => {
+    for (const header of ['0001', '0002', '0003']) expect(at(header)).toBeNull();
   });
 });
 

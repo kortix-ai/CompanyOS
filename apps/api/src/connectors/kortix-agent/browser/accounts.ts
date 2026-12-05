@@ -1119,7 +1119,7 @@ export async function createForCaller(input: { projectId: string; caller: Browse
     );
   }
   if (args.proxy === 'custom') {
-    throw new BrowserAccountError(400, 'browser_account_settings_invalid', 'proxy is "auto", "managed" or "none". A custom proxy is set by a person in the account’s settings.', { field: 'proxy' });
+    throw new BrowserAccountError(400, 'browser_account_settings_invalid', 'proxy is "managed" or "none". A custom proxy is set by a person in the account’s settings.', { field: 'proxy' });
   }
   const accountId = await accountKeyOfWorkspace(projectId);
   if (!accountId) throw new BrowserAccountError(404, 'browser_account_not_found', 'No such workspace.');

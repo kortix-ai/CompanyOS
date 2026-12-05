@@ -98,7 +98,7 @@ describe('browser settings', () => {
 
   test('defaults: managed residential exit in the US, headless, auto OS, follow the country, no idle pause, 60 max minutes', () => {
     expect(parseBrowserSettings(undefined, ctx)).toEqual({ ok: true, customProxy: null, settings: { ...DEFAULT_BROWSER_SETTINGS } });
-    expect(DEFAULT_BROWSER_SETTINGS).toMatchObject({ proxy: 'auto', display: 'headless', os: 'auto', locale: null, timezone: null, region: null, idle_minutes: 0, max_minutes: 60 });
+    expect(DEFAULT_BROWSER_SETTINGS).toMatchObject({ proxy: 'managed', display: 'headless', os: 'auto', locale: null, timezone: null, region: null, idle_minutes: 0, max_minutes: 60 });
   });
 
   test('an update changes only the fields it names', () => {
@@ -190,15 +190,28 @@ describe('browser settings', () => {
     expect(identityChanges(a, { ...a, locale: 'en-GB', display: 'headless', idle_minutes: 0, max_minutes: 5 })).toEqual([]);
   });
 
-  test('create fields: mode auto by default (Platinum picks the network per site, in the country), headless for an agent, headful for a sign-in, idle timeout only for an agent', () => {
-    expect(browserCreateFields(DEFAULT_BROWSER_SETTINGS, { purpose: 'connect', customProxy: null })).toMatchObject({ headful: true, mode: 'auto' });
+  test('network auto: refused for a Browser account (one address for its sign-in), taken for the session-browser defaults', () => {
+    const ctx = { current: DEFAULT_BROWSER_SETTINGS, regions: ['eu-west', 'us-east'], euBoundary: false };
+    expect(parseBrowserSettings({ proxy: 'auto' }, ctx)).toMatchObject({ ok: false, field: 'proxy' });
+    expect(parseBrowserSettings({ proxy: 'auto' }, { ...ctx, sessionDefaults: true })).toMatchObject({ ok: true, settings: { proxy: 'auto' } });
+  });
+
+  test('create fields: managed exit and fingerprint in the country, headless for an agent, headful for a sign-in, idle timeout only for an agent', () => {
+    expect(browserCreateFields(DEFAULT_BROWSER_SETTINGS, { purpose: 'connect', customProxy: null })).toMatchObject({ headful: true });
     expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, display: 'headful' }, { purpose: 'agent', customProxy: null })).toMatchObject({ headful: true });
     expect(browserCreateFields(DEFAULT_BROWSER_SETTINGS, { purpose: 'agent', customProxy: null })).toEqual({
       headful: false,
       fingerprint: { country: 'US' },
+      proxy: { type: 'managed', country: 'US' },
+    });
+    // Network auto reaches Platinum as mode "auto" only for a browser without a profile (a session's own);
+    // an account's browser (a profile) gets its one managed address.
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'auto' }, { purpose: 'agent', customProxy: null, profile: false })).toEqual({
+      headful: false,
+      fingerprint: { country: 'US' },
       mode: 'auto',
     });
-    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'managed' }, { purpose: 'agent', customProxy: null })).toEqual({
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'auto' }, { purpose: 'agent', customProxy: null })).toEqual({
       headful: false,
       fingerprint: { country: 'US' },
       proxy: { type: 'managed', country: 'US' },
@@ -288,7 +301,7 @@ describe('the browser Kortix asks Platinum for', () => {
     });
   });
 
-  test('mode auto: sent as is; a Platinum that refuses it (not granted, or older) gets the managed exit in the country, remembered for a while', async () => {
+  test('mode auto (a session browser): sent as is; a Platinum that refuses it (not granted, or older) gets the managed exit in the country, remembered for a while; never with a profile', async () => {
     platinum.resetAutoRefusalForTests();
     const seen: Record<string, unknown>[] = [];
     let answer: 'ok' | 'not_granted' | 'unknown_field' = 'ok';
@@ -299,8 +312,8 @@ describe('the browser Kortix asks Platinum for', () => {
       if (body.mode === 'auto' && answer === 'unknown_field') return Response.json({ error: 'body: Unrecognized key: "mode"', code: 'bad_request' }, { status: 400 });
       return Response.json({ id: 'brw_1', status: 'running', sandbox_id: 'sbx_1', cdp_url: 'wss://cdp.invalid/x' }, { status: 201 });
     });
-    const fields = browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE' }, { purpose: 'agent', customProxy: null });
-    const input = { profileId: 'bpf_1', fields, maxDurationMinutes: 70, metadata: {}, idempotencyKey: 'kortix-agent-x-3', waitMs: 5_000 };
+    const fields = browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE', proxy: 'auto' }, { purpose: 'agent', customProxy: null, profile: false });
+    const input = { profileId: null, fields, maxDurationMinutes: 70, metadata: {}, idempotencyKey: 'kortix-agent-x-3', waitMs: 5_000 };
     await platinum.createBrowser(input);
     expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined]]);
     answer = 'not_granted';
@@ -320,6 +333,12 @@ describe('the browser Kortix asks Platinum for', () => {
     platinum.resetAutoRefusalForTests();
     platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'body: Unrecognized key: "extra"', code: 'bad_request' }, { status: 400 }));
     expect(await platinum.createBrowser(input).catch((e) => (e as { code?: string }).code)).toBe('bad_request');
+    // A profile's browser never asks for mode auto, even when handed the field: its managed address.
+    answer = 'ok';
+    seen.length = 0;
+    platinum.setPlatinumBrowsersFetchForTests(async (_url, init) => { seen.push(JSON.parse(String(init?.body ?? '{}'))); return Response.json({ id: 'brw_2', status: 'running' }, { status: 201 }); });
+    await platinum.createBrowser({ ...input, profileId: 'bpf_1' });
+    expect(seen.map((b) => [b.mode, b.proxy, b.profile_id])).toEqual([[undefined, { type: 'managed', country: 'DE' }, 'bpf_1']]);
     platinum.resetAutoRefusalForTests();
   });
 

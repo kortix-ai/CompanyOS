@@ -65,7 +65,7 @@ const BrowserSettingsSchema = z
   .object({
     country: z.string().openapi({ description: 'ISO country: the browser’s place (languages, timezone) and the managed exit’s country.' }),
     proxy: z.enum(BROWSER_PROXY_MODES as unknown as ['auto', 'managed', 'none', 'custom']).openapi({
-      description: '`auto` (default): the network is picked per site: the browser’s own datacenter address, and a residential address in `country` once a site blocks it. `managed`: a residential address in `country` that stays the same across opens. `none`: the browser’s own datacenter address. `custom`: your proxy.',
+      description: '`managed` (default): a residential address in `country` that stays the same across opens. `none`: the browser’s own datacenter address. `custom`: your proxy. (`auto` is a session-browser default only: an account keeps one address.)',
     }),
     custom_proxy: z
       .object({ server: z.string() })

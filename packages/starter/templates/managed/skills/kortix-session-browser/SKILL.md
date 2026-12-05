@@ -20,8 +20,11 @@ not a Chromium in this computer. Nothing changes in how you call it:
   with an error that names the handoff; reading the page still works. Wait and
   try again, or ask them in the chat.
 - It is headless unless the workspace picks headful; the person can watch
-  either way. By default it leaves through a residential network in the
-  workspace's country, with a desktop fingerprint: sites see a normal visitor.
+  either way. It picks its network per site by itself, with a desktop
+  fingerprint: the cloud's own address first, a residential address in the
+  workspace's country once a site blocks it. When a site blocks it, it loads
+  the page again by itself: look again after a few seconds before calling a
+  site blocked. You never choose a proxy.
 - When the session uses a Browser account (`kortix connectors call
   kortix-browser open`), this browser IS that account's browser, signed in.
 - Drive the tab in front. A tab behind another one (the person opened a tab
@@ -35,8 +38,8 @@ not a Chromium in this computer. Nothing changes in how you call it:
 <tips>
 - A site you revisit or sign in to: use its Browser account (kortix-browser-accounts
   skill). A saved profile loads about 2x faster and sends about 30x fewer bytes.
-- Google search through this browser often gets Google's "unusual traffic" page
-  (residential network): use web search for searching, the browser for the pages.
+- If Google answers with its "unusual traffic" page, use web search for the
+  search and the browser for the pages.
 - A captcha image challenge or a "verify you are human" page is not solved by
   the browser alone: ask the person to take control and solve it.
 - Never use a login page as a liveness check: open the account's own page.

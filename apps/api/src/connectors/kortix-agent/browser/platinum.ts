@@ -46,6 +46,8 @@ export interface PlatinumBrowser {
   headful?: boolean;
   /** `{type: 'managed', country}` or a custom proxy's public part; null without one. */
   proxy?: Record<string, unknown> | null;
+  /** `auto`: Platinum picks the network per site (a session's own browser). */
+  mode?: string | null;
   metadata?: Record<string, string>;
   /** The active handoff, or the last one to end (GET only). */
   handoff?: Handoff | null;

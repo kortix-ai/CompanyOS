@@ -69,14 +69,14 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'create_account',
     title: 'Add a Browser account',
     description:
-      'Add a Browser account yourself, private to the person you work for; never send them to Settings for it. Reuse an account that fits first (kortix connectors accounts kortix-browser). No site_url: a blank profile for browsing any sites (testing, timing, scraping), signed in to nothing and ready at once: call open next. With site_url: that site’s sign-in profile; the answer carries person_url, the Kortix page where the person signs in and presses Done. Post person_url in the chat, call status with --account until state is "connected", then open. The defaults fit every site: the browser picks its network per site, solves CAPTCHAs where it may and runs headless, so leave proxy and display out.',
+      'Add a Browser account yourself, private to the person you work for; never send them to Settings for it. Reuse an account that fits first (kortix connectors accounts kortix-browser). No site_url: a blank profile for browsing any sites (testing, timing, scraping), signed in to nothing and ready at once: call open next. With site_url: that site’s sign-in profile; the answer carries person_url, the Kortix page where the person signs in and presses Done. Post person_url in the chat, call status with --account until state is "connected", then open. The defaults fit: headless, and one residential address in the US that stays the same (an account keeps one address for its sign-in). For browsing that needs no sign-in (search, prices, research), use your session’s own browser instead (agent-browser open <url>): it picks its network per site.',
     inputSchema: schema({
       site_url: s('The site’s sign-in page, e.g. https://www.example.com/login. Omit for a blank profile.'),
       label: s('The account’s name, e.g. "Example (alice)". Default: the site’s host.'),
       country: s('ISO country of the browser and its managed proxy exit (default US).'),
-      display: s('Leave out: headless (default). "headful" only when a person must watch it live.'),
+      display: s('"headless" (default) or "headful" (only when a person must watch it live).'),
       os: s('"auto" (default), "linux", "windows" or "mac".'),
-      proxy: s('Leave out: "auto" (default) picks the network per site. "managed" (always a stable residential address in country) or "none" (always the browser’s own datacenter address) only when told to.'),
+      proxy: s('"managed" (default: a stable residential address in country) or "none" (the browser’s own datacenter address).'),
       idle_minutes: i('Pause the browser after this many idle minutes (0: never).'),
       max_minutes: i('The longest one open keeps its browser, in minutes.'),
     }),
@@ -92,7 +92,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'open',
     title: 'Open the account’s browser',
     description:
-      'Open the account’s cloud browser (pick it with --account): a blank profile, or a site signed in as the person. Run the call with --secrets-to <file>: the CDP URL is written there (caller_only.cdp_url), never print it. Connect with `agent-browser connect "$(jq -r .cdp_url <file>)"` or Playwright connectOverCDP, and use the first context: it holds the sign-in. One browser per account: calling open again from this session returns the same browser with a fresh URL and extends the lease; another session gets browser_account_busy. browser_account_starting means the browser is still starting: call open again after the given seconds. Call close when done so the account keeps what changed. Cookies cannot be read over this connection.\n\nThe browser handles its own network and CAPTCHAs: when a site blocks it, it changes route and loads the page again by itself, so wait a few seconds and look again before concluding a site is blocked. Reuse the same account for a site you revisit; it loads faster. Never use a login page as a liveness check; check the account’s own page.',
+      'Open the account’s cloud browser (pick it with --account): a blank profile, or a site signed in as the person. Run the call with --secrets-to <file>: the CDP URL is written there (caller_only.cdp_url), never print it. Connect with `agent-browser connect "$(jq -r .cdp_url <file>)"` or Playwright connectOverCDP, and use the first context: it holds the sign-in. One browser per account: calling open again from this session returns the same browser with a fresh URL and extends the lease; another session gets browser_account_busy. browser_account_starting means the browser is still starting: call open again after the given seconds. Call close when done so the account keeps what changed. Cookies cannot be read over this connection.\n\nAn account’s browser keeps its one address: it is the account’s sign-in identity. For browsing that needs no sign-in, use your session’s own browser (agent-browser open <url>), which picks its network per site. Reuse an account for a site you revisit; it loads faster. Never use a login page as a liveness check; check the account’s own page.',
     inputSchema: schema({ minutes: i('How long to hold the account, 5 to 240 minutes. Default 30. Calling open again extends it.') }),
     annotations: WRITE,
     async run(args, ctx) {

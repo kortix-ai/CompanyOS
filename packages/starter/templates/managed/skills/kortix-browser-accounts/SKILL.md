@@ -38,11 +38,13 @@ person to Settings for it.
   in there (two-factor included) and press Done. Then call
   `kortix connectors call kortix-browser status --account "<label>"` until
   `state` is `connected`, and continue. Never type their password.
-- The defaults fit every site: the browser picks its own network per site
-  (it moves to a residential address when a site blocks it, and keeps Google
-  search direct), solves CAPTCHAs where it may, and runs headless. Pass no
-  `proxy` or `display`. Set `country` for a site in another country, and
+- The defaults fit: headless, and one residential address in the US that
+  stays the same (an account keeps one address for its sign-in). Set
+  `country` for a site in another country; `display`, `os`, `proxy`,
   `idle_minutes` or `max_minutes` only with a reason.
+- Browsing that needs no sign-in (search, prices, research) does not need an
+  account: use your session's own browser (`agent-browser open <url>`, the
+  kortix-session-browser skill), which picks its network per site.
 - An account shared with the whole workspace is added by a person who manages
   the workspace's accounts.
 </create>

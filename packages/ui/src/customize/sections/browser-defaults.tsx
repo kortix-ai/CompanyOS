@@ -68,6 +68,7 @@ export function WorkspaceBrowserDefaults({ projectId, canEdit }: { projectId: st
               countries={defaults.data.countries}
               withCountry
               customProxy={false}
+              autoNetwork
             />
           </fieldset>
           <p className="text-muted-foreground text-xs">{t('headlessHint')}</p>

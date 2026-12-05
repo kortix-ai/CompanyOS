@@ -7857,7 +7857,6 @@ const catalog = {
     "browserAccountsNeedsSignIn": "Needs sign-in",
     "browserAccountsNotConnected": "Not connected",
     "browserAccountsUsage": "{minutes} min · {megabytes} MB proxy",
-    "browserAccountsCaptchaSolves": "Captcha solves: {count} ({credits} credits)",
     "browserAccountsAddTitle": "Add a browser account",
     "browserAccountsAddDescription": "A cloud browser profile that stays signed in to one site. You sign in once; agents use the site as this account.",
     "browserAccountsSignInTitle": "Sign in to {site}",

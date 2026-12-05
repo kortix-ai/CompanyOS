@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { config } from '../../config';
 import { logger } from '../../lib/logger';
 import type { SettleInput } from '../wallet';
-import type { PlatinumChargeEvent } from './platinum-charge-feed';
 import {
+  CAPTCHA_SOLVE_EVENT_TYPE,
   RESIDENTIAL_PROXY_CURSOR_KEY,
+  RESIDENTIAL_PROXY_EVENT_TYPE,
   residentialProxyChargeDeps,
   syncResidentialProxyCharges,
   type ResidentialProxyChargeDeps,
+  type ResidentialProxyChargeEvent,
 } from './residential-proxy-charges';
 
 const BOXES: Record<string, { accountId: string; sessionId: string }> = {
@@ -18,7 +20,7 @@ const BOXES: Record<string, { accountId: string; sessionId: string }> = {
   pt_box_b: { accountId: '00000000-0000-4000-8000-00000000000b', sessionId: 'session-b' },
 };
 
-const charge = (id: string, sandboxId: string, cursor: string, amountMicros = 1_500_000): PlatinumChargeEvent => ({
+const charge = (id: string, sandboxId: string, cursor: string, amountMicros = 1_500_000): ResidentialProxyChargeEvent => ({
   id,
   sandbox_id: sandboxId,
   quantity: 250_000_000,
@@ -27,13 +29,22 @@ const charge = (id: string, sandboxId: string, cursor: string, amountMicros = 1_
 });
 
 // Two pages. `pt_box_other` belongs to another deployment in the same Platinum org.
-const FEED: Record<string, { events: PlatinumChargeEvent[]; next_cursor: string | null }> = {
+const FEED: Record<string, { events: ResidentialProxyChargeEvent[]; next_cursor: string | null }> = {
   '': {
     events: [charge('bill_1', 'pt_box_a', 'c1'), charge('bill_2', 'pt_box_other', 'c2')],
     next_cursor: 'c2',
   },
   c2: { events: [charge('bill_3', 'pt_box_b', 'c3', 2_000_000)], next_cursor: null },
   c3: { events: [], next_cursor: null },
+};
+
+// One solve on a box of ours, one on another deployment's browser. Platinum publishes no failed solve.
+const SOLVES: { events: ResidentialProxyChargeEvent[]; next_cursor: string | null } = {
+  events: [
+    { id: 'bill_captcha:brw_a:s1', sandbox_id: 'pt_box_a', size_class: 'turnstile', quantity: 1, amount_micros: 5_000, cursor: 's1' },
+    { id: 'bill_captcha:brw_x:s2', sandbox_id: 'pt_box_other', size_class: 'turnstile', quantity: 1, amount_micros: 5_000, cursor: 's2' },
+  ],
+  next_cursor: null,
 };
 
 let requests: URL[];
@@ -48,7 +59,7 @@ let originalKey: typeof config.PLATINUM_API_KEY;
 function deps(): ResidentialProxyChargeDeps {
   return {
     ...residentialProxyChargeDeps,
-    feeds: () => [{ cursorKey: RESIDENTIAL_PROXY_CURSOR_KEY }],
+    feeds: () => [{ eventType: RESIDENTIAL_PROXY_EVENT_TYPE, cursorKey: RESIDENTIAL_PROXY_CURSOR_KEY }],
     readCursor: async (key) => cursors.get(key) ?? null,
     writeCursor: async (key, cursor) => {
       cursors.set(key, cursor);
@@ -78,6 +89,9 @@ beforeEach(() => {
     requests.push(url);
     if (feedStatus !== 200) {
       return new Response(JSON.stringify({ error: 'not found' }), { status: feedStatus });
+    }
+    if (url.searchParams.get('event_type') === CAPTCHA_SOLVE_EVENT_TYPE) {
+      return new Response(JSON.stringify(url.searchParams.get('cursor') ? { events: [], next_cursor: null } : SOLVES), { status: 200 });
     }
     const page = FEED[url.searchParams.get('cursor') ?? ''];
     if (!page) return new Response(JSON.stringify({ error: 'bad cursor' }), { status: 400 });
@@ -161,5 +175,23 @@ describe('syncResidentialProxyCharges', () => {
     expect(await syncResidentialProxyCharges(deps())).toEqual({ debited: 0, skipped: 0 });
     expect(settled).toEqual([]);
     expect(writes).toEqual([]);
+  });
+
+  test('the tick reads CAPTCHA solves from their own feed and cursor, next to residential proxy bytes', () => {
+    expect(residentialProxyChargeDeps.feeds().map(({ eventType, cursorKey }) => [eventType, cursorKey])).toEqual([
+      ['sandbox.residential_proxy', 'platinum.residential_proxy.cursor'],
+      ['browser.captcha_solve', 'platinum.captcha_solve.cursor'],
+    ]);
+  });
+
+  test('a CAPTCHA solve is debited once per event, at Platinum\'s price, as a captcha line of its session', async () => {
+    const solves = { ...deps(), feeds: () => [{ eventType: CAPTCHA_SOLVE_EVENT_TYPE, cursorKey: 'platinum.captcha_solve.cursor' }] };
+    expect(await syncResidentialProxyCharges(solves)).toEqual({ debited: 1, skipped: 1 });
+    expect(requests.map((url) => url.searchParams.get('event_type'))).toEqual(['browser.captcha_solve']);
+    expect(settled.map((s) => [s.key?.request, s.accountId, s.amount, s.kind, s.description])).toEqual([
+      ['platinum-captcha:bill_captcha:brw_a:s1', BOXES.pt_box_a.accountId, 0.005, 'captcha_debit', 'Captcha solve · session-a · turnstile'],
+    ]);
+    expect(settled[0]!.audit).toMatchObject({ platinum_event_id: 'bill_captcha:brw_a:s1', captcha_type: 'turnstile' });
+    expect(cursors.get('platinum.captcha_solve.cursor')).toBe('s2');
   });
 });

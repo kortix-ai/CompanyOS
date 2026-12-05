@@ -23104,7 +23104,6 @@
     "browserAccountsNeedsSignIn": "需要登录",
     "browserAccountsNotConnected": "未连接",
     "browserAccountsUsage": "{minutes} 分钟 · 代理 {megabytes} MB",
-    "browserAccountsCaptchaSolves": "验证码求解：{count} 次（{credits} 个积分）",
     "browserAccountsAddTitle": "添加浏览器账号",
     "browserAccountsAddDescription": "一个始终登录某个网站的云端浏览器配置文件。你登录一次，代理就以此账号使用该网站。",
     "browserAccountsSignInTitle": "登录 {site}",

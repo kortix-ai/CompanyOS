@@ -23104,7 +23104,6 @@
     "browserAccountsNeedsSignIn": "Connexion requise",
     "browserAccountsNotConnected": "Non connecté",
     "browserAccountsUsage": "{minutes} min · {megabytes} Mo de proxy",
-    "browserAccountsCaptchaSolves": "Captchas résolus : {count} ({credits} crédits)",
     "browserAccountsAddTitle": "Ajouter un compte navigateur",
     "browserAccountsAddDescription": "Un profil de navigateur cloud qui reste connecté à un site. Vous vous connectez une fois ; les agents utilisent le site avec ce compte.",
     "browserAccountsSignInTitle": "Se connecter à {site}",

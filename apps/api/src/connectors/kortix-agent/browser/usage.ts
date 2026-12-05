@@ -19,12 +19,8 @@
  * (billing/services/residential-proxy-charges.ts). {@link browserRunForSandbox}
  * finds the workspace for it.
  *
- * CAPTCHA solves: Platinum bills each successful solve under the browser's
- * sandbox id in the same feed (billing/services/captcha-solve-charges.ts);
- * each new charge adds to its run ({@link addChargedCaptchaSolves}).
- *
- * Shown on the account: the run durations, the proxy bytes Platinum reported
- * for each browser just before Kortix deleted it, and the solves charged.
+ * Shown on the account: the run durations, and the proxy bytes Platinum
+ * reported for each browser just before Kortix deleted it.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { browserAccountRuns, creditAccounts } from '@kortix/db';
@@ -129,12 +125,9 @@ export async function meterBrowserClosed(runId: string): Promise<void> {
  * `browser_account_runs.platinum_sandbox_id` is Kortix's own sandbox→browser index.
  * TODO(platinum ask: `browser_id` and `metadata` on billing events): read the account from the event.
  */
-export async function browserRunForSandbox(
-  platinumSandboxId: string,
-): Promise<{ runId: string; accountId: string; sessionId: string; browserAccountId: string | null } | null> {
+export async function browserRunForSandbox(platinumSandboxId: string): Promise<{ accountId: string; sessionId: string } | null> {
   const [run] = await db
     .select({
-      runId: browserAccountRuns.runId,
       accountId: browserAccountRuns.accountId,
       sessionId: browserAccountRuns.sessionId,
       browserAccountId: browserAccountRuns.browserAccountId,
@@ -148,23 +141,7 @@ export async function browserRunForSandbox(
   // While charging is on, no credit account means nothing to debit: not charged, as its compute is not metered (compute-metering
   // startComputeSession). Answering it would stop the whole feed on a debit that can never land.
   if (config.KORTIX_BILLING_INTERNAL_ENABLED && !run.creditAccount) return null;
-  return {
-    runId: run.runId,
-    accountId: run.accountId,
-    sessionId: run.sessionId ?? `browser-account:${run.browserAccountId}`,
-    browserAccountId: run.browserAccountId,
-  };
-}
-
-/** Add charged CAPTCHA solves, and their cost in micro-USD, to a browser's run. */
-export async function addChargedCaptchaSolves(runId: string, solves: number, micros: number): Promise<void> {
-  await db
-    .update(browserAccountRuns)
-    .set({
-      captchaSolves: sql`coalesce(${browserAccountRuns.captchaSolves}, 0) + ${solves}`,
-      captchaMicros: sql`coalesce(${browserAccountRuns.captchaMicros}, 0) + ${micros}`,
-    })
-    .where(eq(browserAccountRuns.runId, runId));
+  return { accountId: run.accountId, sessionId: run.sessionId ?? `browser-account:${run.browserAccountId}` };
 }
 
 export interface BrowserAccountUsage {
@@ -172,9 +149,6 @@ export interface BrowserAccountUsage {
   seconds: number;
   /** Residential proxy bytes, as Platinum reported them at each close. */
   proxy_bytes: number;
-  /** CAPTCHA solves charged, and what they cost. */
-  captcha_solves: number;
-  captcha_usd: number;
 }
 
 /** Usage per account, for the accounts' rows. */
@@ -186,21 +160,11 @@ export async function usageForAccounts(browserAccountIds: readonly string[]): Pr
       id: browserAccountRuns.browserAccountId,
       seconds: sql<string>`coalesce(sum(extract(epoch from (coalesce(${browserAccountRuns.closedAt}, now()) - ${browserAccountRuns.openedAt}))), 0)`,
       proxyBytes: sql<string>`coalesce(sum(${browserAccountRuns.proxyBytes}), 0)`,
-      captchaSolves: sql<string>`coalesce(sum(${browserAccountRuns.captchaSolves}), 0)`,
-      captchaMicros: sql<string>`coalesce(sum(${browserAccountRuns.captchaMicros}), 0)`,
     })
     .from(browserAccountRuns)
     .where(and(inArray(browserAccountRuns.browserAccountId, [...browserAccountIds])))
     .groupBy(browserAccountRuns.browserAccountId);
   // The filter names account ids, so every row has one (a session's own browser has none).
-  for (const row of rows) {
-    if (!row.id) continue;
-    out.set(row.id, {
-      seconds: Math.max(0, Math.round(Number(row.seconds))),
-      proxy_bytes: Number(row.proxyBytes),
-      captcha_solves: Number(row.captchaSolves),
-      captcha_usd: Number(row.captchaMicros) / 1_000_000,
-    });
-  }
+  for (const row of rows) if (row.id) out.set(row.id, { seconds: Math.max(0, Math.round(Number(row.seconds))), proxy_bytes: Number(row.proxyBytes) });
   return out;
 }

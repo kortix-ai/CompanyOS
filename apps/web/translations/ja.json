@@ -23104,7 +23104,6 @@
     "browserAccountsNeedsSignIn": "サインインが必要",
     "browserAccountsNotConnected": "未接続",
     "browserAccountsUsage": "{minutes} 分 · プロキシ {megabytes} MB",
-    "browserAccountsCaptchaSolves": "Captcha の解決: {count} 回（{credits} クレジット）",
     "browserAccountsAddTitle": "ブラウザアカウントを追加",
     "browserAccountsAddDescription": "1 つのサイトにサインインしたままのクラウドブラウザプロファイルです。一度サインインすれば、エージェントがこのアカウントとしてサイトを使います。",
     "browserAccountsSignInTitle": "{site} にサインイン",

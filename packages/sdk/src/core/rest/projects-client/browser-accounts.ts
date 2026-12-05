@@ -67,11 +67,8 @@ export interface BrowserAccount {
   state_reason: string | null;
   /** A browser is open on it: a person signing in (`connect`) or an agent (`agent`). */
   in_use: { by: 'connect' | 'agent'; until: string; holder_is_you: boolean } | null;
-  /**
-   * What its browsers used: run time (billed as sandbox compute), residential proxy bytes (billed per GiB),
-   * and CAPTCHA solves (billed per successful solve) with their cost in USD. An older server omits the solves.
-   */
-  usage: { seconds: number; proxy_bytes: number; captcha_solves?: number; captcha_usd?: number };
+  /** What its browsers used: run time (billed as sandbox compute) and residential proxy bytes (billed per GiB). */
+  usage: { seconds: number; proxy_bytes: number };
   last_saved_at: string | null;
   last_used_at: string | null;
   created_at: string;

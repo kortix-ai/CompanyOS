@@ -115,8 +115,6 @@ const BrowserAccountSchema = z
     usage: z.object({
       seconds: z.number().openapi({ description: 'Seconds browsers ran on this account (billed as sandbox compute).' }),
       proxy_bytes: z.number().openapi({ description: 'Residential proxy bytes Platinum reported at each close (billed per GiB).' }),
-      captcha_solves: z.number().openapi({ description: 'CAPTCHA solves charged to the workspace (billed per successful solve).' }),
-      captcha_usd: z.number().openapi({ description: 'What those solves cost, in USD.' }),
     }),
     last_saved_at: z.string().nullable(),
     last_used_at: z.string().nullable(),

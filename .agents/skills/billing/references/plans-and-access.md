@@ -239,11 +239,10 @@ successful solve on a browser Kortix opened as one `browser.captcha_solve`
 event; a failed solve has no event. The same tick debits each at 1×, once
 per event, from the wallet of the workspace that opened the browser: ledger
 kind `captcha_debit`, described `Captcha solve · <session> · <type>`, key
-`platinum-captcha:<event id>` (`billing/services/captcha-solve-charges.ts`).
-A Browser account's row shows the solves and their cost. A workspace with no
-credit account and a deployment with charging off are not charged. A drained
-wallet gets no new browser (the `402` of every browser open), so it starts
-no solving. The usage breakdown counts it under `other`.
+`platinum-captcha:<event id>` (`billing/services/residential-proxy-charges.ts`).
+A workspace with no credit account and a deployment with charging off are not
+charged. A drained wallet gets no new browser (the `402` of every browser
+open), so it starts no solving. The usage breakdown counts it under `other`.
 
 Volume storage is metered usage on every plan, like compute. Platinum
 meters each volume Kortix creates (a project's Files drive `kd-…`, a

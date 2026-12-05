@@ -1,4 +1,3 @@
-import { syncCaptchaSolveCharges } from '../../billing/services/captcha-solve-charges';
 import { syncResidentialProxyCharges } from '../../billing/services/residential-proxy-charges';
 import { config } from '../../config';
 import { runWorkerTick } from '../../shared/audit-scope';
@@ -7,21 +6,18 @@ import { leaderTimer } from '../../shared/leader-timer';
 const INTERVAL_MS = 5 * 60_000;
 
 // Leader only, serial: every 5 minutes, debit the residential proxy charges and
-// the browser CAPTCHA solves Platinum published since the last tick
-// (billing/services/residential-proxy-charges.ts, captcha-solve-charges.ts).
+// browser CAPTCHA solves Platinum published since the last tick
+// (billing/services/residential-proxy-charges.ts).
 const worker = leaderTimer(async () => {
-  await runWorkerTick('residential-proxy-billing', async () => {
-    await syncResidentialProxyCharges();
-    await syncCaptchaSolveCharges();
-  });
+  await runWorkerTick('residential-proxy-billing', () => syncResidentialProxyCharges());
   return INTERVAL_MS;
 }, { name: 'residential-proxy-billing' });
 
 /**
  * Runs only where Kortix charges for usage and something can spend residential
- * bytes or CAPTCHA solves: sandboxes with the residential proxy turned on, or
- * Platinum browsers (connectors/kortix-agent/browser: every browser on
- * Platinum, managed exit by default).
+ * bytes or CAPTCHA solves: sandboxes with the residential proxy turned on, or Browser accounts
+ * (connectors/kortix-agent/browser: every browser on Platinum, managed exit by
+ * default).
  */
 export function residentialProxyBillingRuns(env: {
   KORTIX_BILLING_INTERNAL_ENABLED?: boolean;

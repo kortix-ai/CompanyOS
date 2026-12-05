@@ -23104,7 +23104,6 @@
     "browserAccountsNeedsSignIn": "Anmeldung nötig",
     "browserAccountsNotConnected": "Nicht verbunden",
     "browserAccountsUsage": "{minutes} Min. · {megabytes} MB Proxy",
-    "browserAccountsCaptchaSolves": "Captcha-Lösungen: {count} ({credits} Credits)",
     "browserAccountsAddTitle": "Browser-Konto hinzufügen",
     "browserAccountsAddDescription": "Ein Cloud-Browserprofil, das bei einer Website angemeldet bleibt. Du meldest dich einmal an; Agenten nutzen die Website als dieses Konto.",
     "browserAccountsSignInTitle": "Bei {site} anmelden",

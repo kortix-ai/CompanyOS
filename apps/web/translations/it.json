@@ -23104,7 +23104,6 @@
     "browserAccountsNeedsSignIn": "Accesso richiesto",
     "browserAccountsNotConnected": "Non connesso",
     "browserAccountsUsage": "{minutes} min · {megabytes} MB di proxy",
-    "browserAccountsCaptchaSolves": "Captcha risolti: {count} ({credits} crediti)",
     "browserAccountsAddTitle": "Aggiungi un account browser",
     "browserAccountsAddDescription": "Un profilo di browser cloud che resta connesso a un sito. Accedi una volta; gli agenti usano il sito come questo account.",
     "browserAccountsSignInTitle": "Accedi a {site}",

@@ -23104,7 +23104,6 @@
     "browserAccountsNeedsSignIn": "Requiere iniciar sesión",
     "browserAccountsNotConnected": "Sin conectar",
     "browserAccountsUsage": "{minutes} min · {megabytes} MB de proxy",
-    "browserAccountsCaptchaSolves": "Captchas resueltos: {count} ({credits} créditos)",
     "browserAccountsAddTitle": "Añadir una cuenta de navegador",
     "browserAccountsAddDescription": "Un perfil de navegador en la nube que mantiene la sesión iniciada en un sitio. Inicias sesión una vez; los agentes usan el sitio como esta cuenta.",
     "browserAccountsSignInTitle": "Inicia sesión en {site}",

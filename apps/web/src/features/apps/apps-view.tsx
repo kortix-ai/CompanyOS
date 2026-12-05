@@ -31,7 +31,7 @@ import { createAppAccessSession, type App } from '@kortix/sdk';
 import { useAppAccess, useProjectApps, useProjectTriggers } from '@kortix/sdk/react';
 import { HardDrivesIcon, SquaresFourIcon } from '@phosphor-icons/react';
 
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import {
@@ -73,6 +73,28 @@ function AppsControls({
       <AppGridColumnsControl value={columns} onChange={onColumnsChange} />
     </div>
   ) : null;
+}
+
+/**
+ * `/workspaces/<id>/artifacts` with the `library` flag off: the project's artifacts on a page of
+ * their own, with their folders and a tab per kind. Apps stay on `/apps`.
+ */
+export function ArtifactsView({ projectId }: { projectId: string }) {
+  const apps = useProjectApps(projectId);
+  const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_WRITE).allowed === true;
+  const canAdmin = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_ADMIN).allowed === true;
+  const router = useRouter();
+  return (
+    <LibraryView
+      section="artifacts"
+      projectId={projectId}
+      apps={apps}
+      onOpenApp={(appId) => router.push(`/workspaces/${projectId}/apps?app=${encodeURIComponent(appId)}`)}
+      canWrite={canWrite}
+      canAdmin={canAdmin}
+      canCreate={false}
+    />
+  );
 }
 
 /**

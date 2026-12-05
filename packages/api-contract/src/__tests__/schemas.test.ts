@@ -182,6 +182,7 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       agent_vault: false,
       agent_payments: false,
       phone_channel: false,
+      library: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -983,6 +984,7 @@ describe('envelopes', () => {
       'change_request_lifecycle',
       'agent_vault',
       'agent_payments',
+      'library',
     ]);
   });
 

@@ -88,14 +88,18 @@ function pushGrantChange(projectId: string): void {
   });
 }
 
-/** True when the caller's agent scope hides `agentName` from a write: a declared agent IAM closes to the caller (`hiddenResourcesForWrite`). */
+/**
+ * True when the caller's agent scope hides `agentName` from a write: an agent IAM closes to the caller that the
+ * head config or `manifest`, the manifest the write applies to, declares (`hiddenResourcesForWrite`).
+ */
 async function agentHiddenFrom(
   c: Context<AppEnv>,
   loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
   projectId: string,
   agentName: string,
+  manifest: { raw: Record<string, unknown> },
 ): Promise<boolean> {
-  const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row });
+  const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
   return hidden?.agent(agentName) ?? false;
 }
 
@@ -195,7 +199,7 @@ export function registerAgentScopeRoutes(): void {
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
       // A declared agent outside the caller's agent scope is not read or written: it answers as an undeclared one.
-      if (await agentHiddenFrom(c, loaded, projectId, agentName)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
       // Read before the edit below replaces `manifest.raw`.
       const grantsBefore = grantsByAgent(extractAgents(manifest));
 
@@ -409,7 +413,7 @@ export function registerAgentScopeRoutes(): void {
       ).map((row) => row.identifier);
 
       // A declared agent outside the caller's agent scope is not written: the scope route's undeclared-agent answer.
-      if (await agentHiddenFrom(c, loaded, projectId, agentName)) return c.json(agentNotFoundBody(manifest, agentName), 404);
+      if (await agentHiddenFrom(c, loaded, projectId, agentName, manifest)) return c.json(agentNotFoundBody(manifest, agentName), 404);
       const applied = grantSecretToAgentV2(manifest, agentName, identifier, projectIdentifiers);
       if (!applied.ok) {
         return c.json({ error: applied.error, code: 'invalid_grant', ...boundedIssues(applied.issues) }, 400);

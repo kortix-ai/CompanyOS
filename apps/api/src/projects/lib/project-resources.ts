@@ -19,7 +19,7 @@ import { configReaderAt } from '../config-source';
 import type { ProjectFileEntry } from '../git/types';
 import { canonicalTreePath, refreshMirror } from '../git/mirror';
 import { withProjectGitAuth } from './git';
-import { declaredResourcesAt, headDeclaredResources, type DeclaredResources } from './resource-config-at';
+import { declaredResourcesAt, headDeclaredResources, scopeDeclarations, type DeclaredResources } from './resource-config-at';
 import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
@@ -155,7 +155,7 @@ interface ResourceAccessContext {
 }
 
 /** An agent's grant id is its name; a skill's is its directory slug, as the grant store keys them. */
-const skillId = (skill: { name: string; path: string }) => skillSlugFromPath(skill.path) ?? skill.name;
+export const skillId = (skill: { name: string; path: string }) => skillSlugFromPath(skill.path) ?? skill.name;
 
 /**
  * Return a copy of the config with `agents`/`skills` narrowed to the ones the
@@ -355,12 +355,12 @@ type ScopedRequest = ResourceAccessContext & { row: Parameters<typeof withProjec
  * when the head config cannot be read or cannot decide the scope
  * (`headDeclaredResources` throws). The head config is the saved config
  * summary when one may be served (`loadConfigWithFiles`), and a live read
- * only without one. The null answer logs its one warn line here, and the
- * caller fails closed.
+ * only without one or with `forceRefresh`. The null answer logs its one warn
+ * line here, and the caller fails closed.
  */
-async function headScope(ctx: ScopedRequest): Promise<DeclaredResources | null> {
+async function headScope(ctx: ScopedRequest, opts: { forceRefresh?: boolean } = {}): Promise<DeclaredResources | null> {
   try {
-    return headDeclaredResources(await loadConfigWithFiles(ctx.row));
+    return headDeclaredResources(await loadConfigWithFiles(ctx.row, opts));
   } catch (err) {
     logFailClosed(ctx, 'the head config', err);
     return null;
@@ -391,22 +391,36 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Pro
 
 /**
  * The agents and skills hidden from the caller, by id, for a route that
- * writes by name: the ones the head config declares and IAM closes to the
- * caller. A name the head config does not declare is not hidden: the route
- * answers as for any caller with its permission (`PUT agents/:name/config`
- * creates the agent, `DELETE model-defaults` clears a stale pin). When the
- * head config cannot decide the scope ({@link headScope}), every name IAM
- * closes is hidden, as on a read ({@link hiddenResourcesForRequest}). Null
- * when the scope does not apply to the caller.
+ * writes by name: the ones IAM closes to the caller that the head config or
+ * `written`, the manifest the write applies to, declares. The head config can
+ * be older than that manifest (a saved config summary from before a push made
+ * on the upstream), so the write's own manifest decides as well. A route that
+ * reads no manifest passes null, and the head config is then read fresh. A
+ * name neither declares is not hidden: the route answers as for any caller
+ * with its permission (`PUT agents/:name/config` creates the agent, `DELETE
+ * model-defaults` clears a stale pin). When the head config or `written`
+ * cannot decide the scope, every name IAM closes is hidden, as on a read
+ * ({@link hiddenResourcesForRequest}). Null when the scope does not apply to
+ * the caller.
  */
-export async function hiddenResourcesForWrite(ctx: ScopedRequest): Promise<HiddenResources | null> {
+export async function hiddenResourcesForWrite(ctx: ScopedRequest, written: { raw: Record<string, unknown> } | null): Promise<HiddenResources | null> {
   const closed = await hiddenResourcesForRequest(ctx);
   if (!closed) return null;
-  const declared = await headScope(ctx);
-  if (!declared) return closed;
-  const agents = new Set((declared.agents ?? []).map((a) => a.name));
-  const skills = new Set((declared.skills ?? []).map(skillId));
+  const head = await headScope(ctx, { forceRefresh: written === null });
+  const own: DeclaredResources | null = written ? writtenScope(written.raw) : {};
+  if (!head || !own) return closed;
+  const agents = new Set([head, own].flatMap((declared) => (declared.agents ?? []).map((a) => a.name)));
+  const skills = new Set([head, own].flatMap((declared) => (declared.skills ?? []).map(skillId)));
   return { agent: (name) => agents.has(name) && closed.agent(name), skill: (slug) => skills.has(slug) && closed.skill(slug) };
+}
+
+/** The agents and skills the manifest a write applies to declares, or null when it cannot decide the scope (`scopeDeclarations` throws). */
+function writtenScope(raw: Record<string, unknown>): DeclaredResources | null {
+  try {
+    return scopeDeclarations(raw);
+  } catch {
+    return null;
+  }
 }
 
 /** The most configs {@link resourceDenierAtRef} loads besides the head config: a diff's two ends and their merge base. */

@@ -6,17 +6,21 @@
  * agent, which no grant row names, and `notes`.
  * - A route that writes by agent name hides only an agent the head config
  *   declares and IAM closes (`hiddenResourcesForWrite`). WRITER, a member
- *   with `project.agent.write` and `project.model.write` through a custom
- *   role, creates an agent the head config does not declare, and clears the
- *   stale model pin of one. A declared agent IAM closes to WRITER answers as
- *   an undeclared one and is not written. When the head config cannot decide
- *   the scope, every agent IAM closes is hidden, declared or not.
+ *   with the writes by name through a custom role, creates an agent the head
+ *   config does not declare, grants a secret to one (which creates it), and
+ *   clears the stale model pin of one. A declared agent IAM closes to WRITER
+ *   answers as an undeclared one and is not written. When the head config
+ *   cannot decide the scope, every agent IAM closes is hidden, declared or not.
+ * - A new agent's prompt file that is the prompt file of an agent IAM closes
+ *   (`critic`'s `agents/scribe.md`) is not written: the answer of
+ *   `PUT files/content` for a hidden path.
  * - A route that names a skill hides a skill IAM closes: the capabilities
  *   catalog leaves `notes` out for a member-tier caller.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
-import { accountModelPreferences } from '@kortix/db';
+import { accountModelPreferences, projectSecrets } from '@kortix/db';
 import { db } from '../shared/db';
+import { encryptProjectSecret } from '../projects/secrets';
 import { upsertResourceGrant } from '../iam/resource-grants';
 import { clearAuthorizeCaches } from '../iam/authorize';
 import { createLocalGitUpstream, type LocalGitUpstream } from './helpers/local-git-upstream';
@@ -25,30 +29,40 @@ import { memberTierWorkspace, type MemberTierWorkspace, type Who } from './helpe
 const resourceConfigAt = await import('../projects/lib/resource-config-at');
 
 const WRITER_PROMPT = 'You write. Private prompt.\n';
+const CRITIC_PROMPT = 'You critique. Private prompt.\n';
 const skillFile = (name: string) => `---\nname: ${name}\ndescription: The ${name} skill.\n---\nBody.\n`;
 const FILES: Record<string, string> = {
-  'kortix.yaml': 'default_agent: editor\nagents:\n  writer:\n    prompt_file: agents/writer.md\n  editor:\n    prompt_file: agents/editor.md\nskills:\n  notes: skills/notes\n  pdf: skills/pdf\n',
+  'kortix.yaml':
+    'default_agent: editor\nagents:\n  writer:\n    prompt_file: agents/writer.md\n  editor:\n    prompt_file: agents/editor.md\n  critic:\n    prompt_file: agents/scribe.md\nskills:\n  notes: skills/notes\n  pdf: skills/pdf\n',
   'agents/writer.md': WRITER_PROMPT,
   'agents/editor.md': 'You edit.\n',
+  'agents/scribe.md': CRITIC_PROMPT,
   'skills/notes/SKILL.md': skillFile('notes'),
   'skills/pdf/SKILL.md': skillFile('pdf'),
 };
 const PIN = 'synthetic/pinned-model';
+const SECRET = 'SCOPE_WRITES_TOKEN';
 
 let upstream: LocalGitUpstream;
 let w: MemberTierWorkspace;
+const previousLocalDev = process.env.KORTIX_LOCAL_DEV;
 
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-agent-skill-scope-member-writes-http');
+  // The secret grant commits the manifest with the git CLI to the local bare upstream, no token.
+  process.env.KORTIX_LOCAL_DEV = '1';
   upstream = createLocalGitUpstream('agent-skill-scope-member-writes', FILES);
   w = await memberTierWorkspace('agent-skill-scope-member-writes', upstream.repoUrl);
   await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'notes', principalType: 'member', principalId: w.users.MANAGER, grantedBy: w.users.OWNER });
+  await db.insert(projectSecrets).values({ projectId: w.projectId, identifier: SECRET, name: SECRET, valueEnc: encryptProjectSecret(w.projectId, 'synthetic-value') });
   clearAuthorizeCaches();
 });
 
 afterAll(async () => {
   await w?.remove();
   upstream?.remove();
+  if (previousLocalDev === undefined) delete process.env.KORTIX_LOCAL_DEV;
+  else process.env.KORTIX_LOCAL_DEV = previousLocalDev;
 });
 
 const putConfig = (name: string, prompt: string) => w.send('WRITER', 'PUT', `/agents/${name}/config`, { behavior: { prompt } });
@@ -98,6 +112,21 @@ describe('a route that writes by agent name hides only an agent the head config 
     }
     expect(await promptOf('writer')).toEqual([200, WRITER_PROMPT]);
     expect((await w.jsonAs('OWNER', '/agents/another-bot/config')).status).toBe(404);
+  });
+
+  test('POST secrets/:identifier/grant: a member-tier writer grants a secret to an agent the head config does not declare and gets the answer as for any writer: 200, the agent declared with the secret', async () => {
+    const granted = await w.send('WRITER', 'POST', `/secrets/${SECRET}/grant`, { agent: 'courier' });
+    expect([granted.status, granted.body]).toEqual([200, { identifier: SECRET, agent: 'courier', already_granted: false, adopted_governance: false }]);
+    const created = await w.jsonAs('OWNER', '/agents/courier/config');
+    expect([created.status, created.body.block?.secrets]).toEqual([200, [SECRET]]);
+  });
+
+  test("PUT agents/:name/config: a new agent's prompt file that is the prompt file of an agent IAM closes answers 404 File not found, and nothing is written", async () => {
+    const before = upstream.tip();
+    const refused = await putConfig('scribe', 'Overwritten.\n');
+    expect([refused.status, refused.body]).toEqual([404, { error: 'File not found' }]);
+    expect(upstream.tip()).toBe(before);
+    expect(await promptOf('critic')).toEqual([200, CRITIC_PROMPT]);
   });
 });
 

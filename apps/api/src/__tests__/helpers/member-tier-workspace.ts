@@ -2,9 +2,10 @@
 // tier the agent and skill scope tells apart: the account owner (OWNER), a
 // project manager (MANAGER), a project member (PLAIN), a project member with a
 // custom project role that adds `project.file.read` (READER), and a project
-// member with a custom project role that adds `project.agent.write` and
-// `project.model.write` (WRITER). PLAIN, READER and WRITER are member-tier:
-// IAM closes every agent with no grant row to them.
+// member with a custom project role that adds the writes by agent or skill
+// name: `project.agent.write`, `project.model.write`, `project.secret.read`,
+// `project.skill.write` and `project.trigger.update` (WRITER). PLAIN, READER
+// and WRITER are member-tier: IAM closes every agent with no grant row to them.
 import { eq, sql } from 'drizzle-orm';
 import { accountMembers, accounts, projectMembers, projects } from '@kortix/db';
 import { db } from '../../shared/db';
@@ -28,7 +29,12 @@ export interface MemberTierWorkspace {
 /** The custom project roles: each member-tier principal's role and the actions it adds. */
 const CUSTOM_ROLES = [
   { who: 'READER', key: 'file-reader', name: 'File reader', actions: ['project.file.read'] },
-  { who: 'WRITER', key: 'agent-writer', name: 'Agent writer', actions: ['project.agent.write', 'project.model.write'] },
+  {
+    who: 'WRITER',
+    key: 'agent-writer',
+    name: 'Agent writer',
+    actions: ['project.agent.write', 'project.model.write', 'project.secret.read', 'project.skill.write', 'project.trigger.update'],
+  },
 ] as const;
 
 /** The workspace on the git upstream `repoUrl` (default branch `main`, manifest `kortix.yaml`), and a token for each principal. */

@@ -56,7 +56,7 @@ import {
   dropEmptyPolicySets,
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
-import { hiddenResourcesForRequest, hiddenResourcesForWrite } from '../lib/project-resources';
+import { hiddenResourcesForRequest, hiddenResourcesForWrite, resourceDenierAtRef } from '../lib/project-resources';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
 import { loadManifestForEdit } from '../lib/triggers';
@@ -504,8 +504,8 @@ export function registerAgentConfigRoutes(): void {
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
 
       // A declared agent outside the caller's agent scope is not written: it answers as an undeclared one, as on GET.
-      // A name the head config does not declare is created, as for any caller with project.agent.write.
-      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row });
+      // Declared: in the head config or in this manifest. Any other name is created, as for any caller with project.agent.write.
+      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
       if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       if (typeof governanceBlock.environment === 'string') {
@@ -540,6 +540,13 @@ export function registerAgentConfigRoutes(): void {
         behavior: behaviorName,
       });
       if (!edit.ok) return c.json(edit.body, edit.status);
+      // A prompt file the caller's file scope hides (a closed agent's) is not written: the answer of `PUT files/content` there.
+      // The scope reads the head config and the commit this manifest was read at, as the agent name check above does.
+      const promptPath = edit.extraWrite?.path;
+      const scopeRef = manifest.commit ?? loaded.row.defaultBranch;
+      if (promptPath && (await resourceDenierAtRef({ actor: loaded.actor, projectId, row: loaded.row }, scopeRef))?.isDenied(promptPath)) {
+        return c.json({ error: 'File not found' }, 404);
+      }
 
       // `policy_sets: {}` clears the agent's sets: write no key at all.
       const writtenBlock = (edit.raw.agents as Record<string, Record<string, unknown>> | undefined)?.[agentName];

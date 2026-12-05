@@ -238,7 +238,7 @@ Browser CAPTCHA solves are metered usage the same way. Platinum bills each
 successful solve on a browser Kortix opened as one `browser.captcha_solve`
 event; a failed solve has no event. The same tick debits each at 1×, once
 per event, from the wallet of the workspace that opened the browser: ledger
-kind `captcha_debit` ("Captcha" in the credit ledger), key
+kind `captcha_debit`, described `Captcha solve · <session> · <type>`, key
 `platinum-captcha:<event id>` (`billing/services/captcha-solve-charges.ts`).
 A Browser account's row shows the solves and their cost. A workspace with no
 credit account and a deployment with charging off are not charged. A drained

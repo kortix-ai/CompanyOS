@@ -6625,7 +6625,6 @@ const catalog = {
       "text674900a77b79": "LLM",
       "text765a8cb04cf5": "LLM Hold Refund",
       "texta68ee4167406": "Proxy",
-      "texta535174addeb": "Captcha",
       "texta69c4dece144": "Storage",
       "textab3aff8f7642": "Top-up Bonus",
       "text30b9ce09f406": "Enter a period such as 15m, 1h or 1d, at least 1m.",

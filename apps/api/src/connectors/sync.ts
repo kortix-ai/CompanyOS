@@ -1,4 +1,6 @@
 import { customMcpIconForSync } from './connector-icons-live';
+import { APP_CONNECTOR_MANIFEST_PATH, parseAppConnectorManifest } from './app-connector';
+import type { ConnectorEventType } from './connector-events';
 import { hasPhoneNumbers } from '../channels/phone/numbers';
 import { createHash } from 'node:crypto';
 import { kortixAgentTools, toolListing } from './kortix-agent/catalog';
@@ -504,6 +506,8 @@ interface ResolvedCatalog {
   /** OpenAPI server discovered from the doc (folded into config). */
   server: string | null;
   iconUrl?: string | null;
+  /** The events the connector declares (an App connector's manifest); stored on the row. */
+  events?: ConnectorEventType[];
   error?: string;
 }
 
@@ -1097,6 +1101,8 @@ async function upsertConnector(
     // Actions only change when the catalog was re-resolved — leave them in place
     // on a cheap reconcile.
     if (catalog) {
+      // The events it declares travel with its actions.
+      await tx.update(connectors).set({ events: (catalog.events as unknown as Record<string, unknown>[] | undefined) ?? null }).where(eq(connectors.connectorId, rowId));
       await tx.delete(connectorActions).where(eq(connectorActions.connectorId, rowId));
       if (catalog.actions.length > 0) {
         const rows = catalog.actions.map((a) => ({
@@ -1542,6 +1548,19 @@ export async function resolveCatalog(
       case 'channel':
       case 'computer':
         return builtCatalog(spec)!;
+      case 'app': {
+        // A workspace App serving the connector contract: its manifest lists its actions and its events.
+        // Lazy: the App runtime stays out of every module graph that only loads the connector sync.
+        const { callAppTarget } = await import('../apps/app-call');
+        const answer = await callAppTarget({
+          projectId: project.projectId, app: spec.app!, method: 'GET', path: APP_CONNECTOR_MANIFEST_PATH,
+          payload: {}, headers: { 'x-kortix-connector': spec.slug }, readJson: true,
+        });
+        if (!answer.ok) return { actions: [], server: null, error: answer.error ?? `App "${spec.app}" did not answer ${APP_CONNECTOR_MANIFEST_PATH}` };
+        const manifest = parseAppConnectorManifest(answer.json, spec.slug);
+        if ('error' in manifest) return { actions: [], server: null, error: `App "${spec.app}" ${APP_CONNECTOR_MANIFEST_PATH}: ${manifest.error}` };
+        return { actions: manifest.actions, server: null, events: manifest.events };
+      }
       default:
         return { actions: [], server: null };
     }

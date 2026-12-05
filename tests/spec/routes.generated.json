@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 1974,
-  "aliases": 781,
+  "count": 1982,
+  "aliases": 785,
   "routes": [
     {
       "method": "GET",
@@ -2635,6 +2635,21 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/apps/:appId/connector-account",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/connector-account"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/apps/:appId/connector-events",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/connector-events"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/apps/:appId/connector-subscriptions",
+      "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/connector-subscriptions"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/apps/:appId/deployments",
       "aliasOf": "/v1/workspaces/:workspaceId/apps/:appId/deployments"
     },
@@ -3902,6 +3917,11 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/events/:eventId",
       "aliasOf": "/v1/workspaces/:workspaceId/events/:eventId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/events/catalog",
+      "aliasOf": "/v1/workspaces/:workspaceId/events/catalog"
     },
     {
       "method": "GET",
@@ -5958,6 +5978,18 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/connector-account"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/connector-events"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/apps/:appId/connector-subscriptions"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/apps/:appId/deployments"
     },
     {
@@ -7079,6 +7111,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/events/:eventId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/events/catalog"
     },
     {
       "method": "GET",

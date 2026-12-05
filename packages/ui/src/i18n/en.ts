@@ -1687,7 +1687,9 @@ const catalog = {
     "addFavorite": "Add {model} to favorites",
     "removeFavorite": "Remove {model} from favorites",
     "groups": "Model groups",
-    "thinking": "Thinking"
+    "thinking": "Thinking",
+    "loadFailed": "Could not load models",
+    "retry": "Try again"
   },
   "sessionScope": {
     "resetDefault": "Reset to default",
@@ -11001,7 +11003,10 @@ const catalog = {
       "title": "Workspace settings",
       "groups": {
         "workspace": "Workspace",
-        "library": "Library",
+        "agents": "Agents",
+        "automation": "Automation",
+        "data": "Data & access",
+        "infrastructure": "Infrastructure",
         "evals": "Evals",
         "people": "People",
         "billing": "Billing",
@@ -11881,7 +11886,11 @@ const catalog = {
     "startedByEvent": "Started by an event",
     "pageTitle": "Events",
     "pageDescription": "What happened in this workspace, and what reacted to it.",
-    "setUpTrigger": "Set up a trigger"
+    "setUpTrigger": "Set up a trigger",
+    "titleScheduleFired": "Schedule fired",
+    "titleWebhookReceived": "Webhook received",
+    "titleFiredManually": "Trigger run by hand",
+    "trigger": "Trigger"
   },
   "botPage": {
     "title": "Bots",
@@ -12291,6 +12300,13 @@ const catalog = {
     "connectRowTitle": "Connect an existing repository",
     "connectRowDescription": "Point this workspace at a GitHub repository you already have. It needs a manifest file at its root.",
     "connectAction": "Connect"
+  },
+  "connectorEvents": {
+    "intro": "The events this connector emits. A trigger can run an agent or an App on any of them.",
+    "createTrigger": "Create trigger",
+    "createTriggerFor": "Create a trigger on {event}",
+    "appConnector": "App connector",
+    "appConnectorWith": "App connector · {app}"
   }
 };
 

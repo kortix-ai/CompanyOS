@@ -95,6 +95,8 @@ export interface CatalogConnector {
   provider: string;
   /** Channel provider only: native platform backing this connection. */
   platform?: string | null;
+  /** App connector only: the workspace App that serves it. */
+  app?: string | null;
   iconUrl?: string | null;
   status: string;
   actions: CatalogAction[];

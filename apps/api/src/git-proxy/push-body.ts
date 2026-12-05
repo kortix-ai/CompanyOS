@@ -21,9 +21,11 @@
  * nothing joins them into one buffer. The budget counts each block whole, so
  * a push holds its body plus one block not filled: at most 1 MiB, and at most
  * as many bytes as the blocks before it hold. The command section is read
- * into a growing buffer, then kept as an exact copy (the head, at most
- * `MAX_COMMAND_SECTION_BYTES` plus one chunk), which the pack read counts
- * first; the pack bytes that came with it go into the blocks.
+ * into the growing buffer of its parser, each chunk parsed once
+ * (`ReceivePackCommandParser`, receive-pack.ts), then kept as an exact copy
+ * (the head, at most `MAX_COMMAND_SECTION_BYTES` plus one chunk), which the
+ * pack read counts first; the pack bytes that came with it go into the
+ * blocks.
  *
  * `release()` gives every byte back to the budget, stops the reads and the
  * deadlines, and drops the blocks. The route calls it when the request ends:
@@ -31,7 +33,7 @@
  */
 import { byteChunks, chunksFrom, ChunkCursor, type ByteChunks } from '../shared/byte-chunks';
 import { leasePushBuffer, type PushBufferLease } from './push-buffer-budget';
-import { MAX_COMMAND_SECTION_BYTES, parseReceivePackCommands, pktLineLength, type ReceivePackParse } from './receive-pack';
+import { MAX_COMMAND_SECTION_BYTES, pktLineLength, ReceivePackCommandParser, type ReceivePackParse } from './receive-pack';
 
 /** The time a push has to send its whole command section: 10 s. Past it the push is cut (408). */
 export const COMMAND_SECTION_DEADLINE_MS = 10_000;
@@ -52,8 +54,6 @@ export const UPLOAD_DEADLINE_MS = 60_000;
 export const PACK_BLOCK_MIN_BYTES = 64 * 1024;
 /** The largest block a pack is read into: 1 MiB, the most budget one push takes and does not fill. */
 export const PACK_BLOCK_MAX_BYTES = 1024 * 1024;
-/** The first buffer the command section is read into: 4 KiB, doubled as it grows. */
-const HEAD_MIN_BYTES = 4 * 1024;
 
 const deadlines = {
   commandSectionMs: COMMAND_SECTION_DEADLINE_MS,
@@ -102,9 +102,8 @@ export class PushBody {
   private readonly parts: Uint8Array[] = [];
   /** The budget each part took (0: not counted); given back when the upstream takes the part. */
   private readonly charges: number[] = [];
-  /** The command section: a growing buffer while it is read, then an exact copy. */
+  /** The command section, an exact copy once it is read. */
   private head: Uint8Array = EMPTY;
-  private headFill = 0;
   /** The pack bytes read with the command section, until the pack read moves them into blocks. */
   private rest: Uint8Array = EMPTY;
   private block: Uint8Array | null = null;
@@ -127,24 +126,30 @@ export class PushBody {
     this.lease = leasePushBuffer(accountId);
   }
 
-  /** Read the command section, within COMMAND_SECTION_DEADLINE_MS. */
+  /**
+   * Read the command section, within COMMAND_SECTION_DEADLINE_MS. Each chunk
+   * is parsed once, as it arrives: the work is linear in the section's length
+   * however the client splits it into chunks. The parser holds the bytes read
+   * so far; the push keeps an exact copy of the section from them.
+   */
   async readCommands(): Promise<CommandsRead> {
     const until = Date.now() + deadlines.commandSectionMs;
-    let parsed: ReceivePackParse = parseReceivePackCommands(EMPTY);
+    const commands = new ReceivePackCommandParser();
+    let parsed: ReceivePackParse = { status: 'need-more' };
     while (parsed.status === 'need-more') {
-      if (this.headFill > MAX_COMMAND_SECTION_BYTES) return { status: 'too-large' };
+      if (this.bytes > MAX_COMMAND_SECTION_BYTES) return { status: 'too-large' };
       const chunk = await this.next(until);
       if (chunk === 'stalled') return { status: 'stalled' };
       if (chunk === null) break;
-      this.appendHead(chunk);
-      parsed = parseReceivePackCommands(this.head.subarray(0, this.headFill));
+      this.bytes += chunk.length;
+      parsed = commands.push(chunk);
     }
     if (parsed.status !== 'ok') {
       return { status: 'invalid', reason: parsed.status === 'invalid' ? parsed.reason : 'truncated receive-pack request' };
     }
-    const read = this.head;
+    const read = commands.received();
     this.head = read.slice(0, parsed.commandBytes);
-    this.rest = read.subarray(parsed.commandBytes, this.headFill);
+    this.rest = read.subarray(parsed.commandBytes);
     this.parts.push(this.head);
     this.charges.push(0);
     if (this.rest.length > 0) {
@@ -285,20 +290,6 @@ export class PushBody {
     } finally {
       clearTimeout(timer);
     }
-  }
-
-  private appendHead(chunk: Uint8Array): void {
-    const need = this.headFill + chunk.length;
-    if (need > this.head.length) {
-      let size = Math.max(this.head.length * 2, HEAD_MIN_BYTES);
-      while (size < need) size *= 2;
-      const grown = new Uint8Array(size);
-      grown.set(this.head.subarray(0, this.headFill));
-      this.head = grown;
-    }
-    this.head.set(chunk, this.headFill);
-    this.headFill = need;
-    this.bytes += chunk.length;
   }
 
   /**

@@ -71,12 +71,12 @@ mock.module('../shared/session-public-shares', () => ({
 }));
 
 // The shared list of opened ports (a database table): record what an open notes.
-const notes: Array<[string, number, string]> = [];
+const notes: Array<{ sandboxLabel: string; externalId: string; port: number; opener: string }> = [];
 mock.module('./preview-ports-in-use', () => ({
   NEW_PREVIEW_PORTS_PER_WEEK: 8,
   listOpenedPreviewPorts: async () => [],
-  notePreviewPortInUse: async (label: string, port: number, opener: string) => {
-    notes.push([label, port, opener]);
+  notePreviewPortInUse: async (open: { sandboxLabel: string; externalId: string; port: number; opener: string }) => {
+    notes.push(open);
     return true;
   },
 }));
@@ -769,7 +769,7 @@ describe('the ports whose certificate the self-host TLS gate issues', () => {
 
     const [req, url] = request('/?token=good', {}, 'p8090-sbx-known.localhost:8008');
     expect((await handlePreviewOriginRequest(req, url))?.status).not.toBe(401);
-    expect(notes).toEqual([['sbx-known', 8090, 'user:user-1']]);
+    expect(notes).toEqual([{ sandboxLabel: 'sbx-known', externalId: 'sbx_KNOWN', port: 8090, opener: 'user:user-1' }]);
   });
 });
 

@@ -9,7 +9,8 @@ const RELOAD_MS = 2_000;
 type Time = { clock?: () => number; sleep?: (ms: number) => Promise<void> };
 
 /**
- * Whether a value is in the set that `load` returns.
+ * The value `load` returns for a key, or undefined: createSnapshotSet, with a
+ * value per key (for example the account that owns a host).
  *
  * - Loads start at least 2 s apart, and asks that wait share one load: any
  *   rate of asks costs one query per 2 s.
@@ -19,10 +20,10 @@ type Time = { clock?: () => number; sleep?: (ms: number) => Promise<void> };
  *   removed value is gone within 2 s.
  * - A failed load fails the asks that waited for it; the next ask loads again.
  */
-export function createSnapshotSet(load: () => Promise<string[]>, time: Time = {}) {
+export function createSnapshotMap<V>(load: () => Promise<Iterable<readonly [string, V]>>, time: Time = {}) {
   const clock = time.clock ?? Date.now;
   const sleep = time.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  let snapshot: { values: Set<string>; startedAt: number } | null = null;
+  let snapshot: { values: Map<string, V>; startedAt: number } | null = null;
   // The newest load, waiting for its start or running. Each one starts after the one before.
   let upcoming: { startsAt: number; done: Promise<void> } | null = null;
 
@@ -42,7 +43,7 @@ export function createSnapshotSet(load: () => Promise<string[]>, time: Time = {}
       if (wait > 0) await sleep(wait);
       const startedAt = clock();
       const values = await load();
-      snapshot = { values: new Set(values), startedAt };
+      snapshot = { values: new Map(values), startedAt };
     })().finally(() => {
       if (upcoming === entry) upcoming = null;
     });
@@ -50,10 +51,16 @@ export function createSnapshotSet(load: () => Promise<string[]>, time: Time = {}
     return entry.done;
   }
 
-  return async (value: string): Promise<boolean> => {
+  return async (key: string): Promise<V | undefined> => {
     const askedAt = clock();
-    if (snapshot && askedAt - snapshot.startedAt < RELOAD_MS && snapshot.values.has(value)) return true;
+    if (snapshot && askedAt - snapshot.startedAt < RELOAD_MS && snapshot.values.has(key)) return snapshot.values.get(key);
     await loadFrom(askedAt);
-    return snapshot?.values.has(value) ?? false;
+    return snapshot?.values.get(key);
   };
+}
+
+/** Whether a value is in the set that `load` returns. The rules are createSnapshotMap's. */
+export function createSnapshotSet(load: () => Promise<string[]>, time: Time = {}) {
+  const get = createSnapshotMap(async () => (await load()).map((value) => [value, true] as const), time);
+  return async (value: string): Promise<boolean> => (await get(value)) !== undefined;
 }

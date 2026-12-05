@@ -15,7 +15,8 @@ process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
 const { db } = await import('../shared/db');
 const domains = await import('./domains');
 const { customDomainRouteKey, customDomainServes, forgetCustomDomain } = await import('./domain-lookup');
-const { listServedAppLabels } = await import('./public-proxy');
+const { listServedAppHosts } = await import('./public-proxy');
+const listServedAppLabels = async () => (await listServedAppHosts()).map(([label]) => label);
 const { appHostLabel } = await import('./hostnames');
 const { spendEdgeOperation } = await import('./domain-edge-budget');
 const { listLiveSandboxHostLabels } = await import('../sandbox-proxy/backend');
@@ -569,6 +570,8 @@ describe('what the on-demand TLS gate reads', () => {
       [appHostLabel(store, 'http'), appHostLabel(store, 'api'), appHostLabel(blog, 'http')],
     ));
     expect(await listServedAppLabels()).not.toContain(appHostLabel(blog, 'api'));
+    // Each label comes with the account that owns its App: its new names spend that account's budget.
+    expect(await listServedAppHosts()).toContainEqual([appHostLabel(store, 'api'), ACCOUNT_ID] as [string, string]);
     await db.update(apps).set({ deletedAt: at(0) }).where(eq(apps.appId, OTHER_APP_ID));
     expect(await listServedAppLabels()).not.toContain(appHostLabel(blog, 'http'));
 

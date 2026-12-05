@@ -16,20 +16,22 @@ mock.module('../sandbox-proxy/backend', () => ({
   },
   invalidatePreviewLink: () => {},
 }));
-mock.module('../apps/public-proxy', () => ({ loadPublicAppState: async () => null, listServedAppLabels: async () => [] }));
+mock.module('../apps/public-proxy', () => ({ loadPublicAppState: async () => null, listServedAppHosts: async () => [] }));
 // The shared list of opened ports (a database table): the default gate reads it through a snapshot set.
 mock.module('../sandbox-proxy/preview-ports-in-use', () => ({
   NEW_PREVIEW_PORTS_PER_WEEK: 8,
   notePreviewPortInUse: async () => true,
-  listOpenedPreviewPorts: async () => ['sbx-01bbbbbbbbbbbbbbbbbbbbbbbb:9090'],
+  listOpenedPreviewPorts: async () => [['sbx-01bbbbbbbbbbbbbbbbbbbbbbbb:9090', 'acct-1']],
 }));
-// The deployment's weekly budget of new preview names (a database table): a fake that records each ask.
+// The weekly budget of new certificate names (certificate-names.ts, its own tests): a fake that records each ask.
+type Name = { hostname: string; kind: 'app' | 'preview'; accountId: string };
 let namesLeft = Number.POSITIVE_INFINITY;
-const nameAsks: string[] = [];
+const nameAsks: Name[] = [];
 mock.module('./certificate-names', () => ({
-  NEW_PREVIEW_NAMES_PER_WEEK: 25,
-  approvePreviewCertificateName: async (hostname: string) => {
-    nameAsks.push(hostname);
+  NEW_CERTIFICATE_NAMES_PER_WEEK: 20,
+  NEW_CERTIFICATE_NAMES_PER_ACCOUNT_PER_WEEK: 8,
+  approveCertificateName: async (name: Name) => {
+    nameAsks.push(name);
     if (namesLeft <= 0) return false;
     namesLeft -= 1;
     return true;
@@ -40,10 +42,11 @@ const { createEdgeApp, edgeTlsCheckStatus, previewTlsCheckStatus } = await impor
 
 const LABEL = 'sbx-01bbbbbbbbbbbbbbbbbbbbbbbb';
 const exists = async (label: string) => label === LABEL;
-// The ports members opened (a shared table in production): 8081, the port the host tests below ask about.
-const opened = new Set<string>([`${LABEL}:8081`]);
-const openedPorts = async (label: string, port: number) => opened.has(`${label}:${port}`);
-const open = (label: string, port: number) => opened.add(`${label}:${port}`);
+// The ports members opened and the account that owns each sandbox (a shared
+// table in production): 8081, the port the host tests below ask about.
+const opened = new Map<string, string>([[`${LABEL}:8081`, 'acct-1']]);
+const openedPorts = async (label: string, port: number) => opened.get(`${label}:${port}`) ?? null;
+const open = (label: string, port: number) => opened.set(`${label}:${port}`, 'acct-1');
 /** No custom domain is connected: the custom-domain check never reads the database. */
 const noCustomDomain = async () => false;
 
@@ -86,26 +89,26 @@ describe('previewTlsCheckStatus', () => {
 });
 
 describe('edgeTlsCheckStatus — one gate for both wildcard families', () => {
-  const appExists = async () => true;
+  const appAccount = async () => 'acct-1';
 
   test('answers for a preview host', async () => {
-    expect(await edgeTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, { appExists, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain })).toBe(200);
+    expect(await edgeTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, { appAccount, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain })).toBe(200);
   });
 
   test('answers for an App host', async () => {
     expect(
-      await edgeTlsCheckStatus('dev-store-aaaaaaaaaaaaaaaa.apps.acme.com', { appExists, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain }),
+      await edgeTlsCheckStatus('dev-store-aaaaaaaaaaaaaaaa.apps.acme.com', { appAccount, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain }),
     ).toBe(200);
   });
 
   test('refuses a hostname belonging to neither family', async () => {
-    expect(await edgeTlsCheckStatus('anything.acme.com', { appExists, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain })).toBe(403);
+    expect(await edgeTlsCheckStatus('anything.acme.com', { appAccount, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain })).toBe(403);
   });
 
   test('an App host for a missing App still refuses, without falling through to previews', async () => {
     expect(
       await edgeTlsCheckStatus('dev-store-aaaaaaaaaaaaaaaa.apps.acme.com', {
-        appExists: async () => false,
+        appAccount: async () => null,
         sandboxExists: exists,
         previewPorts: openedPorts,
       }),
@@ -114,7 +117,7 @@ describe('edgeTlsCheckStatus — one gate for both wildcard families', () => {
 });
 
 describe('GET /tls-check', () => {
-  const app = createEdgeApp({ appExists: async () => true, sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain });
+  const app = createEdgeApp({ appAccount: async () => 'acct-1', sandboxExists: exists, previewPorts: openedPorts, customDomain: noCustomDomain });
 
   test('200 with a body Caddy accepts', async () => {
     const res = await app.request(`/tls-check?domain=dev-p8081-${LABEL}.p.acme.com`);
@@ -151,7 +154,7 @@ describe('preview certificates per sandbox', () => {
     expect(await previewTlsCheckStatus(`dev-p9090-${LABEL}.p.acme.com`, exists)).toBe(200);
   });
 
-  test("an opened port whose name is new waits when the deployment's weekly budget of new names is spent", async () => {
+  test("an opened port whose name is new waits when the week's budget of new names is spent", async () => {
     open(LABEL, 7000);
     namesLeft = 0;
     try {
@@ -173,8 +176,32 @@ describe('preview certificates per sandbox', () => {
     for (const spelling of [canonical, `${canonical}.`, `${canonical}:443`, `${canonical}.:1`, canonical.toUpperCase()]) {
       expect(await previewTlsCheckStatus(spelling, exists, openedPorts)).toBe(200);
     }
-    expect(new Set(nameAsks)).toEqual(new Set([canonical]));
+    expect(new Set(nameAsks.map((name) => name.hostname))).toEqual(new Set([canonical]));
+    expect(nameAsks[0]).toEqual({ hostname: canonical, kind: 'preview', accountId: 'acct-1' });
     expect(await previewTlsCheckStatus(`dev-p05175-${LABEL}.p.acme.com`, exists, openedPorts)).toBe(404);
+  });
+});
+
+describe('App host certificates', () => {
+  const HOST = 'dev-store-aaaaaaaaaaaaaaaa.apps.acme.com';
+  const appAccount = async (label: string) => (label === 'dev-store-aaaaaaaaaaaaaaaa' ? 'acct-app' : null);
+
+  test("an App host spends its account's App budget, under the one spelling the CA sees", async () => {
+    nameAsks.length = 0;
+    expect(await edgeTlsCheckStatus(HOST.toUpperCase() + '.', { appAccount, customDomain: noCustomDomain })).toBe(200);
+    expect(nameAsks).toEqual([{ hostname: HOST, kind: 'app', accountId: 'acct-app' }]);
+  });
+
+  test('a new App host past the budget gets no certificate; an App nobody serves never reaches the budget', async () => {
+    namesLeft = 0;
+    try {
+      expect(await edgeTlsCheckStatus(HOST, { appAccount, customDomain: noCustomDomain })).toBe(404);
+    } finally {
+      namesLeft = Number.POSITIVE_INFINITY;
+    }
+    nameAsks.length = 0;
+    expect(await edgeTlsCheckStatus('dev-store-bbbbbbbbbbbbbbbb.apps.acme.com', { appAccount, customDomain: noCustomDomain })).toBe(404);
+    expect(nameAsks).toEqual([]);
   });
 });
 
@@ -184,7 +211,7 @@ describe('GET /tls-check under a flood', () => {
   test('the gate keeps no budget: made-up App, preview and custom names leave every real host answering 200', async () => {
     // Caddy's ask carries no client address, so every ask comes from one client.
     const app = createEdgeApp({
-      appExists: async (label) => label === 'dev-store-aaaaaaaaaaaaaaaa',
+      appAccount: async (label) => (label === 'dev-store-aaaaaaaaaaaaaaaa' ? 'acct-1' : null),
       sandboxExists: exists,
       previewPorts: openedPorts,
       customDomain: async (hostname) => hostname === 'app.shop.example',

@@ -44,11 +44,14 @@ export class AppWakeInProgressError extends Error {
  * on-demand TLS gate issues certificates for (edge.ts): for every App that
  * loadPublicAppState finds (not deleted, in an active workspace), its own host
  * under its current slug, and one per named service its active release
- * declares. One known route key never stands for any other name.
+ * declares. One known route key never stands for any other name. Each label
+ * comes with the account that owns its App: its new names spend that
+ * account's certificate budget (edge/certificate-names.ts).
  */
-export async function listServedAppLabels(): Promise<string[]> {
+export async function listServedAppHosts(): Promise<Array<[label: string, accountId: string]>> {
   const rows = await db
     .select({
+      accountId: apps.accountId,
       slug: apps.slug,
       routeKey: apps.routeKey,
       // The named services of the active release (a static App serves none).
@@ -63,14 +66,14 @@ export async function listServedAppLabels(): Promise<string[]> {
     .innerJoin(projectsView, eq(projectsView.projectId, apps.projectId))
     .leftJoin(appDeployments, eq(appDeployments.deploymentId, apps.activeDeploymentId))
     .where(and(isNull(apps.deletedAt), eq(projectsView.status, 'active')));
-  const labels: string[] = [];
+  const hosts: Array<[string, string]> = [];
   for (const row of rows) {
     for (const service of new Set(['http', ...(row.services ?? [])])) {
       const label = typeof service === 'string' ? appHostLabel(row, service) : null;
-      if (label) labels.push(label);
+      if (label) hosts.push([label, row.accountId]);
     }
   }
-  return labels;
+  return hosts;
 }
 
 export async function loadPublicAppState(routeKey: string, serviceName = 'http') {

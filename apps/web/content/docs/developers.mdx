@@ -3985,10 +3985,14 @@ deployment's ACME quota, so the API allows only names that serve something:
 an App's host under its current slug, the named services its active release
 declares, and a preview port that a member opened or a public link reached
 in the last 90 days. The certificate authority issues at most 50 new
-certificates a week for one registered domain, and App and preview hosts share
-it. So the instance approves at most 25 new preview host names in 7 days, and
-one sandbox, and one member or account, add at most 8 new preview ports in 7
-days. A name approved once renews without counting. With many previews, use
+certificates a week for one registered domain, and App hosts, preview hosts and
+the instance's own sites share it. So in 7 days the instance approves at most
+20 new App host names and 20 new preview host names, and at most 8 of each for
+one account. One sandbox, and the account that owns it, add at most 8 new
+preview ports in 7 days. A name approved once renews without counting. After
+an upgrade to this release, an App host that already has a certificate counts
+once, the first time Caddy asks about it. With more new Apps or previews than
+that, use
 wildcard certificates (`kortix self-host tls wildcard`). The CNAME target is `cname.<Apps base domain>`,
 which the Apps wildcard DNS record already resolves. Set
 `KORTIX_APPS_DOMAINS_CNAME_TARGET` to use another name.

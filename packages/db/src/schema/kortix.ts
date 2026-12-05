@@ -6494,30 +6494,39 @@ export const appDomainEdgeReleases = kortixSchema.table('app_domain_edge_release
 });
 
 /**
- * Preview host names the self-host on-demand TLS gate approved
- * (apps/api/src/edge/certificate-names.ts). New names spend a deployment-wide
- * budget under the CA's weekly limit per registered domain; a name approved
- * once renews without spending it.
+ * App and preview host names the self-host on-demand TLS gate approved
+ * (apps/api/src/edge/certificate-names.ts). New names spend a weekly budget
+ * per kind, for the deployment and for the account that owns the App or the
+ * sandbox, under the CA's weekly limit per registered domain. A name approved
+ * once renews without spending it. `kind` is `app` or `preview`.
  */
 export const edgeCertificateNames = kortixSchema.table('edge_certificate_names', {
   hostname: text('hostname').primaryKey(),
+  kind: text('kind').notNull(),
+  accountId: uuid('account_id').notNull(),
   approvedAt: timestamp('approved_at', { withTimezone: true }).defaultNow().notNull(),
-}, (table) => [index('edge_certificate_names_approved_at_idx').on(table.approvedAt)]);
+}, (table) => [
+  index('edge_certificate_names_kind_approved_at_idx').on(table.kind, table.approvedAt),
+  index('edge_certificate_names_account_idx').on(table.accountId, table.kind, table.approvedAt),
+  check('edge_certificate_names_kind_check', sql`${table.kind} in ('app', 'preview')`),
+]);
 
 /**
  * Preview ports people opened (apps/api/src/sandbox-proxy/preview-ports-in-use.ts):
  * the self-host on-demand TLS gate issues a preview certificate only for these.
- * Shared by every API replica. `opener` is `user:<id>` or `account:<id>`.
+ * Shared by every API replica. `account_id` owns the sandbox and carries the
+ * weekly cap; `opener` (`user:<id>` or `account:<id>`) is for the record only.
  */
 export const previewPortOpens = kortixSchema.table('preview_port_opens', {
   sandboxLabel: text('sandbox_label').notNull(),
   port: integer('port').notNull(),
+  accountId: uuid('account_id').notNull(),
   opener: text('opener').notNull(),
   firstOpenedAt: timestamp('first_opened_at', { withTimezone: true }).notNull(),
   lastOpenedAt: timestamp('last_opened_at', { withTimezone: true }).notNull(),
 }, (table) => [
   primaryKey({ columns: [table.sandboxLabel, table.port] }),
-  index('preview_port_opens_opener_idx').on(table.opener, table.firstOpenedAt),
+  index('preview_port_opens_account_idx').on(table.accountId, table.firstOpenedAt),
   index('preview_port_opens_last_opened_at_idx').on(table.lastOpenedAt),
 ]);
 

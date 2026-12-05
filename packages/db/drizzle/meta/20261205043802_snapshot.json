@@ -1,5 +1,5 @@
 {
-  "id": "0c145aa9-d675-4355-9ad2-5b2e5d2b39d7",
+  "id": "458b7442-56ea-4dc0-8c81-c9b7f9f68dde",
   "prevId": "928f5a45-945c-4c03-aac7-064b591de95f",
   "version": "7",
   "dialect": "postgresql",
@@ -17239,6 +17239,18 @@
           "primaryKey": true,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
         "approved_at": {
           "name": "approved_at",
           "type": "timestamp with time zone",
@@ -17248,9 +17260,42 @@
         }
       },
       "indexes": {
-        "edge_certificate_names_approved_at_idx": {
-          "name": "edge_certificate_names_approved_at_idx",
+        "edge_certificate_names_kind_approved_at_idx": {
+          "name": "edge_certificate_names_kind_approved_at_idx",
           "columns": [
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "approved_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "edge_certificate_names_account_idx": {
+          "name": "edge_certificate_names_account_idx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "approved_at",
               "isExpression": false,
@@ -17268,7 +17313,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "edge_certificate_names_kind_check": {
+          "name": "edge_certificate_names_kind_check",
+          "value": "\"kortix\".\"edge_certificate_names\".\"kind\" in ('app', 'preview')"
+        }
+      },
       "isRLSEnabled": false
     },
     "kortix.enterprise_contracts": {
@@ -22743,6 +22793,100 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "kortix.preview_port_opens": {
+      "name": "preview_port_opens",
+      "schema": "kortix",
+      "columns": {
+        "sandbox_label": {
+          "name": "sandbox_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "port": {
+          "name": "port",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "opener": {
+          "name": "opener",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_opened_at": {
+          "name": "first_opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_opened_at": {
+          "name": "last_opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "preview_port_opens_account_idx": {
+          "name": "preview_port_opens_account_idx",
+          "columns": [
+            {
+              "expression": "account_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_opened_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "preview_port_opens_last_opened_at_idx": {
+          "name": "preview_port_opens_last_opened_at_idx",
+          "columns": [
+            {
+              "expression": "last_opened_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "preview_port_opens_sandbox_label_port_pk": {
+          "name": "preview_port_opens_sandbox_label_port_pk",
+          "columns": [
+            "sandbox_label",
+            "port"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

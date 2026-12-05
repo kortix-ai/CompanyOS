@@ -15,11 +15,15 @@
 import { normalizeCustomHostname } from './domain-hostname';
 import { customDomainServes } from './domain-lookup';
 import { resolveAppHost } from './hostnames';
-import { listServedAppLabels } from './public-proxy';
-import { createSnapshotSet } from '../shared/snapshot-set';
+import { listServedAppHosts } from './public-proxy';
+import { createSnapshotMap } from '../shared/snapshot-set';
+import { approveCertificateName, type CertificateNameCheck } from '../edge/certificate-names';
 
-/** Whether this exact App host label (`<env>-<slug>-<route key>[--<service>]`) is served. */
-export type AppExistsCheck = (label: string) => Promise<boolean>;
+/**
+ * The account that owns the App serving this exact host label
+ * (`<env>-<slug>-<route key>[--<service>]`), or null when none serves it.
+ */
+export type AppAccountCheck = (label: string) => Promise<string | null>;
 
 /** Whether `hostname` is a custom domain whose ownership was proven, on a live App. */
 export type CustomDomainCheck = (hostname: string) => Promise<boolean>;
@@ -35,22 +39,26 @@ const defaultCustomDomain: CustomDomainCheck = customDomainServes;
  * Read from a snapshot (shared/snapshot-set.ts), so a flood of made-up App
  * hosts costs one query per 2 s.
  */
-// replica-local: the host labels of served Apps, at most 2 s old.
-const defaultAppExists: AppExistsCheck = createSnapshotSet(listServedAppLabels);
+// replica-local: the host labels of served Apps and their accounts, at most 2 s old.
+const servedAppHosts = createSnapshotMap(listServedAppHosts);
+const defaultAppAccount: AppAccountCheck = async (label) => (await servedAppHosts(label)) ?? null;
 
 /**
  * The HTTP status the on-demand-TLS `ask` answers with for `domain`:
  *   200 — a real App host; Caddy may issue a certificate.
  *   403 — not an App host shape (wrong domain, env prefix, or label form).
  *   404 — an App host shape this deployment does not serve: no such App, an
- *         older slug, or a service the active release does not declare.
+ *         older slug, or a service the active release does not declare. Or a
+ *         new name past the week's budget (edge/certificate-names.ts): the CA's
+ *         quota is shared with every other App and preview of the deployment.
  * A custom domain is checked by customDomainTlsCheckStatus.
  * Split out from the route so it is testable without a running server or DB
- * (inject `appExists`).
+ * (inject `appAccount` and `certificateName`).
  */
 export async function appTlsCheckStatus(
   domain: string | null | undefined,
-  appExists: AppExistsCheck = defaultAppExists,
+  appAccount: AppAccountCheck = defaultAppAccount,
+  certificateName: CertificateNameCheck = approveCertificateName,
 ): Promise<200 | 403 | 404> {
   if (!domain) return 403;
   const matched = resolveAppHost(domain);
@@ -58,9 +66,13 @@ export async function appTlsCheckStatus(
   // Local `*.apps.localhost` hosts never use on-demand TLS; accept without a DB
   // round-trip so a dev box is never gated on it.
   if (matched.local) return 200;
-  // resolveAppHost proved the shape: the label is the host's first part.
-  const label = domain.toLowerCase().split('.')[0]!;
-  return (await appExists(label)) ? 200 : 404;
+  // resolveAppHost proved the shape: the label is the host's first part. The
+  // served labels are exact, so lowercase with no trailing dot is the one
+  // spelling of this host the CA sees (a `:port` suffix never resolves).
+  const hostname = domain.toLowerCase().replace(/\.$/, '');
+  const accountId = await appAccount(hostname.split('.')[0]!);
+  if (!accountId) return 404;
+  return (await certificateName({ hostname, kind: 'app', accountId })) ? 200 : 404;
 }
 
 // The Hono app that used to live here is gone: one handler now answers for both

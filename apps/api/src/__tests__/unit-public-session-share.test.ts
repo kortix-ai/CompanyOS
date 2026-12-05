@@ -118,12 +118,12 @@ afterEach(() => {
 });
 
 // The shared list of opened ports (a database table): record what the route notes.
-const notes: Array<[string, number, string]> = [];
+const notes: Array<{ sandboxLabel: string; externalId: string; port: number; opener: string }> = [];
 mock.module('../sandbox-proxy/preview-ports-in-use', () => ({
   NEW_PREVIEW_PORTS_PER_WEEK: 8,
   listOpenedPreviewPorts: async () => [],
-  notePreviewPortInUse: async (label: string, port: number, opener: string) => {
-    notes.push([label, port, opener]);
+  notePreviewPortInUse: async (open: { sandboxLabel: string; externalId: string; port: number; opener: string }) => {
+    notes.push(open);
     return true;
   },
 }));
@@ -148,7 +148,7 @@ describe('public session preview shares', () => {
       const res = await app().request(`/v1/p/public-share/${SHARE_TOKEN}`);
       expect(res.status).toBe(200);
       expect(((await res.json()) as any).share.public_url).toContain('-p3456-');
-      expect(notes).toEqual([[sandboxHostLabel(EXTERNAL_ID), 3456, `account:${ACCOUNT_ID}`]]);
+      expect(notes).toEqual([{ sandboxLabel: sandboxHostLabel(EXTERNAL_ID), externalId: EXTERNAL_ID, port: 3456, opener: `account:${ACCOUNT_ID}` }]);
     } finally {
       (config as { KORTIX_PREVIEW_BASE_DOMAIN?: string }).KORTIX_PREVIEW_BASE_DOMAIN = before;
     }

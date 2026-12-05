@@ -269,7 +269,12 @@ export async function establishPreviewSession(
   if ('refusal' in result) return result;
   // A preview someone may open: its port may get its certificate (preview-ports-in-use.ts).
   // A failed note never fails the open; at worst the self-host gate refuses the certificate.
-  await notePreviewPortInUse(target.sandboxLabel, target.port, result.opener).catch((error: unknown) => {
+  await notePreviewPortInUse({
+    sandboxLabel: target.sandboxLabel,
+    externalId: result.session.sandboxId,
+    port: target.port,
+    opener: result.opener,
+  }).catch((error: unknown) => {
     logger.warn('[preview] could not note the opened port', { port: target.port, error: error instanceof Error ? error.message : String(error) });
   });
   return { session: result.session };

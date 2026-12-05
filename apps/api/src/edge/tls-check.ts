@@ -19,20 +19,21 @@
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import { errors, json, makeOpenApiApp } from '../openapi';
-import { appTlsCheckStatus, customDomainTlsCheckStatus, type AppExistsCheck, type CustomDomainCheck } from '../apps/edge';
+import { appTlsCheckStatus, customDomainTlsCheckStatus, type AppAccountCheck, type CustomDomainCheck } from '../apps/edge';
 import { resolvePreviewHost } from '../sandbox-proxy/preview-hosts';
 import { listLiveSandboxHostLabels } from '../sandbox-proxy/backend';
 import { listOpenedPreviewPorts } from '../sandbox-proxy/preview-ports-in-use';
-import { approvePreviewCertificateName } from './certificate-names';
-import { createSnapshotSet } from '../shared/snapshot-set';
+import { approveCertificateName, type CertificateNameCheck } from './certificate-names';
+import { createSnapshotMap, createSnapshotSet } from '../shared/snapshot-set';
 
 // The gate is anonymous, and every TLS handshake on a name Caddy has no
 // certificate for asks it: a flood of made-up names arrives here. Caddy's ask
 // carries no client address, so a per-client rate limit would be one budget
 // for the whole deployment, and a flood would use it up and refuse real
 // certificates. So the gate keeps no budget: each family answers from a
-// snapshot reloaded at most every 2 s (shared/snapshot-set.ts). A flood costs
-// at most 3 queries per 2 s per process, whatever its rate.
+// snapshot reloaded at most every 2 s (shared/snapshot-set.ts), and so does
+// the certificate budget (certificate-names.ts) for a known name or a spent
+// budget. A flood costs a few queries per 2 s per process, whatever its rate.
 
 /** Whether a sandbox with this host label exists. */
 export type SandboxExistsCheck = (sandboxLabel: string) => Promise<boolean>;
@@ -41,8 +42,11 @@ export type SandboxExistsCheck = (sandboxLabel: string) => Promise<boolean>;
 const liveSandboxLabels = createSnapshotSet(listLiveSandboxHostLabels);
 const defaultSandboxExists: SandboxExistsCheck = (sandboxLabel) => liveSandboxLabels(sandboxLabel.toLowerCase());
 
-/** Whether someone opened this sandbox's preview port (sandbox-proxy/preview-ports-in-use.ts). */
-export type PreviewPortCheck = (sandboxLabel: string, port: number) => Promise<boolean>;
+/**
+ * The account that owns the sandbox, when someone opened this preview port
+ * (sandbox-proxy/preview-ports-in-use.ts); null when nobody did.
+ */
+export type PreviewPortCheck = (sandboxLabel: string, port: number) => Promise<string | null>;
 
 /**
  * A preview host names a port, and any of 65,535 ports reaches a live sandbox.
@@ -52,8 +56,10 @@ export type PreviewPortCheck = (sandboxLabel: string, port: number) => Promise<b
  * shared by every API replica and read at most every 2 s, so an anonymous ask
  * records nothing and a flood of made-up ports costs no query each.
  */
-const openedPreviewPorts = createSnapshotSet(listOpenedPreviewPorts);
-const defaultPreviewPorts: PreviewPortCheck = (sandboxLabel, port) => openedPreviewPorts(`${sandboxLabel.toLowerCase()}:${port}`);
+// replica-local: the opened preview ports and their accounts, at most 2 s old.
+const openedPreviewPorts = createSnapshotMap(() => listOpenedPreviewPorts());
+const defaultPreviewPorts: PreviewPortCheck = async (sandboxLabel, port) =>
+  (await openedPreviewPorts(`${sandboxLabel.toLowerCase()}:${port}`)) ?? null;
 
 /**
  * The status for a preview hostname:
@@ -64,13 +70,13 @@ const defaultPreviewPorts: PreviewPortCheck = (sandboxLabel, port) => openedPrev
  * A stopped sandbox counts, so its certificate is issued too — opening the
  * preview is expected to wake it, not to fail TLS. An archived or failed one
  * does not: it serves nothing. A port nobody opened: 404. A new name past
- * the deployment's weekly budget: 404.
+ * the week's budget for the deployment or for the sandbox's account: 404.
  */
 export async function previewTlsCheckStatus(
   domain: string | null | undefined,
   sandboxExists: SandboxExistsCheck = defaultSandboxExists,
   previewPorts: PreviewPortCheck = defaultPreviewPorts,
-  previewName: PreviewNameCheck = approvePreviewCertificateName,
+  certificateName: CertificateNameCheck = approveCertificateName,
 ): Promise<200 | 403 | 404> {
   if (!domain) return 403;
   const matched = resolvePreviewHost(domain);
@@ -82,20 +88,21 @@ export async function previewTlsCheckStatus(
   // A `:port` suffix or a trailing dot never reaches the CA; it counts as the
   // host it names.
   if (domain.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '') !== matched.hostname) return 404;
-  if (!(await sandboxExists(matched.sandboxLabel))) return 404;
-  if (!(await previewPorts(matched.sandboxLabel.toLowerCase(), matched.port))) return 404;
-  // An opened port: a name new to the deployment spends its weekly budget (certificate-names.ts).
-  return (await previewName(matched.hostname)) ? 200 : 404;
+  // Asked together: each may wait up to 2 s for its snapshot.
+  const [exists, accountId] = await Promise.all([
+    sandboxExists(matched.sandboxLabel),
+    previewPorts(matched.sandboxLabel.toLowerCase(), matched.port),
+  ]);
+  if (!exists || !accountId) return 404;
+  // An opened port: a new name spends the week's budget (certificate-names.ts).
+  return (await certificateName({ hostname: matched.hostname, kind: 'preview', accountId })) ? 200 : 404;
 }
 
-/** Whether this preview host name may get a certificate: certificate-names.ts. */
-export type PreviewNameCheck = (hostname: string) => Promise<boolean>;
-
 type EdgeDeps = {
-  appExists?: AppExistsCheck;
+  appAccount?: AppAccountCheck;
   sandboxExists?: SandboxExistsCheck;
   previewPorts?: PreviewPortCheck;
-  previewName?: PreviewNameCheck;
+  certificateName?: CertificateNameCheck;
   customDomain?: CustomDomainCheck;
 };
 
@@ -109,9 +116,9 @@ export async function edgeTlsCheckStatus(
   domain: string | null | undefined,
   deps: EdgeDeps = {},
 ): Promise<200 | 403 | 404> {
-  const app = await appTlsCheckStatus(domain, deps.appExists);
+  const app = await appTlsCheckStatus(domain, deps.appAccount, deps.certificateName);
   if (app !== 403) return app;
-  const preview = await previewTlsCheckStatus(domain, deps.sandboxExists, deps.previewPorts, deps.previewName);
+  const preview = await previewTlsCheckStatus(domain, deps.sandboxExists, deps.previewPorts, deps.certificateName);
   if (preview !== 403) return preview;
   return customDomainTlsCheckStatus(domain, deps.customDomain);
 }

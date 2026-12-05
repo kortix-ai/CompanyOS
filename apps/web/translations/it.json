@@ -1436,11 +1436,11 @@
         },
         "desktop_toolbar": {
           "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
+          "description": "Nell'app desktop, la barra del titolo contiene il pulsante della barra laterale con Indietro e Avanti, il fondo della barra laterale mostra lo spazio di lavoro, Cerca e Aiuto in una riga, e le Impostazioni mostrano la stessa barra degli strumenti al posto del tuo nome. Se disattivata, l'app desktop mantiene la barra del titolo precedente. L'app web non cambia."
         },
         "library": {
           "name": "Library",
-          "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+          "description": "Una pagina Library per tutto ciò che gli agenti creano: le App che pubblicano e i documenti, le slide, i fogli e le pagine che condividono usano una sola griglia, una sola ricerca e un solo insieme di cartelle, con una scheda per tipo e Crea per slide e fogli. Se disattivata, App e Artifacts sono due pagine con le proprie righe nella barra laterale. In lavorazione."
         }
       },
       "channelsSwitch": {

@@ -1,6 +1,6 @@
 ---
 title: The Kortix terminal as a main coding environment
-status: building (branch `local-terminal`), phase P0
+status: P0 in review (#13837, branch `local-terminal`); P1–P4 planned
 owner: Marko
 updated: 2026-12-05
 ---
@@ -51,7 +51,7 @@ See [`decisions.md`](decisions.md).
 
 | Phase | Ships | State |
 |---|---|---|
-| P0 | Terminal core: byte ring with offsets and exact resume in kortixd (protocol v2), the attach client in `@kortix/sdk`, `kortix sessions shell` on it, TUI key fixes and a full-screen terminal, terminal input keeps the sandbox awake | building |
+| P0 | Terminal core: byte ring with offsets and exact resume in kortixd (protocol v2), the attach client in `@kortix/sdk`, `kortix sessions shell` on it, TUI key fixes and a full-screen terminal, terminal input keeps the sandbox awake | in review, #13837 |
 | P1 | Link transport on the computer agent; `kortix local open/copy/paste/notify`; the `xdg-open`, `xclip`, `wl-copy`, `wl-paste`, `pbcopy`, `pbpaste`, `notify-send` shims in the sandbox image | planned |
 | P2 | Ports in both directions over the link, raw TCP, discovery from real listeners | planned |
 | P3 | `kortix local exec` (streaming, stdin, signals, tty), `kortix local cp`, the computer's files in the sandbox | planned |
@@ -66,6 +66,19 @@ See [`decisions.md`](decisions.md).
 - Client core: `packages/sdk/src/core/terminal/`.
 - CLI: `apps/cli/src/commands/sessions-shell.ts`.
 - TUI: `apps/tui/src/features/terminal/`.
+
+## Open after P0
+
+- The web Terminal panel and the TUI side panel still speak the previous
+  protocol. Moving them to `attachTerminal` gives them exact resume too.
+- Not run on macOS or in a real terminal emulator: P0 was verified under a
+  Linux pseudo-terminal against a cloud sandbox.
+- A daemon restart still ends its shells. A client is told so. A shell that
+  survives the restart is P4.
+- The CLI writes an auto-picked default workspace into the stored active host
+  also when `KORTIX_API_URL` and `KORTIX_TOKEN` point at another API
+  (`apps/cli/src/project-bind.ts`, `packages/shared/src/host-config/config.ts`
+  `setDefaultProject`). Persist it only when the two hosts are the same API.
 
 ## How to pick it up
 

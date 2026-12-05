@@ -25,8 +25,9 @@ describe('decideKortixOperation', () => {
     expect(d).toEqual({ action: 'block', source: 'exposure' });
   });
 
-  test('no list and no rule: allow (the IAM role decides in the handler)', () => {
-    expect(decideKortixOperation({ operation: secretsSet, grant: null, projectPolicies: [] })).toEqual({
+  test('no list and no rule: the default decides (the IAM role decides in the handler)', () => {
+    const sessionsStart = op('sessions.start', 'project.session.start');
+    expect(decideKortixOperation({ operation: sessionsStart, grant: null, projectPolicies: [] })).toEqual({
       action: 'always_run',
       source: 'default',
     });

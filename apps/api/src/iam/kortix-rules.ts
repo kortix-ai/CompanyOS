@@ -24,7 +24,7 @@
 import type { AgentGrant } from '@kortix/db';
 import { type Policy, type PolicyAction, resolveEffectiveRule } from '../connectors/policy';
 import type { Operation } from '../shared/operation-registry';
-import { isHumanOnlyAction } from '@kortix/shared/workspace-actions';
+import { isHumanOnlyAction, toLegacyAction } from '@kortix/shared/workspace-actions';
 import { agentListAllows } from './agent-scope';
 
 export { agentListAllows };

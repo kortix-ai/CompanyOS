@@ -121,8 +121,8 @@ async function seedBox(sessionId: string, boxStatus: 'active' | 'stopped') {
   await db.insert(sessionSandboxes).values({ sandboxId: crypto.randomUUID(), sessionId, accountId: project.account_id, projectId: project.project_id, provider: 'platinum', status: boxStatus });
 }
 
-function launch(sessionId: string, metadata: unknown = ON) {
-  return launchSessionBrowser({ projectId: project.project_id, accountId: project.account_id, sessionId, userId: USER, projectMetadata: metadata });
+function launch(sessionId: string, metadata: unknown = ON, mayUseAccount = async (_connectionId: string) => true) {
+  return launchSessionBrowser({ projectId: project.project_id, accountId: project.account_id, sessionId, userId: USER, projectMetadata: metadata, mayUseAccount });
 }
 
 async function openRun(sessionId: string) {
@@ -323,6 +323,10 @@ test('a session that holds a Browser account browses in that account’s browser
   expect(answer).toMatchObject({ kind: 'cloud', browser: 'account', account: 'Shop (demo@example.test)' });
   expect((answer as { cdp_url: string }).cdp_url).not.toBe(opened.cdp_url);
   expect(creates()).toBe(before + 1);
+  // A session that may no longer use the account (its grant revoked): its own browser, never the account's.
+  const revoked = await launch(attended, ON, async () => false);
+  expect(revoked).toMatchObject({ kind: 'cloud', browser: 'session', account: null });
+  await closeSessionBrowser({ projectId: project.project_id, sessionId: attended, userId: USER, runId: (revoked as { run_id: string }).run_id });
   // The launch does not extend the lease the connector granted.
   const [after] = await db.select({ end: browserAccounts.leaseExpiresAt }).from(browserAccounts).where(eq(browserAccounts.connectionId, connectionId));
   expect(after!.end!.getTime()).toBe(lease!.end!.getTime());

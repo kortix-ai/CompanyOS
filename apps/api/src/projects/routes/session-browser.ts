@@ -49,6 +49,8 @@ import { workspaceIdParam } from '../../shared/route-params';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { guardSession, sessionAccessDenied } from '../lib/http-session-access';
+import { requestAgentPrincipalReach } from '../lib/http-personal-resources';
+import { resolveSessionConnectorConnectionOutcome } from '../lib/session-connector-bindings';
 import { browserAccountAllowed } from './browser-accounts';
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
@@ -184,12 +186,26 @@ export function registerSessionBrowserRoutes(): void {
       if ('refusal' in box) return box.refusal as never;
       c.header('Cache-Control', 'no-store');
       try {
+        const agentPrincipal = await requestAgentPrincipalReach(c as never, box.loaded.actor ?? null);
         const answer = await launchSessionBrowser({
           projectId: box.loaded.row.projectId,
           accountId: box.loaded.row.accountId,
           sessionId: box.sessionId,
           userId: box.loaded.userId ?? null,
           projectMetadata: box.loaded.row.metadata,
+          // The connector call rule, asked again now: a lease outlives a revoked grant or a narrowed audience.
+          mayUseAccount: async (connectionId) => {
+            const outcome = await resolveSessionConnectorConnectionOutcome({
+              accountId: box.loaded.row.accountId,
+              projectId: box.loaded.row.projectId,
+              sessionId: box.sessionId,
+              alias: 'kortix-browser',
+              actingUserId: box.loaded.userId,
+              account: connectionId,
+              agentPrincipal: agentPrincipal ? { onBehalfOfUserId: agentPrincipal.onBehalfOfUserId, agentId: agentPrincipal.agentId ?? null } : null,
+            });
+            return outcome.kind === 'ok' && outcome.connection.connectionId === connectionId;
+          },
         });
         return c.json(answer, 200);
       } catch (error) {

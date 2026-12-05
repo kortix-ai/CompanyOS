@@ -147,6 +147,8 @@ export interface LaunchInput {
   /** The person the session acts for (the session token's user). */
   userId: string | null;
   projectMetadata: unknown;
+  /** Whether the session may still use a Browser account, by the connector's own call rule (the route asks the gateway's resolver). */
+  mayUseAccount: AccountGate;
 }
 
 export type LaunchAnswer =
@@ -209,7 +211,9 @@ export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAn
   // 1: a Browser account this session holds. Only the connector's `open` (through the gateway, its grant and audience
   // rules) gives a session an account's lease; the launch never opens, binds or extends one. It hands out a CDP URL to the
   // browser that lease already holds, valid no longer than the lease.
-  const account = await accountForSession(input.projectId, input.sessionId);
+  const held = await accountForSession(input.projectId, input.sessionId);
+  // An account the session may no longer use (grant revoked, audience narrowed): its own browser instead, never the account's.
+  const account = held && (await input.mayUseAccount(held.connectionId)) ? held : null;
   if (account) {
     const browser = account.platinumBrowserId ? await platinum.getBrowser(account.platinumBrowserId).catch(() => null) : null;
     if (!account.platinumBrowserId || !browser || !platinum.LIVE_BROWSER_STATUSES.has(browser.status)) {
@@ -398,6 +402,7 @@ async function closeOwnBrowser(sessionId: string, reason: string): Promise<void>
 
 interface SessionAccount {
   browserAccountId: string;
+  connectionId: string;
   platinumBrowserId: string | null;
   label: string;
   leaseExpiresAt: Date;
@@ -409,6 +414,7 @@ async function accountForSession(projectId: string, sessionId: string): Promise<
   const [held] = await db
     .select({
       browserAccountId: browserAccounts.browserAccountId,
+      connectionId: browserAccounts.connectionId,
       platinumBrowserId: browserAccounts.platinumBrowserId,
       label: connectorConnections.label,
       leaseExpiresAt: browserAccounts.leaseExpiresAt,
@@ -425,7 +431,7 @@ async function accountForSession(projectId: string, sessionId: string): Promise<
       ),
     )
     .limit(1);
-  return held?.leaseExpiresAt ? { ...held, leaseExpiresAt: held.leaseExpiresAt } : null;
+  return held?.leaseExpiresAt && held.connectionId ? { ...held, connectionId: held.connectionId, leaseExpiresAt: held.leaseExpiresAt } : null;
 }
 
 async function openRunOfBrowser(browserAccountId: string): Promise<string | null> {

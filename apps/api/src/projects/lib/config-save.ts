@@ -34,9 +34,9 @@
  * - a skill removal of more than 500 paths: 400 `config_change_too_large`.
  * The trigger writers (create, update, delete) ask the same
  * `project.trigger.*` actions on both stores. On the volume a trigger prompt
- * that looks like a secret answers the 422 above, and a re-rendered
- * hand-written entry asks its source actions even on a PATCH the route treats
- * as safe (`project.gitops.read` for `change_request.merged`).
+ * that looks like a secret answers the 422 above. A PATCH the route treats as
+ * delivery-safe changes only its keys' lines, so the volume asks no source
+ * action for it (`project.gitops.read` for `change_request.merged`).
  * The tests: `integration-config-volume-writers-rights.test.ts`, the file
  * editor's secret in `integration-config-volume-writers-direct.test.ts`, and
  * the trigger writers in `integration-config-volume-writers-triggers.test.ts`.

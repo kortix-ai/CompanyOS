@@ -125,7 +125,7 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
     const s = status.get(browserId);
     if (!s) return Response.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const c = created.get(browserId) ?? {};
-    return Response.json({ id: browserId, status: s, headful: c.headful === true, proxy: c.proxy ?? null, sandbox_id: `sbx_${browserId.slice(4)}`, usage: { running_seconds: 600, residential_bytes: 2_097_152 }, handoff: null });
+    return Response.json({ id: browserId, status: s, headful: c.headful === true, proxy: c.proxy ?? null, mode: c.mode ?? null, sandbox_id: `sbx_${browserId.slice(4)}`, usage: { running_seconds: 600, residential_bytes: 2_097_152 }, handoff: null });
   }
   if (method === 'DELETE' && browserId) {
     status.set(browserId, 'deleted');
@@ -194,6 +194,7 @@ test('first launch: one restricted browser with the workspace defaults, metered 
   expect(create.body).toMatchObject({
     cdp_access: 'restricted',
     headful: false,
+    mode: 'auto',
     fingerprint: { country: 'US' },
     idle_timeout_minutes: 10,
     max_duration_minutes: 240,
@@ -201,7 +202,7 @@ test('first launch: one restricted browser with the workspace defaults, metered 
     metadata: { kortix_purpose: 'session', kortix_session: attended },
   });
   expect(create.body.profile_id).toBeUndefined();
-  // The datacenter network: no proxy asked (the residential exit is the agent's per-site choice, or the workspace's).
+  // No network asked: Platinum picks it per site (mode auto), so no proxy is sent.
   expect(create.body.proxy).toBeUndefined();
   const run = await openRun(attended);
   expect(run).toMatchObject({ purpose: 'session', browserAccountId: null, platinumBrowserId: 'brw_s1', platinumSandboxId: 'sbx_s1', userId: USER });
@@ -219,7 +220,7 @@ test('the next launch reuses the browser with a fresh CDP URL', async () => {
     state: 'running',
     headful: false,
     country: 'US',
-    proxy: 'none',
+    proxy: 'auto',
     starting: null,
   });
 });
@@ -254,7 +255,7 @@ test('no region in the defaults: the browser runs next to the session boxes; a r
   const inUs = await fixtures.seedSession(project, USER);
   await seedBox(inUs, 'active');
   await launch(inUs, us);
-  expect(lastCreate().body).toMatchObject({ region: 'us-east', fingerprint: { country: 'US' } });
+  expect(lastCreate().body).toMatchObject({ region: 'us-east', mode: 'auto' });
   const pinned = await fixtures.seedSession(project, USER);
   await seedBox(pinned, 'active');
   await launch(pinned, { ...us, browser_defaults: { country: 'US', settings: { region: 'eu-west' } } });

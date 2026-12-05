@@ -1,6 +1,6 @@
 ---
 title: The Kortix terminal as a main coding environment
-status: P0 in review (#13837, branch `local-terminal`); P1–P4 planned
+status: in review (#13837, branch `local-terminal`): P0 terminal + P1/P2 Kortix Computer (paths, clipboard, links, notifications, ports both ways, claude in the person's terminal); P3/P4 planned
 owner: Marko
 updated: 2026-12-05
 ---
@@ -52,8 +52,8 @@ See [`decisions.md`](decisions.md).
 | Phase | Ships | State |
 |---|---|---|
 | P0 | Terminal core: byte ring with offsets and exact resume in kortixd (protocol v2), the attach client in `@kortix/sdk`, `kortix sessions shell` on it, TUI key fixes and a full-screen terminal, terminal input keeps the sandbox awake | in review, #13837 |
-| P1 | Kortix Computer link (D7): `/computer` mount and the computer's paths at their own place, on-demand link through the API and the computer agent, clipboard / open / notify in the person's terminal, the connect and status UX | building |
-| P2 | Ports in both directions over the link, raw TCP, discovery from real listeners | planned |
+| P1 | Kortix Computer link (D7): `/computer` mount and the computer's paths at their own place, on-demand link through the API and the computer agent, clipboard / open / notify in the person's terminal, the connect and status UX | in review, #13837 |
+| P2 | Ports in both directions over the link, raw TCP, discovery from real listeners; `claude` signed in in the person's terminal | in review, #13837 |
 | P3 | `kortix local exec` (streaming, stdin, signals, tty), `kortix local cp`, the computer's files in the sandbox | planned |
 | P4 | Terminal tabs, a shell that survives a daemon restart, restore after a sandbox restart, latency measurement | planned |
 

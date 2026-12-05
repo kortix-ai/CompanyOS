@@ -68,6 +68,9 @@ export { myKortixSessionGrant } from './lib/colleague-access';
 // A session's repository access, decided again from the current kortix.yaml (consumed by config-releases/routes).
 export { refreshSessionRepositoryAccess } from './lib/session-repository-access';
 
+// The person whose own resources a session reaches (consumed by the Browser connector's create_account).
+export { resolveSessionPersonalOwner } from './lib/personal-resources';
+
 // Idle sessions off a fallback model (consumed by worker/jobs/session-model-fallback).
 export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert';
 

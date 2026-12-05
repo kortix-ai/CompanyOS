@@ -478,6 +478,15 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
       }
       return connector;
     },
+    loadAccountlessConnector: async (projectId, slug) => {
+      const [row] = await db
+        .select()
+        .from(connectors)
+        .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
+        .limit(1);
+      // The /call route checked the caller may use the connector (principalMayUseConnector) before the gateway ran.
+      return row ? toGatewayConnector(row, null) : null;
+    },
     selectComputerAccount: async (projectId, slug, selector) => {
       const [row] = await db
         .select({ connectorId: connectors.connectorId, providerType: connectors.providerType })

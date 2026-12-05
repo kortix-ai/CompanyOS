@@ -228,6 +228,8 @@ describe('the per-call token', () => {
     expect(readBrowserCallToken(mintBrowserCallToken(claims))).toEqual({ ...claims, actingAs: false });
     expect(readBrowserCallToken(mintBrowserCallToken({ ...claims, actingAs: true }))?.actingAs).toBe(true);
     expect(readBrowserCallToken(mintBrowserCallToken({ ...claims, sessionId: null }))).toEqual({ ...claims, sessionId: null, actingAs: false });
+    // create_account's token names no account; any other tool refuses it (tools.ts target()).
+    expect(readBrowserCallToken(mintBrowserCallToken({ ...claims, connectionId: null }))?.connectionId).toBeNull();
   });
 
   test('a changed payload, a foreign token and garbage are refused', () => {

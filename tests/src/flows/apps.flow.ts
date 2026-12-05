@@ -1585,7 +1585,7 @@ flow(
         if (revalidated.headers.get("vary") !== "accept-encoding") throw new Error(`304 vary: ${revalidated.headers.get("vary")}`);
       });
 
-      await ctx.step("the icon index.html links is the App's icon_url: it serves the SVG with no Authorization, sandboxed and revalidated; a tampered token is 404; the deploy logged site_icon; kortix apps show prints it", async () => {
+      await ctx.step("the icon index.html links is the App's icon_url: it serves the SVG with no Authorization, sandboxed, cacheable behind the edge and revalidated; a tampered token is 404; the deploy logged site_icon; kortix apps show prints it", async () => {
         const token = iconToken((await appRow())?.icon_url);
         const served = await icon$(token);
         const svg = await served.text();
@@ -1597,6 +1597,12 @@ flow(
         if (served.headers.get("x-content-type-options") !== "nosniff") throw new Error("icon has no nosniff");
         if (served.headers.get("cross-origin-resource-policy") !== "cross-origin") {
           throw new Error(`icon CORP: ${served.headers.get("cross-origin-resource-policy")}`);
+        }
+        // A forwarded client address puts the request on the edge path, as in
+        // a deployment: the public rate limiter there sets no-store first.
+        const edge = await icon$(token, { "x-real-ip": "203.0.113.7" });
+        if (edge.status !== 200 || !/^private, max-age=[1-9]\d*$/.test(edge.headers.get("cache-control") ?? "")) {
+          throw new Error(`icon behind the edge: ${edge.status} cache-control ${edge.headers.get("cache-control")}`);
         }
         const again = await icon$(token, { "if-none-match": served.headers.get("etag") ?? "" });
         if (again.status !== 304) throw new Error(`icon If-None-Match: ${again.status}`);

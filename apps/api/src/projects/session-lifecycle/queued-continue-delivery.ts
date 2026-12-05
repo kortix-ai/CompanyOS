@@ -21,7 +21,8 @@ import { MAX_RUNTIME_UNREACHABLE_RETRIES, markCommandFailed, parkPromptForUnreac
 import type { PromptOverridesWire, PromptPartWire } from './prompt-payload';
 import { DELIVERY_FAILURE_COPY, type SessionDeliveryOutcome, type SessionInvocationSource } from './types';
 import { inboxPromptPersonId, promptAuthorName } from '../lib/prompt-author';
-import { deliveryAuthorSessions, markSessionReachedByTurn } from '../lib/on-behalf-of';
+import { deliveryAuthorSessions } from '../lib/on-behalf-of';
+import { deliveryPrompter, reachBeforeTurn } from './turn-reach';
 import { recordChannelCommandOutcome } from '../../channels/core/delivery-health';
 
 
@@ -249,13 +250,16 @@ async function steerWireMessageId(row: SessionLifecycleCommandRow, payload: Queu
  *   it, so a read-back right after the POST reports it missing.
  * - No placement repair: a steer sits below the running step's assistant
  *   until the next step reads it. That is the strand shape the repair removes.
- * - No turn-identity bind: anyone allowed to send to the session steers its
- *   live turn (2026-11-04); the steered message carries its own author. The
- *   reach mark of text another session wrote runs as for a queued row
- *   (`markSessionReachedByTurn`, before the box is asked): a steer from a
- *   session another person reached marks the session, and its box loses the
- *   creator's personal folders first. A folder that stays fails the steer, and
- *   the row is retried.
+ * - No turn-identity bind: a row steers only when its sender is the running
+ *   turn's identity (inbox-admission.ts `admitSteer`); the steered message
+ *   carries its own author. The reach decision of a queued row runs before
+ *   the box is asked (turn-reach.ts `reachBeforeTurn`, the same as
+ *   `continueSession`): a sender that is no person (an email, a trigger fire
+ *   whose actor is the creator), text another session wrote, a person's words
+ *   with no bind, and a person's prompt (no bind runs on a steer) mark the
+ *   session when they reach it for someone other than its creator, and a
+ *   marked session's box loses the creator's personal folders first. A folder
+ *   that stays fails the steer, and the row is retried.
  *
  * It keeps one step of placement: a row marked `remintOnDelivery` gets a new
  * id above the live transcript before the POST. That id is either minted
@@ -279,10 +283,15 @@ export async function deliverSteer(row: SessionLifecycleCommandRow, payload: Que
   let promptText = text;
   try {
     if (payload.clientMessageId) await assertInboxDeliveryActive(row);
-    const fromSessions = deliveryAuthorSessions(sessionId, payload);
-    if (fromSessions.length > 0) {
-      await markSessionReachedByTurn({ sessionId, author: row.actorUserId ?? null, viaSessionIds: fromSessions });
-    }
+    const userId = row.actorUserId ?? null;
+    await reachBeforeTurn({
+      sessionId,
+      source: row.source,
+      userId,
+      prompter: deliveryPrompter({ source: row.source, userId, bindTurnIdentity: payload.bindTurnIdentity }),
+      fromSessions: deliveryAuthorSessions(sessionId, payload),
+      steer: true,
+    });
     const target = await awakeDeliveryTarget(sessionId);
     if (!target?.externalId || !target.runtimeSessionId) throw new SteerNotTaken('turn_ended');
     // A producer that minted no wire id (a trigger, a first prompt) gets one

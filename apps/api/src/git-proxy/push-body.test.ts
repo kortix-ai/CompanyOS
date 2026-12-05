@@ -2,11 +2,12 @@
  * The default bounds of one push body, as numbers, on a fake clock: the
  * command section has 10 s, the pack 60 s from the first pack read, and the
  * upstream 60 s to take the bytes the gate holds. A push holds its command
- * section plus whole blocks, the first one 64 KiB. The gate's answers to each
- * (408, 502, 503) are covered over HTTP by receive-pack-gate.test.ts.
+ * section plus whole blocks, the first one 64 KiB. The walk past the
+ * push-option section validates each pkt-line length. The gate's answers to
+ * each (400, 408, 502, 503) are covered over HTTP by receive-pack-gate.test.ts.
  */
-import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
-import { PushBody, type ParsedCommands } from './push-body';
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { PushBody, type PackRead, type ParsedCommands } from './push-body';
 import { pushBufferHeld } from './push-buffer-budget';
 
 const KiB = 1024;
@@ -101,4 +102,62 @@ test('an upstream that took every held byte is never aborted, however long the r
   expect(pushBufferHeld()).toEqual({ total: 0, accounts: 0 });
   jest.advanceTimersByTime(120_000);
   expect(signal.aborted).toBe(false);
+});
+
+// A push that asks for `push-options` sends an option section between its
+// commands and its pack. The walk past it follows the command section's
+// pkt-line rule (receive-pack.ts `pktLineLength`).
+describe('the push-option walk validates each pkt-line length', () => {
+  const OPTION_COMMANDS = Buffer.from(pkt(`${'0'.repeat(40)} ${'a'.repeat(39)}1 refs/heads/feature\0report-status push-options\n`) + '0000', 'latin1');
+  const PACK = PACK_START.toString('latin1');
+  const MALFORMED: PackRead = { kind: 'invalid', reason: 'malformed pkt-line length' };
+  const TRUNCATED: PackRead = { kind: 'invalid', reason: 'truncated push-option section' };
+
+  /**
+   * The pack read of a push whose body holds `commands`, then `rest`, then
+   * ends: a pack as its bytes, any other answer as it is. It must answer
+   * before the clock moves; then the push is released (which empties the
+   * pack's list) and every byte it held goes back.
+   */
+  async function readAfter(rest: string, commands: Buffer = OPTION_COMMANDS): Promise<PackRead | string> {
+    const body = push([new Uint8Array(Buffer.concat([commands, Buffer.from(rest, 'latin1')]))], true);
+    const read = body.readPack(MAX_PACK, await commandsOf(body));
+    expect(await settled(read)).toBe(true);
+    const answer = await read;
+    const pack = answer.kind === 'read' && answer.pack ? Buffer.concat(answer.pack.chunks).toString('latin1') : null;
+    body.release();
+    expect(pushBufferHeld()).toEqual({ total: 0, accounts: 0 });
+    return pack ?? answer;
+  }
+
+  for (const [rule, headers] of [
+    ['a push-option header that is not four hex digits', ['zzzz', '+004', ' 004', '0x08', '04zz', '10g0']],
+    ['a push-option length of 1 to 3', ['0001', '0002', '0003']],
+    ['a negative push-option length', ['-004', '-001', '-00b']],
+    ['an invalid push-option header after a valid one', ['0004-004', `${pkt('ci.skip')}-00b`]],
+  ] as const) {
+    test(`${rule} ends the walk at once: invalid, and every byte goes back`, async () => {
+      for (const header of headers) expect(await readAfter(`${header}0000${PACK}`)).toEqual(MALFORMED);
+    });
+  }
+
+  test('a body that ends inside the push-option section is invalid', async () => {
+    for (const rest of [pkt('ci.skip'), '00ffci.skip', '00']) expect(await readAfter(rest)).toEqual(TRUNCATED);
+  });
+
+  test('a valid push-option section: the pack after it is read, from its signature on', async () => {
+    expect(await readAfter(`${pkt('ci.skip')}${pkt('merge_request.create')}0000${PACK}`)).toBe(PACK);
+    // An empty section, and an empty option line, are whole pkt-lines.
+    expect(await readAfter(`0000${PACK}`)).toBe(PACK);
+    expect(await readAfter(`00040000${PACK}`)).toBe(PACK);
+  });
+
+  test('a push with push options and no pack (a delete) reads no pack', async () => {
+    expect(await readAfter(`${pkt('ci.skip')}0000`)).toEqual({ kind: 'read', pack: null });
+  });
+
+  test('without the push-options capability, the bytes after the commands are not read as options', async () => {
+    expect(await readAfter(PACK, COMMANDS)).toBe(PACK);
+    expect(await readAfter(`-004${PACK}`, COMMANDS)).toEqual({ kind: 'read', pack: null });
+  });
 });

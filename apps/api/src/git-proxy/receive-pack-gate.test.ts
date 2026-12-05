@@ -34,6 +34,8 @@ let accountId = 'acc-1';
 let upstreamReceived: string[] = [];
 /** The byte count and sha256 of every receive-pack body the fake upstream received. */
 let upstreamBodies: Array<{ bytes: number; sha: string }> = [];
+/** The body of the last push the fake upstream received. */
+let lastUpstreamBody = '';
 /** Every upstream request with the client port of the connection it rode. */
 let upstreamConnections: Array<{ method: string; path: string; port: number }> = [];
 /** Runs once the upstream has read a whole receive-pack body, before it answers. */
@@ -185,8 +187,10 @@ beforeAll(async () => {
         // `delete-refs` is REQUIRED for the delete cases to reach the server at
         // all: without it git rejects a deletion client-side, and a test that
         // asserts only "[remote rejected]" would pass while exercising nothing.
+        // `push-options` lets `git push -o` send an option section; git sends
+        // none without `-o`.
         const caps =
-          'report-status report-status-v2 delete-refs side-band-64k ofs-delta object-format=sha1';
+          'report-status report-status-v2 delete-refs side-band-64k ofs-delta push-options object-format=sha1';
         const body =
           pkt('# service=git-receive-pack\n') +
           '0000' +
@@ -204,6 +208,7 @@ beforeAll(async () => {
       if (cutoverDuringPush) currentRepoUrl = 'https://gitlab.com/synthetic/destination.git';
       const received = new Uint8Array(await req.arrayBuffer());
       upstreamBodies.push({ bytes: received.length, sha: createHash('sha256').update(received).digest('hex') });
+      lastUpstreamBody = Buffer.from(received).toString('latin1');
       onUpstreamBody?.();
       if (upstreamAnswerHold) await upstreamAnswerHold;
       // The proxy's own parser: git sends every command after the first without a newline.
@@ -1107,5 +1112,104 @@ describe('the pack buffer of a checked push', () => {
     } finally {
       socket.destroy();
     }
+  });
+});
+
+// A checked push (any push to a workspace served from its config volume, and
+// a push of the default branch) is walked past its push-option section to its
+// pack (push-body.ts). Each push-option header follows the command section's
+// pkt-line rule. A section that does not is refused as a malformed command
+// section is: 400, nothing checked or forwarded, nothing held.
+describe('the push-option walk validates each pkt-line length', () => {
+  const ZERO_SHA = '0'.repeat(40);
+  const NEW_SHA = 'a'.repeat(39) + '1';
+  const NONE_HELD = { total: 0, accounts: 0 };
+  /** A pack header: signature, version 2, zero objects. */
+  const PACK = 'PACK\x00\x00\x00\x02\x00\x00\x00\x00';
+  const basic = Buffer.from('x-access-token:kortix_test_token').toString('base64');
+  /** The pack of each path read, as its bytes when the check ran: the push empties the list once it forwards. */
+  let checkedPacks: string[] = [];
+
+  beforeAll(() => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    agentGrant = null;
+    iamAllowsHuman = true;
+  });
+  beforeEach(() => {
+    servedRule = { projectId: PROJECT_ID, rules: { manifestPath: 'kortix.yaml' } };
+    changedPaths = new Map();
+    pathReads = [];
+    upstreamReceived = [];
+    lastUpstreamBody = '';
+    checkedPacks = [];
+    onPathRead = (pack) => {
+      checkedPacks.push(Buffer.concat((pack as { chunks: Uint8Array[] }).chunks).toString('latin1'));
+    };
+  });
+  afterEach(() => {
+    onPathRead = null;
+    servedRule = null;
+    changedPaths = new Map();
+  });
+
+  /** POST a push of `ref` whose commands ask for push options, with `afterCommands` after its command section: git never sends a malformed one. */
+  async function post(ref: string, afterCommands: string): Promise<{ status: number; text: string }> {
+    __resetGitProxyMemosForTests();
+    const commands = pkt(`${ZERO_SHA} ${NEW_SHA} ${ref}\0report-status side-band-64k push-options\n`) + '0000';
+    const res = await fetch(`${proxyBase}/git-receive-pack`, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${basic}`, 'Content-Type': 'application/x-git-receive-pack-request' },
+      body: Buffer.from(commands + afterCommands, 'latin1'),
+    });
+    return { status: res.status, text: await res.text() };
+  }
+
+  for (const [rule, afterCommands] of [
+    ['a push-option header that is not four hex digits', `04zz0000${PACK}`],
+    ['a push-option length of 1 to 3', `00030000${PACK}`],
+    ['a negative push-option length', `-0040000${PACK}`],
+    ['an invalid push-option header after a valid one', `0004-0040000${PACK}`],
+  ] as const) {
+    test(`${rule}: 400, nothing checked or forwarded, nothing held`, async () => {
+      expect(await post('refs/heads/feature', afterCommands)).toEqual({ status: 400, text: 'malformed pkt-line length' });
+      expect(pathReads).toEqual([]);
+      expect(upstreamReceived).toEqual([]);
+      expect(budget?.pushBufferHeld()).toEqual(NONE_HELD);
+    });
+  }
+
+  test('a body that ends inside the push-option section: 400, nothing checked or forwarded, nothing held', async () => {
+    expect(await post('refs/heads/feature', pkt('ci.skip'))).toEqual({ status: 400, text: 'truncated push-option section' });
+    expect(pathReads).toEqual([]);
+    expect(upstreamReceived).toEqual([]);
+    expect(budget?.pushBufferHeld()).toEqual(NONE_HELD);
+  });
+
+  test('the manifest check alone (a workspace git serves, a push of the default branch) refuses it the same way', async () => {
+    servedRule = null;
+    expect(await post('refs/heads/main', `0004-0040000${PACK}`)).toEqual({ status: 400, text: 'malformed pkt-line length' });
+    expect(upstreamReceived).toEqual([]);
+    expect(budget?.pushBufferHeld()).toEqual(NONE_HELD);
+  });
+
+  test('a valid push-option section: the check gets the pack after it, and the upstream gets every byte', async () => {
+    const options = pkt('ci.skip') + pkt('merge_request.create') + '0000';
+    expect((await post('refs/heads/feature', options + PACK)).status).toBe(200);
+    expect(checkedPacks).toEqual([PACK]);
+    expect(upstreamReceived).toEqual(['refs/heads/feature']);
+    expect(lastUpstreamBody.endsWith(options + PACK)).toBe(true);
+    expect(budget?.pushBufferHeld()).toEqual(NONE_HELD);
+  });
+
+  test('a real `git push -o` reaches the upstream with its option, and the check gets the pack after the option section', async () => {
+    const { code, output } = await push('-o', 'ci.skip', '--force', 'origin', 'HEAD:refs/heads/feature');
+    expect(output).not.toContain('[remote rejected]');
+    expect(code).toBe(0);
+    expect(upstreamReceived).toEqual(['refs/heads/feature']);
+    expect(lastUpstreamBody).toContain('ci.skip');
+    expect(checkedPacks).toHaveLength(1);
+    expect(checkedPacks[0]!.startsWith('PACK')).toBe(true);
+    expect(lastUpstreamBody.endsWith(checkedPacks[0]!)).toBe(true);
+    expect(budget?.pushBufferHeld()).toEqual(NONE_HELD);
   });
 });

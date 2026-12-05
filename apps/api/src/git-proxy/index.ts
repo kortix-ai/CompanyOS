@@ -567,7 +567,9 @@ function notifyPushedBranches(projectId: string, updates: readonly RefUpdate[]):
  * volume that finds the budget spent answers 503 with `Retry-After`; one whose
  * client stops sending answers 408. Both close the connection, since the
  * client is mid-send. The manifest check alone forwards such a push
- * unchecked, as it does a pack over MAX_CHECKED_PUSH_BYTES.
+ * unchecked, as it does a pack over MAX_CHECKED_PUSH_BYTES. A checked push
+ * whose push-option section is not whole pkt-lines answers 400, as a
+ * malformed command section does, and nothing is forwarded.
  */
 async function gateReceivePack(
   c: Context<AppEnv>,
@@ -638,7 +640,10 @@ async function gateReceivePack(
   // effort: unchecked, they are forwarded.
   if (denials.length === 0) {
     const served = await servedConfigPushRefusals(auth, parsed.updates, readPack);
-    if (!Array.isArray(served)) return pushCut(c, auth, served.cut, 'pack', parsed.updates);
+    if (!Array.isArray(served)) {
+      if ('invalid' in served) return invalidPushOptions(c, body, served.invalid);
+      return pushCut(c, auth, served.cut, 'pack', parsed.updates);
+    }
     denials.push(...served);
   }
   // A push that lands a kortix.yaml that is not YAML on the default branch is
@@ -647,6 +652,7 @@ async function gateReceivePack(
   // budget, or past the read deadline too.
   if (denials.length === 0 && toDefault.length === 1) {
     const read = await readPack();
+    if (read.kind === 'invalid') return invalidPushOptions(c, body, read.reason);
     if (read.kind === 'read' && read.pack) {
       const project = await loadGitProject({ row: auth.project }).catch(() => null);
       const error = project ? await pushedManifestSyntaxError(project, toDefault[0]!, read.pack) : null;
@@ -735,6 +741,17 @@ function pushCut(
   return c.text(`the push stopped sending its ${reading === 'commands' ? 'commands' : 'pack'}; push again\n`, 408, { Connection: 'close' });
 }
 
+/**
+ * The answer to a checked push whose push-option section is not whole
+ * pkt-lines that end with a flush-pkt (push-body.ts `packStart`): 400 with the
+ * reason, as a malformed command section gets. The gate read the whole body,
+ * nothing is forwarded, and the route gives every byte back to the budget.
+ */
+function invalidPushOptions(c: Context<AppEnv>, body: PushBody, reason: string): Response {
+  body.cancel();
+  return c.text(reason, 400);
+}
+
 /** The reason git prints for a push whose mark on a session could not be written. */
 const FOREIGN_PUSH_UNRECORDED_REASON =
   'not pushed: the push to a session branch could not be recorded on that session; retry the push';
@@ -807,7 +824,7 @@ async function servedConfigPushRefusals(
   auth: Extract<GitProxyAuth, { ok: true }>,
   updates: readonly RefUpdate[],
   readPack: () => Promise<PackRead>,
-): Promise<RefDenial[] | { cut: 'busy' | 'stalled' }> {
+): Promise<RefDenial[] | { cut: 'busy' | 'stalled' } | { invalid: string }> {
   const ctx = { defaultBranch: auth.project.defaultBranch };
   const moved = updates.filter((u) => !isDelete(u));
   if (moved.length === 0) return [];
@@ -823,6 +840,8 @@ async function servedConfigPushRefusals(
   const read = await readPack();
   // Past the budget or the read deadline the push is cut (503 or 408), whatever refs it moves.
   if (read.kind === 'busy' || read.kind === 'stalled') return { cut: read.kind };
+  // A push-option section that is not whole pkt-lines: the whole push answers 400.
+  if (read.kind === 'invalid') return { invalid: read.reason };
   if (read.kind === 'too-large') return servedConfigPushDenials(updates, { kind: 'too-large', maxBytes: MAX_CHECKED_PUSH_BYTES }, ctx);
   const project = await loadGitProject({ row: auth.project }).catch(() => null);
   const byRef = project ? await pushedChangedPathsByRef(project, [...distinct.values()], read.pack) : null;

@@ -31,7 +31,7 @@
  */
 import { byteChunks, chunksFrom, ChunkCursor, type ByteChunks } from '../shared/byte-chunks';
 import { leasePushBuffer, type PushBufferLease } from './push-buffer-budget';
-import { MAX_COMMAND_SECTION_BYTES, parseReceivePackCommands, type ReceivePackParse } from './receive-pack';
+import { MAX_COMMAND_SECTION_BYTES, parseReceivePackCommands, pktLineLength, type ReceivePackParse } from './receive-pack';
 
 /** The time a push has to send its whole command section: 10 s. Past it the push is cut (408). */
 export const COMMAND_SECTION_DEADLINE_MS = 10_000;
@@ -82,6 +82,8 @@ export type CommandsRead =
 export type PackRead =
   /** The whole body was read: its pack as the blocks it was read into, or null when it has none. */
   | { kind: 'read'; pack: ByteChunks | null }
+  /** The whole body was read, and its push-option section is not whole pkt-lines that end with a flush-pkt (`packStart`). */
+  | { kind: 'invalid'; reason: string }
   /** The body runs past the cap the caller named. */
   | { kind: 'too-large' }
   /** The pack buffer budget is spent: the gate reads no more. */
@@ -179,8 +181,9 @@ export class PushBody {
       if (chunk === 'stalled') return { kind: 'stalled' };
       if (chunk === null) {
         const start = packStart(byteChunks(this.parts), parsed);
-        if (start === null) return { kind: 'read', pack: null };
-        this.packView = byteChunks(chunksFrom(this.parts, start));
+        if (start.status === 'invalid') return { kind: 'invalid', reason: start.reason };
+        if (start.offset === null) return { kind: 'read', pack: null };
+        this.packView = byteChunks(chunksFrom(this.parts, start.offset));
         return { kind: 'read', pack: this.packView };
       }
       this.bytes += chunk.length;
@@ -344,23 +347,40 @@ export class PushBody {
   }
 }
 
+/** Where the pack of a whole receive-pack body starts, or why the body is invalid. */
+type PackStart =
+  /** The offset of the pack, or null when the body carries none. */
+  | { status: 'ok'; offset: number | null }
+  /** The push-option section is not whole pkt-lines that end with a flush-pkt. */
+  | { status: 'invalid'; reason: string };
+
 /**
- * Where the pack of a receive-pack body starts: after the command section
- * and any push options. Null when the body holds no pack.
+ * Where the pack of a whole receive-pack body starts: after the command
+ * section and, when the commands ask for `push-options`, after the
+ * push-option section and its flush-pkt. Each push-option header goes through
+ * `pktLineLength` (receive-pack.ts), the rule the command section follows: 4
+ * hex digits, `0000` ends the section, a length of 1 to 3 is invalid. Each
+ * step advances at least 4 bytes, so the walk ends within the body. A
+ * malformed header ends the walk at once, and a body that ends inside the
+ * section is invalid too. Bytes after the section that do not start with the
+ * `PACK` signature are no pack.
  */
-function packStart(body: ByteChunks, parsed: ParsedCommands): number | null {
+function packStart(body: ByteChunks, parsed: ParsedCommands): PackStart {
   const at = new ChunkCursor(body);
-  const latin1 = (offset: number) => Buffer.from(at.range(offset, offset + 4)).toString('latin1');
   let offset = parsed.commandBytes;
   if (parsed.capabilities.includes('push-options')) {
     for (;;) {
-      if (offset + 4 > body.length) return null;
-      const length = parseInt(latin1(offset), 16);
-      if (!Number.isFinite(length)) return null;
-      offset += length === 0 ? 4 : length;
-      if (length === 0) break;
+      if (offset + 4 > body.length) return { status: 'invalid', reason: 'truncated push-option section' };
+      const length = pktLineLength(at.range(offset, offset + 4), 0);
+      if (length === null) return { status: 'invalid', reason: 'malformed pkt-line length' };
+      if (length === 0) {
+        offset += 4;
+        break;
+      }
+      offset += length;
     }
   }
-  if (offset + 4 > body.length) return null;
-  return latin1(offset) === 'PACK' ? offset : null;
+  if (offset + 4 > body.length) return { status: 'ok', offset: null };
+  const signature = Buffer.from(at.range(offset, offset + 4)).toString('latin1');
+  return { status: 'ok', offset: signature === 'PACK' ? offset : null };
 }

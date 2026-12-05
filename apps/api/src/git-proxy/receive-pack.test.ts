@@ -16,6 +16,7 @@ import {
   isDelete,
   parseReceivePackCommands,
   pktLine,
+  pktLineLength,
   wantsSideband,
 } from './receive-pack';
 
@@ -157,6 +158,27 @@ describe('parseReceivePackCommands', () => {
   test('the buffering bound is far above any real push', () => {
     // A one-ref push is ~160 bytes; the bound must not be reachable in practice.
     expect(MAX_COMMAND_SECTION_BYTES).toBeGreaterThan(REAL_PUSH_PREFIX.length * 1000);
+  });
+});
+
+describe('pktLineLength', () => {
+  const at = (header: string) => pktLineLength(bytes(header), 0);
+
+  test('reads four hex digits in either case; 0000 is a flush-pkt', () => {
+    expect(at('0000')).toBe(0);
+    expect(at('0004')).toBe(4);
+    expect(at('009e')).toBe(0x9e);
+    expect(at('FFFF')).toBe(0xffff);
+  });
+
+  test('refuses a header that is not four hex digits', () => {
+    for (const header of ['zzzz', '+004', ' 004', '0x08', '04zz', '10g0', '-004']) {
+      expect(at(header)).toBeNull();
+    }
+  });
+
+  test('refuses a length of 1 to 3', () => {
+    for (const header of ['0001', '0002', '0003']) expect(at(header)).toBeNull();
   });
 });
 

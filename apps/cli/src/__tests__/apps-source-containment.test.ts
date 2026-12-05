@@ -1,9 +1,10 @@
 /**
- * An App's `path` in kortix.yaml names a folder inside its root: the checkout,
- * or the project folder once it is live. Any member who commits kortix.yaml
- * writes the path, and a teammate's `kortix apps deploy` uploads the folder it
- * names. The CLI refuses what `kortix validate` refuses (an absolute path, a
- * `..` segment) and a folder that a link leads out of its root, in `source`,
+ * An App's `path` in kortix.yaml names one App's folder inside its root: the
+ * checkout, or the project folder once it is live. Any member who commits
+ * kortix.yaml writes the path, and a teammate's `kortix apps deploy` uploads
+ * the folder it names. The CLI refuses what `kortix validate` refuses (an
+ * absolute path, a `..` segment), the whole repository (`.`, or a block with
+ * no path), and a folder that a link leads out of its root, in `source`,
  * `stage` and `deploy`, before it copies or uploads anything. The CLI runs as
  * a process (support/apps-source-harness.ts).
  */
@@ -76,5 +77,35 @@ describe('an App path in kortix.yaml that leads out of its root', () => {
     symlinkSync(outside(), join(box.repo, 'tools', 'evil'));
     manifest({ evil: 'tools/evil' });
     await expectAllRefused('evil', 'leads out of the repository through a link');
+  });
+});
+
+describe('an App that names no folder of its own', () => {
+  const live = () => Object.assign(api, { flag: true, imported: true, drives: [projectFolder()] });
+
+  test('`path: .` (the whole repository) is refused, with the project folder off and live', async () => {
+    writeFile(join(box.repo, 'notes.txt'), 'a teammate’s working file');
+    manifest({ web: '.' });
+    flagOff();
+    await expectAllRefused('web', 'is the whole repository');
+    live();
+    await expectAllRefused('web', 'is the whole repository');
+  });
+
+  test('a block with no path: a deploy that names no path refuses it, never uploads the repository root, with the project folder off and live', async () => {
+    writeFile(join(box.repo, 'notes.txt'), 'a teammate’s working file');
+    writeFileSync(join(box.repo, 'kortix.yaml'), 'apps:\n  web:\n    type: static\n');
+    flagOff();
+    for (const state of ['flag off', 'live']) {
+      if (state === 'live') live();
+      // The only block is the default, and --manifest-app names it.
+      for (const args of [['apps', 'deploy', '--no-wait'], ['apps', 'deploy', '--manifest-app', 'web', '--no-wait']]) {
+        const r = await runCli(args);
+        expect(r.code, `${state}: ${args.join(' ')}`).not.toBe(0);
+        expect(r.stderr, `${state}: ${args.join(' ')}`).toContain('apps.web in kortix.yaml names no path');
+      }
+    }
+    expect(deployCall()).toBeUndefined();
+    expect(api.uploaded).toBeNull();
   });
 });

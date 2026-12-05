@@ -98,19 +98,26 @@ export interface SourceFolder {
  * Where the files at `repoRelative` are, with the project folder `folder`
  * mounted (null: the checkout at `repoRoot` holds them). The path comes from
  * kortix.yaml, which any member who commits may write, and a teammate's
- * deploy uploads the folder it names: the folder stays inside its root (the
- * checkout, or the project folder), by name and by real path.
+ * deploy uploads the folder it names: the path is one App's folder (not the
+ * whole repository), and the folder stays inside its root (the checkout, or
+ * the project folder), by name and by real path.
  */
-export function sourceFolder(repoRoot: string, repoRelative: string, folder: ProjectFolderMount | null): SourceFolder {
+export function sourceFolder(repoRoot: string, repoRelative: unknown, folder: ProjectFolderMount | null): SourceFolder {
+  // The rule `kortix validate` applies to an App path: a string, relative to the repository, no `..` segment.
+  const issues: ManifestIssue[] = [];
+  expectRelativePathOrAbsent(repoRelative, 'path', issues);
+  // A value that is not a string is not printed: JSON keeps C1 and text-direction characters.
+  if (typeof repoRelative !== 'string') throw new Error(`The App path in kortix.yaml must be a string path. Name the App's own folder in the repository (apps/<slug>).`);
   // The commands print the folder for `$(…)`.
   if (hasTerminalControl(repoRelative)) {
     // JSON shows a C0 character as `\u001b`; terminalSafe replaces what JSON leaves (C1, text direction).
     throw new Error(`The App path ${terminalSafe(JSON.stringify(repoRelative))} in kortix.yaml holds a control character. Name a folder without one.`);
   }
-  // The rule `kortix validate` applies to an App path: relative to the repository, no `..` segment.
-  const issues: ManifestIssue[] = [];
-  expectRelativePathOrAbsent(repoRelative, 'path', issues);
-  if (issues[0]) throw new Error(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml ${issues[0].message} Name the App's own folder in the repository (apps/<slug>).`);
+  if (issues[0]) throw new Error(terminalSafe(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml ${issues[0].message} Name the App's own folder in the repository (apps/<slug>).`));
+  // `.` is the repository root: the checkout of whoever deploys, untracked files included.
+  if (posix.normalize(repoRelative.trim()).replace(/\/+$/, '') === '.') {
+    throw new Error(`The App path ${JSON.stringify(repoRelative)} in kortix.yaml is the whole repository, not one App's folder. Name the App's own folder (apps/<slug>).`);
+  }
   const found = locateSourceFolder(repoRoot, repoRelative, folder);
   // A link in the checkout (committed) or in the project folder (made in Files) can still lead out.
   const real = realPath(found.path);

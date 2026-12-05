@@ -45,6 +45,25 @@ describe('an App path in kortix.yaml that holds a control character', () => {
     }
   });
 
+  test.each([
+    ['a mapping', '{ dir: "apps/evil\\u009b2J", note: "\\u202eexe.txt" }'],
+    ['a list', '["apps/evil\\u009b2J", "\\u202e"]'],
+  ])('a path that is %s, not a string, is refused in source, stage and deploy, with the project folder live and off, and the refusal prints none of its characters', async (_, yaml) => {
+    writeFileSync(join(box.repo, 'kortix.yaml'), ['apps:', '  evil:', `    path: ${yaml}`, '    type: static', ''].join('\n'));
+    for (const state of [() => {}, flagOff]) {
+      state();
+      for (const args of [['apps', 'source', 'evil'], ['apps', 'stage', 'evil'], ['apps', 'deploy', '--manifest-app', 'evil', '--no-wait']]) {
+        const r = await runCli(args);
+        expect(r.code, args.join(' ')).not.toBe(0);
+        expect(r.stdout, args.join(' ')).toBe('');
+        expect(r.stderr, args.join(' ')).toContain('The App path in kortix.yaml must be a string path.');
+        expectPlain(r);
+      }
+    }
+    expect(existsSync(join(box.home, '.cache'))).toBe(false);
+    expect(api.uploaded).toBeNull();
+  });
+
   test('kortix apps stage and kortix apps deploy refuse it before they copy or upload anything', async () => {
     manifestWithPath(PATHS[0][1]);
     const stage = await runCli(['apps', 'stage', 'evil']);

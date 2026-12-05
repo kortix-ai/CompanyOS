@@ -111,9 +111,11 @@ Subcommands:
                                     Default: the block named by --app, or the
                                     block whose path is the deployed path.
                                     With no path, the block's source folder
-                                    deploys. Once the project folder is live
-                                    that is /drives/project/Apps/<slug>, and
-                                    the deploy records source_ref
+                                    deploys; a block with neither path nor
+                                    image is refused. Once the project
+                                    folder is live that is
+                                    /drives/project/Apps/<slug>, and the
+                                    deploy records source_ref
                                     drive:/Project/Apps/<slug>. A deploy of a
                                     path never records a drive: ref.
     --app <id|slug>                 Existing App. Omit to create one.
@@ -695,15 +697,23 @@ async function deployOne(
   const manifestBlock = manifestDefaults?.block;
   const flags = mergeManifestDefaults(parsed, manifestBlock);
   if (flags.image && pathArgument) throw new Error('Use a source path or --image, not both');
+  // A deploy with no path takes the folder its block names. A block with no path names none, and the
+  // repository root is the checkout of whoever deploys, untracked files included.
+  if (manifestDefaults && !pathArgument && !flags.image && manifestBlock?.path == null) {
+    throw new Error(`apps.${terminalSafe(manifestDefaults.name)} in kortix.yaml names no path. Name the App's folder (path: apps/<slug>), or deploy a folder by its path: kortix apps deploy <folder>`);
+  }
   // The project folder (apps-source.ts) matters only to an App of the manifest that has source: an
   // --image deploy, an explicit path outside the manifest and another workspace read no folders.
   const folder = !flags.image && manifestDefaults ? await resolveProjectFolderMount({ ...ctx, command: 'kortix apps deploy' }) : null;
   const root = manifestDefaults?.root ?? process.cwd();
+  // With no kortix.yaml block and no path, the folder the command runs in, as on the base branch.
   const sourcePath = flags.image
     ? undefined
     : pathArgument
       ? resolve(pathArgument)
-      : sourceFolder(root, manifestBlock?.path ?? '.', folder).path;
+      : manifestBlock
+        ? sourceFolder(root, manifestBlock.path, folder).path
+        : resolve(root);
   if (sourcePath && !existsSync(sourcePath)) throw new Error(`Source path does not exist: ${sourcePath}`);
   // The block's source when the project folder holds it (a config path stays in the checkout).
   const block = folder && manifestBlock?.path ? sourceFolder(root, manifestBlock.path, folder) : null;

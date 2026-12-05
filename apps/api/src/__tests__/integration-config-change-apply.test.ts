@@ -23,6 +23,11 @@
  *   version; the writer's own row wins over a fill that ran first.
  * - `kortix.yaml` and its imports take only the section actions.
  * - A `head_moved` with `merge_pending` waits for the head, at most 5 s.
+ * - The guard (a restore's scope): after `head_moved`, a guarded file the
+ *   diff between `base` and the new head names answers 409; under "every
+ *   config path", workspace content and a path `except` names do not count.
+ * - The request's signal: once it aborted, no save is sent; a read of the
+ *   checks in flight stops at once, and so does the guard's diff.
  *
  * - A change that removes the agents map, a path with a control character,
  *   a change over the import bounds, a file that leaves the import set, a
@@ -163,6 +168,18 @@ function savedNothing(mark: number) {
   const since = writesSince(mark);
   expect(since.filter((x) => x.op === 'commit')).toEqual([]);
   for (const plan of since.filter((x) => x.op === 'plan')) expect(since.some((x) => x.op === 'cancel' && x.upload === plan.upload)).toBe(true);
+}
+
+/** Yields an immediate at a time (no clock) until a gate holds a Platinum call (`pending()`); throws when the write path settled first. */
+async function untilHeld(pending: () => number, settled: Promise<string>): Promise<void> {
+  let outcome: string | null = null;
+  void settled.then((how) => {
+    outcome = how;
+  });
+  while (pending() === 0) {
+    if (outcome) throw new Error(`the write path ${outcome} before a Platinum call was held`);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 }
 
 describe('two writers', () => {
@@ -561,6 +578,136 @@ describe('a merge pending on the volume', () => {
     expect(sleeps).toEqual([250, 500, 1000, 2000, 1250]);
     expect(writesSince(mark).filter((x) => x.op === 'plan').length).toBe(2);
     expect(versionIds(w)).toEqual([V1]);
+  });
+});
+
+describe('the guard (a restore\'s scope)', () => {
+  test('another write moves a guarded path between plan and commit: 409 config_conflict naming it, nothing saved', async () => {
+    const w = await workspace();
+    let other: string | null = null;
+    fake.beforeCommit = (volumeId) => {
+      if (other) return;
+      other = fake.land(volumeId, { 'agents/b.md': 'Agent B, moved by another write.\n' });
+    };
+    const mark = fake.writes.length;
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { paths: ['agents/b.md'] } });
+    expect(r).toMatchObject({ status: 'refused', http_status: 409, code: 'config_conflict', files: ['agents/b.md'] });
+    // The one commit Platinum refused with head_moved; no retry was sent.
+    expect(commitOutcomes(mark)).toEqual(['head_moved']);
+    expect(headOf(w)).toBe(other!);
+    expect(fileAtHead(w, 'agents/a.md')).toBe('Agent A.\n');
+  });
+
+  test('another write moves a path the guard does not list: the retry saves on the new head', async () => {
+    const w = await workspace();
+    let other: string | null = null;
+    fake.beforeCommit = (volumeId) => {
+      if (other) return;
+      other = fake.land(volumeId, { 'team/helper.yaml': HELPER.replace('helper', 'helper2') });
+    };
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { paths: ['agents/b.md'] } });
+    expect(r).toMatchObject({ status: 'applied', noop: false });
+    expect(new TextDecoder().decode(fileAtHead(w, 'agents/a.md') as Uint8Array)).toBe('Agent A, restored.\n');
+  });
+
+  test('every config path: another write adds one: 409 config_conflict naming it; workspace content and a path `except` names do not count', async () => {
+    const w = await workspace();
+    let other: string | null = null;
+    fake.beforeCommit = (volumeId) => {
+      if (other) return;
+      other = fake.land(volumeId, { 'prompts/added.md': 'Added.\n', 'memory/note.md': 'A note.\n', 'agents/b.md': 'Agent B, moved by another write.\n' });
+    };
+    const except = (path: string) => path === 'agents/b.md';
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { all: true, except } });
+    expect(r).toMatchObject({ status: 'refused', http_status: 409, code: 'config_conflict', files: ['prompts/added.md'] });
+    expect(headOf(w)).toBe(other!);
+  });
+
+  test('every config path: another write moves only workspace content and a path `except` names: the retry saves on the new head', async () => {
+    const w = await workspace();
+    let other: string | null = null;
+    fake.beforeCommit = (volumeId) => {
+      if (other) return;
+      other = fake.land(volumeId, { 'memory/note.md': 'A note.\n', 'agents/b.md': 'Agent B, moved by another write.\n' });
+    };
+    const except = (path: string) => path === 'agents/b.md';
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { all: true, except } });
+    expect(r).toMatchObject({ status: 'applied', noop: false });
+    expect(new TextDecoder().decode(fileAtHead(w, 'agents/a.md') as Uint8Array)).toBe('Agent A, restored.\n');
+  });
+
+  test("the request's signal aborts while the guard's diff is in flight: the diff stops at once, the write path throws, no second save is sent", async () => {
+    const w = await workspace();
+    const stop = new AbortController();
+    const hold: { gate: ReturnType<typeof fake.gate> | null } = { gate: null };
+    fake.beforeCommit = (volumeId) => {
+      if (hold.gate) return;
+      fake.land(volumeId, { 'team/helper.yaml': HELPER.replace('helper', 'helper2') });
+      // The commit answers head_moved; the gate holds the guard's diff between the base and the new head.
+      hold.gate = fake.gate(/^diff /, { volume: w.volumeId });
+    };
+    const mark = fake.writes.length;
+    const r = applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, restored.\n' }), { now: NOW, guard: { paths: ['agents/b.md'] }, signal: stop.signal });
+    const settled = r.then(
+      () => 'resolved',
+      () => 'rejected',
+    );
+    try {
+      await untilHeld(() => hold.gate?.pending() ?? 0, settled);
+      stop.abort(new Error('synthetic: the request answered at its deadline'));
+      // The held diff stopped with the signal: none is left in flight.
+      expect(hold.gate!.pending()).toBe(0);
+      await expect(r).rejects.toMatchObject({ code: 'drive_storage_unavailable' });
+      expect(commitOutcomes(mark)).toEqual(['head_moved']);
+      expect(fileAtHead(w, 'agents/a.md')).toBe('Agent A.\n');
+    } finally {
+      hold.gate?.release();
+    }
+  });
+});
+
+describe("the request's signal", () => {
+  test('it aborts while the checks read: the held read stops at once, the write path throws, no plan is sent', async () => {
+    const w = await workspace();
+    const stop = new AbortController();
+    // The gate holds the checks' first listing at the base (the compile's); every read before the save takes the signal.
+    const gate = fake.gate(/^list /, { volume: w.volumeId });
+    const mark = fake.writes.length;
+    try {
+      const r = applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, edited.\n' }), { now: NOW, signal: stop.signal });
+      const settled = r.then(
+        () => 'resolved',
+        () => 'rejected',
+      );
+      await untilHeld(() => gate.pending(), settled);
+      stop.abort(new Error('synthetic: the request answered at its deadline'));
+      // The held listing stopped with the signal, not with a release: none is left in flight.
+      expect(gate.pending()).toBe(0);
+      await expect(r).rejects.toMatchObject({ code: 'drive_storage_unavailable' });
+      expect(writesSince(mark)).toEqual([]);
+      expect(headOf(w)).toBe(V1);
+    } finally {
+      gate.release();
+    }
+  });
+
+  test('a signal that never aborts changes nothing: the change saves', async () => {
+    const w = await workspace();
+    const r = await applyConfigChange(w.owner, w.project, change({ 'agents/a.md': 'Agent A, edited.\n' }), { now: NOW, signal: new AbortController().signal });
+    expect(r).toMatchObject({ status: 'applied', noop: false });
+    expect(new TextDecoder().decode(fileAtHead(w, 'agents/a.md') as Uint8Array)).toBe('Agent A, edited.\n');
+  });
+});
+
+describe('noop in the outcome', () => {
+  test('a change that saves a version: noop false; the same change again, which Platinum answers noop: noop true with the head', async () => {
+    const w = await workspace();
+    fake.noopWhenUnchanged = true;
+    const first = await apply(w, w.owner, change({ 'agents/a.md': 'Agent A, twice.\n' }));
+    if (first.status !== 'applied') throw new Error(JSON.stringify(first));
+    expect(first.noop).toBe(false);
+    const again = await apply(w, w.owner, change({ 'agents/a.md': 'Agent A, twice.\n' }, { base: first.version.id }));
+    expect(again).toMatchObject({ status: 'applied', noop: true, version: { id: first.version.id } });
   });
 });
 

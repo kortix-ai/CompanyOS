@@ -40,6 +40,7 @@
  * does not apply).
  */
 import type { ConfigAuthor, ConfigVersion } from '@kortix/api-contract';
+import { MAX_IMPORT_FILES } from '@kortix/manifest-schema';
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import {
@@ -61,22 +62,27 @@ import {
   statVolumeFile,
   type DriveVolume,
   type VolumeAttribution,
+  type VolumeDiffSide,
   type VolumeEntry,
   type VolumeCommit,
   type VolumeType,
   type VolumeWriteCommit,
+  VOLUME_CHANGED_PATHS_PAGE,
+  volumeChangesBetween,
   volumeCommitChangedPaths,
 } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { resolveProjectSandboxRegion } from '../../platform/services/sandbox-region';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
+import { sortUtf8By } from '../../shared/utf8-order';
 import { projectsView } from '../../workspaces/rows';
 import { ConfigPathInvalidError, ConfigVersionInvalidError, type ConfigTreeEntry, type ConfigWrite, type ConfigWriteResult } from '../config-source/types';
 import { RepoFileNotFoundError } from '../git/files';
 import { normalizeTreePath } from '../git/mirror';
 import { authorKindOf, configAttribution, plainAttribution } from './attribution';
 import { hasVersionPaths, recordVersionPaths, versionRecords } from './paths';
+import { CONFIG_LISTING_TOO_LARGE_CODE } from './record';
 import { findConfigVolumeRow, insertConfigVolumeRow, moveConfigVolumeHead, type ConfigVolumeRow } from './rows';
 
 export { authorKindOf, configAttribution } from './attribution';
@@ -201,14 +207,47 @@ export function configVolumeName(projectId: string): string {
 
 const volumeOf = (row: Pick<ConfigVolumeRow, 'volumeId' | 'region'>): DriveVolume => ({ name: row.volumeId, region: row.region, unfenced: true });
 
-/** Platinum's head of the volume; null when it has none. */
-async function platinumHead(volume: DriveVolume): Promise<string | null> {
-  return (await getDriveVolume(volume, AbortSignal.timeout(15_000))).head_commit_id ?? null;
+/** Platinum's head of the volume; null when it has none. Stops with `signal` or after 15 s. */
+async function platinumHead(volume: DriveVolume, signal?: AbortSignal): Promise<string | null> {
+  const timeout = AbortSignal.timeout(15_000);
+  return (await getDriveVolume(volume, signal ? AbortSignal.any([signal, timeout]) : timeout)).head_commit_id ?? null;
 }
 
-/** Platinum's head of the config volume, read now; null when it has none. One Platinum call, no Postgres write. */
-export async function readLiveConfigHead(cv: ConfigVolume): Promise<string | null> {
-  return platinumHead(cv.volume);
+/** Platinum's head of the config volume, read now; null when it has none. One Platinum call, no Postgres write; it stops with `signal`. */
+export async function readLiveConfigHead(cv: ConfigVolume, signal?: AbortSignal): Promise<string | null> {
+  return platinumHead(cv.volume, signal);
+}
+
+/** What one stat says of a config path: its entry type, its size in bytes, and its permission bits (null when the stat names none). */
+export interface ConfigPathStat {
+  type: VolumeEntry['type'];
+  size: number;
+  mode: number | null;
+}
+
+/**
+ * One Platinum stat of `path` at version `at`: its entry type, size and
+ * permission bits (a listing names the mode only from hosts whose gateway
+ * sends it; `0` reads as null). Null when the version holds no entry there
+ * (`path_not_found`). Waits while Platinum builds an index, and stops with
+ * `signal` or its own 30 s timeout. Throws `ConfigVersionInvalidError` for an
+ * unknown version.
+ */
+export async function statConfigPath(cv: ConfigVolume, path: string, at: string, signal?: AbortSignal): Promise<ConfigPathStat | null> {
+  try {
+    const stat = await whileIndexPending(() => statVolumeFile(cv.volume, volumePath(path), at, signal ? { signal } : {}), signal);
+    const bits = (stat.mode ?? 0) & 0o7777;
+    return { type: stat.type, size: stat.size, mode: bits === 0 ? null : bits };
+  } catch (err) {
+    if (isUnknownVersion(err)) throw unknownVersionError(at, err);
+    if (isMissingPath(err)) return null;
+    throw err;
+  }
+}
+
+/** Whether version `at` holds a file at `path`, by one stat ({@link statConfigPath}): false for no entry, a folder, or any other entry. */
+export async function configFileExistsAt(cv: ConfigVolume, path: string, at: string, signal?: AbortSignal): Promise<boolean> {
+  return (await statConfigPath(cv, path, at, signal))?.type === 'file';
 }
 
 /**
@@ -297,17 +336,18 @@ export async function readConfigHead(projectId: string): Promise<string | null> 
  * Bring Postgres to Platinum's head: read the row, then Platinum's head (in
  * that order: a head read before the row could be older than the row and
  * move it back), and move the row from its value to Platinum's when they
- * differ. Sets and returns `cv.head`. The write path calls it first.
+ * differ. Sets and returns `cv.head`. The write path calls it first. `signal`
+ * stops its Platinum calls (the head read and the path index fill).
  */
-export async function reconcileConfigHead(cv: ConfigVolume): Promise<string | null> {
+export async function reconcileConfigHead(cv: ConfigVolume, signal?: AbortSignal): Promise<string | null> {
   const row = cv.projectId ? await findConfigVolumeRow(cv.projectId) : null;
-  const live = await platinumHead(cv.volume);
+  const live = await platinumHead(cv.volume, signal);
   if (cv.projectId && row && live && row.headVersionId !== live) {
     logger.info(`[config-volume] ${cv.volume.name}: Postgres head ${row.headVersionId} → Platinum head ${live}`);
     await moveConfigVolumeHead(cv.projectId, row.headVersionId, live);
   }
   cv.head = live;
-  if (cv.projectId && live) await fillPathIndex(cv, cv.projectId, live);
+  if (cv.projectId && live) await fillPathIndex(cv, cv.projectId, live, signal);
   return live;
 }
 
@@ -328,14 +368,15 @@ const PATH_FILL_MAX = 10;
  * {@link PATH_FILL_PAGE} per page and at most {@link PATH_FILL_PAGES} pages
  * (one listing and one query each), to the newest version that has rows, and
  * records the oldest {@link PATH_FILL_MAX} after it: per version one Platinum
- * diff, its changed paths by the author and message the version names
- * (`system` when it names none, as production Platinum), at its time. The
- * next reconcile goes on from there. When no version within the walk has
- * rows, nothing is recorded and a warning names the volume: a hole of more
- * than 200 versions is an operator's. Never throws: a failure is logged, and
- * the next reconcile tries again.
+ * diff of at most 10 pages of {@link VOLUME_CHANGED_PATHS_PAGE} changes, its
+ * changed paths by the author and message the version names (`system` when
+ * it names none, as production Platinum), at its time. The next reconcile
+ * goes on from there. When no version within the walk has rows, nothing is
+ * recorded and a warning names the volume: a hole of more than 200 versions
+ * is an operator's. Every Platinum call stops with `signal`. Never throws: a
+ * failure is logged, and the next reconcile tries again.
  */
-async function fillPathIndex(cv: ConfigVolume, projectId: string, head: string): Promise<void> {
+async function fillPathIndex(cv: ConfigVolume, projectId: string, head: string, signal?: AbortSignal): Promise<void> {
   try {
     if ((await versionRecords(projectId, [head])).has(head)) return;
     if (!(await hasVersionPaths(projectId))) return;
@@ -343,7 +384,7 @@ async function fillPathIndex(cv: ConfigVolume, projectId: string, head: string):
     let anchored = false;
     let before: string | undefined;
     for (let page = 0; page < PATH_FILL_PAGES && !anchored; page++) {
-      const listed = await listVolumeCommits(cv.volume, PATH_FILL_PAGE, before ? { before } : {});
+      const listed = await listVolumeCommits(cv.volume, PATH_FILL_PAGE, { ...(before ? { before } : {}), ...(signal ? { signal } : {}) });
       if (listed.length === 0) break;
       const recorded = await versionRecords(projectId, listed.map((c) => c.id));
       for (const c of listed) {
@@ -362,7 +403,7 @@ async function fillPathIndex(cv: ConfigVolume, projectId: string, head: string):
     // The volume's first commit has no parent to diff against (and holds no file).
     const missing = unindexed.filter((c) => c.parent_id !== null).reverse().slice(0, PATH_FILL_MAX);
     for (const c of missing) {
-      const paths = await volumeCommitChangedPaths(cv.volume, c.id);
+      const paths = await volumeCommitChangedPaths(cv.volume, c.id, { pageLimit: VOLUME_CHANGED_PATHS_PAGE, ...(signal ? { signal } : {}) });
       const said = c.on_behalf_of;
       const author: ConfigAuthor = said ? { kind: authorKindOf(said.kind), id: said.id, label: said.label } : { kind: 'system', id: null, label: 'Kortix' };
       await recordVersionPaths(projectId, c.id, paths, author, c.message ?? '', new Date(c.created_at));
@@ -483,11 +524,17 @@ export async function readConfigFile(cv: ConfigVolume, path: string, opts: { at?
  * `409 not_a_directory`. `recursive: false` lists only the folder's own files.
  * Empty when the folder is not there (Platinum's `path_not_found`; any other
  * 404 throws). Throws `ConfigVersionInvalidError` for an unknown version.
- * `signal` stops the listing, as each page's own 60 s timeout does.
+ * `signal` stops the listing, as each page's own 60 s timeout does. With
+ * `maxPages`, a listing that holds more pages of
+ * {@link CONFIG_LIST_PAGE_ENTRIES} entries (folders count) throws
+ * {@link CONFIG_LISTING_TOO_LARGE_CODE} after reading that many.
+ * `beforePage` runs before each page is read: a throw stops the listing
+ * there. The files are sorted once, with `sortUtf8By`: 50,000 files (10
+ * pages) in at most 232 ms (measured in `shared/utf8-order.ts`).
  */
 export async function readConfigTree(
   cv: ConfigVolume,
-  opts: { at?: string; prefix?: string; recursive?: boolean; signal?: AbortSignal } = {},
+  opts: { at?: string; prefix?: string; recursive?: boolean; signal?: AbortSignal; maxPages?: number; beforePage?: () => void } = {},
 ): Promise<ConfigTreeEntry[]> {
   const at = opts.at ?? cv.head ?? undefined;
   const prefix = opts.prefix?.replace(/\/+$/, '');
@@ -495,24 +542,156 @@ export async function readConfigTree(
   const files: ConfigTreeEntry[] = [];
   let cursor: string | undefined;
   try {
-    do {
+    for (let pages = 0; pages === 0 || cursor; pages++) {
+      if (opts.maxPages !== undefined && pages === opts.maxPages) {
+        throw new DriveStorageError(400, `The listing of ${root} at ${at ?? 'the head'} holds more than ${opts.maxPages} pages of ${CONFIG_LIST_PAGE_ENTRIES} entries`, CONFIG_LISTING_TOO_LARGE_CODE);
+      }
+      opts.beforePage?.();
       const pageTimeout = AbortSignal.timeout(60_000);
       const signal = opts.signal ? AbortSignal.any([opts.signal, pageTimeout]) : pageTimeout;
-      const page = await whileIndexPending(() => listVolumeFilesPage(cv.volume, root, { recursive: opts.recursive ?? true, cursor, at, signal }), opts.signal);
-      for (const e of page.entries as Array<VolumeEntry & { mode?: unknown }>) {
-        if (e.type !== 'file') continue;
-        // The permission bits, when the listing names them (P3.6: a release keeps the executable bit).
-        files.push({ path: e.path.replace(/^\/+/, ''), type: 'file', size: Number(e.size), ...(Number.isInteger(e.mode) ? { mode: (e.mode as number) & 0o777 } : {}) });
-      }
+      const page = await whileIndexPending(
+        () => listVolumeFilesPage(cv.volume, root, { recursive: opts.recursive ?? true, cursor, at, signal, limit: CONFIG_LIST_PAGE_ENTRIES }),
+        opts.signal,
+      );
+      for (const e of page.entries as ListedEntry[]) if (e.type === 'file') files.push(treeEntry(e));
       cursor = page.next_cursor ?? undefined;
-    } while (cursor);
+    }
   } catch (err) {
     if (isUnknownVersion(err)) throw unknownVersionError(at ?? 'head', err);
     if (isMissingPath(err)) return [];
     throw err;
   }
-  // Byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`).
-  return files.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+  return sortedByPath(files);
+}
+
+type ListedEntry = VolumeEntry & { mode?: unknown };
+
+/** A listed file as a tree entry: its permission bits when the listing names them (P3.6: a release keeps the executable bit). */
+const treeEntry = (e: ListedEntry): ConfigTreeEntry => ({
+  path: e.path.replace(/^\/+/, ''),
+  type: 'file',
+  size: Number(e.size),
+  ...(Number.isInteger(e.mode) ? { mode: (e.mode as number) & 0o777 } : {}),
+});
+
+/** Sorts `files` in byte order of the UTF-8 paths, as git lists a tree (`localeCompare` would put `B.md` after `a.md`), with no allocation per comparison. */
+const sortedByPath = (files: ConfigTreeEntry[]) => sortUtf8By(files, (file) => file.path);
+
+/** The entries one page of {@link readConfigTree} asks for: the volume client's default page. */
+export const CONFIG_LIST_PAGE_ENTRIES = 5_000;
+/** The most pages one listing of a compile on a request path reads (the write path's checks, the scope of the version routes): 50,000 entries, folders included. */
+export const CONFIG_LIST_MAX_PAGES = 10;
+/**
+ * The most listing pages all the listings of one compile on a request path
+ * read together: two listings of one page for each file one import resolve
+ * may merge (`MAX_IMPORT_FILES`), and a full listing each for the manifest's
+ * folder and the legacy conversion's root. 2,100,000 entries.
+ */
+export const CONFIG_COMPILE_MAX_LIST_PAGES = 2 * MAX_IMPORT_FILES + 2 * CONFIG_LIST_MAX_PAGES;
+/** The most bytes of files one compile on a request path reads: the manifest, its imports, and a legacy conversion's prompt files. More than one change may write (`CONFIG_CHANGE_MAX_BYTES`). */
+export const CONFIG_COMPILE_MAX_READ_BYTES = 32 * 1024 * 1024;
+export { CONFIG_LISTING_TOO_LARGE_CODE };
+
+/** The most listing pages {@link firstConfigFiles} reads. */
+export const FIRST_FILES_MAX_PAGES = 10;
+
+/**
+ * The first `maxFiles` files of version `at`, in byte order: Platinum lists a
+ * version's index in path order, here in pages of `maxFiles` entries (a
+ * folder is an entry of a page, never a file). It stops once it holds
+ * `maxFiles` files, at the end of the listing, or after
+ * {@link FIRST_FILES_MAX_PAGES} pages: it reads at most that many pages of
+ * `maxFiles` entries and holds at most `maxFiles` files. `complete`: the
+ * listing ended before `maxFiles` files, so `files` holds every file of the
+ * version. A macrotask runs between two pages. Each page waits while
+ * Platinum builds an index, and stops with `signal` or its own 60 s timeout.
+ * Throws `ConfigVersionInvalidError` for an unknown version.
+ */
+export async function firstConfigFiles(cv: ConfigVolume, opts: { at: string; maxFiles: number; signal?: AbortSignal }): Promise<{ files: ConfigTreeEntry[]; complete: boolean }> {
+  const files: ConfigTreeEntry[] = [];
+  let cursor: string | undefined;
+  try {
+    for (let page = 0; page < FIRST_FILES_MAX_PAGES; page++) {
+      if (page > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+      const pageTimeout = AbortSignal.timeout(60_000);
+      const signal = opts.signal ? AbortSignal.any([opts.signal, pageTimeout]) : pageTimeout;
+      const listed = await whileIndexPending(
+        () => listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at: opts.at, signal, limit: opts.maxFiles }),
+        opts.signal,
+      );
+      for (const e of listed.entries as ListedEntry[]) {
+        if (e.type !== 'file') continue;
+        files.push(treeEntry(e));
+        if (files.length === opts.maxFiles) return { files: sortedByPath(files), complete: false };
+      }
+      cursor = listed.next_cursor ?? undefined;
+      if (!cursor) return { files: sortedByPath(files), complete: true };
+    }
+    return { files: sortedByPath(files), complete: false };
+  } catch (err) {
+    if (isUnknownVersion(err)) throw unknownVersionError(opts.at, err);
+    if (isMissingPath(err)) return { files: [], complete: true };
+    throw err;
+  }
+}
+
+/** A config file's side of a change: its size in bytes and its permission bits, as Platinum's diff names them. */
+export interface ConfigFileSide {
+  size: number;
+  mode: number;
+}
+
+/** One config file that differs between two versions: its side at `from` and at `to`, null where that version holds no file at the path. */
+export interface ConfigFileChange {
+  path: string;
+  from: ConfigFileSide | null;
+  to: ConfigFileSide | null;
+}
+
+/** A diff side as a file side: null for no entry, a folder, a symlink or any other entry; 503 for a file with no size. */
+function fileSide(side: VolumeDiffSide | null): ConfigFileSide | null {
+  if (side?.type !== 'file') return null;
+  if (!Number.isFinite(side.size) || side.size < 0) throw new DriveStorageError(503, 'Drive storage named a changed file with no size', 'diff_invalid');
+  return { size: side.size, mode: side.mode };
+}
+
+/**
+ * Every config file that differs between versions `from` and `to`, from
+ * Platinum's diff ({@link volumeChangesBetween}: compared from the two
+ * versions' indexes, no file is read). A path it does not name holds the same
+ * entry at both versions. Files only: a side that is a folder, a symlink or
+ * any other entry counts as no file, and a change with no file side (a folder
+ * Platinum names) is skipped. A rename is two changes: its old path, which
+ * `to` lacks, and its new path, which `from` lacks. Each page waits while
+ * Platinum builds an index (`index_pending`), and stops with `signal`. Throws
+ * `ConfigVersionInvalidError` naming `from` for an unknown version (every
+ * caller reads both versions first), `diff_too_large` past `maxPages` pages
+ * (default 10) of 10,000 changes, after the files of those pages, and 503
+ * `diff_invalid` for a change it cannot read (a file side with no size, a
+ * rename with no old path). A caller that stops iterating stops the paging.
+ */
+export async function* configFileChanges(cv: ConfigVolume, from: string, to: string, opts: { signal?: AbortSignal; maxPages?: number } = {}): AsyncGenerator<ConfigFileChange> {
+  const changes = volumeChangesBetween(cv.volume, from, to, {
+    ...(opts.signal ? { signal: opts.signal } : {}),
+    ...(opts.maxPages !== undefined ? { maxPages: opts.maxPages } : {}),
+    eachPage: (call) => whileIndexPending(call, opts.signal),
+  });
+  try {
+    for await (const change of changes) {
+      if (change.status === 'renamed' && !change.old_path) throw new DriveStorageError(503, 'Drive storage named a rename with no old path', 'diff_invalid');
+      const sides =
+        change.status === 'renamed'
+          ? [
+              { path: change.old_path!, from: fileSide(change.before), to: null },
+              { path: change.path, from: null, to: fileSide(change.after) },
+            ]
+          : [{ path: change.path, from: fileSide(change.before), to: fileSide(change.after) }];
+      for (const file of sides) if (file.from || file.to) yield file;
+    }
+  } catch (err) {
+    if (isUnknownVersion(err)) throw unknownVersionError(from, err);
+    throw err;
+  }
 }
 
 /** Versions, newest first: `limit` of them, older than `before` when given. */

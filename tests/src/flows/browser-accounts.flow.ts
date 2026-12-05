@@ -105,9 +105,9 @@ flow(
       expectCode(await add({ region: 'eu-west' }), 400, 'browser_account_settings_invalid', 'region');
     });
 
-    await ctx.step('an add whose browser cannot open (no Platinum here) → 502, and leaves no account behind', async () => {
+    await ctx.step('an add whose browser cannot open (no Platinum here) → 503, and leaves no account behind', async () => {
       const r = await owner.post(R.list, { site_url: 'www.kortix-flow.example.com/login', label: 'Flow site' }, { params });
-      expectCode(r, 502, 'browser_account_platform_error');
+      expectCode(r, 503, 'browser_account_platform_error');
       const body = (await owner.get(R.list, { params })).status(200).json<{ accounts: unknown[] }>();
       if (body.accounts.length !== 0) throw new Error(`a failed add left ${JSON.stringify(body.accounts)}`);
     });

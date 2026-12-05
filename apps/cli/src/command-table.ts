@@ -263,6 +263,11 @@ export const TIERS: readonly CommandTier[] = [
             featureFlag: 'chrome',
           },
           {
+            name: 'computer',
+            args: '<subcommand>',
+            blurb: 'Connect your own computer, so your private sessions open its files (status, connect, access, disconnect)',
+          },
+          {
             name: 'browser',
             args: 'status',
             blurb: "This session's cloud browser: where agent-browser runs, and why the last launch went there",

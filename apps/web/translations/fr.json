@@ -23482,7 +23482,7 @@
     "needsReconnectHint": "Cet ordinateur a été déconnecté de Kortix. Reconnectez-le pour l'utiliser.",
     "actionFailed": "Une erreur s'est produite. Réessayez.",
     "alsoShareWith": "Partager aussi avec {project}",
-    "approvedEverywhere": "Votre ordinateur est connecté. Vous pouvez l’utiliser dans chaque espace de travail, dans vos sessions privées. Vous pouvez fermer cet onglet.",
+    "approvedEverywhere": "Votre ordinateur est connecté. Vos sessions privées de chaque espace de travail peuvent maintenant ouvrir ses fichiers. Vous pouvez fermer cet onglet.",
     "approvedShared": "Votre ordinateur est connecté et partagé avec {project}. Vous pouvez fermer cet onglet.",
     "access": {
       "title": "Accès",
@@ -23518,11 +23518,11 @@
     "capabilitiesHint": "Activez ou désactivez chacun à tout moment. La prochaine requête en tient compte.",
     "capability": {
       "filesystem": "Fichiers",
-      "filesystemDescription": "Votre dossier personnel",
+      "filesystemDescription": "Tout chemin de cet ordinateur fonctionne dans vos sessions privées. Jamais les clés ni les identifiants.",
       "shell": "Terminal",
       "shellDescription": "Exécuter des commandes",
       "desktop": "Écran et clavier",
-      "desktopDescription": "Voir et utiliser vos apps",
+      "desktopDescription": "Voir et utiliser vos apps, ainsi que le presse-papiers et les liens du terminal de votre session.",
       "allowed": "Autorisé",
       "notAllowed": "Non autorisé",
       "needsSetup": "À configurer",
@@ -23566,7 +23566,45 @@
       "confirmTitle": "Supprimer toutes les anciennes connexions ?",
       "confirmDescription": "Kortix les supprime avec leurs comptes de tous les espaces de travail. Un ordinateur qui en utilise encore une peut se reconnecter."
     },
-    "capabilitiesSaved": "Accès mis à jour"
+    "capabilitiesSaved": "Accès mis à jour",
+    "ready": {
+      "title": "{name} est connecté",
+      "description": "Vos sessions privées peuvent maintenant ouvrir des fichiers sur {name}.",
+      "tryIt": "Essayez dans une session privée",
+      "pasteHint": "Collez un chemin de {name} dans une session privée. Il s’ouvre tel quel."
+    },
+    "session": {
+      "title": "Votre ordinateur",
+      "chipLinked": "{name} est lié à cette session",
+      "linkedAllows": "Lié à cette session. Il autorise {list}.",
+      "linkedNothing": "Lié à cette session. Il n’autorise rien pour le moment.",
+      "paths": "Les chemins comme <example></example> fonctionnent ici tels quels.",
+      "mountFailed": "Ses fichiers n’ont pas pu être montés dans cette session.",
+      "idle": "Le lien s’établit quand cette session en a besoin : un chemin, le presse-papiers ou un lien.",
+      "linkFailed": "Impossible de lier votre ordinateur. Réessayez.",
+      "allows": {
+        "files": "les fichiers",
+        "filesReadOnly": "les fichiers (lecture seule)",
+        "clipboard": "le presse-papiers",
+        "links": "les liens",
+        "notifications": "les notifications"
+      },
+      "reason": {
+        "not_private": "Seules vos sessions privées atteignent votre ordinateur. Cette session est partagée, ou un déclencheur l’a lancée.",
+        "no_computer": "Connectez votre ordinateur, et cette session ouvrira ses fichiers à leurs propres chemins.",
+        "computer_offline": "Votre ordinateur est hors ligne. Réveillez-le, puis réessayez.",
+        "agent_outdated": "Mettez à jour l’app Kortix sur votre ordinateur pour l’utiliser dans les sessions.",
+        "access_off": "L’accès à votre ordinateur est désactivé, ou il a refusé cette session.",
+        "no_file_access": "Fichiers est désactivé sur votre ordinateur. Activez-le pour ouvrir ses fichiers ici."
+      },
+      "fix": {
+        "connect": "Connecter votre ordinateur",
+        "files": "Activer Fichiers",
+        "access": "Modifier l’accès",
+        "retry": "Réessayer",
+        "linkNow": "Lier maintenant"
+      }
+    }
   },
   "messageFrom": {
     "from": "De",

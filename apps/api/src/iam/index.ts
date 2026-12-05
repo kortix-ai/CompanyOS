@@ -11,6 +11,7 @@ export {
   assertAuthorized,
   listAccessible,
   filterAccessibleObjects,
+  filterObjectsOpenToEveryMember,
   objectRuleFor,
   workspaceRoleFor,
   type ObjectRule,

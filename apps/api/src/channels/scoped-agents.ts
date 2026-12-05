@@ -1,4 +1,4 @@
-import { filterAccessibleObjects, unscopedResourceIds } from '../iam';
+import { filterAccessibleObjects, filterObjectsOpenToEveryMember, unscopedResourceIds } from '../iam';
 import { actorForUser } from '../iam/actor';
 import { listProjectAgents, type ProjectAgent } from './slack/selection';
 import { accountKeyOfWorkspace } from '../workspaces/rows';
@@ -54,13 +54,16 @@ export async function scopedProjectAgents(
 }
 
 /**
- * The agents anyone in a shared chat may pick (Telegram's `/agent`): launchable, and granted to no one
- * in particular. Unlike `scopedProjectAgents`, a failed read throws: a pick must fail closed.
+ * The agents anyone in a shared chat may pick (Telegram's and Discord's `/agent`): launchable, and
+ * ones IAM lets every member of the workspace run. A sender there has no Kortix login, so this is
+ * the question `PATCH channels/bindings/:id` asks of a person, asked of a member who holds no grant:
+ * an agent no grant row names is closed to that member. Unlike `scopedProjectAgents`, a failed read
+ * throws: a pick must fail closed.
  */
 export async function chatAgents(projectId: string): Promise<ProjectAgent[]> {
   const agents = await listProjectAgents(projectId);
   if (agents.length === 0) return agents;
-  const allow = new Set(await unscopedResourceIds(projectId, 'agent', agents.map((a) => a.name)));
+  const allow = new Set(await filterObjectsOpenToEveryMember(projectId, 'agent', agents.map((a) => a.name)));
   return agents.filter((a) => allow.has(a.name));
 }
 
@@ -80,4 +83,10 @@ export async function userMayLaunchAgent(
     agentName,
   ]);
   return allowed.length > 0;
+}
+
+/** {@link userMayLaunchAgent} for a project known by id. A project whose account is gone: false. */
+export async function userMayLaunchProjectAgent(projectId: string, userId: string, agentName: string): Promise<boolean> {
+  const accountId = await accountKeyOfWorkspace(projectId);
+  return !!accountId && (await userMayLaunchAgent({ projectId, accountId }, userId, agentName));
 }

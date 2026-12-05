@@ -585,6 +585,26 @@ export async function filterAccessibleObjects(
   return objectIds.filter((id) => rule.usable(id));
 }
 
+/**
+ * Of `objectIds`, the ones IAM lets every member-tier caller of `projectId`
+ * use, whatever grant that caller holds: the object rule ({@link grantRuleAllows})
+ * for a principal no user or group grant names. That is an object a `project`
+ * grant names, an object no grant row names when its type's default is open,
+ * and an object open to every member ({@link openToEveryMember}). The answer
+ * for a sender who is no principal of the account, such as a chat sender with
+ * no Kortix link.
+ */
+export async function filterObjectsOpenToEveryMember(
+  projectId: string,
+  objectType: ObjectType,
+  objectIds: readonly string[],
+): Promise<string[]> {
+  if (objectIds.length === 0) return [];
+  const [grants, unscoped] = await Promise.all([loadObjectGrants(projectId, objectType), unscopedDefaultFor(objectType)]);
+  const noGroups: ReadonlySet<string> = new Set();
+  return objectIds.filter((id) => grantRuleAllows(objectType, grants.get(id), '', noGroups, unscoped === 'open', id));
+}
+
 /** The object rule of one actor for one object type in one project ({@link objectRuleFor}). */
 export interface ObjectRule {
   /** May the actor use the object `objectId`? What {@link filterAccessibleObjects} answers for it. */

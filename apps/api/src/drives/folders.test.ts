@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
   type FolderGrant,
+  type FolderPrincipalType,
   adminOnlyPersonalFolder,
   folderAccess,
   folderKnownToTree,
   folderVisible,
   grantableFolder,
+  grantCounts,
   grantsCovering,
   NO_PRIVATE_CHANNEL_FOLDERS,
   planFolderMounts,
@@ -381,14 +383,32 @@ describe('a Bot folder (kortix_bot)', () => {
 });
 
 // The project folder the import made (Config Volume Plan P6.1): only the grant
-// Kortix computes from repository access reaches it. A stored grant (one with
-// a `grantId`) on a path in it counts for nothing; elsewhere, and before the
-// import made the folder, it counts as before.
-describe('a stored grant in the project folder the import made counts for nothing', () => {
-  const stored = (path: string): FolderGrant => ({ grantId: `grant:${path}`, path, level: 'write', principalType: 'agent', principalId: 'sa' });
+// Kortix makes (`source: 'system'`, computed from repository access) reaches
+// it. A grant anyone made on a path in it counts for nothing, whoever it
+// names; elsewhere, and before the import made the folder, it counts as before.
+describe('a grant anyone made in the project folder the import made counts for nothing', () => {
+  /** A grant as the share route stores it, naming an agent by default. */
+  const stored = (path: string, principalType: FolderPrincipalType = 'agent', principalId = 'sa'): FolderGrant => ({
+    grantId: `grant:${principalType}:${path}`,
+    path,
+    level: 'write',
+    principalType,
+    principalId,
+    source: 'manual',
+  });
   const computed: FolderGrant = { path: '/Project', level: 'read', principalType: 'user', principalId: 'ana', source: 'system' };
   const grants = [stored('/Project'), stored('/Project/docs'), stored('/Docs'), computed];
-  const ana = (projectFolderMade: boolean) => ({ userId: 'ana', agentIds: new Set(['sa']), projectFolderMade });
+  const ana = (projectFolderMade: boolean) => ({ userId: 'ana', groupIds: new Set(['team']), agentIds: new Set(['sa']), projectFolderMade });
+
+  test('the rule reads the path and the source, never whom the grant names', () => {
+    for (const principalType of ['agent', 'user', 'group'] as const) {
+      const grant = (source: string, path = '/Project/docs'): FolderGrant => ({ path, level: 'write', principalType, principalId: 'x', source });
+      expect(grantCounts(grant('manual'), true)).toBe(false);
+      expect(grantCounts(grant('system'), true)).toBe(true);
+      expect(grantCounts(grant('manual', '/Docs'), true)).toBe(true);
+      expect(grantCounts(grant('manual'), false)).toBe(true);
+    }
+  });
 
   test('Files: the computed level in the folder, the stored grant elsewhere and before the import', () => {
     expect(folderAccess('/Project/docs/a.md', grants, ana(true))).toBe('read');
@@ -406,6 +426,31 @@ describe('a stored grant in the project folder the import made counts for nothin
           agentId: 'sa',
           owner: null,
           groupIds: new Set(),
+          own: null,
+          channelFolder: null,
+          privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS,
+          projectFolderMade,
+          projectFolder: projectFolderMade ? { path: '/Project', level: 'read', priority: -1 } : null,
+        }),
+        16,
+      ).mounts.map((m) => `${m.path}${m.readOnly ? ':ro' : ''}`);
+    expect(mounts(true)).toEqual(['/Project:ro', '/Docs']);
+    expect(mounts(false)).toEqual(['/Docs', '/Project']);
+  });
+
+  test('a person’s or a team’s grant counts for nothing in the folder either, in Files and in their sessions', () => {
+    const people = [stored('/Project', 'user', 'ana'), stored('/Project/docs', 'group', 'team'), stored('/Docs', 'user', 'ana')];
+    expect(folderAccess('/Project/docs/a.md', [...people, computed], ana(true))).toBe('read');
+    expect(folderAccess('/Docs/a.md', people, ana(true))).toBe('write');
+    expect(folderAccess('/Project/docs/a.md', people, ana(false))).toBe('write');
+    expect(folderVisible('/Project', [stored('/Project/docs', 'group', 'team')], ana(true))).toBe(false);
+    // Ana's own session: her grants and her team's reach it as its person's.
+    const mounts = (projectFolderMade: boolean) =>
+      planFolderMounts(
+        sessionMountCandidates(people, {
+          agentId: 'sa',
+          owner: 'ana',
+          groupIds: new Set(['team']),
           own: null,
           channelFolder: null,
           privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS,

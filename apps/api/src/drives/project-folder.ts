@@ -31,10 +31,11 @@
 //   `GET` answers `grantable: false`, a move carries no stored grant into it,
 //   and `/Project`, `/Project/Memory` and `/Project/Apps` are never deleted,
 //   moved or renamed (their content follows the rules above).
-// - Once the import made it, a stored grant on a path in it counts for
-//   nothing in every reader (folders.ts `grantCounts`): the mount plan, the
-//   Drive routes, search, artifacts and memory. The row stays stored, and
-//   `GET /drives/:id/access` still lists it.
+// - Once the import made it, a grant anyone made on a path in it (any
+//   `source` but `system`) counts for nothing in every reader, whoever it
+//   names: an agent, a person or a team (folders.ts `grantCounts`). The
+//   readers: the mount plan, the Drive routes, search, artifacts and memory.
+//   The row stays stored, and `GET /drives/:id/access` still lists it.
 //
 // It does not need `shared_drives`: the folder mounts by path, not by grant.
 // With the flag off, the mount plan reads the project row once, as it did for

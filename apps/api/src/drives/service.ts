@@ -1142,7 +1142,7 @@ export async function planSessionDrives(input: {
   // With `session_groups` on, a space's folder mounts in its sessions and
   // their children the same way. With `kortix_bot` on, a Bot's folder mounts
   // in its chat and the children it starts. Once the import made `/Project`,
-  // no stored grant in it is a candidate: it mounts only as `projectFolder`.
+  // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
   const { projectFolderMade } = state;
   const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, spaceFolder, projectFolder, botFolder });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);

@@ -24,7 +24,7 @@
 // - `/Project`, once the project folder import made it (drives/project-folder.ts),
 //   holds the workspace's repository files: only the grant Kortix computes per
 //   request reaches it (`projectFolderMade`), never the admin rule, and no
-//   stored grant on a path in it (`grantCounts`).
+//   grant anyone made on a path in it, whoever it names (`grantCounts`).
 //
 // Nothing is shared with the whole project. With the `shared_drives` flag on,
 // an admin makes a shared Drive (a folder) and adds agents to it: every
@@ -80,7 +80,12 @@ export interface FolderGrant {
   level: FolderLevel;
   principalType: FolderPrincipalType;
   principalId: string;
-  /** `system` grants are the ones Kortix made (a person's own folder, a private channel's). */
+  /**
+   * `system`: Kortix made the grant, stored (a person's own folder, a private
+   * channel's) or computed per request (a caller's project folder level, a
+   * Space's, a Bot's, a session's mounts). Any other value (`manual`): someone
+   * made it. Only `system` counts in the project folder (`grantCounts`).
+   */
   source?: string;
 }
 
@@ -205,15 +210,18 @@ export function grantableFolder(path: string, channels: PrivateChannelFolders): 
 }
 
 /**
- * Does `grant` count? A stored grant (`grantId`) on a path within the project
- * folder counts for nothing once the import made the folder: only the grant
- * Kortix computes from repository access reaches it (drives/project-folder.ts).
- * The row stays stored. Before the import made the folder, every grant counts.
- * Every reader that decides reach from folder grants asks this: the access and
- * visibility rules below, the mount plan, the Drive listings and search.
+ * Does `grant` count? Once the import made the project folder, a grant on a
+ * path within it counts only when Kortix made it (`source: 'system'`: the
+ * level Kortix computes from repository access, drives/project-folder.ts). A
+ * grant anyone made there counts for nothing, whoever it names: an agent, a
+ * person or a team. The rule reads the path and the source, never the
+ * principal. The row stays stored. Before the import made the folder, and
+ * outside it, every grant counts. Every reader that decides reach from folder
+ * grants asks this: the access and visibility rules below, the mount plan, the
+ * Drive listings and search.
  */
-export function grantCounts(grant: Pick<FolderGrant, 'grantId' | 'path'>, projectFolderMade: boolean): boolean {
-  return !projectFolderMade || !grant.grantId || !pathWithinFolder(grant.path, PROJECT_FOLDER_DIR);
+export function grantCounts(grant: Pick<FolderGrant, 'path' | 'source'>, projectFolderMade: boolean): boolean {
+  return !projectFolderMade || grant.source === 'system' || !pathWithinFolder(grant.path, PROJECT_FOLDER_DIR);
 }
 
 export function grantReaches(grant: FolderGrant, subject: Pick<FolderSubject, 'userId' | 'groupIds' | 'agentId' | 'agentIds'>): boolean {
@@ -401,8 +409,8 @@ export function planFolderMounts(
  * read-only. Any other folder under `/Channels` mounts like any folder. A
  * thread of a public channel or a DM (and its workers) mounts that space's
  * folder read-write (`spaceFolder`), so every session of the thread shares its files.
- * Once the import made the project folder, no stored grant on a path in it
- * is a candidate (`grantCounts`): the folder mounts only as `projectFolder`.
+ * Once the import made the project folder, no grant anyone made on a path in
+ * it is a candidate (`grantCounts`): the folder mounts only as `projectFolder`.
  */
 export function sessionMountCandidates(
   grants: readonly FolderGrant[],
@@ -419,7 +427,7 @@ export function sessionMountCandidates(
     /**
      * The import made the project folder (`/Project`, drives/project-folder.ts).
      * Required, like `FolderSubject.projectFolderMade`: a plan built without it
-     * would mount a stored grant in the folder at the grant's level.
+     * would mount a grant someone made in the folder at that grant's level.
      */
     projectFolderMade: boolean;
     /**

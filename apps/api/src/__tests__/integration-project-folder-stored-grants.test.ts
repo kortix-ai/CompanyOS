@@ -1,11 +1,11 @@
 /**
  * Integration test (real Postgres, the real Drive routes, Platinum faked at
  * `fetch`): once the project folder import made `/Project` (Config Volume Plan
- * P6.1, drives/project-folder.ts), a stored folder grant on a path in it
- * counts for nothing. Only the level Kortix computes from repository access
- * reaches the folder (folders.ts `grantCounts`). The row stays stored. The
- * world is `helpers/project-folder-access.ts`: `READER` may read the
- * repository, so `READS`, their session of the agent `helper`, mounts
+ * P6.1, drives/project-folder.ts), a folder grant someone made on a path in it
+ * counts for nothing, whoever it names. Only the level Kortix computes from
+ * repository access reaches the folder (folders.ts `grantCounts`). The row
+ * stays stored. The world is `helpers/project-folder-access.ts`: `READER` may
+ * read the repository, so `READS`, their session of the agent `helper`, mounts
  * `/Project` read-only.
  *
  * The routes refuse such a grant (`PUT /v1/drives/:id/access` answers 400
@@ -16,9 +16,15 @@
  *   session's box mounts `/Project` read-only and nothing in it read-write,
  *   its Files write answers 403, the listing shows the folder at `read` and
  *   unshared, and neither the agent's mount list nor the session's shared
- *   Drives name a folder in `/Project`;
+ *   Drives name a folder in `/Project`. The share list
+ *   (`GET /v1/drives/:id/access`) still names the row;
  * - a grant that a folder move carried into `/Project`: the same, and the
  *   listing shows no folder for it;
+ * - a write grant that names `READER`, a person, not an agent: their Files
+ *   write and their session's answer 403, and the box mounts `/Project`
+ *   read-only. Today the grant loader also drops a grant someone made for a
+ *   person or a team (Drive is agent-first, `listFolderGrants`); the rule never
+ *   reads whom a grant names, so it holds without that filter;
  * - the same grant outside `/Project` counts;
  * - before the import made the folder, with `config_volume` off, a grant on
  *   `/Project` counts as before.
@@ -26,6 +32,7 @@
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import {
   ACCOUNT,
+  accessOf,
   as,
   driveId,
   HELPER,
@@ -64,10 +71,10 @@ afterEach(async () => {
   await setProject({ configVolume: true, made: true });
 });
 
-/** A grant of `helper` on `path`, stored as the share route stores it. */
-async function storeGrant(path: string): Promise<void> {
+/** A write grant on `path`, stored as the share route stores it (`source: 'manual'`): of `helper`, or of the principal named. */
+async function storeGrant(path: string, principal: { type: 'agent' | 'user'; id: string } = { type: 'agent', id: HELPER }): Promise<void> {
   const drive = (await getDrive(driveId))!;
-  stored.push(await setFolderGrant({ drive, path, principal: { type: 'agent', id: HELPER }, level: 'write', grantedBy: OWNER }));
+  stored.push(await setFolderGrant({ drive, path, principal, level: 'write', grantedBy: OWNER }));
 }
 
 /** The mounts of `READS`'s box in `/Project`, as `[path, readOnly]`. */
@@ -75,16 +82,18 @@ async function projectMounts(): Promise<Array<[string, boolean]>> {
   return (await plan(READS, READER)).mounts.filter((m) => pathWithinFolder(m.path, '/Project')).map((m) => [m.path, m.readOnly]);
 }
 
-/** `READS` writes `path` through the Files routes: the status, and whether storage holds the file after. */
-async function sessionWrites(path: string): Promise<{ status: number; written: boolean }> {
-  const res = await upload(READS, path, 'from a session\n');
+/** `who` writes `path` through the Files routes: the status, and whether storage holds the file after. */
+async function writes(who: string, path: string): Promise<{ status: number; written: boolean }> {
+  const res = await upload(who, path, 'a write\n');
   return { status: res.status, written: headOf(platinum.volumes.get(volumeName)!).files.has(path) };
 }
 
+const sessionWrites = (path: string) => writes(READS, path);
+
 type Entry = { path: string; access: string; shared?: boolean };
 
-async function listing(path: string): Promise<{ access: string; entries: Entry[] }> {
-  const res = await list(READS, path);
+async function listing(path: string, who = READS): Promise<{ access: string; entries: Entry[] }> {
+  const res = await list(who, path);
   expect(res.status).toBe(200);
   return (await res.json()) as { access: string; entries: Entry[] };
 }
@@ -105,7 +114,7 @@ async function sharedWithSession(): Promise<string[]> {
 
 const inProject = (paths: string[]) => paths.filter((p) => pathWithinFolder(p, '/Project'));
 
-describe('a stored grant on a path in /Project counts for nothing once the import made the folder', () => {
+describe('a grant someone made on a path in /Project counts for nothing once the import made the folder, whoever it names', () => {
   test('a write grant on /Project: the box mounts it read-only, a Files write answers 403, and no list names it', async () => {
     await storeGrant('/Project');
     expect(await projectMounts()).toEqual([['/Project', true]]);
@@ -113,6 +122,12 @@ describe('a stored grant on a path in /Project counts for nothing once the impor
     expect((await listing('/Project')).access).toBe('read');
     expect(inProject(await agentMountPaths())).toEqual([]);
     expect(inProject(await sharedWithSession())).toEqual([]);
+    // The row stays stored: the share list still names it, on a folder nobody may share.
+    const res = await accessOf(READER, '/Project');
+    expect(res.status).toBe(200);
+    const shares = (await res.json()) as { grantable: boolean; grants: Array<{ principalId: string; level: string }> };
+    expect(shares.grantable).toBe(false);
+    expect(shares.grants).toContainEqual(expect.objectContaining({ principalId: HELPER, level: 'write' }));
   });
 
   test('a write grant on a folder in /Project: nothing in /Project mounts read-write, and the folder lists at read, unshared', async () => {
@@ -134,6 +149,14 @@ describe('a stored grant on a path in /Project counts for nothing once the impor
     expect(await sessionWrites('/Project/Team/moved.md')).toEqual({ status: 403, written: false });
     expect((await listing('/Project')).entries.map((e) => e.path)).not.toContain('/Project/Team');
     expect(inProject(await agentMountPaths())).toEqual([]);
+  });
+
+  test('a write grant that names a person, not an agent: their write and their session’s answer 403, and the box mounts /Project read-only', async () => {
+    await storeGrant('/Project', { type: 'user', id: READER });
+    expect(await writes(READER, '/Project/docs/person-grant.md')).toEqual({ status: 403, written: false });
+    expect((await listing('/Project', READER)).access).toBe('read');
+    expect(await projectMounts()).toEqual([['/Project', true]]);
+    expect(await sessionWrites('/Project/docs/person-grant.md')).toEqual({ status: 403, written: false });
   });
 
   test('the same grant outside /Project counts', async () => {

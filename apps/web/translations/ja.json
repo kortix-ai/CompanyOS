@@ -2263,7 +2263,9 @@
     "addFavorite": "{model} をお気に入りに追加",
     "removeFavorite": "{model} をお気に入りから削除",
     "groups": "モデルグループ",
-    "thinking": "思考"
+    "thinking": "思考",
+    "loadFailed": "モデルを読み込めませんでした",
+    "retry": "もう一度"
   },
   "sessionScope": {
     "resetDefault": "デフォルトに戻す",

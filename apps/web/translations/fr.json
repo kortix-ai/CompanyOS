@@ -2263,7 +2263,9 @@
     "addFavorite": "Ajouter {model} aux favoris",
     "removeFavorite": "Retirer {model} des favoris",
     "groups": "Groupes de modèles",
-    "thinking": "Réflexion"
+    "thinking": "Réflexion",
+    "loadFailed": "Impossible de charger les modèles",
+    "retry": "Réessayer"
   },
   "sessionScope": {
     "resetDefault": "Rétablir la valeur par défaut",

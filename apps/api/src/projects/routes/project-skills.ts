@@ -34,7 +34,7 @@ import {
   loadProjectForUser,
 } from '../lib/access';
 import { projectsApp } from '../lib/app';
-import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from './lib/held-change-response';
+import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from '../lib/held-change-response';
 import { withProjectGitAuth } from '../lib/git';
 
 import { addedManifestErrors, readManifest, manifestWrites, synthesizeBlankManifest } from '../manifest-io';
@@ -42,7 +42,7 @@ import { resolveBranchTip } from '../git/commits';
 import { refreshMirror } from '../git/mirror';
 import { invalidateProjectResourceConfig } from '../lib/project-resources';
 import { refusedServedConfigPaths, volumeServedWriteRule } from '../lib/config-volume-head';
-import { isVolumeVersion, saveConfigChange } from '../lib/config-save';
+import { isVolumeVersion, saveConfigChange, type ConfigWriterRef } from '../lib/config-save';
 import { loadManifestForEdit, manifestReadRefusal } from '../lib/triggers';
 import { configReaderAt, rethrowConfigVolumeUnavailable } from '../config-source';
 import { requestConfigWriter } from '../../middleware/config-writer';
@@ -352,9 +352,10 @@ function registerSkill(manifest: { raw: Record<string, unknown> }, slug: string)
  * `config_volume_unavailable`); a version with no kortix.yaml is 409
  * `config_volume_no_manifest`; a storage refusal keeps its status and code.
  */
-async function manifestForVolumeSkillWrite(c: Context<AppEnv>, loaded: LoadedProject) {
+async function manifestForVolumeSkillWrite(c: Context<AppEnv>, loaded: LoadedProject, writer: ConfigWriterRef) {
   try {
-    return await loadManifestForEdit(loaded.row, undefined, { rethrowReadErrors: true });
+    // Through the open held change of the writer's session, when it has one: its next edit carries both.
+    return await loadManifestForEdit(loaded.row, undefined, { rethrowReadErrors: true, heldFor: writer });
   } catch (error) {
     rethrowDatabaseError(error);
     rethrowConfigVolumeUnavailable(error);
@@ -370,7 +371,8 @@ async function manifestForVolumeSkillWrite(c: Context<AppEnv>, loaded: LoadedPro
  * manifest was read at (`saveConfigChange`). The answers are the git path's.
  */
 async function createSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, skill: CreateSkillInput, slug: string, path: string) {
-  const manifest = await manifestForVolumeSkillWrite(c, loaded);
+  const writer = requestConfigWriter(c, loaded.row.accountId);
+  const manifest = await manifestForVolumeSkillWrite(c, loaded, writer);
   if (manifest instanceof Response) return manifest;
   if (!isVolumeVersion(manifest.commit)) return c.json({ error: 'A readable committed manifest is required; refresh and retry' }, 409);
   const reader = await configReaderAt(loaded.row, manifest.commit);
@@ -388,11 +390,12 @@ async function createSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, sk
   if ('status' in registered) return c.json(registered.body, registered.status);
   manifest.raw = registered.raw;
   const writes = manifestWrites(manifest);
-  const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
+  const saved = await saveConfigChange(writer, loaded.row, {
     files: [...writes.files, { path, content: renderSkillMarkdown(skill) }],
     removes: writes.deletes,
     base: manifest.commit,
     message: `feat: add skill ${slug}`,
+    heldRead: manifest.held ?? null,
   }, manifest.path || loaded.row.manifestPath || 'kortix.yaml');
   // Held for a person (P4.4): nothing was saved.
   if (saved.held) return c.json({ ok: true as const, slug, path, ...saved.body }, 202);
@@ -407,7 +410,8 @@ async function createSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, sk
  * it (`saveConfigChange`). `commitSha` is the new version id.
  */
 async function removeSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, folder: string) {
-  const manifest = await manifestForVolumeSkillWrite(c, loaded);
+  const writer = requestConfigWriter(c, loaded.row.accountId);
+  const manifest = await manifestForVolumeSkillWrite(c, loaded, writer);
   if (manifest instanceof Response) return manifest;
   if (!isVolumeVersion(manifest.commit)) return c.json({ error: 'A readable committed manifest is required; refresh and retry' }, 409);
   const files = await (await configReaderAt(loaded.row, manifest.commit)).listFiles();
@@ -426,11 +430,12 @@ async function removeSkillOnVolume(c: Context<AppEnv>, loaded: LoadedProject, fo
   if (configFiles.some((path) => path?.startsWith(`${folder}/`))) {
     return c.json({ error: 'Skill folder contains manifest configuration' }, 409);
   }
-  const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
+  const saved = await saveConfigChange(writer, loaded.row, {
     files: writes.files,
     removes: [...plan.deletes, ...writes.deletes],
     base: manifest.commit,
     message: `chore: remove project skill ${folder}`,
+    heldRead: manifest.held ?? null,
   }, manifest.path || loaded.row.manifestPath || 'kortix.yaml');
   // Held for a person (P4.4): nothing was saved, so no version names the removal (`commitSha` is empty).
   if (saved.held) return c.json({ ok: true as const, commitSha: '' as const, removed: plan.deletes, ...saved.body }, 202);

@@ -240,9 +240,9 @@ export function actsAsMyKortix(identity: CheckIdentity): boolean {
  * May this agent session land a config change without a person (Config
  * Volume Plan P4.4, `projects/held-changes.ts`)? The project flag
  * `change_request_automerge` is on and the gate below passes: a governed
- * agent whose grant and role hold `project.config.automerge`. My Kortix acts
- * as the person who starts its session (`actsAsMyKortix`): the held-change
- * rule never asks for it.
+ * agent whose grant and role hold `project.config.automerge`, or My Kortix
+ * (`actsAsMyKortix`) whose grant and the person who starts its session hold
+ * it. Any other agent session: no, its change waits for a person.
  */
 export async function agentMayAutomerge(project: Pick<ProjectRow, 'projectId' | 'metadata'>, identity: CheckIdentity): Promise<boolean> {
   if (!resolveFeatureFlag(project.metadata, 'change_request_automerge')) return false;

@@ -11,7 +11,8 @@ import { configReaderAt, type ConfigRefReader } from '../config-source';
 import { ConfigVolumeNoManifestError } from '../config-source/volume';
 import { DriveStorageError } from '../../drives/volumes';
 import { withProjectGitAuth } from './git';
-import { isVolumeVersion, saveConfigChange, type ConfigWriterRef } from './config-save';
+import { isVolumeVersion, routeRefusalOf, saveConfigChange, type ConfigWriterRef } from './config-save';
+import { heldManifestFor } from '../held-changes';
 
 /** A manifest write that did not land: its status, and on a config volume refusal its code and response body. */
 export type ManifestCommitFailure = { error: string; status: number; code?: string; body?: Record<string, unknown> };
@@ -90,6 +91,12 @@ async function gitAuthOr502<T>(
  * Git keeps the blank manifest for a repository without kortix.yaml: its
  * save sends `revision: null`, which the commit refuses when a file exists.
  *
+ * `heldFor` (the config volume, Config Volume Plan P4.4): the writer of the
+ * edit. When it is an agent session whose open held config change holds a
+ * file the manifest reads, the manifest is that held copy over the head
+ * (`heldManifestFor`, `held` set), so the edit carries the held edits and its
+ * save joins the held change; `commit` stays the head.
+ *
  * Known gap: an edit saves only the files it changed, with no guard on the
  * files the manifest imports. `manifestWrites().alsoExpect` is not sent
  * (`applyConfigChange` has no guard-paths option yet, and a volume read
@@ -101,9 +108,13 @@ async function gitAuthOr502<T>(
 export async function loadManifestForEdit(
   project: ManifestProject,
   reader?: ConfigRefReader,
-  opts?: { rethrowReadErrors?: boolean },
+  opts?: { rethrowReadErrors?: boolean; heldFor?: ConfigWriterRef },
 ): Promise<ParsedManifest> {
   const at = reader ?? (await configReaderAt(project, project.defaultBranch, { gitAuth: 'eager' }));
+  if (at.store === 'volume' && at.version && opts?.heldFor) {
+    const held = await heldManifestFor(project, at.version, opts.heldFor);
+    if (held) return held;
+  }
   const strict = opts?.rethrowReadErrors === true || at.store === 'volume';
   const existing = await at.readServedManifest({ forceRefresh: true, ...(strict ? { rethrowReadErrors: true } : {}) });
   if (existing) return existing;
@@ -362,13 +373,19 @@ export async function commitManifest(
   const manifestFile = manifest.path || project.manifestPath || MANIFEST_FILENAME;
   const writes = manifestWrites(manifest, manifestFile);
   const [first, ...rest] = writes.files;
-  if (!first) return { ok: true };
+  // A writer a route check refused (`heldOnDenial`) gets that 403 where its change cannot be held: no file, or git.
+  const refused = routeRefusalOf(writer);
+  if (!first) {
+    if (refused) throw refused;
+    return { ok: true };
+  }
   if (writer && isVolumeVersion(manifest.commit)) {
     // `writes.alsoExpect` is not sent: no guard-paths option yet (the known gap in `loadManifestForEdit`).
-    const saved = await saveConfigChange(writer, project, { files: writes.files, removes: writes.deletes, base: manifest.commit, message }, manifestFile);
+    const saved = await saveConfigChange(writer, project, { files: writes.files, removes: writes.deletes, base: manifest.commit, message, heldRead: manifest.held ?? null }, manifestFile);
     if (saved.ok) return { ok: true };
     return saved.conflict ? { error: saved.error, status: saved.status } : { error: saved.error, status: saved.status, code: saved.code, body: saved.body };
   }
+  if (refused) throw refused;
   return commitRepoFile(
     project,
     first.path,

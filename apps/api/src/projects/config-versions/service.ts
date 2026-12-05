@@ -59,14 +59,14 @@
  * Who saves directly, and whose change waits for a person, is the one hold
  * rule of every config writer (`configHoldRule`, lib/config-save.ts, Config
  * Volume Plan P4.4), asked once per request (`ConfigWriter.hold`):
- * - a person, and My Kortix (it acts as the person who starts its session):
- *   saves directly and needs `project.gitops.push`, the right
+ * - a person: saves directly and needs `project.gitops.push`, the right
  *   `applyConfigChange` leaves to its caller for a direct write
  *   ({@link directApplyRefusal}); every other right is its checks';
- * - an agent session (any other session principal): saved only where the
- *   project flag `change_request_automerge` is on, the agent holds
+ * - an agent session (any session principal, My Kortix included): saved only
+ *   where the project flag `change_request_automerge` is on, the agent holds
  *   `project.config.automerge` (its kortix.yaml grant names it and its IAM
- *   ceiling holds it, as the change request auto-merge decides), and checks 2
+ *   ceiling holds it, as the change request auto-merge decides; for My
+ *   Kortix, its grant and the person who starts its session), and checks 2
  *   to 5 of the write path pass. Otherwise the change is held for a person
  *   (`projects/held-changes.ts`): 202 `ConfigChangeHeldResult` (the change
  *   request and one sentence), nothing saved. Checks 1 and 6 still refuse. A
@@ -226,6 +226,7 @@ import {
 } from '../config-volume';
 import { CONFIG_PATH_MAX_BYTES, versionPathLists, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { normalizeTreePath } from '../git/mirror';
+import { heldChangeHolds } from '../held-changes';
 import { storeHeldChange, type ConfigSaveFailure, type ConfigSaveHeld } from '../lib/config-save';
 import type { ProjectRow } from '../lib/serializers';
 import { diffVersionFiles } from './detail-diff';
@@ -300,7 +301,9 @@ export interface ConfigWriter {
   agentGrant: AgentGrant | null;
   /** `callerKortixSessionId(c)`: the session whose one open held change an agent's held change joins. */
   sessionId: string | null;
-  /** `configHoldRule` of this writer: set for an agent session, whose change may be held; undefined for a person and My Kortix. */
+  /** Whether the request may still answer a hold (`claimRequestAnswer`): asked last, before a hold commits. */
+  claimAnswer?: () => boolean;
+  /** `configHoldRule` of this writer: set for an agent session (My Kortix included), whose change may be held; undefined for a person. */
   hold: ConfigChangeHoldRule | undefined;
   /** The caller's agent and skill scope. */
   hiddenAt: ScopeAt;
@@ -316,10 +319,10 @@ const writeOptions = (writer: ConfigWriter, guard: ConfigChangeGuard | undefined
 
 /**
  * Null when `writer` may write a config change of `project` through these
- * routes; else the refusal. A person and My Kortix (no hold rule) need
- * `project.gitops.push`: they save directly. An agent session (a hold rule)
- * passes here: the hold rule decides whether its change is saved or held
- * (see the header).
+ * routes; else the refusal. A person (no hold rule) needs
+ * `project.gitops.push`: they save directly. An agent session, My Kortix
+ * included (a hold rule), passes here: the hold rule decides whether its
+ * change is saved or held (see the header).
  */
 export async function directApplyRefusal(writer: ConfigWriter, project: ProjectRow): Promise<ConfigRouteRefusal | null> {
   if (writer.hold) return null;
@@ -341,27 +344,29 @@ function answerOutcome(outcome: ConfigChangeOutcome): ConfigWriteAnswer {
 /** A held change as these routes answer it: 202 with `status: "held"` and the change request, or why it could not be held (nothing saved). */
 function heldAnswer(stored: ConfigSaveHeld | ConfigSaveFailure): ConfigWriteAnswer {
   if (stored.held) return { ok: true, status: 202, body: { status: 'held', ...stored.body } };
+  if (stored.conflict) return refusal(409, CONFIG_CONFLICT_CODE, `${stored.error}. Nothing was saved. Read the config again and redo the change.`);
   const { error: _error, code: _code, ...detail } = stored.body;
-  // Every failure to hold names its code (`storeHeldChange`).
+  // Every other failure to hold names its code (`storeHeldChange`).
   return refusal(stored.status, stored.code!, stored.error, detail as Partial<ConfigRouteRefused>);
 }
 
 /**
- * Write `change` as `writer`, through the one write path: a person's and My
- * Kortix's change is saved or refused (`applyConfigChange`); an agent
- * session's is saved, refused or held by its hold rule
- * (`applyOrHoldConfigChange`), and a held change is stored as the open held
- * change of its session (`storeHeldChange`): 202. `guard` is a restore's
- * scope, for a save; a held change is merged later on its own paths (see the
- * header). Nothing is saved or held once `deadline` aborted.
+ * Write `change` as `writer`, through the one write path: a person's change
+ * is saved or refused (`applyConfigChange`); an agent session's (My Kortix
+ * too) is saved, refused or held by its hold rule (`applyOrHoldConfigChange`),
+ * and a held change is stored as the open held change of its session
+ * (`storeHeldChange`): 202. A change of a path that held change holds joins
+ * it, even when the agent may save it. `guard` is a restore's scope, for a
+ * save; a held change is merged later on its own paths (see the header).
+ * Nothing is saved once `deadline` aborted, and a hold commits only while the
+ * request may still answer it (`writer.claimAnswer`).
  */
 async function writeChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, guard: ConfigChangeGuard | undefined, deadline: AbortSignal | undefined): Promise<ConfigWriteAnswer> {
   const options = writeOptions(writer, guard, deadline);
   if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
-  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: writer.hold });
+  const joins = await heldChangeHolds(project.projectId, writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
+  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? 'always' : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
   if (outcome.status !== 'held') return answerOutcome(outcome);
-  // A request that answered already (its deadline) holds nothing, as it saves nothing.
-  deadline?.throwIfAborted();
   return heldAnswer(await storeHeldChange(writer, project, outcome, change.message));
 }
 

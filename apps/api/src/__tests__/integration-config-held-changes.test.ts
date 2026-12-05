@@ -8,8 +8,9 @@
  * waits as a change request instead of a version when the agent may not
  * automerge (flag `change_request_automerge` off, or no
  * `project.config.automerge`), or when check 2, 3, 4 or 5 of
- * `applyConfigChange` refuses it. Checks 1 and 6 still refuse. A person, My
- * Kortix, a system write and a workspace served from git answer as before.
+ * `applyConfigChange` refuses it. Checks 1 and 6 still refuse. A person, a
+ * system write and a workspace served from git answer as before; My Kortix
+ * follows the agent rule (its grant and the person who starts it).
  * One rule (`configHoldRule`) serves every writer: the file, agent, scope,
  * secret grant and default agent writers, and the config version routes
  * (save, restore, revert). On the volume the route checks the write path
@@ -39,6 +40,8 @@ const { ensureAgentServiceAccount } = await import('../repositories/service-acco
 const { tokenCredential } = await import('../iam/actor');
 const { saveConfigChange, systemConfigWriter } = await import('../projects/lib/config-save');
 const { loadProjectRow } = await import('../projects/lib/project-access');
+const { loadManifestForEdit } = await import('../projects/lib/trigger-manifest');
+const { parse: parseYaml } = await import('yaml');
 const { runChangeRequestExpiryTick } = await import('../projects/change-request-expiry');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 const { ManifestWriteRefusedError } = await import('../projects/manifest-io');
@@ -149,6 +152,27 @@ async function agentSession(w: Workspace, launcher: string, permissions: string[
   return { sessionId, bearer: as(w, token.secretKey), writer };
 }
 
+/**
+ * A new My Kortix session on `w`, started by `launcher`, and its bearer. As
+ * the session mint writes it (platform/services/session-sandbox.ts): the
+ * platform grant, a `pat` credential, no service account.
+ */
+async function myKortix(w: Workspace, launcher: string): Promise<Workspace> {
+  const sessionId = crypto.randomUUID();
+  await db.insert(projectSessions).values({ sessionId, accountId: w.accountId, projectId: w.projectId, branchName: `session-${sessionId.slice(0, 8)}`, agentName: 'mykortix', createdBy: launcher });
+  await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, status: 'active', externalId: `cvhc-${sessionId.slice(0, 8)}` });
+  const token = await createAccountToken({
+    accountId: w.accountId,
+    userId: launcher,
+    projectId: w.projectId,
+    sessionId,
+    name: 'synthetic-my-kortix',
+    agentGrant: { agent: 'mykortix', permissions: 'all', connectors: 'all', env: 'all' },
+  });
+  expect((await tokenCredential(token.tokenId, w.accountId, sessionId)).kind).toBe('pat');
+  return as(w, token.secretKey);
+}
+
 /** The change requests of `w`'s project, oldest first. */
 async function requestsOf(w: Workspace) {
   return db.select().from(changeRequests).where(eq(changeRequests.projectId, w.projectId)).orderBy(changeRequests.number);
@@ -217,26 +241,25 @@ describe('when a change is held', () => {
     expect((cr!.metadata as { held_change: { reason: string } }).held_change.reason).toBe('automerge');
   });
 
-  test("My Kortix's change: saved as before (it acts as the person who starts its session), never held", async () => {
-    const { w, writers } = await served();
-    const sessionId = crypto.randomUUID();
-    await db.insert(projectSessions).values({ sessionId, accountId: w.accountId, projectId: w.projectId, branchName: `session-${sessionId.slice(0, 8)}`, agentName: 'mykortix', createdBy: writers.ownerId });
-    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, status: 'active', externalId: `cvhc-${sessionId.slice(0, 8)}` });
-    // As the session mint writes it (platform/services/session-sandbox.ts): the platform grant, no service account.
-    const token = await createAccountToken({
-      accountId: w.accountId,
-      userId: writers.ownerId,
-      projectId: w.projectId,
-      sessionId,
-      name: 'synthetic-my-kortix',
-      agentGrant: { agent: 'mykortix', permissions: 'all', connectors: 'all', env: 'all' },
-    });
-    expect((await tokenCredential(token.tokenId, w.accountId, sessionId)).kind).toBe('pat');
-    const r = await call(as(w, token.secretKey), 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'narrow' });
-    expect(r).toMatchObject({ status: 200, body: { ok: true, default_agent: 'narrow' } });
-    expect(r.body.held).toBeUndefined();
-    expect(fileAtHead(w, 'kortix.yaml')).toContain('default_agent: narrow');
-    expect(await requestsOf(w)).toEqual([]);
+  test('My Kortix follows the agent rule: flag off, held; flag on and the person who starts it holds project.config.automerge, saved with no change request; flag on and that person lacks it, held', async () => {
+    const off = await served();
+    const held = await call(await myKortix(off.w, off.writers.ownerId), 'PUT', `/v1/projects/${off.w.projectId}/default-agent`, { agent: 'narrow' });
+    expect(held).toMatchObject({ status: 202, body: { ok: true, default_agent: 'narrow', held: true } });
+    expect(fileAtHead(off.w, 'kortix.yaml')).toContain('default_agent: worker');
+    const [cr] = await requestsOf(off.w);
+    expect((cr!.metadata as { held_change: { reason: string; author: { kind: string } } }).held_change).toMatchObject({ reason: 'automerge' });
+
+    const on = await served({ automerge: true });
+    const saved = await call(await myKortix(on.w, on.writers.ownerId), 'PUT', `/v1/projects/${on.w.projectId}/default-agent`, { agent: 'narrow' });
+    expect(saved).toMatchObject({ status: 200, body: { ok: true, default_agent: 'narrow' } });
+    expect(saved.body.held).toBeUndefined();
+    expect(fileAtHead(on.w, 'kortix.yaml')).toContain('default_agent: narrow');
+    expect(await requestsOf(on.w)).toEqual([]);
+
+    // The editor's role holds no project.config.automerge: the My Kortix session it starts does not land config either.
+    const editorRun = await call(await myKortix(on.w, on.writers.editor.userId), 'PUT', `/v1/projects/${on.w.projectId}/default-agent`, { agent: 'wide' });
+    expect(editorRun).toMatchObject({ status: 202, body: { held: true } });
+    expect(fileAtHead(on.w, 'kortix.yaml')).toContain('default_agent: narrow');
   });
 
   test('flag on and the agent holds project.config.automerge: 200, saved as a version by the agent, no change request', async () => {
@@ -311,13 +334,22 @@ describe('when a change is held', () => {
     expect(cr).toMatchObject({ status: 'open', headRef: `held:${sessionId}` });
     expect((cr!.metadata as { held_change: Record<string, unknown> }).held_change).toMatchObject({ reason: 'agent_grant_escalation', detail: expect.stringContaining('project.skill.write') });
 
-    // The write door asks the same rule: the session's next escalation joins its held change.
+    // The write door asks the same rule: the session's next escalation, built on its held copy of kortix.yaml, joins its held change.
     const project = (await loadProjectRow(w.projectId))!;
-    const escalated = ROSTER.replace('    kortix_permissions: [project.agent.write]\n', '    kortix_permissions: [project.agent.write, project.skill.write]\n');
-    const saved = await saveConfigChange(writer, project, { files: [{ path: 'kortix.yaml', content: escalated }], removes: [], base, message: 'synthetic: widen narrow' }, 'kortix.yaml');
+    const read = await loadManifestForEdit(project, undefined, { heldFor: writer });
+    expect(read.held?.crId).toBe(cr!.crId);
+    expect(read.commit).toBe(base);
+    const heldYaml = (await heldFiles(cr!.crId)).find((f) => f.path === 'kortix.yaml')!.content!;
+    const escalated = heldYaml.replace('    kortix_permissions: [project.agent.write]\n', '    kortix_permissions: [project.agent.write, project.skill.write]\n');
+    expect(escalated).not.toBe(heldYaml);
+    const saved = await saveConfigChange(writer, project, { files: [{ path: 'kortix.yaml', content: escalated }], removes: [], base, message: 'synthetic: widen narrow', heldRead: read.held ?? null }, 'kortix.yaml');
     expect(saved).toMatchObject({ ok: false, held: true, status: 202, code: 'config_change_held', changeRequest: { crId: cr!.crId } });
     expect(headOf(w)).toBe(base);
     expect(await requestsOf(w)).toHaveLength(1);
+    // The held kortix.yaml carries both escalations: the default agent and narrow's grant.
+    const both = parseYaml((await heldFiles(cr!.crId)).find((f) => f.path === 'kortix.yaml')!.content!) as { default_agent: string; agents: Record<string, { kortix_permissions: string[] }> };
+    expect(both.default_agent).toBe('wide');
+    expect(both.agents.narrow!.kortix_permissions).toEqual(['project.agent.write', 'project.skill.write']);
   });
 
   test('flag on, the agent may automerge, a grant escalation through the scope route and the secret grant route (check 4): held, one change request; nothing on the volume', async () => {
@@ -485,25 +517,21 @@ describe('the config version routes (save, restore, revert) ask the same rule', 
     expect(await requestsOf(w)).toHaveLength(1);
   });
 
-  test("My Kortix saves as the person who starts its session: 200 applied, no change request; check 1 still refuses it", async () => {
-    const { w, writers } = await served({}, { 'docs/a.md': 'A1\n' });
-    const sessionId = crypto.randomUUID();
-    await db.insert(projectSessions).values({ sessionId, accountId: w.accountId, projectId: w.projectId, branchName: `session-${sessionId.slice(0, 8)}`, agentName: 'mykortix', createdBy: writers.ownerId });
-    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, status: 'active', externalId: `cvhc-${sessionId.slice(0, 8)}` });
-    const token = await createAccountToken({
-      accountId: w.accountId,
-      userId: writers.ownerId,
-      projectId: w.projectId,
-      sessionId,
-      name: 'synthetic-my-kortix',
-      agentGrant: { agent: 'mykortix', permissions: 'all', connectors: 'all', env: 'all' },
-    });
-    const myKortix = as(w, token.secretKey);
-    const base = headOf(w);
-    const saved = await call(myKortix, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/a.md', content: 'A2\n' }], removes: [], base, message: 'synthetic: my kortix edit' });
+  test('My Kortix at the config version routes follows the agent rule: flag off, 202 held and nothing saved; flag on and the person who starts it holds project.config.automerge, 200 applied with no change request; check 1 still refuses it', async () => {
+    const off = await served({}, { 'docs/a.md': 'A1\n' });
+    const offBase = headOf(off.w);
+    const held = await call(await myKortix(off.w, off.writers.ownerId), 'POST', configPath(off.w, '/changes'), { files: [{ path: 'docs/a.md', content: 'A2\n' }], removes: [], base: offBase, message: 'synthetic: my kortix edit' });
+    expect(held).toMatchObject({ status: 202, body: { status: 'held', held: true } });
+    expect(headOf(off.w)).toBe(offBase);
+    expect(fileAtHead(off.w, 'docs/a.md')).toBe('A1\n');
+    expect(await requestsOf(off.w)).toHaveLength(1);
+
+    const { w, writers } = await served({ automerge: true }, { 'docs/a.md': 'A1\n' });
+    const run = await myKortix(w, writers.ownerId);
+    const saved = await call(run, 'POST', configPath(w, '/changes'), { files: [{ path: 'docs/a.md', content: 'A2\n' }], removes: [], base: headOf(w), message: 'synthetic: my kortix edit' });
     expect(saved).toMatchObject({ status: 200, body: { status: 'applied', noop: false } });
     expect(fileAtHead(w, 'docs/a.md')).toBe('A2\n');
-    const refused = await call(myKortix, 'POST', configPath(w, '/changes'), { files: [{ path: 'memory/notes.md', content: 'synthetic\n' }], removes: [], base: headOf(w), message: 'synthetic' });
+    const refused = await call(run, 'POST', configPath(w, '/changes'), { files: [{ path: 'memory/notes.md', content: 'synthetic\n' }], removes: [], base: headOf(w), message: 'synthetic' });
     expect(refused).toMatchObject({ status: 400, body: { code: 'config_path_invalid' } });
     expect(await requestsOf(w)).toEqual([]);
   });
@@ -672,7 +700,7 @@ describe('the change request routes serve a held change', () => {
 });
 
 describe('one held change per session', () => {
-  test("a later change of the same session updates it: its files replace those paths, its removes join, the base stays the first, updated_at moves; the merge applies all of it", async () => {
+  test("a later change of the same session updates it: its kortix.yaml write is built on the held copy and carries both edits, its new file and its remove join, the base stays the first, updated_at moves; the merge applies all of it", async () => {
     const { w, writers } = await served({}, { 'agents/old.md': 'synthetic old\n' });
     const agent = as(w, writers.agentToken);
     const first = headOf(w);
@@ -707,8 +735,11 @@ describe('one held change per session', () => {
       ['agents/old.md', 'remove'],
       ['kortix.yaml', 'write'],
     ]);
-    // The second write replaced the first's kortix.yaml: the later read of the head names worker.
-    expect(files.find((f) => f.path === 'kortix.yaml')!.content).toContain('default_agent: worker');
+    // The agent config route read kortix.yaml through the held change: its write carries the first edit (narrow) and its own (worker's connectors).
+    const heldYaml = parseYaml(files.find((f) => f.path === 'kortix.yaml')!.content!) as { default_agent: string; agents: Record<string, { connectors?: unknown }> };
+    expect(heldYaml.default_agent).toBe('narrow');
+    expect(heldYaml.agents.worker!.connectors).toBeUndefined();
+    expect(heldYaml.agents.narrow!.connectors).toEqual([]);
 
     const diff = await call(w, 'GET', changeRequestsPath(w, `/${crId}/diff`));
     expect(diff.body).toMatchObject({
@@ -725,6 +756,9 @@ describe('one held change per session', () => {
     expect(fileAtHead(w, 'agents/notes.md')).toBe('synthetic notes\n');
     expect(fileAtHead(w, 'agents/old.md')).toBeNull();
     expect(fileAtHead(w, 'agents/other.md')).toBe('synthetic other\n');
+    const landed = parseYaml(fileAtHead(w, 'kortix.yaml')!) as { default_agent: string; agents: Record<string, { connectors?: unknown }> };
+    expect(landed.default_agent).toBe('narrow');
+    expect(landed.agents.worker!.connectors).toBeUndefined();
     expect(merged.body).toMatchObject({ merge: { base_sha_before: second } });
   });
 });

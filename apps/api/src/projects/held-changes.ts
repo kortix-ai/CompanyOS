@@ -6,14 +6,16 @@
  * When (one rule, `configHoldRule` in lib/config-save.ts, asked by the config
  * writers' `saveConfigChange` and by the config version routes,
  * config-versions/service.ts, on a workspace served from its config volume):
- * the writer is an agent session (a session principal that is not My
- * Kortix), and it may not automerge (`agentMayAutomerge`: the project flag
+ * the writer is an agent session (a session principal; My Kortix too), and
+ * it may not automerge (`agentMayAutomerge`: the project flag
  * `change_request_automerge` is off, or its grant or its role lacks
- * `project.config.automerge`), or check 2, 3, 4 or 5 of `applyConfigChange`
- * refuses the change. Checks 1 and 6 still refuse: merging fixes neither. A
- * person, My Kortix and a system write are never held. A held restore or
- * revert of the config version routes is the change it built; its merge
- * guards that change's own paths, as every held change's.
+ * `project.config.automerge`; for My Kortix, the person who starts its
+ * session), or check 2, 3, 4 or 5 of `applyConfigChange` refuses the change.
+ * Checks 1 and 6 still refuse: merging fixes neither. A person and a system
+ * write are never held. A held restore or revert of the config version routes
+ * is the change it built; its merge guards that change's own paths, as every
+ * held change's. A change equal to its base holds nothing: it answers as its
+ * save would (`noop`).
  *
  * What is stored ({@link holdConfigChange}): a change request with `head_ref`
  * `held:<session_id>` (`HELD_HEAD_REF_PREFIX`, change-requests.ts), `base_ref`
@@ -21,28 +23,41 @@
  * `created_by` the session's person, the title from the newest message, the
  * description from every message, and `metadata.held_change`
  * ({@link HeldChangeRecord}). Its files are rows of `kortix.config_held_files`:
- * the bytes and the mode the save would send; a remove has neither. One held
- * change holds at most `CONFIG_CHANGE_MAX_PATHS` (500) paths and
- * `CONFIG_CHANGE_MAX_BYTES` (25 MiB) of file bytes. The rows are deleted when
- * the request is merged or closed (by a person or by the 7-day expiry), in the
- * transaction that moves its status.
+ * the bytes and the mode the save would send (a remove has neither), and the
+ * version the write that set the row read (`base`). One held change holds at
+ * most `CONFIG_CHANGE_MAX_PATHS` (500) paths and `CONFIG_CHANGE_MAX_BYTES`
+ * (25 MiB) of file bytes. The rows are deleted when the request is merged or
+ * closed (by a person or by the 7-day expiry), in the transaction that moves
+ * its status. A close and the expiry never land while a merge claims the
+ * request (`closeChangeRequest`).
  *
- * One open held change per session: a later held change of the session
- * updates it. Its files replace those paths, its removes join the set (a remove
- * replaces a write of the same path), the base stays the first one, the title
- * takes the newest message, and `updated_at` and the last activity move. While
- * a person's merge claims the request, an update answers 503 `config_busy`.
+ * One open held change per session: every later change of the session that
+ * names a path it holds joins it, even one its agent may save itself
+ * (`heldChangeHolds`). A manifest writer of the session reads kortix.yaml
+ * through it ({@link heldManifestFor}): the held files over the head, so its
+ * write carries the held edits and replaces those files. Any other write of a
+ * held path (the whole file from the head: the file routes, the config
+ * version routes, a prompt file) replaces it only when it holds the same
+ * bytes, removes it, or writes a removed path; else 409 `held_change_overlap`
+ * names the request, and nothing is held. A new path takes the base of its
+ * write. The record's base stays the first one, the title takes the newest
+ * message, and `updated_at` and the last activity move. While a person's merge
+ * claims the request, an update answers 503 `config_busy`. A hold commits
+ * only while its request may still answer it (`claimAnswer`, the request
+ * deadline).
  *
  * The change request routes serve it with no client change: list and read as
  * any request (the git-only fields are null), the diff
- * ({@link heldChangeDiff}), the merge preview ({@link heldMergePreview}), the
- * merge ({@link mergeHeldChange}), close. A reopen is refused (the files are
- * gone), and so is a revert (no merge commit).
+ * ({@link heldChangeDiff}, within the caller's agent and skill scope), the
+ * merge preview ({@link heldMergePreview}), the merge ({@link mergeHeldChange}),
+ * close. A reopen is refused (the files are gone), and so is a revert (no
+ * merge commit).
  */
 import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_MESSAGE_BYTES, CONFIG_CHANGE_MAX_PATHS, type ConfigAuthor } from '@kortix/api-contract';
 import { changeRequests, configHeldFiles } from '@kortix/db';
 import { changeRequestReviewPath } from '@kortix/shared/change-request-links';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
 import { config } from '../config';
 import { DriveStorageError, statVolumeFile } from '../drives/volumes';
 import { PROJECT_ACTIONS } from '../iam/actions';
@@ -63,14 +78,28 @@ import {
   serializeChangeRequest,
   withLastActivity,
 } from './change-requests';
-import { applyConfigChange, type ConfigChangeHeld, type ConfigChangeOutcome } from './config-source/apply-change';
+import { applyConfigChange, volumePathsMoved, type ConfigChangeHeld, type ConfigChangeOutcome } from './config-source/apply-change';
 import { ConfigVersionInvalidError } from './config-source/types';
 import { volumeReadUnavailable } from './config-source/volume';
-import { CONFIG_SAVE_MAY_HAVE_LANDED, findConfigVolume, readConfigFileBytes, readLiveConfigHead, whileIndexPending, type ConfigVolume } from './config-volume';
+import {
+  CONFIG_LIST_MAX_PAGES,
+  CONFIG_SAVE_MAY_HAVE_LANDED,
+  findConfigVolume,
+  readConfigFileBytes,
+  readLiveConfigHead,
+  whileIndexPending,
+  type ConfigVolume,
+} from './config-volume';
 import { ATTRIBUTION_LIMITS } from './config-volume/attribution';
+import { versionReaderOf } from './config-volume/compiled';
+import { compileFromReader, type VersionReader } from './config-volume/record';
 import { DIFF_BLOB_FETCH_MAX_BYTES, fileChangePatch, gitFileMode } from './git/commits';
+import { normalizeTreePath } from './git/mirror';
 import type { GitCommitFile } from './git/types';
 import { boundConfigMessage } from './lib/config-commit-message';
+import type { ConfigWriterRef } from './lib/config-save';
+import { parsedManifestFromFile } from './manifest-io';
+import type { HeldRead, ParsedManifest } from './trigger-types';
 import {
   DIFF_LINE_BUDGET_MS,
   DIFF_TEXT_MAX_BYTES,
@@ -142,13 +171,84 @@ export function heldChangeAnswer(projectId: string, cr: { crId: string; number: 
 
 // ─── store ───────────────────────────────────────────────────────────────────
 
-/** A held change could not be stored; nothing was written. */
+/** A held change could not be stored; nothing was written. `conflict`: the write read a held copy that changed since; the writer reads again. */
 export interface HoldRefusal {
   ok: false;
-  status: 400 | 503;
+  status: 400 | 409 | 503;
   code: string;
   error: string;
   detail?: Record<string, unknown>;
+  conflict?: boolean;
+}
+
+/** The code of the 409 a write of a held path answers when it was not built on the held copy and changes it. */
+export const HELD_CHANGE_OVERLAP_CODE = 'held_change_overlap';
+
+/** The request answered before its hold committed (the request deadline): nothing was held. */
+export class HoldAnswerLostError extends Error {
+  constructor(projectId: string) {
+    super(`The request answered before the held config change of project ${projectId} was stored; nothing was held`);
+    this.name = 'HoldAnswerLostError';
+  }
+}
+
+/** The sha256 of a held file's bytes, as {@link HeldRead} names it; null for a remove. */
+function heldDigest(content: Uint8Array | null): string | null {
+  return content === null ? null : createHash('sha256').update(content).digest('hex');
+}
+
+/** The open held change request of session `sessionId` in project `projectId`, or null. */
+async function openHeldChange(projectId: string, sessionId: string, opts: { forUpdate?: boolean } = {}): Promise<ChangeRequestRow | null> {
+  const query = db
+    .select()
+    .from(changeRequests)
+    .where(
+      and(
+        eq(changeRequests.projectId, projectId),
+        eq(changeRequests.headRef, heldHeadRef(sessionId)),
+        eq(changeRequests.originSessionId, sessionId),
+        eq(changeRequests.status, 'open'),
+      ),
+    )
+    .orderBy(desc(changeRequests.number))
+    .limit(1);
+  const [row] = opts.forUpdate ? await query.for('update') : await query;
+  return row ?? null;
+}
+
+/** `path` as a change normalizes it (`normalizeTreePath`), or null for a path the change refuses. */
+function normalizedPath(path: string): string | null {
+  try {
+    return normalizeTreePath(path) || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the open held change of session `sessionId` holds one of `paths`:
+ * a write of such a path joins it, even when its agent may save it itself.
+ * One query; false for no session.
+ */
+export async function heldChangeHolds(projectId: string, sessionId: string | null | undefined, paths: string[]): Promise<boolean> {
+  if (!sessionId) return false;
+  const named = [...new Set(paths.map(normalizedPath).filter((path): path is string => path !== null))];
+  if (named.length === 0) return false;
+  const rows = await db
+    .select({ path: configHeldFiles.path })
+    .from(configHeldFiles)
+    .innerJoin(changeRequests, eq(changeRequests.crId, configHeldFiles.crId))
+    .where(
+      and(
+        eq(changeRequests.projectId, projectId),
+        eq(changeRequests.headRef, heldHeadRef(sessionId)),
+        eq(changeRequests.originSessionId, sessionId),
+        eq(changeRequests.status, 'open'),
+        inArray(configHeldFiles.path, named),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 }
 
 export type HoldResult = { ok: true; cr: ChangeRequestRow; updated: boolean } | HoldRefusal;
@@ -186,13 +286,64 @@ function mergeClaimLive(row: Pick<ChangeRequestRow, 'metadata'>, now: Date): boo
   return Number.isFinite(expires) && expires > now.getTime();
 }
 
+/** One row a hold writes: a path's bytes and mode (null for a remove) and the version its write read. */
+interface HeldRow {
+  path: string;
+  content: Buffer | null;
+  mode: number | null;
+  base: string;
+}
+
+/**
+ * The rows `held` writes into the open held change whose rows of its paths
+ * are `prior` (see the header): a new path takes the write's base; a path the
+ * write read from the held copy (`heldRead`) is replaced while it still holds
+ * the bytes read, and keeps its base; any other held path is kept when the
+ * write holds its bytes and mode, replaced by a remove, or written over a
+ * remove, and keeps its base. `stale`: held paths read that changed since;
+ * `overlap`: held paths the write changes without having read them.
+ */
+function joinRows(held: ConfigChangeHeld, prior: Map<string, HeldFile>, read: HeldRead['files'] | null): { rows: HeldRow[]; stale: string[]; overlap: string[] } {
+  const rows: HeldRow[] = [];
+  const stale: string[] = [];
+  const overlap: string[] = [];
+  const next = [
+    ...held.files.map((f) => ({ path: f.path, content: Buffer.from(f.bytes), mode: f.mode as number | null })),
+    ...held.removes.map((path) => ({ path, content: null, mode: null })),
+  ];
+  for (const file of next) {
+    const was = prior.get(file.path);
+    if (!was) {
+      rows.push({ ...file, base: held.base });
+      continue;
+    }
+    if (read && Object.hasOwn(read, file.path)) {
+      if (heldDigest(was.content) !== read[file.path]) stale.push(file.path);
+      else rows.push({ ...file, base: was.base });
+      continue;
+    }
+    const same = file.content !== null && was.content !== null && file.mode === was.mode && Buffer.compare(file.content, was.content) === 0;
+    if (same) continue;
+    if (file.content === null || was.content === null) rows.push({ ...file, base: was.base });
+    else overlap.push(file.path);
+  }
+  return { rows, stale, overlap };
+}
+
 /**
  * Store `held`, the change of session `sessionId`, as its open held change
- * request: a new one, or the one the session holds open (see the header).
- * One transaction under a try-lock of the session (`heldChangeLockKey`): a
- * second write of the session at the same moment answers 503 `config_busy`,
- * as does an update while a person's merge claims the request. Past 500 paths
- * or 25 MiB in all: 400 `config_change_too_large`. A refusal writes nothing.
+ * request: a new one, or the one the session holds open, by the join rule of
+ * the header. One transaction under a try-lock of the session
+ * (`heldChangeLockKey`): a second write of the session at the same moment
+ * answers 503 `config_busy`, as does an update while a person's merge claims
+ * the request. A write of a held path that was not built on the held copy and
+ * changes it: 409 `held_change_overlap` naming the request and the paths. A
+ * write built on a held copy that changed since (another write of the
+ * session, a merge, a close): 409, today's revision conflict, so a manifest
+ * writer reads again. Past 500 paths or 25 MiB in all: 400
+ * `config_change_too_large`. `claimAnswer` is asked last, inside the
+ * transaction: false (the request answered already) throws
+ * {@link HoldAnswerLostError} and nothing commits. A refusal writes nothing.
  */
 export async function holdConfigChange(input: {
   project: Pick<ProjectRow, 'projectId' | 'accountId' | 'defaultBranch'>;
@@ -201,9 +352,16 @@ export async function holdConfigChange(input: {
   createdBy: string;
   held: ConfigChangeHeld;
   message: string;
+  /** The held copy the write was built on (`ParsedManifest.held`), when it read one. */
+  heldRead?: HeldRead | null;
+  /** Whether the request may still answer this hold (`claimRequestAnswer`); absent: always. */
+  claimAnswer?: () => boolean;
 }): Promise<HoldResult> {
   const { project, sessionId, held, message } = input;
   const busy = (error: string): HoldRefusal => ({ ok: false, status: 503, code: 'config_busy', error, detail: { retryable: true } });
+  // Today's revision conflict (`revisionConflictMessage`, lib/config-save.ts), which the manifest retry reads again on.
+  const readAgain = (path: string): HoldRefusal => ({ ok: false, status: 409, code: 'config_conflict', error: `File "${path}" changed since it was read`, conflict: true });
+  const written = [...held.files.map((f) => f.path), ...held.removes];
   try {
     return await withDbTransaction(async (): Promise<HoldResult> => {
       const [lock] = await db.execute<{ locked: boolean }>(
@@ -211,22 +369,28 @@ export async function holdConfigChange(input: {
       );
       if (!lock?.locked) return busy('Another config write of this session is being held right now. Nothing was saved. Try again.');
       const now = new Date();
-      const [open] = await db
-        .select()
-        .from(changeRequests)
-        .where(
-          and(
-            eq(changeRequests.projectId, project.projectId),
-            eq(changeRequests.headRef, heldHeadRef(sessionId)),
-            eq(changeRequests.originSessionId, sessionId),
-            eq(changeRequests.status, 'open'),
-          ),
-        )
-        .orderBy(desc(changeRequests.number))
-        .limit(1)
-        .for('update');
+      const open = await openHeldChange(project.projectId, sessionId, { forUpdate: true });
       if (open && mergeClaimLive(open, now)) {
         return busy(`A person is merging change request #${open.number} right now. Nothing was saved. Try again after the merge.`);
+      }
+      // A held copy that is no longer the open held change (merged, closed, or another one): the write reads again.
+      const read = input.heldRead ?? null;
+      if (read && read.crId !== open?.crId) return readAgain(written.find((path) => Object.hasOwn(read.files, path)) ?? written[0]!);
+      const heldRows = open ? await heldRowsAt(open.crId, written) : new Map<string, HeldFile>();
+      const joined = joinRows(held, heldRows, read ? read.files : null);
+      if (joined.stale.length) return readAgain(joined.stale[0]!);
+      if (joined.overlap.length) {
+        const paths = joined.overlap;
+        return {
+          ok: false,
+          status: 409,
+          code: HELD_CHANGE_OVERLAP_CODE,
+          error:
+            `Change request #${open!.number} holds another change of ${paths.join(', ')} from this session, which this write was not built on. ` +
+            // A whole-file write carries no read of the held copy, so the same session cannot build on it: it waits.
+            `Nothing was saved. Write ${paths.length === 1 ? 'it' : 'them'} again after a person merges or closes change request #${open!.number}.`,
+          detail: { change_request: { cr_id: open!.crId, number: open!.number }, paths },
+        };
       }
       const reason = held.needs_person?.code ?? null;
       const detail = held.needs_person?.error ?? null;
@@ -273,19 +437,16 @@ export async function holdConfigChange(input: {
         if (!inserted) return busy('No change request number could be allocated. Nothing was saved. Try again.');
         row = inserted;
       }
-      const files = [
-        ...held.files.map((f) => ({ crId: row.crId, path: f.path, content: Buffer.from(f.bytes), mode: f.mode, updatedAt: now })),
-        ...held.removes.map((path) => ({ crId: row.crId, path, content: null, mode: null, updatedAt: now })),
-      ];
-      // Never empty: check 1 refuses an empty change (`config_change_empty`).
-      if (files.length === 0) throw new Error('A held config change named no path');
-      await db
-        .insert(configHeldFiles)
-        .values(files)
-        .onConflictDoUpdate({
-          target: [configHeldFiles.crId, configHeldFiles.path],
-          set: { content: sql`excluded.content`, mode: sql`excluded.mode`, updatedAt: sql`excluded.updated_at` },
-        });
+      // Empty when the write holds the bytes of every held path it names: the request keeps its files.
+      if (joined.rows.length > 0) {
+        await db
+          .insert(configHeldFiles)
+          .values(joined.rows.map((f) => ({ crId: row.crId, ...f, updatedAt: now })))
+          .onConflictDoUpdate({
+            target: [configHeldFiles.crId, configHeldFiles.path],
+            set: { content: sql`excluded.content`, mode: sql`excluded.mode`, base: sql`excluded.base`, updatedAt: sql`excluded.updated_at` },
+          });
+      }
       const [size] = await db.execute<{ paths: number; bytes: string }>(
         sql`select count(*)::int as paths, coalesce(sum(octet_length(${configHeldFiles.content})), 0)::bigint as bytes
               from ${configHeldFiles} where ${configHeldFiles.crId} = ${row.crId}`,
@@ -294,7 +455,9 @@ export async function holdConfigChange(input: {
       const bytes = Number(size?.bytes ?? 0);
       // Thrown, so the transaction writes nothing.
       if (paths > CONFIG_CHANGE_MAX_PATHS || bytes > CONFIG_CHANGE_MAX_BYTES) throw new HeldChangeTooLarge(paths, bytes);
-      return { ok: true, cr: row, updated: open !== undefined };
+      // Last: the hold commits only when the request answers it. A request its deadline answered rolls it back.
+      if (input.claimAnswer && !input.claimAnswer()) throw new HoldAnswerLostError(project.projectId);
+      return { ok: true, cr: row, updated: open !== null };
     });
   } catch (error) {
     if (!(error instanceof HeldChangeTooLarge)) throw error;
@@ -309,21 +472,104 @@ export async function holdConfigChange(input: {
   }
 }
 
-/** One held path: its bytes (null for a remove) and the mode the save would send (null when the store names none). */
+/**
+ * One held path: its bytes (null for a remove), the mode the save would send
+ * (null when the store names none), and the version the write that set it
+ * read.
+ */
 interface HeldFile {
   path: string;
   content: Buffer | null;
   mode: number | null;
+  base: string;
 }
+
+const HELD_FILE_COLUMNS = { path: configHeldFiles.path, content: configHeldFiles.content, mode: configHeldFiles.mode, base: configHeldFiles.base };
 
 /** The held files of request `crId`, in byte order of their paths. At most 500 rows (the store's bound). */
 async function heldFilesOf(crId: string): Promise<HeldFile[]> {
-  const rows = await db
-    .select({ path: configHeldFiles.path, content: configHeldFiles.content, mode: configHeldFiles.mode })
-    .from(configHeldFiles)
-    .where(eq(configHeldFiles.crId, crId))
-    .orderBy(asc(configHeldFiles.path));
+  const rows = await db.select(HELD_FILE_COLUMNS).from(configHeldFiles).where(eq(configHeldFiles.crId, crId)).orderBy(asc(configHeldFiles.path));
   return rows.sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)));
+}
+
+/** The held files of request `crId` at `paths`, by path. */
+async function heldRowsAt(crId: string, paths: string[]): Promise<Map<string, HeldFile>> {
+  const rows = await db
+    .select(HELD_FILE_COLUMNS)
+    .from(configHeldFiles)
+    .where(and(eq(configHeldFiles.crId, crId), inArray(configHeldFiles.path, paths)));
+  return new Map(rows.map((row) => [row.path, row]));
+}
+
+// ─── the held copy a manifest writer reads ───────────────────────────────────
+
+/**
+ * A reader of the head with `rows` laid over it: a listing drops every held
+ * path and adds the held writes; a read of a held write answers its bytes.
+ * Each held path read is recorded in `read` with its digest.
+ */
+function heldOverlay(head: VersionReader, rows: HeldFile[], read: HeldRead['files']): VersionReader {
+  const held = new Map(rows.map((row) => [row.path, row]));
+  return {
+    // A compile over the held copy is bounded as one over the head.
+    ...(head.maxReadBytes !== undefined ? { maxReadBytes: head.maxReadBytes } : {}),
+    async list(folder, recursive) {
+      const under = folder ? `${folder}/` : '';
+      const inside = (path: string) => path.startsWith(under) && (recursive || !path.slice(under.length).includes('/'));
+      const entries = (await head.list(folder, recursive)).filter(([path]) => !held.has(path));
+      for (const row of rows) if (row.content !== null && inside(row.path)) entries.push([row.path, row.content.byteLength]);
+      return entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    },
+    async read(path) {
+      const row = held.get(path);
+      if (!row) return head.read(path);
+      // A listing never shows a held remove, so the compile never reads one.
+      if (row.content === null) throw new Error(`The compile read ${path}, which the held change removes`);
+      read[path] = heldDigest(row.content);
+      return [DECODER.decode(row.content), heldDigest(row.content)!];
+    },
+  };
+}
+
+/**
+ * The manifest a writer edits when its session holds a change open (see the
+ * header): the held files laid over the head `head`, compiled as the volume
+ * read compiles a version, with `commit` the head (the save's base) and
+ * `held` the request and the held files the compile read. Null, and the
+ * writer reads the head as before, when the writer is no agent session, its
+ * session holds no change open, the compile reads no held file, or the held
+ * copy does not compile over the head (the write then answers 409
+ * `held_change_overlap` when it changes a held file). One query for a writer
+ * with no open held change; else one for the files, then the compile reads
+ * of the head (its stored compile record first).
+ */
+export async function heldManifestFor(
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
+  head: string,
+  writerRef: ConfigWriterRef,
+): Promise<ParsedManifest | null> {
+  const writer = await writerRef();
+  if (!writer || writer.system || !writer.sessionPrincipal || !writer.sessionId) return null;
+  const open = await openHeldChange(project.projectId, writer.sessionId);
+  if (!open) return null;
+  const rows = await heldFilesOf(open.crId);
+  const cv = rows.length > 0 ? await findConfigVolume(project.projectId) : null;
+  if (!cv) return null;
+  const { reader } = await versionReaderOf(cv, head, { maxListPages: CONFIG_LIST_MAX_PAGES });
+  const read: HeldRead['files'] = {};
+  const compiled = await compileFromReader(heldOverlay(reader, rows, read), head, project.manifestPath ?? null);
+  if (Object.keys(read).length === 0) return null;
+  if (!compiled.valid || !compiled.manifest) {
+    logger.warn('[held-changes] the held copy of a manifest does not compile over the head; the writer reads the head', {
+      projectId: project.projectId,
+      crId: open.crId,
+      issue: compiled.issues[0]?.code ?? 'no_manifest',
+    });
+    return null;
+  }
+  const manifest = parsedManifestFromFile(compiled.manifest);
+  manifest.held = { crId: open.crId, files: read };
+  return manifest;
 }
 
 // ─── merge ───────────────────────────────────────────────────────────────────
@@ -382,18 +628,20 @@ function filesGone(cr: Pick<ChangeRequestRow, 'number' | 'status'>): MergeRefusa
 const MAY_HAVE_LANDED = new Set<string>(Object.values(CONFIG_SAVE_MAY_HAVE_LANDED));
 const DECODER = new TextDecoder('utf-8', { ignoreBOM: true });
 
+/** 409 `MERGE_CONFLICT`: another write changed `conflicts` since the held change read them. */
+function mergeConflict(cr: Pick<ChangeRequestRow, 'number'>, conflicts: string[]): MergeRefusal & { status: 409 } {
+  return refuse(409, 'MERGE_CONFLICT', {
+    error: `Another write changed ${conflicts.join(', ')} since change request #${cr.number} was held. Nothing was merged. Close it; the agent makes the change again on the current config.`,
+    conflicts,
+  });
+}
+
 /** A refusal of `applyConfigChange` as the merge route answers it (`change-request-merge.ts`'s codes). */
 function mergeRefusal(cr: Pick<ChangeRequestRow, 'number'>, outcome: Exclude<ConfigChangeOutcome, { status: 'applied' }>): MergeRefusal {
   if (outcome.status === 'head_moved') return baseUnavailable(cr);
   const { code, error } = outcome;
-  if (code === 'config_conflict' || code === 'config_path_not_found') {
-    // A file another write moved since the base (the restore's guard), or a remove of a path the base no longer holds.
-    const conflicts = outcome.files ?? outcome.paths ?? [];
-    return refuse(409, 'MERGE_CONFLICT', {
-      error: `Another write changed ${conflicts.join(', ')} since change request #${cr.number} was held. Nothing was merged. Close it; the agent makes the change again on the current config.`,
-      conflicts,
-    });
-  }
+  // A file another write moved since the base (the restore's guard), or a remove of a path the base no longer holds.
+  if (code === 'config_conflict' || code === 'config_path_not_found') return mergeConflict(cr, outcome.files ?? outcome.paths ?? []);
   if (code === 'config_base_invalid' || code === 'config_base_unknown') return baseUnavailable(cr);
   const findings = { findings: outcome.findings ?? [], findings_total: outcome.findings_total ?? 0 };
   if (code === 'config_secret_detected') {
@@ -422,6 +670,23 @@ function mergeRefusal(cr: Pick<ChangeRequestRow, 'number'>, outcome: Exclude<Con
   }
   if (outcome.http_status === 503) return refuse(503, code, { error, ...(outcome.retryable ? { retryable: true } : {}) });
   return refuse(409, code, { error });
+}
+
+/**
+ * The held paths another write moved since the base each was written on, in
+ * byte order; null when every path has the change's own `base` (the save
+ * compares them itself, on `head_moved`). Paths written on another base
+ * (a later write of the session, on a newer head) are compared at the live
+ * head, one base at a time, by the rule of a retry (`volumePathsMoved`): an
+ * empty list means the change may be saved on the head.
+ */
+async function movedSinceTheirBases(cv: ConfigVolume, base: string, files: HeldFile[]): Promise<string[] | null> {
+  const byBase = new Map<string, string[]>();
+  for (const file of files) byBase.set(file.base, [...(byBase.get(file.base) ?? []), file.path]);
+  if (byBase.size === 1 && byBase.has(base)) return null;
+  const moved: string[] = [];
+  for (const [from, paths] of byBase) moved.push(...(await volumePathsMoved(cv, from, cv.head!, paths)));
+  return moved.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
 }
 
 /**
@@ -476,6 +741,7 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<MergeChang
   let outcome: ConfigChangeOutcome;
   let cv: ConfigVolume | null;
   let headBefore: string | null;
+  let base: string;
   try {
     const files = await heldFilesOf(cr.crId);
     if (files.length === 0) {
@@ -488,6 +754,13 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<MergeChang
       return baseUnavailable(cr);
     }
     headBefore = await readLiveConfigHead(cv).catch(() => null);
+    const conflicts = await movedSinceTheirBases(cv, record.base, files);
+    if (conflicts?.length) {
+      await release();
+      return mergeConflict(cr, conflicts);
+    }
+    // Several bases, none moved: the change saves on the head, as a save whose own paths did not move does.
+    base = conflicts ? cv.head! : record.base;
     const description = cr.description && cr.description !== cr.title ? `\n\n${cr.description}` : '';
     const message = input.message ?? `Merge CR #${cr.number}: ${cr.title}${description}`;
     outcome = await applyConfigChange(
@@ -496,7 +769,7 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<MergeChang
       {
         files: files.filter((f) => f.content !== null).map((f) => ({ path: f.path, content: DECODER.decode(f.content!) })),
         removes: files.filter((f) => f.content === null).map((f) => f.path),
-        base: record.base,
+        base,
         message: boundConfigMessage(message, CONFIG_CHANGE_MAX_MESSAGE_BYTES, ATTRIBUTION_LIMITS.message),
         allowSecrets: input.allowSecrets,
       },
@@ -504,6 +777,8 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<MergeChang
     );
   } catch (error) {
     await release();
+    // A base the volume no longer knows (the pre-check of several bases reads each).
+    if (isUnknownVersion(error)) return baseUnavailable(cr);
     if (error instanceof DriveStorageError && error.code && MAY_HAVE_LANDED.has(error.code)) {
       logger.warn('[held-changes] the outcome of a held change merge is not known', { projectId: project.projectId, crId: cr.crId, code: error.code });
       return refuse(error.status === 409 ? 409 : 503, error.code, { error: 'The merge may have landed. Read the change request and the config again before you merge it again.' });
@@ -533,14 +808,14 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<MergeChang
   const baseBefore =
     versionId === headBefore
       ? versionId
-      : ((await volumeVersionParent(cv, versionId).catch(() => null)) ?? headBefore ?? record.base);
+      : ((await volumeVersionParent(cv, versionId).catch(() => null)) ?? headBefore ?? base);
   await afterHeldChangeMerged({ project, row: merged.row, versionId });
   return {
     ok: true,
     row: merged.row,
     body: {
       change_request: serializeChangeRequest(merged.row),
-      merge: { merge_commit_sha: versionId, fast_forward: baseBefore === record.base, base_sha_before: baseBefore, base_sha_after: versionId },
+      merge: { merge_commit_sha: versionId, fast_forward: baseBefore === base, base_sha_before: baseBefore, base_sha_after: versionId },
       also_merged: [],
     },
   };
@@ -588,24 +863,36 @@ async function fileAt(cv: ConfigVolume, path: string, at: string): Promise<{ siz
 }
 
 /**
+ * What the caller may see of a held diff: the paths the agent and skill scope
+ * hides at the head and at `versions` (`resourceDenierAtRef`, as the file
+ * routes and the git diff apply it), or null when the scope hides nothing.
+ */
+export type HeldDiffHide = (versions: string[]) => Promise<{ isDenied: (path: string) => boolean } | null>;
+
+/**
  * The diff of held request `cr`, in the diff route's shape.
  *
- * Open: its files against its base. Every read is bounded by the held change,
- * never by the size of the config: one stat per held path at the base (at
- * most 500, {@link HELD_DIFF_CONCURRENCY} at once); the base's bytes of those
- * paths only when they hold at most `DIFF_BLOB_FETCH_MAX_BYTES` (64 MiB) in
- * all (else the files are listed by presence, without counts, and the patch
- * is ''); the held bytes are at most 25 MiB (the store's bound). Each file is
- * diffed as git does (`fileChangePatch`): a line diff only when its two sides
- * hold at most `DIFF_TEXT_MAX_BYTES` (1 MiB), all files sharing one
- * `DIFF_LINE_BUDGET_MS` (250 ms) budget; past either, git's binary form. A
- * patch over {@link HELD_PATCH_MAX_BYTES} (2 MiB) answers '' and
- * `patch_truncated`.
+ * Open: its files, each against the base its write read. Every read is
+ * bounded by the held change, never by the size of the config: one stat per
+ * held path at its base (at most 500, {@link HELD_DIFF_CONCURRENCY} at once);
+ * the bases' bytes of those paths only when they hold at most
+ * `DIFF_BLOB_FETCH_MAX_BYTES` (64 MiB) in all (else the files are listed by
+ * presence, without counts, and the patch is ''); the held bytes are at most
+ * 25 MiB (the store's bound). Each file is diffed as git does
+ * (`fileChangePatch`): a line diff only when its two sides hold at most
+ * `DIFF_TEXT_MAX_BYTES` (1 MiB), all files sharing one `DIFF_LINE_BUDGET_MS`
+ * (250 ms) budget; past either, git's binary form. A patch over
+ * {@link HELD_PATCH_MAX_BYTES} (2 MiB) answers '' and `patch_truncated`.
  *
  * Merged: the saved version against the version before it (`volumeCommitDiff`,
  * with its own bounds). Closed: 409 `CR_HELD_FILES_GONE`.
+ *
+ * `hide`: the caller's agent and skill scope, asked at the held change's
+ * bases (open) or at the saved version and the version before it (merged),
+ * and at the head. A path it denies is left out of `files`, the counts and
+ * the patch, before any read of it.
  */
-export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId'>, cr: ChangeRequestRow): Promise<HeldDiffResult> {
+export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId'>, cr: ChangeRequestRow, hide?: HeldDiffHide): Promise<HeldDiffResult> {
   const record = heldChangeOf(cr);
   if (!record || cr.status === 'closed') return filesGone(cr);
   const cv = await findConfigVolume(project.projectId);
@@ -613,11 +900,12 @@ export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId'>, cr:
   try {
     if (cr.status === 'merged') {
       if (!record.version_id) return filesGone(cr);
-      return { ok: true, diff: await versionDiff(cv, project.projectId, record.version_id) };
+      return { ok: true, diff: await versionDiff(cv, project.projectId, record.version_id, hide) };
     }
     const files = await heldFilesOf(cr.crId);
     if (files.length === 0) return filesGone(cr);
-    return { ok: true, diff: await openDiff(cv, record.base, files) };
+    const denier = hide ? await hide([record.base, ...new Set(files.map((f) => f.base).filter((b) => b !== record.base))]) : null;
+    return { ok: true, diff: await openDiff(cv, record.base, denier ? files.filter((f) => !denier.isDenied(f.path)) : files) };
   } catch (error) {
     if (isUnknownVersion(error)) return baseUnavailable(cr);
     throw volumeReadUnavailable(project.projectId, error) ?? error;
@@ -625,11 +913,11 @@ export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId'>, cr:
 }
 
 async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promise<HeldDiff> {
-  const before = await mapWithConcurrency(held, HELD_DIFF_CONCURRENCY, (f) => fileAt(cv, f.path, base));
+  const before = await mapWithConcurrency(held, HELD_DIFF_CONCURRENCY, (f) => fileAt(cv, f.path, f.base));
   const baseBytes = before.reduce((sum, state) => sum + (state ? state.size : 0), 0);
   const read = baseBytes <= DIFF_BLOB_FETCH_MAX_BYTES;
   const old = read
-    ? await mapWithConcurrency(held, HELD_DIFF_CONCURRENCY, (f, i) => (before[i] ? readConfigFileBytes(cv, f.path, { at: base }) : Promise.resolve(null)))
+    ? await mapWithConcurrency(held, HELD_DIFF_CONCURRENCY, (f, i) => (before[i] ? readConfigFileBytes(cv, f.path, { at: f.base }) : Promise.resolve(null)))
     : held.map(() => null);
   const out: HeldDiff = { base_sha: base, head_sha: '', merge_base: base, files: [], files_changed: 0, additions: 0, deletions: 0, patch: '', patch_truncated: !read };
   const deadline = performance.now() + DIFF_LINE_BUDGET_MS;
@@ -669,14 +957,16 @@ async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promi
   return out;
 }
 
-/** A merged held change: the version its merge saved, against the version before it. */
-async function versionDiff(cv: ConfigVolume, projectId: string, versionId: string): Promise<HeldDiff> {
+/** A merged held change: the version its merge saved, against the version before it, within the caller's scope (`hide`). */
+async function versionDiff(cv: ConfigVolume, projectId: string, versionId: string, hide: HeldDiffHide | undefined): Promise<HeldDiff> {
   const parent = await volumeVersionParent(cv, versionId);
-  const detail = await volumeCommitDetail(cv, projectId, versionId);
+  const denier = hide ? await hide(parent ? [versionId, parent] : [versionId]) : null;
+  const view = denier ? { visible: (path: string) => !denier.isDenied(path) } : {};
+  const detail = await volumeCommitDetail(cv, projectId, versionId, view);
   let patch = '';
   let truncated = false;
   try {
-    const diff = await volumeCommitDiff(cv, projectId, versionId, null);
+    const diff = await volumeCommitDiff(cv, projectId, versionId, null, view);
     // Its first line names the version, as git's does the commit.
     patch = diff.patch.slice(diff.patch.indexOf('\n') + 1);
   } catch (error) {

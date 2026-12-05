@@ -49,6 +49,7 @@ import { mayPromptSession } from '../lib/change-request-prompt';
 import { readableCr } from '../lib/change-request-read';
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
+import { resourceDenierAtRef } from '../lib/project-resources';
 import { normalizeString } from '../lib/serializers';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -855,7 +856,10 @@ export function registerChangeRequestsRoutes(): void {
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
 
       if (isHeldChangeRequest(cr)) {
-        const held = await heldChangeDiff(loaded.row, cr);
+        // An agent or skill file outside the caller's scope is left out of `files`, the counts and the patch: the
+        // scope at the head and at the held change's bases, or at the version its merge saved and the one before.
+        const scope = { userId: loaded.userId, accountId: loaded.row.accountId, projectId, actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined, row: loaded.row };
+        const held = await heldChangeDiff(loaded.row, cr, (versions) => resourceDenierAtRef(scope, async () => versions));
         if (!held.ok) return c.json(held.body, held.status);
         return c.json({ cr_id: cr.crId, base_ref: cr.baseRef, head_ref: cr.headRef, ...held.diff });
       }

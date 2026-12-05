@@ -547,6 +547,7 @@ function finish(code: number): void {
 }
 
 import { argvForInvocation } from './invocation.ts';
+import { HeldChangeError, reportHeldChange } from './held-change.ts';
 
 main(argvForInvocation(process.argv0 ?? '', process.argv.slice(2)))
   // A refused call names the action, never the identity. Answer that here —
@@ -557,6 +558,11 @@ main(argvForInvocation(process.argv0 ?? '', process.argv.slice(2)))
   })
   .then((code) => finish(code))
   .catch(async (err: unknown) => {
+    // A write the API held for a person: nothing was saved; the change request, exit 3 (held-change.ts).
+    if (err instanceof HeldChangeError) {
+      finish(reportHeldChange(err.answer));
+      return;
+    }
     const msg = err instanceof Error ? err.message : String(err);
     if (machineErrors()) {
       // A refused call records its denial before it throws: that line names the action.

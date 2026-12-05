@@ -11357,16 +11357,19 @@ export const botChannels = kortixSchema.table(
  * change that waits for a person, served as change request `cr_id`. One row
  * per path. `content`: the file's bytes, null for a remove. `mode`: the mode
  * the save sends (420 = 0o644, 493 = 0o755), null for a remove or when the
- * store names none. A held change holds at most 500 rows and 25 MiB of
- * content (`CONFIG_CHANGE_MAX_PATHS`, `CONFIG_CHANGE_MAX_BYTES`). The rows
- * are deleted when the request is merged or closed; base, message and author
- * stay on the request (`metadata.held_change`, `description`).
+ * store names none. `base`: the config version the write that set the row
+ * read; the merge checks the path against it. A held change holds at most
+ * 500 rows and 25 MiB of content (`CONFIG_CHANGE_MAX_PATHS`,
+ * `CONFIG_CHANGE_MAX_BYTES`). The rows are deleted when the request is merged
+ * or closed; the first base, message and author stay on the request
+ * (`metadata.held_change`, `description`).
  */
 export const configHeldFiles = kortixSchema.table('config_held_files', {
   crId: uuid('cr_id').notNull().references(() => changeRequests.crId, { onDelete: 'cascade' }),
   path: text('path').notNull(),
   content: bytea('content'),
   mode: integer('mode'),
+  base: text('base').notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
   primaryKey({ columns: [table.crId, table.path] }),

@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { json } from '../../openapi';
 
 /**
  * The fields a config writer adds to its own answer when an agent's change
@@ -16,3 +17,9 @@ export const HeldChangeFieldsSchema = z.object({
 });
 
 export const HELD_CHANGE_DESCRIPTION = 'Held for a person: nothing was saved; a person merges the change request to apply it';
+
+/**
+ * The 202 of a writer that answers a held change alone: its body is
+ * {@link HeldChangeFieldsSchema}, with no `error` or `code`.
+ */
+export const HELD_CHANGE_RESPONSE = { 202: json(HeldChangeFieldsSchema, HELD_CHANGE_DESCRIPTION) };

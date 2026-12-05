@@ -9,11 +9,13 @@ import type { ConfigWriterRef } from '../projects/surface';
 import { actorOf } from './actor';
 import { getAgentGrant, isProjectSessionPrincipal } from './agent-scope';
 import { callerKortixSessionId } from './caller-session';
+import { claimRequestAnswer } from './request-deadline';
 
 /**
  * The writer of `c`, asked about `accountId` (the workspace's account). The
  * grant and the session decide whether an agent's change is held for a
- * person (Config Volume Plan P4.4, `projects/held-changes.ts`).
+ * person (Config Volume Plan P4.4, `projects/held-changes.ts`); a hold
+ * commits only when the request claims its answer first (the deadline).
  */
 export function requestConfigWriter(c: Context, accountId: string): ConfigWriterRef {
   return async () => ({
@@ -22,5 +24,6 @@ export function requestConfigWriter(c: Context, accountId: string): ConfigWriter
     sessionPrincipal: isProjectSessionPrincipal(c),
     agentGrant: getAgentGrant(c),
     sessionId: callerKortixSessionId(c),
+    claimAnswer: () => claimRequestAnswer(c),
   });
 }

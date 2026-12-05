@@ -705,10 +705,12 @@ export function openChangeRequestsOfSessionBranch(
 }
 
 /**
- * Close an open request. Lost race: it is merged or closed already, or
- * `guard` no longer holds. `closedBy` null: the platform closed it (the
- * expiry job, change-request-expiry.ts). A held config change loses its files
- * in the same transaction (`config_held_files`, P4.4): nothing merges it after.
+ * Close an open request. Lost race: it is merged or closed already, `guard`
+ * no longer holds, or a merge claims it (`held_merge`, live by the real
+ * clock: a held config change whose merge runs, P4.4). `closedBy` null: the
+ * platform closed it (the expiry job, change-request-expiry.ts). A held config
+ * change loses its files in the same transaction (`config_held_files`):
+ * nothing merges it after, and no merge lands on a closed request.
  */
 export function closeChangeRequest(
   crId: string,
@@ -716,11 +718,12 @@ export function closeChangeRequest(
   options: { guard?: SQL } = {},
 ): Promise<TransitionResult<ChangeRequestRow>> {
   const now = new Date();
+  const unclaimed = sql`not coalesce(kortix.try_timestamptz(${changeRequests.metadata} -> ${HELD_MERGE_KEY} ->> 'expires_at') > ${now.toISOString()}::timestamptz, false)`;
   return withDbTransaction(async () => {
     const closed = await transitionStatus(changeRequests, changeRequests.status, CHANGE_REQUEST_TRANSITIONS.close, {
       where: eq(changeRequests.crId, crId),
       set: { closedAt: now, closedBy, updatedAt: now },
-      guard: options.guard,
+      guard: options.guard ? and(options.guard, unclaimed)! : unclaimed,
     });
     if (closed.applied && isHeldChangeRequest(closed.row)) await db.delete(configHeldFiles).where(eq(configHeldFiles.crId, crId));
     return closed;

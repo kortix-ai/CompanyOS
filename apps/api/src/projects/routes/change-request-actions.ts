@@ -311,6 +311,16 @@ export function registerChangeRequestActionsRoutes(): void {
         // and a close that raced another close answers with that close.
         const now = await getCrById(cr.crId, projectId);
         if (now?.status === 'closed') return c.json(serializeChangeRequest(now));
+        // Still open: a merge of its held config change claims it (P4.4). No version lands on a closed request.
+        if (now?.status === 'open' && isHeldChangeRequest(now)) {
+          return c.json(
+            {
+              error: `A person is merging change request #${now.number} right now. Nothing was closed. Try again after the merge.`,
+              code: 'CR_HELD_MERGE_BUSY',
+            },
+            409,
+          );
+        }
         return c.json({ error: 'Cannot close a merged change request' }, 409);
       }
       const row = closed.row;

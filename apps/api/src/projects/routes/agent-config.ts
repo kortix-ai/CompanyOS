@@ -58,7 +58,7 @@ import {
   dropEmptyPolicySets,
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
-import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from './lib/held-change-response';
+import { HELD_CHANGE_DESCRIPTION, HeldChangeFieldsSchema } from '../lib/held-change-response';
 import { hiddenResourcesForRequest } from '../lib/project-resources';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
@@ -365,9 +365,11 @@ export function registerAgentConfigRoutes(): void {
       }
       const agentName = parsed.data.agent.trim();
 
+      const writer = requestConfigWriter(c, loaded.row.accountId);
       let manifest: Awaited<ReturnType<typeof loadManifestForEdit>>;
       try {
-        manifest = await loadManifestForEdit(loaded.row);
+        // An agent session with an open held config change edits its held copy (P4.4).
+        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
       } catch (error) {
         rethrowDatabaseError(error);
         // A config volume outage answers its 503, never "kortix.yaml cannot be read".
@@ -399,8 +401,8 @@ export function registerAgentConfigRoutes(): void {
       const writes = manifestWrites(manifest, manifestPath);
       if (isVolumeVersion(manifest.commit)) {
         // Read from the config volume: saved there, on the version read.
-        const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
-          files: writes.files, removes: writes.deletes, base: manifest.commit, message: `chore: set default agent to ${agentName}`,
+        const saved = await saveConfigChange(writer, loaded.row, {
+          files: writes.files, removes: writes.deletes, base: manifest.commit, message: `chore: set default agent to ${agentName}`, heldRead: manifest.held ?? null,
         }, manifestPath);
         // Held for a person (P4.4): nothing was saved, so the metadata mirror below stays as it is.
         if (saved.held) return c.json({ ok: true, default_agent: agentName, ...saved.body }, 202);
@@ -518,9 +520,11 @@ export function registerAgentConfigRoutes(): void {
         governanceBlock[key] = value;
       }
 
+      const writer = requestConfigWriter(c, loaded.row.accountId);
       let manifest;
       try {
-        manifest = await loadManifestForEdit(loaded.row);
+        // An agent session with an open held config change edits its held copy (P4.4).
+        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
       } catch (e) {
         rethrowDatabaseError(e);
         rethrowConfigVolumeUnavailable(e);
@@ -656,8 +660,8 @@ export function registerAgentConfigRoutes(): void {
 
       if (isVolumeVersion(manifest.commit)) {
         // Read from the config volume: saved there, on the version read.
-        const saved = await saveConfigChange(requestConfigWriter(c, loaded.row.accountId), loaded.row, {
-          files, removes: writes.deletes, base: manifest.commit, message,
+        const saved = await saveConfigChange(writer, loaded.row, {
+          files, removes: writes.deletes, base: manifest.commit, message, heldRead: manifest.held ?? null,
         }, manifestPath);
         if (saved.held) {
           // Held for a person (P4.4): the block the change would save, and the change request.

@@ -17,6 +17,7 @@ import { ensureDefaultProjectBinding } from './project-bind.ts';
 import { NO_WORKSPACE_CODE, NO_WORKSPACE_LINE } from './api/no-workspace.ts';
 import { denialDetailFromBody, machineErrors, recordPermissionDenial, withIssues, writeMachineError } from './token-denial.ts';
 import { C, severityLabel, status } from './style.ts';
+import { HeldChangeError, reportHeldChange } from './held-change.ts';
 import type { MeResponse, ProjectSession, ProjectSummary } from './api/types.ts';
 
 interface ProjectContextOpts {
@@ -867,6 +868,8 @@ export function noWorkspace(): number {
 }
 
 export function surfaceApiError(err: unknown): number {
+  // A write the API held for a person: nothing was saved; the change request, exit 3.
+  if (err instanceof HeldChangeError) return reportHeldChange(err.answer);
   // The person belongs to no workspace yet: name the two ways in.
   if (isNoWorkspaceError(err)) return noWorkspace();
   // The project's GitHub repository cannot be reached (KRTX-2955). The

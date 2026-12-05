@@ -188,6 +188,7 @@ import {
   CONFIG_LIST_MAX_PAGES,
   CONFIG_LISTING_TOO_LARGE_CODE,
   configFileChanges,
+  configVersionAt,
   findConfigVolume,
   readLiveConfigHead,
   reconcileConfigHead,
@@ -254,6 +255,13 @@ export type ApplyConfigChangeOptions = {
    * still refuse. The outcome is `held`; nothing is saved.
    */
   hold?: ConfigChangeHoldRule;
+  /**
+   * Volume only, with `hold` (P4.4): the change joins the open held change of
+   * its session, so it is held even when it equals `base`. Without it, an
+   * `always` hold of a change that equals `base` answers `applied` with
+   * `noop` and holds nothing.
+   */
+  joinsHeld?: boolean;
   /**
    * Volume only: the paths the change relies on without naming them (a
    * restore's scope): `paths` (a restore's given paths, at most the 500 its
@@ -603,6 +611,11 @@ async function applyToVolume(
     if (denied) return denied;
     // A request that answered already (its deadline) saves nothing, and holds nothing.
     opts.signal?.throwIfAborted();
+    // A change that equals its base holds nothing: it answers as the save of it would (P4.4). `always` holds on the
+    // first attempt only, so `on` is the base here. A file never read (over the size bound) is never the same.
+    if (opts.hold === 'always' && !opts.joinsHeld && !needsPerson && unchanged(planned, atBase)) {
+      return { status: 'applied', version: await configVersionAt(cv, on.id), noop: true };
+    }
     // A retry's head can refuse what the base passed: the change is held then too, never saved past a check (P4.4).
     if (opts.hold === 'always' || needsPerson) {
       const files = planned.files.map((f) => ({ path: f.path, bytes: f.bytes, mode: modes.get(f.path) ?? null }));
@@ -658,6 +671,28 @@ async function applyToVolume(
 }
 
 const changedPaths = (planned: PlannedChange) => [...planned.files.map((f) => f.path), ...planned.removes];
+
+/** The change removes nothing and writes each file with the bytes it holds at the base (its mode is the base's: `modeToSend`). */
+const unchanged = (planned: PlannedChange, atBase: Map<string, FileState | null>) =>
+  planned.removes.length === 0 && planned.files.every((f) => atBase.get(f.path)?.[1] === f.sha);
+
+/**
+ * The paths of `paths` whose file differs between volume versions `from` and
+ * `to` (bytes, mode, or presence; a file over `CONFIG_FILE_MAX_BYTES`, which
+ * is never read, counts as moved): the rule a retry after `head_moved` applies
+ * to a change's own paths. Per version one stat per path and the reads
+ * {@link statesAt} bounds. A held change's merge asks it for paths written on
+ * different bases (P4.4, `projects/held-changes.ts`).
+ */
+export async function volumePathsMoved(cv: ConfigVolume, from: string, to: string, paths: string[]): Promise<string[]> {
+  if (from === to || paths.length === 0) return [];
+  const bounds: ReadBounds = { maxListPages: CONFIG_LIST_MAX_PAGES };
+  const [before, after] = await Promise.all([
+    volumeVersionView(cv, from, bounds).then((view) => statesAt(view, paths)),
+    volumeVersionView(cv, to, bounds).then((view) => statesAt(view, paths)),
+  ]);
+  return paths.filter((path) => !sameState(before.get(path) ?? null, after.get(path) ?? null));
+}
 
 /**
  * The first `max` files of `guard`, other than the change's `own`, that

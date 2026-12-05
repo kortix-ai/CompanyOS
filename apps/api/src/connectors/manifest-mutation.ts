@@ -3,11 +3,16 @@ import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 import { syncProjectConnectors, type SyncResult } from './sync';
 import { commitManifest, loadManifestForEdit } from '../projects/lib/triggers';
-import { manifestReadRefusal, rethrowConfigVolumeUnavailable, type ConfigWriterRef } from '../projects/surface';
+import { manifestReadRefusal, rethrowConfigVolumeUnavailable, routeRefusalOf, type ConfigWriterRef } from '../projects/surface';
 import { rethrowDatabaseError } from '../shared/database-errors';
 
 export type ManifestMutationResult =
-  | { ok: true; commitMessage: string | null }
+  | {
+      ok: true;
+      commitMessage: string | null;
+      /** The writer of this attempt's save, when a route check of the mutation changed it (`heldOnDenial`). */
+      writer?: ConfigWriterRef;
+    }
   | {
       ok: false;
       error: string;
@@ -65,7 +70,8 @@ export async function mutateManifestWithRetry(
     if (attempt > 0) await manifestRetry.sleep(Math.floor(50 * attempt * (1 + Math.random())));
     let manifest: EditableManifest;
     try {
-      manifest = await loadManifestForEdit(project);
+      // An agent session with an open held config change edits its held copy (P4.4): its save joins that change.
+      manifest = await loadManifestForEdit(project, undefined, writer ? { heldFor: writer } : undefined);
     } catch (error) {
       // A database error answers the generic 500 (the global handler): its message holds the statement and its parameters (KRTX-3422).
       rethrowDatabaseError(error);
@@ -83,9 +89,15 @@ export async function mutateManifestWithRetry(
 
     const change = await mutate(manifest);
     if (!change.ok) return change;
-    if (change.commitMessage === null) return { ok: true };
+    const attemptWriter = change.writer ?? writer;
+    if (change.commitMessage === null) {
+      // Nothing to hold: a route check that refused the writer answers its 403.
+      const refused = routeRefusalOf(attemptWriter);
+      if (refused) throw refused;
+      return { ok: true };
+    }
 
-    const committed = await commitManifest(project, manifest, change.commitMessage, writer);
+    const committed = await commitManifest(project, manifest, change.commitMessage, attemptWriter);
     const result: ManifestCommitResult =
       'error' in committed
         ? {

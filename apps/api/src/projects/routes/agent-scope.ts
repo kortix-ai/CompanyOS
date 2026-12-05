@@ -42,7 +42,7 @@ import { isBorrowedSessionPrincipal } from '../../iam/agent-scope';
 import { db } from '../../shared/db';
 import { isValidIdentifier } from '../secrets';
 import { commitManifest, loadManifestForEdit, manifestReadRefusal } from '../lib/triggers';
-import { isVolumeVersion } from '../lib/config-save';
+import { heldOnDenial, isVolumeVersion } from '../lib/config-save';
 import { rethrowConfigVolumeUnavailable } from '../config-source';
 import { propagateProjectSecretsToActiveSandboxes } from '../lib/sandbox-env-sync';
 import { eagerlyProvisionAgentIdentities, type AgentIdentity } from '../../accounts/iam/custom-roles';
@@ -50,7 +50,7 @@ import { listAgentServiceAccounts } from '../../repositories/service-accounts';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
 import { requestConfigWriter } from '../../middleware/config-writer';
-import { HELD_CHANGE_DESCRIPTION } from './lib/held-change-response';
+import { HELD_CHANGE_DESCRIPTION } from '../lib/held-change-response';
 
 // `'all'` = every item the launcher can see; a list = an explicit allowlist;
 // `[]` = none. Mirrors the AgentSpec GrantSet.
@@ -152,16 +152,16 @@ export function registerAgentScopeRoutes(): void {
       const parsed = AgentScopeBody.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: 'Invalid body', code: 'invalid_body' }, 400);
       const { env, connectors, connectors_required, connectors_personal, apps, policy_sets } = parsed.data;
+      let writer = requestConfigWriter(c, loaded.row.accountId);
       if (policy_sets !== undefined) {
         // Choosing a set changes which rules gate the agent's calls: the same
         // trust as editing the rules (`resolveAdmin` on the connector routes).
-        await assertProjectCapability(
-          c,
-          loaded.userId,
-          loaded.row.accountId,
-          projectId,
-          PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
-        );
+        // On the config volume an agent this refuses is held for a person, as
+        // the write path's own check 3 holds it (`heldOnDenial`); a person
+        // keeps the 403.
+        ({ writer } = await heldOnDenial(writer, loaded.row, () =>
+          assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE),
+        ));
         for (const [slug, name] of Object.entries(policy_sets)) {
           const problem = name === null || name === 'base' ? null : policySetNameError(name);
           if (problem) return c.json({ error: `policy_sets.${slug}: ${problem}`, code: 'invalid_policy_set_name' }, 400);
@@ -193,7 +193,8 @@ export function registerAgentScopeRoutes(): void {
 
       let manifest;
       try {
-        manifest = await loadManifestForEdit(loaded.row);
+        // Through the open held change of the writer's session, when it has one: its next edit carries both.
+        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
       } catch (e) {
         rethrowDatabaseError(e);
         rethrowConfigVolumeUnavailable(e);
@@ -273,7 +274,7 @@ export function registerAgentScopeRoutes(): void {
         loaded.row,
         manifest,
         `chore: scope agent ${agentName} (secrets/connectors/apps/policy sets)`,
-        requestConfigWriter(c, loaded.row.accountId),
+        writer,
       );
       if ('error' in committed) {
         return c.json(committed.body ?? { error: committed.error }, committed.status as 400 | 404 | 409 | 422 | 502 | 503);
@@ -403,9 +404,10 @@ export function registerAgentScopeRoutes(): void {
         );
       }
 
+      const writer = requestConfigWriter(c, loaded.row.accountId);
       let manifest;
       try {
-        manifest = await loadManifestForEdit(loaded.row);
+        manifest = await loadManifestForEdit(loaded.row, undefined, { heldFor: writer });
       } catch (e) {
         rethrowDatabaseError(e);
         rethrowConfigVolumeUnavailable(e);
@@ -462,7 +464,7 @@ export function registerAgentScopeRoutes(): void {
         loaded.row,
         manifest,
         `chore(agents): grant ${identifier} to ${agentName}`,
-        requestConfigWriter(c, loaded.row.accountId),
+        writer,
       );
       if ('error' in committed) {
         return c.json(committed.body ?? { error: committed.error }, committed.status as 400 | 404 | 409 | 422 | 502 | 503);

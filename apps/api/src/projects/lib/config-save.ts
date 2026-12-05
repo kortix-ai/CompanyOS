@@ -48,26 +48,32 @@
  * account names, connector rows. No job repairs them sooner.
  *
  * Held changes (P4.4, `projects/held-changes.ts`). The change of an agent
- * session (a session principal that is not My Kortix) is held as a change
- * request instead of saved: always when the agent may not automerge
- * (`agentMayAutomerge`), else when check 2, 3, 4 or 5 of `applyConfigChange`
- * refuses it. The answer is {@link ConfigSaveHeld}: status 202, nothing
- * saved. A person, My Kortix and a system write are never held. A writer
- * adds `body` to its own answer; a writer that passes a failure through
- * answers `body` alone, with 202. {@link configHoldRule} is the one rule:
- * these writers and the config version routes (`config-versions/service.ts`)
- * both ask it, and both store a held change with {@link storeHeldChange}.
+ * session (a session principal; My Kortix too, by the rule of the person who
+ * starts its session) is held as a change request instead of saved: always
+ * when the agent may not automerge (`agentMayAutomerge`), else when check 2,
+ * 3, 4 or 5 of `applyConfigChange` refuses it, when a route check the write
+ * path does not repeat refused it ({@link heldOnDenial}), or when it joins
+ * the open held change of its session (a path that change holds, or a
+ * manifest read through it: `ParsedManifest.held`). The answer is
+ * {@link ConfigSaveHeld}: status 202, nothing saved. A person and a system
+ * write are never held. A writer adds `body` to its own answer; a writer that
+ * passes a failure through answers `body` alone, with 202. A change equal to
+ * its base holds nothing: it answers `ok`, as its save would.
+ * {@link configHoldRule} is the one rule: these writers and the config version
+ * routes (`config-versions/service.ts`) both ask it, and both store a held
+ * change with {@link storeHeldChange}.
  */
-import { CONFIG_CHANGE_MAX_MESSAGE_BYTES, type ConfigChangeFile, type ConfigVersion } from '@kortix/api-contract';
+import { CONFIG_CHANGE_MAX_MESSAGE_BYTES, type ConfigChangeFile, type ConfigChangeRefused, type ConfigVersion } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
 import type { ManifestIssue } from '@kortix/manifest-schema';
+import { HTTPException } from 'hono/http-exception';
 import { DriveStorageError } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { actorForUser, type Actor } from '../../iam/actor';
 import { buildDenialError } from '../../iam/denial-message';
 import { accountOwnersByJoinDate } from '../../iam/membership-read';
 import { logger } from '../../lib/logger';
-import { actsAsMyKortix, agentMayAutomerge } from '../change-request-automerge';
+import { agentMayAutomerge } from '../change-request-automerge';
 import {
   applyConfigChange,
   applyOrHoldConfigChange,
@@ -77,13 +83,16 @@ import {
   type ConfigChangeOutcome,
 } from '../config-source/apply-change';
 import type { ConfigStoreProject } from '../config-source/git';
-import { heldChangeAnswer, holdConfigChange, type HeldChangeAnswer } from '../held-changes';
+import { heldChangeAnswer, heldChangeHolds, holdConfigChange, type HeldChangeAnswer } from '../held-changes';
 import { VOLUME_VERSION_ID } from '../config-source/types';
 import { volumeReadUnavailable } from '../config-source/volume';
 import { CONFIG_SAVE_MAY_HAVE_LANDED } from '../config-volume';
 import { ManifestWriteRefusedError } from '../manifest-io';
 import { ATTRIBUTION_LIMITS } from '../config-volume/attribution';
+import type { HeldRead } from '../trigger-types';
 import { boundConfigMessage } from './config-commit-message';
+import { servedConfigVolumeHead } from './config-volume-head';
+import type { ProjectRow } from './serializers';
 
 /** Who saves a config change, and what the request says about them. */
 export type ConfigWriterContext = { actor: Actor } & (
@@ -103,6 +112,10 @@ export type ConfigWriterContext = { actor: Actor } & (
       agentGrant?: AgentGrant | null;
       /** The Kortix session the request acts for (`callerKortixSessionId`): the one open held change of that session. */
       sessionId?: string | null;
+      /** Whether the request may still answer a hold (`claimRequestAnswer`): asked last, before a hold commits. Absent: always. */
+      claimAnswer?: () => boolean;
+      /** A route check the write path does not repeat refused this agent ({@link heldOnDenial}): its change is held with this reason. */
+      needsPerson?: ConfigChangeRefused | null;
     }
 );
 
@@ -140,6 +153,8 @@ export interface ConfigSaveChange {
   base: string;
   /** Bounded here to `CONFIG_CHANGE_MAX_MESSAGE_BYTES` and the attribution's 2000 code points, never refused for its size. */
   message: string;
+  /** The held copy the change was built on (`ParsedManifest.held`): it joins that held change and replaces those files. */
+  heldRead?: HeldRead | null;
 }
 
 /** A save that did not land. `conflict`: today's git revision conflict, which a retrying writer reads again on. */
@@ -197,23 +212,78 @@ export interface HoldWriter {
   agentGrant?: AgentGrant | null;
   /** The Kortix session the request acts for (`callerKortixSessionId`): its one open held change. */
   sessionId?: string | null;
+  /** Whether the request may still answer a hold (`claimRequestAnswer`). Absent: always. */
+  claimAnswer?: () => boolean;
 }
 
 /**
  * The one rule (P4.4): whether the change of `writer` is held instead of
- * saved. Never for a system write, a request that is not a session principal
- * (a person) or My Kortix (it acts as the person who starts its session);
- * `when_person_needed` for an agent that may automerge (`agentMayAutomerge`:
- * the flag `change_request_automerge` on, and its grant and role hold
- * `project.config.automerge`); `always` for any other agent session. A store
- * that is not a workspace row (a bare git project) is never held. The store
- * decides last: `applyConfigChange` holds only on the config volume.
+ * saved. Never for a system write or a request that is not a session
+ * principal (a person); `when_person_needed` for an agent that may automerge
+ * (`agentMayAutomerge`: the flag `change_request_automerge` on, and its grant
+ * and role hold `project.config.automerge`; for My Kortix, its grant and the
+ * person who starts its session); `always` for any other agent session, My
+ * Kortix included. A store that is not a workspace row (a bare git project)
+ * is never held. The store decides last: `applyConfigChange` holds only on
+ * the config volume.
  */
 export async function configHoldRule(writer: HoldWriter, project: ConfigStoreProject): Promise<ConfigChangeHoldRule | undefined> {
   if (writer.system || !writer.sessionPrincipal || !('accountId' in project)) return undefined;
-  const identity = { actor: writer.actor, agentGrant: writer.agentGrant ?? null };
-  if (actsAsMyKortix(identity)) return undefined;
-  return (await agentMayAutomerge(project, identity)) ? 'when_person_needed' : 'always';
+  return (await agentMayAutomerge(project, { actor: writer.actor, agentGrant: writer.agentGrant ?? null })) ? 'when_person_needed' : 'always';
+}
+
+/**
+ * The body of a held change a writer passed through as a failure (status
+ * 202, {@link ConfigSaveHeld}), or null for a refusal. A route answers it
+ * alone, with 202: a held answer carries no `error` or `code`.
+ */
+export function heldBodyOf(result: { status: number; body?: Record<string, unknown> }): HeldChangeAnswer | null {
+  return result.status === 202 && result.body?.held === true ? (result.body as HeldChangeAnswer) : null;
+}
+
+/** A writer a route check refused ({@link heldOnDenial}): `routeRefusal` is that check's 403. */
+type RefusedConfigWriterRef = ConfigWriterRef & { readonly routeRefusal: HTTPException };
+
+/**
+ * The 403 a route check gave `writer` ({@link heldOnDenial}), or null. Read
+ * from the reference, without resolving the writer. A write that cannot hold
+ * the change throws it: a save to git, a change equal to its base, a mutation
+ * that saves nothing. The agent then gets the check's 403, as before P4.4.
+ */
+export function routeRefusalOf(writer: ConfigWriterRef | undefined): HTTPException | null {
+  return (writer as Partial<RefusedConfigWriterRef> | undefined)?.routeRefusal ?? null;
+}
+
+/**
+ * A route check the write path does not repeat (the trigger source actions,
+ * the handler agent, the scope route's `policy_sets`), run for `writerRef`
+ * (P4.4). It passes: `writerRef` and the check's answer. It throws a 403, for
+ * an agent session (a hold rule) on a workspace served from its config
+ * volume: a writer whose change is held for a person with that 403 as the
+ * reason (`needs_person`: its code, message and action), as a check the write
+ * path repeats holds it; the check's answer is null. A change it cannot hold
+ * answers that 403 ({@link routeRefusalOf}). Anyone else (a person, a system
+ * write, a workspace served from git) and any other error: thrown.
+ */
+export async function heldOnDenial<T>(writerRef: ConfigWriterRef, project: ProjectRow, check: () => Promise<T>): Promise<{ writer: ConfigWriterRef; answer: T | null }> {
+  try {
+    return { writer: writerRef, answer: await check() };
+  } catch (err) {
+    if (!(err instanceof HTTPException) || err.status !== 403) throw err;
+    const writer = await writerRef();
+    if (!writer || writer.system || !(await configHoldRule(writer, project)) || !(await servedConfigVolumeHead(project))) throw err;
+    // A clone of `err.res`: `getResponse()` wraps that body stream, and reading it would leave the 403 unsendable.
+    const body = ((await err.res?.clone().json().catch(() => null)) ?? {}) as { code?: unknown; action?: unknown };
+    const needsPerson: ConfigChangeRefused = {
+      status: 'refused',
+      http_status: 403,
+      code: typeof body.code === 'string' ? body.code : 'forbidden',
+      error: err.message,
+      ...(typeof body.action === 'string' ? { action: body.action } : {}),
+    };
+    const refused: RefusedConfigWriterRef = Object.assign(async () => ({ ...writer, needsPerson }), { routeRefusal: err });
+    return { writer: refused, answer: null };
+  }
 }
 
 /**
@@ -222,14 +292,25 @@ export async function configHoldRule(writer: HoldWriter, project: ConfigStorePro
  * `config_hold_needs_session`; a held change past its bounds or a busy
  * session: that refusal. Nothing is saved either way.
  */
-export async function storeHeldChange(writer: HoldWriter, project: ConfigStoreProject, held: ConfigChangeHeld, message: string): Promise<ConfigSaveHeld | ConfigSaveFailure> {
+export async function storeHeldChange(
+  writer: HoldWriter,
+  project: ConfigStoreProject,
+  held: ConfigChangeHeld,
+  message: string,
+  heldRead: HeldRead | null = null,
+): Promise<ConfigSaveHeld | ConfigSaveFailure> {
   if (!('accountId' in project)) throw new Error('A config change was held on a project without a workspace row');
   const sessionId = writer.system ? null : (writer.sessionId ?? null);
   if (!sessionId) {
     return failure(403, 'config_hold_needs_session', 'This change needs a person to merge it, and this credential names no session to hold it for. Nothing was saved.');
   }
-  const stored = await holdConfigChange({ project, sessionId, createdBy: writer.actor.userId, held, message });
-  if (!stored.ok) return failure(stored.status, stored.code, stored.error, stored.detail);
+  const claim = writer.system ? undefined : writer.claimAnswer;
+  const stored = await holdConfigChange({ project, sessionId, createdBy: writer.actor.userId, held, message, heldRead, ...(claim ? { claimAnswer: claim } : {}) });
+  if (!stored.ok) {
+    // The held copy the write read changed since: today's revision conflict, which a retrying writer reads again on.
+    if (stored.conflict) return { ok: false, status: 409, error: stored.error, conflict: true, body: { error: stored.error } };
+    return failure(stored.status, stored.code, stored.error, stored.detail);
+  }
   const changeRequest = { crId: stored.cr.crId, number: stored.cr.number };
   const body = heldChangeAnswer(project.projectId, changeRequest);
   logger.info('[config-save] an agent config change is held for a person', {
@@ -287,9 +368,18 @@ export async function saveConfigChange(
     const options: ApplyConfigChangeOptions = writer.system ? { system: true } : { authType: writer.authType, sessionPrincipal: writer.sessionPrincipal };
     // A person's or a system write saves as before; only an agent session's change has a hold rule.
     const hold = await configHoldRule(writer, project);
-    outcome = hold
-      ? await applyOrHoldConfigChange(writer.actor, project, sent, { ...options, hold })
-      : await applyConfigChange(writer.actor, project, sent, options);
+    if (!hold) outcome = await applyConfigChange(writer.actor, project, sent, options);
+    else {
+      // A change built on the session's held copy, or of a path its open held change holds, joins it, even when
+      // its agent may save it; a route check that refused the agent (`heldOnDenial`) holds it for a person.
+      const paths = [...change.files.map((f) => f.path), ...change.removes];
+      const joins = !!change.heldRead || (await heldChangeHolds(project.projectId, writer.system ? null : writer.sessionId, paths));
+      const refusedBefore = writer.system ? null : (writer.needsPerson ?? null);
+      outcome = await applyOrHoldConfigChange(writer.actor, project, sent, { ...options, hold: joins || refusedBefore ? 'always' : hold, ...(joins ? { joinsHeld: true } : {}) });
+      if (outcome.status === 'held' && refusedBefore && !outcome.needs_person) outcome = { ...outcome, needs_person: refusedBefore };
+      // A change equal to its base holds nothing: the refused check answers, as it did before.
+      if (outcome.status === 'applied' && refusedBefore) throw routeRefusalOf(writerRef) ?? buildDenialError(refusedBefore.action ?? PROJECT_ACTIONS.PROJECT_FILE_WRITE, refusedBefore.code, refusedBefore.error);
+    }
   } catch (err) {
     if (err instanceof DriveStorageError && err.code && MAY_HAVE_LANDED.has(err.code)) {
       logger.warn('[config-save] the outcome of a config save is not known', { projectId: project.projectId, code: err.code, status: err.status });
@@ -298,7 +388,7 @@ export async function saveConfigChange(
     throw volumeReadUnavailable(project.projectId, err) ?? err;
   }
   if (outcome.status === 'applied') return { ok: true, version: outcome.version };
-  if (outcome.status === 'held') return storeHeldChange(writer, project, outcome, message);
+  if (outcome.status === 'held') return storeHeldChange(writer, project, outcome, message, change.heldRead ?? null);
   if (outcome.status === 'head_moved') return conflict();
   const { status: _status, http_status: httpStatus, code, error, ...detail } = outcome;
   if (code === 'config_base_invalid' || code === 'config_base_unknown') {

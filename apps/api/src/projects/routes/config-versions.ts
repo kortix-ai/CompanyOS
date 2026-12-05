@@ -51,7 +51,7 @@ import type { Context } from 'hono';
 import { VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam';
 import { actorOf } from '../../middleware/actor';
-import { requestDeadlineSignal } from '../../middleware/request-deadline';
+import { claimRequestAnswer, requestDeadlineSignal } from '../../middleware/request-deadline';
 import { getAgentGrant, isProjectSessionPrincipal } from '../../middleware/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json } from '../../openapi';
@@ -180,6 +180,8 @@ async function forWrite(c: Context<AppEnv>) {
     sessionPrincipal: isProjectSessionPrincipal(c),
     agentGrant: getAgentGrant(c),
     sessionId: callerKortixSessionId(c),
+    // A hold commits only while the request may still answer it (P4.4).
+    claimAnswer: () => claimRequestAnswer(c),
   };
   const writer: ConfigWriter = { ...caller, hold: await configHoldRule(caller, loaded.row), hiddenAt: hiddenAt(c, loaded, cv.head!) };
   const denied = await directApplyRefusal(writer, loaded.row);
@@ -199,8 +201,8 @@ const WRITE_ANSWERS =
   'Refusals of the one write path are sent unchanged: the body is the refusal (`status: "refused"`, `http_status`, `code`, `error` and its detail). ' +
   '409 `config_volume_off`: the workspace keeps its config in git. ' +
   '202 `status: "held"` (`ConfigChangeHeldResultSchema`: `status`, `held: true`, `change_request` with `cr_id`, `number` and `url`, and `message`): an agent session\'s change waits for a person, nothing saved. ' +
-  'Only an agent session gets it, on the three writes (changes, restore, revert); a person\'s and My Kortix\'s write never does, and the list and the detail never answer 202. ' +
-  'It waits when the agent may not automerge (the flag `change_request_automerge` is off, or the agent does not hold `project.config.automerge`), ' +
+  'Only an agent session gets it (My Kortix included), on the three writes (changes, restore, revert); a person\'s write never does, and the list and the detail never answer 202. ' +
+  'It waits when the agent may not automerge (the flag `change_request_automerge` is off, or the agent does not hold `project.config.automerge`; for My Kortix, its grant or the person who starts its session does not), ' +
   'or when a check a person decides refuses it (a path right, a section, a grant escalation, a secret); a person merges the named change request, and one open held change per session takes a later change, restore or revert of that session. ' +
   'A path that is no config path, a change past its bounds and a manifest that does not validate still refuse an agent. ' +
   '403 without `project.file.read`, and for a person without `project.gitops.push`; 403 `config_hold_needs_session` for an agent credential that names no session to hold the change for. ' +

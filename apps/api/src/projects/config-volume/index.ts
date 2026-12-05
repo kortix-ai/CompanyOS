@@ -700,6 +700,11 @@ export async function listConfigVersions(cv: ConfigVolume, opts: { limit?: numbe
   return commits.map((c) => ({ id: c.id, created_at: c.created_at, author: c.on_behalf_of ?? null, message: c.message ?? null }));
 }
 
+/** Version `at` as a save answers it: its own author, message and time. One Platinum read. */
+export async function configVersionAt(cv: ConfigVolume, at: string): Promise<ConfigVersion> {
+  return listedVersion(await getVolumeCommit(cv.volume, at));
+}
+
 /** A version as Platinum lists it: its own author, message and time. */
 function listedVersion(c: VolumeCommit): ConfigVersion {
   const said = c.on_behalf_of;
@@ -993,7 +998,7 @@ export async function saveConfigVersionBytes(
     case 'noop': {
       const at = commit.head_commit_id ?? commit.commit_id;
       if (head && at !== head) await recordHead(cv, head, at);
-      return { status: 'applied', version: listedVersion(await getVolumeCommit(cv.volume, at)) };
+      return { status: 'applied', version: await configVersionAt(cv, at) };
     }
     case 'merged':
       if (write.base !== undefined) {

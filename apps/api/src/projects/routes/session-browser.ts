@@ -25,6 +25,7 @@ import type { Context } from 'hono';
 import { accountDataBoundary } from '../../accounts/data-boundary-core';
 import * as platinum from '../../connectors/kortix-agent/browser/platinum';
 import {
+  type AccountGate,
   SessionBrowserError,
   closeSessionBrowser,
   launchSessionBrowser,
@@ -47,6 +48,7 @@ import { workspaceIdParam } from '../../shared/route-params';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { guardSession, sessionAccessDenied } from '../lib/http-session-access';
+import { browserAccountAllowed } from './browser-accounts';
 
 type Loaded = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 
@@ -134,7 +136,7 @@ async function sessionBox(c: Context): Promise<{ loaded: Loaded; sessionId: stri
 async function personSession(
   c: Context,
   need: 'read' | 'lifecycle',
-): Promise<{ loaded: Loaded; sessionId: string } | { refusal: Response }> {
+): Promise<{ loaded: Loaded; sessionId: string; mayUseAccount: AccountGate } | { refusal: Response }> {
   const projectId = workspaceIdParam(c as never);
   const loaded = await loadProjectForUser(c as never, projectId, 'read');
   if (!loaded) return { refusal: c.json({ error: 'Not found' }, 404) };
@@ -146,7 +148,8 @@ async function personSession(
   const sessionId = c.req.param('sessionId') ?? '';
   const guard = await guardSession(c, loaded, sessionId, need);
   if (!guard.ok) return { refusal: sessionAccessDenied(c, guard) };
-  return { loaded, sessionId };
+  // Reading the session is not enough for a browser that is a Browser account's: the account's own rule decides.
+  return { loaded, sessionId, mayUseAccount: (connectionId) => browserAccountAllowed(c, loaded, connectionId, 'use') };
 }
 
 export function registerSessionBrowserRoutes(): void {
@@ -263,7 +266,12 @@ export function registerSessionBrowserRoutes(): void {
     async (c) => {
       const person = await personSession(c as never, 'read');
       if ('refusal' in person) return person.refusal as never;
-      const browser = await sessionBrowserView({ projectId: person.loaded.row.projectId, sessionId: person.sessionId, projectMetadata: person.loaded.row.metadata });
+      const browser = await sessionBrowserView({
+        projectId: person.loaded.row.projectId,
+        sessionId: person.sessionId,
+        projectMetadata: person.loaded.row.metadata,
+        mayUseAccount: person.mayUseAccount,
+      });
       return c.json({ enabled: true, browser }, 200);
     },
   );
@@ -293,7 +301,12 @@ export function registerSessionBrowserRoutes(): void {
       if ('refusal' in person) return person.refusal as never;
       c.header('Cache-Control', 'no-store');
       try {
-        const link = await sessionBrowserLiveLink({ projectId: person.loaded.row.projectId, sessionId: person.sessionId, mode: mode as platinum.LiveMode });
+        const link = await sessionBrowserLiveLink({
+          projectId: person.loaded.row.projectId,
+          sessionId: person.sessionId,
+          mode: mode as platinum.LiveMode,
+          mayUseAccount: person.mayUseAccount,
+        });
         return c.json({ url: link.url, expires_at: link.expires_at }, 200);
       } catch (error) {
         if (error instanceof SessionBrowserError) return refusal(c as never, error) as never;
@@ -322,7 +335,9 @@ export function registerSessionBrowserRoutes(): void {
       if ('refusal' in person) return person.refusal as never;
       c.header('Cache-Control', 'no-store');
       try {
-        return c.json(await takeOverSessionBrowser({ projectId: person.loaded.row.projectId, sessionId: person.sessionId, personName: null }), 200);
+        return c.json(await takeOverSessionBrowser({ projectId: person.loaded.row.projectId, sessionId: person.sessionId, personName: null, mayUseAccount: person.mayUseAccount }),
+          200,
+        );
       } catch (error) {
         if (error instanceof SessionBrowserError) return refusal(c as never, error) as never;
         throw error;
@@ -349,7 +364,9 @@ export function registerSessionBrowserRoutes(): void {
       const body = await readJsonObject(c);
       const handoffId = typeof body.handoff_id === 'string' && body.handoff_id ? body.handoff_id.slice(0, 128) : null;
       try {
-        return c.json(await releaseSessionBrowser({ projectId: person.loaded.row.projectId, sessionId: person.sessionId, handoffId }), 200);
+        return c.json(await releaseSessionBrowser({ projectId: person.loaded.row.projectId, sessionId: person.sessionId, handoffId, mayUseAccount: person.mayUseAccount }),
+          200,
+        );
       } catch (error) {
         if (error instanceof SessionBrowserError) return refusal(c as never, error) as never;
         throw error;

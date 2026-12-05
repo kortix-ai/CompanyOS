@@ -41,7 +41,7 @@ const { calculateComputeCost, endComputeSession, startComputeSession } = await i
 const { kortixAgentMcpUrl } = await import('../host');
 const { setPlatinumBrowsersFetchForTests } = await import('./platinum');
 const { BROWSER_SPEC } = await import('./usage');
-const { closeSessionBrowser, launchSessionBrowser, sessionBrowserView, sweepSessionBrowsers } = await import('./session');
+const { closeSessionBrowser, launchSessionBrowser, sessionBrowserLiveLink, sessionBrowserView, sweepSessionBrowsers, takeOverSessionBrowser } = await import('./session');
 
 const USER = crypto.randomUUID();
 const ON = { experimental: { session_browser: true } };
@@ -319,6 +319,17 @@ test('a session that holds a Browser account browses in that account’s browser
     kind: 'account',
     account: 'Shop (demo@example.test)',
   });
+  // A person who may not use the account sees no browser and gets no link, whatever they may do with the session.
+  const asked: string[] = [];
+  const nobody = async (id: string) => (asked.push(id), false);
+  const owner = async (id: string) => id === connectionId;
+  expect(await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON, mayUseAccount: nobody })).toBeNull();
+  const scope = { projectId: project.project_id, sessionId: attended, mayUseAccount: nobody };
+  expect(await sessionBrowserLiveLink({ ...scope, mode: 'view' }).catch((e) => e)).toMatchObject({ status: 409, code: 'session_browser_none' });
+  expect(await takeOverSessionBrowser({ ...scope, personName: null }).catch((e) => e)).toMatchObject({ status: 409, code: 'session_browser_none' });
+  expect(asked).toEqual([connectionId, connectionId, connectionId]);
+  expect(calls.some((c) => c.path.endsWith('/live-url') || c.path.endsWith('/handoff'))).toBe(false);
+  expect(await sessionBrowserLiveLink({ projectId: project.project_id, sessionId: attended, mode: 'view', mayUseAccount: owner })).toMatchObject({ url: expect.stringContaining('-view') });
 });
 
 test('an empty wallet: the 402 a session start answers, before Platinum is asked', async () => {

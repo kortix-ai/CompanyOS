@@ -230,8 +230,9 @@ export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAn
   // 3: the session's own browser.
   const boundary = await accountDataBoundary(input.accountId).catch(() => null);
   const settings = readWorkspaceBrowserDefaults(input.projectMetadata);
-  if (boundary === 'eu' && !EU_BOUNDARY_COUNTRIES.has(settings.country)) {
-    return local('data_boundary', 'This workspace keeps its data in the EU and its browser country is outside it. Pick an EU country in Settings → Browser. Using the browser inside the sandbox.');
+  // The same rule the settings save applies (./settings.ts), again here: a value saved before the boundary was on.
+  if (boundary === 'eu' && (!EU_BOUNDARY_COUNTRIES.has(settings.country) || (settings.region !== null && !settings.region.startsWith('eu-')))) {
+    return local('data_boundary', 'This workspace keeps its data in the EU and its browser country or region is outside it. Pick an EU country and region in Settings → Browser. Using the browser inside the sandbox.');
   }
   const attended = sessionIsAttended(session);
   try {
@@ -505,12 +506,34 @@ interface CurrentBrowser {
   browserId: string | null;
   runId: string | null;
   account: string | null;
+  /** The Browser account's connection, when the session browses in one. */
+  connectionId: string | null;
+}
+
+/**
+ * Whether the person asking may use a Browser account (the Browser account
+ * routes' rule: a member's account is its owner's alone, a workspace account
+ * its audience's). A session's browser that IS an account's browser is shown,
+ * linked or handed over only to a person who passes it; reading the session is
+ * not enough.
+ */
+export type AccountGate = (connectionId: string) => Promise<boolean>;
+
+async function currentBrowserFor(projectId: string, sessionId: string, mayUseAccount: AccountGate): Promise<CurrentBrowser | null> {
+  const current = await currentBrowser(projectId, sessionId);
+  if (current?.kind === 'account' && !(current.connectionId && (await mayUseAccount(current.connectionId)))) return null;
+  return current;
 }
 
 async function currentBrowser(projectId: string, sessionId: string): Promise<CurrentBrowser | null> {
   const now = new Date();
   const [held] = await db
-    .select({ browserAccountId: browserAccounts.browserAccountId, platinumBrowserId: browserAccounts.platinumBrowserId, label: connectorConnections.label })
+    .select({
+      browserAccountId: browserAccounts.browserAccountId,
+      platinumBrowserId: browserAccounts.platinumBrowserId,
+      label: connectorConnections.label,
+      connectionId: browserAccounts.connectionId,
+    })
     .from(browserAccounts)
     .innerJoin(connectorConnections, eq(connectorConnections.connectionId, browserAccounts.connectionId))
     .where(
@@ -523,15 +546,25 @@ async function currentBrowser(projectId: string, sessionId: string): Promise<Cur
       ),
     )
     .limit(1);
-  if (held) return { kind: 'account', browserId: held.platinumBrowserId, runId: await openRunOfBrowser(held.browserAccountId), account: held.label };
+  if (held) {
+    return { kind: 'account', browserId: held.platinumBrowserId, runId: await openRunOfBrowser(held.browserAccountId), account: held.label, connectionId: held.connectionId };
+  }
   const run = await openOwnRun(sessionId);
-  if (run) return { kind: 'session', browserId: run.platinumBrowserId, runId: run.runId, account: null };
+  if (run) return { kind: 'session', browserId: run.platinumBrowserId, runId: run.runId, account: null, connectionId: null };
   return null;
 }
 
 /** What the session's browser is now, for the Cloud browser panel and `kortix browser status`. No link, no Platinum id. */
-export async function sessionBrowserView(input: { projectId: string; sessionId: string; projectMetadata: unknown }): Promise<SessionBrowserView | null> {
-  const current = await currentBrowser(input.projectId, input.sessionId);
+export async function sessionBrowserView(input: {
+  projectId: string;
+  sessionId: string;
+  projectMetadata: unknown;
+  /** A person asking (the panel); absent for the session's own box. */
+  mayUseAccount?: AccountGate;
+}): Promise<SessionBrowserView | null> {
+  const current = input.mayUseAccount
+    ? await currentBrowserFor(input.projectId, input.sessionId, input.mayUseAccount)
+    : await currentBrowser(input.projectId, input.sessionId);
   if (!current) return null;
   const settings = readWorkspaceBrowserDefaults(input.projectMetadata);
   if (!current.browserId) {
@@ -551,8 +584,8 @@ export async function sessionBrowserView(input: { projectId: string; sessionId: 
   };
 }
 
-async function requireRunningBrowser(projectId: string, sessionId: string): Promise<CurrentBrowser & { browserId: string }> {
-  const current = await currentBrowser(projectId, sessionId);
+async function requireRunningBrowser(projectId: string, sessionId: string, mayUseAccount: AccountGate): Promise<CurrentBrowser & { browserId: string }> {
+  const current = await currentBrowserFor(projectId, sessionId, mayUseAccount);
   if (!current?.browserId) {
     throw new SessionBrowserError(409, 'session_browser_none', 'This session has no cloud browser yet. It starts when the agent first opens a page.');
   }
@@ -576,8 +609,8 @@ function asSessionBrowserError(error: unknown): Error {
  * `control` and `drive` act on the page, so the route gives them only to a
  * person who may manage the session. Never stored, never logged.
  */
-export async function sessionBrowserLiveLink(input: { projectId: string; sessionId: string; mode: platinum.LiveMode }): Promise<platinum.LiveLink> {
-  const current = await requireRunningBrowser(input.projectId, input.sessionId);
+export async function sessionBrowserLiveLink(input: { projectId: string; sessionId: string; mode: platinum.LiveMode; mayUseAccount: AccountGate }): Promise<platinum.LiveLink> {
+  const current = await requireRunningBrowser(input.projectId, input.sessionId, input.mayUseAccount);
   try {
     return await platinum.mintLiveLink(current.browserId, input.mode, LIVE_LINK_SECONDS);
   } catch (error) {
@@ -590,12 +623,12 @@ export async function sessionBrowserLiveLink(input: { projectId: string; session
  * still read the page), and the person gets a `drive` link (tabs and address
  * bar). Ends with {@link releaseSessionBrowser} or after 30 minutes.
  */
-export async function takeOverSessionBrowser(input: { projectId: string; sessionId: string; personName: string | null }): Promise<{
+export async function takeOverSessionBrowser(input: { projectId: string; sessionId: string; personName: string | null; mayUseAccount: AccountGate }): Promise<{
   live_url: string;
   expires_at: string;
   handoff_id: string | null;
 }> {
-  const current = await requireRunningBrowser(input.projectId, input.sessionId);
+  const current = await requireRunningBrowser(input.projectId, input.sessionId, input.mayUseAccount);
   try {
     const handoff = await platinum.startHandoff(current.browserId, {
       instructions: `${input.personName ?? 'A person'} has control. The agent waits until they release it.`,
@@ -610,8 +643,8 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
 }
 
 /** The person gives control back: the handoff ends and the agent's input flows again. */
-export async function releaseSessionBrowser(input: { projectId: string; sessionId: string; handoffId: string | null }): Promise<{ released: boolean }> {
-  const current = await requireRunningBrowser(input.projectId, input.sessionId);
+export async function releaseSessionBrowser(input: { projectId: string; sessionId: string; handoffId: string | null; mayUseAccount: AccountGate }): Promise<{ released: boolean }> {
+  const current = await requireRunningBrowser(input.projectId, input.sessionId, input.mayUseAccount);
   try {
     await platinum.completeHandoff(current.browserId, { handoffId: input.handoffId, result: 'done' });
     return { released: true };

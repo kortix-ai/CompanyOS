@@ -4,7 +4,8 @@
  * the caller and a config the decision needs cannot be read, the file routes
  * hide every path but the root manifest (`kortix.yaml`). The routes that name
  * an agent or a skill ask IAM about that name and read no config, so they
- * never fail closed. The workspace: `helpers/agent-skill-scope-workspace.ts`
+ * never fail closed. An agent's prompt file is a file: the agent editor reads
+ * it only when the file scope does not hide it. The workspace: `helpers/agent-skill-scope-workspace.ts`
  * (OUT is scoped out of the `writer` agent and the `notes` skill).
  * - The config at a version cannot be read: no file at that version but the
  *   manifest is listed, found or read, and a change request diff names only
@@ -16,7 +17,9 @@
  *   file but the manifest is listed, read, archived or written, and `GET
  *   detail` lists only the manifest. The agent and the skill IAM closes to OUT
  *   answer as undeclared ones; My Kortix and the agents and skills IAM opens
- *   to OUT stay readable, with no warn line.
+ *   to OUT stay readable, with no warn line. The config of an agent IAM opens
+ *   to OUT answers with no prompt, as for a missing prompt file, and one warn
+ *   line; once the config reads, the prompt is back.
  * - The owner, who is not scoped, gets the same answers with the same broken
  *   config as with a readable one.
  * - A readable config gives the scoped answers it gave before.
@@ -265,11 +268,20 @@ describe('the head config cannot be read', () => {
     const warnings = scopeWarnings();
     const writer = await w.jsonAs('OUT', '/agents/writer/config');
     expect([writer.status, writer.body.code]).toEqual([404, 'agent_not_found']);
-    expect((await w.jsonAs('OUT', '/agents/editor/config')).status).toBe(200);
     const catalog = await w.jsonAs('OUT', '/capabilities');
     expect(catalog.status).toBe(200);
     expect((catalog.body.skills as Array<{ group: string; id: string }>).filter((s) => s.group === 'project').map((s) => s.id)).toEqual(['pdf']);
     expect(warnings()).toBe(0);
+  });
+
+  test("the config of an agent IAM opens to OUT answers with no prompt, as for a missing prompt file, and one warn line: the prompt file is the file scope's to decide; once the config reads, the prompt is back", async () => {
+    headManifestReadFails();
+    const warnings = scopeWarnings();
+    const editor = await w.jsonAs('OUT', '/agents/editor/config');
+    expect([editor.status, editor.body.block?.file, editor.body.block?.behavior?.prompt]).toEqual([200, 'agents/editor.md', undefined]);
+    expect(warnings()).toBe(1);
+    restoreAll();
+    expect((await w.jsonAs('OUT', '/agents/editor/config')).body.block?.behavior?.prompt).toBe('You edit.\nCarefully.\n');
   });
 
   test('My Kortix and the agent IAM opens to OUT stay readable; the agent IAM closes is hidden', async () => {

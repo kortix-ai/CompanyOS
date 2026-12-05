@@ -56,7 +56,7 @@ import {
   dropEmptyPolicySets,
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
-import { hiddenResourcesForRequest, hiddenResourcesForWrite, resourceDenierAtRef } from '../lib/project-resources';
+import { hiddenResourcesForRequest, hiddenResourcesForWrite, resourceDenierAtRef, type ResourceDenier } from '../lib/project-resources';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
 import { loadManifestForEdit } from '../lib/triggers';
@@ -190,13 +190,25 @@ function withoutAgent(manifest: Awaited<ReturnType<typeof loadManifestForEdit>>,
   return { ...manifest, raw: { ...raw, agents } };
 }
 
+/** The caller's file scope (`resourceDenierAtRef`), read only when a prompt file is to be read: null hides nothing. */
+type PromptFileScope = () => Promise<ResourceDenier | null>;
+
+/** The file scope of the request's caller at `ref` (the head config, and the config at `ref` when it is another version), read at most once. */
+function promptFileScope(ctx: Parameters<typeof resourceDenierAtRef>[0], ref: string): PromptFileScope {
+  let denier: Promise<ResourceDenier | null> | undefined;
+  return () => (denier ??= resourceDenierAtRef(ctx, ref));
+}
+
 /**
  * A v3 agent's prompt file text, read with `reader`, or null when it names
- * none or the file is absent.
+ * none or the file is absent. A file the caller's file scope hides (the file
+ * of an agent or a skill IAM closes to them) reads as an absent one: an agent
+ * the caller may open does not serve such a file through `prompt_file`.
  */
-async function promptFileText(reader: ConfigRefReader, block: Record<string, unknown> | null): Promise<string | null> {
+async function promptFileText(reader: ConfigRefReader, block: Record<string, unknown> | null, scope: PromptFileScope): Promise<string | null> {
   const path = block?.prompt_file;
   if (typeof path !== 'string') return null;
+  if ((await scope())?.isDenied(path)) return null;
   try {
     return await reader.readFile(path);
   } catch (err) {
@@ -207,16 +219,17 @@ async function promptFileText(reader: ConfigRefReader, block: Record<string, unk
 
 /**
  * A v3 agent's prompt file text on `branch`, or null when it names none or the
- * file is absent. A workspace served from its config volume reads the volume
- * head (`configReaderAt`).
+ * file is absent or hidden from the caller (`promptFileText`). A workspace
+ * served from its config volume reads the volume head (`configReaderAt`).
  */
 async function readPromptFileV3(
   project: Parameters<typeof withProjectGitAuth>[0] | Awaited<ReturnType<typeof withProjectGitAuth>>,
   branch: string,
   block: Record<string, unknown> | null,
+  scope: PromptFileScope,
 ): Promise<string | null> {
   if (typeof block?.prompt_file !== 'string') return null;
-  return promptFileText(await configReaderAt(project, branch, { gitAuth: 'eager' }), block);
+  return promptFileText(await configReaderAt(project, branch, { gitAuth: 'eager' }), block, scope);
 }
 
 export function registerAgentConfigRoutes(): void {
@@ -297,8 +310,11 @@ export function registerAgentConfigRoutes(): void {
       // One YAML block holds behavior and grants; the prompt is inline or in `prompt_file`.
       let block: Record<string, unknown> | null = null;
       if (read.block) {
-        // A prompt file that cannot be read shows as no prompt, unless the config volume is down: that answers 503.
-        const promptText = await promptFileText(reader, read.block).catch((err: unknown) => {
+        // A prompt file that cannot be read, or that the caller's file scope hides, shows as no prompt,
+        // unless the config volume or the database is down: those answer their own errors.
+        const scope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row }, loaded.row.defaultBranch);
+        const promptText = await promptFileText(reader, read.block, scope).catch((err: unknown) => {
+          rethrowDatabaseError(err);
           rethrowConfigVolumeUnavailable(err);
           return null;
         });
@@ -386,7 +402,11 @@ export function registerAgentConfigRoutes(): void {
       if (!applied.ok) {
         return c.json({ error: applied.error, code: 'invalid_config', ...boundedIssues(applied.issues) }, 400);
       }
-      if (closed) return c.json({ error: `default_agent: "${agentName}" is not a declared agent.`, code: 'invalid_config' }, 400);
+      if (closed) {
+        // Not reached while the validator flags every undeclared `default_agent`. It still answers in the undeclared name's shape.
+        const issues: ManifestIssue[] = [{ path: 'default_agent', message: `"${agentName}" is not a declared agent.`, severity: 'error' }];
+        return c.json({ error: `default_agent: "${agentName}" is not a declared agent.`, code: 'invalid_config', ...boundedIssues(issues) }, 400);
+      }
 
       manifest.raw = applied.raw;
       const manifestPath = manifest.path || loaded.row.manifestPath || MANIFEST_FILENAME;
@@ -548,18 +568,20 @@ export function registerAgentConfigRoutes(): void {
         }
       }
 
+      // The caller's file scope: the head config and the commit this manifest was read at, as the agent name check above reads.
+      const fileScope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row }, manifest.commit ?? loaded.row.defaultBranch);
       // Behavior, grants and prompt are one YAML block plus its prompt file.
-      const edit = await prepareAgentConfigV3(loaded.row, manifest, agentName, {
-        governance: governanceBlock,
-        requestedFile,
-        behavior: behaviorName,
-      });
+      const edit = await prepareAgentConfigV3(
+        loaded.row,
+        manifest,
+        agentName,
+        { governance: governanceBlock, requestedFile, behavior: behaviorName },
+        fileScope,
+      );
       if (!edit.ok) return c.json(edit.body, edit.status);
       // A prompt file the caller's file scope hides (a closed agent's) is not written: the answer of `PUT files/content` there.
-      // The scope reads the head config and the commit this manifest was read at, as the agent name check above does.
       const promptPath = edit.extraWrite?.path;
-      const scopeRef = manifest.commit ?? loaded.row.defaultBranch;
-      if (promptPath && (await resourceDenierAtRef({ actor: loaded.actor, projectId, row: loaded.row }, scopeRef))?.isDenied(promptPath)) {
+      if (promptPath && (await fileScope())?.isDenied(promptPath)) {
         return c.json({ error: 'File not found' }, 404);
       }
 
@@ -683,20 +705,26 @@ type AgentConfigEdit =
     }
   | { ok: false; status: 400 | 502; body: { error: string; code?: string; issues?: ManifestIssue[] } };
 
-/** Behavior and grants → the agent's kortix.yaml block, the prompt → its `prompt_file` (or inline). */
+/**
+ * Behavior and grants → the agent's kortix.yaml block, the prompt → its `prompt_file` (or inline).
+ * A current prompt file `scope` hides reads as an absent one: the answer never repeats its text, and
+ * a prompt sent for it is a write the route then refuses.
+ */
 async function prepareAgentConfigV3(
   row: Parameters<typeof withProjectGitAuth>[0],
   manifest: ManifestForEdit,
   agentName: string,
   input: AgentConfigEditInput,
+  scope: PromptFileScope,
 ): Promise<AgentConfigEdit> {
   const current = readAgentBlockV2(manifest, agentName);
   if (!current.ok) return { ok: false, status: 400, body: { error: current.error, code: 'manifest_malformed' } };
   const currentBlock = current.block;
   let promptText: string | null;
   try {
-    promptText = await readPromptFileV3(row, row.defaultBranch, currentBlock);
+    promptText = await readPromptFileV3(row, row.defaultBranch, currentBlock, scope);
   } catch (err) {
+    rethrowDatabaseError(err);
     return { ok: false, status: 502, body: { error: `Failed to read the agent's prompt file: ${(err as Error).message || String(err)}` } };
   }
   const applied = applyAgentConfigV3(manifest, agentName, {

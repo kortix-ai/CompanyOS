@@ -84,8 +84,10 @@ import { moveFolderGrants } from './queries';
 import {
   PROJECT_FOLDER_DIR,
   PROJECT_FOLDER_MOUNT_PRIORITY,
+  PROJECT_FOLDER_UNMOUNTED_NOTE,
   type ProjectDriveState,
   type ProjectFolderRight,
+  driveStateOf,
   personProjectFolderLevel,
   projectDriveState,
   projectFolderGrant,
@@ -2240,11 +2242,7 @@ export function renderDriveNotes(
       '',
     );
   } else if (opts.projectFolderUnmounted) {
-    // Without this line an agent takes the stale repository `memory/` for workspace memory (kortix-memory `<where>`).
-    lines.push(
-      `This workspace’s memory is in its project folder (${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}), which this session does not mount. Do not use the repository memory/ for workspace memory: nobody reads it any more.`,
-      '',
-    );
+    lines.push(PROJECT_FOLDER_UNMOUNTED_NOTE, '');
   }
   const me = mounts.find((m) => m.role === 'me');
   if (me && opts.privateChannel) {
@@ -2321,10 +2319,15 @@ export async function sessionDriveNotes(sessionId: string): Promise<{ mounts: Se
   };
 }
 
-/** The session's project folder is live (`projectFolderLive`): two reads, asked only for a session that does not mount it. */
+/** The session's project folder is live (`projectFolderLive`): one read of its project row, asked only for a session that does not mount it. */
 async function projectFolderLiveFor(sessionId: string): Promise<boolean> {
-  const session = await sessionFacts(sessionId);
-  return !!session && projectFolderLive(await projectDriveState(session.projectId));
+  const [row] = await db
+    .select({ metadata: projectsView.metadata })
+    .from(projectSessions)
+    .innerJoin(projectsView, eq(projectsView.projectId, projectSessions.projectId))
+    .where(eq(projectSessions.sessionId, sessionId))
+    .limit(1);
+  return !!row && projectFolderLive(driveStateOf(row.metadata));
 }
 
 /** The channel or DM a session is a thread of (a channel with its newest pinned links), with `chat` on; else null. */

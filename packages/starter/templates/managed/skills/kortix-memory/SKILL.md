@@ -16,13 +16,15 @@ Read the routed index at task start, then relevant sub-files.
 </overview>
 
 <where>
-`/drives/README.md` decides where workspace memory is:
+`/drives/README.md` decides where workspace memory is. It is written when the
+session starts; the `## Memory` list of a turn is current, so when that list
+says the project folder is not mounted, the second row holds:
 
 | `/drives/README.md` | Workspace memory | Read | Write |
 | --- | --- | --- | --- |
 | lists the workspace's project folder (`/Project`, mounted at `/drives/project`) | its `Memory/` folder: `/drives/project/Memory/MEMORY.md` and its sub-files | `cat` through the mount | the file tools, in place: a save is live for every reader, with no change request |
-| says the workspace's memory is in a project folder this session does not mount | out of reach in this session | not here: tell the user | not here: tell the user |
-| lists no project folder and does not say it is unmounted | the repository's `memory/` folder | `kortix files cat memory/MEMORY.md`, without a clone | a change request (`<writing>` step 5) |
+| says (or a turn's `## Memory` list says) the workspace's memory is in a project folder this session does not mount | out of reach in this session | not here: tell the user | not here: tell the user |
+| lists no project folder and does not say it is unmounted, and no turn says so either | the repository's `memory/` folder | `kortix files cat memory/MEMORY.md`, without a clone | a change request (`<writing>` step 5) |
 
 - With a project folder, mounted or not, never read or write the
   repository's `memory/` for memory: it is no longer the copy people and

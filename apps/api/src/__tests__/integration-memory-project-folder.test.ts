@@ -7,11 +7,13 @@
  * `project.file.write` and `project.gitops.push`; the admin rule and stored
  * grants never reach it. Before the import made the folder it reads as
  * empty and refuses writes. A project with the flag off has no `company`
- * layer, as before.
+ * layer, as before. A session that does not mount the live folder is told
+ * where workspace memory is, in /drives/README.md and in each turn.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { accounts, memoryThreadLoads, projectSessions, projects, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
+import { markProjectFolderMade } from '../drives/project-folder';
 import { ensureProjectDrive, sessionDriveNotes } from '../drives/service';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { createPage, layerView, listPages, pageIdOf } from '../memory/files';
@@ -28,10 +30,13 @@ import { FakeVolume } from './helpers/memory-fake-volume';
 (config as { PLATINUM_API_KEY?: string }).PLATINUM_API_KEY ||= 'test-key';
 
 // One workspace per account: each project has its own.
-const ACCOUNTS = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()] as const;
+const ACCOUNTS = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()] as const;
 const FLAGGED = crypto.randomUUID();
 const UNIMPORTED = crypto.randomUUID();
 const UNFLAGGED = crypto.randomUUID();
+const PLAIN = crypto.randomUUID();
+const LATE = crypto.randomUUID();
+const PROJECTS = [FLAGGED, UNIMPORTED, UNFLAGGED, PLAIN, LATE];
 const WRITER = crypto.randomUUID();
 const READER = crypto.randomUUID();
 const ADMIN = crypto.randomUUID();
@@ -40,6 +45,12 @@ const NOBODY = crypto.randomUUID();
 const MOUNTED_THREAD = crypto.randomUUID();
 const UNMOUNTED_THREAD = crypto.randomUUID();
 const UNFLAGGED_THREAD = crypto.randomUUID();
+/** Sessions that mount no project folder. */
+const UNIMPORTED_BARE = crypto.randomUUID();
+const UNFLAGGED_BARE = crypto.randomUUID();
+const PLAIN_THREAD = crypto.randomUUID();
+const LATE_THREAD = crypto.randomUUID();
+const UNMOUNTED_NOTE = 'This workspace’s memory is in its project folder (/Project/Memory), which this session does not mount. Do not use the repository memory/';
 const MADE = { made_at: '2026-12-05T00:00:00.000Z', git_sha: 'a'.repeat(40) };
 const ON = { experimental: { config_volume: true } };
 const at = (projectId: string, accountId: string, metadata: Record<string, unknown>) => ({ projectId, accountId, metadata });
@@ -47,6 +58,10 @@ const flagged = at(FLAGGED, ACCOUNTS[0], { ...ON, project_folder: MADE });
 const unimported = at(UNIMPORTED, ACCOUNTS[1], ON);
 // The kill switch: imported, Channels on, then `config_volume` turned off.
 const unflagged = at(UNFLAGGED, ACCOUNTS[2], { experimental: { drives: true, channels: true }, project_folder: MADE });
+// A workspace that never had the flag: no import, Channels on.
+const plain = at(PLAIN, ACCOUNTS[3], { experimental: { drives: true, channels: true } });
+// The flag on; the import runs while a session that does not mount the folder is open.
+const late = at(LATE, ACCOUNTS[4], ON);
 
 type Rights = { admin?: boolean; read?: boolean; write?: boolean };
 /** A project member with the project rights the project folder follows; `admin` may change the project. */
@@ -67,11 +82,15 @@ beforeAll(async () => {
   const user = (id: string) => sql`(${id}::uuid, ${`pf-memory-${id.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`;
   await db.execute(sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES ${sql.join([WRITER, READER, ADMIN, NOBODY].map(user), sql`, `)}`);
   await db.insert(accounts).values(ACCOUNTS.map((accountId) => ({ accountId, name: 'pf-memory' })));
-  await db.insert(projects).values([flagged, unimported, unflagged].map((p) => ({ ...p, name: 'pf-memory', repoUrl: 'https://example.test/m.git' })));
+  await db.insert(projects).values([flagged, unimported, unflagged, plain, late].map((p) => ({ ...p, name: 'pf-memory', repoUrl: 'https://example.test/m.git' })));
   await db.insert(projectSessions).values([
     { sessionId: MOUNTED_THREAD, accountId: flagged.accountId, projectId: FLAGGED, branchName: 'm', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
     { sessionId: UNMOUNTED_THREAD, accountId: flagged.accountId, projectId: FLAGGED, branchName: 'u', createdBy: READER, agentName: 'worker', visibility: 'project' },
     { sessionId: UNFLAGGED_THREAD, accountId: unflagged.accountId, projectId: UNFLAGGED, branchName: 'f', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
+    { sessionId: UNIMPORTED_BARE, accountId: unimported.accountId, projectId: UNIMPORTED, branchName: 'i', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
+    { sessionId: UNFLAGGED_BARE, accountId: unflagged.accountId, projectId: UNFLAGGED, branchName: 'b', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
+    { sessionId: PLAIN_THREAD, accountId: plain.accountId, projectId: PLAIN, branchName: 'p', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
+    { sessionId: LATE_THREAD, accountId: late.accountId, projectId: LATE, branchName: 'l', createdBy: WRITER, agentName: 'worker', visibility: 'project' },
   ]);
   const drive = await ensureProjectDrive(flagged.accountId, FLAGGED);
   const unflaggedDrive = await ensureProjectDrive(unflagged.accountId, UNFLAGGED);
@@ -89,13 +108,15 @@ beforeAll(async () => {
 
 afterAll(async () => {
   setVolumeOpsForTests(null);
-  await db.delete(projects).where(sql`${projects.projectId} = ANY(${`{${[FLAGGED, UNIMPORTED, UNFLAGGED].join(',')}}`}::uuid[])`);
+  await db.delete(projects).where(sql`${projects.projectId} = ANY(${`{${PROJECTS.join(',')}}`}::uuid[])`);
   await db.delete(accounts).where(sql`${accounts.accountId} = ANY(${`{${ACCOUNTS.join(',')}}`}::uuid[])`);
   await db.execute(sql`DELETE FROM auth.users WHERE id = ANY(${`{${[WRITER, READER, ADMIN, NOBODY].join(',')}}`}::uuid[])`);
 });
 
 describe('a project with config_volume off', () => {
   test('imported, then the flag turned off: no workspace layer for anyone; search and the turn never read /Project/Memory', async () => {
+    // The writer reads the flagged layer; the same person and rights get nothing here.
+    await resolveLayer(flagged, 'company', writer());
     for (const viewer of [writer(), reader(), admin(), person(ADMIN, { admin: true, write: true })]) {
       await expect(resolveLayer(unflagged, 'company', viewer)).rejects.toMatchObject({ status: 404, code: 'memory_not_found' });
     }
@@ -104,8 +125,21 @@ describe('a project with config_volume off', () => {
     expect((await memoryTurnContext(UNFLAGGED, UNFLAGGED_THREAD, WRITER))?.system ?? '').not.toContain('### Workspace');
   });
 
-  test('/drives/README.md names no project folder memory with the flag off', async () => {
-    expect((await sessionDriveNotes(UNFLAGGED_THREAD)).text).not.toContain('does not mount');
+  test('never flagged: no workspace layer, even for a person with every project right', async () => {
+    for (const viewer of [writer(), reader(), person(ADMIN, { admin: true, write: true })]) {
+      await expect(resolveLayer(plain, 'company', viewer)).rejects.toMatchObject({ status: 404, code: 'memory_not_found' });
+    }
+    expect((await searchMemory(plain, writer(), { q: 'branches', limit: 20 })).hits).toEqual([]);
+    expect((await memoryTurnContext(PLAIN, PLAIN_THREAD, WRITER))?.system ?? '').not.toContain('Workspace');
+  });
+
+  test('/drives/README.md and the turn name no project folder memory with the flag off, mounted or not', async () => {
+    for (const session of [UNFLAGGED_THREAD, UNFLAGGED_BARE, PLAIN_THREAD]) {
+      expect((await sessionDriveNotes(session)).text).not.toContain('does not mount');
+    }
+    for (const [project, session] of [[UNFLAGGED, UNFLAGGED_BARE], [PLAIN, PLAIN_THREAD]] as const) {
+      expect((await memoryTurnContext(project, session, WRITER))?.system ?? '').not.toContain('does not mount');
+    }
   });
 });
 
@@ -145,7 +179,15 @@ describe('a flagged project the import made', () => {
     expect(turn.system).not.toContain('MEMORY.md');
     expect(turn.system).not.toContain('README');
     expect(turn.loaded.map((layer) => [layer.layer_id, layer.scope])).toEqual([['company', 'company']]);
-    expect(await memoryTurnContext(FLAGGED, UNMOUNTED_THREAD, READER)).toBeNull();
+  });
+
+  test('a turn of a session that does not mount it lists no file and says where workspace memory is; nothing is recorded as "Used memory"', async () => {
+    const turn = (await memoryTurnContext(FLAGGED, UNMOUNTED_THREAD, READER))!;
+    expect(turn.system).toContain(UNMOUNTED_NOTE);
+    expect(turn.system).not.toContain('### Workspace');
+    expect(turn.system).not.toContain('conventions');
+    expect(turn.firstTurn).toBe(false);
+    expect(turn.loaded).toEqual([]);
   });
 
   test('a person whose rights give no read on the project folder: the layer (so its pages), search by layer and search all refuse', async () => {
@@ -163,7 +205,8 @@ describe('a flagged project the import made', () => {
     expect(unmounted).not.toContain('is the workspace’s project folder');
   });
 
-  test('Memory/ missing after the import: the layer is empty, and the first write creates it', async () => {
+  // The fake volume lists any folder as empty, so this pins the API behavior only; the Platinum run proves a missing folder (PR body).
+  test('no file under /Project/Memory after the import: the layer is empty, and the first write lands at its root', async () => {
     const saved = [...volume.files.entries()].filter(([path]) => path.startsWith('/Project/Memory/'));
     for (const [path] of saved) volume.files.delete(path);
     try {
@@ -191,6 +234,19 @@ describe('a flagged project the import made', () => {
 });
 
 describe('a flagged project the import has not made yet', () => {
+  test('a session that does not mount the project folder is told nothing about it: the folder is not live', async () => {
+    expect((await sessionDriveNotes(UNIMPORTED_BARE)).text).not.toContain('does not mount');
+    expect((await memoryTurnContext(UNIMPORTED, UNIMPORTED_BARE, WRITER))?.system ?? '').not.toContain('does not mount');
+  });
+
+  test('the import runs while a session is open: its README is from before, and its next turn says where workspace memory is', async () => {
+    expect(await memoryTurnContext(LATE, LATE_THREAD, WRITER)).toBeNull();
+    await markProjectFolderMade(LATE, 'b'.repeat(40));
+    const turn = (await memoryTurnContext(LATE, LATE_THREAD, WRITER))!;
+    expect(turn.system).toContain(UNMOUNTED_NOTE);
+    expect(turn.loaded).toEqual([]);
+  });
+
   test('reads as empty memory, never another file in /Project/Memory, and refuses a write until the import ran', async () => {
     const drive = await ensureProjectDrive(unimported.accountId, UNIMPORTED);
     // A file someone put there before the import: not workspace memory (the import refuses `project_folder_taken`).

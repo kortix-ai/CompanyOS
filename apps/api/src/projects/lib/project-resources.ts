@@ -388,6 +388,26 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Pro
   return { agent: (name) => !rules.agent.usable(name), skill: (slug) => !rules.skill.usable(slug) };
 }
 
+/**
+ * The agents and skills hidden from the caller, by id, for a route that
+ * writes by name: the ones the head config declares and IAM closes to the
+ * caller. A name the head config does not declare is not hidden: the route
+ * answers as for any caller with its permission (`PUT agents/:name/config`
+ * creates the agent, `DELETE model-defaults` clears a stale pin). When the
+ * head config cannot decide the scope ({@link headScope}), every name IAM
+ * closes is hidden, as on a read ({@link hiddenResourcesForRequest}). Null
+ * when the scope does not apply to the caller.
+ */
+export async function hiddenResourcesForWrite(ctx: ScopedRequest): Promise<HiddenResources | null> {
+  const closed = await hiddenResourcesForRequest(ctx);
+  if (!closed) return null;
+  const declared = await headScope(ctx);
+  if (!declared) return closed;
+  const agents = new Set((declared.agents ?? []).map((a) => a.name));
+  const skills = new Set((declared.skills ?? []).map(skillId));
+  return { agent: (name) => agents.has(name) && closed.agent(name), skill: (slug) => skills.has(slug) && closed.skill(slug) };
+}
+
 /** The most configs {@link resourceDenierAtRef} loads besides the head config: a diff's two ends and their merge base. */
 const MAX_VERSION_CONFIGS = 3;
 

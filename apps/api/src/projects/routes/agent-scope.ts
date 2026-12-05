@@ -34,7 +34,7 @@ import {
 } from '../lib/agent-config-v2';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
-import { hiddenResourcesForRequest } from '../lib/project-resources';
+import { hiddenResourcesForWrite } from '../lib/project-resources';
 import { PROJECT_ACTIONS } from '../../iam';
 import { changedPolicySet } from '../../iam/agent-grant-ceiling';
 import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
@@ -88,14 +88,14 @@ function pushGrantChange(projectId: string): void {
   });
 }
 
-/** True when the caller's agent scope hides `agentName` (the rule the file routes apply). */
+/** True when the caller's agent scope hides `agentName` from a write: a declared agent IAM closes to the caller (`hiddenResourcesForWrite`). */
 async function agentHiddenFrom(
   c: Context<AppEnv>,
   loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
   projectId: string,
   agentName: string,
 ): Promise<boolean> {
-  const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId });
+  const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row });
   return hidden?.agent(agentName) ?? false;
 }
 
@@ -194,7 +194,7 @@ export function registerAgentScopeRoutes(): void {
       }
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
-      // An agent outside the caller's agent scope is not read or written: it answers as an undeclared one.
+      // A declared agent outside the caller's agent scope is not read or written: it answers as an undeclared one.
       if (await agentHiddenFrom(c, loaded, projectId, agentName)) return c.json(agentNotFoundBody(manifest, agentName), 404);
       // Read before the edit below replaces `manifest.raw`.
       const grantsBefore = grantsByAgent(extractAgents(manifest));
@@ -408,7 +408,7 @@ export function registerAgentScopeRoutes(): void {
           .where(eq(projectSecrets.projectId, projectId))
       ).map((row) => row.identifier);
 
-      // An agent outside the caller's agent scope is not written: the scope route's undeclared-agent answer.
+      // A declared agent outside the caller's agent scope is not written: the scope route's undeclared-agent answer.
       if (await agentHiddenFrom(c, loaded, projectId, agentName)) return c.json(agentNotFoundBody(manifest, agentName), 404);
       const applied = grantSecretToAgentV2(manifest, agentName, identifier, projectIdentifiers);
       if (!applied.ok) {

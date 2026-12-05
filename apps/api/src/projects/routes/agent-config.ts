@@ -56,7 +56,7 @@ import {
   dropEmptyPolicySets,
 } from '../lib/agent-config-v2';
 import { projectsApp } from '../lib/app';
-import { hiddenResourcesForRequest } from '../lib/project-resources';
+import { hiddenResourcesForRequest, hiddenResourcesForWrite } from '../lib/project-resources';
 import { AgentBehaviorConfigSchema } from '../lib/compile-agent-config';
 import { withProjectGitAuth } from '../lib/git';
 import { loadManifestForEdit } from '../lib/triggers';
@@ -503,8 +503,9 @@ export function registerAgentConfigRoutes(): void {
       const builtinKey = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));
       if (builtinKey) return c.json(builtinAgentWriteRefusal(builtinKey), 409);
 
-      // An agent outside the caller's agent scope is not read or written: it answers as an undeclared one, as on GET.
-      const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId });
+      // A declared agent outside the caller's agent scope is not written: it answers as an undeclared one, as on GET.
+      // A name the head config does not declare is created, as for any caller with project.agent.write.
+      const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row });
       if (hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       if (typeof governanceBlock.environment === 'string') {

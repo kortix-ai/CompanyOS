@@ -24,6 +24,8 @@ import { establishPreviewSession, resolvePreviewRequest, sessionFromCookies } fr
 import { onSpaceAccessBust } from '../shared/space-access';
 import { recheckStreamAccess } from '../shared/stream-access-recheck';
 import { isTerminalInputFrame } from './terminal-input';
+import { computerCredentialOf, prepareComputerLinkUpgrade } from './computer-link-socket';
+import { refusesNonComputerLink } from './computer-link-path';
 
 /**
  * How often the proxy pings BOTH legs of a preview WebSocket.
@@ -175,6 +177,8 @@ export function matchPreviewWsPath(
  */
 export async function preparePreviewWsUpgrade(
   url: URL,
+  /** The upgrade request: its headers may carry a computer's machine credential. */
+  req?: Request,
 ): Promise<
   | { ok: true; data: PreviewWsData }
   | { ok: false; status: number; message: string }
@@ -186,6 +190,13 @@ export async function preparePreviewWsUpgrade(
   // The PTY terminal: a shell into the sandbox. The validator names the
   // caller; this names the sandbox, so the owner sees who opened it.
   bindPreviewResource(sandboxId, port);
+
+  // A computer's machine credential (`computer-link-socket.ts`): the daemon's
+  // link path on 8000 only, refused as an invalid token anywhere else.
+  const computer = computerCredentialOf(req);
+  if (computer) {
+    return prepareComputerLinkUpgrade({ sandboxId, port, remainingPath, search: url.search, credential: computer });
+  }
 
   const principal = await authenticatePreviewPrincipalDetailed(
     url.searchParams.get('token'),
@@ -278,6 +289,11 @@ async function resolveUpgradeForPrincipal(input: {
   | { ok: false; status: number; message: string }
 > {
   const { sandboxId, port, remainingPath, userId, callerSessionId } = input;
+
+  // The daemon's link socket belongs to a person's computer alone.
+  if (refusesNonComputerLink(port, remainingPath)) {
+    return { ok: false, status: 403, message: 'only a computer may link' };
+  }
 
   // Every upgrade, the daemon's own `/kortix/pty` included, is proxied against
   // the port the client addressed.

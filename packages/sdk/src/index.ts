@@ -108,6 +108,8 @@ export {
  */
 export type { RuntimeCapability, SessionHealthResponse, SessionHealthResult } from './core/session/health';
 export { hasSessionDesktop, runtimeSupports } from './core/session/health';
+/** The person's own computer in a session: `session(pid, sid).computerStatus()`. */
+export type { SessionComputerStatus, SessionComputerUnavailableReason } from './core/session/computer-status';
 export {
   CREDIT_ACCOUNT_PAYMENT_STATUSES,
   RUNTIME_CAPABILITIES,

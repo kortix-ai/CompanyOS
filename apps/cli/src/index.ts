@@ -58,6 +58,7 @@ import { runKeys } from './commands/keys.ts';
 import { runTools } from './commands/tools.ts';
 import { runTriggers } from './commands/triggers.ts';
 import { runChrome } from './commands/chrome.ts';
+import { runComputer } from './commands/computer.ts';
 import { runBrowser } from './commands/browser-provider.ts';
 import { runTui } from './commands/tui.ts';
 import { runUninstall } from './commands/uninstall.ts';
@@ -271,6 +272,7 @@ const COMMAND_HANDLERS: Record<string, RootCommandHandler> = {
   loops: (rest) => runReminders(rest),
   reminders: (rest) => runReminders(rest),
   chrome: (rest) => runChrome(rest),
+  computer: (rest) => runComputer(rest),
   browser: (rest) => runBrowser(rest),
   goals: (rest) => runGoals(rest),
   evals: (rest) => runEvals(rest),

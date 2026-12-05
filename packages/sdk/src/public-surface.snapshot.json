@@ -2600,6 +2600,7 @@
     "useSessionBrowser",
     "useSessionBrowserLiveLink",
     "useSessionChildren",
+    "useSessionComputer",
     "useSessionDrives",
     "useSessionGoal",
     "useSessionListState",

@@ -15,6 +15,7 @@ import { configVersionPaths } from '@kortix/db';
 import { and, desc, eq, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
+import { sortUtf8 } from '../../shared/utf8-order';
 import { ConfigPathInvalidError } from '../config-source/types';
 import { normalizeTreePath } from '../git/mirror';
 import { cleanAuthorId, configAttribution } from './attribution';
@@ -196,16 +197,43 @@ export async function indexedPaths(projectId: string, skipVersions: readonly str
   return new Set(rows.map((row) => row.path));
 }
 
-/** Who made each of `versionIds` and why, as the index recorded it; a version with no row is absent. One query. */
+/** `ids` as the relation `v(version_id)`, for a lateral join that probes the primary key once per version. */
+const versionsRelation = (ids: readonly string[]) => sql`(values ${sql.join(
+  ids.map((id) => sql`(${id}::text)`),
+  sql`, `,
+)}) as v(version_id)`;
+
+/**
+ * Who made each of `versionIds` and why, as the index recorded it (the row
+ * of its first path); a version with no row is absent. One query that reads
+ * one row of each version from the primary key, however many paths a version
+ * changed.
+ */
 export async function versionRecords(projectId: string, versionIds: readonly string[]): Promise<Map<string, ConfigPathChange>> {
-  if (versionIds.length === 0) return new Map();
+  const ids = [...new Set(versionIds)];
+  if (ids.length === 0) return new Map();
   const t = configVersionPaths;
-  const rows = await db
-    .selectDistinctOn([t.versionId])
-    .from(t)
-    .where(and(eq(t.projectId, projectId), inArray(t.versionId, [...new Set(versionIds)])))
-    .orderBy(t.versionId, t.path);
-  return new Map(rows.map((row) => [row.versionId, changeOf(row)]));
+  const rows = await db.execute<{ version_id: string; path: string; author_kind: string; author_id: string | null; author_label: string; message: string; created_at: Date | string }>(sql`
+    select v.version_id, r.path, r.author_kind, r.author_id, r.author_label, r.message, r.created_at
+    from ${versionsRelation(ids)}
+    cross join lateral (
+      select ${t.path} as path, ${t.authorKind} as author_kind, ${t.authorId} as author_id, ${t.authorLabel} as author_label, ${t.message} as message, ${t.createdAt} as created_at
+      from ${t}
+      where ${t.projectId} = ${projectId} and ${t.versionId} = v.version_id
+      order by ${t.path}
+      limit 1
+    ) r`);
+  const records = new Map<string, ConfigPathChange>();
+  for (const row of rows) {
+    records.set(row.version_id, {
+      versionId: row.version_id,
+      path: row.path,
+      author: { kind: row.author_kind as ConfigAuthor['kind'], id: row.author_id, label: row.author_label },
+      message: row.message,
+      createdAt: new Date(row.created_at).toISOString(),
+    });
+  }
+  return records;
 }
 
 /** True when the index holds a row for the project. One query. */
@@ -230,4 +258,38 @@ export async function versionPaths(projectId: string, versionIds: readonly strin
     .where(and(eq(t.projectId, projectId), inArray(t.versionId, ids)));
   if (new Set(rows.map((row) => row.versionId)).size < ids.length) return null;
   return [...new Set(rows.map((row) => row.path))].sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
+}
+
+/**
+ * At most `max` of the paths the index recorded for each of `versionIds`
+ * (what each changed against the version before it), in byte order, and
+ * `truncated` when it recorded more; a version with no row is not in the
+ * map. One query that reads at most `max + 1` rows of each version from the
+ * primary key, in its order (the database's collation, not byte order): a
+ * version with more paths shows the first `max` of those rows in byte order.
+ * The config version routes name each version's paths with it.
+ */
+export async function versionPathLists(projectId: string, versionIds: readonly string[], max: number): Promise<Map<string, { paths: string[]; truncated: boolean }>> {
+  const ids = [...new Set(versionIds)];
+  if (ids.length === 0) return new Map();
+  const t = configVersionPaths;
+  const rows = await db.execute<{ version_id: string; path: string }>(sql`
+    select v.version_id, p.path
+    from ${versionsRelation(ids)}
+    cross join lateral (
+      select ${t.path} as path
+      from ${t}
+      where ${t.projectId} = ${projectId} and ${t.versionId} = v.version_id
+      order by ${t.path}
+      limit ${max + 1}
+    ) p`);
+  const lists = new Map<string, string[]>();
+  for (const row of rows) {
+    const list = lists.get(row.version_id);
+    if (list) list.push(row.path);
+    else lists.set(row.version_id, [row.path]);
+  }
+  const samples = new Map<string, { paths: string[]; truncated: boolean }>();
+  for (const [id, list] of lists) samples.set(id, { paths: sortUtf8(list).slice(0, max), truncated: list.length > max });
+  return samples;
 }

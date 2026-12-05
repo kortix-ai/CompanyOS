@@ -48,8 +48,15 @@ import { deliveryCredentialBinding } from './delivery-credential';
  * - `system:approval-resume`: the decider's note on a held connector call.
  * - `system:secret-submitted`: the names a person saved through a setup link.
  * - `bot`: a Bot's handoff brief, for the Bot's owner.
+ * - `system:goal`: a goal prompt. An answer carries the answering person;
+ *   every other goal prompt (start, resume, restart, a verifier's first
+ *   prompt, a handover) carries the goal's creator, whose sessions they are,
+ *   so it marks nothing and drops only on a marked session. Only the creator
+ *   answers now (goals/rules.ts `isGoalCreator`); an answer of another
+ *   person recorded before that rule, which the goal reconciler re-queues,
+ *   still marks the session.
  */
-const PERSON_TEXT_SOURCES: ReadonlySet<string> = new Set(['ui', 'mobile', 'cli', 'bot', 'system:approval-resume', 'system:secret-submitted']);
+const PERSON_TEXT_SOURCES: ReadonlySet<string> = new Set(['ui', 'mobile', 'cli', 'bot', 'system:approval-resume', 'system:secret-submitted', 'system:goal']);
 
 export async function continueSession(
   command: ContinueSessionCommand,
@@ -157,9 +164,9 @@ export async function continueSession(
   // creator, or from a session another person reached (its words may be
   // theirs); or text a person wrote that comes with no bind
   // (`PERSON_TEXT_SOURCES`: an answer, a reaction, request-changes feedback,
-  // an approval decision note), for that person. A person's prompt marks in
-  // `bindSessionTurnIdentity`. A platform notice with fixed text (a merge, a
-  // goal wake, a connector) and the session agent's own reminder mark nothing.
+  // an approval decision note, a goal prompt), for that person. A person's
+  // prompt marks in `bindSessionTurnIdentity`. A platform notice with fixed
+  // text (a merge, a connector) and the session agent's own reminder mark nothing.
   // On a marked session, every turn drops a stale folder first: the creator's
   // (in the bind or here), and a turn that neither marks nor binds (the
   // notices and the reminder: `dropCreatorFoldersOfMarkedSession`). A folder

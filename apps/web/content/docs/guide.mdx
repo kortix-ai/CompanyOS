@@ -1017,7 +1017,8 @@ A goal moves through draft, active, waiting on you, verifying, and done. A perso
 
 | Who | Can |
 | --- | --- |
-| The person who started the goal, the person it is for, a project admin | See it, pause, resume, stop, start it again, answer it, change its criteria. |
+| The person who started the goal | See it, pause, resume, stop, start it again, answer it, rename it, change its criteria. |
+| The person it is for, a project admin | See it, pause, resume, stop, start it again, change its settings. The goal works in its starter's own folder, so only the starter's words reach its agent: they cannot answer it, rename it or change its criteria. |
 | Someone the goal's folder is shared with | See it. The page shows them no controls. |
 | The goal's owner session | Write the criteria while the goal is a draft, report progress, ask you a question, hand over to a fresh session, ask for verification. |
 | The goal's verifier session | Give the verdict. |
@@ -1047,7 +1048,7 @@ When the owner session's context is full, it writes a handover to `log.md` and a
 
 #### Questions to you
 
-When only you can unblock the goal, it asks you and waits in **Waiting on you**. While it waits, the heartbeat is off: waiting costs no turns. It wakes when you answer on the goal's page, or at a follow-up time it set. Your answer reaches the agent under your name, once, even if you send it again after an error.
+When only you can unblock the goal, it asks you, the person who started it, and waits in **Waiting on you**. While it waits, the heartbeat is off: waiting costs no turns. It wakes when you answer on the goal's page, or at a follow-up time it set. Your answer reaches the agent under your name, once, even if you send it again after an error.
 
 <a id="check" />
 

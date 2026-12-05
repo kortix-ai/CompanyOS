@@ -18,16 +18,18 @@
  * Marks nothing:
  * - the creator's own turn;
  * - a platform notice with fixed text (`system:connector-connected`,
- *   `system:cr-merged`, `system:goal`) and the session agent's own reminder
- *   (`trigger:reminder`);
+ *   `system:cr-merged`, `system:auto-recovery`) and the session agent's own
+ *   reminder (`trigger:reminder`);
+ * - a goal prompt for the goal's creator (start, resume, verifier);
  * - a peer message for the creator from a session no other person reaches;
  * - the notice of a finished subagent of the creator that no other person
  *   reached.
  *
  * A person's words that reach the session with no author session and no bind
  * (an approval decision note, an answer to a question, a request-changes
- * note, a reaction, a secret submitted through a link) mark it when that
- * person is not its creator; the creator's own mark nothing.
+ * note, a reaction, a secret submitted through a link, a goal answer queued
+ * through the goal queue) mark it when that person is not its creator; the
+ * creator's own mark nothing.
  *
  * A creator's folder that the box cannot drop (a synced box) refuses the
  * delivery: it throws, so the queue retries it, and the box's mount pass is
@@ -141,7 +143,7 @@ describe('negative control: these turns mark nothing', () => {
   });
 
   test('a platform notice with fixed text, and the session agent\'s own reminder', async () => {
-    for (const source of ['system:connector-connected', 'system:cr-merged', 'system:goal', 'trigger:reminder'] as const) {
+    for (const source of ['system:connector-connected', 'system:cr-merged', 'system:auto-recovery', 'trigger:reminder'] as const) {
       expect({ source, marked: await deliver({ source, userId: creator }) }).toEqual({ source, marked: false });
     }
   });
@@ -208,8 +210,24 @@ describe("a person's words delivered with no author session and no bind", () => 
     }
   });
 
-  test("negative control: the creator's own note, answer or secret marks nothing", async () => {
-    for (const source of ['system:approval-resume', 'ui', 'system:secret-submitted'] as const) {
+  test("a goal answer of a person other than the creator, through the goal queue (one recorded before only the creator answered, which the reconciler re-queues): the session is marked", async () => {
+    const sessionId = await privateSession();
+    const idempotencyKey = `goal-answer:synthetic-${sessionId}`;
+    await enqueueContinueSessionCommand({
+      source: 'system:goal',
+      projectId: project.project_id,
+      accountId: project.account_id,
+      sessionId,
+      actorUserId: other,
+      text: 'Goal wake: /drives/me/Goals/synthetic. A person answered your question: EU only',
+      idempotencyKey,
+    });
+    await drainSessionLifecycleQueue({ idempotencyKey, burst: false });
+    expect(await marked(sessionId)).toBe(true);
+  });
+
+  test("negative control: the creator's own note, answer, secret or goal prompt marks nothing", async () => {
+    for (const source of ['system:approval-resume', 'ui', 'system:secret-submitted', 'system:goal'] as const) {
       expect({ source, marked: await deliver({ source, userId: creator }) }).toEqual({ source, marked: false });
     }
   });
@@ -233,10 +251,10 @@ describe("the creator's delivery into a marked session", () => {
   });
 });
 
-describe('a turn that neither marks nor binds, into a marked session', () => {
+describe("a turn that neither marks nor binds, and the creator's goal prompt, into a marked session", () => {
   const sources = ['system:connector-connected', 'system:cr-merged', 'system:goal', 'system:auto-recovery', 'trigger:reminder'] as const;
 
-  test("a platform notice with fixed text and the session agent's own reminder: the creator's folder must leave first, so each delivery is refused", async () => {
+  test("a platform notice with fixed text, the creator's goal prompt and the session agent's own reminder: the creator's folder must leave first, so each delivery is refused", async () => {
     for (const source of sources) {
       const sessionId = await reachedSession();
       await syncedCreatorFolder(sessionId);

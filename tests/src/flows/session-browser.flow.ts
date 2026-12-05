@@ -111,6 +111,7 @@ flow(
         expectCode(await owner.post(R.close, { run_id: '00000000-0000-4000-8000-000000000000' }, { params }), 403, 'session_browser_session_only');
         expectCode(await box.get(R.panel, { params: sessionParams }), 403, 'session_browser_people_only');
         expectCode(await box.post(R.takeover, {}, { params: sessionParams }), 403, 'session_browser_people_only');
+        expectCode(await box.put(R.defaults, { settings: { display: 'headful' } }, { params }), 403, 'session_browser_people_only');
       });
 
       await ctx.step('flag on, no browser yet: the panel says so; a live link, take control and release → 409', async () => {

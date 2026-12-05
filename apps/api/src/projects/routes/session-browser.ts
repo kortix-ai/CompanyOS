@@ -421,6 +421,10 @@ export function registerSessionBrowserRoutes(): void {
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       const flag = requireFeatureFlag(c as never, loaded.row.metadata, 'session_browser');
       if (flag) return flag as never;
+      // A person's setting: a credential held in a sandbox never rewrites what every later session browser is created with.
+      if (isProjectSessionPrincipal(c as never) || c.get('authType') === 'service_account') {
+        return c.json({ error: 'Only a person changes the workspace’s browser defaults.', code: 'session_browser_people_only' }, 403) as never;
+      }
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);
       if (loaded.row.status === 'archived') return c.json({ error: 'Not found' }, 404);
       const body = await readJsonObject(c);

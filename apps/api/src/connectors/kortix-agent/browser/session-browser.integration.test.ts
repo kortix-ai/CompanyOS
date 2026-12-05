@@ -580,7 +580,13 @@ test('opening an account parks the session’s own browser (its CDP clients cut 
   expect(status.get(ownBrowser)).toBe('running');
   // Parked, not deleted: the run stays open while the account is in use.
   expect((await openRun(sessionId))!.runId).toBe(own.run_id);
+  const accountBrowser = (await db.select({ id: browserAccounts.platinumBrowserId }).from(browserAccounts).where(eq(browserAccounts.connectionId, connectionId)))[0]!.id!;
+  const beforeClose = calls.length;
   await closeForCaller({ projectId: project.project_id, connectionId, caller, save: true });
+  // The account's browser cuts its CDP clients off before it goes, so agent-browser relaunches at once.
+  const closing = calls.slice(beforeClose).map((c) => `${c.method} ${c.path}${c.body.rotate ? ' rotate' : ''}`);
+  expect(closing.indexOf(`POST /v1/browsers/${accountBrowser}/cdp-url rotate`)).toBeLessThan(closing.indexOf(`DELETE /v1/browsers/${accountBrowser}`));
+  expect(closing).toContain(`POST /v1/browsers/${accountBrowser}/cdp-url rotate`);
   const creates = createCount();
   expect(await launch(sessionId)).toMatchObject({ kind: 'cloud', browser: 'session', run_id: own.run_id, cdp_url: `wss://cdp.invalid/${ownBrowser}?t=fresh` });
   expect(createCount()).toBe(creates);

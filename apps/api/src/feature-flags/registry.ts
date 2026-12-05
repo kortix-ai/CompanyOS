@@ -935,6 +935,20 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'Settings swaps its identity header for the toolbar (settings-panel-body.tsx). Off, those surfaces are as before. The web app never reads it. ' +
       'No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
+  {
+    key: 'untrusted_sessions',
+    name: 'Untrusted sessions',
+    description:
+      'A session that read a message from someone outside the workspace (an email, a Telegram or Discord message, a chat user with no Kortix identity) asks a person before every write and cannot reach secrets, keys, members or billing. The message may be written to hijack the agent. Off: sessions are still marked, and nothing is held.',
+    stability: 'beta',
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: channel delivery always marks the session untrusted (shared/session-trust.ts). While the flag is off the agent rule gate ' +
+      '(middleware/agent-operation-gate.ts) and the connector gateway (connectors/db-deps-gateway.ts sessionTrust) read every session as a principal, ' +
+      'so nothing is held or refused for it; on, the untrusted rules apply (iam/kortix-rules.ts untrustedDecision, gateway writes ask).',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(

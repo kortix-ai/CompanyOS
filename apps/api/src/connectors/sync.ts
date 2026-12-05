@@ -6,6 +6,8 @@ import { createHash } from 'node:crypto';
 import { kortixAgentTools, toolListing } from './kortix-agent/catalog';
 import { kortixAgentMcpUrl, kortixAgentServiceForUrl } from './kortix-agent/host';
 import { kortixToolsReady } from './kortix-agent/kortix';
+import { invalidateRequestMemo } from '../lib/request-context';
+import { projectPoliciesMemoKey } from './project-policies';
 import { KORTIX_CONNECTOR_SLUG } from '../iam/kortix-rules';
 import { connectorConnections, connectorActions, connectorPolicies, connectorPolicySets, connectors, connectorProjectPolicies, connectorProjectSettings, connectorSyncFences, projectSessionConnectorBindings, tunnelConnections } from '@kortix/db';
 /**
@@ -1839,6 +1841,8 @@ export async function reconcileProjectPolicies(
 ): Promise<void> {
   // One transaction: the gateway reads these rows on every call, so a delete
   // committed ahead of its insert served calls with no project `block` rule.
+  // A later read in this request (the PUT that wrote them answers with them) reads the new rows.
+  invalidateRequestMemo(projectPoliciesMemoKey(projectId));
   await withConnectorSyncWrite(fence, PROJECT_POLICY_SCOPE, async (tx) => {
     await tx
       .delete(connectorProjectPolicies)

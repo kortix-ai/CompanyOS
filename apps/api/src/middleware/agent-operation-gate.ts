@@ -18,15 +18,24 @@ import { loadPlatformConnectorRules, loadProjectPoliciesFor } from '../connector
 import type { Policy } from '../connectors/policy';
 import { KORTIX_CONNECTOR_SLUG, type KortixRuleDecision, decideKortixOperation, isKortixPolicy } from '../iam/kortix-rules';
 import { type Operation, operationById, pathParams, requestOperation } from '../shared/operation-registry';
-import { sessionTrust } from '../shared/session-trust';
+import { enforcedSessionTrust } from '../iam/enforced-session-trust';
+import { agentPolicySet } from '../iam/agent-scope';
 import { getAgentGrant } from './agent-scope';
 
 /** What the agent tells the approver about a held call (the gateway's `approval_context`). */
 export const APPROVAL_CONTEXT_HEADER = 'x-kortix-approval-context';
 
-/** True for a token bound to a session: the credential every agent session holds. */
-function isAgentSessionRequest(c: Context): boolean {
-  return c.get('authType') === 'pat' && Boolean(c.get('sessionId'));
+/**
+ * True for a credential that acts as an agent: the token every agent session
+ * holds, a workspace key that acts as an agent, and any other token that
+ * carries an agent's grant (an older scoped agent token has no session). Each
+ * runs under the agent's rules; a person's own token and a bot's key do not.
+ * Handlers no longer re-check an agent's list (`assertAgentScope` moved here),
+ * so every credential with a grant must pass this gate.
+ */
+function isAgentRequest(c: Context): boolean {
+  if (c.get('authType') === 'pat' && Boolean(c.get('sessionId'))) return true;
+  return Boolean(getAgentGrant(c)?.agent);
 }
 
 const isJson = (c: Context) => (c.req.header('content-type') ?? '').toLowerCase().includes('application/json');
@@ -66,7 +75,35 @@ function json403(body: Record<string, unknown>, message: string): HTTPException 
   });
 }
 
+/**
+ * People-only operations whose own route already refuses an agent with a code
+ * clients read: the gate answers with that same body, so nothing changes for
+ * them (the approvals view renders APPROVAL_REQUIRES_HUMAN as its own message).
+ */
+const CHANNEL_PERSON_STEP = {
+  // projects/routes/project-spaces.ts SESSION_BOUND_CALLER
+  error: "A person creates, joins or changes the visibility of a channel, in the channel list. A session changes a channel's name, description, agents and members for its person.",
+  code: 'session_bound_caller',
+};
+const SPACE_PERSON_STEP = {
+  // projects/routes/session-groups.ts SESSION_BOUND_CALLER
+  error: 'A person shares or deletes a space, on its page. A session cannot.',
+  code: 'session_bound_caller',
+};
+const PEOPLE_ONLY_REFUSALS: Record<string, { error: string; code: string }> = {
+  'approvals.resolve': {
+    error: "This approval waits for a person: the session's launcher or a project manager approves or denies it.",
+    code: 'APPROVAL_REQUIRES_HUMAN',
+  },
+  'spaces.create': CHANNEL_PERSON_STEP,
+  'spaces.join': CHANNEL_PERSON_STEP,
+  'session_groups.delete': SPACE_PERSON_STEP,
+  'session_groups.sharing.set': SPACE_PERSON_STEP,
+};
+
 function refusal(operation: Operation, decision: KortixRuleDecision): HTTPException {
+  const known = decision.source === 'exposure' ? PEOPLE_ONLY_REFUSALS[operation.id] : undefined;
+  if (known) return json403({ ...known, operation: operation.id }, known.error);
   const code =
     decision.source === 'exposure'
       ? 'operation_not_for_agents'
@@ -177,7 +214,7 @@ async function askThroughGateway(c: Context, operation: Operation, routePath: st
 
 /** Decide the request: nothing for allow, a Response for ask, a thrown 403 for block. */
 export async function gateAgentOperation(c: Context): Promise<Response | undefined> {
-  if (!isAgentSessionRequest(c)) return undefined;
+  if (!isAgentRequest(c)) return undefined;
   const matched = requestOperation(c);
   if (!matched) return undefined;
   const { operation, path } = matched;
@@ -191,7 +228,8 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
     projectId
       ? loadPlatformConnectorRules(projectId, KORTIX_CONNECTOR_SLUG, setName)
       : Promise.resolve({ connectorPolicies: [] as Policy[], setPolicies: setName ? null : undefined }),
-    sessionTrust(c.get('sessionId') as string),
+    // A key outside a session read no outside message: it acts with the agent's own trust.
+    c.get('sessionId') ? enforcedSessionTrust(projectId, c.get('sessionId') as string) : Promise.resolve('principal' as const),
   ]);
   const projectPolicies = stored.filter(isKortixPolicy);
   const conditional = [...projectPolicies, ...own.connectorPolicies, ...(own.setPolicies ?? [])].some(

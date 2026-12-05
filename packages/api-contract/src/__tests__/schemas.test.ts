@@ -186,6 +186,7 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       phone_channel: false,
       library: false,
       desktop_toolbar: false,
+      untrusted_sessions: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -991,6 +992,7 @@ describe('envelopes', () => {
       'session_browser',
       'library',
       'desktop_toolbar',
+      'untrusted_sessions',
     ]);
   });
 

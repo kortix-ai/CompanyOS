@@ -156,20 +156,51 @@ export async function deleteProfile(profileId: string): Promise<void> {
  * lost answer).
  */
 export async function createBrowser(input: CreateBrowserInput): Promise<PlatinumBrowser> {
-  const res = await call<PlatinumBrowser>(
-    'POST',
-    '/v1/browsers',
-    {
-      ...input.fields,
-      profile_id: input.profileId,
-      cdp_access: 'restricted',
-      max_duration_minutes: input.maxDurationMinutes,
-      on_expire: 'delete',
-      metadata: input.metadata,
-    },
-    { timeoutMs: input.waitMs, idempotencyKey: input.idempotencyKey },
-  );
-  return res.body;
+  const post = (fields: Record<string, unknown>) =>
+    call<PlatinumBrowser>(
+      'POST',
+      '/v1/browsers',
+      {
+        ...fields,
+        profile_id: input.profileId,
+        cdp_access: 'restricted',
+        max_duration_minutes: input.maxDurationMinutes,
+        on_expire: 'delete',
+        metadata: input.metadata,
+      },
+      { timeoutMs: input.waitMs, idempotencyKey: input.idempotencyKey },
+    );
+  const fields = input.fields.mode === 'auto' && autoRefusedUntil > Date.now() ? withoutAuto(input.fields) : input.fields;
+  try {
+    return (await post(fields)).body;
+  } catch (error) {
+    // A refusal is answered before Platinum makes anything, so the same Idempotency-Key is free for the retry.
+    if (fields.mode !== 'auto' || !autoRefused(error)) throw error;
+    autoRefusedUntil = Date.now() + AUTO_REFUSAL_MEMO_MS;
+    return (await post(withoutAuto(fields))).body;
+  }
+}
+
+/**
+ * Platinum refused mode "auto": the org is not granted it (`403 auto_mode_not_enabled`), or the
+ * Platinum is older than the field (`400 body: Unrecognized key: "mode"`). The account then opens
+ * as before mode "auto" existed: on the managed residential exit in its country.
+ */
+export function autoRefused(error: unknown): boolean {
+  if (!(error instanceof BrowserPlatformError)) return false;
+  return (error.status === 403 && error.code === 'auto_mode_not_enabled') || (error.status === 400 && /unrecognized key[^"]*"mode"/i.test(error.message));
+}
+/** How long a refusal is remembered, so every open does not ask again first. */
+const AUTO_REFUSAL_MEMO_MS = 10 * 60_000;
+let autoRefusedUntil = 0;
+/** Tests start with no refusal remembered. */
+export function resetAutoRefusalForTests(): void {
+  autoRefusedUntil = 0;
+}
+function withoutAuto(fields: Record<string, unknown>): Record<string, unknown> {
+  const { mode: _mode, ...rest } = fields;
+  const country = (rest.fingerprint as { country?: unknown } | undefined)?.country;
+  return { ...rest, proxy: { type: 'managed', ...(typeof country === 'string' ? { country } : {}) } };
 }
 
 /** A create that is still starting: Platinum is still on it (`409 in_progress`), or this call stopped waiting. */

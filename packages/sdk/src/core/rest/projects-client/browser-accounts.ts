@@ -17,8 +17,8 @@ export type BrowserAccountState = 'connecting' | 'connected' | 'signed_out';
 export interface BrowserSettings {
   /** ISO country: the browser's place (languages, timezone) and the managed exit's country. */
   country: string;
-  /** `managed`: a residential address in `country` that stays the same across opens. `none`: the browser's own datacenter address. `custom`: your proxy. */
-  proxy: 'managed' | 'none' | 'custom';
+  /** `auto` (default): the network is picked per site (the browser's own datacenter address, a residential address in `country` once a site blocks it). `managed`: a residential address in `country` that stays the same across opens. `none`: the browser's own datacenter address. `custom`: your proxy. */
+  proxy: 'auto' | 'managed' | 'none' | 'custom';
   /** The custom proxy: the project secret holding its server and sign-in, and its server (`scheme://host:port`). Never the credentials. */
   custom_proxy: { server: string } | null;
   /** `headful`: a real browser window. `headless`: no window. */

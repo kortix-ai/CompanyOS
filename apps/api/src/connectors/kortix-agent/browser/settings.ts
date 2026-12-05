@@ -9,8 +9,15 @@
  * Mapped onto Platinum's POST /v1/browsers as Platinum Prod accepts it
  * (Platinum docs: browsers.md "Create a browser", browsers-identity.md):
  *
- *   country          fingerprint.country (languages and timezone), and the
+  *   country          fingerprint.country (languages and timezone), and the
  *                    managed proxy's exit country
+ *   proxy auto       mode "auto" (the default for new accounts): Platinum picks the
+ *                    network per site: the browser's own datacenter address first,
+ *                    the managed residential exit in `country` once a site blocks it,
+ *                    Google search kept direct, what worked remembered per site, and
+ *                    CAPTCHAs solved where Platinum grants it. A Platinum that refuses
+ *                    mode "auto" (not granted to the org, or older) gets proxy managed,
+ *                    as before (./platinum.ts createBrowser)
  *   proxy managed    proxy {type: managed, country}: one residential exit per
  *                    profile and country (sticky across opens)
  *   proxy custom     proxy {type: custom, server, username, password, country}:
@@ -37,11 +44,11 @@
  */
 import { BROWSER_COUNTRIES, type BrowserCountry, EU_BOUNDARY_COUNTRIES, parseCountry } from './site';
 
-export type BrowserProxyMode = 'managed' | 'none' | 'custom';
+export type BrowserProxyMode = 'auto' | 'managed' | 'none' | 'custom';
 export type BrowserDisplay = 'headful' | 'headless';
 export type BrowserOs = 'auto' | 'windows' | 'mac' | 'linux';
 
-export const BROWSER_PROXY_MODES: readonly BrowserProxyMode[] = ['managed', 'none', 'custom'];
+export const BROWSER_PROXY_MODES: readonly BrowserProxyMode[] = ['auto', 'managed', 'none', 'custom'];
 export const BROWSER_DISPLAYS: readonly BrowserDisplay[] = ['headful', 'headless'];
 export const BROWSER_OSES: readonly BrowserOs[] = ['auto', 'windows', 'mac', 'linux'];
 
@@ -71,7 +78,7 @@ export const MAX_MINUTES_MAX = 240;
 
 export const DEFAULT_BROWSER_SETTINGS: Readonly<BrowserSettings> = Object.freeze({
   country: 'US',
-  proxy: 'managed',
+  proxy: 'auto',
   custom_proxy: null,
   display: 'headless',
   os: 'auto',
@@ -333,7 +340,8 @@ export function browserCreateFields(
   if (settings.timezone) fingerprint.timezone = settings.timezone;
   // A person signs in through the live view: that browser is headful whatever the account's display says.
   const fields: Record<string, unknown> = { headful: opts.purpose === 'connect' || settings.display === 'headful', fingerprint };
-  if (settings.proxy === 'managed') fields.proxy = { type: 'managed', country: settings.country };
+  if (settings.proxy === 'auto') fields.mode = 'auto';
+  else if (settings.proxy === 'managed') fields.proxy = { type: 'managed', country: settings.country };
   else if (settings.proxy === 'custom') {
     if (!opts.customProxy) throw new Error('a custom proxy needs its server');
     fields.proxy = { type: 'custom', ...opts.customProxy, country: settings.country };

@@ -31,7 +31,7 @@ const last = () => calls[calls.length - 1]!;
 
 const settings: BrowserSettings = {
   country: 'US',
-  proxy: 'managed',
+  proxy: 'auto',
   custom_proxy: null,
   display: 'headful',
   os: 'auto',

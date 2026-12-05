@@ -78,9 +78,11 @@ client falls behind the ring. The client applies it like a first `start`.
 `TerminalModes` is the set of terminal modes a program can leave on: mouse
 reporting and its encoding, focus reporting, bracketed paste, the alternate
 screen, cursor visibility, application cursor keys and keypad, the keyboard
-protocol stack, `modifyOtherKeys`. `observeTerminalOutput` advances a
+protocol stack, `modifyOtherKeys`. `TerminalModeTracker.observe` advances a
 `TerminalModes` over output bytes; `terminalModeDelta(a, b)` gives the bytes
-that move a terminal from `a` to `b`.
+that move a terminal from `a` to `b`. The delta pops the keyboard stack
+before it changes the screen, because a terminal keeps one stack per screen.
+The mouse modes are one group, as in xterm: setting one clears the others.
 
 - The daemon tracks modes over every byte and reports the modes at `from`.
 - The client tracks modes over every byte it writes to the local terminal.

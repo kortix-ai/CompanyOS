@@ -12,12 +12,15 @@ Load the `kortix-design` skill before you write UI. It owns every visual choice:
 
 ## Getting Started
 
-Copy the template into its own App folder (`apps/<name>/` by default; one
-folder per App), then install dependencies:
+Copy the template into its own App folder (one folder per App), then install
+dependencies. `kortix apps source <name>` prints the folder: `apps/<name>/` in
+the checkout, or `Apps/<name>/` in the project folder when the session mounts
+it (`kortix-apps` skill, "Where the code lives").
 
 ```bash
-cp -r skills/webapp/template/ apps/<name>/
-cd apps/<name>
+SRC=$(kortix apps source <name> 2>/dev/null || echo apps/<name>)   # without the Kortix CLI: apps/<name>
+mkdir -p "$SRC" && cp -r skills/webapp/template/. "$SRC"/
+cd "$SRC"
 npm install
 ```
 
@@ -220,7 +223,7 @@ Read `skills/website-building/shared/12-playwright-interactive.md` for testing a
 Build the frontend and deploy the static output:
 
 ```bash
-cd apps/<name>
+cd "$(kortix apps source <name>)"
 npm run build
 ```
 
@@ -240,11 +243,11 @@ Keep API paths and environment assumptions explicit so local verification works 
 system skill (`kortix system-skills get kortix-apps`), only after the user asks
 to publish.
 
-- Static-only app: `npm run build` in `apps/<name>`, then
-  `kortix apps deploy apps/<name>/dist/public --type static --spa`. No machine, no
-  compute cost.
+- Static-only app: `npm run build` in `$(kortix apps source <name>)`, then
+  `kortix apps deploy "$(kortix apps source <name>)/dist/public" --type static --spa`.
+  No machine, no compute cost.
 - App with the Express backend: a server App. Add a Dockerfile that builds
-  the app, then deploy `apps/<name>` with `--type dockerfile --on-demand
+  the app, then deploy `"$(kortix apps source <name>)"` with `--type dockerfile --on-demand
   --command '["node","dist/index.cjs"]' --port 5000`. In-memory storage is lost whenever the App stops (an on-demand
   App stops after 5 idle minutes) and on every new deployment. Say so before
   you publish.

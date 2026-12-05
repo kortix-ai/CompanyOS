@@ -2,7 +2,7 @@ import { appReleaseInputFromBlock, fixManifestText } from '@kortix/manifest-sche
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { APP_TEMPLATES, appTemplate, type AppTemplateSecret } from '@kortix/shared/app-templates';
 import { parseDocument } from 'yaml';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import type { App, AppDeployment, CreateAppInput, UpdateAppInput } from '@kortix/sdk';
 
 import { splitHelp, toWorkspaceAlias } from '../command-argv.ts';
@@ -17,6 +17,8 @@ import { C, help, pad, status } from '../style.ts';
 import { terminalSafe } from '../token-denial.ts';
 import { accessCommand, accessLinkCommand } from './apps-access.ts';
 import { eventsCommand } from './apps-events.ts';
+import { appSourcePath, projectFolderMountFor, resolveProjectFolderMount } from './apps-source.ts';
+import { sourceCommand } from './apps-source-command.ts';
 import { addAppBlocks } from './apps-launch-yaml.ts';
 import { authEnvCommand, execCommand, labelsCommand, machinesCommand, releasesCommand, scaleCommand, volumesCommand } from './apps-fleet.ts';
 import { connectCommand, deployOrder, deployableBlocks, linkCommand, tokenCommand, usesList } from './apps-capabilities.ts';
@@ -77,10 +79,15 @@ Subcommands:
                                     HTTP-action services, an admins-only dashboard);
                                     watcher (a 24/7 watcher: Kortix calls its check
                                     on a schedule; it posts App events only on a
-                                    change; edit apps/<slug>/watch.js).
+                                    change; edit watch.js in its source folder).
     --name <slug>                   Default: the template's default (convex: backend,
                                     watcher: watcher).
     --no-deploy                     Write kortix.yaml only.
+  source [<slug>]                   Print the folder that holds an App's source:
+                                    <project folder>/Apps/<slug> when this session
+                                    mounts the workspace's project folder
+                                    (/drives/project), else apps/<slug> in the checkout.
+                                    With no slug: the folder of every App. --json.
   deploy [path]                     Deploy a directory or .tar.gz archive. With no
                                     path and a kortix.yaml of several apps,
                                     deploys every App in link order: each after
@@ -293,6 +300,8 @@ export async function runApps(argv: string[]): Promise<number> {
       case 'set':
       case 'update':
         return await setCommand(rest, common.options, common.json);
+      case 'source':
+        return await sourceCommand(rest, common.options, common.json);
       case 'launch':
         return await launchCommand(rest, common.options, common.json);
       case 'deploy':
@@ -539,6 +548,10 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
   const template = appTemplate(templateName);
   if (!template) return fail(`no template "${templateName}"; there is ${Object.keys(APP_TEMPLATES).join(', ')}`);
   const slug = slugFrom(slugFlag ?? template.defaultName);
+  // The project folder this box mounts, if any: the template's files go there (apps-source.ts).
+  const folder = await projectFolderMountFor(options);
+  if (folder === undefined) return 1;
+  if (folder?.readOnly) return fail(`the project folder ${folder.mountPath} is read-only in this session, so the App's source cannot be written there`);
   const path = resolve(process.cwd(), 'kortix.yaml');
   const text = readManifestOrNew(path);
   const doc = parseDocument(text);
@@ -549,7 +562,7 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
   if (!json) process.stdout.write(`\n  ${status.ok(`added ${Object.keys(blocks).map((name) => `apps.${name}`).join(', ')} to kortix.yaml`)}\n`);
   // The files the Apps build from (a Dockerfile, a start script). One that exists is the user's: kept.
   for (const [file, content] of Object.entries(template.files?.(slug) ?? {})) {
-    const target = resolve(process.cwd(), file);
+    const target = appSourcePath(process.cwd(), file, folder);
     mkdirSync(dirname(target), { recursive: true });
     // `wx` creates only: no check-then-write window in which a user's file could be replaced.
     try {
@@ -558,7 +571,7 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') continue;
       throw error;
     }
-    if (!json) process.stdout.write(`  ${status.ok(`wrote ${file}`)}\n`);
+    if (!json) process.stdout.write(`  ${status.ok(`wrote ${folder ? target : file}`)}\n`);
   }
   if (!noDeploy) {
     const secrets = template.secrets?.(slug) ?? [];
@@ -573,9 +586,12 @@ async function launchCommand(rest: string[], options: ContextOptions, json: bool
       }
     }
   }
-  if (json) emitJson({ template: template.name, apps: Object.keys(blocks), next_steps: template.nextSteps(slug) });
+  // The steps name `apps/<slug>`; with the project folder mounted, the source is there.
+  const source = appSourcePath(process.cwd(), `apps/${slug}`, folder);
+  const steps = template.nextSteps(slug).map((line) => (folder ? line.replaceAll(`apps/${slug}`, source) : line));
+  if (json) emitJson({ template: template.name, apps: Object.keys(blocks), next_steps: steps });
   else {
-    process.stdout.write(`\n  Next:\n${template.nextSteps(slug).map((line) => `    ${line}\n`).join('')}\n`);
+    process.stdout.write(`\n  Next:\n${steps.map((line) => `    ${line}\n`).join('')}\n`);
   }
   return 0;
 }
@@ -648,7 +664,9 @@ async function deployOne(
   results: unknown[],
 ): Promise<number> {
   // `--manifest-app`, else the block named by `--app` or declaring this path, else the only block.
-  const manifestName = parsed.manifestApp ?? matchingManifestApp(process.cwd(), { app: parsed.app, path: pathArgument });
+  // The project folder this box mounts, if any: App source is there, not in the checkout (apps-source.ts).
+  const folder = await resolveProjectFolderMount(ctx);
+  const manifestName = parsed.manifestApp ?? matchingManifestApp(process.cwd(), { app: parsed.app, path: pathArgument }, folder);
   const manifestDefaults = loadManifestAppDefaults(process.cwd(), manifestName, !pathArgument && !parsed.image);
   const manifestBlock = manifestDefaults?.block;
   const flags = mergeManifestDefaults(parsed, manifestBlock);
@@ -657,9 +675,17 @@ async function deployOne(
     ? undefined
     : pathArgument
       ? resolve(pathArgument)
-      : resolve(manifestDefaults?.root ?? process.cwd(), manifestBlock?.path ?? '.');
-  if (sourcePath && !existsSync(sourcePath))
-    throw new Error(`Source path does not exist: ${sourcePath}`);
+      : appSourcePath(manifestDefaults?.root ?? process.cwd(), manifestBlock?.path ?? '.', folder);
+  if (sourcePath && !existsSync(sourcePath)) {
+    const root = manifestDefaults?.root ?? process.cwd();
+    const fromRoot = relative(root, sourcePath);
+    const slug = folder && pathArgument && fromRoot.startsWith('apps/') ? fromRoot.split('/')[1] : undefined;
+    throw new Error(
+      slug
+        ? `Source path does not exist: ${sourcePath}. This workspace keeps App source in its project folder: ${appSourcePath(root, fromRoot, folder)}. \`kortix apps source ${slug}\` prints it.`
+        : `Source path does not exist: ${sourcePath}`,
+    );
+  }
 
   return scoped(ctx, async () => {
     let app = await provisionDeployApp(ctx.apps, flags, manifestDefaults, sourcePath);

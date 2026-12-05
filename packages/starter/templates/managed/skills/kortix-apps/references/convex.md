@@ -64,7 +64,8 @@ key and shows as its own card). Bring it up to date:
 
 1. Get the two files: run
    `kortix apps launch --template convex --no-deploy` in a scratch
-   directory and copy `apps/backend/dashboard/` into the workspace, or copy them
+   directory and copy `apps/backend/dashboard/` into the App's source folder
+   (`kortix apps source backend`), or copy them
    from this skill's template source.
 2. Replace the `backend-dashboard` block with the block above, and add
    `display: { preview: none }` to the `backend` block if it is missing.
@@ -75,7 +76,7 @@ key and shows as its own card). Bring it up to date:
 
 ## Code layout
 
-Version backend code in `apps/backend/package.json` + `apps/backend/convex/` for review and reuse across sessions.
+Keep backend code in `package.json` + `convex/` of the App's source folder (`kortix apps source backend`: `apps/backend` in the checkout, `Apps/backend` in the project folder) for review and reuse across sessions.
 The UI is a static SPA. All server logic belongs here: queries, mutations, actions
 (external APIs/npm/Node), HTTP actions (REST/webhooks on `site`), crons and scheduled jobs.
 
@@ -90,7 +91,7 @@ App is unreachable from here, and give the user the commands to run.
 **1. Install** (once per App directory):
 
 ```sh
-mkdir -p apps/backend && cd apps/backend
+mkdir -p "$(kortix apps source backend)" && cd "$(kortix apps source backend)"
 npm init -y >/dev/null && npm install convex@1.46.0 @kortix/sdk
 npm install -D typescript @types/node
 npx convex ai-files install             # Convex's agent rules and skills (below)
@@ -127,7 +128,7 @@ npx convex env list --names-only            # env var names; never print the val
 kortix apps machines backend                # the machine: state, release, volume
 ```
 
-Read the code in `apps/backend/convex/` too. When the deployed functions and the
+Read the code in `convex/` of the source folder too. When the deployed functions and the
 repo code differ, ask the user which one is current.
 
 **4. Change.** Edit the code, then push it and the data:

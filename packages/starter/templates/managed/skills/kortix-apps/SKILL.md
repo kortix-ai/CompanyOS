@@ -54,12 +54,39 @@ Static UI builds to `apps/storefront/dist`; server `apps/api/` holds a Dockerfil
 `apps/backend/` holds `package.json` + `convex/`. `path` is free-form:
 team/topic nesting such as `apps/sales/crm` or `apps/ops/fieldops-backend` is allowed.
 
+`apps/<slug>` is the App's place in the workspace: the `path` in `kortix.yaml`,
+which never changes. The folder that holds its files depends on the workspace.
+**Ask the CLI; never guess:**
+
+```bash
+kortix apps source storefront      # prints one absolute path, nothing else
+SRC=$(kortix apps source storefront)
+```
+
+| This session | `kortix apps source storefront` prints |
+| --- | --- |
+| mounts the workspace's project folder (`/drives/project`) | `/drives/project/Apps/storefront`: in Files, Project → Apps → storefront |
+| has no such mount | `<checkout>/apps/storefront` |
+
+- Edit, build and deploy in the folder it prints. With the project folder
+  mounted, the checkout's `apps/<slug>` is not the source: do not create or
+  edit it, and nothing deploys from it.
+- Every path below that starts with `apps/<slug>` means `$SRC`. Where a command
+  needs the file path, it shows `"$(kortix apps source <slug>)/…"`.
+- `kortix apps deploy` with no path and `kortix apps launch` use the same
+  rule; `kortix.yaml` keeps `path: apps/<slug>` in both cases.
+- Files in the project folder are live: there is nothing to commit or push, and
+  no git history. Copy a folder before a risky change.
+- Every file in the project folder counts against the folder's mount size cap:
+  a folder past the cap is not mounted in the next session. Delete
+  `node_modules` and build output you do not deploy when the build is done.
+
 ## Deploy
 
 ```bash
 kortix apps launch --template convex           # a ready-made backend App, deployed
-kortix apps deploy apps/storefront/dist --slug storefront --name Storefront --type static --spa --listed
-kortix apps deploy apps/api --slug api --type dockerfile --on-demand \
+kortix apps deploy "$(kortix apps source storefront)/dist" --slug storefront --name Storefront --type static --spa --listed
+kortix apps deploy "$(kortix apps source api)" --slug api --type dockerfile --on-demand \
   --command '["node","server.js"]' --port 3000 --readiness-path /health
 ```
 
@@ -116,7 +143,7 @@ URL), (2) a connector event, (3) a watcher App when the source sends nothing
 a change, so "tell me whenever it changes" is a watcher App, not a loop. A
 scheduled agent run fits only when a model must judge each check. Start it with
 `kortix apps launch --template watcher --name <slug>` and edit
-`apps/<slug>/watch.js`: `check()` returns what is true now. The whole recipe:
+`watch.js` in `$(kortix apps source <slug>)`: `check()` returns what is true now. The whole recipe:
 `kortix-system` → `references/scheduling.md` → Watch 24/7.
 
 1. Post one event `{name, data?, id?}` or `{events: [...]}` (at most 50):
@@ -284,7 +311,7 @@ Kortix signs members into a static UI (`crm`, access `project`). Its
 `/_kortix/apps/backend` carries HTTP/WebSocket to the volume-backed Convex backend.
 Every function checks `requireKortixMember`.
 
-### Layout (workspace repo)
+### Layout (under the source folders: `kortix apps source <slug>`)
 
 ```text
 apps/backend/                  # Convex functions for App "backend" (references/convex.md)
@@ -305,6 +332,8 @@ kortix.yaml                    # apps.backend and apps.backend-dashboard (the te
 ```
 
 Create `.gitignore` before `npm install`; every session downloads the repository.
+With the project folder mounted, the App folders are not in the repository:
+there, delete `node_modules` after the build instead.
 
 ### Build it, in this order
 
@@ -336,8 +365,8 @@ Create `.gitignore` before `npm install`; every session downloads the repository
    every drag-and-drop action also has a click path; responsive at 1280 px.
 8. **Build, deploy and link the UI.**
    ```sh
-   (cd apps/crm && npm run build)
-   kortix apps deploy ./apps/crm/dist --slug crm --name "CRM" --type static --spa --access project
+   (cd "$(kortix apps source crm)" && npm run build)
+   kortix apps deploy "$(kortix apps source crm)/dist" --slug crm --name "CRM" --type static --spa --access project
    kortix apps link crm --uses backend
    ```
    Never `public` for internal data: a public App has no signed-in member.
@@ -355,7 +384,7 @@ with the live UI: add before you remove.
 | --- | --- |
 | The UI | `kortix apps rollback crm <vN>` (a new release from vN) |
 | The backend's image or config | `kortix apps rollback backend <vN>`: the volume keeps its data |
-| Convex code | `git checkout <good-sha> -- apps/backend/convex`, push it again (references/convex.md), commit |
+| Convex code | In the checkout: `git checkout <good-sha> -- apps/backend/convex`, push it again (references/convex.md), commit. In the project folder (no git history): copy the folder back from the copy you made first, push it again |
 | Data | `kortix apps volumes restore backend data <snapshot>`, only with the user's consent: it drops every later change |
 
 ## Verify before you report (mandatory)

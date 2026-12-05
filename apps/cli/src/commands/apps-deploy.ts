@@ -19,6 +19,7 @@ import * as tar from 'tar';
 import { kortixFromAuth, withKortixScope } from '../api/sdk.ts';
 import { resolveProjectContext, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { loadLocalManifest } from '../manifest.ts';
+import { appSourcePath, type ProjectFolderMount } from './apps-source.ts';
 import { C, status } from '../style.ts';
 import { fromWorkspaceAlias } from '../command-argv.ts';
 
@@ -268,14 +269,19 @@ export function loadManifestApps(cwd: string): { root: string; blocks: Record<st
  * Without it, `kortix apps deploy apps/web --app web` ignored the block (its
  * `spa: true` among others).
  */
-export function matchingManifestApp(cwd: string, input: { app?: string; path?: string }): string | undefined {
+export function matchingManifestApp(
+  cwd: string,
+  input: { app?: string; path?: string },
+  folder: ProjectFolderMount | null = null,
+): string | undefined {
   const loaded = loadManifestApps(cwd);
   if (!loaded) return undefined;
   if (input.app && loaded.blocks[input.app]) return input.app;
   if (!input.path) return undefined;
   const wanted = resolvePath(cwd, input.path);
+  // A block's `path` is its place in the workspace; its source is where `appSourcePath` puts it.
   return Object.entries(loaded.blocks)
-    .find(([, block]) => resolvePath(loaded.root, block.path ?? '.') === wanted)?.[0];
+    .find(([, block]) => appSourcePath(loaded.root, block.path ?? '.', folder) === wanted)?.[0];
 }
 
 export function loadManifestAppDefaults(

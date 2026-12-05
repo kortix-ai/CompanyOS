@@ -43,6 +43,7 @@ import { startProjectMaintenance, stopProjectMaintenance } from './project-maint
 import { startProjectSnapshotWorker, stopProjectSnapshotWorker } from './project-snapshot';
 import { startProviderTransitionWorker, stopProviderTransitionWorker } from './provider-transition';
 import { startPhoneUsageWorker, stopPhoneUsageWorker } from './phone-usage';
+import { startEmailBillingWorker, stopEmailBillingWorker } from './email-billing';
 import { startAppDomainsWorker, stopAppDomainsWorker } from './app-domains';
 import { startBrowserAccountsWorker, stopBrowserAccountsWorker } from './browser-accounts';
 import { startProductUsageWorker, stopProductUsageWorker } from './product-usage';
@@ -170,6 +171,8 @@ export const JOBS: readonly Job[] = [
   },
   // Phone usage the webhooks could not charge, and each number's monthly rent, 1:1.
   { ticks: { 'phone-usage': 45 * MIN, 'phone-texting-campaign': 45 * MIN }, start: startPhoneUsageWorker, stop: stopPhoneUsageWorker },
+  // Managed email inboxes: each inbox's 30-day rent at Resend's price (each email is charged by its webhook).
+  { ticks: { 'email-billing': 45 * MIN }, start: startEmailBillingWorker, stop: stopEmailBillingWorker },
   // App custom domains: DNS checks, the edge, and each active domain's 30-day charge.
   { ticks: { 'app-domains': 10 * MIN }, start: startAppDomainsWorker, stop: stopAppDomainsWorker },
   { ticks: { 'browser-accounts': 5 * MIN }, start: startBrowserAccountsWorker, stop: stopBrowserAccountsWorker },

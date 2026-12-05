@@ -5,15 +5,16 @@
 //   volume whose owner row is gone (a drive), with its region. A
 //   trigger fills it on every delete path, cascades included; this drains it,
 //   each delete in the volume's own region. A volume still held by a sandbox
-//   answers 409 and is retried with backoff.
+//   answers 409 and is retried with backoff. A config volume that a live
+//   `config_volumes` row holds again is kept, and its deletion is dropped.
 // - the revocation retry: a session sandbox whose folder access narrowed but
 //   whose detach did not land is brought in line again until it does.
 // - the search indexer (see drives/search-index/indexer.ts): keeps the index
 //   of every project drive equal to its volume head.
 
 import { logger } from '../../lib/logger';
-import { platinumVolumeDeletions } from '@kortix/db';
-import { asc, eq, lte, sql } from 'drizzle-orm';
+import { configVolumes, platinumVolumeDeletions } from '@kortix/db';
+import { and, asc, eq, lte, sql } from 'drizzle-orm';
 import { runWorkerTick } from '../../shared/audit-scope';
 import { leaderTimer } from '../../shared/leader-timer';
 import { db } from '../../shared/db';
@@ -77,6 +78,27 @@ const indexSweeper = leaderTimer(
   { firstDelayMs: DRIVE_INDEX_PASS_MS, name: 'drive-index' },
 );
 
+/**
+ * Drop the queued deletion of `volumeName` when a live config volume row
+ * holds that volume again; answers true when it did. A workspace created
+ * again with the same id (Set up retried after its create rolled back) opens
+ * `kc-<id>` by name and gets the volume the rollback queued. `FOR SHARE`
+ * orders this with a delete of that row in flight: the row's trigger then
+ * queues the volume again, or this finds no row and the drain deletes it.
+ */
+async function dropHeldConfigVolume(volumeName: string): Promise<boolean> {
+  const dropped = await db
+    .delete(platinumVolumeDeletions)
+    .where(
+      and(
+        eq(platinumVolumeDeletions.volumeName, volumeName),
+        sql`exists (select 1 from ${configVolumes} where ${configVolumes.volumeId} = ${volumeName} for share)`,
+      ),
+    )
+    .returning({ volumeName: platinumVolumeDeletions.volumeName });
+  return dropped.length > 0;
+}
+
 export async function drainVolumeDeletions(limit = 20): Promise<{ deleted: number; deferred: number }> {
   if (draining || !driveStorageAvailable()) return { deleted: 0, deferred: 0 };
   draining = true;
@@ -91,6 +113,10 @@ export async function drainVolumeDeletions(limit = 20): Promise<{ deleted: numbe
       .limit(limit);
     for (const row of due) {
       try {
+        if (await dropHeldConfigVolume(row.volumeName)) {
+          logger.warn(`[drives] kept volume ${row.volumeName} (${row.reason}): a config volume row holds it again`);
+          continue;
+        }
         await deleteDriveVolume({ name: row.volumeName, region: row.region ?? null, unfenced: true });
         await db.delete(platinumVolumeDeletions).where(eq(platinumVolumeDeletions.volumeName, row.volumeName));
         deleted++;

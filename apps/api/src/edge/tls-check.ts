@@ -19,7 +19,7 @@
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import { errors, json, makeOpenApiApp } from '../openapi';
-import { appTlsCheckStatus, type AppExistsCheck } from '../apps/edge';
+import { appTlsCheckStatus, customDomainTlsCheckStatus, type AppExistsCheck, type CustomDomainCheck } from '../apps/edge';
 import { resolvePreviewHost } from '../sandbox-proxy/preview-hosts';
 import { resolveExternalIdFromHostLabel } from '../sandbox-proxy/backend';
 import { requestClientKey } from '../middleware/client-ip';
@@ -57,23 +57,27 @@ export async function previewTlsCheckStatus(
   return (await sandboxExists(matched.sandboxLabel)) ? 200 : 404;
 }
 
+type EdgeDeps = { appExists?: AppExistsCheck; sandboxExists?: SandboxExistsCheck; customDomain?: CustomDomainCheck };
+
 /**
- * 200 if `domain` is a hostname this deployment actually serves — an App or a
- * sandbox preview. No two can match: previews sit under a different base domain.
+ * 200 if `domain` is a hostname this deployment actually serves — an App, a
+ * sandbox preview, or a custom domain connected to an App. No two can match:
+ * previews sit under a different base domain, and a custom domain is never
+ * under one of this deployment's own.
  */
 export async function edgeTlsCheckStatus(
   domain: string | null | undefined,
-  deps: { appExists?: AppExistsCheck; sandboxExists?: SandboxExistsCheck } = {},
+  deps: EdgeDeps = {},
 ): Promise<200 | 403 | 404> {
   const app = await appTlsCheckStatus(domain, deps.appExists);
   if (app !== 403) return app;
-  return previewTlsCheckStatus(domain, deps.sandboxExists);
+  const preview = await previewTlsCheckStatus(domain, deps.sandboxExists);
+  if (preview !== 403) return preview;
+  return customDomainTlsCheckStatus(domain, deps.customDomain);
 }
 
 /** Build the edge app; the existence checks are injectable for tests. */
-export function createEdgeApp(
-  deps: { appExists?: AppExistsCheck; sandboxExists?: SandboxExistsCheck } = {},
-) {
+export function createEdgeApp(deps: EdgeDeps = {}) {
   const edgeApp = makeOpenApiApp();
   const limiter = new TokenBucketRateLimiter('edge_tls_check');
 

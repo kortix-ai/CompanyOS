@@ -9,7 +9,7 @@ import { AppHostingProvider } from './hosting';
 import { enqueueCurrentAppRuntime } from './deployment-worker';
 import { authorizeAppRequest, authorizeServiceRequest, resolveAppViewerUserId, bindAppViewerSession, appViewerEndpointResponse,
   appTokenResponse, appViewerContextHeader } from './public-proxy-access';
-import { resolveAppRequest, verifyAppEdgeRequest } from './public-proxy-edge';
+import { resolveServedAppRequest, verifyAppEdgeRequest } from './public-proxy-edge';
 import { appPublicStatusResponse, publicDeploymentStatus, appPublicUnavailableResponse, appProviderStoppedResponse, appColdStartUpstreamResponse } from './public-proxy-status';
 import { loadPublicAppState, loadPublicApp, ensureAppRuntimeRunning, appRuntimeNeedsWake, releaseServes } from './public-proxy-runtime';
 import { appUpstreamHeaders, appPublicResponseHeaders } from './public-proxy-headers';
@@ -83,7 +83,7 @@ async function routeAppPublicRequest(
   forwardApi?: (request: Request) => Promise<Response>,
 ): Promise<Response | null> {
   const url = new URL(request.url);
-  const matched = resolveAppRequest(request, url);
+  const matched = await resolveServedAppRequest(request, url);
   if (!matched) return null;
   if (!verifyAppEdgeRequest(request, url, matched.local, matched.publicHost)) {
     return Response.json({ error: 'Invalid App edge signature' }, { status: 403 });

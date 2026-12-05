@@ -1,0 +1,425 @@
+/**
+ * Custom domains of an App: `app.acme.com` serves the App, next to its Kortix
+ * host. The owner proves control of the domain, points it at Kortix, and Kortix
+ * serves it over HTTPS.
+ *
+ * One domain's life (`kortix.app_domains.status`):
+ *
+ *   pending ──TXT `_kortix.<hostname>` found──▶ connecting ──edge serves HTTPS──▶ active
+ *      ▲                                            │
+ *      └────────────── failed ◀── edge refused / 14 days without DNS
+ *
+ *   1. Add: the hostname is stored `pending` with a random token. Nothing is on
+ *      the edge yet, so an unproven domain costs nothing.
+ *   2. Ownership: a TXT record `_kortix.<hostname>` = `kortix-verify=<token>`.
+ *      Without it, anyone could connect a domain whose DNS still points at
+ *      Kortix after its owner left (a dangling CNAME).
+ *   3. Connect: Kortix asks the edge to serve the hostname (domain-edge.ts). The
+ *      App answers on it from here on; the edge waits for the CNAME and the
+ *      certificate.
+ *   4. Active: HTTPS works. The first 30-day period is charged now, then one
+ *      every 30 days until the domain is removed.
+ *
+ * Checks run when a person or agent asks (POST …/verify) and every 2 minutes
+ * in the worker (worker/jobs/app-domains.ts).
+ */
+import { randomBytes } from 'node:crypto';
+import { appDomains, apps } from '@kortix/db';
+import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { APP_DOMAIN_CREDITS_PER_MONTH, APP_DOMAIN_MONTHLY_PRICE_USD } from '../billing/services/tiers';
+import { settleAndCheckAutoTopup } from '../billing/services/wallet-debits';
+import { config } from '../config';
+import { logger } from '../lib/logger';
+import { creditGateExemptEnv } from '../router/services/credit-gate-env';
+import { db } from '../shared/db';
+import { type DnsLookup, dohDnsLookup, ownershipProven, ownershipRecord, pointsAtTarget } from './domain-dns';
+import { type DomainEdge, DomainEdgeError, domainCnameTarget, domainEdge } from './domain-edge';
+import { normalizeCustomHostname } from './domain-hostname';
+import { forgetCustomDomain } from './domain-lookup';
+
+export const MAX_DOMAINS_PER_APP = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
+export const DOMAIN_CHARGE_PERIOD_MS = 30 * DAY_MS;
+/** A domain checked this recently answers its stored state: DNS and the edge are not asked again. */
+const RECHECK_AFTER_MS = 10_000;
+/** The worker stops checking a domain whose TXT record never appeared. A person can still verify it. */
+const PENDING_AUTO_CHECK_MS = 7 * DAY_MS;
+/** A connected domain whose DNS never reached Kortix is taken off the edge. */
+const CONNECT_DEADLINE_MS = 14 * DAY_MS;
+
+export const APP_DOMAIN_STATUSES = ['pending', 'connecting', 'active', 'failed'] as const;
+export type AppDomainStatus = (typeof APP_DOMAIN_STATUSES)[number];
+export type AppDomainRow = typeof appDomains.$inferSelect;
+type AppRow = typeof apps.$inferSelect;
+
+export class AppDomainError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status: 400 | 402 | 404 | 409 | 503,
+  ) {
+    super(message);
+    this.name = 'AppDomainError';
+  }
+}
+
+/* ─── The view clients read ─────────────────────────────────────────────── */
+
+export interface AppDomainDnsRecord {
+  type: 'TXT' | 'CNAME';
+  name: string;
+  value: string;
+  purpose: 'ownership' | 'routing';
+  /** True once Kortix saw the record; the routing record counts when the domain is active. */
+  done: boolean;
+}
+
+export interface AppDomainView {
+  domain_id: string;
+  hostname: string;
+  status: AppDomainStatus;
+  url: string;
+  /** What is missing or wrong, in a sentence a person can act on; null when nothing is. */
+  message: string | null;
+  dns_records: AppDomainDnsRecord[];
+  credits_per_month: number;
+  next_charge_at: string | null;
+  verified_at: string | null;
+  activated_at: string | null;
+  last_checked_at: string | null;
+  created_at: string;
+}
+
+const iso = (value: Date | null) => (value ? value.toISOString() : null);
+
+export function serializeAppDomain(row: AppDomainRow, cnameTarget = domainCnameTarget()): AppDomainView {
+  const ownership = ownershipRecord(row.hostname, row.verificationToken);
+  const proven = row.status === 'connecting' || row.status === 'active' || row.verifiedAt !== null;
+  return {
+    domain_id: row.domainId,
+    hostname: row.hostname,
+    status: row.status,
+    url: `https://${row.hostname}`,
+    message: row.lastError ?? defaultMessage(row),
+    dns_records: [
+      { type: 'TXT', name: ownership.name, value: ownership.value, purpose: 'ownership', done: proven },
+      { type: 'CNAME', name: row.hostname, value: cnameTarget ?? '', purpose: 'routing', done: row.status === 'active' },
+    ],
+    credits_per_month: APP_DOMAIN_CREDITS_PER_MONTH,
+    next_charge_at: iso(row.nextChargeAt),
+    verified_at: iso(row.verifiedAt),
+    activated_at: iso(row.activatedAt),
+    last_checked_at: iso(row.lastCheckedAt),
+    created_at: row.createdAt.toISOString(),
+  };
+}
+
+function defaultMessage(row: AppDomainRow): string | null {
+  if (row.status === 'pending') return `Add the TXT record ${ownershipRecord(row.hostname, row.verificationToken).name}, then verify.`;
+  if (row.status === 'connecting') return 'Waiting for the CNAME record and the certificate.';
+  return null;
+}
+
+/* ─── Reads ─────────────────────────────────────────────────────────────── */
+
+export async function listAppDomains(appId: string): Promise<AppDomainRow[]> {
+  return db.select().from(appDomains).where(eq(appDomains.appId, appId)).orderBy(asc(appDomains.createdAt));
+}
+
+export async function findAppDomain(appId: string, domainId: string): Promise<AppDomainRow | null> {
+  const [row] = await db.select().from(appDomains)
+    .where(and(eq(appDomains.appId, appId), eq(appDomains.domainId, domainId)))
+    .limit(1);
+  return row ?? null;
+}
+
+/** The active custom hostnames of each App, for the App payload. */
+export async function activeDomainsByApp(appIds: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (appIds.length === 0) return out;
+  const rows = await db.select({ appId: appDomains.appId, hostname: appDomains.hostname })
+    .from(appDomains)
+    .where(and(inArray(appDomains.appId, appIds), eq(appDomains.status, 'active')))
+    .orderBy(asc(appDomains.createdAt));
+  for (const row of rows) out.set(row.appId, [...(out.get(row.appId) ?? []), row.hostname]);
+  return out;
+}
+
+/** Whether this deployment can serve custom domains, and the CNAME target when it can. */
+export function appDomainsAvailability(): { available: true; cnameTarget: string } | { available: false; reason: string } {
+  const target = domainCnameTarget();
+  if (!domainEdge() || !target) {
+    return { available: false, reason: 'Custom domains are not set up on this Kortix deployment.' };
+  }
+  return { available: true, cnameTarget: target };
+}
+
+/* ─── Add ───────────────────────────────────────────────────────────────── */
+
+/**
+ * Store `input` as a pending domain of `app`. The same hostname on the same App
+ * answers the existing domain (`created: false`).
+ */
+export async function addAppDomain(input: { app: AppRow; hostname: string; userId: string | null }): Promise<{ row: AppDomainRow; created: boolean }> {
+  const availability = appDomainsAvailability();
+  if (!availability.available) throw new AppDomainError('app_domains_unavailable', availability.reason, 503);
+  if (input.app.externalUrl) {
+    throw new AppDomainError('app_capability_unsupported', 'An external App is hosted elsewhere: connect the domain where it is hosted.', 409);
+  }
+  const checked = normalizeCustomHostname(input.hostname);
+  if (!checked.ok) throw new AppDomainError(checked.code, checked.message, 400);
+  const hostname = checked.hostname;
+
+  const [existing] = await db.select().from(appDomains).where(eq(appDomains.hostname, hostname)).limit(1);
+  if (existing) {
+    if (existing.appId === input.app.appId) return { row: existing, created: false };
+    throw new AppDomainError('app_domain_taken', `${hostname} is already connected to another App. Remove it there first.`, 409);
+  }
+  const [{ count }] = await db.select({ count: sql<number>`count(*)::int` }).from(appDomains).where(eq(appDomains.appId, input.app.appId));
+  if (count >= MAX_DOMAINS_PER_APP) {
+    throw new AppDomainError('app_domain_limit', `An App has at most ${MAX_DOMAINS_PER_APP} custom domains. Remove one first.`, 409);
+  }
+  try {
+    const [row] = await db.insert(appDomains).values({
+      appId: input.app.appId,
+      projectId: input.app.projectId,
+      accountId: input.app.accountId,
+      hostname,
+      verificationToken: randomBytes(16).toString('hex'),
+      createdBy: input.userId,
+    }).returning();
+    return { row: row!, created: true };
+  } catch (error) {
+    // Two adds of one hostname at once: the unique index lets one win.
+    if ((error as { code?: string }).code === '23505') {
+      throw new AppDomainError('app_domain_taken', `${hostname} is already connected to an App.`, 409);
+    }
+    throw error;
+  }
+}
+
+/* ─── Check ─────────────────────────────────────────────────────────────── */
+
+export interface DomainCheckDeps {
+  dns?: DnsLookup;
+  edge?: DomainEdge | null;
+  charge?: typeof chargeAppDomainPeriod;
+  now?: Date;
+}
+
+/**
+ * Move a domain as far along as its DNS and the edge allow, and store where it
+ * is. `force` skips the 10-second reuse of the last answer.
+ */
+export async function checkAppDomain(row: AppDomainRow, deps: DomainCheckDeps = {}, force = false): Promise<AppDomainRow> {
+  const now = deps.now ?? new Date();
+  if (!force && row.lastCheckedAt && now.getTime() - row.lastCheckedAt.getTime() < RECHECK_AFTER_MS) return row;
+  const edge = deps.edge === undefined ? domainEdge() : deps.edge;
+  if (!edge) throw new AppDomainError('app_domains_unavailable', 'Custom domains are not set up on this Kortix deployment.', 503);
+  const dns = deps.dns ?? dohDnsLookup();
+  const target = domainCnameTarget();
+  let patch: Partial<AppDomainRow>;
+  try {
+    patch = await nextState(row, { dns, edge, target, now });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof DomainEdgeError && error.code === 'app_domain_taken') {
+      patch = { status: 'failed', lastError: message };
+    } else {
+      // DNS or the edge did not answer: keep the state, say what failed, retry later.
+      logger.warn('[app-domains] check failed', { domainId: row.domainId, error: message });
+      patch = { lastError: `The check could not finish: ${message}. It retries in a few minutes.` };
+    }
+  }
+  if (patch.status === 'active' && row.status !== 'active') {
+    patch = { ...patch, ...(await startBilling(row, now, deps.charge ?? chargeAppDomainPeriod)) };
+  }
+  const [updated] = await db.update(appDomains)
+    .set({ ...patch, lastCheckedAt: now, updatedAt: now })
+    .where(eq(appDomains.domainId, row.domainId))
+    .returning();
+  if (!updated) throw new AppDomainError('app_domain_not_found', 'The domain was removed.', 404);
+  if (updated.status !== row.status) forgetCustomDomain(row.hostname);
+  return updated;
+}
+
+async function nextState(
+  row: AppDomainRow,
+  ctx: { dns: DnsLookup; edge: DomainEdge; target: string | null; now: Date },
+): Promise<Partial<AppDomainRow>> {
+  const { dns, edge, target, now } = ctx;
+  if (row.status === 'pending' || row.status === 'failed') {
+    if (!(await ownershipProven(dns, row.hostname, row.verificationToken))) {
+      const record = ownershipRecord(row.hostname, row.verificationToken);
+      return {
+        status: row.status === 'failed' ? 'failed' : 'pending',
+        lastError: `The TXT record ${record.name} with the value ${record.value} was not found yet. DNS changes can take a few minutes to appear.`,
+      };
+    }
+    const { edgeHostnameId } = await edge.attach(row.hostname);
+    // verifiedAt: when ownership was last proven, and where the 14-day connect deadline starts.
+    const attached = { status: 'connecting' as const, edgeHostnameId, verifiedAt: now, lastError: null };
+    return { ...attached, ...(await afterAttach({ ...row, ...attached }, { dns, edge, target })) };
+  }
+  if (row.status === 'connecting') {
+    const next = await afterAttach(row, { dns, edge, target });
+    if (next.status !== 'connecting') return next;
+    const connectedFor = now.getTime() - (row.verifiedAt ?? row.createdAt).getTime();
+    if (connectedFor <= CONNECT_DEADLINE_MS) return next;
+    await edge.detach(row.hostname, row.edgeHostnameId);
+    return {
+      status: 'failed',
+      edgeHostnameId: null,
+      lastError: `${row.hostname} did not point at Kortix within 14 days, so it was disconnected. Add the CNAME record, then verify again.`,
+    };
+  }
+  // Active: the edge keeps serving; a DNS change shows as a message only.
+  const serving = await servingState(row, { dns, edge, target });
+  return { lastError: serving.state === 'active' ? null : serving.message };
+}
+
+/** A domain on the edge: active, still connecting, or failed (and then taken off the edge). */
+async function afterAttach(
+  row: Pick<AppDomainRow, 'hostname' | 'edgeHostnameId'>,
+  ctx: { dns: DnsLookup; edge: DomainEdge; target: string | null },
+): Promise<Partial<AppDomainRow>> {
+  const serving = await servingState(row, ctx);
+  if (serving.state === 'active') return { status: 'active', lastError: null };
+  if (serving.state === 'connecting') return { status: 'connecting', lastError: serving.message };
+  // A failed domain is off the edge, so it costs nothing; verifying again reconnects it.
+  await ctx.edge.detach(row.hostname, row.edgeHostnameId);
+  return { status: 'failed', edgeHostnameId: null, lastError: `${serving.message} Fix it, then verify again.` };
+}
+
+type ServingState = { state: 'active' } | { state: 'connecting' | 'failed'; message: string };
+
+/** Whether the edge serves the hostname over HTTPS; otherwise what is missing. */
+async function servingState(
+  row: Pick<AppDomainRow, 'hostname' | 'edgeHostnameId'>,
+  ctx: { dns: DnsLookup; edge: DomainEdge; target: string | null },
+): Promise<ServingState> {
+  const routed = ctx.target ? await pointsAtTarget(ctx.dns, row.hostname, ctx.target) : false;
+  if (ctx.edge.kind === 'direct') {
+    // No edge to ask: the DNS check decides, and Caddy issues the certificate on the first request.
+    return routed ? { state: 'active' } : { state: 'connecting', message: cnameMessage(row.hostname, ctx.target) };
+  }
+  const edge = await ctx.edge.status(row.hostname, row.edgeHostnameId);
+  if (edge.state === 'active') return { state: 'active' };
+  if (edge.state === 'failed') return { state: 'failed', message: edge.detail };
+  return { state: 'connecting', message: routed ? edge.detail ?? 'Issuing the certificate.' : cnameMessage(row.hostname, ctx.target) };
+}
+
+function cnameMessage(hostname: string, target: string | null): string {
+  return `Point ${hostname} at ${target ?? 'Kortix'} with a CNAME record (for a root domain: an ALIAS, ANAME or flattened CNAME record).`;
+}
+
+/* ─── Billing ───────────────────────────────────────────────────────────── */
+
+function billingOn(): boolean {
+  return config.KORTIX_BILLING_INTERNAL_ENABLED && !creditGateExemptEnv();
+}
+
+/** Charge one 30-day period of a domain, once: the wallet key is the domain and the period. */
+export async function chargeAppDomainPeriod(input: { accountId: string; domainId: string; hostname: string; period: number }): Promise<void> {
+  if (!billingOn()) return;
+  await settleAndCheckAutoTopup({
+    accountId: input.accountId,
+    amount: APP_DOMAIN_MONTHLY_PRICE_USD,
+    description: `App custom domain ${input.hostname}, 30 days`,
+    kind: 'usage',
+    key: { request: `app-domain:${input.domainId}:${input.period}` },
+  });
+}
+
+/** The first period, charged when the domain first serves. A failed charge retries in the worker. */
+async function startBilling(row: AppDomainRow, now: Date, charge: typeof chargeAppDomainPeriod): Promise<Partial<AppDomainRow>> {
+  const first: Partial<AppDomainRow> = { activatedAt: row.activatedAt ?? now };
+  if (row.nextChargeAt) return first;
+  try {
+    await charge({ accountId: row.accountId, domainId: row.domainId, hostname: row.hostname, period: row.chargedPeriods });
+    return { ...first, chargedPeriods: row.chargedPeriods + 1, nextChargeAt: new Date(now.getTime() + DOMAIN_CHARGE_PERIOD_MS) };
+  } catch (error) {
+    logger.warn('[app-domains] first charge failed', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
+    return { ...first, nextChargeAt: now };
+  }
+}
+
+/** Charge every domain whose period came. Returns how many periods were charged. */
+export async function chargeDueAppDomains(now = new Date(), charge = chargeAppDomainPeriod): Promise<number> {
+  const due = await db.select().from(appDomains)
+    .where(and(isNotNull(appDomains.nextChargeAt), lte(appDomains.nextChargeAt, now)))
+    .limit(500);
+  let charged = 0;
+  for (const row of due) {
+    try {
+      await charge({ accountId: row.accountId, domainId: row.domainId, hostname: row.hostname, period: row.chargedPeriods });
+    } catch (error) {
+      // The next tick retries: the wallet key makes the retry safe.
+      logger.warn('[app-domains] charge failed', { domainId: row.domainId, error: error instanceof Error ? error.message : String(error) });
+      continue;
+    }
+    const base = Math.max(row.nextChargeAt!.getTime(), now.getTime() - DOMAIN_CHARGE_PERIOD_MS);
+    await db.update(appDomains)
+      .set({ chargedPeriods: row.chargedPeriods + 1, nextChargeAt: new Date(base + DOMAIN_CHARGE_PERIOD_MS), updatedAt: now })
+      .where(and(eq(appDomains.domainId, row.domainId), eq(appDomains.chargedPeriods, row.chargedPeriods)));
+    charged++;
+  }
+  return charged;
+}
+
+/* ─── Remove ────────────────────────────────────────────────────────────── */
+
+/** Take the hostname off the edge, then delete the row. Billing stops with the row. */
+export async function removeAppDomain(row: AppDomainRow, edge: DomainEdge | null = domainEdge()): Promise<void> {
+  if (row.status !== 'pending' && edge) await edge.detach(row.hostname, row.edgeHostnameId);
+  await db.delete(appDomains).where(eq(appDomains.domainId, row.domainId));
+  forgetCustomDomain(row.hostname);
+}
+
+/* ─── The worker tick ───────────────────────────────────────────────────── */
+
+/**
+ * One pass of worker/jobs/app-domains.ts: remove the domains of deleted Apps,
+ * check the domains still on their way, and charge the periods that came.
+ */
+export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps = {}): Promise<{ removed: number; checked: number; charged: number }> {
+  const edge = deps.edge === undefined ? domainEdge() : deps.edge;
+  let removed = 0;
+  const orphaned = await db.select({ domain: appDomains }).from(appDomains)
+    .innerJoin(apps, eq(apps.appId, appDomains.appId))
+    .where(isNotNull(apps.deletedAt))
+    .limit(100);
+  for (const { domain } of orphaned) {
+    try {
+      await removeAppDomain(domain, edge);
+      removed++;
+    } catch (error) {
+      logger.warn('[app-domains] cleanup failed', { domainId: domain.domainId, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  let checked = 0;
+  if (edge) {
+    const pendingSince = new Date(now.getTime() - PENDING_AUTO_CHECK_MS);
+    const open = await db.select({ domain: appDomains }).from(appDomains)
+      .innerJoin(apps, eq(apps.appId, appDomains.appId))
+      .where(and(
+        isNull(apps.deletedAt),
+        or(
+          eq(appDomains.status, 'connecting'),
+          and(eq(appDomains.status, 'pending'), sql`${appDomains.createdAt} > ${pendingSince}`),
+        ),
+      ))
+      .orderBy(asc(sql`coalesce(${appDomains.lastCheckedAt}, 'epoch'::timestamptz)`))
+      .limit(100);
+    for (const { domain } of open) {
+      await checkAppDomain(domain, { ...deps, edge, now }).catch((error: unknown) => {
+        logger.warn('[app-domains] check failed', { domainId: domain.domainId, error: error instanceof Error ? error.message : String(error) });
+      });
+      checked++;
+    }
+  }
+
+  const charged = await chargeDueAppDomains(now, deps.charge ?? chargeAppDomainPeriod);
+  return { removed, checked, charged };
+}

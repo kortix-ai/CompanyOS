@@ -12,11 +12,18 @@
  * resolvable App public host, so a random hostname pointed at the box cannot
  * mint unbounded certificates.
  */
+import { normalizeCustomHostname } from './domain-hostname';
+import { customDomainRouteKey } from './domain-lookup';
 import { resolveAppHost } from './hostnames';
 import { loadPublicAppState } from './public-proxy';
 
 /** Whether an App with this immutable route key exists and is servable. */
 export type AppExistsCheck = (routeKey: string) => Promise<boolean>;
+
+/** Whether `hostname` is a custom domain whose ownership was proven, on a live App. */
+export type CustomDomainCheck = (hostname: string) => Promise<boolean>;
+
+const defaultCustomDomain: CustomDomainCheck = async (hostname) => (await customDomainRouteKey(hostname)) !== null;
 
 const defaultAppExists: AppExistsCheck = async (routeKey) => {
   // loadPublicAppState returns null when no App row matches the route key —
@@ -31,6 +38,7 @@ const defaultAppExists: AppExistsCheck = async (routeKey) => {
  *   200 — a real App host; Caddy may issue a certificate.
  *   403 — not an App host shape (wrong domain, env prefix, or label form).
  *   404 — an App host shape, but no such App exists.
+ * A custom domain is checked by customDomainTlsCheckStatus.
  * Split out from the route so it is testable without a running server or DB
  * (inject `appExists`).
  */
@@ -51,3 +59,21 @@ export async function appTlsCheckStatus(
 // wildcard families and is mounted from edge/tls-check.ts at BOTH
 // /v1/apps/edge/tls-check and /v1/edge/tls-check. This file keeps the App-side
 // status rule that handler composes.
+
+/**
+ * The status for a custom domain an App's owner connected (apps/domains.ts):
+ *   200 — its ownership is proven (TXT record) and its App is live.
+ *   403 — not a public domain name, or one of this deployment's own.
+ *   404 — no App holds it, or its ownership is not proven yet.
+ * Ownership comes first, so a domain whose DNS still points here after its
+ * owner left (a dangling record) never gets a certificate.
+ */
+export async function customDomainTlsCheckStatus(
+  domain: string | null | undefined,
+  customDomain: CustomDomainCheck = defaultCustomDomain,
+): Promise<200 | 403 | 404> {
+  if (!domain) return 403;
+  const checked = normalizeCustomHostname(domain);
+  if (!checked.ok || checked.hostname !== domain.toLowerCase()) return 403;
+  return (await customDomain(checked.hostname)) ? 200 : 404;
+}

@@ -62,6 +62,7 @@ import { lockGalleryFolder } from '../artifacts/folders';
 import { UnknownLinkedAppError, resolveAppLinks, writeAppLinks } from './links';
 import { registerAppCapabilityRoutes } from './capability-routes';
 import { registerAppEventLogRoutes } from './event-log-routes';
+import { registerAppDomainRoutes } from './domain-routes';
 import { registerAppFleetRoutes } from './fleet-routes';
 import {
   DEPRECATED_PROVIDER_CODE,
@@ -308,6 +309,7 @@ async function linkOrRefuse(c: Context<AppEnv>, app: typeof apps.$inferSelect, u
 
 export function registerAppsRoutes(): void {
   registerAppCapabilityRoutes();
+  registerAppDomainRoutes();
   registerAppEventLogRoutes();
   registerAppFleetRoutes();
   projectsApp.openapi(

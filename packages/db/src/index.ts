@@ -240,6 +240,7 @@ export {
   sandboxComputeSessions,
   apps,
   appAccessGrants,
+  appDomains,
   appLinks,
   appConvexInstances,
   projectSigningKeys,

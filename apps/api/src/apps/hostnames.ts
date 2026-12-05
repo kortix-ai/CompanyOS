@@ -57,7 +57,7 @@ function normalizeDomain(value: string): string {
  * alone. Good enough for deriving a sibling `apps.` domain; an operator whose
  * DNS does not fit this shape sets KORTIX_APPS_BASE_DOMAIN explicitly.
  */
-function registrableDomain(origin: string): string | null {
+export function registrableDomain(origin: string): string | null {
   let hostname: string;
   try {
     hostname = new URL(origin).hostname.toLowerCase().replace(/\.$/, '');

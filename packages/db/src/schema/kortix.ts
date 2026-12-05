@@ -6441,7 +6441,7 @@ export const appDomains = kortixSchema.table(
       .references(() => projects.projectId, { onDelete: 'cascade' }),
     accountId: uuid('account_id').notNull(),
     hostname: varchar('hostname', { length: 253 }).notNull(),
-    status: varchar('status', { length: 16 }).default('pending').notNull(),
+    status: varchar('status', { length: 16 }).$type<'pending' | 'connecting' | 'active' | 'failed'>().default('pending').notNull(),
     verificationToken: text('verification_token').notNull(),
     /** The edge's id for the hostname (a Cloudflare custom hostname), once attached. */
     edgeHostnameId: text('edge_hostname_id'),

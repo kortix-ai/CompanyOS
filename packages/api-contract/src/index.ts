@@ -91,6 +91,8 @@ export const FeatureFlagMapSchema = z.object({
   agent_payments: z.boolean(),
   /** Library: Apps and artifacts in one page at /apps. Client-only, off by default. */
   library: z.boolean(),
+  /** Desktop toolbar: the desktop app's title bar holds the sidebar toggle with Back and Forward. Client-only, off by default. */
+  desktop_toolbar: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 

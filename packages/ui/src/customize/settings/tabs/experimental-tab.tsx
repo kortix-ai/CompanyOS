@@ -223,6 +223,7 @@ export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGrou
   agent_rail: 'experience',
   channels: 'experience',
   desktop_tabs: 'experience',
+  desktop_toolbar: 'experience',
   kortix_bot: 'experience',
   library: 'experience',
   review_swipe: 'experience',

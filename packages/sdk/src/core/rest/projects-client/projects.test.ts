@@ -1057,6 +1057,7 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'agent_vault',
     'agent_payments',
     'library',
+    'desktop_toolbar',
   ];
   expect([...FEATURE_FLAG_KEYS].sort()).toEqual(expected.sort());
   expect(new Set(FEATURE_FLAG_KEYS).size).toBe(FEATURE_FLAG_KEYS.length);

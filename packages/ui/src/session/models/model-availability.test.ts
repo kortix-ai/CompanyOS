@@ -5,6 +5,7 @@ import {
   modelRejectingAttachedImages,
   NO_MODEL_AVAILABLE_ACTION_MESSAGE,
   NO_MODEL_AVAILABLE_MESSAGE,
+  noModelSendAction,
   resolveAvailableSelectedModel,
   isRunnableModel,
   unavailableModelConnection,
@@ -206,5 +207,28 @@ describe('unavailableModelConnection', () => {
     expect(
       unavailableModelConnection({ available: false, availability: 'provider' }, { chatGptAvailable: true }),
     ).toBe('provider');
+  });
+});
+
+/**
+ * KRTX-5442: with no model to run a prompt, Enter and Send both go through
+ * `dispatchSubmission`, and both used to end at a toast (Send was even greyed
+ * out). Where the viewer can reach the provider modal, the send opens it
+ * instead, and Send stays clickable so a click gets there too.
+ */
+describe('a send with no runnable model', () => {
+  test('sends normally when a model is available', () => {
+    expect(noModelSendAction({ modelUnavailable: false, canConnectProvider: true })).toBe('send');
+    expect(noModelSendAction({ modelUnavailable: false, canConnectProvider: false })).toBe('send');
+  });
+
+  test('opens provider setup when the viewer can connect a provider', () => {
+    expect(noModelSendAction({ modelUnavailable: true, canConnectProvider: true })).toBe(
+      'open-provider-setup',
+    );
+  });
+
+  test('is refused with the toast when no provider modal is reachable', () => {
+    expect(noModelSendAction({ modelUnavailable: true, canConnectProvider: false })).toBe('refuse');
   });
 });

@@ -25,7 +25,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { appDomains, apps } from '@kortix/db';
-import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { APP_DOMAIN_CREDITS_PER_MONTH, APP_DOMAIN_MONTHLY_PRICE_USD } from '../billing/services/tiers';
 import { settleAndCheckAutoTopup } from '../billing/services/wallet-debits';
 import { config } from '../config';
@@ -407,7 +407,7 @@ export async function runAppDomainsTick(now = new Date(), deps: DomainCheckDeps 
         isNull(apps.deletedAt),
         or(
           eq(appDomains.status, 'connecting'),
-          and(eq(appDomains.status, 'pending'), sql`${appDomains.createdAt} > ${pendingSince}`),
+          and(eq(appDomains.status, 'pending'), gt(appDomains.createdAt, pendingSince)),
         ),
       ))
       .orderBy(asc(sql`coalesce(${appDomains.lastCheckedAt}, 'epoch'::timestamptz)`))

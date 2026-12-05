@@ -63,17 +63,17 @@ export async function appTlsCheckStatus(
 /**
  * The status for a custom domain an App's owner connected (apps/domains.ts):
  *   200 — its ownership is proven (TXT record) and its App is live.
- *   403 — not a public domain name, or one of this deployment's own.
- *   404 — no App holds it, or its ownership is not proven yet.
- * Ownership comes first, so a domain whose DNS still points here after its
- * owner left (a dangling record) never gets a certificate.
+ *   403 — anything else: not a public domain name, one of this deployment's
+ *         own, or a domain no App holds with proven ownership. A domain whose
+ *         DNS still points here after its owner left (a dangling record)
+ *         never gets a certificate.
  */
 export async function customDomainTlsCheckStatus(
   domain: string | null | undefined,
   customDomain: CustomDomainCheck = defaultCustomDomain,
-): Promise<200 | 403 | 404> {
+): Promise<200 | 403> {
   if (!domain) return 403;
   const checked = normalizeCustomHostname(domain);
   if (!checked.ok || checked.hostname !== domain.toLowerCase()) return 403;
-  return (await customDomain(checked.hostname)) ? 200 : 404;
+  return (await customDomain(checked.hostname)) ? 200 : 403;
 }

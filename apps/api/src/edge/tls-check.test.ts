@@ -21,6 +21,8 @@ const { createEdgeApp, edgeTlsCheckStatus, previewTlsCheckStatus } = await impor
 
 const LABEL = 'sbx-01bbbbbbbbbbbbbbbbbbbbbbbb';
 const exists = async (label: string) => label === LABEL;
+/** No custom domain is connected: the custom-domain check never reads the database. */
+const noCustomDomain = async () => false;
 
 beforeEach(() => {
   configState.KORTIX_PREVIEW_BASE_DOMAIN = 'p.acme.com';
@@ -64,17 +66,17 @@ describe('edgeTlsCheckStatus — one gate for both wildcard families', () => {
   const appExists = async () => true;
 
   test('answers for a preview host', async () => {
-    expect(await edgeTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, { appExists, sandboxExists: exists })).toBe(200);
+    expect(await edgeTlsCheckStatus(`dev-p8081-${LABEL}.p.acme.com`, { appExists, sandboxExists: exists, customDomain: noCustomDomain })).toBe(200);
   });
 
   test('answers for an App host', async () => {
     expect(
-      await edgeTlsCheckStatus('dev-store-aaaaaaaaaaaaaaaa.apps.acme.com', { appExists, sandboxExists: exists }),
+      await edgeTlsCheckStatus('dev-store-aaaaaaaaaaaaaaaa.apps.acme.com', { appExists, sandboxExists: exists, customDomain: noCustomDomain }),
     ).toBe(200);
   });
 
   test('refuses a hostname belonging to neither family', async () => {
-    expect(await edgeTlsCheckStatus('anything.acme.com', { appExists, sandboxExists: exists })).toBe(403);
+    expect(await edgeTlsCheckStatus('anything.acme.com', { appExists, sandboxExists: exists, customDomain: noCustomDomain })).toBe(403);
   });
 
   test('an App host for a missing App still refuses, without falling through to previews', async () => {
@@ -88,7 +90,7 @@ describe('edgeTlsCheckStatus — one gate for both wildcard families', () => {
 });
 
 describe('GET /tls-check', () => {
-  const app = createEdgeApp({ appExists: async () => true, sandboxExists: exists });
+  const app = createEdgeApp({ appExists: async () => true, sandboxExists: exists, customDomain: noCustomDomain });
 
   test('200 with a body Caddy accepts', async () => {
     const res = await app.request(`/tls-check?domain=dev-p8081-${LABEL}.p.acme.com`);
@@ -111,7 +113,7 @@ describe('GET /tls-check', () => {
 
 describe('GET /tls-check rate limit', () => {
   test('one client address is refused with 429 past 120 asks a minute', async () => {
-    const app = createEdgeApp({ appExists: async () => true, sandboxExists: exists });
+    const app = createEdgeApp({ appExists: async () => true, sandboxExists: exists, customDomain: noCustomDomain });
     const ask = () => app.request('/tls-check?domain=evil.com', { headers: { 'x-forwarded-for': '203.0.113.7' } });
     for (let i = 0; i < 120; i++) expect((await ask()).status).toBe(403);
     const refused = await ask();

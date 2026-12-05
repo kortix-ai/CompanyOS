@@ -1,0 +1,302 @@
+/**
+ * App custom domains against a real PostgreSQL: a domain moves pending →
+ * connecting → active as its DNS records and the edge allow, serves its App
+ * from `connecting` on, is charged 30 credits once per 30-day period from the
+ * day it first serves, fails and leaves the edge when the edge refuses it or
+ * its DNS never arrives, and leaves the edge with its App. DNS, the edge and
+ * the wallet are recorded fakes; the table and every query are real.
+ */
+import { afterAll, beforeEach, describe, expect, test } from 'bun:test';
+import { accounts, appDomains, apps, projects } from '@kortix/db';
+import { eq, inArray } from 'drizzle-orm';
+
+process.env.KORTIX_APPS_WORKER_ENABLED = 'false';
+
+const { db } = await import('../shared/db');
+const domains = await import('./domains');
+const { customDomainRouteKey, forgetCustomDomain } = await import('./domain-lookup');
+const { domainCnameTarget } = await import('./domain-edge');
+type DomainEdge = import('./domain-edge').DomainEdge;
+type EdgeHostnameState = import('./domain-edge').EdgeHostnameState;
+type DnsLookup = import('./domain-dns').DnsLookup;
+
+const ACCOUNT_ID = '00000000-0000-4000-a000-00000000d001';
+const PROJECT_ID = '00000000-0000-4000-a000-00000000d002';
+const APP_ID = '00000000-0000-4000-a000-00000000d003';
+const OTHER_APP_ID = '00000000-0000-4000-a000-00000000d004';
+const ROUTE_KEY = 'dddddddddddd0003';
+const DAY = 24 * 60 * 60 * 1000;
+const T0 = new Date('2026-12-05T12:00:00.000Z');
+const at = (days: number) => new Date(T0.getTime() + days * DAY);
+
+/** Public DNS as the check sees it. */
+const txt = new Map<string, string[]>();
+const cnames = new Map<string, string>();
+const dns: DnsLookup = {
+  txt: async (name) => txt.get(name) ?? [],
+  cname: async (name) => cnames.get(name) ?? null,
+  addresses: async () => [],
+};
+
+/** The edge: which hostnames it holds and what it says about each. */
+const held = new Map<string, EdgeHostnameState>();
+const edgeCalls: string[] = [];
+const edge: DomainEdge = {
+  kind: 'cloudflare',
+  attach: async (hostname) => {
+    edgeCalls.push(`attach ${hostname}`);
+    if (!held.has(hostname)) held.set(hostname, { state: 'pending', detail: 'Waiting for the CNAME record.' });
+    return { edgeHostnameId: `ch-${hostname}` };
+  },
+  status: async (hostname) => held.get(hostname) ?? { state: 'failed', detail: 'Cloudflare no longer holds this hostname.' },
+  detach: async (hostname) => {
+    edgeCalls.push(`detach ${hostname}`);
+    held.delete(hostname);
+  },
+};
+
+/** The wallet: every period charged, by its idempotency key. */
+const charges: string[] = [];
+let walletDown = false;
+const charge: typeof domains.chargeAppDomainPeriod = async (input) => {
+  if (walletDown) throw new Error('wallet unavailable');
+  charges.push(`app-domain:${input.domainId}:${input.period}`);
+};
+const deps = (now: Date) => ({ dns, edge, charge, now });
+
+async function cleanup() {
+  await db.delete(appDomains).where(eq(appDomains.projectId, PROJECT_ID));
+  await db.delete(apps).where(eq(apps.projectId, PROJECT_ID));
+  await db.delete(projects).where(eq(projects.projectId, PROJECT_ID));
+  await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT_ID));
+}
+
+beforeEach(async () => {
+  await cleanup();
+  txt.clear();
+  cnames.clear();
+  held.clear();
+  edgeCalls.length = 0;
+  charges.length = 0;
+  walletDown = false;
+  await db.insert(accounts).values({ accountId: ACCOUNT_ID, name: 'custom domains test' });
+  await db.insert(projects).values({
+    projectId: PROJECT_ID, accountId: ACCOUNT_ID, name: 'custom domains test',
+    repoUrl: 'https://example.test/domains.git', metadata: { experimental: { apps: true } },
+  });
+  await db.insert(apps).values([
+    { appId: APP_ID, accountId: ACCOUNT_ID, projectId: PROJECT_ID, slug: 'store', name: 'Store', routeKey: ROUTE_KEY },
+    { appId: OTHER_APP_ID, accountId: ACCOUNT_ID, projectId: PROJECT_ID, slug: 'blog', name: 'Blog', routeKey: 'dddddddddddd0004' },
+  ]);
+});
+
+afterAll(cleanup);
+
+async function app(appId = APP_ID) {
+  const [row] = await db.select().from(apps).where(eq(apps.appId, appId));
+  return row!;
+}
+
+/** Add a domain as if on T0, so the 7- and 14-day windows do not follow the wall clock. */
+async function add(hostname: string, appId = APP_ID) {
+  const added = await domains.addAppDomain({ app: await app(appId), hostname, userId: null });
+  if (!added.created) return added;
+  const [row] = await db.update(appDomains).set({ createdAt: T0 }).where(eq(appDomains.domainId, added.row.domainId)).returning();
+  return { row: row!, created: true };
+}
+
+/** Publish the ownership TXT record of a domain. */
+function proveOwnership(row: { hostname: string; verificationToken: string }) {
+  txt.set(`_kortix.${row.hostname}`, [`kortix-verify=${row.verificationToken}`]);
+}
+
+async function serves(hostname: string) {
+  forgetCustomDomain(hostname);
+  return customDomainRouteKey(hostname);
+}
+
+describe('connecting a domain', () => {
+  test('pending → connecting → active: it serves from connecting on, and the first 30 days are charged once, when it goes live', async () => {
+    const { row, created } = await add('App.Shop.example');
+    expect(created).toBe(true);
+    expect(row.hostname).toBe('app.shop.example');
+    expect(row.status).toBe('pending');
+
+    // No TXT record yet: nothing on the edge, nothing served, nothing charged.
+    let checked = await domains.checkAppDomain(row, deps(at(0)), true);
+    expect(checked.status).toBe('pending');
+    expect(checked.lastError).toContain('_kortix.app.shop.example');
+    expect(edgeCalls).toEqual([]);
+    expect(await serves('app.shop.example')).toBeNull();
+
+    // TXT record found: the edge holds the hostname and the App answers on it.
+    proveOwnership(row);
+    checked = await domains.checkAppDomain(checked, deps(at(0)), true);
+    expect(checked.status).toBe('connecting');
+    expect(checked.edgeHostnameId).toBe('ch-app.shop.example');
+    expect(checked.lastError).toContain(`CNAME record`);
+    expect(edgeCalls).toEqual(['attach app.shop.example']);
+    expect(await serves('app.shop.example')).toBe(ROUTE_KEY);
+    expect(charges).toEqual([]);
+
+    // DNS points at Kortix and the certificate is issued: active, first period charged.
+    cnames.set('app.shop.example', domainCnameTarget()!);
+    held.set('app.shop.example', { state: 'active' });
+    checked = await domains.checkAppDomain(checked, deps(at(1)), true);
+    expect(checked.status).toBe('active');
+    expect(checked.activatedAt).toEqual(at(1));
+    expect(checked.lastError).toBeNull();
+    expect(checked.chargedPeriods).toBe(1);
+    expect(checked.nextChargeAt).toEqual(at(31));
+    expect(charges).toEqual([`app-domain:${row.domainId}:0`]);
+
+    // Checking an active domain again charges nothing.
+    await domains.checkAppDomain(checked, deps(at(2)), true);
+    expect(charges).toHaveLength(1);
+
+    const view = domains.serializeAppDomain(checked, 'cname.apps.kortix.com');
+    expect(view.dns_records.map((record) => [record.type, record.name, record.done])).toEqual([
+      ['TXT', '_kortix.app.shop.example', true],
+      ['CNAME', 'app.shop.example', true],
+    ]);
+    expect(view.credits_per_month).toBe(30);
+  });
+
+  test('the same hostname twice on one App answers the first; on another App it is refused', async () => {
+    const first = await add('app.shop.example');
+    const again = await add('https://app.shop.example/');
+    expect(again.created).toBe(false);
+    expect(again.row.domainId).toBe(first.row.domainId);
+    await expect(add('app.shop.example', OTHER_APP_ID)).rejects.toMatchObject({ code: 'app_domain_taken', status: 409 });
+  });
+
+  test('an App holds at most 5 domains', async () => {
+    for (let i = 1; i <= domains.MAX_DOMAINS_PER_APP; i++) await add(`s${i}.shop.example`);
+    await expect(add('s6.shop.example')).rejects.toMatchObject({ code: 'app_domain_limit', status: 409 });
+  });
+
+  test('an invalid or reserved hostname is refused before anything is stored', async () => {
+    await expect(add('not a domain')).rejects.toMatchObject({ code: 'app_domain_invalid', status: 400 });
+    expect(await domains.listAppDomains(APP_ID)).toEqual([]);
+  });
+
+  test('a check within 10 seconds of the last answers the stored state, without DNS or the edge', async () => {
+    const { row } = await add('app.shop.example');
+    const checked = await domains.checkAppDomain(row, deps(at(0)), true);
+    proveOwnership(row);
+    const reused = await domains.checkAppDomain(checked, deps(new Date(at(0).getTime() + 5_000)));
+    expect(reused.status).toBe('pending');
+    expect(edgeCalls).toEqual([]);
+  });
+});
+
+describe('failures', () => {
+  test('a domain whose DNS never reaches Kortix leaves the edge after 14 days and stops serving', async () => {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    const connecting = await domains.checkAppDomain(row, deps(at(0)), true);
+    expect(connecting.status).toBe('connecting');
+    const late = await domains.checkAppDomain(connecting, deps(at(15)), true);
+    expect(late.status).toBe('failed');
+    expect(late.lastError).toContain('14 days');
+    expect(edgeCalls).toEqual(['attach app.shop.example', 'detach app.shop.example']);
+    expect(await serves('app.shop.example')).toBeNull();
+
+    // Verifying again reconnects it, and the deadline restarts.
+    const again = await domains.checkAppDomain(late, deps(at(16)), true);
+    expect(again.status).toBe('connecting');
+    expect(again.verifiedAt).toEqual(at(16));
+  });
+
+  test('an edge refusal fails the domain, takes it off the edge and says why', async () => {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    const connecting = await domains.checkAppDomain(row, deps(at(0)), true);
+    held.set('app.shop.example', { state: 'failed', detail: 'The certificate could not be issued (validation_timed_out).' });
+    const failed = await domains.checkAppDomain(connecting, deps(at(1)), true);
+    expect(failed.status).toBe('failed');
+    expect(failed.lastError).toContain('validation_timed_out');
+    expect(edgeCalls.at(-1)).toBe('detach app.shop.example');
+  });
+
+  test('DNS or the edge not answering keeps the state and says the check retries', async () => {
+    const { row } = await add('app.shop.example');
+    const down: DnsLookup = { ...dns, txt: async () => { throw new Error('DNS lookup answered HTTP 502'); } };
+    const kept = await domains.checkAppDomain(row, { ...deps(at(0)), dns: down }, true);
+    expect(kept.status).toBe('pending');
+    expect(kept.lastError).toContain('retries');
+  });
+});
+
+describe('billing', () => {
+  async function activeDomain(now: Date) {
+    const { row } = await add('app.shop.example');
+    proveOwnership(row);
+    cnames.set('app.shop.example', domainCnameTarget()!);
+    held.set('app.shop.example', { state: 'active' });
+    return domains.checkAppDomain(row, deps(now), true);
+  }
+
+  test('one charge per 30 days, never twice for one period', async () => {
+    const active = await activeDomain(at(0));
+    expect(await domains.chargeDueAppDomains(at(29), charge)).toBe(0);
+    expect(await domains.chargeDueAppDomains(at(30), charge)).toBe(1);
+    expect(await domains.chargeDueAppDomains(at(30), charge)).toBe(0);
+    expect(charges).toEqual([`app-domain:${active.domainId}:0`, `app-domain:${active.domainId}:1`]);
+    const [row] = await db.select().from(appDomains).where(eq(appDomains.domainId, active.domainId));
+    expect(row!.chargedPeriods).toBe(2);
+    expect(row!.nextChargeAt).toEqual(at(60));
+  });
+
+  test('a charge that fails is retried on the next pass with the same period', async () => {
+    const active = await activeDomain(at(0));
+    walletDown = true;
+    expect(await domains.chargeDueAppDomains(at(30), charge)).toBe(0);
+    walletDown = false;
+    expect(await domains.chargeDueAppDomains(at(30), charge)).toBe(1);
+    expect(charges).toEqual([`app-domain:${active.domainId}:0`, `app-domain:${active.domainId}:1`]);
+  });
+
+  test('a first charge that fails at activation is retried by the worker; the domain serves meanwhile', async () => {
+    walletDown = true;
+    const active = await activeDomain(at(0));
+    expect(active.status).toBe('active');
+    expect(active.chargedPeriods).toBe(0);
+    expect(active.nextChargeAt).toEqual(at(0));
+    walletDown = false;
+    expect(await domains.chargeDueAppDomains(at(0), charge)).toBe(1);
+    expect(charges).toEqual([`app-domain:${active.domainId}:0`]);
+  });
+
+  test('a removed domain leaves the edge and is never charged again', async () => {
+    const active = await activeDomain(at(0));
+    await domains.removeAppDomain(active, edge);
+    expect(edgeCalls.at(-1)).toBe('detach app.shop.example');
+    expect(await domains.chargeDueAppDomains(at(30), charge)).toBe(0);
+    expect(await serves('app.shop.example')).toBeNull();
+  });
+});
+
+describe('the worker tick', () => {
+  test("removes a deleted App's domains from the edge, checks the open ones, and charges what is due", async () => {
+    const { row: open } = await add('open.shop.example');
+    proveOwnership(open);
+    const { row: orphan } = await add('old.shop.example', OTHER_APP_ID);
+    proveOwnership(orphan);
+    await domains.checkAppDomain(orphan, deps(at(0)), true);
+    await db.update(apps).set({ deletedAt: at(0) }).where(eq(apps.appId, OTHER_APP_ID));
+
+    const result = await domains.runAppDomainsTick(at(0), deps(at(0)));
+    expect(result).toEqual({ removed: 1, checked: 1, charged: 0 });
+    expect(edgeCalls).toContain('detach old.shop.example');
+    expect(await db.select().from(appDomains).where(inArray(appDomains.domainId, [orphan.domainId]))).toEqual([]);
+    const [checked] = await db.select().from(appDomains).where(eq(appDomains.domainId, open.domainId));
+    expect(checked!.status).toBe('connecting');
+  });
+
+  test('a pending domain is checked by the worker for 7 days, then only when someone verifies it', async () => {
+    await add('slow.shop.example');
+    expect((await domains.runAppDomainsTick(at(6), deps(at(6)))).checked).toBe(1);
+    expect((await domains.runAppDomainsTick(at(8), deps(at(8)))).checked).toBe(0);
+  });
+});

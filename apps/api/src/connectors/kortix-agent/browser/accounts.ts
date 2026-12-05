@@ -281,25 +281,30 @@ async function ensureBrowser(
     if (platinum.stillStarting(error)) return null;
     throw error;
   }
-  const updated = await updateAccount(current.browserAccountId, {
-    platinumBrowserId: browser.id,
-    pendingBrowserKey: null,
-    ...(purpose === 'agent' ? { lastUsedAt: new Date() } : {}),
-  });
-  const { run } = await recordBrowserRun({
-    browserAccountId: row.browserAccountId,
-    accountId: row.accountId,
-    projectId: row.projectId,
-    sessionId: caller.sessionId,
-    userId: caller.userId,
-    purpose,
-    platinumBrowserId: browser.id,
-    platinumSandboxId: browser.sandbox_id ?? null,
-  });
+  // Platinum's start time is one round trip; it does not depend on the two writes, so all three run at once.
+  const timesRequest = browser.sandbox_id ? platinum.getSandboxTimes(browser.sandbox_id) : Promise.resolve(null);
+  timesRequest.catch(() => {});
+  const [updated, { run }] = await Promise.all([
+    updateAccount(current.browserAccountId, {
+      platinumBrowserId: browser.id,
+      pendingBrowserKey: null,
+      ...(purpose === 'agent' ? { lastUsedAt: new Date() } : {}),
+    }),
+    recordBrowserRun({
+      browserAccountId: row.browserAccountId,
+      accountId: row.accountId,
+      projectId: row.projectId,
+      sessionId: caller.sessionId,
+      userId: caller.userId,
+      purpose,
+      platinumBrowserId: browser.id,
+      platinumSandboxId: browser.sandbox_id ?? null,
+    }),
+  ]);
   // A run already closed (a concurrent cleanup recorded this browser as a stray and deleted it) was charged there.
   if (!run.closedAt) {
     // Platinum bills from its sandbox's start, seconds (on a slow start, a minute) before the create answers.
-    const times = browser.sandbox_id ? await platinum.getSandboxTimes(browser.sandbox_id) : null;
+    const times = await timesRequest;
     await meterBrowserOpened(run, connectionId, times?.startedAt ?? null);
   }
   return { row: updated, browser };

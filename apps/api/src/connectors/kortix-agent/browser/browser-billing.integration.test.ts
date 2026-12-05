@@ -188,7 +188,7 @@ test('a browser open for 10 minutes costs the workspace what a 2 vCPU / 2 GB / 1
   expect(computeDebits).toHaveLength(2);
   const charged = computeDebits.reduce((sum, d) => sum + Math.abs(Number(d.amount)), 0);
   expect(before - (await balance())).toBeCloseTo(charged, 6);
-  expect(charged).toBeCloseTo(Number(browserWindow!.costUsd) + Number(sandboxWindow!.costUsd), 6);
+  expect(charged).toBeCloseTo(Number(browserWindow!.costUsd) + Number(sandboxWindow!.costUsd), 5); // each window rounds to micro-dollars on its own
 });
 
 test('the browser\'s managed-proxy bytes are debited through the residential feed, labelled with the session', async () => {

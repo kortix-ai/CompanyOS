@@ -37,6 +37,15 @@ import type {
 import type { SessionLogPage } from './core/session-log/source';
 import type { KortixAccount } from './core/rest/projects-client/accounts';
 import type { ChangeRequest } from './core/rest/projects-client/change-requests';
+import type {
+  ConfigChangeInput,
+  ConfigChangeRefusal,
+  ConfigChangeResult,
+  ConfigRestoreInput,
+  ConfigRevertInput,
+  ConfigVersionDetail,
+  ConfigVersionList,
+} from './core/rest/projects-client/config-versions';
 import type { KortixProject } from './core/rest/projects-client/projects';
 import type { SchedulingState, WorkspaceSchedulingState } from './core/rest/projects-client/scheduling';
 import type {
@@ -256,6 +265,27 @@ export function contractDrift(): void {
 
   fits<ChangeRequest>(wire<C.ChangeRequest>());
   noPhantom<NoPhantom<ChangeRequest, C.ChangeRequest>>();
+
+  // Config versions (P4.3 routes, P4.6 SDK). What the SDK sends fits the request schemas;
+  // what the server answers fits the SDK types.
+  fits<C.ConfigChangeRequest>(wire<ConfigChangeInput>());
+  noPhantom<NoPhantom<ConfigChangeInput, C.ConfigChangeRequest>>();
+  fits<C.ConfigRestoreRequest>(wire<ConfigRestoreInput>());
+  noPhantom<NoPhantom<ConfigRestoreInput, C.ConfigRestoreRequest>>();
+  fits<C.ConfigRevertRequest>(wire<ConfigRevertInput>());
+  noPhantom<NoPhantom<ConfigRevertInput, C.ConfigRevertRequest>>();
+  fits<ConfigVersionList>(wire<C.ConfigVersionList>());
+  noPhantom<NoPhantom<ConfigVersionList, C.ConfigVersionList>>();
+  noPhantom<NoPhantom<ConfigVersionList['versions'][number], C.ConfigVersionEntry>>();
+  fits<ConfigVersionDetail>(wire<C.ConfigVersionDetail>());
+  noPhantom<NoPhantom<ConfigVersionDetail, C.ConfigVersionDetail>>();
+  noPhantom<NoPhantom<ConfigVersionDetail['files'][number], C.ConfigVersionFile>>();
+  noPhantom<NoPhantom<ConfigVersionDetail['diff'][number], C.ConfigVersionDiffFile>>();
+  fits<ConfigChangeResult>(wire<C.ConfigChangeResult>());
+  // `held`, `change_request`, `message`: the 202 answer of a held change (P4.4), not in this schema yet.
+  noPhantom<NoPhantom<ConfigChangeResult, C.ConfigChangeResult, 'held' | 'change_request' | 'message'>>();
+  fits<ConfigChangeRefusal>(wire<C.ConfigRouteRefused>());
+  noPhantom<NoPhantom<ConfigChangeRefusal, C.ConfigRouteRefused>>();
 
   fits<KortixAccount>(wire<C.AccountSummary>());
   noPhantom<NoPhantom<KortixAccount, C.AccountSummary>>();

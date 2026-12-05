@@ -708,7 +708,7 @@ export async function createBrowserAccount(input: CreateBrowserAccountInput): Pr
       const ready = await updateAccount(withProfile.browserAccountId, { state: 'connected', stateReason: null });
       return { account: view(ready, connection, `user:${input.userId}`, NO_USAGE), connect: { status: 'not_needed' } };
     } catch (error) {
-      await deleteBrowserAccount({ projectId: input.projectId, connectionId: connection.connectionId }).catch(() => {});
+      await deleteBrowserAccount({ projectId: input.projectId, connectionId: connection.connectionId, platinumBestEffort: true }).catch(() => {});
       throw asAccountError(error);
     }
   }
@@ -717,7 +717,7 @@ export async function createBrowserAccount(input: CreateBrowserAccountInput): Pr
     connect = await startConnect({ projectId: input.projectId, connectionId: connection.connectionId, userId: input.userId });
   } catch (error) {
     // No sign-in window, no account: a person never sees an account they could not sign in to.
-    await deleteBrowserAccount({ projectId: input.projectId, connectionId: connection.connectionId }).catch(() => {});
+    await deleteBrowserAccount({ projectId: input.projectId, connectionId: connection.connectionId, platinumBestEffort: true }).catch(() => {});
     throw error;
   }
   const [fresh] = await db.select().from(browserAccounts).where(eq(browserAccounts.browserAccountId, row!.browserAccountId)).limit(1);
@@ -1022,24 +1022,28 @@ export async function updateBrowserAccountSettings(input: {
 }
 
 /** Disconnect: delete the open browser and the Platinum profile, then the account. */
-export async function deleteBrowserAccount(input: { projectId: string; connectionId: string }): Promise<void> {
+export async function deleteBrowserAccount(input: {
+  projectId: string;
+  connectionId: string;
+  /**
+   * The rollback of an add that never opened a browser: the Kortix rows go even when
+   * Platinum does not answer. A person never keeps an account they could not sign in
+   * to; anything Platinum still holds is the sweep's to delete.
+   */
+  platinumBestEffort?: boolean;
+}): Promise<void> {
   const { row } = await loadAccount(input.projectId, input.connectionId);
-  // Gone for people and agents first: a revoked account is listed nowhere and opens nowhere.
+  try {
+    await destroyPlatinumSide(row, input.platinumBestEffort ? 'add_failed' : 'deleted');
+  } catch (error) {
+    if (!input.platinumBestEffort) throw error;
+    logPlatformFailure('cleaning up a failed add in Platinum failed; the account is removed anyway', error);
+  }
+  await db.delete(browserAccounts).where(eq(browserAccounts.browserAccountId, row.browserAccountId));
   await revokeConnections(eq(connectorConnections.connectionId, input.connectionId), {
     set: { isDefault: false },
     metadata: { revokedReason: 'browser_account_removed' },
   });
-  try {
-    await destroyPlatinumSide(row, 'deleted');
-    await db.delete(browserAccounts).where(eq(browserAccounts.browserAccountId, row.browserAccountId));
-  } catch (error) {
-    // Platinum did not answer (often why an add failed in the first place): the revoked account is the
-    // sweep's now (./sweep.ts, removed accounts), which deletes its browser and profile, then its row.
-    logger.warn('[browser-connector] removing an account left its Platinum side to the sweep', {
-      browserAccountId: row.browserAccountId,
-      error: String(error).slice(0, 300),
-    });
-  }
 }
 
 /** Delete everything the account holds in Platinum. Each step tolerates "already gone". */

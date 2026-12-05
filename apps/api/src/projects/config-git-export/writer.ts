@@ -334,6 +334,30 @@ export async function entriesAt(target: ExportTarget, commit: string | null, pat
 }
 
 /**
+ * Whether commits `from` and `to` differ at any of `paths.files` or under any
+ * of `paths.folders`, by lookups alone ({@link lookUp}): one entry per path per
+ * commit, whatever else either commit holds. A file path compares the mode and
+ * object of a file, a symlink or a gitlink there; a folder or nothing counts
+ * as no file. A folder path compares the folder's tree object; anything else
+ * counts as no folder. So a file path differs exactly when `diff-tree -r` names
+ * it, and a folder path when it names a path under it, or when the folders
+ * differ only by an empty folder (git never commits one).
+ */
+export async function pathsDiffer(target: ExportTarget, from: string, to: string, paths: { files: readonly string[]; folders: readonly string[] }): Promise<boolean> {
+  const wanted = [...paths.files, ...paths.folders];
+  if (from === to || wanted.length === 0) return false;
+  await ensureCommitTrees(target.repoPath, [from, to]);
+  const before = await lookUp(target.repoPath, from, wanted);
+  const after = await lookUp(target.repoPath, to, wanted);
+  const file = (entry: TreeEntry | undefined) => (isFileEntry(entry) ? `${entry.mode} ${entry.sha}` : null);
+  const folder = (entry: TreeEntry | undefined) => (entry?.type === 'tree' ? entry.sha : null);
+  return (
+    paths.files.some((path) => file(before.get(path)) !== file(after.get(path))) ||
+    paths.folders.some((path) => folder(before.get(path)) !== folder(after.get(path)))
+  );
+}
+
+/**
  * The index of the first of sorted `paths` at or after `key` (`paths.length`
  * when none is). The paths that start with a prefix are one run of sorted
  * paths, from that index: the paths under a folder are found with no folder

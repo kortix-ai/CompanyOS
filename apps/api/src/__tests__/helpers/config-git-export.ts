@@ -233,15 +233,15 @@ export const blobOf = (bare: string, text: string) => execFileSync('git', ['--gi
 /**
  * A person's push onto the remote's `main`, made with git's plumbing in a
  * throwaway index: no clone and no checkout, so a push of thousands of files
- * builds in about a second. Each path gets its blob ({@link blobOf}). Answers
- * the new tip.
+ * builds in about a second. Each path gets its blob ({@link blobOf}) and its
+ * mode (`100644` by default). Answers the new tip.
  */
-export function pushBlobs(bare: string, files: ReadonlyArray<readonly [path: string, blob: string]>, message: string): string {
+export function pushBlobs(bare: string, files: ReadonlyArray<readonly [path: string, blob: string, mode?: string]>, message: string): string {
   const tip = tipOf(bare);
   const env = { ...process.env, GIT_INDEX_FILE: join(root, `index-push-${tip}`) };
   const run = (args: string[], input?: string) => execFileSync('git', ['--git-dir', bare, ...args], { env, input }).toString().trim();
   run(['read-tree', tip]);
-  run(['update-index', '-z', '--index-info'], files.map(([path, blob]) => `100644 ${blob}\t${path}\0`).join(''));
+  run(['update-index', '-z', '--index-info'], files.map(([path, blob, mode = '100644']) => `${mode} ${blob}\t${path}\0`).join(''));
   const pushed = run(['-c', 'user.name=Kortix Test', '-c', 'user.email=test@kortix.invalid', 'commit-tree', run(['write-tree']), '-p', tip, '-m', message]);
   run(['update-ref', 'refs/heads/main', pushed, tip]);
   return pushed;

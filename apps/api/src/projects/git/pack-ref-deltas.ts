@@ -24,6 +24,12 @@ export const MAX_WALK_TOTAL_BYTES = 32 * 1024 * 1024;
 export const MAX_WALK_ENTRY_INPUT_BYTES = 512 * 1024;
 /** The most entries a pack may declare and still be walked. */
 export const MAX_WALK_ENTRIES = 10_000;
+/**
+ * The most bytes an OFS_DELTA entry's base offset may take: 10. A 64-bit
+ * offset takes at most 10 bytes of 7 bits, and git writes no longer one. A
+ * longer one stops the walk: no entry header reads more than a few bytes.
+ */
+export const MAX_WALK_OFS_OFFSET_BYTES = 10;
 /** The walk's time budget, read before each entry. */
 export const MAX_WALK_MILLIS = 50;
 
@@ -33,7 +39,9 @@ export const MAX_WALK_MILLIS = 50;
  * which only inflating it reveals, so the walk runs in the API process and is
  * bounded: each inflate reads at most MAX_WALK_ENTRY_INPUT_BYTES and writes at
  * most min(the entry's declared size, MAX_WALK_ENTRY_BYTES, what is left of
- * MAX_WALK_TOTAL_BYTES), and no entry starts after MAX_WALK_MILLIS. The
+ * MAX_WALK_TOTAL_BYTES), and no entry starts after MAX_WALK_MILLIS. An entry's
+ * header is at most 8 bytes of type and size, then at most
+ * MAX_WALK_OFS_OFFSET_BYTES of OFS_DELTA offset or 20 of REF_DELTA base. The
  * longest the walk holds the event loop is that budget plus one entry's
  * inflates (at most two, below).
  *
@@ -83,8 +91,11 @@ export function refDeltaBases(pack: Uint8Array | ByteChunks): string[] | null {
     }
     if (size > MAX_WALK_ENTRY_BYTES || size > inflatedLeft) return found();
     if (type === 6) {
-      // OFS_DELTA: a variable-length offset back into this pack.
+      // OFS_DELTA: a variable-length offset back into this pack, at most MAX_WALK_OFS_OFFSET_BYTES long.
+      let offsetBytes = 0;
       do {
+        if (offsetBytes === MAX_WALK_OFS_OFFSET_BYTES) return found();
+        offsetBytes += 1;
         byte = at.byteAt(offset++);
         if (byte === undefined) return found();
       } while (byte & 0x80);

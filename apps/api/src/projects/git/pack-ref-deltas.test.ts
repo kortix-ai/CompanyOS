@@ -31,6 +31,7 @@ const { MAX_WALK_ENTRY_BYTES, MAX_WALK_TOTAL_BYTES, refDeltaBases } = await impo
 
 const MiB = 1024 * 1024;
 const BLOB = 3;
+const OFS_DELTA = 6;
 const REF_DELTA = 7;
 /** The walk's limits, stated here as numbers: entries per pack, time, compressed bytes one inflate reads. */
 const ENTRY_CAP = 10_000;
@@ -49,8 +50,8 @@ function header(type: number, size: number): Buffer {
   return Buffer.from(bytes);
 }
 
-/** `zlib` replaces the deflated `data`: a stream written by hand. */
-type Entry = { type: number; data: Buffer; declared?: number; base?: string; zlib?: Buffer };
+/** `zlib` replaces the deflated `data`: a stream written by hand. `offset`: an OFS_DELTA entry's base offset bytes. */
+type Entry = { type: number; data: Buffer; declared?: number; base?: string; zlib?: Buffer; offset?: Buffer };
 
 function pack(entries: Entry[]): Uint8Array {
   const head = Buffer.alloc(12);
@@ -60,6 +61,7 @@ function pack(entries: Entry[]): Uint8Array {
   const parts: Uint8Array[] = [head];
   for (const entry of entries) {
     parts.push(header(entry.type, entry.declared ?? entry.data.length));
+    if (entry.type === OFS_DELTA) parts.push(entry.offset!);
     if (entry.type === REF_DELTA) parts.push(Buffer.from(entry.base!, 'hex'));
     parts.push(entry.zlib ?? deflateSync(entry.data, { level: 9 }));
   }
@@ -133,6 +135,21 @@ describe('refDeltaBases', () => {
     for (const call of inflates) expect(call.maxOutputLength).toBeLessThanOrEqual(MAX_WALK_ENTRY_BYTES);
     expect(writtenTotal()).toBeLessThanOrEqual(MAX_WALK_TOTAL_BYTES);
     expect(inflates).toHaveLength(4);
+  });
+
+  test('an OFS_DELTA base offset of 10 bytes (the most a 64-bit offset takes) is walked past; one of 11 stops the walk, the bases before it named', () => {
+    /** An OFS_DELTA entry whose base offset takes `bytes` bytes: the continuation bit on each but the last. */
+    const ofs = (bytes: number): Entry => ({
+      type: OFS_DELTA,
+      data: Buffer.from('a delta of a few bytes'),
+      offset: Buffer.from(Array.from({ length: bytes }, (_, i) => (i < bytes - 1 ? 0x81 : 0x01))),
+    });
+    expect(refDeltaBases(pack([delta(BASE), ofs(10), delta(OTHER_BASE)]))).toEqual([BASE, OTHER_BASE]);
+    expect(inflates).toHaveLength(3);
+    inflates = [];
+    expect(refDeltaBases(pack([delta(BASE), ofs(11), delta(OTHER_BASE)]))).toEqual([BASE]);
+    // The entry with the longer offset is never inflated.
+    expect(inflates).toHaveLength(1);
   });
 
   test('an entry that inflates to less than its declared size is a bad pack: the walk stops there', () => {

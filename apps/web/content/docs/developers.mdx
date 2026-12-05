@@ -3892,6 +3892,73 @@ clients get `202` and JSON with a `code` that names the phase, for example
 Account limits answer `402` or `429`: see
 [Run mode, machines and scale](#run-mode-machines-and-scale).
 
+### Custom domains
+
+An App answers on a domain you own, such as `app.acme.com`, next to its
+Kortix URL. Every App that Kortix deploys can hold up to 5 domains. An
+external App holds none: it is hosted elsewhere.
+
+**Price.** Each active domain costs 30 credits per 30 days. The first charge
+comes when the domain first serves HTTPS, then one every 30 days. A domain
+that is not active yet costs nothing. Removing a domain stops its charge.
+
+**Connect a domain.**
+
+1. In the App, open **Settings → Custom domains**, type the domain and click
+   **Add domain**. Or run `kortix apps domains add <app> app.acme.com`.
+2. At your DNS provider, add the two records Kortix shows:
+
+   | Type | Name | Value | Does |
+   |---|---|---|---|
+   | TXT | `_kortix.app.acme.com` | `kortix-verify=<token>` | Proves the domain is yours |
+   | CNAME | `app.acme.com` | `cname.apps.kortix.com` | Sends the domain's traffic to Kortix |
+
+3. Kortix checks DNS every 2 minutes. Click **Check DNS**, or run
+   `kortix apps domains verify <app> app.acme.com --wait` to wait until the
+   domain is active (up to 10 minutes by default).
+
+A root domain (`acme.com`) cannot hold a CNAME record. Use your DNS
+provider's ALIAS, ANAME or CNAME flattening, pointed at the same value. When
+your DNS is on Cloudflare, set the CNAME record to **DNS only**: a proxied
+record hides the CNAME, and the check cannot see it.
+
+| Status | Means | Next |
+|---|---|---|
+| `pending` | Kortix has not seen the TXT record | Add the TXT record |
+| `connecting` | Ownership is proven. The App answers on the domain. Kortix waits for the CNAME record and the certificate | Add the CNAME record. The certificate follows in a few minutes |
+| `active` | Served over HTTPS, and charged | Nothing |
+| `failed` | `message` says why | Fix it, then check DNS again |
+
+Kortix stops checking a `pending` domain after 7 days; **Check DNS** still
+works. A `connecting` domain whose CNAME record does not reach Kortix within
+14 days is disconnected and marked `failed`.
+
+The App keeps its access mode on every domain. A `public` or `password` App
+works on the custom domain. A `members` App sends the visitor to Kortix to
+sign in, and opens there on its Kortix URL.
+
+A hostname belongs to one App at a time. Refusals:
+
+| `code` | HTTP | When |
+|---|---|---|
+| `app_domain_invalid` | 400 | Not a public domain name |
+| `app_domain_reserved` | 400 | A name of this Kortix deployment, such as `*.apps.kortix.com` |
+| `app_domain_taken` | 409 | The hostname is connected to another App. Remove it there first |
+| `app_domain_limit` | 409 | The App already holds 5 domains |
+| `app_domains_unavailable` | 503 | This deployment cannot serve custom domains |
+
+**Agents.** An agent with `project.app.write` connects a domain with the same
+commands. It adds the domain, writes the two records through your DNS
+provider's connector (for example Cloudflare), then runs `verify --wait`. To
+buy a new domain, the agent uses your registrar's connector and asks you
+first. Kortix does not sell domains.
+
+**Self-hosting.** Caddy serves a connected domain with on-demand TLS. Before
+it requests a certificate, it asks the API whether the domain is connected
+(`/v1/apps/edge/tls-check`). The CNAME target is `cname.<Apps base domain>`,
+which the Apps wildcard DNS record already resolves. Set
+`KORTIX_APPS_DOMAINS_CNAME_TARGET` to use another name.
+
 ### Releases, rollback and deletion
 
 ```bash
@@ -4129,7 +4196,7 @@ Branch on an App's `capabilities`, never on how the App was made:
 
 | Capability | The App has it when |
 |---|---|
-| `deployments`, `rollback`, `preview`, `member_tokens` | Always |
+| `deployments`, `rollback`, `preview`, `member_tokens`, `custom_domains` | The App is not external |
 | `static` | The live release is static |
 | `sleep`, `machines`, `scale`, `exec` | The live release runs a server |
 | `volumes`, `snapshots` | The App has a volume |
@@ -4174,10 +4241,11 @@ for (;;) {
 | Volumes | `volumes.list`, `volumes.create`, `volumes.update`, `volumes.destroy(appId, volumeId, name)`, `volumes.snapshots`, `volumes.snapshot`, `volumes.restore`, `volumes.fork` |
 | Access | `access.get`, `access.update` (`mode`, `member_ids`, `group_ids`, `password`, `viewer_token_scope`), `access.session` (a 5-minute link), `access.agents` |
 | Sign-in | `token(appId)`, `authEnv(appId)` |
+| Domains | `domains.list`, `domains.add(appId, hostname)`, `domains.get`, `domains.verify`, `domains.remove` |
 
 React hooks in `@kortix/sdk/react`:
 `useWorkspaceApps`, `useAppDeployments`, `useAppDeployment`, `useAppAccess`,
-`useAppMachines`, `useAppVolumes` and `useAppVolumeSnapshots`. Signatures and
+`useAppMachines`, `useAppVolumes`, `useAppVolumeSnapshots` and `useAppDomains`. Signatures and
 types: [SDK reference](/docs/developers#the-workspace-handle) and
 [React hooks](/docs/developers#react-hooks).
 
@@ -4186,7 +4254,7 @@ types: [SDK reference](/docs/developers#the-workspace-handle) and
 | Permission | Allows | Held by |
 |---|---|---|
 | `project.app.read` | List and open the Apps you may see. List the agents granted an App. Create an access link. Mint a sign-in token. Read the `auth-env` values. | Member, Manager |
-| `project.app.write` | Create an App. Change its name, size, run mode, labels, `display`, `uses` and external URL. Read and change the access policy. Delete a release. Delete an App. | Manager |
+| `project.app.write` | Create an App. Change its name, size, run mode, labels, `display`, `uses` and external URL. Read and change the access policy. Add, check and remove custom domains. Delete a release. Delete an App. | Manager |
 | `project.app.deploy` | Upload artifacts, deploy, roll back, start and stop. Read releases, their events and build logs, and runtime logs. List, start, stop, restart and destroy machines. Scale. List and create volumes, set snapshot retention, list and take snapshots, fork a volume. | Manager |
 | `project.app.admin` | `exec`. Restore or destroy a volume. Open an `access: admins` service. Delete an App that has volumes. Read the App's event credentials (`GET …/apps/<app_id>/events/credentials`). | Manager |
 
@@ -4216,6 +4284,7 @@ Workspace owners and admins act as Managers. See
 | `kortix apps scale show <app>` | Machines per group |
 | `kortix apps exec <app> -- <command…>` | Run one command. `--machine <id>`, `--timeout <s>` |
 | `kortix apps volumes [ls\|create\|set\|snapshots\|snapshot\|restore\|fork\|destroy] <app> …` (`volume`) | Manage volumes and snapshots. `set --retention <days>` keeps daily snapshots that many days. |
+| `kortix apps domains [ls\|add\|show\|verify\|remove] <app> [domain]` (`domain`) | Custom domains and their DNS records. `verify --wait[=<s>]` waits until the domain is active (default 600 s, at most 1800) and exits `1` otherwise. `remove` needs `--yes`. |
 | `kortix apps labels <app> [a,b]` | Show or replace labels. `--clear` |
 | `kortix apps access <app>` | Read or set access. `--mode`, `--password`, `--members`, `--groups`, `--viewer off\|identity\|api` |
 | `kortix apps access-link <app>` | A 5-minute sign-in link |
@@ -9006,6 +9075,7 @@ All trigger fields are in [Run triggers](/docs/developers#run-triggers) and [Tri
 | `apps.access.get(appId)` · `.update(appId, …)` · `.session(appId)` · `.agents(appId)` | Who can open the App · an access session · the agents whose `kortix.yaml` grant names the App (read-only). |
 | `apps.token(appId)` | A 15-minute sign-in token for the App that names the caller. Needs the `member_tokens` capability. |
 | `apps.authEnv(appId)` | `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE` and `KORTIX_AUTH_JWKS`, to verify App tokens with no network call. |
+| `apps.domains.list(appId)` · `.add(appId, hostname)` · `.get(appId, domainId)` · `.verify(appId, domainId)` · `.remove(appId, domainId)` | Custom domains with the DNS records each one needs. `verify` checks DNS now. Needs the `custom_domains` capability. |
 
 Routes: `/projects/{projectId}/apps/…`. See [Deploy and operate Apps](/docs/developers#deploy-and-operate-apps) and the [Apps reference](/docs/developers#apps-reference).
 
@@ -9212,6 +9282,7 @@ Every hook is in `@kortix/sdk/react`. Most are React Query hooks: unless a row s
 | `useWorkspaceApps(projectId)` | Apps, with `create`, `update`, `start`, `stop` and `remove`. |
 | `useAppDeployments` · `useAppDeployment` | Deployments with `deploy` and `rollback` · one deployment with its build log. |
 | `useAppMachines(projectId, appId)` · `useAppVolumes(projectId, appId)` · `useAppVolumeSnapshots(projectId, appId, volumeId)` · `useAppAccess` | Machines with `start`, `stop`, `restart`, `destroy`, `scale`, polled every 5 s · volumes with `snapshot`, `restore`, `fork`, `extend`, `destroy` · snapshots, newest first · `{ policy, session, update }`. |
+| `useAppDomains(projectId, appId)` | Custom domains with `add`, `verify` and `remove`. Polled every 15 s while a domain is `pending` or `connecting`. |
 | `useKortixAppViewer()` | Inside an App: `{ status: 'loading' \| 'anonymous' \| 'viewer', viewer }`. |
 | `useConnectorQuery(projectId, slug, action, args, { account, enabled, staleTime })` | One connector action's output as a cached query. Use it only for read actions: every fetch runs the action. |
 | `useConnectorSetup(token, { backendUrl, storage, openPopup, onOpened })` | The flow behind a connect link (`/connect/<token>`): `phase` (`loading`, `ready`, `starting`, `opened`, `connected`, `error`), `info`, `error`, `connectedAs`, `connect()`. You supply the popup opener. |

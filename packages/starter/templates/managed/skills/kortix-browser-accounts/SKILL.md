@@ -21,20 +21,22 @@ browser** panel and can take over. A session has one browser at a time.
 </overview>
 
 <use>
-Open the browser and drive it in one bash call. The CDP URL goes to a file;
+Open the browser and drive it in one bash call. agent-browser in this
+session drives the browser `open` opened; do not `agent-browser connect` to
+it (that relaunches the browser for nothing). The CDP URL goes to a file;
 never print it.
 
 ```bash
 kortix connectors call kortix-browser open --secrets-to /tmp/browser.json \
-  && agent-browser connect "$(jq -r .cdp_url /tmp/browser.json)" \
   && agent-browser open https://example.com && agent-browser get title
 ```
 
 - For an account, add `--account "<label>"` to `open` (and `'{"minutes":60}'`
   for a task longer than the default 30 minutes, at most 240).
-- Then `agent-browser snapshot -i`, `click @eN`, `fill`, `screenshot` as usual.
-  Playwright: `chromium.connectOverCDP(url)`, and use `browser.contexts()[0]`:
-  it holds an account's sign-in.
+- Then `agent-browser snapshot -i`, `click @eN`, `fill` as usual; `<reading>`
+  below says which view of a page to take. Playwright:
+  `chromium.connectOverCDP(url)` with the URL from the file, and use
+  `browser.contexts()[0]`: it holds an account's sign-in.
 - An answer that ends in `_starting` means the browser is still starting (a
   cold start takes up to a minute): run the same call again after the seconds
   it names. It picks up the same browser.
@@ -43,6 +45,28 @@ kortix connectors call kortix-browser open --secrets-to /tmp/browser.json \
 - While the person has control, your clicks and typing are refused; reading
   the page works. Wait, or ask them in the chat.
 </use>
+
+<reading>
+Take the smallest view of a page that answers the step. On a large page a
+full `snapshot` runs to tens of thousands of tokens.
+
+- **To act:** `agent-browser snapshot -i`: the buttons, links and fields,
+  with every ref a full snapshot has, at 30-70% of its size. Skip `-c` (no
+  smaller with `-i`), `-d` (it drops buttons and links) and `-u` (up to 3x
+  larger; `get attr @eN href` reads one link).
+- **After an action on the same page:** `snapshot -i --delta` answers only
+  what changed.
+- **A long page:** `snapshot -i -s "<css>"` keeps one part (`main`, `form`,
+  `#search`). Or act without a snapshot:
+  `find role searchbox fill "<text>"`, `find role button click --name "<name>"`.
+- **A dropdown** lists every option. Do not read them: `select @eN "<label>"`.
+- **To read content:** `get text <css>` or `get text @eN` for one part (a
+  table, a price, a verdict); `read --outline`, then
+  `read --filter "<heading>"` for an article. Never a full `snapshot` to read.
+- Judge the page from snapshots and text, not screenshots: a model that
+  cannot see images gets nothing from one. Take a screenshot only to show
+  the person.
+</reading>
 
 <accounts>
 A site that needs a person's sign-in: add the account yourself, private to
@@ -80,10 +104,18 @@ The browser runs in the cloud, so it cannot reach this computer:
   your reach.
 - Google search often answers "unusual traffic" here: use web search for
   searching, the browser for the pages.
-- A captcha or a "verify you are human" page: ask the person to take control.
+- **Captchas**: this browser does not solve them yet (no setting turns it
+  on). A reCAPTCHA image challenge or a "verify you are human" page needs a
+  person: ask them to take control in the Cloud browser panel, then continue.
+  Captcha solving is part of the cloud browser itself, never a separate app,
+  catalog connector or third-party plugin.
+- Headful does not change captcha or bot-detection results; never create an
+  account just to compare modes.
 - `kortix browser status` says where agent-browser runs and why. **local**
   means the Platinum browser is unavailable now and agent-browser uses this
-  computer's browser; nobody can watch it then.
+  computer's browser; nobody can watch it then. A session that started before
+  the Platinum browser was on drives it only after
+  `agent-browser connect "$(jq -r .cdp_url /tmp/browser.json)"`.
 </limits>
 
 <rules>

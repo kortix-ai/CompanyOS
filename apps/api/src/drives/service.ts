@@ -2203,8 +2203,11 @@ export function renderDriveNotes(
   conflicts: Array<{ mountPath: string; path: string }>,
   skippedMessage?: string | null,
   spaceLines: readonly string[] = [],
-  /** A private channel's thread: every fact stays in the channel's folder, never a shared Drive or the user's folder. */
-  opts: { privateChannel?: boolean } = {},
+  /**
+   * `privateChannel`: a private channel's thread: every fact stays in the channel's folder, never a shared Drive or the user's folder.
+   * `projectFolderUnmounted`: the project folder is live (drives/project-folder.ts) and this session does not mount it.
+   */
+  opts: { privateChannel?: boolean; projectFolderUnmounted?: boolean } = {},
 ): string {
   // A shared volume is live: no merge, so no conflict copy. Mounts of one session are all of the project's one drive.
   const live = mounts.some((m) => m.live);
@@ -2234,6 +2237,12 @@ export function renderDriveNotes(
   if (project) {
     lines.push(
       `${project.mountPath} is the workspace’s project folder: the workspace’s memory in ${PROJECT_FOLDER_MEMORY_DIR}/, app sources in ${PROJECT_FOLDER_APPS_DIR}/<name>/, and the workspace’s other files.`,
+      '',
+    );
+  } else if (opts.projectFolderUnmounted) {
+    // Without this line an agent takes the stale repository `memory/` for workspace memory (kortix-memory `<where>`).
+    lines.push(
+      `This workspace’s memory is in its project folder (${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}), which this session does not mount. Do not use the repository memory/ for workspace memory: nobody reads it any more.`,
       '',
     );
   }
@@ -2305,7 +2314,17 @@ export async function sessionDriveNotes(sessionId: string): Promise<{ mounts: Se
   const { message: skippedMessage } = await readSkippedSessionDrives(sessionId);
   const space = await sessionNotesSpace(sessionId);
   const privateChannel = space?.kind === 'channel' && space.visibility === 'private';
-  return { mounts, text: renderDriveNotes(mounts, conflicts, skippedMessage, space ? spaceNotesLines(space, mounts) : [], { privateChannel }) };
+  const projectFolderUnmounted = !mounts.some((m) => m.subdir === PROJECT_FOLDER_DIR) && (await projectFolderLiveFor(sessionId));
+  return {
+    mounts,
+    text: renderDriveNotes(mounts, conflicts, skippedMessage, space ? spaceNotesLines(space, mounts) : [], { privateChannel, projectFolderUnmounted }),
+  };
+}
+
+/** The session's project folder is live (`projectFolderLive`): two reads, asked only for a session that does not mount it. */
+async function projectFolderLiveFor(sessionId: string): Promise<boolean> {
+  const session = await sessionFacts(sessionId);
+  return !!session && projectFolderLive(await projectDriveState(session.projectId));
 }
 
 /** The channel or DM a session is a thread of (a channel with its newest pinned links), with `chat` on; else null. */

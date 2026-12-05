@@ -16,15 +16,17 @@ Read the routed index at task start, then relevant sub-files.
 </overview>
 
 <where>
-Workspace memory is in one of two places. `/drives/README.md` decides which:
+`/drives/README.md` decides where workspace memory is:
 
 | `/drives/README.md` | Workspace memory | Read | Write |
 | --- | --- | --- | --- |
 | lists the workspace's project folder (`/Project`, mounted at `/drives/project`) | its `Memory/` folder: `/drives/project/Memory/MEMORY.md` and its sub-files | `cat` through the mount | the file tools, in place: a save is live for every reader, with no change request |
-| lists no project folder | the repository's `memory/` folder | `kortix files cat memory/MEMORY.md`, without a clone | a change request (`<writing>` step 5) |
+| says the workspace's memory is in a project folder this session does not mount | out of reach in this session | not here: tell the user | not here: tell the user |
+| lists no project folder and does not say it is unmounted | the repository's `memory/` folder | `kortix files cat memory/MEMORY.md`, without a clone | a change request (`<writing>` step 5) |
 
-- With a project folder, never read or write the repository's `memory/`
-  for memory: it is no longer the copy people and agents read.
+- With a project folder, mounted or not, never read or write the
+  repository's `memory/` for memory: it is no longer the copy people and
+  agents read.
 - A read-only project folder mount means you may read workspace memory but
   not change it. Tell the user; never save the fact somewhere else.
 - The project folder exists but has no `Memory/` yet: workspace memory is

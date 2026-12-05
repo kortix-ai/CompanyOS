@@ -59,6 +59,7 @@ where a durable fact goes:
 | what you learn in a DM with this user | `/drives/me/Memory/<your agent name>/` (the `kortix-channel-memory` skill) |
 | this channel's work: decisions, people, workstreams, playbooks | the channel's `Memory/` folder, at the path `/drives/README.md` names |
 | what the workspace is and how it is built, when `/drives/README.md` lists the project folder | `/drives/project/Memory/` (the `kortix-memory` skill; a save is live, no change request) |
+| what the workspace is and how it is built, when `/drives/README.md` says the project folder is not mounted here | nowhere in this session: tell the user, never the repo `memory/` |
 | what the workspace is and how it is built, with no project folder | the repo `memory/` (the `kortix-memory` skill, through a change request) |
 
 **In a private channel's thread** (`/drives/README.md` says the channel is

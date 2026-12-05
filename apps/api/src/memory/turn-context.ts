@@ -14,7 +14,7 @@
  */
 import { MEMORY_TURN_SYSTEM_MAX_CHARS, type MemoryPageType } from '@kortix/api-contract';
 import type { MemoryThreadLoadLayer } from '@kortix/db';
-import { mountedAt, type NotesMount, oneLine } from '../drives/folders';
+import { mountedAt, mountOf, type NotesMount, oneLine } from '../drives/folders';
 import { projectFolderMade } from '../drives/project-folder';
 import { findProjectDrive, listFolderGrants, personalFolderFor, readSessionDriveMounts } from '../drives/service';
 import { resolveFeatureFlag } from '../feature-flags/registry';
@@ -174,7 +174,7 @@ async function workspaceTurnLayer(row: ThreadRow, sessionId: string): Promise<Tu
     canWrite: false,
   };
   const files = (await listed(layer)).map((file) => ({ rel: file.rel, title: titleFromName(file.rel), type: typeOf(undefined, file.rel, null) }));
-  const mount = mounts.find((m) => mountPath.startsWith(`${m.mountPath}/`));
+  const mount = mountOf(WORKSPACE_MEMORY_DIR, mounts);
   return {
     key: WORKSPACE_MEMORY_LAYER_KEY,
     scope: 'company',

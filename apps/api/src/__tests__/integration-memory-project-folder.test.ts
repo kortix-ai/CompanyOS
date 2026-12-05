@@ -12,9 +12,9 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { accounts, memoryThreadLoads, projectSessions, projects, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
-import { ensureProjectDrive } from '../drives/service';
+import { ensureProjectDrive, sessionDriveNotes } from '../drives/service';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { createPage, listPages, pageIdOf } from '../memory/files';
+import { createPage, layerView, listPages, pageIdOf } from '../memory/files';
 import { resolveLayer, type Viewer } from '../memory/layers';
 import { searchMemory } from '../memory/search';
 import { recordThreadLoad, threadUsage } from '../memory/thread-loads';
@@ -35,6 +35,8 @@ const UNFLAGGED = crypto.randomUUID();
 const WRITER = crypto.randomUUID();
 const READER = crypto.randomUUID();
 const ADMIN = crypto.randomUUID();
+/** A project member with no repository file rights and no admin role. */
+const NOBODY = crypto.randomUUID();
 const MOUNTED_THREAD = crypto.randomUUID();
 const UNMOUNTED_THREAD = crypto.randomUUID();
 const UNFLAGGED_THREAD = crypto.randomUUID();
@@ -43,7 +45,8 @@ const ON = { experimental: { config_volume: true } };
 const at = (projectId: string, accountId: string, metadata: Record<string, unknown>) => ({ projectId, accountId, metadata });
 const flagged = at(FLAGGED, ACCOUNTS[0], { ...ON, project_folder: MADE });
 const unimported = at(UNIMPORTED, ACCOUNTS[1], ON);
-const unflagged = at(UNFLAGGED, ACCOUNTS[2], { experimental: { drives: true } });
+// The kill switch: imported, Channels on, then `config_volume` turned off.
+const unflagged = at(UNFLAGGED, ACCOUNTS[2], { experimental: { drives: true, channels: true }, project_folder: MADE });
 
 type Rights = { admin?: boolean; read?: boolean; write?: boolean };
 /** A project member with the project rights the project folder follows; `admin` may change the project. */
@@ -56,12 +59,13 @@ const writer = () => person(WRITER, { write: true });
 const reader = () => person(READER, { read: true });
 /** A project admin with no repository file rights: the admin rule stops at the project folder. */
 const admin = () => person(ADMIN, { admin: true });
+const nobody = () => person(NOBODY, {});
 const volume = new FakeVolume();
 
 beforeAll(async () => {
   setVolumeOpsForTests(volume);
   const user = (id: string) => sql`(${id}::uuid, ${`pf-memory-${id.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`;
-  await db.execute(sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES ${sql.join([WRITER, READER, ADMIN].map(user), sql`, `)}`);
+  await db.execute(sql`INSERT INTO auth.users (id, email, instance_id, aud, role) VALUES ${sql.join([WRITER, READER, ADMIN, NOBODY].map(user), sql`, `)}`);
   await db.insert(accounts).values(ACCOUNTS.map((accountId) => ({ accountId, name: 'pf-memory' })));
   await db.insert(projects).values([flagged, unimported, unflagged].map((p) => ({ ...p, name: 'pf-memory', repoUrl: 'https://example.test/m.git' })));
   await db.insert(projectSessions).values([
@@ -87,17 +91,21 @@ afterAll(async () => {
   setVolumeOpsForTests(null);
   await db.delete(projects).where(sql`${projects.projectId} = ANY(${`{${[FLAGGED, UNIMPORTED, UNFLAGGED].join(',')}}`}::uuid[])`);
   await db.delete(accounts).where(sql`${accounts.accountId} = ANY(${`{${ACCOUNTS.join(',')}}`}::uuid[])`);
-  await db.execute(sql`DELETE FROM auth.users WHERE id = ANY(${`{${[WRITER, READER, ADMIN].join(',')}}`}::uuid[])`);
+  await db.execute(sql`DELETE FROM auth.users WHERE id = ANY(${`{${[WRITER, READER, ADMIN, NOBODY].join(',')}}`}::uuid[])`);
 });
 
 describe('a project with config_volume off', () => {
-  test('has no workspace layer: 404 for everyone, whatever their rights; search and the turn never read /Project/Memory', async () => {
+  test('imported, then the flag turned off: no workspace layer for anyone; search and the turn never read /Project/Memory', async () => {
     for (const viewer of [writer(), reader(), admin(), person(ADMIN, { admin: true, write: true })]) {
       await expect(resolveLayer(unflagged, 'company', viewer)).rejects.toMatchObject({ status: 404, code: 'memory_not_found' });
     }
     expect((await searchMemory(unflagged, writer(), { q: 'branches', limit: 20 })).hits).toEqual([]);
-    // Even a box that mounts a `/Project` folder lists no workspace memory with the flag off.
-    expect(await memoryTurnContext(UNFLAGGED, UNFLAGGED_THREAD, WRITER)).toBeNull();
+    // Channels (`chat`) is on, so the turn hook runs; a box that still mounts `/Project` lists no workspace memory with the flag off.
+    expect((await memoryTurnContext(UNFLAGGED, UNFLAGGED_THREAD, WRITER))?.system ?? '').not.toContain('### Workspace');
+  });
+
+  test('/drives/README.md names no project folder memory with the flag off', async () => {
+    expect((await sessionDriveNotes(UNFLAGGED_THREAD)).text).not.toContain('does not mount');
   });
 });
 
@@ -140,12 +148,45 @@ describe('a flagged project the import made', () => {
     expect(await memoryTurnContext(FLAGGED, UNMOUNTED_THREAD, READER)).toBeNull();
   });
 
+  test('a person whose rights give no read on the project folder: the layer (so its pages), search by layer and search all refuse', async () => {
+    await expect(resolveLayer(flagged, 'company', nobody())).rejects.toMatchObject({ status: 404, code: 'memory_not_found' });
+    await expect(searchMemory(flagged, nobody(), { q: 'branches', layer: 'company', limit: 20 })).rejects.toMatchObject({ status: 404, code: 'memory_not_found' });
+    expect((await searchMemory(flagged, nobody(), { q: 'branches', limit: 20 })).hits.filter((hit) => hit.layer_key === 'company')).toEqual([]);
+  });
+
+  test('/drives/README.md: a session that mounts the project folder is told its Memory/; one that does not is told memory is out of reach, never the repository memory/', async () => {
+    const mounted = (await sessionDriveNotes(MOUNTED_THREAD)).text;
+    expect(mounted).toContain('/drives/project is the workspace’s project folder: the workspace’s memory in Memory/');
+    expect(mounted).not.toContain('does not mount');
+    const unmounted = (await sessionDriveNotes(UNMOUNTED_THREAD)).text;
+    expect(unmounted).toContain('This workspace’s memory is in its project folder (/Project/Memory), which this session does not mount. Do not use the repository memory/');
+    expect(unmounted).not.toContain('is the workspace’s project folder');
+  });
+
+  test('Memory/ missing after the import: the layer is empty, and the first write creates it', async () => {
+    const saved = [...volume.files.entries()].filter(([path]) => path.startsWith('/Project/Memory/'));
+    for (const [path] of saved) volume.files.delete(path);
+    try {
+      const layer = await resolveLayer(flagged, 'company', writer());
+      expect((await listPages(layer)).pages).toEqual([]);
+      expect((await layerView(layer)).counts.other).toBe(0);
+      expect(await createPage(layer, 'Writer', { type: 'other', title: 'First fact' })).toBe('first-fact.md');
+      expect([...volume.files.keys()].filter((path) => path.startsWith('/Project/Memory/'))).toEqual(['/Project/Memory/first-fact.md']);
+    } finally {
+      volume.files.delete('/Project/Memory/first-fact.md');
+      for (const [path, file] of saved) volume.files.set(path, file);
+    }
+  });
+
   test('"Used memory" shows the workspace pages only to a person who reads the project folder', async () => {
     await recordThreadLoad(MOUNTED_THREAD, (await memoryTurnContext(FLAGGED, MOUNTED_THREAD, WRITER))!.loaded);
     expect((await db.select().from(memoryThreadLoads).where(eq(memoryThreadLoads.sessionId, MOUNTED_THREAD))).length).toBe(1);
-    const usage = await threadUsage(MOUNTED_THREAD, READER, async () => true);
+    // The route's check (`project-memory.ts`): the viewer opens the `company` layer.
+    const mayRead = (viewer: Viewer) => () => resolveLayer(flagged, 'company', viewer).then(() => true, () => false);
+    const usage = await threadUsage(MOUNTED_THREAD, READER, mayRead(reader()));
     expect(usage.layers.map((layer) => [layer.layer_key, layer.scope, layer.pages.map((p) => p.page_id).includes(pageIdOf('company', 'conventions.md'))])).toEqual([['company', 'company', true]]);
-    expect((await threadUsage(MOUNTED_THREAD, ADMIN, async () => false)).layers).toEqual([]);
+    expect((await threadUsage(MOUNTED_THREAD, ADMIN, mayRead(admin()))).layers).toEqual([]);
+    expect((await threadUsage(MOUNTED_THREAD, NOBODY, mayRead(nobody()))).layers).toEqual([]);
   });
 });
 

@@ -751,10 +751,12 @@ function triggersOf(compiled: CompiledVersion): ConfigTriggers | null {
 }
 
 /**
- * The merge's `check` of `applyConfigChange`: the agent checks the trigger
- * routes ask a person who writes a trigger ({@link triggerAgentRefusal}),
- * asked of the merging person on every save attempt, with the config of the
- * version it saves on and the config it makes. A refusal is 403
+ * The merge's `check` of `applyConfigChange`: the agent and pinned-session
+ * checks the trigger routes ask a person who writes a trigger
+ * ({@link triggerAgentRefusal}), asked of the merging person on every save
+ * attempt, with the config of the version it saves on and the config it
+ * makes. The first attempt saves on the head when no held path moved since
+ * its base ({@link movedSinceTheirBases}). A refusal is 403
  * `agent_not_accessible`, the trigger routes' code, with the action they
  * ask. It names the trigger and its agent only when a file the person may
  * read declares the trigger: the root manifest, or a file the change writes
@@ -775,34 +777,39 @@ function triggerAgentCheck(input: HeldMergeInput, files: HeldFile[]) {
   };
 }
 
-/** The message of a {@link triggerAgentCheck} refusal: the trigger's slug and agent only when `named`; never a pinned session's agent. */
+/**
+ * The message of a {@link triggerAgentCheck} refusal: the trigger's slug and
+ * agent only when `named`; never a pinned session's agent. A pinned session
+ * the person may not read reads the same whether it is private or deleted.
+ */
 function triggerRefusalMessage(cr: Pick<ChangeRequestRow, 'number'>, refusal: TriggerAgentRefusal, named: boolean): string {
   const verb = refusal.action === PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE ? 'adds' : 'changes';
   const trigger = named ? `trigger "${refusal.trigger.slug}"` : 'a trigger';
+  const head = `Change request #${cr.number} ${verb} ${trigger}.`;
+  if (refusal.refused === 'session') {
+    return `${head} It is pinned to a session you may not open, or to one that no longer exists. Nothing was merged. If that session still exists, a person who may open it and run its agent can merge the change request.`;
+  }
   const why =
-    refusal.refused === 'session'
-      ? 'is pinned to a session you may not open'
-      : refusal.refused === 'session_agent'
-        ? 'is pinned to a session whose agent you may not run'
-        : named
-          ? `starts the ${refusal.agent} agent, which you may not run`
-          : 'starts an agent you may not run';
-  const who = refusal.refused === 'session' ? 'open that session and run its agent' : 'run that agent';
-  return `Change request #${cr.number} ${verb} ${trigger}. It ${why}. Nothing was merged. A person who may ${who} can merge it.`;
+    refusal.refused === 'session_agent'
+      ? 'is pinned to a session whose agent you may not run'
+      : named
+        ? `starts the ${refusal.agent} agent, which you may not run`
+        : 'starts an agent you may not run';
+  return `${head} It ${why}. Nothing was merged. A person who may run that agent can merge it.`;
 }
 
 /**
  * The held paths another write moved since the base each was written on, in
- * byte order; null when every path has the change's own `base` (the save
- * compares them itself, on `head_moved`). Paths written on another base
- * (a later write of the session, on a newer head) are compared at the live
- * head, one base at a time, by the rule of a retry (`volumePathsMoved`): an
- * empty list means the change may be saved on the head.
+ * byte order; null when every path has the change's own `base` and that base
+ * is the head. Else the paths of each base are compared at the head, one
+ * base at a time, by the rule of a retry (`volumePathsMoved`): an empty list
+ * means the change may be saved on the head, so the first save attempt and
+ * its checks read the head's config, not a stale base's.
  */
 async function movedSinceTheirBases(cv: ConfigVolume, base: string, files: HeldFile[]): Promise<string[] | null> {
   const byBase = new Map<string, string[]>();
   for (const file of files) byBase.set(file.base, [...(byBase.get(file.base) ?? []), file.path]);
-  if (byBase.size === 1 && byBase.has(base)) return null;
+  if (byBase.size === 1 && byBase.has(base) && base === cv.head) return null;
   const moved: string[] = [];
   for (const [from, paths] of byBase) moved.push(...(await volumePathsMoved(cv, from, cv.head!, paths)));
   return moved.sort((a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b)));
@@ -1054,7 +1061,7 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
       await release();
       return mergeConflict(cr, conflicts);
     }
-    // Several bases, none moved: the change saves on the head, as a save whose own paths did not move does.
+    // No held path moved since its base: the change saves on the head, as a save whose own paths did not move does.
     base = conflicts ? cv.head! : record.base;
     const description = cr.description && cr.description !== cr.title ? `\n\n${cr.description}` : '';
     const message = input.message ?? `Merge CR #${cr.number}: ${cr.title}${description}`;

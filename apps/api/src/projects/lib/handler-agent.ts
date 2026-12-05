@@ -14,9 +14,10 @@
  * teammate's private App is never disclosed.
  *
  * A config change saved whole (a held change's merge) asks the person who
- * saves it the agent checks of the trigger routes, for each trigger it adds
- * or changes ({@link triggerAgentRefusal}).
+ * saves it the agent and pinned-session checks of the trigger routes, for
+ * each trigger it adds or changes ({@link triggerAgentRefusal}).
  */
+import { isDeepStrictEqual } from 'node:util';
 import { apps, projectSessions } from '@kortix/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -78,9 +79,9 @@ export async function handlerAgentWith(project: ProjectRow, agent: string, manif
 /** What a trigger of kortix.yaml starts, as the trigger routes ask it (`extractTriggers`). */
 export type TriggerStart = Pick<GitTriggerSpec, 'slug' | 'path' | 'type' | 'agent' | 'target' | 'sessionMode' | 'pinnedSessionId'>;
 
-/** The triggers of one config, and the `default_agent` its kortix.yaml names (null: none). */
+/** The triggers of one config (`extractTriggers`), and the `default_agent` its kortix.yaml names (null: none). */
 export interface ConfigTriggers {
-  specs: TriggerStart[];
+  specs: GitTriggerSpec[];
   defaultAgent: string | null;
 }
 
@@ -89,8 +90,9 @@ export interface ConfigTriggers {
  * the action asked (`project.trigger.create` for a new trigger,
  * `project.trigger.update` for a changed one) and the check that refused it.
  * `agent`: the writer may not run the handler agent `agent` (`default`
- * resolved). `session`: the writer may not read the pinned session.
- * `session_agent`: the writer may not run the pinned session's agent.
+ * resolved). `session`: the writer may not read the pinned session, or it
+ * no longer exists. `session_agent`: the writer may not run the pinned
+ * session's agent.
  */
 export interface TriggerAgentRefusal {
   trigger: TriggerStart;
@@ -100,17 +102,22 @@ export interface TriggerAgentRefusal {
 }
 
 /**
- * The agent checks POST and PATCH /triggers ask a person who writes a
- * trigger, asked of `actor` for a config change saved whole (P4.4: a held
- * change's merge). For each trigger `after` adds, or changes against
- * `before` (another handler agent, `default` resolved by each side's own
- * `default_agent`; another type, App target, session mode or pinned
- * session), in slug order, as the routes ask them: a pinned trigger's
- * session must be one `actor` may read, and its agent one they may run
- * (`resolveAndAuthorizeAgentAs`); a trigger with no App target, its handler
- * agent (`assertActorMayRunAgent`). A removed trigger, and one whose change
- * leaves what it starts as it was (a new prompt or schedule), ask nothing.
- * The first refusal, or null.
+ * The agent and pinned-session checks POST and PATCH /triggers ask a person
+ * who writes a trigger, asked of `actor` for a config change saved whole
+ * (P4.4: a held change's merge), for each trigger `after` adds or changes
+ * against `before`, in slug order, as the routes ask them:
+ * - A pinned trigger's session must be one `actor` may read
+ *   (`readableSession`: not deleted), on any change of the trigger, a new
+ *   prompt or schedule included, as PATCH /triggers reads it on every edit.
+ * - When the trigger is new or starts something else (another handler
+ *   agent, `default` resolved by each side's own `default_agent`; another
+ *   type, App target, session mode or pinned session): a pinned trigger's
+ *   session agent must be one `actor` may run (`resolveAndAuthorizeAgentAs`);
+ *   a trigger with no pin and no App target, its handler agent
+ *   (`assertActorMayRunAgent`). An App target asks no agent, as POST
+ *   /triggers asks none for it.
+ * A removed trigger, and one whose spec is the same (another declaring file
+ * aside), ask nothing. The first refusal, or null.
  *
  * `actor` is a person: the merge route refuses a session principal, so the
  * session read takes no session binding and the agent checks no on-behalf-of
@@ -127,13 +134,16 @@ export async function triggerAgentRefusal(
   for (const trigger of after.specs) {
     const agent = await handlerAgentWith(project, trigger.agent, after.defaultAgent);
     const prev = was.get(trigger.slug);
-    if (prev && !(await startsOtherwise(project, prev, before.defaultAgent, trigger, agent))) continue;
+    const starts = !prev || (await startsOtherwise(project, prev, before.defaultAgent, trigger, agent));
+    const pinnedId = trigger.sessionMode === 'pinned' ? trigger.pinnedSessionId : null;
+    // Any edit of a pinned trigger reads its session, as PATCH /triggers does; the agent checks need `starts`.
+    if (!starts && !(pinnedId && !sameTrigger(prev!, trigger))) continue;
     const action = prev ? PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE : PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE;
-    if (trigger.sessionMode === 'pinned' && trigger.pinnedSessionId) {
-      const pinned = await readableSession({ ...loaded, actor }, trigger.pinnedSessionId, null);
+    if (pinnedId) {
+      const pinned = await readableSession({ ...loaded, actor }, pinnedId, null);
       if (!pinned) return { trigger, action, refused: 'session', agent: null };
       const { agentName, spaceId } = pinned.row;
-      if (!(await passes(() => resolveAndAuthorizeAgentAs(actor, null, loaded, project.projectId, null, agentName, action, spaceId)))) {
+      if (starts && !(await passes(() => resolveAndAuthorizeAgentAs(actor, null, loaded, project.projectId, null, agentName, action, spaceId)))) {
         return { trigger, action, refused: 'session_agent', agent: agentName };
       }
     } else if (!trigger.target) {
@@ -141,6 +151,11 @@ export async function triggerAgentRefusal(
     }
   }
   return null;
+}
+
+/** Whether two specs of one slug say the same: every field but `path`, the file that declares it. */
+function sameTrigger(a: GitTriggerSpec, b: GitTriggerSpec): boolean {
+  return isDeepStrictEqual({ ...a, path: '' }, { ...b, path: '' });
 }
 
 /** Does `trigger` start something other than `prev` did: another handler agent (`agent` against `prev`'s, resolved by `prevDefault`), type, App target, session mode or pinned session? The trigger routes ask again for each. */

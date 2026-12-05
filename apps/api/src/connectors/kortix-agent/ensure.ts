@@ -10,6 +10,10 @@ import { TOOLBOX_CONNECTOR_SLUG } from './host';
 
 const PLATFORM_SLUGS: ReadonlySet<string> = new Set([KORTIX_CONNECTOR_SLUG, TOOLBOX_CONNECTOR_SLUG]);
 
+export function isPlatformConnectorSlug(slug: string): boolean {
+  return PLATFORM_SLUGS.has(slug);
+}
+
 export async function withPlatformConnector(
   projectId: string,
   accountId: string,

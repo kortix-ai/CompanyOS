@@ -35,8 +35,10 @@ import { unannotatedActionRisk } from './action-risk';
 import { likelyToolRisk } from './policy-templates';
 import { alwaysAsks, decideKortixOperation, KORTIX_CONNECTOR_SLUG } from '../iam/kortix-rules';
 import { operationById } from '../shared/operation-registry';
+import { isPlatformConnectorSlug } from './kortix-agent/ensure';
 import {
   ensureComputerConnector,
+  syncProjectConnectors,
   rematerializeCatalogAfterCredentialUpdate,
   setMaterializedComputerConnectorPolicies,
 } from './sync';
@@ -183,18 +185,25 @@ export async function getConnectorPolicies(
   | { error: string; code: 'policy_set_not_found' }
   | null
 > {
-  const [fromManifest, [row]] = await Promise.all([
-    getConnectorPoliciesFromManifest(projectId, slug, policySet),
-    db
-      .select({
-        connectorId: connectors.connectorId,
-        config: connectors.config,
-        providerType: connectors.providerType,
-      })
-      .from(connectors)
-      .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
-      .limit(1),
-  ]);
+  const readRow = async () =>
+    (
+      await db
+        .select({
+          connectorId: connectors.connectorId,
+          config: connectors.config,
+          providerType: connectors.providerType,
+        })
+        .from(connectors)
+        .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
+        .limit(1)
+    )[0];
+  let [fromManifest, row] = await Promise.all([getConnectorPoliciesFromManifest(projectId, slug, policySet), readRow()]);
+  // A platform connector (`kortix`, `kortix_toolbox`) is in every project, but a
+  // project whose connectors never synced has no row for it yet: sync it once.
+  if (!fromManifest && !row && isPlatformConnectorSlug(slug)) {
+    await syncProjectConnectors(projectId, '', { onlySlugs: new Set([slug]) });
+    row = await readRow();
+  }
   if (!fromManifest && !row) return null;
 
   const materializedBase = row ? (await loadConnectorPoliciesFor(row.connectorId)).map(apiRule) : null;

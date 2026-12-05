@@ -369,13 +369,15 @@ flow(
         await world.writeManifest('project:\n  name: example-org-wsa5\ndefault_agent: kortix\nagents:\n  kortix: {}\n  steward:\n    kortix_permissions: "*"\n');
       });
 
-      await ctx.step('an inherited session (no agent grant) of the owner: `kortix access invite` → exit 0, the invite exists', async () => {
+      await ctx.step("an inherited session (no agent grant) of the owner: `kortix access invite` administers the workspace, so it asks by default: the CLI says it is held, and no invite exists yet", async () => {
         const inherited = await world.mintAgentSession({ agent: 'kortix', launcher: ctx.P.OWNER, skipGrantSync: true });
         const email = `${ctx.fixtures.name('wsa5-invitee')}@example.test`.toLowerCase();
         const r = await sandbox.run(['access', 'invite', email, '--role', 'member'], { env: cliEnv(inherited.secret) });
-        if (r.exitCode !== 0) throw new Error(`kortix access invite: exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
+        if (!r.all.includes("Held for a person's approval (access.invites.create)")) {
+          throw new Error(`kortix access invite: exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
+        }
         const pending = (await ctx.client.as(ctx.P.OWNER).get(`/v1/workspaces/${project.id}/access/pending-invites`)).status(200).json<any>();
-        if (!JSON.stringify(pending).includes(email)) throw new Error(`the invite is not pending: ${JSON.stringify(pending).slice(0, 300)}`);
+        if (JSON.stringify(pending).includes(email)) throw new Error(`the invite ran before a person approved: ${JSON.stringify(pending).slice(0, 300)}`);
       });
 
       let governedSecret = '';
@@ -388,9 +390,9 @@ flow(
         if (r.exitCode !== 0) throw new Error(`kortix members ls: exit ${r.exitCode}: ${r.all.slice(0, 600)}`);
       });
 
-      await ctx.step('the same agent: a personal-style token → 403 operation_not_for_agents; deleting the workspace → 202, held for a person', async () => {
+      await ctx.step('the same agent: a personal-style token → 403 agent_human_only_action; deleting the workspace → 202, held for a person', async () => {
         const mint = await governed.client.post(`/v1/workspaces/${project.id}/tokens`, { name: 'wsa5-agent-key' });
-        mint.status(403).body().has('$.code', 'operation_not_for_agents').has('$.operation', 'tokens.create');
+        mint.status(403).body().has('$.code', 'agent_human_only_action');
         (await governed.client.del(`/v1/workspaces/${project.id}`)).status(202).body().has('$.status', 'pending_approval').has('$.operation', 'workspaces.delete');
         (await ctx.client.as(ctx.P.OWNER).get(`/v1/workspaces/${project.id}`)).status(200);
       });
@@ -543,11 +545,11 @@ flow(
         (await session.get(`/v1/workspaces/${w.id}/members`)).status(200);
       });
 
-      await ctx.step('minting a service account or deleting the workspace → 202, held for a person; auto-topup (a browser flow) → 403 operation_not_for_agents', async () => {
+      await ctx.step('minting a service account and configuring auto-topup → 403 agent_human_only_action; deleting the workspace → 202, held for a person', async () => {
         (await session.post(`/v1/workspaces/${w.id}/iam/service-accounts`, { name: 'wsa8-sa' }))
-          .status(202).body().has('$.status', 'pending_approval').has('$.operation', 'iam.service_accounts.create');
+          .status(403).body().has('$.code', 'agent_human_only_action');
         (await session.post('/v1/billing/auto-topup/configure', { account_id: team.id, enabled: true, threshold: 5, amount: 20 }))
-          .status(403).body().has('$.code', 'operation_not_for_agents');
+          .status(403).body().has('$.code', 'agent_human_only_action');
         (await session.del(`/v1/workspaces/${w.id}`)).status(202).body().has('$.status', 'pending_approval');
       });
 
@@ -1425,9 +1427,9 @@ flow(
       });
       const steward = await world.mintAgentSession({ agent: 'steward', launcher: ctx.P.OWNER });
 
-      await ctx.step('steward asks for a key acting as itself → 403 on keys.create, a people-only operation; no key and no held call', async () => {
+      await ctx.step('steward asks for a key acting as itself → 403 key_principal_requires_person, minting is people-only; no key and no held call', async () => {
         const r = (await steward.client.post(`/v1/workspaces/${w}/keys`, { name: 'wsa20-own', acts_as: 'agent', agent: 'steward' })).status(403);
-        r.body().has('$.operation', 'keys.create');
+        r.body().has('$.code', 'key_principal_requires_person');
         if (await keyNamed('wsa20-own')) throw new Error('an agent minted a key');
       });
 

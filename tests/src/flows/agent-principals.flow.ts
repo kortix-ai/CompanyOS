@@ -432,16 +432,17 @@ flow(
         if (role !== 'manager') throw new Error(`member role is ${role}, expected manager`);
       });
 
-      await ctx.step('`all` includes project.members.manage: root demotes the member back (2xx); read-back says `member`', async () => {
+      await ctx.step('`all` with no rule: changing a role administers the workspace, so it asks by default → 202, held; read-back still `manager`', async () => {
         const r = await setRole(root, 'member');
-        if (r.statusCode < 200 || r.statusCode >= 300) throw new Error(`root demote: ${r.statusCode} ${r.text().slice(0, 400)}`);
+        if (r.statusCode !== 202) throw new Error(`root demote: ${r.statusCode} ${r.text().slice(0, 400)}`);
+        if (r.json<{ status?: string }>().status !== 'pending_approval') throw new Error(`root demote: ${r.text().slice(0, 400)}`);
         const role = await memberRole();
-        if (role !== 'member' && role !== 'user') throw new Error(`member role is ${role}, expected member`);
+        if (role !== 'manager') throw new Error(`member role is ${role}, expected manager`);
       });
 
-      await ctx.step('always ask (minting credentials): `all` minting a project token → 202, held for a person', async () => {
+      await ctx.step('HUMAN_ONLY (minting credentials): `all` cannot mint a project token (403 agent_human_only_action)', async () => {
         const r = await root.client.post('/v1/workspaces/:projectId/cli-token', {}, { params: { projectId: project.id } });
-        r.status(202).body().has('$.status', 'pending_approval').has('$.operation', 'cli_tokens.create');
+        assertDenial(r, 'agent_human_only_action', 'project.credentials.issue');
       });
 
       await ctx.step('always ask: `all` deleting the workspace → 202, held for a person; it stays active', async () => {

@@ -21,6 +21,7 @@ import { KORTIX_CONNECTOR_SLUG, type KortixRuleDecision, decideKortixOperation, 
 import { type Operation, operationById, pathParams, requestOperation } from '../shared/operation-registry';
 import { enforcedSessionTrust } from '../iam/enforced-session-trust';
 import { agentPolicySet } from '../iam/agent-scope';
+import { isHumanOnlyAction } from '@kortix/shared/workspace-actions';
 import { getAgentGrant } from './agent-scope';
 
 /** What the agent tells the approver about a held call (the gateway's `approval_context`). */
@@ -236,6 +237,9 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
   // its config release, the turn stream, a secret broker), not an agent tool:
   // its handler checks the credential, as before the gate existed.
   if (operation.exposure === 'internal') return undefined;
+  // A people-only credential or money action (HUMAN_ONLY): the IAM wall in
+  // the handler refuses it with its own answer (`agent_human_only_action`), as before the gate.
+  if (operation.exposure === 'human' && isHumanOnlyAction(operation.action)) return undefined;
   const projectId = (c.get('tokenProjectId') as string | undefined) ?? null;
   const grant = getAgentGrant(c);
   if (config.KORTIX_AGENT_RULES === false) {

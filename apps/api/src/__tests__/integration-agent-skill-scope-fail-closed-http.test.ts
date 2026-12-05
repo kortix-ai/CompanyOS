@@ -2,10 +2,10 @@
  * Integration test (the app over HTTP, real Postgres, a real local git
  * upstream): the agent and skill scope fails closed. When the scope applies to
  * the caller and a config the decision needs cannot be read, the file routes
- * hide every path but the root manifest (`kortix.yaml`), and the routes that
- * name an agent or a skill hide every declared agent and skill. The
- * workspace: `helpers/agent-skill-scope-workspace.ts` (OUT is scoped out of
- * the `writer` agent and the `notes` skill).
+ * hide every path but the root manifest (`kortix.yaml`). The routes that name
+ * an agent or a skill ask IAM about that name and read no config, so they
+ * never fail closed. The workspace: `helpers/agent-skill-scope-workspace.ts`
+ * (OUT is scoped out of the `writer` agent and the `notes` skill).
  * - The config at a version cannot be read: no file at that version but the
  *   manifest is listed, found or read, and a change request diff names only
  *   the manifest. One warn line per request.
@@ -13,9 +13,10 @@
  * - More versions than one request may read: every path but the manifest is denied.
  * - The head config cannot be read (no saved summary, and the store, the
  *   manifest read, or the read of the last manifest that parses fails): no
- *   file but the manifest is listed, read, archived or written, `GET detail`
- *   lists only the manifest, and every declared agent and skill answers as an
- *   undeclared one. My Kortix stays readable.
+ *   file but the manifest is listed, read, archived or written, and `GET
+ *   detail` lists only the manifest. The agent and the skill IAM closes to OUT
+ *   answer as undeclared ones; My Kortix and the agents and skills IAM opens
+ *   to OUT stay readable, with no warn line.
  * - The owner, who is not scoped, gets the same answers with the same broken
  *   config as with a readable one.
  * - A readable config gives the scoped answers it gave before.
@@ -259,23 +260,24 @@ describe('the head config cannot be read', () => {
     expect((owner.body.files as Array<{ path: string }>).map((f) => f.path).sort()).toEqual(HEAD_FILES);
   });
 
-  test('every declared agent and skill answers as an undeclared one', async () => {
+  test('a route that names an agent or a skill asks IAM about that name: the agent and the skill IAM closes to OUT answer as undeclared ones, the others answer, and no warn line is written', async () => {
     headManifestReadFails();
-    for (const name of ['writer', 'editor']) {
-      const res = await w.jsonAs('OUT', `/agents/${name}/config`);
-      expect([name, res.status, res.body.code]).toEqual([name, 404, 'agent_not_found']);
-    }
+    const warnings = scopeWarnings();
+    const writer = await w.jsonAs('OUT', '/agents/writer/config');
+    expect([writer.status, writer.body.code]).toEqual([404, 'agent_not_found']);
+    expect((await w.jsonAs('OUT', '/agents/editor/config')).status).toBe(200);
     const catalog = await w.jsonAs('OUT', '/capabilities');
     expect(catalog.status).toBe(200);
-    expect((catalog.body.skills as Array<{ group: string }>).filter((s) => s.group === 'project')).toEqual([]);
+    expect((catalog.body.skills as Array<{ group: string; id: string }>).filter((s) => s.group === 'project').map((s) => s.id)).toEqual(['pdf']);
+    expect(warnings()).toBe(0);
   });
 
-  test('My Kortix stays readable, and the declared agents are hidden', async () => {
+  test('My Kortix and the agent IAM opens to OUT stay readable; the agent IAM closes is hidden', async () => {
     headManifestReadFails();
-    const builtin = await mk.jsonAs('OUT', '/agents/mykortix/config');
-    expect(builtin.status).toBe(200);
-    const declared = await mk.jsonAs('OUT', '/agents/editor/config');
-    expect([declared.status, declared.body.code]).toEqual([404, 'agent_not_found']);
+    expect((await mk.jsonAs('OUT', '/agents/mykortix/config')).status).toBe(200);
+    expect((await mk.jsonAs('OUT', '/agents/editor/config')).status).toBe(200);
+    const writer = await mk.jsonAs('OUT', '/agents/writer/config');
+    expect([writer.status, writer.body.code]).toEqual([404, 'agent_not_found']);
   });
 
   test('the owner, who is not scoped, gets every file and agent', async () => {

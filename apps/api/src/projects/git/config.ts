@@ -444,7 +444,7 @@ export async function loadRepoConfigSummary(
   let manifest: Record<string, unknown> = {};
   let source: string | null = found && !found.imports ? found.content : null;
   let imports = found?.imports;
-  let promptSources = found?.legacy?.promptSources;
+  let opencodeDir = found?.legacy?.opencodeDir;
   try {
     // A legacy file reads as its conversion (`content`), as the runtime runs
     // it: its `imports.raw` is the merged document before the conversion.
@@ -461,10 +461,9 @@ export async function loadRepoConfigSummary(
       manifest = lastGood.raw;
       source = lastGood.imports ? null : (lastGood.source ?? null);
       imports = lastGood.imports;
-      promptSources = lastGood.legacy?.promptSources;
+      opencodeDir = lastGood.legacy?.opencodeDir;
     } else {
       source = null;
-      promptSources = undefined;
     }
     health = withSyntaxErrorConsequence(health, lastGood?.fallback?.commit ?? null);
   }
@@ -525,7 +524,7 @@ export async function loadRepoConfigSummary(
     manifest_raw: found?.rootContent ?? null,
     manifest,
     manifest_health: health,
-    ...(promptSources && Object.keys(promptSources).length > 0 ? { legacy_prompt_sources: promptSources } : {}),
+    ...(opencodeDir ? { legacy_opencode_dir: opencodeDir } : {}),
     env: envRequirements(manifest),
     default_agent: loadedAgents.defaultAgent ?? null,
     agent_discovery: 'declarative',

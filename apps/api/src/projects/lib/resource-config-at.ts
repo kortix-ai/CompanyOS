@@ -18,10 +18,10 @@
  * reads it (`readManifest`). A ref that resolves and holds no manifest
  * declares nothing.
  *
- * A legacy manifest reads as its conversion. An agent the conversion found
- * only in the OpenCode agents folder gets `agents/<name>.md` as its prompt
- * file, which the version may not hold: the agent also owns the folder file
- * the conversion read its prompt from (`promptSource`).
+ * A legacy manifest reads as its conversion, and keeps the OpenCode folder
+ * it names (`opencodeDir`): an agent also owns its prompt files in the legacy
+ * OpenCode folders (`legacyAgentPromptFiles`), which the conversion may read
+ * and `kortix validate --fix` may leave behind.
  */
 import { isManifestSyntaxError, MANIFEST_IMPORTS_KEY, MANIFEST_SYNTAX_ISSUE_PATH, parseManifestText } from '@kortix/manifest-schema';
 import type { GitBackedProject } from '../git';
@@ -36,16 +36,14 @@ import { lastGoodManifestCommit, parsesAsYaml } from '../manifest-io';
 import { sessionReadRef } from './session-read-ref';
 
 /**
- * What the scope reads from a config: each agent's name, prompt file and the
- * file a legacy conversion read its prompt from, each skill's name and SKILL.md.
+ * What the scope reads from a config: each agent's name and prompt file, each
+ * skill's name and SKILL.md, and the OpenCode folder a legacy manifest names.
  */
 export type DeclaredResources = {
-  agents?: ReadonlyArray<{ name: string; path?: string | null; promptSource?: string }>;
+  agents?: ReadonlyArray<{ name: string; path?: string | null }>;
   skills?: ReadonlyArray<{ name: string; path: string }>;
+  opencodeDir?: string;
 };
-
-/** A legacy conversion's agent name → the file it read that agent's prompt from, when it names another file. */
-type PromptSources = Readonly<Record<string, string>> | undefined;
 
 /** A config that cannot decide the agent and skill scope; the message says why. The scope then fails closed. */
 export class UndecidedScopeError extends Error {
@@ -85,7 +83,7 @@ const PARTIAL_READS: ReadonlySet<string> = new Set([MANIFEST_IMPORTS_KEY, LEGACY
  * declares nothing.
  */
 export function headDeclaredResources(
-  config: Pick<ProjectConfigSummary, 'manifest' | 'manifest_health'> & Partial<Pick<ProjectConfigSummary, 'signals' | 'legacy_prompt_sources'>>,
+  config: Pick<ProjectConfigSummary, 'manifest' | 'manifest_health'> & Partial<Pick<ProjectConfigSummary, 'signals' | 'legacy_opencode_dir'>>,
 ): DeclaredResources {
   const health = config.manifest_health;
   if (!READ_STATES.has(health.state)) throw new UndecidedScopeError(`the manifest was not read (${health.state})`);
@@ -94,7 +92,7 @@ export function headDeclaredResources(
   if (partial) throw new UndecidedScopeError(`the manifest was read in part: ${partial.message}`);
   const syntaxError = health.issues.some((issue) => issue.path === MANIFEST_SYNTAX_ISSUE_PATH);
   if (syntaxError && Object.keys(config.manifest).length === 0) throw new UndecidedScopeError('the manifest does not parse, and no version that parses was read');
-  return withKortixSkills(scopeDeclarations(config.manifest, config.legacy_prompt_sources));
+  return withKortixSkills(scopeDeclarations(config.manifest, config.legacy_opencode_dir));
 }
 
 /**
@@ -102,19 +100,17 @@ export function headDeclaredResources(
  * file: an agent's `prompt_file` (none without one), a skill's folder. The
  * validator's verdict is not read: an agent the runtime turns off or drops (an
  * invalid name, a block it rejects) still owns its prompt file. A legacy
- * conversion's `promptSources` add the file each moved prompt was read from.
+ * conversion adds the OpenCode folder its manifest names (`opencodeDir`).
  * Throws `UndecidedScopeError` for a declaration whose file cannot be read: an
  * `agents` or `skills` that is not a map, an agent block that is not a map, a
  * `prompt_file` that is not text, or a skill folder that is not text or is the
  * repository root.
  */
-export function scopeDeclarations(raw: Record<string, unknown>, promptSources?: PromptSources): DeclaredResources {
+export function scopeDeclarations(raw: Record<string, unknown>, opencodeDir?: string): DeclaredResources {
   return {
-    agents: Object.entries(declarationMap(raw.agents, 'agents')).map(([name, block]) => {
-      const promptSource = promptSources && Object.hasOwn(promptSources, name) ? promptSources[name] : undefined;
-      return { name, path: agentPromptFile(name, block), ...(promptSource ? { promptSource } : {}) };
-    }),
+    agents: Object.entries(declarationMap(raw.agents, 'agents')).map(([name, block]) => ({ name, path: agentPromptFile(name, block) })),
     skills: Object.entries(declarationMap(raw.skills, 'skills')).map(([name, folder]) => ({ name, path: `${skillFolder(name, folder)}/SKILL.md` })),
+    ...(opencodeDir ? { opencodeDir } : {}),
   };
 }
 
@@ -144,7 +140,7 @@ function skillFolder(name: string, folder: unknown): string {
 /** `declared`, and each Kortix skill it does not name, as the head config lists them. */
 function withKortixSkills(declared: DeclaredResources): DeclaredResources {
   const skills = declared.skills ?? [];
-  return { agents: declared.agents ?? [], skills: [...skills, ...kortixSkillsBesides(skills)] };
+  return { ...declared, agents: declared.agents ?? [], skills: [...skills, ...kortixSkillsBesides(skills)] };
 }
 
 /**
@@ -191,12 +187,12 @@ async function resourcesAt(
   const found = await source.readManifestAt(at, { strictRef: true });
   if (!found) return {};
   const raw = wholeDocument(found);
-  if (raw) return scopeDeclarations(raw, found.legacy?.promptSources);
+  if (raw) return scopeDeclarations(raw, found.legacy?.opencodeDir);
   const good = await lastParsing(at, found.path);
   const goodFound = good ? await source.readManifestAt(good, { strictRef: true }) : null;
   const goodRaw = goodFound ? wholeDocument(goodFound) : null;
   if (!goodRaw) throw new UndecidedScopeError(`the manifest at ${at} does not parse, and no earlier version that parses was read`);
-  return scopeDeclarations(goodRaw, goodFound?.legacy?.promptSources);
+  return scopeDeclarations(goodRaw, goodFound?.legacy?.opencodeDir);
 }
 
 /**

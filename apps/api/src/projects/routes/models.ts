@@ -97,7 +97,7 @@ async function hiddenAgentsFor(
   loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
   projectId: string,
 ): Promise<(name: string) => boolean> {
-  const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row });
+  const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId });
   return hidden ? hidden.agent : () => false;
 }
 

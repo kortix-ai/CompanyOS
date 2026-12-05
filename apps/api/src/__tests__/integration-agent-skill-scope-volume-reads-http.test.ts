@@ -27,6 +27,11 @@
  *   `writer`'s prompt only in the OpenCode agents folder: `files/content` at
  *   V11 answers the folder file the conversion read the prompt from as
  *   missing, as a git read at a commit does.
+ * - V12 holds a `kortix_version: 2` root that names its OpenCode folder
+ *   (`custom/oc`, which the head does not name) and declares `writer`, and a
+ *   prompt file of `writer` in that folder, which the conversion does not
+ *   read. V13 holds V12's files, and its root is not YAML: it reads as V12.
+ *   `files/content` at V12 and at V13 answers the folder file as missing.
  * - `commits/:sha`, `commits/:sha/diff` (V2 against V1) and `version-diff`
  *   leave out the V1 paths, which V2 deletes.
  * - `files/archive` at V1 refuses (403) a folder that holds the V1 paths, as
@@ -116,6 +121,20 @@ const V11_FILES = {
   [FOLDER_WRITER_PATH]: FOLDER_WRITER,
   'docs/guide.md': 'A guide.\n',
 };
+/** A `kortix_version: 2` root that names its OpenCode folder and declares `writer` at `agents/writer.md`: the conversion does not read the folder file. */
+const V12 = V(12);
+const OWN_DIR_WRITER_PATH = 'custom/oc/agents/writer.md';
+const OWN_DIR_WRITER = 'You write. Prompt in its own folder.\n';
+const V12_FILES = {
+  'kortix.yaml': 'kortix_version: 2\nopencode:\n  config_dir: custom/oc\ndefault_agent: editor\nagents:\n  writer:\n    file: agents/writer.md\n  editor:\n    file: agents/editor.md\n',
+  'agents/writer.md': 'You write. New private prompt.\n',
+  'agents/editor.md': 'You edit.\n',
+  [OWN_DIR_WRITER_PATH]: OWN_DIR_WRITER,
+  'docs/guide.md': 'A guide.\n',
+};
+/** V12's files, with a root that is not YAML: it reads as V12. */
+const V13 = V(13);
+const V13_FILES = { ...V12_FILES, 'kortix.yaml': 'agents: [unclosed\n' };
 
 type Who = 'OWNER' | 'IN' | 'OUT';
 const fake = fakePlatinum();
@@ -138,6 +157,8 @@ beforeAll(async () => {
     [V8]: V8_FILES,
     [V9]: V9_FILES,
     [V11]: V11_FILES,
+    [V12]: V12_FILES,
+    [V13]: V13_FILES,
     [V3]: V3_FILES,
   });
   projectId = w.projectId;
@@ -238,6 +259,19 @@ describe('reads at a config volume version', () => {
     // The config at V11 decides the scope: OUT reads its other files.
     const guide = await jsonAs('OUT', `/files/content?path=docs/guide.md&ref=${V11}`);
     expect([guide.status, guide.body.content]).toEqual([200, 'A guide.\n']);
+  });
+
+  test('at a version whose legacy manifest names its OpenCode folder, files/content hides the prompt file of `writer` there, also at a later version whose root is not YAML', async () => {
+    for (const version of [V12, V13]) {
+      const out = await jsonAs('OUT', `/files/content?path=${OWN_DIR_WRITER_PATH}&ref=${version}`);
+      expect([version, out.status, out.body]).toEqual([version, 404, { error: 'File not found' }]);
+      for (const who of ['IN', 'OWNER'] as const) {
+        const res = await jsonAs(who, `/files/content?path=${OWN_DIR_WRITER_PATH}&ref=${version}`);
+        expect([version, who, res.status, res.body.content]).toEqual([version, who, 200, OWN_DIR_WRITER]);
+      }
+      // The config at the version decides the scope: OUT reads its other files.
+      expect([version, (await jsonAs('OUT', `/files/content?path=docs/guide.md&ref=${version}`)).status]).toEqual([version, 200]);
+    }
   });
 
   test('a read with no ref hides the paths the volume head names, not the git branch', async () => {

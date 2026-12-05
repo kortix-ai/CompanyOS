@@ -100,8 +100,8 @@ export async function loadProjectDetailConfig(
   const enabledFlags = new Set(featureFlagsEnvValue(loaded.row.metadata).split(','));
   const config = {
     ...withAgents,
-    // Server-side only: which file each moved legacy prompt was read from.
-    legacy_prompt_sources: undefined,
+    // Server-side only: the OpenCode folder a legacy manifest names.
+    legacy_opencode_dir: undefined,
     skills: withAgents.skills.filter((skill) => {
       const flag = managedSkillFeatureFlag(skill.name);
       return !flag || enabledFlags.has(flag);

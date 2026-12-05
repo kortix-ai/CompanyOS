@@ -95,7 +95,7 @@ async function agentHiddenFrom(
   projectId: string,
   agentName: string,
 ): Promise<boolean> {
-  const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row });
+  const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId });
   return hidden?.agent(agentName) ?? false;
 }
 

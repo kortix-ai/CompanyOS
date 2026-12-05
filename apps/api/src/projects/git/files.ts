@@ -4,6 +4,7 @@
 import {
   parseLegacyToml,
   convertLegacyManifestAsync,
+  legacyOpencodeConfigDir,
   ManifestImportError,
   type ManifestImportReader,
   type ResolvedManifest,
@@ -805,8 +806,8 @@ interface ManifestLegacy {
   dropped: string[];
   /** The files the conversion replaces (`kortix.toml`, the OpenCode config and agent files): the first write deletes them. */
   deletes: string[];
-  /** Agent name → the file the conversion read its prompt from, when it names another prompt file (`LegacyConversion.promptSources`). */
-  promptSources?: Record<string, string>;
+  /** The OpenCode folder the manifest names (`opencode.config_dir`), when it names one: the agent and skill scope hides a closed agent's prompt files there (`legacyAgentPromptFiles`). */
+  opencodeDir?: string;
   /** Set when the legacy file could not be read at all (a TOML syntax error). */
   error?: string;
 }
@@ -855,6 +856,7 @@ async function convertLegacyRead<T extends { path: string; content: string; root
     });
     return shown.exitCode === 0 ? shown.stdout : null;
   });
+  const opencodeDir = legacyOpencodeConfigDir(raw);
   return {
     ...found,
     content: serializeManifestObject(conversion.raw),
@@ -863,7 +865,7 @@ async function convertLegacyRead<T extends { path: string; content: string; root
       overlay: conversion.overlay,
       dropped: conversion.dropped,
       deletes: conversion.changes.filter((change) => change.action === 'delete').map((change) => change.path),
-      promptSources: conversion.promptSources,
+      ...(opencodeDir ? { opencodeDir } : {}),
     },
   };
 }

@@ -26,6 +26,13 @@
  * - `legacyV2FolderBroken`: a root that is not YAML, after `legacyV2Folder`, a
  *   `kortix_version: 2` root with the same folder agent: the commit reads as
  *   that conversion, and the folder file stays hidden.
+ * - `legacyDeclared`: a `kortix_version: 2` root that declares `writer` at the
+ *   old path, and a prompt file of `writer` in the OpenCode agents folder,
+ *   which the conversion does not read: the folder file is hidden.
+ * - `legacyDeclaredOwnDir`: the same in the OpenCode folder the root names
+ *   (`custom/oc`), which the head does not name: the config at the commit
+ *   hides the folder file. `legacyDeclaredOwnDirBroken`, a root that is not
+ *   YAML after it, reads as that conversion: the folder file stays hidden.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { IMPORTS, NOT_YAML, OLD_FILES, OLD_ROOT, scopedCommits, type ScopedCommits } from './helpers/agent-skill-scope-commits';
@@ -42,6 +49,12 @@ const LEGACY_FOLDER = 'kortix_version = 1\n\n[[agents]]\nname = "editor"\n';
 const LEGACY_V2_FOLDER = 'kortix_version: 2\ndefault_agent: editor\nagents:\n  editor:\n    file: agents/editor.md\n';
 /** `writer`'s prompt in the OpenCode agents folder. */
 const FOLDER_WRITER = '---\ndescription: Writes.\n---\nYou write. Old folder prompt.\n';
+/** A `kortix_version: 2` root that declares `writer` at the old path, and `editor`. */
+const LEGACY_V2_DECLARED = 'kortix_version: 2\ndefault_agent: editor\nagents:\n  writer:\n    file: prompts/writer.md\n  editor:\n    file: agents/editor.md\n';
+/** The same, and the OpenCode folder it names: `custom/oc`. */
+const LEGACY_V2_OWN_DIR = LEGACY_V2_DECLARED.replace('default_agent:', 'opencode:\n  config_dir: custom/oc\ndefault_agent:');
+/** `writer`'s prompt in the OpenCode folder the root names, a file the conversion does not read. */
+const OWN_DIR_WRITER = 'You write. Old prompt in its own folder.\n';
 
 let w: ScopedCommits;
 const restores: Array<() => void> = [];
@@ -58,6 +71,9 @@ beforeAll(async () => {
     legacyFolder: { files: { ...OLD_FILES, 'kortix.toml': LEGACY_FOLDER, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER } },
     legacyV2Folder: { files: { ...OLD_FILES, 'kortix.yaml': LEGACY_V2_FOLDER, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER } },
     legacyV2FolderBroken: { parent: 'legacyV2Folder', files: { ...OLD_FILES, 'kortix.yaml': NOT_YAML, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER } },
+    legacyDeclared: { files: { ...OLD_FILES, 'kortix.yaml': LEGACY_V2_DECLARED, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER } },
+    legacyDeclaredOwnDir: { files: { ...OLD_FILES, 'kortix.yaml': LEGACY_V2_OWN_DIR, 'custom/oc/agents/writer.md': OWN_DIR_WRITER } },
+    legacyDeclaredOwnDirBroken: { parent: 'legacyDeclaredOwnDir', files: { ...OLD_FILES, 'kortix.yaml': NOT_YAML, 'custom/oc/agents/writer.md': OWN_DIR_WRITER } },
   });
 });
 
@@ -126,5 +142,20 @@ describe('a commit whose legacy manifest finds an agent only in the OpenCode fol
 
   test('a later root that is not YAML reads as that conversion: the folder file stays hidden there', async () => {
     await w.expectHidden('legacyV2FolderBroken', 'harnesses/opencode/agents/writer.md');
+  });
+});
+
+describe('a commit whose legacy manifest declares an agent that has a prompt file in an OpenCode folder', () => {
+  test('the folder file, which the conversion does not read, is hidden there', async () => {
+    await w.expectHidden('legacyDeclared', 'harnesses/opencode/agents/writer.md');
+    await w.expectHidden('legacyDeclared', 'prompts/writer.md');
+  });
+
+  test('in the OpenCode folder the root names: the config at the commit hides the folder file there', async () => {
+    await w.expectHidden('legacyDeclaredOwnDir', 'custom/oc/agents/writer.md');
+  });
+
+  test('a later root that is not YAML reads as that conversion: the folder file stays hidden there', async () => {
+    await w.expectHidden('legacyDeclaredOwnDirBroken', 'custom/oc/agents/writer.md');
   });
 });

@@ -45,8 +45,8 @@ import { projectsView } from '../../workspaces/rows';
  * 2: no `open_code_raw` / `open_code_default_agent`, `signals.declaredAgents`.
  * 3: a failed listing of the manifest is a failed build, never "no manifest";
  *    a legacy manifest never converts from a failed file listing; a legacy
- *    manifest with `imports:` reads as its conversion; `legacy_prompt_sources`
- *    names the file each moved legacy prompt was read from;
+ *    manifest with `imports:` reads as its conversion; `legacy_opencode_dir`
+ *    names the OpenCode folder a legacy manifest names;
  *    `signals.refResolved`.
  */
 export const CONFIG_SUMMARY_FORMAT = 3;

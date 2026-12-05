@@ -19,9 +19,13 @@
  * - An agent the validator rejects still counts: its prompt file stays hidden.
  * - A legacy `kortix_version: 2` manifest with imports decides by its
  *   conversion, as the runtime reads it: `file:` is the prompt file, and a
- *   folder with a SKILL.md is a skill. An agent found only in the OpenCode
- *   agents folder owns the folder file the conversion read its prompt from,
- *   also when a later root that is not YAML reads as that conversion.
+ *   folder with a SKILL.md is a skill.
+ * - An agent owns its prompt files in the legacy OpenCode folders (`agents/`
+ *   and `agent/` in `harnesses/opencode`, `.kortix/opencode` and the folder
+ *   the manifest names), whether the conversion reads the file or not: an
+ *   agent found only in the OpenCode folder, an agent `agents:` declares, a
+ *   later root that is not YAML that reads as that conversion, and a current
+ *   manifest with a folder file `kortix validate --fix` left behind.
  * - An import listing that fails is not kept: the next read decides.
  * - A branch with no manifest keeps its answers: nothing is hidden, and no
  *   warn line is written.
@@ -68,6 +72,12 @@ const LEGACY_FOLDER = 'kortix_version = 1\n\n[[agents]]\nname = "editor"\n';
 const FOLDER_WRITER = '---\ndescription: Writes.\n---\nYou write. Folder prompt.\n';
 /** A `kortix_version: 2` root that declares `editor` alone: `writer` is found only in the OpenCode folder. */
 const LEGACY_V2_FOLDER = 'kortix_version: 2\ndefault_agent: editor\nagents:\n  editor:\n    file: agents/editor.md\n';
+/** A `kortix_version: 2` root that declares `writer` (`agents/writer.md`) and `editor`. */
+const LEGACY_V2_DECLARED = 'kortix_version: 2\ndefault_agent: editor\nagents:\n  writer:\n    file: agents/writer.md\n  editor:\n    file: agents/editor.md\n';
+/** The same, and the OpenCode folder it names: `custom/oc`. */
+const LEGACY_V2_OWN_DIR = LEGACY_V2_DECLARED.replace('default_agent:', 'opencode:\n  config_dir: custom/oc\ndefault_agent:');
+/** `writer`'s prompt in an OpenCode folder, a file the conversion of `LEGACY_V2_DECLARED` does not read. */
+const LEFTOVER_WRITER = 'You write. Leftover folder prompt.\n';
 /**
  * Branch name → its files besides `FILES`, less `without`. `base`: the branch
  * it is cut from (`main` when absent), listed before it. `orphan`: a history
@@ -89,6 +99,13 @@ const BRANCHES: Record<string, { files: Record<string, string>; without?: string
   // The same with a `kortix_version: 2` root; then a root that is not YAML on top: it reads as that conversion.
   legacyV2Folder: { files: { 'kortix.yaml': LEGACY_V2_FOLDER, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER }, without: ['agents/writer.md'] },
   legacyV2FolderBroken: { files: { 'kortix.yaml': NOT_YAML, 'harnesses/opencode/agents/writer.md': FOLDER_WRITER }, without: ['agents/writer.md'], base: 'legacyV2Folder' },
+  // `agents:` declares `writer` at `agents/writer.md`: the conversion does not read the folder files.
+  legacyDeclared: { files: { 'kortix.yaml': LEGACY_V2_DECLARED, 'harnesses/opencode/agents/writer.md': LEFTOVER_WRITER, '.kortix/opencode/agent/writer.md': LEFTOVER_WRITER } },
+  // The same in the OpenCode folder the manifest names; then a root that is not YAML on top: it reads as that conversion.
+  legacyDeclaredOwnDir: { files: { 'kortix.yaml': LEGACY_V2_OWN_DIR, 'custom/oc/agents/writer.md': LEFTOVER_WRITER } },
+  legacyDeclaredOwnDirBroken: { files: { 'kortix.yaml': NOT_YAML, 'custom/oc/agents/writer.md': LEFTOVER_WRITER }, base: 'legacyDeclaredOwnDir' },
+  // A current manifest, and a legacy folder file `kortix validate --fix` left behind.
+  leftoverFolder: { files: { 'kortix.yaml': MANIFEST, 'harnesses/opencode/agents/writer.md': LEFTOVER_WRITER } },
   // `shared/team.yaml` declares `writer` and `notes`; its listing fails on the first read only.
   importOnce: { files: { 'kortix.yaml': IMPORTING, 'shared/team.yaml': 'agents:\n  writer:\n    prompt_file: agents/writer.md\nskills:\n  notes: skills/notes\n' } },
   // `main`'s files in a commit no other test reads: the branch stops resolving when the manifest is read.
@@ -224,17 +241,42 @@ describe('a head manifest that is read whole decides the scope', () => {
   test('a legacy kortix.toml whose agent is found only in the OpenCode folder: the folder file the conversion read stays hidden from OUT', async () => {
     await headAt('legacyFolder');
     await expectScoped(['harnesses/opencode/agents/writer.md', 'skills/notes/SKILL.md']);
-    // GET detail names the folder file to no one: OUT's file list leaves it out, and the map of moved prompts stays server-side.
+    // GET detail: OUT's file list leaves the folder file out.
     for (const who of ['OUT', 'OWNER'] as const) {
       const detail = await p.jsonAs(who, '/detail');
       const files = (detail.body.files as Array<{ path: string }>).map((f) => f.path);
-      expect([who, detail.status, 'legacy_prompt_sources' in detail.body.config, files.includes('harnesses/opencode/agents/writer.md')]).toEqual([who, 200, false, who === 'OWNER']);
+      expect([who, detail.status, files.includes('harnesses/opencode/agents/writer.md')]).toEqual([who, 200, who === 'OWNER']);
     }
   });
 
   test('a root that is not YAML reads as the last legacy conversion: the folder file that conversion read the prompt from stays hidden from OUT', async () => {
     await headAt('legacyV2FolderBroken');
     await expectScoped(['harnesses/opencode/agents/writer.md', 'skills/notes/SKILL.md']);
+  });
+
+  test('a legacy manifest that declares `writer`: its prompt files in the OpenCode folders, which the conversion does not read, stay hidden from OUT', async () => {
+    await headAt('legacyDeclared');
+    await expectScoped([...PRIVATE, 'harnesses/opencode/agents/writer.md', '.kortix/opencode/agent/writer.md']);
+  });
+
+  test('the OpenCode folder a legacy manifest names: the prompt file of `writer` there stays hidden from OUT, and GET detail keeps the folder name server-side', async () => {
+    await headAt('legacyDeclaredOwnDir');
+    await expectScoped([...PRIVATE, 'custom/oc/agents/writer.md']);
+    for (const who of ['OUT', 'OWNER'] as const) {
+      const detail = await p.jsonAs(who, '/detail');
+      const files = (detail.body.files as Array<{ path: string }>).map((f) => f.path);
+      expect([who, detail.status, 'legacy_opencode_dir' in detail.body.config, files.includes('custom/oc/agents/writer.md')]).toEqual([who, 200, false, who === 'OWNER']);
+    }
+  });
+
+  test('a root that is not YAML reads as the last legacy conversion: the prompt file in the OpenCode folder that conversion names stays hidden from OUT', async () => {
+    await headAt('legacyDeclaredOwnDirBroken');
+    await expectScoped([...PRIVATE, 'custom/oc/agents/writer.md']);
+  });
+
+  test('a current manifest: a legacy OpenCode-folder prompt file of `writer` left in the repository stays hidden from OUT', async () => {
+    await headAt('leftoverFolder');
+    await expectScoped([...PRIVATE, 'harnesses/opencode/agents/writer.md']);
   });
 
   test('an import listing that fails once is not kept: the next read lists it again and decides the scope', async () => {

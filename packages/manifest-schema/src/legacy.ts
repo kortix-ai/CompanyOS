@@ -48,17 +48,27 @@ export interface LegacyConversion {
   overlay: Record<string, string>;
   /** What the latest shape has no place for, with the reason. */
   dropped: string[];
-  /**
-   * Agent name → the file the conversion read that agent's prompt from, when
-   * its `prompt_file` names another path: an agent found only in the OpenCode
-   * agents folder gets `agents/<name>.md`, which the repository may not hold
-   * yet. The prompt is that file's text until `--fix` moves it.
-   */
-  promptSources: Record<string, string>;
 }
 
 const LEGACY_OPENCODE_CONFIG_DIR = '.kortix/opencode';
 const OPENCODE_CONFIG_DIR = 'harnesses/opencode';
+/** The folders of an OpenCode config folder that hold agent prompts, one `<name>.md` per agent. */
+const OPENCODE_AGENT_FOLDERS = ['agents', 'agent'];
+
+/**
+ * Every file a legacy OpenCode folder can hold the prompt of the agent `name`
+ * in: `agents/<name>.md` and `agent/<name>.md` in the default folders
+ * (`harnesses/opencode`, `.kortix/opencode`) and in the folder the manifest
+ * names (`opencode.config_dir`, `configDir`). A conversion reads an agent's
+ * prompt from one of them, from `agents/<name>.md`, or from the file its block
+ * names (`file:`). `--fix` deletes only the files it moves: the others stay in
+ * the repository with the agent's text.
+ */
+export function legacyAgentPromptFiles(name: string, configDir?: string | null): string[] {
+  const dirs = new Set([OPENCODE_CONFIG_DIR, LEGACY_OPENCODE_CONFIG_DIR, ...(configDir ? [configDir] : [])]);
+  return [...dirs].flatMap((dir) => OPENCODE_AGENT_FOLDERS.map((folder) => `${dir}/${folder}/${name}.md`));
+}
+
 const BEHAVIOR_KEYS = ['primary', 'description', 'mode', 'model', 'variant', 'temperature', 'top_p', 'steps', 'options', 'color', 'hidden'];
 const KEEP_KEYS = ['enabled', 'connectors', 'connectors_required', 'secrets', 'apps', 'kortix_permissions', 'sandbox', 'network_egress'];
 /** The agent block keys the conversion reads; every other key is kept as written. */
@@ -306,7 +316,6 @@ interface Conversion {
   changes: LegacyChange[];
   overlay: Record<string, string>;
   dropped: string[];
-  promptSources: Record<string, string>;
   rewrite: (path: string, content: string, note: string) => void;
 }
 
@@ -323,7 +332,7 @@ function resolveOpencodeDirs(raw: Table, fs: ReturnType<typeof tree>) {
 function collectFolderAgents(raw: Table, opencodeDir: string, ctx: Conversion) {
   const agents: Table = { ...(table(raw.agents) ?? {}) };
   const folderAgents = new Map<string, string>();
-  for (const sub of ['agents', 'agent']) {
+  for (const sub of OPENCODE_AGENT_FOLDERS) {
     for (const entry of ctx.fs.list(`${opencodeDir}/${sub}`)) {
       const name = entry.name.replace(/\.md$/, '');
       if (entry.dir || !entry.name.endsWith('.md') || agents[name] !== undefined) continue;
@@ -468,10 +477,7 @@ function convertAgentBlock(name: string, block: Table, parts: AgentParts, ctx: C
     const target = folderPath && !fs.exists(`${AGENTS_DIR}/${name}.md`) ? `${AGENTS_DIR}/${name}.md` : mdPath;
     next.prompt_file = target;
     rewrite(target, split.body, `${folderPath ? 'declared from the OpenCode folder; ' : ''}frontmatter → agents.${name}${moved.length ? ` (${moved.join(', ')})` : ''}`);
-    if (target !== mdPath) {
-      changes.push({ path: mdPath, action: 'delete', note: `moved to ${target}` });
-      ctx.promptSources[name] = mdPath;
-    }
+    if (target !== mdPath) changes.push({ path: mdPath, action: 'delete', note: `moved to ${target}` });
   }
   for (const key of BEHAVIOR_KEYS) if (frontmatter[key] !== undefined) next[key] = frontmatter[key];
   const permission = frontmatter.permission ?? projectPermission;
@@ -515,7 +521,7 @@ function convertAgentBlock(name: string, block: Table, parts: AgentParts, ctx: C
 
 /** The top-level manifest: what the sections collected, in key order, rendered; the changes get its file first. */
 function assembleManifest(raw: Table, from: 1 | 2, manifestPath: string, collected: { skills: Table; tools: Table; commands: Table; extensions: Table; agents: Table }, ctx: Conversion): LegacyConversion {
-  const { changes, overlay, dropped, promptSources } = ctx;
+  const { changes, overlay, dropped } = ctx;
   const { skills, tools, commands, extensions, agents: nextAgents } = collected;
   // `runtime` is a harness name that selects nothing; a table there (the one-day `[runtime]` control plane) never ran.
   const runtime = typeof raw.runtime === 'string' ? raw.runtime : undefined;
@@ -542,7 +548,7 @@ function assembleManifest(raw: Table, from: 1 | 2, manifestPath: string, collect
   const content = fixManifestText(renderManifest(next), { canonical: true }).text;
   changes.unshift({ path: target, action: 'rewrite', note: `the kortix_version ${from} manifest in the current shape`, content });
   if (target !== manifestPath) changes.push({ path: manifestPath, action: 'delete', note: `replaced by ${target}` });
-  return { from, raw: parseManifestText(content), changes, overlay, dropped, promptSources };
+  return { from, raw: parseManifestText(content), changes, overlay, dropped };
 }
 
 /**
@@ -561,7 +567,6 @@ export function convertLegacyManifest(input: Table, from: 1 | 2, manifestPath: s
     changes,
     overlay,
     dropped: [],
-    promptSources: {},
     rewrite: (path, content, note) => {
       changes.push({ path, action: 'rewrite', note, content });
       overlay[path] = content;

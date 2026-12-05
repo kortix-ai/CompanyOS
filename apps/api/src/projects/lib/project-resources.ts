@@ -24,7 +24,7 @@ import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
-import { manifestCandidatePaths } from '@kortix/manifest-schema';
+import { legacyAgentPromptFiles, manifestCandidatePaths } from '@kortix/manifest-schema';
 
 /**
  * Load a project's config WITH its repo file list: a registered skill's
@@ -260,13 +260,17 @@ export function buildResourceDenier(
   okAgent: Set<string>,
   okSkill: Set<string>,
 ): ResourceDenier | null {
-  // Denied agents → block their own prompt file (`prompt_file`), and the file
-  // a legacy conversion read that prompt from (`promptSource`). One without a
-  // file only has its block in the shared manifest, which stays readable.
+  // Denied agents → block their own prompt file (`prompt_file`), and every
+  // file a legacy OpenCode folder can hold their prompt in
+  // (`legacyAgentPromptFiles`), whether the conversion read it or not. The
+  // block of an agent stays in the shared manifest, which stays readable.
   const deniedExact = new Set<string>();
   for (const a of config.agents ?? []) {
     if (okAgent.has(a.name)) continue;
-    for (const file of [agentFile(a.path), agentFile(a.promptSource)]) if (file) deniedExact.add(file);
+    for (const path of [a.path, ...legacyAgentPromptFiles(a.name, config.opencodeDir)]) {
+      const file = agentFile(path);
+      if (file) deniedExact.add(file);
+    }
   }
   // Denied skills → block the whole skill directory (SKILL.md + references/…).
   const deniedPrefixes: string[] = [];
@@ -315,9 +319,6 @@ export function failClosedDenier(manifestPath: string | null): ResourceDenier {
     denied: [],
   };
 }
-
-/** {@link failClosedDenier} for a route that names an agent or a skill: every declared agent and skill is hidden. */
-const HIDE_EVERY_RESOURCE: HiddenResources = { agent: () => true, skill: () => true };
 
 /** The one warn line of a fail-closed answer: `read` names the config read that failed. */
 function logFailClosed(ctx: Pick<ResourceAccessContext, 'projectId'>, read: string, err: unknown): void {
@@ -373,21 +374,18 @@ export interface HiddenResources {
 }
 
 /**
- * The resources {@link resourceDenierAtRef} hides the files of at the head, by
- * id, for a route that names an agent or a skill instead of a path. The same
- * rule: a resource the head config declares and IAM closes to the caller.
- * Null when nothing is hidden. When the scope applies and the head config
- * cannot decide it ({@link headScope}), every declared agent and skill is hidden ({@link HIDE_EVERY_RESOURCE}).
+ * The agents and skills hidden from the caller, by id, for a route that names
+ * an agent or a skill instead of a path: the ones IAM closes to the caller
+ * ({@link scopeRules}), declared or not. The route answers for one as for an
+ * undeclared one. IAM decides by the id alone, so no config is read and the
+ * answer never fails closed: an agent IAM opens to every member (My Kortix)
+ * stays readable while the config cannot decide the file scope. Null when
+ * the scope does not apply to the caller.
  */
-export async function hiddenResourcesForRequest(ctx: ScopedRequest): Promise<HiddenResources | null> {
+export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Promise<HiddenResources | null> {
   const rules = await scopeRules(ctx);
   if (!rules) return null;
-  const declared = await headScope(ctx);
-  if (!declared) return HIDE_EVERY_RESOURCE;
-  const agents = new Set((declared.agents ?? []).map((a) => a.name).filter((name) => !rules.agent.usable(name)));
-  const skills = new Set((declared.skills ?? []).map(skillId).filter((slug) => !rules.skill.usable(slug)));
-  if (agents.size === 0 && skills.size === 0) return null;
-  return { agent: (name) => agents.has(name), skill: (slug) => skills.has(slug) };
+  return { agent: (name) => !rules.agent.usable(name), skill: (slug) => !rules.skill.usable(slug) };
 }
 
 /** The most configs {@link resourceDenierAtRef} loads besides the head config: a diff's two ends and their merge base. */

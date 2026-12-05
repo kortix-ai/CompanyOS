@@ -56,7 +56,8 @@ const CONFIG = {
   agents: [
     { name: 'release-bot', path: '.opencode/agent/release-bot.md', description: null, mode: null, source: 'opencode' },
     { name: 'free-bot', path: '.opencode/agent/free-bot.md', description: null, mode: null, source: 'opencode' },
-    // A kortix.yaml (manifest-declared) agent has no separate file — never produces a deny path.
+    // A kortix.yaml (manifest-declared) agent has no prompt file of its own: it denies only the
+    // files a legacy OpenCode folder can hold its prompt in.
     { name: 'manifest-bot', path: 'kortix.yaml#agents.manifest-bot', description: null, mode: null, source: 'kortix.yaml' },
   ],
   skills: [
@@ -69,6 +70,14 @@ const CONFIG = {
 /** The request's actor: a service account bearer, which IAM must see as one (never re-derived from a user id). */
 const ACTOR: Actor = { userId: USER, accountId: ACCOUNT, credential: { kind: 'service_account', serviceAccountId: USER }, ctx: {} };
 const CTX = { actor: ACTOR, projectId: PROJECT };
+
+/** The files the default legacy OpenCode folders can hold the prompt of the agent `name` in. */
+const legacyFolderFiles = (name: string) => [
+  `harnesses/opencode/agents/${name}.md`,
+  `harnesses/opencode/agent/${name}.md`,
+  `.kortix/opencode/agents/${name}.md`,
+  `.kortix/opencode/agent/${name}.md`,
+];
 
 beforeEach(() => {
   accessibleByType = {};
@@ -106,6 +115,9 @@ describe('denierFromConfig — the DB-backed wrapper', () => {
     expect(denier).not.toBeNull();
     expect(denier!.denied).toEqual([
       '.opencode/agent/release-bot.md',
+      // Every file a legacy OpenCode folder can hold a denied agent's prompt in, whether it exists or not.
+      ...legacyFolderFiles('release-bot'),
+      ...legacyFolderFiles('manifest-bot'),
       // The whole skill directory, matched with a trailing slash.
       '.opencode/skills/lead-research/',
     ]);
@@ -113,7 +125,9 @@ describe('denierFromConfig — the DB-backed wrapper', () => {
     expect(denier!.isDenied('.opencode/agent/free-bot.md')).toBe(false);
     expect(denier!.isDenied('.opencode/skills/lead-research/SKILL.md')).toBe(true);
     expect(denier!.isDenied('.opencode/skills/open-skill/SKILL.md')).toBe(false);
-    // The manifest agent is not a file, so it never denies a path.
+    expect(denier!.isDenied('harnesses/opencode/agents/manifest-bot.md')).toBe(true);
+    expect(denier!.isDenied('harnesses/opencode/agents/free-bot.md')).toBe(false);
+    // The manifest agent's block lives in the shared manifest, which stays readable.
     expect(denier!.isDenied('kortix.yaml')).toBe(false);
   });
 
@@ -122,7 +136,10 @@ describe('denierFromConfig — the DB-backed wrapper', () => {
     everyUsableTypes = ['agent'];
     expect((await denierFromConfig(CONFIG, CTX))?.denied).toEqual(['.opencode/skills/lead-research/']);
     everyUsableTypes = ['skill'];
-    expect((await denierFromConfig(CONFIG, CTX))?.denied).toEqual(['.opencode/agent/release-bot.md']);
+    expect((await denierFromConfig(CONFIG, CTX))?.denied).toEqual([
+      '.opencode/agent/release-bot.md',
+      ...legacyFolderFiles('release-bot'),
+    ]);
   });
 
   test('both rules pass every object: no object is asked about, and nothing is denied', async () => {

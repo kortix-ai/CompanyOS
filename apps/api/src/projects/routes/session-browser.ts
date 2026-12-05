@@ -42,6 +42,7 @@ import { requireFeatureFlag } from '../../feature-flags/http-gate';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { PROJECT_ACTIONS } from '../../iam';
 import { isProjectSessionPrincipal } from '../../middleware/agent-scope';
+import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -142,7 +143,7 @@ async function personSession(
   if (!loaded) return { refusal: c.json({ error: 'Not found' }, 404) };
   const flag = requireFeatureFlag(c, loaded.row.metadata, 'session_browser');
   if (flag) return { refusal: flag };
-  if (isProjectSessionPrincipal(c as never) || c.get('authType') === 'service_account') {
+  if (callerKortixSessionId(c as never) !== null || isProjectSessionPrincipal(c as never) || c.get('authType') === 'service_account') {
     return { refusal: c.json({ error: 'Only a person watches or takes over a session’s browser.', code: 'session_browser_people_only' }, 403) };
   }
   const sessionId = c.req.param('sessionId') ?? '';
@@ -422,7 +423,7 @@ export function registerSessionBrowserRoutes(): void {
       const flag = requireFeatureFlag(c as never, loaded.row.metadata, 'session_browser');
       if (flag) return flag as never;
       // A person's setting: a credential held in a sandbox never rewrites what every later session browser is created with.
-      if (isProjectSessionPrincipal(c as never) || c.get('authType') === 'service_account') {
+      if (callerKortixSessionId(c as never) !== null || isProjectSessionPrincipal(c as never) || c.get('authType') === 'service_account') {
         return c.json({ error: 'Only a person changes the workspace’s browser defaults.', code: 'session_browser_people_only' }, 403) as never;
       }
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE);

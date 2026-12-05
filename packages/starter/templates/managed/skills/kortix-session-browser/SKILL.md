@@ -68,8 +68,9 @@ went there.
   Run the same command again; it connects to the same browser.
 - **refused** with `insufficient_credits`: the workspace is out of credits.
   Tell the person; do not retry.
-- **refused** with a `browser_account_…` code: the Browser account the session
-  uses is busy or signed out. Follow the kortix-browser-accounts skill.
+- **refused** with `session_browser_account_not_open`: the session holds a
+  Browser account whose browser is closed or whose `open` ran out. Run
+  `kortix connectors call kortix-browser open` again, then the same command.
 - **local**: the cloud browser is unavailable right now (the reason is shown),
   and agent-browser uses this computer's browser. Nobody can watch it in the
   Cloud browser panel then.

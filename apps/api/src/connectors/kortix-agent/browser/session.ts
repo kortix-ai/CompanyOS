@@ -10,11 +10,11 @@
  *   worker  {@link sweepSessionBrowsers}: a browser goes when its session ends or idles
  *
  * Which browser a session gets, in this order:
- *   1. The Browser account this session holds (connector `open`, ./accounts.ts): the
- *      session browser IS that account's profile browser, with the account's settings.
- *   2. The Browser account bound to this session (`project_session_connector_bindings`):
- *      opened for the session the way the connector's `open` does.
- *   3. The session's own browser: created on the first launch with the workspace's
+ *   1. The Browser account whose lease this session holds (the connector's `open`
+ *      granted it, through the gateway's grant and audience rules): the session
+ *      browser IS that account's open browser. The launch never opens, binds or
+ *      extends a lease; its CDP URL ends with the lease.
+ *   2. The session's own browser: created on the first launch with the workspace's
  *      browser defaults ({@link readWorkspaceBrowserDefaults}), no profile, kept until
  *      the session ends or the browser idles.
  *
@@ -41,13 +41,13 @@
  * billing off (self-host on its own Platinum key) is not charged.
  */
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { browserAccountRuns, browserAccounts, connectorConnections, projectSessionConnectorBindings, projectSessions, sessionSandboxes } from '@kortix/db';
+import { browserAccountRuns, browserAccounts, connectorConnections, projectSessions, sessionSandboxes } from '@kortix/db';
 import { accountDataBoundary } from '../../../accounts/data-boundary-core';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../../workspaces/rows';
-import { BrowserAccountError, closeForCaller, openForCaller, requireFunded } from './accounts';
+import { BrowserAccountError, closeForCaller, requireFunded } from './accounts';
 import * as platinum from './platinum';
 import { type BrowserSettings, DEFAULT_BROWSER_SETTINGS, browserCreateFields, settingsFromStored, settingsToStored } from './settings';
 import { EU_BOUNDARY_COUNTRIES } from './site';
@@ -197,7 +197,6 @@ export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAn
     return local('not_configured', 'This deployment has no cloud browsers. Using the browser inside the sandbox.');
   }
   const session = await loadSession(input.projectId, input.sessionId);
-  const caller = { sessionId: input.sessionId, userId: input.userId };
   // A cloud browser is billed like a sandbox of its size, so it is admitted like one:
   // the account that cannot start a session gets the same 402 here (no silent fallback).
   try {
@@ -207,27 +206,30 @@ export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAn
     throw error;
   }
 
-  // 1 and 2: a Browser account this session holds, or the one bound to it.
+  // 1: a Browser account this session holds. Only the connector's `open` (through the gateway, its grant and audience
+  // rules) gives a session an account's lease; the launch never opens, binds or extends one. It hands out a CDP URL to the
+  // browser that lease already holds, valid no longer than the lease.
   const account = await accountForSession(input.projectId, input.sessionId);
   if (account) {
-    try {
-      const opened = await openForCaller({ projectId: input.projectId, connectionId: account.connectionId, caller });
-      const run = await openRunOfBrowser(account.browserAccountId);
-      await closeOwnBrowser(input.sessionId, 'account_browser');
-      return { kind: 'cloud', cdp_url: opened.cdp_url, run_id: run ?? '', browser: 'account', account: opened.account, headful: true };
-    } catch (error) {
-      if (error instanceof BrowserAccountError && error.code === 'browser_account_starting') {
-        throw new SessionBrowserError(409, 'session_browser_starting', error.message, { retry_after_seconds: 15 });
-      }
-      if (error instanceof BrowserAccountError) {
-        // The session asked for this identity: never browse as someone else instead.
-        throw new SessionBrowserError(error.status, error.code, error.message, error.details);
-      }
-      throw error;
+    const browser = account.platinumBrowserId ? await platinum.getBrowser(account.platinumBrowserId).catch(() => null) : null;
+    if (!account.platinumBrowserId || !browser || !platinum.LIVE_BROWSER_STATUSES.has(browser.status)) {
+      // The session asked for this identity: never browse as someone else instead.
+      throw new SessionBrowserError(409, 'session_browser_account_not_open', `“${account.label}” is not open. Open it again: kortix connectors call kortix-browser open`);
     }
+    const ttl = Math.max(60, Math.floor((account.leaseExpiresAt.getTime() - Date.now()) / 1000));
+    const cdp = await platinum.mintCdpUrl(account.platinumBrowserId, ttl).catch((error) => {
+      if (platinum.notReadyYet(error)) {
+        throw new SessionBrowserError(409, 'session_browser_starting', 'The account’s browser is restarting. Run the command again in 15 seconds.', { retry_after_seconds: 15 });
+      }
+      throw asSessionBrowserError(error);
+    });
+    const run = await openRunOfBrowser(account.browserAccountId);
+    if (run) await meterBrowserAlive(run);
+    await closeOwnBrowser(input.sessionId, 'account_browser');
+    return { kind: 'cloud', cdp_url: cdp.cdp_url, run_id: run ?? '', browser: 'account', account: account.label, headful: browser.headful ?? false };
   }
 
-  // 3: the session's own browser.
+  // 2: the session's own browser.
   const boundary = await accountDataBoundary(input.accountId).catch(() => null);
   const settings = readWorkspaceBrowserDefaults(input.projectMetadata);
   // The same rule the settings save applies (./settings.ts), again here: a value saved before the boundary was on.
@@ -396,20 +398,20 @@ async function closeOwnBrowser(sessionId: string, reason: string): Promise<void>
 
 interface SessionAccount {
   browserAccountId: string;
-  connectionId: string;
   platinumBrowserId: string | null;
   label: string;
+  leaseExpiresAt: Date;
 }
 
-/** The Browser account this session holds (its agent lease), else the one bound to it. */
+/** The Browser account whose agent lease this session holds now (granted by the connector's `open`), with the lease's end. */
 async function accountForSession(projectId: string, sessionId: string): Promise<SessionAccount | null> {
   const now = new Date();
   const [held] = await db
     .select({
       browserAccountId: browserAccounts.browserAccountId,
-      connectionId: browserAccounts.connectionId,
       platinumBrowserId: browserAccounts.platinumBrowserId,
       label: connectorConnections.label,
+      leaseExpiresAt: browserAccounts.leaseExpiresAt,
     })
     .from(browserAccounts)
     .innerJoin(connectorConnections, eq(connectorConnections.connectionId, browserAccounts.connectionId))
@@ -423,26 +425,7 @@ async function accountForSession(projectId: string, sessionId: string): Promise<
       ),
     )
     .limit(1);
-  if (held?.connectionId) return { ...held, connectionId: held.connectionId };
-  const [bound] = await db
-    .select({
-      browserAccountId: browserAccounts.browserAccountId,
-      connectionId: browserAccounts.connectionId,
-      platinumBrowserId: browserAccounts.platinumBrowserId,
-      label: connectorConnections.label,
-    })
-    .from(projectSessionConnectorBindings)
-    .innerJoin(browserAccounts, eq(browserAccounts.connectionId, projectSessionConnectorBindings.connectionId))
-    .innerJoin(connectorConnections, eq(connectorConnections.connectionId, browserAccounts.connectionId))
-    .where(
-      and(
-        eq(projectSessionConnectorBindings.projectId, projectId),
-        eq(projectSessionConnectorBindings.sessionId, sessionId),
-        sql`${connectorConnections.status} <> 'revoked'`,
-      ),
-    )
-    .limit(1);
-  return bound?.connectionId ? { ...bound, connectionId: bound.connectionId } : null;
+  return held?.leaseExpiresAt ? { ...held, leaseExpiresAt: held.leaseExpiresAt } : null;
 }
 
 async function openRunOfBrowser(browserAccountId: string): Promise<string | null> {

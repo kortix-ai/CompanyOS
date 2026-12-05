@@ -40,6 +40,7 @@ const { checkBillingAdmission } = await import('../../../billing/services/billin
 const { calculateComputeCost, endComputeSession, startComputeSession } = await import('../../../billing/services/compute-metering');
 const { kortixAgentMcpUrl } = await import('../host');
 const { setPlatinumBrowsersFetchForTests } = await import('./platinum');
+const { openForCaller } = await import('./accounts');
 const { BROWSER_SPEC } = await import('./usage');
 const { closeSessionBrowser, launchSessionBrowser, sessionBrowserLiveLink, sessionBrowserView, sweepSessionBrowsers, takeOverSessionBrowser } = await import('./session');
 
@@ -309,10 +310,22 @@ test('a session that holds a Browser account browses in that account’s browser
     leaseHolder: `session:${attended}`,
     leaseExpiresAt: new Date(Date.now() + 30 * 60_000),
   });
-  const answer = await launch(attended);
-  expect(answer).toMatchObject({ kind: 'cloud', browser: 'account', account: 'Shop (demo@example.test)' });
+  // Held but not open: the launch never opens an account itself (only the connector's `open`, through the gateway, does).
+  const creates = () => calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').length;
+  const before = creates();
+  expect(await launch(attended).catch((e) => e)).toMatchObject({ status: 409, code: 'session_browser_account_not_open' });
+  expect(creates()).toBe(before);
+  const opened = await openForCaller({ projectId: project.project_id, connectionId, caller: { sessionId: attended, userId: USER } });
   const create = calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').at(-1)!;
   expect(create.body).toMatchObject({ profile_id: 'bpf_shop', cdp_access: 'restricted', proxy: { type: 'managed', country: 'DE' } });
+  const [lease] = await db.select({ end: browserAccounts.leaseExpiresAt }).from(browserAccounts).where(eq(browserAccounts.connectionId, connectionId));
+  const answer = await launch(attended);
+  expect(answer).toMatchObject({ kind: 'cloud', browser: 'account', account: 'Shop (demo@example.test)' });
+  expect((answer as { cdp_url: string }).cdp_url).not.toBe(opened.cdp_url);
+  expect(creates()).toBe(before + 1);
+  // The launch does not extend the lease the connector granted.
+  const [after] = await db.select({ end: browserAccounts.leaseExpiresAt }).from(browserAccounts).where(eq(browserAccounts.connectionId, connectionId));
+  expect(after!.end!.getTime()).toBe(lease!.end!.getTime());
   // The session's own browser is not kept beside it.
   expect(await openRun(attended)).toBeNull();
   expect(await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON })).toMatchObject({

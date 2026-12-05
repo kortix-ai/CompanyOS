@@ -28,7 +28,10 @@ interface AppTemplate {
    * folder it leads to), or null when the source is `apps/<name>` of the
    * checkout. Every session of the workspace mounts the
    * project folder, and it has a size cap: with it, the steps install and
-   * build only in the stage folder (`kortix apps stage <name>`).
+   * build only in the stage folder (`kortix apps stage <name>`). The steps run
+   * in order in one shell that starts in the checkout. A step that works
+   * outside the checkout (the stage folder) enters it in a subshell, so each
+   * `kortix apps` call runs where it finds kortix.yaml.
    */
   nextSteps: (name: string, projectFolder: string | null) => string[];
 }
@@ -300,13 +303,14 @@ export const APP_TEMPLATES: Record<string, AppTemplate> = {
         ];
       }
       // The code stays in the project folder; npm and the convex CLI run in the stage folder, a copy outside it.
-      const stage = `cd "$(kortix apps stage ${name})"`;
+      // `kortix apps source` and `stage` find kortix.yaml only from the checkout: each step enters the stage
+      // folder in a subshell, so the shell stays in the checkout for the next step.
+      const build = `BUILD="$(kortix apps stage ${name})"`;
       return [
-        `mkdir -p "$(kortix apps source ${name})" && ${stage} && npm i convex@${CONVEX_CLI_VERSION}   # install in the stage folder, never in the project folder; the App's code: ${projectFolder}/convex`,
-        `cp package.json package-lock.json "$(kortix apps source ${name})"/   # keep them with the code: each stage replaces the stage folder's files, not node_modules`,
+        `SRC="$(kortix apps source ${name})" && mkdir -p "$SRC" && ${build} && (cd "$BUILD" && npm i convex@${CONVEX_CLI_VERSION} && cp package.json package-lock.json "$SRC"/)   # run each step from the checkout: npm installs in the stage folder, never in the project folder, and package.json goes back to ${projectFolder} (each stage replaces the stage folder's files, not node_modules); the App's code: ${projectFolder}/convex`,
         `${connect}   # for the convex CLI (a session has the secret in its env)`,
-        signIn,
-        `${stage} && npx convex@${CONVEX_CLI_VERSION} deploy   # after each edit in ${projectFolder}: stage copies it, then push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in)`,
+        `${build} && kortix apps auth-env ${name} | (cd "$BUILD" && while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done)   # Kortix sign-in`,
+        `${build} && (cd "$BUILD" && npx convex@${CONVEX_CLI_VERSION} deploy)   # after each edit in ${projectFolder}: stage copies it, then push your functions (convex/auth.config.ts: the kortix-apps skill, sign-in)`,
         dashboard,
       ];
     },

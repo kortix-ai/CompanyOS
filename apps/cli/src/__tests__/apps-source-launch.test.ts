@@ -4,10 +4,10 @@
  * the folder), the template's files go to the App's folder in the project
  * folder, which every session of the workspace mounts. `launch` creates each
  * file only in the folder it checked, keeps a file that is there, never
- * leaves a half-written file, runs only from the checkout, and prints steps
- * that install and build in the stage folder, never in the project folder.
- * A folder replaced while `launch` runs: apps-source-swaps.test.ts.
- * The CLI runs as a process (support/apps-source-harness.ts).
+ * leaves a half-written file, and runs only from the checkout. A folder
+ * replaced while `launch` runs: apps-source-swaps.test.ts. The steps it
+ * prints: apps-source-launch-steps.test.ts. The CLI runs as a process
+ * (support/apps-source-harness.ts).
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync } from 'node:fs';
@@ -122,36 +122,5 @@ describe('kortix apps launch: where the files go', () => {
     expect(again.code).toBe(0);
     expect(again.stdout).toContain(`wrote ${join(dir, 'runner.js')}`);
     expect(readFileSync(join(dir, 'runner.js'), 'utf8')).toBe(runner);
-  });
-});
-
-describe('kortix apps launch: the next steps it prints (--json next_steps)', () => {
-  const nextSteps = async (template: string) => {
-    const r = await runCli(['apps', 'launch', '--template', template, '--no-deploy', '--json']);
-    expect(r.code).toBe(0);
-    return (JSON.parse(r.stdout) as { next_steps: string[] }).next_steps;
-  };
-  /** The folder each `cd` of the steps enters. */
-  const entered = (steps: string[]) => steps.flatMap((line) => [...line.matchAll(/\bcd\s+("[^"]*"|[^\s;&|]+)/g)].map((match) => match[1]!));
-
-  test.each(Object.keys(APP_TEMPLATES))('live, every template (%s): a cd enters only the stage folder, and no step names the checkout copy, which is older than the project folder', async (name) => {
-    const slug = APP_TEMPLATES[name]!.defaultName;
-    const steps = await nextSteps(name);
-    for (const folder of entered(steps)) expect(folder).toBe(`"$(kortix apps stage ${slug})"`);
-    for (const line of steps) expect(line).not.toMatch(new RegExp(`(^|[\\s'"])apps/${slug}\\b`));
-  });
-
-  test('live, convex: no step installs or builds in the project folder: npm installs in the stage folder', async () => {
-    const steps = await nextSteps('convex');
-    expect(entered(steps).length).toBeGreaterThan(0);
-    expect(steps.find((line) => /\bnpm i\b/.test(line))).toContain('cd "$(kortix apps stage backend)" && npm i convex@');
-  });
-
-  test('flag off, convex: the steps install in apps/backend of the checkout, as before', async () => {
-    flagOff();
-    const steps = await nextSteps('convex');
-    expect(new Set(entered(steps))).toEqual(new Set(['apps/backend']));
-    expect(steps[0]).toStartWith('mkdir -p apps/backend && cd apps/backend && npm i convex@');
-    expect(drivesCalls()).toHaveLength(0);
   });
 });

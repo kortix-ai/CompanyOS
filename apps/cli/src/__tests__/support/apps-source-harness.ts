@@ -217,8 +217,8 @@ export interface RunOptions {
   shellSetup?: string;
 }
 
-/** The real CLI as a process. */
-export async function runCli(args: string[], opts: RunOptions = {}) {
+/** The environment of the CLI process: the fake API, the box's HOME and, in a box, the session. */
+export function cliEnv(opts: RunOptions = {}): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {
     ...process.env, KORTIX_NO_UPDATE_CHECK: '1', NO_COLOR: '1', FORCE_COLOR: '0', KORTIX_DISABLE_SANDBOX_ENV_FILE: '1',
     KORTIX_CONFIG_FILE: writeConfig(server ? `http://127.0.0.1:${server.port}` : startServer()),
@@ -229,6 +229,12 @@ export async function runCli(args: string[], opts: RunOptions = {}) {
     env.KORTIX_SESSION_ID = SESSION;
     env.KORTIX_PROJECT_ID = PROJECT;
   }
+  return env;
+}
+
+/** The real CLI as a process. */
+export async function runCli(args: string[], opts: RunOptions = {}) {
+  const env = cliEnv(opts);
   const cli = [process.execPath, ...(opts.preload ? ['--preload', opts.preload] : []), CLI_ENTRY, ...args, '--project', opts.project ?? PROJECT];
   const cmd = opts.shellSetup ? ['sh', '-c', `${opts.shellSetup}; exec "$0" "$@"`, ...cli] : cli;
   const proc = Bun.spawn({ cmd, cwd: opts.cwd ?? box.repo, env, stdout: 'pipe', stderr: 'pipe' });

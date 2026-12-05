@@ -67,6 +67,7 @@ const EMPTY_PROMPTS: SessionPrompt[] = [];
 let prompts = EMPTY_PROMPTS;
 let sent: SessionSentPrompt[] = [];
 let optimistic = false;
+const calls: string[] = [];
 let busy = false;
 let thread: unknown = null;
 const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLoading: false });
@@ -78,6 +79,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/SessionChatInput': { SessionChatInput: ({ inputSlot }: { inputSlot?: React.ReactNode }) => React.createElement('composer', null, inputSlot) },
   'react-native': {
     View: host('view'),
+    ScrollView: host('scroll-view'),
     useWindowDimensions: () => ({ height: VIEWPORT }),
     FlatList,
     Platform: { OS: 'ios' },
@@ -108,7 +110,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/SessionRuntime': { useSessionRuntime: () => null },
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },
-  '@/components/kortix/toast-provider': { useToast: () => ({ error: noop }) },
+  '@/components/kortix/toast-provider': { useToast: () => ({ error: noop, info: noop }) },
   '@/hooks/useLiveUpdates': { useLiveUpdates: () => ({ paused: false, statusLabel: null }) },
   '@/lib/session/first-prompt-seed': { useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
   '@/lib/session/failed-sends': { useFailedSends: () => ({}), unsentFailedSends: (stored: unknown) => stored },
@@ -156,7 +158,11 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSessionAsks: () => query(),
     useAnswerSessionAsk: () => noop,
     useSessionMessages: () => [],
-    useSessionPrompts: () => ({ prompts, sent, refetch: noop }),
+    useSessionPrompts: () => ({
+      prompts, sent, refetch: noop,
+      retry: async (id: string) => { calls.push(`retry ${id}`); },
+      remove: async (id: string) => { calls.push(`remove ${id}`); return { prompt_id: id, client_message_id: `client_${id}`, message_id: `msg_${id}`, parts: [], overrides: null }; },
+    }),
     // Registered before the graph walk: every name the page imports must be here.
     ...Object.fromEntries(
       ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useSessionWorkingStore'].map((name) => [name, noop]),
@@ -204,6 +210,7 @@ afterEach(async () => {
   prompts = EMPTY_PROMPTS;
   sent = [];
   optimistic = false;
+  calls.length = 0;
 });
 
 /** `count` exchanges; every user/assistant pair renders as one turn. Busy: the last answer still streams. */
@@ -365,4 +372,16 @@ test('an optimistic bubble does not claim delivery, but its real echo does', asy
 test('a failed send stays actionable when a different message with the same text arrives', async () => {
   prompts = [queued('failed', { state: 'failed', reason: null })];
   expect(await renderQueue(rowsOf(1, false))).toEqual([expect.stringMatching(/not sent/i)]);
+});
+
+test('Send now and Remove act on the row they belong to', async () => {
+  prompts = [queued('a'), queued('b', { text: 'question 1' })];
+  expect(await renderQueue([])).toEqual(['2 queued. question 0']);
+  const press = (label: string) => act(async () => {
+    tree!.root.find((node) => String(node.type) === 'queue-button' && node.props.accessibilityLabel === label).props.onPress();
+  });
+  await press('2 queued. question 0');
+  await press('Send now: question 1');
+  await press('Remove from queue: question 0');
+  expect(calls).toEqual(['retry b', 'remove a']);
 });

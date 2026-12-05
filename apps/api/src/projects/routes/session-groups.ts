@@ -52,7 +52,7 @@ import {
 } from '../lib/session-groups';
 import { serializeTabs } from '../lib/project-spaces';
 import { updateSpaceMemory } from '../lib/space-memory-update/service';
-import { canManageGroup, canSeeGroup, groupMemberAddedAt, groupMemberIds, type GroupViewer } from '../../shared/session-group-access';
+import { canManageGroup, canSeeGroup, canShareGroup, groupMemberAddedAt, groupMemberIds, type GroupViewer } from '../../shared/session-group-access';
 import { groupViewerFor, SPACE_SESSION_PRIVATE } from '../lib/session-group-viewer';
 import { resolveUserIdentities, type UserIdentity } from '../lib/user-identity';
 import { accountMemberRolesAmong } from '../../iam/membership-read';
@@ -153,9 +153,18 @@ const SPACE_PERSONAL_DRIVE_DETACH_FAILED = {
   error: 'A personal drive could not be removed from a session in this space, so nothing changed. Try again in a moment.',
   code: 'PERSONAL_DRIVE_DETACH_FAILED',
 } as const;
+/** A space reaches the sessions its sessions started, at any depth; past 32 starters down they cannot all be checked, so nothing changes. */
+export const SESSION_CHAIN_TOO_DEEP = {
+  error: 'A session in this change started a chain of more than 32 sessions, so nothing changed.',
+  code: 'SESSION_CHAIN_TOO_DEEP',
+} as const;
 /** Instructions are followed in every member's session, so whoever manages the space sets them, like its sharing. */
 const FORBIDDEN_INSTRUCTIONS = {
-  error: 'Only the space\'s creator or a workspace admin can change its instructions.',
+  error: 'Only the space\'s creator can change its instructions: every session of the space reads them at each turn.',
+  code: 'group_manage_forbidden',
+} as const;
+const FORBIDDEN_SHARE = {
+  error: 'Only the person who created this space can change who sees it. Account session oversight reads its sessions\' chat only.',
   code: 'group_manage_forbidden',
 } as const;
 /**
@@ -332,7 +341,7 @@ export function registerSessionGroupsRoutes(): void {
       path: '/{workspaceId}/session-groups/{groupId}',
       tags: ['sessions'],
       summary: 'Rename a session group, or change its description, instructions or icon',
-      description: 'Any member who sees the group may change its name, description and icon. Only whoever manages it (its creator, or an owner or admin under session oversight) may set `instructions` and `memory_auto_update`: 403 `group_manage_forbidden` for anyone else, and 403 `session_bound_caller` for a session-bound credential. Instructions are at most 8,000 characters; empty or null clears them. They reach every session of the group at turn start, below the system and safety instructions.',
+      description: 'Any member who sees the group may change its name, description and icon. Only its creator may set `instructions`, and only whoever manages it (its creator, or an owner or admin under session oversight) may set `memory_auto_update`: 403 `group_manage_forbidden` for anyone else, and 403 `session_bound_caller` for a session-bound credential. Instructions are at most 8,000 characters; empty or null clears them. They reach every session of the group at turn start, below the system and safety instructions.',
       ...auth,
       request: {
         params: groupParams,
@@ -347,7 +356,7 @@ export function registerSessionGroupsRoutes(): void {
       if (found instanceof Response) return found;
       const body = c.req.valid('json');
       if (body.instructions !== undefined && callerKortixSessionId(c) !== null) return c.json(SESSION_BOUND_INSTRUCTIONS, 403);
-      if (body.instructions !== undefined && !canManageGroup(found.group, found.viewer)) return c.json(FORBIDDEN_INSTRUCTIONS, 403);
+      if (body.instructions !== undefined && !canShareGroup(found.group, found.viewer)) return c.json(FORBIDDEN_INSTRUCTIONS, 403);
       if (body.memory_auto_update !== undefined && callerKortixSessionId(c) !== null) return c.json(SESSION_BOUND_MEMORY, 403);
       if (body.memory_auto_update !== undefined && !canManageGroup(found.group, found.viewer)) return c.json(FORBIDDEN_MEMORY_AUTO, 403);
       const icon = body.icon == null ? body.icon : normalizeSessionGroupIcon(body.icon);
@@ -420,7 +429,7 @@ export function registerSessionGroupsRoutes(): void {
       tags: ['sessions'],
       summary: 'Change who sees a session group (Space)',
       description:
-        '`private` with no `member_ids`: only its creator. `private` with ids: its creator and those people (each a member of the account: 400 `not_a_member` otherwise). `project`: everyone in the project. Whoever sees a group sees every session in it and its Files folder. A personal drive leaves the sandbox of each session the change shares first: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and nothing changes. Its creator (or an owner or admin under account session oversight) only: 403 `group_manage_forbidden`; a session-bound credential: 403 `session_bound_caller`.',
+        '`private` with no `member_ids`: only its creator. `private` with ids: its creator and those people (each a member of the account: 400 `not_a_member` otherwise). `project`: everyone in the project. Whoever sees a group sees every session in it and its Files folder. A personal drive leaves the sandbox of each session the change shares first: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and nothing changes. A session of the group that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and nothing changes. Its creator only, also under account session oversight: 403 `group_manage_forbidden`; a session-bound credential: 403 `session_bound_caller`.',
       ...auth,
       request: {
         params: groupParams,
@@ -434,6 +443,7 @@ export function registerSessionGroupsRoutes(): void {
       if (callerKortixSessionId(c) !== null) return c.json(SESSION_BOUND_CALLER, 403);
       const found = await loadGroup(c, loaded, 'manage');
       if (found instanceof Response) return found;
+      if (!canShareGroup(found.group, found.viewer)) return c.json(FORBIDDEN_SHARE, 403);
       const input = c.req.valid('json');
       const result = await setSessionGroupSharing({
         projectId: loaded.row.projectId,
@@ -445,6 +455,7 @@ export function registerSessionGroupsRoutes(): void {
       });
       if (!result.ok) {
         if (result.code === 'personal_drive_detach_failed') return c.json(SPACE_PERSONAL_DRIVE_DETACH_FAILED, 409);
+        if (result.code === 'session_chain_too_deep') return c.json(SESSION_CHAIN_TOO_DEEP, 409);
         return result.code === 'not_a_member'
           ? c.json({ error: 'Share a space only with members of this workspace.', code: 'not_a_member' }, 400)
           : c.json(GROUP_NOT_FOUND, 404);
@@ -485,7 +496,7 @@ export function registerSessionGroupsRoutes(): void {
       path: '/{workspaceId}/sessions/{sessionId}/group',
       tags: ['sessions'],
       summary: 'File a session into a session group',
-      description: '`group_id` files the session into that group of its project (one the caller sees: 404 `group_not_found` otherwise); `null` takes it out of its group. A group shares the sessions in it, so only the session’s owner may file a session that is not visible to the whole project (403 `group_share_forbidden`). The session keeps its `updated_at`, so it keeps its place in the list. A session another session started stays with its parent: 400 `group_child_session`. A session shared beyond its owner (`project` or `restricted`) is not filed into a private group: 409 `space_session_private` (make it private first, or share the group with the workspace). A personal drive leaves the sandbox of the session, and of each session it started, before a group that shares them is written: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and the session stays where it was.',
+      description: '`group_id` files the session into that group of its project (one the caller sees: 404 `group_not_found` otherwise); `null` takes it out of its group. A group shares the sessions in it, so only the session’s owner may file a session that is not visible to the whole project (403 `group_share_forbidden`). The session keeps its `updated_at`, so it keeps its place in the list. A session another session started stays with its parent: 400 `group_child_session`. A session shared beyond its owner (`project` or `restricted`) is not filed into a private group: 409 `space_session_private` (make it private first, or share the group with the workspace). A personal drive leaves the sandbox of the session, and of each session it started, before a group that shares them is written: 409 `PERSONAL_DRIVE_DETACH_FAILED` when one stays, and the session stays where it was. A session that started a chain of more than 32 sessions: 409 `SESSION_CHAIN_TOO_DEEP`, and it stays where it was.',
       ...auth,
       request: {
         params: sessionParams,
@@ -517,6 +528,7 @@ export function registerSessionGroupsRoutes(): void {
       const result = await setSessionGroup(loaded.row.projectId, sessionId, target);
       if (!result.ok) {
         if (result.code === 'personal_drive_detach_failed') return c.json(SPACE_PERSONAL_DRIVE_DETACH_FAILED, 409);
+        if (result.code === 'session_chain_too_deep') return c.json(SESSION_CHAIN_TOO_DEEP, 409);
         if (result.code === 'child_session') {
           return c.json(
             { error: 'A session another session started stays with its parent. File the parent instead.', code: 'group_child_session' },

@@ -14,6 +14,9 @@ import {
   bindSessionTurnIdentity,
   channelPrompterForOnBehalfOf,
   clearSessionOnBehalfOfForPrompt,
+  deliveryAuthorSessions,
+  dropCreatorFoldersOfMarkedSession,
+  markSessionReachedByTurn,
 } from '../lib/on-behalf-of';
 import { logger } from '../../lib/logger';
 import { confirmPromptLanded, promptNeedsLandingProof } from './prompt-landing-proof';
@@ -32,6 +35,28 @@ import type { ContinueSessionCommand, SessionDeliveryOutcome } from './types';
 import { onDevTunnel, staleDevTunnelReason } from '../../platform/dev-tunnel-stamp';
 import { PromptNeverLandedError, postPrompt, readRuntimeMessage } from './runtime-client';
 import { deliveryCredentialBinding } from './delivery-credential';
+
+
+/**
+ * Delivery sources whose text a person wrote, delivered with no bind
+ * (`bindTurnIdentity` unset) and no author session: the person is the
+ * command's `userId`. Each one reaches the reach mark with that person as the
+ * author (`markSessionReachedByTurn`).
+ * - `ui`, `mobile`, `cli`: an answer to a question or an ask, a message
+ *   reaction, a colleague-access answer, request-changes feedback on a change
+ *   request.
+ * - `system:approval-resume`: the decider's note on a held connector call.
+ * - `system:secret-submitted`: the names a person saved through a setup link.
+ * - `bot`: a Bot's handoff brief, for the Bot's owner.
+ * - `system:goal`: a goal prompt. An answer carries the answering person;
+ *   every other goal prompt (start, resume, restart, a verifier's first
+ *   prompt, a handover) carries the goal's creator, whose sessions they are,
+ *   so it marks nothing and drops only on a marked session. Only the creator
+ *   answers now (goals/rules.ts `isGoalCreator`); an answer of another
+ *   person recorded before that rule, which the goal reconciler re-queues,
+ *   still marks the session.
+ */
+const PERSON_TEXT_SOURCES: ReadonlySet<string> = new Set(['ui', 'mobile', 'cli', 'bot', 'system:approval-resume', 'system:secret-submitted', 'system:goal']);
 
 export async function continueSession(
   command: ContinueSessionCommand,
@@ -131,6 +156,33 @@ export async function continueSession(
   // stamp and must not restore `on_behalf_of` for the automation actor.
   if (turnPrompter === null) {
     await clearSessionOnBehalfOfForPrompt({ accountId: session.accountId, sessionId, prompterUserId: null });
+  }
+  // The reach mark (drives/session-reach.ts) of a turn no bind marks: a sender
+  // that is no person (`turnPrompter` null); text another session wrote (the
+  // delivery names its author sessions: a peer message, a subagent's report,
+  // a notice batch, an agent's prompt) for a person who is not the session's
+  // creator, or from a session another person reached (its words may be
+  // theirs); or text a person wrote that comes with no bind
+  // (`PERSON_TEXT_SOURCES`: an answer, a reaction, request-changes feedback,
+  // an approval decision note, a goal prompt), for that person. A person's
+  // prompt marks in `bindSessionTurnIdentity`. A platform notice with fixed
+  // text (a merge, a connector) and the session agent's own reminder mark nothing.
+  // On a marked session, every turn drops a stale folder first: the creator's
+  // (in the bind or here), and a turn that neither marks nor binds (the
+  // notices and the reminder: `dropCreatorFoldersOfMarkedSession`). A folder
+  // of the creator that does not leave the box throws here: the delivery is
+  // retried.
+  const fromSessions = deliveryAuthorSessions(sessionId, command);
+  const reachAuthor =
+    turnPrompter === null
+      ? null
+      : fromSessions.length > 0 || (turnPrompter === undefined && PERSON_TEXT_SOURCES.has(command.source))
+        ? (command.userId ?? null)
+        : undefined;
+  if (reachAuthor !== undefined) {
+    await markSessionReachedByTurn({ sessionId, author: reachAuthor, viaSessionIds: fromSessions });
+  } else if (typeof turnPrompter !== 'string') {
+    await dropCreatorFoldersOfMarkedSession(sessionId);
   }
   // The bind runs alongside the wake (a re-mint mints for this same person) and
   // is awaited before the prompt is posted: a failed bind fails the delivery,

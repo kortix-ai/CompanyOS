@@ -16,13 +16,31 @@
  * path but now reaches the box only through its person (the person's own
  * folder, no longer shared with the agent) is detached and attached again, and
  * its record says so (`viaPerson`, which `detachPersonalDrives` reads).
+ *
+ * A synced box holds no person's folder (drives/service.ts
+ * `syncedBoxMayHold`): its pass records the project folder only, while a
+ * Platinum box of the same person mounts `/drives/me`. A synced box that
+ * recorded its person's folder before keeps it in its record: while the
+ * session is that person's own the pass succeeds, and one that a person's
+ * share lowers to read-only is lowered; once another person reaches the
+ * session the pass fails, the box stays fenced (the sync routes leave the
+ * folder out), and the turn-time drop refuses.
  */
 import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
 
-const { sessionSandboxes } = await import('@kortix/db');
+const { driveMountRevocations, projectSessions, sessionSandboxes } = await import('@kortix/db');
 const { eq } = await import('drizzle-orm');
 const surface = await import('../projects/surface');
-const { enforceDriveMounts, ensurePersonalFolder, ensureProjectDrive, recordedDriveMounts, setFolderGrant } = await import('../drives/service');
+const {
+  DRIVE_MOUNTS_METADATA_KEY,
+  authorizedSyncMounts,
+  dropPersonalFoldersOfReachedSession,
+  enforceDriveMounts,
+  ensurePersonalFolder,
+  ensureProjectDrive,
+  recordedDriveMounts,
+  setFolderGrant,
+} = await import('../drives/service');
 const { DRIVE_SYNC_METADATA_KEY } = await import('../drives/sync');
 const { db } = await import('../shared/db');
 const { platinum } = await import('./helpers/config-import');
@@ -68,6 +86,9 @@ const BOTH_WRITABLE = [
   expect.objectContaining({ mountPath: '/drives/me', role: 'me', readOnly: false }),
   expect.objectContaining({ mountPath: '/drives/project', subdir: '/Project', readOnly: false }),
 ];
+
+/** What a synced box records of the same plan: the project folder only, never its person's (`syncedBoxMayHold`). */
+const PROJECT_ONLY = [expect.objectContaining({ mountPath: '/drives/project', subdir: '/Project', readOnly: false })];
 
 /** The same mounts, with `/Project` read-only. */
 const projectReadOnly = (mounts: Awaited<ReturnType<typeof recorded>>) => mounts.map((m) => (m.subdir === '/Project' ? { ...m, readOnly: true } : m));
@@ -190,7 +211,7 @@ describe('a synced box (off Platinum)', () => {
     const { launcher } = await merger(w);
     const sandboxId = await syncedBox(w, launcher);
     const before = await recorded(sandboxId);
-    expect(before).toEqual(BOTH_WRITABLE);
+    expect(before).toEqual(PROJECT_ONLY);
     await enforceDriveMounts({ sandboxIds: [sandboxId] });
     expect(flushes).not.toHaveBeenCalled();
     expect(platinum.requests).toEqual([]);
@@ -202,11 +223,83 @@ describe('a synced box (off Platinum)', () => {
     const { launcher, role } = await merger(w);
     const sandboxId = await syncedBox(w, launcher);
     const before = await recorded(sandboxId);
-    expect(before).toEqual(BOTH_WRITABLE);
+    expect(before).toEqual(PROJECT_ONLY);
     await toReader(w, role);
     expect(flushes).toHaveBeenCalledTimes(1);
     expect(flushes.mock.calls[0]![0]).toMatchObject({ sandboxId, driveId: before[0]!.driveId });
     expect(platinum.requests).toEqual([]);
     expect(await recorded(sandboxId)).toEqual(projectReadOnly(before));
+  });
+
+  test("a person's folder never enters a synced box: its pass records the project folder only, while a Platinum box of the same person mounts /drives/me", async () => {
+    const w = await world('mounts-synced-no-person');
+    const { launcher } = await merger(w);
+    const sandboxId = await syncedBox(w, launcher);
+    await enforceDriveMounts({ sandboxIds: [sandboxId] });
+    expect(await recorded(sandboxId)).toEqual(PROJECT_ONLY);
+    const box = await runningBox(w, launcher);
+    expect(await recorded(box.sessionId)).toEqual(BOTH_WRITABLE);
+  });
+});
+
+/** Writes into a synced box's record a folder it recorded before a synced box held no person's folder. */
+async function recordLegacyFolder(sandboxId: string, mount: Record<string, unknown>): Promise<void> {
+  const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, sandboxId));
+  const metadata = (row?.metadata ?? {}) as Record<string, unknown>;
+  const mounts = [...recordedDriveMounts(metadata), mount];
+  await db.update(sessionSandboxes).set({ metadata: { ...metadata, [DRIVE_MOUNTS_METADATA_KEY]: mounts } }).where(eq(sessionSandboxes.sandboxId, sandboxId));
+}
+
+/** The launcher's own folder, as a synced box recorded it before. */
+async function legacyOwnFolder(w: World, launcher: Person, sandboxId: string): Promise<void> {
+  const drive = await ensureProjectDrive(w.accountId, w.projectId);
+  const own = await ensurePersonalFolder(drive, launcher.userId);
+  await recordLegacyFolder(sandboxId, { driveId: drive.driveId, kind: 'project', mountPath: '/drives/me', readOnly: false, subdir: own, role: 'me' });
+}
+
+const mountPaths = async (sandboxId: string) => (await recorded(sandboxId)).map((m) => m.mountPath);
+const fenced = async (sandboxId: string) => (await db.select().from(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, sandboxId))).length > 0;
+
+describe("a synced box that recorded its person's folder before", () => {
+  test("while the session is its person's own: the folder stays, the pass succeeds, and nothing is fenced", async () => {
+    const w = await world('mounts-synced-legacy-own');
+    const { launcher } = await merger(w);
+    const sandboxId = await syncedBox(w, launcher);
+    await legacyOwnFolder(w, launcher, sandboxId);
+    expect(await enforceDriveMounts({ sandboxIds: [sandboxId] })).toMatchObject({ failed: 0 });
+    expect(await mountPaths(sandboxId)).toEqual(['/drives/me', '/drives/project']);
+    expect(await fenced(sandboxId)).toBe(false);
+  });
+
+  test("once another person reaches the session: the folder stays recorded, the pass fails and the box stays fenced, the sync routes leave the folder out, and the turn-time drop refuses", async () => {
+    const w = await world('mounts-synced-legacy-reached');
+    const { launcher } = await merger(w);
+    const sandboxId = await syncedBox(w, launcher);
+    await legacyOwnFolder(w, launcher, sandboxId);
+    await db.update(projectSessions).set({ reachedByOthersAt: new Date() }).where(eq(projectSessions.sessionId, sandboxId));
+    expect(await enforceDriveMounts({ sandboxIds: [sandboxId] })).toMatchObject({ failed: 1 });
+    expect(await mountPaths(sandboxId)).toEqual(['/drives/me', '/drives/project']);
+    expect(await fenced(sandboxId)).toBe(true);
+    const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, sandboxId));
+    const honored = await authorizedSyncMounts({ sandboxId, sessionId: sandboxId, accountId: w.accountId, projectId: w.projectId, metadata: row!.metadata });
+    expect(honored.map((m) => m.mountPath)).toEqual(['/drives/project']);
+    expect(await dropPersonalFoldersOfReachedSession(sandboxId)).toBe(false);
+  });
+
+  test("a folder shared with the person, lowered to read-only: the record lowers it, and no new person's folder enters", async () => {
+    const w = await world('mounts-synced-legacy-share');
+    const { launcher } = await merger(w);
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    // A person's folder grant reaches a session only as a system grant (`listFolderGrants`).
+    const grant = { drive, path: '/Shared', principal: { type: 'user' as const, id: launcher.userId }, grantedBy: w.owner.userId, source: 'system' as const };
+    await setFolderGrant({ ...grant, level: 'write' });
+    const sandboxId = await syncedBox(w, launcher);
+    expect(await mountPaths(sandboxId)).toEqual(['/drives/project']);
+    await recordLegacyFolder(sandboxId, { driveId: drive.driveId, kind: 'project', mountPath: '/drives/shared', readOnly: false, subdir: '/Shared', role: 'drive', viaPerson: true });
+    await setFolderGrant({ ...grant, level: 'read' });
+    expect(await enforceDriveMounts({ sandboxIds: [sandboxId] })).toMatchObject({ failed: 0 });
+    const shared = (await recorded(sandboxId)).find((m) => m.subdir === '/Shared');
+    expect(shared).toMatchObject({ readOnly: true, viaPerson: true });
+    expect(await mountPaths(sandboxId)).toEqual(['/drives/project', '/drives/shared']);
   });
 });

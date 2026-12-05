@@ -461,6 +461,15 @@ async function sessionManagerStanding(
 /** Per-route widening of a session read. */
 export type SessionReadOptions = {
   /**
+   * Account session oversight (`hasAccountSessionOversight`) opens the session
+   * here. Oversight reads the chat only: the session, its messages, its log and
+   * its events, plus the admin actions that expose no content (rename, stop,
+   * restart, recover, delete, restore). A turn, the box (the proxy, files,
+   * terminal, preview, runtime) and a change of who reaches the session never
+   * pass it, so it is off unless a route opts in.
+   */
+  oversight?: boolean;
+  /**
    * A session token may read the sessions up its spawn chain (`isSpawnAncestor`). Only a
    * route that reads and changes nothing passes it: every other route treats a visible session
    * as one the caller may act on (prompt it, answer its permission requests).
@@ -516,9 +525,11 @@ async function sessionReadAccess(
     { metadata: row.metadata, initiatorType: row.initiatorType, canManageProject, spaceVisible },
   );
   // Account session oversight: asked only when ordinary visibility refused, so
-  // the common path never pays for it, and only for a human credential.
+  // the common path never pays for it, only for a human credential, and only
+  // on a route that opts in (`oversight`: the chat reads and content-free actions).
   if (
     !visible &&
+    opts.oversight === true &&
     boundCredentialSessionId === null &&
     (await hasAccountSessionOversight(loaded.userId, loaded.row.accountId))
   ) {
@@ -688,6 +699,28 @@ export async function loadVisibleSession(
   );
   if (!access) return null;
   return finalizeVisibleAccess(loaded, row, subject, grants, access);
+}
+
+/** The refusal text of a route that oversight does not open; the code is `session_read_only`. */
+export const OVERSIGHT_CHAT_ONLY_ERROR =
+  'You can read this session\'s chat through account session oversight, and nothing more. ' +
+  'Only its owner and the people it is shared with can do this.';
+
+/**
+ * Whether the caller reaches this session through account session oversight
+ * alone, for a refusal path: the route refused the session without
+ * `oversight`, and answers 403 `session_read_only` instead of 404 when this
+ * is true. Never a grant.
+ */
+export async function readsThroughOversightOnly(
+  loaded: VisibleSessionRequest,
+  sessionId: string,
+  callerSessionId: string | null,
+  boundCredentialSessionId: string | null,
+): Promise<boolean> {
+  if (boundCredentialSessionId !== null) return false;
+  const readable = await loadVisibleSession(loaded, sessionId, callerSessionId, boundCredentialSessionId, { oversight: true });
+  return readable !== null && !sessionIsTombstoned(readable.row);
 }
 
 /**

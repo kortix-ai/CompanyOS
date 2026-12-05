@@ -2,7 +2,7 @@ import { isWireIdAheadOf } from '../../projects/wire-message-id';
 import type { ProvisionTimeline } from '../../platform/services/provision-timeline';
 import { syncSandboxEnvForPrompt } from '../../projects/lib/sandbox-env-sync';
 import { remintGrantForAgentSwitch } from '../../projects/lib/session-token-grant';
-import { bindSessionTurnIdentity } from '../../projects/lib/on-behalf-of';
+import { bindSessionTurnIdentity, markSessionReachedByTurn } from '../../projects/lib/on-behalf-of';
 import { generateSessionTitleFromFirstPrompt } from '../../projects/session-title-generate';
 import {
   convergeModelCatalogForTurnStart,
@@ -54,7 +54,7 @@ import type { ForwardRequest, ForwardState } from './context';
 
 // The REAL collaborators for the pre-prompt turn-start block. Built HERE, not in
 // ../pre-prompt-env-sync.ts: this module is re-evaluated by every proxy suite
-// under its own `mock.module` stubs, so binding the five modules here is what
+// under its own `mock.module` stubs, so binding the six modules here is what
 // keeps those stubs effective. Binding them in the extracted module instead
 // would cache the real ones for the whole process the first time any test
 // touched it. Each one is read when it is called, not when this module loads:
@@ -63,6 +63,17 @@ const REAL_PRE_PROMPT_DEPS: PrePromptEnvSyncDeps = {
   syncEnv: (...args) => syncSandboxEnvForPrompt(...args),
   remintGrant: (...args) => remintGrantForAgentSwitch(...args),
   bindTurnIdentity: (...args) => bindSessionTurnIdentity(...args),
+  markTurnReach: (input) => markSessionReachedByTurn(input),
+  // Loaded on use: the drive service must not load with the proxy modules.
+  followPendingMounts: (input) =>
+    import('../../drives/service')
+      .then(({ followPendingMountPass }) => followPendingMountPass(input.sessionId))
+      .catch((error: unknown) => logger.warn('[turn-start] the pending mount pass did not run before the turn; the drive worker retries it', { session_id: input.sessionId, error: error instanceof Error ? error.message : String(error) })),
+  // One deadline for every box follow of the turn's preparation; a suite whose drive service lacks it runs without one.
+  withinFollowBudget: async (run) => {
+    const { withinPromptFollowBudget } = await import('../../drives/service');
+    return withinPromptFollowBudget ? withinPromptFollowBudget(run) : run();
+  },
   generateTitle: (...args) => generateSessionTitleFromFirstPrompt(...args),
   claudeSubscriptionMissing: async (input) =>
     missingClaudeSubscription({
@@ -328,6 +339,13 @@ export async function syncEnvBeforeTurnStart(
       serviceKey,
       requestedAgent,
       bindTurnIdentity: access.kind === 'principal' && access.bindTurnIdentity === true,
+      // A session token or the sandbox's own key: no bind marks this turn, so
+      // the reach mark and the drop run before the forward, as for a queued
+      // delivery. A server delivery (`sandboxAuthored` false) marked in `continueSession`.
+      reachTurn:
+        access.kind === 'principal' && access.sandboxAuthored && access.bindTurnIdentity !== true
+          ? { viaSessionId: access.boundCredentialSessionId }
+          : undefined,
       body: state.requestBody,
       incomingHeaders,
     },

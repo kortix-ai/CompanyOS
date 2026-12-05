@@ -24,6 +24,7 @@ import { SESSION_GROUPS_MAX, type SessionGroupIcon, type SpaceTab } from '@korti
 import { accountMembers, projectSessionGroupMembers, projectSessionGroups, projectSessions } from '@kortix/db';
 import { isProjectGlyphName, normalizeProjectGlyphColor, suggestSpaceIcon } from '@kortix/shared';
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { markReachedSessions, reachScopeCte } from '../../drives/session-reach';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
 import { uniqueViolationConstraint } from '../../shared/postgres-errors';
@@ -184,10 +185,17 @@ export async function reorderSessionGroups(
   });
 }
 
-/** Delete a group of the project; its sessions go to no group and the rest close up. False when there is no such group. */
+/**
+ * Delete a group of the project; its sessions go to no group and the rest close
+ * up. False when there is no such group. Before the delete, every session of
+ * the group and every session those started that another person reached
+ * through it carries the reach mark (drives/session-reach.ts): the delete
+ * narrows the reach, and the creator's personal folders do not come back.
+ */
 export async function deleteSessionGroup(projectId: string, groupId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
     await lockProjectGroups(tx, projectId);
+    await markReachedSessions(tx, sql`select session_id from reached`, reachScopeCte({ groupId, projectId }));
     const [deleted] = await tx
       .delete(projectSessionGroups)
       .where(and(eq(projectSessionGroups.projectId, projectId), eq(projectSessionGroups.groupId, groupId)))
@@ -211,10 +219,12 @@ export async function deleteSessionGroup(projectId: string, groupId: string): Pr
  * File a top-level session of the project into one of the project's groups, or
  * into no group (`null`). `updated_at` is left as it is. The caller has already
  * checked that the person may see the session. A group shares the session and
- * the sessions it started with everyone who sees the group: a box among them
+ * the sessions it started, at any depth, with everyone who sees the group: a box among them
  * that holds its person's folders loses them before the filing is written
  * (drives/service.ts `widenSessionReach`); `personal_drive_detach_failed` when
- * one stays, and the session stays where it was.
+ * one stays, `session_chain_too_deep` when its sessions go on past 32
+ * starters down, and the session stays where it was. A session moved out
+ * keeps the reach mark it got in its group.
  */
 export async function setSessionGroup(
   projectId: string,
@@ -222,7 +232,7 @@ export async function setSessionGroup(
   groupId: string | null,
 ): Promise<
   | { ok: true; groupId: string | null }
-  | { ok: false; code: 'group_not_found' | 'session_not_found' | 'child_session' | 'personal_drive_detach_failed' }
+  | { ok: false; code: 'group_not_found' | 'session_not_found' | 'child_session' | 'personal_drive_detach_failed' | 'session_chain_too_deep' }
 > {
   const [session] = await db
     .select({ parent: projectSessions.parentSessionId, metadata: projectSessions.metadata })
@@ -241,7 +251,7 @@ export async function setSessionGroup(
   }
   const { widenSessionReach } = await import('../../drives/service');
   try {
-    const reached = await widenSessionReach({ sessionAndChildren: sessionId, projectId }, async () => {
+    const reached = await widenSessionReach({ sessionAndStarted: sessionId, projectId }, async () => {
       const [row] = await db
         .update(projectSessions)
         .set({ groupId })
@@ -249,7 +259,7 @@ export async function setSessionGroup(
         .returning({ groupId: projectSessions.groupId });
       return row ?? null;
     });
-    if (!reached) return { ok: false, code: 'personal_drive_detach_failed' };
+    if ('refused' in reached) return { ok: false, code: reached.refused };
     if (!reached.value) return { ok: false, code: 'session_not_found' };
     forgetSessionListPollEtags(projectId);
     return { ok: true, groupId: reached.value.groupId };
@@ -274,11 +284,13 @@ export async function findSessionGroup(projectId: string, groupId: string): Prom
  * Who sees a group: `private` with `memberIds` (none: only its creator) or
  * `project` (members cleared). Every id must be a member of the project's
  * account (`not_a_member` otherwise, nothing changes); the creator is never
- * listed. One transaction. Whoever sees the group sees its sessions and the
- * sessions they started: a box among them that holds its person's folders
+ * listed. One transaction. Whoever sees the group sees its sessions and, through
+ * their agents, the sessions they started at any depth: a box among them that holds its person's folders
  * loses them before the sharing is written (drives/service.ts
- * `widenSessionReach`); `personal_drive_detach_failed` when one stays, and
- * nothing changes.
+ * `widenSessionReach`); `personal_drive_detach_failed` when one stays,
+ * `session_chain_too_deep` when its sessions go on past 32 starters down, and
+ * nothing changes. A narrower group leaves the reach mark on every session
+ * another person reached through it.
  */
 export async function setSessionGroupSharing(input: {
   projectId: string;
@@ -288,11 +300,11 @@ export async function setSessionGroupSharing(input: {
   memberIds: readonly string[];
   addedBy: string;
 }): Promise<
-  { ok: true; group: SessionGroupRow; memberIds: string[] } | { ok: false; code: 'group_not_found' | 'not_a_member' | 'personal_drive_detach_failed' }
+  { ok: true; group: SessionGroupRow; memberIds: string[] } | { ok: false; code: 'group_not_found' | 'not_a_member' | 'personal_drive_detach_failed' | 'session_chain_too_deep' }
 > {
   const { enforceDriveMounts, widenSessionReach } = await import('../../drives/service');
   const reached = await widenSessionReach({ groupId: input.groupId, projectId: input.projectId }, () => writeSessionGroupSharing(input));
-  if (!reached) return { ok: false, code: 'personal_drive_detach_failed' };
+  if ('refused' in reached) return { ok: false, code: reached.refused };
   const result = reached.value;
   if (result.ok) {
     // Who sees the group's sessions changed: no list page may answer from before.

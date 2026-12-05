@@ -8,11 +8,18 @@
  * of `helper`, whose grant lands a change on the default branch.
  *
  * - A turn starts for another person (`bindSessionTurnIdentity`): the box
- *   follows the person the session's tokens act as, both ways. A turn of the
+ *   follows the person the session's tokens act as, both ways. A turn
+ *   refused because the launcher's folder did not leave the box still
+ *   follows before the refusal (a synced box that recorded the launcher's
+ *   folder before: `/Project` re-levels, the folder stays, and the box stays
+ *   fenced, so the retry is refused too); when its pass cannot re-level
+ *   the box (a refused detach), the retried turn, which finds no token
+ *   change, re-levels it before it runs. A turn of the
  *   same person, or a change of `on_behalf_of` alone, reaches no box. A bind
  *   that waits on the row lock of another turn's bind compares the person it
  *   replaces, not the one its statement first read.
- * - The project's default branch moves (`PATCH /v1/projects/:id`): the
+ * - The project's default branch moves (`PATCH /v1/projects/:id` or
+ *   `PATCH /v1/workspaces/:id`): the
  *   session's change no longer lands without a person. The answer waits on
  *   one statement that queues each box holding `/Project` writable as a
  *   pending revocation, never on a provider call: the sync routes fence the
@@ -31,7 +38,9 @@
  *   them. A folder that does not detach keeps the row from being written, at
  *   the activation or at the stop: the create fails.
  * - The session stops while its box is created: the stopped box's row is
- *   written the same way, and the stopped box follows a lowered level.
+ *   written the same way. A private session's stopped box keeps its person's
+ *   folder; after another person's turn during the create (a lowered level,
+ *   and the reach mark) it keeps neither the writable `/Project` nor that folder.
  * - A private session is shared: with no box, the sharing is written and no
  *   provider call goes out; when the person's folder does not detach from the
  *   box, the share answers 409 and the session stays private. A synced box
@@ -62,7 +71,7 @@ type Box = Awaited<ReturnType<typeof runningBox>>;
 type Person = Awaited<ReturnType<typeof person>>;
 
 /** A turn of `prompter` in the box's session, as the prompt paths bind it. */
-const turnOf = (w: World, box: Box, prompter: Person) => bindSessionTurnIdentity({ accountId: w.accountId, sessionId: box.sessionId, prompterUserId: prompter.userId });
+const turnOf = (w: World, box: Pick<Box, 'sessionId'>, prompter: Person) => bindSessionTurnIdentity({ accountId: w.accountId, sessionId: box.sessionId, prompterUserId: prompter.userId });
 
 // Each check of the box starts in the same turn as the change's return, before any other await: a
 // follow that the change did not wait for has made no provider call yet.
@@ -78,6 +87,47 @@ describe('a turn starts for another person (bindSessionTurnIdentity)', () => {
     platinum.reset();
     expect(await turnOf(w, box, launcher)).toBe(true);
     await expectReadWrite(box);
+  });
+
+  test("a synced box that recorded the launcher's folder before: the reader's turn is refused, and the box follows the reader before any retry: /Project read-only, while the launcher's folder stays in its record and the box stays fenced; the retry is refused too", async () => {
+    const w = await world('turn-refused-synced-follow');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const reader = await person(w, 'reader');
+    await bindRole(w, { type: 'user', id: reader.userId }, await customRole(w, 'reader', READER_ACTIONS));
+    const box = await syncedBox(w, launcher);
+    expect(await recordedLevel(box)).toEqual({ project: 'read-write', personal: true });
+    // The bind commits the token change to the reader, then the drop answers false (a synced box): the turn is refused.
+    await expect(turnOf(w, box, reader)).rejects.toThrow('is still in its box');
+    // The follow's pass re-levels /Project, keeps the launcher's folder in the
+    // record and fails (drives/service.ts `SyncedBoxKeepsPersonalFolder`).
+    expect(await recordedLevel(box)).toEqual({ project: 'read-only', personal: true });
+    expect(await pendingBoxes(w)).toEqual([box.sessionId]);
+    // The retry: the folder is still recorded, so it is refused too.
+    await expect(turnOf(w, box, reader)).rejects.toThrow('is still in its box');
+    expect(await recordedLevel(box)).toEqual({ project: 'read-only', personal: true });
+    await db.delete(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, box.sessionId));
+  });
+
+  test("a refused detach refuses the reader's turn, and its pass cannot re-level the box; the retried turn, with no token change, runs only once /Project is read-only", async () => {
+    const w = await world('turn-refused-retry-follow');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const reader = await person(w, 'reader');
+    await bindRole(w, { type: 'user', id: reader.userId }, await customRole(w, 'reader', READER_ACTIONS));
+    const box = await runningBox(w, launcher);
+    platinum.onSandboxRequest = async (method, path) => {
+      if (method === 'DELETE' && path.endsWith(encodeURIComponent('/drives/me'))) throw new Error('storage refused the detach');
+    };
+    try {
+      await expect(turnOf(w, box, reader)).rejects.toThrow('is still in its box');
+    } finally {
+      platinum.onSandboxRequest = null;
+    }
+    platinum.reset();
+    // The retry: the token already acts as the reader, so no token changes; the drop lands, then the box follows.
+    expect(await turnOf(w, box, reader)).toBe(false);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
+    await expectReadOnly(box);
+    await db.delete(driveMountRevocations).where(eq(driveMountRevocations.sandboxId, box.sessionId));
   });
 
   test('the same person again, or a change of on_behalf_of alone: nothing reaches the box', async () => {
@@ -113,6 +163,26 @@ describe('a turn starts for another person (bindSessionTurnIdentity)', () => {
   });
 });
 
+/** A running box off Platinum whose daemon syncs its recorded folders (drives/sync.ts `isDriveSyncBox`), recording what the launcher's boot planned. */
+async function syncedBox(w: World, launcher: Person): Promise<{ sessionId: string; tokenId: string }> {
+  const started = await startSession(w, launcher);
+  const plan = (await sessionVolumeMounts({ accountId: w.accountId, projectId: w.projectId, sessionId: started.sessionId, bootingUserId: launcher.userId, agentName: 'helper' }))!;
+  await db.insert(sessionSandboxes).values({
+    sandboxId: started.sessionId, sessionId: started.sessionId, accountId: w.accountId, projectId: w.projectId,
+    provider: 'daytona', externalId: `sbx-sync-${started.sessionId.slice(0, 8)}`, status: 'active',
+    metadata: { [DRIVE_MOUNTS_METADATA_KEY]: plan.mounts, driveSync: true },
+  });
+  return started;
+}
+
+/** What the synced box's record holds: `/Project` and its level, and whether a folder of the launcher is in it. */
+async function recordedLevel(box: { sessionId: string }): Promise<{ project: string; personal: boolean }> {
+  const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+  const mounts = recordedDriveMounts(row?.metadata);
+  const project = mounts.find((m) => m.subdir === '/Project');
+  return { project: project ? (project.readOnly ? 'read-only' : 'read-write') : 'none', personal: mounts.some((m) => m.role === 'me' || !!m.viaPerson) };
+}
+
 /** The boxes of the world's project with a pending revocation. */
 async function pendingBoxes(w: World): Promise<string[]> {
   const rows = await db
@@ -146,6 +216,18 @@ describe("the project's default branch moves (PATCH /v1/projects/:id)", () => {
     expect(await retryMountRevocations()).toEqual({ retried: 1, failed: 0 });
     await expectReadOnly(writable);
     expect(await pendingBoxes(w)).toEqual([]);
+  });
+
+  test('PATCH /v1/workspaces/:id moves it the same way: the answer queues the box that holds the folder writable, with no provider call', async () => {
+    const w = await world('default-branch-workspace');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const writable = await runningBox(w, launcher);
+    const res = await call(w.owner.key, 'PATCH', `/v1/workspaces/${w.projectId}`, { default_branch: 'release' });
+    expect(res.status).toBe(200);
+    expect(platinum.requests).toEqual([]);
+    expect(await pendingBoxes(w)).toEqual([writable.sessionId]);
+    expect(await retryMountRevocations()).toEqual({ retried: 1, failed: 0 });
+    await expectReadOnly(writable);
   });
 });
 
@@ -277,7 +359,17 @@ describe('the level drops while the box is created (recordBootedBox)', () => {
 });
 
 describe('the session stops while its box is created (recordBootedBox)', () => {
-  test("a private session's stopped box keeps its person's folder; a level that dropped during the create takes the writable folder out", async () => {
+  test("a private session's stopped box keeps its person's folder", async () => {
+    const w = await world('stop-keep');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const { box, stop } = await creatingBox(w, launcher);
+    await stop();
+    expect(await statusOf(box.sessionId)).toBe('stopped');
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
+    expect(await recordedPersonal(box)).toEqual([expect.objectContaining({ mountPath: '/drives/me', role: 'me' })]);
+  });
+
+  test("another person's turn during the create (the level drops, the session is marked): the stopped box keeps neither the writable folder nor the person's folder", async () => {
     const w = await world('stop-drop');
     const launcher = await person(w, 'launcher', { projectRole: 'manager' });
     const reader = await person(w, 'reader');
@@ -286,8 +378,8 @@ describe('the session stops while its box is created (recordBootedBox)', () => {
     expect(await turnOf(w, box, reader)).toBe(true);
     await stop();
     expect(await statusOf(box.sessionId)).toBe('stopped');
-    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(true);
-    expect(await recordedPersonal(box)).toEqual([expect.objectContaining({ mountPath: '/drives/me', role: 'me' })]);
+    expect(platinum.sandboxes.get(box.ext)?.has('/drives/me')).toBe(false);
+    expect(await recordedPersonal(box)).toEqual([]);
     expect(mountOf(box)).toBeNull();
     const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
     expect(recordedDriveMounts(row?.metadata).find((m) => m.subdir === '/Project')).toBeUndefined();

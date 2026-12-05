@@ -875,7 +875,9 @@ async function prepareAttemptVolumes(ctx: SessionProvisionContext, state: Sessio
       state.driveMounts = await planDrives();
       state.driveMountsResolved = true;
     }
-    if (state.driveMounts?.mounts.length) {
+    // A synced box gets no person's folder (drives/service.ts `syncedBoxMayHold`): `recordAttemptBoot` leaves them out.
+    const { syncedBoxMayHold } = await import('../../drives/service');
+    if (state.driveMounts?.mounts.some(syncedBoxMayHold)) {
       const { DRIVE_SYNC_ENV } = await import('../../drives/sync');
       providerCreateInput.envVars = { ...(providerCreateInput.envVars ?? {}), [DRIVE_SYNC_ENV]: '1' };
     }
@@ -967,10 +969,16 @@ async function recordAttemptBoot(
   const dropped = droppedFolderMounts(state.driveMounts, result);
   const driveMounts = dropped.length ? withoutDroppedFolders(state.driveMounts!, dropped) : state.driveMounts;
   // What this sandbox really mounted: the session's drive chip reads it back.
+  // A synced box syncs what its record names, and never a person's folder
+  // (drives/service.ts `syncedBoxMayHold`): nothing confirms its copy leaves.
+  const synced = providerName !== 'platinum' && drivesSyncAllowed;
+  const { syncedBoxMayHold } = await import('../../drives/service');
   const mountedDrives =
-    driveMounts && (providerCreateInput.volumes || (providerName !== 'platinum' && drivesSyncAllowed))
+    driveMounts && providerCreateInput.volumes
       ? driveMounts.mounts
-      : [];
+      : driveMounts && synced
+        ? driveMounts.mounts.filter(syncedBoxMayHold)
+        : [];
   // And the folders it does not mount (past its mount slots, Files in another
   // region or moving, refused by storage), which the chip and the agent's notes name.
   const unmounted = driveMounts?.skipped.some((d) => d.reason) ? driveMounts.skipped : [];

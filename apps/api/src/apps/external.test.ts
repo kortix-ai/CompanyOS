@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 
-import { allowsFraming } from './external';
+import { allowsFraming, probeExternalSite } from './external';
 
 const web = 'https://www.kortix.com';
 const framed = (headers: Record<string, string>) => allowsFraming(new Headers(headers), web);
@@ -32,4 +32,27 @@ test('every CSP policy must allow it', () => {
 test('a CSP without frame-ancestors falls back to X-Frame-Options', () => {
   expect(framed({ 'content-security-policy': "default-src 'self'", 'x-frame-options': 'DENY' })).toBe(false);
   expect(framed({ 'content-security-policy': "default-src 'self'" })).toBe(true);
+});
+
+/** A guarded fetch as the SSRF guard behaves: it checks each URL, and its response names the pinned IP. */
+const pinned = (html: string, checked: string[]) =>
+  (async (_url: string, init: { checkUrl?: (url: URL, from: URL | null) => void }) => {
+    checked.forEach((href, index) => init.checkUrl?.(new URL(href), index ? new URL(checked[index - 1]!) : null));
+    const response = new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    Object.defineProperty(response, 'url', { value: 'https://203.0.113.7/app/' });
+    return response;
+  }) as unknown as Parameters<typeof probeExternalSite>[2];
+
+test('the icon resolves against the page the guard reached, never the pinned IP', async () => {
+  const page = '<html><head><link rel="icon" href="/static/icon.svg"></head></html>';
+  const redirected = await probeExternalSite('https://tool.example.com/', web,
+    pinned(page, ['https://tool.example.com/', 'https://www.tool.example.com/app/']));
+  expect(redirected).toEqual({ frameable: true, iconUrl: 'https://www.tool.example.com/static/icon.svg' });
+  const none = await probeExternalSite('https://tool.example.com/app/', web, pinned('<html></html>', ['https://tool.example.com/app/']));
+  expect(none.iconUrl).toBe('https://tool.example.com/favicon.ico');
+});
+
+test('a site the API cannot reach is frameable, with the favicon.ico of its origin', async () => {
+  const refused = (async () => { throw new Error('private address'); }) as unknown as Parameters<typeof probeExternalSite>[2];
+  expect(await probeExternalSite('https://10.0.0.5/x', web, refused)).toEqual({ frameable: true, iconUrl: 'https://10.0.0.5/favicon.ico' });
 });

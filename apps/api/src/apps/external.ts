@@ -51,9 +51,22 @@ const EXTERNAL_PAGE_MAX_BYTES = 256 * 1024;
  * for the frame that stays blank. Its icon is then `/favicon.ico` on its
  * origin, which that browser may reach too.
  */
-export async function probeExternalSite(url: string, frameOrigin: string): Promise<{ frameable: boolean; iconUrl: string | null }> {
+export async function probeExternalSite(
+  url: string,
+  frameOrigin: string,
+  fetchSafe: typeof safeEgressFetch = safeEgressFetch,
+): Promise<{ frameable: boolean; iconUrl: string | null }> {
+  // The guard pins the resolved address, so `response.url` names an IP, not
+  // the page: the last URL the guard checked is the page (a redirect included).
+  let pageUrl = url;
   try {
-    const response = await safeEgressFetch(url, { signal: AbortSignal.timeout(5_000), headers: { accept: 'text/html' } });
+    const response = await fetchSafe(url, {
+      signal: AbortSignal.timeout(5_000),
+      headers: { accept: 'text/html' },
+      checkUrl: (next) => {
+        pageUrl = next.href;
+      },
+    });
     const frameable = allowsFraming(response.headers, frameOrigin);
     let html: string | null = null;
     if (response.ok && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/html')) {
@@ -61,7 +74,7 @@ export async function probeExternalSite(url: string, frameOrigin: string): Promi
     } else {
       await response.body?.cancel().catch(() => undefined);
     }
-    return { frameable, iconUrl: externalIconUrl(html, response.url || url) };
+    return { frameable, iconUrl: externalIconUrl(html, pageUrl) };
   } catch {
     return { frameable: true, iconUrl: externalIconUrl(null, url) };
   }

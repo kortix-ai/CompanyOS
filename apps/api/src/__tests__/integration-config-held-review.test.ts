@@ -262,6 +262,39 @@ describe('a close and the 7-day expiry respect a live merge claim', () => {
   });
 });
 
+describe('a held change never puts a file where the config holds a folder (the folder check of P4.8)', () => {
+  test('an agent that may not automerge writes a file over a folder: 400 config_path_invalid naming the path, nothing held, no change request', async () => {
+    const { w, writers } = await fx.served({}, { 'prompts/notes/one.md': 'one\n' });
+    const { bearer } = await fx.agentSession(w, writers.ownerId, ROUTE_GRANT);
+    const base = fx.headOf(w);
+    const r = await call(bearer, 'POST', configPath(w, '/changes'), { files: [{ path: 'prompts/notes', content: 'a file\n' }], removes: [], base, message: 'synthetic: over a folder' });
+    expect(r).toMatchObject({ status: 400, body: { code: 'config_path_invalid', paths: ['prompts/notes'] } });
+    expect(fx.headOf(w)).toBe(base);
+    expect(await fx.requestsOf(w)).toEqual([]);
+  });
+
+  test('a folder lands where a held file waits: the merge answers 409 config_path_invalid and saves nothing, the request stays open with its file, and the folder keeps its file', async () => {
+    const { w, writers } = await fx.served();
+    const { bearer } = await fx.agentSession(w, writers.ownerId, ROUTE_GRANT);
+    const held = await call(bearer, 'POST', configPath(w, '/changes'), { files: [{ path: 'prompts/notes', content: 'a file\n' }], removes: [], base: fx.headOf(w), message: 'synthetic: a file' });
+    expect(held).toMatchObject({ status: 202, body: { held: true } });
+    const crId = (held.body.change_request as { cr_id: string }).cr_id;
+    // The owner makes `prompts/notes` a folder.
+    expect((await call(w, 'POST', configPath(w, '/changes'), { files: [{ path: 'prompts/notes/one.md', content: 'one\n' }], removes: [], base: fx.headOf(w), message: 'synthetic: a folder' })).status).toBe(200);
+    const head = fx.headOf(w);
+    const mark = fake.writes.length;
+
+    const merged = await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {});
+    expect(merged).toMatchObject({ status: 409, body: { code: 'config_path_invalid' } });
+    expect(fx.headOf(w)).toBe(head);
+    expect(fx.commitsSince(mark)).toEqual([]);
+    expect(fx.fileAtHead(w, 'prompts/notes/one.md')).toBe('one\n');
+    const [row] = await db.select({ status: changeRequests.status }).from(changeRequests).where(eq(changeRequests.crId, crId));
+    expect(row!.status).toBe('open');
+    expect((await fx.heldFiles(crId)).map((f) => f.path)).toEqual(['prompts/notes']);
+  });
+});
+
 describe('the merge runs every check as the merging person', () => {
   test('a person without project.sandbox.write merges a held environment move: 403 naming it, nothing saved, the request open with its files; the owner merges it', async () => {
     const { w, writers } = await fx.served();

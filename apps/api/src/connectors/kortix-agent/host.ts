@@ -146,14 +146,15 @@ export const isPerCallerConnectorSlug = (slug: string): boolean => reservedServi
  * The actions of a Kortix agent-identity connector that run as no account, so
  * the gateway resolves the connector without one for them. `always`: the
  * action that adds an account (the caller may have none yet), and the Browser's
- * `request_human`, which acts on whichever browser the session has open.
+ * `request_human`, `upload_file` and `downloads`, which act on whichever browser
+ * the session has open.
  * `unnamed`: when the call names no account: the Browser connector's `open`,
  * `close` and `status` act on the session's own Platinum browser, a fresh one
  * with no saved login. Every other action needs an account. A call with no
  * account reaches no person's identity, so it runs as a read.
  */
 const ACCOUNTLESS_ACTIONS: Partial<Record<KortixAgentService, { always: readonly string[]; unnamed: readonly string[] }>> = {
-  browser: { always: ['create_account', 'request_human'], unnamed: ['open', 'close', 'status'] },
+  browser: { always: ['create_account', 'request_human', 'upload_file', 'downloads'], unnamed: ['open', 'close', 'status'] },
 };
 
 /** Whether some service runs `actionPath` with no account (a cheap check before the connector is loaded). */

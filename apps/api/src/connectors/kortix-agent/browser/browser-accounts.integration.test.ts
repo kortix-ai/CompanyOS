@@ -782,10 +782,10 @@ test('under an act-as grant every kortix_browser tool but status is refused; a n
 test('the flag off refuses every tool, naming the feature', async () => {
   await setFlag(false);
   try {
-    expect(refusal(await call(SESSION_A, 'open'))).toContain('Platinum browser is not enabled');
+    expect(refusal(await call(SESSION_A, 'open'))).toContain('Agent browser is not enabled');
     // With no account too: no fresh browser opens.
     const before = browsers;
-    expect(refusal(await call(SESSION_A, 'open', {}, null))).toContain('Platinum browser is not enabled');
+    expect(refusal(await call(SESSION_A, 'open', {}, null))).toContain('Agent browser is not enabled');
     expect(browsers).toBe(before);
   } finally {
     await setFlag(true);

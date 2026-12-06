@@ -239,7 +239,7 @@ test('a cold start: `starting`, then the next launch picks up the same create', 
   const first = await launch(sessionId).catch((e) => e);
   setPlatinumSleepForTests(null);
   expect(first).toMatchObject({ status: 409, code: 'session_browser_starting' });
-  expect(first.message).toMatch(/^Starting the cloud browser… \(~\d+ s\)/);
+  expect(first.message).toMatch(/^Starting the Agent browser… \(~\d+ s\)/);
   const pending = await openRun(sessionId);
   expect(pending).toMatchObject({ platinumBrowserId: null });
   const second = await launch(sessionId);

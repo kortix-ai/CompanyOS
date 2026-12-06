@@ -40,7 +40,7 @@ const { claimBootPrompt, releaseBootHold } = await import('./boot-claim');
 const { BOOT_CLAIM_WINDOW_MS, convertPendingPromptToInboxRow } = await import('./pending-prompt');
 const { claimDueLifecycleCommands } = await import('./command-claims');
 const { requeueAbandonedPrompt } = await import('./redelivery');
-const { abandonSandboxTurn, acceptSandboxTurn } = await import('../sandbox-turn-lifecycle');
+const { abandonSandboxTurn, acceptSandboxTurn, adoptRuntimeSandboxTurn } = await import('../sandbox-turn-lifecycle');
 
 const seeded: SeededProject[] = [];
 let project: SeededProject;
@@ -99,6 +99,10 @@ async function readRow(commandId: string) {
   const [row] = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.commandId, commandId));
   return row;
 }
+async function ledgerTurns(sessionId: string) {
+  const result = await db.execute(sql`SELECT turn_token, message_id, state FROM kortix.session_turns WHERE session_id = ${sessionId} ORDER BY started_at`);
+  return ((result as { rows?: unknown[] }).rows ?? result) as Array<Record<string, unknown>>;
+}
 async function boxTurns(sessionId: string): Promise<Record<string, { state: string; messageId: string; source?: string }>> {
   const [box] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes)
     .where(eq(sessionSandboxes.sandboxId, sessionId));
@@ -132,6 +136,11 @@ describe('a composer first prompt held for the boot claim', () => {
     expect((taken.payload as Record<string, unknown>).bootClaimUntil).toBeUndefined();
     expect((await boxTurns(sessionId))[claim!.turnToken]).toMatchObject({ state: 'delivering', messageId: wireId, source: 'ui' });
 
+    // The ledger knows the message before acceptance, as for a prompt the proxy
+    // posted: a `turn_begin` relay that lands first adopts no second turn.
+    expect(await ledgerTurns(sessionId)).toEqual([{ turn_token: claim!.turnToken, message_id: wireId, state: 'delivering' }]);
+    expect(await adoptRuntimeSandboxTurn(sessionId, { runtimeSessionId: 'root', messageId: wireId })).toBe('known_message');
+
     // A lost answer or a daemon restart before acceptance: the same turn again.
     expect(await boxClaim(sessionId)).toMatchObject({ turnToken: claim!.turnToken, messageId: wireId });
     // No drain can take it any more.
@@ -139,6 +148,7 @@ describe('a composer first prompt held for the boot claim', () => {
 
     expect(await acceptSandboxTurn({ sandboxId: sessionId }, claim!.turnToken, { runtimeSessionId: 'root', messageId: wireId })).toBe(true);
     expect((await readRow(row.commandId)).result).toMatchObject({ status: 'delivered', forwarded_message_id: wireId });
+    expect(await ledgerTurns(sessionId)).toEqual([{ turn_token: claim!.turnToken, message_id: wireId, state: 'active' }]);
     // Accepted: a later claim (a new daemon process) gets nothing.
     expect(await boxClaim(sessionId)).toBeNull();
   });

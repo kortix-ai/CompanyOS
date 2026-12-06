@@ -219,10 +219,10 @@ async function loadSession(projectId: string, sessionId: string): Promise<Sessio
  */
 export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAnswer> {
   if (!resolveFeatureFlag(input.projectMetadata, 'platinum_browser')) {
-    return local('flag_off', 'The cloud browser is off for this workspace. Using the browser inside the sandbox.');
+    return local('flag_off', 'The Agent browser is off for this workspace. Using the browser inside the sandbox.');
   }
   if (!platinum.browsersConfigured()) {
-    return local('not_configured', 'This deployment has no cloud browsers. Using the browser inside the sandbox.');
+    return local('not_configured', 'This deployment has no Agent browsers. Using the browser inside the sandbox.');
   }
   // Three independent reads, one round trip: the session, the funds check, the account it holds.
   const [session, , held] = await Promise.all([
@@ -297,7 +297,7 @@ async function ownBrowser(
     if (error instanceof SessionBrowserError) throw error;
     if (error instanceof platinum.BrowserPlatformError) {
       logPlatformFailure('session browser create failed', error);
-      return local(`platinum_${error.code ?? error.status}`, `The cloud browser could not start (${platformReason(error)}). Using the browser inside the sandbox.`);
+      return local(`platinum_${error.code ?? error.status}`, `The Agent browser could not start (${platformReason(error)}). Using the browser inside the sandbox.`);
     }
     throw error;
   }
@@ -317,7 +317,7 @@ export async function openOwnSessionBrowser(input: {
   network?: OwnBrowserNetwork;
 }): Promise<Extract<LaunchAnswer, { kind: 'cloud' }>> {
   if (!platinum.browsersConfigured()) {
-    throw new SessionBrowserError(503, 'session_browser_unavailable', 'This deployment has no Platinum browsers. Browse with agent-browser: it uses the browser inside this computer.');
+    throw new SessionBrowserError(503, 'session_browser_unavailable', 'This deployment has no Agent browsers. Browse with agent-browser: it uses the browser inside this computer.');
   }
   const [project] = await db
     .select({ accountId: projectsView.accountId, metadata: projectsView.metadata })
@@ -469,7 +469,7 @@ function startingError(run: RunRow): SessionBrowserError {
   return new SessionBrowserError(
     409,
     'session_browser_starting',
-    `Starting the cloud browser… (~${left} s). Run the command again: it picks up the same browser.`,
+    `Starting the Agent browser… (~${left} s). Run the command again: it picks up the same browser.`,
     { retry_after_seconds: left },
   );
 }
@@ -502,7 +502,7 @@ async function ensureOwnBrowser(
     if (browser && platinum.LIVE_BROWSER_STATUSES.has(browser.status) && !otherNetwork) {
       if (!minted.cdp) {
         if (platinum.notReadyYet(minted.error)) {
-          throw new SessionBrowserError(409, 'session_browser_starting', 'Starting the cloud browser… (~15 s): it is restarting. Run the command again in 15 seconds.', {
+          throw new SessionBrowserError(409, 'session_browser_starting', 'Starting the Agent browser… (~15 s): it is restarting. Run the command again in 15 seconds.', {
             retry_after_seconds: 15,
           });
         }
@@ -536,14 +536,14 @@ async function ensureOwnBrowser(
       .onConflictDoNothing()
       .returning();
     run = inserted ?? (await openOwnRun(session.sessionId));
-    if (!run) throw new SessionBrowserError(409, 'session_browser_starting', 'Starting the cloud browser… (~5 s). Run the command again.', { retry_after_seconds: 5 });
+    if (!run) throw new SessionBrowserError(409, 'session_browser_starting', 'Starting the Agent browser… (~5 s). Run the command again.', { retry_after_seconds: 5 });
     if (run.platinumBrowserId) return ensureOwnBrowser(session, input, settings, attended, opts);
   }
   if (Date.now() - run.openedAt.getTime() > SLOW_CREATE_FALLBACK_MS) {
     // A create that has not answered in 90 s (Platinum down or overloaded): stop
     // waiting, so the agent is not told `starting` forever.
     await closeOwnRun(run, 'create_too_slow', { deleteBrowser: false });
-    return local('platinum_slow', 'The cloud browser did not start in 90 seconds. Using the browser inside the sandbox.');
+    return local('platinum_slow', 'The Agent browser did not start in 90 seconds. Using the browser inside the sandbox.');
   }
 
   let browser: platinum.PlatinumBrowser;
@@ -563,7 +563,7 @@ async function ensureOwnBrowser(
       throw new SessionBrowserError(
         409,
         'session_browser_starting',
-        'Starting the cloud browser… (~60 s): it is being prepared in this region, its first use there. Run the command again: it picks up the same browser.',
+        'Starting the Agent browser… (~60 s): it is being prepared in this region, its first use there. Run the command again: it picks up the same browser.',
         { retry_after_seconds: error.details.retryAfterS ?? 15, preparing_region: true },
       );
     }
@@ -882,7 +882,7 @@ function openRequest(request: BrowserRequest | null, handoff: platinum.Handoff |
 async function requireRunningBrowser(projectId: string, sessionId: string, mayUseAccount: AccountGate): Promise<CurrentBrowser & { browserId: string }> {
   const current = await currentBrowserFor(projectId, sessionId, mayUseAccount);
   if (!current?.browserId) {
-    throw new SessionBrowserError(409, 'session_browser_none', 'This session has no cloud browser yet. It starts when the agent first opens a page.');
+    throw new SessionBrowserError(409, 'session_browser_none', 'This session has no Agent browser yet. It starts when the agent first opens a page.');
   }
   return current as CurrentBrowser & { browserId: string };
 }
@@ -891,7 +891,7 @@ function asSessionBrowserError(error: unknown): Error {
   if (error instanceof SessionBrowserError) return error;
   if (error instanceof platinum.BrowserPlatformError) {
     if (error.code === 'browser_not_running' || error.code === 'browser_not_ready') {
-      return new SessionBrowserError(409, 'session_browser_not_running', 'The cloud browser is not running right now. It starts again when the agent opens a page.');
+      return new SessionBrowserError(409, 'session_browser_not_running', 'The Agent browser is not running right now. It starts again when the agent opens a page.');
     }
     if (error.code === 'handoff_active') return new SessionBrowserError(409, 'session_browser_takeover_active', 'Someone already has control of this browser.');
     return new SessionBrowserError(502, 'session_browser_platform_error', `The browser platform failed: ${error.message}`);

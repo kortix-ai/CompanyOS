@@ -3,7 +3,7 @@ import { config } from '../config';
 import { metricsEnabled, renderMetrics } from '../lib/metrics';
 import { json, mountOpenApiDocs } from '../openapi';
 import { mcpProtectedResourceMetadata, oauthAuthorizationServerMetadata } from '../oauth/discovery';
-import { draining, schemaReady } from '../bootstrap';
+import { draining, schemaReady, servicesBooted } from '../bootstrap';
 import { eventLoopLagMs } from '../replica/event-loop-lag';
 import { hasInternalServiceKey } from '../shared/internal-service-key';
 
@@ -92,7 +92,9 @@ app.get('/v1/health/live', livenessHandler);
 //   1. The new task starts, Bun.serve is up, but schema + services may not be
 //      ready yet → returns 503 (ALB keeps it out of the target group).
 //   2. Once bootServices() completes → returns 200 (ALB registers it, traffic
-//      flows to the new task before the old one is drained).
+//      flows to the new task before the old one is drained). Boot includes the
+//      session-path warm (replica/session-path-warm.ts), so the first sessions
+//      on a new task do not pay its first-use loads.
 //   3. On SIGTERM/SIGINT → draining flag is set → returns 503 (ALB deregisters
 //      the old task, giving in-flight requests time to complete within the
 //      deregistration_delay window).
@@ -105,6 +107,9 @@ const readinessHandler = (c: any) => {
   }
   if (!schemaReady) {
     return c.json({ status: 'starting', reason: 'schema not ready' }, 503);
+  }
+  if (!servicesBooted) {
+    return c.json({ status: 'starting', reason: 'boot not finished' }, 503);
   }
   return c.json({ status: 'ok' });
 };

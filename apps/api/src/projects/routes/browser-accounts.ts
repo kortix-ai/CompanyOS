@@ -273,7 +273,7 @@ export function registerBrowserAccountsRoutes(): void {
       tags: ['connectors'],
       summary: 'Add a Browser account',
       description:
-        'Add a Browser connector account (one Platinum browser profile) and open its sign-in browser. Answers the account and its sign-in: a `control` live view (`live_url`) for this person only, or `starting` (call `connect` again). The person signs in there, then calls `connect/complete`. `owner: "me"` makes it private to them; `"workspace"` needs the connections-manage permission. `country` is the residential network exit and the browser\'s place (default US); in an account with the EU data boundary it must be an EU country. `settings` sets the browser (network, display, OS, locale, timezone, region, timeouts); every open applies them.',
+        'Add a Browser connector account (one Agent browser profile) and open its sign-in browser. Answers the account and its sign-in: a `control` live view (`live_url`) for this person only, or `starting` (call `connect` again). The person signs in there, then calls `connect/complete`. `owner: "me"` makes it private to them; `"workspace"` needs the connections-manage permission. `country` is the residential network exit and the browser\'s place (default US); in an account with the EU data boundary it must be an EU country. `settings` sets the browser (network, display, OS, locale, timezone, region, timeouts); every open applies them.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),

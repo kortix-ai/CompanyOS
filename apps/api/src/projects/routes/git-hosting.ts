@@ -1,5 +1,3 @@
-import { randomBytes } from 'node:crypto';
-import { setCookie } from 'hono/cookie';
 import { GitHostingCreateBody, createGitHubHostingRepository } from '../git-hosting-github-create';
 import { createRoute, z } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
@@ -7,7 +5,8 @@ import { auth, errors, json } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
 import { gitAdminScope } from '../lib/git-admin-scope';
 import { projectsApp } from '../lib/app';
-import { gitHostingProviders, gitHostingConfiguration, gitHostingConnection, startGitHostingConnection, resolveGitHostingCredential, gitHostingRepositories, gitHostingCallbackUrl } from '../git-hosting';
+import { newBrowserBinding, setBrowserBindingCookie } from '../../connectors/oauth2-browser-binding';
+import { gitHostingProviders, gitHostingConfiguration, gitHostingConnection, startGitHostingConnection, resolveGitHostingCredential, gitHostingRepositories } from '../git-hosting';
 
 const Params = z.object({ workspaceId: z.string().uuid(), provider: z.enum(gitHostingProviders) });
 const Repository = z.object({ id: z.string(), name: z.string(), full_name: z.string(), clone_url: z.string(), default_branch: z.string(), private: z.boolean() });
@@ -26,12 +25,11 @@ export function registerGitHostingRoutes(): void {
     const scope = await gitAdminScope(c);
     const body = z.object({ return_to: z.string().optional() }).safeParse(await readJsonObject(c));
     if (!body.success) throw new HTTPException(400, { message: 'Invalid connection request' });
-    const browserBinding = randomBytes(32).toString('base64url');
+    const browserBinding = newBrowserBinding();
     const started = await startGitHostingConnection({ ...scope, browserBinding, provider: c.req.valid('param').provider, requestUrl: c.req.url, returnTo: body.data.return_to });
-    // Behind the load balancer c.req.url is http and has no public path prefix: scope the cookie to the public callback.
-    const callback = new URL(gitHostingCallbackUrl(c.req.url));
-    setCookie(c, 'kortix_git_oauth', browserBinding, { httpOnly: true, secure: callback.protocol === 'https:', sameSite: 'Lax', path: callback.pathname, maxAge: 600 });
-    return c.json(started);
+    // The connect popup opens in this browser: bind the sign-in to it.
+    setBrowserBindingCookie(c, { stateHash: started.stateHash, browserBinding, callbackUrl: started.callbackUrl });
+    return c.json({ authorization_url: started.authorization_url, connection_id: started.connection_id });
   });
   projectsApp.openapi(createRoute({ method: 'get', path: '/{workspaceId}/git/providers/{provider}/repositories', tags: ['git'], summary: 'List repositories the Git hosting connection can reach', ...auth,
     request: { params: Params, query: z.object({ connection_id: z.string().uuid(), query: z.string().max(200).optional() }) }, responses: { 200: json(z.object({ repositories: z.array(Repository) }), 'Repositories'), ...errors(403,404,409,502) } }), async c => {

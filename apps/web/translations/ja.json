@@ -1423,8 +1423,8 @@
           "description": "エージェント用の支払いカード：同僚に送るように、人が購入してよいものを書いたメモを付けてエージェントにカードを渡し、エージェントはそのカードで決済します。開発中：カードはCVCを含めてそのまま保存されます。"
         },
         "platinum_browser": {
-          "name": "Platinum ブラウザー",
-          "description": "エージェントは、ライブで見て操作を引き継げる Platinum ブラウザーで閲覧し、パスワードを見ることなく保存済みのウェブサイトアカウントを使えます。"
+          "name": "エージェントブラウザー",
+          "description": "エージェントは、ライブで見て操作を引き継げるエージェントブラウザーで閲覧し、パスワードを見ることなく保存済みのウェブサイトアカウントを使えます。"
         },
         "phone_channel": {
           "name": "電話チャネル",
@@ -22538,7 +22538,7 @@
         "open": "Kortixモバイルアプリへの通知です。すべてのアプリの通知は、iPhoneにはApple、AndroidスマートフォンにはGoogleを経由して届きます。Kortixの通知は米国のExpoを経由して届きます。ブラウザの通知は暗号化されており、読めるのはお使いのブラウザだけです。"
       },
       "browser_accounts": {
-        "name": "Browser コネクタ",
+        "name": "エージェントブラウザー",
         "in_eu": "ブラウザアカウントは EU 加盟国からのみサイトにアクセスします。その他の国は拒否されます。",
         "open": "各ブラウザアカウントは、選んだ国からサイトにアクセスします。"
       }
@@ -23106,7 +23106,7 @@
     "browserAccountsNotConnected": "未接続",
     "browserAccountsUsage": "{minutes} 分 · プロキシ {megabytes} MB",
     "browserAccountsAddTitle": "ブラウザアカウントを追加",
-    "browserAccountsAddDescription": "1 つのサイトにサインインしたままのクラウドブラウザプロファイルです。一度サインインすれば、エージェントがこのアカウントとしてサイトを使います。",
+    "browserAccountsAddDescription": "1 つのサイトにサインインしたままのエージェントブラウザーのプロファイルです。一度サインインすれば、エージェントがこのアカウントとしてサイトを使います。",
     "browserAccountsSignInTitle": "{site} にサインイン",
     "browserAccountsSignInDescription": "エージェントに使わせるアカウントで {site} にサインインしてください。サイトがコードを求めたら入力し、完了を押します。",
     "browserAccountsSite": "サインインページ",
@@ -23156,7 +23156,7 @@
     "browserAccountsRegionDefault": "デフォルトのリージョン",
     "browserAccountsIdle": "アイドル時に一時停止（分）",
     "browserAccountsMax": "エージェントの最長利用時間（分）",
-    "browserAccountsIdleHint": "アイドル状態のエージェントのブラウザは、この時間（0: しない）が過ぎると一時停止し、エージェントの次の操作で再開します。",
+    "browserAccountsIdleHint": "アイドル状態のエージェントブラウザーは、この時間（0: しない）が過ぎると一時停止し、エージェントの次の操作で再開します。",
     "browserAccountsSettings": "設定",
     "browserAccountsSettingsTitle": "{label} の設定",
     "browserAccountsSettingsDescription": "変更は、このアカウントのブラウザが次に開くときに適用されます。",
@@ -23484,7 +23484,7 @@
     "needsReconnectHint": "このコンピューターは Kortix から切断されました。使うにはもう一度接続してください。",
     "actionFailed": "問題が発生しました。もう一度お試しください。",
     "alsoShareWith": "{project} とも共有する",
-    "approvedEverywhere": "コンピューターを接続しました。すべてのワークスペースの、あなたのプライベートセッションで使えます。このタブは閉じてかまいません。",
+    "approvedEverywhere": "コンピューターが接続されました。すべてのワークスペースのプライベートセッションから、このコンピューターのファイルを開けます。このタブは閉じてかまいません。",
     "approvedShared": "コンピューターを接続し、{project} と共有しました。このタブは閉じてかまいません。",
     "access": {
       "title": "アクセス",
@@ -23520,11 +23520,11 @@
     "capabilitiesHint": "いつでもオンまたはオフにできます。次のリクエストから反映されます。",
     "capability": {
       "filesystem": "ファイル",
-      "filesystemDescription": "ホームフォルダー",
+      "filesystemDescription": "このコンピューターのどのパスも、プライベートセッションでそのまま使えます。キーやログイン情報は対象外です。",
       "shell": "ターミナル",
       "shellDescription": "コマンドを実行",
       "desktop": "画面とキーボード",
-      "desktopDescription": "アプリを見て操作",
+      "desktopDescription": "アプリの表示と操作、さらにセッションのターミナルからのクリップボードとリンク。",
       "allowed": "許可",
       "notAllowed": "許可なし",
       "needsSetup": "設定が必要",
@@ -23568,7 +23568,45 @@
       "confirmTitle": "以前の接続をすべて削除しますか？",
       "confirmDescription": "Kortix はそれらとそのアカウントをすべてのワークスペースから削除します。まだ使用しているコンピューターは再接続できます。"
     },
-    "capabilitiesSaved": "アクセスを更新しました"
+    "capabilitiesSaved": "アクセスを更新しました",
+    "ready": {
+      "title": "{name} が接続されました",
+      "description": "プライベートセッションから {name} のファイルを開けるようになりました。",
+      "tryIt": "プライベートセッションで試す",
+      "pasteHint": "{name} のパスをプライベートセッションに貼り付けると、そのまま開きます。"
+    },
+    "session": {
+      "title": "あなたのコンピューター",
+      "chipLinked": "{name} はこのセッションにリンクされています",
+      "linkedAllows": "このセッションにリンク済み。許可: {list}。",
+      "linkedNothing": "このセッションにリンク済み。現在は何も許可されていません。",
+      "paths": "<example></example> のようなパスがここでそのまま使えます。",
+      "mountFailed": "このセッションでファイルをマウントできませんでした。",
+      "idle": "パス、クリップボード、リンクなど、このセッションが必要としたときにリンクします。",
+      "linkFailed": "コンピューターをリンクできませんでした。もう一度お試しください。",
+      "allows": {
+        "files": "ファイル",
+        "filesReadOnly": "ファイル (読み取り専用)",
+        "clipboard": "クリップボード",
+        "links": "リンク",
+        "notifications": "通知"
+      },
+      "reason": {
+        "not_private": "コンピューターに届くのはプライベートセッションだけです。このセッションは共有されているか、トリガーで開始されました。",
+        "no_computer": "コンピューターを接続すると、このセッションでそのファイルを元のパスのまま開けます。",
+        "computer_offline": "コンピューターがオフラインです。スリープを解除してから、もう一度お試しください。",
+        "agent_outdated": "セッションで使うには、コンピューターの Kortix アプリを更新してください。",
+        "access_off": "コンピューターのアクセスがオフになっているか、このセッションが拒否されました。",
+        "no_file_access": "コンピューターでファイルがオフになっています。オンにすると、ここでファイルを開けます。"
+      },
+      "fix": {
+        "connect": "コンピューターを接続",
+        "files": "ファイルをオンにする",
+        "access": "アクセスを変更",
+        "retry": "再試行",
+        "linkNow": "今すぐリンク"
+      }
+    }
   },
   "messageFrom": {
     "from": "送信元",
@@ -27230,7 +27268,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Platinum ブラウザー",
+    "title": "エージェントブラウザー",
     "account": "アカウント: {name}",
     "residential": "住宅用、{country}",
     "customProxy": "カスタムプロキシ",
@@ -27240,12 +27278,12 @@
     "returnControl": "操作を戻す",
     "takeOver": "操作を引き継ぐ",
     "openTab": "新しいタブで開く",
-    "none": "Platinum ブラウザーはまだありません。",
+    "none": "エージェントブラウザーはまだありません。",
     "noneHint": "エージェントがページを開くと起動します。",
-    "starting": "Platinum ブラウザーを起動しています…",
-    "startingIn": "Platinum ブラウザーを起動しています…（約 {seconds} 秒）",
+    "starting": "エージェントブラウザーを起動しています…",
+    "startingIn": "エージェントブラウザーを起動しています…（約 {seconds} 秒）",
     "startingHint": "コールドスタートには最大 1 分かかることがあります。",
-    "stopped": "Platinum ブラウザーは停止しました。",
+    "stopped": "エージェントブラウザーは停止しました。",
     "stoppedHint": "アイドル状態か、閉じられました。エージェントがページを開くと再び起動します。",
     "requested": "あなたを待っています: {reason}",
     "done": "完了",
@@ -27261,18 +27299,18 @@
     "finished": "完了：Kortix に戻りました",
     "fallbackReason": "あなたにしかできない手順",
     "subtitleWaiting": "操作を引き継いでこの手順を行い、完了を押してください。",
-    "subtitleHolding": "あなたが操作中です。終わったらブラウザパネルで完了を押してください。",
+    "subtitleHolding": "あなたが操作中です。終わったらエージェントブラウザーのパネルで完了を押してください。",
     "subtitleDone": "Kortix は同じページで続けます。",
     "takeOver": "操作を引き継ぐ",
     "preparing": "準備中…"
   },
   "browserDefaults": {
-    "title": "Platinum ブラウザー",
-    "description": "各セッションのPlatinum ブラウザーの設定です: ネットワーク、表示、フィンガープリント、タイムアウト。ブラウザーアカウントを使うセッションは、そのアカウントの設定を使います。変更は保存後に起動するブラウザーに適用されます。",
+    "title": "エージェントブラウザー",
+    "description": "各セッションのエージェントブラウザーの設定です: ネットワーク、表示、フィンガープリント、タイムアウト。ブラウザーアカウントを使うセッションは、そのアカウントの設定を使います。変更は保存後に起動するブラウザーに適用されます。",
     "headlessHint": "誰も見ていないセッション（トリガー、スケジュール、チャンネル）は常にヘッドレスで動作します。サイズと料金は同じです。",
     "save": "保存",
     "saving": "保存中…",
-    "saved": "Platinum ブラウザーの既定値を保存しました"
+    "saved": "エージェントブラウザーの既定値を保存しました"
   },
   "voiceCall": {
     "title": "音声通話",
@@ -28113,7 +28151,12 @@
     "doneFailedDescription": "Kortix からもう一度サインインしてください。再び失敗する場合は、下のコードをサポートに送ってください。",
     "doneErrorCode": "エラーコード: {code}",
     "doneOpenKortix": "Kortix を開く",
-    "doneFallbackApp": "アプリ"
+    "doneFallbackApp": "アプリ",
+    "launchTitle": "サインインを開いています",
+    "launchForbiddenTitle": "このサインインは別のユーザーのものです",
+    "launchForbiddenDescription": "開始したユーザーとして Kortix にサインインするか、Kortix から新しくサインインを開始してください。",
+    "launchFailedTitle": "サインインを開始できませんでした",
+    "launchFailedDescription": "Kortix からもう一度サインインを開始してください。"
   },
   "evals": {
     "title": "Evals",

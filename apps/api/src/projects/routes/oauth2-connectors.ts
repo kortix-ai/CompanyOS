@@ -18,6 +18,9 @@ import { HTTPException } from 'hono/http-exception';
 import { config } from '../../config';
 import { ensureDefaultConnection } from '../../connectors/credentials';
 import { nativeOAuth2ClientUrls } from '../../connectors/oauth2-callback-url';
+import { newBrowserBinding, setBrowserBindingCookie } from '../../connectors/oauth2-browser-binding';
+import { connectorSignInLaunchUrl, readConnectorSignInTicket } from '../../connectors/oauth2-sign-in-launch';
+import { connectorReturnUri } from '../../connectors/return-uri';
 import {
   createAuthorizationCodeSession,
   createDeviceAuthorizationSession,
@@ -59,29 +62,6 @@ const DevicePollSchema = z.object({
 
 function clientUrls(requestUrl: string) {
   return nativeOAuth2ClientUrls(requestUrl, config.KORTIX_OAUTH_CALLBACK_ORIGIN || config.KORTIX_URL);
-}
-
-function allowedRedirectUri(value: string | undefined, projectId: string): string | undefined {
-  if (!value) return undefined;
-  let uri: URL;
-  try {
-    uri = new URL(value);
-  } catch {
-    throw new Error('redirect URI is invalid');
-  }
-  const configuredOrigin = new URL(config.FRONTEND_URL).origin;
-  const allowedOrigins = new Set([
-    configuredOrigin,
-    'https://kortix.com',
-    'https://www.kortix.com',
-    'https://dev.kortix.com',
-    'https://staging.kortix.com',
-  ]);
-  if (!allowedOrigins.has(uri.origin)) throw new Error('redirect URI origin is not allowed');
-  if (!uri.pathname.startsWith(`/projects/${projectId}`) && uri.origin !== configuredOrigin) {
-    throw new Error('redirect URI path is not allowed');
-  }
-  return uri.href;
 }
 
 export function registerOauth2ConnectorsRoutes(): void {
@@ -305,6 +285,8 @@ export function registerOauth2ConnectorsRoutes(): void {
       method: 'post',
       path: '/{workspaceId}/connections/{connectionId}/oauth2/authorize',
       summary: 'Start an OAuth2 authorization-code flow',
+      description:
+        'Answers the web app\'s sign-in launch page, not the provider URL. The page runs `oauth2/launch` in the browser that opens it, so the sign-in completes only in that browser.',
       request: { params: ConnectionParams, ...body(OAuth2AuthorizationStartInputSchema) },
       responses: {
         200: json(OAuth2AuthorizationStartResultSchema, 'The URL to send the user to'),
@@ -319,22 +301,80 @@ export function registerOauth2ConnectorsRoutes(): void {
     const parsed = OAuth2AuthorizationStartInputSchema.safeParse(await readJsonObject(c));
     if (!parsed.success) return c.json({ error: 'invalid authorization input' }, 400);
     try {
-      const successRedirectUri = allowedRedirectUri(parsed.data.success_redirect_uri, projectId);
-      const errorRedirectUri = allowedRedirectUri(parsed.data.error_redirect_uri, projectId);
+      const successRedirectUri = connectorReturnUri(parsed.data.success_redirect_uri, projectId);
+      const errorRedirectUri = connectorReturnUri(parsed.data.error_redirect_uri, projectId);
+      // Refuse a connection with no application now, not on the launch page.
+      if (!(await loadOAuth2Application(connectionId))) throw new Error('OAuth2 application is not configured');
+      const launch = connectorSignInLaunchUrl({
+        projectId,
+        connectionId,
+        requestedBy: mutable.loaded.userId,
+        ...(parsed.data.scopes?.length ? { scopes: parsed.data.scopes } : {}),
+        ...(successRedirectUri ? { successRedirectUri } : {}),
+        ...(errorRedirectUri ? { errorRedirectUri } : {}),
+      });
+      return c.json({
+        authorization_url: launch.url,
+        expires_at: new Date(launch.expiresAt).toISOString(),
+      });
+    } catch (error) {
+      // The application config cannot be decrypted: 409, naming it (http-errors.ts).
+      if (error instanceof SecretUndecryptableError) throw error;
+      rethrowDatabaseError(error);
+      return c.json({ error: (error as Error).message }, 400);
+    }
+  });
+
+  projectsApp.openapi(
+    createRoute({
+      tags: ['connectors'],
+      ...auth,
+      method: 'post',
+      path: '/{workspaceId}/connections/{connectionId}/oauth2/launch',
+      summary: 'Launch an OAuth2 authorization-code flow in this browser',
+      description:
+        'Called by the web app\'s sign-in launch page with the ticket `oauth2/authorize` or a connect link minted. Sets an HttpOnly browser-binding cookie scoped to the OAuth callback and answers the provider URL. The caller must be the person who asked for the sign-in, or a person who may manage the connection.',
+      request: {
+        params: ConnectionParams,
+        body: { content: { 'application/json': { schema: lenientBody({ ticket: z.string().max(8192) }) } } },
+      },
+      responses: {
+        200: json(OAuth2AuthorizationStartResultSchema, 'The provider URL to send this browser to'),
+        ...errors(400, 403, 404, 409),
+      },
+    }),
+    async (c) => {
+    const projectId = workspaceIdParam(c);
+    const connectionId = c.req.param('connectionId');
+    const loaded = await loadProjectForUser(c, projectId, 'read');
+    if (!loaded) return c.json({ error: 'Not found' }, 404);
+    const raw = (await readJsonObject(c)).ticket;
+    const ticket = typeof raw === 'string' ? readConnectorSignInTicket(raw, { projectId, connectionId }) : null;
+    if (!ticket) return c.json({ error: 'This sign-in link expired. Start the sign-in again.' }, 400);
+    // The person who asked launches with the authority they asked with; the
+    // callback re-checks they still reach the connection. Anyone else must be
+    // able to manage it, and then signs in as themselves.
+    if (loaded.userId !== ticket.requestedBy && !(await loadMutableConnection(c, projectId, connectionId))) {
+      return c.json({ error: 'This sign-in was started by another person. Sign in to Kortix as that person.' }, 403);
+    }
+    try {
+      const browserBinding = newBrowserBinding();
+      const { callbackUrl } = clientUrls(c.req.url);
       const started = await createAuthorizationCodeSession({
         connectionId,
-        initiatedBy: mutable.loaded.userId,
-        callbackUrl: clientUrls(c.req.url).callbackUrl,
-        scopes: parsed.data.scopes,
-        successRedirectUri,
-        errorRedirectUri,
+        browserBinding,
+        initiatedBy: loaded.userId,
+        callbackUrl,
+        ...(ticket.scopes ? { scopes: ticket.scopes } : {}),
+        ...(ticket.successRedirectUri ? { successRedirectUri: ticket.successRedirectUri } : {}),
+        ...(ticket.errorRedirectUri ? { errorRedirectUri: ticket.errorRedirectUri } : {}),
       });
+      setBrowserBindingCookie(c, { stateHash: started.stateHash, browserBinding, callbackUrl });
       return c.json({
         authorization_url: started.authorizationUrl,
         expires_at: new Date(started.expiresAt).toISOString(),
       });
     } catch (error) {
-      // The application config cannot be decrypted: 409, naming it (http-errors.ts).
       if (error instanceof SecretUndecryptableError) throw error;
       rethrowDatabaseError(error);
       return c.json({ error: (error as Error).message }, 400);

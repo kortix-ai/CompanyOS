@@ -19,8 +19,9 @@
  * committed, so exactly one of them takes the row, and none can take it twice:
  * the hold never comes back.
  *
- * After the box's claim the row is an ordinary forwarded prompt, and the
- * existing machinery owns it. Acceptance (`turn_accepted` → `acceptSandboxTurn`)
+ * After the box's claim the row is an ordinary forwarded prompt with a
+ * `delivering` turn record and ledger row, as the proxy leaves one it posted,
+ * and the existing machinery owns it. Acceptance (`turn_accepted` → `acceptSandboxTurn`)
  * closes it `delivered`. A box that dies or restarts before acceptance leaves a
  * `delivering` turn record: the same daemon re-claims it here (same token, same
  * message id, which pi admits once), and a lost box is settled by the reaper,
@@ -157,10 +158,25 @@ export async function claimBootPrompt(input: {
             inArray(sessionSandboxes.status, BOX_RUNNING),
           ),
         )
-        .returning({ sandboxId: sessionSandboxes.sandboxId });
+        .returning({
+          sandboxId: sessionSandboxes.sandboxId,
+          projectId: sessionSandboxes.projectId,
+          accountId: sessionSandboxes.accountId,
+        });
       // No running box to record the turn on: undo the claim. The hold stays,
       // and the drain sends the prompt when it ends.
       if (!box) throw new NoRunningBox();
+      // The ledger row the proxy writes before it posts a prompt
+      // (`beginSandboxTurn`): with it the box's `turn_begin` for this message
+      // reads `known_message`, so a begin relay that lands before `turn_accepted`
+      // cannot adopt the same message as a second turn.
+      await tx.execute(sql`
+        INSERT INTO kortix.session_turns
+          (turn_token, session_id, sandbox_id, project_id, account_id,
+           runtime_session_id, message_id, state, started_at, created_at, updated_at)
+        VALUES (${turnToken}, ${input.sessionId}, ${box.sandboxId}::uuid, ${box.projectId}::uuid,
+                ${box.accountId}::uuid, NULL, ${messageId}, 'delivering', now(), now(), now())
+        ON CONFLICT (turn_token) DO NOTHING`);
       return true;
     })
     .catch((error) => {

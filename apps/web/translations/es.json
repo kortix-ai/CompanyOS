@@ -1423,8 +1423,8 @@
           "description": "Tarjetas de pago para agentes: una persona da a un agente una tarjeta con una nota sobre lo que puede comprar, como si se la enviara a un compañero de trabajo, y el agente paga con ella en el checkout. En desarrollo: la tarjeta se guarda completa, CVC incluido."
         },
         "platinum_browser": {
-          "name": "Navegador Platinum",
-          "description": "Los agentes navegan en un navegador Platinum que puedes ver en directo y controlar, y pueden usar tus cuentas de sitios web guardadas sin ver las contraseñas."
+          "name": "Navegador del agente",
+          "description": "Los agentes navegan en el navegador del agente, que puedes ver en directo y controlar, y pueden usar tus cuentas de sitios web guardadas sin ver las contraseñas."
         },
         "phone_channel": {
           "name": "Canal telefónico",
@@ -22538,7 +22538,7 @@
         "open": "Notificaciones de la app móvil de Kortix. Las notificaciones de cualquier app llegan a los iPhone a través de Apple y a los teléfonos Android a través de Google. Las nuestras llegan a través de Expo, en Estados Unidos. Las notificaciones del navegador están cifradas: solo tu navegador puede leerlas."
       },
       "browser_accounts": {
-        "name": "Conector Browser",
+        "name": "Navegador del agente",
         "in_eu": "Las cuentas de navegador llegan a sus sitios solo desde países de la UE. Otros países se rechazan.",
         "open": "Cada cuenta de navegador llega a su sitio desde el país elegido para ella."
       }
@@ -23106,7 +23106,7 @@
     "browserAccountsNotConnected": "Sin conectar",
     "browserAccountsUsage": "{minutes} min · {megabytes} MB de proxy",
     "browserAccountsAddTitle": "Añadir una cuenta de navegador",
-    "browserAccountsAddDescription": "Un perfil de navegador en la nube que mantiene la sesión iniciada en un sitio. Inicias sesión una vez; los agentes usan el sitio como esta cuenta.",
+    "browserAccountsAddDescription": "Un perfil del navegador del agente que mantiene la sesión iniciada en un sitio. Inicias sesión una vez; los agentes usan el sitio como esta cuenta.",
     "browserAccountsSignInTitle": "Inicia sesión en {site}",
     "browserAccountsSignInDescription": "Inicia sesión en {site} con la cuenta que deben usar los agentes, con el código si el sitio lo pide. Luego pulsa Listo.",
     "browserAccountsSite": "Página de inicio de sesión",
@@ -23156,7 +23156,7 @@
     "browserAccountsRegionDefault": "Región predeterminada",
     "browserAccountsIdle": "Pausar por inactividad (minutos)",
     "browserAccountsMax": "Uso máximo por un agente (minutos)",
-    "browserAccountsIdleHint": "Un navegador de agente inactivo se pausa tras estos minutos (0: nunca) y se reactiva con la siguiente acción del agente.",
+    "browserAccountsIdleHint": "Un navegador del agente inactivo se pausa tras estos minutos (0: nunca) y se reactiva con la siguiente acción del agente.",
     "browserAccountsSettings": "Ajustes",
     "browserAccountsSettingsTitle": "Ajustes de {label}",
     "browserAccountsSettingsDescription": "Los cambios se aplican la próxima vez que se abra el navegador de la cuenta.",
@@ -23484,7 +23484,7 @@
     "needsReconnectHint": "Este ordenador se desconectó de Kortix. Vuelve a conectarlo para usarlo.",
     "actionFailed": "Algo salió mal. Inténtalo de nuevo.",
     "alsoShareWith": "Compartir también con {project}",
-    "approvedEverywhere": "Tu ordenador está conectado. Puedes usarlo en todos los espacios de trabajo, en tus sesiones privadas. Puedes cerrar esta pestaña.",
+    "approvedEverywhere": "Tu ordenador está conectado. Tus sesiones privadas en cada espacio de trabajo ya pueden abrir sus archivos. Puedes cerrar esta pestaña.",
     "approvedShared": "Tu ordenador está conectado y compartido con {project}. Puedes cerrar esta pestaña.",
     "access": {
       "title": "Acceso",
@@ -23520,11 +23520,11 @@
     "capabilitiesHint": "Activa o desactiva cualquiera en cualquier momento. La siguiente solicitud lo respeta.",
     "capability": {
       "filesystem": "Archivos",
-      "filesystemDescription": "Tu carpeta personal",
+      "filesystemDescription": "Cualquier ruta de este ordenador funciona en tus sesiones privadas. Nunca claves ni inicios de sesión.",
       "shell": "Terminal",
       "shellDescription": "Ejecutar comandos",
       "desktop": "Pantalla y teclado",
-      "desktopDescription": "Ver y usar tus apps",
+      "desktopDescription": "Ver y usar tus apps, además del portapapeles y los enlaces del terminal de tu sesión.",
       "allowed": "Permitido",
       "notAllowed": "No permitido",
       "needsSetup": "Requiere configuración",
@@ -23568,7 +23568,45 @@
       "confirmTitle": "¿Quitar todas las conexiones antiguas?",
       "confirmDescription": "Kortix las quita junto con sus cuentas de todos los espacios de trabajo. Una computadora que aún use una puede volver a conectarse."
     },
-    "capabilitiesSaved": "Acceso actualizado"
+    "capabilitiesSaved": "Acceso actualizado",
+    "ready": {
+      "title": "{name} está conectado",
+      "description": "Tus sesiones privadas ya pueden abrir archivos de {name}.",
+      "tryIt": "Pruébalo en una sesión privada",
+      "pasteHint": "Pega una ruta de {name} en una sesión privada. Se abre tal cual."
+    },
+    "session": {
+      "title": "Tu ordenador",
+      "chipLinked": "{name} está vinculado a esta sesión",
+      "linkedAllows": "Vinculado a esta sesión. Permite {list}.",
+      "linkedNothing": "Vinculado a esta sesión. Ahora no permite nada.",
+      "paths": "Las rutas como <example></example> funcionan aquí tal cual.",
+      "mountFailed": "Sus archivos no se pudieron montar en esta sesión.",
+      "idle": "Se vincula cuando esta sesión lo necesita: una ruta, el portapapeles o un enlace.",
+      "linkFailed": "No se pudo vincular tu ordenador. Inténtalo de nuevo.",
+      "allows": {
+        "files": "archivos",
+        "filesReadOnly": "archivos (solo lectura)",
+        "clipboard": "el portapapeles",
+        "links": "enlaces",
+        "notifications": "notificaciones"
+      },
+      "reason": {
+        "not_private": "Solo tus sesiones privadas llegan a tu ordenador. Esta sesión está compartida o la inició un disparador.",
+        "no_computer": "Conecta tu ordenador y esta sesión abrirá sus archivos en sus propias rutas.",
+        "computer_offline": "Tu ordenador está desconectado. Actívalo e inténtalo de nuevo.",
+        "agent_outdated": "Actualiza la app de Kortix en tu ordenador para usarlo en sesiones.",
+        "access_off": "El acceso de tu ordenador está desactivado, o denegó esta sesión.",
+        "no_file_access": "Archivos está desactivado en tu ordenador. Actívalo para abrir sus archivos aquí."
+      },
+      "fix": {
+        "connect": "Conectar tu ordenador",
+        "files": "Activar Archivos",
+        "access": "Cambiar acceso",
+        "retry": "Reintentar",
+        "linkNow": "Vincular ahora"
+      }
+    }
   },
   "messageFrom": {
     "from": "De",
@@ -27230,7 +27268,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Navegador Platinum",
+    "title": "Navegador del agente",
     "account": "Cuenta: {name}",
     "residential": "Residencial, {country}",
     "customProxy": "Proxy propio",
@@ -27240,12 +27278,12 @@
     "returnControl": "Devolver el control",
     "takeOver": "Tomar el control",
     "openTab": "Abrir en una pestaña nueva",
-    "none": "Aún no hay navegador Platinum.",
+    "none": "Aún no hay navegador del agente.",
     "noneHint": "Se inicia cuando el agente abre una página.",
-    "starting": "Iniciando el navegador Platinum…",
-    "startingIn": "Iniciando el navegador Platinum… (~{seconds} s)",
+    "starting": "Iniciando el navegador del agente…",
+    "startingIn": "Iniciando el navegador del agente… (~{seconds} s)",
     "startingHint": "Un arranque en frío puede tardar hasta un minuto.",
-    "stopped": "El navegador Platinum se detuvo.",
+    "stopped": "El navegador del agente se detuvo.",
     "stoppedHint": "Estuvo inactivo o se cerró. Se inicia de nuevo cuando el agente abre una página.",
     "requested": "Esperándote: {reason}",
     "done": "Listo",
@@ -27261,18 +27299,18 @@
     "finished": "Listo: de vuelta a Kortix",
     "fallbackReason": "Un paso que solo tú puedes hacer",
     "subtitleWaiting": "Toma el control, haz este paso y pulsa Listo.",
-    "subtitleHolding": "Tienes el control. Pulsa Listo en el panel del navegador cuando termines.",
+    "subtitleHolding": "Tienes el control. Pulsa Listo en el panel Navegador del agente cuando termines.",
     "subtitleDone": "Kortix sigue en la misma página.",
     "takeOver": "Tomar el control",
     "preparing": "Preparando…"
   },
   "browserDefaults": {
-    "title": "Navegador Platinum",
-    "description": "Cómo es el navegador Platinum de cada sesión: red, pantalla, huella y tiempos de espera. Una sesión que usa una cuenta de navegador toma los ajustes de esa cuenta. Los cambios se aplican a los navegadores que se inicien después de guardar.",
+    "title": "Navegador del agente",
+    "description": "Cómo es el navegador del agente de cada sesión: red, pantalla, huella y tiempos de espera. Una sesión que usa una cuenta de navegador toma los ajustes de esa cuenta. Los cambios se aplican a los navegadores que se inicien después de guardar.",
     "headlessHint": "Una sesión que nadie observa (un disparador, una programación, un canal) siempre se ejecuta sin interfaz. Mismo tamaño y precio.",
     "save": "Guardar",
     "saving": "Guardando…",
-    "saved": "Valores predeterminados del navegador Platinum guardados"
+    "saved": "Valores predeterminados del navegador del agente guardados"
   },
   "voiceCall": {
     "title": "Llamada de voz",
@@ -28113,7 +28151,12 @@
     "doneFailedDescription": "Vuelve a iniciar sesión desde Kortix. Si falla de nuevo, envía el código de abajo a soporte.",
     "doneErrorCode": "Código de error: {code}",
     "doneOpenKortix": "Abrir Kortix",
-    "doneFallbackApp": "la app"
+    "doneFallbackApp": "la app",
+    "launchTitle": "Abriendo el inicio de sesión",
+    "launchForbiddenTitle": "Este inicio de sesión pertenece a otra persona",
+    "launchForbiddenDescription": "Inicia sesión en Kortix como la persona que lo empezó, o empieza un nuevo inicio de sesión desde Kortix.",
+    "launchFailedTitle": "No se pudo empezar el inicio de sesión",
+    "launchFailedDescription": "Vuelve a iniciar sesión desde Kortix."
   },
   "evals": {
     "title": "Evals",

@@ -863,9 +863,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
   },
   {
     key: 'platinum_browser',
-    name: 'Platinum browser',
+    name: 'Agent browser',
     description:
-      'Agents browse in a Platinum browser you can watch live and take over, and can use your saved website accounts without seeing passwords.',
+      'Agents browse in the Agent browser, which you can watch live and take over, and can use your saved website accounts without seeing passwords.',
     stability: 'experimental',
     // Work in progress. One switch since 2026-12-05: it replaced `browser_accounts` (the Browser connector) and
     // `session_browser` (a session's own browser), and a workspace that had either one on has it on (RENAMED_FROM).

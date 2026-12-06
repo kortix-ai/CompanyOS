@@ -1423,8 +1423,8 @@
           "description": "Platne kartice za agente: osoba daje agentu karticu sa beleškom o tome šta sme da kupi, kao kad je pošalje kolegi, a agent njome plaća na naplati. U izradi: kartica se čuva cela, uključujući CVC."
         },
         "platinum_browser": {
-          "name": "Platinum pregledač",
-          "description": "Agenti pregledaju veb u Platinum pregledaču koji možeš da pratiš uživo i preuzmeš, i mogu da koriste tvoje sačuvane naloge na sajtovima bez uvida u lozinke."
+          "name": "Pregledač agenta",
+          "description": "Agenti pregledaju veb u pregledaču agenta, koji možeš da pratiš uživo i preuzmeš, i mogu da koriste tvoje sačuvane naloge na sajtovima bez uvida u lozinke."
         },
         "phone_channel": {
           "name": "Telefonski kanal",
@@ -22538,7 +22538,7 @@
         "open": "Обавештења за Kortix мобилну апликацију. Обавештења сваке апликације стижу до iPhone уређаја преко Apple-а и до Android телефона преко Google-а. Наша тамо стижу преко Expo-а, у САД. Обавештења у прегледачу су шифрована: само ваш прегледач може да их прочита."
       },
       "browser_accounts": {
-        "name": "Browser конектор",
+        "name": "Pregledač agenta",
         "in_eu": "Налози прегледача приступају својим сајтовима само из земаља ЕУ. Друге земље се одбијају.",
         "open": "Сваки налог прегледача приступа свом сајту из земље изабране за њега."
       }
@@ -23106,7 +23106,7 @@
     "browserAccountsNotConnected": "Није повезан",
     "browserAccountsUsage": "{minutes} мин · {megabytes} MB проксија",
     "browserAccountsAddTitle": "Додај налог прегледача",
-    "browserAccountsAddDescription": "Профил прегледача у облаку који остаје пријављен на један сајт. Пријавиш се једном; агенти користе сајт као овај налог.",
+    "browserAccountsAddDescription": "Профил прегледача агента који остаје пријављен на један сајт. Пријавиш се једном; агенти користе сајт као овај налог.",
     "browserAccountsSignInTitle": "Пријави се на {site}",
     "browserAccountsSignInDescription": "Пријави се на {site} налогом који агенти треба да користе, са кодом ако га сајт тражи. Затим притисни Готово.",
     "browserAccountsSite": "Страница за пријаву",
@@ -27230,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Platinum pregledač",
+    "title": "Pregledač agenta",
     "account": "Nalog: {name}",
     "residential": "Rezidencijalna, {country}",
     "customProxy": "Sopstveni proksi",
@@ -27240,12 +27240,12 @@
     "returnControl": "Vrati kontrolu",
     "takeOver": "Preuzmi kontrolu",
     "openTab": "Otvori u novoj kartici",
-    "none": "Još nema Platinum pregledača.",
+    "none": "Još nema pregledača agenta.",
     "noneHint": "Pokreće se kada agent otvori stranicu.",
-    "starting": "Pokreće se Platinum pregledač…",
-    "startingIn": "Pokreće se Platinum pregledač… (~{seconds} s)",
+    "starting": "Pokreće se pregledač agenta…",
+    "startingIn": "Pokreće se pregledač agenta… (~{seconds} s)",
     "startingHint": "Hladno pokretanje može trajati do jednog minuta.",
-    "stopped": "Platinum pregledač je zaustavljen.",
+    "stopped": "Pregledač agenta je zaustavljen.",
     "stoppedHint": "Bio je neaktivan ili je zatvoren. Ponovo se pokreće kada agent otvori stranicu.",
     "requested": "Čeka tebe: {reason}",
     "done": "Gotovo",
@@ -27261,18 +27261,18 @@
     "finished": "Gotovo: nazad Kortixu",
     "fallbackReason": "Korak koji samo ti možeš da uradiš",
     "subtitleWaiting": "Preuzmi kontrolu, uradi ovaj korak, pa pritisni Gotovo.",
-    "subtitleHolding": "Ti imaš kontrolu. Pritisni Gotovo u panelu pregledača kada završiš.",
+    "subtitleHolding": "Ti imaš kontrolu. Pritisni Gotovo u panelu Pregledač agenta kada završiš.",
     "subtitleDone": "Kortix nastavlja na istoj stranici.",
     "takeOver": "Preuzmi kontrolu",
     "preparing": "Priprema…"
   },
   "browserDefaults": {
-    "title": "Platinum pregledač",
-    "description": "Kakav je Platinum pregledač svake sesije: mreža, prikaz, otisak i vremenska ograničenja. Sesija koja koristi nalog pregledača preuzima podešavanja tog naloga. Izmene važe za pregledače pokrenute nakon čuvanja.",
+    "title": "Pregledač agenta",
+    "description": "Kakav je pregledač agenta svake sesije: mreža, prikaz, otisak i vremenska ograničenja. Sesija koja koristi nalog pregledača preuzima podešavanja tog naloga. Izmene važe za pregledače pokrenute nakon čuvanja.",
     "headlessHint": "Sesija koju niko ne prati (okidač, raspored, kanal) uvek radi bez prikaza. Ista veličina i cena.",
     "save": "Sačuvaj",
     "saving": "Čuvanje…",
-    "saved": "Podrazumevana podešavanja Platinum pregledača su sačuvana"
+    "saved": "Podrazumevana podešavanja pregledača agenta su sačuvana"
   },
   "voiceCall": {
     "title": "Гласовни позив",

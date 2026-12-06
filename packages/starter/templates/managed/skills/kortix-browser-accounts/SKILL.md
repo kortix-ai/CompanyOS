@@ -1,6 +1,6 @@
 ---
 name: kortix-browser-accounts
-description: "The Platinum browser, which the person watches live. A page needs no read of this skill: `agent-browser open <url>`, then `agent-browser snapshot -i` to act (`click @eN`, `fill @eN \"<text>\"`) or `agent-browser get text <css>` to read, chained with `&&` (each command costs a turn), ending with `&& kortix connectors call kortix-browser close`. When the person says open, visit, click, fill, submit, buy, book, sign in or screenshot, use it even for a text answer; any other read of a public page is scrape_webpage. A sign-in code, a captcha (unless `kortix connectors call kortix-browser status` shows captcha auto: the browser solves it) or a payment confirmation needs no read either: `kortix connectors call kortix-browser request_human '{\"reason\":\"<one line>\"}'`, then end your turn. Load it only to add a Browser account for a site that needs the person's own sign-in (create_account), for a site that still blocks the browser, a page on this computer (localhost), or `Auto-launch failed: Plugin 'kortix'`."
+description: "The Agent browser, which the person watches live. A page needs no read of this skill: `agent-browser open <url>`, then `agent-browser snapshot -i` to act (`click @eN`, `fill @eN \"<text>\"`) or `agent-browser get text <css>` to read, chained with `&&` (each command costs a turn), ending with `&& kortix connectors call kortix-browser close`. When the person says open, visit, click, fill, submit, buy, book, sign in or screenshot, use it even for a text answer; any other read of a public page is scrape_webpage. A sign-in code, a captcha (unless `kortix connectors call kortix-browser status` shows captcha auto: the browser solves it) or a payment confirmation needs no read either: `kortix connectors call kortix-browser request_human '{\"reason\":\"<one line>\"}'`, then end your turn. Load it only to add a Browser account for a site that needs the person's own sign-in (create_account), for a site that still blocks the browser, a page on this computer (localhost), or `Auto-launch failed: Plugin 'kortix'`."
 metadata:
   kortix-feature-flag: platinum_browser
 ---
@@ -8,8 +8,8 @@ metadata:
 <skill name="kortix-browser-accounts">
 
 <overview>
-The **Browser** connector (`kortix-browser`) opens a Platinum browser: a
-browser in the cloud that the person watches live in the session's **Cloud
+The **Agent browser** connector (`kortix-browser`) opens an Agent browser: a
+browser in the cloud that the person watches live in the session's **Agent
 browser** panel and can take over. A session has one browser at a time.
 
 - **No account**: a fresh browser with no saved login. Use it for every site
@@ -46,7 +46,7 @@ agent-browser open https://example.com && agent-browser get title
   below says which view of a page to take. Playwright:
   `chromium.connectOverCDP(url)` with the URL from the file, and use
   `browser.contexts()[0]`: it holds an account's sign-in.
-- `Starting the cloud browser… (~N s)` (an answer that ends in `_starting`):
+- `Starting the Agent browser… (~N s)` (an answer that ends in `_starting`):
   run the same call again after the seconds it names. It picks up the same
   browser.
 - Close it when the task is done: `kortix connectors call kortix-browser close`
@@ -92,14 +92,14 @@ you can do yourself, and never guess codes.
    `kortix connectors call kortix-browser request_human '{"reason":"Sign in to Example"}'`
    (one line they read).
 2. End your turn: say only what the person must do on the card (take over
-   the browser in the Cloud browser panel, then press Done); never mention
+   the browser in the Agent browser panel, then press Done); never mention
    timers, waking or schedules. Set no follow-up.
 3. When they press Done, check the same tab (`agent-browser snapshot -i`),
    then continue.
 </person>
 
 <captcha>
-Captcha solving is part of the cloud browser itself, never a separate app or
+Captcha solving is part of the Agent browser itself, never a separate app or
 plugin: read it from `status` (or `open`). A captcha is never yours to solve:
 when status shows captcha auto the browser solves it; otherwise call
 request_human at once and tell the person, in one line: "Captcha solving
@@ -157,10 +157,10 @@ The browser runs in the cloud, so it cannot reach this computer:
 - Headful does not change captcha or bot-detection results; never create an
   account just to compare modes.
 - `kortix browser status` says where agent-browser runs and why. **local**
-  means the Platinum browser is unavailable now and agent-browser uses this
+  means the Agent browser is unavailable now and agent-browser uses this
   computer's browser; nobody can watch it then. A session that started before
-  the Platinum browser was on keeps this computer's browser: a new session
-  gets the Platinum browser.
+  the Agent browser was on keeps this computer's browser: a new session
+  gets the Agent browser.
 </limits>
 
 <rules>

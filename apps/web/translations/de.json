@@ -1423,8 +1423,8 @@
           "description": "Zahlungskarten für Agenten: Eine Person gibt einem Agenten eine Karte mit einer Notiz, was er damit kaufen darf, so wie man sie einem Kollegen schickt, und der Agent bezahlt damit an Kassen. In Arbeit: Die Karte wird vollständig gespeichert, inklusive CVC."
         },
         "platinum_browser": {
-          "name": "Platinum-Browser",
-          "description": "Agenten surfen in einem Platinum-Browser, den du live ansehen und übernehmen kannst, und können deine gespeicherten Website-Konten nutzen, ohne Passwörter zu sehen."
+          "name": "Agent-Browser",
+          "description": "Agenten surfen im Agent-Browser, den du live ansehen und übernehmen kannst, und können deine gespeicherten Website-Konten nutzen, ohne Passwörter zu sehen."
         },
         "phone_channel": {
           "name": "Telefonkanal",
@@ -22538,7 +22538,7 @@
         "open": "Benachrichtigungen an die Kortix-Mobile-App. Die Benachrichtigungen jeder App erreichen iPhones über Apple und Android-Telefone über Google. Unsere kommen über Expo dorthin, in den USA. Browser-Benachrichtigungen sind verschlüsselt: Nur dein Browser kann sie lesen."
       },
       "browser_accounts": {
-        "name": "Browser-Connector",
+        "name": "Agent-Browser",
         "in_eu": "Browser-Konten erreichen ihre Websites nur aus EU-Ländern. Andere Länder werden abgelehnt.",
         "open": "Jedes Browser-Konto erreicht seine Website aus dem dafür gewählten Land."
       }
@@ -23106,7 +23106,7 @@
     "browserAccountsNotConnected": "Nicht verbunden",
     "browserAccountsUsage": "{minutes} Min. · {megabytes} MB Proxy",
     "browserAccountsAddTitle": "Browser-Konto hinzufügen",
-    "browserAccountsAddDescription": "Ein Cloud-Browserprofil, das bei einer Website angemeldet bleibt. Du meldest dich einmal an; Agenten nutzen die Website als dieses Konto.",
+    "browserAccountsAddDescription": "Ein Agent-Browser-Profil, das bei einer Website angemeldet bleibt. Du meldest dich einmal an; Agenten nutzen die Website als dieses Konto.",
     "browserAccountsSignInTitle": "Bei {site} anmelden",
     "browserAccountsSignInDescription": "Melde dich bei {site} mit dem Konto an, das Agenten nutzen sollen, mit dem Code, falls die Website einen verlangt. Drücke dann Fertig.",
     "browserAccountsSite": "Anmeldeseite",
@@ -23156,7 +23156,7 @@
     "browserAccountsRegionDefault": "Standardregion",
     "browserAccountsIdle": "Bei Inaktivität pausieren (Minuten)",
     "browserAccountsMax": "Längste Agentennutzung (Minuten)",
-    "browserAccountsIdleHint": "Ein inaktiver Agenten-Browser pausiert nach diesen Minuten (0: nie) und wacht bei der nächsten Aktion des Agenten auf.",
+    "browserAccountsIdleHint": "Ein inaktiver Agent-Browser pausiert nach diesen Minuten (0: nie) und wacht bei der nächsten Aktion des Agenten auf.",
     "browserAccountsSettings": "Einstellungen",
     "browserAccountsSettingsTitle": "Einstellungen für {label}",
     "browserAccountsSettingsDescription": "Änderungen gelten beim nächsten Öffnen des Browsers dieses Kontos.",
@@ -27230,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Platinum-Browser",
+    "title": "Agent-Browser",
     "account": "Konto: {name}",
     "residential": "Residential, {country}",
     "customProxy": "Eigener Proxy",
@@ -27240,12 +27240,12 @@
     "returnControl": "Steuerung zurückgeben",
     "takeOver": "Steuerung übernehmen",
     "openTab": "In neuem Tab öffnen",
-    "none": "Noch kein Platinum-Browser.",
+    "none": "Noch kein Agent-Browser.",
     "noneHint": "Er startet, sobald der Agent eine Seite öffnet.",
-    "starting": "Platinum-Browser wird gestartet…",
-    "startingIn": "Der Platinum-Browser startet… (~{seconds} s)",
+    "starting": "Agent-Browser wird gestartet…",
+    "startingIn": "Der Agent-Browser startet… (~{seconds} s)",
     "startingHint": "Ein Kaltstart kann bis zu einer Minute dauern.",
-    "stopped": "Der Platinum-Browser wurde beendet.",
+    "stopped": "Der Agent-Browser wurde beendet.",
     "stoppedHint": "Er war inaktiv oder wurde geschlossen. Er startet wieder, sobald der Agent eine Seite öffnet.",
     "requested": "Wartet auf dich: {reason}",
     "done": "Fertig",
@@ -27261,18 +27261,18 @@
     "finished": "Fertig: zurück an Kortix",
     "fallbackReason": "Ein Schritt, den nur du machen kannst",
     "subtitleWaiting": "Übernimm, erledige diesen Schritt und drücke dann Fertig.",
-    "subtitleHolding": "Du hast die Steuerung. Drücke Fertig im Browser-Panel, wenn du fertig bist.",
+    "subtitleHolding": "Du hast die Steuerung. Drücke Fertig im Agent-Browser-Panel, wenn du fertig bist.",
     "subtitleDone": "Kortix macht auf derselben Seite weiter.",
     "takeOver": "Übernehmen",
     "preparing": "Wird vorbereitet…"
   },
   "browserDefaults": {
-    "title": "Platinum-Browser",
-    "description": "Wie der Platinum-Browser jeder Sitzung ist: Netzwerk, Anzeige, Fingerabdruck und Zeitlimits. Eine Sitzung mit einem Browser-Konto nutzt dessen Einstellungen. Änderungen gelten für Browser, die nach dem Speichern starten.",
+    "title": "Agent-Browser",
+    "description": "Wie der Agent-Browser jeder Sitzung ist: Netzwerk, Anzeige, Fingerabdruck und Zeitlimits. Eine Sitzung mit einem Browser-Konto nutzt dessen Einstellungen. Änderungen gelten für Browser, die nach dem Speichern starten.",
     "headlessHint": "Eine Sitzung, die niemand beobachtet (Trigger, Zeitplan, Kanal), läuft immer headless. Gleiche Größe, gleicher Preis.",
     "save": "Speichern",
     "saving": "Wird gespeichert…",
-    "saved": "Platinum-Browser-Standards gespeichert"
+    "saved": "Agent-Browser-Standards gespeichert"
   },
   "voiceCall": {
     "title": "Sprachanruf",

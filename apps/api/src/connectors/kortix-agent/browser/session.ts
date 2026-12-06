@@ -986,6 +986,74 @@ export async function sessionBrowserForAgent(input: { projectId: string; session
   return sessionBrowserView({ projectId: input.projectId, sessionId: input.sessionId, projectMetadata: project?.metadata ?? null });
 }
 
+// ─── files: the connector's upload_file and downloads ─────────────────────
+
+/**
+ * The largest file each way. In: a connector call carries it as base64 (connectors/attachments.ts
+ * caps a staged file at 25 MB). Out: the file comes back as base64 inside the call's answer, which
+ * holds it twice (text and structured) under the gateway's 64 MB answer cap (gateway.ts).
+ */
+export const BROWSER_UPLOAD_MAX_BYTES = 25 * 2 ** 20;
+export const BROWSER_DOWNLOAD_MAX_BYTES = 16 * 2 ** 20;
+
+/** The browser agent-browser in this session drives: an account's it holds, or its own. */
+async function browserForFiles(projectId: string, sessionId: string): Promise<string> {
+  const current = await currentBrowser(projectId, sessionId);
+  if (!current?.browserId) {
+    throw new SessionBrowserError(409, 'session_browser_none', 'No browser is open in this session: open the page first (agent-browser open <url>).');
+  }
+  return current.browserId;
+}
+
+function asFilesError(error: unknown): Error {
+  if (error instanceof platinum.BrowserPlatformError) {
+    if (error.code === 'file_not_found') return new SessionBrowserError(404, 'browser_file_not_found', 'The browser has no file of that name: list them with downloads.');
+    if (error.code === 'bad_name') return new SessionBrowserError(400, 'browser_file_bad_name', 'name: one file name, without a slash, a leading dot or a control character.');
+    // A Platinum without the files API answers its own 404, with no code of the browser's.
+    if (error.status === 404 && (!error.code || error.code === 'not_found')) {
+      return new SessionBrowserError(501, 'browser_files_unavailable', 'This browser cannot pass files yet. A file that needs no sign-in: fetch it with curl. Otherwise ask the person (request_human).');
+    }
+    if (error.status === 413) return new SessionBrowserError(413, 'browser_file_too_large', `The browser refused the file: ${error.message}`);
+  }
+  return asSessionBrowserError(error);
+}
+
+/** `upload_file`: put a workspace file into the session's browser; its path there is for `agent-browser upload`. */
+export async function putSessionBrowserFile(input: { projectId: string; sessionId: string; name: string; bytes: Uint8Array<ArrayBuffer> }): Promise<platinum.BrowserFile & { path: string }> {
+  const browserId = await browserForFiles(input.projectId, input.sessionId);
+  try {
+    return await platinum.putBrowserUpload(browserId, input.name, input.bytes);
+  } catch (error) {
+    throw asFilesError(error);
+  }
+}
+
+/** `downloads` with no name: what the session's browser downloaded, and what it is still downloading. */
+export async function sessionBrowserDownloads(input: { projectId: string; sessionId: string }): ReturnType<typeof platinum.listBrowserDownloads> {
+  const browserId = await browserForFiles(input.projectId, input.sessionId);
+  try {
+    return await platinum.listBrowserDownloads(browserId);
+  } catch (error) {
+    throw asFilesError(error);
+  }
+}
+
+/** `downloads` with a name: that file's bytes. Larger than BROWSER_DOWNLOAD_MAX_BYTES is refused before it is read. */
+export async function sessionBrowserDownload(input: { projectId: string; sessionId: string; name: string }): Promise<platinum.BrowserFile & { bytes: Uint8Array }> {
+  const browserId = await browserForFiles(input.projectId, input.sessionId);
+  try {
+    const { downloads } = await platinum.listBrowserDownloads(browserId);
+    const file = downloads.find((d) => d.name === input.name);
+    if (!file) throw new SessionBrowserError(404, 'browser_file_not_found', `The browser has no download named "${input.name}". It has: ${downloads.map((d) => d.name).slice(0, 20).join(', ') || 'none'}.`);
+    if (file.size > BROWSER_DOWNLOAD_MAX_BYTES) {
+      throw new SessionBrowserError(413, 'browser_file_too_large', `${file.name} is ${file.size} bytes; a download comes back up to ${BROWSER_DOWNLOAD_MAX_BYTES} bytes. A file that needs no sign-in: fetch it with curl.`);
+    }
+    return { ...file, bytes: await platinum.readBrowserDownload(browserId, file.name) };
+  } catch (error) {
+    throw asFilesError(error);
+  }
+}
+
 // ─── the agent asks for a person (request_human) ───────────────────────────
 
 /** The longest the agent's request holds the browser for a person. */

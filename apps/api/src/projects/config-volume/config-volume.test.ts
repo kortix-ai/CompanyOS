@@ -200,8 +200,13 @@ let failHeadUpdates = 0;
 let insertError: Error | null = null;
 /** Queued volume deletions (`kortix.platinum_volume_deletions`): volume id → region. */
 let queued = new Map<string, string | null>();
+/** Runs when a first use reads the queue, before the read answers: the drain acting between the open and the read. */
+let beforeQueueRead: ((volumeId: string) => void) | null = null;
 mock.module('./rows', () => ({
-  queuedVolumeDeletion: async (volumeId: string) => (queued.has(volumeId) ? { region: queued.get(volumeId)! } : null),
+  queuedVolumeDeletion: async (volumeId: string) => {
+    beforeQueueRead?.(volumeId);
+    return queued.has(volumeId) ? { region: queued.get(volumeId)! } : null;
+  },
   dropQueuedVolumeDeletion: async (volumeId: string) => void queued.delete(volumeId),
   findConfigVolumeRow: async (projectId: string) => (rows.has(projectId) ? { ...rows.get(projectId)! } : null),
   insertConfigVolumeRow: async (row: Omit<Row, 'createdAt'>) => {
@@ -258,6 +263,7 @@ beforeEach(() => {
   failHeadUpdates = 0;
   insertError = null;
   queued = new Map();
+  beforeQueueRead = null;
   nextOutcome = null;
   afterCommit = null;
   restorePlain = false;
@@ -281,10 +287,11 @@ describe('config volume: first use', () => {
     expect(a.volume.name).toBe(vol.id);
     expect(b.volume.name).toBe(vol.id);
     expect(rows.get(PROJECT)).toMatchObject({ volumeId: vol.id, headVersionId: headOf(vol).id, region: null });
+    const calls = requests.length;
     const again = await cv.ensureConfigVolume(PROJECT);
     expect(again).toEqual({ projectId: PROJECT, volume: { name: vol.id, region: null, unfenced: true }, head: headOf(vol).id });
     // The third call read the row: no Platinum call.
-    expect(count(/^PUT /)).toBe(2);
+    expect(requests.length).toBe(calls);
   });
 
   test('an insert error that is not 23503 rethrows and leaves the volume', async () => {
@@ -329,6 +336,22 @@ describe('config volume: first use', () => {
     expect(count(/^DELETE \/v1\/volumes\/[^/]+$/)).toBe(1);
     expect(queued.size).toBe(0);
     // No old config and no old history: the creation version only.
+    expect(volOf().id).toBe(again.volume.name);
+    expect(volOf().commits.map((c) => c.kind)).toEqual(['create']);
+    expect(rows.get(PROJECT)).toMatchObject({ volumeId: again.volume.name, headVersionId: headOf(volOf()).id });
+  });
+
+  test('the drain deletes the queued volume and drops its queue row between the open and the queue read: the name is opened again, a new empty volume and row', async () => {
+    const old = await rowDeleted();
+    beforeQueueRead = (volumeId) => {
+      if (volumeId !== old) return;
+      beforeQueueRead = null;
+      // The drain: Platinum deletes the volume first, then the queue row goes.
+      volumes.delete(find(old)!.name);
+      queued.delete(old);
+    };
+    const again = await cv.ensureConfigVolume(PROJECT);
+    expect(again.volume.name).not.toBe(old);
     expect(volOf().id).toBe(again.volume.name);
     expect(volOf().commits.map((c) => c.kind)).toEqual(['create']);
     expect(rows.get(PROJECT)).toMatchObject({ volumeId: again.volume.name, headVersionId: headOf(volOf()).id });

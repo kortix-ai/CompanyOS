@@ -304,19 +304,18 @@ async function holdsNoVersion(volume: DriveVolume): Promise<boolean> {
  * throws 503 `config_volume_deletion_pending` and keeps the queue row: the
  * caller tries again later, and the drain deletes the volume meanwhile.
  *
- * Residual window: the drain can finish its delete of the volume and drop
- * its queue row after Platinum answered the open, and before the queue read
- * here. The row then names a deleted volume, and its first save answers 404
- * `volume_not_found`: a create answers 503 and rolls back, so no workspace is
- * left on it; an import fails. The window is the open's answer in flight
- * plus one primary-key read of the queue, and only the delete of this very
- * volume, queued by an earlier row of the same id, can land in it.
+ * With no queue row, the name is opened once more. The queue is read after
+ * the open, so the drain (or another first use) can delete the volume and
+ * drop its queue row between the two. Each drops the row only after
+ * Platinum deleted the volume, so the second open answers a new volume, or
+ * the same one when nothing deleted it, and no queue row is left that would
+ * delete it later. A first use costs one more open.
  */
 async function openUnqueuedConfigVolume(projectId: string, region: string | null): Promise<{ volume: DriveVolume; head: string | null }> {
   const name = configVolumeName(projectId);
   const opened = await openBlockVolume(name, region);
   const queued = await queuedVolumeDeletion(opened.volume.name);
-  if (!queued) return opened;
+  if (!queued) return openBlockVolume(name, region);
   const deleting = (why: string) =>
     new DriveStorageError(503, `The config volume ${opened.volume.name} of project ${projectId} waits for its deletion, ${why}. Try again later`, 'config_volume_deletion_pending');
   try {

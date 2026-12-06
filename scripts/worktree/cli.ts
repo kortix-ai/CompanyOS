@@ -772,8 +772,13 @@ async function cmdStart(a: Args) {
         tunnel = next;
         failuresMs = [];
         apiRestarting = true;
+        // The spawned process is pnpm, the root of pnpm → dotenvx → bun. Killing it alone left bun holding the API
+        // port: the new API died with "port in use" and the old one kept the dead KORTIX_URL, so every session
+        // create answered 503 until a manual restart (twice on 2026-12-02). Snapshot first, then reap the tree.
+        const rows = psTable();
         try { api.kill(); } catch {}
         await Promise.race([api.exited, Bun.sleep(4000)]);
+        await killTree([api.pid], { rows });
         api = spawnApi(tunnel.url);
         void watchApi();
         apiRestarting = false;

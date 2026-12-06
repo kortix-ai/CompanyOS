@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -93,6 +93,11 @@ function startApi() {
       if (req.method === 'POST' && url.pathname === `${workspacePath}/config/restore`) {
         const body = (await req.json()) as { version: string; paths?: string[] };
         posted.push({ path: url.pathname, body });
+        if (body.version === 'vc_refused') {
+          // A refusal that quotes a member-written path, escape sequences included.
+          const text = 'Cannot restore agents/\x1b]0;a title\x07w.md: it changed \x1b[2Jsince';
+          return Response.json({ status: 'refused', http_status: 409, code: 'config_path_invalid', error: text, message: text, files: ['agents/\x1b[31mw.md'] }, { status: 409 });
+        }
         const from = versions.find((x) => x.id === body.version)!.files;
         const files: Files = { ...head().files };
         for (const path of body.paths ?? Object.keys(from)) files[path] = from[path]!;
@@ -244,6 +249,39 @@ describe('kortix config on a config volume', () => {
     expect(head().files['.kortix/opencode/agents/old.md']).toBe('legacy\n');
   });
 
+  test('pull writes no server path the CLI refuses (.git and its aliases, .., its own files, .mine), names them, and keeps them out of the state', async () => {
+    const hostile = ['.git/hooks/post-checkout', '.GIT. /config', 'skills/git~1/config', '../escape.txt', '.kortix/config-state.json', 'agents/w.md.mine'];
+    save({ ...head().files, ...Object.fromEntries(hostile.map((path) => [path, 'hostile\n'])) }, 'hostile paths');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    for (const path of hostile) expect(pulled.stderr).toContain(path);
+    expect([existsSync(at('.git')), existsSync(at('.GIT. ')), existsSync(at('skills', 'git~1')), existsSync(join(tmp, 'escape.txt')), existsSync(at('agents', 'w.md.mine'))]).toEqual([false, false, false, false, false]);
+    expect(state().version).toBe(V(2));
+    expect(Object.keys(state().files).sort()).toEqual(['agents/w.md', 'kortix.yaml', 'prompts/old.md']);
+    const again = await runCli(['config', 'push', 'cfg']);
+    expect([again.code, again.stdout]).toEqual([0, `Nothing to push: the files equal version ${V(2)}.\n`]);
+  });
+
+  test('pull never writes through a symbolic link in the folder', async () => {
+    const outside = join(tmp, 'outside');
+    mkdirSync(outside);
+    mkdirSync(at(), { recursive: true });
+    symlinkSync(outside, at('agents'));
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    expect(pulled.stderr).toContain('agents/w.md');
+    expect(existsSync(join(outside, 'w.md'))).toBe(false);
+    expect(read('kortix.yaml')).toBe('a: 1\n');
+    expect(state().files['agents/w.md']).toBeUndefined();
+  });
+
+  test('a refusal prints the API text with no terminal escape sequence', async () => {
+    const restored = await runCli(['config', 'restore', 'vc_refused', 'agents/w.md']);
+    expect(restored.code).toBe(1);
+    expect(restored.stderr).toContain('Cannot restore agents/');
+    expect(restored.stderr).not.toContain('\x1b');
+  });
+
   test('diff and log print the server\'s text with no terminal escape sequence', async () => {
     save({ ...head().files, 'kortix.yaml': 'a: 2\n' }, 'synthetic\x1b]0;a title\x07 edit\x1b[2J');
     patch = '-a: 1\n+a: 2\x1b[31m\x1b]8;;https://example.test\x07link\x1b]8;;\x07\n';
@@ -278,6 +316,26 @@ describe('kortix config on a workspace whose config is in git', () => {
     expect(execFileSync('git', ['--git-dir', bare, 'show', `${SESSION_ID}:kortix.yaml`]).toString()).toBe('a: 2\n');
     expect(posted).toEqual([{ path: `${workspacePath}/change-requests`, body: { head_ref: SESSION_ID, title: 'synthetic: git edit' } }]);
     expect(existsSync(at('.kortix', 'config-state.json'))).toBe(false);
+  });
+
+  test('log and diff in a git workspace print commit text with no terminal escape sequence', async () => {
+    mode = 'git';
+    const repo = at();
+    mkdirSync(repo, { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+    writeFileSync(join(repo, 'kortix.yaml'), 'a: 1\n');
+    const as = ['-C', repo, '-c', 'user.name=S', '-c', 'user.email=s@example.test'];
+    execFileSync('git', [...as, 'add', '-A']);
+    execFileSync('git', [...as, 'commit', '-q', '-m', 'synthetic \x1b]0;a title\x07 subject \x1b[2J']);
+    writeFileSync(join(repo, 'kortix.yaml'), 'a: 2 \x1b[31mred\n');
+    const log = await runCli(['config', 'log'], repo);
+    expect(log.code).toBe(0);
+    expect(log.stdout).toContain('synthetic');
+    expect(log.stdout).not.toContain('\x1b');
+    const diff = await runCli(['config', 'diff'], repo);
+    expect(diff.code).toBe(0);
+    expect(diff.stdout).toContain('+a: 2');
+    expect(diff.stdout).not.toContain('\x1b');
   });
 
   test('push never hands the CLI\'s token to the remote a clone names, even one whose path has /v1/git/', async () => {

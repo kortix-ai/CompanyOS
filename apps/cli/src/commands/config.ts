@@ -30,11 +30,13 @@ import {
   removeLocal,
   scanLocal,
   sha256,
+  unsafeLocalPath,
   writeLocal,
   writeState,
   type ConfigState,
 } from '../config-sync.ts';
 import { runGit } from '../git-run.ts';
+import { HeldChangeError } from '../held-change.ts';
 import { C, help, status } from '../style.ts';
 
 const HELP = help`Usage: kortix config <subcommand> [options]
@@ -118,6 +120,27 @@ const shown = (s: string) =>
     .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, '')
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '?');
 
+/** Every string inside `value`, terminal-safe, in place; a string itself is returned filtered. */
+function shownDeep(value: unknown, depth = 0): unknown {
+  if (typeof value === 'string') return shown(value);
+  if (value === null || typeof value !== 'object' || depth > 8) return value;
+  const node = value as Record<string, unknown>;
+  for (const key of Object.keys(node)) node[key] = shownDeep(node[key], depth + 1);
+  return value;
+}
+
+/**
+ * `surfaceApiError`, after the API's words are made terminal-safe: a refusal
+ * can quote a path or a name a member wrote (its message, the files and
+ * issues of its body, a held change's answer).
+ */
+function surface(err: unknown): number {
+  if (err instanceof Error) err.message = shown(err.message);
+  if (err instanceof ApiError) err.body = shownDeep(err.body);
+  if (err instanceof HeldChangeError) shownDeep(err.answer);
+  return surfaceApiError(err);
+}
+
 function fatal(message: string): number {
   process.stderr.write(`${status.err(message)}\n`);
   return 1;
@@ -158,9 +181,16 @@ async function headFiles(ctx: Ctx): Promise<{ head: string; files: ConfigFileEnt
 }
 
 /** Bring `dir` to `head`: write each file that moved and that you did not change; a file both changed keeps yours as .mine. */
-async function syncTo(ctx: Ctx, dir: string, head: string, files: ConfigFileEntry[], state: ConfigState | null, force: ReadonlySet<string> = new Set()) {
+async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileEntry[], state: ConfigState | null, named: ReadonlySet<string> = new Set()) {
+  // A path the CLI does not write (`..`, `.git`, its own files, a link out of
+  // the folder) is skipped and named: neither written nor recorded, so a push
+  // neither sends nor removes it.
+  const skipped = new Set<string>();
+  const safe = (path: string) => (unsafeLocalPath(dir, path) ? (skipped.add(path), false) : true);
+  const files = allFiles.filter((file) => safe(file.path));
+  const force = new Set([...named].filter(safe));
   const local = scanLocal(dir);
-  const result = { written: 0, kept: [] as string[], conflicts: [] as string[], removed: 0 };
+  const result = { written: 0, kept: [] as string[], conflicts: [] as string[], removed: 0, skipped: [] as string[] };
   const hashes: Record<string, string> = {};
   const toFetch: string[] = [];
   for (const file of files) {
@@ -190,9 +220,9 @@ async function syncTo(ctx: Ctx, dir: string, head: string, files: ConfigFileEntr
     hashes[path] = sha256(fetched[i]!);
     result.written += 1;
   });
-  const atHead = new Set(files.map((f) => f.path));
+  const atHead = new Set(allFiles.map((f) => f.path));
   for (const path of [...Object.keys(state?.files ?? {}), ...force]) {
-    if (atHead.has(path)) continue;
+    if (atHead.has(path) || !safe(path)) continue;
     if (force.has(path)) {
       if (keepMine(dir, path)) result.conflicts.push(path);
       removeLocal(dir, path);
@@ -204,6 +234,7 @@ async function syncTo(ctx: Ctx, dir: string, head: string, files: ConfigFileEntr
       result.kept.push(path);
     }
   }
+  result.skipped = [...skipped].sort();
   return { ...result, state: { workspace_id: ctx.projectId, version: head, files: hashes } satisfies ConfigState };
 }
 
@@ -218,7 +249,16 @@ async function volumePull(ctx: Ctx, dir: string, at: { head: string; files: Conf
   if (synced.conflicts.length) {
     process.stdout.write(`  ${status.warn(`Changed on both sides; yours are in <path>${MINE_SUFFIX}:`)} ${synced.conflicts.map(shown).join(', ')}\n`);
   }
+  reportSkipped(synced.skipped);
   return 0;
+}
+
+/** The server paths a pull did not write here, named once. */
+function reportSkipped(paths: string[]): void {
+  if (!paths.length) return;
+  process.stderr.write(
+    `  ${status.warn(`Not written here (a path the CLI does not write, or a link out of the folder):`)} ${paths.map(shown).join(', ')}\n`,
+  );
 }
 
 async function volumePush(ctx: Ctx, dir: string, message: string | undefined, json: boolean): Promise<number> {
@@ -246,7 +286,7 @@ async function volumePush(ctx: Ctx, dir: string, message: string | undefined, js
     result = await ctx.client.post<Applied>(`${configBase(ctx)}/changes`, body);
   } catch (err) {
     if (err instanceof ApiError && err.status === 409 && codeOf(err) === 'config_conflict') return volumeConflict(ctx, dir, state, err);
-    return surfaceApiError(err);
+    return surface(err);
   }
   if (json) emitJson(result);
   const next: ConfigState = { ...state, version: result.version.id, files: { ...state.files } };
@@ -267,9 +307,10 @@ async function volumePush(ctx: Ctx, dir: string, message: string | undefined, js
 async function volumeConflict(ctx: Ctx, dir: string, state: ConfigState, err: ApiError): Promise<number> {
   const named = ((err.body as { files?: string[] } | null)?.files ?? []).filter((path) => typeof path === 'string');
   const at = await headFiles(ctx);
-  if (!at) return surfaceApiError(err);
+  if (!at) return surface(err);
   const synced = await syncTo(ctx, dir, at.head, at.files, state, new Set(named));
   writeState(dir, synced.state);
+  reportSkipped(synced.skipped);
   const paths = [...new Set(synced.conflicts)].sort();
   process.stderr.write(
     `${status.err(`${named.length} file(s) changed on the server since version ${shown(state.version)}: ${named.map(shown).join(', ')}.`)}\n` +
@@ -325,7 +366,7 @@ async function volumeRestore(ctx: Ctx, version: string, paths: string[], message
   try {
     result = await ctx.client.post<Applied>(`${configBase(ctx)}/restore`, { version, ...(paths.length ? { paths } : {}), ...(message ? { message } : {}) });
   } catch (err) {
-    return surfaceApiError(err);
+    return surface(err);
   }
   process.stdout.write(
     result.noop
@@ -338,6 +379,18 @@ async function volumeRestore(ctx: Ctx, version: string, paths: string[], message
 // ─── git ─────────────────────────────────────────────────────────────────────
 
 const isGitClone = (dir: string) => runGit(dir, ['rev-parse', '--is-inside-work-tree']).stdout.trim() === 'true';
+
+/** Run git and print what it printed, terminal-safe: commit messages and file text are anyone's words. */
+function gitShown(dir: string, args: string[]): number {
+  const ran = runGit(dir, args, { maxBuffer: 256 * 1024 * 1024 });
+  if (ran.error) {
+    process.stderr.write(`${status.err(`Could not run git: ${ran.error.message}`)}\n`);
+    return 1;
+  }
+  process.stdout.write(shown(ran.stdout));
+  process.stderr.write(shown(ran.stderr));
+  return ran.ok ? 0 : 1;
+}
 
 function gitOrFail(dir: string, args: string[], env?: Record<string, string>): boolean {
   const ran = runGit(dir, args, { inheritStdio: true, ...(env ? { env } : {}) });
@@ -378,7 +431,7 @@ async function gitPush(ctx: Ctx, dir: string, message: string | undefined, branc
       process.stdout.write(`${status.ok(`Pushed ${branch}`)}. Its open change request shows the new commit.\n`);
       return 0;
     }
-    return surfaceApiError(err);
+    return surface(err);
   }
 }
 
@@ -391,7 +444,7 @@ async function volumeMode(ctx: Ctx): Promise<boolean | null> {
     return true;
   } catch (err) {
     if (isVolumeOff(err)) return false;
-    surfaceApiError(err);
+    surface(err);
     return null;
   }
 }
@@ -448,12 +501,12 @@ export async function runConfig(argv: string[]): Promise<number> {
         if (!Number.isInteger(n) || n < 1 || n > 100) return fail('-n takes a count from 1 to 100.');
         const mode = await volumeMode(ctx);
         if (mode === null) return 1;
-        return mode ? volumeLog(ctx, n, json) : (gitOrFail('.', ['log', '--oneline', `-n${n}`]) ? 0 : 1);
+        return mode ? volumeLog(ctx, n, json) : gitShown('.', ['log', '--oneline', `-n${n}`]);
       }
       case 'diff': {
         const mode = await volumeMode(ctx);
         if (mode === null) return 1;
-        if (!mode) return gitOrFail('.', ['diff', ...(rest[0] ? [rest[0]] : [])]) ? 0 : 1;
+        if (!mode) return gitShown('.', ['diff', ...(rest[0] ? [rest[0]] : [])]);
         if (rest[0] && !rest[0].startsWith('vc_')) return volumeStatus(rest[0]);
         return rest[0] ? volumeDiff(ctx, rest[0], json) : volumeStatus('.');
       }
@@ -469,7 +522,7 @@ export async function runConfig(argv: string[]): Promise<number> {
       }
     }
   } catch (err) {
-    if (err instanceof ApiError) return surfaceApiError(err);
+    if (err instanceof ApiError) return surface(err);
     return fatal((err as Error).message);
   }
   return 2;

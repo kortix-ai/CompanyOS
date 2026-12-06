@@ -11,7 +11,7 @@
  * Every other file under `.kortix/` is config, such as `.kortix/opencode/`.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
 export const STATE_DIR = '.kortix';
@@ -76,9 +76,49 @@ export function localChanges(state: ConfigState, local: Map<string, string>): { 
   return { written, removed };
 }
 
+/** Code points HFS+ ignores in a name: git strips them before it compares a name with `.git` (`is_hfs_dotgit`). */
+const HFS_IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
+/** `.git` or its NTFS short name `git~1` (any case), then only dots and spaces up to the end or a `:` stream name (`is_ntfs_dotgit`). */
+const NTFS_DOTGIT = /^(?:\.git|git~1)[. ]*(?::|$)/i;
+
+/**
+ * Why the CLI does not touch repository path `path` under `dir`, or null
+ * when it may. A path from the server is data, never a place to write:
+ * - `path`: not a plain relative path (empty, `.` or `..` segment, a leading
+ *   `/`, `\`, NUL), a segment that names `.git` on NTFS or HFS+ (git's own
+ *   rule, as the git export applies it), the CLI's own files, or a `.mine`
+ *   name (the CLI's conflict copies);
+ * - `symlink`: a symbolic link on the way, which would take the write out of
+ *   the folder. A missing folder is fine: the write makes a plain one.
+ */
+export function unsafeLocalPath(dir: string, path: string): 'path' | 'symlink' | null {
+  if (!path || path.includes('\0') || path.includes('\\') || path.startsWith('/')) return 'path';
+  const segments = path.split('/');
+  const namesGit = (segment: string) => /^\.git$/i.test(segment.replace(HFS_IGNORED, '')) || NTFS_DOTGIT.test(segment);
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..' || namesGit(segment))) return 'path';
+  if (CLI_FILES.has(path) || path.endsWith(MINE_SUFFIX)) return 'path';
+  for (let depth = 1; depth <= segments.length; depth++) {
+    let entry: ReturnType<typeof lstatSync>;
+    try {
+      entry = lstatSync(join(dir, ...segments.slice(0, depth)));
+    } catch {
+      return null;
+    }
+    if (entry.isSymbolicLink()) return 'symlink';
+  }
+  return null;
+}
+
+/** The file for `path` under `dir`; throws for a path {@link unsafeLocalPath} refuses. */
+function localFile(dir: string, path: string): string {
+  const unsafe = unsafeLocalPath(dir, path);
+  if (unsafe) throw new Error(`${path}: ${unsafe === 'symlink' ? 'a symbolic link on the way leads out of the folder' : 'not a path the CLI writes'}.`);
+  return join(dir, ...path.split('/'));
+}
+
 /** Write `bytes` at repository path `path` under `dir`, making its folders. */
 export function writeLocal(dir: string, path: string, bytes: Uint8Array): void {
-  const full = join(dir, ...path.split('/'));
+  const full = localFile(dir, path);
   mkdirSync(dirname(full), { recursive: true });
   if (existsSync(full) && statSync(full).isDirectory()) throw new Error(`${path} is a folder here; the config holds a file there.`);
   writeFileSync(full, bytes);
@@ -89,13 +129,16 @@ export function readLocal(dir: string, path: string): Uint8Array {
 }
 
 export function removeLocal(dir: string, path: string): void {
-  rmSync(join(dir, ...path.split('/')), { force: true });
+  rmSync(localFile(dir, path), { force: true });
 }
 
 /** Keep the local file at `path` aside as `path.mine`; nothing when there is none. */
 export function keepMine(dir: string, path: string): boolean {
-  const full = join(dir, ...path.split('/'));
+  const full = localFile(dir, path);
   if (!existsSync(full) || statSync(full).isDirectory()) return false;
-  writeFileSync(`${full}${MINE_SUFFIX}`, readFileSync(full));
+  const mine = `${full}${MINE_SUFFIX}`;
+  // A link at the copy's name would take the copy out of the folder.
+  if (existsSync(mine) && lstatSync(mine).isSymbolicLink()) throw new Error(`${path}${MINE_SUFFIX}: a symbolic link; the CLI does not write through it.`);
+  writeFileSync(mine, readFileSync(full));
   return true;
 }

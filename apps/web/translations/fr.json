@@ -29389,6 +29389,51 @@
     "connectRowDescription": "Associez cet espace de travail à un dépôt GitHub que vous avez déjà. Il doit contenir un fichier manifeste à sa racine.",
     "connectAction": "Connecter"
   },
+  "configExport": {
+    "title": "Export Git",
+    "description": "Chaque version enregistrée de la configuration devient un commit dans ce dépôt.",
+    "statusLabel": "Statut",
+    "status": {
+      "upToDate": "À jour",
+      "queued": "En attente",
+      "paused": "En pause",
+      "retrying": "Nouvel essai",
+      "failed": "Échec",
+      "noRepository": "Aucun dépôt",
+      "noVersions": "Aucune version",
+      "archived": "Archivé"
+    },
+    "detail": {
+      "upToDate": "La version la plus récente est le commit <code>{commit}</code> sur <code>{branch}</code>.",
+      "upToDateNoCommit": "Chaque version enregistrée est exportée.",
+      "pathSkipped": "Les chemins que git ne peut pas conserver ont été ignorés.",
+      "queued": "La version la plus récente est exportée à la prochaine exécution.",
+      "paused": "Les nouvelles versions sont enregistrées mais pas exportées.",
+      "retryingAt": "{reason} Le prochain essai a lieu à {time}.",
+      "retrying": "{reason} Un nouvel essai a lieu à la prochaine exécution.",
+      "noRepository": "Connectez un dépôt pour exporter les versions.",
+      "noVersions": "Rien n’est exporté avant l’enregistrement de la première modification.",
+      "archived": "Un workspace archivé n’exporte rien."
+    },
+    "reason": {
+      "auth": "Le dépôt a refusé les identifiants Kortix.",
+      "rejected": "Le dépôt a refusé le commit.",
+      "tooLarge": "La version la plus récente est trop volumineuse pour être exportée.",
+      "other": "L’export s’est arrêté sur une erreur."
+    },
+    "runLabel": "Exporter la version la plus récente",
+    "runDescription": "Lance la prochaine exécution maintenant.",
+    "runAction": "Exporter maintenant",
+    "runQueued": "Export planifié",
+    "runNothing": "Rien à exporter",
+    "runFailed": "Impossible de lancer l’export",
+    "pauseLabel": "Exporter les nouvelles versions",
+    "pauseDescription": "Désactivé, les versions restent enregistrées et le dépôt reste connecté.",
+    "pausedToast": "Export en pause",
+    "resumedToast": "Export repris",
+    "pauseFailed": "Impossible de mettre l’export en pause",
+    "resumeFailed": "Impossible de reprendre l’export"
+  },
   "connectorEvents": {
     "intro": "Les événements émis par ce connecteur. Un déclencheur peut lancer un agent ou une app sur chacun d'eux.",
     "createTrigger": "Créer un déclencheur",

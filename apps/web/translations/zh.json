@@ -29389,6 +29389,51 @@
     "connectRowDescription": "将此工作区指向你已有的 GitHub 仓库。仓库根目录需要一个清单文件。",
     "connectAction": "连接"
   },
+  "configExport": {
+    "title": "Git 导出",
+    "description": "配置的每个已保存版本都会成为此仓库中的一个提交。",
+    "statusLabel": "状态",
+    "status": {
+      "upToDate": "已是最新",
+      "queued": "排队中",
+      "paused": "已暂停",
+      "retrying": "正在重试",
+      "failed": "失败",
+      "noRepository": "无仓库",
+      "noVersions": "无版本",
+      "archived": "已归档"
+    },
+    "detail": {
+      "upToDate": "最新版本是 <code>{branch}</code> 上的提交 <code>{commit}</code>。",
+      "upToDateNoCommit": "所有已保存的版本均已导出。",
+      "pathSkipped": "git 无法保留的路径已被跳过。",
+      "queued": "最新版本将在下次运行时导出。",
+      "paused": "新版本会被保存，但不会导出。",
+      "retryingAt": "{reason}下次尝试时间为 {time}。",
+      "retrying": "{reason}将在下次运行时重试。",
+      "noRepository": "连接仓库以导出版本。",
+      "noVersions": "在保存第一个更改之前，不会导出任何内容。",
+      "archived": "已归档的工作区不会导出任何内容。"
+    },
+    "reason": {
+      "auth": "仓库拒绝了 Kortix 凭据。",
+      "rejected": "仓库拒绝了该提交。",
+      "tooLarge": "最新版本过大，无法导出。",
+      "other": "导出因错误而停止。"
+    },
+    "runLabel": "导出最新版本",
+    "runDescription": "立即开始下一次运行。",
+    "runAction": "立即导出",
+    "runQueued": "导出已排队",
+    "runNothing": "没有可导出的内容",
+    "runFailed": "无法开始导出",
+    "pauseLabel": "导出新版本",
+    "pauseDescription": "关闭后，版本仍会保存，仓库也保持连接。",
+    "pausedToast": "导出已暂停",
+    "resumedToast": "导出已恢复",
+    "pauseFailed": "无法暂停导出",
+    "resumeFailed": "无法恢复导出"
+  },
   "connectorEvents": {
     "intro": "此连接器发出的事件。触发器可以在其中任何一个事件上运行智能体或应用。",
     "createTrigger": "创建触发器",

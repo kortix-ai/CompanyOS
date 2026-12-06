@@ -48,7 +48,7 @@ import { isGitRefNotFoundError } from '../git/mirror';
 import { withProjectGitAuth } from '../lib/git';
 import { recordServerBranchMove } from '../lib/session-foreign-push';
 import { sessionReadRef } from '../lib/session-read-ref';
-import { projectReadView } from '../lib/project-read-view';
+import { NO_SUCH_REF, projectReadView, readableGitRef } from '../lib/project-read-view';
 import { withSessionLabels } from '../lib/session-branch-labels';
 import { normalizeString } from '../lib/serializers';
 import { rethrowDatabaseError } from '../../shared/database-errors';
@@ -394,7 +394,9 @@ export function registerProjectFilesRoutes(): void {
     const store = await fileStoreFor(loaded.row, cursorAt && VOLUME_VERSION_ID.test(cursorAt) ? cursorAt : query.ref || undefined);
     if (store.kind !== 'git') return (await listVolumeFolder(c, loaded, store, query)) as never;
     const gitProject = await withProjectGitAuth(loaded.row);
-    const ref = await sessionReadRef(gitProject, query.ref || loaded.row.defaultBranch);
+    // A branch the caller may not open reads as one that does not exist (`readableGitRef`).
+    const askedRef = await readableGitRef(c, loaded, query.ref || loaded.row.defaultBranch);
+    const ref = await sessionReadRef(gitProject, askedRef);
     const unavailable = (error: unknown) => {
       console.warn('[projects] repo file listing unavailable', {
         projectId,
@@ -406,7 +408,7 @@ export function registerProjectFilesRoutes(): void {
     // of, at the head's paths and at the listed version's: `ref`, and the commit a
     // folder page's cursor names, which the page reads. No-op (one memo check)
     // when the project scopes nothing.
-    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), async () => [query.ref || loaded.row.defaultBranch, cursorAt]);
+    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), async () => [askedRef, cursorAt]);
 
     // `depth=1`: one folder level, complete up to its own entry cap. The Files
     // tree reads this; the recursive list below cuts at 1,000 files (KRTX-1723).
@@ -485,6 +487,8 @@ export function registerProjectFilesRoutes(): void {
 
     const path = normalizeString(c.req.query('path'));
     const ref = c.req.query('ref') || loaded.row.defaultBranch;
+    // A branch the caller may not open reads as one that does not exist (`readableGitRef`).
+    const gitRef = await readableGitRef(c, loaded, ref);
     // A path git's tree rule refuses (a leading `/`, `..`): 400 from either store, before any read.
     try {
       normalizeTreePath(path ?? null);
@@ -499,7 +503,7 @@ export function registerProjectFilesRoutes(): void {
     // head's and those of the version zipped: a file moved since is denied there too.
     // On a config volume the version zipped is the one the store serves.
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
-    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, ref));
+    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, gitRef));
     if (denier?.containsDenied(path ?? '')) {
       return c.json(
         { error: 'This folder includes agents or skills you are not allowed to access. Archive a more specific path instead.' },
@@ -535,13 +539,13 @@ export function registerProjectFilesRoutes(): void {
     try {
       const gitProject = await withProjectGitAuth(loaded.row);
       // git-only: the store is git (the flag is off, or `ref` names a git commit); a served workspace zips its volume above.
-      const stream = await archiveRepoSubtree(gitProject, await sessionReadRef(gitProject, ref), path);
+      const stream = await archiveRepoSubtree(gitProject, await sessionReadRef(gitProject, gitRef), path);
       return new Response(stream, { status: 200, headers: zipHeaders });
     } catch (error) {
       rethrowDatabaseError(error);
       if (isRepoContentTooLargeError(error)) return c.json({ error: error.message }, 413);
       const message = error instanceof Error ? error.message : 'Failed to archive directory';
-      return c.json({ error: message }, 400);
+      return c.json({ error: gitRef === ref ? message : message.replaceAll(NO_SUCH_REF, ref) }, 400);
     }
   },
   );
@@ -598,7 +602,9 @@ export function registerProjectFilesRoutes(): void {
 
     try {
       const gitProject = await withProjectGitAuth(loaded.row);
-      const readRef = await sessionReadRef(gitProject, ref);
+      // A branch the caller may not open reads as one that does not exist (`readableGitRef`).
+      const gitRef = await readableGitRef(c, loaded, ref);
+      const readRef = await sessionReadRef(gitProject, gitRef);
       // Visibility isolation: never surface (path or content) a scoped-out
       // agent/skill in search results, at the head's paths and at the searched
       // version's. One memo check when nothing is scoped.
@@ -608,7 +614,7 @@ export function registerProjectFilesRoutes(): void {
         projectId,
         actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
         row: loaded.row,
-      }, ref);
+      }, gitRef);
       if (contentSearch) {
         // git-only: the store is git (the flag is off, or `ref` names a git commit); a served workspace searches its volume above.
         const matches = await grepRepoFiles(gitProject, query, readRef, limit);
@@ -674,8 +680,10 @@ export function registerProjectFilesRoutes(): void {
     // The paths are the head's and those of the version read (`ref`): a file moved since is denied there too.
     // On a config volume the version read is the one the store serves.
     const ref = c.req.query('ref') || loaded.row.defaultBranch;
+    // A branch the caller may not open reads as one that does not exist (`readableGitRef`).
+    const gitRef = await readableGitRef(c, loaded, ref);
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
-    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, ref));
+    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, gitRef));
     if (denier?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
 
     if (store.kind !== 'git') {
@@ -695,7 +703,7 @@ export function registerProjectFilesRoutes(): void {
     try {
       const gitProject = await withProjectGitAuth(loaded.row);
       // git-only: the store is git (the flag is off, or `ref` names a git commit); a served workspace reads its volume above.
-      const bytes = await readRepoFileBytes(gitProject, treePath, await sessionReadRef(gitProject, ref), { freshOnMiss: true });
+      const bytes = await readRepoFileBytes(gitProject, treePath, await sessionReadRef(gitProject, gitRef), { freshOnMiss: true });
       const revision = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
       return c.json({ path, ref, content: bytes.toString('utf8'), revision }, 200);
     } catch (error) {
@@ -755,8 +763,10 @@ export function registerProjectFilesRoutes(): void {
     // The paths are the head's and those of the version read (`ref`): a file moved since is denied there too.
     // On a config volume the version read is the one the store serves.
     const ref = c.req.query('ref') || loaded.row.defaultBranch;
+    // A branch the caller may not open reads as one that does not exist (`readableGitRef`).
+    const gitRef = await readableGitRef(c, loaded, ref);
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
-    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, ref));
+    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, gitRef));
     if (denier?.isDenied(treePath)) return c.json({ error: 'File not found' }, 404);
 
     if (store.kind !== 'git') {
@@ -775,7 +785,7 @@ export function registerProjectFilesRoutes(): void {
     try {
       const gitProject = await withProjectGitAuth(loaded.row);
       // git-only: the store is git (the flag is off, or `ref` names a git commit); a served workspace reads its volume above.
-      const bytes = await readRepoFileBytes(gitProject, treePath, await sessionReadRef(gitProject, ref), { freshOnMiss: true });
+      const bytes = await readRepoFileBytes(gitProject, treePath, await sessionReadRef(gitProject, gitRef), { freshOnMiss: true });
       return new Response(new Uint8Array(bytes), {
         status: 200,
         headers: {
@@ -839,8 +849,10 @@ export function registerProjectFilesRoutes(): void {
     // The paths are the head's and those of the version read (`ref`): a file moved since is denied there too.
     // On a config volume the version read is the one the store serves.
     const ref = c.req.query('ref') || loaded.row.defaultBranch;
+    // A branch the caller may not open reads as one that does not exist (`readableGitRef`).
+    const gitRef = await readableGitRef(c, loaded, ref);
     const store = await fileStoreFor(loaded.row, c.req.query('ref') || undefined);
-    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, ref));
+    const denier = await resourceDenierAtRef(denierContext(c, loaded, projectId), servedVersion(store, gitRef));
     if (denier?.containsDenied(treePath)) return c.json({ error: 'File not found' }, 404);
 
     const limit = Number(c.req.query('limit') || '50');
@@ -860,12 +872,12 @@ export function registerProjectFilesRoutes(): void {
     try {
       const gitProject = await withProjectGitAuth(loaded.row);
       // git-only: the store is git (the flag is off, or `ref` names a git commit); a served workspace reads the path index above.
-      const result = await getFileHistory(gitProject, treePath, { ref: await sessionReadRef(gitProject, ref), limit, skip });
+      const result = await getFileHistory(gitProject, treePath, { ref: await sessionReadRef(gitProject, gitRef), limit, skip });
       return c.json({ path, ref, ...result, source: fileStoreSource(store) }, 200);
     } catch (error) {
       rethrowDatabaseError(error);
       const message = error instanceof Error ? error.message : 'Failed to load history';
-      return c.json({ error: message }, 400);
+      return c.json({ error: gitRef === ref ? message : message.replaceAll(NO_SUCH_REF, ref) }, 400);
     }
   },
   );

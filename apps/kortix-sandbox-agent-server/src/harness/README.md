@@ -836,10 +836,18 @@ needs through `HarnessBootContext` (`serve` starts the HTTP server).
 
 ## The prompt body
 
-`POST /kortix/runtime/sessions/:id/prompt` (`routes/kortix/runtime.ts`
-`parseRuntimePromptBody`) takes `{ message_id?, parts, agent?, model:
-"provider/model"?, variant?, directory?, no_reply?, system?, author? }`
-and answers `400 { error }` for a malformed one.
+`POST /kortix/runtime/sessions/:id/prompt` (`routes/kortix/runtime.ts`,
+parsed by `harness/shared/prompt-body.ts` `parseRuntimePromptBody`) takes
+`{ message_id?, parts, agent?, model: "provider/model"?, variant?, directory?,
+no_reply?, system?, author? }` and answers `400 { error }` for a malformed one.
+
+The boot claim admits the same body. A daemon claims with `prompt_body: true`,
+and apps/api may answer a composer's first prompt as `initial_turn.body`: the
+body its proxy would forward, picks, `author` and `system` included
+(apps/api `session-lifecycle/boot-claim.ts`). `pi/boot.ts`
+`initialPromptInput` parses it with the route's parser and `pi/turns.ts`
+`toPrompt`, so the first turn runs exactly as a posted one. A CLI, trigger or
+eval prompt still comes as plain `prompt` text.
 
 | Field | What the turn does with it |
 | --- | --- |

@@ -10,6 +10,7 @@
  * through a change request). No metric, no customer, no fear.
  */
 export const goHome = {
+  kicker: 'A short story about AI agents, and one evening at the office.',
   /** One line per screen of scroll, in story order. The scene times them. */
   captions: [
     { line: 'Every company has one window that never goes dark.' },

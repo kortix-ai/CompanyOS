@@ -10,7 +10,18 @@ export type StoryTheme = 'dark' | 'light';
 
 /** The words every story carries. Each story keeps its own in `<slug>/content.ts`. */
 export type StoryCopy = {
-  /** One line per beat, in story order. The timeline says when each shows. */
+  /**
+   * One small line above the first caption that names what the story is about
+   * ("A short story about AI for the whole team."). It is server-rendered and
+   * visible on the first screen, so a visitor from an ad, and the ad's crawler,
+   * read the category before the story starts.
+   */
+  kicker: string;
+  /**
+   * One line per beat, in story order. The timeline says when each shows. The
+   * first caption is visible in the server HTML, so its timeline entry must
+   * cover t = 0 (start it at -1).
+   */
   captions: readonly { line: string; sub?: string }[];
   /** The last frame: the title (the page's h1) and one line under it, above the actions. */
   final: { title: string; lead: string };
@@ -74,12 +85,20 @@ export function ScrollStory({
           {children}
 
           <ol className="m-0 list-none p-0">
-            {copy.captions.map((c) => (
+            {copy.captions.map((c, i) => (
               <li
                 key={c.line}
                 data-part="caption"
-                className="pointer-events-none absolute inset-x-4 bottom-20 mx-auto max-w-3xl text-center opacity-0 sm:bottom-24"
+                className={cn(
+                  'pointer-events-none absolute inset-x-4 bottom-20 mx-auto max-w-3xl text-center sm:bottom-24',
+                  i > 0 && 'opacity-0',
+                )}
               >
+                {i === 0 ? (
+                  <p className="text-muted-foreground duration-slower mb-3 text-sm text-balance transition-colors md:text-base">
+                    {copy.kicker}
+                  </p>
+                ) : null}
                 <p className="text-foreground duration-slower text-3xl font-medium tracking-tight text-balance transition-colors md:text-5xl">
                   {c.line}
                 </p>

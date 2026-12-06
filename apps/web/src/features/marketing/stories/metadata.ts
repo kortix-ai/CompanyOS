@@ -13,7 +13,7 @@ export function storyMetadata(slug: StorySlug): Metadata {
   const story = getStory(slug);
   const url = `${CANONICAL_ORIGIN}${storyPath(slug)}`;
   return {
-    title: story.title,
+    title: story.metaTitle,
     description: story.description,
     alternates: { canonical: url },
     ...socialMetadata(story.title, story.description, url, storyShareImage(slug, story.title)),

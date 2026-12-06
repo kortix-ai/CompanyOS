@@ -11,8 +11,10 @@
  */
 export type Story = {
   slug: string;
-  /** The page title and the index card title. The site template adds "| Kortix". */
+  /** The story's name: the index card title and the share card title. */
   title: string;
+  /** The page `<title>`: the name, then the category a searcher typed. The site template adds "| Kortix". */
+  metaTitle: string;
   /** The meta description: 155 characters or fewer. */
   description: string;
   /** The index card's one line: the premise, not the pitch. */
@@ -23,9 +25,42 @@ export const STORIES = [
   {
     slug: 'go-home',
     title: 'Tonight, go home',
+    metaTitle: 'Tonight, go home: a short story about AI agents',
     description:
       'Hand it an outcome, AI agents run it 24/7. A short story about one evening at the office, lived twice.',
     logline: '11:48 p.m. One window is still lit. Then the evening runs again, differently.',
+  },
+  {
+    slug: 'one-table',
+    title: 'One table',
+    metaTitle: 'One table: AI for the whole team',
+    description:
+      'One AI for the whole team: the same agents, skills and memory for everyone, shared sessions, and people approving what agents do. Members are free.',
+    logline: 'Everyone has their own AI, and three people write the same report. Then the walls come down.',
+  },
+  {
+    slug: 'own-roof',
+    title: 'Under your own roof',
+    metaTitle: 'Under your own roof: open-source AI agents on your infrastructure',
+    description:
+      'Open-source AI agents that work inside your own walls. Run it on Kortix Cloud, in your VPC, or on your own on-prem network. Any model, your keys.',
+    logline: 'The keys hang on a hook by the door. The agents work in your own rooms.',
+  },
+  {
+    slug: 'someday',
+    title: 'The someday list',
+    metaTitle: 'The someday list: AI agents for founders and small businesses',
+    description:
+      'Every founder keeps a list of things they will do someday. Hand it an outcome, AI agents run it 24/7, and you decide what lands.',
+    logline: 'A year-old list of ideas on the fridge. By breakfast, some of it is done.',
+  },
+  {
+    slug: 'close-the-lid',
+    title: 'Close the lid',
+    metaTitle: 'Close the lid: coding agents that keep running in the cloud',
+    description:
+      'Background agents with a preview per change. Hand your coding agent the task, close the laptop, and review the change request when you arrive.',
+    logline: 'A night train, 4% battery, a run half done. Close the lid. It keeps going.',
   },
 ] as const satisfies readonly Story[];
 

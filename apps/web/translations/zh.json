@@ -26321,10 +26321,9 @@
       },
       "company": {
         "subtitle": "此工作区中每个智能体都知道的内容。",
-        "gateDescription": "此工作区中的每个智能体在每个线程开始时都会读取工作区记忆。这里暂未提供。",
         "title": "工作区记忆",
         "place": "工作区",
-        "unavailable": "此工作区尚未提供工作区记忆。"
+        "unavailable": "此工作区中尚不可用。"
       },
       "rememberThis": {
         "label": "记住这个",

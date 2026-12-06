@@ -26321,10 +26321,9 @@
       },
       "company": {
         "subtitle": "Lo que sabe cada agente de este espacio de trabajo.",
-        "gateDescription": "Cada agente de este espacio de trabajo empieza cada hilo con la memoria del espacio de trabajo. Aún no está disponible aquí.",
         "title": "Memoria del espacio de trabajo",
         "place": "Espacio de trabajo",
-        "unavailable": "La memoria del espacio de trabajo aún no está disponible en este espacio de trabajo."
+        "unavailable": "Aún no está disponible en este espacio de trabajo."
       },
       "rememberThis": {
         "label": "Recordar esto",

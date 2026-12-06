@@ -5,12 +5,12 @@ import { useFeatureFlags } from '@kortix/sdk/react';
 /** What the workspace memory screen does for one project. */
 export interface WorkspaceMemoryAccess {
   /**
-   * `memory`: the page loads the layer `company`. `unavailable`: `chat` is on
-   * without `config_volume`, where the layer does not exist (the API answers
-   * 404), so the page says so and loads nothing. `gate`: both flags are off.
-   * `loading`: the project row has not answered.
+   * `memory`: the page loads the layer `company`. `unavailable`: `config_volume`
+   * is off, so the layer does not exist (the API answers 404 with `chat` on as
+   * well), and the page says so and loads nothing. `loading`: the project row
+   * has not answered.
    */
-  page: 'loading' | 'memory' | 'unavailable' | 'gate';
+  page: 'loading' | 'memory' | 'unavailable';
   /** The palette's memory search: `chat` reads channel layers, `config_volume` the layer `company`. */
   search: boolean;
   /** The sidebar row: the only entry to the page when `chat` is off. */
@@ -25,11 +25,7 @@ export function resolveWorkspaceMemory(
   if (isLoading) return { page: 'loading', search: false, row: false };
   const chat = flags.chat === true;
   const volume = flags.config_volume === true;
-  return {
-    page: volume ? 'memory' : chat ? 'unavailable' : 'gate',
-    search: chat || volume,
-    row: volume,
-  };
+  return { page: volume ? 'memory' : 'unavailable', search: chat || volume, row: volume };
 }
 
 /** One read of the project row for every workspace memory surface: the page, its sidebar row and the palette search. */

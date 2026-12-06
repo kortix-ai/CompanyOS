@@ -26321,10 +26321,9 @@
       },
       "company": {
         "subtitle": "Ciò che sa ogni agente di questo workspace.",
-        "gateDescription": "Ogni agente di questo workspace inizia ogni thread con la memoria del workspace. Qui non è ancora disponibile.",
         "title": "Memoria del workspace",
         "place": "Workspace",
-        "unavailable": "La memoria del workspace non è ancora disponibile in questo workspace."
+        "unavailable": "Non ancora disponibile in questo workspace."
       },
       "rememberThis": {
         "label": "Ricorda questo",

@@ -26321,10 +26321,9 @@
       },
       "company": {
         "subtitle": "Was jeder Agent in diesem Workspace weiß.",
-        "gateDescription": "Jeder Agent in diesem Workspace beginnt jeden Thread mit dem Workspace-Speicher. Er ist hier noch nicht verfügbar.",
         "title": "Workspace-Speicher",
         "place": "Workspace",
-        "unavailable": "Der Workspace-Speicher ist in diesem Workspace noch nicht verfügbar."
+        "unavailable": "In diesem Workspace noch nicht verfügbar."
       },
       "rememberThis": {
         "label": "Merken",

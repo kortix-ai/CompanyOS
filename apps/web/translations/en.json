@@ -26276,10 +26276,9 @@
       },
       "company": {
         "subtitle": "What every agent in this workspace knows.",
-        "gateDescription": "Every agent in this workspace starts each session with Workspace memory. It is not available here yet.",
         "title": "Workspace memory",
         "place": "Workspace",
-        "unavailable": "Workspace memory is not available in this workspace yet."
+        "unavailable": "Not available in this workspace yet."
       },
       "rememberThis": {
         "label": "Remember this",

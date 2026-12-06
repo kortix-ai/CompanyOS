@@ -3,10 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { resolveWorkspaceMemory } from './workspace-memory';
 
 // The memory screen's decision in every flag state. `config_volume` serves the
-// layer `company`; `chat` alone has no such layer (the API answers 404).
+// layer `company`; without it the layer does not exist (the API answers 404),
+// and turning on `chat` does not bring it back.
 describe('resolveWorkspaceMemory', () => {
   const cases = [
-    { chat: false, config_volume: false, page: 'gate', search: false },
+    { chat: false, config_volume: false, page: 'unavailable', search: false },
     { chat: true, config_volume: false, page: 'unavailable', search: true },
     { chat: false, config_volume: true, page: 'memory', search: true },
     { chat: true, config_volume: true, page: 'memory', search: true },

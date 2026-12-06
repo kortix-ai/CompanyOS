@@ -26321,10 +26321,9 @@
       },
       "company": {
         "subtitle": "O que todo agente deste espaço de trabalho sabe.",
-        "gateDescription": "Todo agente deste espaço de trabalho começa cada thread com a memória do espaço de trabalho. Ela ainda não está disponível aqui.",
         "title": "Memória do espaço de trabalho",
         "place": "Espaço de trabalho",
-        "unavailable": "A memória do espaço de trabalho ainda não está disponível neste espaço de trabalho."
+        "unavailable": "Ainda não está disponível neste espaço de trabalho."
       },
       "rememberThis": {
         "label": "Lembrar isto",

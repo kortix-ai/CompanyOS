@@ -4313,12 +4313,12 @@ export const sandboxTemplates = kortixSchema.table(
 
 /**
  * Append-only log of every snapshot build attempt. NOT consulted on session
- * boot — boot is stateless (asks Daytona directly via the content-addressed
+ * boot — boot is stateless (asks the provider directly via the content-addressed
  * name). The log exists for UI: build history, the failure error string used
  * by "Fix with agent", and proactive pre-builds tracked by the dashboard.
  *
  * Status transitions: 'building' → 'ready' | 'failed'. Never updated after a
- * terminal state. Drift with Daytona is harmless because nothing reads it on
+ * terminal state. Drift with the provider is harmless because nothing reads it on
  * the hot path.
  */
 export const projectSnapshotBuilds = kortixSchema.table(
@@ -4353,7 +4353,7 @@ export const projectSnapshotBuilds = kortixSchema.table(
 );
 
 // Durable prepare → verify → activate record for switching a project's active
-// sandbox provider (primary use: Daytona → Platinum). One row per switch
+// sandbox provider (first used for Daytona → Platinum). One row per switch
 // request; survives API restarts (a worker resumes non-terminal rows). The
 // active provider (projects.metadata.default_sandbox_provider) is only flipped
 // once `snapshot_name` is built + verified on `target_provider`. `generation`

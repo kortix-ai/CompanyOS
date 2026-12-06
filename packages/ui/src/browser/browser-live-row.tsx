@@ -27,7 +27,7 @@ import {
   useSessionBrowserLiveLink,
 } from '@kortix/sdk/react';
 import { GlobeIcon, MonitorIcon } from '@phosphor-icons/react';
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { ArtifactFrame, artifactFrameKey } from '../artifacts';
 import { framePolicy } from '../files/viewer/preview-policy';
@@ -45,6 +45,8 @@ const BROWSER_LIVE_STATES = new Set(['running', 'unresponsive', 'resuming']);
 /** A view link lives 15 minutes; the card takes a new one before that. */
 const BROWSER_LINK_REFRESH_MS = 12 * 60_000;
 const MAX_ARTIFACTS = 12;
+/** The last view link per session, so going back to Preview's home shows the browser at once. */
+const viewLinks = new Map<string, { url: string; at: number }>();
 /** How often a page card asks whether its port still answers. */
 const PORT_PROBE_MS = 10_000;
 
@@ -124,7 +126,7 @@ function LiveCard({
       type="button"
       onClick={onOpen}
       data-slot="browser-live-card"
-      className="group flex w-56 shrink-0 cursor-pointer flex-col gap-1.5 text-left focus-visible:outline-none"
+      className="group flex max-w-60 min-w-40 flex-1 basis-0 cursor-pointer flex-col gap-1.5 text-left focus-visible:outline-none"
     >
       <span className="bg-background group-hover:border-foreground/20 group-focus-visible:border-foreground/20 relative aspect-[16/10] w-full overflow-hidden rounded-md border transition-colors">
         {children}
@@ -177,6 +179,8 @@ function PageCard({ url, title, onOpen, visible }: { url: string; title: string;
   const frame = usePreviewFrameUrl(local ? url : '', local ? (proxyUrl(url) ?? '') : '').url;
   const probe = usePortProbe(local && isReady ? frame : null, visible);
   const up = probe === 'reachable';
+  // The frame shows until the port is known down, so a remount does not flash the placeholder.
+  const down = probe === 'unreachable';
   let host = url;
   try {
     host = new URL(url).host;
@@ -186,11 +190,11 @@ function PageCard({ url, title, onOpen, visible }: { url: string; title: string;
   return (
     <LiveCard
       label={title}
-      meta={!local ? host : probe === 'unreachable' ? `${t('port', { port: local.port })} · ${t('notRunning')}` : t('port', { port: local.port })}
+      meta={!local ? host : down ? `${t('port', { port: local.port })} · ${t('notRunning')}` : t('port', { port: local.port })}
       live={up}
       onOpen={() => onOpen(url)}
     >
-      {up && frame ? (
+      {!down && isReady && frame ? (
         <iframe
           src={frame}
           title={title}
@@ -213,17 +217,31 @@ function AgentBrowserCard({ projectId, sessionId, visible }: { projectId: string
   const tBrowser = useTranslations('sessionCloudBrowser');
   const status = useSessionBrowser(projectId, sessionId, { enabled: visible });
   const mint = useSessionBrowserLiveLink(projectId, sessionId);
-  const [link, setLink] = useState<{ url: string; at: number } | null>(null);
+  const key = `${projectId}:${sessionId}`;
+  const [link, setLinkState] = useState<{ url: string; at: number } | null>(() => {
+    const kept = viewLinks.get(key);
+    return kept && Date.now() - kept.at < BROWSER_LINK_REFRESH_MS ? kept : null;
+  });
+  const setLink = (next: { url: string; at: number } | null) => {
+    if (next) viewLinks.set(key, next);
+    else viewLinks.delete(key);
+    setLinkState(next);
+  };
   const browser = status.data?.browser ?? null;
   const live = !!browser && BROWSER_LIVE_STATES.has(browser.state);
   const identity = browser ? `${browser.kind}:${browser.account ?? ''}` : null;
 
-  useEffect(() => setLink(null), [identity]);
+  // A new browser (the agent closed it, or it started again) needs a new link.
+  const seen = useRef<string | null>(null);
   useEffect(() => {
-    if (!live || !visible) {
-      if (!live) setLink(null);
-      return;
-    }
+    if (!identity) return;
+    if (seen.current && seen.current !== identity) setLink(null);
+    seen.current = identity;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [identity]);
+  useEffect(() => {
+    // The frame shows only while the browser runs; a link that aged out is taken again below.
+    if (!live || !visible) return;
     const take = () =>
       mint.mutateAsync('view').then(
         (next) => setLink({ url: next.url, at: Date.now() }),
@@ -282,7 +300,6 @@ function AgentDesktopCard({ visible }: { visible: boolean }) {
 
   useEffect(() => {
     if (!visible) return;
-    setTick(Date.now());
     const timer = setInterval(() => setTick(Date.now()), DESKTOP_REFRESH_MS);
     return () => clearInterval(timer);
   }, [visible]);

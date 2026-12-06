@@ -75,6 +75,10 @@ export function bindProjectOperationsWorkspace(projectId: string) {
       version: (versionId: string) => P.getConfigVersion(projectId, versionId),
       restore: (input: Parameters<typeof P.restoreConfigVersion>[1]) => P.restoreConfigVersion(projectId, input),
       revert: (...a: DropFirst<Parameters<typeof P.revertConfigVersion>>) => P.revertConfigVersion(projectId, ...a),
+      /** The git export of the config: what it did last (`export()`), export now, pause or resume. */
+      export: () => P.getConfigExport(projectId),
+      exportNow: () => P.runConfigExport(projectId),
+      setExportPaused: (paused: boolean) => P.setConfigExportPaused(projectId, paused),
     },
 
     ...bindProjectOperationsReview(projectId),

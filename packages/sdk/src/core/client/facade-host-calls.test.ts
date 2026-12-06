@@ -52,6 +52,19 @@ test('workspace(id).config saves, lists, reads, restores and reverts versions', 
   ]);
 });
 
+// Config Volume P7.2: the git export of the config on the workspace handle.
+test('workspace(id).config reads the git export, exports now, and pauses it', async () => {
+  const config = kortix.workspace('W1').config;
+  await config.export();
+  await config.exportNow();
+  await config.setExportPaused(true);
+  expect(calls).toEqual([
+    { method: 'GET', url: 'http://test.local/workspaces/W1/config/export', body: undefined },
+    { method: 'POST', url: 'http://test.local/workspaces/W1/config/export/run', body: undefined },
+    { method: 'PUT', url: 'http://test.local/workspaces/W1/config/export', body: { paused: true } },
+  ]);
+});
+
 test('project(id).files.archiveRequest names the archive download', async () => {
   const request = await kortix.project('P1').files.archiveRequest('main');
   expect(request.url).toBe('http://test.local/workspaces/P1/files/archive?ref=main');

@@ -39,6 +39,7 @@ import type {
 import type { SessionLogPage } from './core/session-log/source';
 import type { KortixAccount } from './core/rest/projects-client/accounts';
 import type { ChangeRequest } from './core/rest/projects-client/change-requests';
+import type { ConfigExportRunResult, ConfigExportState } from './core/rest/projects-client/config-export';
 import type {
   ConfigChangeInput,
   ConfigChangeApplied,
@@ -299,6 +300,10 @@ export function contractDrift(): void {
   fits<ConfigChangeResult>(wire<C.ConfigChangeResult | C.ConfigChangeHeldResult>());
   fits<ConfigRefusal>(wire<C.ConfigRouteRefused>());
   noPhantom<NoPhantom<ConfigRefusal, C.ConfigRouteRefused>>();
+  fits<ConfigExportState>(wire<C.ConfigExportState>());
+  noPhantom<NoPhantom<ConfigExportState, C.ConfigExportState>>();
+  fits<ConfigExportRunResult>(wire<C.ConfigExportRunResult>());
+  noPhantom<NoPhantom<ConfigExportRunResult, C.ConfigExportRunResult>>();
 
   fits<KortixAccount>(wire<C.AccountSummary>());
   noPhantom<NoPhantom<KortixAccount, C.AccountSummary>>();

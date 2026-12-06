@@ -1665,6 +1665,10 @@ Every agent's system prompt carries a `## Session ids` section
 (`sessionIdsSection`, `pi/runtime.ts`): `session_id`, `project_id`,
 `parent_session_id` (the session that started it, `KORTIX_PARENT_SESSION_ID`)
 and `space_id`, plus the read command `kortix sessions log <session_id> -n 50`.
+When the box has `KORTIX_FRONTEND_URL`, it also carries the session's web link
+(`<origin>/workspaces/<project_id>/sessions/<session_id>`) and tells the agent
+to build every Kortix web link from that origin: without it the model guessed
+a host for the links it wrote in Slack.
 A subagent inside the session (`session: "same"`) names the session's main
 conversation as its parent. The ids never change during a session, so the
 section keeps the prompt cache valid.

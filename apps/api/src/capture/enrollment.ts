@@ -193,7 +193,16 @@ async function tokenRow(token: string): Promise<EnrollmentToken | null> {
     .where(eq(captureEnrollmentTokens.tokenPrefix, token.slice(0, ENROLLMENT_TOKEN_PREFIX.length + 4)));
   if (candidates.length === 0) return null;
   const hashes = scryptHashCandidates(token);
-  return candidates.find((row) => hashes.some((hash) => sameSecret(row.tokenHash, hash))) ?? null;
+  const row = candidates.find((candidate) => hashes.some((hash) => sameSecret(candidate.tokenHash, hash))) ?? null;
+  // A token hashed with the previous master key moves to the current one (shared/master-key.ts).
+  if (row && hashes.length > 1 && row.tokenHash !== hashes[0]) {
+    void db
+      .update(captureEnrollmentTokens)
+      .set({ tokenHash: hashes[0]! })
+      .where(and(eq(captureEnrollmentTokens.tokenId, row.tokenId), inArray(captureEnrollmentTokens.tokenHash, hashes.slice(1))))
+      .catch(() => {});
+  }
+  return row;
 }
 
 function sameSecret(a: string | null, b: string): boolean {

@@ -4,52 +4,112 @@
  * (shared/master-key.ts; procedure in
  * .agents/skills/compliance/references/key-management.md).
  *
- * Each row is rewritten with a guard on its old value, so a concurrent write
- * wins and the row is reported `changed`. A dry run reads and decrypts only.
- * No plaintext and no ciphertext leaves this module: the report holds counts.
+ * Rows are read in primary-key order and each write is guarded by the primary
+ * key AND the old value: a concurrent write to the same value wins and the row
+ * is reported `changed`; a write to another column does not disturb it. A dry
+ * run reads and decrypts only. No plaintext and no ciphertext leaves this
+ * module: the report holds counts.
  */
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { masterKeysForReading } from '../shared/master-key';
-import { rewriteProjectSecretForCurrentKey } from '../projects/surface';
+import { decryptProjectSecret, encryptProjectSecret, rewriteProjectSecretForCurrentKey } from '../projects/surface';
 import { rewriteAccountSecretForCurrentKey } from './account-resource';
 import { rewriteStorageSecretForCurrentKey } from '../capture/storage-config';
 import { resealVapidPrivateKeyForCurrentKey, VAPID_SETTING_KEY } from '../notifications/vapid-keys';
 
-type Cipher = 'project' | 'account';
+type Rewrite = (context: string, value: string) => string | null;
 
-/** A text column that holds one envelope, keyed by the row's project or account. */
-interface ColumnTarget {
+/**
+ * A value under the master key. `pk` and `context` are SQL over the row alias
+ * `t`; every name here is a constant, never input.
+ */
+interface Target {
+  /** The report key. */
+  name: string;
   table: string;
+  /** Text-valued primary key expression over `t`. */
+  pk: string;
+  /** Expression over `t` that yields the project or account id the value is keyed by. */
+  context: string;
+  /** A text column, or the jsonb column that holds `jsonKey`. */
   column: string;
-  context: 'project_id' | 'account_id';
-  cipher: Cipher;
-  /** A constant subquery over the row `t` when the table lacks the context column. */
-  contextFrom?: string;
+  jsonKey?: string;
+  rewrite: Rewrite;
 }
 
-/** Every encrypted text column in `kortix`, with the cipher that wrote it. */
-export const MASTER_KEY_COLUMNS: readonly ColumnTarget[] = [
-  { table: 'project_secrets', column: 'value_enc', context: 'project_id', cipher: 'project' },
-  { table: 'project_git_credentials', column: 'value_enc', context: 'project_id', cipher: 'project' },
+/**
+ * A connection credential, plus the Kortix agent account state some of them
+ * carry inside (`ka1.<project>.<sealed>`, connectors/kortix-agent/state.ts):
+ * both layers are sealed with the project key, so both move.
+ */
+export function rewriteConnectionCredential(projectId: string, valueEnc: string): string | null {
+  const outerNext = rewriteProjectSecretForCurrentKey(projectId, valueEnc);
+  const plain = decryptProjectSecret(projectId, valueEnc);
+  let inner = plain;
+  if (plain.startsWith('ka1.')) {
+    const [prefix, innerProject, ...rest] = plain.split('.');
+    const sealed = rest.join('.');
+    if (innerProject && sealed) {
+      const innerNext = rewriteProjectSecretForCurrentKey(innerProject, sealed);
+      if (innerNext) inner = `${prefix}.${innerProject}.${innerNext}`;
+    }
+  }
+  if (outerNext === null && inner === plain) return null;
+  return encryptProjectSecret(projectId, inner);
+}
+
+const project: Rewrite = rewriteProjectSecretForCurrentKey;
+const account: Rewrite = rewriteAccountSecretForCurrentKey;
+
+/** Every stored value under the master key, with the cipher that wrote it. */
+export const MASTER_KEY_TARGETS: readonly Target[] = [
+  { name: 'project_secrets.value_enc', table: 'project_secrets', pk: 't.secret_id::text', context: 't.project_id', column: 'value_enc', rewrite: project },
+  { name: 'project_git_credentials.value_enc', table: 'project_git_credentials', pk: 't.credential_id::text', context: 't.project_id', column: 'value_enc', rewrite: project },
   {
+    name: 'connection_credentials.value_enc',
     table: 'connection_credentials',
+    pk: 't.credential_id::text',
+    context: '(select c.project_id from kortix.connectors c where c.connector_id = t.connector_id)',
     column: 'value_enc',
-    context: 'project_id',
-    cipher: 'project',
-    contextFrom: '(select c.project_id from kortix.connectors c where c.connector_id = t.connector_id)',
+    rewrite: rewriteConnectionCredential,
   },
-  { table: 'connection_oauth_applications', column: 'config_enc', context: 'project_id', cipher: 'project' },
-  { table: 'connection_oauth_sessions', column: 'pkce_verifier_enc', context: 'project_id', cipher: 'project' },
-  { table: 'connection_oauth_sessions', column: 'device_code_enc', context: 'project_id', cipher: 'project' },
-  { table: 'connector_held_calls', column: 'input_enc', context: 'project_id', cipher: 'project' },
-  { table: 'browser_accounts', column: 'proxy_credentials_enc', context: 'project_id', cipher: 'project' },
-  { table: 'project_signing_keys', column: 'private_key_enc', context: 'project_id', cipher: 'project' },
-  { table: 'account_secret_resources', column: 'value_enc', context: 'account_id', cipher: 'account' },
-  { table: 'account_github_user_tokens', column: 'value_enc', context: 'account_id', cipher: 'account' },
-  { table: 'account_github_user_tokens', column: 'refresh_value_enc', context: 'account_id', cipher: 'account' },
-  { table: 'claude_subscription_login_flows', column: 'code_enc', context: 'account_id', cipher: 'account' },
-  { table: 'claude_subscription_logins', column: 'value_enc', context: 'account_id', cipher: 'account' },
+  { name: 'connection_oauth_applications.config_enc', table: 'connection_oauth_applications', pk: 't.application_id::text', context: 't.project_id', column: 'config_enc', rewrite: project },
+  { name: 'connection_oauth_sessions.pkce_verifier_enc', table: 'connection_oauth_sessions', pk: 't.session_id::text', context: 't.project_id', column: 'pkce_verifier_enc', rewrite: project },
+  { name: 'connection_oauth_sessions.device_code_enc', table: 'connection_oauth_sessions', pk: 't.session_id::text', context: 't.project_id', column: 'device_code_enc', rewrite: project },
+  { name: 'connector_held_calls.input_enc', table: 'connector_held_calls', pk: 't.execution_id::text', context: 't.project_id', column: 'input_enc', rewrite: project },
+  { name: 'browser_accounts.proxy_credentials_enc', table: 'browser_accounts', pk: 't.browser_account_id::text', context: 't.project_id', column: 'proxy_credentials_enc', rewrite: project },
+  { name: 'project_signing_keys.private_key_enc', table: 'project_signing_keys', pk: 't.project_id::text', context: 't.project_id', column: 'private_key_enc', rewrite: project },
+  {
+    name: 'connector_connections.metadata.move_to',
+    table: 'connector_connections',
+    pk: 't.connection_id::text',
+    context: 't.project_id',
+    column: 'metadata',
+    jsonKey: 'move_to',
+    rewrite: project,
+  },
+  { name: 'account_secret_resources.value_enc', table: 'account_secret_resources', pk: 't.secret_id::text', context: 't.account_id', column: 'value_enc', rewrite: account },
+  { name: 'account_github_user_tokens.value_enc', table: 'account_github_user_tokens', pk: 't.token_row_id::text', context: 't.account_id', column: 'value_enc', rewrite: account },
+  { name: 'account_github_user_tokens.refresh_value_enc', table: 'account_github_user_tokens', pk: 't.token_row_id::text', context: 't.account_id', column: 'refresh_value_enc', rewrite: account },
+  { name: 'claude_subscription_login_flows.code_enc', table: 'claude_subscription_login_flows', pk: 't.flow_id::text', context: 't.account_id', column: 'code_enc', rewrite: account },
+  {
+    name: 'claude_subscription_logins.value_enc',
+    table: 'claude_subscription_logins',
+    pk: "(t.account_id::text || ':' || t.user_id::text)",
+    context: 't.account_id',
+    column: 'value_enc',
+    rewrite: account,
+  },
+  {
+    name: 'capture_workspaces.storage.secret_access_key_enc',
+    table: 'capture_workspaces',
+    pk: 't.account_id::text',
+    context: 't.account_id',
+    column: 'storage',
+    jsonKey: 'secret_access_key_enc',
+    rewrite: rewriteStorageSecretForCurrentKey,
+  },
 ];
 
 /** Encrypted columns no code reads or writes today: counted, never rewritten. */
@@ -64,7 +124,7 @@ export interface RewriteCounts {
   current: number;
   /** Only the previous key opens it: rewritten (or would be, in a dry run). */
   rewritten: number;
-  /** A concurrent write changed the row first: left as it is. */
+  /** A concurrent write changed the value first: left as it is. */
   changed: number;
   /** No key opens it. */
   undecryptable: number;
@@ -74,13 +134,8 @@ export type RewriteReport = Record<string, RewriteCounts>;
 
 const BATCH = 500;
 
-/** `kortix.<table>`; the names come from the constant lists above, never from input. */
-function kortixTable(table: string) {
+function kortixTable(table: string): SQL {
   return sql`${sql.identifier('kortix')}.${sql.identifier(table)}`;
-}
-
-function rewriteFor(cipher: Cipher): (context: string, value: string) => string | null {
-  return cipher === 'project' ? rewriteProjectSecretForCurrentKey : rewriteAccountSecretForCurrentKey;
 }
 
 function empty(): RewriteCounts {
@@ -104,21 +159,22 @@ async function settle(counts: RewriteCounts, next: () => string | null, write: (
   else counts.changed += 1;
 }
 
-async function rewriteColumn(target: ColumnTarget, apply: boolean): Promise<RewriteCounts> {
+async function rewriteTarget(target: Target, apply: boolean): Promise<RewriteCounts> {
   const counts = empty();
-  const rewrite = rewriteFor(target.cipher);
   const table = kortixTable(target.table);
+  const pk = sql.raw(target.pk);
+  const context = sql.raw(target.context);
   const column = sql.identifier(target.column);
-  const context = target.contextFrom ? sql.raw(target.contextFrom) : sql`t.${sql.identifier(target.context)}`;
-  let after = '(0,0)';
+  const value = target.jsonKey ? sql`(t.${column}->>${target.jsonKey})` : sql`t.${column}`;
+  let after = '';
   for (;;) {
     const rows = (await db.execute(sql`
-      select t.ctid::text as ctid, ${context}::text as context, t.${column} as value
+      select ${pk} as id, ${context}::text as context, ${value} as value
       from ${table} t
-      where t.${column} is not null and t.${column} <> '' and t.ctid > ${after}::tid
-      order by t.ctid
+      where coalesce(${value}, '') <> '' and ${pk} > ${after}
+      order by ${pk}
       limit ${BATCH}
-    `)) as unknown as { ctid: string; context: string | null; value: string }[];
+    `)) as unknown as { id: string; context: string | null; value: string }[];
     for (const row of rows) {
       if (!row.context) {
         counts.undecryptable += 1;
@@ -126,11 +182,14 @@ async function rewriteColumn(target: ColumnTarget, apply: boolean): Promise<Rewr
       }
       await settle(
         counts,
-        () => rewrite(row.context!, row.value),
-        async (value) => {
+        () => target.rewrite(row.context!, row.value),
+        async (next) => {
+          const set = target.jsonKey
+            ? sql`${column} = jsonb_set(t.${column}, ${`{${target.jsonKey}}`}::text[], to_jsonb(${next}::text))`
+            : sql`${column} = ${next}`;
           const updated = (await db.execute(sql`
-            update ${table} set ${column} = ${value}
-            where ctid = ${row.ctid}::tid and ${column} = ${row.value}
+            update ${table} as t set ${set}
+            where ${pk} = ${row.id} and ${value} = ${row.value}
             returning 1 as ok
           `)) as unknown as unknown[];
           return updated.length === 1;
@@ -139,34 +198,8 @@ async function rewriteColumn(target: ColumnTarget, apply: boolean): Promise<Rewr
       );
     }
     if (rows.length < BATCH) return counts;
-    after = rows[rows.length - 1]!.ctid;
+    after = rows[rows.length - 1]!.id;
   }
-}
-
-async function rewriteCaptureStorage(apply: boolean): Promise<RewriteCounts> {
-  const counts = empty();
-  const rows = (await db.execute(sql`
-    select ctid::text as ctid, account_id::text as context, storage->>'secret_access_key_enc' as value
-    from kortix.capture_workspaces
-    where coalesce(storage->>'secret_access_key_enc', '') <> ''
-  `)) as unknown as { ctid: string; context: string; value: string }[];
-  for (const row of rows) {
-    await settle(
-      counts,
-      () => rewriteStorageSecretForCurrentKey(row.context, row.value),
-      async (value) => {
-        const updated = (await db.execute(sql`
-          update kortix.capture_workspaces
-          set storage = jsonb_set(storage, '{secret_access_key_enc}', to_jsonb(${value}::text))
-          where ctid = ${row.ctid}::tid and storage->>'secret_access_key_enc' = ${row.value}
-          returning 1 as ok
-        `)) as unknown as unknown[];
-        return updated.length === 1;
-      },
-      apply,
-    );
-  }
-  return counts;
 }
 
 async function rewriteVapid(apply: boolean): Promise<RewriteCounts> {
@@ -179,10 +212,10 @@ async function rewriteVapid(apply: boolean): Promise<RewriteCounts> {
     await settle(
       counts,
       () => resealVapidPrivateKeyForCurrentKey(row.value),
-      async (value) => {
+      async (next) => {
         const updated = (await db.execute(sql`
           update kortix.platform_settings
-          set value = jsonb_set(value, '{private_key_enc}', to_jsonb(${value}::text))
+          set value = jsonb_set(value, '{private_key_enc}', to_jsonb(${next}::text))
           where key = ${VAPID_SETTING_KEY} and value->>'private_key_enc' = ${row.value}
           returning 1 as ok
         `)) as unknown as unknown[];
@@ -216,10 +249,7 @@ export async function rewriteMasterKeyValues(input: { apply: boolean }): Promise
     throw new Error('API_KEY_SECRET_PREVIOUS is not set: there is no previous master key to move values from');
   }
   const report: RewriteReport = {};
-  for (const target of MASTER_KEY_COLUMNS) {
-    report[`${target.table}.${target.column}`] = await rewriteColumn(target, input.apply);
-  }
-  report['capture_workspaces.storage.secret_access_key_enc'] = await rewriteCaptureStorage(input.apply);
+  for (const target of MASTER_KEY_TARGETS) report[target.name] = await rewriteTarget(target, input.apply);
   report['platform_settings.web_push_vapid.private_key_enc'] = await rewriteVapid(input.apply);
   return { report, unused: await countUnused() };
 }

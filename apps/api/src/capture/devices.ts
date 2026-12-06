@@ -107,11 +107,20 @@ export async function deviceForToken(header: string | undefined): Promise<Device
   const token = bearerToken(header)?.trim() ?? '';
   // Refuse a malformed token before the (costly) hash.
   if (!DEVICE_TOKEN_SHAPE.test(token)) return null;
+  const hashes = scryptHashCandidates(token);
   const [device] = await db
     .select()
     .from(captureDevices)
-    .where(and(inArray(captureDevices.tokenHash, scryptHashCandidates(token)), isNull(captureDevices.revokedAt)))
+    .where(and(inArray(captureDevices.tokenHash, hashes), isNull(captureDevices.revokedAt)))
     .limit(1);
+  // A token hashed with the previous master key moves to the current one (shared/master-key.ts).
+  if (device && hashes.length > 1) {
+    void db
+      .update(captureDevices)
+      .set({ tokenHash: hashes[0]! })
+      .where(and(eq(captureDevices.deviceId, device.deviceId), inArray(captureDevices.tokenHash, hashes.slice(1))))
+      .catch(() => {});
+  }
   return device ?? null;
 }
 

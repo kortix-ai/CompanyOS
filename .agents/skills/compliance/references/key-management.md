@@ -34,28 +34,42 @@ are in the code; this file names where each key lives and when it changes.
 
 ## Rotate the master key
 
-`API_KEY_SECRET_PREVIOUS` keeps the replaced key readable while stored values
+`API_KEY_SECRET_PREVIOUS` keeps a second key readable while stored values
 move (`apps/api/src/shared/master-key.ts`). It is read-only: new values,
 signatures and hashes always use `API_KEY_SECRET`.
 
+ECS replaces tasks gradually, so old and new tasks serve together during a
+roll. Rotate in two phases, so every task can always read what any other task
+writes:
+
 1. Generate the new key (256 bits, CSPRNG). Never print it.
-2. In `kortix-<env>-env` set `API_KEY_SECRET_PREVIOUS` to the old value and
-   `API_KEY_SECRET` to the new one. Restart the API, the worker and the gateway
-   together.
-3. What keeps working at once: every stored credential (decrypt falls back to
-   the previous key), API keys, PATs, service accounts, OAuth and gateway
-   tokens (a match on the previous-key hash re-hashes the row), session secret
-   handles, and control of running Apps (retried with the previous-key
-   bearer). What resets once: short-lived signed tokens (upload, preview,
-   chat-channel state, cursors; minutes) and eval task links.
-4. Re-encrypt the stored values, staging first:
-   `bun run apps/api/scripts/rotate-master-key.ts` (dry run: counts per column),
+2. **Phase A.** In `kortix-<env>-env` set `API_KEY_SECRET_PREVIOUS` to the NEW
+   key and leave `API_KEY_SECRET` unchanged. Roll the API, the worker and the
+   gateway. Every task can now read values written under the new key.
+3. **Phase B.** Swap: `API_KEY_SECRET` = the new key, `API_KEY_SECRET_PREVIOUS`
+   = the old key. Roll the API, the worker and the gateway.
+4. What keeps working: every stored credential (decrypt falls back), API keys,
+   PATs, service accounts, OAuth access and refresh tokens, OAuth client
+   secrets, gateway keys, Capture device and enrollment tokens (a previous-key
+   hash matches and is re-hashed on use), tunnel machine tokens (matched, not
+   re-hashed: the hash is also the relay fingerprint), session secret handles,
+   and control of running Apps (retried with the previous-key bearer). What
+   resets once: short-lived signed tokens (upload, preview, chat-channel state,
+   cursors; minutes; also during the phase B roll) and eval task links.
+5. Re-encrypt the stored values, staging first:
+   `bun run apps/api/scripts/rotate-master-key.ts` (dry run: counts per value),
    then `--apply`. Run it with the environment's own values, inside that
    environment. It prints counts only.
-5. Remove `API_KEY_SECRET_PREVIOUS` when a dry run reports `would_rewrite=0`
-   for every column and no token hash still matches only the previous key
-   (each token re-hashes on its first use; allow at least 30 days).
-6. Record the rotation date in the table above.
+6. Remove `API_KEY_SECRET_PREVIOUS` only when all of these hold. Until then it
+   is safe to keep: it is only read.
+   - A dry run reports `would_rewrite=0` everywhere.
+   - Every App running before phase B has been redeployed.
+   - Tunnel machines paired before phase B have been paired again, or losing
+     them is accepted.
+   - No active API key, PAT, service account or gateway key was last used
+     before phase B (those still hold a previous-key hash):
+     `select count(*) from kortix.<table> where status = 'active' and (last_used_at is null or last_used_at < '<phase B time>')`.
+7. Record the rotation date in the table above.
 
 The API warns at start when `API_KEY_SECRET` is shorter than 32 characters.
 

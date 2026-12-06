@@ -185,6 +185,11 @@ export function scryptHashCandidates(secretKey: string): string[] {
   return candidateSecretKeyHashes(secretKey).filter((hash) => hash.startsWith('scrypt:v1:'));
 }
 
+/** True when `storedHash` was made with the current master key (not a previous one). */
+export function secretKeyHashIsCurrent(secretKey: string, storedHash: string): boolean {
+  return verifySecretKeyWith(secretKey, storedHash, config.API_KEY_SECRET);
+}
+
 export function verifySecretKey(secretKey: string, storedHash: string): boolean {
   return masterKeysForReading().some((key) => verifySecretKeyWith(secretKey, storedHash, key));
 }

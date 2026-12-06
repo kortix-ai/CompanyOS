@@ -5,12 +5,13 @@
  * previous key is gone every value still decrypts.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accountSecretResources, accounts, platformSettings, projectSecrets, projects } from '@kortix/db';
+import { accountSecretResources, accounts, captureTenants, platformSettings, projectSecrets, projects } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { config } from '../config';
 import { db } from '../shared/db';
 import { decryptProjectSecret, encryptProjectSecret } from '../projects/secrets/envelope';
 import { loadOrCreateVapidKeys, VAPID_SETTING_KEY } from '../notifications/vapid-keys';
+import { decryptStorageSecret, encryptStorageSecret } from '../capture/storage-config';
 import { decryptAccountSecret, encryptAccountSecret } from './account-resource';
 import { rewriteMasterKeyValues } from './master-key-rewrite';
 
@@ -32,6 +33,7 @@ afterAll(async () => {
   await db.delete(projectSecrets).where(eq(projectSecrets.projectId, projectId));
   await db.delete(accountSecretResources).where(eq(accountSecretResources.accountId, accountId));
   await db.delete(platformSettings).where(eq(platformSettings.key, VAPID_SETTING_KEY));
+  await db.delete(captureTenants).where(eq(captureTenants.accountId, accountId));
   await db.delete(projects).where(eq(projects.projectId, projectId));
   await db.delete(accounts).where(eq(accounts.accountId, accountId));
 });
@@ -52,6 +54,9 @@ describe('rewriteMasterKeyValues on migrated PostgreSQL', () => {
       accountId, name: 'synthetic-account-secret', label: 'Synthetic account secret', consumer: 'llm_gateway', strategy: 'broker', createdBy: crypto.randomUUID(), valueEnc: encryptAccountSecret(accountId, 'account-value'),
     } as typeof accountSecretResources.$inferInsert).returning({ valueEnc: accountSecretResources.valueEnc });
     const vapidBefore = await loadOrCreateVapidKeys(db);
+    await db.insert(captureTenants).values({
+      accountId, storage: { bucket: 'synthetic', secret_access_key_enc: encryptStorageSecret(accountId, 'storage-value') },
+    } as typeof captureTenants.$inferInsert);
 
     // The rotation: a new current key, the old one kept as previous.
     config.API_KEY_SECRET = NEW_KEY;
@@ -70,6 +75,7 @@ describe('rewriteMasterKeyValues on migrated PostgreSQL', () => {
     expect(applied.report['project_secrets.value_enc']).toMatchObject({ rewritten: 1, current: 1, undecryptable: 1, changed: 0 });
     expect(applied.report['account_secret_resources.value_enc']!.rewritten).toBeGreaterThanOrEqual(1);
     expect(applied.report['platform_settings.web_push_vapid.private_key_enc']).toMatchObject({ rewritten: 1 });
+    expect(applied.report['capture_workspaces.storage.secret_access_key_enc']).toMatchObject({ rewritten: 1 });
     expect(await projectValue('SYNTHETIC_NEW')).toBe(newValueBefore);
     expect(await projectValue('SYNTHETIC_OLD')).not.toBe(oldValueBefore);
 
@@ -84,6 +90,9 @@ describe('rewriteMasterKeyValues on migrated PostgreSQL', () => {
       .where(eq(accountSecretResources.accountId, accountId));
     expect(accountRow!.valueEnc).not.toBe(resource!.valueEnc);
     expect(decryptAccountSecret(accountId, accountRow!.valueEnc)).toBe('account-value');
+    const [tenant] = await db.select({ storage: captureTenants.storage }).from(captureTenants).where(eq(captureTenants.accountId, accountId));
+    expect(tenant!.storage.bucket).toBe('synthetic');
+    expect(decryptStorageSecret(accountId, tenant!.storage.secret_access_key_enc as string)).toBe('storage-value');
     const vapidAfter = await loadOrCreateVapidKeys(db);
     expect(vapidAfter.publicKey).toBe(vapidBefore.publicKey);
     expect(vapidAfter.privateKey.export({ format: 'jwk' })).toEqual(vapidBefore.privateKey.export({ format: 'jwk' }));

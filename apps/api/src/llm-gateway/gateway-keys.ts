@@ -189,6 +189,16 @@ export async function validateGatewayKey(
     .set({ lastUsedAt: new Date() })
     .where(eq(gatewayApiKeys.keyId, row.keyId))
     .catch(() => {});
+  // A key hashed with the previous master key moves to the current one
+  // (shared/master-key.ts); the guard leaves a current-key row untouched.
+  const previous = hashes.slice(1);
+  if (previous.length > 0) {
+    void db
+      .update(gatewayApiKeys)
+      .set({ secretKeyHash: hashes[0]! })
+      .where(and(eq(gatewayApiKeys.keyId, row.keyId), inArray(gatewayApiKeys.secretKeyHash, previous)))
+      .catch(() => {});
+  }
 
   return identity;
 }

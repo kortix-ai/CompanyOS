@@ -19,7 +19,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import { eq, and, desc, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { anyAccountMembershipOf } from '../iam/membership-read';
-import { hashSecretKey, randomAlphanumeric, verifySecretKey } from '../shared/crypto';
+import { hashSecretKey, randomAlphanumeric, secretKeyHashIsCurrent, verifySecretKey } from '../shared/crypto';
 import { scryptHashCandidatesAsync } from '../shared/token-hash';
 import { supabaseAuth } from '../middleware/auth';
 import { config } from '../config';
@@ -187,7 +187,17 @@ function isPublicClient(client: ClientRow): boolean {
 function authenticateClient(client: ClientRow, clientSecret: string | undefined): boolean {
   if (isPublicClient(client)) return !clientSecret;
   if (!clientSecret) return false;
-  return verifySecretKey(clientSecret, client.clientSecretHash);
+  if (!verifySecretKey(clientSecret, client.clientSecretHash)) return false;
+  // A secret hashed with the previous master key moves to the current one
+  // (shared/master-key.ts); the guard leaves a concurrent change alone.
+  if (!secretKeyHashIsCurrent(clientSecret, client.clientSecretHash)) {
+    void db
+      .update(oauthClients)
+      .set({ clientSecretHash: hashSecretKey(clientSecret) })
+      .where(and(eq(oauthClients.clientId, client.clientId), eq(oauthClients.clientSecretHash, client.clientSecretHash)))
+      .catch(() => {});
+  }
+  return true;
 }
 
 /**

@@ -120,13 +120,28 @@ afterEach(() => {
   win.document.body.innerHTML = '';
 });
 
+/** The element `selector` names, or a failure that says which one is missing. */
+function one(scope: ParentNode, selector: string): HTMLElement {
+  const el = scope.querySelector<HTMLElement>(selector);
+  if (!el) throw new Error(`no ${selector}`);
+  return el;
+}
+
+/** The first `<p>` under `scope` whose text matches, or a failure. */
+function paragraph(scope: ParentNode, match: (text: string) => boolean): HTMLParagraphElement {
+  const p = [...scope.querySelectorAll('p')].find((el) => match(el.textContent ?? ''));
+  if (!p) throw new Error('no matching paragraph');
+  return p;
+}
+
 async function openCard(name: string): Promise<HTMLElement> {
   jest.useFakeTimers();
-  const host = win.document.createElement('div') as unknown as HTMLElement;
-  win.document.body.appendChild(host as never);
-  root = createRoot(host);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const created = createRoot(host);
+  root = created;
   await act(async () =>
-    root!.render(
+    created.render(
       <QueryClientProvider client={new QueryClient()}>
         <SessionIdsProvider projectId="project-1" sessionId="session-1">
           <SessionRemindersIndicator runtimeSessionId="runtime-1" />
@@ -134,51 +149,34 @@ async function openCard(name: string): Promise<HTMLElement> {
       </QueryClientProvider>,
     ),
   );
-  const chip = win.document.querySelector(
-    '[data-testid="session-reminders-chip"]',
-  ) as unknown as HTMLElement;
+  const chip = one(document, '[data-testid="session-reminders-chip"]');
   await act(async () => chip.click());
-  const rows = [
-    ...win.document.querySelectorAll('[data-testid="session-reminder-row"]'),
-  ] as unknown as HTMLElement[];
+  const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="session-reminder-row"]')];
   const row = rows.find((el) => el.textContent?.includes(name));
   if (!row) throw new Error(`no row for ${name}`);
   await act(async () => {
-    row.dispatchEvent(
-      new win.PointerEvent('pointerover', {
-        pointerType: 'mouse',
-        bubbles: true,
-      }) as unknown as Event,
-    );
+    // React's onPointerEnter listens for pointerover.
+    row.dispatchEvent(new PointerEvent('pointerover', { pointerType: 'mouse', bubbles: true }));
     jest.advanceTimersByTime(300);
   });
-  const card = win.document.querySelector(
-    '[data-testid="session-reminder-card"]',
-  ) as unknown as HTMLElement | null;
-  if (!card) throw new Error('the details card did not open');
-  return card;
+  return one(document, '[data-testid="session-reminder-card"]');
 }
 
 /** The scroll region of the card and the text it must hold, with wrapping on for long tokens. */
 function expectBoundedAndScrollable(card: HTMLElement) {
   // Bounded by the viewport minus the 8px edge the card keeps on both sides.
   expect(card.style.maxHeight).toBe('calc(100dvh - 16px)');
-  const body = card.querySelector(
-    '[data-testid="session-reminder-card-body"]',
-  ) as HTMLElement | null;
-  expect(body).not.toBeNull();
-  expect(body!.className).toContain('overflow-y-auto');
-  expect(body!.className).toContain('min-h-0');
-  const holder = [...body!.querySelectorAll('p')].find((p) => p.textContent?.includes(LONG_ID));
-  expect(holder).toBeDefined();
-  expect(holder!.className).toContain('wrap-break-word');
-  // Pause and Remove stay outside the scroll region, so long content never covers them.
+  const body = one(card, '[data-testid="session-reminder-card-body"]');
+  expect(body.className).toContain('overflow-y-auto');
+  expect(body.className).toContain('min-h-0');
+  expect(paragraph(body, (text) => text.includes(LONG_ID)).className).toContain('wrap-break-word');
+  // Pause, Remove and Open stay outside the scroll region, so long content never covers them.
   for (const label of ['pause', 'remove']) {
     const button = [...card.querySelectorAll('button')].find((b) => b.textContent === label);
-    expect(button).toBeDefined();
-    expect(body!.contains(button!)).toBe(false);
+    if (!button) throw new Error(`no ${label} button`);
+    expect(body.contains(button)).toBe(false);
   }
-  expect(body!.contains(card.querySelector('a[aria-label="openInReminders"]'))).toBe(false);
+  expect(body.contains(one(card, 'a[aria-label="openInReminders"]'))).toBe(false);
 }
 
 test('an unnamed loop with a long prompt keeps its title in a bounded, wrapping scroll region', async () => {
@@ -189,9 +187,7 @@ test('an unnamed loop with a long prompt keeps its title in a bounded, wrapping 
 test('a named loop shows its whole long prompt in the scroll region, not clamped to 4 lines', async () => {
   const card = await openCard('Nightly report');
   expectBoundedAndScrollable(card);
-  const prompt = [...card.querySelectorAll('p')].find((p) => p.textContent === LONG_PROMPT);
-  expect(prompt).toBeDefined();
-  expect(prompt!.className).not.toContain('line-clamp');
+  expect(paragraph(card, (text) => text === LONG_PROMPT).className).not.toContain('line-clamp');
 });
 
 test('a short loop keeps the compact card, and each row opens its own details', async () => {

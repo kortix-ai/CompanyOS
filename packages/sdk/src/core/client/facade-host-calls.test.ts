@@ -96,6 +96,13 @@ test('session(pid, sid).setPinned and setArchived write the caller`s own list st
   ]);
 });
 
+test('session(pid, sid).switchAgent switches the session agent in place', async () => {
+  await kortix.session('P1', 'S1').switchAgent('reviewer');
+  expect(calls).toEqual([
+    { method: 'PUT', url: 'http://test.local/workspaces/P1/sessions/S1/agent', body: { agent_name: 'reviewer' } },
+  ]);
+});
+
 test('session(pid, sid).recover continues a lost session on a new computer', async () => {
   await kortix.session('P1', 'S1').recover();
   expect(calls).toEqual([{ method: 'POST', url: 'http://test.local/workspaces/P1/sessions/S1/recover', body: {} }]);

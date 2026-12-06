@@ -162,7 +162,6 @@ export function DraftView({
       <AgentPicker
         agents={selection.agents}
         selected={selection.agent}
-        sessionAgent={null}
         width={pickerWidth}
         onClose={closePicker}
         onPick={(name) => {

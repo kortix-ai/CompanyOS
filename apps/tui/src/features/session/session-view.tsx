@@ -152,8 +152,8 @@ export interface SessionViewProps {
   /** What the composer can offer (minus this session's capabilities, read here). */
   context: Omit<CommandContext, 'capabilities' | 'hasSession'>;
   onCommand(command: CommandName, args: string): void;
-  /** The agent picker chose an agent this session cannot run: a new session with it. */
-  onNewSessionWithAgent?(agent: string, draft: string): void;
+  /** The agent picker chose another agent: switch this session to it. */
+  onSwitchAgent?(agent: string, draft: string): void;
   onToast(message: string, kind?: ToastKind): void;
   /** The runtime's `/kortix/health` capabilities, hoisted for the app's commands. */
   onCapabilities?: (capabilities: readonly string[] | null) => void;
@@ -220,7 +220,7 @@ export function SessionView({
   onCloseTerminal,
   context,
   onCommand,
-  onNewSessionWithAgent,
+  onSwitchAgent,
   onToast,
   onCapabilities,
   onComposerMetrics,
@@ -535,7 +535,7 @@ export function SessionView({
               width={innerWidth}
               context={composerContext}
               onCommand={onCommand}
-              onNewSessionWithAgent={onNewSessionWithAgent}
+              onSwitchAgent={onSwitchAgent}
               onToast={onToast}
               onRequestFocus={focusComposer}
               onMetrics={onMetrics}

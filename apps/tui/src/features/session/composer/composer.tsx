@@ -81,7 +81,8 @@ export interface ComposerProps {
    * runs only the agent it started with): open a new session with that agent
    * and the current draft.
    */
-  onNewSessionWithAgent?(agent: string, draft: string): void;
+  /** The agent picker chose another agent: switch this session to it, conversation kept. */
+  onSwitchAgent?(agent: string, draft: string): void;
   onToast?(message: string, kind?: 'info' | 'error'): void;
   onRequestFocus?(): void;
   /** Sizing for the transcript above (`session-view.tsx`). Memoize it. */
@@ -135,7 +136,7 @@ export function Composer({
   width,
   context,
   onCommand,
-  onNewSessionWithAgent,
+  onSwitchAgent,
   onToast,
   onRequestFocus,
   onMetrics,
@@ -540,15 +541,13 @@ export function Composer({
         <AgentPicker
           agents={selection.agents}
           selected={selection.agent}
-          sessionAgent={sessionAgent}
           width={pickerWidth}
           onClose={closePicker}
           onPick={(name) => {
             closePicker();
-            if (sessionAgent && name !== sessionAgent && onNewSessionWithAgent) {
-              onNewSessionWithAgent(name, draftRef.current);
-              return;
-            }
+            // A started session runs one agent: another one is a switch of the
+            // whole session (`PUT …/agent`), never a per-prompt pick it would drop.
+            if (sessionAgent && name !== sessionAgent && onSwitchAgent) return onSwitchAgent(name, draftRef.current);
             selection.setAgent(name);
           }}
         />

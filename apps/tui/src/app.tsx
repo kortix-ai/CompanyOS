@@ -32,8 +32,9 @@
 
 import { clearAuth } from '@kortix/cli/src/api/auth.ts';
 import { webDashboardUrl } from '@kortix/cli/src/web-url.ts';
-import { sessionParentId } from '@kortix/sdk';
+import { ApiError, sessionParentId, sessionStartKey } from '@kortix/sdk';
 import { useFeatureFlag, useProjectSessions, useProjects } from '@kortix/sdk/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -263,6 +264,7 @@ export function App({
   // repaints: every region's width/height is derived from it.
   const dimensions = useTerminalDimensions();
   const renderer = useRenderer();
+  const queryClient = useQueryClient();
 
   const [route, setRoute] = useState<Route>('session');
   /** What the open screen starts on: an artifact id, a file path, a provider id. */
@@ -641,13 +643,34 @@ export function App({
     [projectId, refreshSessions, openSession, pushToast],
   );
 
-  // A session runs only the agent it started with: another agent is a new session.
-  const startWithAgent = useCallback(
+  // Another agent for the open session: the session switches, the conversation stays.
+  // A server without `PUT …/agent` (404) gets the old answer: a new session with that agent.
+  const switchAgent = useCallback(
     (agentName: string, draft: string) => {
-      pushToast(`New session with ${agentName}.`);
-      void start(draft, undefined, { agent: agentName }).catch(() => {});
+      if (!projectId || !sessionId) return;
+      const target = { projectId, sessionId };
+      pushToast(`Switching to ${agentName}…`);
+      void kortix()
+        .session(target.projectId, target.sessionId)
+        .switchAgent(agentName)
+        .then((result) => {
+          void queryClient.invalidateQueries({ queryKey: sessionStartKey(target.projectId, target.sessionId) });
+          pushToast(
+            result.applied_live
+              ? `Now ${agentName}. The conversation stays.`
+              : `Now ${agentName}. It runs when the session starts again.`,
+          );
+        })
+        .catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 404) {
+            pushToast(`This server cannot switch a session's agent yet: new session with ${agentName}.`);
+            void start(draft, undefined, { agent: agentName }).catch(() => {});
+            return;
+          }
+          pushToast(`Could not switch to ${agentName}: ${errorText(error)}`, 'error');
+        });
     },
-    [start, pushToast],
+    [projectId, sessionId, pushToast, queryClient, start],
   );
 
   const confirm = useCallback(
@@ -1098,7 +1121,7 @@ export function App({
             }}
             context={context}
             onCommand={runCommand}
-            onNewSessionWithAgent={startWithAgent}
+            onSwitchAgent={switchAgent}
             onToast={pushToast}
             onCapabilities={setCapabilities}
             onComposerMetrics={onComposerMetrics}

@@ -14021,6 +14021,18 @@
   },
   {
     "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/agent",
+    "typed": true,
+    "operation_id": "sessions.agent.set",
+    "action": "project.session.stop",
+    "exposure": "agent",
+    "summary": "Switch a session's agent and keep the conversation",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/archive",
     "typed": true,
     "operation_id": "sessions.archive.set",

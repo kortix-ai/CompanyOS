@@ -48,6 +48,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { StarterTemplateId } from '@kortix/starter';
 
 // The managed git backend, configured or not per test. The configured one
 // creates its repository as a local bare repository, so the seed push and its
@@ -178,7 +179,7 @@ const connectionOf = async (projectId: string) =>
 const queuedDeletionOf = (volumeId: string) => db.select().from(platinumVolumeDeletions).where(eq(platinumVolumeDeletions.volumeName, volumeId));
 
 /** The config files of a new workspace's starter (`template`): what its first version holds. */
-async function starterConfig(name: string, projectId: string, template: string) {
+async function starterConfig(name: string, projectId: string, template: StarterTemplateId) {
   const starter = await buildProjectSeedFiles({ projectName: name, repoFullName: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${projectId}`, template });
   return starter.files.filter((f) => !NOT_CONFIG.includes(f.path));
 }

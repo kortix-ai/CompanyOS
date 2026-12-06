@@ -46,6 +46,7 @@ const ENV_KEYS: [RegExp, Use][] = [
   [/^LANGFUSE_/, { rows: ['Langfuse GmbH'] }],
   [/^POSTHOG_/, { rows: ['PostHog, Inc.'] }],
   [/^(TAVILY|SERPER|FIRECRAWL)_/, { rows: ['Tavily; Serper; Firecrawl'] }],
+  [/^STAAN_/, { rows: ['European Perspective SAS (Staan)'] }],
   [/^STRIPE_/, { rows: ['Stripe, Inc.'] }],
   [/^TELNYX_/, { rows: ['Telnyx LLC'] }],
   [/^COMPOSIO_/, { rows: ['Composio'] }],
@@ -81,6 +82,8 @@ const ENV_KEYS: [RegExp, Use][] = [
 const OTHER_EVIDENCE: Record<string, { path?: string; note: string }> = {
   'Vercel Inc.': { path: 'apps/web/vercel.json', note: 'Vercel builds and serves apps/web' },
   Plain: { note: 'the support desk; no product code calls it (kortix-ai/company support/README.md)' },
+  // Until prod holds STAAN_API_KEY (from the row's effective date, 2027-01-12): EU web search stays off without it.
+  'European Perspective SAS (Staan)': { path: 'apps/api/src/router/routes/proxy/eu-boundary.ts', note: 'web search for accounts with the EU data boundary' },
 };
 
 /** Where code reads environment variables; a key no file here names is unread. */

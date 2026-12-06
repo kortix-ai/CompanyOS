@@ -13,6 +13,8 @@ import {
   refundToolReservation,
   injectApiKey,
 } from './helpers';
+import { accountDataBoundary } from '../../../accounts/data-boundary-core';
+import { serveInsideEuBoundary } from './eu-boundary';
 import { boundFirecrawlRequest } from './firecrawl-budget';
 import { serveWebFallback } from './web-fallback';
 
@@ -73,6 +75,13 @@ export async function handleProxy(c: any, service: ProxyServiceConfig, prefix: s
   await assertSafeFirecrawlTarget(c, service, method);
 
   const auth = await tryAuthenticate(c);
+
+  // An account with the EU data boundary on never reaches these US services,
+  // with Kortix's key or its own: search runs on Staan, pages are read from
+  // the EU, and the rest is refused (eu-boundary.ts).
+  if (auth.accountId && (await accountDataBoundary(auth.accountId))) {
+    return serveInsideEuBoundary(service, subPath, method, await getRequestBody(c, method), auth.accountId);
+  }
 
   if (auth.isKortixUser && auth.accountId && !auth.isPassthrough) {
     // Mode 1: Kortix-owned key — inject our key, bill the tool price

@@ -255,6 +255,16 @@ function Root({
     setPreviousHost(null);
     setProjectId(resolved.defaultProjectId ?? null);
     setGeneration((value) => value + 1);
+    // A fresh sign-in has no default workspace yet: open the first one, as a
+    // boot does, instead of "no workspace".
+    if (!resolved.defaultProjectId) {
+      // `App` reads its workspace once, on mount: the new generation remounts it.
+      void resolveProjectId([], resolved.accountId || null).then((first) => {
+        if (!first) return;
+        setProjectId(first);
+        setGeneration((value) => value + 1);
+      });
+    }
   }, [queryClient]);
 
   // Esc on the host list. With a host behind it this is "never mind" and the

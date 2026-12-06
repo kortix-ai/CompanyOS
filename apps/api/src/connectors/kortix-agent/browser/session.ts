@@ -54,6 +54,7 @@ import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../../workspaces/rows';
+import { decryptProjectSecret, encryptProjectSecret } from '../../../projects/surface';
 import { BrowserAccountError, closeForCaller, requireFunded } from './accounts';
 import { type BrowserActivity, browserActivity } from './activity';
 import { CAPTCHA_CREATE_FIELD, captchaViewOf, type CaptchaView } from './captcha';
@@ -945,8 +946,10 @@ export async function sessionBrowserLiveLink(input: { projectId: string; session
 
 /**
  * A person takes control: a Platinum handoff holds the agent's input (it can
- * still read the page), and the person gets a `drive` link (tabs and address
- * bar). Ends with {@link releaseSessionBrowser} or after 30 minutes.
+ * still read the page), and the person gets the handoff's own link on the page
+ * the agent left. During a handoff only that link takes input; its page says
+ * the person has control and offers Done. Ends with {@link releaseSessionBrowser},
+ * Done on that page, or after 30 minutes.
  */
 export async function takeOverSessionBrowser(input: { projectId: string; sessionId: string; personName: string | null; mayUseAccount: AccountGate }): Promise<{
   live_url: string;
@@ -958,18 +961,19 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     // The agent asked for a person (request_human): its handoff already holds the agent's input; the person drives within it.
     const [browser, pending] = await Promise.all([platinum.getBrowser(current.browserId), readBrowserRequest(input.sessionId)]);
     const asked = openRequest(pending, browser?.handoff ?? null);
+    if (asked && pending?.link) return { live_url: decryptProjectSecret(input.projectId, pending.link), expires_at: asked.expires_at, handoff_id: asked.id };
     if (asked) {
+      // A request saved before its link was kept: a control link that names the handoff.
       const seconds = Math.max(60, Math.floor((Date.parse(asked.expires_at) - Date.now()) / 1000) || TAKEOVER_SECONDS);
-      const drive = await platinum.mintLiveLink(current.browserId, 'drive', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
-      return { live_url: drive.url, expires_at: drive.expires_at, handoff_id: asked.id };
+      const link = await platinum.mintLiveLink(current.browserId, 'control', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
+      return { live_url: link.url, expires_at: link.expires_at, handoff_id: asked.id };
     }
     const handoff = await platinum.startHandoff(current.browserId, {
       instructions: `${input.personName ?? 'A person'} has control. The agent waits until they release it.`,
       timeoutSeconds: TAKEOVER_SECONDS,
       block: 'input',
     });
-    const drive = await platinum.mintLiveLink(current.browserId, 'drive', TAKEOVER_SECONDS, { handoffId: handoff.handoff_id });
-    return { live_url: drive.url, expires_at: drive.expires_at, handoff_id: handoff.handoff_id };
+    return { live_url: handoff.url, expires_at: handoff.expires_at, handoff_id: handoff.handoff_id };
   } catch (error) {
     throw asSessionBrowserError(error);
   }
@@ -1024,6 +1028,75 @@ export async function sessionBrowserForAgent(input: { projectId: string; session
   return sessionBrowserView({ projectId: input.projectId, sessionId: input.sessionId, projectMetadata: project?.metadata ?? null });
 }
 
+// ─── files: the connector's upload_file and downloads ─────────────────────
+
+/**
+ * The largest file each way that Kortix carries. In: a connector call carries it as base64
+ * (connectors/attachments.ts stages up to 25 MB); the browser's own limit is Platinum's, and a file
+ * over it gets Platinum's 413, which names the limit. Out: the file comes back as base64 inside the
+ * call's answer, which holds it twice (text and structured) under the gateway's 64 MB answer cap (gateway.ts).
+ */
+export const BROWSER_UPLOAD_MAX_BYTES = 25 * 2 ** 20;
+export const BROWSER_DOWNLOAD_MAX_BYTES = 16 * 2 ** 20;
+
+/** The browser agent-browser in this session drives: an account's it holds, or its own. */
+async function browserForFiles(projectId: string, sessionId: string): Promise<string> {
+  const current = await currentBrowser(projectId, sessionId);
+  if (!current?.browserId) {
+    throw new SessionBrowserError(409, 'session_browser_none', 'No browser is open in this session: open the page first (agent-browser open <url>).');
+  }
+  return current.browserId;
+}
+
+function asFilesError(error: unknown): Error {
+  if (error instanceof platinum.BrowserPlatformError) {
+    if (error.code === 'file_not_found') return new SessionBrowserError(404, 'browser_file_not_found', 'The browser has no file of that name: list them with downloads.');
+    if (error.code === 'bad_name') return new SessionBrowserError(400, 'browser_file_bad_name', 'name: one file name, without a slash, a leading dot or a control character.');
+    // A Platinum without the files API answers its own 404, with no code of the browser's.
+    if (error.status === 404 && (!error.code || error.code === 'not_found')) {
+      return new SessionBrowserError(501, 'browser_files_unavailable', 'This browser cannot pass files yet. A file that needs no sign-in: fetch it with curl. Otherwise ask the person (request_human).');
+    }
+    if (error.status === 413) return new SessionBrowserError(413, 'browser_file_too_large', `Over the browser's upload limit: ${error.message.replace(/^Platinum \S+ \S+: /, '')}`);
+  }
+  return asSessionBrowserError(error);
+}
+
+/** `upload_file`: put a workspace file into the session's browser; its path there is for `agent-browser upload`. */
+export async function putSessionBrowserFile(input: { projectId: string; sessionId: string; name: string; bytes: Uint8Array<ArrayBuffer> }): Promise<platinum.BrowserFile & { path: string }> {
+  const browserId = await browserForFiles(input.projectId, input.sessionId);
+  try {
+    return await platinum.putBrowserUpload(browserId, input.name, input.bytes);
+  } catch (error) {
+    throw asFilesError(error);
+  }
+}
+
+/** `downloads` with no name: what the session's browser downloaded, and what it is still downloading. */
+export async function sessionBrowserDownloads(input: { projectId: string; sessionId: string }): ReturnType<typeof platinum.listBrowserDownloads> {
+  const browserId = await browserForFiles(input.projectId, input.sessionId);
+  try {
+    return await platinum.listBrowserDownloads(browserId);
+  } catch (error) {
+    throw asFilesError(error);
+  }
+}
+
+/** `downloads` with a name: that file's bytes. Larger than BROWSER_DOWNLOAD_MAX_BYTES is refused before it is read. */
+export async function sessionBrowserDownload(input: { projectId: string; sessionId: string; name: string }): Promise<platinum.BrowserFile & { bytes: Uint8Array }> {
+  const browserId = await browserForFiles(input.projectId, input.sessionId);
+  try {
+    const { downloads } = await platinum.listBrowserDownloads(browserId);
+    const file = downloads.find((d) => d.name === input.name);
+    if (!file) throw new SessionBrowserError(404, 'browser_file_not_found', `The browser has no download named "${input.name}". It has: ${downloads.map((d) => d.name).slice(0, 20).join(', ') || 'none'}.`);
+    if (file.size > BROWSER_DOWNLOAD_MAX_BYTES) {
+      throw new SessionBrowserError(413, 'browser_file_too_large', `${file.name} is ${file.size} bytes; a download comes back up to ${BROWSER_DOWNLOAD_MAX_BYTES} bytes. A file that needs no sign-in: fetch it with curl.`);
+    }
+    return { ...file, bytes: await platinum.readBrowserDownload(browserId, file.name) };
+  } catch (error) {
+    throw asFilesError(error);
+  }
+}
+
 // ─── the agent asks for a person (request_human) ───────────────────────────
 
 /** The longest the agent's request holds the browser for a person. */
@@ -1075,7 +1148,7 @@ export async function requestHumanHandoff(input: { projectId: string; sessionId:
     if (browser.handoff?.status === 'active') {
       throw new SessionBrowserError(409, 'session_browser_takeover_active', 'The person has control of the browser now. Wait until they give it back, then continue.');
     }
-    // The handoff's own control link (Platinum's page) is not kept: the person drives in the Cloud browser panel.
+    // The handoff's own control link is kept sealed: the person's Take control in the panel opens it.
     const started = await platinum.startHandoff(browserId, { instructions: reason, timeoutSeconds: REQUEST_SECONDS, block: 'input' });
     if (!started.handoff_id) throw new SessionBrowserError(502, 'session_browser_platform_error', 'The browser platform started no handoff.');
     const request: BrowserRequest = {
@@ -1084,6 +1157,7 @@ export async function requestHumanHandoff(input: { projectId: string; sessionId:
       reason,
       requested_at: new Date().toISOString(),
       expires_at: started.expires_at,
+      link: encryptProjectSecret(input.projectId, started.url),
     };
     await saveBrowserRequest(input.sessionId, request);
     return answer(request);

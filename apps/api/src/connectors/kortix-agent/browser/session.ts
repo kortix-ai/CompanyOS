@@ -112,6 +112,12 @@ const CDP_TTL_SECONDS = 3_600;
 const SLOW_CREATE_FALLBACK_MS = 90_000;
 /** A create nobody finished in this long is abandoned: the sweep deletes what it left. */
 const PENDING_ABANDON_MS = 3 * 60_000;
+/**
+ * How long launches answer `starting` while Platinum asks for a retry (its browser image is set up after a
+ * release, ~2 min on 2026-12-06), before the sandbox's browser: the agent waits for the browser its person
+ * watches instead of browsing where nobody can see it.
+ */
+const RETRY_LATER_MS = 4 * 60_000;
 /** A launch that finds another caller's create in flight (a prewarm) asks again this often until the browser is recorded. */
 const IN_FLIGHT_POLL_MS = 500;
 /** A typical cold start, create to CDP (dev 2026-12-05, direct network, median of 22): what "Starting… (~N s)" counts down from. */
@@ -429,6 +435,7 @@ export async function parkOwnSessionBrowser(sessionId: string): Promise<boolean>
 
 function platformReason(error: platinum.BrowserPlatformError): string {
   if (error.status === 429 || error.code === 'pool_exceeded' || error.code === 'quota_exceeded') return 'no capacity right now';
+  if (error.code === 'browser_template_unavailable') return 'the browser service is setting up an update';
   if (error.code === 'residential_proxy_requires_payment' || error.code === 'residential_proxy_unavailable') return 'the residential network is not available';
   if (error.code === 'proxy_exit_unreachable' || error.code === 'proxy_unreachable') return 'the proxy does not answer';
   return error.code ?? `HTTP ${error.status}`;
@@ -573,6 +580,18 @@ async function ensureOwnBrowser(
       throw startingError(run);
     }
     if (platinum.stillStarting(error)) throw startingError(run);
+    if (platinum.retryLater(error)) {
+      // Nothing was made: the run closes, the next launch tries again. Until RETRY_LATER_MS after the first such
+      // answer the agent is told `starting`; past it, the error goes on and the sandbox's browser takes over.
+      await closeOwnRun(run, 'create_retry', { deleteBrowser: false });
+      const since = await retryingSince(session.sessionId);
+      if (since !== null && Date.now() - since < RETRY_LATER_MS) {
+        throw new SessionBrowserError(409, 'session_browser_starting', `Starting the Agent browser… (~${error.details.retryAfterS ?? 30} s): ${platformReason(error)}. Run the command again.`, {
+          retry_after_seconds: Math.min(60, error.details.retryAfterS ?? 30),
+        });
+      }
+      throw error;
+    }
     // A create Platinum refused leaves no browser behind: the run closes, the next launch tries again.
     await closeOwnRun(run, 'create_failed', { deleteBrowser: false });
     throw error;
@@ -598,6 +617,17 @@ async function ensureOwnBrowser(
 }
 
 /** Wait until another caller's create records its browser on the run; false when the deadline passes or the run closed. */
+/** When this session's launches began to be told to retry (the oldest `create_retry` run in the last 10 minutes), or null. */
+async function retryingSince(sessionId: string): Promise<number | null> {
+  const [first] = await db
+    .select({ openedAt: browserAccountRuns.openedAt })
+    .from(browserAccountRuns)
+    .where(and(eq(browserAccountRuns.sessionId, sessionId), eq(browserAccountRuns.closeReason, 'create_retry'), gt(browserAccountRuns.openedAt, new Date(Date.now() - 10 * 60_000))))
+    .orderBy(browserAccountRuns.openedAt)
+    .limit(1);
+  return first ? first.openedAt.getTime() : null;
+}
+
 async function ownBrowserRecorded(runId: string, deadline: number): Promise<boolean> {
   while (Date.now() + IN_FLIGHT_POLL_MS < deadline) {
     await platinum.sleep(IN_FLIGHT_POLL_MS);
@@ -930,7 +960,7 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     const asked = openRequest(pending, browser?.handoff ?? null);
     if (asked) {
       const seconds = Math.max(60, Math.floor((Date.parse(asked.expires_at) - Date.now()) / 1000) || TAKEOVER_SECONDS);
-      const drive = await platinum.mintLiveLink(current.browserId, 'drive', Math.min(seconds, TAKEOVER_SECONDS));
+      const drive = await platinum.mintLiveLink(current.browserId, 'drive', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
       return { live_url: drive.url, expires_at: drive.expires_at, handoff_id: asked.id };
     }
     const handoff = await platinum.startHandoff(current.browserId, {
@@ -938,7 +968,7 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
       timeoutSeconds: TAKEOVER_SECONDS,
       block: 'input',
     });
-    const drive = await platinum.mintLiveLink(current.browserId, 'drive', TAKEOVER_SECONDS);
+    const drive = await platinum.mintLiveLink(current.browserId, 'drive', TAKEOVER_SECONDS, { handoffId: handoff.handoff_id });
     return { live_url: drive.url, expires_at: drive.expires_at, handoff_id: handoff.handoff_id };
   } catch (error) {
     throw asSessionBrowserError(error);
@@ -966,7 +996,15 @@ export async function releaseSessionBrowser(input: {
     }
     return { released: true };
   } catch (error) {
-    if (error instanceof platinum.BrowserPlatformError && error.code === 'no_active_handoff') return { released: false };
+    if (error instanceof platinum.BrowserPlatformError && error.code === 'no_active_handoff') {
+      // The person pressed Done in the frame (the handoff's own page): the agent's request ends here, at once.
+      const pending = await readBrowserRequest(input.sessionId);
+      if (pending && input.handoffId !== null && pending.id === input.handoffId) {
+        await endBrowserRequest(input.sessionId, pending.id, 'done', input.userId ?? null);
+        return { released: true };
+      }
+      return { released: false };
+    }
     throw asSessionBrowserError(error);
   }
 }

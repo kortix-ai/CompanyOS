@@ -140,7 +140,8 @@ export type ComputerRequest =
   | { op: 'clipboard.targets' }
   /** `text`: the result is `{ text }`. `image/png`: the response's bytes are the PNG. */
   | { op: 'clipboard.read'; type: 'text' | 'image/png' }
-  | { op: 'clipboard.write'; text: string }
+  /** Text, or with `type: 'image/png'` the request's bytes are the PNG and `text` is empty. */
+  | { op: 'clipboard.write'; text: string; type?: 'text' | 'image/png' }
   /** `http:`, `https:` or `mailto:` only. */
   | { op: 'open'; url: string }
   | { op: 'notify'; title: string; body: string };
@@ -342,6 +343,8 @@ export function parseComputerRequest(json: unknown): ComputerRequest | null {
     case 'clipboard.read':
       return json.type === 'text' || json.type === 'image/png' ? { op: 'clipboard.read', type: json.type } : null;
     case 'clipboard.write':
+      if (json.type === 'image/png') return { op: 'clipboard.write', text: '', type: 'image/png' };
+      if (json.type !== undefined && json.type !== 'text') return null;
       return isText(json.text, 16 * 1024 * 1024) ? { op: 'clipboard.write', text: json.text } : null;
     case 'open':
       return isText(json.url, 8192) && /^(https?:\/\/|mailto:)/i.test(json.url) ? { op: 'open', url: json.url } : null;

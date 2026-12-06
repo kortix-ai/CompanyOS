@@ -119,6 +119,16 @@ describe('requests', () => {
     for (const row of rows) expect(parseComputerRequest(row)).toEqual(row as never);
   });
 
+  test('a clipboard write carries text, or an image as the request bytes', () => {
+    expect(parseComputerRequest({ op: 'clipboard.write', text: 'hi' })).toEqual({ op: 'clipboard.write', text: 'hi' });
+    expect(parseComputerRequest({ op: 'clipboard.write', text: '', type: 'image/png' })).toEqual({
+      op: 'clipboard.write',
+      text: '',
+      type: 'image/png',
+    });
+    expect(parseComputerRequest({ op: 'clipboard.write', text: '', type: 'image/gif' })).toBeNull();
+  });
+
   test('a relative path, a NUL byte, an oversized read or another URL scheme is refused', () => {
     expect(parseComputerRequest({ op: 'fs.lstat', path: 'Users/ada' })).toBeNull();
     expect(parseComputerRequest({ op: 'fs.lstat', path: '/Users/a\0b' })).toBeNull();

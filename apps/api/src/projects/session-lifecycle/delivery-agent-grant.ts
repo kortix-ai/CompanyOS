@@ -47,18 +47,21 @@ export async function deliveredAgent(sessionId: string, own: PromptOverridesWire
  * the agent `agentFor` names (null: the session's agent). `agentFor` is read
  * only for a person's row. A read that fails throws its own error, so the
  * drain retries the row instead of delivering it unchecked.
+ *
+ * Returns the agent the gate approved (null: the gate named none), or
+ * undefined when the row is not a person's and nothing was asked.
  */
 export async function assertSenderMayRunAgent(
   row: Pick<SessionLifecycleCommandRow, 'actorUserId' | 'payload' | 'projectId' | 'sessionId'>,
   agentFor: () => Promise<string | null | undefined>,
-): Promise<void> {
+): Promise<string | null | undefined> {
   const marks = (row.payload ?? null) as { bindTurnIdentity?: unknown; checkSenderAgent?: unknown } | null;
   const person = marks?.bindTurnIdentity === true
     ? inboxPromptPersonId({ actorUserId: row.actorUserId ?? null, payload: row.payload })
     : marks?.checkSenderAgent === true
       ? (row.actorUserId ?? null)
       : null;
-  if (!person || !row.sessionId) return;
+  if (!person || !row.sessionId) return undefined;
   const [requestedAgent, project, [session]] = await Promise.all([
     agentFor(),
     loadProjectRow(row.projectId),
@@ -70,9 +73,9 @@ export async function assertSenderMayRunAgent(
   ]);
   // An archived workspace or a deleted session fails its delivery further on,
   // in `continueSession`, with its own reason and before any box.
-  if (!project || !session) return;
+  if (!project || !session) return undefined;
   try {
-    await resolveAndAuthorizeAgentAs(
+    const access = await resolveAndAuthorizeAgentAs(
       actorForUser(person, project.accountId),
       undefined,
       { row: project, userId: person },
@@ -83,9 +86,32 @@ export async function assertSenderMayRunAgent(
       session.spaceId,
       row.sessionId,
     );
+    return access.agentName ?? null;
   } catch (error) {
     if (!(error instanceof HTTPException) || error.status !== 403) throw error;
     const body = (await error.getResponse().json().catch(() => ({}))) as { code?: unknown };
     throw new PromptDeliveryRefused(403, typeof body.code === 'string' ? body.code : 'agent_not_accessible', error.message);
   }
+}
+
+/**
+ * The overrides a claimed row is delivered with. A person's row is checked
+ * (`assertSenderMayRunAgent`) against the agent its delivery inherits
+ * (`continuationOverrides`), and gets that approved agent pinned: delivery
+ * resolves its overrides again, and a colleague's prompt that names another
+ * agent can land between the two reads. With the agent pinned, the one the
+ * gate approved is the one that runs (Strix CWE-863 on #13923). The model and
+ * variant still follow the session's newest pick. Any other row keeps its own.
+ */
+export async function pinnedSenderOverrides(
+  row: Pick<SessionLifecycleCommandRow, 'actorUserId' | 'payload' | 'projectId' | 'sessionId'>,
+  own: PromptOverridesWire | undefined,
+): Promise<PromptOverridesWire | undefined> {
+  let resolved: PromptOverridesWire | undefined;
+  const approved = await assertSenderMayRunAgent(row, async () => {
+    resolved = await continuationOverrides(row.sessionId!, own);
+    return resolved?.agent;
+  });
+  if (approved === undefined) return own;
+  return approved ? { ...(resolved ?? {}), agent: approved } : resolved;
 }

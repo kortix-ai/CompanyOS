@@ -21,7 +21,7 @@ import {
   remintWireMessageId,
 } from './inbox-placement';
 import { deliverQueuedContinue, deliverSteer } from './queued-continue-delivery';
-import { assertSenderMayRunAgent, deliveredAgent } from './delivery-agent-grant';
+import { pinnedSenderOverrides } from './delivery-agent-grant';
 import { PromptDeliveryRefused } from './prompt-delivery-refusal';
 import { drainSessionLifecycleQueue } from './drain';
 import { botSenderPrefix, stampBotPrompt } from '../lib/bots/sender';
@@ -98,12 +98,16 @@ async function stampBotChatSender(row: SessionLifecycleCommandRow, payload: Queu
   }
 }
 
-/** `assertSenderMayRunAgent` for a claimed row: a refusal fails it for good, a failed read retries it. */
+/**
+ * `pinnedSenderOverrides` for a claimed row: the payload to deliver, with the
+ * approved agent pinned. A refusal fails the row for good, a failed read retries it.
+ */
 async function senderAgentGrant(row: SessionLifecycleCommandRow,
-  payload: QueuedContinueSessionPayload): Promise<'allowed' | 'queued' | 'failed'> {
+  payload: QueuedContinueSessionPayload): Promise<QueuedContinueSessionPayload | 'queued' | 'failed'> {
   try {
-    await assertSenderMayRunAgent(row, () => deliveredAgent(row.sessionId!, payload.overrides ?? undefined));
-    return 'allowed';
+    const own = payload.overrides ?? undefined;
+    const overrides = await pinnedSenderOverrides(row, own);
+    return overrides === own ? payload : { ...payload, ...(overrides ? { overrides } : {}) };
   } catch (error) {
     const refused = error instanceof PromptDeliveryRefused;
     await markCommandFailed(row, error instanceof Error ? error.message : String(error), {
@@ -130,7 +134,8 @@ export async function executeQueuedContinue(
   // delivery will run: checked here, before admission, placement or the open
   // can wake a box (`delivery-agent-grant.ts`).
   const grant = await senderAgentGrant(row, payload);
-  if (grant !== 'allowed') return grant;
+  if (typeof grant === 'string') return grant;
+  payload = grant;
   // A Bot chat is shared by its members (D6): each person's prompt names its
   // sender, and the stamped body is what both deliveries post and the log keeps.
   ({ payload, text } = await stampBotChatSender(row, payload, text));

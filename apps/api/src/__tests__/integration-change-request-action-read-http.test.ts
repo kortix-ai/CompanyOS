@@ -412,8 +412,8 @@ describe("a session token's note reaches only a session the token may read", () 
     expect(body.delivering).toBe(true);
     const queued = await queuedFor(token.sessionId, crId);
     expect(queued).toHaveLength(1);
-    // A session token's note was judged by the delegation rule: no person re-check.
-    expect(checksSender(queued[0])).toBe(false);
+    // A session token's note is checked again at delivery too, as its person.
+    expect(checksSender(queued[0])).toBe(true);
   });
 
   test("request-changes from the person on the backend sibling's request: queued, since the person may prompt it", async () => {

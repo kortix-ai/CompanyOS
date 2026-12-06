@@ -14,7 +14,8 @@ import { accountMembers, accounts, projectMembers, projectSessions, projects, se
 import { db } from '../shared/db';
 import { upsertResourceGrant } from '../iam/resource-grants';
 import { drainSessionLifecycleQueue } from '../projects/session-lifecycle/drain';
-import { assertSenderMayRunAgent, deliveredAgent } from '../projects/session-lifecycle/delivery-agent-grant';
+import { assertSenderMayRunAgent, deliveredAgent, pinnedSenderOverrides } from '../projects/session-lifecycle/delivery-agent-grant';
+import { continuationOverrides } from '../projects/session-lifecycle/queued-continue-delivery';
 import { PromptDeliveryRefused } from '../projects/session-lifecycle/prompt-delivery-refusal';
 import { enqueueContinueSessionCommand } from '../projects/session-lifecycle/store';
 import { deadLetterCause } from '../projects/session-lifecycle/dead-letter-cause';
@@ -25,6 +26,7 @@ const PROJECT = crypto.randomUUID();
 const REVOKED_SESSION = crypto.randomUUID();
 const SHARED_SESSION = crypto.randomUUID();
 const FOLLOWUP_SESSION = crypto.randomUUID();
+const PINNED_SESSION = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
 const OTHER_MEMBER = crypto.randomUUID();
 const MANAGER = crypto.randomUUID();
@@ -102,6 +104,7 @@ beforeAll(async () => {
   await session(REVOKED_SESSION, MEMBER);
   await session(SHARED_SESSION, MEMBER);
   await session(FOLLOWUP_SESSION, MEMBER);
+  await session(PINNED_SESSION, MEMBER);
 });
 
 /** A person's answer queued as a follow-up, as `deliverThroughQueue` writes it for an app route. */
@@ -158,7 +161,7 @@ describe('a queued prompt re-checks its sender agent grant at delivery', () => {
     const row = await personPrompt(SHARED_SESSION, MEMBER, { model: { providerID: 'kortix', modelID: 'test' } });
     await expect(
       assertSenderMayRunAgent(row, () => deliveredAgent(SHARED_SESSION, row.payload.overrides ?? undefined)),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(AGENT);
   });
 
   test('a prompt that names no model is checked against the agent it inherits', async () => {
@@ -182,7 +185,7 @@ describe('a queued prompt re-checks its sender agent grant at delivery', () => {
     const answer = await personFollowUp(FOLLOWUP_SESSION, MEMBER);
     await expect(
       assertSenderMayRunAgent(answer, () => deliveredAgent(FOLLOWUP_SESSION, answer.payload.overrides ?? undefined)),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(AGENT);
 
     // Before delivery, a colleague's prompt names `reviewer` with a model. The
     // follow-up names no model, so it inherits `reviewer`, which MEMBER may not run.
@@ -199,6 +202,29 @@ describe('a queued prompt re-checks its sender agent grant at delivery', () => {
     expect(after?.lastError).toMatch(/You don't have access to the reviewer agent/);
     const boxes = await db.select().from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, FOLLOWUP_SESSION));
     expect(boxes).toHaveLength(0);
+  });
+
+  test('delivery runs the agent the check approved: a colleague prompt that lands after the check does not switch it', async () => {
+    const answer = await personFollowUp(PINNED_SESSION, MEMBER);
+    // The drain checks MEMBER against `kortix` and pins it on the row it delivers.
+    const pinned = await pinnedSenderOverrides(answer, answer.payload.overrides ?? undefined);
+    expect(pinned?.agent).toBe(AGENT);
+
+    // Then, before delivery resolves its overrides, a colleague's prompt names `reviewer`.
+    await personPrompt(PINNED_SESSION, OTHER_MEMBER, { agent: OTHER_AGENT, model: { providerID: 'kortix', modelID: 'colleague' } });
+    // Delivery reads the overrides again (`deliverQueuedContinue`): the approved
+    // agent stays; only the model follows the session's newest pick.
+    const delivered = await continuationOverrides(PINNED_SESSION, pinned);
+    expect(delivered?.agent).toBe(AGENT);
+    expect(delivered?.model).toEqual({ providerID: 'kortix', modelID: 'colleague' });
+    // Without the pin, the same read would run `reviewer`.
+    expect(await deliveredAgent(PINNED_SESSION, answer.payload.overrides ?? undefined)).toBe(OTHER_AGENT);
+  });
+
+  test('a row nobody is asked about keeps its own overrides', async () => {
+    const row = await personFollowUp(PINNED_SESSION, MEMBER, false);
+    const own = row.payload.overrides ?? undefined;
+    expect(await pinnedSenderOverrides(row, own)).toBe(own);
   });
 
   test('a follow-up without the marker (a channel relay, a row from before the check) is not asked', async () => {

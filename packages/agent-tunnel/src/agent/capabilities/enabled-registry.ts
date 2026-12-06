@@ -4,6 +4,8 @@ import { createDesktopCapability } from './desktop';
 import { findCuaDriverBinary } from './desktop/cua-driver';
 import { createFilesystemCapability } from './filesystem';
 import { createShellCapability } from './shell';
+import { COMPUTER_LINK_RPC_METHOD } from '../../shared/computer-link';
+import { createComputerLinkHandler, type ComputerLinks } from '../computer-link/links';
 
 const DRIVER_NOT_FOUND =
   'Computer Use needs the Kortix desktop app on macOS or Windows: it ships the driver. A CLI install keeps files and shell, without Computer Use.';
@@ -27,10 +29,16 @@ export function createEnabledCapabilityRegistry(
   config: TunnelConfig,
   findDesktopDriver: () => string | null = findCuaDriverBinary,
   desktop: { onPermissionMissing?: () => void } = {},
+  computerLinks?: ComputerLinks,
 ): CapabilityRegistry {
   const registry = new CapabilityRegistry();
   const enabled = new Set(config.enabledCapabilities ?? ['filesystem', 'shell', 'desktop']);
-  if (enabled.has('filesystem')) registry.register(createFilesystemCapability(config));
+  if (enabled.has('filesystem')) {
+    const filesystem = createFilesystemCapability(config);
+    // The computer link is a filesystem method: the same grant, no fourth capability.
+    if (computerLinks) filesystem.methods.set(COMPUTER_LINK_RPC_METHOD, createComputerLinkHandler(config, computerLinks));
+    registry.register(filesystem);
+  }
   if (enabled.has('shell')) registry.register(createShellCapability(config));
   // Advertise Computer Use only when this process can execute the trusted
   // local driver; otherwise record why, so Kortix shows the reason.

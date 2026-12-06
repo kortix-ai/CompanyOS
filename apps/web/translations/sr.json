@@ -1406,6 +1406,10 @@
           "name": "Automatsko spajanje zahteva za izmenu",
           "description": "Zahtev za izmenu agenta koji ima dozvolu `project.config.automerge` spaja se sam umesto da čeka pregled. Kortix ga uključuje, jedan radni prostor po jedan."
         },
+        "untrusted_sessions": {
+          "name": "Неповерљиве сесије",
+          "description": "Сесија која је прочитала поруку некога ван радног простора (имејл, Telegram или Discord поруку, корисника ћаскања без Kortix идентитета) пита особу пре сваког уписа и не досеже тајне, кључеве, чланове ни наплату. Порука може покушати да отме агента. Искључено: сесије се и даље означавају, ништа се не задржава."
+        },
         "change_request_lifecycle": {
           "name": "Životni ciklus zahteva za izmenu",
           "description": "Kortix odbija zahtev za izmenu agenta kada njegov kortix.yaml nije ispravan ili je njegova grana u konfliktu sa osnovnom granom. Sesija agenta zadržava jedan otvoren zahtev za izmenu: ponovno otvaranje ga ažurira, a Kortix ga zatvara posle 7 dana bez aktivnosti. Kortix ga uključuje, jedan radni prostor po jedan."
@@ -22532,6 +22536,11 @@
         "depends": "Агенти и даље претражују веб и читају странице, преко Tavily, Serper и Firecrawl сервиса у САД.",
         "open": "То раде Tavily, Serper и Firecrawl, у САД."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Agenti i dalje koriste plaćene alate za podatke iz Toolbox-a, preko Treg-a i dobavljača svakog alata u Sjedinjenim Državama.",
+        "open": "Treg i dobavljač svakog alata pokreću njegove plaćene alate za podatke, u Sjedinjenim Državama."
+      },
       "push_notifications": {
         "name": "Push обавештења",
         "depends": "Обавештења за Kortix мобилну апликацију. Обавештења сваке апликације стижу до iPhone уређаја преко Apple-а и до Android телефона преко Google-а. Наша тамо стижу преко Expo-а, у САД. Обавештења у прегледачу су шифрована: само ваш прегледач може да их прочита.",
@@ -22917,6 +22926,8 @@
     "toolsChanged": "Izmenjeno",
     "statusNeedsAccount": "Потребан налог",
     "toolsLockedByProject": "Правило радног простора већ одлучује о овом алату. Промените га у правилима одобравања.",
+    "toolsDecisionAlwaysAsks": "увек пита",
+    "toolsAlwaysAsks": "Агенту је за ово увек потребно одобрење особе. Можете га блокирати, али не и дозволити.",
     "toolsProjectLockedBody": "Правила радног простора се прва примењују на сваки конектор, па се ови алати овде не могу мењати.",
     "toolsOpenRules": "Отвори Правила",
     "scopeConnectors": "Конектори",
@@ -23484,7 +23495,7 @@
     "needsReconnectHint": "Овај рачунар је искључен из Kortix-а. Повежите га поново да бисте га користили.",
     "actionFailed": "Нешто није у реду. Покушајте поново.",
     "alsoShareWith": "Подели и са радним простором {project}",
-    "approvedEverywhere": "Ваш рачунар је повезан. Можете да га користите у сваком радном простору, у својим приватним сесијама. Можете да затворите ову картицу.",
+    "approvedEverywhere": "Твој рачунар је повезан. Твоје приватне сесије у сваком радном простору сада могу да отворе његове фајлове. Можеш да затвориш ову картицу.",
     "approvedShared": "Ваш рачунар је повезан и подељен са радним простором {project}. Можете да затворите ову картицу.",
     "access": {
       "title": "Приступ",
@@ -23520,11 +23531,11 @@
     "capabilitiesHint": "Uključi ili isključi bilo koji u svakom trenutku. Sledeći zahtev to poštuje.",
     "capability": {
       "filesystem": "Датотеке",
-      "filesystemDescription": "Ваша почетна фасцикла",
+      "filesystemDescription": "Свака путања на овом рачунару ради у твојим приватним сесијама. Никад кључеви ни пријаве.",
       "shell": "Терминал",
       "shellDescription": "Покретање команди",
       "desktop": "Екран и тастатура",
-      "desktopDescription": "Преглед и коришћење апликација",
+      "desktopDescription": "Гледај и користи своје апликације, плус оставу и линкове из терминала сесије.",
       "allowed": "Дозвољено",
       "notAllowed": "Није дозвољено",
       "needsSetup": "Потребно подешавање",
@@ -23568,7 +23579,45 @@
       "confirmTitle": "Уклонити све старије везе?",
       "confirmDescription": "Kortix их уклања заједно са налозима из свих радних простора. Рачунар који још користи неку може поново да се повеже."
     },
-    "capabilitiesSaved": "Pristup ažuriran"
+    "capabilitiesSaved": "Pristup ažuriran",
+    "ready": {
+      "title": "{name} је повезан",
+      "description": "Твоје приватне сесије сада могу да отворе фајлове на {name}.",
+      "tryIt": "Пробај у приватној сесији",
+      "pasteHint": "Налепи путању са {name} у приватну сесију. Отвара се онаква каква је."
+    },
+    "session": {
+      "title": "Твој рачунар",
+      "chipLinked": "{name} је повезан са овом сесијом",
+      "linkedAllows": "Повезан са овом сесијом. Дозвољава: {list}.",
+      "linkedNothing": "Повезан са овом сесијом. Тренутно ништа не дозвољава.",
+      "paths": "Путање као <example></example> овде раде онакве какве су.",
+      "mountFailed": "Његови фајлови нису могли да се монтирају у овој сесији.",
+      "idle": "Повезује се кад овој сесији затреба: путања, остава или линк.",
+      "linkFailed": "Повезивање рачунара није успело. Покушај поново.",
+      "allows": {
+        "files": "фајлове",
+        "filesReadOnly": "фајлове (само читање)",
+        "clipboard": "оставу",
+        "links": "линкове",
+        "notifications": "обавештења"
+      },
+      "reason": {
+        "not_private": "Само твоје приватне сесије досежу твој рачунар. Ова сесија је дељена или ју је покренуо окидач.",
+        "no_computer": "Повежи свој рачунар и ова сесија отвара његове фајлове на њиховим путањама.",
+        "computer_offline": "Твој рачунар је ван мреже. Пробуди га, па покушај поново.",
+        "agent_outdated": "Ажурирај Kortix апликацију на рачунару да би га користио у сесијама.",
+        "access_off": "Приступ твом рачунару је искључен или је одбио ову сесију.",
+        "no_file_access": "Фајлови су искључени на твом рачунару. Укључи их да би овде отварао његове фајлове."
+      },
+      "fix": {
+        "connect": "Повежи рачунар",
+        "files": "Укључи фајлове",
+        "access": "Промени приступ",
+        "retry": "Покушај поново",
+        "linkNow": "Повежи сада"
+      }
+    }
   },
   "messageFrom": {
     "from": "Od",
@@ -28113,7 +28162,12 @@
     "doneFailedDescription": "Ponovo pokreni prijavu iz Kortixa. Ako opet ne uspe, pošalji kod ispod podršci.",
     "doneErrorCode": "Kod greške: {code}",
     "doneOpenKortix": "Otvori Kortix",
-    "doneFallbackApp": "aplikacija"
+    "doneFallbackApp": "aplikacija",
+    "launchTitle": "Otvaranje prijave",
+    "launchForbiddenTitle": "Ova prijava pripada drugoj osobi",
+    "launchForbiddenDescription": "Prijavi se u Kortix kao osoba koja ju je pokrenula ili pokreni novu prijavu iz Kortixa.",
+    "launchFailedTitle": "Prijava nije mogla da počne",
+    "launchFailedDescription": "Ponovo pokreni prijavu iz Kortixa."
   },
   "evals": {
     "title": "Evals",

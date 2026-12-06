@@ -78,6 +78,8 @@ export interface ComposerProps {
   onMetrics?(metrics: PromptInputMetrics): void;
   /** A host panel above the input (`/sessions`, a confirm). It takes the keyboard. */
   panel?: ReactNode;
+  /** False for a hint panel (the computer offer): the input keeps the keyboard. */
+  panelTakesKeyboard?: boolean;
   /** Left side of the tray: where you are. */
   trayLeft?: string;
   /** Replace the draft (e.g. `/rename <title>`). */
@@ -126,6 +128,7 @@ export function Composer({
   onRequestFocus,
   onMetrics,
   panel = null,
+  panelTakesKeyboard = true,
   trayLeft = '',
   seed: hostSeed = null,
   messages = [],
@@ -163,6 +166,7 @@ export function Composer({
   const outputsLine = outputsSummary(outputs);
 
   const covered = picker !== null || panel !== null;
+  const blocked = picker !== null || (panel !== null && panelTakesKeyboard);
 
   // The host sizes the transcript from this: the input's own rows, plus a
   // fixed reserve while a picker or a host panel stands above it.
@@ -516,7 +520,7 @@ export function Composer({
       ) : null}
 
       <PromptInput
-        focused={focused && !covered}
+        focused={focused && !blocked}
         width={width}
         placeholder={
           session.isBusy

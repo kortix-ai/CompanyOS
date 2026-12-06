@@ -95,6 +95,8 @@ export const FeatureFlagMapSchema = z.object({
   library: z.boolean(),
   /** Desktop toolbar: the desktop app's title bar holds the sidebar toggle with Back and Forward. Client-only, off by default. */
   desktop_toolbar: z.boolean(),
+  /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
+  untrusted_sessions: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 
@@ -775,6 +777,8 @@ const OAuth2HttpsUrlSchema = z
   .url()
   .refine((value) => value.startsWith('https://'), 'OAuth2 endpoints must use https');
 
+/** A sign-in's return page: https, http on loopback, or the Kortix app's
+ *  `kortix:` scheme (mobile and desktop). The API also checks the origin. */
 const OAuth2RedirectUrlSchema = z
   .string()
   .url()
@@ -782,9 +786,10 @@ const OAuth2RedirectUrlSchema = z
     const url = new URL(value);
     return (
       url.protocol === 'https:' ||
+      url.protocol === 'kortix:' ||
       (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1'))
     );
-  }, 'redirect URI must use https except on loopback');
+  }, 'redirect URI must use https (or kortix:) except on loopback');
 
 export const OAuth2TokenEndpointAuthMethodSchema = z.enum([
   'none',

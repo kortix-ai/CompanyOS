@@ -1406,6 +1406,10 @@
           "name": "变更请求自动合并",
           "description": "拥有 `project.config.automerge` 权限的智能体提交的变更请求会自动合并，无需等待审核。由 Kortix 按工作区逐个开启。"
         },
+        "untrusted_sessions": {
+          "name": "不受信任的会话",
+          "description": "读取过工作区外部人员消息（电子邮件、Telegram 或 Discord 消息、没有 Kortix 身份的聊天用户）的会话，在每次写入前都会询问人员，且无法访问密钥、令牌、成员或账单。该消息可能企图劫持智能体。关闭：会话仍会被标记，但不会被拦截。"
+        },
         "change_request_lifecycle": {
           "name": "变更请求生命周期",
           "description": "当智能体的变更请求中 kortix.yaml 未通过校验，或其分支与基础分支冲突时，Kortix 会拒绝该请求。每个智能体会话只保留一个打开的变更请求：再次打开会更新该请求，7 天无活动后由 Kortix 关闭。由 Kortix 按工作区逐个开启。"
@@ -22532,6 +22536,11 @@
         "depends": "智能体仍可通过美国的 Tavily、Serper 和 Firecrawl 搜索网页和读取网页。",
         "open": "由美国的 Tavily、Serper 和 Firecrawl 处理。"
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "代理仍可使用 Toolbox 的付费数据工具，经由 Treg 和各工具的提供方（位于美国）。",
+        "open": "付费数据工具由 Treg 和各工具的提供方在美国运行。"
+      },
       "push_notifications": {
         "name": "推送通知",
         "depends": "发送到 Kortix 移动应用的通知。所有应用的通知都经由 Apple 送达 iPhone，经由 Google 送达 Android 手机。我们的通知经由美国的 Expo 送达。浏览器通知已加密：只有你的浏览器能读取。",
@@ -22917,6 +22926,8 @@
     "toolsChanged": "已更改",
     "statusNeedsAccount": "需要账户",
     "toolsLockedByProject": "工作区规则已决定此工具。请在审批规则中修改。",
+    "toolsDecisionAlwaysAsks": "始终询问",
+    "toolsAlwaysAsks": "智能体执行此操作始终需要人工批准。你可以阻止它，但不能允许它。",
     "toolsProjectLockedBody": "工作区规则优先适用于每个连接器，因此无法在此修改这些工具。",
     "toolsOpenRules": "打开规则",
     "scopeConnectors": "连接器",
@@ -23484,7 +23495,7 @@
     "needsReconnectHint": "这台电脑已与 Kortix 断开连接。请重新连接后再使用。",
     "actionFailed": "出了点问题，请重试。",
     "alsoShareWith": "同时与 {project} 共享",
-    "approvedEverywhere": "你的电脑已连接。你可以在每个工作区的私人会话中使用它。可以关闭此标签页。",
+    "approvedEverywhere": "你的电脑已连接。你在每个工作区的私人会话现在都能打开它的文件。你可以关闭此标签页。",
     "approvedShared": "你的电脑已连接并与 {project} 共享。可以关闭此标签页。",
     "access": {
       "title": "访问",
@@ -23520,11 +23531,11 @@
     "capabilitiesHint": "随时开启或关闭任意一项。下一个请求即按此执行。",
     "capability": {
       "filesystem": "文件",
-      "filesystemDescription": "你的主文件夹",
+      "filesystemDescription": "这台电脑上的任何路径都能在你的私人会话中直接使用。绝不包括密钥或登录信息。",
       "shell": "终端",
       "shellDescription": "运行命令",
       "desktop": "屏幕和键盘",
-      "desktopDescription": "查看并使用你的应用",
+      "desktopDescription": "查看和使用你的应用，以及会话终端里的剪贴板和链接。",
       "allowed": "已允许",
       "notAllowed": "未允许",
       "needsSetup": "需要设置",
@@ -23568,7 +23579,45 @@
       "confirmTitle": "移除所有旧连接？",
       "confirmDescription": "Kortix 会将它们及其账户从所有工作区中移除。仍在使用其中之一的电脑可以重新连接。"
     },
-    "capabilitiesSaved": "访问权限已更新"
+    "capabilitiesSaved": "访问权限已更新",
+    "ready": {
+      "title": "{name} 已连接",
+      "description": "你的私人会话现在可以打开 {name} 上的文件。",
+      "tryIt": "在私人会话中试试",
+      "pasteHint": "把 {name} 上的路径粘贴到私人会话中，它会原样打开。"
+    },
+    "session": {
+      "title": "你的电脑",
+      "chipLinked": "{name} 已关联到此会话",
+      "linkedAllows": "已关联到此会话。允许：{list}。",
+      "linkedNothing": "已关联到此会话。目前不允许任何内容。",
+      "paths": "像 <example></example> 这样的路径在这里可以直接使用。",
+      "mountFailed": "无法在此会话中挂载它的文件。",
+      "idle": "当此会话需要时会自动关联：一个路径、剪贴板或一个链接。",
+      "linkFailed": "无法关联你的电脑。请重试。",
+      "allows": {
+        "files": "文件",
+        "filesReadOnly": "文件（只读）",
+        "clipboard": "剪贴板",
+        "links": "链接",
+        "notifications": "通知"
+      },
+      "reason": {
+        "not_private": "只有你的私人会话能访问你的电脑。此会话是共享的，或由触发器启动。",
+        "no_computer": "连接你的电脑后，此会话会在原路径打开它的文件。",
+        "computer_offline": "你的电脑处于离线状态。唤醒它后再试一次。",
+        "agent_outdated": "请更新电脑上的 Kortix 应用，才能在会话中使用它。",
+        "access_off": "你电脑的访问已关闭，或它拒绝了此会话。",
+        "no_file_access": "你电脑上的“文件”已关闭。打开它即可在这里打开它的文件。"
+      },
+      "fix": {
+        "connect": "连接你的电脑",
+        "files": "打开“文件”",
+        "access": "更改访问",
+        "retry": "重试",
+        "linkNow": "立即关联"
+      }
+    }
   },
   "messageFrom": {
     "from": "来自",
@@ -28113,7 +28162,12 @@
     "doneFailedDescription": "请在 Kortix 中重新登录。如果再次失败，请将下方代码发送给支持团队。",
     "doneErrorCode": "错误代码：{code}",
     "doneOpenKortix": "打开 Kortix",
-    "doneFallbackApp": "该应用"
+    "doneFallbackApp": "该应用",
+    "launchTitle": "正在打开登录",
+    "launchForbiddenTitle": "此登录属于另一个人",
+    "launchForbiddenDescription": "请以发起登录的人的身份登录 Kortix，或在 Kortix 中重新发起登录。",
+    "launchFailedTitle": "无法开始登录",
+    "launchFailedDescription": "请在 Kortix 中重新发起登录。"
   },
   "evals": {
     "title": "Evals",

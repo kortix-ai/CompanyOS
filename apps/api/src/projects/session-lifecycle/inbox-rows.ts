@@ -545,6 +545,22 @@ export function interruptInboxPrompt(sessionId: string, promptId: string, actor:
   return acrossDrainClaim(promptId, notTaken, () => interruptInboxPromptOnce(sessionId, promptId, actor));
 }
 
+/**
+ * The agent a queued prompt runs: its `overrides.agent`, or null when it runs
+ * the session's own agent. "Send now" re-checks that agent, as POST /prompts
+ * did when the row was queued: a grant withdrawn since must not run again
+ * (Strix CWE-863 on #13923).
+ */
+export async function inboxPromptAgent(sessionId: string, promptId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ payload: sessionLifecycleCommands.payload })
+    .from(sessionLifecycleCommands)
+    .where(and(eq(sessionLifecycleCommands.commandId, promptId), inboxScope(sessionId)))
+    .limit(1);
+  const agent = (row?.payload as { overrides?: { agent?: unknown } | null } | null | undefined)?.overrides?.agent;
+  return typeof agent === 'string' && agent.length > 0 ? agent : null;
+}
+
 export function retryInboxPrompt(
   sessionId: string,
   promptId: string,

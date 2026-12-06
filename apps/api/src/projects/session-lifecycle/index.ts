@@ -9,6 +9,7 @@ export {
   editInboxPrompt,
   enqueueReleasingHold,
   holdInboxPrompts,
+  inboxPromptAgent,
   inboxSendState,
   interruptInboxPrompt,
   listInboxPrompts,

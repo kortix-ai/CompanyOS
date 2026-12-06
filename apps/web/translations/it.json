@@ -28113,7 +28113,12 @@
     "doneFailedDescription": "Riavvia l’accesso da Kortix. Se fallisce di nuovo, invia il codice qui sotto al supporto.",
     "doneErrorCode": "Codice errore: {code}",
     "doneOpenKortix": "Apri Kortix",
-    "doneFallbackApp": "l’app"
+    "doneFallbackApp": "l’app",
+    "launchTitle": "Apertura dell’accesso",
+    "launchForbiddenTitle": "Questo accesso appartiene a un’altra persona",
+    "launchForbiddenDescription": "Accedi a Kortix come la persona che l’ha avviato, oppure avvia un nuovo accesso da Kortix.",
+    "launchFailedTitle": "Impossibile avviare l’accesso",
+    "launchFailedDescription": "Riavvia l’accesso da Kortix."
   },
   "evals": {
     "title": "Evals",

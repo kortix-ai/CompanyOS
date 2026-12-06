@@ -28113,7 +28113,12 @@
     "doneFailedDescription": "Starte die Anmeldung erneut in Kortix. Wenn sie wieder fehlschlägt, sende den Code unten an den Support.",
     "doneErrorCode": "Fehlercode: {code}",
     "doneOpenKortix": "Kortix öffnen",
-    "doneFallbackApp": "die App"
+    "doneFallbackApp": "die App",
+    "launchTitle": "Anmeldung wird geöffnet",
+    "launchForbiddenTitle": "Diese Anmeldung gehört einer anderen Person",
+    "launchForbiddenDescription": "Melde dich bei Kortix als die Person an, die sie gestartet hat, oder starte eine neue Anmeldung in Kortix.",
+    "launchFailedTitle": "Die Anmeldung konnte nicht gestartet werden",
+    "launchFailedDescription": "Starte die Anmeldung erneut in Kortix."
   },
   "evals": {
     "title": "Evals",

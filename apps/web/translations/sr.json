@@ -28113,7 +28113,12 @@
     "doneFailedDescription": "Ponovo pokreni prijavu iz Kortixa. Ako opet ne uspe, pošalji kod ispod podršci.",
     "doneErrorCode": "Kod greške: {code}",
     "doneOpenKortix": "Otvori Kortix",
-    "doneFallbackApp": "aplikacija"
+    "doneFallbackApp": "aplikacija",
+    "launchTitle": "Otvaranje prijave",
+    "launchForbiddenTitle": "Ova prijava pripada drugoj osobi",
+    "launchForbiddenDescription": "Prijavi se u Kortix kao osoba koja ju je pokrenula ili pokreni novu prijavu iz Kortixa.",
+    "launchFailedTitle": "Prijava nije mogla da počne",
+    "launchFailedDescription": "Ponovo pokreni prijavu iz Kortixa."
   },
   "evals": {
     "title": "Evals",

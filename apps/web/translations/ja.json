@@ -28113,7 +28113,12 @@
     "doneFailedDescription": "Kortix からもう一度サインインしてください。再び失敗する場合は、下のコードをサポートに送ってください。",
     "doneErrorCode": "エラーコード: {code}",
     "doneOpenKortix": "Kortix を開く",
-    "doneFallbackApp": "アプリ"
+    "doneFallbackApp": "アプリ",
+    "launchTitle": "サインインを開いています",
+    "launchForbiddenTitle": "このサインインは別のユーザーのものです",
+    "launchForbiddenDescription": "開始したユーザーとして Kortix にサインインするか、Kortix から新しくサインインを開始してください。",
+    "launchFailedTitle": "サインインを開始できませんでした",
+    "launchFailedDescription": "Kortix からもう一度サインインを開始してください。"
   },
   "evals": {
     "title": "Evals",

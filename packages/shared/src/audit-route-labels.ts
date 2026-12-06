@@ -765,6 +765,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'GET /v1/projects/:workspaceId/connections/:connectionId/oauth2/application': { action: 'connector.connection.oauth.application.read', title: 'Viewed connector OAuth application' },
   'PUT /v1/projects/:workspaceId/connections/:connectionId/oauth2/application': { action: 'connector.connection.oauth.application.update', title: 'Updated connector OAuth application' },
   'POST /v1/projects/:workspaceId/connections/:connectionId/oauth2/authorize': { action: 'connector.connection.oauth.authorize', title: 'Started connector OAuth authorization' },
+  'POST /v1/projects/:workspaceId/connections/:connectionId/oauth2/launch': { action: 'connector.connection.oauth.launch', title: 'Opened connector OAuth sign-in' },
   'POST /v1/projects/:workspaceId/connections/:connectionId/oauth2/device': { action: 'connector.connection.oauth.device.start', title: 'Started connector device authorization' },
   'POST /v1/projects/:workspaceId/connections/:connectionId/oauth2/device/:sessionId': { action: 'connector.connection.oauth.device.check', title: 'Checked connector device authorization' },
   'POST /v1/projects/:workspaceId/connections/:connectionId/oauth2/discover': { action: 'connector.connection.oauth.discover', title: 'Discovered connector OAuth metadata' },

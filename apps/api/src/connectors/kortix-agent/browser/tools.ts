@@ -244,7 +244,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'upload_file',
     title: 'Put a workspace file into the browser',
     description:
-      'Give a page in this session’s browser a file from this computer: the browser runs in the cloud, so agent-browser upload cannot read a local path. `kortix connectors call kortix-browser upload_file \'{"name":"report.csv"}\' --attach /workspace/report.csv`, then `agent-browser upload <file input> <path>` with the path this answers. Up to 25 MB.',
+      'Give a page in this session’s browser a file from this computer: the browser runs in the cloud, so agent-browser upload cannot read a local path. `kortix connectors call kortix-browser upload_file \'{"name":"report.csv"}\' --attach /workspace/report.csv`, then `agent-browser upload <file input> <path>` with the path this answers. Up to 16 MB.',
     inputSchema: schema(
       {
         name: s('The file name the page sees, e.g. "report.csv".'),

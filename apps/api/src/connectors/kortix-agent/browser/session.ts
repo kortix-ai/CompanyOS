@@ -989,11 +989,11 @@ export async function sessionBrowserForAgent(input: { projectId: string; session
 // ─── files: the connector's upload_file and downloads ─────────────────────
 
 /**
- * The largest file each way. In: a connector call carries it as base64 (connectors/attachments.ts
- * caps a staged file at 25 MB). Out: the file comes back as base64 inside the call's answer, which
- * holds it twice (text and structured) under the gateway's 64 MB answer cap (gateway.ts).
+ * The largest file each way. In: what Platinum takes in one upload (16 MiB less 4 KiB, its answer's
+ * max_bytes; a larger one gets its 413). Out: the file comes back as base64 inside the call's
+ * answer, which holds it twice (text and structured) under the gateway's 64 MB answer cap (gateway.ts).
  */
-export const BROWSER_UPLOAD_MAX_BYTES = 25 * 2 ** 20;
+export const BROWSER_UPLOAD_MAX_BYTES = 16 * 2 ** 20;
 export const BROWSER_DOWNLOAD_MAX_BYTES = 16 * 2 ** 20;
 
 /** The browser agent-browser in this session drives: an account's it holds, or its own. */

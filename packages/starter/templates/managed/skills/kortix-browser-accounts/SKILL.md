@@ -153,7 +153,7 @@ The browser runs in the cloud, so it cannot reach this computer:
   A file that needs no sign-in: `curl` is fastest, both ways. Otherwise:
   upload: `kortix connectors call kortix-browser upload_file '{"name":"report.csv"}' --attach /workspace/report.csv`,
   then `agent-browser upload <file input> <path>` with the path it answers
-  (up to 25 MB). Download: click the link, then
+  (up to 16 MB). Download: click the link, then
   `kortix connectors call kortix-browser downloads '{"name":"<name>"}' --out /tmp/dl.json`
   and `jq -r .data.result.structuredContent.content_base64 /tmp/dl.json | base64 -d > /workspace/<name>`
   (up to 16 MB; `downloads` with no name lists them). Never move to this

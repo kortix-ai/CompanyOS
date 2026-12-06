@@ -239,7 +239,7 @@ test('a cold start: `starting`, then the next launch picks up the same create', 
   const first = await launch(sessionId).catch((e) => e);
   setPlatinumSleepForTests(null);
   expect(first).toMatchObject({ status: 409, code: 'session_browser_starting' });
-  expect(first.message).toMatch(/^Starting the cloud browser… \(~\d+ s\)/);
+  expect(first.message).toMatch(/^Starting the Agent browser… \(~\d+ s\)/);
   const pending = await openRun(sessionId);
   expect(pending).toMatchObject({ platinumBrowserId: null });
   const second = await launch(sessionId);
@@ -336,8 +336,10 @@ test('the Browser connector with no account: open is the session’s own fresh b
     expect(creates()).toBe(before + 1);
 
     expect(await agent('close')).toMatchObject({ status: 'ok', output: { closed: true } });
-    expect(status.get(run.platinumBrowserId!)).toBe('deleted');
+    // The run closes before the answer; Platinum's delete follows it.
     expect(await openRun(session)).toBeNull();
+    for (let i = 0; i < 50 && status.get(run.platinumBrowserId!) !== 'deleted'; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(status.get(run.platinumBrowserId!)).toBe('deleted');
   } finally {
     await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
   }

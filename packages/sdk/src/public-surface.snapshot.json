@@ -195,6 +195,7 @@
     "authenticatedFetch",
     "authenticatedRequest",
     "authorizePreviewUrl",
+    "authorizeSandboxWebSocketUrl",
     "backendApi",
     "bindSlackIdentity",
     "bindTeamsIdentity",

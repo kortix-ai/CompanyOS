@@ -1423,8 +1423,8 @@
           "description": "Des cartes de paiement pour les agents : une personne donne à un agent une carte avec une note sur ce qu'il peut acheter, comme on l'enverrait à un collègue, et l'agent paie ses achats avec elle. En cours de développement : la carte est stockée entière, CVC compris."
         },
         "platinum_browser": {
-          "name": "Navigateur Platinum",
-          "description": "Les agents naviguent dans un navigateur Platinum que vous pouvez suivre en direct et reprendre en main, et peuvent utiliser vos comptes de sites web enregistrés sans voir les mots de passe."
+          "name": "Navigateur de l’agent",
+          "description": "Les agents naviguent dans le navigateur de l’agent, que vous pouvez suivre en direct et reprendre en main, et peuvent utiliser vos comptes de sites web enregistrés sans voir les mots de passe."
         },
         "phone_channel": {
           "name": "Canal téléphonique",
@@ -22538,7 +22538,7 @@
         "open": "Notifications de l'app mobile Kortix. Les notifications de toute app arrivent sur iPhone via Apple et sur Android via Google. Les nôtres y arrivent via Expo, aux États-Unis. Les notifications du navigateur sont chiffrées : seul votre navigateur peut les lire."
       },
       "browser_accounts": {
-        "name": "Connecteur Browser",
+        "name": "Navigateur de l’agent",
         "in_eu": "Les comptes navigateur atteignent leurs sites depuis des pays de l’UE uniquement. Les autres pays sont refusés.",
         "open": "Chaque compte navigateur atteint son site depuis le pays choisi pour lui."
       }
@@ -23106,7 +23106,7 @@
     "browserAccountsNotConnected": "Non connecté",
     "browserAccountsUsage": "{minutes} min · {megabytes} Mo de proxy",
     "browserAccountsAddTitle": "Ajouter un compte navigateur",
-    "browserAccountsAddDescription": "Un profil de navigateur cloud qui reste connecté à un site. Vous vous connectez une fois ; les agents utilisent le site avec ce compte.",
+    "browserAccountsAddDescription": "Un profil du navigateur de l’agent qui reste connecté à un site. Vous vous connectez une fois ; les agents utilisent le site avec ce compte.",
     "browserAccountsSignInTitle": "Se connecter à {site}",
     "browserAccountsSignInDescription": "Connectez-vous à {site} avec le compte que les agents doivent utiliser, avec le code si le site en demande un. Puis appuyez sur Terminé.",
     "browserAccountsSite": "Page de connexion",
@@ -23156,7 +23156,7 @@
     "browserAccountsRegionDefault": "Région par défaut",
     "browserAccountsIdle": "Mettre en pause après inactivité (minutes)",
     "browserAccountsMax": "Utilisation maximale par un agent (minutes)",
-    "browserAccountsIdleHint": "Un navigateur d’agent inactif se met en pause après ces minutes (0 : jamais) et reprend à la prochaine action de l’agent.",
+    "browserAccountsIdleHint": "Un navigateur de l’agent inactif se met en pause après ces minutes (0 : jamais) et reprend à la prochaine action de l’agent.",
     "browserAccountsSettings": "Paramètres",
     "browserAccountsSettingsTitle": "Paramètres de {label}",
     "browserAccountsSettingsDescription": "Les modifications s’appliquent à la prochaine ouverture du navigateur du compte.",
@@ -27230,7 +27230,7 @@
     "escape": "Échap"
   },
   "sessionCloudBrowser": {
-    "title": "Navigateur Platinum",
+    "title": "Navigateur de l’agent",
     "account": "Compte : {name}",
     "residential": "Résidentiel, {country}",
     "customProxy": "Proxy personnalisé",
@@ -27240,12 +27240,12 @@
     "returnControl": "Rendre la main",
     "takeOver": "Prendre la main",
     "openTab": "Ouvrir dans un nouvel onglet",
-    "none": "Pas encore de navigateur Platinum.",
+    "none": "Pas encore de navigateur de l’agent.",
     "noneHint": "Il démarre quand l’agent ouvre une page.",
-    "starting": "Démarrage du navigateur Platinum…",
-    "startingIn": "Démarrage du navigateur Platinum… (~{seconds} s)",
+    "starting": "Démarrage du navigateur de l’agent…",
+    "startingIn": "Démarrage du navigateur de l’agent… (~{seconds} s)",
     "startingHint": "Un démarrage à froid peut prendre jusqu’à une minute.",
-    "stopped": "Le navigateur Platinum s’est arrêté.",
+    "stopped": "Le navigateur de l’agent s’est arrêté.",
     "stoppedHint": "Il était inactif ou a été fermé. Il redémarre quand l’agent ouvre une page.",
     "requested": "En attente de vous : {reason}",
     "done": "Terminé",
@@ -27257,22 +27257,22 @@
     "onPage": "Sur {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix a besoin de vous dans le navigateur",
-    "finished": "Rendu à Kortix",
+    "waiting": "À vous",
+    "finished": "Terminé : retour à Kortix",
     "fallbackReason": "Une étape que vous seul pouvez faire",
     "subtitleWaiting": "Prenez la main, faites cette étape, puis appuyez sur Terminé.",
-    "subtitleHolding": "Vous avez la main. Appuyez sur Terminé dans le panneau du navigateur une fois fini.",
+    "subtitleHolding": "Vous avez la main. Appuyez sur Terminé dans le panneau Navigateur de l’agent une fois fini.",
     "subtitleDone": "Kortix continue sur la même page.",
     "takeOver": "Prendre la main",
     "preparing": "Préparation…"
   },
   "browserDefaults": {
-    "title": "Navigateur Platinum",
-    "description": "Ce qu’est le navigateur Platinum de chaque session : réseau, affichage, empreinte et délais. Une session qui utilise un compte de navigateur prend les réglages de ce compte. Les changements s’appliquent aux navigateurs démarrés après l’enregistrement.",
+    "title": "Navigateur de l’agent",
+    "description": "Ce qu’est le navigateur de l’agent de chaque session : réseau, affichage, empreinte et délais. Une session qui utilise un compte de navigateur prend les réglages de ce compte. Les changements s’appliquent aux navigateurs démarrés après l’enregistrement.",
     "headlessHint": "Une session que personne ne regarde (déclencheur, planification, canal) tourne toujours sans affichage. Même taille, même prix.",
     "save": "Enregistrer",
     "saving": "Enregistrement…",
-    "saved": "Réglages par défaut du navigateur Platinum enregistrés"
+    "saved": "Réglages par défaut du navigateur de l’agent enregistrés"
   },
   "voiceCall": {
     "title": "Appel vocal",

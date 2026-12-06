@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2002,
+  "count": 2003,
   "aliases": 795,
   "routes": [
     {
@@ -2375,6 +2375,10 @@
     {
       "method": "POST",
       "path": "/v1/p/ticket"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/p/ws-ticket"
     },
     {
       "method": "GET",

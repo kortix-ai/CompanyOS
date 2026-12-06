@@ -1423,8 +1423,8 @@
           "description": "Cartões de pagamento para agentes: uma pessoa dá a um agente um cartão com uma nota sobre o que ele pode comprar, como se o enviasse a um colega de trabalho, e o agente paga com ele no checkout. Em desenvolvimento: o cartão é guardado inteiro, com CVC."
         },
         "platinum_browser": {
-          "name": "Navegador Platinum",
-          "description": "Os agentes navegam num navegador Platinum que você pode acompanhar ao vivo e assumir, e podem usar suas contas de sites salvas sem ver as senhas."
+          "name": "Navegador do agente",
+          "description": "Os agentes navegam no navegador do agente, que você pode acompanhar ao vivo e assumir, e podem usar suas contas de sites salvas sem ver as senhas."
         },
         "phone_channel": {
           "name": "Canal telefônico",
@@ -22538,7 +22538,7 @@
         "open": "Notificações do app móvel do Kortix. As notificações de qualquer app chegam ao iPhone pela Apple e aos celulares Android pelo Google. As nossas chegam lá pelo Expo, nos Estados Unidos. As notificações do navegador são criptografadas: só o seu navegador pode lê-las."
       },
       "browser_accounts": {
-        "name": "Conector Browser",
+        "name": "Navegador do agente",
         "in_eu": "As contas de navegador acessam seus sites apenas a partir de países da UE. Outros países são recusados.",
         "open": "Cada conta de navegador acessa seu site a partir do país escolhido para ela."
       }
@@ -23106,7 +23106,7 @@
     "browserAccountsNotConnected": "Não conectada",
     "browserAccountsUsage": "{minutes} min · {megabytes} MB de proxy",
     "browserAccountsAddTitle": "Adicionar uma conta de navegador",
-    "browserAccountsAddDescription": "Um perfil de navegador na nuvem que continua conectado a um site. Você entra uma vez; os agentes usam o site como esta conta.",
+    "browserAccountsAddDescription": "Um perfil do navegador do agente que continua conectado a um site. Você entra uma vez; os agentes usam o site como esta conta.",
     "browserAccountsSignInTitle": "Entrar em {site}",
     "browserAccountsSignInDescription": "Entre em {site} com a conta que os agentes devem usar, com o código se o site pedir. Depois pressione Concluído.",
     "browserAccountsSite": "Página de login",
@@ -23156,7 +23156,7 @@
     "browserAccountsRegionDefault": "Região padrão",
     "browserAccountsIdle": "Pausar quando ocioso (minutos)",
     "browserAccountsMax": "Uso máximo por um agente (minutos)",
-    "browserAccountsIdleHint": "Um navegador de agente ocioso pausa após estes minutos (0: nunca) e volta na próxima ação do agente.",
+    "browserAccountsIdleHint": "Um navegador do agente ocioso pausa após estes minutos (0: nunca) e volta na próxima ação do agente.",
     "browserAccountsSettings": "Configurações",
     "browserAccountsSettingsTitle": "Configurações de {label}",
     "browserAccountsSettingsDescription": "As alterações valem na próxima vez que o navegador da conta abrir.",
@@ -27230,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Navegador Platinum",
+    "title": "Navegador do agente",
     "account": "Conta: {name}",
     "residential": "Residencial, {country}",
     "customProxy": "Proxy próprio",
@@ -27240,12 +27240,12 @@
     "returnControl": "Devolver o controle",
     "takeOver": "Assumir o controle",
     "openTab": "Abrir em nova aba",
-    "none": "Ainda não há navegador Platinum.",
+    "none": "Ainda não há navegador do agente.",
     "noneHint": "Ele inicia quando o agente abre uma página.",
-    "starting": "Iniciando o navegador Platinum…",
-    "startingIn": "Iniciando o navegador Platinum… (~{seconds} s)",
+    "starting": "Iniciando o navegador do agente…",
+    "startingIn": "Iniciando o navegador do agente… (~{seconds} s)",
     "startingHint": "Uma inicialização a frio pode levar até um minuto.",
-    "stopped": "O navegador Platinum parou.",
+    "stopped": "O navegador do agente parou.",
     "stoppedHint": "Ficou ocioso ou foi fechado. Ele inicia de novo quando o agente abre uma página.",
     "requested": "Aguardando você: {reason}",
     "done": "Concluído",
@@ -27257,22 +27257,22 @@
     "onPage": "Em {host}"
   },
   "browserRequest": {
-    "waiting": "O Kortix precisa de você no navegador",
-    "finished": "Devolvido ao Kortix",
+    "waiting": "Sua vez",
+    "finished": "Concluído: de volta ao Kortix",
     "fallbackReason": "Uma etapa que só você pode fazer",
     "subtitleWaiting": "Assuma o controle, faça esta etapa e pressione Concluído.",
-    "subtitleHolding": "Você está no controle. Pressione Concluído no painel do navegador ao terminar.",
+    "subtitleHolding": "Você está no controle. Pressione Concluído no painel Navegador do agente ao terminar.",
     "subtitleDone": "O Kortix continua na mesma página.",
     "takeOver": "Assumir o controle",
     "preparing": "Preparando…"
   },
   "browserDefaults": {
-    "title": "Navegador Platinum",
-    "description": "Como é o navegador Platinum de cada sessão: rede, tela, impressão digital e tempos limite. Uma sessão que usa uma conta de navegador usa as configurações dessa conta. As alterações valem para navegadores iniciados depois de salvar.",
+    "title": "Navegador do agente",
+    "description": "Como é o navegador do agente de cada sessão: rede, tela, impressão digital e tempos limite. Uma sessão que usa uma conta de navegador usa as configurações dessa conta. As alterações valem para navegadores iniciados depois de salvar.",
     "headlessHint": "Uma sessão que ninguém acompanha (um gatilho, um agendamento, um canal) sempre roda sem interface. Mesmo tamanho e preço.",
     "save": "Salvar",
     "saving": "Salvando…",
-    "saved": "Padrões do navegador Platinum salvos"
+    "saved": "Padrões do navegador do agente salvos"
   },
   "voiceCall": {
     "title": "Chamada de voz",

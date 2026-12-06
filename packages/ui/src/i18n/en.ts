@@ -923,8 +923,8 @@ const catalog = {
           "description": "Payment cards for agents: a person gives an agent a card with a note on what it may buy, like sending it to a coworker, and the agent pays checkouts with it. Work in progress: the card is stored whole, CVC included."
         },
         "platinum_browser": {
-          "name": "Platinum browser",
-          "description": "Agents browse in a Platinum browser you can watch live and take over, and can use your saved website accounts without seeing passwords."
+          "name": "Agent browser",
+          "description": "Agents browse in the Agent browser, which you can watch live and take over, and can use your saved website accounts without seeing passwords."
         },
         "phone_channel": {
           "name": "Phone channel",
@@ -7362,7 +7362,7 @@ const catalog = {
         "open": "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them."
       },
       "browser_accounts": {
-        "name": "Browser connector",
+        "name": "Agent browser",
         "in_eu": "Browser accounts reach their sites from EU countries only. Other countries are refused.",
         "open": "Each Browser account reaches its site from the country picked for it."
       }
@@ -7858,7 +7858,7 @@ const catalog = {
     "browserAccountsNotConnected": "Not connected",
     "browserAccountsUsage": "{minutes} min · {megabytes} MB proxy",
     "browserAccountsAddTitle": "Add a browser account",
-    "browserAccountsAddDescription": "A cloud browser profile that stays signed in to one site. You sign in once; agents use the site as this account.",
+    "browserAccountsAddDescription": "An Agent browser profile that stays signed in to one site. You sign in once; agents use the site as this account.",
     "browserAccountsSignInTitle": "Sign in to {site}",
     "browserAccountsSignInDescription": "Sign in to {site} as the account agents should use, with the code if the site asks for one. Then press Done.",
     "browserAccountsSite": "Sign-in page",
@@ -7908,7 +7908,7 @@ const catalog = {
     "browserAccountsRegionDefault": "Default region",
     "browserAccountsIdle": "Pause when idle (minutes)",
     "browserAccountsMax": "Longest agent use (minutes)",
-    "browserAccountsIdleHint": "An idle agent browser pauses after these minutes (0: never) and wakes on the agent’s next action.",
+    "browserAccountsIdleHint": "An idle Agent browser pauses after these minutes (0: never) and wakes on the agent’s next action.",
     "browserAccountsSettings": "Settings",
     "browserAccountsSettingsTitle": "{label} settings",
     "browserAccountsSettingsDescription": "Changes apply the next time the account’s browser opens.",
@@ -10433,7 +10433,7 @@ const catalog = {
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Platinum browser",
+    "title": "Agent browser",
     "account": "Account: {name}",
     "residential": "Residential, {country}",
     "customProxy": "Custom proxy",
@@ -10443,12 +10443,12 @@ const catalog = {
     "returnControl": "Return control",
     "takeOver": "Take control",
     "openTab": "Open in new tab",
-    "none": "No Platinum browser yet.",
+    "none": "No Agent browser yet.",
     "noneHint": "It starts when the agent opens a page.",
-    "starting": "Starting the Platinum browser…",
-    "startingIn": "Starting the Platinum browser… (~{seconds} s)",
+    "starting": "Starting the Agent browser…",
+    "startingIn": "Starting the Agent browser… (~{seconds} s)",
     "startingHint": "A cold start can take up to a minute.",
-    "stopped": "The Platinum browser stopped.",
+    "stopped": "The Agent browser stopped.",
     "stoppedHint": "It was idle or closed. It starts again when the agent opens a page.",
     "requested": "Waiting for you: {reason}",
     "done": "Done",
@@ -10460,22 +10460,22 @@ const catalog = {
     "onPage": "On {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix needs you in the browser",
-    "finished": "Handed back to Kortix",
+    "waiting": "Your turn",
+    "finished": "Done: back to Kortix",
     "fallbackReason": "A step only you can do",
     "subtitleWaiting": "Take over, do this step, then press Done.",
-    "subtitleHolding": "You have control. Press Done in the browser panel when you finish.",
+    "subtitleHolding": "You have control. Press Done in the Agent browser panel when you finish.",
     "subtitleDone": "Kortix continues on the same page.",
     "takeOver": "Take over",
     "preparing": "Preparing…"
   },
   "browserDefaults": {
-    "title": "Platinum browser",
-    "description": "What each session’s Platinum browser is: its network, display, fingerprint and timeouts. A session that uses a Browser account takes that account’s settings. Changes apply to browsers started after you save.",
+    "title": "Agent browser",
+    "description": "What each session’s Agent browser is: its network, display, fingerprint and timeouts. A session that uses a Browser account takes that account’s settings. Changes apply to browsers started after you save.",
     "headlessHint": "A session nobody watches (a trigger, a schedule, a channel) always runs headless. Same size and price.",
     "save": "Save",
     "saving": "Saving…",
-    "saved": "Platinum browser defaults saved"
+    "saved": "Agent browser defaults saved"
   },
   "voiceCall": {
     "title": "Voice call",

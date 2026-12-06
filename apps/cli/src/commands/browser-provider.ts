@@ -194,7 +194,7 @@ export async function browserProviderLaunch(request: Record<string, unknown>, op
       return { success: false, error: message };
     }
     // The API did not answer: the agent keeps a browser, the one in the sandbox.
-    recordNote({ outcome: 'local', reason: code ?? 'api_unreachable', message: `The cloud browser could not be reached (${message}). Using the browser inside the sandbox.` });
+    recordNote({ outcome: 'local', reason: code ?? 'api_unreachable', message: `The Agent browser could not be reached (${message}). Using the browser inside the sandbox.` });
     return launchLocal(session);
   }
   if (answer.kind === 'local') {
@@ -204,7 +204,7 @@ export async function browserProviderLaunch(request: Record<string, unknown>, op
   recordNote({
     outcome: 'cloud',
     reason: null,
-    message: answer.browser === 'account' ? `The cloud browser of the Browser account ${answer.account ?? ''}`.trim() : 'This session’s cloud browser',
+    message: answer.browser === 'account' ? `The Agent browser of the Browser account ${answer.account ?? ''}`.trim() : 'This session’s Agent browser',
   });
   return {
     success: true,
@@ -229,7 +229,7 @@ export async function browserProviderClose(request: Record<string, unknown>, opt
       await deps.close(opts, { run_id: request.run_id });
     } catch (err) {
       // The API's sweep deletes the browser when the session idles; a failed close costs minutes, not the browser.
-      process.stderr.write(`kortix: the cloud browser was not closed now: ${err instanceof Error ? err.message : String(err)}\n`);
+      process.stderr.write(`kortix: the Agent browser was not closed now: ${err instanceof Error ? err.message : String(err)}\n`);
     }
   }
   return { success: true };
@@ -237,9 +237,9 @@ export async function browserProviderClose(request: Record<string, unknown>, opt
 
 const HELP = help`Usage: kortix browser status [--json]
 
-This session's browser. With the workspace's cloud browser on, every
-agent-browser command drives a cloud browser that the person can watch and
-take over in the session's Cloud browser panel.
+This session's browser. With the workspace's Agent browser on, every
+agent-browser command drives an Agent browser that the person can watch and
+take over in the session's Agent browser panel.
 
 Subcommands:
   status    Where the browser runs (cloud or in this sandbox), and why the
@@ -302,12 +302,12 @@ export async function runBrowser(argv: string[]): Promise<number> {
     return 0;
   }
   if (!answer.enabled) {
-    process.stdout.write(`${status.info('The cloud browser is off for this workspace: agent-browser uses the browser inside this sandbox.')}\n`);
+    process.stdout.write(`${status.info('The Agent browser is off for this workspace: agent-browser uses the browser inside this sandbox.')}\n`);
   } else if (!answer.browser) {
-    process.stdout.write(`${status.info('No cloud browser yet. The first agent-browser command starts one.')}\n`);
+    process.stdout.write(`${status.info('No Agent browser yet. The first agent-browser command starts one.')}\n`);
   } else {
     const b = answer.browser;
-    const what = b.kind === 'account' ? `Browser account ${b.account ?? ''}`.trim() : 'Session cloud browser';
+    const what = b.kind === 'account' ? `Browser account ${b.account ?? ''}`.trim() : 'Session Agent browser';
     process.stdout.write(`${status.ok(`${what}: ${browserStateLine(b.state, b.starting, Date.now())}`)}\n`);
     process.stdout.write(`     ${C.dim}Network:${C.reset} ${b.proxy}${b.country ? ` (${b.country})` : ''} · ${b.headful ? 'headful' : 'headless'}\n`);
     if (b.captcha) {

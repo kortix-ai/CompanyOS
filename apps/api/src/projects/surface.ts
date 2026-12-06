@@ -139,6 +139,8 @@ export { SERVER_MANAGED_SESSION_METADATA_KEYS } from './lib/session-metadata-key
 
 // The shutdown hand-back of lifecycle claims (consumed by bootstrap.ts).
 export { handBackClaims } from './session-lifecycle/claim-handover';
+// A box reported ready: a composer's first prompt it did not take goes to the drain now (boot-timeline route).
+export { releaseBootHold } from './session-lifecycle/boot-claim';
 
 // Trigger + manifest helpers (consumed by channels and connectors).
 export {
@@ -177,7 +179,7 @@ export { mayResolveApproval } from './lib/approval-authority';
 export { approvalCallerOf } from './lib/http-approval-caller';
 export { approvalTargetSession, expireDueApprovals } from './lib/connector-approval-decision';
 export { projectsApp } from './lib/app';
-export { decryptProjectSecret, encryptProjectSecret } from './secrets/envelope';
+export { decryptProjectSecret, encryptProjectSecret, rewriteProjectSecretForCurrentKey } from './secrets/envelope';
 export {
   confineSharedProjectSecretToConnector,
   listProjectSecretNamesForConsumer,

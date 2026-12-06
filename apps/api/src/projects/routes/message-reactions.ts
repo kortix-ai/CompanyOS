@@ -21,9 +21,11 @@ import { hiddenSpaceIds } from '../../shared/space-access';
 import { workspaceIdParam } from '../../shared/route-params';
 import { loadProjectForUser, loadVisibleSession, loadVisibleSessionsForList, sessionIsTombstoned } from '../lib/access';
 import { AnyObject, projectsApp } from '../lib/app';
+import { hiddenResourcesForRequest } from '../lib/project-resources';
 import { approvalCallerOf } from '../lib/http-approval-caller';
 import {
   addReaction,
+  AGENT_FEEDBACK_DAYS,
   agentFeedback,
   isMessageKey,
   isReactionEmoji,
@@ -201,6 +203,9 @@ export function registerMessageReactionRoutes(): void {
       const loaded = await loadReactionsProject(c);
       if (loaded instanceof Response) return loaded;
       const agentName = c.req.param('agentName')!;
+      // An agent outside the caller's agent scope answers as an agent with no reactions, which is the answer for an unknown name too.
+      const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId: loaded.row.projectId });
+      if (hidden?.agent(agentName)) return c.json({ agent: agentName, up: 0, down: 0, days: AGENT_FEEDBACK_DAYS }, 200);
       return c.json({ agent: agentName, ...(await agentFeedback(loaded.row.projectId, agentName)) }, 200);
     },
   );

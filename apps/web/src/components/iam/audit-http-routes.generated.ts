@@ -544,6 +544,7 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "POST|v1|p|share",
   "DELETE|v1|p|share|:token",
   "POST|v1|p|ticket",
+  "POST|v1|p|ws-ticket",
   "GET|v1|platform",
   "POST|v1|platform|boot-timeline",
   "POST|v1|platform|egress-pin",

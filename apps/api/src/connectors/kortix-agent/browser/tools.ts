@@ -130,9 +130,9 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
   },
   {
     name: 'open',
-    title: 'Open a Platinum browser',
+    title: 'Open the Agent browser',
     description:
-      'Open a Platinum browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in; it leaves through the datacenter network (fastest); when status shows network auto, a site that blocks it moves to a residential address by itself. Otherwise network "residential" only for a site that blocks datacenter IPs (a block page, 403 or "unusual traffic" on the direct network): it reopens the fresh browser on a residential address. --account "<label>": that account’s saved sign-in, on its own residential address. Always run it with --secrets-to <file> (an account’s CDP URL is written there; never print it), then drive it with agent-browser open <url>: agent-browser in this session drives this browser. Calling open again returns the same browser. Close it when done.\n\n' +
+      'Open the Agent browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in; it leaves through the datacenter network (fastest); when status shows network auto, a site that blocks it moves to a residential address by itself. Otherwise network "residential" only for a site that blocks datacenter IPs (a block page, 403 or "unusual traffic" on the direct network): it reopens the fresh browser on a residential address. --account "<label>": that account’s saved sign-in, on its own residential address. Always run it with --secrets-to <file> (an account’s CDP URL is written there; never print it), then drive it with agent-browser open <url>: agent-browser in this session drives this browser. Calling open again returns the same browser. Close it when done.\n\n' +
       'A captcha is never yours to solve: when status shows captcha auto the browser solves it; otherwise call request_human at once. With captcha auto, a challenge that shows clears within about 30 s (billed per solve): look again then. Call request_human too for a sign-in code or two-factor prompt and a payment confirmation; never guess codes. Headful does not change captchas.',
     inputSchema: schema({
       minutes: i('With an account: how long to hold it, 5 to 240 minutes. Default 30. Calling open again extends it.'),
@@ -210,7 +210,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'request_human',
     title: 'Ask the person to take over the browser',
     description:
-      'Hand the browser to the person for one step only they can do: a sign-in code or two-factor prompt, a payment or checkout confirmation, a consent only they may give, or a captcha. A captcha is never yours to solve: when status shows captcha auto the browser solves it; otherwise call request_human at once. Never ask for anything else you can do yourself, and never guess codes. reason: one line the person reads, e.g. "Sign in to LinkedIn". The chat shows them a card that opens the browser with control; your clicks and typing are held until they press Done. End your turn right after this call, with one short line: Kortix resumes you when they are done, on the same tab, or tells you when the request times out (30 minutes). Set no follow-up or reminder for it.',
+      'Hand the browser to the person for one step only they can do: a sign-in code or two-factor prompt, a payment or checkout confirmation, a consent only they may give, or a captcha. A captcha is never yours to solve: when status shows captcha auto the browser solves it; otherwise call request_human at once. Never ask for anything else you can do yourself, and never guess codes. reason: one line the person reads, e.g. "Sign in to LinkedIn". The chat shows them a card that opens the browser with control; your clicks and typing are held until they press Done. End your turn right after this call and say only what the person must do; never mention timers, waking or schedules. Set no follow-up or reminder: you continue on the same tab after they press Done, or hear that the request timed out (30 minutes).',
     inputSchema: schema({ reason: s('What the person should do, in one line, e.g. "Sign in to LinkedIn" or "Solve the captcha on example.com". At most 200 characters.') }, ['reason']),
     annotations: READ,
     async run(args, ctx) {
@@ -222,7 +222,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
       const asked = await run(() => requestHumanHandoff({ projectId: session.projectId, sessionId: session.sessionId, reason: args.reason }));
       return {
         ...asked,
-        next: 'End your turn now with one short line to the person: the card in the chat shows them what to do. Do not run browser commands meanwhile: your input is held until they press Done. Kortix resumes you on the same tab; set no follow-up or reminder for it.',
+        next: 'End your turn now: say only what the person must do; never mention timers, waking or schedules. Run no browser command meanwhile (your input is held until they press Done) and set no follow-up.',
       };
     },
   },

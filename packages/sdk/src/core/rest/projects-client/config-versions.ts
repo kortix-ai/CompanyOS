@@ -9,7 +9,7 @@
 // imports it at runtime, and `src/contract-drift.test.ts` holds them equal.
 //
 // A refused call rejects with `ApiError`: `.status` is the HTTP status,
-// `.code` the refusal code, and `.details` the body ({@link ConfigChangeRefusal}).
+// `.code` the refusal code, and `.details` the body ({@link ConfigRefusal}).
 
 import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
@@ -29,7 +29,7 @@ export interface ConfigAuthor {
 
 /** One saved state of the whole config. */
 export interface ConfigVersion {
-  /** A config volume version id, or a commit sha for a config in git. */
+  /** A config volume version id (`vc_` and 26 characters). These routes answer only for a config on its volume. */
   id: string;
   author: ConfigAuthor;
   message: string;
@@ -126,28 +126,29 @@ export interface ListConfigVersionsOptions {
   cursor?: string;
 }
 
-/**
- * What a write answers.
- *
- * - `status: 'applied'` (HTTP 200): `version` is the version the head is now;
- *   `noop` is true when the change equals the head and no version was made.
- * - `status: 'held'` (HTTP 202): an agent session's change needs a person.
- *   Nothing was saved: `version` and `noop` are absent, `held` is true, the
- *   change waits as the change request `change_request`, and `message` says so
- *   in one sentence. A person reads, merges or closes it through the change
- *   request calls.
- *
- * `held`, `change_request` and `message` are absent on a saved change and on
- * servers without held changes.
- */
-export interface ConfigChangeResult {
-  status: 'applied' | 'held';
-  version?: ConfigVersion;
-  noop?: boolean;
-  held?: true;
-  change_request?: { cr_id: string; number: number; url: string };
-  message?: string;
+/** A write that saved (HTTP 200): `version` is the version the head is now. */
+export interface ConfigChangeApplied {
+  status: 'applied';
+  version: ConfigVersion;
+  /** True when the change equals the head: no version was made, and `version` is the head. */
+  noop: boolean;
 }
+
+/**
+ * A write that waits for a person (HTTP 202): an agent session's change that
+ * the agent may not save itself. Nothing was saved. It waits as the change
+ * request `change_request`, and `message` says so in one sentence; a person
+ * reads, merges or closes it through the change request calls.
+ */
+export interface ConfigChangeHeld {
+  status: 'held';
+  held: true;
+  change_request: { cr_id: string; number: number; url: string };
+  message: string;
+}
+
+/** What `saveConfigChange`, `restoreConfigVersion` and `revertConfigVersion` answer: narrow on `status`. */
+export type ConfigChangeResult = ConfigChangeApplied | ConfigChangeHeld;
 
 /**
  * The body of a refused config call: `ApiError.details`. `http_status` and
@@ -162,7 +163,7 @@ export interface ConfigChangeResult {
  *   `findings`, `findings_total`; `config_file_not_text`;
  * - 503 `config_busy`: `retryable`; `request_deadline`.
  */
-export interface ConfigChangeRefusal {
+export interface ConfigRefusal {
   status: 'refused';
   http_status: 400 | 403 | 404 | 409 | 422 | 503;
   code: string;
@@ -206,7 +207,7 @@ export async function getConfigVersion(workspaceId: string, versionId: string) {
 }
 
 /** Make the head equal to an older version for `paths` (every path when omitted), as one new version. */
-export async function restoreConfig(workspaceId: string, input: ConfigRestoreInput) {
+export async function restoreConfigVersion(workspaceId: string, input: ConfigRestoreInput) {
   return unwrap(
     await backendApi.post<ConfigChangeResult>(`${configPath(workspaceId)}/restore`, input, { showErrors: false }),
   );

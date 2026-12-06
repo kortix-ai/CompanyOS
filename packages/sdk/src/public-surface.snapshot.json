@@ -1533,7 +1533,7 @@
     "restoreAppVolume",
     "restoreArtifactVersion",
     "restoreBackup",
-    "restoreConfig",
+    "restoreConfigVersion",
     "restoreDriveVersion",
     "restoreProjectSession",
     "restoreWorkspace",

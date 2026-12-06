@@ -4,7 +4,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   getConfigVersion,
   listConfigVersions,
-  restoreConfig,
+  restoreConfigVersion,
   revertConfigVersion,
   saveConfigChange,
   type ConfigChangeInput,
@@ -31,10 +31,16 @@ const callerShowsError = () => {};
 
 /**
  * The config versions, newest first, as pages (`fetchNextPage` reads the
- * next one), plus `save`, `restore` and `revert`. Each write refreshes every
- * read of the workspace (a config change can touch agents, skills, triggers
- * and connectors); a held change also refreshes the change requests, where
- * it waits for a person (`useChangeRequests`).
+ * next one), plus `save`, `restore` and `revert`.
+ *
+ * - An applied change refreshes every read of the workspace: a config change
+ *   can touch agents, skills, triggers and connectors.
+ * - A change equal to the head (`noop`) refreshes nothing: no version was made.
+ * - A held change refreshes the change requests only, where it waits for a
+ *   person (`useChangeRequests`); the config did not change.
+ * - A failed write refreshes every read of the workspace: a write that
+ *   answered 503 may have landed. It is never retried for the same reason.
+ * - A write without a workspace rejects and sends nothing.
  */
 export function useConfigVersions(workspaceId: Id, options?: { limit?: number; enabled?: boolean }) {
   const queryClient = useQueryClient();
@@ -51,26 +57,39 @@ export function useConfigVersions(workspaceId: Id, options?: { limit?: number; e
   });
 
   const written = async (result: ConfigChangeResult) => {
-    await invalidateWorkspace(queryClient, workspaceId as string);
-    if (result.held) await queryClient.invalidateQueries({ queryKey: changeRequestsKey(workspaceId) });
+    if (result.status === 'held') {
+      await queryClient.invalidateQueries({ queryKey: changeRequestsKey(workspaceId) });
+      return;
+    }
+    if (!result.noop) await invalidateWorkspace(queryClient, workspaceId as string);
   };
+  // The caller shows the coded refusal; a write that answered 503 may have landed, so every read is refreshed.
+  const failed = async () => {
+    callerShowsError();
+    if (workspaceId) await invalidateWorkspace(queryClient, workspaceId);
+  };
+  const inWorkspace = <T,>(write: (id: string) => Promise<T>): Promise<T> =>
+    workspaceId ? write(workspaceId) : Promise.reject(new Error('A config write needs a workspace: no workspace id was given.'));
 
   const save = useMutation({
-    mutationFn: (input: ConfigChangeInput) => saveConfigChange(workspaceId as string, input),
-    onError: callerShowsError,
+    mutationFn: (input: ConfigChangeInput) => inWorkspace((id) => saveConfigChange(id, input)),
+    retry: false,
+    onError: failed,
     onSuccess: written,
   });
 
   const restore = useMutation({
-    mutationFn: (input: ConfigRestoreInput) => restoreConfig(workspaceId as string, input),
-    onError: callerShowsError,
+    mutationFn: (input: ConfigRestoreInput) => inWorkspace((id) => restoreConfigVersion(id, input)),
+    retry: false,
+    onError: failed,
     onSuccess: written,
   });
 
   const revert = useMutation({
     mutationFn: (args: { versionId: string; input?: ConfigRevertInput }) =>
-      revertConfigVersion(workspaceId as string, args.versionId, args.input),
-    onError: callerShowsError,
+      inWorkspace((id) => revertConfigVersion(id, args.versionId, args.input)),
+    retry: false,
+    onError: failed,
     onSuccess: written,
   });
 

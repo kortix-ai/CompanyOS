@@ -73,7 +73,7 @@ export function bindProjectOperationsWorkspace(projectId: string) {
       /** One page, newest first. Walk the rest with `next_cursor` → `{ cursor }`. */
       versions: (options?: Parameters<typeof P.listConfigVersions>[1]) => P.listConfigVersions(projectId, options),
       version: (versionId: string) => P.getConfigVersion(projectId, versionId),
-      restore: (input: Parameters<typeof P.restoreConfig>[1]) => P.restoreConfig(projectId, input),
+      restore: (input: Parameters<typeof P.restoreConfigVersion>[1]) => P.restoreConfigVersion(projectId, input),
       revert: (...a: DropFirst<Parameters<typeof P.revertConfigVersion>>) => P.revertConfigVersion(projectId, ...a),
     },
 

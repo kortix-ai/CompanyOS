@@ -81,7 +81,7 @@ describe('useConfigVersions', () => {
     expect((useConfigVersions('W1', { enabled: false }) as any).enabled).toBe(false);
   });
 
-  test('save, restore and revert call their routes and refresh the whole workspace', async () => {
+  test('save, restore and revert call their routes; an applied change refreshes every read of the workspace', async () => {
     response = applied;
     const { save, restore, revert } = useConfigVersions('W1') as any;
     await save.mutationFn({ files: [], removes: ['a.md'], base: 'vc_1', message: 'm' });
@@ -97,15 +97,44 @@ describe('useConfigVersions', () => {
       await mutation.onSuccess(applied);
       // A config change can touch agents, skills, triggers and connectors: every read of the workspace.
       expect(invalidated).toEqual([[...qk.project.scope('W1')]]);
-      // The caller shows the coded refusal (`config_conflict`, …); no second, generic error toast.
-      expect(typeof mutation.onError).toBe('function');
     }
   });
 
-  test('a held change also refreshes the change requests, where it waits for a person', async () => {
-    const { save } = useConfigVersions('W1') as any;
-    await save.onSuccess({ status: 'held', held: true, change_request: { cr_id: 'cr-1', number: 1, url: 'u' }, message: 'held' });
-    expect(invalidated).toEqual([[...qk.project.scope('W1')], [...changeRequestsKey('W1')]]);
+  test('a change equal to the head (noop) refreshes nothing; a held change refreshes only the change requests, where it waits', async () => {
+    const { save, restore, revert } = useConfigVersions('W1') as any;
+    for (const mutation of [save, restore, revert]) {
+      invalidated = [];
+      await mutation.onSuccess({ ...applied, noop: true });
+      expect(invalidated).toEqual([]);
+      await mutation.onSuccess({ status: 'held', held: true, change_request: { cr_id: 'cr-1', number: 1, url: 'u' }, message: 'held' });
+      expect(invalidated).toEqual([[...changeRequestsKey('W1')]]);
+    }
+  });
+
+  test('a failed write refreshes every read of the workspace and shows no generic toast: a 503 may have landed', async () => {
+    const { save, restore, revert } = useConfigVersions('W1') as any;
+    for (const mutation of [save, restore, revert]) {
+      invalidated = [];
+      await mutation.onError(new Error('synthetic'));
+      expect(invalidated).toEqual([[...qk.project.scope('W1')]]);
+    }
+  });
+
+  test('a write never retries: a write that answered 503 may have landed', () => {
+    const { save, restore, revert } = useConfigVersions('W1') as any;
+    expect([save.retry, restore.retry, revert.retry]).toEqual([false, false, false]);
+  });
+
+  test('a write without a workspace rejects and sends nothing', async () => {
+    const { save, restore, revert } = useConfigVersions(null) as any;
+    for (const run of [
+      () => save.mutationFn({ files: [], removes: [], base: 'vc_1', message: 'm' }),
+      () => restore.mutationFn({ version: 'vc_1' }),
+      () => revert.mutationFn({ versionId: 'vc_2' }),
+    ]) {
+      await expect(run()).rejects.toThrow('no workspace');
+    }
+    expect(calls).toEqual([]);
   });
 });
 

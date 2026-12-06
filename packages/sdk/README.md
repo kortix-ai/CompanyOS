@@ -2070,29 +2070,35 @@ const saved = await config.save({
   base: head, // the version you read
   message: 'Rename the support agent',
 });
-if (saved.held) console.log(saved.message); // an agent's change waits as change request #N
+if (saved.status === 'held') console.log(saved.message); // an agent's change waits as change request #N
 await config.restore({ version: versions[3].id, paths: ['kortix.yaml'] }); // omit paths: every path
 await config.revert(versions[0].id, { message: 'Undo the rename' });
 ```
 
 - Functions: `saveConfigChange`, `listConfigVersions`, `getConfigVersion`,
-  `restoreConfig`, `revertConfigVersion`. Each takes the workspace id first.
-- Writes answer `ConfigChangeResult`. A saved change has `status: 'applied'`,
-  the head `version`, and `noop: true` when nothing changed. An agent
-  session's change that needs a person answers HTTP 202 with
-  `status: 'held'`, `held: true` and `change_request`, and no `version`:
-  nothing was saved. A person merges or closes it with the change request
+  `restoreConfigVersion`, `revertConfigVersion`. Each takes the workspace id first.
+- Writes answer `ConfigChangeResult`, a union you narrow on `status`:
+  `ConfigChangeApplied` (`status: 'applied'`, the head `version`, and
+  `noop: true` when nothing changed) or `ConfigChangeHeld` (HTTP 202,
+  `status: 'held'`, `held: true`, `change_request` and `message`, no
+  `version`): an agent session's change that needs a person, nothing saved.
+  Restore and revert can be held too. A person merges or closes it with the change request
   calls (`useChangeRequests`).
 - A refusal rejects with `ApiError`: `.status`, `.code`, and the body in
-  `.details` (`ConfigChangeRefusal`). 409 `config_conflict` names the
+  `.details` (`ConfigRefusal`). 409 `config_conflict` names the
   changed paths in `files`: read again and resend on the new `head`. 422
   `MANIFEST_INVALID` has `issues`. 422 `config_secret_detected` has
   `findings` (a person resends with `allow_secrets: true`). 400
   `config_change_too_large` is over 500 paths or 25 MiB. 503 `config_busy`
-  and `request_deadline` saved nothing: retry.
+  and `request_deadline` saved nothing: retry. 409 `config_volume_off` (a
+  workspace that keeps its config in git) reaches no `onError` handler.
 - React: `useConfigVersions(workspaceId, { limit })` pages the list
   (`fetchNextPage`) and returns `save`, `restore` and `revert` mutations.
-  Each write refreshes every read of the workspace.
+  An applied change refreshes every read of the workspace, a `noop`
+  nothing, a held change the change requests only. A failed write
+  refreshes every read too (a 503 may have landed) and is never retried;
+  a write without a workspace id rejects and sends nothing. A merge in
+  `useChangeRequests` refreshes every read of the workspace.
   `useConfigVersion(workspaceId, versionId)` reads one version.
 
 ### Durable session model controls

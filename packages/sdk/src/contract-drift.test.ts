@@ -41,8 +41,10 @@ import type { KortixAccount } from './core/rest/projects-client/accounts';
 import type { ChangeRequest } from './core/rest/projects-client/change-requests';
 import type {
   ConfigChangeInput,
-  ConfigChangeRefusal,
+  ConfigChangeApplied,
+  ConfigChangeHeld,
   ConfigChangeResult,
+  ConfigRefusal,
   ConfigRestoreInput,
   ConfigRevertInput,
   ConfigVersionDetail,
@@ -289,11 +291,14 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<ConfigVersionDetail, C.ConfigVersionDetail>>();
   noPhantom<NoPhantom<ConfigVersionDetail['files'][number], C.ConfigVersionFile>>();
   noPhantom<NoPhantom<ConfigVersionDetail['diff'][number], C.ConfigVersionDiffFile>>();
-  fits<ConfigChangeResult>(wire<C.ConfigChangeResult>());
-  // `held`, `change_request`, `message`: the 202 answer of a held change (P4.4), not in this schema yet.
-  noPhantom<NoPhantom<ConfigChangeResult, C.ConfigChangeResult, 'held' | 'change_request' | 'message'>>();
-  fits<ConfigChangeRefusal>(wire<C.ConfigRouteRefused>());
-  noPhantom<NoPhantom<ConfigChangeRefusal, C.ConfigRouteRefused>>();
+  // The two answers of a write: 200 applied, 202 held (P4.4).
+  fits<ConfigChangeApplied>(wire<C.ConfigChangeResult>());
+  noPhantom<NoPhantom<ConfigChangeApplied, C.ConfigChangeResult>>();
+  fits<ConfigChangeHeld>(wire<C.ConfigChangeHeldResult>());
+  noPhantom<NoPhantom<ConfigChangeHeld, C.ConfigChangeHeldResult>>();
+  fits<ConfigChangeResult>(wire<C.ConfigChangeResult | C.ConfigChangeHeldResult>());
+  fits<ConfigRefusal>(wire<C.ConfigRouteRefused>());
+  noPhantom<NoPhantom<ConfigRefusal, C.ConfigRouteRefused>>();
 
   fits<KortixAccount>(wire<C.AccountSummary>());
   noPhantom<NoPhantom<KortixAccount, C.AccountSummary>>();

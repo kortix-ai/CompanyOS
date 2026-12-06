@@ -4,10 +4,10 @@ import { ApiError } from '../../http/api/errors';
 import {
   getConfigVersion,
   listConfigVersions,
-  restoreConfig,
+  restoreConfigVersion,
   revertConfigVersion,
   saveConfigChange,
-  type ConfigChangeRefusal,
+  type ConfigRefusal,
   type ConfigChangeResult,
   type ConfigVersionDetail,
   type ConfigVersionList,
@@ -74,10 +74,7 @@ describe('saveConfigChange', () => {
         body: { files: [{ path: 'kortix.yaml', content: 'name: ws\n' }], removes: ['agents/old.md'], base: V1, message: 'Rename the agent' },
       },
     ]);
-    expect(result.status).toBe('applied');
-    expect(result.version?.id).toBe(V2);
-    expect(result.noop).toBe(false);
-    expect(result.held).toBeUndefined();
+    expect(result).toEqual(applied);
   });
 
   test('sends allow_secrets only when the caller sets it', async () => {
@@ -96,13 +93,10 @@ describe('saveConfigChange', () => {
     };
     next = { status: 202, body: held };
     const result = await saveConfigChange(WS, { files: [{ path: 'kortix.yaml', content: 'x' }], removes: [], base: V1, message: 'm' });
-    const isHeld: true | undefined = result.held;
-    expect(isHeld).toBe(true);
-    expect(result.status).toBe('held');
-    expect(result.version).toBeUndefined();
-    expect(result.noop).toBeUndefined();
-    expect(result.change_request).toEqual(held.change_request);
-    expect(result.message).toBe(held.message);
+    expect(result).toEqual(held);
+    // `status` narrows the union: a held answer names its change request and has no version.
+    if (result.status !== 'held') throw new Error('expected a held change');
+    expect([result.change_request.number, 'version' in result]).toEqual([4, false]);
   });
 
   test('409 config_conflict rejects with an ApiError that names the changed files', async () => {
@@ -111,7 +105,7 @@ describe('saveConfigChange', () => {
     expect(err).toBeInstanceOf(ApiError);
     expect(err.status).toBe(409);
     expect(err.code).toBe('config_conflict');
-    const details: ConfigChangeRefusal = err.details;
+    const details: ConfigRefusal = err.details;
     expect(details.files).toEqual(['kortix.yaml']);
   });
 
@@ -119,7 +113,7 @@ describe('saveConfigChange', () => {
     next = { status: 422, body: refusal(422, 'MANIFEST_INVALID', { issues: [{ path: 'kortix.yaml', message: 'bad' }], issue_count: 1 }) };
     const invalid = await rejection(saveConfigChange(WS, { files: [], removes: ['a'], base: V1, message: 'm' }));
     expect([invalid.status, invalid.code]).toEqual([422, 'MANIFEST_INVALID']);
-    expect((invalid.details as ConfigChangeRefusal).issues?.[0]?.path).toBe('kortix.yaml');
+    expect((invalid.details as ConfigRefusal).issues?.[0]?.path).toBe('kortix.yaml');
 
     next = {
       status: 422,
@@ -127,7 +121,7 @@ describe('saveConfigChange', () => {
     };
     const secret = await rejection(saveConfigChange(WS, { files: [], removes: ['a'], base: V1, message: 'm' }));
     expect([secret.status, secret.code]).toEqual([422, 'config_secret_detected']);
-    expect((secret.details as ConfigChangeRefusal).findings?.[0]?.line).toBe(3);
+    expect((secret.details as ConfigRefusal).findings?.[0]?.line).toBe(3);
   });
 
   test('400, 403 and 503 refusals keep their status and code', async () => {
@@ -141,7 +135,7 @@ describe('saveConfigChange', () => {
       next = { status, body: refusal(status, code, extra) };
       const err = await rejection(saveConfigChange(WS, { files: [], removes: ['a'], base: V1, message: 'm' }));
       expect([err.status, err.code]).toEqual([status, code]);
-      if (status === 403) expect((err.details as ConfigChangeRefusal).action).toBe('project.gitops.push');
+      if (status === 403) expect((err.details as ConfigRefusal).action).toBe('project.gitops.push');
     }
   });
 });
@@ -169,6 +163,23 @@ describe('listConfigVersions', () => {
     next = { status: 200, body: page };
     await listConfigVersions(WS, { limit: 50, cursor: 'cursor-2' });
     expect(calls[0].url).toBe(`http://test.local/workspaces/${WS}/config/versions?limit=50&cursor=cursor-2`);
+  });
+
+  test('409 config_volume_off reaches no error handler: a workspace that keeps its config in git is a state the caller shows', async () => {
+    const errors: unknown[] = [];
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError: (error) => errors.push(error) });
+    try {
+      next = { status: 409, body: refusal(409, 'config_volume_off') };
+      expect((await rejection(listConfigVersions(WS))).code).toBe('config_volume_off');
+      expect((await rejection(getConfigVersion(WS, V1))).code).toBe('config_volume_off');
+      expect(errors).toEqual([]);
+      // Any other refusal of a read still reaches it.
+      next = { status: 400, body: refusal(400, 'config_version_invalid') };
+      await rejection(listConfigVersions(WS, { cursor: 'bad' }));
+      expect(errors).toHaveLength(1);
+    } finally {
+      configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    }
   });
 
   test('409 config_volume_off rejects with its code', async () => {
@@ -209,21 +220,21 @@ describe('getConfigVersion', () => {
   });
 });
 
-describe('restoreConfig', () => {
+describe('restoreConfigVersion', () => {
   test('POSTs the version, paths and message to /config/restore', async () => {
     next = { status: 200, body: applied };
-    const result = await restoreConfig(WS, { version: V1, paths: ['kortix.yaml'], message: 'Back to the old name' });
+    const result = await restoreConfigVersion(WS, { version: V1, paths: ['kortix.yaml'], message: 'Back to the old name' });
     expect(calls[0]).toEqual({
       url: `http://test.local/workspaces/${WS}/config/restore`,
       method: 'POST',
       body: { version: V1, paths: ['kortix.yaml'], message: 'Back to the old name' },
     });
-    expect(result.version?.id).toBe(V2);
+    expect(result).toEqual(applied);
   });
 
   test('a restore that changes nothing answers noop', async () => {
     next = { status: 200, body: { ...applied, noop: true } };
-    expect((await restoreConfig(WS, { version: V1 })).noop).toBe(true);
+    expect(await restoreConfigVersion(WS, { version: V1 })).toEqual({ ...applied, noop: true });
     expect(calls[0].body).toEqual({ version: V1 });
   });
 });

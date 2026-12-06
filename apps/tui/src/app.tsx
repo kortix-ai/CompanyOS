@@ -552,12 +552,14 @@ export function App({
   }, [host.backendUrl]);
 
   const dismissComputerOffer = useCallback(() => setPanel(null), []);
+  // The offer acts on Enter only over an empty prompt, and never opens over a draft.
+  const [promptEmpty, setPromptEmpty] = useState(true);
 
   // The offer, once per run, when the session view is up and nothing else is
   // open above the input (the first-run layout picker goes first).
   const computerOfferAsked = useRef(false);
   useEffect(() => {
-    if (computerOfferAsked.current || panel !== null || route !== 'session' || fullTerminal) return;
+    if (computerOfferAsked.current || panel !== null || route !== 'session' || fullTerminal || !promptEmpty) return;
     computerOfferAsked.current = true;
     let offer = false;
     try {
@@ -566,7 +568,7 @@ export function App({
       // A broken agent file is no reason to ask, or to fail.
     }
     if (offer) setPanel({ kind: 'computer-offer' });
-  }, [panel, route, fullTerminal, offerComputer, host.backendUrl]);
+  }, [panel, route, fullTerminal, promptEmpty, offerComputer, host.backendUrl]);
 
   /** The full screen is over: the chat input has the keyboard again. */
   const onFullTerminalEnd = useCallback(
@@ -889,10 +891,10 @@ export function App({
     ],
   );
 
-  const onComposerMetrics = useCallback(
-    (metrics: ComposerMetrics) => setMenuOpen(metrics.menuOpen),
-    [],
-  );
+  const onComposerMetrics = useCallback((metrics: ComposerMetrics) => {
+    setMenuOpen(metrics.menuOpen);
+    setPromptEmpty(metrics.empty ?? true);
+  }, []);
 
   useKeyboard((key) => {
     // The decision is a pure function (`app-keys.ts`); this handler only
@@ -984,6 +986,7 @@ export function App({
         onConnect={connectComputer}
         onNotNow={notNowComputer}
         onDismiss={dismissComputerOffer}
+        promptEmpty={promptEmpty}
       />
     ) : panel?.kind === 'computer' ? (
       <ComputerPanel

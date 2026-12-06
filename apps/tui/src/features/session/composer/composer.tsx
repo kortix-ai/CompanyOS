@@ -57,6 +57,7 @@ import { ModelPicker } from '../pickers/model-picker.tsx';
 import { useComposerSelection } from '../pickers/use-composer-selection.ts';
 import { matchesComposerBinding } from './keys.ts';
 import { PromptInput, type PromptInputMetrics } from './prompt-input.tsx';
+import { AgentsStrip, stripHeight } from '../../agents/agents-strip.tsx';
 
 export type SessionState = UseSessionResult;
 
@@ -180,6 +181,9 @@ export function Composer({
   const onDraft = useCallback((text: string) => {
     draftRef.current = text;
   }, []);
+  // The subagent list under the input: `↓` on an empty prompt selects its first row.
+  const [stripIndex, setStripIndex] = useState<number | null>(null);
+  const [stripCount, setStripCount] = useState(0);
 
   // The host sizes the transcript from this: the input's own rows, plus a
   // fixed reserve while a picker or a host panel stands above it.
@@ -188,8 +192,10 @@ export function Composer({
       rows: inputMetrics.rows,
       aboveRows: covered ? PICKER_RESERVE_ROWS : inputMetrics.aboveRows,
       menuOpen: !covered && inputMetrics.menuOpen,
+      empty: inputMetrics.empty ?? true,
+      belowRows: stripHeight(stripCount),
     });
-  }, [inputMetrics, covered, onMetrics]);
+  }, [inputMetrics, covered, onMetrics, stripCount]);
 
   const closePicker = useCallback(() => {
     setPicker(null);
@@ -307,6 +313,18 @@ export function Composer({
   // Alt+M / Alt+E / Alt+G / Alt+O open the pickers from anywhere in the input.
   const onKey = useCallback(
     (key: KeyEvent) => {
+      if (
+        key.name === 'down' &&
+        !key.ctrl &&
+        !key.meta &&
+        !key.shift &&
+        stripCount > 0 &&
+        draftRef.current === '' &&
+        !inputMetrics.menuOpen
+      ) {
+        setStripIndex(0);
+        return true;
+      }
       const opened: Picker = matchesComposerBinding(key, 'composer.model')
         ? 'model'
         : matchesComposerBinding(key, 'composer.effort')
@@ -323,7 +341,7 @@ export function Composer({
       if (opened) setPicker(opened);
       return opened !== null;
     },
-    [outputs.length, onToast],
+    [outputs.length, onToast, stripCount, inputMetrics.menuOpen],
   );
 
   // ── outputs ───────────────────────────────────────────────────────────────
@@ -539,7 +557,7 @@ export function Composer({
 
       <PromptInput
         onDraft={onDraft}
-        focused={focused && !blocked}
+        focused={focused && !blocked && stripIndex === null}
         width={width}
         placeholder={
           session.isBusy
@@ -560,6 +578,17 @@ export function Composer({
         insert={insert}
         footer={showTray ? tray : null}
       />
+
+      {projectId && sessionId ? (
+        <AgentsStrip
+          projectId={projectId}
+          sessionId={sessionId}
+          width={width}
+          selected={focused ? stripIndex : null}
+          onSelect={setStripIndex}
+          onRows={setStripCount}
+        />
+      ) : null}
     </box>
   );
 }

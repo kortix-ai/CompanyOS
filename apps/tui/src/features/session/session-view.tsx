@@ -85,7 +85,7 @@ export type ComposerMetrics = PromptInputMetrics;
 
 /** Rows to keep clear under the transcript. Always ≥ what the composer draws. */
 export function composerReserve(metrics: ComposerMetrics): number {
-  return metrics.rows + COMPOSER_CHROME_ROWS + metrics.aboveRows;
+  return metrics.rows + COMPOSER_CHROME_ROWS + metrics.aboveRows + (metrics.belowRows ?? 0);
 }
 
 /** The transcript's height for a content box of `contentRows`. */
@@ -361,7 +361,9 @@ export function SessionView({
       setMetrics((current) =>
         current.rows === next.rows &&
         current.aboveRows === next.aboveRows &&
-        current.menuOpen === next.menuOpen
+        current.menuOpen === next.menuOpen &&
+        current.empty === next.empty &&
+        current.belowRows === next.belowRows
           ? current
           : next,
       );

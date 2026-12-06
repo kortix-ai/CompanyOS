@@ -336,8 +336,10 @@ test('the Browser connector with no account: open is the session’s own fresh b
     expect(creates()).toBe(before + 1);
 
     expect(await agent('close')).toMatchObject({ status: 'ok', output: { closed: true } });
-    expect(status.get(run.platinumBrowserId!)).toBe('deleted');
+    // The run closes before the answer; Platinum's delete follows it.
     expect(await openRun(session)).toBeNull();
+    for (let i = 0; i < 50 && status.get(run.platinumBrowserId!) !== 'deleted'; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(status.get(run.platinumBrowserId!)).toBe('deleted');
   } finally {
     await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
   }

@@ -348,7 +348,8 @@ export async function openOwnSessionBrowser(input: {
 export async function closeOwnSessionBrowser(input: { sessionId: string }): Promise<{ closed: boolean }> {
   const run = await openOwnRun(input.sessionId);
   if (!run) return { closed: false };
-  await closeOwnRun(run, 'closed', { deleteBrowser: true });
+  // The agent waits only for the run to close: Platinum deletes the browser after the answer.
+  await closeOwnRun(run, 'closed', { deleteBrowser: true, deleteAfter: true });
   return { closed: true };
 }
 
@@ -612,9 +613,10 @@ async function ownBrowserRecorded(runId: string, deadline: number): Promise<bool
 }
 
 /** Delete the run's browser (reading its usage first), close the run and its compute window. Each step tolerates "already gone". */
-async function closeOwnRun(run: RunRow, reason: string, opts: { deleteBrowser: boolean }): Promise<void> {
+async function closeOwnRun(run: RunRow, reason: string, opts: { deleteBrowser: boolean; deleteAfter?: boolean }): Promise<void> {
+  const later = !!(opts.deleteAfter && opts.deleteBrowser && run.platinumBrowserId);
   let usage: platinum.BrowserUsage | null = null;
-  if (run.platinumBrowserId && opts.deleteBrowser) {
+  if (run.platinumBrowserId && opts.deleteBrowser && !later) {
     usage = await platinum.getBrowser(run.platinumBrowserId).then((b) => b?.usage ?? null).catch(() => null);
     await platinum.deleteBrowser(run.platinumBrowserId);
   }
@@ -634,6 +636,18 @@ async function closeOwnRun(run: RunRow, reason: string, opts: { deleteBrowser: b
     .where(and(eq(browserAccountRuns.runId, run.runId), isNull(browserAccountRuns.closedAt)))
     .returning({ runId: browserAccountRuns.runId });
   if (closed) await meterBrowserClosed(closed.runId);
+  if (later && closed) {
+    // `deleteAfter`: the run is closed (a next launch starts a new browser); its browser goes after the caller's answer,
+    // its proxy bytes read first. A delete that fails leaves a stray the sweep deletes.
+    const browserId = run.platinumBrowserId!;
+    void (async () => {
+      const after = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
+      await platinum.deleteBrowser(browserId);
+      if (after && Number.isFinite(after.residential_bytes)) {
+        await db.update(browserAccountRuns).set({ proxyBytes: Math.max(0, Math.round(after.residential_bytes)) }).where(eq(browserAccountRuns.runId, run.runId));
+      }
+    })().catch((error) => logger.warn('[session-browser] delete after close failed; the sweep deletes it', { runId: run.runId, error: String(error).slice(0, 200) }));
+  }
 }
 
 // ─── accounts: the session browser IS the account's browser ────────────────

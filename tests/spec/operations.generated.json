@@ -10073,18 +10073,6 @@
   },
   {
     "method": "POST",
-    "path": "/v1/webhooks/sandbox/daytona",
-    "typed": true,
-    "operation_id": "webhooks.sandbox.daytona.receive",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Daytona sandbox lifecycle webhook (Svix-signed, public)",
-    "tags": [
-      "webhooks"
-    ]
-  },
-  {
-    "method": "POST",
     "path": "/v1/webhooks/slack",
     "typed": true,
     "operation_id": "webhooks.slack.events.receive",

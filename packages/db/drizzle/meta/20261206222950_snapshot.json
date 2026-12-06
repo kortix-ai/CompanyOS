@@ -1,6 +1,6 @@
 {
   "id": "3f65fca3-c76a-47e1-831a-823a3bc2dc24",
-  "prevId": "6745cfcd-6eed-4b96-a61b-deeb1e929b21",
+  "prevId": "7526e352-61bb-481c-85d5-32a0b4896365",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12651,95 +12651,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "kortix.config_git_exports": {
-      "name": "config_git_exports",
-      "schema": "kortix",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "last_version_id": {
-          "name": "last_version_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_commit_sha": {
-          "name": "last_commit_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "next_attempt_at": {
-          "name": "next_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_error_code": {
-          "name": "last_error_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "failed_head_version_id": {
-          "name": "failed_head_version_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "config_git_exports_project_id_projects_project_id_fk": {
-          "name": "config_git_exports_project_id_projects_project_id_fk",
-          "tableFrom": "config_git_exports",
-          "tableTo": "projects",
-          "schemaTo": "kortix",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "project_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "config_git_exports_status_check": {
-          "name": "config_git_exports_status_check",
-          "value": "\"kortix\".\"config_git_exports\".\"status\" IN ('ok', 'retrying', 'failed', 'skipped')"
-        }
-      },
       "isRLSEnabled": true
     },
     "kortix.config_release_failures": {
@@ -26764,7 +26675,7 @@
           "typeSchema": "kortix",
           "primaryKey": false,
           "notNull": true,
-          "default": "'daytona'"
+          "default": "'platinum'"
         },
         "sandbox_id": {
           "name": "sandbox_id",
@@ -32705,7 +32616,7 @@
           "typeSchema": "kortix",
           "primaryKey": false,
           "notNull": true,
-          "default": "'daytona'"
+          "default": "'platinum'"
         },
         "cpu_cores": {
           "name": "cpu_cores",
@@ -33116,7 +33027,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'daytona'"
+          "default": "'platinum'"
         },
         "image": {
           "name": "image",
@@ -33349,7 +33260,7 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": "'daytona'"
+          "default": "'platinum'"
         },
         "external_id": {
           "name": "external_id",
@@ -36268,7 +36179,7 @@
           "typeSchema": "kortix",
           "primaryKey": false,
           "notNull": true,
-          "default": "'daytona'"
+          "default": "'platinum'"
         },
         "external_id": {
           "name": "external_id",
@@ -41420,6 +41331,95 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "kortix.config_git_exports": {
+      "name": "config_git_exports",
+      "schema": "kortix",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "last_version_id": {
+          "name": "last_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_commit_sha": {
+          "name": "last_commit_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error_code": {
+          "name": "last_error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_head_version_id": {
+          "name": "failed_head_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "config_git_exports_project_id_projects_project_id_fk": {
+          "name": "config_git_exports_project_id_projects_project_id_fk",
+          "tableFrom": "config_git_exports",
+          "tableTo": "projects",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "config_git_exports_status_check": {
+          "name": "config_git_exports_status_check",
+          "value": "\"kortix\".\"config_git_exports\".\"status\" IN ('ok', 'retrying', 'failed', 'skipped')"
+        }
+      },
+      "isRLSEnabled": true
     }
   },
   "enums": {

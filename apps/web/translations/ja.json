@@ -1406,6 +1406,10 @@
           "name": "変更リクエストの自動マージ",
           "description": "権限 `project.config.automerge` を持つエージェントの変更リクエストは、レビューを待たずに自動でマージされます。Kortix がワークスペースごとにオンにします。"
         },
+        "untrusted_sessions": {
+          "name": "信頼されないセッション",
+          "description": "ワークスペース外の人からのメッセージ（メール、Telegram や Discord のメッセージ、Kortix ID のないチャットユーザー）を読んだセッションは、書き込みのたびに人に確認し、シークレット、キー、メンバー、課金には到達できません。メッセージがエージェントの乗っ取りを狙っている可能性があります。オフ：セッションは引き続きマークされ、何も保留されません。"
+        },
         "change_request_lifecycle": {
           "name": "変更リクエストのライフサイクル",
           "description": "エージェントの変更リクエストは、kortix.yaml が有効でない場合、またはブランチがベースブランチと競合する場合に Kortix が拒否します。エージェントのセッションが開いておける変更リクエストは 1 件です。もう一度開くとそのリクエストが更新され、7 日間アクティビティがないと Kortix が閉じます。Kortix がワークスペースごとにオンにします。"
@@ -22532,6 +22536,11 @@
         "depends": "エージェントは米国のTavily、Serper、Firecrawlを経由して、引き続きウェブ検索とページの読み取りができます。",
         "open": "米国のTavily、Serper、Firecrawlが処理します。"
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "エージェントは引き続き Toolbox の有料データツールを使えます。Treg と各ツールの提供元（米国）を経由します。",
+        "open": "有料データツールは Treg と各ツールの提供元が米国で実行します。"
+      },
       "push_notifications": {
         "name": "プッシュ通知",
         "depends": "Kortixモバイルアプリへの通知です。すべてのアプリの通知は、iPhoneにはApple、AndroidスマートフォンにはGoogleを経由して届きます。Kortixの通知は米国のExpoを経由して届きます。ブラウザの通知は暗号化されており、読めるのはお使いのブラウザだけです。",
@@ -22917,6 +22926,8 @@
     "toolsChanged": "変更あり",
     "statusNeedsAccount": "アカウントが必要",
     "toolsLockedByProject": "ワークスペースルールがこのツールを決めています。承認ルールで変更してください。",
+    "toolsDecisionAlwaysAsks": "常に確認",
+    "toolsAlwaysAsks": "エージェントがこれを行うには、常に人の承認が必要です。ブロックはできますが、許可はできません。",
     "toolsProjectLockedBody": "ワークスペースルールはすべてのコネクタに先に適用されるため、これらのツールはここでは変更できません。",
     "toolsOpenRules": "ルールを開く",
     "scopeConnectors": "コネクタ",
@@ -23484,7 +23495,7 @@
     "needsReconnectHint": "このコンピューターは Kortix から切断されました。使うにはもう一度接続してください。",
     "actionFailed": "問題が発生しました。もう一度お試しください。",
     "alsoShareWith": "{project} とも共有する",
-    "approvedEverywhere": "コンピューターを接続しました。すべてのワークスペースの、あなたのプライベートセッションで使えます。このタブは閉じてかまいません。",
+    "approvedEverywhere": "コンピューターが接続されました。すべてのワークスペースのプライベートセッションから、このコンピューターのファイルを開けます。このタブは閉じてかまいません。",
     "approvedShared": "コンピューターを接続し、{project} と共有しました。このタブは閉じてかまいません。",
     "access": {
       "title": "アクセス",
@@ -23520,11 +23531,11 @@
     "capabilitiesHint": "いつでもオンまたはオフにできます。次のリクエストから反映されます。",
     "capability": {
       "filesystem": "ファイル",
-      "filesystemDescription": "ホームフォルダー",
+      "filesystemDescription": "このコンピューターのどのパスも、プライベートセッションでそのまま使えます。キーやログイン情報は対象外です。",
       "shell": "ターミナル",
       "shellDescription": "コマンドを実行",
       "desktop": "画面とキーボード",
-      "desktopDescription": "アプリを見て操作",
+      "desktopDescription": "アプリの表示と操作、さらにセッションのターミナルからのクリップボードとリンク。",
       "allowed": "許可",
       "notAllowed": "許可なし",
       "needsSetup": "設定が必要",
@@ -23568,7 +23579,45 @@
       "confirmTitle": "以前の接続をすべて削除しますか？",
       "confirmDescription": "Kortix はそれらとそのアカウントをすべてのワークスペースから削除します。まだ使用しているコンピューターは再接続できます。"
     },
-    "capabilitiesSaved": "アクセスを更新しました"
+    "capabilitiesSaved": "アクセスを更新しました",
+    "ready": {
+      "title": "{name} が接続されました",
+      "description": "プライベートセッションから {name} のファイルを開けるようになりました。",
+      "tryIt": "プライベートセッションで試す",
+      "pasteHint": "{name} のパスをプライベートセッションに貼り付けると、そのまま開きます。"
+    },
+    "session": {
+      "title": "あなたのコンピューター",
+      "chipLinked": "{name} はこのセッションにリンクされています",
+      "linkedAllows": "このセッションにリンク済み。許可: {list}。",
+      "linkedNothing": "このセッションにリンク済み。現在は何も許可されていません。",
+      "paths": "<example></example> のようなパスがここでそのまま使えます。",
+      "mountFailed": "このセッションでファイルをマウントできませんでした。",
+      "idle": "パス、クリップボード、リンクなど、このセッションが必要としたときにリンクします。",
+      "linkFailed": "コンピューターをリンクできませんでした。もう一度お試しください。",
+      "allows": {
+        "files": "ファイル",
+        "filesReadOnly": "ファイル (読み取り専用)",
+        "clipboard": "クリップボード",
+        "links": "リンク",
+        "notifications": "通知"
+      },
+      "reason": {
+        "not_private": "コンピューターに届くのはプライベートセッションだけです。このセッションは共有されているか、トリガーで開始されました。",
+        "no_computer": "コンピューターを接続すると、このセッションでそのファイルを元のパスのまま開けます。",
+        "computer_offline": "コンピューターがオフラインです。スリープを解除してから、もう一度お試しください。",
+        "agent_outdated": "セッションで使うには、コンピューターの Kortix アプリを更新してください。",
+        "access_off": "コンピューターのアクセスがオフになっているか、このセッションが拒否されました。",
+        "no_file_access": "コンピューターでファイルがオフになっています。オンにすると、ここでファイルを開けます。"
+      },
+      "fix": {
+        "connect": "コンピューターを接続",
+        "files": "ファイルをオンにする",
+        "access": "アクセスを変更",
+        "retry": "再試行",
+        "linkNow": "今すぐリンク"
+      }
+    }
   },
   "messageFrom": {
     "from": "送信元",
@@ -28113,7 +28162,12 @@
     "doneFailedDescription": "Kortix からもう一度サインインしてください。再び失敗する場合は、下のコードをサポートに送ってください。",
     "doneErrorCode": "エラーコード: {code}",
     "doneOpenKortix": "Kortix を開く",
-    "doneFallbackApp": "アプリ"
+    "doneFallbackApp": "アプリ",
+    "launchTitle": "サインインを開いています",
+    "launchForbiddenTitle": "このサインインは別のユーザーのものです",
+    "launchForbiddenDescription": "開始したユーザーとして Kortix にサインインするか、Kortix から新しくサインインを開始してください。",
+    "launchFailedTitle": "サインインを開始できませんでした",
+    "launchFailedDescription": "Kortix からもう一度サインインを開始してください。"
   },
   "evals": {
     "title": "Evals",

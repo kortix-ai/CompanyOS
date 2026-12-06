@@ -39,13 +39,14 @@ import {
 } from '../sandbox-turn-lifecycle';
 import { drainSessionLifecycleQueue } from '../session-lifecycle';
 import { confirmInboxPromptConsumed, steerTargetAtTurnEnd } from '../session-lifecycle/consumption';
-import { claimBootPrompt, releaseBootHold } from '../session-lifecycle/boot-claim';
+import { claimBootPrompt, deliveringTurnLedgerRow, releaseBootHold } from '../session-lifecycle/boot-claim';
 import { requeueDroppedSteer } from '../session-lifecycle/redelivery';
 import { reconcileForwardedTurnsAtEnd } from '../session-lifecycle/forwarded-strand-reconcile';
 import { promoteNextInboxRow } from '../session-lifecycle/store';
 import { generateSessionTitleFromFirstPrompt } from '../session-title-generate';
 import { revertSessionModelFallback } from '../lib/session-model-fallback-revert';
 import {
+  recordTurnLedger,
   recordUnidentifiedTurnCause,
   turnCompletionAllowsQueuePromotion,
   turnEndWorkDue,
@@ -125,7 +126,7 @@ export async function claimInitialTurn(
   authenticatedSandboxMetadata: unknown,
   turnStreamMetadata: Record<string, unknown>,
   runtimeSessionId: string | null,
-  boot: { sessionId: string; projectId: string; agentName: string | null; promptBody: boolean },
+  boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; promptBody: boolean },
 ): Promise<Response> {
   const denial = requireSandboxCredential(c, authenticatedSandboxId, 'initial_turn_claim');
   if (denial) return denial;
@@ -166,6 +167,21 @@ export async function claimInitialTurn(
   if (typeof messageId !== 'string' || !messageId.trim()) {
     return c.json({ ok: true, initial_turn: null, ...pin });
   }
+  // The ledger knows the message before the daemon admits it, as for a
+  // composer's boot prompt (boot-claim.ts): its `turn_begin` cannot adopt the
+  // same message as a second turn. Observation, like every ledger write: a
+  // failure is logged and the claim answers.
+  await recordTurnLedger(
+    deliveringTurnLedgerRow({
+      turnToken,
+      messageId,
+      sessionId: boot.sessionId,
+      sandboxId: authenticatedSandboxId!,
+      projectId: boot.projectId,
+      accountId: boot.accountId,
+    }),
+    `boot claim ${turnToken}`,
+  );
   // Harness context stored beside the prompt at create (e.g. the CLI's worker
   // contract); an older daemon ignores the field and keeps its old shape.
   const context =

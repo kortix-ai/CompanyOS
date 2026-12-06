@@ -531,9 +531,6 @@
   "src/channels/teams-oauth.ts": {
     "no-console": {
       "count": 6
-    },
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "src/channels/teams-webhook.ts": {
@@ -1524,11 +1521,6 @@
       "count": 1
     }
   },
-  "src/projects/lib/project-resources.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
   "src/projects/lib/sandbox-env-push.ts": {
     "kortix-api/replica-local": {
       "count": 1
@@ -2232,7 +2224,7 @@
       "count": 5
     },
     "no-restricted-syntax": {
-      "count": 5
+      "count": 4
     }
   },
   "src/router/routes/proxy/helpers.ts": {

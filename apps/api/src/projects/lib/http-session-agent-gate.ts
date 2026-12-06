@@ -8,7 +8,9 @@
  * ask open for someone who may answer it.
  *
  * A refusal (deny, reject, dismiss) is a safety action, not a run of the
- * agent's work, and stays open to everyone who may decide the ask.
+ * agent's work, and stays open to everyone who may decide the ask. From a
+ * caller who may not run the agent it is recorded and never queued as a
+ * message, so it wakes and provisions no box (`mayRunSessionAgent`).
  */
 import { projectSessions } from '@kortix/db';
 import { eq } from 'drizzle-orm';

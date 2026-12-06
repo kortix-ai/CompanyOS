@@ -3,7 +3,8 @@
  * runs that agent, and can wake or provision its box. So the answer routes
  * apply the agent gate `POST /prompts` applies, before they claim the ask
  * (Strix CWE-863 on #13923). A refusal (dismiss, reject) is a safety action
- * and stays open to everyone who may decide the ask.
+ * and stays open to everyone who may decide the ask, but from a caller who may
+ * not run the agent it is never queued for the session.
  *
  * The caller here is the session's launcher, a plain project member with no
  * grant on the session's agent: the person whose grant was withdrawn.
@@ -17,6 +18,7 @@ import { createAccountToken } from '../repositories/account-tokens';
 import { upsertResourceGrant } from '../iam/resource-grants';
 import { getOpenQuestion, recordPendingQuestion } from '../projects/lib/pending-questions';
 import { getPendingPermission, recordPendingPermission } from '../projects/lib/pending-permissions';
+import { askColleagueAccess, colleagueAccessHash, getColleagueAccessAsk } from '../projects/lib/colleague-access';
 import { insertIntoView } from './helpers/compat-views';
 
 const ACCOUNT = crypto.randomUUID();
@@ -149,7 +151,7 @@ describe('answer routes apply the agent gate before they claim the ask', () => {
     expect(await queuedRows()).toBe(0);
   });
 
-  test('POST /asks/permission:<id>/answer: no grant → `once` 403; `reject` stays open', async () => {
+  test('POST /asks/permission:<id>/answer: no grant → `once` 403; `reject` is recorded and wakes nothing', async () => {
     const ask = await permission('per_route');
     const allowed = await post(`/asks/permission:${ask.id}/answer`, { reply: 'once' });
     expect(allowed.status).toBe(403);
@@ -157,8 +159,34 @@ describe('answer routes apply the agent gate before they claim the ask', () => {
     expect((await getPendingPermission(PROJECT, ask.id))?.decision ?? null).toBeNull();
 
     const rejected = await post(`/asks/permission:${ask.id}/answer`, { reply: 'reject' });
-    expect(await gateCode(rejected)).not.toMatch(AGENT_GATE);
     expect(rejected.status).toBe(200);
+    expect(await rejected.json()).toEqual({ ok: true, delivery: 'recorded' });
+    // The refusal stands, and nothing reaches the session: no queued message, no box.
+    expect((await getPendingPermission(PROJECT, ask.id))?.decision).toBe('reject');
+    expect(await queuedRows()).toBe(0);
+  });
+
+  test('POST /asks/access:<id>/answer: no grant → `allow` 403; `deny` is recorded and wakes nothing', async () => {
+    const access = { connectors: ['gmail'], secrets: [] as string[] };
+    const ask = await askColleagueAccess({
+      accountId: ACCOUNT,
+      projectId: PROJECT,
+      sessionId: SESSION,
+      surfaceSessionId: SESSION,
+      title: 'Read the inbox',
+      access,
+      accessHash: colleagueAccessHash(access),
+    });
+    const allowed = await post(`/asks/access:${ask.id}/answer`, { decision: 'allow' });
+    expect(allowed.status).toBe(403);
+    expect(await gateCode(allowed)).toMatch(AGENT_GATE);
+    expect((await getColleagueAccessAsk(PROJECT, ask.id))?.decision ?? null).toBeNull();
+
+    const denied = await post(`/asks/access:${ask.id}/answer`, { decision: 'deny' });
+    expect(denied.status).toBe(200);
+    expect(await denied.json()).toEqual({ ok: true, delivery: 'recorded' });
+    expect((await getColleagueAccessAsk(PROJECT, ask.id))?.decision).toBe('deny');
+    expect(await queuedRows()).toBe(0);
   });
 
   test('with a grant on the session agent, the answer passes the gate', async () => {

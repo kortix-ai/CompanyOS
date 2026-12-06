@@ -36,7 +36,7 @@ import { answerPendingQuestion, askInHiddenSpace, isAnswerList, mayDecideAsk as 
 import { PICK_EMOJI, chooseQuestionOption, tappableQuestion } from '../message-reactions/service';
 import { rejectRuntimeQuestion, replyRuntimePermission } from '../session-lifecycle/runtime-asks';
 import { deliverThroughQueue } from '../session-lifecycle';
-import { assertMayRunSessionAgent } from '../lib/http-session-agent-gate';
+import { assertMayRunSessionAgent, mayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { workspaceIdParam } from '../../shared/route-params';
 
 /** The caller's credential for the visibility reads, as every session route passes it. */
@@ -151,14 +151,18 @@ export function registerSessionAsksRoutes(): void {
           return c.json({ error: 'Only a workspace manager or the session launcher can decide this' }, 403);
         }
         // An allow lets the asking session's agent go on: the decider must be
-        // one who may run it. A deny is a safety action and stays open.
+        // one who may run it. A deny is a safety action and stays open, but it
+        // reaches the session only from someone who may run its agent: from
+        // anyone else it is recorded and wakes nothing.
         if (decision === 'allow') await assertMayRunSessionAgent(c, loaded, projectId, ask.sessionId);
+        const deliver = decision === 'allow' || (await mayRunSessionAgent(c, loaded, projectId, ask.sessionId));
         const answer = await answerColleagueAccessAsk({
           ask,
           decision,
           decidedBy: loaded.userId,
           isManager: caller.isManager,
           project: loaded.row,
+          deliver,
         });
         return c.json(answer.body, answer.status);
       }
@@ -179,9 +183,12 @@ export function registerSessionAsksRoutes(): void {
           return c.json({ error: 'Only a workspace manager or the session launcher can decide this' }, 403);
         }
         // `once` / `always` let the agent run the call: the decider must be one
-        // who may run the agent. `reject` is a safety action and stays open.
+        // who may run the agent. `reject` is a safety action and stays open; from
+        // someone who may not run the agent it reaches only a turn that holds the
+        // call live, and is never queued: it wakes and provisions nothing.
         if (reply !== 'reject') await assertMayRunSessionAgent(c, loaded, projectId, ask.sessionId);
-        const result = await decidePermission({ ask, reply, userId: loaded.userId });
+        const deliver = reply !== 'reject' || (await mayRunSessionAgent(c, loaded, projectId, ask.sessionId));
+        const result = await decidePermission({ ask, reply, userId: loaded.userId, deliver });
         return c.json(result.code ? { error: 'This ask was already decided', ...result } : result, result.code ? 409 : 200);
       }
 
@@ -244,6 +251,10 @@ async function decidePermission(input: {
   ask: NonNullable<Awaited<ReturnType<typeof getPendingPermission>>>;
   reply: PermissionDecision;
   userId: string;
+  /** False: a reject by a person who may not run the agent. A turn that holds
+   *  the call live still gets the refusal; nothing is queued for the session,
+   *  so no box wakes or is provisioned for it (`recorded`). */
+  deliver: boolean;
 }): Promise<{ ok: boolean; delivery: string; code?: string }> {
   const { ask, reply, userId } = input;
   const decided = await decidePendingPermission({ id: ask.id, decision: reply, decidedBy: userId });
@@ -255,6 +266,7 @@ async function decidePermission(input: {
   }
   // A denial needs no re-run to consume it.
   if (reply === 'reject') await markPermissionConsumed(ask.id);
+  if (!input.deliver) return { ok: true, delivery: 'recorded' };
   const outcome = await deliverThroughQueue({
     source: 'ui',
     idempotencyKey: `permission:${ask.sessionId}:${ask.requestId}`,

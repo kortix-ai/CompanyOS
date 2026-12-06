@@ -317,6 +317,12 @@ describe('a session principal', () => {
     // The allowed ref must NOT have been forwarded on its own: the pack is one
     // stream and cannot be split.
     expect(upstreamReceived).toEqual([]);
+    // So git reports it rejected too, with how to land it: a report of `ok`
+    // made git print it as pushed and move its remote-tracking ref.
+    const lines = output.split('\n').filter((line) => line.includes(' -> '));
+    expect(lines).toHaveLength(2);
+    expect(lines.every((line) => line.includes('[remote rejected]'))).toBe(true);
+    expect(output).toContain(`HEAD -> ${SESSION_ID} (not pushed: another ref in this push was refused; push this ref on its own)`);
   });
 
   test('a push of 300 refused refs gets one rejection line per ref, not a protocol error', async () => {

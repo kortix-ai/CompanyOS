@@ -704,8 +704,11 @@ async function gateReceivePack(
       outcome: gitAuditOutcome(200, true),
       refs: gitPushRefSummary(parsed.updates, denied),
     });
+    // Every ref is reported rejected: nothing of the push lands. A ref the
+    // gate allowed reported `ok` made git print it as pushed and move its
+    // remote-tracking ref.
     const report = encodeReportStatus(
-      parsed.updates.map((u) => ({ ref: u.ref, reason: denied.get(u.ref) })),
+      parsed.updates.map((u) => ({ ref: u.ref, reason: denied.get(u.ref) ?? NOT_PUSHED_WITH_A_REFUSED_REF })),
       { sideband: negotiatedSideband(parsed.capabilities) },
     );
     return new Response(report as unknown as BodyInit, {
@@ -735,6 +738,9 @@ async function gateReceivePack(
     }),
   };
 }
+
+/** The reason git prints for a ref the gate allowed in a push it refused: the pack is one stream, so none of the push lands. */
+const NOT_PUSHED_WITH_A_REFUSED_REF = 'not pushed: another ref in this push was refused; push this ref on its own';
 
 /** The reason git prints for a push whose mark on a session could not be written. */
 const FOREIGN_PUSH_UNRECORDED_REASON =

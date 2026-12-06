@@ -3,11 +3,12 @@
  *
  * - A session token opens the branches of its own session, of the sessions
  *   it spawned, and of its spawn ancestors (its spawner, the spawner's
- *   spawner, a bounded chain: `metadata.spawned_by_session` or
- *   `parent_session_id`). So a worker opens, reads and lists its change
- *   requests into its coordinator's branch. A session token outside that
- *   chain gets the answer for a branch that does not exist, and 404 for a
- *   request that names it.
+ *   spawner, a bounded chain of `metadata.spawned_by_session`, the link only
+ *   the spawning box writes), each outside a private channel the token's
+ *   person is not in. So a worker opens, reads and lists its change requests
+ *   into its coordinator's branch. A session token outside that chain, or
+ *   linked only by a person-set `parent_session_id`, gets the answer for a
+ *   branch that does not exist, and 404 for a request that names it.
  * - A My Kortix session token merges a request into its own branch, named by
  *   its session id.
  * - A Manager outside a private channel does not read a request on the branch
@@ -74,6 +75,27 @@ async function spawnedBy(child: MintedSession, parent: MintedSession, link: 'spa
 const startedFrom = (session: MintedSession, baseRef: string) =>
   db.update(projectSessions).set({ baseRef }).where(eq(projectSessions.sessionId, session.sessionId));
 
+/** `session` opens a request from its branch into its session's base. */
+const opensIntoItsBase = async (session: MintedSession) =>
+  answer(await send('POST', '', session.secret, { title: 'Into its base', head_ref: session.branch }));
+
+/** The create answer for a base branch that does not exist, with that branch read as `<ref>`. */
+async function missingBaseAnswer(): Promise<{ status: number; body: string }> {
+  const lost = await world.session('builder', world.EDITOR, { branchIsSessionId: true });
+  const missing = crypto.randomUUID();
+  await startedFrom(lost, missing);
+  world.providerPush(lost.branch, { 'notes/lost.md': 'lost\n' });
+  const absent = await opensIntoItsBase(lost);
+  return { status: absent.status, body: JSON.stringify(absent.body).replaceAll(missing, '<ref>') };
+}
+
+/** `session` opens a request into `baseRef`, its session's base, and gets the answer for a branch that does not exist. */
+async function expectMissingBase(session: MintedSession, baseRef: string, absent: { status: number; body: string }): Promise<void> {
+  const refused = await opensIntoItsBase(session);
+  expect(refused.status, JSON.stringify(refused.body)).toBe(absent.status);
+  expect(JSON.stringify(refused.body).replaceAll(baseRef, '<ref>')).toBe(absent.body);
+}
+
 beforeAll(async () => {
   world = await createAutomergeWorld('cr-ref-reach');
   // Session tokens read change requests: the agent holds project.gitops.read. Pushed before any session is minted.
@@ -107,11 +129,62 @@ describe('a session token opens the branches of its spawn ancestors, for its cha
     expect(await listed(worker.secret)).toContain(number);
   });
 
-  test("a worker's worker (linked by parent_session_id) opens the first coordinator's branch too", async () => {
+  test("a worker's worker (spawned by the worker's box) opens the first coordinator's branch too", async () => {
     const grandchild = await world.session('builder', world.EDITOR, { branchIsSessionId: true });
-    await spawnedBy(grandchild, worker, 'parent_session_id', coordinator.branch);
+    await spawnedBy(grandchild, worker, 'spawned_by_session', coordinator.branch);
     world.providerPush(grandchild.branch, { 'notes/grandchild.md': 'grandchild\n' }, coordinator.branch);
     const opened = await answer(await send('POST', '', grandchild.secret, { title: 'Two levels up', head_ref: grandchild.branch, base_ref: coordinator.branch }));
+    expect(opened.status, JSON.stringify(opened.body)).toBe(201);
+  });
+
+  test('a link set only by parent_session_id reaches nothing, at any level: the answer for a branch that does not exist', async () => {
+    const absent = await missingBaseAnswer();
+    // Level 1: linked to the coordinator only by parent_session_id.
+    const child = await world.session('builder', world.EDITOR, { branchIsSessionId: true });
+    await spawnedBy(child, coordinator, 'parent_session_id', coordinator.branch);
+    // Level 2: spawned by `child`'s box. It reaches `child`, never the coordinator above the person-set link.
+    const below = await world.session('builder', world.EDITOR, { branchIsSessionId: true });
+    await spawnedBy(below, child, 'spawned_by_session', coordinator.branch);
+    // Under a box link: linked to the worker only by parent_session_id, so neither the worker nor the coordinator.
+    const offWorker = await world.session('builder', world.EDITOR, { branchIsSessionId: true });
+    await spawnedBy(offWorker, worker, 'parent_session_id', coordinator.branch);
+    for (const session of [child, below, offWorker]) {
+      world.providerPush(session.branch, { [`notes/${session.sessionId}.md`]: 'linked\n' }, coordinator.branch);
+      await expectMissingBase(session, coordinator.branch, absent);
+    }
+    // `below` opens a request into the branch of the session whose box spawned it.
+    world.providerPush(child.branch, { 'notes/child.md': 'child\n' }, coordinator.branch);
+    await startedFrom(below, child.branch);
+    const reached = await opensIntoItsBase(below);
+    expect(reached.status, JSON.stringify(reached.body)).toBe(201);
+  });
+
+  test("an ancestor moved into a private channel the worker's person is not in: the worker no longer opens its branch", async () => {
+    const absent = await missingBaseAnswer();
+    const late = await world.session('builder', world.EDITOR, { branchIsSessionId: true });
+    await spawnedBy(late, coordinator, 'spawned_by_session', coordinator.branch);
+    world.providerPush(late.branch, { 'notes/late.md': 'late\n' }, coordinator.branch);
+    // The owner's private channel; the EDITOR is not a member.
+    const [channel] = await db.insert(projectSpaces).values({
+      accountId: world.project.account_id,
+      projectId: world.project.project_id,
+      kind: 'channel',
+      slug: 'ref-reach-ancestor',
+      name: 'Ancestor channel',
+      visibility: 'private',
+      createdBy: world.OWNER,
+    }).returning({ spaceId: projectSpaces.spaceId });
+    await db.insert(projectSpaceMembers).values({ spaceId: channel!.spaceId, userId: world.OWNER, addedBy: world.OWNER });
+    await db.update(projectSessions).set({ spaceId: channel!.spaceId }).where(eq(projectSessions.sessionId, coordinator.sessionId));
+    bustSpaceAccess(world.project.project_id);
+    try {
+      await expectMissingBase(late, coordinator.branch, absent);
+    } finally {
+      await db.update(projectSessions).set({ spaceId: null }).where(eq(projectSessions.sessionId, coordinator.sessionId));
+      bustSpaceAccess(world.project.project_id);
+    }
+    // Out of the channel again: the same request opens.
+    const opened = await opensIntoItsBase(late);
     expect(opened.status, JSON.stringify(opened.body)).toBe(201);
   });
 

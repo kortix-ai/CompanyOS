@@ -32,8 +32,8 @@ import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import { UUID_IN_TEXT_PATTERN, uuidsIn } from '../../shared/validate';
 import { loadProjectForUser, projectCapabilityAllowed } from './http-project-access';
 import { sessionListViewerSql } from './session-list';
-import { loadVisibleSession, viewerManagerStanding } from './session-visibility';
-import { hiddenSpaceIds } from '../../shared/space-access';
+import { loadVisibleSession, spawnAncestorChain, viewerManagerStanding } from './session-visibility';
+import { hiddenSpaceIds, spaceVisibleFor } from '../../shared/space-access';
 
 type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 
@@ -52,8 +52,8 @@ export interface ProjectReadView {
    * May the caller read these git refs? A session branch is named by its
    * session id, so a ref that contains a UUID the caller may not open as a
    * session (`<id>`, `origin/<id>`, `<id>~2`) is refused. A session-bound
-   * credential also reads the branches of its spawn ancestors
-   * (`spawnAncestorIds`): a worker opens change requests into its
+   * credential also reads the branches of its spawn ancestors outside hidden
+   * channels (`spawnAncestorIds`): a worker opens change requests into its
    * coordinator's branch.
    */
   refsVisible(...refs: Array<string | null | undefined>): Promise<boolean>;
@@ -110,37 +110,26 @@ const refSessionIn = (sessions: SQL | undefined) =>
 
 /**
  * A branch name no repository holds. A git read of a ref the caller may not
- * open (`readableGitRef`) reads this one instead, so the caller gets exactly
- * the answer for a ref that does not exist.
+ * open (`readableReadRef`, routes/project-files.ts) reads this one instead, so
+ * the caller gets exactly the answer for a ref that does not exist.
  */
 export const NO_SUCH_REF = 'kortix-no-such-ref';
 
-/** `ref`, or `NO_SUCH_REF` when it names a branch the caller may not open (`refsVisible`). */
-export async function readableGitRef(c: Context, loaded: LoadedProject, ref: string): Promise<string> {
-  return (await (await projectReadView(c, loaded)).refsVisible(ref)) ? ref : NO_SUCH_REF;
-}
-
-/** Spawn-chain levels a session-bound credential reaches up for its ref checks. Real chains are 1-3 deep. */
-const MAX_SPAWN_ANCESTOR_DEPTH = 8;
-
 /**
- * The sessions of `projectId` that spawned `sessionId`, its parent and so on
- * up to `MAX_SPAWN_ANCESTOR_DEPTH` levels: `metadata.spawned_by_session` and
- * `parent_session_id`. One bounded read per level.
+ * The sessions whose branches a session-bound credential of `sessionId` opens
+ * for its ref checks: the sessions up its spawn chain, as `isSpawnAncestor`
+ * reads them (`metadata.spawned_by_session`, which only a box creating its own
+ * child sets; a person-set `parent_session_id` is not followed), each outside
+ * a private channel the caller is not in (`hidden`). The channel is read live.
  */
-export async function spawnAncestorIds(projectId: string, sessionId: string): Promise<Set<string>> {
-  const out = new Set<string>();
-  let frontier = [sessionId];
-  for (let depth = 0; depth < MAX_SPAWN_ANCESTOR_DEPTH && frontier.length > 0; depth += 1) {
-    const rows = await db
-      .select({ spawnedBy: sql<string | null>`${projectSessions.metadata} ->> 'spawned_by_session'`, parent: projectSessions.parentSessionId })
-      .from(projectSessions)
-      .where(and(eq(projectSessions.projectId, projectId), inArray(projectSessions.sessionId, frontier)));
-    const next = rows.flatMap((row) => [row.spawnedBy, row.parent]).filter((id): id is string => !!id && id !== sessionId && !out.has(id));
-    for (const id of next) out.add(id);
-    frontier = [...new Set(next)];
-  }
-  return out;
+export async function spawnAncestorIds(projectId: string, sessionId: string, hidden: ReadonlySet<string>): Promise<Set<string>> {
+  const chain = await spawnAncestorChain(projectId, sessionId);
+  if (chain.length === 0) return new Set();
+  const rows = await db
+    .select({ sessionId: projectSessions.sessionId, spaceId: projectSessions.spaceId })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.projectId, projectId), inArray(projectSessions.sessionId, chain)));
+  return new Set(rows.filter((row) => spaceVisibleFor(hidden, row.spaceId)).map((row) => row.sessionId));
 }
 
 export async function projectReadView(c: Context, loaded: LoadedProject): Promise<ProjectReadView> {
@@ -239,7 +228,7 @@ export async function projectReadView(c: Context, loaded: LoadedProject): Promis
     };
   }
   // A session-bound credential also opens its spawn ancestors' branches, for the ref checks only.
-  const ancestors = bound === null ? new Set<string>() : await spawnAncestorIds(loaded.row.projectId, bound);
+  const ancestors = bound === null ? new Set<string>() : await spawnAncestorIds(loaded.row.projectId, bound, new Set(hidden));
   const ancestorList = [...ancestors];
   return {
     full: false,

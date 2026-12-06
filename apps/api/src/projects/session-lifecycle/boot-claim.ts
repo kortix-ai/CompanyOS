@@ -29,7 +29,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { projectSessions, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
-import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import { type SQL, and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import { effortVariantForPrompt } from '../lib/effort-default';
@@ -170,13 +170,7 @@ export async function claimBootPrompt(input: {
       // (`beginSandboxTurn`): with it the box's `turn_begin` for this message
       // reads `known_message`, so a begin relay that lands before `turn_accepted`
       // cannot adopt the same message as a second turn.
-      await tx.execute(sql`
-        INSERT INTO kortix.session_turns
-          (turn_token, session_id, sandbox_id, project_id, account_id,
-           runtime_session_id, message_id, state, started_at, created_at, updated_at)
-        VALUES (${turnToken}, ${input.sessionId}, ${box.sandboxId}::uuid, ${box.projectId}::uuid,
-                ${box.accountId}::uuid, NULL, ${messageId}, 'delivering', now(), now(), now())
-        ON CONFLICT (turn_token) DO NOTHING`);
+      await tx.execute(deliveringTurnLedgerRow({ turnToken, messageId, sessionId: input.sessionId, ...box }));
       return true;
     })
     .catch((error) => {
@@ -187,6 +181,30 @@ export async function claimBootPrompt(input: {
   // The sidebar's "last activity", as the proxy stamps it for a prompt it forwards.
   void recordSessionActivity({ sessionId: input.sessionId, projectId: input.projectId });
   return { prompt: payload.text, turnToken, messageId, body };
+}
+
+/**
+ * The `delivering` ledger row of a boot turn, as `beginSandboxTurn` writes one
+ * before the proxy posts a prompt. A boot turn otherwise gets its first ledger
+ * row at `turn_accepted`, and a `turn_begin` relay that lands first adopts the
+ * same message as a second turn (`adoptRuntimeSandboxTurn` reads the ledger).
+ * Idempotent per turn token.
+ */
+export function deliveringTurnLedgerRow(turn: {
+  turnToken: string;
+  messageId: string;
+  sessionId: string;
+  sandboxId: string;
+  projectId: string;
+  accountId: string;
+}): SQL {
+  return sql`
+    INSERT INTO kortix.session_turns
+      (turn_token, session_id, sandbox_id, project_id, account_id,
+       runtime_session_id, message_id, state, started_at, created_at, updated_at)
+    VALUES (${turn.turnToken}, ${turn.sessionId}, ${turn.sandboxId}::uuid, ${turn.projectId}::uuid,
+            ${turn.accountId}::uuid, NULL, ${turn.messageId}, 'delivering', now(), now(), now())
+    ON CONFLICT (turn_token) DO NOTHING`;
 }
 
 /**

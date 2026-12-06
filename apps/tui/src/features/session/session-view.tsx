@@ -156,6 +156,8 @@ export interface SessionViewProps {
   onComposerMetrics?: (metrics: ComposerMetrics) => void;
   /** A host panel above the input: `/sessions`, `/projects`, a confirm. */
   panel?: ReactNode;
+  /** False for a hint panel (the computer offer): the input keeps the keyboard. */
+  panelTakesKeyboard?: boolean;
   /** Replace the composer draft (e.g. `/rename <title>`). */
   seed?: { text: string; seq: number } | null;
   /** No frame: the sidebar is hidden and the session fills the screen. */
@@ -216,6 +218,7 @@ export function SessionView({
   onCapabilities,
   onComposerMetrics,
   panel = null,
+  panelTakesKeyboard = true,
   seed = null,
   borderless = false,
   overlay = null,
@@ -526,6 +529,7 @@ export function SessionView({
               onRequestFocus={focusComposer}
               onMetrics={onMetrics}
               panel={panel}
+              panelTakesKeyboard={panelTakesKeyboard}
               seed={seed}
               trayLeft={trayLeft}
               messages={thread?.messages}

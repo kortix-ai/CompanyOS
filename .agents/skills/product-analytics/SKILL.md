@@ -163,7 +163,7 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); sets the person property `signup_kind` (`invited`, `self_serve`) once |
 | `account_created` | API | an account, owner membership and owner role were persisted (`accounts/core/create-account.ts`); fixed event uuid per account, not signup or invited join | `account_id` |
 | `user_logged_in` | API | a CLI device login or a headless sign-in (not a token refresh) | `method` |
-| `project_created` | API | a project is provisioned or linked | `origin` (blank, template, github_import; `marketplace` until 2026-11-20), `provider`, `source` (provisioned projects, since 2026-11-30) |
+| `project_created` | API | a project is provisioned or linked | `origin` (blank, template, github_import; `marketplace` until 2026-11-20), `provider` (`none`: a workspace created with no repository, its config on its config volume), `source` (provisioned projects, since 2026-11-30) |
 | `session_created` | API | a person creates a session (not triggers, channels, agents) | `session_id`, `source`, `with_prompt` |
 | `session_started` | API | the session's runtime answers for the first time in one boot: first open, every wake after sleep, every restart. It counts boots, not sessions | `provider`, `boot_ms` |
 | `session_restarted` | API | a person restarts a session | `provider` |

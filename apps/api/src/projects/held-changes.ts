@@ -100,6 +100,8 @@ import { servableVolumeHead, volumeReadUnavailable } from './config-source/volum
 import {
   CONFIG_LIST_MAX_PAGES,
   CONFIG_SAVE_MAY_HAVE_LANDED,
+  ConfigBaseUnsupportedError,
+  ConfigRemovesUnsupportedError,
   findConfigVolume,
   readConfigFileBytes,
   readLiveConfigHead,
@@ -1013,7 +1015,9 @@ export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { s
  * files. A trigger the change adds or changes asks the merging person the
  * agent and pinned-session checks of the trigger routes, on the config each
  * save attempt makes ({@link triggerAgentCheck}): a refusal answers 403
- * `agent_not_accessible`, nothing saved, the request open with its files.
+ * `agent_not_accessible`, nothing saved, the request open with its files. A
+ * storage service without the save contract answers 503 `base_unsupported`
+ * or `removes_unsupported`, nothing saved, the request open with its files.
  * Applied: the request is `merged` (`merged_by`,
  * `merged_at`, `metadata.held_change.version_id`; the git-only fields stay
  * null) and its files are deleted, in one transaction. The merge claims the
@@ -1089,6 +1093,8 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
       logger.warn('[held-changes] the outcome of a held change merge is not known', { projectId: project.projectId, crId: cr.crId, code: error.code });
       return refuse(error.status === 409 ? 409 : 503, error.code, { error: 'The merge may have landed. Read the change request and the config again before you merge it again.' });
     }
+    // A storage service without the save contract: nothing was saved, and the request stays open with its files.
+    if (error instanceof ConfigBaseUnsupportedError || error instanceof ConfigRemovesUnsupportedError) return refuse(503, error.code, { error: `${error.message}.` });
     throw volumeReadUnavailable(project.projectId, error) ?? error;
   }
   if (outcome.status !== 'applied') {

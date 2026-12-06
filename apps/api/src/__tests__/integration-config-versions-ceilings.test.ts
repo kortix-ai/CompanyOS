@@ -24,13 +24,15 @@
  * - A restore's guard stops at `CONFIG_CHANGE_MAX_PATHS` files another write
  *   moved: 409 naming that many, no further diff page.
  * - The paths that loads in flight hold stay within one per-process budget
- *   (`CONFIG_VERSION_PATHS_IN_FLIGHT_MAX`): a detail's content load that does
- *   not fit waits until another gives its paths back; each weighs 4,273,152
- *   in the memo while it loads.
+ *   (`CONFIG_VERSION_PATHS_IN_FLIGHT_MAX`), each workspace within its share
+ *   (`CONFIG_VERSION_PATHS_PER_WORKSPACE_MAX`): a detail's content load that
+ *   does not fit waits until another gives its paths back; each weighs
+ *   4,273,152 in the memo while it loads. One workspace that opens details
+ *   at once never delays another workspace's list or detail (a fake clock).
  *
  * Synthetic names only.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from 'bun:test';
 
 const { eq, sql } = await import('drizzle-orm');
 const { accountMembers, projectMembers, projects } = await import('@kortix/db');
@@ -42,10 +44,11 @@ const { insertIntoView } = await import('./helpers/compat-views');
 const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
 type FakeDiffChange = import('./helpers/fake-config-volume').FakeDiffChange;
 const service = await import('../projects/config-versions/service');
-const { resetConfigVersionMemo, configVersionMemoBytes, configVersionPathsInFlight, LIST_PATHS_PER_VERSION, CONFIG_VERSION_PATHS_IN_FLIGHT_MAX, DETAIL_CONTENT_PATHS } = service;
+const { resetConfigVersionMemo, configVersionMemoBytes, configVersionPathsInFlight, LIST_PATHS_PER_VERSION, CONFIG_VERSION_PATHS_IN_FLIGHT_MAX, CONFIG_VERSION_PATHS_PER_WORKSPACE_MAX, DETAIL_CONTENT_PATHS } = service;
 const { __setDetailDiffClockForTests } = await import('../projects/config-versions/detail-diff');
 const { recordVersionPaths } = await import('../projects/config-volume/paths');
 const { CONFIG_CHANGE_MAX_PATHS, CONFIG_VERSION_FILES_MAX } = await import('@kortix/api-contract');
+const { settledOnFakeClock, untilOnFakeClock } = await import('./helpers/fake-clock');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
 const BASE = { 'kortix.yaml': 'agents:\n  editor:\n    prompt_file: agents/editor.md\n', 'agents/editor.md': 'You edit.\n' };
@@ -86,6 +89,26 @@ afterAll(async () => {
     await db.delete(projects).where(eq(projects.projectId, projectId));
   }
 });
+
+/**
+ * Whether `promise` settles while a fake clock moves at most `ms`: 1 ms every
+ * 64 turns of the event loop, as `untilOnFakeClock` moves it.
+ */
+async function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
+  let settled = false;
+  const mark = () => {
+    settled = true;
+  };
+  promise.then(mark, mark);
+  for (let turn = 1, moved = 0; !settled && moved < ms; turn++) {
+    if (turn % 64 === 0) {
+      jest.advanceTimersByTime(1);
+      moved++;
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return settled;
+}
 
 /** A workspace served from its config volume (`versions`, the last is the head) and its owner's key. */
 async function workspace(versions: Record<string, Files>) {
@@ -320,29 +343,83 @@ describe("a restore's guard names a fixed number of moved files", () => {
 });
 
 describe('one per-process budget of paths in flight', () => {
-  test(`5 details read at once: their content loads hold ${DETAIL_CONTENT_PATHS} paths each, so ${Math.floor(CONFIG_VERSION_PATHS_IN_FLIGHT_MAX / DETAIL_CONTENT_PATHS)} list their version and the fifth waits until one gives its paths back; all answer 200`, async () => {
+  test(`5 details of one workspace read at once: their content loads hold ${DETAIL_CONTENT_PATHS} paths each in the workspace's share of ${CONFIG_VERSION_PATHS_PER_WORKSPACE_MAX}, so 1 lists its version and 4 wait until it gives its paths back; all answer 200`, async () => {
     const ids = [2, 3, 4, 5, 6].map(V);
     const w = await workspace({ [V(1)]: { ...BASE }, ...Object.fromEntries(ids.map((id, i) => [id, { ...BASE, 'docs/a.md': `A${i}\n` }])) });
-    const budget = () => (service as { configVersionPathsInFlight?: { inUse: number; waiting: number } }).configVersionPathsInFlight;
-    // 23,002 paths each (1,000 changed paths, 2 × 1,001 of the listing, 2 × 10,000 of one diff page): 4 fit in 100,000.
-    const fits = 4;
     const gate = fake.gate(/^list \/$/, { volume: w.volumeId });
     let requests: Array<ReturnType<typeof w.call>> = [];
     try {
       requests = ids.map((id) => w.call('GET', `/config/versions/${id}`));
-      await until(() => gate.pending() + (budget()?.waiting ?? 0) >= ids.length);
-      expect({ listing: gate.pending(), waiting: budget()?.waiting ?? 0, inUse: budget()?.inUse ?? 0 }).toEqual({
-        listing: fits,
-        waiting: ids.length - fits,
-        inUse: fits * 23_002,
+      await until(() => gate.pending() + configVersionPathsInFlight.waiting >= ids.length);
+      // 23,002 paths each (1,000 changed paths, 2 × 1,001 of the listing, 2 × 10,000 of one diff page): 1 fits in 25,000, and
+      // the 4 other details wait in the workspace's queue (for their changed paths, 2,000, or their content, 23,002).
+      expect({ listing: gate.pending(), waiting: configVersionPathsInFlight.waiting, inUse: configVersionPathsInFlight.inUse }).toEqual({
+        listing: 1,
+        waiting: ids.length - 1,
+        inUse: 23_002,
       });
-      // All 5 loads are in the memo while they wait or list: each weighs 4,273,152 (1,000 files with a hash, 1,000 diff entries, 2 MiB of patches).
-      expect(configVersionMemoBytes().details).toBe(ids.length * 4_273_152);
+      // A content load is in the memo while it waits or lists: each weighs 4,273,152 (1,000 files with a hash, 1,000 diff entries, 2 MiB of patches).
+      expect(configVersionMemoBytes().details % 4_273_152).toBe(0);
     } finally {
       gate.release();
     }
     const answers = await Promise.all(requests);
     expect(answers.map((a) => a.status)).toEqual(ids.map(() => 200));
-    expect({ inUse: budget()?.inUse, waiting: budget()?.waiting }).toEqual({ inUse: 0, waiting: 0 });
+    expect({ inUse: configVersionPathsInFlight.inUse, waiting: configVersionPathsInFlight.waiting }).toEqual({ inUse: 0, waiting: 0 });
   });
+
+  test(`the details of 5 workspaces read at once: ${Math.floor(CONFIG_VERSION_PATHS_IN_FLIGHT_MAX / DETAIL_CONTENT_PATHS)} list their version, ${Math.floor(CONFIG_VERSION_PATHS_IN_FLIGHT_MAX / DETAIL_CONTENT_PATHS) * DETAIL_CONTENT_PATHS} of the ${CONFIG_VERSION_PATHS_IN_FLIGHT_MAX} paths, and the fifth waits until one gives its paths back; all answer 200`, async () => {
+    const all = [];
+    for (let i = 0; i < 5; i++) all.push(await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/a.md': `A${i}\n` } }));
+    const fits = 4;
+    // One gate on every volume: the fake holds one gate at a time.
+    const gate = fake.gate(/^list \/$/);
+    let requests: Array<Promise<{ status: number }>> = [];
+    try {
+      requests = all.map((w) => w.call('GET', `/config/versions/${V(2)}`));
+      await until(() => gate.pending() + configVersionPathsInFlight.waiting >= all.length);
+      expect({ listing: gate.pending(), waiting: configVersionPathsInFlight.waiting, inUse: configVersionPathsInFlight.inUse }).toEqual({
+        listing: fits,
+        waiting: all.length - fits,
+        inUse: fits * 23_002,
+      });
+    } finally {
+      gate.release();
+    }
+    const answers = await Promise.all(requests);
+    expect(answers.map((a) => a.status)).toEqual(all.map(() => 200));
+    expect({ inUse: configVersionPathsInFlight.inUse, waiting: configVersionPathsInFlight.waiting }).toEqual({ inUse: 0, waiting: 0 });
+  });
+
+  test("one workspace that opens 5 details at once, their listings held: another workspace's list (a version the path index lacks) and detail answer 200 within 1 s of a fake clock, while the 5 loads still wait", async () => {
+    const ids = [2, 3, 4, 5, 6].map(V);
+    const busy = await workspace({ [V(1)]: { ...BASE }, ...Object.fromEntries(ids.map((id, i) => [id, { ...BASE, 'docs/a.md': `A${i}\n` }])) });
+    const other = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/b.md': 'B\n' } });
+    __setDetailDiffClockForTests(() => 0);
+    const gate = fake.gate(/^list \/$/, { volume: busy.volumeId });
+    let held: Array<ReturnType<typeof busy.call>> = [];
+    let answered = false;
+    let others: Promise<Array<Awaited<ReturnType<typeof other.call>>>> | null = null;
+    jest.useFakeTimers();
+    try {
+      held = ids.map((id) => busy.call('GET', `/config/versions/${id}`));
+      // Every load of the busy workspace lists its version or waits for paths.
+      await untilOnFakeClock(() => gate.pending() >= 1 && gate.pending() + configVersionPathsInFlight.waiting >= ids.length);
+      others = Promise.all([other.call('GET', '/config/versions'), other.call('GET', `/config/versions/${V(2)}`)]);
+      answered = await settlesWithin(others, 1_000);
+      expect({ answered, busyStillHeld: gate.pending() >= 1 }).toEqual({ answered: true, busyStillHeld: true });
+    } finally {
+      gate.release();
+      if (others) await settledOnFakeClock(others);
+      await settledOnFakeClock(Promise.all(held));
+      jest.useRealTimers();
+    }
+    const [list, detail] = await others!;
+    expect([list.status, detail.status]).toEqual([200, 200]);
+    // The list read the diff of V(2) of the other workspace: the path index lacks it.
+    expect(list.body.versions[0]).toMatchObject({ id: V(2), paths: ['docs/b.md'] });
+    expect(detail.body.version).toMatchObject({ id: V(2), paths: ['docs/b.md'] });
+    expect((await Promise.all(held)).map((a) => a.status)).toEqual(ids.map(() => 200));
+    expect({ inUse: configVersionPathsInFlight.inUse, waiting: configVersionPathsInFlight.waiting }).toEqual({ inUse: 0, waiting: 0 });
+  }, 60_000);
 });

@@ -14,8 +14,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { type ChannelDeliveryHealth, readChannelDeliveryHealth } from '../../channels/core/delivery-health';
-import { assertPhoneSpendAllowed, chargePhoneNumberRent } from '../../channels/phone/billing';
-import { destinationRefusal } from '../../channels/phone/format';
+import { assertPhoneSpendAllowed, phoneNumberChargesSoFar, settlePhoneNumberCharges } from '../../channels/phone/billing';
 import { parsePhoneCallVoice } from '../../channels/phone/voice';
 import {
   insertPhoneNumberAccount,
@@ -32,7 +31,7 @@ import {
   reservePhoneNumber,
   resolveProjectForPhoneNumber,
   revokePhoneNumberAccount,
-  setPhoneRentState,
+  setPhoneChargesBaseline,
   telnyxAccountFor,
   updatePhoneNumberAccount,
 } from '../../channels/phone/numbers';
@@ -71,7 +70,6 @@ import { rethrowDatabaseError } from '../../shared/database-errors';
 type LoadedProject = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 
 const INBOUND_CALLS: readonly PhoneInboundCalls[] = ['agent', 'stream', 'socket', 'forward', 'voicemail', 'reject'];
-const RENT_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function registerChannelPhoneRoutes(): void {
   projectsApp.openapi(
@@ -181,7 +179,7 @@ export function registerChannelPhoneRoutes(): void {
       'x-kortix-action': 'project.read',
       'x-kortix-exposure': 'agent',
       tags: ['channels'],
-      summary: 'Update a phone number: its agent, who reaches it, what a call does, how the agent sounds on a call, who it may contact first',
+      summary: 'Update a phone number: its agent, who reaches it, what a call does, how the agent sounds on a call',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string(), connectionId: z.string() }),
@@ -222,6 +220,10 @@ export function registerChannelPhoneRoutes(): void {
     async (c: Context<AppEnv>) => {
       const target = await manageableNumber(c, { removing: true });
       if ('response' in target) return target.response as never;
+      // This month's rent and fees are charged before the number stops being billed (channels/phone/billing.ts).
+      await settlePhoneNumberCharges(target.account.connectionId).catch((err) =>
+        logger.warn('[phone] settling the number\'s charges at removal failed', { error: String(err) }),
+      );
       try {
         const telnyx = await telnyxAccountFor(target.account);
         // A number Kortix bought goes back to the carrier; one the workspace attached stays in its account, unrouted.
@@ -309,8 +311,7 @@ async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response 
   let phoneNumber: string;
   let numberId: string;
   let createdByKortix = true;
-  let monthlyCost = 0;
-  let upfrontCost = 0;
+  let chargesBaseline: { month: string; usd: number } | null = null;
   try {
     // A number the workspace's own account already holds is attached, not bought.
     const owned = ownKey && requested ? await findTelnyxNumber(telnyx, requested) : null;
@@ -339,8 +340,8 @@ async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response 
         };
       }
       phoneNumber = pick.phone_number;
-      monthlyCost = pick.monthly_cost ?? 0;
-      upfrontCost = pick.upfront_cost ?? 0;
+      // What the number already cost this month (an earlier holder's): the workspace pays only what comes after.
+      chargesBaseline = await phoneNumberChargesSoFar(phoneNumber);
       numberId = (await orderTelnyxNumber(telnyx, { phoneNumber, reference: `kortix:${projectId}` })).id;
     }
   } catch (err) {
@@ -392,11 +393,8 @@ async function addPhoneNumber(c: Context<AppEnv>): Promise<{ response: Response 
   });
 
   if (!ownKey) {
-    // Setup and the first month now, then a month at each 30-day anniversary (worker/jobs/phone-usage.ts).
-    await chargePhoneNumberRent({ projectId, connectionId: account.connectionId, phoneNumber, period: 0, amount: upfrontCost + monthlyCost }).catch((err) =>
-      logger.warn('[phone] first rent charge failed; the sweep retries it', { error: String(err) }),
-    );
-    await setPhoneRentState(account.connectionId, { monthlyCost, period: 1, nextAt: new Date(Date.now() + RENT_PERIOD_MS).toISOString() });
+    // The setup, the month's rent and the SMS fee are charged as Telnyx lists them, within a minute (worker/jobs/phone-usage.ts).
+    if (chargesBaseline) await setPhoneChargesBaseline(account.connectionId, chargesBaseline);
     // US carriers deliver a local number's texts once it is on a 10DLC campaign.
     if (numberType === 'local' && country === 'US' && config.TELNYX_MESSAGING_CAMPAIGN_ID) {
       await assignTelnyxNumberToCampaign(telnyx, phoneNumber, config.TELNYX_MESSAGING_CAMPAIGN_ID).catch((err) =>
@@ -432,8 +430,6 @@ async function parsePatch(c: Context<AppEnv>, loaded: LoadedProject, body: Recor
     else {
       const to = normalizeE164(body.forward_to);
       if (!to) return { error: 'forward_to is not a phone number: use E.164', code: 'invalid_forward_to' };
-      const never = destinationRefusal(to);
-      if (never) return { error: never, code: 'invalid_forward_to' };
       patch.forwardTo = to;
     }
   }
@@ -447,10 +443,7 @@ async function parsePatch(c: Context<AppEnv>, loaded: LoadedProject, body: Recor
     if (!/^\/[\w./-]{0,200}$/.test(path)) return { error: 'stream_path is a path starting with /, like /call', code: 'invalid_stream_path' };
     patch.streamPath = path;
   }
-  if (body.outbound !== undefined) {
-    if (body.outbound !== 'replies_only' && body.outbound !== 'any') return { error: 'outbound is replies_only or any', code: 'invalid_outbound' };
-    patch.outbound = body.outbound;
-  }
+  // `outbound` (replies_only | any) is gone: every number texts and calls anyone. An older client that sends it changes nothing.
   if (body.greeting !== undefined) patch.greeting = typeof body.greeting === 'string' && body.greeting.trim() ? body.greeting.trim().slice(0, 1000) : null;
   if (body.voice !== undefined) {
     const voice = parsePhoneCallVoice(body.voice);
@@ -526,10 +519,11 @@ function numberView(a: PhoneNumberAccount, delivery?: ChannelDeliveryHealth) {
     forward_to: a.forwardTo,
     stream_port: a.streamPort,
     stream_path: a.streamPath,
-    outbound: a.outbound,
     greeting: a.greeting,
     voice: a.voice,
     carrier_account: a.managed ? 'kortix' : 'own',
+    // Older clients read this field (`@kortix/sdk` PhoneOutbound, deprecated): every number reaches anyone.
+    outbound: 'any' as const,
     created_at: a.createdAt,
     ...(delivery ? { delivery } : {}),
   };

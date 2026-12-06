@@ -118,34 +118,6 @@ export async function listPhoneConversations(input: { projectId: string; number:
     .slice(0, input.limit);
 }
 
-/**
- * Whether `counterpart` reached the number first: a text or a call from them.
- * A number on `replies_only` contacts nobody else (the 10DLC opt-in).
- */
-export async function counterpartReachedNumber(projectId: string, number: string, counterpart: string): Promise<boolean> {
-  const [text] = await db
-    .select({ id: phoneMessages.messageId })
-    .from(phoneMessages)
-    .where(
-      and(
-        eq(phoneMessages.projectId, projectId),
-        eq(phoneMessages.number, number),
-        eq(phoneMessages.counterpart, counterpart),
-        eq(phoneMessages.direction, 'inbound'),
-      ),
-    )
-    .limit(1);
-  if (text) return true;
-  const [call] = await db
-    .select({ id: phoneCalls.callId })
-    .from(phoneCalls)
-    .where(
-      and(eq(phoneCalls.projectId, projectId), eq(phoneCalls.number, number), eq(phoneCalls.counterpart, counterpart), eq(phoneCalls.direction, 'inbound')),
-    )
-    .limit(1);
-  return Boolean(call);
-}
-
 // ── Calls ──────────────────────────────────────────────────────────────────
 
 export async function insertPhoneCall(input: {
@@ -236,26 +208,6 @@ export async function listPhoneCalls(input: { projectId: string; number: string;
 
 
 /** Inbound texts of one conversation since `since`: the loop guard reads it. */
-/** Whether `number` ever texted `counterpart`. */
-export async function hasTextedBefore(projectId: string, number: string, counterpart: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: phoneMessages.messageId })
-    .from(phoneMessages)
-    .where(and(eq(phoneMessages.projectId, projectId), eq(phoneMessages.number, number), eq(phoneMessages.counterpart, counterpart), eq(phoneMessages.direction, 'outbound')))
-    .limit(1);
-  return Boolean(row);
-}
-
-/** Texts `number` sent, or calls it placed, since `since`: the hourly send limit counts these. */
-export async function countOutbound(kind: 'text' | 'call', number: string, since: Date): Promise<number> {
-  const table = kind === 'text' ? phoneMessages : phoneCalls;
-  const [row] = await db
-    .select({ n: sql<number>`count(*)::int` })
-    .from(table)
-    .where(and(eq(table.number, number), eq(table.direction, 'outbound'), sql`${table.createdAt} >= ${since.toISOString()}`));
-  return row?.n ?? 0;
-}
-
 export async function countInboundPhoneMessages(projectId: string, number: string, counterpart: string, since: Date): Promise<number> {
   const [row] = await db
     .select({ n: sql<number>`count(*)::int` })
@@ -272,16 +224,23 @@ export async function countInboundPhoneMessages(projectId: string, number: strin
   return row?.n ?? 0;
 }
 
-/** The workspace a Telnyx detail record belongs to: its message's or its call leg's, or null (another environment's). */
-export async function projectOfDetailRecord(record: {
+/**
+ * The number row a Telnyx detail record belongs to: its message's or its call
+ * leg's, or null when no row of this environment names it.
+ */
+export async function connectionOfDetailRecord(record: {
   messageId: string | null;
   callLegId: string | null;
   callSessionId: string | null;
   callControlId: string | null;
 }): Promise<string | null> {
   if (record.messageId) {
-    const [m] = await db.select({ projectId: phoneMessages.projectId }).from(phoneMessages).where(eq(phoneMessages.providerMessageId, record.messageId)).limit(1);
-    if (m) return m.projectId;
+    const [m] = await db
+      .select({ connectionId: phoneMessages.connectionId })
+      .from(phoneMessages)
+      .where(eq(phoneMessages.providerMessageId, record.messageId))
+      .limit(1);
+    if (m) return m.connectionId;
   }
   const keys = [
     record.callLegId ? eq(phoneCalls.callLegId, record.callLegId) : null,
@@ -289,23 +248,32 @@ export async function projectOfDetailRecord(record: {
     record.callSessionId ? eq(phoneCalls.callSessionId, record.callSessionId) : null,
   ].filter((k): k is NonNullable<typeof k> => k !== null);
   if (keys.length === 0) return null;
-  const [c] = await db.select({ projectId: phoneCalls.projectId }).from(phoneCalls).where(or(...keys)).limit(1);
-  return c?.projectId ?? null;
+  const [c] = await db.select({ connectionId: phoneCalls.connectionId }).from(phoneCalls).where(or(...keys)).limit(1);
+  return c?.connectionId ?? null;
 }
 
-/** Detail record ids already charged, of those given. */
-export async function chargedRecordIds(ids: string[]): Promise<Set<string>> {
-  if (ids.length === 0) return new Set();
-  const rows = await db
-    .select({ id: phoneUsageCharges.recordId })
+/** USD already charged for one number row's Telnyx charges of one month (`number-month` records `<connectionId>:<month>:<total>`). */
+export async function chargedNumberMonth(connectionId: string, month: string): Promise<number> {
+  const [row] = await db
+    .select({ total: sql<string>`coalesce(sum(${phoneUsageCharges.amountUsd}), 0)` })
     .from(phoneUsageCharges)
-    .where(inArray(phoneUsageCharges.recordId, ids));
-  return new Set(rows.map((r) => r.id));
+    .where(and(eq(phoneUsageCharges.recordType, 'number-month'), sql`${phoneUsageCharges.recordId} like ${`${connectionId}:${month}:%`}`));
+  return Number(row?.total ?? 0);
+}
+
+/** The records already charged, of those given, as `type:id` (several record types share one call leg's id). */
+export async function chargedRecordKeys(records: Array<{ recordType: string; id: string }>): Promise<Set<string>> {
+  if (records.length === 0) return new Set();
+  const rows = await db
+    .select({ type: phoneUsageCharges.recordType, id: phoneUsageCharges.recordId })
+    .from(phoneUsageCharges)
+    .where(inArray(phoneUsageCharges.recordId, [...new Set(records.map((r) => r.id))]));
+  return new Set(rows.map((r) => `${r.type}:${r.id}`));
 }
 
 export async function recordPhoneUsageCharge(input: { recordId: string; recordType: string; projectId: string; amountUsd: number; occurredAt: Date }): Promise<void> {
   await db
     .insert(phoneUsageCharges)
     .values({ ...input, amountUsd: String(input.amountUsd) })
-    .onConflictDoNothing({ target: phoneUsageCharges.recordId });
+    .onConflictDoNothing({ target: [phoneUsageCharges.recordType, phoneUsageCharges.recordId] });
 }

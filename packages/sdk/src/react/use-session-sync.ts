@@ -320,9 +320,8 @@ export function useSessionSync(sessionId: string, options: UseSessionSyncOptions
   }, [controller, options.streamConnected]);
 
   // The session log holds the transcript (`runtime.log.v1`, every box past the runtime floor), so
-  // no mount of this hook (an export dialog, a sub-agent view) reads the box's transcript routes
-  // or polls them, whatever `networkEnabled` asks: the controller never goes busy, so no poll and
-  // no turn-end read start.
+  // no mount of this hook reads the box's transcript routes or polls them, whatever
+  // `networkEnabled` asks: the controller never goes busy, so no poll and no turn-end read start.
   useEffect(() => {
     controller.setBusy(false, false);
   }, [controller]);

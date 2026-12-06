@@ -2,11 +2,9 @@ import { ascendingId, useSyncStore } from '../browser/stores/sync-store';
 import type { Message, Part } from '../core/runtime/runtime-types';
 
 /**
- * Add an optimistic user message and its text part to the sync store: the one
- * stub behind `beginOptimisticSend` (`use-session-send.ts`) and
- * `beginOptimisticPlainTextSend` (`use-session.ts`). A leaf, because
- * `use-session-send.ts` imports FROM `use-session.ts`. Empty/whitespace-only
- * text adds no part; `partId` omitted mints one only for a part that is added.
+ * The optimistic user message behind `beginOptimisticSend` and `beginOptimisticPlainTextSend`,
+ * a leaf because `use-session-send.ts` imports FROM `use-session.ts`. Blank text adds no part;
+ * an omitted `partId` is minted only for a part that is added.
  */
 export function addOptimisticUserMessage(
   sessionId: string,

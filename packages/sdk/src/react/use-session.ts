@@ -745,9 +745,6 @@ export function markDispatchedForPartIds(sessionId: string, parts: PromptPart[])
  * actually match, same root cause). With no id on the wire, neither path can
  * ever fire, and the user's text stayed doubled on screen until the next
  * idle sweep (`clearOptimisticMessages`).
- *
- * The stub is `beginOptimisticSend`'s own (`addOptimisticUserMessage`); this
- * call also returns the wire part.
  */
 export function beginOptimisticPlainTextSend(
   sessionId: string,

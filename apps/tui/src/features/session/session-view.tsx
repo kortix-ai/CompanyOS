@@ -149,6 +149,8 @@ export interface SessionViewProps {
   /** What the composer can offer (minus this session's capabilities, read here). */
   context: Omit<CommandContext, 'capabilities' | 'hasSession'>;
   onCommand(command: CommandName, args: string): void;
+  /** The agent picker chose an agent this session cannot run: a new session with it. */
+  onNewSessionWithAgent?(agent: string, draft: string): void;
   onToast(message: string, kind?: ToastKind): void;
   /** The runtime's `/kortix/health` capabilities, hoisted for the app's commands. */
   onCapabilities?: (capabilities: readonly string[] | null) => void;
@@ -156,6 +158,8 @@ export interface SessionViewProps {
   onComposerMetrics?: (metrics: ComposerMetrics) => void;
   /** A host panel above the input: `/sessions`, `/projects`, a confirm. */
   panel?: ReactNode;
+  /** False for a hint panel (the computer offer): the input keeps the keyboard. */
+  panelTakesKeyboard?: boolean;
   /** Replace the composer draft (e.g. `/rename <title>`). */
   seed?: { text: string; seq: number } | null;
   /** No frame: the sidebar is hidden and the session fills the screen. */
@@ -212,10 +216,12 @@ export function SessionView({
   onCloseTerminal,
   context,
   onCommand,
+  onNewSessionWithAgent,
   onToast,
   onCapabilities,
   onComposerMetrics,
   panel = null,
+  panelTakesKeyboard = true,
   seed = null,
   borderless = false,
   overlay = null,
@@ -522,10 +528,12 @@ export function SessionView({
               width={innerWidth}
               context={composerContext}
               onCommand={onCommand}
+              onNewSessionWithAgent={onNewSessionWithAgent}
               onToast={onToast}
               onRequestFocus={focusComposer}
               onMetrics={onMetrics}
               panel={panel}
+              panelTakesKeyboard={panelTakesKeyboard}
               seed={seed}
               trayLeft={trayLeft}
               messages={thread?.messages}

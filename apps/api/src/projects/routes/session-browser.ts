@@ -196,6 +196,9 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/session-browser/launch',
+      operationId: 'sessions.browser.box.launch',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
       summary: 'Launch the session’s Agent browser',
       description:
@@ -257,6 +260,9 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/session-browser/close',
+      operationId: 'sessions.browser.box.close',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
       summary: 'Close the session’s Agent browser',
       description: '`agent-browser close` in the session: its own browser is deleted; a Browser account’s browser is saved and closed. Session tokens only.',
@@ -289,6 +295,9 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/session-browser',
+      operationId: 'sessions.browser.box.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
       summary: 'The calling session’s Agent browser',
       ...auth,
@@ -311,6 +320,9 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/browser',
+      operationId: 'sessions.browser.get',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'The session’s Agent browser',
       description: 'What the session’s Agent browser is now. `browser` is null until the agent first opens a page.',
@@ -335,6 +347,9 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/browser/live-url',
+      operationId: 'sessions.browser.live_url.create',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'A live view of the session’s Agent browser',
       description:
@@ -374,6 +389,9 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/browser/takeover',
+      operationId: 'sessions.browser.takeover',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'Take control of the session’s Agent browser',
       description:
@@ -404,6 +422,9 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/browser/release',
+      operationId: 'sessions.browser.release',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'Give control of the session’s Agent browser back to the agent',
       description: 'Done: the handoff ends and the agent’s input flows again. When the agent asked for the person (`request_human`), it is told at once and resumes on the same tab.',
@@ -442,6 +463,9 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/browser-defaults',
+      operationId: 'browser_defaults.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'The workspace’s Agent browser defaults',
       description: 'The settings a session’s own Agent browser is created with. A session that uses a Browser account takes that account’s settings instead.',
@@ -467,6 +491,9 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/browser-defaults',
+      operationId: 'browser_defaults.set',
+      'x-kortix-action': 'project.settings.write',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set the workspace’s Agent browser defaults',
       description:

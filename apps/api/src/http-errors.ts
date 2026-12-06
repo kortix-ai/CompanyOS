@@ -10,7 +10,7 @@ import { RegExpRouter } from 'hono/router/reg-exp-router';
 import { TrieRouter } from 'hono/router/trie-router';
 import { HTTPException } from 'hono/http-exception';
 import { OpenAPIHono } from '@hono/zod-openapi';
-import { isManifestSyntaxError } from '@kortix/manifest-schema';
+import { isManifestSyntaxError, ManifestImportError } from '@kortix/manifest-schema';
 import { boundedIssues } from './openapi';
 import { ConfigVolumeUnavailableError, ManifestWriteRefusedError, configVolumeUnavailableBody } from './projects/surface';
 import { BillingError } from './errors';
@@ -775,16 +775,18 @@ function handleUnhandledError(err: Error, c: Context): Response {
   // or a route without its own check): the same answer.
   const refusedFeature = dataBoundaryFeatureOfDatabaseError(err);
   if (refusedFeature) return c.json(dataBoundaryRefusal(refusedFeature), 403);
-  if (isManifestSyntaxError(err)) {
-    // kortix.yaml is not YAML: a repository state the caller can fix, never a
-    // server fault. Routes that read the manifest answer it themselves; this
-    // catches the rest, so none answers 500.
+  if (isManifestSyntaxError(err) || err instanceof ManifestImportError) {
+    // Invalid YAML or imports are repository states the caller can fix, not
+    // server faults. Keep the resolver's refusal; never relax import rules.
     appLogger.warn(`${method} ${path} -> 409 [manifest_invalid] ${err.message.slice(0, 200)}`, {
       method,
       path,
       errorType: 'manifest_invalid',
     });
-    return c.json({ error: `kortix.yaml is not valid YAML (${err.message}).`, code: 'manifest_invalid' }, 409);
+    const message = err instanceof ManifestImportError
+      ? `kortix.yaml imports are invalid (${err.message}).`
+      : `kortix.yaml is not valid YAML (${err.message}).`;
+    return c.json({ error: message, code: 'manifest_invalid' }, 409);
   }
   if (err instanceof PlatinumExecOutputTooLargeError) {
     appLogger.warn('Sandbox exec output exceeded provider response limit', { method, path, status: 413 });

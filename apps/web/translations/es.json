@@ -1406,6 +1406,10 @@
           "name": "Fusión automática de solicitudes de cambio",
           "description": "Una solicitud de cambio de un agente con el permiso `project.config.automerge` se fusiona sola en lugar de esperar una revisión. Kortix lo activa, un espacio de trabajo a la vez."
         },
+        "untrusted_sessions": {
+          "name": "Sesiones no confiables",
+          "description": "Una sesión que leyó un mensaje de alguien ajeno al workspace (un correo, un mensaje de Telegram o Discord, un usuario de chat sin identidad Kortix) pregunta a una persona antes de cada escritura y no accede a secretos, claves, miembros ni facturación. El mensaje podría intentar secuestrar al agente. Desactivado: las sesiones se siguen marcando y nada se retiene."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo de vida de las solicitudes de cambio",
           "description": "Kortix rechaza una solicitud de cambio de un agente cuando su kortix.yaml no es válido o su rama entra en conflicto con la rama base. Una sesión de agente mantiene una sola solicitud de cambio abierta: abrirla de nuevo la actualiza, y Kortix la cierra tras 7 días sin actividad. Kortix lo activa, un espacio de trabajo a la vez."
@@ -22532,6 +22536,11 @@
         "depends": "Los agentes siguen buscando en la web y leyendo páginas, a través de Tavily, Serper y Firecrawl en Estados Unidos.",
         "open": "Tavily, Serper y Firecrawl se encargan de ello, en Estados Unidos."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Los agentes siguen usando las herramientas de datos de pago de Toolbox, a través de Treg y del proveedor de cada herramienta en Estados Unidos.",
+        "open": "Treg y el proveedor de cada herramienta ejecutan sus herramientas de datos de pago, en Estados Unidos."
+      },
       "push_notifications": {
         "name": "Notificaciones push",
         "depends": "Notificaciones de la app móvil de Kortix. Las notificaciones de cualquier app llegan a los iPhone a través de Apple y a los teléfonos Android a través de Google. Las nuestras llegan a través de Expo, en Estados Unidos. Las notificaciones del navegador están cifradas: solo tu navegador puede leerlas.",
@@ -22917,6 +22926,8 @@
     "toolsChanged": "Cambiada",
     "statusNeedsAccount": "Necesita cuenta",
     "toolsLockedByProject": "Una regla del espacio de trabajo ya decide esta herramienta. Cámbiala en Reglas de aprobación.",
+    "toolsDecisionAlwaysAsks": "siempre pregunta",
+    "toolsAlwaysAsks": "Un agente siempre necesita la aprobación de una persona para esto. Puedes bloquearlo, no permitirlo.",
     "toolsProjectLockedBody": "Las reglas del espacio de trabajo se aplican primero a cada conector, así que estas herramientas no se pueden cambiar aquí.",
     "toolsOpenRules": "Abrir Reglas",
     "scopeConnectors": "Conectores",

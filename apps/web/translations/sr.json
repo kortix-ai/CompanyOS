@@ -1406,6 +1406,10 @@
           "name": "Automatsko spajanje zahteva za izmenu",
           "description": "Zahtev za izmenu agenta koji ima dozvolu `project.config.automerge` spaja se sam umesto da čeka pregled. Kortix ga uključuje, jedan radni prostor po jedan."
         },
+        "untrusted_sessions": {
+          "name": "Неповерљиве сесије",
+          "description": "Сесија која је прочитала поруку некога ван радног простора (имејл, Telegram или Discord поруку, корисника ћаскања без Kortix идентитета) пита особу пре сваког уписа и не досеже тајне, кључеве, чланове ни наплату. Порука може покушати да отме агента. Искључено: сесије се и даље означавају, ништа се не задржава."
+        },
         "change_request_lifecycle": {
           "name": "Životni ciklus zahteva za izmenu",
           "description": "Kortix odbija zahtev za izmenu agenta kada njegov kortix.yaml nije ispravan ili je njegova grana u konfliktu sa osnovnom granom. Sesija agenta zadržava jedan otvoren zahtev za izmenu: ponovno otvaranje ga ažurira, a Kortix ga zatvara posle 7 dana bez aktivnosti. Kortix ga uključuje, jedan radni prostor po jedan."
@@ -22532,6 +22536,11 @@
         "depends": "Агенти и даље претражују веб и читају странице, преко Tavily, Serper и Firecrawl сервиса у САД.",
         "open": "То раде Tavily, Serper и Firecrawl, у САД."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Agenti i dalje koriste plaćene alate za podatke iz Toolbox-a, preko Treg-a i dobavljača svakog alata u Sjedinjenim Državama.",
+        "open": "Treg i dobavljač svakog alata pokreću njegove plaćene alate za podatke, u Sjedinjenim Državama."
+      },
       "push_notifications": {
         "name": "Push обавештења",
         "depends": "Обавештења за Kortix мобилну апликацију. Обавештења сваке апликације стижу до iPhone уређаја преко Apple-а и до Android телефона преко Google-а. Наша тамо стижу преко Expo-а, у САД. Обавештења у прегледачу су шифрована: само ваш прегледач може да их прочита.",
@@ -22917,6 +22926,8 @@
     "toolsChanged": "Izmenjeno",
     "statusNeedsAccount": "Потребан налог",
     "toolsLockedByProject": "Правило радног простора већ одлучује о овом алату. Промените га у правилима одобравања.",
+    "toolsDecisionAlwaysAsks": "увек пита",
+    "toolsAlwaysAsks": "Агенту је за ово увек потребно одобрење особе. Можете га блокирати, али не и дозволити.",
     "toolsProjectLockedBody": "Правила радног простора се прва примењују на сваки конектор, па се ови алати овде не могу мењати.",
     "toolsOpenRules": "Отвори Правила",
     "scopeConnectors": "Конектори",

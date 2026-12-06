@@ -46,6 +46,9 @@ export function registerComputerLinkRoutes(): void {
     createRoute({
       method: 'post',
       path: '/link',
+      operationId: 'computer.link',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['computer'],
       summary: "Link the calling session to its person's computer (sandbox credential only)",
       description:

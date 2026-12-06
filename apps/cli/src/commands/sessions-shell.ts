@@ -50,6 +50,7 @@ import {
   probeAnswer,
   type ShellCtxOpts,
 } from './sessions-shell-parts.ts';
+import { terminalSafe } from '../token-denial.ts';
 
 type CtxOpts = ShellCtxOpts;
 
@@ -154,7 +155,7 @@ export async function runSessionsShell(argv: string[]): Promise<number> {
   const resolved = await loadSessionForChat(sessionId, opts, 'sessions shell', {
     onNotRunning: 'start',
     onStarting: (session) => {
-      process.stderr.write(`${C.dim}  Waking ${session.name ?? session.session_id.split('-')[0]}…${C.reset}\n`);
+      process.stderr.write(`${C.dim}  Waking ${terminalSafe(session.name ?? session.session_id.split('-')[0]!)}…${C.reset}\n`);
     },
   });
   if (!resolved) return 1;
@@ -184,7 +185,9 @@ export async function runSessionsShell(argv: string[]): Promise<number> {
     return 1;
   }
 
-  const label = resolved.session.name ?? resolved.session.session_id.split('-')[0]!;
+  // A session name is set by any member of a shared project: never let it
+  // carry escape sequences into this person's terminal or window title.
+  const label = terminalSafe(resolved.session.name ?? resolved.session.session_id.split('-')[0]!);
   if (command === null) {
     printComputerHint(resolved.auth.api_base);
     process.stderr.write(
@@ -263,7 +266,7 @@ async function runShellPty(args: {
         return 0;
       }
       const idW = Math.max(...terminals.map((t) => t.id.length), 6);
-      const titleW = Math.max(...terminals.map((t) => t.title.length), 5);
+      const titleW = Math.max(...terminals.map((t) => terminalSafe(t.title).length), 5);
       process.stdout.write('\n');
       process.stdout.write(
         `  ${C.dim}${pad('PTY', idW)}   ${pad('TITLE', titleW)}   STATUS    PID     COMMAND${C.reset}\n`,
@@ -271,7 +274,7 @@ async function runShellPty(args: {
       for (const t of terminals) {
         const color = t.status === 'running' ? C.green : C.faded;
         process.stdout.write(
-          `  ${pad(t.id, idW)}   ${pad(t.title, titleW)}   ${color}${pad(t.status, 8)}${C.reset}  ${pad(String(t.pid), 6)}  ${C.faded}${[t.command, ...t.args].join(' ')}${C.reset}\n`,
+          `  ${pad(terminalSafe(t.id), idW)}   ${pad(terminalSafe(t.title), titleW)}   ${color}${pad(t.status, 8)}${C.reset}  ${pad(String(t.pid), 6)}  ${C.faded}${terminalSafe([t.command, ...t.args].join(' '))}${C.reset}\n`,
         );
       }
       process.stdout.write(

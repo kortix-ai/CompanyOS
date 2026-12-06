@@ -6,7 +6,7 @@
  *   stop    → abort the session's running turn, only when every live turn's prompt came from this platform
  *   new     → stop that turn, take the question buttons off, forget the chat's session
  *   model   → the models the whole project shares, or the chat's choice of one
- *   agent   → the agents no grant restricts, or the chat's choice of one
+ *   agent   → the agents IAM lets every member run, or the chat's choice of one
  *
  * The adapter parses the command, runs its sender gate, and renders the reply:
  * the core checks no person. A choice is stored per chat (`ctx.settings`); a
@@ -494,7 +494,8 @@ const RUN: Record<ChannelCommandName, (ctx: CommandContext, arg: string) => Prom
       if (await chatSelection(ctx.settings, projectId)) await setChannelAgent(ctx.settings, null);
       return notice('Agent for this chat reset to the workspace default.');
     }
-    // The list a stranger in a group may pick from: never a name a grant restricts, and never one a failed read let through.
+    // The list a stranger in a group may pick from: only an agent IAM lets every member run, and never one a failed read let through.
+    // Any other name, a declared agent IAM closes to members included, gets the unknown name's answer.
     if (/\s/.test(arg) || !(await chatAgents(projectId)).some((a) => a.name === arg)) return refusal;
     const unbound = await bindForSetting(ctx, projectId);
     if (unbound) return unbound;

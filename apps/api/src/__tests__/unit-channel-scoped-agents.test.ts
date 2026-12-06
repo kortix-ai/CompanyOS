@@ -42,6 +42,7 @@ mock.module('../iam', () => ({
     if (unscopedAllows instanceof Error) throw unscopedAllows;
     return unscopedAllows;
   },
+  filterObjectsOpenToEveryMember: async () => [],
 }));
 
 mock.module('../iam/actor', () => ({

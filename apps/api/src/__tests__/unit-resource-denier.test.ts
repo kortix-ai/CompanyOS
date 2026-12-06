@@ -159,20 +159,21 @@ describe('buildResourceDenier — an agent with its own prompt file', () => {
     const denier = buildResourceDenier(withHidden, new Set(['kortix', 'hidden-bot', 'inline-bot']), new Set())!;
     expect(denier.isDenied('agents/internal.md')).toBe(true);
   });
-  test('a denied declared agent with no file of its own leaves the shared manifest readable', () => {
-    expect(buildResourceDenier(declared, new Set(['kortix', 'hidden-bot']), new Set())).toBeNull();
+  test('a denied declared agent with no prompt file: the shared manifest stays readable, and its legacy OpenCode-folder files are denied', () => {
+    const denier = buildResourceDenier(declared, new Set(['kortix', 'hidden-bot']), new Set())!;
+    expect([denier.isDenied('kortix.yaml'), denier.isDenied('harnesses/opencode/agents/inline-bot.md'), denier.isDenied('agents/kortix.md')]).toEqual([false, true, false]);
   });
-});
-
-describe('buildResourceDenier — an agent without a prompt file never yields a deny path', () => {
-  test('a denied manifest agent does not block any file (only the shared manifest holds it)', () => {
-    // manifest-bot NOT accessible, but it has no own file → no deny path → null
-    // (the other resources are all accessible).
-    const denier = buildResourceDenier(
-      CONFIG,
-      new Set(['release-bot', 'free-bot']),
-      new Set(['lead-research', 'open-skill']),
-    );
-    expect(denier).toBeNull();
+  test('a prompt file that is not markdown is denied like any other: the agent still owns it', () => {
+    const plain = { agents: [{ name: 'text-bot', path: 'prompts/text-bot.txt' }, { name: 'bare-bot', path: 'prompts/bare-bot' }] };
+    const denier = buildResourceDenier(plain, new Set(), new Set())!;
+    expect([denier.isDenied('prompts/text-bot.txt'), denier.isDenied('prompts/bare-bot'), denier.isDenied('prompts/other.txt')]).toEqual([true, true, false]);
+  });
+  test('a denied agent: every file a legacy OpenCode folder can hold its prompt in is denied, in the default folders and in the folder the manifest names', () => {
+    const legacy = { agents: [{ name: 'writer', path: 'agents/writer.md' }], opencodeDir: 'custom/oc' };
+    const denier = buildResourceDenier(legacy, new Set(), new Set())!;
+    const files = ['agents/writer.md', 'harnesses/opencode/agents/writer.md', 'harnesses/opencode/agent/writer.md', '.kortix/opencode/agents/writer.md', '.kortix/opencode/agent/writer.md', 'custom/oc/agents/writer.md', 'custom/oc/agent/writer.md'];
+    expect(files.filter((path) => !denier.isDenied(path))).toEqual([]);
+    expect([denier.isDenied('harnesses/opencode/agents/editor.md'), denier.isDenied('custom/oc/writer.md'), denier.containsDenied('custom/oc')]).toEqual([false, false, true]);
+    expect(buildResourceDenier(legacy, new Set(['writer']), new Set())).toBeNull();
   });
 });

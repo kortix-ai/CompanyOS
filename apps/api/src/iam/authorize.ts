@@ -581,9 +581,52 @@ export async function filterAccessibleObjects(
   objectIds: readonly string[],
 ): Promise<string[]> {
   if (objectIds.length === 0) return [];
+  const rule = await objectRuleFor(actor, projectId, objectType);
+  return objectIds.filter((id) => rule.usable(id));
+}
+
+/**
+ * Of `objectIds`, the ones IAM lets every member-tier caller of `projectId`
+ * use, whatever grant that caller holds: the object rule ({@link grantRuleAllows})
+ * for a principal no user or group grant names. That is an object a `project`
+ * grant names, an object no grant row names when its type's default is open,
+ * and an object open to every member ({@link openToEveryMember}). The answer
+ * for a sender who is no principal of the account, such as a chat sender with
+ * no Kortix link.
+ */
+export async function filterObjectsOpenToEveryMember(
+  projectId: string,
+  objectType: ObjectType,
+  objectIds: readonly string[],
+): Promise<string[]> {
+  if (objectIds.length === 0) return [];
+  const [grants, unscoped] = await Promise.all([loadObjectGrants(projectId, objectType), unscopedDefaultFor(objectType)]);
+  const noGroups: ReadonlySet<string> = new Set();
+  return objectIds.filter((id) => grantRuleAllows(objectType, grants.get(id), '', noGroups, unscoped === 'open', id));
+}
+
+/** The object rule of one actor for one object type in one project ({@link objectRuleFor}). */
+export interface ObjectRule {
+  /** May the actor use the object `objectId`? What {@link filterAccessibleObjects} answers for it. */
+  usable(objectId: string): boolean;
+  /** True when `usable` passes every object id, whatever the id. */
+  everyUsable: boolean;
+}
+
+const EVERY_OBJECT: ObjectRule = { usable: () => true, everyUsable: true };
+const NO_OBJECT: ObjectRule = { usable: () => false, everyUsable: false };
+
+/**
+ * The rule {@link filterAccessibleObjects} applies, for any object id of
+ * `objectType` in `projectId`: the caller-level gate, the project role, the
+ * object grants and the type's unscoped default, each read once. A caller
+ * that maps objects to other things (files, by the agent and skill scope)
+ * asks `usable` per object, and skips the objects when `everyUsable`.
+ */
+export async function objectRuleFor(actor: Actor, projectId: string, objectType: ObjectType): Promise<ObjectRule> {
   const gate = await objectAccessGate(actor);
-  if (gate.kind === 'all') return [...objectIds];
-  if (gate.kind === 'none') return [];
+  if (gate.kind === 'all') return EVERY_OBJECT;
+  if (gate.kind === 'none') return NO_OBJECT;
   const { principal, rec, facts } = gate;
 
   const roles = await loadSystemRoles();
@@ -594,17 +637,17 @@ export async function filterAccessibleObjects(
   const inProject =
     (systemRole !== null && systemRole.actions.has('project.read')) ||
     customRoleAllows(rec, 'project', 'project.read', { type: 'project', id: projectId });
-  if (!inProject) return [];
+  if (!inProject) return NO_OBJECT;
   const managerTier = systemRole !== null && systemRole.actions.has('project.write');
-  const grants = await loadObjectGrants(projectId, objectType);
-  const unscopedOpen = (await unscopedDefaultFor(objectType)) === 'open';
+  const [grants, unscoped] = await Promise.all([loadObjectGrants(projectId, objectType), unscopedDefaultFor(objectType)]);
+  const ungrantedOpen = managerTier || unscoped === 'open';
 
   const groups = new Set(rec.groupIds);
-  return objectIds.filter((id) => {
-    const principals = grants.get(id);
-    if (!principals || principals.length === 0) return unscopedOpen || managerTier || openToEveryMember(objectType, id);
-    return principals.some((p) => objectGrantReaches(p, principal.id, groups));
-  });
+  return {
+    usable: (id) => grantRuleAllows(objectType, grants.get(id), principal.id, groups, ungrantedOpen, id),
+    // An object no grant row names passes, and so does every object a grant row names.
+    everyUsable: ungrantedOpen && [...grants.values()].every((principals) => grantRuleAllows(objectType, principals, principal.id, groups, ungrantedOpen)),
+  };
 }
 
 type ObjectAccessGate =
@@ -633,16 +676,6 @@ async function objectAccessGate(actor: Actor): Promise<ObjectAccessGate> {
   if (rec.kind !== 'member') return { kind: 'all' };
   if (isImplicitManager(rec.accountRoleKey)) return { kind: 'all' };
   return { kind: 'scoped', principal, rec, facts };
-}
-
-/**
- * True when {@link filterAccessibleObjects} passes every object of every type
- * to this actor, whatever the grants: act-as, a super admin, a principal that
- * is not an account member (a service account, an agent session), an owner or
- * an admin. A caller can skip loading the objects for such an actor.
- */
-export async function actorSeesEveryObject(actor: Actor): Promise<boolean> {
-  return (await objectAccessGate(actor)).kind === 'all';
 }
 
 /**
@@ -741,12 +774,28 @@ export async function objectUsable(
   /** The object's id, for the objects open to every member ({@link openToEveryMember}). */
   objectId?: string,
 ): Promise<boolean> {
+  // The type's default is read only when no grant row and no tier decides.
+  const ungranted = !grantsForObject || grantsForObject.length === 0;
+  const ungrantedOpen = managerTier || (ungranted && (await unscopedDefaultFor(objectType)) === 'open');
+  return grantRuleAllows(objectType, grantsForObject, principalId, new Set(groupIds), ungrantedOpen, objectId);
+}
+
+/**
+ * {@link objectUsable} once its inputs are read: `ungrantedOpen` is the manager
+ * tier or the type's `open` default. Every form of the object rule
+ * (`objectUsable`, {@link objectRuleFor}) decides here.
+ */
+function grantRuleAllows(
+  objectType: string,
+  grantsForObject: ReadonlyArray<{ principalType: string; principalId: string }> | undefined,
+  principalId: string,
+  groups: ReadonlySet<string>,
+  ungrantedOpen: boolean,
+  objectId?: string,
+): boolean {
   if (!grantsForObject || grantsForObject.length === 0) {
-    if (managerTier) return true;
-    if (objectId !== undefined && openToEveryMember(objectType, objectId)) return true;
-    return (await unscopedDefaultFor(objectType)) === 'open';
+    return ungrantedOpen || (objectId !== undefined && openToEveryMember(objectType, objectId));
   }
-  const groups = new Set(groupIds);
   return grantsForObject.some((g) => objectGrantReaches(g, principalId, groups));
 }
 

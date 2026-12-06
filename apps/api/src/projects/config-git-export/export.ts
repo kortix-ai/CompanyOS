@@ -117,6 +117,9 @@
  * the export cannot run the validator.
  * The own repository's `kortix` branch is not checked.
  *
+ * Pause (P7.2, `config-git-export/settings.ts`): a project whose row has
+ * `paused_at` is never looked at; resuming clears it and makes the project due.
+ *
  * Schedule: never-seen projects first, then the one whose next attempt (or,
  * with none, last look) is oldest; every look writes the row, so a project
  * the job just looked at goes to the back. A failed run waits 1, 2, 4, …
@@ -312,6 +315,8 @@ async function selectCandidates(now: Date, limit: number): Promise<Candidate[]> 
       and(
         ne(p.status, 'archived'),
         isNotNull(v.headVersionId),
+        // A paused export (P7.2) is never looked at: no run, no row write, until a person resumes it.
+        isNull(e.pausedAt),
         sql`${v.headVersionId} IS DISTINCT FROM ${e.lastVersionId}`,
         or(isNull(e.nextAttemptAt), lte(e.nextAttemptAt, now)),
         sql`(${e.status} IS DISTINCT FROM 'failed' OR ${v.headVersionId} IS DISTINCT FROM ${e.failedHeadVersionId})`,

@@ -63,6 +63,7 @@ import { registerConnectorMoveRoutes } from './routes/connector-moves';
 import { registerProjectDetailRoutes } from './routes/project-detail';
 import { registerProjectFilesRoutes } from './routes/project-files';
 import { registerConfigVersionRoutes } from './routes/config-versions';
+import { registerConfigExportRoutes } from './routes/config-export';
 import { registerProjectSettingsRoutes } from './routes/project-settings';
 import { registerProjectAccessRoutes } from './routes/project-access';
 import { registerAccessRequestsRoutes } from './routes/access-requests';
@@ -185,6 +186,7 @@ export function registerAllProjectRoutes(): void {
   registerProjectDetailRoutes();
   registerProjectFilesRoutes();
   registerConfigVersionRoutes();
+  registerConfigExportRoutes();
   registerProjectSettingsRoutes();
   registerProjectAccessRoutes();
   registerAccessRequestsRoutes();

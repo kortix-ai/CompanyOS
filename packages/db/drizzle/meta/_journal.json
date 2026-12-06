@@ -2115,6 +2115,13 @@
       "when": 1796497934000,
       "tag": "20261205191214_held_config_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 302,
+      "version": "7",
+      "when": 1796593467811,
+      "tag": "20261206214427_config_git_export_pause",
+      "breakpoints": true
     }
   ]
 }

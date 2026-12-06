@@ -34,6 +34,8 @@ const REVERT = "/v1/workspaces/:projectId/config/versions/:versionId/revert";
 const CONTENT = "/v1/workspaces/:projectId/files/content";
 const CHANGE_REQUEST = "/v1/workspaces/:projectId/change-requests/:crId";
 const IMPORT = "/v1/admin/api/projects/:id/config-volume/import";
+const EXPORT = "/v1/workspaces/:projectId/config/export";
+const EXPORT_RUN = "/v1/workspaces/:projectId/config/export/run";
 const FEATURES = "/v1/admin/api/projects/:id/features";
 
 const CONFIG_ROUTES = [
@@ -718,6 +720,56 @@ flow(
     } finally {
       await setFeatureAsOperator(ctx, project.id, "config_volume", null).catch(() => undefined);
       await world.close();
+    }
+  },
+);
+
+// ─── CFGV-7: the git export settings ─────────────────────────────────────────
+
+flow(
+  "CFGV-7",
+  {
+    domain: "config-versions",
+    requires: ["database", "configVolume"],
+    timeoutMs: 180_000,
+    routes: [`GET ${EXPORT}`, `POST ${EXPORT_RUN}`, `PUT ${EXPORT}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
+  },
+  async (ctx) => {
+    const w = await configWorld(ctx);
+    const owner = w.owner;
+    const params = w.params;
+    try {
+      await ctx.step("OWNER reads the export → 200: not paused, the head is the import, the branch it writes", async () => {
+        const r = await owner.get(EXPORT, { params });
+        r.status(200).body().has("$.paused", false).has("$.head_version_id", w.imported);
+        check(typeof r.json<{ branch: unknown }>().branch === "string", "a workspace with a repository names the branch the export writes", r.json());
+      });
+
+      await ctx.step("OWNER pauses the export → 200 paused with paused_at; export now → 409 config_export_paused", async () => {
+        const paused = await owner.put(EXPORT, { paused: true }, { params });
+        paused.status(200).body().has("$.paused", true);
+        check(typeof paused.json<{ paused_at: unknown }>().paused_at === "string", "paused_at is a time", paused.json());
+        (await owner.post(EXPORT_RUN, undefined, { params })).status(409).body().has("$.code", "config_export_paused").has("$.status", "refused");
+        (await owner.get(EXPORT, { params })).status(200).body().has("$.paused", true);
+      });
+
+      await ctx.step("OWNER resumes it → 200 not paused; export now → 202 due, or 200 up_to_date when the head is exported already", async () => {
+        (await owner.put(EXPORT, { paused: false }, { params })).status(200).body().has("$.paused", false).has("$.paused_at", null);
+        const run = await owner.post(EXPORT_RUN, undefined, { params });
+        run.status([200, 202]);
+        const status = run.json<{ status: string }>().status;
+        check((run.statusCode === 202 && status === "due") || (run.statusCode === 200 && status === "up_to_date"), "export now answers due or up_to_date", { http: run.statusCode, status });
+      });
+
+      await ctx.step("a body that is no setting → 400; the routes of a workspace whose config is in git → 409 config_volume_off", async () => {
+        (await owner.put(EXPORT, { paused: "yes" }, { params })).status(400);
+        await setFeatureAsOperator(ctx, w.projectId, "config_volume", null);
+        (await owner.get(EXPORT, { params })).status(409).body().has("$.code", "config_volume_off");
+        (await owner.post(EXPORT_RUN, undefined, { params })).status(409).body().has("$.code", "config_volume_off");
+        (await owner.put(EXPORT, { paused: true }, { params })).status(409).body().has("$.code", "config_volume_off");
+      });
+    } finally {
+      await w.close();
     }
   },
 );

@@ -391,7 +391,7 @@ describe('one per-process budget of paths in flight', () => {
     expect({ inUse: configVersionPathsInFlight.inUse, waiting: configVersionPathsInFlight.waiting }).toEqual({ inUse: 0, waiting: 0 });
   });
 
-  test("one workspace that opens 5 details at once, their listings held: another workspace's list (a version the path index lacks) and detail answer 200 within 1 s of a fake clock, while the 5 loads still wait", async () => {
+  test("one workspace that opens 5 details at once, their listings held: another workspace's list (a version the path index lacks) and detail answer 200 within 10 s of a fake clock, while the 5 loads still wait", async () => {
     const ids = [2, 3, 4, 5, 6].map(V);
     const busy = await workspace({ [V(1)]: { ...BASE }, ...Object.fromEntries(ids.map((id, i) => [id, { ...BASE, 'docs/a.md': `A${i}\n` }])) });
     const other = await workspace({ [V(1)]: { ...BASE }, [V(2)]: { ...BASE, 'docs/b.md': 'B\n' } });
@@ -406,7 +406,10 @@ describe('one per-process budget of paths in flight', () => {
       // Every load of the busy workspace lists its version or waits for paths.
       await untilOnFakeClock(() => gate.pending() >= 1 && gate.pending() + configVersionPathsInFlight.waiting >= ids.length);
       others = Promise.all([other.call('GET', '/config/versions'), other.call('GET', `/config/versions/${V(2)}`)]);
-      answered = await settlesWithin(others, 1_000);
+      // The clock moves 1 ms every 64 turns of the event loop, so the bound also caps the real time the two requests'
+      // I/O takes: 1 s (about 0.2 s of real time) failed with 3 DB suites in parallel. A request that waits for the
+      // busy workspace never settles before `gate.release()`, whatever the bound.
+      answered = await settlesWithin(others, 10_000);
       expect({ answered, busyStillHeld: gate.pending() >= 1 }).toEqual({ answered: true, busyStillHeld: true });
     } finally {
       gate.release();

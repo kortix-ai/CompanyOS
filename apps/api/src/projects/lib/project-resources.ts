@@ -37,11 +37,23 @@ export async function loadConfigWithFiles(
   row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string },
   opts: { forceRefresh?: boolean } = {},
 ): Promise<ProjectConfigSummary> {
+  return (await loadHeadConfig(row, opts)).config;
+}
+
+/**
+ * {@link loadConfigWithFiles}, with the version the config was read at: the
+ * saved config summary's commit (or config volume version), or null for a
+ * live read of the branch, whose commit the read does not name.
+ */
+async function loadHeadConfig(
+  row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string },
+  opts: { forceRefresh?: boolean },
+): Promise<{ config: ProjectConfigSummary; at: string | null }> {
   // The saved config summary first: no credential, no git. It is served only
   // at the proven tip, so a forced refresh skips it and reads the branch.
   if (!opts.forceRefresh) {
     const saved = await savedProjectConfig(row);
-    if (saved) return saved.config;
+    if (saved) return { config: saved.config, at: saved.sourceCommit };
   }
   // One store decision for every read below. Git resolves its credential
   // first, as before: a disconnected repository still throws here.
@@ -58,7 +70,7 @@ export async function loadConfigWithFiles(
   } catch {
     // Repo momentarily unreachable — fall back to manifest-only discovery.
   }
-  return loadProjectConfig(row, files, row.defaultBranch, reader);
+  return { config: await loadProjectConfig(row, files, row.defaultBranch, reader), at: null };
 }
 
 /**
@@ -189,10 +201,24 @@ export async function filterConfigResourcesForUser(
 // The same canonical form the git reads use, so `.//x`, `x/` and `a//x` match `x`.
 const trimPath = canonicalTreePath;
 
-/** An agent's own file, whatever its extension. A declared agent with none is `kortix.yaml#agents.<name>`. */
-function agentFile(path: string | null | undefined): string | null {
+/**
+ * Agent `name`'s own file, whatever its extension, or null for none. The
+ * config summary names an agent with no file by its block in a manifest,
+ * `<manifest>#agents.<name>` (`AgentSpec.path`): that pointer is no file.
+ * Every other path is one, `#` included: git reads `agents/s#1.md`.
+ */
+function agentFile(name: string, path: string | null | undefined): string | null {
   const file = path ? trimPath(path) : '';
-  return file && !file.includes('#') ? file : null;
+  return file && !isManifestPointer(file, name) ? file : null;
+}
+
+/** A YAML or TOML file name: the manifest part of an agent pointer. */
+const MANIFEST_FILE_RE = /\.(?:ya?ml|toml)$/i;
+
+/** `<a YAML or TOML file>#agents.<name>`: the config summary's pointer to the block of agent `name`. */
+function isManifestPointer(file: string, name: string): boolean {
+  const suffix = `#agents.${name}`;
+  return file.endsWith(suffix) && MANIFEST_FILE_RE.test(file.slice(0, -suffix.length));
 }
 
 export interface ResourceDenier {
@@ -268,7 +294,7 @@ export function buildResourceDenier(
   for (const a of config.agents ?? []) {
     if (okAgent.has(a.name)) continue;
     for (const path of [a.path, ...legacyAgentPromptFiles(a.name, config.opencodeDir)]) {
-      const file = agentFile(path);
+      const file = agentFile(a.name, path);
       if (file) deniedExact.add(file);
     }
   }
@@ -351,16 +377,18 @@ export async function headFileDenier(config: ProjectConfigSummary, ctx: Resource
 type ScopedRequest = ResourceAccessContext & { row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string } };
 
 /**
- * After {@link scopeRules}: the resources the head config declares, or null
- * when the head config cannot be read or cannot decide the scope
- * (`headDeclaredResources` throws). The head config is the saved config
- * summary when one may be served (`loadConfigWithFiles`), and a live read
- * only without one or with `forceRefresh`. The null answer logs its one warn
- * line here, and the caller fails closed.
+ * After {@link scopeRules}: the resources the head config declares, and the
+ * version it was read at (`at`, null when unknown), or null when the head
+ * config cannot be read or cannot decide the scope (`headDeclaredResources`
+ * throws). The head config is the saved config summary when one may be
+ * served (`loadConfigWithFiles`), and a live read only without one or with
+ * `forceRefresh`. The null answer logs its one warn line here, and the caller
+ * fails closed.
  */
-async function headScope(ctx: ScopedRequest, opts: { forceRefresh?: boolean } = {}): Promise<DeclaredResources | null> {
+async function headScope(ctx: ScopedRequest, opts: { forceRefresh?: boolean } = {}): Promise<{ declared: DeclaredResources; at: string | null } | null> {
   try {
-    return headDeclaredResources(await loadConfigWithFiles(ctx.row, opts));
+    const head = await loadHeadConfig(ctx.row, opts);
+    return { declared: headDeclaredResources(head.config), at: head.at };
   } catch (err) {
     logFailClosed(ctx, 'the head config', err);
     return null;
@@ -406,7 +434,7 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Pro
 export async function hiddenResourcesForWrite(ctx: ScopedRequest, written: { raw: Record<string, unknown> } | null): Promise<HiddenResources | null> {
   const closed = await hiddenResourcesForRequest(ctx);
   if (!closed) return null;
-  const head = await headScope(ctx, { forceRefresh: written === null });
+  const head = (await headScope(ctx, { forceRefresh: written === null }))?.declared;
   const own: DeclaredResources | null = written ? writtenScope(written.raw) : {};
   if (!head || !own) return closed;
   const agents = new Set([head, own].flatMap((declared) => (declared.agents ?? []).map((a) => a.name)));
@@ -434,11 +462,15 @@ const MAX_VERSION_CONFIGS = 3;
  * moved or a skill folder renamed since that version is then denied at its old
  * path there too. `refs` is one ref, or a function that lists them (a commit
  * and its first parent), called only when the scope applies to the caller.
- * The default branch reads the head config alone. Each other version reads
- * its manifest (`declaredResourcesAt`). When the head config, the list of
- * refs, or the config at any ref cannot decide the scope, or the refs name
- * more than {@link MAX_VERSION_CONFIGS} versions, every path is denied but the
- * root manifest ({@link failClosedDenier}), with one warn line for the request.
+ * The default branch by name, and the version the head config was read at,
+ * read the head config alone. Each other version reads its manifest
+ * (`declaredResourcesAt`). A read decides at the version it serves: a route
+ * that reads git names the commit it reads (`resolveServedCommit`), never a
+ * branch the mirror can move between this call and the read. When the head
+ * config, the list of refs, or the config at any ref cannot decide the scope,
+ * or the refs name more than {@link MAX_VERSION_CONFIGS} versions, every path
+ * is denied but the root manifest ({@link failClosedDenier}), with one warn
+ * line for the request.
  */
 export async function resourceDenierAtRef(
   ctx: ScopedRequest,
@@ -447,12 +479,12 @@ export async function resourceDenierAtRef(
   const rules = await scopeRules(ctx);
   if (!rules) return null;
   const failClosed = failClosedDenier(ctx.row.manifestPath);
-  const declared = await headScope(ctx);
-  if (!declared) return failClosed;
+  const head = await headScope(ctx);
+  if (!head) return failClosed;
   let versions: string[];
   try {
     const listed = typeof refs === 'string' ? [refs] : await refs();
-    versions = [...new Set(listed.filter((ref): ref is string => !!ref && ref !== ctx.row.defaultBranch))];
+    versions = [...new Set(listed.filter((ref): ref is string => !!ref && ref !== ctx.row.defaultBranch && ref !== head.at))];
     // Each version is one more config read. Past the cap the request fails closed: no request fans out, and none skips a version.
     if (versions.length > MAX_VERSION_CONFIGS) throw new Error(`${versions.length} versions, more than the ${MAX_VERSION_CONFIGS} one request reads`);
   } catch (err) {
@@ -467,8 +499,7 @@ export async function resourceDenierAtRef(
     logFailClosed(ctx, 'the config at a version', failed.reason);
     return failClosed;
   }
-  const head = deniedBy(declared, rules);
-  const deniers = [head, ...atRefs.map((result) => (result.status === 'fulfilled' ? result.value : null))].filter((d): d is ResourceDenier => d !== null);
+  const deniers = [deniedBy(head.declared, rules), ...atRefs.map((result) => (result.status === 'fulfilled' ? result.value : null))].filter((d): d is ResourceDenier => d !== null);
   if (deniers.length <= 1) return deniers[0] ?? null;
   return {
     isDenied: (path) => deniers.some((d) => d.isDenied(path)),

@@ -212,6 +212,13 @@ export async function listRepoDirectory(
     limit?: number;
     after?: DirectoryPageStart;
     visible?: (path: string) => boolean;
+    /**
+     * A filter decided at the commit the listing read (null: the ref named
+     * none), applied with `visible` before the page is cut. A filter that
+     * depends on the commit takes this: a page can read the cursor's commit,
+     * or the tip after a fetch.
+     */
+    visibleAt?: (commit: string | null) => Promise<((path: string) => boolean) | null>;
   },
 ): Promise<{
   entries: ProjectDirectoryEntry[];
@@ -284,6 +291,8 @@ export async function listRepoDirectory(
   const read = (opts?.after && (await listAtCommit(opts.after.commit))) || (await listAtRef());
   let all = read.entries;
   if (opts?.visible) all = all.filter((entry) => opts.visible!(entry.path));
+  const visibleAtRead = opts?.visibleAt && all.length > 0 ? await opts.visibleAt(read.sha) : null;
+  if (visibleAtRead) all = all.filter((entry) => visibleAtRead(entry.path));
   if (opts?.after) all = all.slice(pageStart(all, opts.after.key));
   const entries = all.slice(0, limit);
   const truncated = all.length > limit;
@@ -455,6 +464,40 @@ const isMissingAtRef = (err: unknown) => isGitPathNotFoundError(err) || isGitRef
 type FreshOnMiss = { freshOnMiss?: boolean };
 const isExplicitBranch = (project: GitBackedProject, ref?: string, opts?: FreshOnMiss) =>
   !!opts?.freshOnMiss && !!ref && ref !== project.defaultBranch && !/^[0-9a-f]{40}$/i.test(ref);
+
+/** The trees of an empty folder: git's empty tree, in a SHA-1 and a SHA-256 repository. */
+const EMPTY_TREES: ReadonlySet<string> = new Set(['4b825dc642cb6eb9a060e54bf8d69288fbee4904', '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321']);
+
+/**
+ * The commit a read of `ref` serves now, or null when `ref` names no commit.
+ * The mirror is refreshed as the read refreshes it. A read given this commit
+ * as its ref reads it and fetches nothing, so a caller decides about the
+ * same bytes the read returns. With `freshOnMiss` on an explicit branch, a
+ * push the mirror has not fetched is fetched first, as the read fetches it:
+ * when `ref` does not resolve, or `path` (the root when absent) is missing or
+ * empty at the commit, one ref-scoped fetch runs and `ref` resolves again.
+ */
+export async function resolveServedCommit(
+  project: GitBackedProject,
+  ref?: string,
+  opts?: FreshOnMiss & { path?: string | null },
+): Promise<string | null> {
+  const treeRef = validateRef(ref || project.defaultBranch);
+  const repoPath = await refreshMirror(project, false, { freshRef: treeRef });
+  const at = await resolveRefSha(repoPath, treeRef);
+  if (!isExplicitBranch(project, ref, opts) || (at && (await treeHoldsPath(repoPath, at, opts?.path)))) return at;
+  return resolveRefSha(await refreshMirror(project, true, { freshRef: treeRef }), treeRef);
+}
+
+/** Does `commit` hold `path` (the root when absent) with content? A failed check answers true: the read then answers for itself. */
+async function treeHoldsPath(repoPath: string, commit: string, path?: string | null): Promise<boolean> {
+  try {
+    const found = await runGitCapture(['rev-parse', '--verify', '--quiet', `${commit}:${normalizeTreePath(path ?? null) ?? ''}`], repoPath);
+    return found.exitCode !== 0 ? false : !EMPTY_TREES.has(found.stdout.trim());
+  } catch {
+    return true;
+  }
+}
 
 /** A "path does not exist" failure is an expected client condition, not a server bug. */
 function missingFileError(err: unknown, normalized: string, treeRef: string): unknown {

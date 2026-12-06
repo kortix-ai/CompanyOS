@@ -218,9 +218,28 @@ async function promptFileText(reader: ConfigRefReader, block: Record<string, unk
 }
 
 /**
- * A v3 agent's prompt file text on `branch`, or null when it names none or the
- * file is absent or hidden from the caller (`promptFileText`). A workspace
- * served from its config volume reads the volume head (`configReaderAt`).
+ * The reader of the version `manifest` was read at (`commit`): the prompt
+ * file is then read at the version whose manifest names it, the version the
+ * caller's file scope is decided at, and a push the mirror fetches in between
+ * moves neither. `reader` itself when the manifest names no version or
+ * `reader` reads it already (the config volume). A git reader at the commit
+ * takes `reader`'s credential: no second resolve.
+ */
+async function readerAtManifest(
+  row: Parameters<typeof configReaderAt>[0],
+  reader: ConfigRefReader,
+  manifest: { commit?: string | null },
+): Promise<ConfigRefReader> {
+  const at = manifest.commit;
+  if (!at || at === reader.version) return reader;
+  return configReaderAt(reader.gitProject ? await reader.gitProject() : row, at, { gitAuth: 'none' });
+}
+
+/**
+ * A v3 agent's prompt file text at `branch` (a branch, a commit or a config
+ * volume version), or null when it names none or the file is absent or
+ * hidden from the caller (`promptFileText`). A workspace served from its
+ * config volume reads the volume head for a branch (`configReaderAt`).
  */
 async function readPromptFileV3(
   project: Parameters<typeof withProjectGitAuth>[0] | Awaited<ReturnType<typeof withProjectGitAuth>>,
@@ -312,8 +331,9 @@ export function registerAgentConfigRoutes(): void {
       if (read.block) {
         // A prompt file that cannot be read, or that the caller's file scope hides, shows as no prompt,
         // unless the config volume or the database is down: those answer their own errors.
-        const scope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row }, loaded.row.defaultBranch);
-        const promptText = await promptFileText(reader, read.block, scope).catch((err: unknown) => {
+        // The file and the scope are read at the version the manifest was read at.
+        const scope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row }, manifest.commit ?? loaded.row.defaultBranch);
+        const promptText = await readerAtManifest(loaded.row, reader, manifest).then((at) => promptFileText(at, read.block, scope)).catch((err: unknown) => {
           rethrowDatabaseError(err);
           rethrowConfigVolumeUnavailable(err);
           return null;
@@ -722,7 +742,8 @@ async function prepareAgentConfigV3(
   const currentBlock = current.block;
   let promptText: string | null;
   try {
-    promptText = await readPromptFileV3(row, row.defaultBranch, currentBlock, scope);
+    // At the version the manifest was read at, as the scope (`fileScope`): the version whose manifest names the file.
+    promptText = await readPromptFileV3(row, manifest.commit ?? row.defaultBranch, currentBlock, scope);
   } catch (err) {
     rethrowDatabaseError(err);
     return { ok: false, status: 502, body: { error: `Failed to read the agent's prompt file: ${(err as Error).message || String(err)}` } };

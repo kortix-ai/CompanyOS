@@ -177,3 +177,27 @@ describe('buildResourceDenier — an agent with its own prompt file', () => {
     expect(buildResourceDenier(legacy, new Set(['writer']), new Set())).toBeNull();
   });
 });
+
+describe('buildResourceDenier — a path with `#` is a file; only the manifest pointer of the agent itself is not (Strix review 8)', () => {
+  test('a denied agent whose prompt file or legacy folder file holds `#` is denied there', () => {
+    const declared = { agents: [{ name: 'hash-bot', path: 'agents/s#1.md' }, { name: 's#1', path: null }] };
+    const denier = buildResourceDenier(declared, new Set(), new Set())!;
+    const files = ['agents/s#1.md', './agents//s#1.md', 'harnesses/opencode/agents/s#1.md', '.kortix/opencode/agent/s#1.md', 'harnesses/opencode/agents/hash-bot.md'];
+    expect(files.filter((path) => !denier.isDenied(path))).toEqual([]);
+    expect(denier.isDenied('agents/s#2.md')).toBe(false);
+  });
+  test('the pointer `<manifest>#agents.<name>` of the agent itself is no file; a pointer of another agent, or after a file that is no manifest, is one', () => {
+    const declared = {
+      agents: [
+        { name: 'inline-bot', path: 'kortix.yaml#agents.inline-bot' },
+        { name: 'toml-bot', path: 'team/kortix.toml#agents.toml-bot' },
+        { name: 'other-bot', path: 'kortix.yaml#agents.someone-else' },
+        { name: 'note-bot', path: 'notes.md#agents.note-bot' },
+      ],
+    };
+    const denier = buildResourceDenier(declared, new Set(), new Set())!;
+    expect(denier.denied.filter((path) => path.includes('#'))).toEqual(['kortix.yaml#agents.someone-else', 'notes.md#agents.note-bot']);
+    // The manifest of a folder stays readable, and the folder stays zippable: a pointer denies no file.
+    expect([denier.isDenied('kortix.yaml'), denier.isDenied('team/kortix.toml'), denier.containsDenied('team')]).toEqual([false, false, false]);
+  });
+});

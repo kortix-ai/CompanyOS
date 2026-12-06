@@ -21,12 +21,17 @@
  *   file as a missing file to READER, the lists and searches leave it out, and
  *   the agent editor serves no prompt for `scout`, an agent WRITER may open
  *   whose prompt file upstream is `outsider`'s. The owner reads the file.
+ * - A push that lands between the commit a read resolves and the read: the
+ *   file reads, the history, the commit list, the file list and both searches
+ *   read at the commit they decided the scope at, so the file the push adds
+ *   stays unread.
  * DELETE runs first: a PUT that commits clears every tip proof of the project.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { accountModelPreferences, baseTipChecks } from '@kortix/db';
 import { db } from '../shared/db';
+import * as gitFiles from '../projects/git/files';
 import { expireBaseTips } from '../config-releases/base-tip';
 import { buildConfigSummary, readServableConfigSummary } from '../projects/config-summary/service';
 import { clearAuthorizeCaches } from '../iam/authorize';
@@ -141,5 +146,34 @@ describe('a read while the saved config summary is older than the upstream (Stri
     expect([res.status, res.body.block?.file, res.body.block?.behavior?.prompt]).toEqual([200, PATH, undefined]);
     expect(JSON.stringify(res.body)).not.toContain('Private');
     expect((await w.jsonAs('OWNER', '/agents/scout/config')).body.block.behavior.prompt).toBe(OUTSIDER_PROMPT);
+  });
+
+  test('a push between the commit a read resolves and the read: the git routes read at the resolved commit, so READER never reads the file the push adds', async () => {
+    await staleHead();
+    // The mirror holds the push: the owner's read fetched it.
+    expect((await w.jsonAs('OWNER', `/files/content?path=${PATH}`)).body.content).toBe(OUTSIDER_PROMPT);
+    // Each route resolves the seed, as if the push landed right after the resolve. The scope at the seed hides nothing the push adds.
+    const resolved = spyOn(gitFiles, 'resolveServedCommit').mockResolvedValue(seed);
+    try {
+      const answers: unknown[] = [];
+      for (const route of [`/files/content?path=${PATH}`, `/files/raw?path=${PATH}`, `/files/history?path=${PATH}`, `/commits?path=${PATH}`]) {
+        const res = await w.jsonAs('READER', route);
+        answers.push([route, res.status, res.body.error ?? res.body.commits?.length]);
+      }
+      expect(answers).toEqual([
+        [`/files/content?path=${PATH}`, 404, 'File not found'],
+        [`/files/raw?path=${PATH}`, 404, 'File not found'],
+        [`/files/history?path=${PATH}`, 200, 0],
+        [`/commits?path=${PATH}`, 200, 0],
+      ]);
+      const list = await w.jsonAs('READER', '/files');
+      expect([list.status, list.body.map((entry: { path: string }) => entry.path)]).toEqual([200, ['README.md', 'kortix.yaml']]);
+      expect((await w.jsonAs('READER', '/files/search?q=Private&content=1')).body.results).toEqual([]);
+      expect((await w.jsonAs('READER', '/files/search?q=courier')).body.results).toEqual([]);
+      // Every route above resolved through the spy: without it, each would read the push and deny the file there.
+      expect(resolved.mock.calls.length).toBeGreaterThanOrEqual(7);
+    } finally {
+      resolved.mockRestore();
+    }
   });
 });

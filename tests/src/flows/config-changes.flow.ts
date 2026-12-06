@@ -858,9 +858,15 @@ flow(
       const login = await cli.login(pat, { noProject: true });
       check(login.exitCode === 0, "kortix login", login.all);
 
-      await ctx.step("a workspace whose config is in git: kortix config pull g → exit 0, a git clone holding kortix.yaml", async () => {
+      await ctx.step("a workspace whose config is in git: OWNER clones its repository, then kortix config pull g → exit 0 (git pull in the clone)", async () => {
+        // The local profile's repository is a local path: the git proxy has no HTTP upstream to clone it through.
+        const detail = await ctx.client.as(ctx.P.OWNER).get("/v1/workspaces/:projectId", { params: { projectId: project.id } });
+        detail.status(200);
+        const repoUrl = detail.json<{ repo_url: string }>().repo_url;
+        const cloned = Bun.spawnSync(["git", "clone", repoUrl, join(cli.cwd, "g")]);
+        check(cloned.exitCode === 0 && existsSync(join(cli.cwd, "g", "kortix.yaml")), "a clone", cloned.stderr.toString());
         const r = await cli.run(["config", "pull", "g", ...at]);
-        check(r.exitCode === 0 && existsSync(join(cli.cwd, "g", ".git")) && existsSync(join(cli.cwd, "g", "kortix.yaml")), "a clone", r.all);
+        check(r.exitCode === 0, "pull exits 0 in a clone", r.all);
       });
 
       await ctx.step("OWNER edits prompts/a.md and runs kortix config push g --branch <b> -m → exit 0: the branch is pushed and a change request from it is open", async () => {

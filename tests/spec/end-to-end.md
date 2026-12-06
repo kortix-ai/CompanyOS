@@ -2216,7 +2216,7 @@ A workspace served from its config volume (the `config_volume` flag on and a vol
 
 `CFGV-8` `kortix config`, the real CLI, on a config volume (Config Volume Plan P4.7). OWNER runs `kortix config pull cfg` → exit 0: the import's files and `.kortix/config-state.json` naming the import. An edit of `prompts/a.md` and `kortix config push cfg -m` → exit 0: the head is a version with that message and that one path. Another writer changes `prompts/b.md`; OWNER's local edit of it and push → exit 1 naming the path: `prompts/b.md.mine` holds OWNER's edit, `prompts/b.md` the server's. `kortix config restore <import> prompts/a.md` → exit 0: the head holds A1 again.
 
-`CFGV-9` `kortix config` on a workspace whose config is in git. `kortix config pull g` → exit 0: a git clone holding `kortix.yaml`. An edit and `kortix config push g --branch <b> -m` → exit 0 and "opened change request #N": the branch is pushed, and an open change request from it carries the message as its title.
+`CFGV-9` `kortix config` on a workspace whose config is in git. OWNER clones the repository (the local profile's repository is a local path, which the git proxy cannot clone), and `kortix config pull g` in the clone → exit 0 (git pull). An edit and `kortix config push g --branch <b> -m` → exit 0 and "opened change request #N": the branch is pushed, and an open change request from it carries the message as its title.
 
 ## Browser-agent pilot (opt-in)
 

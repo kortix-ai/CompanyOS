@@ -30,6 +30,7 @@
 import { createRoute, z } from '@hono/zod-openapi';
 import {
   CONFIG_CHANGE_MAX_BYTES,
+  CONFIG_CHANGE_MAX_MESSAGE_BYTES,
   CONFIG_CHANGE_MAX_PATHS,
   CONFIG_VERSION_DIFF_MAX_BYTES,
   CONFIG_VERSION_DIFF_READ_MAX_BYTES,
@@ -58,6 +59,7 @@ import { auth, errors, json } from '../../openapi';
 import { workspaceIdParam } from '../../shared/route-params';
 import type { AppEnv } from '../../types';
 import { volumeReadUnavailable } from '../config-source';
+import { MAX_SAVES } from '../config-source/apply-change';
 import { CONFIG_COMPILE_MAX_LIST_PAGES, CONFIG_COMPILE_MAX_READ_BYTES, CONFIG_LIST_MAX_PAGES, FIRST_FILES_MAX_PAGES } from '../config-volume';
 import {
   configVolumeOff,
@@ -191,6 +193,24 @@ async function forWrite(c: Context<AppEnv>) {
 
 const WRITE_ERRORS = errors(400, 401, 403, 404, 409, 422, 503);
 
+/**
+ * `ConfigChangeRequestSchema` without its 3 bounds (the paths, the files'
+ * bytes, the message's bytes): as zod refines, `defaultHook` would answer
+ * them with its generic 400 `Validation failed` (no `code`). The service
+ * answers each with the refusal 400 `config_change_too_large` before any
+ * other check (`submitConfigChange`).
+ */
+const ConfigChangeBodySchema = z.object({ ...ConfigChangeRequestSchema.shape, message: z.string() });
+
+/** The bodies of the answers that are not refusals, as they are on the wire (all 5 routes). */
+const OTHER_BODIES =
+  'These answers keep the API\'s own bodies, with no `http_status`: ' +
+  '503 `request_deadline` is `{error: true, message, status: 503, code: "request_deadline"}`; ' +
+  '403 without `project.file.read` is `{error: true, message, status: 403, code, action: "project.file.read", workspace_action: "workspace.file.read"}` (`code` is the reason of the verdict); ' +
+  '404 for a workspace the caller cannot read, or that does not exist, is `{error: "Not found"}`; ' +
+  'a body or query that does not match its schema is 400 `{error: true, message: "Validation failed", status: 400, issues, issue_count}` (no `code`; each issue\'s `path` is an array). ' +
+  'The credential checks before the route (401, 403 `credential_fence_refused`, 403 `session_repository_access_denied`) answer as on every workspace route. ';
+
 /** The 202 of a write: an agent session's change waits for a person (Config Volume Plan P4.4). */
 const HELD = json(
   ConfigChangeHeldResultSchema,
@@ -205,12 +225,14 @@ const WRITE_ANSWERS =
   'It waits when the agent may not automerge (the flag `change_request_automerge` is off, or the agent does not hold `project.config.automerge`; for My Kortix, its grant or the person who starts its session does not), ' +
   'or when a check a person decides refuses it (a path right, a section, a grant escalation, a secret); a person merges the named change request, and one open held change per session takes a later change, restore or revert of that session. ' +
   'A path that is no config path, a change past its bounds and a manifest that does not validate still refuse an agent. ' +
-  '403 without `project.file.read`, and for a person without `project.gitops.push`; 403 `config_hold_needs_session` for an agent credential that names no session to hold the change for. ' +
+  '403 without `project.file.read` (the body below); 403 for a person without `project.gitops.push` (a refusal with `action`); 403 `config_hold_needs_session` for an agent credential that names no session to hold the change for. ' +
   '404 `config_file_not_found`, naming no path: the write touches a file the caller\'s agent and skill scope hides; nothing was saved. ' +
+  `503 \`config_busy\` with \`retryable: true\`, nothing saved: other writes moved the head on each of ${MAX_SAVES} saves, or a merge kept it busy; a retry reads the head again. ` +
   'A request that answered 503 `request_deadline` saves nothing after it: every read before a save stops at the deadline, and each save checks it first. ' +
   `The checks read one stat per changed path, never a listing of its folder, and read the changed files at the base while they hold at most ${CONFIG_CHANGE_MAX_BYTES} bytes together (a file past that is never read). ` +
   `A listing of the checks' compile past ${CONFIG_LIST_MAX_PAGES} pages, the compile's listings past ${CONFIG_COMPILE_MAX_LIST_PAGES} pages in all, or its files past ${CONFIG_COMPILE_MAX_READ_BYTES} bytes: 400 \`config_change_too_large\`, nothing saved. ` +
-  'Every refusal has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail.';
+  'Every refusal (each `code` above but `request_deadline`) has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail. ' +
+  OTHER_BODIES;
 
 /** The answer of a write when Platinum's diff between two versions holds more changes than one request reads: the head's changes decide it. */
 const HEAD_DIFF_BOUND =
@@ -225,11 +247,12 @@ export function registerConfigVersionRoutes(): void {
       summary: 'Save a config change as one version',
       description:
         'Writes the files of the change (whole) and removes its `removes`, on the version the writer read (`base`), as one new version with the caller as author and `message`. ' +
+        `More than ${CONFIG_CHANGE_MAX_PATHS} paths (files and removes), files of more than ${CONFIG_CHANGE_MAX_BYTES} bytes in all (UTF-8), or a message of more than ${CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes: 400 \`config_change_too_large\` as a refusal, before any other check of the change, nothing saved. ` +
         WRITE_ANSWERS,
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
-        body: { required: true, content: { 'application/json': { schema: ConfigChangeRequestSchema } } },
+        body: { required: true, content: { 'application/json': { schema: ConfigChangeBodySchema } } },
       },
       responses: { 200: json(ConfigChangeResultSchema, 'Saved, or `noop` when the change equals the head'), 202: HELD, ...WRITE_ERRORS },
     }),
@@ -268,7 +291,9 @@ export function registerConfigVersionRoutes(): void {
         `Each version with its id, parent, author, message, time and the paths it changed, and \`head\`, the current version. \`limit\` from 1 to ${CONFIG_VERSIONS_PAGE_MAX} (default ${CONFIG_VERSIONS_PAGE_DEFAULT}); send \`next_cursor\` as \`cursor\` for the next page. ` +
         `Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies, a page holds at most ${CONFIG_VERSIONS_SCOPED_PAGE_MAX} versions, and a version whose config cannot be read lists no paths. ` +
         `Each version names at most ${LIST_PATHS_PER_VERSION} of its paths, in byte order: from the path index, else from one page of ${LIST_PATHS_PER_VERSION} changes of Platinum's diff against its parent (folders and workspace content count). A version that changed more has \`paths_truncated: true\`; the detail names up to ${CONFIG_VERSION_FILES_MAX}. ` +
-        'Every Platinum call stops at the request deadline (503 `request_deadline`). A read never answers 202.',
+        'Every Platinum call stops at the request deadline (503 `request_deadline`). A read never answers 202. ' +
+        'A refusal (409 `config_volume_off`, 400 `config_version_invalid` and 404 `config_version_not_found` for a cursor) has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail. ' +
+        OTHER_BODIES,
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -318,7 +343,9 @@ export function registerConfigVersionRoutes(): void {
         `Every Platinum call (the version, the listing, the diffs and the file reads) stops at the request deadline (503 \`request_deadline\`). ` +
         `The version names at most ${CONFIG_VERSION_FILES_MAX} of the paths it changed, in byte order: from the path index, else from one page of ${CONFIG_VERSION_FILES_MAX} changes of Platinum's diff against the parent. The sizes of the changed files come from one page of ${VOLUME_DIFF_PAGE_LIMIT} changes of Platinum's diff between the parent and the version (the first version's from its listing; folders and workspace content count). ` +
         '`paths_truncated: true` when the version changed more paths, or when its changed files fill more than that page: the diff then names the files that page holds. ' +
-        '400 `config_version_invalid` for a malformed id; 404 `config_version_not_found` for a version the config does not hold. A read never answers 202.',
+        '400 `config_version_invalid` for a malformed id; 404 `config_version_not_found` for a version the config does not hold. A read never answers 202. ' +
+        'A refusal (those two, and 409 `config_volume_off`) has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail. ' +
+        OTHER_BODIES,
       ...auth,
       request: { params: VersionIdParams },
       responses: { 200: json(ConfigVersionDetailSchema, 'The version'), ...errors(400, 401, 403, 404, 409, 503) },
@@ -349,6 +376,7 @@ export function registerConfigVersionRoutes(): void {
         HEAD_DIFF_BOUND +
         'A given path the diff does not name is checked by one stat at the head, never a listing: a file there is already equal; no entry, or a folder, at both sides is 400 `config_path_not_found`. ' +
         `Without \`paths\`, workspace content and the paths the caller's agent and skill scope hides are left out. A file of the restore's scope (\`paths\`, or every config path it may restore) that another write moves before the save: 409 \`config_conflict\`, nothing saved, naming at most ${CONFIG_CHANGE_MAX_PATHS} files (the message says when there are more); that check reads Platinum's diff, stops at the first file past them, and stops at the request deadline. ` +
+        `When other writes moved the head by more than that check reads (${VOLUME_DIFF_MAX_PAGES} pages of ${VOLUME_DIFF_PAGE_LIMIT} changes since the head the restore read): 503 \`config_busy\` with \`retryable: true\`, nothing saved; a retry reads the head again. ` +
         "An agent's restore that is held (202) is the change it built; its merge answers 409 when another write moved one of that change's paths. " +
         WRITE_ANSWERS,
       ...auth,

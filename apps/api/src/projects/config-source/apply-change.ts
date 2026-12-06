@@ -115,7 +115,10 @@
  * it, with the change's own paths that moved. The diff compares entries, so a
  * file another write rewrote with the same bytes counts too. The 409 names at
  * most `CONFIG_CHANGE_MAX_PATHS` (500) files in all: the diff's paging stops
- * at the first file past them, and the message says there are more.
+ * at the first file past them, and the message says there are more. A diff
+ * that fills more than its 10 pages first answers 503 `config_busy`
+ * (`retryable`), nothing saved: other writes moved the head that far while
+ * the request ran, and a retry reads the head again.
  *
  * `check` (P4.4, a held change's merge): one more check of the person, after
  * check 4 and before check 5, with the same before and after: the agent
@@ -185,7 +188,7 @@ import { parseManifestText, validateManifest, type ManifestIssue } from '@kortix
 import { structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
 import { HTTPException } from 'hono/http-exception';
-import { DriveStorageError } from '../../drives/volumes';
+import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
@@ -409,12 +412,33 @@ async function servingVolume(project: ConfigStoreProject): Promise<ConfigVolume 
 }
 
 /**
+ * 400 `config_change_too_large` for a change past one of its 3 bounds, null
+ * when it fits: at most {@link CONFIG_CHANGE_MAX_PATHS} paths, a message of
+ * at most {@link CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes (it is recorded for
+ * every path), and files of at most {@link CONFIG_CHANGE_MAX_BYTES} bytes in
+ * all (UTF-8; the bounds of one config import request). It counts and reads
+ * no storage, so a route asks it before any other check of the change.
+ */
+export function changeBoundsRefusal(change: Pick<ConfigChange, 'files' | 'removes' | 'message'>): ConfigChangeRefused | null {
+  const paths = change.files.length + change.removes.length;
+  if (paths > CONFIG_CHANGE_MAX_PATHS) {
+    return refused(400, 'config_change_too_large', `A change names at most ${CONFIG_CHANGE_MAX_PATHS} paths; this one names ${paths}.`);
+  }
+  const messageBytes = Buffer.byteLength(change.message, 'utf8');
+  if (messageBytes > CONFIG_CHANGE_MAX_MESSAGE_BYTES) {
+    return refused(400, 'config_change_too_large', `The message of a change holds at most ${CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes; this one holds ${messageBytes}.`);
+  }
+  const total = change.files.reduce((sum, f) => sum + Buffer.byteLength(f.content, 'utf8'), 0);
+  if (total > CONFIG_CHANGE_MAX_BYTES) {
+    return refused(400, 'config_change_too_large', `The files of a change hold at most ${CONFIG_CHANGE_MAX_BYTES} bytes in all; these hold ${total}.`);
+  }
+  return null;
+}
+
+/**
  * Paths normalized and checked, before any storage call; a refusal names
- * every bad path. A change names at most {@link CONFIG_CHANGE_MAX_PATHS} paths
- * and {@link CONFIG_CHANGE_MAX_BYTES} bytes of files (the bounds of one config
- * import request), a message of at most {@link CONFIG_CHANGE_MAX_MESSAGE_BYTES}
- * bytes (it is recorded for every path), and no path holds a control
- * character or what git reads as a pathspec.
+ * every bad path. A change fits its bounds ({@link changeBoundsRefusal}), and
+ * no path holds a control character or what git reads as a pathspec.
  */
 function planChange(change: ConfigChange): PlannedChange | ConfigChangeRefused {
   const normalize = (path: string): string | null => {
@@ -427,13 +451,8 @@ function planChange(change: ConfigChange): PlannedChange | ConfigChangeRefused {
   };
   const all = [...change.files.map((f) => f.path), ...change.removes];
   if (all.length === 0) return refused(400, 'config_change_empty', 'A change writes or removes at least one file.');
-  if (all.length > CONFIG_CHANGE_MAX_PATHS) {
-    return refused(400, 'config_change_too_large', `A change names at most ${CONFIG_CHANGE_MAX_PATHS} paths; this one names ${all.length}.`);
-  }
-  const messageBytes = Buffer.byteLength(change.message, 'utf8');
-  if (messageBytes > CONFIG_CHANGE_MAX_MESSAGE_BYTES) {
-    return refused(400, 'config_change_too_large', `The message of a change holds at most ${CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes; this one holds ${messageBytes}.`);
-  }
+  const tooLarge = changeBoundsRefusal(change);
+  if (tooLarge) return tooLarge;
   const control = all.filter((path) => CONFIG_PATH_CONTROL_CHARACTER.test(path));
   if (control.length) return refused(400, 'config_path_invalid', 'A change path holds no control character.', { paths: control });
   const bad = all.filter((path) => normalize(path) === null);
@@ -452,10 +471,6 @@ function planChange(change: ConfigChange): PlannedChange | ConfigChangeRefused {
     const bytes = encoder.encode(f.content);
     return { path: normalize(f.path)!, content: f.content, bytes, sha: createHash('sha256').update(bytes).digest('hex') };
   });
-  const total = files.reduce((sum, f) => sum + f.bytes.byteLength, 0);
-  if (total > CONFIG_CHANGE_MAX_BYTES) {
-    return refused(400, 'config_change_too_large', `The files of a change hold at most ${CONFIG_CHANGE_MAX_BYTES} bytes in all; these hold ${total}.`);
-  }
   const large = files.filter((f) => f.bytes.byteLength > CONFIG_FILE_MAX_BYTES).map((f) => f.path);
   if (large.length) return refused(400, 'config_file_too_large', `A config file holds at most ${CONFIG_FILE_MAX_BYTES} bytes.`, { paths: large });
   return { files, removes: change.removes.map((path) => normalize(path)!) };
@@ -708,6 +723,7 @@ async function applyToVolume(
     let more = false;
     if (opts.guard) {
       const moved = await guardMoved(cv, change.base, head, opts.guard, new Set(own), CONFIG_CHANGE_MAX_PATHS - changed.length, opts.signal);
+      if (moved === 'too_large') return guardTooLarge(change.base);
       changed.push(...moved.files);
       more = moved.more;
     }
@@ -753,7 +769,8 @@ export async function volumePathsMoved(cv: ConfigVolume, from: string, to: strin
  * follows them: one Platinum diff between the two (paged, metadata only), no
  * file read. The paging stops at the first file past `max`, and with
  * `signal`. A same-bytes rewrite the diff names counts: the guard compares
- * entries, not bytes.
+ * entries, not bytes. `too_large`: the diff fills more pages than one read
+ * takes (`diff_too_large`) before it names that many files.
  */
 async function guardMoved(
   cv: ConfigVolume,
@@ -763,17 +780,37 @@ async function guardMoved(
   own: Set<string>,
   max: number,
   signal: AbortSignal | undefined,
-): Promise<{ files: string[]; more: boolean }> {
+): Promise<{ files: string[]; more: boolean } | 'too_large'> {
   const listed = 'paths' in guard ? new Set(guard.paths) : null;
   const covers = (path: string) => (listed ? listed.has(path) : !isContentPath(path) && !('except' in guard && guard.except?.(path)));
   const files: string[] = [];
-  for await (const file of configFileChanges(cv, base, head, signal ? { signal } : {})) {
-    if (own.has(file.path) || !covers(file.path)) continue;
-    if (files.length >= max) return { files, more: true };
-    files.push(file.path);
+  try {
+    for await (const file of configFileChanges(cv, base, head, signal ? { signal } : {})) {
+      if (own.has(file.path) || !covers(file.path)) continue;
+      if (files.length >= max) return { files, more: true };
+      files.push(file.path);
+    }
+  } catch (err) {
+    if (err instanceof DriveStorageError && err.code === 'diff_too_large') return 'too_large';
+    throw err;
   }
   return { files, more: false };
 }
+
+/**
+ * 503 `config_busy` (retryable) when the guard's diff from `base` to the head
+ * a save met fills more pages than one check reads. Its size is what other
+ * writes landed while this request ran, not the change: a retry of a restore
+ * reads the head again as its base, so it does not get the same answer. The
+ * code is the one the save loop sends when other writes keep moving the head.
+ */
+const guardTooLarge = (base: string): ConfigChangeRefused =>
+  refused(
+    503,
+    'config_busy',
+    `Other writes moved the config since ${base} by more than one check reads (${VOLUME_DIFF_MAX_PAGES} pages of ${VOLUME_DIFF_PAGE_LIMIT} changes in Platinum's diff); nothing was saved. Try again: a retry reads the head again.`,
+    { retryable: true },
+  );
 /** One path at two versions holds the same file: both absent, or both read with one sha and one mode. A file never read (over the size bound) is never the same. */
 const sameState = (a: FileState | null, b: FileState | null) => (a === null || b === null ? a === b : a[1] !== null && a[1] === b[1] && a[2] === b[2]);
 

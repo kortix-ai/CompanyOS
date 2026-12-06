@@ -42,6 +42,7 @@ import { extractUrls, extractUrlsFromScreen } from '../../lib/links.ts';
 import { clip } from '../../lib/text.ts';
 import { glyph, theme } from '../../theme.ts';
 import type { CommandContext, CommandName } from '../../commands/registry.ts';
+import type { StartPicks } from '../../commands/session-actions.ts';
 import { Panel, Splash, type SplashLine, type ToastKind } from '../../ui/index.ts';
 import { type LinkRow, sameLinks, withLinks } from '../links/index.ts';
 import { type UsePortsResult, detectForwardablePorts, usePorts } from '../ports/index.ts';
@@ -124,6 +125,8 @@ export interface SessionViewProps {
   host: ResolvedHost;
   projectId: string;
   sessionId: string;
+  /** The model and effort picked in the draft that created this session. */
+  initialPicks?: StartPicks | null;
   /** Display name, resolved from the project's session list. */
   title?: string;
   /** The focused region, or null when focus is elsewhere (the sidebar). */
@@ -203,6 +206,7 @@ export function SessionView({
   host,
   projectId,
   sessionId,
+  initialPicks = null,
   title,
   focus,
   width,
@@ -526,6 +530,7 @@ export function SessionView({
               session={session}
               projectId={projectId}
               sessionId={sessionId}
+              initialPicks={initialPicks}
               focused={focus === 'composer'}
               width={innerWidth}
               context={composerContext}

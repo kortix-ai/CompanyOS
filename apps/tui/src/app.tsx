@@ -56,6 +56,7 @@ import {
   restartSession,
   sessionWebUrl,
   shareSession,
+  type StartPicks,
   startSession,
   toggleArchive,
   togglePin,
@@ -65,6 +66,7 @@ import { useInboxUnread } from './features/inbox/index.ts';
 import { type LinkRow, LinksOverlay } from './features/links/index.ts';
 import { PortsOverlay, type UsePortsResult } from './features/ports/index.ts';
 import { type ComposerMetrics, DraftView, SessionView } from './features/session/index.ts';
+import { type DraftPicks, NO_DRAFT_PICKS } from './features/session/pickers/use-draft-selection.ts';
 import { focusHints } from './features/session/session-view.tsx';
 import { Sidebar, type SidebarNavItem, useRefreshSessions } from './features/sidebar/index.ts';
 import { ComputerPanel } from './features/computer/computer-panel.tsx';
@@ -217,7 +219,7 @@ export interface AppProps {
   initialSessionId?: string | null;
   /** `--terminal`: open the session terminal full screen at boot. Needs a session. */
   initialTerminalFull?: boolean;
-  /** `--new --agent`: the agent a draft's first prompt starts. Null: the workspace default. */
+  /** `--agent`: the agent a draft starts with until `/agent` picks another. Null: the workspace default. */
   draftAgent?: string | null;
   /** The layout at boot: the saved `/ui` choice, with `--sidebar` / `--no-sidebar` applied. */
   initialUi?: UiPrefs;
@@ -293,6 +295,10 @@ export function App({
     initialAccountId || host.accountId || null,
   );
   const [sessionId, setSessionId] = useState<string | null>(initialSessionId);
+  // What a draft's first prompt starts its session with; kept across drafts.
+  const [draftPicks, setDraftPicks] = useState<DraftPicks>({ ...NO_DRAFT_PICKS, agent: draftAgent });
+  // The model and effort a just-created session takes over from its draft.
+  const [startPicks, setStartPicks] = useState<{ sessionId: string; picks: StartPicks } | null>(null);
   const [toast, setToast] = useState<{ message: string; kind: ToastKind; seq: number } | null>(
     null,
   );
@@ -614,7 +620,7 @@ export function App({
 
   /** `/new <prompt>`, the draft's first prompt, `/fork`. Throws so the draft can restore. */
   const start = useCallback(
-    async (prompt: string, forkFrom?: string, agentName?: string) => {
+    async (prompt: string, forkFrom?: string, picks: StartPicks = {}) => {
       if (!projectId) {
         pushToast(PICK_WORKSPACE_TEXT, 'error');
         throw new Error('no workspace');
@@ -622,8 +628,9 @@ export function App({
       try {
         const id = forkFrom
           ? await forkSession(kortix(), projectId, forkFrom, prompt)
-          : await startSession(kortix(), projectId, prompt, agentName);
+          : await startSession(kortix(), projectId, prompt, picks);
         void refreshSessions();
+        if (picks.model || picks.variant) setStartPicks({ sessionId: id, picks });
         openSession(id);
         if (forkFrom) pushToast('Forked into a new session.');
       } catch (error) {
@@ -638,7 +645,7 @@ export function App({
   const startWithAgent = useCallback(
     (agentName: string, draft: string) => {
       pushToast(`New session with ${agentName}.`);
-      void start(draft, undefined, agentName).catch(() => {});
+      void start(draft, undefined, { agent: agentName }).catch(() => {});
     },
     [start, pushToast],
   );
@@ -1073,6 +1080,7 @@ export function App({
             host={host}
             projectId={projectId}
             sessionId={sessionId}
+            initialPicks={startPicks?.sessionId === sessionId ? startPicks.picks : null}
             title={title}
             focus={
               focus === 'transcript' || focus === 'composer' || focus === 'terminal' ? focus : null
@@ -1131,10 +1139,13 @@ export function App({
             borderless={borderless}
             context={context}
             splashLines={splashLines}
-            trayLeft={draftAgent ? `${trayLeft} · ${draftAgent}` : trayLeft}
+            projectId={projectId}
+            picks={draftPicks}
+            onPicks={setDraftPicks}
+            trayLeft={trayLeft}
             showTray={ui.tray.on}
             lifeSignal={lifeSignal}
-            onStart={(prompt) => start(prompt, undefined, draftAgent ?? undefined)}
+            onStart={(prompt) => start(prompt, undefined, draftPicks)}
             onCommand={runCommand}
             onToast={pushToast}
             onMetrics={onComposerMetrics}

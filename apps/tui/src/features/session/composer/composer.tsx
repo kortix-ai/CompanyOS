@@ -42,6 +42,7 @@ import type {
   MenuEntry,
   RuntimeCommand,
 } from '../../../commands/registry.ts';
+import type { StartPicks } from '../../../commands/session-actions.ts';
 import { AgentsSegment, useAgentsSummary } from '../../agents/agents-segment.tsx';
 import { OutputsPicker } from '../../artifacts/outputs-picker.tsx';
 import { type SessionOutput, outputReference, outputsSummary } from '../../artifacts/session-outputs.ts';
@@ -68,6 +69,8 @@ export interface ComposerProps {
   session: SessionState;
   projectId: string;
   sessionId: string;
+  /** The model and effort picked in the draft that created this session. */
+  initialPicks?: StartPicks | null;
   focused: boolean;
   width: number;
   context: CommandContext;
@@ -127,6 +130,7 @@ export function Composer({
   session,
   projectId,
   sessionId,
+  initialPicks = null,
   focused,
   width,
   context,
@@ -196,6 +200,20 @@ export function Composer({
       belowRows: stripHeight(stripCount),
     });
   }, [inputMetrics, covered, onMetrics, stripCount]);
+
+  // The draft's model and effort become this session's picks, so the prompts
+  // after the first use them too. One render late on purpose: `useSessionPicks`
+  // empties the picks in its own effect when the session id changes, and that
+  // effect runs after this (child) component's effects of the same commit.
+  const [seedFor, setSeedFor] = useState<string | null>(null);
+  const seeded = useRef<string | null>(null);
+  useEffect(() => setSeedFor(sessionId), [sessionId]);
+  useEffect(() => {
+    if (!initialPicks || seedFor !== sessionId || seeded.current === sessionId) return;
+    seeded.current = sessionId;
+    if (initialPicks.model) session.picks.setModel(initialPicks.model);
+    if (initialPicks.variant) session.picks.setVariant(initialPicks.variant);
+  }, [initialPicks, seedFor, sessionId, session.picks]);
 
   const closePicker = useCallback(() => {
     setPicker(null);

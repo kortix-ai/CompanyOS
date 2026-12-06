@@ -141,8 +141,9 @@ function surface(err: unknown): number {
   return surfaceApiError(err);
 }
 
+/** An error line; its text can name a path or a message someone else wrote, so it prints terminal-safe. */
 function fatal(message: string): number {
-  process.stderr.write(`${status.err(message)}\n`);
+  process.stderr.write(`${status.err(shown(message))}\n`);
   return 1;
 }
 

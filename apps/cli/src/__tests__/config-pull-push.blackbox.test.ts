@@ -275,6 +275,37 @@ describe('kortix config on a config volume', () => {
     expect(state().files['agents/w.md']).toBeUndefined();
   });
 
+  test('pull skips the CLI\'s own files and .mine names in any letter case', async () => {
+    const hostile = ['.KORTIX/link.json', '.Kortix/Config-State.json', 'agents/w.md.MINE'];
+    save({ ...head().files, ...Object.fromEntries(hostile.map((path) => [path, 'hostile\n'])) }, 'hostile names');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    for (const path of hostile) expect(pulled.stderr).toContain(path);
+    expect([existsSync(at('.KORTIX', 'link.json')), existsSync(at('agents', 'w.md.MINE'))]).toEqual([false, false]);
+    expect(state().version).toBe(V(2));
+  });
+
+  test('an error line that names a local path prints it terminal-safe', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    writeFileSync(at('agents', 'evil\x1b[2Jname.md'), new Uint8Array([0xff, 0xfe, 0x00]));
+    const pushed = await runCli(['config', 'push', 'cfg']);
+    expect(pushed.code).toBe(1);
+    expect(pushed.stderr).toContain('is not UTF-8 text');
+    expect(pushed.stderr).not.toContain('\x1b');
+  });
+
+  test('a conflict never writes the .mine copy through a link, a dangling one included', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    save({ ...head().files, 'agents/w.md': 'W-server\n' }, 'another writer');
+    writeFileSync(at('agents', 'w.md'), 'W-mine\n');
+    const outside = join(tmp, 'outside-mine');
+    symlinkSync(outside, at('agents', 'w.md.mine'));
+    const pushed = await runCli(['config', 'push', 'cfg']);
+    expect(pushed.code).toBe(1);
+    expect(pushed.stderr).toContain('symbolic link');
+    expect(existsSync(outside)).toBe(false);
+  });
+
   test('a refusal prints the API text with no terminal escape sequence', async () => {
     const restored = await runCli(['config', 'restore', 'vc_refused', 'agents/w.md']);
     expect(restored.code).toBe(1);

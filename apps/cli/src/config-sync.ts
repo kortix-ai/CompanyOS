@@ -49,6 +49,12 @@ export function writeState(dir: string, state: ConfigState): void {
 
 /** The CLI's own files in a local copy, never config. */
 const CLI_FILES = new Set([`${STATE_DIR}/${STATE_FILE}`, `${STATE_DIR}/link.json`]);
+/**
+ * One of the CLI's own names, in any letter case: on a case-insensitive disk
+ * (macOS, Windows) `.KORTIX/link.json` is `.kortix/link.json`.
+ */
+const isCliFile = (path: string) => CLI_FILES.has(path.toLowerCase());
+const isMineName = (path: string) => path.toLowerCase().endsWith(MINE_SUFFIX);
 
 /** Every file of the local copy: repository path → sha256. */
 export function scanLocal(dir: string): Map<string, string> {
@@ -58,9 +64,9 @@ export function scanLocal(dir: string): Map<string, string> {
       const full = join(folder, entry.name);
       const rel = relative(dir, full).split(sep).join('/');
       if (entry.isDirectory()) {
-        if (entry.name === '.git') continue;
+        if (entry.name.toLowerCase() === '.git') continue;
         walk(full);
-      } else if (entry.isFile() && !rel.endsWith(MINE_SUFFIX) && !CLI_FILES.has(rel)) {
+      } else if (entry.isFile() && !isMineName(rel) && !isCliFile(rel)) {
         found.set(rel, sha256(readFileSync(full)));
       }
     }
@@ -96,7 +102,7 @@ export function unsafeLocalPath(dir: string, path: string): 'path' | 'symlink' |
   const segments = path.split('/');
   const namesGit = (segment: string) => /^\.git$/i.test(segment.replace(HFS_IGNORED, '')) || NTFS_DOTGIT.test(segment);
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..' || namesGit(segment))) return 'path';
-  if (CLI_FILES.has(path) || path.endsWith(MINE_SUFFIX)) return 'path';
+  if (isCliFile(path) || isMineName(path)) return 'path';
   for (let depth = 1; depth <= segments.length; depth++) {
     let entry: ReturnType<typeof lstatSync>;
     try {
@@ -137,8 +143,15 @@ export function keepMine(dir: string, path: string): boolean {
   const full = localFile(dir, path);
   if (!existsSync(full) || statSync(full).isDirectory()) return false;
   const mine = `${full}${MINE_SUFFIX}`;
-  // A link at the copy's name would take the copy out of the folder.
-  if (existsSync(mine) && lstatSync(mine).isSymbolicLink()) throw new Error(`${path}${MINE_SUFFIX}: a symbolic link; the CLI does not write through it.`);
+  // A link at the copy's name, a dangling one included, would take the copy
+  // out of the folder: lstat sees the link itself, existsSync follows it.
+  let link = false;
+  try {
+    link = lstatSync(mine).isSymbolicLink();
+  } catch {
+    // Nothing there yet.
+  }
+  if (link) throw new Error(`${path}${MINE_SUFFIX}: a symbolic link; the CLI does not write through it.`);
   writeFileSync(mine, readFileSync(full));
   return true;
 }

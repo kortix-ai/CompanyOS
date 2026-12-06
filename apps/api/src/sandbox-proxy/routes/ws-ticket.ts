@@ -29,6 +29,9 @@ previewWsTicket.openapi(
   createRoute({
     method: 'post',
     path: '/',
+    operationId: 'preview.ws_tickets.create',
+    'x-kortix-action': 'project.read',
+    'x-kortix-exposure': 'human',
     tags: ['preview'],
     summary: 'Exchange a bearer credential for a 60-second, single-use WebSocket ticket for one sandbox port',
     description:

@@ -902,6 +902,10 @@ const catalog = {
           "name": "Change request auto-merge",
           "description": "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Kortix turns it on, one workspace at a time."
         },
+        "untrusted_sessions": {
+          "name": "Untrusted sessions",
+          "description": "A session that read a message from someone outside the workspace (an email, a Telegram or Discord message, a chat user with no Kortix identity) asks a person before every write and cannot reach secrets, keys, members or billing. The message may be written to hijack the agent. Off: sessions are still marked, and nothing is held."
+        },
         "change_request_lifecycle": {
           "name": "Change request lifecycle",
           "description": "Kortix refuses a change request from an agent when its kortix.yaml does not validate or its branch conflicts with the base branch. An agent session keeps one open change request: opening it again updates it, and Kortix closes it after 7 days without activity. Kortix turns it on, one workspace at a time."
@@ -7352,6 +7356,11 @@ const catalog = {
         "depends": "Agents still search the web and read pages, through Tavily, Serper and Firecrawl in the United States.",
         "open": "Tavily, Serper and Firecrawl run it, in the United States."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Agents still use Toolbox's paid data tools, through Treg and each tool's provider in the United States.",
+        "open": "Treg and each tool's provider run its paid data tools, in the United States."
+      },
       "push_notifications": {
         "name": "Push notifications",
         "depends": "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them.",
@@ -7665,6 +7674,8 @@ const catalog = {
     "toolsChanged": "Changed",
     "statusNeedsAccount": "Needs account",
     "toolsLockedByProject": "A workspace rule already decides this tool. Change it in Approval rules.",
+    "toolsDecisionAlwaysAsks": "always asks",
+    "toolsAlwaysAsks": "An agent always needs a person's approval for this. You can block it, not allow it.",
     "toolsProjectLockedBody": "Workspace rules apply to every connector first, so these tools cannot be changed here.",
     "toolsOpenRules": "Open Rules",
     "scopeConnectors": "Connectors",
@@ -8217,7 +8228,7 @@ const catalog = {
     "needsReconnectHint": "This computer was disconnected from Kortix. Connect it again to use it.",
     "actionFailed": "Something went wrong. Try again.",
     "alsoShareWith": "Also share with {project}",
-    "approvedEverywhere": "Your computer is connected. You can use it in every workspace, in your private sessions. You can close this tab.",
+    "approvedEverywhere": "Your computer is connected. Your private sessions in every workspace can now open its files. You can close this tab.",
     "approvedShared": "Your computer is connected and shared with {project}. You can close this tab.",
     "access": {
       "title": "Access",
@@ -8253,11 +8264,11 @@ const catalog = {
     "capabilitiesHint": "Turn any of these on or off at any time. The next request follows it.",
     "capability": {
       "filesystem": "Files",
-      "filesystemDescription": "Your home folder",
+      "filesystemDescription": "Any path on this computer works in your private sessions. Never keys or logins.",
       "shell": "Terminal",
       "shellDescription": "Run commands",
       "desktop": "Screen & keyboard",
-      "desktopDescription": "See and use your apps",
+      "desktopDescription": "See and use your apps, plus the clipboard and links from your session terminal.",
       "allowed": "Allowed",
       "notAllowed": "Not allowed",
       "needsSetup": "Needs setup",
@@ -8301,7 +8312,45 @@ const catalog = {
       "confirmTitle": "Remove all older connections?",
       "confirmDescription": "Kortix removes them and their accounts from every workspace. A computer that still uses one can connect again."
     },
-    "capabilitiesSaved": "Access updated"
+    "capabilitiesSaved": "Access updated",
+    "ready": {
+      "title": "{name} is connected",
+      "description": "Your private sessions can now open files on {name}.",
+      "tryIt": "Try it in a private session",
+      "pasteHint": "Paste a path from {name} into a private session. It opens as it is."
+    },
+    "session": {
+      "title": "Your computer",
+      "chipLinked": "{name} is linked to this session",
+      "linkedAllows": "Linked to this session. It allows {list}.",
+      "linkedNothing": "Linked to this session. It allows nothing right now.",
+      "paths": "Paths like <example></example> work here as they are.",
+      "mountFailed": "Its files could not be mounted in this session.",
+      "idle": "It links when this session needs it: a path, the clipboard or a link.",
+      "linkFailed": "Could not link your computer. Try again.",
+      "allows": {
+        "files": "files",
+        "filesReadOnly": "files (read only)",
+        "clipboard": "the clipboard",
+        "links": "links",
+        "notifications": "notifications"
+      },
+      "reason": {
+        "not_private": "Only your private sessions reach your computer. This session is shared, or a trigger started it.",
+        "no_computer": "Connect your computer, and this session opens its files at their own paths.",
+        "computer_offline": "Your computer is offline. Wake it, then try again.",
+        "agent_outdated": "Update the Kortix app on your computer to use it in sessions.",
+        "access_off": "Your computer's access is off, or it denied this session.",
+        "no_file_access": "Files is off on your computer. Turn it on to open its files here."
+      },
+      "fix": {
+        "connect": "Connect your computer",
+        "files": "Turn on Files",
+        "access": "Change access",
+        "retry": "Try again",
+        "linkNow": "Connect now"
+      }
+    }
   },
   "messageFrom": {
     "from": "From",

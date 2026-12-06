@@ -28,6 +28,9 @@ import { invalidatePreviewLink, resolveSandboxIngress } from './backend';
 import { establishPreviewSession, resolvePreviewRequest, sessionFromCookies } from './preview-origin';
 import { onSpaceAccessBust } from '../shared/space-access';
 import { recheckStreamAccess } from '../shared/stream-access-recheck';
+import { isTerminalInputFrame } from './terminal-input';
+import { computerCredentialOf, prepareComputerLinkUpgrade } from './computer-link-socket';
+import { refusesNonComputerLink } from './computer-link-path';
 
 /**
  * How often the proxy pings BOTH legs of a preview WebSocket.
@@ -67,6 +70,11 @@ export interface PreviewWsData {
   accessCheck?: () => Promise<boolean>;
   /** Stops the periodic re-check. */
   stopAccessRecheck?: () => void;
+  /**
+   * Set on a person's terminal socket. Called for each input frame the client
+   * sends: it extends the sandbox deadline and never throws.
+   */
+  onTerminalInput?: () => void;
 }
 
 // replica-local: the open preview sockets of this process, so a membership
@@ -185,6 +193,7 @@ export function matchPreviewWsPath(
  */
 export async function preparePreviewWsUpgrade(
   url: URL,
+  /** The upgrade's headers: `Authorization` for a native client, or a computer's machine credential. */
   headers?: Headers,
 ): Promise<
   | { ok: true; data: PreviewWsData }
@@ -197,6 +206,13 @@ export async function preparePreviewWsUpgrade(
   // The PTY terminal: a shell into the sandbox. The validator names the
   // caller; this names the sandbox, so the owner sees who opened it.
   bindPreviewResource(sandboxId, port);
+
+  // A computer's machine credential (`computer-link-socket.ts`): the daemon's
+  // link path on 8000 only, refused as an invalid token anywhere else.
+  const computer = computerCredentialOf(headers);
+  if (computer) {
+    return prepareComputerLinkUpgrade({ sandboxId, port, remainingPath, search: url.search, credential: computer });
+  }
 
   const ticket = url.searchParams.get(WS_TICKET_PARAM);
   if (ticket !== null) {
@@ -218,6 +234,7 @@ export async function preparePreviewWsUpgrade(
       search: url.search,
       userId: session.userId,
       callerSessionId: session.callerSessionId,
+      sandboxAuthored: session.sandboxAuthored,
     });
   }
 
@@ -236,6 +253,7 @@ export async function preparePreviewWsUpgrade(
     search: url.search,
     userId: principal.userId,
     callerSessionId: principal.sessionId,
+    sandboxAuthored: principal.sandboxAuthored,
   });
 }
 
@@ -295,6 +313,7 @@ export async function preparePreviewHostWsUpgrade(
     search: url.search,
     userId: session.userId,
     callerSessionId: session.callerSessionId,
+    sandboxAuthored: session.sandboxAuthored,
   });
 }
 
@@ -306,11 +325,17 @@ async function resolveUpgradeForPrincipal(input: {
   search: string;
   userId: string;
   callerSessionId: string | null;
+  sandboxAuthored: boolean;
 }): Promise<
   | { ok: true; data: PreviewWsData }
   | { ok: false; status: number; message: string }
 > {
   const { sandboxId, port, remainingPath, userId, callerSessionId } = input;
+
+  // The daemon's link socket belongs to a person's computer alone.
+  if (refusesNonComputerLink(port, remainingPath)) {
+    return { ok: false, status: 403, message: 'only a computer may link' };
+  }
 
   // Every upgrade, the daemon's own `/kortix/pty` included, is proxied against
   // the port the client addressed.
@@ -342,6 +367,7 @@ async function resolveUpgradeForPrincipal(input: {
       // a Supabase login id — so it is also the correct agent binding.
       boundCredentialSessionId: callerSessionId,
       wakeRequested,
+      sandboxAuthored: input.sandboxAuthored,
     });
     if (!upstream.ok) {
       return { ok: false, status: upstream.status, message: upstream.message };
@@ -352,6 +378,7 @@ async function resolveUpgradeForPrincipal(input: {
         type: 'preview-ws', url: upstream.url, headers: upstream.headers,
         ingress: { sandboxId, port: upstreamPort },
         accessCheck: upstream.accessCheck,
+        onTerminalInput: upstream.onTerminalInput,
       },
     };
   } catch (err) {
@@ -446,6 +473,9 @@ export const previewWsHandlers = {
     } else {
       (state.queue ??= []).push(message);
     }
+    // After the frame is forwarded or queued: the observation never delays it.
+    // Only client frames reach this handler, so terminal output extends nothing.
+    if (state.onTerminalInput && isTerminalInputFrame(message)) state.onTerminalInput();
   },
 
   close(ws: ServerWs) {

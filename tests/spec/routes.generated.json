@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2002,
+  "count": 2003,
   "aliases": 795,
   "routes": [
     {
@@ -1656,6 +1656,10 @@
     {
       "method": "GET",
       "path": "/v1/clients/mobile"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/computer/link"
     },
     {
       "method": "POST",

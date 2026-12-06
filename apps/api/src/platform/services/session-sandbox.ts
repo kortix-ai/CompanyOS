@@ -53,6 +53,7 @@ import {
 import {
   ensureSessionImage,
   ensureMyKortixSandboxImage,
+  forgetReadyMyKortixImages,
   deleteSandboxImage,
   resolveTemplate,
   DEFAULT_SANDBOX_SLUG,
@@ -1459,6 +1460,8 @@ async function healMissingSnapshot(
   // and retry once. Capped at one heal per session start.
   if (isSnapshotMissingOnProvider(bgErr) && state.imageInfo && !state.healedStaleSnapshot) {
     state.healedStaleSnapshot = true;
+    // This process may still trust the image as ready (`forgetReadyMyKortixImages`).
+    forgetReadyMyKortixImages(state.imageInfo.snapshotName);
     // Delete the EXACT snapshot name the session booted — never re-derive it
     // from the slug (a project template named `default-warm` that disappears
     // mid-provision would re-resolve to the shared platform default and make

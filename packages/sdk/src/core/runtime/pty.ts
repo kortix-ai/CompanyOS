@@ -25,6 +25,8 @@ export interface KortixPty {
   status: 'running' | 'exited';
   pid: number;
   exitCode?: number;
+  /** The terminal's incarnation. Absent from a daemon that does not list `terminal.resume`. */
+  epoch?: string;
 }
 
 /** List running/exited terminals. Daemon `GET /kortix/pty`. */
@@ -37,7 +39,15 @@ export function listKortixPty(baseUrl: string): Promise<KortixPty[]> {
 /** Spawn a new terminal. Daemon `POST /kortix/pty`. */
 export function createKortixPty(
   baseUrl: string,
-  body?: { command?: string; args?: string[]; cwd?: string; title?: string; env?: Record<string, string> },
+  body?: {
+    command?: string;
+    args?: string[];
+    cwd?: string;
+    title?: string;
+    env?: Record<string, string>;
+    /** `false` starts the terminal with input echo off. */
+    echo?: boolean;
+  },
 ): Promise<KortixPty> {
   return sandboxRequest<KortixPty>(
     baseUrl,

@@ -204,6 +204,7 @@ On the Credits plan or Enterprise, a session runs on the platform default model.
 | Talk to the agent | `kortix chat` (picks your most recent running session) |
 | Send one prompt | `kortix chat <session_id> --prompt "…"` |
 | Open a shell in the session's sandbox | `kortix sessions shell <session_id>` |
+| Run one command in the session's sandbox | `kortix sessions shell <session_id> -- <command>` |
 | List sessions | `kortix sessions ls` |
 
 ### Review and merge
@@ -2317,6 +2318,7 @@ Every command prints its subcommands and flags with `kortix <command> --help`, o
 | Command | What it does | See |
 | --- | --- | --- |
 | `system-skills [get <name>]` | Print the Kortix platform manual, served live by your host. `kortix skills` is the same command. | [Use Kortix from your coding agent](#use-kortix-from-your-coding-agent) |
+| `ops [words…] \| describe <id>` | Find any Kortix API operation by words, read its parameters with `describe <id>`, and run it as `kortix <id>`. | [REST API](#rest-api) |
 
 **Sign in, per host**
 
@@ -2390,6 +2392,7 @@ Every command prints its subcommands and flags with `kortix <command> --help`, o
 | `events <subcommand>` | The workspace event log, every occurrence in order: `ls`, `show`, `types`, `emit` a custom event, `tail` new events, `claim` and `release` work, and `watch` (emit an event when a command ends or a check passes). | [Triggers](/docs/guide#triggers) |
 | `loops <subcommand>` | A schedule into one session (a loop: a trigger that wakes the session that created it). `kortix loop "…" --in 24h` adds one. Alias: `reminders`. | [Triggers](/docs/guide#triggers) |
 | `chrome <subcommand>` | Inside a session: drive the person's own Chrome through the Kortix extension (`use`, `release`, `ls`, `status`). | [Kortix in Chrome](/docs/connect/chrome) |
+| `computer <subcommand>` | Connect your own computer, so your private sessions open its files at their own paths: `status`, `connect`, `access ask\|always\|off`, `disconnect`. The Kortix desktop app does the same in one click. | [Connect your own computer](/docs/guide#connect-your-own-computer) |
 | `artifacts <subcommand>` | Publish, save, share and list docs and pages from Drive, and read their versions. | [Artifact commands](#artifact-commands) |
 | `capture <subcommand>` | Search the Capture timeline of the person you act for. Capture is off until an account admin turns it on. | [Capture](/docs/capture) |
 
@@ -2472,7 +2475,7 @@ The commands below are `kortix sessions <subcommand>`. `kortix sessions --help` 
 | `attachments <session_id>` | Uploads and files the agent showed. Works while the session is stopped. `--download <id>`, `--all`, `--out <dir>`. |
 | `preview <session_id> [port]` | Print a preview URL for a sandbox port. The default port is `3000`. |
 | `forward <session_id> --port <sandbox>[:<local>]` | Forward a sandbox port to `localhost`, HTTP and WebSocket. Runs until Ctrl+C. |
-| `shell [<session_id>]` | A raw terminal in the sandbox, with no agent. `--new` opens a fresh one. |
+| `shell [<session_id>] [-- <command>…]` | A raw terminal in the sandbox, with no agent. After a connection loss it reconnects by itself and continues at the exact byte. It exits with the shell's exit code. `--new` opens a fresh one. `-- <command>` runs one command in a new terminal, streams its output, and exits with its code; it works in a pipe. `ls` and `kill <pty-id>` list and end terminals. |
 
 #### Lifecycle
 
@@ -2639,7 +2642,7 @@ All four surfaces reach the same API with the same permissions.
 | REST API | Any language. Integrations, scripts, and servers that are not TypeScript. | A bearer token from [Authenticate](#authenticate) |
 | [SDK](/docs/developers#sdk) (`@kortix/sdk`) | TypeScript and React. Sessions with live streaming, typed errors, automatic retries, and the session runtime. | `getToken` returns a bearer token |
 | [CLI](/docs/developers#cli) (`kortix`) | Terminals, CI jobs, and agents inside a session sandbox. | `kortix login`, or a token in CI |
-| [Kortix MCP server](/docs/guide#other-ai-tools-mcp) | Claude, Cursor, ChatGPT, and other MCP clients that act as you. Its `search_api`, `describe_api`, and `call_api` tools read and call this API. | OAuth sign-in from the client |
+| [Kortix MCP server](/docs/guide#other-ai-tools-mcp) | Claude, Cursor, ChatGPT, and other MCP clients that act as you. Its `find_operations`, `describe_operation`, and `call_operation` tools find and call this API's operations by id. | OAuth sign-in from the client |
 
 Prefer the SDK for anything that drives a session. It owns the start, the
 readiness wait, the event stream, and the runtime routes. The REST reference
@@ -3013,8 +3016,8 @@ tools:
 
 Point a coding agent at `https://kortix.com/llms.txt` for the concepts and at
 `https://api.kortix.com/v1/openapi.json` for the exact routes. An MCP client that uses the
-[Kortix MCP server](/docs/guide#other-ai-tools-mcp) reads the route reference itself through
-`search_api` and `describe_api`.
+[Kortix MCP server](/docs/guide#other-ai-tools-mcp) reads the operation reference itself through
+`find_operations` and `describe_operation`.
 
 <a id="use-the-gateway-from-your-own-tools" />
 

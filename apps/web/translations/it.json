@@ -1402,6 +1402,10 @@
           "name": "Unione automatica delle richieste di modifica",
           "description": "Una richiesta di modifica di un agente con il permesso `project.config.automerge` viene unita da sola invece di aspettare una revisione. Kortix la attiva, uno spazio di lavoro alla volta."
         },
+        "untrusted_sessions": {
+          "name": "Sessioni non attendibili",
+          "description": "Una sessione che ha letto un messaggio di qualcuno esterno al workspace (un'email, un messaggio Telegram o Discord, un utente di chat senza identità Kortix) chiede a una persona prima di ogni scrittura e non raggiunge segreti, chiavi, membri o fatturazione. Il messaggio potrebbe voler dirottare l'agente. Disattivato: le sessioni restano contrassegnate e nulla viene trattenuto."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo di vita delle richieste di modifica",
           "description": "Kortix rifiuta una richiesta di modifica di un agente quando il suo kortix.yaml non è valido o il suo branch è in conflitto con il branch di base. Una sessione dell'agente mantiene una sola richiesta di modifica aperta: aprirla di nuovo la aggiorna, e Kortix la chiude dopo 7 giorni senza attività. Kortix la attiva, uno spazio di lavoro alla volta."
@@ -22524,6 +22528,11 @@
         "depends": "Gli agenti continuano a cercare sul web e a leggere pagine, tramite Tavily, Serper e Firecrawl negli Stati Uniti.",
         "open": "Se ne occupano Tavily, Serper e Firecrawl, negli Stati Uniti."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Gli agenti usano ancora gli strumenti di dati a pagamento di Toolbox, tramite Treg e il fornitore di ogni strumento negli Stati Uniti.",
+        "open": "Treg e il fornitore di ogni strumento eseguono i suoi strumenti di dati a pagamento, negli Stati Uniti."
+      },
       "push_notifications": {
         "name": "Notifiche push",
         "depends": "Notifiche dell'app mobile Kortix. Le notifiche di ogni app arrivano agli iPhone tramite Apple e ai telefoni Android tramite Google. Le nostre ci arrivano tramite Expo, negli Stati Uniti. Le notifiche del browser sono cifrate: solo il tuo browser può leggerle.",
@@ -22909,6 +22918,8 @@
     "toolsChanged": "Modificato",
     "statusNeedsAccount": "Serve un account",
     "toolsLockedByProject": "Una regola di workspace decide già questo strumento. Modificala nelle regole di approvazione.",
+    "toolsDecisionAlwaysAsks": "chiede sempre",
+    "toolsAlwaysAsks": "Un agente ha sempre bisogno dell'approvazione di una persona per questo. Puoi bloccarlo, non consentirlo.",
     "toolsProjectLockedBody": "Le regole di workspace si applicano prima a ogni connettore, quindi questi strumenti non si possono modificare qui.",
     "toolsOpenRules": "Apri Regole",
     "scopeConnectors": "Connettori",
@@ -23476,7 +23487,7 @@
     "needsReconnectHint": "Questo computer è stato scollegato da Kortix. Ricollegalo per usarlo.",
     "actionFailed": "Qualcosa è andato storto. Riprova.",
     "alsoShareWith": "Condividi anche con {project}",
-    "approvedEverywhere": "Il tuo computer è collegato. Puoi usarlo in ogni workspace, nelle tue sessioni private. Puoi chiudere questa scheda.",
+    "approvedEverywhere": "Il tuo computer è connesso. Le tue sessioni private in ogni workspace ora possono aprire i suoi file. Puoi chiudere questa scheda.",
     "approvedShared": "Il tuo computer è collegato e condiviso con {project}. Puoi chiudere questa scheda.",
     "access": {
       "title": "Accesso",
@@ -23512,11 +23523,11 @@
     "capabilitiesHint": "Attiva o disattiva ciascuno in qualsiasi momento. La richiesta successiva lo rispetta.",
     "capability": {
       "filesystem": "File",
-      "filesystemDescription": "La tua cartella home",
+      "filesystemDescription": "Qualsiasi percorso di questo computer funziona nelle tue sessioni private. Mai chiavi o credenziali di accesso.",
       "shell": "Terminale",
       "shellDescription": "Eseguire comandi",
       "desktop": "Schermo e tastiera",
-      "desktopDescription": "Vedere e usare le tue app",
+      "desktopDescription": "Vedere e usare le tue app, oltre agli appunti e ai link dal terminale della tua sessione.",
       "allowed": "Consentito",
       "notAllowed": "Non consentito",
       "needsSetup": "Da configurare",
@@ -23560,7 +23571,45 @@
       "confirmTitle": "Rimuovere tutte le connessioni precedenti?",
       "confirmDescription": "Kortix le rimuove insieme ai loro workspace da tutti i workspace. Un computer che ne usa ancora una può riconnettersi."
     },
-    "capabilitiesSaved": "Accesso aggiornato"
+    "capabilitiesSaved": "Accesso aggiornato",
+    "ready": {
+      "title": "{name} è connesso",
+      "description": "Le tue sessioni private ora possono aprire i file su {name}.",
+      "tryIt": "Provalo in una sessione privata",
+      "pasteHint": "Incolla un percorso di {name} in una sessione privata. Si apre così com’è."
+    },
+    "session": {
+      "title": "Il tuo computer",
+      "chipLinked": "{name} è collegato a questa sessione",
+      "linkedAllows": "Collegato a questa sessione. Consente {list}.",
+      "linkedNothing": "Collegato a questa sessione. Al momento non consente nulla.",
+      "paths": "I percorsi come <example></example> funzionano qui così come sono.",
+      "mountFailed": "Non è stato possibile montare i suoi file in questa sessione.",
+      "idle": "Si collega quando questa sessione ne ha bisogno: un percorso, gli appunti o un link.",
+      "linkFailed": "Impossibile collegare il tuo computer. Riprova.",
+      "allows": {
+        "files": "i file",
+        "filesReadOnly": "i file (sola lettura)",
+        "clipboard": "gli appunti",
+        "links": "i link",
+        "notifications": "le notifiche"
+      },
+      "reason": {
+        "not_private": "Solo le tue sessioni private raggiungono il tuo computer. Questa sessione è condivisa, o l’ha avviata un trigger.",
+        "no_computer": "Connetti il tuo computer e questa sessione aprirà i suoi file nei loro percorsi.",
+        "computer_offline": "Il tuo computer è offline. Riattivalo, poi riprova.",
+        "agent_outdated": "Aggiorna l’app Kortix sul tuo computer per usarlo nelle sessioni.",
+        "access_off": "L’accesso al tuo computer è disattivato, oppure ha rifiutato questa sessione.",
+        "no_file_access": "File è disattivato sul tuo computer. Attivalo per aprire qui i suoi file."
+      },
+      "fix": {
+        "connect": "Connetti il tuo computer",
+        "files": "Attiva File",
+        "access": "Cambia accesso",
+        "retry": "Riprova",
+        "linkNow": "Collega ora"
+      }
+    }
   },
   "messageFrom": {
     "from": "Da",

@@ -34,9 +34,7 @@ import {
   writeState,
   type ConfigState,
 } from '../config-sync.ts';
-import { authGitEnv } from '../git-ops.ts';
 import { runGit } from '../git-run.ts';
-import { isGitProxyUrl } from '../project-git.ts';
 import { C, help, status } from '../style.ts';
 
 const HELP = help`Usage: kortix config <subcommand> [options]
@@ -109,6 +107,16 @@ const codeOf = (err: unknown) => (err instanceof ApiError ? ((err.body as { code
 const isVolumeOff = (err: unknown) => err instanceof ApiError && err.status === 409 && codeOf(err) === 'config_volume_off';
 /** The most file reads one pull or conflict runs at once. */
 const READS_AT_ONCE = 8;
+
+/**
+ * Text from the server or the disk shown in the terminal (a path, a message,
+ * a patch): escape sequences dropped, every other control character but tab
+ * and newline, and bidi overrides, replaced with '?'.
+ */
+const shown = (s: string) =>
+  s
+    .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, '')
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '?');
 
 function fatal(message: string): number {
   process.stderr.write(`${status.err(message)}\n`);
@@ -208,7 +216,7 @@ async function volumePull(ctx: Ctx, dir: string, at: { head: string; files: Conf
   writeState(dir, synced.state);
   process.stdout.write(`${status.ok(`Pulled version ${at.head}`)}: ${synced.written} written, ${synced.removed} removed, ${synced.kept.length} of your edits kept.\n`);
   if (synced.conflicts.length) {
-    process.stdout.write(`  ${status.warn(`Changed on both sides; yours are in <path>${MINE_SUFFIX}:`)} ${synced.conflicts.join(', ')}\n`);
+    process.stdout.write(`  ${status.warn(`Changed on both sides; yours are in <path>${MINE_SUFFIX}:`)} ${synced.conflicts.map(shown).join(', ')}\n`);
   }
   return 0;
 }
@@ -264,8 +272,8 @@ async function volumeConflict(ctx: Ctx, dir: string, state: ConfigState, err: Ap
   writeState(dir, synced.state);
   const paths = [...new Set(synced.conflicts)].sort();
   process.stderr.write(
-    `${status.err(`${named.length} file(s) changed on the server since version ${state.version}: ${named.join(', ')}.`)}\n` +
-      `  Yours are in <path>${MINE_SUFFIX} (${paths.join(', ') || 'none'}); the server's are in place (version ${at.head}).\n` +
+    `${status.err(`${named.length} file(s) changed on the server since version ${shown(state.version)}: ${named.map(shown).join(', ')}.`)}\n` +
+      `  Yours are in <path>${MINE_SUFFIX} (${paths.map(shown).join(', ') || 'none'}); the server's are in place (version ${shown(at.head)}).\n` +
       `  Merge them, then run ${C.cyan}kortix config push${C.reset} again.\n`,
   );
   return 1;
@@ -280,8 +288,8 @@ async function volumeStatus(dir: string): Promise<number> {
     process.stdout.write('No local changes.\n');
     return 0;
   }
-  for (const path of written) process.stdout.write(`  ${state.files[path] === undefined ? 'added   ' : 'changed '} ${path}\n`);
-  for (const path of removed) process.stdout.write(`  removed  ${path}\n`);
+  for (const path of written) process.stdout.write(`  ${state.files[path] === undefined ? 'added   ' : 'changed '} ${shown(path)}\n`);
+  for (const path of removed) process.stdout.write(`  removed  ${shown(path)}\n`);
   return 0;
 }
 
@@ -293,7 +301,7 @@ async function volumeLog(ctx: Ctx, count: number, json: boolean): Promise<number
   }
   for (const v of list.versions) {
     const head = v.id === list.head ? ` ${C.green}(head)${C.reset}` : '';
-    process.stdout.write(`${v.id}${head}  ${v.created_at}  ${v.author.label}\n    ${v.message.split('\n')[0]}\n`);
+    process.stdout.write(`${shown(v.id)}${head}  ${shown(v.created_at)}  ${shown(v.author.label)}\n    ${shown(v.message.split('\n')[0] ?? '')}\n`);
   }
   return 0;
 }
@@ -304,10 +312,10 @@ async function volumeDiff(ctx: Ctx, version: string, json: boolean): Promise<num
     emitJson(detail);
     return 0;
   }
-  process.stdout.write(`${detail.version.id}  ${detail.version.author.label}  ${detail.version.message.split('\n')[0]}\n`);
+  process.stdout.write(`${shown(detail.version.id)}  ${shown(detail.version.author.label)}  ${shown(detail.version.message.split('\n')[0] ?? '')}\n`);
   for (const file of detail.diff) {
-    process.stdout.write(`\n${C.bold}${file.status} ${file.path}${C.reset}\n`);
-    process.stdout.write(file.patch ?? `(no patch: ${file.patch_omitted})\n`);
+    process.stdout.write(`\n${C.bold}${shown(file.status)} ${shown(file.path)}${C.reset}\n`);
+    process.stdout.write(file.patch !== null ? shown(file.patch) : `(no patch: ${shown(String(file.patch_omitted))})\n`);
   }
   return 0;
 }
@@ -355,10 +363,9 @@ async function gitPush(ctx: Ctx, dir: string, message: string | undefined, branc
   }
   const subject = message ?? 'Edit the config';
   if (!gitOrFail(dir, ['commit', '-m', subject])) return 1;
-  const origin = runGit(dir, ['remote', 'get-url', 'origin']).stdout.trim();
-  // Through the Kortix git proxy the CLI's own token authenticates; any other remote uses your git credentials.
-  const env = isGitProxyUrl(origin) ? authGitEnv(origin, ctx.auth.token) : undefined;
-  if (!gitOrFail(dir, ['push', 'origin', `HEAD:refs/heads/${branch}`], env)) return 1;
+  // The clone's own git auth: `kortix config pull` clones through the Kortix git proxy and sets a credential
+  // helper for that one URL. The CLI never hands its token to the remote a local checkout names.
+  if (!gitOrFail(dir, ['push', 'origin', `HEAD:refs/heads/${branch}`])) return 1;
   try {
     const cr = await ctx.client.post<{ cr_id: string; number: number }>(`/workspaces/${encodeURIComponent(ctx.projectId)}/change-requests`, {
       head_ref: branch,

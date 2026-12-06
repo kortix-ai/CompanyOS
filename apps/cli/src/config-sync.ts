@@ -5,8 +5,10 @@
  * the sha256 each file had then. A push sends only the files whose hash
  * changed since, and removes the files that are gone.
  *
- * Never part of the scan: `.kortix/` (the state), `.git/`, and `*.mine`
- * files (a local edit kept aside after a conflict).
+ * Never part of the scan: the CLI's own files (this state and an older CLI's
+ * `.kortix/link.json`), a `.git` folder at any depth (a repository's
+ * internals), and `*.mine` files (a local edit kept aside after a conflict).
+ * Every other file under `.kortix/` is config, such as `.kortix/opencode/`.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -45,6 +47,9 @@ export function writeState(dir: string, state: ConfigState): void {
   writeFileSync(statePath(dir), `${JSON.stringify({ ...state, files: sorted }, null, 2)}\n`);
 }
 
+/** The CLI's own files in a local copy, never config. */
+const CLI_FILES = new Set([`${STATE_DIR}/${STATE_FILE}`, `${STATE_DIR}/link.json`]);
+
 /** Every file of the local copy: repository path → sha256. */
 export function scanLocal(dir: string): Map<string, string> {
   const found = new Map<string, string>();
@@ -53,9 +58,9 @@ export function scanLocal(dir: string): Map<string, string> {
       const full = join(folder, entry.name);
       const rel = relative(dir, full).split(sep).join('/');
       if (entry.isDirectory()) {
-        if (rel === STATE_DIR || rel === '.git') continue;
+        if (entry.name === '.git') continue;
         walk(full);
-      } else if (entry.isFile() && !rel.endsWith(MINE_SUFFIX)) {
+      } else if (entry.isFile() && !rel.endsWith(MINE_SUFFIX) && !CLI_FILES.has(rel)) {
         found.set(rel, sha256(readFileSync(full)));
       }
     }

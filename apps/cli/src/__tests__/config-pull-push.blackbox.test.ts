@@ -24,6 +24,7 @@ let server: ReturnType<typeof Bun.serve> | null = null;
 let versions: Array<{ id: string; files: Files; message: string }>;
 let mode: 'volume' | 'git' | 'held';
 let posted: Array<{ path: string; body: Record<string, unknown> }>;
+let patch: string;
 
 const head = () => versions.at(-1)!;
 const workspacePath = `/v1/workspaces/${PROJECT_ID}`;
@@ -64,7 +65,7 @@ function startApi() {
         const v = versions.find((x) => x.id === detail[1]);
         if (!v) return Response.json({ status: 'refused', http_status: 404, code: 'config_version_not_found', error: 'no' }, { status: 404 });
         const files = Object.entries(v.files).map(([path, text]) => ({ path, sha256: sha(text), size: text.length, mode: 0o644 }));
-        return Response.json({ version: entry(v), files, files_truncated: false, diff: [{ path: 'kortix.yaml', status: 'changed', patch: '-a\n+b\n', patch_omitted: null }] });
+        return Response.json({ version: entry(v), files, files_truncated: false, diff: [{ path: 'kortix.yaml', status: 'changed', patch, patch_omitted: null }] });
       }
       if (req.method === 'GET' && url.pathname === `${workspacePath}/files/raw`) {
         const v = versions.find((x) => x.id === url.searchParams.get('ref'));
@@ -107,7 +108,7 @@ function startApi() {
   });
 }
 
-async function runCli(args: string[], cwd = tmp) {
+async function runCli(args: string[], cwd = tmp, extraEnv: Record<string, string> = {}) {
   const proc = Bun.spawn({
     cmd: [process.execPath, CLI_ENTRY, ...args],
     cwd,
@@ -126,6 +127,7 @@ async function runCli(args: string[], cwd = tmp) {
       GIT_AUTHOR_EMAIL: 'synthetic@example.test',
       GIT_COMMITTER_NAME: 'Synthetic',
       GIT_COMMITTER_EMAIL: 'synthetic@example.test',
+      ...extraEnv,
     },
     stdout: 'pipe',
     stderr: 'pipe',
@@ -143,6 +145,7 @@ beforeEach(() => {
   writeFileSync(join(tmp, 'cli-config.json'), JSON.stringify({ active: 'cloud', hosts: {} }));
   versions = [{ id: V(1), files: { 'kortix.yaml': 'a: 1\n', 'agents/w.md': 'W1\n', 'prompts/old.md': 'old\n' }, message: 'Import' }];
   mode = 'volume';
+  patch = '-a\n+b\n';
   server = startApi();
 });
 afterEach(() => {
@@ -225,6 +228,34 @@ describe('kortix config on a config volume', () => {
     expect(log.code).toBe(0);
     expect(log.stdout.split('\n')[0]).toStartWith(`${V(3)} (head)`);
   });
+
+  test('push skips a .git folder at any depth and the CLI\'s own files, and keeps the config\'s .kortix/ files', async () => {
+    save({ ...head().files, '.kortix/opencode/agents/old.md': 'legacy\n' }, 'a legacy agent');
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    expect(read('.kortix', 'opencode', 'agents', 'old.md')).toBe('legacy\n');
+    mkdirSync(at('skills', 'vendored', '.git'), { recursive: true });
+    writeFileSync(at('skills', 'vendored', '.git', 'HEAD'), 'ref: refs/heads/main\n');
+    writeFileSync(at('skills', 'vendored', 'SKILL.md'), 'vendored\n');
+    writeFileSync(at('.kortix', 'link.json'), '{}\n');
+
+    const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: vendored skill']);
+    expect(pushed.code).toBe(0);
+    expect(posted.at(-1)!.body).toEqual({ files: [{ path: 'skills/vendored/SKILL.md', content: 'vendored\n' }], removes: [], base: V(2), message: 'synthetic: vendored skill' });
+    expect(head().files['.kortix/opencode/agents/old.md']).toBe('legacy\n');
+  });
+
+  test('diff and log print the server\'s text with no terminal escape sequence', async () => {
+    save({ ...head().files, 'kortix.yaml': 'a: 2\n' }, 'synthetic\x1b]0;a title\x07 edit\x1b[2J');
+    patch = '-a: 1\n+a: 2\x1b[31m\x1b]8;;https://example.test\x07link\x1b]8;;\x07\n';
+    const diff = await runCli(['config', 'diff', V(2)]);
+    expect(diff.code).toBe(0);
+    expect(diff.stdout).toContain('+a: 2link');
+    expect(diff.stdout).not.toContain('\x1b');
+    const log = await runCli(['config', 'log', '-n', '1']);
+    expect(log.code).toBe(0);
+    expect(log.stdout).toContain('synthetic edit');
+    expect(log.stdout).not.toContain('\x1b');
+  });
 });
 
 describe('kortix config on a workspace whose config is in git', () => {
@@ -247,5 +278,26 @@ describe('kortix config on a workspace whose config is in git', () => {
     expect(execFileSync('git', ['--git-dir', bare, 'show', `${SESSION_ID}:kortix.yaml`]).toString()).toBe('a: 2\n');
     expect(posted).toEqual([{ path: `${workspacePath}/change-requests`, body: { head_ref: SESSION_ID, title: 'synthetic: git edit' } }]);
     expect(existsSync(at('.kortix', 'config-state.json'))).toBe(false);
+  });
+
+  test('push never hands the CLI\'s token to the remote a clone names, even one whose path has /v1/git/', async () => {
+    mode = 'git';
+    const seen: Array<string | null> = [];
+    const remote = Bun.serve({ port: 0, fetch: (req) => (seen.push(req.headers.get('authorization')), new Response('not found', { status: 404 })) });
+    try {
+      const bare = join(tmp, 'remote.git');
+      execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+      execFileSync('git', ['clone', bare, at()]);
+      execFileSync('git', ['-C', at(), 'remote', 'set-url', 'origin', `http://127.0.0.1:${remote.port}/v1/git/${PROJECT_ID}.git`]);
+      writeFileSync(at('kortix.yaml'), 'a: 2\n');
+
+      const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: elsewhere'], tmp, { GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' });
+      expect(pushed.code).toBe(1);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen).toEqual(seen.map(() => null));
+      expect(posted).toEqual([]);
+    } finally {
+      remote.stop(true);
+    }
   });
 });

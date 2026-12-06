@@ -9,6 +9,9 @@
  */
 import * as platinum from './platinum';
 
+/** What the agent tells its person when captcha solving is off: the workspace, not the browser, has it off. */
+const CAPTCHA_OFF_LINE = "Captcha solving isn't on for this workspace yet, so it's over to you: tick the box on the card and press Done.";
+
 /** Solves one browser may use: Platinum's per-browser cap, asked for at create. */
 const BROWSER_CAPTCHA_SOLVES = 25;
 
@@ -43,8 +46,8 @@ export function captchaForAgent(view: CaptchaView | null): Record<string, unknow
     captcha: view.mode,
     captcha_note:
       view.mode === 'auto'
-        ? 'The browser solves captchas itself, billed per solve. When one shows, wait up to 30 s and look again; if it stays up, call request_human.'
-        : 'This browser does not solve captchas: one that stays up goes to the person (request_human).',
+        ? 'The browser solves captchas itself, billed per solve. When one shows, wait up to 30 s and look again; if it stays up, call request_human. A captcha is never yours to solve.'
+        : `Captcha solving is not on for this workspace, and a captcha is never yours to solve: call request_human at once and tell the person, in one line: "${CAPTCHA_OFF_LINE}"`,
     ...(view.last ? { captcha_last: { type: view.last.type, status: view.last.status, ...(view.last.code ? { code: view.last.code } : {}) } } : {}),
   };
 }

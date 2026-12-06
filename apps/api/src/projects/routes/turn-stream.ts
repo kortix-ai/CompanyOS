@@ -168,6 +168,7 @@ export function registerTurnStreamRoutes(): void {
           origin: projectSessions.origin,
           metadata: projectSessions.metadata,
           runtimeSessionId: projectSessions.runtimeSessionId,
+          agentName: projectSessions.agentName,
         })
         .from(projectSessions)
         .where(
@@ -208,6 +209,12 @@ export function registerTurnStreamRoutes(): void {
             authenticatedSandboxMetadata,
             turnStreamMetadata,
             turnStreamSession.runtimeSessionId ?? null,
+            {
+              sessionId,
+              projectId,
+              agentName: turnStreamSession.agentName ?? null,
+              promptBody: body.prompt_body === true,
+            },
           );
         case 'turn_abandoned':
           return abandonTurn(c, body, authenticatedSandboxId);

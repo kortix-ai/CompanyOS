@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2001,
-  "aliases": 794,
+  "count": 2004,
+  "aliases": 795,
   "routes": [
     {
       "method": "GET",
@@ -2381,6 +2381,10 @@
       "path": "/v1/p/ticket"
     },
     {
+      "method": "POST",
+      "path": "/v1/p/ws-ticket"
+    },
+    {
       "method": "GET",
       "path": "/v1/platform"
     },
@@ -3736,6 +3740,11 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/connections/:connectionId/oauth2/discover-resource",
       "aliasOf": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/discover-resource"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/connections/:connectionId/oauth2/launch",
+      "aliasOf": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/launch"
     },
     {
       "method": "POST",
@@ -7000,6 +7009,10 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/discover-resource"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/launch"
     },
     {
       "method": "POST",

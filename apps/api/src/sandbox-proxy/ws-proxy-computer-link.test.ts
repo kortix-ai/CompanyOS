@@ -180,7 +180,7 @@ function upgrade(opts: {
   const { path = '/kortix/link', port = 8000, query = `?ticket=${TICKET}` } = opts;
   const headers = opts.headers ?? { authorization: `Bearer ${MACHINE_TOKEN}`, 'x-tunnel-id': TUNNEL };
   const url = new URL(`http://api.test/v1/p/${sandboxId}/${port}${path}${query}`);
-  return preparePreviewWsUpgrade(url, new Request(url, { headers: { upgrade: 'websocket', ...headers } }));
+  return preparePreviewWsUpgrade(url, new Headers({ upgrade: 'websocket', ...headers }));
 }
 
 async function openLink() {

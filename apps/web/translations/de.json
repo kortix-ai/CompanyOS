@@ -1423,8 +1423,8 @@
           "description": "Zahlungskarten für Agenten: Eine Person gibt einem Agenten eine Karte mit einer Notiz, was er damit kaufen darf, so wie man sie einem Kollegen schickt, und der Agent bezahlt damit an Kassen. In Arbeit: Die Karte wird vollständig gespeichert, inklusive CVC."
         },
         "platinum_browser": {
-          "name": "Platinum-Browser",
-          "description": "Agenten surfen in einem Platinum-Browser, den du live ansehen und übernehmen kannst, und können deine gespeicherten Website-Konten nutzen, ohne Passwörter zu sehen."
+          "name": "Agent-Browser",
+          "description": "Agenten surfen im Agent-Browser, den du live ansehen und übernehmen kannst, und können deine gespeicherten Website-Konten nutzen, ohne Passwörter zu sehen."
         },
         "phone_channel": {
           "name": "Telefonkanal",
@@ -11926,7 +11926,7 @@
       "text1ff57a29d7c9": "Weiter",
       "text1ff8ad6301d4": "alle Workspaces",
       "text1ffa9ae5b248": "Geräteautorisierungs-URL",
-      "text2005290ddda9": "Das Passwort muss mindestens 6 Zeichen lang sein",
+      "text2005290ddda9": "Das Passwort muss mindestens 8 Zeichen lang sein",
       "text202141442ce8": "mit dem Agenten",
       "text20432b11333f": "Eine Partikeldarstellung des Kortix-Symbols im harten Pixel-Stil von Rauch.",
       "text204a5eb2cd28": "Kosten",
@@ -21627,6 +21627,7 @@
       "texte608495c45ce": "In {branch} zusammengeführt",
       "text80ca527b0d55": "Änderungsanfrage-Trigger erstellt",
       "authEmailAlreadySent": "Bereits gesendet. Sieh in deinem Posteingang und Spam-Ordner nach.",
+      "authPasswordBreached": "Dieses Passwort ist aus einem bekannten Datenleck bekannt. Wähle ein anderes.",
       "textfe0dab79db43": "Sprich mit Kortix in einem Chat: Jede Nachricht ist ein Thread, und die neueste Antwort von Kortix erscheint darunter.",
       "text2e914b62b832": "Markdown-Links",
       "text7bed093239f3": "Erkannte Ressourcen zeigen ein App-Symbol und eine kompakte Bezeichnung. Fahre mit der Maus darüber, um die ursprüngliche URL anzuzeigen.",
@@ -22537,7 +22538,7 @@
         "open": "Benachrichtigungen an die Kortix-Mobile-App. Die Benachrichtigungen jeder App erreichen iPhones über Apple und Android-Telefone über Google. Unsere kommen über Expo dorthin, in den USA. Browser-Benachrichtigungen sind verschlüsselt: Nur dein Browser kann sie lesen."
       },
       "browser_accounts": {
-        "name": "Browser-Connector",
+        "name": "Agent-Browser",
         "in_eu": "Browser-Konten erreichen ihre Websites nur aus EU-Ländern. Andere Länder werden abgelehnt.",
         "open": "Jedes Browser-Konto erreicht seine Website aus dem dafür gewählten Land."
       }
@@ -23105,7 +23106,7 @@
     "browserAccountsNotConnected": "Nicht verbunden",
     "browserAccountsUsage": "{minutes} Min. · {megabytes} MB Proxy",
     "browserAccountsAddTitle": "Browser-Konto hinzufügen",
-    "browserAccountsAddDescription": "Ein Cloud-Browserprofil, das bei einer Website angemeldet bleibt. Du meldest dich einmal an; Agenten nutzen die Website als dieses Konto.",
+    "browserAccountsAddDescription": "Ein Agent-Browser-Profil, das bei einer Website angemeldet bleibt. Du meldest dich einmal an; Agenten nutzen die Website als dieses Konto.",
     "browserAccountsSignInTitle": "Bei {site} anmelden",
     "browserAccountsSignInDescription": "Melde dich bei {site} mit dem Konto an, das Agenten nutzen sollen, mit dem Code, falls die Website einen verlangt. Drücke dann Fertig.",
     "browserAccountsSite": "Anmeldeseite",
@@ -23134,6 +23135,7 @@
     "browserAccountsRemoveDescription": "Agenten können es nicht mehr nutzen. Kortix löscht sein Browserprofil und die Anmeldung darin.",
     "browserAccountsAdvanced": "Erweitert",
     "browserAccountsNetwork": "Netzwerk",
+    "browserAccountsNetworkAuto": "Automatisch (Privatadresse nur für Seiten, die sie brauchen)",
     "browserAccountsNetworkManaged": "Privatadresse (bleibt gleich)",
     "browserAccountsNetworkNone": "Kein Proxy (Cloud-Adresse)",
     "browserAccountsNetworkCustom": "Eigener Proxy",
@@ -23154,7 +23156,7 @@
     "browserAccountsRegionDefault": "Standardregion",
     "browserAccountsIdle": "Bei Inaktivität pausieren (Minuten)",
     "browserAccountsMax": "Längste Agentennutzung (Minuten)",
-    "browserAccountsIdleHint": "Ein inaktiver Agenten-Browser pausiert nach diesen Minuten (0: nie) und wacht bei der nächsten Aktion des Agenten auf.",
+    "browserAccountsIdleHint": "Ein inaktiver Agent-Browser pausiert nach diesen Minuten (0: nie) und wacht bei der nächsten Aktion des Agenten auf.",
     "browserAccountsSettings": "Einstellungen",
     "browserAccountsSettingsTitle": "Einstellungen für {label}",
     "browserAccountsSettingsDescription": "Änderungen gelten beim nächsten Öffnen des Browsers dieses Kontos.",
@@ -27266,7 +27268,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Cloud-Browser",
+    "title": "Agent-Browser",
     "account": "Konto: {name}",
     "residential": "Residential, {country}",
     "customProxy": "Eigener Proxy",
@@ -27276,35 +27278,39 @@
     "returnControl": "Steuerung zurückgeben",
     "takeOver": "Steuerung übernehmen",
     "openTab": "In neuem Tab öffnen",
-    "none": "Noch kein Cloud-Browser.",
+    "none": "Noch kein Agent-Browser.",
     "noneHint": "Er startet, sobald der Agent eine Seite öffnet.",
-    "starting": "Cloud-Browser wird gestartet…",
-    "startingIn": "Der Cloud-Browser startet… (~{seconds} s)",
+    "starting": "Agent-Browser wird gestartet…",
+    "startingIn": "Der Agent-Browser startet… (~{seconds} s)",
     "startingHint": "Ein Kaltstart kann bis zu einer Minute dauern.",
-    "stopped": "Der Cloud-Browser wurde beendet.",
+    "stopped": "Der Agent-Browser wurde beendet.",
     "stoppedHint": "Er war inaktiv oder wurde geschlossen. Er startet wieder, sobald der Agent eine Seite öffnet.",
     "requested": "Wartet auf dich: {reason}",
     "done": "Fertig",
     "captchaAuto": "Captcha: automatisch · {solved} gelöst",
-    "captchaAsk": "Captcha: du wirst gefragt"
+    "captchaAsk": "Captcha: du wirst gefragt",
+    "captchaSolving": "Captcha wird gelöst…",
+    "captchaSolved": "Captcha gelöst",
+    "captchaFailed": "Captcha braucht dich",
+    "onPage": "Auf {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix braucht dich im Browser",
-    "finished": "An Kortix zurückgegeben",
+    "waiting": "Du bist dran",
+    "finished": "Fertig: zurück an Kortix",
     "fallbackReason": "Ein Schritt, den nur du machen kannst",
     "subtitleWaiting": "Übernimm, erledige diesen Schritt und drücke dann Fertig.",
-    "subtitleHolding": "Du hast die Steuerung. Drücke Fertig im Browser-Panel, wenn du fertig bist.",
+    "subtitleHolding": "Du hast die Steuerung. Drücke Fertig im Agent-Browser-Panel, wenn du fertig bist.",
     "subtitleDone": "Kortix macht auf derselben Seite weiter.",
     "takeOver": "Übernehmen",
     "preparing": "Wird vorbereitet…"
   },
   "browserDefaults": {
-    "title": "Cloud-Browser",
-    "description": "Wie der Cloud-Browser jeder Sitzung ist: Netzwerk, Anzeige, Fingerabdruck und Zeitlimits. Eine Sitzung mit einem Browser-Konto nutzt dessen Einstellungen. Änderungen gelten für Browser, die nach dem Speichern starten.",
+    "title": "Agent-Browser",
+    "description": "Wie der Agent-Browser jeder Sitzung ist: Netzwerk, Anzeige, Fingerabdruck und Zeitlimits. Eine Sitzung mit einem Browser-Konto nutzt dessen Einstellungen. Änderungen gelten für Browser, die nach dem Speichern starten.",
     "headlessHint": "Eine Sitzung, die niemand beobachtet (Trigger, Zeitplan, Kanal), läuft immer headless. Gleiche Größe, gleicher Preis.",
     "save": "Speichern",
     "saving": "Wird gespeichert…",
-    "saved": "Cloud-Browser-Standards gespeichert"
+    "saved": "Agent-Browser-Standards gespeichert"
   },
   "voiceCall": {
     "title": "Sprachanruf",
@@ -28145,7 +28151,12 @@
     "doneFailedDescription": "Starte die Anmeldung erneut in Kortix. Wenn sie wieder fehlschlägt, sende den Code unten an den Support.",
     "doneErrorCode": "Fehlercode: {code}",
     "doneOpenKortix": "Kortix öffnen",
-    "doneFallbackApp": "die App"
+    "doneFallbackApp": "die App",
+    "launchTitle": "Anmeldung wird geöffnet",
+    "launchForbiddenTitle": "Diese Anmeldung gehört einer anderen Person",
+    "launchForbiddenDescription": "Melde dich bei Kortix als die Person an, die sie gestartet hat, oder starte eine neue Anmeldung in Kortix.",
+    "launchFailedTitle": "Die Anmeldung konnte nicht gestartet werden",
+    "launchFailedDescription": "Starte die Anmeldung erneut in Kortix."
   },
   "evals": {
     "title": "Evals",

@@ -33,11 +33,11 @@ const UNAUTHORIZED = { ok: false, status: 401, message: 'unauthorized' } as cons
 const NOT_THIS_COMPUTER = { ok: false, status: 403, message: "not the session person's computer" } as const;
 
 /** The machine credential of an upgrade request, or null when it carries none. Header only, never a query. */
-export function computerCredentialOf(req: Request | undefined): { token: string; tunnelId: string | null } | null {
-  if (!req) return null;
-  const token = bearerToken(req.headers.get('authorization'))?.trim();
+export function computerCredentialOf(headers: Headers | undefined): { token: string; tunnelId: string | null } | null {
+  if (!headers) return null;
+  const token = bearerToken(headers.get('authorization'))?.trim();
   if (!token || !isTunnelToken(token)) return null;
-  return { token, tunnelId: req.headers.get('x-tunnel-id') };
+  return { token, tunnelId: headers.get('x-tunnel-id') };
 }
 
 /**

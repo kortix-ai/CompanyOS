@@ -1423,8 +1423,8 @@
           "description": "Platne kartice za agente: osoba daje agentu karticu sa beleškom o tome šta sme da kupi, kao kad je pošalje kolegi, a agent njome plaća na naplati. U izradi: kartica se čuva cela, uključujući CVC."
         },
         "platinum_browser": {
-          "name": "Platinum pregledač",
-          "description": "Agenti pregledaju veb u Platinum pregledaču koji možeš da pratiš uživo i preuzmeš, i mogu da koriste tvoje sačuvane naloge na sajtovima bez uvida u lozinke."
+          "name": "Pregledač agenta",
+          "description": "Agenti pregledaju veb u pregledaču agenta, koji možeš da pratiš uživo i preuzmeš, i mogu da koriste tvoje sačuvane naloge na sajtovima bez uvida u lozinke."
         },
         "phone_channel": {
           "name": "Telefonski kanal",
@@ -11926,7 +11926,7 @@
       "text1ff57a29d7c9": "Следеће",
       "text1ff8ad6301d4": "сви радни простори",
       "text1ffa9ae5b248": "URL за ауторизацију уређаја",
-      "text2005290ddda9": "Лозинка мора да садржи најмање 6 знакова",
+      "text2005290ddda9": "Лозинка мора да садржи најмање 8 знакова",
       "text202141442ce8": "са агентом",
       "text20432b11333f": "Рендеровање честица симбола Kortix у стилу Rauch, са тврдим пикселима.",
       "text204a5eb2cd28": "Цена",
@@ -21627,6 +21627,7 @@
       "texte608495c45ce": "Спојено у {branch}",
       "text80ca527b0d55": "Окидач за захтев за измену је направљен",
       "authEmailAlreadySent": "Већ послато. Провери пријемно сандуче и спам.",
+      "authPasswordBreached": "Ова лозинка се налази у познатом цурењу података. Изабери другу.",
       "textfe0dab79db43": "Разговарајте са Kortix-ом у једном чету: свака порука је нит, а најновији одговор Kortix-а приказује се испод ње.",
       "text2e914b62b832": "Markdown везе",
       "text7bed093239f3": "Препознати ресурси приказују иконицу апликације и сажету ознаку. Задржите показивач да бисте видели оригинални URL.",
@@ -22537,7 +22538,7 @@
         "open": "Обавештења за Kortix мобилну апликацију. Обавештења сваке апликације стижу до iPhone уређаја преко Apple-а и до Android телефона преко Google-а. Наша тамо стижу преко Expo-а, у САД. Обавештења у прегледачу су шифрована: само ваш прегледач може да их прочита."
       },
       "browser_accounts": {
-        "name": "Browser конектор",
+        "name": "Pregledač agenta",
         "in_eu": "Налози прегледача приступају својим сајтовима само из земаља ЕУ. Друге земље се одбијају.",
         "open": "Сваки налог прегледача приступа свом сајту из земље изабране за њега."
       }
@@ -23105,7 +23106,7 @@
     "browserAccountsNotConnected": "Није повезан",
     "browserAccountsUsage": "{minutes} мин · {megabytes} MB проксија",
     "browserAccountsAddTitle": "Додај налог прегледача",
-    "browserAccountsAddDescription": "Профил прегледача у облаку који остаје пријављен на један сајт. Пријавиш се једном; агенти користе сајт као овај налог.",
+    "browserAccountsAddDescription": "Профил прегледача агента који остаје пријављен на један сајт. Пријавиш се једном; агенти користе сајт као овај налог.",
     "browserAccountsSignInTitle": "Пријави се на {site}",
     "browserAccountsSignInDescription": "Пријави се на {site} налогом који агенти треба да користе, са кодом ако га сајт тражи. Затим притисни Готово.",
     "browserAccountsSite": "Страница за пријаву",
@@ -23134,6 +23135,7 @@
     "browserAccountsRemoveDescription": "Агенти више не могу да га користе. Kortix брише његов профил прегледача и пријаву у њему.",
     "browserAccountsAdvanced": "Napredno",
     "browserAccountsNetwork": "Mreža",
+    "browserAccountsNetworkAuto": "Automatski (kućna adresa samo za sajtove kojima treba)",
     "browserAccountsNetworkManaged": "Kućna adresa (uvek ista)",
     "browserAccountsNetworkNone": "Bez proksija (adresa u oblaku)",
     "browserAccountsNetworkCustom": "Tvoj proksi",
@@ -27266,7 +27268,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Pregledač u oblaku",
+    "title": "Pregledač agenta",
     "account": "Nalog: {name}",
     "residential": "Rezidencijalna, {country}",
     "customProxy": "Sopstveni proksi",
@@ -27276,35 +27278,39 @@
     "returnControl": "Vrati kontrolu",
     "takeOver": "Preuzmi kontrolu",
     "openTab": "Otvori u novoj kartici",
-    "none": "Još nema pregledača u oblaku.",
+    "none": "Još nema pregledača agenta.",
     "noneHint": "Pokreće se kada agent otvori stranicu.",
-    "starting": "Pokreće se pregledač u oblaku…",
-    "startingIn": "Pokreće se pregledač u oblaku… (~{seconds} s)",
+    "starting": "Pokreće se pregledač agenta…",
+    "startingIn": "Pokreće se pregledač agenta… (~{seconds} s)",
     "startingHint": "Hladno pokretanje može trajati do jednog minuta.",
-    "stopped": "Pregledač u oblaku je zaustavljen.",
+    "stopped": "Pregledač agenta je zaustavljen.",
     "stoppedHint": "Bio je neaktivan ili je zatvoren. Ponovo se pokreće kada agent otvori stranicu.",
     "requested": "Čeka tebe: {reason}",
     "done": "Gotovo",
     "captchaAuto": "Captcha: automatski · rešeno {solved}",
-    "captchaAsk": "Captcha: bićeš pitan"
+    "captchaAsk": "Captcha: bićeš pitan",
+    "captchaSolving": "Rešava se captcha…",
+    "captchaSolved": "Captcha je rešena",
+    "captchaFailed": "Captcha traži tebe",
+    "onPage": "Na {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix te treba u pregledaču",
-    "finished": "Vraćeno Kortixu",
+    "waiting": "Na tebi je red",
+    "finished": "Gotovo: nazad Kortixu",
     "fallbackReason": "Korak koji samo ti možeš da uradiš",
     "subtitleWaiting": "Preuzmi kontrolu, uradi ovaj korak, pa pritisni Gotovo.",
-    "subtitleHolding": "Ti imaš kontrolu. Pritisni Gotovo u panelu pregledača kada završiš.",
+    "subtitleHolding": "Ti imaš kontrolu. Pritisni Gotovo u panelu Pregledač agenta kada završiš.",
     "subtitleDone": "Kortix nastavlja na istoj stranici.",
     "takeOver": "Preuzmi kontrolu",
     "preparing": "Priprema…"
   },
   "browserDefaults": {
-    "title": "Pregledač u oblaku",
-    "description": "Kakav je pregledač u oblaku svake sesije: mreža, prikaz, otisak i vremenska ograničenja. Sesija koja koristi nalog pregledača preuzima podešavanja tog naloga. Izmene važe za pregledače pokrenute nakon čuvanja.",
+    "title": "Pregledač agenta",
+    "description": "Kakav je pregledač agenta svake sesije: mreža, prikaz, otisak i vremenska ograničenja. Sesija koja koristi nalog pregledača preuzima podešavanja tog naloga. Izmene važe za pregledače pokrenute nakon čuvanja.",
     "headlessHint": "Sesija koju niko ne prati (okidač, raspored, kanal) uvek radi bez prikaza. Ista veličina i cena.",
     "save": "Sačuvaj",
     "saving": "Čuvanje…",
-    "saved": "Podrazumevana podešavanja pregledača u oblaku su sačuvana"
+    "saved": "Podrazumevana podešavanja pregledača agenta su sačuvana"
   },
   "voiceCall": {
     "title": "Гласовни позив",
@@ -28145,7 +28151,12 @@
     "doneFailedDescription": "Ponovo pokreni prijavu iz Kortixa. Ako opet ne uspe, pošalji kod ispod podršci.",
     "doneErrorCode": "Kod greške: {code}",
     "doneOpenKortix": "Otvori Kortix",
-    "doneFallbackApp": "aplikacija"
+    "doneFallbackApp": "aplikacija",
+    "launchTitle": "Otvaranje prijave",
+    "launchForbiddenTitle": "Ova prijava pripada drugoj osobi",
+    "launchForbiddenDescription": "Prijavi se u Kortix kao osoba koja ju je pokrenula ili pokreni novu prijavu iz Kortixa.",
+    "launchFailedTitle": "Prijava nije mogla da počne",
+    "launchFailedDescription": "Ponovo pokreni prijavu iz Kortixa."
   },
   "evals": {
     "title": "Evals",

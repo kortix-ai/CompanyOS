@@ -47,8 +47,7 @@ This CLI is the one control surface of the computer. The desktop app runs
 these same commands (`status --json`, `access`, `keep-awake`, `stop`,
 `start`, `logout`) and never edits the agent's files itself. A change made
 in the app, in the terminal, or through Kortix is the same change. Without the app,
-the service runs on `node`, and Computer Use needs a separately installed
-`cua-driver`.
+the service runs on `node` and has no Computer Use.
 
 The service restarts itself when its code changes on disk (an app update or
 a new vendored bundle). macOS refuses every permission to a process whose
@@ -348,9 +347,11 @@ is `rm`).
 ## Computer Use driver
 
 Agent Tunnel never downloads or executes a desktop driver. The Kortix desktop
-app bundles `cua-driver` on macOS and Windows (x64), and the agent it runs uses
-that copy. A CLI install uses an existing binary from `CUA_DRIVER_BIN`,
-`~/.local/bin`, `/usr/local/bin`, or `/opt/homebrew/bin`.
+app bundles `cua-driver` on macOS and Windows (x64), and the agent uses only
+that copy: it runs it as its own child, so macOS gives Accessibility and Screen
+Recording to Kortix. A driver installed anywhere else (a CuaDriver app,
+`~/.local/bin`, Homebrew) is never used. A CLI install without the app has no
+Computer Use; files and shell work without it.
 
 An approved `desktop` registers whenever the driver is present. Missing macOS
 grants do not unregister it: the agent reports `desktopPermissions` and the

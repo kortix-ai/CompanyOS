@@ -113,6 +113,9 @@ export function registerAgentScopeRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/agents/{agentName}/scope',
+      operationId: 'agents.scope.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set which secrets and connectors an agent may use',
       ...auth,
@@ -301,6 +304,9 @@ export function registerAgentScopeRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/secrets/{identifier}/grant',
+      operationId: 'secrets.grant',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['secrets'],
       summary: 'Grant a secret to an agent',
       ...auth,
@@ -465,6 +471,9 @@ export function registerAgentScopeRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/agent-identities',
+      operationId: 'agent_identities.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['agents'],
       summary: "List this project's agent identities (service accounts)",
       ...auth,

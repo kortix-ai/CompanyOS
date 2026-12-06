@@ -95,6 +95,8 @@ export const FeatureFlagMapSchema = z.object({
   library: z.boolean(),
   /** Desktop toolbar: the desktop app's title bar holds the sidebar toggle with Back and Forward. Client-only, off by default. */
   desktop_toolbar: z.boolean(),
+  /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
+  untrusted_sessions: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 

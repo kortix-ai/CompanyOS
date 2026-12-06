@@ -193,6 +193,10 @@ describe('the push-option walk validates each pkt-line length', () => {
     expect(await readAfter(`${pkt('ci.skip')}0000`)).toEqual({ kind: 'read', pack: null });
   });
 
+  test('bytes after the option section that are not a pack are no pack', async () => {
+    expect(await readAfter('0000junk')).toEqual({ kind: 'read', pack: null });
+  });
+
   test('without the push-options capability, the bytes after the commands are not read as options', async () => {
     expect(await readAfter(PACK, COMMANDS)).toBe(PACK);
     expect(await readAfter(`-004${PACK}`, COMMANDS)).toEqual({ kind: 'read', pack: null });

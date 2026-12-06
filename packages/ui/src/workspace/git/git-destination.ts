@@ -17,6 +17,18 @@ export const PROVIDER_LABEL: Record<GitHostingProvider, string> = {
   bitbucket: 'Bitbucket',
 };
 
+/**
+ * The providers a workspace can migrate to: GitHub always (without its OAuth
+ * app the Kortix GitHub App takes over), the others only with their OAuth app.
+ */
+export function availableGitProviders(
+  statuses: readonly GitHostingProviderStatus[] | undefined,
+): GitHostingProvider[] {
+  return GIT_PROVIDERS.filter(
+    (provider) => provider === 'github' || statuses?.some((status) => status.provider === provider && status.configured),
+  );
+}
+
 export type RepositoryMode = 'existing' | 'new';
 
 export interface GitDestination {

@@ -135,12 +135,26 @@ let onPathRead: ((pack: unknown) => void) | null = null;
 let pathReadHold: Promise<void> | null = null;
 /** How many paths the gate classified, summed over its calls of `refusedServedConfigPaths`. */
 let classifiedPaths = 0;
+/**
+ * The pack each manifest check of a default-branch push received, as its bytes
+ * when the check ran. Null: the real check and the real project load run. The
+ * manifest check itself is proven in push-manifest-check.test.ts; its stand-in
+ * records the pack the gate hands it, and finds no error.
+ */
+let manifestChecks: string[] | null = null;
 const realSurface = await import('../projects/surface');
 // Kept before the mock: the mock replaces the export on the module itself.
 const realRefusedServedConfigPaths = realSurface.refusedServedConfigPaths;
+const realPushedManifestSyntaxError = realSurface.pushedManifestSyntaxError;
 mock.module('../projects/surface', () => ({
   ...realSurface,
   markForeignSessionBranchPush: async () => 0,
+  pushedManifestSyntaxError: async (...args: Parameters<typeof realPushedManifestSyntaxError>) => {
+    if (!manifestChecks) return realPushedManifestSyntaxError(...args);
+    const pack = args[2];
+    manifestChecks.push(Buffer.concat('chunks' in pack ? pack.chunks : [pack]).toString('latin1'));
+    return null;
+  },
   servedConfigWriteRule: async () => servedRule,
   refusedServedConfigPaths: (rule: Parameters<typeof realRefusedServedConfigPaths>[0], paths: readonly string[]) => {
     classifiedPaths += paths.length;
@@ -155,10 +169,11 @@ mock.module('../projects/surface', () => ({
   },
 }));
 const realGitLib = await import('../projects/lib/git');
-// Served tests only: every other test keeps the real load (no project in this fixture's database).
+// Served and manifest-check tests only: every other test keeps the real load (no project in this fixture's database).
 mock.module('../projects/lib/git', () => ({
   ...realGitLib,
-  loadGitProject: async (args: Parameters<typeof realGitLib.loadGitProject>[0]) => (servedRule ? args.row : realGitLib.loadGitProject(args)),
+  loadGitProject: async (args: Parameters<typeof realGitLib.loadGitProject>[0]) =>
+    servedRule || manifestChecks ? args.row : realGitLib.loadGitProject(args),
 }));
 
 const { gitProxyApp, __resetGitProxyMemosForTests } = await import('./index');
@@ -374,7 +389,28 @@ describe('a session principal', () => {
     // The allowed ref must NOT have been forwarded on its own: the pack is one
     // stream and cannot be split.
     expect(upstreamReceived).toEqual([]);
+    // So git reports it rejected too, with how to land it: a report of `ok`
+    // made git print it as pushed and move its remote-tracking ref.
+    const lines = output.split('\n').filter((line) => line.includes(' -> '));
+    expect(lines).toHaveLength(2);
+    expect(lines.every((line) => line.includes('[remote rejected]'))).toBe(true);
+    expect(output).toContain(`HEAD -> ${SESSION_ID} (not pushed: another ref in this push was refused; push this ref on its own)`);
   });
+
+  test('a push of 300 refused refs gets one rejection line per ref, not a protocol error', async () => {
+    // Each ref name is over 200 characters, so the report of 300 refused refs
+    // is over 64 KiB whatever the reason: more than one sideband packet holds.
+    const refs = Array.from({ length: 300 }, (_, i) => `refs/heads/refused-${String(i).padStart(3, '0')}-${'x'.repeat(190)}`);
+    const { code, output } = await push('origin', ...refs.map((ref) => `HEAD:${ref}`));
+    expect(code).not.toBe(0);
+    expect(output).not.toContain('protocol error');
+    const rejected = output.split('\n').filter((line) => line.includes('[remote rejected]'));
+    // One line per ref, each naming its own ref and the gate's reason.
+    expect(rejected).toHaveLength(300);
+    expect(new Set(rejected.map((line) => line.match(/refused-(\d{3})-/)?.[1])).size).toBe(300);
+    expect(rejected.every((line) => line.includes('own branch'))).toBe(true);
+    expect(upstreamReceived).toEqual([]);
+  }, 60_000);
 });
 
 describe('a user principal', () => {
@@ -418,6 +454,91 @@ describe('a user principal', () => {
     expect(code).not.toBe(0);
     expect(output).toContain('[remote rejected]');
     expect(output).toContain('cannot be deleted');
+    expect(upstreamReceived).toEqual([]);
+  });
+});
+
+// The gate reads a push to the default branch whole and walks past its
+// push-option section to the pack the manifest check reads.
+describe('the push-option section of a push to the default branch', () => {
+  /** A pack header: signature, version 2, zero objects. */
+  const PACK = 'PACK\x00\x00\x00\x02\x00\x00\x00\x00';
+  const NONE_HELD = { total: 0, accounts: 0 };
+
+  beforeAll(() => {
+    principal = { kind: 'user', userId: 'user-1', tokenId: 'tok-1' };
+    agentGrant = null;
+    iamAllowsHuman = true;
+  });
+  beforeEach(() => {
+    upstreamReceived = [];
+    manifestChecks = [];
+  });
+  afterEach(() => {
+    manifestChecks = null;
+  });
+
+  /** POST a push of main by hand with `afterCommands` after its command section: git never sends a malformed one. */
+  async function postReceivePack(afterCommands: string): Promise<{ status: number; text: string }> {
+    __resetGitProxyMemosForTests();
+    const command = `${REMOTE_SHA} ${'d'.repeat(40)} refs/heads/main\0 report-status-v2 side-band-64k push-options object-format=sha1\n`;
+    const basic = Buffer.from('x-access-token:kortix_test_token').toString('base64');
+    const res = await fetch(`${proxyBase}/git-receive-pack`, {
+      method: 'POST',
+      headers: { authorization: `Basic ${basic}`, 'content-type': 'application/x-git-receive-pack-request' },
+      body: Buffer.from(pkt(command) + '0000' + afterCommands, 'latin1'),
+    });
+    return { status: res.status, text: await res.text() };
+  }
+
+  test('a real push with push options reaches the upstream, and the check gets the pack after the options', async () => {
+    const { code } = await push('-o', 'ci.skip', '--force', 'origin', `${DEFAULT_BRANCH}:refs/heads/main`);
+    expect(code).toBe(0);
+    expect(upstreamReceived).toEqual(['refs/heads/main']);
+    expect(lastUpstreamBody).toContain('ci.skip');
+    expect(manifestChecks).toHaveLength(1);
+    const pack = manifestChecks![0]!;
+    expect(pack.startsWith('PACK')).toBe(true);
+    // The pack is the tail of the forwarded body, which carries the option section unchanged.
+    expect(lastUpstreamBody.endsWith(pack)).toBe(true);
+    expect(budget?.pushBufferHeld()).toEqual(NONE_HELD);
+  });
+
+  test('a real push without push options hands the check its pack as before', async () => {
+    const { code } = await push('--force', 'origin', `${DEFAULT_BRANCH}:refs/heads/main`);
+    expect(code).toBe(0);
+    expect(manifestChecks).toHaveLength(1);
+    const pack = manifestChecks![0]!;
+    expect(pack.startsWith('PACK')).toBe(true);
+    expect(lastUpstreamBody.endsWith(pack)).toBe(true);
+  });
+
+  test('a hand-written push with a valid option section reaches the upstream', async () => {
+    const res = await postReceivePack(pkt('ci.skip') + '0000' + PACK);
+    expect(res.status).toBe(200);
+    expect(upstreamReceived).toEqual(['refs/heads/main']);
+    expect(manifestChecks).toEqual([PACK]);
+  });
+
+  for (const [rule, afterCommands] of [
+    ['a push-option header that is not four hex digits', '04zz' + '0000' + PACK],
+    ['a push-option length below 4', '0003' + '0000' + PACK],
+    ['a signed push-option length', '-004' + '0000' + PACK],
+    ['an invalid push-option header after a valid one', '0004' + '-004' + '0000' + PACK],
+  ] as const) {
+    test(`refuses ${rule} with 400; nothing is checked or forwarded`, async () => {
+      const res = await postReceivePack(afterCommands);
+      expect(res).toEqual({ status: 400, text: 'malformed pkt-line length' });
+      expect(manifestChecks).toEqual([]);
+      expect(upstreamReceived).toEqual([]);
+      expect(budget?.pushBufferHeld()).toEqual(NONE_HELD);
+    });
+  }
+
+  test('refuses a body that ends inside the push-option section with 400', async () => {
+    const res = await postReceivePack(pkt('ci.skip'));
+    expect(res).toEqual({ status: 400, text: 'truncated push-option section' });
+    expect(manifestChecks).toEqual([]);
     expect(upstreamReceived).toEqual([]);
   });
 });

@@ -121,14 +121,8 @@ async function forRead(c: Context<AppEnv>) {
   return { projectId, loaded, cv };
 }
 
-/** The request context of the caller's agent and skill scope. */
-const scopeContext = (c: Context<AppEnv>, loaded: Loaded) => ({
-  userId: loaded.userId,
-  accountId: loaded.row.accountId,
-  projectId: loaded.row.projectId,
-  actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-  row: loaded.row,
-});
+/** The request context of the caller's agent and skill scope: the request's own actor, so a service account bearer stays a service account. */
+const scopeContext = (loaded: Loaded) => ({ actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row });
 
 /**
  * The caller's scope at the head version `head` and at `refs` (a version and
@@ -139,7 +133,7 @@ const scopeContext = (c: Context<AppEnv>, loaded: Loaded) => ({
  */
 function hiddenAt(c: Context<AppEnv>, loaded: Loaded, head: string): ScopeAt {
   return async (refs) => {
-    const deniers = await resourceDeniersAtVersions(scopeContext(c, loaded), head, refs, refs.length);
+    const deniers = await resourceDeniersAtVersions(scopeContext(loaded), head, refs, refs.length);
     if (!deniers) return null;
     const atRefs = refs.map((ref) => deniers.at(ref));
     if (deniers.head === undefined || atRefs.some((denier) => denier === undefined)) return () => true;
@@ -154,7 +148,7 @@ const SCOPED_PAGE_CONFIG_READS = 2 * CONFIG_VERSIONS_SCOPED_PAGE_MAX + 1;
 /** The caller's scope for a list page: the head's and each version's config read once (see `resourceDeniersAtVersions`). */
 function listScope(c: Context<AppEnv>, loaded: Loaded, head: string): ListScope {
   return async (refs) => {
-    const deniers = await resourceDeniersAtVersions(scopeContext(c, loaded), head, refs, SCOPED_PAGE_CONFIG_READS);
+    const deniers = await resourceDeniersAtVersions(scopeContext(loaded), head, refs, SCOPED_PAGE_CONFIG_READS);
     if (!deniers) return null;
     return {
       at: (ref) => {
@@ -209,7 +203,7 @@ const OTHER_BODIES =
   '403 without `project.file.read` is `{error: true, message, status: 403, code, action: "project.file.read", workspace_action: "workspace.file.read"}` (`code` is the reason of the verdict); ' +
   '404 for a workspace the caller cannot read, or that does not exist, is `{error: "Not found"}`; ' +
   'a body or query that does not match its schema is 400 `{error: true, message: "Validation failed", status: 400, issues, issue_count}` (no `code`; each issue\'s `path` is an array). ' +
-  'The credential checks before the route (401, 403 `credential_fence_refused`, 403 `session_repository_access_denied`) answer as on every workspace route. ';
+  'The credential checks before the route (401, 403 `credential_fence_refused`, 403 `session_repository_access_denied`) and, for an agent, the rule gate of its operation (403, or 202 `status: "pending_approval"` while a person decides) answer as on every workspace route. ';
 
 /** The 202 of a write: an agent session's change waits for a person (Config Volume Plan P4.4). */
 const HELD = json(
@@ -243,6 +237,9 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/config/changes',
+      operationId: 'config.changes.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'Save a config change as one version',
       description:
@@ -285,6 +282,9 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/config/versions',
+      operationId: 'config.versions.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'List config versions, newest first',
       description:
@@ -308,7 +308,7 @@ export function registerConfigVersionRoutes(): void {
       const ready = await forRead(c);
       if ('response' in ready) return ready.response as never;
       const query = c.req.valid('query');
-      const scoped = await resourceScopeApplies(scopeContext(c, ready.loaded));
+      const scoped = await resourceScopeApplies(scopeContext(ready.loaded));
       const asked = query.limit ?? CONFIG_VERSIONS_PAGE_DEFAULT;
       const limit = scoped ? Math.min(asked, CONFIG_VERSIONS_SCOPED_PAGE_MAX) : asked;
       const deadline = requestDeadlineSignal(c);
@@ -331,6 +331,9 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/config/versions/{versionId}',
+      operationId: 'config.versions.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'Read one config version: its files and its diff',
       description:
@@ -367,6 +370,9 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/config/restore',
+      operationId: 'config.restore',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'Restore files, or the whole config, to an older version',
       description:
@@ -399,6 +405,9 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/config/versions/{versionId}/revert',
+      operationId: 'config.versions.revert',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'Undo one config version',
       description:

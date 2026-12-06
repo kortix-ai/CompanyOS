@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useCurrentAccountStore } from '../../../internal/stores/current-account-store';
 import type { FileOwner } from '../../../internal/stores/file-preview-store';
-import { sessionBlobKey, useSessionFileSource } from '../session-file-source';
+import { NO_OWNER, sessionBlobKey, useSessionFileSource } from '../session-file-source';
 import { useBinaryBlob } from './use-binary-blob';
 
 /**
@@ -91,9 +91,6 @@ function blobKey(serverUrl: string, path: string, owner: FileOwner | undefined):
   if (owner) return sessionBlobKey(owner, path);
   return isSessionAttachmentRef(path) ? ['session-attachment', 'blob', path] : binaryBlobKeys.file(serverUrl, path);
 }
-
-/** No owner: `useSessionFileSource` still runs (hooks run every render) but never reads. */
-const NO_OWNER: FileOwner = { projectId: '', sessionId: '' };
 
 /** The lowercase hex sha256 of `blob`, or null when it cannot be computed (no Web Crypto, over 32 MiB). */
 async function digestOf(blob: Blob): Promise<string | null> {

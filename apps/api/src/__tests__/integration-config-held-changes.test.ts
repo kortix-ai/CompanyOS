@@ -38,6 +38,7 @@ const { encryptProjectSecret } = await import('../projects/secrets');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { tokenCredential } = await import('../iam/actor');
+const { upsertResourceGrant } = await import('../iam');
 const { saveConfigChange, systemConfigWriter } = await import('../projects/lib/config-save');
 const { loadProjectRow } = await import('../projects/lib/project-access');
 const { loadManifestForEdit } = await import('../projects/lib/trigger-manifest');
@@ -256,6 +257,8 @@ describe('when a change is held', () => {
     expect(fileAtHead(on.w, 'kortix.yaml')).toContain('default_agent: narrow');
     expect(await requestsOf(on.w)).toEqual([]);
 
+    // A member uses only the agents granted to them (#13792): the editor may use `wide`, so its session reaches the automerge rule.
+    await upsertResourceGrant({ accountId: on.w.accountId, projectId: on.w.projectId, resourceType: 'agent', resourceId: 'wide', principalType: 'member', principalId: on.writers.editor.userId, grantedBy: on.w.owner });
     // The editor's role holds no project.config.automerge: the My Kortix session it starts does not land config either.
     const editorRun = await call(await myKortix(on.w, on.writers.editor.userId), 'PUT', `/v1/projects/${on.w.projectId}/default-agent`, { agent: 'wide' });
     expect(editorRun).toMatchObject({ status: 202, body: { held: true } });
@@ -383,6 +386,8 @@ describe('when a change is held', () => {
   test("a person's change a route check covered, on a served workspace: the write path refuses it with the same 403 (the editor grants project.config.automerge without holding it), nothing saved, nothing held", async () => {
     const { w, writers } = await served();
     const editor = as(w, (await createAccountToken({ accountId: w.accountId, userId: writers.editor.userId, name: 'synthetic-editor' })).secretKey);
+    // A member edits only the agents granted to them (#13792).
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'worker', principalType: 'member', principalId: writers.editor.userId, grantedBy: w.owner });
     const read = await call(w, 'GET', `/v1/projects/${w.projectId}/agents/worker/config`);
     expect(read.status).toBe(200);
     const block = read.body.block as { kortix_permissions: string[] };

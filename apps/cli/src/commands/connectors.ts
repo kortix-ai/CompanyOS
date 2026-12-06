@@ -47,7 +47,7 @@ import { fromWorkspaceAlias } from '../command-argv.ts';
 
 // ── Shapes (mirror apps/api/src/connectors) ───────────────────────────────────
 
-type Provider = 'composio' | 'mcp' | 'openapi' | 'postman' | 'graphql' | 'http';
+type Provider = 'composio' | 'mcp' | 'openapi' | 'postman' | 'graphql' | 'http' | 'app';
 
 interface ConnectorAction {
   path: string;
@@ -266,6 +266,8 @@ const PROVIDERS: readonly Provider[] = [
   'postman',
   'graphql',
   'http',
+  // A workspace App that serves the connector contract (kortix apps launch --template connector).
+  'app',
 ];
 
 const HELP = help`Usage: kortix connectors <subcommand> [options]
@@ -401,7 +403,8 @@ of those verbs is \`policy <slug> ls\`.
 Add options (provider-specific):
   --name <label>           Human label (default: slug).
   --provider <p>           ${PROVIDERS.join('|')}.
-  --app <slug>             Composio toolkit slug.
+  --app <slug>             Composio toolkit slug, or with --provider app the workspace
+                           App that serves the connector (its own events + actions).
   --url <url>              MCP server URL (provider=mcp).
   --transport <http|sse>   MCP transport (provider=mcp).
   --endpoint <url>         GraphQL endpoint (provider=graphql).
@@ -741,6 +744,7 @@ export async function runConnectors(argv: string[]): Promise<number> {
           process.stderr.write(`${status.err(`--provider must be one of ${PROVIDERS.join(', ')}`)}\n`);
           return 2;
         }
+        if (f.provider === 'app' && !f.app) return missing('--app <slug>: the workspace App that serves the connector');
         const draft: Record<string, unknown> = { slug, provider: f.provider };
         if (f.name) draft.name = f.name;
         if (f.app) draft.app = f.app;
@@ -1288,7 +1292,7 @@ export async function runConnectors(argv: string[]): Promise<number> {
         // A computer is paired on the machine itself, never through `connect`.
         const isComputer = slug === 'computer';
         const note = isComputer
-          ? 'No computer is connected. Connect one from the Kortix desktop app, or run `npx @kortix/agent-tunnel connect` on the computer.'
+          ? 'No computer is connected. Connect one from the Kortix desktop app, or run `kortix computer connect` on the computer.'
           : `No account on "${slug}" that you can use here. If 'kortix connectors ls' lists one, it is not shared with this session: ask its owner to share it. Otherwise run 'kortix connectors connect ${slug} --owner me'.`;
         if (json) {
           // Byte-identical to the gateway face agents already parse.
@@ -2561,6 +2565,7 @@ function connectorAddLocal(
     process.stderr.write(`${status.err(`--provider must be one of ${PROVIDERS.join(', ')}`)}\n`);
     return 2;
   }
+  if (f.provider === 'app' && !f.app) return missing('--app <slug>: the workspace App that serves the connector');
   try {
     if (arrayEntryExists('connectors', 'slug', slug)) {
       process.stderr.write(
@@ -2635,10 +2640,10 @@ function policySetLocal(mode: string | undefined): number {
  * Plan the OAuth 2.1 authorization of one connector from what discovery found.
  *
  * The whole point is that an agent can run this unattended: when the server
- * publishes a `registration_endpoint`, Kortix registers itself and NOTHING has
- * to be supplied. Only a server without dynamic client registration needs a
- * `--client-id`, and that requirement is reported as a sentence the agent can
- * relay verbatim.
+ * publishes a `registration_endpoint` (or takes Kortix's own client or its
+ * Client ID Metadata Document), Kortix registers itself and NOTHING has to be
+ * supplied. Only a server with none of these needs a `--client-id`, and that
+ * requirement is reported as a sentence the agent can relay verbatim.
  */
 export interface OAuth2ResourceDiscoveryLike {
   resource_url: string;
@@ -2657,6 +2662,8 @@ export interface OAuth2ResourceDiscoveryLike {
   registration_endpoint?: string;
   /** A catalogue app the server signs in to with Kortix's own OAuth client. */
   kortix_client?: boolean;
+  /** The server takes Kortix's Client ID Metadata Document URL as the client_id. */
+  client_id_metadata_document?: boolean;
   token_endpoint_auth_methods_supported?: string[];
   scopes: string[];
   warnings: string[];
@@ -2664,7 +2671,7 @@ export interface OAuth2ResourceDiscoveryLike {
 
 export function oauth2AuthorizeSteps(
   discovery: OAuth2ResourceDiscoveryLike,
-  opts: { scopes?: string[]; clientId?: string; clientSecret?: string },
+  opts: { scopes?: string[]; clientId?: string; clientSecret?: string; device?: boolean },
 ):
   | { register: Record<string, unknown>; scopes: string[] }
   | { application: Record<string, unknown>; scopes: string[] }
@@ -2694,9 +2701,18 @@ export function oauth2AuthorizeSteps(
   };
   const resource = discovery.resource ?? metadata.resource;
 
-  // A catalogue app with no dynamic registration (`kortix_client`): the server
-  // signs in with Kortix's own client, so the registration names no endpoint.
-  if ((discovery.registration_endpoint || discovery.kortix_client) && !opts.clientId) {
+  // A catalogue app with no dynamic registration (`kortix_client`) signs in
+  // with Kortix's own client, and a server that reads Client ID Metadata
+  // Documents takes Kortix's document URL: the registration names no endpoint.
+  const noRegistrationNeeded = discovery.kortix_client || discovery.client_id_metadata_document;
+  // Kortix's document lists no device grant: stop before register replaces
+  // the connection's saved application with one /device cannot use.
+  if (discovery.client_id_metadata_document && opts.device && !opts.clientId) {
+    return {
+      error: `${discovery.authorization_server ?? discovery.resource_url} signs Kortix in through the browser only — run the command again without --device.`,
+    };
+  }
+  if ((discovery.registration_endpoint || noRegistrationNeeded) && !opts.clientId) {
     return {
       register: {
         ...(discovery.registration_endpoint

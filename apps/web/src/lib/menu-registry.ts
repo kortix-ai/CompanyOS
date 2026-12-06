@@ -46,6 +46,7 @@ import {
   GitDiffIcon as GitCompareArrows,
   GlobeIcon as Globe,
   BooksIcon as Books,
+  CardsThreeIcon as GalleryVerticalEnd,
   HardDrivesIcon as HardDrives,
   KeyIcon as KeyRound,
   StackIcon as Layers,
@@ -226,6 +227,9 @@ export interface MenuItemDef {
    *  palette and the right sidebar both filter on it, fail-closed while the
    *  project detail is unresolved. */
   requiresFlag?: FeatureFlagKey;
+  /** If set, the item is hidden while the named per-project feature flag is
+   *  on: the surface it opens is replaced by the flag's own. */
+  hiddenByFlag?: FeatureFlagKey;
 }
 
 // ============================================================================
@@ -816,10 +820,9 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'repo repository git files browser explorer code',
   },
   {
-    // The library: the Apps agents deploy and the docs, slides, sheets and
-    // pages they publish, named Library, at `/apps`. One row, as the
-    // sidebar has one; it shows where the sidebar row shows (`appsRow`).
-    id: 'proj-apps',
+    // The library (flag `library`): the Apps agents deploy and the docs,
+    // slides, sheets and pages they publish, named Library, at `/apps`.
+    id: 'proj-library',
     label: 'Library',
     icon: Books,
     group: 'navigation',
@@ -827,8 +830,37 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/apps',
     requiresProject: true,
+    requiresFlag: 'library',
     keywords:
       'apps deploy deployments serverless docker static hosting urls artifacts artefacts artefact docs doc slides deck presentation sheet board design dashboard page pdf published share folders library',
+  },
+  {
+    // `library` off: the Apps page lists the project's Apps only.
+    id: 'proj-apps',
+    label: 'Apps',
+    icon: Globe,
+    group: 'navigation',
+    showIn: ['commandPalette'],
+    kind: 'navigate',
+    href: '/workspaces/{projectId}/apps',
+    requiresProject: true,
+    hiddenByFlag: 'library',
+    keywords: 'apps deploy deployments serverless docker static hosting urls',
+  },
+  {
+    // `library` off: the project's artifacts (flag `artifacts`), docs, slides
+    // and pages published as pages, on their own page.
+    id: 'proj-artifacts',
+    label: 'Artifacts',
+    icon: GalleryVerticalEnd,
+    group: 'navigation',
+    showIn: ['commandPalette'],
+    kind: 'navigate',
+    href: '/workspaces/{projectId}/artifacts',
+    requiresProject: true,
+    requiresFlag: 'artifacts',
+    hiddenByFlag: 'library',
+    keywords: 'artifacts artefacts artefact docs doc slides deck presentation board design dashboard page published share folders',
   },
   // `proj-config-general`, `proj-config-sandbox`, `proj-config-feature-flags`
   // are gone with `/workspaces/<id>/config` (retired 2026-09-02). General,

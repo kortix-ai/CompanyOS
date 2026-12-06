@@ -38,6 +38,7 @@ const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createAccountToken } = await import('../repositories/account-tokens');
+const { upsertResourceGrant } = await import('../iam');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const gitAuth = await import('../projects/lib/git');
 
@@ -146,6 +147,8 @@ describe('who may write, flag on: the volume runs its section checks', () => {
     const w = await workspace('on', { volume: { 'kortix.yaml': PROMPTED, 'prompts/worker.md': 'Synthetic prompt.\n' } });
     const writers = await seedConfigWriters(w.projectId, w.accountId, 'cvwr');
     const agentWriter = as(w, (await createAccountToken({ accountId: w.accountId, userId: writers.agentWriter.userId, name: 'synthetic-agent-writer' })).secretKey);
+    // A member edits only the agents granted to them (#13792).
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'worker', principalType: 'member', principalId: writers.agentWriter.userId, grantedBy: w.owner });
     const read = await call(w, 'GET', `/v1/projects/${w.projectId}/agents/worker/config`);
     expect(read.status).toBe(200);
     const block = read.body.block as Record<string, unknown>;

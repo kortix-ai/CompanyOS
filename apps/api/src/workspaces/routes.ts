@@ -133,6 +133,9 @@ export function registerWorkspaceRootRoutes(): void {
     createRoute({
       method: 'get',
       path: '/',
+      operationId: 'workspaces.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['workspaces'],
       summary: 'List workspaces',
       description:
@@ -148,6 +151,9 @@ export function registerWorkspaceRootRoutes(): void {
     createRoute({
       method: 'post',
       path: '/',
+      operationId: 'workspaces.create',
+      'x-kortix-action': 'project.create',
+      'x-kortix-exposure': 'agent',
       tags: ['workspaces'],
       summary: 'Create a workspace',
       description:
@@ -167,6 +173,9 @@ export function registerWorkspaceRootRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}',
+      operationId: 'workspaces.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['workspaces'],
       summary: 'Get a workspace',
       description:
@@ -183,6 +192,9 @@ export function registerWorkspaceRootRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}',
+      operationId: 'workspaces.update',
+      'x-kortix-action': 'project.settings.write',
+      'x-kortix-exposure': 'agent',
       tags: ['workspaces'],
       summary: 'Update a workspace',
       description:
@@ -198,7 +210,7 @@ export function registerWorkspaceRootRoutes(): void {
                 name: z.string().optional().openapi({ description: 'New workspace name.' }),
                 icon: z.string().optional().openapi({ description: 'Icon name. null clears it.' }),
                 icon_glyph: z.string().optional().openapi({ description: 'Icon glyph. null clears it.' }),
-                default_branch: z.string().optional().openapi({ description: 'New default branch.' }),
+                default_branch: z.string().optional().openapi({ description: 'New default branch: a branch name. A session branch or a commit id answers 400 DEFAULT_BRANCH_INVALID.' }),
                 manifest_path: z.string().optional().openapi({ description: 'New manifest path.' }),
                 secret_default_strategy: z.enum(['runtime', 'egress', 'broker', 'denied']).optional().openapi({
                   description: 'How a secret with no strategy of its own reaches a session.',

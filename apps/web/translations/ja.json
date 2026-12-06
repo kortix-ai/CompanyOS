@@ -27257,8 +27257,8 @@
     "onPage": "{host} を表示中"
   },
   "browserRequest": {
-    "waiting": "Kortix がブラウザであなたを必要としています",
-    "finished": "Kortix に戻しました",
+    "waiting": "あなたの番です",
+    "finished": "完了：Kortix に戻りました",
     "fallbackReason": "あなたにしかできない手順",
     "subtitleWaiting": "操作を引き継いでこの手順を行い、完了を押してください。",
     "subtitleHolding": "あなたが操作中です。終わったらブラウザパネルで完了を押してください。",

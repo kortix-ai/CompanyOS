@@ -27212,8 +27212,8 @@
     "onPage": "On {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix needs you in the browser",
-    "finished": "Handed back to Kortix",
+    "waiting": "Your turn",
+    "finished": "Done: back to Kortix",
     "fallbackReason": "A step only you can do",
     "subtitleWaiting": "Take over, do this step, then press Done.",
     "subtitleHolding": "You have control. Press Done in the browser panel when you finish.",

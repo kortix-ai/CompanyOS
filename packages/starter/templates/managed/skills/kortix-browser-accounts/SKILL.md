@@ -91,20 +91,22 @@ you can do yourself, and never guess codes.
 1. On the page that needs them:
    `kortix connectors call kortix-browser request_human '{"reason":"Sign in to Example"}'`
    (one line they read).
-2. End your turn with one short line. The chat shows them a card; they take
-   over the browser in the Cloud browser panel and press Done. Set no
-   follow-up or reminder for it.
-3. Kortix resumes you on the same tab. Check the page
-   (`agent-browser snapshot -i`), then continue.
+2. End your turn with one short line that tells them what to do on the card;
+   they take over the browser in the Cloud browser panel and press Done. Set
+   no follow-up and do not describe how you resume.
+3. When they press Done, check the same tab (`agent-browser snapshot -i`),
+   then continue.
 </person>
 
 <captcha>
 Captcha solving is part of the cloud browser itself, never a separate app or
 plugin: read it from `status` (or `open`). A captcha is never yours to solve:
 when status shows captcha auto the browser solves it; otherwise call
-request_human at once. With `captcha: auto` a challenge clears within about
-30 s (billed per solve): look
-again then; one that stays up goes to request_human too. Never click a
+request_human at once and tell the person, in one line: "Captcha solving
+isn't on for this workspace yet, so it's over to you: tick the box on the card
+and press Done." With `captcha: auto` a challenge clears within about 30 s
+(billed per solve): look again then; one that stays up goes to request_human
+too. Never click a
 captcha's tiles, read or download its images, or script its frame.
 `captcha_last` names the latest challenge and how it ended.
 
@@ -122,9 +124,9 @@ the person you work for. Never send them to Settings for it.
 1. `kortix connectors call kortix-browser create_account '{"site_url":"https://www.example.com/login","label":"Example (alice)"}'`
 2. Post the answer's `person_url` in the chat: the person signs in there
    (two-factor included) and presses Done. Never type their password.
-3. End your turn with one short line. Kortix resumes you when they press
-   Done (set no follow-up or reminder for it); then open it with
-   `--account "<label>"`.
+3. End your turn with one short line asking them to sign in and press Done
+   (set no follow-up; do not describe how you resume). When Kortix wakes you,
+   open it with `--account "<label>"`.
 
 Check a sign-in on the account's own page, never on the login page. The
 defaults fit (headless, managed proxy in the US); change `country`,

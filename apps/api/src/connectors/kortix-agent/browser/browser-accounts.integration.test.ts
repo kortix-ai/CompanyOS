@@ -977,7 +977,7 @@ test('create_account with a site: the agent gets the person\'s sign-in page, the
     expect(connection).toMatchObject({ ownerType: 'member', ownerId: OWNER, createdBy: OWNER });
     expect(await accountRow(connectionId)).toMatchObject({ state: 'connecting', leaseKind: 'connect', leaseHolder: `user:${OWNER}` });
     // The agent ends its turn: Done resumes it (no follow-up of its own). Open refuses until the person pressed Done.
-    expect(created.next).toContain('Kortix resumes you when they press Done');
+    expect(created.next).toContain('Kortix wakes you when they press Done');
     expect(output(await callInEmpty('status', {}, { account: connectionId }))).toMatchObject({ state: 'connecting' });
     expect(refusal(await callInEmpty('open', {}, { account: connectionId }))).toContain('browser_account_not_connected');
     const steers = () =>

@@ -27257,8 +27257,8 @@
     "onPage": "Su {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix ha bisogno di te nel browser",
-    "finished": "Restituito a Kortix",
+    "waiting": "Tocca a te",
+    "finished": "Fatto: di nuovo a Kortix",
     "fallbackReason": "Un passaggio che solo tu puoi fare",
     "subtitleWaiting": "Prendi il controllo, fai questo passaggio, poi premi Fatto.",
     "subtitleHolding": "Hai il controllo. Premi Fatto nel pannello del browser quando hai finito.",

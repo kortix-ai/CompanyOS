@@ -27257,8 +27257,8 @@
     "onPage": "Sur {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix a besoin de vous dans le navigateur",
-    "finished": "Rendu à Kortix",
+    "waiting": "À vous",
+    "finished": "Terminé : retour à Kortix",
     "fallbackReason": "Une étape que vous seul pouvez faire",
     "subtitleWaiting": "Prenez la main, faites cette étape, puis appuyez sur Terminé.",
     "subtitleHolding": "Vous avez la main. Appuyez sur Terminé dans le panneau du navigateur une fois fini.",

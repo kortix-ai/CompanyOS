@@ -210,7 +210,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'request_human',
     title: 'Ask the person to take over the browser',
     description:
-      'Hand the browser to the person for one step only they can do: a sign-in code or two-factor prompt, a payment or checkout confirmation, a consent only they may give, or a captcha. A captcha is never yours to solve: when status shows captcha auto the browser solves it; otherwise call request_human at once. Never ask for anything else you can do yourself, and never guess codes. reason: one line the person reads, e.g. "Sign in to LinkedIn". The chat shows them a card that opens the browser with control; your clicks and typing are held until they press Done. End your turn right after this call, with one short line: Kortix resumes you when they are done, on the same tab, or tells you when the request times out (30 minutes). Set no follow-up or reminder for it.',
+      'Hand the browser to the person for one step only they can do: a sign-in code or two-factor prompt, a payment or checkout confirmation, a consent only they may give, or a captcha. A captcha is never yours to solve: when status shows captcha auto the browser solves it; otherwise call request_human at once. Never ask for anything else you can do yourself, and never guess codes. reason: one line the person reads, e.g. "Sign in to LinkedIn". The chat shows them a card that opens the browser with control; your clicks and typing are held until they press Done. End your turn right after this call with one short line that tells the person what to do on the card. Set no follow-up or reminder and do not describe how you resume: Kortix wakes you on the same tab when they press Done, or tells you when the request times out (30 minutes).',
     inputSchema: schema({ reason: s('What the person should do, in one line, e.g. "Sign in to LinkedIn" or "Solve the captcha on example.com". At most 200 characters.') }, ['reason']),
     annotations: READ,
     async run(args, ctx) {
@@ -222,7 +222,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
       const asked = await run(() => requestHumanHandoff({ projectId: session.projectId, sessionId: session.sessionId, reason: args.reason }));
       return {
         ...asked,
-        next: 'End your turn now with one short line to the person: the card in the chat shows them what to do. Do not run browser commands meanwhile: your input is held until they press Done. Kortix resumes you on the same tab; set no follow-up or reminder for it.',
+        next: 'End your turn now with one short line that tells the person what to do on the card. Run no browser command meanwhile (your input is held until they press Done), set no follow-up, and do not describe how you resume.',
       };
     },
   },

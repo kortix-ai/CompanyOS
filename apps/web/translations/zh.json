@@ -27257,8 +27257,8 @@
     "onPage": "正在浏览 {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix 需要你在浏览器中操作",
-    "finished": "已交还给 Kortix",
+    "waiting": "轮到你了",
+    "finished": "完成：已交回 Kortix",
     "fallbackReason": "只有你能完成的一步",
     "subtitleWaiting": "接管浏览器，完成这一步，然后点“完成”。",
     "subtitleHolding": "你正在控制。完成后在浏览器面板中点“完成”。",

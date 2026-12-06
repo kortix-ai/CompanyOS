@@ -27257,8 +27257,8 @@
     "onPage": "Na {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix te treba u pregledaču",
-    "finished": "Vraćeno Kortixu",
+    "waiting": "Na tebi je red",
+    "finished": "Gotovo: nazad Kortixu",
     "fallbackReason": "Korak koji samo ti možeš da uradiš",
     "subtitleWaiting": "Preuzmi kontrolu, uradi ovaj korak, pa pritisni Gotovo.",
     "subtitleHolding": "Ti imaš kontrolu. Pritisni Gotovo u panelu pregledača kada završiš.",

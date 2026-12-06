@@ -12,6 +12,16 @@ export const CARD_LAYOUT: readonly [number, number, number][] = [
   [560, 342, 3], [822, 316, -2], [1080, 352, 4], [420, 432, -3], [640, 432, 2], [1202, 444, -2], [900, 190, -6],
 ];
 
+/**
+ * The same cards on a narrow screen, where the room shows only its middle
+ * ~400 units: two staggered columns, and the last two land on top of the
+ * pile. The scene draws them at 0.9 scale.
+ */
+export const CARD_LAYOUT_NARROW: readonly [number, number, number][] = [
+  [714, 120, -4], [886, 140, 3], [708, 186, 2], [892, 206, -3], [716, 252, -2], [884, 272, 4], [710, 318, 3],
+  [890, 338, -2], [714, 384, -3], [886, 404, 2], [708, 450, 3], [892, 470, -2], [790, 300, -7], [812, 222, 6],
+];
+
 /** One seeded draw, so the server and the browser render the same skyline. */
 function roomArt() {
   let seed = 23;
@@ -39,7 +49,14 @@ function roomArt() {
 }
 
 const ART = roomArt();
-const TICKS = Array.from({ length: 12 }, (_, i) => (i * Math.PI) / 6);
+/** The clock face's 12 ticks, rounded: Math.sin differs in the last digit between the server and the browser. */
+const TICKS = Array.from({ length: 12 }, (_, i) => {
+  const a = (i * Math.PI) / 6;
+  const at = (r: number) => [Math.sin(a) * r, -Math.cos(a) * r].map((v) => Math.round(v * 100) / 100);
+  const [x1, y1] = at(62);
+  const [x2, y2] = at(68);
+  return { key: i, x1, y1, x2, y2 };
+});
 
 export const GoHomeRoom = memo(function GoHomeRoom({ cards }: { cards: readonly { label: string; late?: boolean }[] }) {
   return (
@@ -89,8 +106,8 @@ export const GoHomeRoom = memo(function GoHomeRoom({ cards }: { cards: readonly 
       <g transform="translate(1440 250)">
         <circle r="76" fill="#0f1114" stroke="#2a2e35" strokeWidth="5" />
         <g stroke="#4a4f57" strokeWidth="4" strokeLinecap="round">
-          {TICKS.map((a) => (
-            <line key={a} x1={Math.sin(a) * 62} y1={-Math.cos(a) * 62} x2={Math.sin(a) * 68} y2={-Math.cos(a) * 68} />
+          {TICKS.map(({ key, ...end }) => (
+            <line key={key} {...end} />
           ))}
         </g>
         <line data-part="hour-hand" y2="-38" stroke="#d9d9d9" strokeWidth="7" strokeLinecap="round" />

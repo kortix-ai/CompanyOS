@@ -2,7 +2,8 @@
  * Art module for the "go home" story: the two objects the story holds up, the
  * outcome you type and the phone you wake up to. They are illustrations, not
  * Kortix screens. `go-home-scene.ts` types the outcome, fades both in and out,
- * and flips the phone's approval through `data-approved`. Raw colors live
+ * centers them with an inline transform (so no translate class here), and
+ * flips the phone's approval through `data-approved`. Raw colors live
  * here by design (graphic-elements.md).
  */
 import { ArrowRightIcon, CheckIcon } from '@phosphor-icons/react';
@@ -12,7 +13,7 @@ export function OutcomePrompt() {
     <div
       data-part="prompt"
       aria-hidden
-      className="absolute top-[40%] left-1/2 w-[min(88vw,640px)] -translate-x-1/2 -translate-y-1/2 opacity-0"
+      className="absolute top-[40%] left-1/2 w-[min(88vw,640px)] opacity-0"
     >
       <div className="flex min-h-28 items-end gap-3 rounded-[18px] border border-[#2c2c2c] bg-[#141414] py-5 pr-4 pl-5 text-lg leading-snug text-white shadow-[0_24px_60px_rgba(0,0,0,.55)] md:text-xl">
         <p className="m-0 flex-1 self-start">
@@ -87,7 +88,7 @@ export function MorningPhone({ copy }: { copy: MorningPhoneCopy }) {
       data-part="phone"
       data-approved="false"
       aria-hidden
-      className="group absolute top-[40%] left-1/2 w-[min(76vw,290px)] -translate-x-1/2 -translate-y-1/2 rounded-[40px] border-8 border-[#1d1d1f] bg-gradient-to-b from-[#dfe3e8] to-[#f3f2ee] px-3 pt-5 pb-6 text-[#1f1f1f] opacity-0 shadow-[0_30px_70px_rgba(31,31,31,.25)]"
+      className="group absolute top-[40%] left-1/2 w-[min(76vw,290px)] rounded-[40px] border-8 border-[#1d1d1f] bg-gradient-to-b from-[#dfe3e8] to-[#f3f2ee] px-3 pt-5 pb-6 text-[#1f1f1f] opacity-0 shadow-[0_30px_70px_rgba(31,31,31,.25)]"
     >
       <p className="m-0 text-center text-6xl font-medium tracking-tight tabular-nums">{copy.time}</p>
       <p className="m-0 mb-5 text-center text-sm text-[#666]">{copy.day}</p>

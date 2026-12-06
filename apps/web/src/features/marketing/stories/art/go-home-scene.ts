@@ -8,7 +8,7 @@
  * scroll. Every part reads `t` and nothing else, so the page is the same
  * picture at the same scroll position, forwards or backwards.
  */
-import { CARD_LAYOUT } from './go-home-room';
+import { CARD_LAYOUT, CARD_LAYOUT_NARROW } from './go-home-room';
 
 type Sky = 'night' | 'day';
 type Win = { x: number; y: number; w: number; h: number; d: number; th: number; br: number; warm: boolean };
@@ -161,7 +161,7 @@ export function mountGoHomeScene(root: HTMLElement, opts: { outcome: string; onS
     [7.3, HX + 90, 700, 2.6], [7.45, HX + 90, 700, 2.7], [7.75, HX + 40, 640, 2.2], [8.35, 900, 420, 0.92], [9, 880, 230, 0.8],
   ];
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let W = 0, H = 0, DPR = 1, S = 1, ZW = 70;
+  let W = 0, H = 0, DPR = 1, S = 1, ZW = 70, narrow = false;
   let queued = false, lastSeg = -1, lastSky: Sky | '' = '';
 
   /** The camera between two keys. Zoom moves on a log scale and keeps the zoom target gliding to the center. */
@@ -184,6 +184,8 @@ export function mountGoHomeScene(root: HTMLElement, opts: { outcome: string; onS
     canvas.width = Math.round(W * DPR);
     canvas.height = Math.round(H * DPR);
     S = Math.max(W / 1600, H / 900);
+    // The room is cropped to its middle: under ~1000 of its 1600 units, the cards take the narrow layout.
+    narrow = W / S < 1000;
     // Zoom far enough that your window fills the screen at any aspect ratio.
     ZW = Math.max(W / (mine.w * S), H / (mine.h * S)) * 1.04;
     keys[2]![3] = keys[3]![3] = ZW;
@@ -409,13 +411,15 @@ export function mountGoHomeScene(root: HTMLElement, opts: { outcome: string; onS
     head.setAttribute('transform', `translate(${(6 * slump).toFixed(1)} ${(24 * slump).toFixed(1)}) rotate(${(10 * slump).toFixed(2)} 622 700)`);
     me.setAttribute('transform', `translate(0 ${(8 * slump).toFixed(1)})`);
     steam.setAttribute('opacity', (0.7 * clamp(1 - ramp(t, 2, 2.6) + ramp(t, 3.5, 3.9))).toFixed(3));
+    const layout = narrow ? CARD_LAYOUT_NARROW : CARD_LAYOUT;
+    const cs = narrow ? 0.9 : 1;
     cards.forEach((g, i) => {
-      const [x, y, rot] = CARD_LAYOUT[i] ?? [900, 444, 0];
+      const [x, y, rot] = layout[i] ?? [900, 444, 0];
       const a = 1.6 + i * 0.095;
       const r = 3.25 + (cards.length - 1 - i) * 0.045;
       const p = ease(ramp(t, a, a + 0.18)) * (1 - ease(ramp(t, r, r + 0.12)));
       g.setAttribute('opacity', clamp(p * 3).toFixed(3));
-      if (p > 0) g.setAttribute('transform', `translate(${lerp(900, x, p).toFixed(1)} ${lerp(444, y, p).toFixed(1)}) rotate(${(rot * p).toFixed(2)}) scale(${lerp(0.3, 1, p).toFixed(3)})`);
+      if (p > 0) g.setAttribute('transform', `translate(${lerp(900, x, p).toFixed(1)} ${lerp(444, y, p).toFixed(1)}) rotate(${(rot * p).toFixed(2)}) scale(${(lerp(0.3, 1, p) * cs).toFixed(3)})`);
     });
   }
 

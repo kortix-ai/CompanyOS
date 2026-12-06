@@ -359,3 +359,46 @@ export const ConfigRouteRefusedSchema = ConfigChangeRefusedSchema.extend({
   version: z.string().optional(),
 });
 export type ConfigRouteRefused = z.infer<typeof ConfigRouteRefusedSchema>;
+
+/** What the git export job did last with a workspace (`config_git_exports.status`). */
+export const ConfigExportRunStatusSchema = z.enum(['ok', 'retrying', 'failed', 'skipped']);
+
+/**
+ * The git export of a workspace's config volume (Config Volume Plan P7.2,
+ * `GET /workspaces/{workspaceId}/config/export`). Every new version becomes
+ * one commit in the workspace's repository: on its default branch for a
+ * managed repository, on branch `kortix` for the account's own (`branch`).
+ * The repository is the workspace's own (Settings, Git); a pause keeps it.
+ * - `status`: the last run, null before the export looked at the workspace.
+ * - `code`: why it skipped (`flag_off`, `no_head`, `no_remote`, `archived`)
+ *   or failed (`git_auth_failed`, `version_too_large`, ...), or
+ *   `path_skipped` on `ok`; null otherwise.
+ * - `up_to_date`: the newest exported version is the head.
+ * - `next_attempt_at`: no run before it; null when the next tick may run.
+ */
+export const ConfigExportStateSchema = z.object({
+  status: ConfigExportRunStatusSchema.nullable(),
+  code: z.string().nullable(),
+  paused: z.boolean(),
+  paused_at: z.string().nullable(),
+  head_version_id: z.string().nullable(),
+  last_version_id: z.string().nullable(),
+  last_commit_sha: z.string().nullable(),
+  up_to_date: z.boolean(),
+  next_attempt_at: z.string().nullable(),
+  updated_at: z.string().nullable(),
+  branch: z.string().nullable(),
+});
+export type ConfigExportState = z.infer<typeof ConfigExportStateSchema>;
+
+/** `PUT /workspaces/{workspaceId}/config/export`: pause (true) or resume (false) the git export. */
+export const ConfigExportSettingsSchema = z.object({ paused: z.boolean() });
+export type ConfigExportSettings = z.infer<typeof ConfigExportSettingsSchema>;
+
+/**
+ * `POST /workspaces/{workspaceId}/config/export/run`: `due`, the export looks
+ * at the workspace at its next tick (every 20 s) and tries a failed head
+ * again; `up_to_date`, the head is exported already and nothing runs.
+ */
+export const ConfigExportRunResultSchema = z.object({ status: z.enum(['due', 'up_to_date']) });
+export type ConfigExportRunResult = z.infer<typeof ConfigExportRunResultSchema>;

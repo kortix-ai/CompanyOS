@@ -5017,6 +5017,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/config/export",
+    "typed": true,
+    "operation_id": "config.export.get",
+    "action": "project.gitops.read",
+    "exposure": "agent",
+    "summary": "Read the git export of the config",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/config/versions",
     "typed": true,
     "operation_id": "config.versions.list",
@@ -11293,6 +11305,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/config/export/run",
+    "typed": true,
+    "operation_id": "config.export.run",
+    "action": "project.gitops.push",
+    "exposure": "agent",
+    "summary": "Export the config now",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/config/restore",
     "typed": true,
     "operation_id": "config.restore",
@@ -13715,6 +13739,18 @@
     "action": "project.secret.write",
     "exposure": "human",
     "summary": "Store a Claude subscription token you made",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/config/export",
+    "typed": true,
+    "operation_id": "config.export.set",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Pause or resume the git export of the config",
     "tags": [
       "workspaces"
     ]

@@ -2211,6 +2211,8 @@ A workspace served from its config volume (the `config_volume` flag on and a vol
 
 `CFGV-6` A workspace whose config is in git: each of the 5 routes → 409 `config_volume_off` with the message `This workspace keeps its config in git: push a branch and open a change request.`; with the flag `config_volume` on and no volume imported, the same; with the flag cleared and the config imported into a volume, the same.
 
+`CFGV-7` The git export settings (Config Volume Plan P7.2). OWNER reads `GET /workspaces/:id/config/export` → 200: not paused, `head_version_id` the import, and `branch`, the branch the export writes. `PUT /config/export {paused:true}` → 200 `paused:true` with `paused_at`; `POST /config/export/run` → 409 `config_export_paused` (`status: refused`). `PUT {paused:false}` → 200 `paused:false`, `paused_at:null`; export now → 202 `due`, or 200 `up_to_date` when the head is exported already. A body with no boolean `paused` → 400. With `config_volume` cleared, each of the 3 routes → 409 `config_volume_off`.
+
 ## Browser-agent pilot (opt-in)
 
 The experimental browser contract **AGENTIC-1** lives in

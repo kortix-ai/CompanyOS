@@ -10393,6 +10393,10 @@ export const configGitExports = kortixSchema.table('config_git_exports', {
   /** The volume head when the row turned `failed`: a new head retries it. */
   failedHeadVersionId: text('failed_head_version_id'),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  /** When a person paused the export (P7.2); null: it runs. The job never looks at a paused project. */
+  pausedAt: timestamp('paused_at', { withTimezone: true }),
+  /** The person who paused it. */
+  pausedBy: uuid('paused_by'),
 }, (table) => [
   check('config_git_exports_status_check', sql`${table.status} IN ('ok', 'retrying', 'failed', 'skipped')`),
 ]).enableRLS();

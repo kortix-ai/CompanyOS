@@ -131,6 +131,28 @@ describe('a scope that fails closed shows a manifest file at the root and hides 
     expect(fx.fileAtHead(w, 'docs/open.md')).toBe('open v2\n');
   });
 
+  test("the live head cannot be read: the scoped manager's diff hides every held path but the root manifest, never falling back to the recorded head, and the merge merges nothing (503 config_volume_unavailable); the owner's merge saves once the read works", async () => {
+    const { w, writers, manager } = await scopedWorkspace({ 'docs/open.md': 'open v1\n' });
+    const crId = await hold(w, writers.ownerId, { 'kortix.yaml': `${SCOPED}# synthetic\n`, 'docs/open.md': 'open v2\n' });
+    const head = fx.headOf(w);
+    const mark = fake.writes.length;
+    // The volume's own read (its head) fails for the diff and for the merge: each read is sent 3 times on a 503.
+    fake.inject(/^other \/$/, 503, 'unavailable', 6, { volume: `vol_${w.label.replace(/[^a-z0-9]/g, '')}` });
+
+    const diff = await call(manager.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
+    expect(diff).toMatchObject({ status: 200, body: { files_changed: 1 } });
+    expect(pathsOf(diff.body)).toEqual(['kortix.yaml']);
+    const refused = await call(manager.bearer, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {});
+    expect(refused).toMatchObject({ status: 503, body: { code: 'config_volume_unavailable' } });
+    expect(fx.headOf(w)).toBe(head);
+    expect(fx.commitsSince(mark)).toEqual([]);
+    expect(await statusOf(crId)).toBe('open');
+
+    fake.clearFaults();
+    expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
+    expect(fx.fileAtHead(w, 'docs/open.md')).toBe('open v2\n');
+  });
+
   test("a manifest path below the root (config/kortix.yaml): a skill folder can hold it, so a scope that fails closed hides it too; the scoped manager's diff names no held path; the owner diffs every path", async () => {
     const { w, writers, manager } = await scopedWorkspace({ 'config/kortix.yaml': SCOPED, 'docs/open.md': 'open v1\n' });
     await db.update(projects).set({ manifestPath: 'config/kortix.yaml' }).where(eq(projects.projectId, w.projectId));

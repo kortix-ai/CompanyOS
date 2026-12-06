@@ -977,17 +977,16 @@ async function hiddenByHeldConfig(
 }
 
 /**
- * The head a held change's scope reads and its merge saves on. Null when the
- * database records no head the volume serves: the scope then fails closed,
- * and the merge answers that the base is unavailable. Else the live head of
- * `cv` when it is a version the volume serves: the record can lag the
- * volume, so it serves only when the live read fails or names no such
- * version.
+ * The head a held change's scope reads and its merge saves on: the live head
+ * of `cv`. Null when the database records no head the volume serves, or when
+ * the live read fails or names no version the volume serves: the scope then
+ * fails closed, and the merge answers that the base is unavailable. The
+ * record can lag the volume, so it never stands in for the live head: a
+ * scope read at a lagging head can miss an agent a later save declared.
  */
 async function heldChangeHead(cv: ConfigVolume): Promise<string | null> {
-  const recorded = servableVolumeHead(cv.head);
-  if (!recorded) return null;
-  return servableVolumeHead(await readLiveConfigHead(cv).catch(() => null)) ?? recorded;
+  if (!servableVolumeHead(cv.head)) return null;
+  return servableVolumeHead(await readLiveConfigHead(cv).catch(() => null));
 }
 
 /**
@@ -1052,8 +1051,8 @@ export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { s
 
 /**
  * Merge held request `input.cr`: `applyConfigChange` with its files and
- * removes on the live head (the database's record of the head only when the
- * live read fails), as the merging person, so every check runs with that
+ * removes on the live head (a failed read of it merges nothing: 503
+ * `config_volume_unavailable`), as the merging person, so every check runs with that
  * person's rights and a secret needs their `allowSecrets`. A held path the
  * person's agent and skill scope hides ({@link hiddenInHeldChange}: at the
  * head, at a held base or by the held config, and every held path when that
@@ -1103,8 +1102,9 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
       await release();
       return baseUnavailable(cr);
     }
-    // The live head, read before the scope: the scope reads the head the change saves on.
-    const head = await heldChangeHead(cv);
+    // The live head, read before the scope: the scope reads the head the change saves on. A failed read merges
+    // nothing (503 `config_volume_unavailable`, below): the database's record of the head can lag the volume.
+    const head = servableVolumeHead(await readLiveConfigHead(cv));
     if (!head) {
       await release();
       return baseUnavailable(cr);

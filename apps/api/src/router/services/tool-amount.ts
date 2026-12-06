@@ -4,6 +4,7 @@
  */
 import { HTTPException } from 'hono/http-exception';
 import { logger } from '../../lib/logger';
+import { settleAndCheckAutoTopup } from '../../billing/services/wallet-debits';
 import { deductToolAmount } from './billing';
 import { refundReservation } from './reservation';
 
@@ -28,14 +29,24 @@ export async function reserveToolAmount(accountId: string, cost: number, descrip
 
 /**
  * Settle a reservation on the real cost: refund what was held beyond it, or
- * debit the rest when the call cost more (best effort: the call already ran).
+ * settle the rest when the call cost more. The call already ran, so the rest
+ * is usage like any metered charge: recorded even when it takes the wallet
+ * below zero, which then refuses the next paid call.
  */
 export async function settleToolAmount(reservation: ToolAmountReservation | null, actual: number, description: string): Promise<void> {
   if (!reservation) return;
   if (actual < reservation.cost) {
     await refundReservation({ ...reservation, cost: reservation.cost - actual }, 'tool_reservation_refund', `${description} (refund above the real cost)`);
   } else if (actual > reservation.cost) {
-    const extra = await deductToolAmount(reservation.accountId, actual - reservation.cost, `${description} (above the hold)`);
-    if (!extra.success) logger.warn('[TOOLBOX] could not debit the cost above the hold', { accountId: reservation.accountId, extra: actual - reservation.cost });
+    const extra = actual - reservation.cost;
+    try {
+      await settleAndCheckAutoTopup({ accountId: reservation.accountId, amount: extra, description: `${description} (above the hold)`, kind: 'usage', key: null });
+    } catch (error) {
+      logger.error('[TOOLBOX] could not settle the cost above the hold', {
+        accountId: reservation.accountId,
+        extra,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 }

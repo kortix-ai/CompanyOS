@@ -11,13 +11,17 @@
  *   1c. a HUMAN_ONLY action (minting a credential, paying, deleting the
  *      workspace): always ask a person. A workspace rule can block it, never
  *      allow it; the approved run passes authorize's HUMAN_ONLY wall.
- *   2. project `policies:` that name `kortix.` (`kortix.secrets.*`).
- *      A pattern that does not name `kortix` (`*`, `*.delete*`) is about the
- *      workspace's other connectors and does not apply here.
- *   3. the agent's policy set on `kortix`; else its `kortix_permissions`
- *      list read as rules: allow a listed action, block every other one.
- *   4. the `kortix` connector's base rules.
- *   5. allow: the IAM role (the ceiling) still decides in the handler.
+ *   2. the agent's policy set on `kortix`; else its `kortix_permissions`
+ *      list read as rules (allow a listed action, block every other one)
+ *      together with the `kortix` connector's base rules, the stricter
+ *      answer winning; else the base rules alone.
+ *   3. the default: a workspace administration write asks, anything else
+ *      runs. The IAM role (the ceiling) still decides in the handler.
+ *   4. project `policies:` that name `kortix.` (`kortix.secrets.*`) only
+ *      tighten: their Block or Ask applies over 2 and 3, their Allow is
+ *      ignored. kortix.yaml is a file agents write, so a rule there never
+ *      loosens what an agent may do. A pattern that does not name `kortix`
+ *      (`*`, `*.delete*`) is about the other connectors and does not apply.
  *
  * Design: `.agents/skills/learnings/work/kortix-surface/README.md`.
  */
@@ -144,21 +148,38 @@ function workspaceRules(input: KortixRuleInput): KortixRuleDecision {
       argsAvailable: input.argsAvailable ?? false,
     });
 
-  const first = scoped({ project: input.projectPolicies.filter(isKortixPolicy), set: input.setPolicies });
-  if (first.source === 'project' || first.source === 'policy_set') {
-    return { action: first.action, source: first.source, ...(first.rule ? { rule: first.rule } : {}) };
-  }
-
-  if (input.setPolicies === undefined && input.grant && input.grant.permissions !== 'all') {
-    const listed = agentListAllows(input.grant, operation.action);
-    return { action: listed ? 'always_run' : 'block', source: 'agent_permissions' };
-  }
-
+  const decided = (r: ReturnType<typeof scoped>, source: KortixRuleSource): KortixRuleDecision => ({
+    action: r.action,
+    source,
+    ...(r.rule ? { rule: r.rule } : {}),
+  });
   const base = scoped({ connector: input.connectorPolicies });
-  if (base.source === 'connector') {
-    return { action: base.action, source: 'connector', ...(base.rule ? { rule: base.rule } : {}) };
+  const baseRule = base.source === 'connector' ? decided(base, 'connector') : null;
+  let own: KortixRuleDecision;
+  const set = input.setPolicies === undefined ? null : scoped({ set: input.setPolicies });
+  if (set && set.source === 'policy_set') {
+    own = decided(set, 'policy_set');
+  } else if (input.setPolicies === undefined && input.grant && input.grant.permissions !== 'all') {
+    // The list, and the base rules a person set on the connector: the stricter wins.
+    const listed: KortixRuleDecision = {
+      action: agentListAllows(input.grant, operation.action) ? 'always_run' : 'block',
+      source: 'agent_permissions',
+    };
+    own = baseRule ? stricter(listed, baseRule) : listed;
+  } else {
+    own = baseRule ?? { action: asksByDefault(operation) ? 'require_approval' : 'always_run', source: 'default' };
   }
-  return { action: asksByDefault(operation) ? 'require_approval' : 'always_run', source: 'default' };
+  // kortix.yaml `policies:` only tighten.
+  const project = scoped({ project: input.projectPolicies.filter(isKortixPolicy) });
+  if (project.source === 'project' && project.action !== 'always_run') return stricter(own, decided(project, 'project'));
+  return own;
+}
+
+const STRICTNESS: Record<PolicyAction, number> = { always_run: 0, require_approval: 1, block: 2 };
+
+/** The stricter of two decisions (block over ask over allow); `a` on a tie. */
+function stricter(a: KortixRuleDecision, b: KortixRuleDecision): KortixRuleDecision {
+  return (STRICTNESS[b.action] ?? 0) > (STRICTNESS[a.action] ?? 0) ? b : a;
 }
 
 /**
@@ -177,6 +198,8 @@ const GOVERNANCE_OPERATIONS: ReadonlySet<string> = new Set([
   'connectors.policy_sets.delete',
   'connectors.sensitive.set',
   'secret_resources.grants.set',
+  // Sharing a credential with the whole workspace: a larger share than grants.set.
+  'secret_resources.access.set',
 ]);
 
 /** HUMAN_ONLY actions and governance writes: Ask, or Block by a rule, never Allow. */

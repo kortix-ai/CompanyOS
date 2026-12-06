@@ -242,6 +242,7 @@ const callResponse = async (deps: ConnectorRouterDeps, c: any, p: ConnectorPrinc
     approvalExecutionId,
     approvalContext: typeof body?.approval_context === 'string' ? body.approval_context : null,
     policySet: callPolicySetOf(p, connectorSlug),
+    agentGrant: p.agentGrant ?? null,
   }));
   switch (result.status) {
     case 'ok':

@@ -206,8 +206,30 @@ describe('the default when no rule decides (reads allow, administration writes a
   test('the same administration read runs; a rule or an agent list still decides first', () => {
     expect(noRules(op('access.members.list', 'project.members.manage', 'agent', 'GET')).action).toBe('always_run');
     const invite = op('access.members.invite', 'member.invite');
-    expect(decideKortixOperation({ operation: invite, grant: grant('all'), projectPolicies: [{ match: 'kortix.access.members.invite', action: 'always_run' }] }).action).toBe('always_run');
+    // A person allows it on the connector's base rules; kortix.yaml `policies:` cannot.
+    expect(decideKortixOperation({ operation: invite, grant: grant('all'), projectPolicies: [], connectorPolicies: [{ match: 'access.members.invite', action: 'always_run' }] }).action).toBe('always_run');
     expect(decideKortixOperation({ operation: invite, grant: grant(['member.invite']), projectPolicies: [] }).action).toBe('always_run');
+  });
+});
+
+describe('the stricter rule wins: kortix.yaml only tightens, a list does not skip the base rules', () => {
+  const invite = op('access.members.invite', 'member.invite');
+  const list = op('keys.list', 'project.read', 'agent', 'GET');
+  test('a kortix.yaml `policies:` Allow never loosens an Ask; its Block and Ask still apply', () => {
+    expect(decideKortixOperation({ operation: invite, grant: grant('all'), projectPolicies: [{ match: 'kortix.access.members.invite', action: 'always_run' }] }).action).toBe('require_approval');
+    expect(decideKortixOperation({ operation: list, grant: grant('all'), projectPolicies: [{ match: 'kortix.keys.list', action: 'block' }] })).toMatchObject({ action: 'block', source: 'project' });
+    expect(decideKortixOperation({ operation: list, grant: grant(['project.read']), projectPolicies: [{ match: 'kortix.keys.list', action: 'require_approval' }] })).toMatchObject({ action: 'require_approval', source: 'project' });
+  });
+  test("an agent with a permission list still gets the connector's Block and Ask", () => {
+    const listed = grant(['project.read']);
+    expect(decideKortixOperation({ operation: list, grant: listed, projectPolicies: [] }).action).toBe('always_run');
+    expect(decideKortixOperation({ operation: list, grant: listed, projectPolicies: [], connectorPolicies: [{ match: 'keys.list', action: 'block' }] })).toMatchObject({ action: 'block', source: 'connector' });
+    expect(decideKortixOperation({ operation: list, grant: listed, projectPolicies: [], connectorPolicies: [{ match: 'keys.list', action: 'require_approval' }] }).action).toBe('require_approval');
+    // A base Allow does not widen the list.
+    expect(decideKortixOperation({ operation: invite, grant: listed, projectPolicies: [], connectorPolicies: [{ match: 'access.members.invite', action: 'always_run' }] }).action).toBe('block');
+  });
+  test('sharing a credential with the whole workspace always asks', () => {
+    expect(decideKortixOperation({ operation: op('secret_resources.access.set', 'project.secret.write', 'agent', 'PUT'), grant: grant('all'), projectPolicies: [] }).source).toBe('always_ask');
   });
 });
 

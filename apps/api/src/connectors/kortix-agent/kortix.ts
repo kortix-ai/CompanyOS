@@ -43,8 +43,13 @@ export function operationRequest(op: CatalogOperation, args: Record<string, unkn
       continue;
     }
     const text = typeof value === 'object' ? JSON.stringify(value) : String(value);
-    if (p.in === 'path') path = path.replace(new RegExp(`:${p.name}(\\{[^}]*\\})?(?=/|$)`), encodeURIComponent(text));
-    else query.set(p.name, text);
+    if (p.in === 'path') {
+      // A path value names one segment: it never moves the request to another route.
+      if (text === '' || text === '.' || text === '..' || /[/\\]/.test(text)) {
+        throw new ToolInputError(`${op.operation.id}: "${p.name}" is not a valid ${p.name}.`);
+      }
+      path = path.replace(new RegExp(`:${p.name}(\\{[^}]*\\})?(?=/|$)`), encodeURIComponent(text));
+    } else query.set(p.name, text);
   }
   const known = new Set([...op.parameters.map((p) => p.name), 'body']);
   const unknown = Object.keys(args).filter((k) => !known.has(k));
@@ -52,6 +57,10 @@ export function operationRequest(op: CatalogOperation, args: Record<string, unkn
   const hasBody = op.body !== null && args.body !== undefined;
   if (op.bodyRequired && !hasBody) throw new ToolInputError(`${op.operation.id} needs "body".`);
   const qs = query.toString();
+  // The URL parser must leave the path as built: the request runs the route that was decided.
+  if (new URL(`${IN_PROCESS_ORIGIN}${path}`).pathname !== path) {
+    throw new ToolInputError(`${op.operation.id}: the parameters do not name one ${op.path} route.`);
+  }
   return new Request(`${IN_PROCESS_ORIGIN}${path}${qs ? `?${qs}` : ''}`, {
     method: op.method,
     headers: hasBody ? { 'content-type': 'application/json' } : {},

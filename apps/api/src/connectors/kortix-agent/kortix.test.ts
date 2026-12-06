@@ -43,6 +43,14 @@ describe('the kortix connector tool input', () => {
     expect(() => operationRequest(secretsSet, { workspaceId: 'w' })).toThrow('secrets.set needs "body".');
     expect(() => operationRequest(secretsSet, { workspaceId: 'w', body: {}, name: 'K' })).toThrow('takes no "name"');
   });
+
+  test('a path value never moves the request to another route', () => {
+    for (const workspaceId of ['..', '.', '', 'a/b', 'a\\b', '../../usage']) {
+      expect(() => operationRequest(secretsSet, { workspaceId, body: {} })).toThrow('is not a valid workspaceId');
+    }
+    // An encoded dot segment stays one literal segment.
+    expect(new URL(operationRequest(secretsSet, { workspaceId: '%2e%2e', body: {} }).url).pathname).toBe('/v1/workspaces/%252e%252e/secrets');
+  });
 });
 
 describe('the signed caller header', () => {

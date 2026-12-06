@@ -2224,7 +2224,7 @@
       "count": 5
     },
     "no-restricted-syntax": {
-      "count": 5
+      "count": 4
     }
   },
   "src/router/routes/proxy/helpers.ts": {

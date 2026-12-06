@@ -31,15 +31,15 @@ import { serveWebFallback } from './web-fallback';
 
 // Firecrawl forwards a caller-supplied `url` body field to its own fetcher.
 // Reject loopback / link-local (cloud metadata) / private / non-http(s) targets
-// here, before the credit reservation and the upstream hop, so SSRF protection
-// never depends on the upstream service or on the caller's credit balance.
+// before the credit reservation and the upstream hop, so SSRF protection never
+// depends on the upstream service or on the caller's credit balance. Both
+// callers run it: the HTTP route and `callKortixProxy` (Kortix Toolbox).
 async function assertSafeFirecrawlTarget(
-  c: any,
   service: ProxyServiceConfig,
   method: string,
+  body: ArrayBuffer | string | undefined | null,
 ): Promise<void> {
   if (service.name !== 'firecrawl' || method.toUpperCase() !== 'POST') return;
-  const body = await getRequestBody(c, method);
   if (!body) return;
   let url: unknown;
   try {
@@ -70,7 +70,7 @@ export async function handleProxy(c: any, service: ProxyServiceConfig, prefix: s
   const queryString = new URL(c.req.url).search;
   const method = c.req.method;
 
-  await assertSafeFirecrawlTarget(c, service, method);
+  await assertSafeFirecrawlTarget(service, method, await getRequestBody(c, method));
 
   const auth = await tryAuthenticate(c);
 
@@ -265,6 +265,7 @@ export async function callKortixProxy(input: {
   }
 
   const requestBody = input.body;
+  await assertSafeFirecrawlTarget(service, method, requestBody);
   const kortixKey = service.getKortixApiKey();
   if (!kortixKey) {
     const fallback = await serveWebFallback(service, subPath, requestBody, 'no key');

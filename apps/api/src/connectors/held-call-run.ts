@@ -172,6 +172,7 @@ export async function runHeldCall(
       approvalContext: held.approval_context,
       policySet,
       heldApproval: { executionId, approvedBy: row.approvedBy },
+      agentGrant: principal.agentGrant ?? null,
     });
   } catch (error) {
     logger.warn('[approvals] held call run threw after dispatch', {

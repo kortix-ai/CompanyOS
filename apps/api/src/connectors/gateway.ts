@@ -1,5 +1,6 @@
 import { logger } from '../lib/logger';
 import { config } from '../config';
+import type { AgentGrant } from '@kortix/db';
 import { KORTIX_CONNECTOR_SLUG, decideKortixOperation, decideListOnly } from '../iam/kortix-rules';
 import { operationById } from '../shared/operation-registry';
 import { APPROVAL_RERUN_RULE, heldCallRepeatInstructions, heldRunRule } from './approval-expiry';
@@ -533,6 +534,10 @@ export interface CallInput {
   /** The approved held run (connectors/held-call-run.ts) only. The route
    *  builds `CallInput` field by field and never sets it. */
   heldApproval?: { executionId: string; approvedBy: string | null } | null;
+  /** The calling agent's grant, from its principal: the `kortix` connector
+   *  decides an operation with it exactly as the agent rule gate does for a
+   *  direct call. Absent/null for a person and for callers with no agent. */
+  agentGrant?: AgentGrant | null;
 }
 
 export type HeldApprovalVerdict =
@@ -1308,10 +1313,15 @@ async function selectComputerAccountForCall(
   return { input, connector };
 }
 
-/** A `kortix` call's arguments as a rule reads them: the parameters, and the JSON body's own keys. */
+/**
+ * A `kortix` call's arguments as a rule reads them: the JSON body's own keys,
+ * then the parameters, which win: a body key never stands in for the
+ * parameter the request runs with. The agent rule gate builds the same view
+ * (middleware/agent-operation-gate.ts `requestArgs`).
+ */
 function kortixRuleArgs(args: Record<string, unknown>): Record<string, unknown> {
   const { body, ...params } = args;
-  return body && typeof body === 'object' && !Array.isArray(body) ? { ...params, ...(body as Record<string, unknown>) } : params;
+  return body && typeof body === 'object' && !Array.isArray(body) ? { ...(body as Record<string, unknown>), ...params } : params;
 }
 
 /**
@@ -1344,7 +1354,12 @@ async function enforceCallPolicies(
   // `kortix` is the Kortix API: only project rules that name it apply, and it
   // defaults to allow (the caller's IAM role decides in the handler), exactly
   // as the agent rule gate decides a direct API call (iam/kortix-rules.ts).
-  const isKortix = input.connectorSlug === KORTIX_CONNECTOR_SLUG;
+  // Identified by what it reaches, not only by its slug: no other connector
+  // reaches the Kortix API outside these rules (kortix-agent/host.ts refuses
+  // one, and a row that predates that check is still decided here).
+  const isKortix =
+    input.connectorSlug === KORTIX_CONNECTOR_SLUG ||
+    (connector.provider === 'mcp' && !!connector.baseUrl && kortixAgentServiceForUrl(connector.baseUrl) === 'kortix');
   // Built once per gated call: the redacted preview goes in the audit row and
   // the one-liner rides alongside the link, so an out-of-band relay ("approve
   // this: <url>") is still specific about what is being approved.
@@ -1395,17 +1410,18 @@ async function enforceCallPolicies(
   let decision: { action: PolicyAction; source: string; rule?: Policy };
   if (isKortix) {
     // `kortix` is the Kortix API: the one decision the agent rule gate makes
-    // for a direct call (iam/kortix-rules.ts), so both paths always agree. The
-    // agent's kortix_permissions list is enforced again inside the handler.
+    // for a direct call (iam/kortix-rules.ts), with the caller's own grant, so
+    // both paths agree. The in-process request skips the gate, so this is the
+    // decision its operation gets.
     const op = operationById(input.actionPath);
     decision = !op
       ? { action: 'block', source: 'exposure' }
       : config.KORTIX_AGENT_RULES === false
         ? // The kill switch (config.ts): people-only stays refused; the in-process call checks the list.
-          decideListOnly(op.operation, null)
+          decideListOnly(op.operation, input.agentGrant ?? null)
         : decideKortixOperation({
           operation: op.operation,
-          grant: null,
+          grant: input.agentGrant ?? null,
           projectPolicies,
           setPolicies: policySet ? (setPolicies ?? null) : undefined,
           connectorPolicies,

@@ -42,15 +42,19 @@ function isAgentRequest(c: Context): boolean {
 
 const isJson = (c: Context) => (c.req.header('content-type') ?? '').toLowerCase().includes('application/json');
 
-/** The request's arguments for rules with conditions: path parameters, query, JSON body. */
+/**
+ * The request's arguments for rules with conditions: the JSON body's keys, then
+ * the query and path parameters, which win (a body key never stands in for a
+ * parameter). The same view as the gateway's `kortixRuleArgs`.
+ */
 async function requestArgs(c: Context, routePath: string): Promise<Record<string, unknown>> {
-  const args: Record<string, unknown> = { ...c.req.query(), ...pathParams(routePath, c.req.path) };
+  let body: Record<string, unknown> = {};
   if (isJson(c)) {
     // Hono caches the parsed body, so the handler reads the same value.
-    const body = await c.req.json().catch(() => null);
-    if (body && typeof body === 'object' && !Array.isArray(body)) Object.assign(args, body);
+    const parsed = await c.req.json().catch(() => null);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
   }
-  return args;
+  return { ...body, ...c.req.query(), ...pathParams(routePath, c.req.path) };
 }
 
 /** The same request as `kortix` connector tool arguments: its parameters, and its JSON body as `body`. */
@@ -223,6 +227,8 @@ async function askThroughGateway(c: Context, operation: Operation, routePath: st
       approvalExecutionId: null,
       approvalContext: c.req.header(APPROVAL_CONTEXT_HEADER) ?? null,
       policySet: callPolicySetOf(principal, KORTIX_CONNECTOR_SLUG),
+      // The grant this gate decided with, so the gateway's decision is the gate's.
+      agentGrant: getAgentGrant(c),
     });
   return gatewayAnswer(operation, await withPlatformConnector(principal.projectId, principal.accountId, KORTIX_CONNECTOR_SLUG, call));
 }

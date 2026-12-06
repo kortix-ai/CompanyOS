@@ -105,6 +105,13 @@ const reservedService = (slug: string): KortixAgentService | null =>
 
 /** Why `slug` may not name this connector, or null when it may. */
 export function reservedKortixAgentSlugRefusal(slug: string, provider: string, url: string | null | undefined): string | null {
+  // The platform connectors (the Kortix API, Kortix Toolbox) exist once, under
+  // their own slug: a second slug on their URL would run them under that
+  // connector's rules instead of theirs.
+  const target = provider === 'mcp' && url ? kortixAgentServiceForUrl(url) : null;
+  if ((target === 'kortix' || target === 'toolbox') && slug !== KORTIX_AGENT_SLUGS[target]) {
+    return `${KORTIX_AGENT_TITLES[target]} is built into every workspace as "${KORTIX_AGENT_SLUGS[target]}"; it cannot be added under another name`;
+  }
   const service = reservedService(slug);
   if (!service) return null;
   if (provider === 'mcp' && url && kortixAgentServiceForUrl(url) === service) return null;

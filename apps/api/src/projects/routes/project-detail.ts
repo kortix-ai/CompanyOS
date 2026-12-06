@@ -7,6 +7,7 @@ import { auth, errors, json, lenientBody } from '../../openapi';
 import { db } from '../../shared/db';
 import { readJsonObject } from '../../shared/http-body';
 import { validateRef } from '../../shared/git-ref';
+import { uuidsIn } from '../../shared/validate';
 import { allowStaleMirrorReads } from '../git/mirror';
 import { getProjectGitConnection } from '../lib/git';
 import {
@@ -16,6 +17,7 @@ import {
   loadProjectForUser,
 } from '../lib/access';
 import { loadProjectDetailConfig } from '../lib/project-detail-config';
+import { projectReadView } from '../lib/project-read-view';
 import { ProjectSchema, projectsApp } from '../lib/app';
 import { normalizeString, serializeProject, serializeProjectGitConnection } from '../lib/serializers';
 import { MANIFEST_PROJECT_NAME_KEY, commitProjectName } from '../lib/manifest-project-name';
@@ -222,7 +224,14 @@ export async function patchProjectRecord(c: Context<AppEnv>): Promise<Response> 
   const manifestPath = normalizeString(body.manifest_path ?? body.manifestPath);
 
   if (name) updates.name = name;
-  if (defaultBranch) updates.defaultBranch = validateRef(defaultBranch);
+  if (defaultBranch) {
+    updates.defaultBranch = validateRef(defaultBranch);
+    // Every read without a ref reads the default branch: never a session branch the caller may not open (`refsVisible`).
+    // Only a name with a UUID in it names a session branch.
+    if (uuidsIn(updates.defaultBranch).length > 0 && !(await (await projectReadView(c, loaded)).refsVisible(updates.defaultBranch))) {
+      return c.json({ error: 'default_branch names a branch you may not open.', code: 'DEFAULT_BRANCH_NOT_VISIBLE' }, 404);
+    }
+  }
   if (manifestPath) updates.manifestPath = manifestPath;
   if ('secret_default_strategy' in body) {
     const strategy = body.secret_default_strategy;

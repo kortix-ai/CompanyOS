@@ -12,6 +12,12 @@
  * - the eval reads (`GET /evals`, `GET /evals/tasks`) and an eval job plan
  *   (`POST /evals/jobs`): the 422 of a ref that does not resolve.
  *
+ * A session whose branch is not pushed reads its base (`sessionReadRef`).
+ * The check runs on that base too: a base the caller may not open gets the
+ * same answers, and `GET /commits` and `GET /version-diff` answer 404, as for
+ * a ref the caller may not open. `PATCH` refuses such a `default_branch` with
+ * 404 `DEFAULT_BRANCH_NOT_VISIBLE`, and a UUID that is no session the same.
+ *
  * Session create refuses such a `base_ref` with 404 `BASE_REF_NOT_VISIBLE`
  * and writes no session. A base that does not exist creates a session whose
  * box cannot check it out, so the refusal does not copy that answer. A
@@ -162,6 +168,71 @@ describe('the file reads answer a branch the caller may not open as a branch tha
       expect(await answerFor(path, hidden.branch, manager)).not.toEqual(absent);
     });
   }
+});
+
+describe('a session whose branch is not pushed reads its base only when the caller may open that base', () => {
+  // The WRITER's own sessions, never pushed: each reads the base its row names.
+  let onHidden: MintedSession;
+  let onOwn: MintedSession;
+  beforeAll(async () => {
+    onHidden = await world.session('builder', WRITER, { branchIsSessionId: true });
+    onOwn = await world.session('builder', WRITER, { branchIsSessionId: true });
+    await db.update(projectSessions).set({ baseRef: hidden.branch }).where(eq(projectSessions.sessionId, onHidden.sessionId));
+    await db.update(projectSessions).set({ baseRef: own.branch }).where(eq(projectSessions.sessionId, onOwn.sessionId));
+  });
+
+  test('the precondition: on a base the WRITER may open, the session reads that base', async () => {
+    const shown = await answerFor('/files/content?ref=REF&path=notes/own.md', onOwn.branch, writer);
+    expect(shown.status, shown.body).toBe(200);
+    expect(JSON.parse(shown.body).content).toBe('own\n');
+  });
+
+  for (const [name, path] of FILE_READS) {
+    test(`${name}: a base the WRITER may not open reads as a branch that does not exist`, async () => {
+      const refused = await answerFor(path, onHidden.branch, writer);
+      expect(refused.body).not.toContain('hidden\n');
+      expect(refused).toEqual(await answerFor(path, crypto.randomUUID(), writer));
+    });
+  }
+
+  for (const [name, path] of [['GET /commits', '/commits?ref=REF'], ['GET /version-diff', '/version-diff?from=REF&into=main']] as const) {
+    test(`${name}: 404 on a base the WRITER may not open, as on that branch itself; 200 on a base it may open`, async () => {
+      const refused = await answerFor(path, onHidden.branch, writer);
+      expect(refused.status, refused.body).toBe(404);
+      expect(refused).toEqual(await answerFor(path, hidden.branch, writer));
+      const read = await answerFor(path, onOwn.branch, writer);
+      expect(read.status, read.body).toBe(200);
+    });
+  }
+});
+
+describe('PATCH default_branch refuses a branch the caller may not open', () => {
+  const patch = async (token: string, defaultBranch: string) => {
+    const res = await app.request(project(), {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ default_branch: defaultBranch }),
+    });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  const defaultBranch = async () =>
+    (await db.select({ branch: projects.defaultBranch }).from(projects).where(eq(projects.projectId, world.project.project_id)))[0]?.branch;
+
+  test('a hidden branch and a UUID that is no session: the same 404, and the default branch stays', async () => {
+    const refused = await patch(writer, hidden.branch);
+    expect(refused.status, JSON.stringify(refused.body)).toBe(404);
+    expect(refused.body).toEqual({ error: 'default_branch names a branch you may not open.', code: 'DEFAULT_BRANCH_NOT_VISIBLE' });
+    expect(await patch(writer, crypto.randomUUID())).toEqual(refused);
+    expect(await defaultBranch()).toBe('main');
+  });
+
+  test('a branch the caller may open: 200, then back to main', async () => {
+    const moved = await patch(writer, own.branch);
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(await defaultBranch()).toBe(own.branch);
+    expect((await patch(writer, 'main')).status).toBe(200);
+    expect(await defaultBranch()).toBe('main');
+  });
 });
 
 describe('the eval reads answer a branch the caller may not open as a ref that does not resolve', () => {

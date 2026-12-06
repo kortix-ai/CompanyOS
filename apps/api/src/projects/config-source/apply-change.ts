@@ -102,8 +102,10 @@
  *
  * After the save: store the compile record of the new version, record the
  * path index (the writer's author and message replace what a path-index fill
- * recorded first), then `notifyConfigVersionSaved`. A failure here is logged
- * and never undoes the save. A `noop` answer (the change equals the head) writes
+ * recorded first), then `notifyConfigVersionSaved` and the steps a merge's
+ * moved base runs that read the config (`afterConfigVersionSaved`: template
+ * prebuilds, pi package bundles, the connector reconcile). A failure here is
+ * logged and never undoes the save. A `noop` answer (the change equals the head) writes
  * nothing; the outcome says so (`noop: true`).
  *
  * `guard` (volume only): the paths the change relies on without naming them,
@@ -1109,7 +1111,7 @@ function validationRefusal(compiled: CompiledVersion): ConfigChangeRefused | nul
   return verdict.valid ? null : invalid(verdict.issues);
 }
 
-/** The after-save steps: the compile record, the path index, the notify. Each failure is logged; none undoes the save. */
+/** The after-save steps: the compile record, the path index, the notify, the steps that read the config. Each failure is logged; none undoes the save. */
 async function afterSave(
   cv: ConfigVolume,
   result: ConfigChangeApplied,
@@ -1132,6 +1134,10 @@ async function afterSave(
     log('recording the path index'),
   );
   notifyConfigVersionSaved(projectId, version.id, 'config-change');
+  // What a merge's moved base runs that reads the config (P4.5): template prebuilds, pi package bundles, the connector reconcile.
+  void import('../lib/config-version-effects')
+    .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned)))
+    .catch(log('starting the after-version steps'));
 }
 
 /** The author kind and id of `actor`, with no query: the git store's commit author is `Kortix` whatever they are. */

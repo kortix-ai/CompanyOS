@@ -817,13 +817,46 @@ async function movedSinceTheirBases(cv: ConfigVolume, head: string, files: HeldF
 }
 
 /**
- * The one call site of what follows a held change's merge. Config Volume Plan
- * P4.5 builds it there (the change request merge events and notices). The
- * version's own after-save steps (its compile record, its path index,
- * `notifyConfigVersionSaved`) already ran in `applyConfigChange`.
+ * What a held change's merge runs once it is recorded (Config Volume Plan
+ * P4.5), as a git merge does after its move (`afterMerge`,
+ * change-request-merge.ts): the goal its origin session works on wakes
+ * (lib/goal-wake.ts), and one `change_request.merged` event runs every
+ * trigger it matches and tells the origin session that its request merged
+ * (lib/change-request-triggers.ts). `merge_commit_sha` is the version id: a
+ * held change lands as a version, never a commit. The version's own
+ * after-save steps (its compile record, its path index,
+ * `notifyConfigVersionSaved`, the steps that read the config) already ran in
+ * `applyConfigChange`. Never throws, never waits: the merge is durable.
  */
-export async function afterHeldChangeMerged(merged: { project: Pick<ProjectRow, 'projectId'>; row: ChangeRequestRow; versionId: string }): Promise<void> {
-  logger.info('[held-changes] a held config change merged', { projectId: merged.project.projectId, crId: merged.row.crId, versionId: merged.versionId });
+export function afterHeldChangeMerged(merged: { project: ProjectRow; row: ChangeRequestRow; versionId: string }): void {
+  const { project, row, versionId } = merged;
+  const projectId = project.projectId;
+  logger.info('[held-changes] a held config change merged', { projectId, crId: row.crId, versionId });
+  const warn = (what: string) => (error: unknown) =>
+    logger.warn(`[held-changes] ${what} after a held change merged failed`, { projectId, crId: row.crId, error: error instanceof Error ? error.name : typeof error });
+  // SEAM (Triggers, "change request merged" source).
+  void import('./lib/goal-wake')
+    .then(({ wakeGoalForMergedChangeRequest }) => wakeGoalForMergedChangeRequest({ project, changeRequest: row }))
+    .catch(warn('the goal wake'));
+  void import('./lib/change-request-triggers')
+    .then(({ emitChangeRequestsMerged }) =>
+      emitChangeRequestsMerged(
+        project,
+        [
+          {
+            cr_id: row.crId,
+            number: row.number,
+            title: row.title,
+            base_ref: row.baseRef,
+            head_ref: row.headRef,
+            merge_commit_sha: versionId,
+            origin: { session_id: row.originSessionId, created_by: row.createdBy },
+          },
+        ],
+        row.originSessionId,
+      ),
+    )
+    .catch(warn('the change_request.merged event'));
 }
 
 /** Whether `path` is the file of an agent or a skill the caller's scope hides (`ResourceDenier`). */
@@ -944,21 +977,36 @@ async function hiddenByHeldConfig(
 }
 
 /**
+ * The head a held change's scope reads and its merge saves on: the live head
+ * of `cv`. Null when the database records no head the volume serves, or when
+ * the live read fails or names no version the volume serves: the scope then
+ * fails closed, and the merge answers that the base is unavailable. The
+ * record can lag the volume, so it never stands in for the live head: a
+ * scope read at a lagging head can miss an agent a later save declared.
+ */
+async function heldChangeHead(cv: ConfigVolume): Promise<string | null> {
+  if (!servableVolumeHead(cv.head)) return null;
+  return servableVolumeHead(await readLiveConfigHead(cv).catch(() => null));
+}
+
+/**
  * What `scope` hides of held change `files` (record `record`) from its
  * caller, before any read of them: the diff leaves it out, and the merge of
  * a change that writes it answers 404. Null when it hides none, and for a
  * caller the scope does not apply to, which reads no config. A path is hidden
- * when the head of `cv` or a base of the change ({@link heldBases}) makes it
- * the file of an agent or a skill hidden from the caller, or the change's own
- * config does ({@link hiddenByHeldConfig}). Fails closed, each case logged:
- * past {@link HELD_SCOPE_MAX_BASES} bases (no base is read, so none is
- * skipped), with no head, when the config at the head or at a base does not
- * load, or when the held config does not compile or a read of it fails,
- * every held path but a manifest file at the root is hidden
+ * when `head` (the live head of `cv`, {@link heldChangeHead}) or a base of the
+ * change ({@link heldBases}) makes it the file of an agent or a skill hidden
+ * from the caller, or the change's own config does
+ * ({@link hiddenByHeldConfig}). Fails closed, each case logged: past
+ * {@link HELD_SCOPE_MAX_BASES} bases (no base is read, so none is skipped),
+ * with no head, when the config at the head or at a base does not load, or
+ * when the held config does not compile or a read of it fails, every held
+ * path but a manifest file at the root is hidden
  * ({@link everyPathButRootManifest}).
  */
 async function hiddenInHeldChange(
   cv: ConfigVolume,
+  head: () => Promise<string | null>,
   project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
   record: HeldChangeRecord,
   files: HeldFile[],
@@ -974,9 +1022,9 @@ async function hiddenInHeldChange(
     });
     return everyPathButRootManifest(project.manifestPath ?? null);
   }
-  const head = servableVolumeHead(cv.head);
-  const atVersions = await hiddenAtVersions(head, project.projectId, bases, scope);
-  const own = head && atVersions !== undefined ? await hiddenByHeldConfig(cv, head, project, files, scope) : undefined;
+  const at = await head();
+  const atVersions = await hiddenAtVersions(at, project.projectId, bases, scope);
+  const own = at && atVersions !== undefined ? await hiddenByHeldConfig(cv, at, project, files, scope) : undefined;
   if (atVersions === undefined || own === undefined) return everyPathButRootManifest(project.manifestPath ?? null);
   return atVersions && own ? (path) => atVersions(path) || own(path) : (atVersions ?? own);
 }
@@ -1003,8 +1051,8 @@ export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { s
 
 /**
  * Merge held request `input.cr`: `applyConfigChange` with its files and
- * removes on the live head (the database's record of the head only when the
- * live read fails), as the merging person, so every check runs with that
+ * removes on the live head (a failed read of it merges nothing: 503
+ * `config_volume_unavailable`), as the merging person, so every check runs with that
  * person's rights and a secret needs their `allowSecrets`. A held path the
  * person's agent and skill scope hides ({@link hiddenInHeldChange}: at the
  * head, at a held base or by the held config, and every held path when that
@@ -1054,16 +1102,21 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
       await release();
       return baseUnavailable(cr);
     }
+    // The live head, read before the scope: the scope reads the head the change saves on. A failed read merges
+    // nothing (503 `config_volume_unavailable`, below): the database's record of the head can lag the volume.
+    const head = servableVolumeHead(await readLiveConfigHead(cv));
+    if (!head) {
+      await release();
+      return baseUnavailable(cr);
+    }
+    headBefore = head;
     // The person's scope, before an answer names a held path (a conflict, a secret finding). The diff's: a merge
     // never lands a path its diff hides.
-    const hidden = await hiddenInHeldChange(cv, project, record, files, input.scope);
+    const hidden = await hiddenInHeldChange(cv, async () => head, project, record, files, input.scope);
     if (hidden && files.some((f) => hidden(f.path))) {
       await release();
       return hiddenPath();
     }
-    headBefore = await readLiveConfigHead(cv).catch(() => null);
-    // The live head. The database's record of it can lag the volume: it serves only when the live read fails.
-    const head = headBefore ?? cv.head!;
     const conflicts = await movedSinceTheirBases(cv, head, files);
     if (conflicts.length) {
       await release();
@@ -1121,7 +1174,7 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
     versionId === headBefore
       ? versionId
       : ((await volumeVersionParent(cv, versionId).catch(() => null)) ?? headBefore ?? base);
-  await afterHeldChangeMerged({ project, row: merged.row, versionId });
+  afterHeldChangeMerged({ project, row: merged.row, versionId });
   return {
     ok: true,
     row: merged.row,
@@ -1212,7 +1265,7 @@ export async function heldChangeDiff(project: Pick<ProjectRow, 'projectId' | 'ma
     }
     const files = await heldFilesOf(cr.crId);
     if (files.length === 0) return filesGone(cr);
-    const hidden = hide ? await hiddenInHeldChange(cv, project, record, files, hide) : null;
+    const hidden = hide ? await hiddenInHeldChange(cv, () => heldChangeHead(cv), project, record, files, hide) : null;
     return { ok: true, diff: await openDiff(cv, record.base, hidden ? files.filter((f) => !hidden(f.path)) : files) };
   } catch (error) {
     if (isUnknownVersion(error)) return baseUnavailable(cr);
@@ -1268,7 +1321,8 @@ async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promi
 /** A merged held change: the version its merge saved, against the version before it, within the caller's scope (`hide`). */
 async function versionDiff(cv: ConfigVolume, project: Pick<ProjectRow, 'projectId' | 'manifestPath'>, versionId: string, hide: HeldScope | undefined): Promise<HeldDiff> {
   const parent = await volumeVersionParent(cv, versionId);
-  const atVersions = hide && (await hide.applies()) ? await hiddenAtVersions(servableVolumeHead(cv.head), project.projectId, parent ? [versionId, parent] : [versionId], hide) : null;
+  // The live head, as the open diff and the merge read it (`heldChangeHead`).
+  const atVersions = hide && (await hide.applies()) ? await hiddenAtVersions(await heldChangeHead(cv), project.projectId, parent ? [versionId, parent] : [versionId], hide) : null;
   const hidden = atVersions === undefined ? everyPathButRootManifest(project.manifestPath ?? null) : atVersions;
   const view = hidden ? { visible: (path: string) => !hidden(path) } : {};
   const detail = await volumeCommitDetail(cv, project.projectId, versionId, view);

@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2003,
+  "count": 2002,
   "aliases": 795,
   "routes": [
     {
@@ -5825,10 +5825,6 @@
       "method": "POST",
       "path": "/v1/webhooks/projects/:workspaceId/:slug",
       "aliasOf": "/v1/webhooks/workspaces/:workspaceId/:slug"
-    },
-    {
-      "method": "POST",
-      "path": "/v1/webhooks/sandbox/daytona"
     },
     {
       "method": "POST",

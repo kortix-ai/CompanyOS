@@ -51,7 +51,7 @@ const { recordVersionPaths } = await import('../projects/config-volume/paths');
 const { CONFIG_COMPILE_MAX_LIST_PAGES, CONFIG_COMPILE_MAX_READ_BYTES, CONFIG_FILE_MAX_BYTES, CONFIG_LIST_MAX_PAGES, CONFIG_LIST_PAGE_ENTRIES, FIRST_FILES_MAX_PAGES } = await import(
   '../projects/config-volume'
 );
-const { VOLUME_DIFF_MAX_PAGES } = await import('../drives/volumes');
+const { VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } = await import('../drives/volumes');
 const { CONFIG_CHANGE_MAX_BYTES, CONFIG_VERSION_FILES_MAX } = await import('@kortix/api-contract');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
@@ -313,6 +313,7 @@ describe('the request deadline (a fake clock)', () => {
       ['revert', 'POST', `/config/versions/${V(2)}/revert`, {}],
     ];
     const atDeadline: Array<Record<string, unknown>> = [];
+    let changeBody: unknown = null;
     w.mark();
     jest.useFakeTimers();
     try {
@@ -345,6 +346,7 @@ describe('the request deadline (a fake clock)', () => {
         jest.advanceTimersByTime(REQUEST_DEADLINE_MS);
         const answered = await settledOnFakeClock(change);
         atDeadline.push({ name: 'change', status: answered.status, code: answered.body.code, stillHeld: stat.pending() });
+        changeBody = answered.body;
       } finally {
         stat.release();
       }
@@ -352,6 +354,8 @@ describe('the request deadline (a fake clock)', () => {
       jest.useRealTimers();
     }
     expect(atDeadline).toEqual([...twoCalls.map(([name]) => name), 'change'].map((name) => ({ name, status: 503, code: 'request_deadline', stillHeld: 0 })));
+    // The deadline's body is the API's error envelope, not a refusal of the write path: no `http_status`, `status` the number.
+    expect(changeBody).toEqual({ error: true, message: expect.any(String), status: 503, code: 'request_deadline' });
     expect({ plans: w.plans().length, head: w.head() }).toEqual({ plans: 0, head: V(2) });
   });
 });
@@ -377,7 +381,7 @@ describe('what a 400 for more changes than one request reads says', () => {
     expect(w.head()).toBe(V(3));
   });
 
-  test("a restore's guard: a write that lands more changes than one request reads before the save answers 400 config_change_too_large, the changes on the head decide it", async () => {
+  test("a restore's guard: a write that lands more changes than one check reads before the save answers 503 config_busy, retryable: a retry reads the head again", async () => {
     const w = await workspace({ [V(1)]: { ...BASE, 'docs/a.md': 'A1\n' }, [V(2)]: { ...BASE, 'docs/a.md': 'A2\n' } });
     let other: string | null = null;
     fake.beforeCommit = (volumeId) => {
@@ -388,9 +392,16 @@ describe('what a 400 for more changes than one request reads says', () => {
     };
     w.mark();
     const r = await w.call('POST', '/config/restore', { version: V(1), paths: ['docs/a.md'] });
-    expect(r.status).toBe(400);
-    expect(r.body).toMatchObject({ status: 'refused', http_status: 400, code: 'config_change_too_large' });
-    expect(r.body.error).toContain('The changes on the head decide it');
+    expect({ status: r.status, body: r.body }).toEqual({
+      status: 503,
+      body: {
+        status: 'refused',
+        http_status: 503,
+        code: 'config_busy',
+        retryable: true,
+        error: `Other writes moved the config since ${V(2)} by more than one check reads (${VOLUME_DIFF_MAX_PAGES} pages of ${VOLUME_DIFF_PAGE_LIMIT} changes in Platinum's diff); nothing was saved. Try again: a retry reads the head again.`,
+      },
+    });
     expect({ plans: w.plans().length, head: w.head(), a: w.fileAtHead('docs/a.md') }).toEqual({ plans: 1, head: other!, a: 'A2\n' });
   });
 });

@@ -498,6 +498,21 @@ flow(
         await w.unchanged(w.imported);
       });
 
+      await ctx.step("a change of 501 paths, a message of 4,097 bytes, or files of 27 MiB → 400 config_change_too_large as a refusal (no validation 400); nothing saved", async () => {
+        const pastBounds: Array<[string, Record<string, unknown>]> = [
+          ["501 paths", { files: [], removes: Array.from({ length: 501 }, (_, i) => `prompts/r${i}.md`), base: w.imported, message: "x" }],
+          ["a message of 4,097 bytes", { files: [{ path: "prompts/a.md", content: "A2\n" }], base: w.imported, message: "m".repeat(4097) }],
+          // 6 files of 4.5 MiB: each under the 5 MiB of one config file, 27 MiB in all.
+          ["files of 27 MiB", { files: Array.from({ length: 6 }, (_, i) => ({ path: `prompts/big${i}.md`, content: "b".repeat(4.5 * 1024 * 1024) })), base: w.imported, message: "x" }],
+        ];
+        for (const [name, body] of pastBounds) {
+          const r = await w.change(owner, body);
+          r.status(400).body().has("$.status", "refused").has("$.http_status", 400).has("$.code", "config_change_too_large");
+          check(!r.text().includes("Validation failed"), `${name}: a refusal, not a validation 400`, r.text().slice(0, 300));
+        }
+        await w.unchanged(w.imported);
+      });
+
       await ctx.step("a base that is no version → 400 config_base_invalid; an unknown version → 400 config_base_unknown", async () => {
         (await w.change(owner, { files: [{ path: "prompts/a.md", content: "A2\n" }], base: "main", message: "x" })).status(400).body().has("$.code", "config_base_invalid");
         (await w.change(owner, { files: [{ path: "prompts/a.md", content: "A2\n" }], base: "vc_00000000000000000000000000", message: "x" }))

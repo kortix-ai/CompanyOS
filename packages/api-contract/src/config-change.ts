@@ -78,7 +78,10 @@ export type ConfigChangeApplied = z.infer<typeof ConfigChangeAppliedSchema>;
 /**
  * A change to save as one version (Config Volume Plan P4.1): the files it
  * writes, whole, and the paths it removes. A change carries only the files it
- * changed, so it never writes back an old copy of another file.
+ * changed, so it never writes back an old copy of another file. Its 3 bounds
+ * (paths, files' bytes, message bytes) let a client check a change before it
+ * sends it; `POST /config/changes` answers each with the refusal 400
+ * `config_change_too_large`, not with a validation 400.
  */
 export const ConfigChangeRequestSchema = z
   .object({
@@ -138,7 +141,9 @@ export const ConfigChangeIssueSchema = z.object({
  *   or `agent_grant_escalation`, or `config_secret_override_refused`;
  * - 409 `config_conflict`: `files`, the paths that changed since `base`;
  * - 422 `MANIFEST_INVALID`: `issues`, `issue_count`; `config_secret_detected`: `findings`, `findings_total`;
- * - 503 `config_busy`: `retryable`.
+ * - 503 `config_busy`: `retryable` (other writes kept moving the head, a
+ *   merge kept it busy, or a restore's guard diff found the head moved by
+ *   more than one check reads; a retry reads the head again).
  */
 export const ConfigChangeRefusedSchema = z.object({
   status: z.literal('refused'),

@@ -343,6 +343,13 @@ export const qk = {
      * `['project-config', id]` key.
      */
     config: (id: string) => [...qk.project.scope(id), 'config'] as const,
+    /** Every config version read (`/config/versions*`): the paged list and each version. A sibling of `config`, never under it. */
+    configVersions: (id: string) => [...qk.project.scope(id), 'config-versions'] as const,
+    /** `listConfigVersions` pages (`useConfigVersions`): one slot per page size. */
+    configVersionPages: (id: string, limit: number | undefined) =>
+      [...qk.project.configVersions(id), 'pages', limit ?? null] as const,
+    /** `getConfigVersion` — one version with its files and diff. */
+    configVersion: (id: string, versionId: string) => [...qk.project.configVersions(id), 'version', versionId] as const,
     /**
      * `getProjectModelPicker`, `GET /projects/:id/model-picker` — the compact,
      * connection-aware model catalog. LIVE: `useProjectModels` (`use-project-

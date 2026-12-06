@@ -5,6 +5,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (config versions, Config Volume Plan P4.6)
+- A workspace that keeps its config on its config volume saves it as versions:
+  `saveConfigChange`, `listConfigVersions`, `getConfigVersion`, `restoreConfigVersion` and
+  `revertConfigVersion`, and on the client `kortix.workspace(id).config.{save, versions, version,
+  restore, revert}`. A write answers `ConfigChangeResult`, a union on `status`:
+  `ConfigChangeApplied` (200, the head `version`, `noop`) or `ConfigChangeHeld` (202: an agent
+  session's change waits as a change request, nothing saved). A refusal rejects with `ApiError`
+  whose `.details` is a `ConfigRefusal`. A workspace that keeps its config in git answers 409
+  `config_volume_off`, which reaches no `onError` handler.
+- React: `useConfigVersions(workspaceId, { limit })` pages the versions and returns `save`,
+  `restore` and `revert`; `useConfigVersion(workspaceId, versionId)` reads one version. Writes
+  never retry; an applied or failed write refreshes every read of the workspace, a `noop` nothing,
+  a held change the change requests. The `useChangeRequests` merge now refreshes every read of the
+  workspace too: a merged change changes the config.
+
 ### Added (App icons)
 - `App.icon_url` (optional, `string | null`): the image the App's own browser tab shows. A
   static App's icon is the file its `index.html` links as `rel="icon"`, else its

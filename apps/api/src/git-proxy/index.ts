@@ -35,6 +35,7 @@ import {
   acceptedRefsOf,
   encodeReportStatus,
   isDelete,
+  negotiatedSideband,
   packAfterCommands,
   ReceivePackCommandParser,
   wantsSideband,
@@ -705,7 +706,7 @@ async function gateReceivePack(
     });
     const report = encodeReportStatus(
       parsed.updates.map((u) => ({ ref: u.ref, reason: denied.get(u.ref) })),
-      { sideband: wantsSideband(parsed.capabilities) },
+      { sideband: negotiatedSideband(parsed.capabilities) },
     );
     return new Response(report as unknown as BodyInit, {
       status: 200,

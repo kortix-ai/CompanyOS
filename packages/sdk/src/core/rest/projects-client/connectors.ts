@@ -1387,7 +1387,9 @@ export type ConnectorPolicySource =
   | 'policy_set'
   | 'connector'
   | 'risk_default'
-  | 'allow_all';
+  | 'allow_all'
+  /** A `kortix` operation an agent always needs a person for. Newer servers only. */
+  | 'always_ask';
 
 export interface ConnectorEffectivePolicy {
   /** Connector-relative tool path, e.g. `send_email`. */
@@ -1398,6 +1400,8 @@ export interface ConnectorEffectivePolicy {
   risk?: ConnectorAction['risk'];
   /** The rule that decided; absent when the default did. Older servers omit it. */
   rule?: ConnectorPolicyRule;
+  /** A `kortix` operation an agent always needs a person for: a rule can block it, never allow it. Older servers omit it. */
+  always_asks?: boolean;
 }
 
 /** Selects one policy set on a connector. Absent, empty or `base` = the base rules. */

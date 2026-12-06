@@ -3,7 +3,7 @@
  * like `/status`: the one-time offer at boot, and `/computer`.
  */
 
-import { useKeyboard } from '@opentui/react';
+import { useKeyboard, usePaste } from '@opentui/react';
 
 import { matchesBinding } from '../../keymap.ts';
 import { theme } from '../../theme.ts';
@@ -45,11 +45,17 @@ export function ComputerOfferSheet({
   width,
   onConnect,
   onNotNow,
+  onDismiss,
 }: {
   width: number;
   onConnect(): void;
   onNotNow(): void;
+  /** The person started typing: the offer steps aside for this run. */
+  onDismiss(): void;
 }) {
+  // A hint, not a dialog: the prompt input keeps the keyboard. Typing or
+  // pasting moves the offer out of the way and the key still reaches the input,
+  // so Enter afterwards sends the prompt instead of connecting.
   useKeyboard((key) => {
     if (key.name === 'return') {
       key.preventDefault();
@@ -59,8 +65,11 @@ export function ComputerOfferSheet({
     if (matchesBinding(key, 'back')) {
       key.preventDefault();
       onNotNow();
+      return;
     }
+    if (!key.ctrl && !key.meta && key.sequence.length === 1 && key.sequence >= ' ') onDismiss();
   });
+  usePaste(() => onDismiss());
   return (
     <Sheet title={COMPUTER_OFFER.title} hint="Enter connect · Esc not now" width={width}>
       <text fg={theme.fg}>{COMPUTER_OFFER.line}</text>

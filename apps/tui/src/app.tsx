@@ -551,6 +551,8 @@ export function App({
     setFocus('composer');
   }, [host.backendUrl]);
 
+  const dismissComputerOffer = useCallback(() => setPanel(null), []);
+
   // The offer, once per run, when the session view is up and nothing else is
   // open above the input (the first-run layout picker goes first).
   const computerOfferAsked = useRef(false);
@@ -968,7 +970,12 @@ export function App({
   };
   const panelNode =
     panel?.kind === 'computer-offer' ? (
-      <ComputerOfferSheet width={panelWidth} onConnect={connectComputer} onNotNow={notNowComputer} />
+      <ComputerOfferSheet
+        width={panelWidth}
+        onConnect={connectComputer}
+        onNotNow={notNowComputer}
+        onDismiss={dismissComputerOffer}
+      />
     ) : panel?.kind === 'computer' ? (
       <ComputerPanel
         backendUrl={host.backendUrl}
@@ -1071,6 +1078,7 @@ export function App({
             onCapabilities={setCapabilities}
             onComposerMetrics={onComposerMetrics}
             panel={panelNode}
+            panelTakesKeyboard={panel?.kind !== 'computer-offer'}
             seed={seed}
             borderless={borderless}
             overlay={
@@ -1114,6 +1122,7 @@ export function App({
             onToast={pushToast}
             onMetrics={onComposerMetrics}
             panel={panelNode}
+            panelTakesKeyboard={panel?.kind !== 'computer-offer'}
             seed={seed}
           />
         ) : null}

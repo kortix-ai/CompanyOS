@@ -152,6 +152,25 @@ describe("the merge applies the merging person's scope: a merge never lands a pa
     expect(fx.fileAtHead(w, 'agents/secretive.md')).toBe('Synthetic hidden prompt v1.\n');
   });
 
+  test("the database's record of the head lags the volume: the diff of a merged held change reads the scope at the live head, where a later save declared the agent whose prompt the change wrote, and leaves the prompt out; the owner's diff names it", async () => {
+    const { w, writers } = await fx.served();
+    const manager = await fx.personWithout(w, []);
+    const crId = await hold(w, writers.ownerId, { 'agents/secretive.md': 'Synthetic hidden prompt v1.\n', 'prompts/open.md': 'open v1\n' });
+    expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
+    const lagging = fx.headOf(w);
+    // The owner declares `secretive` and keeps it to themselves: at the live head the file is its prompt, closed to the manager.
+    await ownerSaves(w, { 'kortix.yaml': SCOPED });
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'secretive', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
+    // The database still records the version the merge saved.
+    await db.update(configVolumes).set({ headVersionId: lagging }).where(eq(configVolumes.projectId, w.projectId));
+    expect(fx.headOf(w)).not.toBe(lagging);
+
+    const diff = await call(manager.bearer, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`));
+    expect(diff.status).toBe(200);
+    expect(pathsOf(diff.body)).toEqual(['prompts/open.md']);
+    expect(pathsOf((await call(w, 'GET', fx.changeRequestsPath(w, `/${crId}/diff`))).body)).toEqual(['agents/secretive.md', 'prompts/open.md']);
+  });
+
   test("a path hidden only at the held change's base (its agent left the manifest since): the diff leaves it out and the merge answers 404; the owner's merge saves it", async () => {
     const { w, writers, manager } = await scopedWorkspace();
     const crId = await hold(w, writers.ownerId, { 'agents/secretive.md': 'Synthetic hidden prompt v2.\n' });

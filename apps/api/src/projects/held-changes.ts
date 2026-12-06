@@ -1321,7 +1321,8 @@ async function openDiff(cv: ConfigVolume, base: string, held: HeldFile[]): Promi
 /** A merged held change: the version its merge saved, against the version before it, within the caller's scope (`hide`). */
 async function versionDiff(cv: ConfigVolume, project: Pick<ProjectRow, 'projectId' | 'manifestPath'>, versionId: string, hide: HeldScope | undefined): Promise<HeldDiff> {
   const parent = await volumeVersionParent(cv, versionId);
-  const atVersions = hide && (await hide.applies()) ? await hiddenAtVersions(servableVolumeHead(cv.head), project.projectId, parent ? [versionId, parent] : [versionId], hide) : null;
+  // The live head, as the open diff and the merge read it (`heldChangeHead`).
+  const atVersions = hide && (await hide.applies()) ? await hiddenAtVersions(await heldChangeHead(cv), project.projectId, parent ? [versionId, parent] : [versionId], hide) : null;
   const hidden = atVersions === undefined ? everyPathButRootManifest(project.manifestPath ?? null) : atVersions;
   const view = hidden ? { visible: (path: string) => !hidden(path) } : {};
   const detail = await volumeCommitDetail(cv, project.projectId, versionId, view);

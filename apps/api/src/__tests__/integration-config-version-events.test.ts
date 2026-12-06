@@ -8,6 +8,8 @@
  *   change wakes when a person merges it.
  * - A saved version that changes kortix.yaml reconciles the connectors from
  *   it, with no sweep.
+ * - Builds are bounded: past the versions of a project that start builds in
+ *   a window, a version starts none, and still reconciles the connectors.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import type { Workspace } from './helpers/config-volume-write-refusal';
@@ -22,6 +24,8 @@ const { db } = await import('../shared/db');
 const { listEvents } = await import('../events/log');
 const { setGoalEffectsForTests } = await import('../projects/goals/effects');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+const { logger } = await import('../lib/logger');
+const { VERSION_BUILDS_PER_PROJECT } = await import('../projects/lib/config-version-effects');
 
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('config-version-events');
@@ -151,5 +155,25 @@ describe('a version is saved', () => {
 
     await until(async () => (await slugsOf()).length > 0);
     expect(await slugsOf()).toEqual(['extra-conn']);
+  });
+
+  test('builds are bounded: one save more than the versions that start builds in a window starts none, and every save still reconciles its connector', async () => {
+    const { w } = await fx.served();
+    const saves = VERSION_BUILDS_PER_PROJECT.limit + 1;
+    const info = spyOn(logger, 'info');
+    try {
+      for (let i = 1; i <= saves; i++) {
+        const content = `${ROSTER}connectors:\n  - slug: extra-conn-${i}\n    provider: mcp\n    url: http://127.0.0.1:9/mcp\n`;
+        const saved = await call(w, 'POST', configPath(w, '/changes'), { files: [{ path: 'kortix.yaml', content }], removes: [], base: fx.headOf(w), message: `synthetic: save ${i}` });
+        expect(saved.status).toBe(200);
+      }
+      const last = async () => (await db.select({ slug: connectors.slug }).from(connectors).where(and(eq(connectors.projectId, w.projectId), eq(connectors.slug, `extra-conn-${saves}`)))).length;
+      await until(async () => (await last()) > 0);
+      const noBuild = () => info.mock.calls.filter(([line, fields]) => String(line).includes('starts no build') && (fields as { projectId?: string } | undefined)?.projectId === w.projectId);
+      await until(() => noBuild().length > 0);
+      expect(noBuild()).toHaveLength(1);
+    } finally {
+      info.mockRestore();
+    }
   });
 });

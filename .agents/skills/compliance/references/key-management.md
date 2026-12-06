@@ -21,7 +21,7 @@ are in the code; this file names where each key lives and when it changes.
 
 | Key | Use | Generated | Rotation |
 |---|---|---|---|
-| `API_KEY_SECRET` (master key) | HKDF-SHA256 input for every AES-256-GCM data key (connector tokens, user and account secrets, storage keys, the VAPID private key); HMAC-SHA256 key for short-lived signed tokens and secret handles; pepper of the scrypt hashes of API keys, PATs, service accounts, OAuth and gateway tokens | 256 bits from a CSPRNG (`openssl rand -base64 32`) | On suspected exposure, and at least every 2 years. See "Rotate the master key". |
+| `API_KEY_SECRET` (master key) | HKDF-SHA256 input for every AES-256-GCM data key (connector tokens, user and account secrets, storage keys, the VAPID private key); HMAC-SHA256 key for short-lived signed tokens and secret handles; pepper of the scrypt hashes of API keys, PATs, service accounts, OAuth and gateway tokens | 256 bits from a CSPRNG (`openssl rand -base64 32`) | On suspected exposure, and at least every 2 years. See "Rotate the master key". Dev and staging rotated 2026-12-06. |
 | Data-encryption keys | AES-256-GCM, one per project or account and purpose | Derived with HKDF-SHA256 at use, never stored | Change with the master key. A fresh 96-bit IV per message. |
 | `KORTIX_APPS_EDGE_SECRET`, `KORTIX_PREVIEW_EDGE_SECRET` | HMAC the Cloudflare Workers put on App and preview requests | 256 bits, CSPRNG | `new,old` in the env, Worker secret, then `new` alone (the **kortix-release** skill, step 10). Prod: own values since 2026-12-06. |
 | `KORTIX_APPS_ACCESS_SECRET` | HMAC of App viewer access cookies | 256 bits, CSPRNG | Replace the value; viewers sign in to private Apps again. Prod: own value since 2026-12-06. |
@@ -44,8 +44,13 @@ writes:
 
 1. Generate the new key (256 bits, CSPRNG). Never print it.
 2. **Phase A.** In `kortix-<env>-env` set `API_KEY_SECRET_PREVIOUS` to the NEW
-   key and leave `API_KEY_SECRET` unchanged. Roll the API, the worker and the
-   gateway. Every task can now read values written under the new key.
+   key and leave `API_KEY_SECRET` unchanged. In the same write, set
+   `KORTIX_APPS_EDGE_SECRET`, `KORTIX_PREVIEW_EDGE_SECRET` and
+   `KORTIX_APPS_ACCESS_SECRET` to the current `API_KEY_SECRET` where they are
+   unset: the Cloudflare Workers sign with that value, and App viewer cookies
+   use it. For dev, `kortix-preview-env` (us-east-2) holds the same key: change
+   it in the same steps. Roll the API, the worker and the gateway. Every task
+   can now read values written under the new key.
 3. **Phase B.** Swap: `API_KEY_SECRET` = the new key, `API_KEY_SECRET_PREVIOUS`
    = the old key. Roll the API, the worker and the gateway.
 4. What keeps working: every stored credential (decrypt falls back), API keys,
@@ -69,7 +74,10 @@ writes:
    - No active API key, PAT, service account or gateway key was last used
      before phase B (those still hold a previous-key hash):
      `select count(*) from kortix.<table> where status = 'active' and (last_used_at is null or last_used_at < '<phase B time>')`.
-7. Record the rotation date in the table above.
+7. Mirror the new values into `apps/api/.env.<env>` with `dotenvx set` (the
+   **dotenvx-secrets** skill), so local tooling that targets the environment
+   reads the same keys.
+8. Record the rotation date in the table above.
 
 The API warns at start when `API_KEY_SECRET` is shorter than 32 characters.
 

@@ -1,5 +1,5 @@
 // Expand the aggregate ECS secret before any module reads process.env.
-import { phoneAudioWsHandlers, phoneMediaWsHandlers } from './channels/phone/media';
+// Keep it the first import: unit-logger-environment-secret.test.ts enforces it.
 import './environment-secret';
 // zod 4 gives `.openapi()` only to schemas built after this import, and
 // `@kortix/api-contract` builds its schemas at load. Load it before any of them.
@@ -9,6 +9,7 @@ import '@hono/zod-openapi';
 import './lib/sentry';
 
 import { config } from './config';
+import { phoneAudioWsHandlers, phoneMediaWsHandlers } from './channels/phone/media';
 import { ensureAbsoluteRequestUrl, getRequestUrl } from './lib/request-url';
 import { runInboundAudit } from './shared/audit-edge';
 import { beginWork, captureServer, finishRequest } from './shared/drain';

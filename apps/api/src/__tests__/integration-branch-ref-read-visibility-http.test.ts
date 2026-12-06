@@ -137,6 +137,9 @@ afterAll(async () => {
   await db.execute(sql`delete from auth.users where id = ${WRITER}::uuid`);
 });
 
+/** A branch name with no UUID in it that no repository holds: every route reads it as asked. */
+const missingBranchName = () => `no-such-branch-${crypto.randomUUID().slice(0, 8)}`;
+
 const FILE_READS: Array<[string, string]> = [
   ['GET /files (one folder level)', '/files?ref=REF&path=notes&depth=1'],
   ['GET /files (recursive)', '/files?ref=REF&path=notes'],
@@ -164,6 +167,8 @@ describe('the file reads answer a branch the caller may not open as a branch tha
       // A UUID-named branch no repository holds: the same shape of name.
       const absent = await answerFor(path, crypto.randomUUID(), writer);
       expect(refused).toEqual(absent);
+      // A name with no UUID in it reads as asked: git's own answer for a branch that does not exist.
+      expect(refused).toEqual(await answerFor(path, missingBranchName(), writer));
       // The Manager's read of the same route differs: the branch is there.
       expect(await answerFor(path, hidden.branch, manager)).not.toEqual(absent);
     });
@@ -192,6 +197,7 @@ describe('a session whose branch is not pushed reads its base only when the call
       const refused = await answerFor(path, onHidden.branch, writer);
       expect(refused.body).not.toContain('hidden\n');
       expect(refused).toEqual(await answerFor(path, crypto.randomUUID(), writer));
+      expect(refused).toEqual(await answerFor(path, missingBranchName(), writer));
     });
   }
 
@@ -269,15 +275,19 @@ describe('the eval reads answer a branch the caller may not open as a ref that d
 describe('session create refuses a base_ref the caller may not open', () => {
   const start = (token: string, baseRef: string) =>
     world.post(`${project()}/sessions`, token, { base_ref: baseRef, agent_name: 'runner' });
-  const sessionsOn = (baseRef: string) =>
-    db.select({ sessionId: projectSessions.sessionId }).from(projectSessions).where(eq(projectSessions.baseRef, baseRef));
+  const sessionsOn = async (baseRef: string) =>
+    (await db.select({ sessionId: projectSessions.sessionId }).from(projectSessions).where(eq(projectSessions.baseRef, baseRef)))
+      .map((row) => row.sessionId)
+      .sort();
 
   test('a hidden branch: 404 BASE_REF_NOT_VISIBLE, no session written; a UUID that is no session: the same answer', async () => {
+    // Other cases start sessions on that base by a direct row write; the refused create adds none.
+    const before = await sessionsOn(hidden.branch);
     const refused = await start(writer, hidden.branch);
     const refusedBody = await refused.json();
     expect(refused.status, JSON.stringify(refusedBody)).toBe(404);
     expect(refusedBody).toEqual({ error: 'base_ref names a branch you may not open.', code: 'BASE_REF_NOT_VISIBLE' });
-    expect(await sessionsOn(hidden.branch)).toEqual([]);
+    expect(await sessionsOn(hidden.branch)).toEqual(before);
     const unknown = await start(writer, crypto.randomUUID());
     expect(unknown.status).toBe(404);
     expect(await unknown.json()).toEqual(refusedBody);

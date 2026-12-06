@@ -152,8 +152,7 @@ describe('a session token opens the branches of its spawn ancestors, for its cha
       world.providerPush(session.branch, { [`notes/${session.sessionId}.md`]: 'linked\n' }, coordinator.branch);
       await expectMissingBase(session, coordinator.branch, absent);
     }
-    // `below` opens a request into the branch of the session whose box spawned it.
-    world.providerPush(child.branch, { 'notes/child.md': 'child\n' }, coordinator.branch);
+    // `below` opens a request into the branch of the session whose box spawned it (pushed by the loop).
     await startedFrom(below, child.branch);
     const reached = await opensIntoItsBase(below);
     expect(reached.status, JSON.stringify(reached.body)).toBe(201);

@@ -1337,6 +1337,7 @@ export interface SessionOpenBundle {
    *  can paint without a sandbox. Absent from servers older than this leg. */
   runtime?: SessionOpenBundleRuntime;
   audit: SessionOpenBundleAudit;
+  log?: { known: true; page: SessionLogPage | null } | SessionOpenBundleUnknown;
 }
 
 /**
@@ -2298,6 +2299,11 @@ export interface SessionScope {
    * this rather than reporting a plain success.
    */
   retroactive: boolean;
+  /** Whether the secrets scope change reached the running sandbox. Absent on reads. */
+  applied_live?: boolean;
+  /** A required live push failed. The running sandbox still has the previous scope. */
+  push_failed?: true;
+  push_reason?: string;
   detail: string;
 }
 

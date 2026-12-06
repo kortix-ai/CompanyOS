@@ -27,12 +27,16 @@
  * whose never-ran end requeues the row (`requeueAbandonedPrompt`) for the drain.
  */
 import { randomUUID } from 'node:crypto';
-import { sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
+import { projectSessions, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
 import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
+import { qualifiedColumn } from '../../shared/sql-qualified-column';
+import { effortVariantForPrompt } from '../lib/effort-default';
 import { inboxPromptPersonId, promptAuthorName } from '../lib/prompt-author';
+import { DEFAULT_AGENT_SENTINEL } from '../../sandbox-proxy/prompt-body';
 import { recordSessionActivity } from '../session-activity';
 import { initialSandboxTurnMetadata } from '../session-turn-ledger';
+import { promptAgent } from './agent-availability';
 import { forwardedSql, notHeldSql } from './delivery-state';
 import type { QueuedContinueSessionPayload } from './prompt-payload';
 
@@ -200,7 +204,11 @@ export async function releaseBootHold(sessionId: string): Promise<void> {
   }
 }
 
-/** The body `postPrompt` would POST for this row, with the proxy's turn-start layers. */
+/**
+ * The body `postPrompt` would POST for this row (`continueSession`: the turn's
+ * agent, the project's default reasoning effort for a prompt with none), with
+ * the proxy's turn-start layers.
+ */
 async function bootPromptBody(input: {
   sessionId: string;
   projectId: string;
@@ -211,12 +219,25 @@ async function bootPromptBody(input: {
 }): Promise<Record<string, unknown>> {
   const { payload } = input;
   const picks = payload.overrides ?? null;
+  const [session] = await db
+    .select({
+      model: sql<string | null>`${projectSessions.metadata}->>'model'`,
+      projectDefaultEffort: sql<string | null>`(SELECT p.metadata->>'default_reasoning_effort' FROM kortix.projects p WHERE p.project_id = ${qualifiedColumn(projectSessions.projectId)})`,
+    })
+    .from(projectSessions)
+    .where(eq(projectSessions.sessionId, input.sessionId))
+    .limit(1);
+  const variant =
+    picks?.variant ||
+    effortVariantForPrompt({ stored: session?.projectDefaultEffort, modelOverride: picks?.model ?? undefined, sessionModelRef: session?.model });
+  const agent = promptAgent(picks?.agent, input.agentName);
   const raw = {
     message_id: input.messageId,
     parts: payload.parts?.length ? payload.parts : [{ type: 'text', text: payload.text }],
-    ...(picks?.agent ? { agent: picks.agent } : {}),
+    // The proxy drops the legacy `default` sentinel: the runtime runs the manifest's default agent.
+    ...(agent && agent !== DEFAULT_AGENT_SENTINEL ? { agent } : {}),
     ...(picks?.model ? { model: `${picks.model.providerID}/${picks.model.modelID}` } : {}),
-    ...(picks?.variant ? { variant: picks.variant } : {}),
+    ...(variant ? { variant } : {}),
   };
   const author = await promptAuthorName(inboxPromptPersonId({ actorUserId: input.actorUserId, payload }));
   // Dynamic, as the session lifecycle's other reach into the proxy.

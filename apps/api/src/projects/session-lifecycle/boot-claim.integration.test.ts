@@ -12,7 +12,7 @@
  * reads memory services, the second would post to a box.
  */
 import { afterAll, describe, expect, mock, test } from 'bun:test';
-import { sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
+import { projectSessions, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from '../../__tests__/helpers/integration-fixtures';
@@ -235,6 +235,26 @@ describe('a composer first prompt held for the boot claim', () => {
     expect(drained).toEqual([{ idempotencyKey: row.idempotencyKey! }]);
     expect(await boxClaim(sessionId)).toBeNull();
     expect((await drainClaim(row.idempotencyKey!)).length).toBe(1);
+  });
+
+  test('the body carries what the drain would: the project default effort, the session agent', async () => {
+    const effortProject = await seedProject('boot-claim-effort', { metadata: { default_reasoning_effort: 'max' } });
+    seeded.push(effortProject);
+    const saved = project;
+    project = effortProject;
+    try {
+      const { sessionId } = await heldSession();
+      // `deepseek/deepseek-v4-flash` (bundled catalog) publishes `max`, as in the drain's own test.
+      await db.update(projectSessions).set({ metadata: { model: 'deepseek/deepseek-v4-flash' }, agentName: 'researcher' })
+        .where(eq(projectSessions.sessionId, sessionId));
+      const claim = await claimBootPrompt({ sessionId, sandboxId: sessionId, projectId: project.project_id, agentName: 'researcher' });
+      expect(claim!.body).toMatchObject({ agent: 'researcher', variant: 'max' });
+      // The legacy `default` sentinel is dropped, as the proxy drops it.
+      const other = await heldSession();
+      expect((await boxClaim(other.sessionId))!.body.agent).toBeUndefined();
+    } finally {
+      project = saved;
+    }
   });
 
   test('an expired hold is not claimed by the box', async () => {

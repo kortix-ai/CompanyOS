@@ -36,7 +36,7 @@ const { kortixAgentTools, toolListing } = await import('../catalog');
 const { normalizeMcp } = await import('../../normalize');
 const { handleCall } = await import('../../gateway');
 const { makeDbGatewayDeps } = await import('../../db-deps-gateway');
-const { resetCaptchaRefusalForTests, setPlatinumBrowsersFetchForTests } = await import('./platinum');
+const { resetCreateRefusalsForTests, setPlatinumBrowsersFetchForTests } = await import('./platinum');
 const { launchSessionBrowser, releaseSessionBrowser, sessionBrowserView, sweepSessionBrowsers, takeOverSessionBrowser } = await import('./session');
 
 const USER = crypto.randomUUID();
@@ -198,7 +198,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   captchaAnswer = 'accept';
-  resetCaptchaRefusalForTests();
+  resetCreateRefusalsForTests();
 });
 
 afterAll(async () => {
@@ -233,10 +233,11 @@ test('request_human: one handoff holds the agent, the panel shows why, Take over
   expect(await agent(session, 'request_human', { reason: 'Sign in to Example' })).toMatchObject({ status: 'ok', output: { request_id: requestId } });
   expect(calls.filter((c) => c.path === `/v1/browsers/${browserId}/handoff`)).toHaveLength(1);
 
-  // The panel: the agent's request, and that the browser is held for it.
+  // The panel: the agent's request, that the browser is held for it, and the line above the live view.
   expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({
     request: { id: requestId, reason: 'Sign in to Example' },
     takeover: { active: true },
+    activity: { kind: 'waiting', text: 'Waiting for you: Sign in to Example', detail: 'Sign in to Example' },
   });
   // The connector's status names it for the agent too.
   expect(await agent(session, 'status')).toMatchObject({ status: 'ok', output: { waiting_for_person: { reason: 'Sign in to Example' } } });
@@ -259,7 +260,7 @@ test('request_human: one handoff holds the agent, the panel shows why, Take over
   expect(await releaseSessionBrowser({ ...person(session), handoffId: requestId, userId: USER })).toEqual({ released: false });
   expect(await steersFor(session)).toHaveLength(1);
   expect((await openRun(session))!.platinumBrowserId).toBe(browserId);
-  expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({ request: null });
+  expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({ request: null, activity: null });
 });
 
 test('a request nobody finished in time is told to the agent at the next sweep', async () => {
@@ -278,6 +279,30 @@ test('a request nobody finished in time is told to the agent at the next sweep',
   expect(steers[0]!.key).toBe(`browser-request:${session}:${requestId}`);
   expect(JSON.stringify(steers[0]!.payload)).toContain('in time');
   expect((await sweepSessionBrowsers()).requestsEnded).toBe(0);
+});
+
+test('a person stops the session while the agent waits: the request ends silently, no message, no box restart', async () => {
+  const session = await newSession();
+  await launch(session);
+  const run = (await openRun(session))!;
+  const asked = await agent(session, 'request_human', { reason: 'Solve the captcha on example.com' });
+  expect(asked.output!.request_id).toMatch(/^hnd_/);
+  // The person stops the session: its box is no longer running.
+  await db.update(sessionSandboxes).set({ status: 'stopped' }).where(eq(sessionSandboxes.sessionId, session));
+  // A young run is left alone by the browser sweep, but the request ends at once, untold.
+  expect((await sweepSessionBrowsers()).requestsEnded).toBe(1);
+  expect((await sessionMeta(session)).browser_request).toBeUndefined();
+  // Dev's sequence: the browser is gone while its run still reads open, then the run ages past the create window.
+  status.set(run.platinumBrowserId!, 'deleted');
+  await sweepSessionBrowsers();
+  await db.update(browserAccountRuns).set({ openedAt: new Date(Date.now() - 10 * 60_000) }).where(eq(browserAccountRuns.runId, run.runId));
+  await sweepSessionBrowsers();
+  expect(await openRun(session)).toBeNull();
+  // Nothing was queued for the session: no notice, so nothing restarts its box.
+  const queued = await db.select({ source: sessionLifecycleCommands.source }).from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, session));
+  expect(queued).toHaveLength(0);
+  const [box] = await db.select({ status: sessionSandboxes.status }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, session));
+  expect(box!.status).toBe('stopped');
 });
 
 test('request_human refusals: no browser, no reason, a person already in control', async () => {

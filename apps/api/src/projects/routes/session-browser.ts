@@ -74,6 +74,18 @@ const CaptchaSchema = z
   })
   .openapi('SessionBrowserCaptcha');
 
+const ActivitySchema = z
+  .object({
+    kind: z.enum(['waiting', 'control', 'captcha_solving', 'captcha_solved', 'captcha_failed', 'page']).openapi({
+      description:
+        '`waiting`: the agent asked for the person. `control`: a person holds the browser. `captcha_*`: a challenge in the last 60 s. `page`: the page it shows.',
+    }),
+    text: z.string().openapi({ description: 'The line in English, e.g. "On example.com".' }),
+    detail: z.string().nullable().openapi({ description: 'The agent’s reason (`waiting`) or the page’s host (`page`); null otherwise.' }),
+    at: z.string().openapi({ description: 'When it began (ISO).' }),
+  })
+  .openapi('SessionBrowserActivity');
+
 const SessionBrowserViewSchema = z
   .object({
     kind: z.enum(['session', 'account']).openapi({ description: '`account`: the session is using a Browser account, and this is its browser.' }),
@@ -81,7 +93,7 @@ const SessionBrowserViewSchema = z
     account: z.string().nullable(),
     headful: z.boolean(),
     country: z.string().nullable(),
-    proxy: z.string().openapi({ description: '`managed` (residential), `custom` or `none`.' }),
+    proxy: z.string().openapi({ description: '`auto` (the network picked per site), `managed` (residential), `custom` or `none`.' }),
     takeover: z.object({ active: z.boolean(), instructions: z.string().nullable(), expires_at: z.string().nullable() }).nullable(),
     starting: z
       .object({ since: z.string(), typical_seconds: z.number().int() })
@@ -92,6 +104,7 @@ const SessionBrowserViewSchema = z
       .nullable()
       .openapi({ description: 'The agent asked for the person (`request_human`) and waits for Done: what for, and until when.' }),
     captcha: CaptchaSchema.nullable().openapi({ description: 'CAPTCHA solving in this browser and its latest challenge, read from Platinum. Null until the browser runs.' }),
+    activity: ActivitySchema.nullable().openapi({ description: 'What the browser does now, in one line. The page is read for a person only. Null when nothing is known.' }),
   })
   .openapi('SessionBrowser');
 
@@ -116,7 +129,7 @@ const LiveLinkSchema = z.object({ url: z.string(), expires_at: z.string() }).ope
 const BrowserSettingsSchema = z
   .object({
     country: z.string(),
-    proxy: z.enum(['managed', 'none', 'custom']),
+    proxy: z.enum(['auto', 'managed', 'none', 'custom']),
     custom_proxy: z.object({ server: z.string() }).nullable(),
     display: z.enum(['headful', 'headless']),
     os: z.enum(['auto', 'windows', 'mac', 'linux']),
@@ -147,7 +160,7 @@ async function sessionBox(c: Context): Promise<{ loaded: Loaded; sessionId: stri
   const sessionId = kortixSessionOf(c);
   if (!sessionId) {
     return {
-      refusal: c.json({ error: 'Only an agent session launches its browser. People watch it in the session’s Cloud browser panel.', code: 'session_browser_session_only' }, 403),
+      refusal: c.json({ error: 'Only an agent session launches its browser. People watch it in the session’s Agent browser panel.', code: 'session_browser_session_only' }, 403),
     };
   }
   return { loaded, sessionId };
@@ -187,9 +200,9 @@ export function registerSessionBrowserRoutes(): void {
       'x-kortix-action': 'project.read',
       'x-kortix-exposure': 'internal',
       tags: ['sessions'],
-      summary: 'Launch the session’s cloud browser',
+      summary: 'Launch the session’s Agent browser',
       description:
-        'The calling session’s cloud browser for agent-browser: created on the first launch, else the same browser with a fresh CDP URL. A session holding a Browser account gets that account’s browser. `kind: "local"` means the cloud browser cannot be used now (flag off, no Platinum, no capacity) and the caller uses its own Chromium. Session tokens only. 402 when the account cannot pay for compute, like a sandbox start. 409 `session_browser_starting`: run it again.',
+        'The calling session’s Agent browser for agent-browser: created on the first launch, else the same browser with a fresh CDP URL. A session holding a Browser account gets that account’s browser. `kind: "local"` means the Agent browser cannot be used now (flag off, no Platinum, no capacity) and the caller uses its own Chromium. Session tokens only. 402 when the account cannot pay for compute, like a sandbox start. 409 `session_browser_starting`: run it again.',
       ...auth,
       request: {
         params: workspaceParams,
@@ -251,7 +264,7 @@ export function registerSessionBrowserRoutes(): void {
       'x-kortix-action': 'project.read',
       'x-kortix-exposure': 'internal',
       tags: ['sessions'],
-      summary: 'Close the session’s cloud browser',
+      summary: 'Close the session’s Agent browser',
       description: '`agent-browser close` in the session: its own browser is deleted; a Browser account’s browser is saved and closed. Session tokens only.',
       ...auth,
       request: {
@@ -286,7 +299,7 @@ export function registerSessionBrowserRoutes(): void {
       'x-kortix-action': 'project.read',
       'x-kortix-exposure': 'internal',
       tags: ['sessions'],
-      summary: 'The calling session’s cloud browser',
+      summary: 'The calling session’s Agent browser',
       ...auth,
       request: { params: workspaceParams },
       responses: { 200: json(StatusSchema, 'Status'), ...errors(403, 404) },
@@ -311,8 +324,8 @@ export function registerSessionBrowserRoutes(): void {
       'x-kortix-action': 'project.session.read',
       'x-kortix-exposure': 'human',
       tags: ['sessions'],
-      summary: 'The session’s cloud browser',
-      description: 'What the session’s cloud browser is now. `browser` is null until the agent first opens a page.',
+      summary: 'The session’s Agent browser',
+      description: 'What the session’s Agent browser is now. `browser` is null until the agent first opens a page.',
       ...auth,
       request: { params: sessionParams },
       responses: { 200: json(StatusSchema, 'Status'), ...errors(403, 404) },
@@ -338,7 +351,7 @@ export function registerSessionBrowserRoutes(): void {
       'x-kortix-action': 'project.session.read',
       'x-kortix-exposure': 'human',
       tags: ['sessions'],
-      summary: 'A live view of the session’s cloud browser',
+      summary: 'A live view of the session’s Agent browser',
       description:
         'A live link for this viewer, to embed in an iframe. `view` (default) watches; `control` and `drive` act on the page and need the session owner or a workspace manager. Treat the URL as a secret: whoever holds it holds the link. 15 minutes.',
       ...auth,
@@ -380,7 +393,7 @@ export function registerSessionBrowserRoutes(): void {
       'x-kortix-action': 'project.session.read',
       'x-kortix-exposure': 'human',
       tags: ['sessions'],
-      summary: 'Take control of the session’s cloud browser',
+      summary: 'Take control of the session’s Agent browser',
       description:
         'The agent’s input, navigation and tab changes are held (it can still read the page) and you get a `drive` live link: tabs, an address bar, mouse and keyboard. Ends with release, or after 30 minutes. Session owner or workspace manager.',
       ...auth,
@@ -413,7 +426,7 @@ export function registerSessionBrowserRoutes(): void {
       'x-kortix-action': 'project.session.read',
       'x-kortix-exposure': 'human',
       tags: ['sessions'],
-      summary: 'Give control of the session’s cloud browser back to the agent',
+      summary: 'Give control of the session’s Agent browser back to the agent',
       description: 'Done: the handoff ends and the agent’s input flows again. When the agent asked for the person (`request_human`), it is told at once and resumes on the same tab.',
       ...auth,
       request: {
@@ -454,8 +467,8 @@ export function registerSessionBrowserRoutes(): void {
       'x-kortix-action': 'project.read',
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
-      summary: 'The workspace’s cloud browser defaults',
-      description: 'The settings a session’s own cloud browser is created with. A session that uses a Browser account takes that account’s settings instead.',
+      summary: 'The workspace’s Agent browser defaults',
+      description: 'The settings a session’s own Agent browser is created with. A session that uses a Browser account takes that account’s settings instead.',
       ...auth,
       request: { params: workspaceParams },
       responses: { 200: json(BrowserDefaultsSchema, 'Defaults'), ...errors(403, 404) },
@@ -482,9 +495,9 @@ export function registerSessionBrowserRoutes(): void {
       'x-kortix-action': 'project.settings.write',
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
-      summary: 'Set the workspace’s cloud browser defaults',
+      summary: 'Set the workspace’s Agent browser defaults',
       description:
-        'Change the fields you name; the others keep their value. Applies to session browsers started after the change. The network is `managed` or `none`: a custom proxy (and its credentials) is set on a Browser account, never on the workspace. Needs project.settings.write.',
+        'Change the fields you name; the others keep their value. Applies to session browsers started after the change. The network is `auto` (the default: the network picked per site), `managed` or `none`: a custom proxy (and its credentials) is set on a Browser account, never on the workspace. Needs project.settings.write.',
       ...auth,
       request: {
         params: workspaceParams,
@@ -514,10 +527,11 @@ export function registerSessionBrowserRoutes(): void {
         current,
         regions: regions ? regions.map((r) => r.region) : null,
         euBoundary: (await accountDataBoundary(loaded.row.accountId).catch(() => null)) === 'eu',
+        sessionDefaults: true,
       });
       if (!parsed.ok) return c.json({ error: parsed.error, code: 'browser_settings_invalid', field: parsed.field }, 400);
       if (parsed.settings.proxy === 'custom') {
-        return c.json({ error: 'A custom proxy is set on a Browser account. Pick managed or none for the workspace.', code: 'browser_settings_invalid', field: 'proxy' }, 400);
+        return c.json({ error: 'A custom proxy is set on a Browser account. Pick auto, managed or none for the workspace.', code: 'browser_settings_invalid', field: 'proxy' }, 400);
       }
       const saved = await saveWorkspaceBrowserDefaults(projectId, parsed.settings);
       if (!saved) return c.json({ error: 'Not found' }, 404);

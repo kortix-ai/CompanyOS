@@ -2590,7 +2590,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     const spies: Array<{ mockRestore(): void }> = [
       spyOn(selection, 'listProjectAgents').mockResolvedValue(agents),
       spyOn(selection, 'loadProjectAgentGovernance').mockResolvedValue({ agents, declared: true }),
-      spyOn(iam, 'unscopedResourceIds').mockResolvedValue(['reviewer']),
+      spyOn(iam, 'filterUnreservedObjects').mockResolvedValue(['reviewer']),
     ];
     try {
       await handleTelegramEvent(update('/agents', ALLOWED, 7040));
@@ -2606,7 +2606,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
       }
       expect(await settingsRow('7041')).toBeUndefined();
 
-      spies.push(spyOn(iam, 'unscopedResourceIds').mockRejectedValue(new Error('synthetic grant read failure')));
+      spies.push(spyOn(iam, 'filterUnreservedObjects').mockRejectedValue(new Error('synthetic grant read failure')));
       await handleTelegramEvent(update('/agent reviewer', ALLOWED, 7042));
       expect(replies().at(-1)).toBe('Kortix could not run /agent just now. Send it again in a minute.');
       expect(await settingsRow('7042')).toBeUndefined();
@@ -2621,7 +2621,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     const spies: Array<{ mockRestore(): void }> = [
       spyOn(selection, 'listProjectAgents').mockResolvedValue([{ name: 'reviewer', description: 'Reviews changes', mode: null }]),
       spyOn(selection, 'loadProjectAgentGovernance').mockResolvedValue({ agents: [{ name: 'reviewer', description: 'Reviews changes', mode: null }], declared: true }),
-      spyOn(iam, 'unscopedResourceIds').mockResolvedValue(['reviewer']),
+      spyOn(iam, 'filterUnreservedObjects').mockResolvedValue(['reviewer']),
     ];
     try {
       await handleTelegramEvent(update('/agent reviewer', ALLOWED, 7049));
@@ -2671,7 +2671,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
     const spies: Array<{ mockRestore(): void }> = [
       spyOn(selection, 'listProjectAgents').mockResolvedValue([{ name: 'reviewer', description: 'Reviews changes', mode: null }]),
       spyOn(selection, 'loadProjectAgentGovernance').mockResolvedValue({ agents: [{ name: 'reviewer', description: 'Reviews changes', mode: null }], declared: true }),
-      spyOn(iam, 'unscopedResourceIds').mockResolvedValue(['reviewer']),
+      spyOn(iam, 'filterUnreservedObjects').mockResolvedValue(['reviewer']),
     ];
     try {
       await handleTelegramEvent(update('/status', ALLOWED, 7054));
@@ -2707,7 +2707,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
       spies = [
         spyOn(selection, 'listProjectAgents').mockResolvedValue([{ name: 'reviewer', description: 'Reviews changes', mode: null }]),
         spyOn(selection, 'loadProjectAgentGovernance').mockResolvedValue({ agents: [{ name: 'reviewer', description: 'Reviews changes', mode: null }], declared: true }),
-        spyOn(iam, 'unscopedResourceIds').mockResolvedValue(['reviewer']),
+        spyOn(iam, 'filterUnreservedObjects').mockResolvedValue(['reviewer']),
         spyOn(defaultModel, 'isModelServableForAccount').mockResolvedValue(true),
       ];
     });
@@ -2991,7 +2991,7 @@ describe('Telegram commands — migrated PostgreSQL', () => {
       const spies = [
         spyOn(selection, 'listProjectAgents').mockResolvedValue(AGENTS),
         spyOn(selection, 'loadProjectAgentGovernance').mockResolvedValue({ agents: AGENTS, declared: true }),
-        spyOn(iam, 'unscopedResourceIds').mockResolvedValue(['reviewer']),
+        spyOn(iam, 'filterUnreservedObjects').mockResolvedValue(['reviewer']),
       ];
       try {
         await handleTelegramEvent(update('/agents', ALLOWED, 7111));

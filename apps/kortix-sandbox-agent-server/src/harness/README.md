@@ -836,10 +836,18 @@ needs through `HarnessBootContext` (`serve` starts the HTTP server).
 
 ## The prompt body
 
-`POST /kortix/runtime/sessions/:id/prompt` (`routes/kortix/runtime.ts`
-`parseRuntimePromptBody`) takes `{ message_id?, parts, agent?, model:
-"provider/model"?, variant?, directory?, no_reply?, system?, author? }`
-and answers `400 { error }` for a malformed one.
+`POST /kortix/runtime/sessions/:id/prompt` (`routes/kortix/runtime.ts`,
+parsed by `harness/shared/prompt-body.ts` `parseRuntimePromptBody`) takes
+`{ message_id?, parts, agent?, model: "provider/model"?, variant?, directory?,
+no_reply?, system?, author? }` and answers `400 { error }` for a malformed one.
+
+The boot claim admits the same body. A daemon claims with `prompt_body: true`,
+and apps/api may answer a composer's first prompt as `initial_turn.body`: the
+body its proxy would forward, picks, `author` and `system` included
+(apps/api `session-lifecycle/boot-claim.ts`). `pi/boot.ts`
+`initialPromptInput` parses it with the route's parser and `pi/turns.ts`
+`toPrompt`, so the first turn runs exactly as a posted one. A CLI, trigger or
+eval prompt still comes as plain `prompt` text.
 
 | Field | What the turn does with it |
 | --- | --- |
@@ -1657,6 +1665,10 @@ Every agent's system prompt carries a `## Session ids` section
 (`sessionIdsSection`, `pi/runtime.ts`): `session_id`, `project_id`,
 `parent_session_id` (the session that started it, `KORTIX_PARENT_SESSION_ID`)
 and `space_id`, plus the read command `kortix sessions log <session_id> -n 50`.
+When the box has `KORTIX_FRONTEND_URL`, it also carries the session's web link
+(`<origin>/workspaces/<project_id>/sessions/<session_id>`) and tells the agent
+to build every Kortix web link from that origin: without it the model guessed
+a host for the links it wrote in Slack.
 A subagent inside the session (`session: "same"`) names the session's main
 conversation as its parent. The ids never change during a session, so the
 section keeps the prompt cache valid.

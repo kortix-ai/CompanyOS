@@ -60,7 +60,7 @@ import {
   sandboxFromLoadedAgents,
   networkFromLoadedAgents,
 } from '../agents';
-import { convertPendingPromptToInboxRow } from '../session-lifecycle/pending-prompt';
+import { BOOT_CLAIM_WINDOW_MS, bootClaimHoldEligible, convertPendingPromptToInboxRow } from '../session-lifecycle/pending-prompt';
 
 import { listResolvedProjectSecrets, parseSessionSecretsAllowlist, secretKeyCollisionInAllowlist } from '../secrets';
 
@@ -2278,11 +2278,36 @@ export async function createProjectSession(rawInput: {
     // The source's journal is its complete history, checked under the journal lock during the copy.
   }
 
-  const { sessionId, initialPrompt, initialContext, initialTurn, pendingPromptConversion } = identity;
+  const { sessionId, initialPrompt, initialContext, initialTurn } = identity;
   // No space named: the spawning session's, else `#general`.
   const spaceId = requestedSpace.filed
     ? (requestedSpace.spaceId ?? parentSession?.spaceId ?? (await ensureDefaultSpace(projectId, accountId)).spaceId)
     : null;
+  // A composer's first prompt the boot can deliver as the drain would is held
+  // for the box's boot claim (session-lifecycle/boot-claim.ts); the drain sends
+  // it once the hold ends, as before.
+  const pendingPromptConversion =
+    identity.pendingPromptConversion?.rowValues &&
+    // An `initial_prompt` is the boot claim's own (the CLI path).
+    !initialPrompt &&
+    bootClaimHoldEligible({
+      rowValues: identity.pendingPromptConversion.rowValues,
+      agentName,
+      sessionModel,
+      spaceId,
+      forked: typeof body.fork_from_session_id === 'string',
+      callerSessionId: input.callerSessionId ?? null,
+    })
+      ? convertPendingPromptToInboxRow({
+          pendingPrompt: body.pending_prompt as Record<string, unknown>,
+          projectId,
+          accountId,
+          sessionId,
+          actorUserId: userId,
+          authorSessionId: input.callerSessionId ?? null,
+          bootClaimUntil: new Date(Date.now() + BOOT_CLAIM_WINDOW_MS),
+        })
+      : identity.pendingPromptConversion;
   const { initiator, metadata } = buildSessionCreateMetadata({
     input,
     projectId,

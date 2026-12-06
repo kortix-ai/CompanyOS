@@ -391,7 +391,7 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
       // a residential exit in the account's country. With the boundary on, a
       // country outside the EU is refused when the account is added.
       id: 'browser_accounts',
-      name: 'Browser connector',
+      name: 'Agent browser',
       state: off ? 'open' : isPlatinumConfigured() ? 'in_eu' : 'open',
       detail: off
         ? 'Each Browser account reaches its site from the country picked for it.'

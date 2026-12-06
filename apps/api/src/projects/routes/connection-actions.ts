@@ -618,7 +618,7 @@ export function registerConnectionActionsRoutes(): void {
             const connectUrl = await startConnectionSignIn({
               identity: { accountId: loaded.row.accountId, projectId, connectorId: connection.connectorId, connectionId },
               initiatedBy: loaded.userId,
-              redirects: parseRedirects(await readJsonObject(c)),
+              redirects: parseRedirects(await readJsonObject(c), projectId),
             });
             if (!connectUrl) return c.json({ error: 'This MCP server has no one-click sign-in' }, 409);
             return c.json({ app: connection.connectorAlias, connectUrl }, 200);

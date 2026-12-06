@@ -927,8 +927,8 @@ const catalog = {
           "description": "Payment cards for agents: a person gives an agent a card with a note on what it may buy, like sending it to a coworker, and the agent pays checkouts with it. Work in progress: the card is stored whole, CVC included."
         },
         "platinum_browser": {
-          "name": "Platinum browser",
-          "description": "Agents browse in a Platinum browser you can watch live and take over, and can use your saved website accounts without seeing passwords."
+          "name": "Agent browser",
+          "description": "Agents browse in the Agent browser, which you can watch live and take over, and can use your saved website accounts without seeing passwords."
         },
         "phone_channel": {
           "name": "Phone channel",
@@ -7371,7 +7371,7 @@ const catalog = {
         "open": "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them."
       },
       "browser_accounts": {
-        "name": "Browser connector",
+        "name": "Agent browser",
         "in_eu": "Browser accounts reach their sites from EU countries only. Other countries are refused.",
         "open": "Each Browser account reaches its site from the country picked for it."
       }
@@ -7869,7 +7869,7 @@ const catalog = {
     "browserAccountsNotConnected": "Not connected",
     "browserAccountsUsage": "{minutes} min · {megabytes} MB proxy",
     "browserAccountsAddTitle": "Add a browser account",
-    "browserAccountsAddDescription": "A cloud browser profile that stays signed in to one site. You sign in once; agents use the site as this account.",
+    "browserAccountsAddDescription": "An Agent browser profile that stays signed in to one site. You sign in once; agents use the site as this account.",
     "browserAccountsSignInTitle": "Sign in to {site}",
     "browserAccountsSignInDescription": "Sign in to {site} as the account agents should use, with the code if the site asks for one. Then press Done.",
     "browserAccountsSite": "Sign-in page",
@@ -7898,6 +7898,7 @@ const catalog = {
     "browserAccountsRemoveDescription": "Agents can no longer use it. Kortix deletes its browser profile and the sign-in in it.",
     "browserAccountsAdvanced": "Advanced",
     "browserAccountsNetwork": "Network",
+    "browserAccountsNetworkAuto": "Automatic (residential only for sites that need it)",
     "browserAccountsNetworkManaged": "Residential address (stays the same)",
     "browserAccountsNetworkNone": "No proxy (cloud address)",
     "browserAccountsNetworkCustom": "Your own proxy",
@@ -7918,7 +7919,7 @@ const catalog = {
     "browserAccountsRegionDefault": "Default region",
     "browserAccountsIdle": "Pause when idle (minutes)",
     "browserAccountsMax": "Longest agent use (minutes)",
-    "browserAccountsIdleHint": "An idle agent browser pauses after these minutes (0: never) and wakes on the agent’s next action.",
+    "browserAccountsIdleHint": "An idle Agent browser pauses after these minutes (0: never) and wakes on the agent’s next action.",
     "browserAccountsSettings": "Settings",
     "browserAccountsSettingsTitle": "{label} settings",
     "browserAccountsSettingsDescription": "Changes apply the next time the account’s browser opens.",
@@ -8231,7 +8232,7 @@ const catalog = {
     "needsReconnectHint": "This computer was disconnected from Kortix. Connect it again to use it.",
     "actionFailed": "Something went wrong. Try again.",
     "alsoShareWith": "Also share with {project}",
-    "approvedEverywhere": "Your computer is connected. You can use it in every workspace, in your private sessions. You can close this tab.",
+    "approvedEverywhere": "Your computer is connected. Your private sessions in every workspace can now open its files. You can close this tab.",
     "approvedShared": "Your computer is connected and shared with {project}. You can close this tab.",
     "access": {
       "title": "Access",
@@ -8267,11 +8268,11 @@ const catalog = {
     "capabilitiesHint": "Turn any of these on or off at any time. The next request follows it.",
     "capability": {
       "filesystem": "Files",
-      "filesystemDescription": "Your home folder",
+      "filesystemDescription": "Any path on this computer works in your private sessions. Never keys or logins.",
       "shell": "Terminal",
       "shellDescription": "Run commands",
       "desktop": "Screen & keyboard",
-      "desktopDescription": "See and use your apps",
+      "desktopDescription": "See and use your apps, plus the clipboard and links from your session terminal.",
       "allowed": "Allowed",
       "notAllowed": "Not allowed",
       "needsSetup": "Needs setup",
@@ -8315,7 +8316,45 @@ const catalog = {
       "confirmTitle": "Remove all older connections?",
       "confirmDescription": "Kortix removes them and their accounts from every workspace. A computer that still uses one can connect again."
     },
-    "capabilitiesSaved": "Access updated"
+    "capabilitiesSaved": "Access updated",
+    "ready": {
+      "title": "{name} is connected",
+      "description": "Your private sessions can now open files on {name}.",
+      "tryIt": "Try it in a private session",
+      "pasteHint": "Paste a path from {name} into a private session. It opens as it is."
+    },
+    "session": {
+      "title": "Your computer",
+      "chipLinked": "{name} is linked to this session",
+      "linkedAllows": "Linked to this session. It allows {list}.",
+      "linkedNothing": "Linked to this session. It allows nothing right now.",
+      "paths": "Paths like <example></example> work here as they are.",
+      "mountFailed": "Its files could not be mounted in this session.",
+      "idle": "It links when this session needs it: a path, the clipboard or a link.",
+      "linkFailed": "Could not link your computer. Try again.",
+      "allows": {
+        "files": "files",
+        "filesReadOnly": "files (read only)",
+        "clipboard": "the clipboard",
+        "links": "links",
+        "notifications": "notifications"
+      },
+      "reason": {
+        "not_private": "Only your private sessions reach your computer. This session is shared, or a trigger started it.",
+        "no_computer": "Connect your computer, and this session opens its files at their own paths.",
+        "computer_offline": "Your computer is offline. Wake it, then try again.",
+        "agent_outdated": "Update the Kortix app on your computer to use it in sessions.",
+        "access_off": "Your computer's access is off, or it denied this session.",
+        "no_file_access": "Files is off on your computer. Turn it on to open its files here."
+      },
+      "fix": {
+        "connect": "Connect your computer",
+        "files": "Turn on Files",
+        "access": "Change access",
+        "retry": "Try again",
+        "linkNow": "Connect now"
+      }
+    }
   },
   "messageFrom": {
     "from": "From",
@@ -10443,7 +10482,7 @@ const catalog = {
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Cloud browser",
+    "title": "Agent browser",
     "account": "Account: {name}",
     "residential": "Residential, {country}",
     "customProxy": "Custom proxy",
@@ -10453,35 +10492,39 @@ const catalog = {
     "returnControl": "Return control",
     "takeOver": "Take control",
     "openTab": "Open in new tab",
-    "none": "No cloud browser yet.",
+    "none": "No Agent browser yet.",
     "noneHint": "It starts when the agent opens a page.",
-    "starting": "Starting the cloud browser…",
-    "startingIn": "Starting the cloud browser… (~{seconds} s)",
+    "starting": "Starting the Agent browser…",
+    "startingIn": "Starting the Agent browser… (~{seconds} s)",
     "startingHint": "A cold start can take up to a minute.",
-    "stopped": "The cloud browser stopped.",
+    "stopped": "The Agent browser stopped.",
     "stoppedHint": "It was idle or closed. It starts again when the agent opens a page.",
     "requested": "Waiting for you: {reason}",
     "done": "Done",
     "captchaAuto": "Captcha: auto · {solved} solved",
-    "captchaAsk": "Captcha: you'll be asked"
+    "captchaAsk": "Captcha: you'll be asked",
+    "captchaSolving": "Solving a captcha…",
+    "captchaSolved": "Captcha solved",
+    "captchaFailed": "Captcha needs you",
+    "onPage": "On {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix needs you in the browser",
-    "finished": "Handed back to Kortix",
+    "waiting": "Your turn",
+    "finished": "Done: back to Kortix",
     "fallbackReason": "A step only you can do",
     "subtitleWaiting": "Take over, do this step, then press Done.",
-    "subtitleHolding": "You have control. Press Done in the browser panel when you finish.",
+    "subtitleHolding": "You have control. Press Done in the Agent browser panel when you finish.",
     "subtitleDone": "Kortix continues on the same page.",
     "takeOver": "Take over",
     "preparing": "Preparing…"
   },
   "browserDefaults": {
-    "title": "Cloud browser",
-    "description": "What each session’s cloud browser is: its network, display, fingerprint and timeouts. A session that uses a Browser account takes that account’s settings. Changes apply to browsers started after you save.",
+    "title": "Agent browser",
+    "description": "What each session’s Agent browser is: its network, display, fingerprint and timeouts. A session that uses a Browser account takes that account’s settings. Changes apply to browsers started after you save.",
     "headlessHint": "A session nobody watches (a trigger, a schedule, a channel) always runs headless. Same size and price.",
     "save": "Save",
     "saving": "Saving…",
-    "saved": "Cloud browser defaults saved"
+    "saved": "Agent browser defaults saved"
   },
   "voiceCall": {
     "title": "Voice call",
@@ -11283,7 +11326,12 @@ const catalog = {
     "doneFailedDescription": "Start the sign-in again from Kortix. If it fails again, send the code below to support.",
     "doneErrorCode": "Error code: {code}",
     "doneOpenKortix": "Open Kortix",
-    "doneFallbackApp": "the app"
+    "doneFallbackApp": "the app",
+    "launchTitle": "Opening the sign-in",
+    "launchForbiddenTitle": "This sign-in belongs to another person",
+    "launchForbiddenDescription": "Sign in to Kortix as the person who started it, or start a new sign-in from Kortix.",
+    "launchFailedTitle": "Could not start the sign-in",
+    "launchFailedDescription": "Start the sign-in again from Kortix."
   },
   "evals": {
     "title": "Evals",

@@ -125,7 +125,7 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
     const s = status.get(browserId);
     if (!s) return Response.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const c = created.get(browserId) ?? {};
-    return Response.json({ id: browserId, status: s, headful: c.headful === true, proxy: c.proxy ?? null, sandbox_id: `sbx_${browserId.slice(4)}`, usage: { running_seconds: 600, residential_bytes: 2_097_152 }, handoff: null });
+    return Response.json({ id: browserId, status: s, headful: c.headful === true, proxy: c.proxy ?? null, mode: c.mode ?? null, sandbox_id: `sbx_${browserId.slice(4)}`, usage: { running_seconds: 600, residential_bytes: 2_097_152 }, handoff: null });
   }
   if (method === 'DELETE' && browserId) {
     status.set(browserId, 'deleted');
@@ -194,6 +194,7 @@ test('first launch: one restricted browser with the workspace defaults, metered 
   expect(create.body).toMatchObject({
     cdp_access: 'restricted',
     headful: false,
+    mode: 'auto',
     fingerprint: { country: 'US' },
     idle_timeout_minutes: 10,
     max_duration_minutes: 240,
@@ -201,7 +202,7 @@ test('first launch: one restricted browser with the workspace defaults, metered 
     metadata: { kortix_purpose: 'session', kortix_session: attended },
   });
   expect(create.body.profile_id).toBeUndefined();
-  // The datacenter network: no proxy asked (the residential exit is the agent's per-site choice, or the workspace's).
+  // No network asked: Platinum picks it per site (mode auto), so no proxy is sent.
   expect(create.body.proxy).toBeUndefined();
   const run = await openRun(attended);
   expect(run).toMatchObject({ purpose: 'session', browserAccountId: null, platinumBrowserId: 'brw_s1', platinumSandboxId: 'sbx_s1', userId: USER });
@@ -219,7 +220,7 @@ test('the next launch reuses the browser with a fresh CDP URL', async () => {
     state: 'running',
     headful: false,
     country: 'US',
-    proxy: 'none',
+    proxy: 'auto',
     starting: null,
   });
 });
@@ -238,7 +239,7 @@ test('a cold start: `starting`, then the next launch picks up the same create', 
   const first = await launch(sessionId).catch((e) => e);
   setPlatinumSleepForTests(null);
   expect(first).toMatchObject({ status: 409, code: 'session_browser_starting' });
-  expect(first.message).toMatch(/^Starting the cloud browser… \(~\d+ s\)/);
+  expect(first.message).toMatch(/^Starting the Agent browser… \(~\d+ s\)/);
   const pending = await openRun(sessionId);
   expect(pending).toMatchObject({ platinumBrowserId: null });
   const second = await launch(sessionId);
@@ -254,7 +255,7 @@ test('no region in the defaults: the browser runs next to the session boxes; a r
   const inUs = await fixtures.seedSession(project, USER);
   await seedBox(inUs, 'active');
   await launch(inUs, us);
-  expect(lastCreate().body).toMatchObject({ region: 'us-east', fingerprint: { country: 'US' } });
+  expect(lastCreate().body).toMatchObject({ region: 'us-east', mode: 'auto' });
   const pinned = await fixtures.seedSession(project, USER);
   await seedBox(pinned, 'active');
   await launch(pinned, { ...us, browser_defaults: { country: 'US', settings: { region: 'eu-west' } } });
@@ -314,16 +315,16 @@ test('the Browser connector with no account: open is the session’s own fresh b
     const opened = (await agent('open')) as { status: string; risk: string; output: Record<string, unknown> };
     // No account reaches no one's identity: the gateway runs it as a read, so no workspace asks first.
     expect(opened).toMatchObject({ status: 'ok', risk: 'read' });
-    const { caller_only: secret, ...visible } = opened.output;
-    expect(visible).toMatchObject({ browser: 'fresh', signed_in: 'no: a fresh browser with no saved login' });
-    expect(JSON.stringify(visible)).not.toContain('wss://');
+    // No CDP URL at all: agent-browser in the session drives this browser, so the answer carries no credential.
+    expect(opened.output).toMatchObject({ browser: 'fresh', signed_in: 'no: a fresh browser with no saved login' });
+    expect(opened.output).not.toHaveProperty('caller_only');
+    expect(JSON.stringify(opened.output)).not.toContain('wss://');
     expect(creates()).toBe(before + 1);
     const run = (await openRun(session))!;
     expect(run).toMatchObject({ purpose: 'session', browserAccountId: null, userId: USER });
     const create = calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').at(-1)!;
     expect(create.body).toMatchObject({ cdp_access: 'restricted', metadata: { kortix_purpose: 'session', kortix_session: session } });
     expect(create.body.profile_id).toBeUndefined();
-    expect((secret as { cdp_url: string }).cdp_url).toBe(`wss://cdp.invalid/${run.platinumBrowserId}?t=create`);
 
     // The session's Cloud browser panel shows this browser, live.
     const person = { projectId: project.project_id, sessionId: session, mayUseAccount: async () => true };
@@ -335,8 +336,10 @@ test('the Browser connector with no account: open is the session’s own fresh b
     expect(creates()).toBe(before + 1);
 
     expect(await agent('close')).toMatchObject({ status: 'ok', output: { closed: true } });
-    expect(status.get(run.platinumBrowserId!)).toBe('deleted');
+    // The run closes before the answer; Platinum's delete follows it.
     expect(await openRun(session)).toBeNull();
+    for (let i = 0; i < 50 && status.get(run.platinumBrowserId!) !== 'deleted'; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(status.get(run.platinumBrowserId!)).toBe('deleted');
   } finally {
     await db.delete(connectors).where(eq(connectors.connectorId, connectorId));
   }
@@ -360,11 +363,16 @@ test('a session browser open 10 minutes costs what a sandbox of its size costs f
   expect(before - (await balance())).toBeCloseTo(Number(browserWindow!.costUsd) + Number(sandboxWindow!.costUsd), 4);
 });
 
-test('the sweep: a stopped box deletes its browser, a paused (idle) browser goes, a stray tagged browser is deleted', async () => {
-  // Stopped box.
+test('the sweep: a stopped box deletes its browser, a paused (idle) browser goes, a stray tagged browser is deleted; a prewarmed browser whose box is not up yet stays', async () => {
+  // Stopped box, its browser older than a create's deadline.
   await launch(attended);
   const live = (await openRun(attended))!;
+  await db.update(browserAccountRuns).set({ openedAt: new Date(Date.now() - 4 * 60_000) }).where(eq(browserAccountRuns.runId, live.runId));
   await db.update(sessionSandboxes).set({ status: 'stopped' }).where(eq(sessionSandboxes.sessionId, attended));
+  // A prewarm: the prompt started the browser before the session's box row exists.
+  const early = await fixtures.seedSession(project, USER);
+  expect(await prewarmSessionBrowser({ projectId: project.project_id, sessionId: early, accountId: project.account_id, userId: USER, projectMetadata: ON })).toBe('started');
+  const prewarmed = (await openRun(early))!;
   // Idle: Platinum paused the unattended session's browser.
   const idle = (await openRun(unattended))!;
   status.set(idle.platinumBrowserId!, 'paused');
@@ -379,6 +387,9 @@ test('the sweep: a stopped box deletes its browser, a paused (idle) browser goes
   expect(status.get(idle.platinumBrowserId!)).toBe('deleted');
   expect((await db.select().from(browserAccountRuns).where(eq(browserAccountRuns.runId, idle.runId)))[0]).toMatchObject({ closeReason: 'browser_paused' });
   expect(status.get('brw_stray')).toBe('deleted');
+  expect(status.get(prewarmed.platinumBrowserId!)).toBe('running');
+  expect((await openRun(early))!.runId).toBe(prewarmed.runId);
+  await closeSessionBrowser({ projectId: project.project_id, sessionId: early, userId: USER, runId: prewarmed.runId });
   await db.update(sessionSandboxes).set({ status: 'active' }).where(eq(sessionSandboxes.sessionId, attended));
 });
 
@@ -434,7 +445,9 @@ test('a session that holds a Browser account browses in that account’s browser
   // A session that may no longer use the account (its grant revoked): its own browser, never the account's.
   const revoked = await launch(attended, ON, async () => false);
   expect(revoked).toMatchObject({ kind: 'cloud', browser: 'session', account: null });
-  await closeSessionBrowser({ projectId: project.project_id, sessionId: attended, userId: USER, runId: (revoked as { run_id: string }).run_id });
+  // While the session holds the account's lease, agent-browser's close leaves its own browser parked; the connector's close deletes it.
+  expect(await closeSessionBrowser({ projectId: project.project_id, sessionId: attended, userId: USER, runId: (revoked as { run_id: string }).run_id })).toEqual({ closed: false });
+  expect(await closeOwnSessionBrowser({ sessionId: attended })).toEqual({ closed: true });
   // The launch does not extend the lease the connector granted.
   const [after] = await db.select({ end: browserAccounts.leaseExpiresAt }).from(browserAccounts).where(eq(browserAccounts.connectionId, connectionId));
   expect(after!.end!.getTime()).toBe(lease!.end!.getTime());
@@ -564,9 +577,18 @@ test('opening an account parks the session’s own browser (its CDP clients cut 
   expect(calls.slice(before)).toEqual([{ method: 'POST', path: `/v1/browsers/${ownBrowser}/cdp-url`, body: { ttl_seconds: 60, rotate: true }, key: null }]);
   expect(status.get(ownBrowser)).toBe('running');
   expect(await launch(sessionId)).toMatchObject({ kind: 'cloud', browser: 'account', account: 'Docs (park)' });
+  // agent-browser, relaunching into the account, closes the browser it left: it stays parked.
+  expect(await closeSessionBrowser({ projectId: project.project_id, sessionId, userId: USER, runId: own.run_id })).toEqual({ closed: false });
+  expect(status.get(ownBrowser)).toBe('running');
   // Parked, not deleted: the run stays open while the account is in use.
   expect((await openRun(sessionId))!.runId).toBe(own.run_id);
+  const accountBrowser = (await db.select({ id: browserAccounts.platinumBrowserId }).from(browserAccounts).where(eq(browserAccounts.connectionId, connectionId)))[0]!.id!;
+  const beforeClose = calls.length;
   await closeForCaller({ projectId: project.project_id, connectionId, caller, save: true });
+  // The account's browser cuts its CDP clients off before it goes, so agent-browser relaunches at once.
+  const closing = calls.slice(beforeClose).map((c) => `${c.method} ${c.path}${c.body.rotate ? ' rotate' : ''}`);
+  expect(closing.indexOf(`POST /v1/browsers/${accountBrowser}/cdp-url rotate`)).toBeLessThan(closing.indexOf(`DELETE /v1/browsers/${accountBrowser}`));
+  expect(closing).toContain(`POST /v1/browsers/${accountBrowser}/cdp-url rotate`);
   const creates = createCount();
   expect(await launch(sessionId)).toMatchObject({ kind: 'cloud', browser: 'session', run_id: own.run_id, cdp_url: `wss://cdp.invalid/${ownBrowser}?t=fresh` });
   expect(createCount()).toBe(creates);

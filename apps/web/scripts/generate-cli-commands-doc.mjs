@@ -70,6 +70,7 @@ const COMMANDS = {
   triggers: ['Every trigger, `kortix.yaml` and runtime: `ls` lists both, `add` writes `kortix.yaml` (with `--on`, `--session` or `--runtime` it creates a runtime trigger), `fire`, `enable`, `disable`, `run`, `pause`, `resume` and `rm` take a slug or a runtime id.', '[Triggers](/docs/guide#triggers)'],
   events: ['The workspace event log, every occurrence in order: `ls`, `show`, `types`, `emit` a custom event, `tail` new events, `claim` and `release` work, and `watch` (emit an event when a command ends or a check passes).', '[Triggers](/docs/guide#triggers)'],
   chrome: ["Inside a session: drive the person's own Chrome through the Kortix extension (`use`, `release`, `ls`, `status`).", '[Kortix in Chrome](/docs/connect/chrome)'],
+  computer: ["Connect your own computer, so your private sessions open its files at their own paths: `status`, `connect`, `access ask|always|off`, `disconnect`. The Kortix desktop app does the same in one click.", '[Connect your own computer](/docs/guide#connect-your-own-computer)'],
   loops: ['A schedule into one session (a loop: a trigger that wakes the session that created it). `kortix loop "…" --in 24h` adds one. Alias: `reminders`.', '[Triggers](/docs/guide#triggers)'],
   capture: ['Search the Capture timeline of the person you act for. Capture is off until an account admin turns it on.', '[Capture](/docs/capture)'],
   access: ['Grant, list and revoke role assignments for people, groups and agents.', '[Teams](/docs/guide#teams)'],

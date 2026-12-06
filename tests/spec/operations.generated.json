@@ -4416,7 +4416,7 @@
     "operation_id": "browser_defaults.get",
     "action": "project.read",
     "exposure": "agent",
-    "summary": "The workspace’s cloud browser defaults",
+    "summary": "The workspace’s Agent browser defaults",
     "tags": [
       "workspaces"
     ]
@@ -6414,7 +6414,7 @@
     "operation_id": "sessions.browser.box.get",
     "action": "project.read",
     "exposure": "internal",
-    "summary": "The calling session’s cloud browser",
+    "summary": "The calling session’s Agent browser",
     "tags": [
       "workspaces"
     ]
@@ -6486,7 +6486,7 @@
     "operation_id": "sessions.browser.get",
     "action": "project.session.read",
     "exposure": "human",
-    "summary": "The session’s cloud browser",
+    "summary": "The session’s Agent browser",
     "tags": [
       "workspaces"
     ]
@@ -9137,6 +9137,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/computer/link",
+    "typed": true,
+    "operation_id": "computer.link",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Link the calling session to its person's computer (sandbox credential only)",
+    "tags": [
+      "computer"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/connectors/attachments",
     "typed": true,
     "operation_id": "connectors.session.attachments.create",
@@ -9537,6 +9549,18 @@
     "action": "project.read",
     "exposure": "human",
     "summary": "Exchange a bearer credential for a 60-second scoped preview navigation ticket",
+    "tags": [
+      "preview"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/p/ws-ticket",
+    "typed": true,
+    "operation_id": "preview.ws_tickets.create",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Exchange a bearer credential for a 60-second, single-use WebSocket ticket for one sandbox port",
     "tags": [
       "preview"
     ]
@@ -11341,6 +11365,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/launch",
+    "typed": true,
+    "operation_id": "connections.oauth2.launch",
+    "action": "project.connector.connections.manage",
+    "exposure": "human",
+    "summary": "Launch an OAuth2 authorization-code flow in this browser",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/register",
     "typed": true,
     "operation_id": "connections.oauth2.register",
@@ -12328,7 +12364,7 @@
     "operation_id": "sessions.browser.box.close",
     "action": "project.read",
     "exposure": "internal",
-    "summary": "Close the session’s cloud browser",
+    "summary": "Close the session’s Agent browser",
     "tags": [
       "workspaces"
     ]
@@ -12340,7 +12376,7 @@
     "operation_id": "sessions.browser.box.launch",
     "action": "project.read",
     "exposure": "internal",
-    "summary": "Launch the session’s cloud browser",
+    "summary": "Launch the session’s Agent browser",
     "tags": [
       "workspaces"
     ]
@@ -12412,7 +12448,7 @@
     "operation_id": "sessions.browser.live_url.create",
     "action": "project.session.read",
     "exposure": "human",
-    "summary": "A live view of the session’s cloud browser",
+    "summary": "A live view of the session’s Agent browser",
     "tags": [
       "workspaces"
     ]
@@ -12424,7 +12460,7 @@
     "operation_id": "sessions.browser.release",
     "action": "project.session.read",
     "exposure": "human",
-    "summary": "Give control of the session’s cloud browser back to the agent",
+    "summary": "Give control of the session’s Agent browser back to the agent",
     "tags": [
       "workspaces"
     ]
@@ -12436,7 +12472,7 @@
     "operation_id": "sessions.browser.takeover",
     "action": "project.session.read",
     "exposure": "human",
-    "summary": "Take control of the session’s cloud browser",
+    "summary": "Take control of the session’s Agent browser",
     "tags": [
       "workspaces"
     ]
@@ -13546,7 +13582,7 @@
     "operation_id": "browser_defaults.set",
     "action": "project.settings.write",
     "exposure": "agent",
-    "summary": "Set the workspace’s cloud browser defaults",
+    "summary": "Set the workspace’s Agent browser defaults",
     "tags": [
       "workspaces"
     ]

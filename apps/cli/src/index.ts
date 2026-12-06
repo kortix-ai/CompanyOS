@@ -211,6 +211,7 @@ const COMMAND_HANDLERS: Record<string, RootCommandHandler> = {
   loops: (rest) => import('./commands/reminders.ts').then((m) => m.runReminders(rest)),
   reminders: (rest) => import('./commands/reminders.ts').then((m) => m.runReminders(rest)),
   chrome: (rest) => import('./commands/chrome.ts').then((m) => m.runChrome(rest)),
+  computer: (rest) => import('./commands/computer.ts').then((m) => m.runComputer(rest)),
   browser: (rest) => import('./commands/browser-provider.ts').then((m) => m.runBrowser(rest)),
   goals: (rest) => import('./commands/goals.ts').then((m) => m.runGoals(rest)),
   evals: (rest) => import('./commands/evals.ts').then((m) => m.runEvals(rest)),

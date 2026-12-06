@@ -48,6 +48,8 @@ export interface PlatinumBrowser {
   headful?: boolean;
   /** `{type: 'managed', country}` or a custom proxy's public part; null without one. */
   proxy?: Record<string, unknown> | null;
+  /** `auto`: Platinum picks the network per site (a session's own browser). */
+  mode?: string | null;
   metadata?: Record<string, string>;
   /** The active handoff, or the last one to end (GET only). */
   handoff?: Handoff | null;
@@ -239,17 +241,21 @@ export async function createBrowser(input: CreateBrowserInput): Promise<Platinum
       }
     }
   };
-  // CAPTCHA solving is granted per Platinum org: a Platinum that refuses it (not granted, not set up,
-  // or older than the field) gets the same create without it, and the refusal is remembered.
-  const asked = input.fields.captcha !== undefined;
-  const fields = asked && captchaRefusedUntil > Date.now() ? withoutCaptcha(input.fields) : input.fields;
-  try {
-    return await post(fields);
-  } catch (error) {
-    // Refused before Platinum makes anything; its Idempotency-Key replays by key alone, so the same key is free.
-    if (fields.captcha === undefined || !captchaRefused(error)) throw error;
-    captchaRefusedUntil = Date.now() + CAPTCHA_REFUSAL_MEMO_MS;
-    return await post(withoutCaptcha(fields));
+  // Optional create fields a Platinum may refuse: `captcha` (not granted to the org, no solver set up,
+  // or older than the field) and `mode: "auto"` (not granted, or older). The create is retried without
+  // the refused field and the refusal is remembered, so later creates do not ask first. A refusal comes
+  // before Platinum makes anything, so the same Idempotency-Key is free for the retry.
+  let fields = input.fields;
+  for (const field of OPTIONAL_FIELDS) if (field.asked(fields) && field.refusedUntil > Date.now()) fields = field.strip(fields);
+  for (;;) {
+    try {
+      return await post(fields);
+    } catch (error) {
+      const field = OPTIONAL_FIELDS.find((f) => f.asked(fields) && f.refused(error));
+      if (!field) throw error;
+      field.refusedUntil = Date.now() + REFUSAL_MEMO_MS;
+      fields = field.strip(fields);
+    }
   }
 }
 
@@ -265,13 +271,6 @@ export function captchaRefused(error: unknown): boolean {
     (error.status === 503 && error.code === 'captcha_solving_unavailable') ||
     (error.status === 400 && /unrecognized key[^"]*"captcha"/i.test(error.message))
   );
-}
-/** How long a refusal is remembered, so every create does not ask again first. */
-const CAPTCHA_REFUSAL_MEMO_MS = 10 * 60_000;
-let captchaRefusedUntil = 0;
-/** Tests start with no refusal remembered. */
-export function resetCaptchaRefusalForTests(): void {
-  captchaRefusedUntil = 0;
 }
 function withoutCaptcha(fields: Record<string, unknown>): Record<string, unknown> {
   const { captcha: _captcha, ...rest } = fields;
@@ -307,6 +306,37 @@ export async function captchaReport(browserId: string): Promise<CaptchaReport | 
   } catch {
     return null;
   }
+}
+
+/**
+ * Platinum refused mode "auto": the org is not granted it (`403 auto_mode_not_enabled`), or the
+ * Platinum is older than the field (`400 … Unrecognized key: "mode"`).
+ */
+export function autoRefused(error: unknown): boolean {
+  if (!(error instanceof BrowserPlatformError)) return false;
+  return (error.status === 403 && error.code === 'auto_mode_not_enabled') || (error.status === 400 && /unrecognized key[^"]*"mode"/i.test(error.message));
+}
+/** Without "auto": the datacenter network, as a session browser opens when no network is asked for. */
+function withoutAuto(fields: Record<string, unknown>): Record<string, unknown> {
+  const { mode: _mode, ...rest } = fields;
+  return rest;
+}
+
+/** How long a refusal is remembered, so every create does not ask again first. */
+const REFUSAL_MEMO_MS = 10 * 60_000;
+/** The create fields Platinum may refuse, and until when a refusal of each is remembered. */
+const OPTIONAL_FIELDS: Array<{
+  asked: (fields: Record<string, unknown>) => boolean;
+  refused: (error: unknown) => boolean;
+  strip: (fields: Record<string, unknown>) => Record<string, unknown>;
+  refusedUntil: number;
+}> = [
+  { asked: (f) => f.captcha !== undefined, refused: captchaRefused, strip: withoutCaptcha, refusedUntil: 0 },
+  { asked: (f) => f.mode === 'auto', refused: autoRefused, strip: withoutAuto, refusedUntil: 0 },
+];
+/** Tests start with no refusal remembered. */
+export function resetCreateRefusalsForTests(): void {
+  for (const field of OPTIONAL_FIELDS) field.refusedUntil = 0;
 }
 
 /**
@@ -617,6 +647,78 @@ async function cdpRound(cdpUrl: string, timeoutMs: number): Promise<boolean> {
     if (timer) clearTimeout(timer);
     for (const waiter of pending.values()) waiter(null);
     pending.clear();
+    try {
+      ws.close();
+    } catch {
+      // already closed
+    }
+  }
+}
+
+/** The page a browser showed when it was read: its address and title. */
+export interface BrowserPage {
+  url: string;
+  title: string;
+  read_at: string;
+}
+
+/** A page-read URL lives this long; it is used until a minute before it ends. */
+const PAGE_READ_URL_TTL_S = 600;
+// replica-local: one CDP URL per running browser for reading its page, minted at most once per URL lifetime.
+const pageReadUrls = new Map<string, { cdpUrl: string; until: number }>();
+
+/**
+ * The page a running browser shows (CDP `Target.getTargets`): the http(s) page a client is
+ * attached to (the agent's agent-browser), else the first http(s) page. Platinum's REST API does
+ * not report the page. One CDP URL per browser is minted and kept (a write, once per 9 minutes);
+ * each read is one socket and one call (70–90 ms against Platinum Dev, 2026-12-05). Never call it on
+ * a paused browser: a connection wakes it. Null when it has no such page or did not answer in time.
+ */
+export async function currentPage(browserId: string, timeoutMs = 2_000): Promise<BrowserPage | null> {
+  if (fakeTransport) return null;
+  const now = Date.now();
+  let held = pageReadUrls.get(browserId);
+  if (!held || held.until <= now) {
+    for (const [id, entry] of pageReadUrls) if (entry.until <= now) pageReadUrls.delete(id);
+    const minted = await mintCdpUrl(browserId, PAGE_READ_URL_TTL_S).catch(() => null);
+    if (!minted) return null;
+    held = { cdpUrl: minted.cdp_url, until: now + (PAGE_READ_URL_TTL_S - 60) * 1_000 };
+    pageReadUrls.set(browserId, held);
+  }
+  const answer = await cdpCall(held.cdpUrl, 'Target.getTargets', timeoutMs).catch(() => 'refused' as const);
+  // A rotated URL (a Browser account closed, ./session.ts) is refused: the next read mints again. A late
+  // answer keeps the URL, so a slow browser costs no write per poll.
+  if (answer === 'refused') pageReadUrls.delete(browserId);
+  const targets = answer === 'refused' ? null : answer;
+  const pages = ((targets?.targetInfos ?? []) as Array<{ type?: string; url?: string; title?: string; attached?: boolean }>).filter(
+    (t) => t.type === 'page' && /^https?:/i.test(t.url ?? ''),
+  );
+  const page = pages.find((t) => t.attached) ?? pages[0];
+  return page ? { url: page.url ?? '', title: page.title ?? '', read_at: new Date().toISOString() } : null;
+}
+
+/** One browser-level CDP call over a fresh socket: its result; `refused` when the socket closed first; null when late or an error. */
+async function cdpCall(cdpUrl: string, method: string, timeoutMs: number): Promise<Record<string, unknown> | 'refused' | null> {
+  const ws = new WebSocket(cdpUrl);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const answer = new Promise<Record<string, unknown> | 'refused' | null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+    ws.onerror = () => resolve('refused');
+    ws.onclose = () => resolve('refused');
+    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method }));
+    ws.onmessage = (event) => {
+      try {
+        const message = JSON.parse(String(event.data)) as { id?: unknown; result?: Record<string, unknown>; error?: unknown };
+        if (message.id === 1) resolve(message.error ? null : (message.result ?? {}));
+      } catch {
+        // not a reply
+      }
+    };
+  });
+  try {
+    return await answer;
+  } finally {
+    if (timer) clearTimeout(timer);
     try {
       ws.close();
     } catch {

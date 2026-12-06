@@ -213,6 +213,14 @@ app.use('/v1/chrome/*', supabaseAuth);
 registerChromeRoutes();
 app.route('/v1/chrome/connections', chromeConnectionsApp); // GET /v1/chrome/connections, PATCH|DELETE /v1/chrome/connections/:id
 app.route('/v1/chrome', chromeApp); // POST /v1/chrome/attach, /v1/chrome/release
+// The computer link: a private session asks for its person's computer. Takes
+// only a session-scoped credential, checked in the handler; the workspace fence
+// lets that credential through (middleware/workspace-binding.ts). The computer's
+// socket is the preview proxy's `/kortix/link` (sandbox-proxy/computer-link-socket.ts).
+import { computerLinkApp, registerComputerLinkRoutes } from './computer-link/routes';
+app.use('/v1/computer/*', supabaseAuth);
+registerComputerLinkRoutes();
+app.route('/v1/computer', computerLinkApp); // POST /v1/computer/link
 app.route('/v1/notifications', notificationsApp); // POST/DELETE /v1/notifications/device-token — mobile push registration
 app.route('/v1/feedback', feedbackApp); // POST /v1/feedback — product feedback from agents, the CLI and the web app
 // Auth for the platform routes that need an identity. Scoped to these exact

@@ -52,6 +52,7 @@ import { normalizeJsonObject } from '../../shared/json';
 import { loadProjectAgents } from '../agents';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { AnyObject, projectsApp } from '../lib/app';
+import { assertMayRunAgent } from '../lib/http-agent-access';
 import type { AppEnv } from '../../types';
 import { workspaceIdParam } from '../../shared/route-params';
 
@@ -143,7 +144,7 @@ export function registerChannelEmailRoutes(): void {
         }
       }
       if (body.agent_name !== undefined) {
-        const agent = await checkAgent(target.loaded, body.agent_name);
+        const agent = await checkAgent(c, target.loaded, body.agent_name);
         if ('response' in agent) return c.json(agent.response.body, agent.response.status);
         patch.agentName = agent.agentName;
       }
@@ -543,6 +544,7 @@ async function removeEmailInbox(c: Context<AppEnv>, account: EmailInboxAccount):
 }
 
 async function checkAgent(
+  c: Context<AppEnv>,
   loaded: LoadedProject,
   requested: unknown,
 ): Promise<{ agentName: string | null } | { response: { body: Record<string, unknown>; status: 400 } }> {
@@ -560,6 +562,8 @@ async function checkAgent(
       },
     };
   }
+  // The inbox's email starts this agent, so the caller must be one who may run it, as for a channel binding.
+  await assertMayRunAgent(c, loaded.row.accountId, loaded.row.projectId, agentName, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE);
   return { agentName };
 }
 
@@ -619,7 +623,7 @@ async function addEmailInbox(
     if (refusal) return { response: c.json({ error: refusal, code: 'insufficient_credits', provider: 'resend' }, 402) };
   }
 
-  const agent = await checkAgent(loaded, body.agent_name ?? body.agentName);
+  const agent = await checkAgent(c, loaded, body.agent_name ?? body.agentName);
   if ('response' in agent) return { response: c.json(agent.response.body, agent.response.status) };
   const displayName = (body.display_name ?? body.displayName ?? loaded.row.name ?? 'Kortix Agent').trim();
   let senderPolicy: EmailSenderPolicy;

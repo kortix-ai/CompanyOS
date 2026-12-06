@@ -80,13 +80,7 @@ async function projectCatalog(c: Parameters<typeof loadProjectForUser>[0], proje
   }
   // An agent or a skill outside the caller's scope answers as an undeclared one,
   // and the catalog leaves it out (the file routes' rule).
-  const hidden = await hiddenResourcesForRequest({
-    userId: loaded.userId,
-    accountId: loaded.row.accountId,
-    projectId,
-    actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-    row: loaded.row,
-  });
+  const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId });
   const raw: Record<string, unknown> = hidden ? withoutHiddenSkills(manifest?.raw ?? {}, hidden) : (manifest?.raw ?? {});
   if (manifest && agentName !== null) {
     const builtin = enabledBuiltinAgentKey(agentName, projectBuiltinAgents(manifest.raw));

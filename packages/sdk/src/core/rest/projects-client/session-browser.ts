@@ -19,7 +19,7 @@ export interface SessionBrowser {
   headful: boolean;
   /** ISO country the residential network leaves from. */
   country: string | null;
-  /** `managed` (residential) or `none`. */
+  /** `auto` (the network picked per site), `managed` (residential), `custom` or `none`. */
   proxy: string;
   /** A person holds control: the agent's input waits until `expires_at` or a release. */
   takeover: { active: boolean; instructions: string | null; expires_at: string | null } | null;
@@ -32,6 +32,8 @@ export interface SessionBrowser {
   request?: SessionBrowserRequest | null;
   /** CAPTCHA solving in this browser and its latest challenge, read from Platinum. Null until it runs; absent on an older server. */
   captcha?: SessionBrowserCaptcha | null;
+  /** What the browser does now, in one line. Null when nothing is known; absent on an older server. */
+  activity?: SessionBrowserActivity | null;
 }
 
 /** The agent's open request for the person (`request_human`). */
@@ -54,6 +56,21 @@ export interface SessionBrowserCaptcha {
   solved: number;
   /** The latest challenge the browser met: its type and `solved`, `passed`, `pending` or `failed`. */
   last: { type: string; status: string; code: string | null; host: string | null; at: string | null } | null;
+}
+
+/**
+ * What the session's browser does now. The first that holds: `waiting` (the agent asked for the
+ * person), `control` (a person holds it), `captcha_solving` / `captcha_solved` / `captcha_failed`
+ * (a challenge in the last 60 s), `page` (the page it shows; read for a person's view only).
+ */
+export interface SessionBrowserActivity {
+  kind: 'waiting' | 'control' | 'captcha_solving' | 'captcha_solved' | 'captcha_failed' | 'page';
+  /** The line in English, e.g. "On example.com". A client with its own catalog builds it from `kind` and `detail`. */
+  text: string;
+  /** The agent's reason (`waiting`) or the page's host (`page`); null otherwise. */
+  detail: string | null;
+  /** When it began (ISO). */
+  at: string;
 }
 
 /** `browser` is null until the agent first opens a page. */
@@ -111,7 +128,8 @@ export async function getBrowserDefaults(projectId: string) {
 
 /**
  * Change the fields named in `settings`; the others keep their value. The
- * network is `managed` or `none` (a custom proxy belongs on a Browser account).
+ * network is `auto` (the default: picked per site), `managed` or `none` (a custom
+ * proxy belongs on a Browser account).
  * Applies to session browsers started after the change.
  */
 export async function updateBrowserDefaults(projectId: string, settings: BrowserSettingsInput) {

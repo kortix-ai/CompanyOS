@@ -1034,6 +1034,11 @@ export async function registerConnectionOAuth2Client(
   );
 }
 
+/**
+ * Start an Authorization Code + PKCE sign-in. `authorization_url` is the web
+ * app's sign-in launch page, not the provider: open it in the browser that
+ * should finish the sign-in. That page calls `launchConnectionOAuth2Authorization`.
+ */
 export async function startConnectionOAuth2Authorization(
   projectId: string,
   connectionId: string,
@@ -1043,6 +1048,28 @@ export async function startConnectionOAuth2Authorization(
     await backendApi.post<OAuth2AuthorizationStartResult>(
       connectionOAuth2Path(projectId, connectionId, 'authorize'),
       input,
+    ),
+  );
+}
+
+/**
+ * Launch a sign-in in this browser from the `ticket` of its launch URL. The
+ * API sets an HttpOnly browser-binding cookie on this response and answers the
+ * provider URL; the OAuth callback completes only in a browser that holds the
+ * cookie. Browser hosts only: the caller must be signed in as the person who
+ * asked for the sign-in, or as one who may manage the connection.
+ */
+export async function launchConnectionOAuth2Authorization(
+  projectId: string,
+  connectionId: string,
+  ticket: string,
+) {
+  return unwrap(
+    // The launch page shows the refusal itself: no global toast.
+    await backendApi.post<OAuth2AuthorizationStartResult>(
+      connectionOAuth2Path(projectId, connectionId, 'launch'),
+      { ticket },
+      { showErrors: false, credentials: 'include' },
     ),
   );
 }

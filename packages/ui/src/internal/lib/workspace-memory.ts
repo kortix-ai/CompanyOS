@@ -2,16 +2,38 @@
 
 import { useFeatureFlags } from '@kortix/sdk/react';
 
-/**
- * Whether a project offers the workspace memory screen: the `chat` flag (the
- * memory of its channels) or the `config_volume` flag (the API serves the
- * layer `company` from the project folder's `/Project/Memory`). Both off: the
- * screen shows only the gate. Fail-closed while the project row loads.
- */
-export function useWorkspaceMemory(projectId: string | null | undefined): {
-  enabled: boolean;
-  isLoading: boolean;
-} {
+/** What the workspace memory screen does for one project. */
+export interface WorkspaceMemoryAccess {
+  /**
+   * `memory`: the page loads the layer `company`. `unavailable`: `chat` is on
+   * without `config_volume`, where the layer does not exist (the API answers
+   * 404), so the page says so and loads nothing. `gate`: both flags are off.
+   * `loading`: the project row has not answered.
+   */
+  page: 'loading' | 'memory' | 'unavailable' | 'gate';
+  /** The palette's memory search: `chat` reads channel layers, `config_volume` the layer `company`. */
+  search: boolean;
+  /** The sidebar row: the only entry to the page when `chat` is off. */
+  row: boolean;
+}
+
+/** The pure half of {@link useWorkspaceMemory}, over the project's flags. Fail-closed while loading. */
+export function resolveWorkspaceMemory(
+  flags: { chat?: boolean; config_volume?: boolean },
+  isLoading: boolean,
+): WorkspaceMemoryAccess {
+  if (isLoading) return { page: 'loading', search: false, row: false };
+  const chat = flags.chat === true;
+  const volume = flags.config_volume === true;
+  return {
+    page: volume ? 'memory' : chat ? 'unavailable' : 'gate',
+    search: chat || volume,
+    row: volume,
+  };
+}
+
+/** One read of the project row for every workspace memory surface: the page, its sidebar row and the palette search. */
+export function useWorkspaceMemory(projectId: string | null | undefined): WorkspaceMemoryAccess {
   const { flags, isLoading } = useFeatureFlags(projectId);
-  return { enabled: flags.chat === true || flags.config_volume === true, isLoading };
+  return resolveWorkspaceMemory(flags, isLoading);
 }

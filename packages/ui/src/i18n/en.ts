@@ -9534,8 +9534,8 @@ const catalog = {
         "title": "No memory in {place} yet",
         "titleDm": "No memory with {place} yet",
         "description": "Agents save what they learn here, and read it before every reply.",
-        "titleCompany": "No Company memory yet",
-        "openCompany": "Open Company memory · {count, plural, one {# page} other {# pages}}"
+        "titleCompany": "No Workspace memory yet",
+        "openCompany": "Open Workspace memory · {count, plural, one {# page} other {# pages}}"
       },
       "source": {
         "thread": "Open the session “{label}”",
@@ -9548,7 +9548,7 @@ const catalog = {
       "used": {
         "label": "Used {places} memory · {count, plural, one {# page} other {# pages}}",
         "title": "Pages this session started with",
-        "company": "Company",
+        "company": "Workspace",
         "removed": "Removed"
       },
       "searchError": "Could not search this memory.",
@@ -9558,9 +9558,10 @@ const catalog = {
       },
       "company": {
         "subtitle": "What every agent in this workspace knows.",
-        "gateDescription": "Company memory comes with channels. Every agent in this workspace starts each session with what the team saved here.",
+        "gateDescription": "Every agent in this workspace starts each session with Workspace memory. It is not available here yet.",
         "title": "Workspace memory",
-        "place": "Company"
+        "place": "Workspace",
+        "unavailable": "Workspace memory is not available in this workspace yet."
       },
       "rememberThis": {
         "label": "Remember this",
@@ -9577,8 +9578,8 @@ const catalog = {
         "import": "file"
       },
       "pageCount": "{count, plural, one {# page} other {# pages}}",
-      "companyLink": "Company memory · {count, plural, one {# page} other {# pages}}",
-      "companyLinkHint": "The agent here also uses Company memory.",
+      "companyLink": "Workspace memory · {count, plural, one {# page} other {# pages}}",
+      "companyLinkHint": "The agent here also uses Workspace memory.",
       "group": {
         "other": "About",
         "people": "People",

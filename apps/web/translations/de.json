@@ -26297,8 +26297,8 @@
         "title": "Noch kein Speicher in {place}",
         "titleDm": "Noch kein Speicher mit {place}",
         "description": "Agents speichern hier, was sie lernen, und lesen es vor jeder Antwort.",
-        "titleCompany": "Noch kein Unternehmensspeicher",
-        "openCompany": "Unternehmensspeicher öffnen · {count, plural, one {# Seite} other {# Seiten}}"
+        "titleCompany": "Noch kein Workspace-Speicher",
+        "openCompany": "Workspace-Speicher öffnen · {count, plural, one {# Seite} other {# Seiten}}"
       },
       "source": {
         "thread": "Thread „{label}“ öffnen",
@@ -26311,7 +26311,7 @@
       "used": {
         "label": "Speicher von {places} genutzt · {count, plural, one {# Seite} other {# Seiten}}",
         "title": "Seiten, mit denen dieser Thread begann",
-        "company": "Unternehmen",
+        "company": "Workspace",
         "removed": "Entfernt"
       },
       "searchError": "Dieser Speicher konnte nicht durchsucht werden.",
@@ -26321,9 +26321,10 @@
       },
       "company": {
         "subtitle": "Was jeder Agent in diesem Workspace weiß.",
-        "gateDescription": "Der Unternehmensspeicher gehört zu Spaces: Jeder Agent in diesem Workspace beginnt jeden Thread mit dem, was das Team hier gesichert hat.",
+        "gateDescription": "Jeder Agent in diesem Workspace beginnt jeden Thread mit dem Workspace-Speicher. Er ist hier noch nicht verfügbar.",
         "title": "Workspace-Speicher",
-        "place": "Unternehmen"
+        "place": "Workspace",
+        "unavailable": "Der Workspace-Speicher ist in diesem Workspace noch nicht verfügbar."
       },
       "rememberThis": {
         "label": "Merken",
@@ -26340,8 +26341,8 @@
         "import": "Datei"
       },
       "pageCount": "{count, plural, one {# Seite} other {# Seiten}}",
-      "companyLink": "Unternehmensspeicher · {count, plural, one {# Seite} other {# Seiten}}",
-      "companyLinkHint": "Der Agent hier nutzt auch den Unternehmensspeicher.",
+      "companyLink": "Workspace-Speicher · {count, plural, one {# Seite} other {# Seiten}}",
+      "companyLinkHint": "Der Agent hier nutzt auch den Workspace-Speicher.",
       "group": {
         "other": "Über uns",
         "people": "Personen",

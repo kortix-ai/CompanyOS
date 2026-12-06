@@ -7,18 +7,25 @@ import { FeatureGateScreen } from '@kortix/ui/customize/shared/feature-gate-scre
 import { CompanyMemoryPage, useWorkspaceMemory } from '@kortix/ui/workspace';
 
 /**
- * /workspaces/[id]/memory — the Company memory: what every agent in the project
- * knows. It exists with the project's `chat` or `config_volume` flag on: both
- * off, a deep link shows only that the flags are off, and no memory loads.
+ * /workspaces/[id]/memory — the Workspace memory: what every agent in the
+ * project knows. Only `config_volume` serves its layer (`company`): `chat`
+ * alone shows one line and loads nothing, and both flags off show the gate.
  */
 export default function ProjectMemoryPage() {
   const { id } = useParams<{ id: string }>();
   const t = useTranslations('spaces.memory.company');
   const tFlag = useTranslations('settings.featureFlags.flags.channels');
-  const memory = useWorkspaceMemory(id);
+  const { page } = useWorkspaceMemory(id);
 
-  if (memory.isLoading) return null;
-  if (!memory.enabled) {
+  if (page === 'loading') return null;
+  if (page === 'unavailable') {
+    return (
+      <div className="mx-auto w-full max-w-3xl p-4">
+        <p className="text-muted-foreground text-sm">{t('unavailable')}</p>
+      </div>
+    );
+  }
+  if (page === 'gate') {
     return (
       <div className="mx-auto w-full max-w-3xl p-4">
         <FeatureGateScreen

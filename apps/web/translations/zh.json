@@ -26297,8 +26297,8 @@
         "title": "{place} 中还没有记忆",
         "titleDm": "与 {place} 还没有记忆",
         "description": "智能体会把学到的内容保存在这里，并在每次回复前阅读。",
-        "titleCompany": "还没有公司记忆",
-        "openCompany": "打开公司记忆 · {count, plural, other {# 个页面}}"
+        "titleCompany": "还没有工作区记忆",
+        "openCompany": "打开工作区记忆 · {count, plural, other {# 个页面}}"
       },
       "source": {
         "thread": "打开话题“{label}”",
@@ -26311,7 +26311,7 @@
       "used": {
         "label": "使用了 {places} 的记忆 · {count, plural, other {# 个页面}}",
         "title": "此线程开始时使用的页面",
-        "company": "公司",
+        "company": "工作区",
         "removed": "已删除"
       },
       "searchError": "无法搜索此记忆。",
@@ -26321,9 +26321,10 @@
       },
       "company": {
         "subtitle": "此工作区中每个智能体都知道的内容。",
-        "gateDescription": "公司记忆随空间功能提供：此工作区中的每个智能体在每个线程开始时都会读取团队保存在这里的内容。",
+        "gateDescription": "此工作区中的每个智能体在每个线程开始时都会读取工作区记忆。这里暂未提供。",
         "title": "工作区记忆",
-        "place": "公司"
+        "place": "工作区",
+        "unavailable": "此工作区尚未提供工作区记忆。"
       },
       "rememberThis": {
         "label": "记住这个",
@@ -26340,8 +26341,8 @@
         "import": "文件"
       },
       "pageCount": "{count, plural, other {# 个页面}}",
-      "companyLink": "公司记忆 · {count, plural, other {# 个页面}}",
-      "companyLinkHint": "这里的智能体也会使用公司记忆。",
+      "companyLink": "工作区记忆 · {count, plural, other {# 个页面}}",
+      "companyLinkHint": "这里的智能体也会使用工作区记忆。",
       "group": {
         "other": "概况",
         "people": "人员",

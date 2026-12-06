@@ -36,8 +36,8 @@ import { adminPath } from '../../lib/routes';
  * `apps` is the one library of Apps and artifacts (KRTX-5370): its page has a
  * tab per type, so there is no Artifacts row beside it.
  *
- * `memory` (`config_volume`) is last and not pinnable: with `config_volume` on,
- * workspace memory lives on the project folder and no channel links to it.
+ * `memory` (`config_volume`) is last and not pinnable. It is the only entry to
+ * workspace memory when `chat` is off.
  *
  * `bots` (`kortix_bot`) leads: the Bot is the point of contact. The icon rail
  * (`sidebar_rail`) draws its own Bots button, so its More menu leaves it out.

@@ -1191,7 +1191,7 @@ export function CommandPalette() {
   // or more. Hits of an older query stay in the hook while the next loads, so
   // a query cut below 2 characters shows none.
   const tMemory = useTranslations('spaces.memory');
-  const workspaceMemory = useWorkspaceMemory(projectId).enabled;
+  const workspaceMemory = useWorkspaceMemory(open ? projectId : null).search;
   const memoryOn = open && !!projectId && workspaceMemory && page === 'root';
   const memorySearch = useProjectMemorySearch(
     projectId ?? '',

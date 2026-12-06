@@ -9,6 +9,7 @@ import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import { LIFECYCLE_CLAIM_LOCK_MS } from './command-lease';
 import { compareInboxSendOrder, inboxOrderBy } from './inbox-order';
 import { type EnqueuedContinueSessionCommand, type SessionLifecycleCommandRow, promoteNextInboxRow, withNextDeliveryAttempt } from './store';
+import type { PromptOverridesWire } from './prompt-payload';
 import { forwardedSql, heldSql, isStopPaused, notHeldSql, stopPausedOnDeliverySql, stopPausedSql, stoppedByUserSql } from './delivery-state';
 
 /**
@@ -546,19 +547,17 @@ export function interruptInboxPrompt(sessionId: string, promptId: string, actor:
 }
 
 /**
- * The agent a queued prompt runs: its `overrides.agent`, or null when it runs
- * the session's own agent. "Send now" re-checks that agent, as POST /prompts
- * did when the row was queued: a grant withdrawn since must not run again
- * (Strix CWE-863 on #13923).
+ * A queued prompt's own `overrides` (agent, model, variant), for "send now"
+ * to re-check the agent it will run (`deliveredAgent`).
  */
-export async function inboxPromptAgent(sessionId: string, promptId: string): Promise<string | null> {
+export async function inboxPromptOverrides(sessionId: string, promptId: string): Promise<PromptOverridesWire | undefined> {
   const [row] = await db
     .select({ payload: sessionLifecycleCommands.payload })
     .from(sessionLifecycleCommands)
     .where(and(eq(sessionLifecycleCommands.commandId, promptId), inboxScope(sessionId)))
     .limit(1);
-  const agent = (row?.payload as { overrides?: { agent?: unknown } | null } | null | undefined)?.overrides?.agent;
-  return typeof agent === 'string' && agent.length > 0 ? agent : null;
+  const overrides = (row?.payload as { overrides?: PromptOverridesWire | null } | null | undefined)?.overrides;
+  return overrides ?? undefined;
 }
 
 export function retryInboxPrompt(

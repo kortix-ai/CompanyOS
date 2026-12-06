@@ -585,10 +585,10 @@ async function ensureOwnBrowser(
   const cdpUrl = browser.cdp_url ?? (await platinum.mintCdpUrl(browser.id, CDP_TTL_SECONDS)).cdp_url;
   const opened = updated ?? run;
   const [, warm] = await Promise.all([
-    // Platinum bills from its sandbox's start, before the create answers: the window opens there, as for an account's browser.
+    // Platinum bills from the browser's hand-out (platinum.billedFrom): the window opens there, as for an account's browser.
     (async () => {
       const times = browser.sandbox_id ? await platinum.getSandboxTimes(browser.sandbox_id).catch(() => null) : null;
-      await meterBrowserOpened(opened, null, times?.startedAt ?? null);
+      await meterBrowserOpened(opened, null, platinum.billedFrom(browser, times?.startedAt ?? null));
     })(),
     // A fresh browser can answer slower than agent-browser's 5 s connect for its first seconds: warm it first.
     platinum.warmCdp(cdpUrl, { budgetMs: CDP_WARM_MS }),

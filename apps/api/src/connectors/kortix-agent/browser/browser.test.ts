@@ -377,3 +377,14 @@ describe('the browser Kortix asks Platinum for', () => {
     expect(failed.message).not.toContain('brw_01abc');
   });
 });
+
+describe('when Platinum starts billing a browser', () => {
+  test('at its hand-out (created_at + started_in_ms); never when it was not handed out; at its sandbox start on an older Platinum', () => {
+    const sandboxStart = new Date('2026-12-06T18:25:37.906Z');
+    expect(platinum.billedFrom({ created_at: '2026-12-06T18:25:37.518Z', started_in_ms: 3_642 }, sandboxStart)?.toISOString()).toBe('2026-12-06T18:25:41.160Z');
+    // A create that failed before its ready mark: Platinum bills it nothing.
+    expect(platinum.billedFrom({ created_at: '2026-12-06T18:25:37.518Z', started_in_ms: null }, sandboxStart)).toBeNull();
+    // A Platinum without the field bills from the sandbox's start.
+    expect(platinum.billedFrom({ created_at: '2026-12-06T18:25:37.518Z' }, sandboxStart)).toBe(sandboxStart);
+  });
+});

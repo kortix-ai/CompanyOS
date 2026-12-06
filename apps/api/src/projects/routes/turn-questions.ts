@@ -15,6 +15,7 @@ import { isSessionSandboxCredential } from '../../middleware/session-sandbox-cre
 import { auth, errors, json } from '../../openapi';
 import { db } from '../../shared/db';
 import { deliverThroughQueue } from '../session-lifecycle';
+import { assertMayRunSessionAgent } from '../lib/http-session-agent-gate';
 import {
   clearOpenQuestions,
   getOpenQuestion,
@@ -460,6 +461,10 @@ export function registerTurnQuestionsRoutes(): void {
       if (!Array.isArray(answers) || answers.length === 0) {
         return c.json({ error: 'answers must be a non-empty array' }, 400);
       }
+
+      // The answer runs the session's agent: the caller must be one who may
+      // run it, checked before the claim so a refusal leaves the question open.
+      await assertMayRunSessionAgent(c, loaded, projectId, sessionId);
 
       const open = await getOpenQuestion(sessionId);
       if (!open) return c.json({ error: 'no open question for this session' }, 409);

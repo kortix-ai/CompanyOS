@@ -36,6 +36,7 @@ import { answerPendingQuestion, askInHiddenSpace, isAnswerList, mayDecideAsk as 
 import { PICK_EMOJI, chooseQuestionOption, tappableQuestion } from '../message-reactions/service';
 import { rejectRuntimeQuestion, replyRuntimePermission } from '../session-lifecycle/runtime-asks';
 import { deliverThroughQueue } from '../session-lifecycle';
+import { assertMayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { workspaceIdParam } from '../../shared/route-params';
 
 /** The caller's credential for the visibility reads, as every session route passes it. */
@@ -149,6 +150,9 @@ export function registerSessionAsksRoutes(): void {
         if (!mayDecide(caller, sessions, { session_id: ask.sessionId, surface_session_id: ask.surfaceSessionId ?? ask.sessionId })) {
           return c.json({ error: 'Only a workspace manager or the session launcher can decide this' }, 403);
         }
+        // An allow lets the asking session's agent go on: the decider must be
+        // one who may run it. A deny is a safety action and stays open.
+        if (decision === 'allow') await assertMayRunSessionAgent(c, loaded, projectId, ask.sessionId);
         const answer = await answerColleagueAccessAsk({
           ask,
           decision,
@@ -174,6 +178,9 @@ export function registerSessionAsksRoutes(): void {
         if (!mayDecide(caller, sessions, { session_id: ask.sessionId, surface_session_id: ask.surfaceSessionId ?? ask.sessionId })) {
           return c.json({ error: 'Only a workspace manager or the session launcher can decide this' }, 403);
         }
+        // `once` / `always` let the agent run the call: the decider must be one
+        // who may run the agent. `reject` is a safety action and stays open.
+        if (reply !== 'reject') await assertMayRunSessionAgent(c, loaded, projectId, ask.sessionId);
         const result = await decidePermission({ ask, reply, userId: loaded.userId });
         return c.json(result.code ? { error: 'This ask was already decided', ...result } : result, result.code ? 409 : 200);
       }
@@ -199,6 +206,9 @@ export function registerSessionAsksRoutes(): void {
       if (!isAnswerList(answers)) {
         return c.json({ error: 'answers must be a non-empty array of string arrays' }, 400);
       }
+      // An answer runs the asking session's agent on the answerer's words; a
+      // dismiss (above) is a safety action and stays open.
+      await assertMayRunSessionAgent(c, loaded, projectId, question.sessionId);
       // One option of a single-choice question is a pick: it counts toward a quorum and shows who answered.
       const pick = answers.length === 1 && answers[0]!.length === 1 ? answers[0]![0]! : null;
       if (pick && tappableQuestion(question.questions)?.options.some((option) => option.label === pick)) {

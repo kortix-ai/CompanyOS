@@ -24,7 +24,10 @@
  * One line above the live view says what the browser does now (the view's
  * `activity`): waiting for the person, who has control, a CAPTCHA being solved,
  * solved or needing the person, or the site it shows. This viewer's own
- * control shows at once; the rest follows the view's 5-second poll.
+ * control shows at once; the rest follows the view's 5-second poll. It is drawn
+ * like a desktop browser's infobar: a slim neutral grey bar with an info icon,
+ * or a warning icon when the person is needed. The tabs, toolbar and address
+ * bar under it are Platinum's live page in the frame, not this component.
  */
 
 import { useTranslations } from '../../i18n';
@@ -42,7 +45,7 @@ import {
   useSessionBrowserLiveLink,
   useTakeOverSessionBrowser,
 } from '@kortix/sdk/react';
-import { ArrowSquareOutIcon, BrowserIcon, GlobeHemisphereWestIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, BrowserIcon, GlobeHemisphereWestIcon, InfoIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 
@@ -183,6 +186,10 @@ export function SessionCloudBrowser({
     }
   })();
 
+  // The person is needed: the agent waits for them, or a captcha the browser could not pass.
+  const needsYou = activity?.kind === 'waiting' || (!control && activity?.kind === 'captcha_failed');
+  const ActivityIcon = needsYou ? WarningCircleIcon : InfoIcon;
+
   const subtitle = browser
     ? [
         browser.kind === 'account' && browser.account ? t('account', { name: browser.account }) : null,
@@ -231,9 +238,17 @@ export function SessionCloudBrowser({
       </div>
 
       {live && (
-        <p data-slot="cloud-browser-activity" className="border-border text-muted-foreground shrink-0 truncate border-b px-3 py-1.5 text-xs">
-          {activityLine}
-        </p>
+        <div
+          data-slot="cloud-browser-activity"
+          role="status"
+          className={cn(
+            'bg-muted border-border flex h-8 shrink-0 items-center gap-2 border-b px-3 text-xs',
+            needsYou ? 'text-foreground' : 'text-muted-foreground',
+          )}
+        >
+          <ActivityIcon className="size-3.5 shrink-0" />
+          <span className="truncate">{activityLine}</span>
+        </div>
       )}
 
       <div

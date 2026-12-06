@@ -1211,7 +1211,7 @@ export async function createForCaller(input: { projectId: string; caller: Browse
     person_url: personUrl(projectId, account.connection_id),
     next:
       `Post person_url in the chat: it opens the live browser on ${account.site.host}, where the person signs in (two-factor included) and presses Done. ` +
-      `Then end your turn with one short line asking them to sign in there and press Done. Set no follow-up and do not describe how you resume: Kortix wakes you when they press Done, and you open it with --account "${account.label}". Never type a password for them.`,
+      `Then end your turn: say only what the person must do; never mention timers, waking or schedules (sign in there, press Done). Set no follow-up. After their Done, open it with --account "${account.label}". Never type a password for them.`,
   };
 }
 

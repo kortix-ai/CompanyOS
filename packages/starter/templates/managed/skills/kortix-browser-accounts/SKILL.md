@@ -91,9 +91,9 @@ you can do yourself, and never guess codes.
 1. On the page that needs them:
    `kortix connectors call kortix-browser request_human '{"reason":"Sign in to Example"}'`
    (one line they read).
-2. End your turn with one short line that tells them what to do on the card;
-   they take over the browser in the Cloud browser panel and press Done. Set
-   no follow-up and do not describe how you resume.
+2. End your turn: say only what the person must do on the card (take over
+   the browser in the Cloud browser panel, then press Done); never mention
+   timers, waking or schedules. Set no follow-up.
 3. When they press Done, check the same tab (`agent-browser snapshot -i`),
    then continue.
 </person>
@@ -124,9 +124,9 @@ the person you work for. Never send them to Settings for it.
 1. `kortix connectors call kortix-browser create_account '{"site_url":"https://www.example.com/login","label":"Example (alice)"}'`
 2. Post the answer's `person_url` in the chat: the person signs in there
    (two-factor included) and presses Done. Never type their password.
-3. End your turn with one short line asking them to sign in and press Done
-   (set no follow-up; do not describe how you resume). When Kortix wakes you,
-   open it with `--account "<label>"`.
+3. End your turn: say only what the person must do (sign in, press Done);
+   never mention timers, waking or schedules. Set no follow-up. After their
+   Done, open it with `--account "<label>"`.
 
 Check a sign-in on the account's own page, never on the login page. The
 defaults fit (headless, managed proxy in the US); change `country`,

@@ -217,6 +217,8 @@ export interface AppProps {
   initialSessionId?: string | null;
   /** `--terminal`: open the session terminal full screen at boot. Needs a session. */
   initialTerminalFull?: boolean;
+  /** `--new --agent`: the agent a draft's first prompt starts. Null: the workspace default. */
+  draftAgent?: string | null;
   /** The layout at boot: the saved `/ui` choice, with `--sidebar` / `--no-sidebar` applied. */
   initialUi?: UiPrefs;
   /** The first-run layout picker was already answered. False opens it at boot. */
@@ -245,6 +247,7 @@ export function App({
   accountId: initialAccountId = null,
   initialSessionId = null,
   initialTerminalFull = false,
+  draftAgent = null,
   initialUi = DEFAULT_UI,
   onboarded = true,
   onQuit,
@@ -370,6 +373,7 @@ export function App({
       : undefined;
   const projectName =
     projects.data?.find((project) => project.project_id === projectId)?.name ??
+    (projectId && projectId === host.defaultProjectId ? host.defaultProjectName : undefined) ??
     (projectId ? projectId.slice(0, 8) : 'no workspace');
   // An env-token host has no name: its address is what tells it apart.
   const hostLabel =
@@ -1127,10 +1131,10 @@ export function App({
             borderless={borderless}
             context={context}
             splashLines={splashLines}
-            trayLeft={trayLeft}
+            trayLeft={draftAgent ? `${trayLeft} · ${draftAgent}` : trayLeft}
             showTray={ui.tray.on}
             lifeSignal={lifeSignal}
-            onStart={(prompt) => start(prompt)}
+            onStart={(prompt) => start(prompt, undefined, draftAgent ?? undefined)}
             onCommand={runCommand}
             onToast={pushToast}
             onMetrics={onComposerMetrics}

@@ -235,7 +235,8 @@ export function registerSessionAsksRoutes(): void {
         if (chosen.status === 'already_answered') return c.json({ error: 'question was already answered', code: 'ALREADY_ANSWERED' }, 409);
         if (chosen.status === 'not_allowed') return c.json({ error: 'Only a workspace manager or the session launcher can answer this' }, 403);
       }
-      const answered = await answerPendingQuestion({ question, answers, userId: loaded.userId });
+      // A person answered (session tokens are refused above): delivery re-checks the agent.
+      const answered = await answerPendingQuestion({ question, answers, userId: loaded.userId, checkSenderAgent: true });
       if (!answered.ok) return c.json({ error: 'question was already answered', code: 'ALREADY_ANSWERED' }, 409);
       return c.json({ ok: answered.delivery === 'delivered' || answered.delivery === 'queued', delivery: answered.delivery });
     },
@@ -275,6 +276,8 @@ async function decidePermission(input: {
     // Harness context: the re-run call (or the agent's reply) is what the transcript shows.
     parts: [{ type: 'text', text: renderPermissionDecisionPrompt(ask, reply), synthetic: true }],
     userId,
+    // A person decided: delivery re-checks they may run the agent it runs.
+    checkSenderAgent: true,
   }, { wait: false }).catch((err) => {
     logger.warn('[asks] permission decision not delivered', { sessionId: ask.sessionId, error: err instanceof Error ? err.message : String(err) });
     return 'failed' as const;

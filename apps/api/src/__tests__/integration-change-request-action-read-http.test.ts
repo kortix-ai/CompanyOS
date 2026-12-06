@@ -102,12 +102,16 @@ async function expectAnswerOfGet(res: Response, number: number): Promise<void> {
 /** The request-changes messages queued for `sessionId` on request `crId`. */
 const queuedFor = (sessionId: string, crId: string) =>
   db
-    .select({ commandId: sessionLifecycleCommands.commandId })
+    .select({ commandId: sessionLifecycleCommands.commandId, payload: sessionLifecycleCommands.payload })
     .from(sessionLifecycleCommands)
     .where(and(
       eq(sessionLifecycleCommands.sessionId, sessionId),
       like(sessionLifecycleCommands.idempotencyKey, `change-request:${crId}:%`),
     ));
+
+/** The queued note asks delivery to re-check its sender's agent grant (`checkSenderAgent`). */
+const checksSender = (row: { payload: unknown } | undefined) =>
+  (row?.payload as { checkSenderAgent?: unknown } | null)?.checkSenderAgent === true;
 
 beforeAll(async () => {
   world = await createAutomergeWorld('cr-action-read');
@@ -329,7 +333,10 @@ describe('the origin session gets a message only from a caller who may prompt it
       requested_changes: [expect.objectContaining({ text: 'Please split the file.', by: WRITER })],
     });
     // Queued before the answer: `delivering` is true only for a queued message.
-    expect(await queuedFor(writerSession.sessionId, crId)).toHaveLength(1);
+    const queued = await queuedFor(writerSession.sessionId, crId);
+    expect(queued).toHaveLength(1);
+    // A person's note: delivery checks again that they may run the agent it runs.
+    expect(checksSender(queued[0])).toBe(true);
   });
 
   test("a person who opens a request naming another member's private session: 403 CR_SESSION_CANNOT_PROMPT, and no request is written", async () => {
@@ -403,7 +410,10 @@ describe("a session token's note reaches only a session the token may read", () 
     const body = (await res.json()) as { delivering?: boolean };
     expect(res.status, JSON.stringify(body)).toBe(200);
     expect(body.delivering).toBe(true);
-    expect(await queuedFor(token.sessionId, crId)).toHaveLength(1);
+    const queued = await queuedFor(token.sessionId, crId);
+    expect(queued).toHaveLength(1);
+    // A session token's note was judged by the delegation rule: no person re-check.
+    expect(checksSender(queued[0])).toBe(false);
   });
 
   test("request-changes from the person on the backend sibling's request: queued, since the person may prompt it", async () => {

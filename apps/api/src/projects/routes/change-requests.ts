@@ -836,6 +836,9 @@ export function registerChangeRequestsRoutes(): void {
             // words (an agent or another person may have written it), so it stays out.
             text: `Please revise change request #${cr.number} based on this feedback:\n\n${feedback}`,
             userId: loaded.userId,
+            // A person's note: delivery re-checks they may run the agent it runs.
+            // A session token's note was judged by the delegation rule above.
+            ...(isProjectSessionPrincipal(c) ? {} : { checkSenderAgent: true }),
           },
           { wait: false },
         ).catch((error: unknown) => `error: ${error instanceof Error ? error.message : String(error)}`);

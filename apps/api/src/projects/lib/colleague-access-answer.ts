@@ -58,6 +58,8 @@ export async function answerColleagueAccessAsk(input: {
       // Harness context, not the person's words: the transcript draws it as the decision.
       parts: [{ type: 'text', text, synthetic: true }],
       userId: input.decidedBy,
+      // A person decided: delivery re-checks they may run the agent it runs.
+      checkSenderAgent: true,
     },
     { wait: false },
   ).catch((err: unknown) => {

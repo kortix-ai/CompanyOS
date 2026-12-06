@@ -495,6 +495,8 @@ export function registerTurnQuestionsRoutes(): void {
         // Harness context, not the person's words: the transcript draws it as the answered question.
         parts: [{ type: 'text', text: renderAnswerPrompt(open.questions, answers), synthetic: true }],
         userId: loaded.userId,
+        // A person answered (session tokens are refused above): delivery re-checks the agent.
+        checkSenderAgent: true,
       });
 
       return c.json({ ok: outcome === 'delivered' || outcome === 'queued', delivery: outcome });

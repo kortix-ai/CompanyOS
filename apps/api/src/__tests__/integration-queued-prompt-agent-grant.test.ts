@@ -24,6 +24,7 @@ const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
 const REVOKED_SESSION = crypto.randomUUID();
 const SHARED_SESSION = crypto.randomUUID();
+const FOLLOWUP_SESSION = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
 const OTHER_MEMBER = crypto.randomUUID();
 const MANAGER = crypto.randomUUID();
@@ -100,7 +101,25 @@ beforeAll(async () => {
   ]);
   await session(REVOKED_SESSION, MEMBER);
   await session(SHARED_SESSION, MEMBER);
+  await session(FOLLOWUP_SESSION, MEMBER);
 });
+
+/** A person's answer queued as a follow-up, as `deliverThroughQueue` writes it for an app route. */
+async function personFollowUp(sessionId: string, actorUserId: string, checkSenderAgent = true) {
+  const { row } = await enqueueContinueSessionCommand({
+    source: 'ui',
+    projectId: PROJECT,
+    accountId: ACCOUNT,
+    sessionId,
+    actorUserId,
+    text: 'The person answered: the weekly one',
+    idempotencyKey: `question:${sessionId}:${crypto.randomUUID()}`,
+    parts: [{ type: 'text', text: 'The person answered: the weekly one', synthetic: true }] as never,
+    checkSenderAgent,
+    directFollowUp: true,
+  });
+  return row;
+}
 
 afterAll(async () => {
   await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.projectId, PROJECT));
@@ -156,6 +175,40 @@ describe('a queued prompt re-checks its sender agent grant at delivery', () => {
     expect(refused).toBeInstanceOf(PromptDeliveryRefused);
     expect((refused as PromptDeliveryRefused).status).toBe(403);
     expect((refused as PromptDeliveryRefused).code).toBe('agent_not_accessible');
+  });
+
+  test("a person's follow-up re-checks the agent at delivery: a colleague's newer prompt switched it, the drain refuses, no box", async () => {
+    // MEMBER may run `kortix` (granted above): the answer route let the answer through.
+    const answer = await personFollowUp(FOLLOWUP_SESSION, MEMBER);
+    await expect(
+      assertSenderMayRunAgent(answer, () => deliveredAgent(FOLLOWUP_SESSION, answer.payload.overrides ?? undefined)),
+    ).resolves.toBeUndefined();
+
+    // Before delivery, a colleague's prompt names `reviewer` with a model. The
+    // follow-up names no model, so it inherits `reviewer`, which MEMBER may not run.
+    await personPrompt(FOLLOWUP_SESSION, OTHER_MEMBER, { agent: OTHER_AGENT, model: { providerID: 'kortix', modelID: 'test' } });
+    expect(await deliveredAgent(FOLLOWUP_SESSION, answer.payload.overrides ?? undefined)).toBe(OTHER_AGENT);
+
+    // The kick `deliverThroughQueue` sends: this row only, no sibling sweep.
+    await drainSessionLifecycleQueue({ idempotencyKey: answer.idempotencyKey!, burst: false, coalesce: false });
+    const [after] = await db
+      .select({ status: sessionLifecycleCommands.status, lastError: sessionLifecycleCommands.lastError })
+      .from(sessionLifecycleCommands)
+      .where(eq(sessionLifecycleCommands.commandId, answer.commandId));
+    expect(after?.status).toBe('dead_lettered');
+    expect(after?.lastError).toMatch(/You don't have access to the reviewer agent/);
+    const boxes = await db.select().from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, FOLLOWUP_SESSION));
+    expect(boxes).toHaveLength(0);
+  });
+
+  test('a follow-up without the marker (a channel relay, a row from before the check) is not asked', async () => {
+    const row = await personFollowUp(FOLLOWUP_SESSION, MEMBER, false);
+    let asked = false;
+    await assertSenderMayRunAgent(row, async () => {
+      asked = true;
+      return OTHER_AGENT;
+    });
+    expect(asked).toBe(false);
   });
 
   test('an agent principal posting into its own session is not asked: the route applied the delegation rule', async () => {

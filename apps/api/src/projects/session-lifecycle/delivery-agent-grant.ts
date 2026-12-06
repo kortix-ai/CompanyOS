@@ -10,11 +10,14 @@
  * box: the same gate as `/start`, about the agent the delivery will actually
  * run (its `overrides.agent` after `continuationOverrides`, else the session's).
  *
- * Only a person's own prompt is checked: a row of the prompt route that a
- * human caller sent (`bindTurnIdentity`, `inboxPromptPersonId`). A trigger, a
- * channel relay, an agent session's message (the route applied the delegation
- * rule) or a platform notice is authorized where it is produced. A row queued
- * before this check shipped has no `bindTurnIdentity` and is not asked.
+ * Only a person's own input is checked: a row of the prompt route that a
+ * human caller sent (`bindTurnIdentity`, `inboxPromptPersonId`), or a
+ * person's answer, decision or note queued as a follow-up
+ * (`checkSenderAgent`: its route checked the agent when the request came, and
+ * a colleague's newer prompt can change the agent the delivery inherits). A
+ * trigger, a channel relay, an agent session's message (the route applied the
+ * delegation rule) or a platform notice is authorized where it is produced. A
+ * row queued before this check shipped carries neither marker and is not asked.
  */
 import { projectSessions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -49,8 +52,12 @@ export async function assertSenderMayRunAgent(
   row: Pick<SessionLifecycleCommandRow, 'actorUserId' | 'payload' | 'projectId' | 'sessionId'>,
   agentFor: () => Promise<string | null | undefined>,
 ): Promise<void> {
-  const sentByPerson = (row.payload as { bindTurnIdentity?: unknown } | null)?.bindTurnIdentity === true;
-  const person = sentByPerson ? inboxPromptPersonId({ actorUserId: row.actorUserId ?? null, payload: row.payload }) : null;
+  const marks = (row.payload ?? null) as { bindTurnIdentity?: unknown; checkSenderAgent?: unknown } | null;
+  const person = marks?.bindTurnIdentity === true
+    ? inboxPromptPersonId({ actorUserId: row.actorUserId ?? null, payload: row.payload })
+    : marks?.checkSenderAgent === true
+      ? (row.actorUserId ?? null)
+      : null;
   if (!person || !row.sessionId) return;
   const [requestedAgent, project, [session]] = await Promise.all([
     agentFor(),

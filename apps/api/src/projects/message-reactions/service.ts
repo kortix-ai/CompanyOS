@@ -149,6 +149,8 @@ export async function chooseQuestionOption(input: ReactionTarget & {
     question: { sessionId: question.sessionId, requestId: question.requestId, questions: question.questions },
     answers: [[input.option]],
     userId: input.userId,
+    // The app route checked the agent at request time: delivery checks it again.
+    checkSenderAgent: input.mayRunAgent !== undefined,
   });
   if (!answered.ok) return { status: 'already_answered', question_id: questionId };
   return { status: 'answered', question_id: questionId, option: input.option, delivery: answered.delivery };
@@ -283,6 +285,8 @@ async function confirmReply(input: ReactionTarget & {
       // Context for the agent, not words to draw: the thread shows the reaction under the reply.
       parts: [{ type: 'text', text, synthetic: true }],
       userId: input.userId,
+      // The app route checked the agent at request time: delivery checks it again.
+      ...(input.mayRunAgent ? { checkSenderAgent: true } : {}),
     },
     { wait: false },
   );

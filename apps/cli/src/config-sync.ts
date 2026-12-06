@@ -86,14 +86,25 @@ export function localChanges(state: ConfigState, local: Map<string, string>): { 
 const HFS_IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
 /** `.git` or its NTFS short name `git~1` (any case), then only dots and spaces up to the end or a `:` stream name (`is_ntfs_dotgit`). */
 const NTFS_DOTGIT = /^(?:\.git|git~1)[. ]*(?::|$)/i;
+/** A Windows device name, alone or with an extension: `con`, `nul.md`, `com1`. */
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])(?:\.|$)/i;
+/**
+ * A name Windows reads as another file or as no file: a trailing dot or
+ * space (`link.json.` is `link.json`), a `:` (a drive or a data stream), a
+ * device name, or a control character.
+ */
+const windowsAlias = (segment: string) =>
+  /[. ]$/.test(segment) || segment.includes(':') || WINDOWS_DEVICE.test(segment) || /[\u0000-\u001f\u007f]/.test(segment);
 
 /**
  * Why the CLI does not touch repository path `path` under `dir`, or null
  * when it may. A path from the server is data, never a place to write:
  * - `path`: not a plain relative path (empty, `.` or `..` segment, a leading
  *   `/`, `\`, NUL), a segment that names `.git` on NTFS or HFS+ (git's own
- *   rule, as the git export applies it), the CLI's own files, or a `.mine`
- *   name (the CLI's conflict copies);
+ *   rule, as the git export applies it), a name Windows reads as another
+ *   file (a trailing dot or space, `:`, a device name, a control character),
+ *   the CLI's own files, or a `.mine` name (the CLI's conflict copies), both
+ *   in any letter case;
  * - `symlink`: a symbolic link on the way, which would take the write out of
  *   the folder. A missing folder is fine: the write makes a plain one.
  */
@@ -101,7 +112,7 @@ export function unsafeLocalPath(dir: string, path: string): 'path' | 'symlink' |
   if (!path || path.includes('\0') || path.includes('\\') || path.startsWith('/')) return 'path';
   const segments = path.split('/');
   const namesGit = (segment: string) => /^\.git$/i.test(segment.replace(HFS_IGNORED, '')) || NTFS_DOTGIT.test(segment);
-  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..' || namesGit(segment))) return 'path';
+  if (segments.some((segment) => segment === '' || segment === '.' || segment === '..' || namesGit(segment) || windowsAlias(segment))) return 'path';
   if (isCliFile(path) || isMineName(path)) return 'path';
   for (let depth = 1; depth <= segments.length; depth++) {
     let entry: ReturnType<typeof lstatSync>;

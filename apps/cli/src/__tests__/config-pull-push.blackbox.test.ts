@@ -25,6 +25,8 @@ let versions: Array<{ id: string; files: Files; message: string }>;
 let mode: 'volume' | 'git' | 'held';
 let posted: Array<{ path: string; body: Record<string, unknown> }>;
 let patch: string;
+/** What `GET /v1/workspaces/:id` answers (the clone of a git-mode pull reads it); null answers 404. */
+let workspaceSummary: Record<string, unknown> | null;
 
 const head = () => versions.at(-1)!;
 const workspacePath = `/v1/workspaces/${PROJECT_ID}`;
@@ -55,6 +57,9 @@ function startApi() {
         return Response.json({ user_id: 'user-1', email: 'owner@example.test', token_context: { auth_type: 'pat', project_id: PROJECT_ID }, accounts: [{ account_id: ACCOUNT_ID, slug: 's', name: 'Synthetic', role: 'owner' }] });
       }
       const off = () => Response.json({ status: 'refused', http_status: 409, code: 'config_volume_off', error: 'This workspace keeps its config in git.' }, { status: 409 });
+      if (req.method === 'GET' && url.pathname === workspacePath) {
+        return workspaceSummary ? Response.json(workspaceSummary) : Response.json({ error: 'not found' }, { status: 404 });
+      }
       if (req.method === 'GET' && url.pathname === `${workspacePath}/config/versions`) {
         if (mode === 'git') return off();
         const limit = Number(url.searchParams.get('limit') ?? 20);
@@ -151,6 +156,7 @@ beforeEach(() => {
   versions = [{ id: V(1), files: { 'kortix.yaml': 'a: 1\n', 'agents/w.md': 'W1\n', 'prompts/old.md': 'old\n' }, message: 'Import' }];
   mode = 'volume';
   patch = '-a\n+b\n';
+  workspaceSummary = null;
   server = startApi();
 });
 afterEach(() => {
@@ -306,6 +312,29 @@ describe('kortix config on a config volume', () => {
     expect(existsSync(outside)).toBe(false);
   });
 
+  test('pull skips a name Windows reads as another file: a trailing dot or space, a colon, a device name, a control character', async () => {
+    const hostile = ['.kortix/link.json.', 'agents/x.md ', 'agents/a:b.md', 'agents/con.md', 'agents/NUL.txt', 'agents/\x1b[2Jx.md'];
+    save({ ...head().files, ...Object.fromEntries(hostile.map((path) => [path, 'hostile\n'])) }, 'windows names');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    for (const path of hostile.slice(0, 5)) expect(pulled.stderr).toContain(path);
+    // The escape sequence is dropped from the name, so it prints as agents/x.md.
+    expect(pulled.stderr.split('agents/x.md').length - 1).toBe(2);
+    expect(pulled.stderr).not.toContain('\x1b');
+    expect(hostile.map((path) => existsSync(at(...path.split('/'))))).toEqual(hostile.map(() => false));
+    expect(Object.keys(state().files).sort()).toEqual(['agents/w.md', 'kortix.yaml', 'prompts/old.md']);
+  });
+
+  test('status prints the pulled version terminal-safe, even from an edited state file', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    const edited = { ...state(), version: 'vc_\x1b]0;a title\x07evil' };
+    writeFileSync(at('.kortix', 'config-state.json'), JSON.stringify(edited));
+    const listed = await runCli(['config', 'status', 'cfg']);
+    expect(listed.code).toBe(0);
+    expect(listed.stdout).toContain('Pulled at version vc_');
+    expect(listed.stdout).not.toContain('\x1b');
+  });
+
   test('a refusal prints the API text with no terminal escape sequence', async () => {
     const restored = await runCli(['config', 'restore', 'vc_refused', 'agents/w.md']);
     expect(restored.code).toBe(1);
@@ -347,6 +376,67 @@ describe('kortix config on a workspace whose config is in git', () => {
     expect(execFileSync('git', ['--git-dir', bare, 'show', `${SESSION_ID}:kortix.yaml`]).toString()).toBe('a: 2\n');
     expect(posted).toEqual([{ path: `${workspacePath}/change-requests`, body: { head_ref: SESSION_ID, title: 'synthetic: git edit' } }]);
     expect(existsSync(at('.kortix', 'config-state.json'))).toBe(false);
+  });
+
+  test('pull in a clone prints git\'s output terminal-safe, file names included', async () => {
+    mode = 'git';
+    const bare = join(tmp, 'remote.git');
+    execFileSync('git', ['init', '--bare', '-q', '-b', 'main', bare]);
+    const seed = join(tmp, 'seed');
+    const as = (dir: string) => ['-C', dir, '-c', 'user.name=S', '-c', 'user.email=s@example.test'];
+    execFileSync('git', ['clone', '-q', bare, seed]);
+    writeFileSync(join(seed, 'kortix.yaml'), 'a: 1\n');
+    execFileSync('git', [...as(seed), 'add', '-A']);
+    execFileSync('git', [...as(seed), 'commit', '-q', '-m', 'seed']);
+    execFileSync('git', ['-C', seed, 'push', '-q', 'origin', 'main']);
+    execFileSync('git', ['clone', '-q', bare, at()]);
+    writeFileSync(join(seed, 'evil\x1b]0;a title\x07name.md'), 'x\n');
+    execFileSync('git', [...as(seed), 'add', '-A']);
+    execFileSync('git', [...as(seed), 'commit', '-q', '-m', 'a teammate\'s file']);
+    execFileSync('git', ['-C', seed, 'push', '-q', 'origin', 'main']);
+    // git quotes such a name by default; a person's core.quotePath=false prints it raw.
+    const pulled = await runCli(['config', 'pull', 'cfg'], tmp, { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.quotePath', GIT_CONFIG_VALUE_0: 'false' });
+    expect(pulled.code).toBe(0);
+    expect(`${pulled.stdout}${pulled.stderr}`).toContain('name.md');
+    expect(`${pulled.stdout}${pulled.stderr}`).not.toContain('\x1b');
+  });
+
+  test('push prints the remote\'s message terminal-safe: a hook can print escape sequences', async () => {
+    mode = 'git';
+    const bare = join(tmp, 'remote.git');
+    execFileSync('git', ['init', '--bare', '-q', '-b', 'main', bare]);
+    // git passes a remote's message through as it comes ("remote: ..."), escape sequences included.
+    writeFileSync(join(bare, 'hooks', 'post-receive'), '#!/bin/sh\nprintf "hook \\033]0;a title\\007 says hi\\n" >&2\n', { mode: 0o755 });
+    const seed = join(tmp, 'seed');
+    execFileSync('git', ['clone', '-q', bare, seed]);
+    writeFileSync(join(seed, 'kortix.yaml'), 'a: 1\n');
+    execFileSync('git', ['-C', seed, '-c', 'user.name=S', '-c', 'user.email=s@example.test', 'add', '-A']);
+    execFileSync('git', ['-C', seed, '-c', 'user.name=S', '-c', 'user.email=s@example.test', 'commit', '-q', '-m', 'seed']);
+    execFileSync('git', ['-C', seed, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
+    execFileSync('git', ['clone', '-q', bare, at()]);
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+    const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: hook']);
+    expect(pushed.code).toBe(0);
+    expect(`${pushed.stdout}${pushed.stderr}`).toContain('says hi');
+    expect(`${pushed.stdout}${pushed.stderr}`).not.toContain('\x1b');
+  });
+
+  test('pull into a new folder clones it and prints the workspace name and git\'s output terminal-safe', async () => {
+    mode = 'git';
+    const bare = join(tmp, 'remote.git');
+    execFileSync('git', ['init', '--bare', '-q', '-b', 'main', bare]);
+    const seed = join(tmp, 'seed');
+    execFileSync('git', ['clone', '-q', bare, seed]);
+    writeFileSync(join(seed, 'kortix.yaml'), 'a: 1\n');
+    execFileSync('git', ['-C', seed, '-c', 'user.name=S', '-c', 'user.email=s@example.test', 'add', '-A']);
+    execFileSync('git', ['-C', seed, '-c', 'user.name=S', '-c', 'user.email=s@example.test', 'commit', '-q', '-m', 'seed']);
+    execFileSync('git', ['-C', seed, 'push', '-q', 'origin', 'main']);
+    workspaceSummary = { project_id: PROJECT_ID, account_id: ACCOUNT_ID, name: 'synthetic \x1b]0;a title\x07workspace', repo_url: bare, default_branch: 'main', manifest_path: 'kortix.yaml', status: 'active', metadata: {} };
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    expect(pulled.stdout).toContain('Cloned synthetic');
+    expect(`${pulled.stdout}${pulled.stderr}`).not.toContain('\x1b');
+    expect(read('kortix.yaml')).toBe('a: 1\n');
   });
 
   test('log and diff in a git workspace print commit text with no terminal escape sequence', async () => {

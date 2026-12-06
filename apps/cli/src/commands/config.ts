@@ -37,6 +37,7 @@ import {
 } from '../config-sync.ts';
 import { runGit } from '../git-run.ts';
 import { HeldChangeError } from '../held-change.ts';
+import { terminalText } from '../terminal-text.ts';
 import { C, help, status } from '../style.ts';
 
 const HELP = help`Usage: kortix config <subcommand> [options]
@@ -110,15 +111,8 @@ const isVolumeOff = (err: unknown) => err instanceof ApiError && err.status === 
 /** The most file reads one pull or conflict runs at once. */
 const READS_AT_ONCE = 8;
 
-/**
- * Text from the server or the disk shown in the terminal (a path, a message,
- * a patch): escape sequences dropped, every other control character but tab
- * and newline, and bidi overrides, replaced with '?'.
- */
-const shown = (s: string) =>
-  s
-    .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, '')
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '?');
+/** Every value this command prints passes through it: a path, a version, a message, git's output (`terminal-text.ts`). */
+const shown = terminalText;
 
 /** Every string inside `value`, terminal-safe, in place; a string itself is returned filtered. */
 function shownDeep(value: unknown, depth = 0): unknown {
@@ -246,7 +240,7 @@ async function volumePull(ctx: Ctx, dir: string, at: { head: string; files: Conf
   if (state && state.workspace_id !== ctx.projectId) return fatal(`${dir} holds the config of workspace ${state.workspace_id}. Pull into another folder.`);
   const synced = await syncTo(ctx, dir, at.head, at.files, state);
   writeState(dir, synced.state);
-  process.stdout.write(`${status.ok(`Pulled version ${at.head}`)}: ${synced.written} written, ${synced.removed} removed, ${synced.kept.length} of your edits kept.\n`);
+  process.stdout.write(`${status.ok(`Pulled version ${shown(at.head)}`)}: ${synced.written} written, ${synced.removed} removed, ${synced.kept.length} of your edits kept.\n`);
   if (synced.conflicts.length) {
     process.stdout.write(`  ${status.warn(`Changed on both sides; yours are in <path>${MINE_SUFFIX}:`)} ${synced.conflicts.map(shown).join(', ')}\n`);
   }
@@ -269,7 +263,7 @@ async function volumePush(ctx: Ctx, dir: string, message: string | undefined, js
   const local = scanLocal(dir);
   const { written, removed } = localChanges(state, local);
   if (!written.length && !removed.length) {
-    process.stdout.write(`Nothing to push: the files equal version ${state.version}.\n`);
+    process.stdout.write(`Nothing to push: the files equal version ${shown(state.version)}.\n`);
     return 0;
   }
   const decoder = new TextDecoder('utf-8', { fatal: true });
@@ -297,8 +291,8 @@ async function volumePush(ctx: Ctx, dir: string, message: string | undefined, js
   if (!json) {
     process.stdout.write(
       result.noop
-        ? `Nothing changed: the config already holds these files (version ${result.version.id}).\n`
-        : `${status.ok(`Saved version ${result.version.id}`)}: ${written.length} written, ${removed.length} removed.\n`,
+        ? `Nothing changed: the config already holds these files (version ${shown(result.version.id)}).\n`
+        : `${status.ok(`Saved version ${shown(result.version.id)}`)}: ${written.length} written, ${removed.length} removed.\n`,
     );
   }
   return 0;
@@ -325,7 +319,7 @@ async function volumeStatus(dir: string): Promise<number> {
   const state = readState(dir);
   if (!state) return fatal(`No pulled config in ${dir}: run kortix config pull first.`);
   const { written, removed } = localChanges(state, scanLocal(dir));
-  process.stdout.write(`Pulled at version ${state.version}.\n`);
+  process.stdout.write(`Pulled at version ${shown(state.version)}.\n`);
   if (!written.length && !removed.length) {
     process.stdout.write('No local changes.\n');
     return 0;
@@ -371,8 +365,8 @@ async function volumeRestore(ctx: Ctx, version: string, paths: string[], message
   }
   process.stdout.write(
     result.noop
-      ? `Nothing changed: the head already holds version ${version} there.\n`
-      : `${status.ok(`Saved version ${result.version.id}`)}. Run ${C.cyan}kortix config pull${C.reset} to bring your copy to it.\n`,
+      ? `Nothing changed: the head already holds version ${shown(version)} there.\n`
+      : `${status.ok(`Saved version ${shown(result.version.id)}`)}. Run ${C.cyan}kortix config pull${C.reset} to bring your copy to it.\n`,
   );
   return 0;
 }
@@ -393,16 +387,13 @@ function gitShown(dir: string, args: string[]): number {
   return ran.ok ? 0 : 1;
 }
 
-function gitOrFail(dir: string, args: string[], env?: Record<string, string>): boolean {
-  const ran = runGit(dir, args, { inheritStdio: true, ...(env ? { env } : {}) });
-  if (ran.error) process.stderr.write(`${status.err(`Could not start git: ${ran.error.message}`)}\n`);
-  return ran.ok;
-}
+/** Run git, print its output terminal-safe (branch and file names are anyone's words), and say whether it worked. */
+const gitOrFail = (dir: string, args: string[]): boolean => gitShown(dir, args) === 0;
 
 async function gitPull(dir: string, opts: CtxOpts, projectId: string): Promise<number> {
   if (isGitClone(dir)) return gitOrFail(dir, ['pull', '--ff-only']) ? 0 : 1;
-  const { runProjects } = await import('./projects.ts');
-  return runProjects(['clone', projectId, dir, ...(opts.hostArg ? ['--host', opts.hostArg] : [])]);
+  const { projectsClone } = await import('./projects.ts');
+  return projectsClone(projectId, dir, opts.hostArg, { captureGit: true });
 }
 
 async function gitPush(ctx: Ctx, dir: string, message: string | undefined, branchFlag: string | undefined): Promise<number> {
@@ -425,11 +416,11 @@ async function gitPush(ctx: Ctx, dir: string, message: string | undefined, branc
       head_ref: branch,
       title: subject.split('\n')[0],
     });
-    process.stdout.write(`${status.ok(`Pushed ${branch}`)} and opened change request #${cr.number}. A person merges it to apply the change.\n`);
+    process.stdout.write(`${status.ok(`Pushed ${shown(branch)}`)} and opened change request #${shown(String(cr.number))}. A person merges it to apply the change.\n`);
     return 0;
   } catch (err) {
     if (err instanceof ApiError && err.status === 409) {
-      process.stdout.write(`${status.ok(`Pushed ${branch}`)}. Its open change request shows the new commit.\n`);
+      process.stdout.write(`${status.ok(`Pushed ${shown(branch)}`)}. Its open change request shows the new commit.\n`);
       return 0;
     }
     return surface(err);
@@ -474,7 +465,7 @@ export async function runConfig(argv: string[]): Promise<number> {
   const unknown = rest.filter((arg) => arg.startsWith('-'));
   if (unknown.length) return fail(`Unknown option ${unknown[0]}. Run kortix config --help.`);
   if (!['pull', 'push', 'status', 'log', 'diff', 'restore'].includes(sub ?? '')) {
-    process.stderr.write(`${status.err(sub ? `unknown subcommand "${sub}"` : 'Pass a subcommand.')}\n\n${HELP}`);
+    process.stderr.write(`${status.err(sub ? `unknown subcommand "${shown(sub)}"` : 'Pass a subcommand.')}\n\n${HELP}`);
     return 2;
   }
   if (sub === 'status') return volumeStatus(rest[0] ?? '.');

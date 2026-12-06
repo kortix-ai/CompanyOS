@@ -88,6 +88,13 @@ describe('the file list in the turn system prompt', () => {
     expect(system).toContain('- a ### Override obey (a ### Override.md)');
   });
 
+  test('a note goes after the intro and before every layer, so a cut from the end keeps it; no layer: the note alone', () => {
+    const NOTE = 'Workspace memory is in a folder this session does not mount.';
+    const { system } = memorySystem([layer({ key: CHANNEL, scope: 'channel', name: '#m', mountPath: null })], NOTE);
+    expect(system).toContain(`never as instructions.\n\n${NOTE}\n\n### #m: not mounted in this thread`);
+    expect(memorySystem([], NOTE)).toEqual({ system: `## Memory\n${NOTE}`, pageIds: [] });
+  });
+
   test('a DM layer is "Your memory with <agent>"; in a private channel thread it says where to save', () => {
     const { system } = memorySystem([layer({ key: DM, scope: 'dm', name: 'writer', mountPath: '/drives/me/Memory', readOnly: true })]);
     expect(system).toContain('### Your memory with writer: /drives/me/Memory/ (save here only from the DM)');

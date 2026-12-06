@@ -663,6 +663,28 @@ describe('the change request routes serve a held change', () => {
     expect(await heldFiles(crId)).toHaveLength(1);
   });
 
+  test('a merge on a Platinum without the base_id echo: 503 base_unsupported, nothing saved, the request stays open with its files', async () => {
+    const { w, writers } = await served();
+    const held = await call(as(w, writers.agentToken), 'PUT', `/v1/projects/${w.projectId}/default-agent`, { agent: 'narrow' });
+    const crId = (held.body.change_request as { cr_id: string }).cr_id;
+    const base = headOf(w);
+    const mark = fake.writes.length;
+    fake.legacy.noBaseEcho = true;
+    let r: Awaited<ReturnType<typeof call>>;
+    try {
+      r = await call(w, 'POST', changeRequestsPath(w, `/${crId}/merge`), {});
+    } finally {
+      fake.legacy.noBaseEcho = false;
+    }
+    expect(r).toMatchObject({ status: 503, body: { code: 'base_unsupported', error: 'The storage service cannot check the base version of a config save yet. Nothing changed.' } });
+    // The plan was cancelled: no version.
+    expect(fake.writes.slice(mark).map((x) => x.op)).toEqual(['plan', 'cancel']);
+    expect(headOf(w)).toBe(base);
+    const [cr] = await requestsOf(w);
+    expect(cr!.status).toBe('open');
+    expect(await heldFiles(crId)).toHaveLength(1);
+  });
+
   test('a live merge claim: a second merge answers 409 CR_HELD_MERGE_BUSY, the session\'s next change 503 config_busy; nothing saved, the files kept', async () => {
     const { w, writers } = await served();
     const agent = as(w, writers.agentToken);

@@ -361,12 +361,15 @@ Git**), a new workspace then gets no repository. Its config (`kortix.yaml`,
 starter's config files are the first version, saved by `Kortix` with the
 message `Create the workspace from the <template> starter`. Sessions read
 their config from the volume, and every config change saves a new version.
-Until Platinum checks the base version of a save (`base_id`), a config change
-answers 503 `base_unsupported` and saves nothing; the create is not affected.
-With managed git connected, a new workspace gets a repository as before.
+Until Platinum checks the base version of a save (`base_id`), every config
+save through the API answers 503 `base_unsupported` and saves nothing. This
+includes the merge of an agent's held change. A save that Kortix makes in the
+background, such as the `connectors` entry of a new channel, is skipped; the
+channel works without it. The create is not affected. With managed git
+connected, a new workspace gets a repository as before.
 
 Git features need a repository. In a workspace without one, the workspace's
-git clone URL and change requests do not work. `kortix ship` in a folder with
+git clone URL and change requests opened from a git branch do not work. `kortix ship` in a folder with
 no `origin` remote, and a create that names a `provider`, answer 503
 `Managed git provider "github" is not configured on this server`, as without
 config volumes.

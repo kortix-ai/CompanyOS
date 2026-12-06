@@ -15,18 +15,21 @@
  *   while the first create runs, and the first workspace after it.
  * - A Platinum without the P2.3 contract (production until Platinum PR #4027
  *   ships: no `base_id` echo, no removes count) creates the workspace too:
- *   the starter save names no base.
+ *   the starter save names no base. A file save on it then answers 503
+ *   `base_unsupported` and saves nothing.
  * - Platinum fails during the create: no project is left. An outage answers
  *   503 `config_volume_unavailable` and a retry creates the workspace; the
  *   volume count of the Platinum plan answers 403 `quota_exceeded` with its
  *   numbers; a save Platinum refuses answers 502 `config_volume_seed_failed`
  *   (on the wire 503 with `x-kortix-upstream-status: 502`, as every 502) and
  *   the volume's deletion is queued.
- * - The deletion queue: a create retried with the same workspace id (Set up
- *   of a project-less workspace) opens the volume its rollback queued, and
- *   the drain keeps that volume. When the row that holds a volume is deleted
- *   while the drain checks it, the drain waits for the delete, then deletes
- *   the volume.
+ * - A workspace id used again (Set up of a project-less workspace retried
+ *   after its create rolled back, or after a hard delete) never gets the
+ *   volume its earlier row queued for deletion: that volume is deleted and
+ *   the new workspace's volume holds the starter version only, with no file
+ *   of another template and no earlier config or history. When Platinum
+ *   cannot delete it now, the create answers 503 with `Retry-After` and the
+ *   deletion stays queued.
  * - No backend, config volumes not the default (the switch unset) or killed
  *   (`off`), a request that asks for git (`seed_starter: false`, a named
  *   `provider`), or an eval trial's workspace (it commits its task files with
@@ -98,7 +101,7 @@ const { buildProjectSeedFiles, defaultAgentFromSeedFiles } = await import('../pr
 const { DEFAULT_STARTER_TEMPLATE_ID } = await import('../projects/starter');
 const { readReleaseHead } = await import('../config-releases/publish');
 const { runProvision } = await import('../projects/provision-core');
-const { drainVolumeDeletions } = await import('../worker/jobs/drive');
+const { deleteProjectRows, projectsView } = await import('../workspaces/rows');
 
 const NOT_CONFIGURED = { error: 'Managed git provider "github" is not configured on this server' };
 /** The starter files that are no config path: they stay out of the config volume. */
@@ -143,7 +146,7 @@ async function owner(): Promise<{ accountId: string; userId: string; secret: str
   return { accountId, userId, secret: secretKey };
 }
 
-async function call(secret: string, method: 'GET' | 'POST', path: string, body?: unknown) {
+async function call(secret: string, method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown) {
   const res = await app.request(path, {
     method,
     headers: { Authorization: `Bearer ${secret}`, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) },
@@ -174,25 +177,16 @@ const connectionOf = async (projectId: string) =>
 
 const queuedDeletionOf = (volumeId: string) => db.select().from(platinumVolumeDeletions).where(eq(platinumVolumeDeletions.volumeName, volumeId));
 
-/** One pass of the volume deletion drain; answers the volumes it deleted. Platinum answers each DELETE 204 (`missing_ok=true`). */
-async function drainDeletions(): Promise<string[]> {
-  const faked = globalThis.fetch;
-  const deleted: string[] = [];
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
-    const volume = /^\/v1\/volumes\/([^/]+)$/.exec(url.pathname)?.[1];
-    if ((init?.method ?? 'GET').toUpperCase() === 'DELETE' && volume) {
-      deleted.push(decodeURIComponent(volume));
-      return new Response(null, { status: 204 });
-    }
-    return faked(input, init);
-  }) as typeof fetch;
-  try {
-    await drainVolumeDeletions();
-  } finally {
-    globalThis.fetch = faked;
-  }
-  return deleted;
+/** The config files of a new workspace's starter (`template`): what its first version holds. */
+async function starterConfig(name: string, projectId: string, template: string) {
+  const starter = await buildProjectSeedFiles({ projectName: name, repoFullName: `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${projectId}`, template });
+  return starter.files.filter((f) => !NOT_CONFIG.includes(f.path));
+}
+
+/** The paths of a fake volume's head, sorted, and how many versions it holds. */
+function volumeState(volumeId: string) {
+  const versions = fake.volumes.get(volumeId)!;
+  return { paths: [...versions.get([...versions.keys()].at(-1)!)!.keys()].sort(), versions: versions.size };
 }
 
 /** `read` once it answers non-null: a background publish. Polls every 10 ms, at most 5 s. */
@@ -297,6 +291,40 @@ describe('no managed git backend, config volumes the default', () => {
     const unset = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
     expect(unset.status).toBe(200);
     expect(unset.body.content).toBe(`${read.body.content}Write short answers.\n`);
+  });
+
+  test('a Platinum without the base_id echo: a file save (PUT /files/content) answers 503 base_unsupported and saves nothing', async () => {
+    const o = await owner();
+    const created = await provision(o.secret, { name: 'Legacy edit', starter_template: 'minimal' });
+    expect(created.status).toBe(201);
+    const projectId: string = created.body.project_id;
+    const head = (await volumeOf(projectId))!.headVersionId!;
+    const read = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
+    expect(read.status).toBe(200);
+    const mark = fake.writes.length;
+    fake.legacy.noBaseEcho = true;
+    fake.legacy.noRemovesCount = true;
+    let put: Awaited<ReturnType<typeof call>>;
+    try {
+      put = await call(o.secret, 'PUT', `/v1/projects/${projectId}/files/content`, {
+        path: 'agents/worker.md',
+        ref: 'main',
+        content: `${read.body.content}Never saved.\n`,
+        expected_revision: read.body.revision,
+      });
+    } finally {
+      fake.legacy.noBaseEcho = false;
+      fake.legacy.noRemovesCount = false;
+    }
+    expect(put).toEqual({
+      status: 503,
+      body: { error: 'The storage service cannot check the base version of a config save yet. Nothing changed.', code: 'base_unsupported' },
+      retryAfter: null,
+      upstreamStatus: null,
+    });
+    // The plan was cancelled: no version, the head as it was.
+    expect(fake.writes.slice(mark).map((w) => w.op)).toEqual(['plan', 'cancel']);
+    expect((await volumeOf(projectId))!.headVersionId).toBe(head);
   });
 
   test('a retry with the same idempotency_key answers the first workspace and makes no second volume', async () => {
@@ -437,68 +465,103 @@ describe('no managed git backend, config volumes the default', () => {
   });
 });
 
-describe('the volume deletion queue', () => {
-  test('a create retried with the same workspace id keeps the volume its rollback queued: the drain drops the deletion and deletes nothing', async () => {
+describe('a workspace id used again: never the volume its earlier row queued for deletion', () => {
+  /** As Set up of a project-less workspace calls it (`POST /v1/workspaces/:id/setup`): the workspace id is the project id. */
+  const setUp = (o: { userId: string; accountId: string }, projectId: string, body: Record<string, unknown>) =>
+    runProvision({ body, scope: { userId: o.userId, accountId: o.accountId, accountRole: 'owner' }, projectId }, () => {});
+  const newVolumes = (before: Set<string>) => [...fake.volumes.keys()].filter((id) => !before.has(id));
+
+  test('Set up retried after a refused save: a new volume whose head is the starter version; the queued one is deleted', async () => {
     const o = await owner();
     const projectId = crypto.randomUUID();
-    // As Set up of a project-less workspace calls it (`POST /v1/workspaces/:id/setup`): the workspace id is the project id.
-    const setUp = () => runProvision({ body: { name: 'Set up retry' }, scope: { userId: o.userId, accountId: o.accountId, accountRole: 'owner' }, projectId }, () => {});
     const before = new Set(fake.volumes.keys());
     fake.failCommit(400, 'bad_request');
-    expect((await setUp()).status).toBe(502);
-    const [volumeId] = [...fake.volumes.keys()].filter((id) => !before.has(id));
-    expect(await queuedDeletionOf(volumeId!)).toHaveLength(1);
+    expect((await setUp(o, projectId, { name: 'Set up retry', starter_template: 'minimal' })).status).toBe(502);
+    const [queued] = newVolumes(before);
+    expect(await queuedDeletionOf(queued!)).toHaveLength(1);
 
-    // The retry opens `kc-<id>` by name: the volume the rollback queued.
-    expect((await setUp()).status).toBe(201);
-    expect((await volumeOf(projectId))!.volumeId).toBe(volumeId!);
-
-    expect(await drainDeletions()).not.toContain(volumeId);
-    expect(await queuedDeletionOf(volumeId!)).toEqual([]);
-    const read = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=kortix.yaml`);
-    expect(read.status).toBe(200);
+    expect((await setUp(o, projectId, { name: 'Set up retry', starter_template: 'minimal' })).status).toBe(201);
+    const row = (await volumeOf(projectId))!;
+    expect(row.volumeId).not.toBe(queued);
+    expect(fake.volumes.has(queued!)).toBe(false);
+    expect(await queuedDeletionOf(queued!)).toEqual([]);
+    // The head after the retry: the starter version on the creation version, nothing else.
+    expect(volumeState(row.volumeId)).toEqual({ paths: (await starterConfig('Set up retry', projectId, 'minimal')).map((f) => f.path).sort(), versions: 2 });
+    const versions = await call(o.secret, 'GET', `/v1/projects/${projectId}/config/versions`);
+    expect(versions.body.head).toBe(row.headVersionId);
+    expect(versions.body.versions[0]).toMatchObject({ id: row.headVersionId, author: STARTER_AUTHOR, message: 'Create the workspace from the minimal starter' });
   });
 
-  test('a delete of the row that holds the volume while the drain checks it: the drain waits for the delete, then deletes the volume', async () => {
+  test('Set up retried with another starter template after the first save landed: no file of the first template', async () => {
     const o = await owner();
-    const created = await provision(o.secret, { name: 'Racing delete', starter_template: 'minimal' });
-    expect(created.status).toBe(201);
-    const projectId: string = created.body.project_id;
-    const { volumeId } = (await volumeOf(projectId))!;
-    // The deletion a rolled-back create of the same id left in the queue.
-    await db.insert(platinumVolumeDeletions).values({ volumeName: volumeId, region: null, reason: 'config_volume_deleted' });
+    const projectId = crypto.randomUUID();
+    const first = await starterConfig('Two templates', projectId, DEFAULT_STARTER_TEMPLATE_ID);
+    const second = await starterConfig('Two templates', projectId, 'minimal');
+    const onlyFirst = first.map((f) => f.path).filter((p) => !second.some((f) => f.path === p));
+    expect(onlyFirst.length).toBeGreaterThan(0);
+    const before = new Set(fake.volumes.keys());
+    // The first save lands; the create fails after it (its commit's answer is a refusal) and rolls back.
+    fake.failCommit(400, 'bad_request', { land: true });
+    expect((await setUp(o, projectId, { name: 'Two templates' })).status).toBe(502);
+    const [queued] = newVolumes(before);
+    expect(volumeState(queued!).paths).toEqual(expect.arrayContaining(onlyFirst));
 
-    let rowDeleted!: () => void;
-    let commit!: () => void;
-    const deletedInTx = new Promise<void>((resolve) => (rowDeleted = resolve));
-    const committed = new Promise<void>((resolve) => (commit = resolve));
-    // The row's delete runs and holds its transaction open; its trigger finds the deletion already queued.
-    const deleting = db.transaction(async (tx) => {
-      await tx.delete(configVolumes).where(eq(configVolumes.projectId, projectId));
-      rowDeleted();
-      await committed;
+    expect((await setUp(o, projectId, { name: 'Two templates', starter_template: 'minimal' })).status).toBe(201);
+    const row = (await volumeOf(projectId))!;
+    expect(row.volumeId).not.toBe(queued);
+    expect(volumeState(row.volumeId)).toEqual({ paths: second.map((f) => f.path).sort(), versions: 2 });
+  });
+
+  test('a hard-deleted workspace set up again: none of its config and none of its history', async () => {
+    const o = await owner();
+    const projectId = crypto.randomUUID();
+    expect((await setUp(o, projectId, { name: 'Set up again', starter_template: 'minimal' })).status).toBe(201);
+    const old = (await volumeOf(projectId))!;
+    const read = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
+    const change = await call(o.secret, 'POST', `/v1/projects/${projectId}/config/changes`, {
+      files: [{ path: 'agents/worker.md', content: `${read.body.content}A change of the old workspace.\n` }],
+      removes: [],
+      base: old.headVersionId,
+      message: 'Old change',
     });
-    try {
-      await deletedInTx;
-      const draining = drainDeletions();
-      // The drain's check waits on the row lock of the delete in flight (the
-      // background publish of the create can wait on that lock too: match the check).
-      const waiting = await eventually(async () => {
-        const [row] = await db.execute<{ n: number }>(
-          sql`select count(*)::int as n from pg_stat_activity
-              where datname = current_database() and pid <> pg_backend_pid() and wait_event_type = 'Lock' and query ilike '%for share%'`,
-        );
-        return (row?.n ?? 0) > 0 ? true : null;
-      });
-      expect(waiting).toBe(true);
-      commit();
-      await deleting;
-      expect(await draining).toContain(volumeId);
-      expect(await queuedDeletionOf(volumeId)).toEqual([]);
-    } finally {
-      commit();
-      await deleting;
-    }
+    expect(change.status).toBe(200);
+    // The hard delete: the project row goes, its config volume row with it, and the trigger queues the volume.
+    await deleteProjectRows(eq(projectsView.projectId, projectId));
+    expect(await queuedDeletionOf(old.volumeId)).toHaveLength(1);
+
+    expect((await setUp(o, projectId, { name: 'Set up again', starter_template: 'minimal' })).status).toBe(201);
+    const row = (await volumeOf(projectId))!;
+    expect(row.volumeId).not.toBe(old.volumeId);
+    expect(fake.volumes.has(old.volumeId)).toBe(false);
+    expect(volumeState(row.volumeId).versions).toBe(2);
+    const again = await call(o.secret, 'GET', `/v1/projects/${projectId}/files/content?path=agents/worker.md`);
+    expect(again.body.content).toBe(read.body.content);
+    const versions = await call(o.secret, 'GET', `/v1/projects/${projectId}/config/versions`);
+    expect(versions.body.versions.map((v: { message: string }) => v.message)).not.toContain('Old change');
+  });
+
+  test('a queued volume Platinum cannot delete now: 503 with Retry-After, no project, the deletion stays queued; the next retry creates the workspace', async () => {
+    const o = await owner();
+    const projectId = crypto.randomUUID();
+    const before = new Set(fake.volumes.keys());
+    fake.failCommit(400, 'bad_request');
+    expect((await setUp(o, projectId, { name: 'Busy volume', starter_template: 'minimal' })).status).toBe(502);
+    const [queued] = newVolumes(before);
+    // The delete of that volume (by its id; the open names `kc-<id>`) answers that it is in use.
+    fake.inject(/^other \/$/, 409, 'volume_busy', 1, { volume: queued! });
+    const busy = await setUp(o, projectId, { name: 'Busy volume', starter_template: 'minimal' });
+    expect(busy).toEqual({
+      status: 503,
+      body: { error: 'The config volume is temporarily unavailable. Try again.', code: 'config_volume_unavailable' },
+      headers: { 'Retry-After': '10' },
+    });
+    expect(await projectsOf(o.accountId)).toEqual([]);
+    expect(fake.volumes.has(queued!)).toBe(true);
+    expect(await queuedDeletionOf(queued!)).toHaveLength(1);
+
+    expect((await setUp(o, projectId, { name: 'Busy volume', starter_template: 'minimal' })).status).toBe(201);
+    expect((await volumeOf(projectId))!.volumeId).not.toBe(queued);
+    expect(fake.volumes.has(queued!)).toBe(false);
   });
 });
 

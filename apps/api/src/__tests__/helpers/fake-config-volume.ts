@@ -94,8 +94,10 @@
  * Served over HTTP (`fake-platinum-server.ts`, the local flow profile): with
  * `opensByName`, `PUT /v1/volumes/kc-<…>` opens a config volume by name and
  * creates it on first use, with one empty creation version (no parent), as
- * `ensureConfigVolume` asks Platinum. `respond` answers one request, or null
- * for a call that is not about a config volume it holds.
+ * `ensureConfigVolume` asks Platinum. `DELETE /v1/volumes/<id>` deletes a
+ * volume and its name, so the next open of that name makes a new volume (204;
+ * a missing volume: 204 with `missing_ok`, else 404). `respond` answers one
+ * request, or null for a call that is not about a config volume it holds.
  */
 import { config } from '../../config';
 
@@ -524,6 +526,13 @@ export function fakePlatinum(): FakePlatinum {
     return Response.json({ id, type: 'block', head_commit_id: headOf(versions), logical_bytes: 0, file_count: 0, last_commit_at: null });
   }
 
+  /** `DELETE /v1/volumes/<id>`: the volume and its name are gone; the next open of that name makes a new volume. */
+  function deleteVolume(id: string, missingOk: boolean): Response {
+    if (!volumes.delete(id)) return missingOk ? new Response(null, { status: 204 }) : refuse(404, 'volume_not_found');
+    for (const [name, held] of named) if (held === id) named.delete(name);
+    return new Response(null, { status: 204 });
+  }
+
   async function answer(url: URL, method: string, signal: AbortSignal | undefined, body: unknown): Promise<Response> {
     const [, , , volumeId, ...rest] = url.pathname.split('/').map(decodeURIComponent); // /v1/volumes/<id>/…
     const joined = rest.join('/');
@@ -543,6 +552,7 @@ export function fakePlatinum(): FakePlatinum {
       return refuse(fault.status, fault.code);
     }
     if (knobs.opensByName && method === 'PUT' && rest.length === 0 && volumeId?.startsWith('kc-')) return openByName(volumeId);
+    if (method === 'DELETE' && rest.length === 0) return deleteVolume(volumeId ?? '', url.searchParams.get('missing_ok') === 'true');
     const versions = volumes.get(volumeId ?? '');
     if (!versions) return refuse(404, 'volume_not_found');
     const written = upload(volumeId!, rest, method, body);

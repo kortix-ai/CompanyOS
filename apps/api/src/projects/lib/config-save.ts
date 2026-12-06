@@ -86,7 +86,7 @@ import type { ConfigStoreProject } from '../config-source/git';
 import { heldChangeAnswer, heldChangeHolds, holdConfigChange, type HeldChangeAnswer } from '../held-changes';
 import { VOLUME_VERSION_ID } from '../config-source/types';
 import { volumeReadUnavailable } from '../config-source/volume';
-import { CONFIG_SAVE_MAY_HAVE_LANDED } from '../config-volume';
+import { CONFIG_SAVE_MAY_HAVE_LANDED, ConfigBaseUnsupportedError, ConfigRemovesUnsupportedError } from '../config-volume';
 import { ManifestWriteRefusedError } from '../manifest-io';
 import { ATTRIBUTION_LIMITS } from '../config-volume/attribution';
 import type { HeldRead } from '../trigger-types';
@@ -340,6 +340,9 @@ export async function storeHeldChange(
  * - a save whose outcome is not known (`CONFIG_SAVE_MAY_HAVE_LANDED`:
  *   `config_save_unknown`, `config_save_queued`, …): its status (503 or 409)
  *   and code, never a conflict, so no writer sends it again;
+ * - a storage service without the save contract (it does not echo the base,
+ *   or does not count removes): 503 `base_unsupported` or
+ *   `removes_unsupported`, nothing saved, as `POST /config/changes` answers;
  * - a volume outage: thrown as `ConfigVolumeUnavailableError` (503
  *   `config_volume_unavailable`);
  * - an agent session's change that waits for a person (see the header):
@@ -385,6 +388,7 @@ export async function saveConfigChange(
       logger.warn('[config-save] the outcome of a config save is not known', { projectId: project.projectId, code: err.code, status: err.status });
       return failure(err.status === 409 ? 409 : 503, err.code, 'The config save may have landed. Read the config again before you change it.');
     }
+    if (err instanceof ConfigBaseUnsupportedError || err instanceof ConfigRemovesUnsupportedError) return failure(503, err.code, `${err.message}.`);
     throw volumeReadUnavailable(project.projectId, err) ?? err;
   }
   if (outcome.status === 'applied') return { ok: true, version: outcome.version };

@@ -54,6 +54,7 @@ import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
 import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../../workspaces/rows';
+import { decryptProjectSecret, encryptProjectSecret } from '../../../projects/surface';
 import { BrowserAccountError, closeForCaller, requireFunded } from './accounts';
 import { type BrowserActivity, browserActivity } from './activity';
 import { CAPTCHA_CREATE_FIELD, captchaViewOf, type CaptchaView } from './captcha';
@@ -945,10 +946,10 @@ export async function sessionBrowserLiveLink(input: { projectId: string; session
 
 /**
  * A person takes control: a Platinum handoff holds the agent's input (it can
- * still read the page), and the person gets a `control` link on the page the
- * agent left: their mouse and keyboard reach it (a `drive` link, with tabs and
- * an address bar, takes no input on every Platinum live page yet). Ends with
- * {@link releaseSessionBrowser} or after 30 minutes.
+ * still read the page), and the person gets the handoff's own link on the page
+ * the agent left. During a handoff only that link takes input; its page says
+ * the person has control and offers Done. Ends with {@link releaseSessionBrowser},
+ * Done on that page, or after 30 minutes.
  */
 export async function takeOverSessionBrowser(input: { projectId: string; sessionId: string; personName: string | null; mayUseAccount: AccountGate }): Promise<{
   live_url: string;
@@ -960,7 +961,9 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     // The agent asked for a person (request_human): its handoff already holds the agent's input; the person drives within it.
     const [browser, pending] = await Promise.all([platinum.getBrowser(current.browserId), readBrowserRequest(input.sessionId)]);
     const asked = openRequest(pending, browser?.handoff ?? null);
+    if (asked && pending?.link) return { live_url: decryptProjectSecret(input.projectId, pending.link), expires_at: asked.expires_at, handoff_id: asked.id };
     if (asked) {
+      // A request saved before its link was kept: a control link that names the handoff.
       const seconds = Math.max(60, Math.floor((Date.parse(asked.expires_at) - Date.now()) / 1000) || TAKEOVER_SECONDS);
       const link = await platinum.mintLiveLink(current.browserId, 'control', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
       return { live_url: link.url, expires_at: link.expires_at, handoff_id: asked.id };
@@ -970,8 +973,7 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
       timeoutSeconds: TAKEOVER_SECONDS,
       block: 'input',
     });
-    const link = await platinum.mintLiveLink(current.browserId, 'control', TAKEOVER_SECONDS, { handoffId: handoff.handoff_id });
-    return { live_url: link.url, expires_at: link.expires_at, handoff_id: handoff.handoff_id };
+    return { live_url: handoff.url, expires_at: handoff.expires_at, handoff_id: handoff.handoff_id };
   } catch (error) {
     throw asSessionBrowserError(error);
   }
@@ -1077,7 +1079,7 @@ export async function requestHumanHandoff(input: { projectId: string; sessionId:
     if (browser.handoff?.status === 'active') {
       throw new SessionBrowserError(409, 'session_browser_takeover_active', 'The person has control of the browser now. Wait until they give it back, then continue.');
     }
-    // The handoff's own control link (Platinum's page) is not kept: the person drives in the Cloud browser panel.
+    // The handoff's own control link is kept sealed: the person's Take control in the panel opens it.
     const started = await platinum.startHandoff(browserId, { instructions: reason, timeoutSeconds: REQUEST_SECONDS, block: 'input' });
     if (!started.handoff_id) throw new SessionBrowserError(502, 'session_browser_platform_error', 'The browser platform started no handoff.');
     const request: BrowserRequest = {
@@ -1086,6 +1088,7 @@ export async function requestHumanHandoff(input: { projectId: string; sessionId:
       reason,
       requested_at: new Date().toISOString(),
       expires_at: started.expires_at,
+      link: encryptProjectSecret(input.projectId, started.url),
     };
     await saveBrowserRequest(input.sessionId, request);
     return answer(request);

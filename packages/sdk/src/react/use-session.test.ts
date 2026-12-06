@@ -435,8 +435,9 @@ describe('beginOptimisticPlainTextSend', () => {
     expect(useSyncStore.getState().messages['sess-plain-5']?.[0]).toEqual(
       expect.objectContaining({ id: messageId, sessionID: 'sess-plain-5', role: 'user', time: {} }),
     );
+    const wireId = (parts[0] as { id?: string }).id ?? 'missing wire id';
     expect(useSyncStore.getState().parts[messageId]).toEqual([
-      { id: (parts[0] as { id?: string }).id, sessionID: 'sess-plain-5', messageID: messageId, type: 'text', text: '  hi  ' },
+      { id: wireId, sessionID: 'sess-plain-5', messageID: messageId, type: 'text', text: '  hi  ' },
     ]);
   });
 

@@ -1423,8 +1423,8 @@
           "description": "面向智能体的支付卡：由人给智能体一张卡，并附上笔记说明它可以买什么，就像把卡寄给同事一样，智能体用它在结账时付款。开发中：卡片会完整保存，包括 CVC。"
         },
         "platinum_browser": {
-          "name": "Platinum 浏览器",
-          "description": "智能体在你可以实时观看并接管的 Platinum 浏览器中浏览网页，并可在看不到密码的情况下使用你保存的网站账号。"
+          "name": "智能体浏览器",
+          "description": "智能体在你可以实时观看并接管的智能体浏览器中浏览网页，并可在看不到密码的情况下使用你保存的网站账号。"
         },
         "phone_channel": {
           "name": "电话渠道",
@@ -11926,7 +11926,7 @@
       "text1ff57a29d7c9": "下一步",
       "text1ff8ad6301d4": "所有工作区",
       "text1ffa9ae5b248": "设备授权 URL",
-      "text2005290ddda9": "密码至少需要 6 个字符",
+      "text2005290ddda9": "密码至少需要 8 个字符",
       "text202141442ce8": "使用代理",
       "text20432b11333f": "采用 Rauch 风格硬像素粒子渲染的 Kortix 符号。",
       "text204a5eb2cd28": "费用",
@@ -21627,6 +21627,7 @@
       "texte608495c45ce": "合并到 {branch}",
       "text80ca527b0d55": "已创建变更请求触发器",
       "authEmailAlreadySent": "已发送。请检查收件箱和垃圾邮件。",
+      "authPasswordBreached": "此密码出现在已知的数据泄露中。请换一个密码。",
       "textfe0dab79db43": "在同一个对话中与 Kortix 交流:每条消息都是一个线程,Kortix 的最新回复会显示在其下方。",
       "text2e914b62b832": "Markdown 链接",
       "text7bed093239f3": "可识别的资源会显示应用图标和精简标签。悬停可查看原始 URL。",
@@ -22537,7 +22538,7 @@
         "open": "发送到 Kortix 移动应用的通知。所有应用的通知都经由 Apple 送达 iPhone，经由 Google 送达 Android 手机。我们的通知经由美国的 Expo 送达。浏览器通知已加密：只有你的浏览器能读取。"
       },
       "browser_accounts": {
-        "name": "Browser 连接器",
+        "name": "智能体浏览器",
         "in_eu": "浏览器账号只从欧盟国家访问其网站。其他国家会被拒绝。",
         "open": "每个浏览器账号从为其选择的国家/地区访问网站。"
       }
@@ -23105,7 +23106,7 @@
     "browserAccountsNotConnected": "未连接",
     "browserAccountsUsage": "{minutes} 分钟 · 代理 {megabytes} MB",
     "browserAccountsAddTitle": "添加浏览器账号",
-    "browserAccountsAddDescription": "一个始终登录某个网站的云端浏览器配置文件。你登录一次，代理就以此账号使用该网站。",
+    "browserAccountsAddDescription": "一个始终登录某个网站的智能体浏览器配置文件。你登录一次，代理就以此账号使用该网站。",
     "browserAccountsSignInTitle": "登录 {site}",
     "browserAccountsSignInDescription": "用代理应使用的账号登录 {site}，如果网站要求验证码，请一并输入。然后点击完成。",
     "browserAccountsSite": "登录页面",
@@ -23155,7 +23156,7 @@
     "browserAccountsRegionDefault": "默认区域",
     "browserAccountsIdle": "空闲时暂停（分钟）",
     "browserAccountsMax": "代理最长使用时间（分钟）",
-    "browserAccountsIdleHint": "空闲的代理浏览器在这些分钟后暂停（0：从不），并在代理下一次操作时唤醒。",
+    "browserAccountsIdleHint": "空闲的智能体浏览器在这些分钟后暂停（0：从不），并在代理下一次操作时唤醒。",
     "browserAccountsSettings": "设置",
     "browserAccountsSettingsTitle": "{label} 的设置",
     "browserAccountsSettingsDescription": "更改将在该账号的浏览器下次打开时生效。",
@@ -27229,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "云浏览器",
+    "title": "智能体浏览器",
     "account": "账户：{name}",
     "residential": "住宅网络，{country}",
     "customProxy": "自定义代理",
@@ -27239,35 +27240,39 @@
     "returnControl": "交还控制",
     "takeOver": "接管控制",
     "openTab": "在新标签页中打开",
-    "none": "还没有云浏览器。",
+    "none": "还没有智能体浏览器。",
     "noneHint": "智能体打开页面时会启动。",
-    "starting": "正在启动云浏览器…",
-    "startingIn": "正在启动云浏览器…（约 {seconds} 秒）",
+    "starting": "正在启动智能体浏览器…",
+    "startingIn": "正在启动智能体浏览器…（约 {seconds} 秒）",
     "startingHint": "冷启动最多可能需要一分钟。",
-    "stopped": "云浏览器已停止。",
+    "stopped": "智能体浏览器已停止。",
     "stoppedHint": "它处于空闲状态或已关闭。智能体打开页面时会再次启动。",
     "requested": "正在等你：{reason}",
     "done": "完成",
     "captchaAuto": "验证码：自动 · 已解决 {solved} 个",
-    "captchaAsk": "验证码：会请你处理"
+    "captchaAsk": "验证码：会请你处理",
+    "captchaSolving": "正在解决验证码…",
+    "captchaSolved": "验证码已解决",
+    "captchaFailed": "验证码需要你处理",
+    "onPage": "正在浏览 {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix 需要你在浏览器中操作",
-    "finished": "已交还给 Kortix",
+    "waiting": "轮到你了",
+    "finished": "完成：已交回 Kortix",
     "fallbackReason": "只有你能完成的一步",
     "subtitleWaiting": "接管浏览器，完成这一步，然后点“完成”。",
-    "subtitleHolding": "你正在控制。完成后在浏览器面板中点“完成”。",
+    "subtitleHolding": "你正在控制。完成后在智能体浏览器面板中点“完成”。",
     "subtitleDone": "Kortix 会在同一页面继续。",
     "takeOver": "接管控制",
     "preparing": "准备中…"
   },
   "browserDefaults": {
-    "title": "云浏览器",
-    "description": "每个会话的云浏览器设置：网络、显示、指纹和超时。使用浏览器账户的会话会采用该账户的设置。更改将应用于保存后启动的浏览器。",
+    "title": "智能体浏览器",
+    "description": "每个会话的智能体浏览器设置：网络、显示、指纹和超时。使用浏览器账户的会话会采用该账户的设置。更改将应用于保存后启动的浏览器。",
     "headlessHint": "无人观看的会话（触发器、计划、频道）始终以无头模式运行。规格和价格相同。",
     "save": "保存",
     "saving": "正在保存…",
-    "saved": "云浏览器默认设置已保存"
+    "saved": "智能体浏览器默认设置已保存"
   },
   "voiceCall": {
     "title": "语音通话",

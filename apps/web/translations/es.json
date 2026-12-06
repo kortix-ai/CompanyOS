@@ -1423,8 +1423,8 @@
           "description": "Tarjetas de pago para agentes: una persona da a un agente una tarjeta con una nota sobre lo que puede comprar, como si se la enviara a un compañero de trabajo, y el agente paga con ella en el checkout. En desarrollo: la tarjeta se guarda completa, CVC incluido."
         },
         "platinum_browser": {
-          "name": "Navegador Platinum",
-          "description": "Los agentes navegan en un navegador Platinum que puedes ver en directo y controlar, y pueden usar tus cuentas de sitios web guardadas sin ver las contraseñas."
+          "name": "Navegador del agente",
+          "description": "Los agentes navegan en el navegador del agente, que puedes ver en directo y controlar, y pueden usar tus cuentas de sitios web guardadas sin ver las contraseñas."
         },
         "phone_channel": {
           "name": "Canal telefónico",
@@ -11926,7 +11926,7 @@
       "text1ff57a29d7c9": "Siguiente",
       "text1ff8ad6301d4": "todos los espacios de trabajo",
       "text1ffa9ae5b248": "URL de autorización del dispositivo",
-      "text2005290ddda9": "La contraseña debe tener al menos 6 caracteres",
+      "text2005290ddda9": "La contraseña debe tener al menos 8 caracteres",
       "text202141442ce8": "con el agente",
       "text20432b11333f": "Una representación de partículas con píxeles duros al estilo Rauch del símbolo de Kortix.",
       "text204a5eb2cd28": "Coste",
@@ -21627,6 +21627,7 @@
       "texte608495c45ce": "Fusionada en {branch}",
       "text80ca527b0d55": "Activador de solicitud de cambio creado",
       "authEmailAlreadySent": "Ya enviado. Revisa tu bandeja de entrada y la carpeta de spam.",
+      "authPasswordBreached": "Esta contraseña aparece en una filtración de datos conocida. Elige otra.",
       "textfe0dab79db43": "Habla con Kortix en un solo chat: cada mensaje es un hilo y la respuesta más reciente de Kortix aparece debajo.",
       "text2e914b62b832": "Enlaces Markdown",
       "text7bed093239f3": "Los recursos reconocidos muestran un icono de la app y una etiqueta compacta. Pasa el cursor para ver la URL original.",
@@ -22537,7 +22538,7 @@
         "open": "Notificaciones de la app móvil de Kortix. Las notificaciones de cualquier app llegan a los iPhone a través de Apple y a los teléfonos Android a través de Google. Las nuestras llegan a través de Expo, en Estados Unidos. Las notificaciones del navegador están cifradas: solo tu navegador puede leerlas."
       },
       "browser_accounts": {
-        "name": "Conector Browser",
+        "name": "Navegador del agente",
         "in_eu": "Las cuentas de navegador llegan a sus sitios solo desde países de la UE. Otros países se rechazan.",
         "open": "Cada cuenta de navegador llega a su sitio desde el país elegido para ella."
       }
@@ -23105,7 +23106,7 @@
     "browserAccountsNotConnected": "Sin conectar",
     "browserAccountsUsage": "{minutes} min · {megabytes} MB de proxy",
     "browserAccountsAddTitle": "Añadir una cuenta de navegador",
-    "browserAccountsAddDescription": "Un perfil de navegador en la nube que mantiene la sesión iniciada en un sitio. Inicias sesión una vez; los agentes usan el sitio como esta cuenta.",
+    "browserAccountsAddDescription": "Un perfil del navegador del agente que mantiene la sesión iniciada en un sitio. Inicias sesión una vez; los agentes usan el sitio como esta cuenta.",
     "browserAccountsSignInTitle": "Inicia sesión en {site}",
     "browserAccountsSignInDescription": "Inicia sesión en {site} con la cuenta que deben usar los agentes, con el código si el sitio lo pide. Luego pulsa Listo.",
     "browserAccountsSite": "Página de inicio de sesión",
@@ -23155,7 +23156,7 @@
     "browserAccountsRegionDefault": "Región predeterminada",
     "browserAccountsIdle": "Pausar por inactividad (minutos)",
     "browserAccountsMax": "Uso máximo por un agente (minutos)",
-    "browserAccountsIdleHint": "Un navegador de agente inactivo se pausa tras estos minutos (0: nunca) y se reactiva con la siguiente acción del agente.",
+    "browserAccountsIdleHint": "Un navegador del agente inactivo se pausa tras estos minutos (0: nunca) y se reactiva con la siguiente acción del agente.",
     "browserAccountsSettings": "Ajustes",
     "browserAccountsSettingsTitle": "Ajustes de {label}",
     "browserAccountsSettingsDescription": "Los cambios se aplican la próxima vez que se abra el navegador de la cuenta.",
@@ -27229,7 +27230,7 @@
     "escape": "Esc"
   },
   "sessionCloudBrowser": {
-    "title": "Navegador en la nube",
+    "title": "Navegador del agente",
     "account": "Cuenta: {name}",
     "residential": "Residencial, {country}",
     "customProxy": "Proxy propio",
@@ -27239,35 +27240,39 @@
     "returnControl": "Devolver el control",
     "takeOver": "Tomar el control",
     "openTab": "Abrir en una pestaña nueva",
-    "none": "Aún no hay navegador en la nube.",
+    "none": "Aún no hay navegador del agente.",
     "noneHint": "Se inicia cuando el agente abre una página.",
-    "starting": "Iniciando el navegador en la nube…",
-    "startingIn": "Iniciando el navegador en la nube… (~{seconds} s)",
+    "starting": "Iniciando el navegador del agente…",
+    "startingIn": "Iniciando el navegador del agente… (~{seconds} s)",
     "startingHint": "Un arranque en frío puede tardar hasta un minuto.",
-    "stopped": "El navegador en la nube se detuvo.",
+    "stopped": "El navegador del agente se detuvo.",
     "stoppedHint": "Estuvo inactivo o se cerró. Se inicia de nuevo cuando el agente abre una página.",
     "requested": "Esperándote: {reason}",
     "done": "Listo",
     "captchaAuto": "Captcha: automático · {solved} resueltos",
-    "captchaAsk": "Captcha: se te pedirá"
+    "captchaAsk": "Captcha: se te pedirá",
+    "captchaSolving": "Resolviendo un captcha…",
+    "captchaSolved": "Captcha resuelto",
+    "captchaFailed": "El captcha te necesita",
+    "onPage": "En {host}"
   },
   "browserRequest": {
-    "waiting": "Kortix te necesita en el navegador",
-    "finished": "Devuelto a Kortix",
+    "waiting": "Tu turno",
+    "finished": "Listo: de vuelta a Kortix",
     "fallbackReason": "Un paso que solo tú puedes hacer",
     "subtitleWaiting": "Toma el control, haz este paso y pulsa Listo.",
-    "subtitleHolding": "Tienes el control. Pulsa Listo en el panel del navegador cuando termines.",
+    "subtitleHolding": "Tienes el control. Pulsa Listo en el panel Navegador del agente cuando termines.",
     "subtitleDone": "Kortix sigue en la misma página.",
     "takeOver": "Tomar el control",
     "preparing": "Preparando…"
   },
   "browserDefaults": {
-    "title": "Navegador en la nube",
-    "description": "Cómo es el navegador en la nube de cada sesión: red, pantalla, huella y tiempos de espera. Una sesión que usa una cuenta de navegador toma los ajustes de esa cuenta. Los cambios se aplican a los navegadores que se inicien después de guardar.",
+    "title": "Navegador del agente",
+    "description": "Cómo es el navegador del agente de cada sesión: red, pantalla, huella y tiempos de espera. Una sesión que usa una cuenta de navegador toma los ajustes de esa cuenta. Los cambios se aplican a los navegadores que se inicien después de guardar.",
     "headlessHint": "Una sesión que nadie observa (un disparador, una programación, un canal) siempre se ejecuta sin interfaz. Mismo tamaño y precio.",
     "save": "Guardar",
     "saving": "Guardando…",
-    "saved": "Valores predeterminados del navegador en la nube guardados"
+    "saved": "Valores predeterminados del navegador del agente guardados"
   },
   "voiceCall": {
     "title": "Llamada de voz",

@@ -6,7 +6,7 @@ import { createFilesystemCapability } from './filesystem';
 import { createShellCapability } from './shell';
 
 const DRIVER_NOT_FOUND =
-  'cua-driver was not found. The Kortix desktop app bundles it on macOS and Windows; a CLI install needs it in CUA_DRIVER_BIN, ~/.local/bin, /usr/local/bin or /opt/homebrew/bin.';
+  'Computer Use needs the Kortix desktop app on macOS or Windows: it ships the driver. A CLI install keeps files and shell, without Computer Use.';
 
 /**
  * Why Computer Use cannot run here, or null when the trusted local driver is

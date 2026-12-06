@@ -1,5 +1,5 @@
-import type { Message, Part } from '../core/runtime/runtime-types';
 import { ascendingId, useSyncStore } from '../browser/stores/sync-store';
+import type { Message, Part } from '../core/runtime/runtime-types';
 
 /**
  * Add an optimistic user message and its text part to the sync store: the one

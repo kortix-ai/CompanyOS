@@ -4,9 +4,9 @@ import { act, create } from 'react-test-renderer';
 import { getSessionSyncController } from '../browser/session-sync/session-sync-registry';
 import { useSyncStore } from '../browser/stores/sync-store';
 import { configureKortix } from '../core/http/config';
+import { SessionSyncController } from '../core/session-sync/session-sync-controller';
 import { setCurrentRuntime } from '../core/session/current-runtime';
 import { notifyHostSignal } from '../core/session/host-signals';
-import { SessionSyncController } from '../core/session-sync/session-sync-controller';
 import { useSessionSync } from './use-session-sync';
 import { livenessBusy, sessionSyncBusy } from './use-session-sync';
 
@@ -308,7 +308,7 @@ test('networkEnabled: true reads no transcript on mount, eviction or tab return;
   const sessionId = 'ses_networkcharacter';
   const reasons: string[] = [];
   const originalReconcile = SessionSyncController.prototype.reconcile;
-  SessionSyncController.prototype.reconcile = function (reason = 'manual') {
+  SessionSyncController.prototype.reconcile = (reason = 'manual') => {
     reasons.push(reason);
     return Promise.resolve();
   };

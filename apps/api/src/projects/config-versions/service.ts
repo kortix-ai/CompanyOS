@@ -45,27 +45,40 @@
  *   changed files stops the paging past `CONFIG_CHANGE_MAX_PATHS` (500); past
  *   the pages: 400 `config_change_too_large` ({@link storageRefusal}: the
  *   changes on the head decide it). The guard of a restore stops at the 501st
- *   file another write moved and names the first 500 (the write path).
+ *   file another write moved and names the first 500 (the write path); a
+ *   guard diff past its 10 pages answers 503 `config_busy`, retryable: other
+ *   writes decide its size, and a retry reads the head again.
  * - The loads in flight of the list and the detail hold their paths against
  *   ONE per-process budget, {@link CONFIG_VERSION_PATHS_IN_FLIGHT_MAX}
- *   (100,000): a load that does not fit waits, first come first served, until
- *   another gives its paths back or the request's deadline passes.
+ *   (100,000), each workspace at most a quarter of it
+ *   ({@link CONFIG_VERSION_PATHS_PER_WORKSPACE_MAX}, 25,000, waits included):
+ *   a load that does not fit waits, first come first served, until another
+ *   gives its paths back or the request's deadline passes. A workspace waits
+ *   for another's paths only while 4 or more others hold paths.
  * - A sort here orders at most 2,000 paths (the detail's and a revert's diff
  *   sample; 200 per version in the list) with {@link sortUtf8}: at most
  *   3.6 ms for 2,000 paths of 1,024 bytes. The write path's compile sorts
  *   each listing it reads, at most 50,000 files (10 pages): at most 232 ms
  *   (the measurements are in `shared/utf8-order.ts`).
  *
- * Who may save directly is decided in ONE place, {@link directApplyRefusal}
- * (P4.4 replaces its agent answer with a held change):
- * - a person: needs `project.gitops.push` (the right `applyConfigChange`
- *   leaves to its caller for a direct write); every other right is its checks';
- * - an agent session (any session principal): only where the project flag
- *   `change_request_automerge` is on AND the agent holds
- *   `project.config.automerge`: its kortix.yaml grant names it and its IAM
- *   ceiling holds it, as the change request auto-merge decides (never
- *   `authorize` alone). Otherwise 409 `config_change_needs_review`, nothing
- *   saved.
+ * Who saves directly, and whose change waits for a person, is the one hold
+ * rule of every config writer (`configHoldRule`, lib/config-save.ts, Config
+ * Volume Plan P4.4), asked once per request (`ConfigWriter.hold`):
+ * - a person: saves directly and needs `project.gitops.push`, the right
+ *   `applyConfigChange` leaves to its caller for a direct write
+ *   ({@link directApplyRefusal}); every other right is its checks';
+ * - an agent session (any session principal, My Kortix included): saved only
+ *   where the project flag `change_request_automerge` is on, the agent holds
+ *   `project.config.automerge` (its kortix.yaml grant names it and its IAM
+ *   ceiling holds it, as the change request auto-merge decides; for My
+ *   Kortix, its grant and the person who starts its session), and checks 2
+ *   to 5 of the write path pass. Otherwise the change is held for a person
+ *   (`projects/held-changes.ts`): 202 `ConfigChangeHeldResult` (the change
+ *   request and one sentence), nothing saved. Checks 1 and 6 still refuse. A
+ *   restore and a revert are held as the change they build: its writes and
+ *   removes on the head they read. A person's merge applies them later as
+ *   any held change, and answers 409 when another write moved one of those
+ *   paths; the restore's scope guard holds for a direct save only.
  *
  * The agent and skill scope: a path is hidden from a caller when the head
  * config, or the config at a version the request reads, makes it the file of
@@ -160,7 +173,6 @@
 import {
   CONFIG_CHANGE_MAX_BYTES,
   CONFIG_CHANGE_MAX_PATHS,
-  CONFIG_CHANGE_NEEDS_REVIEW_CODE,
   CONFIG_CONFLICT_CODE,
   CONFIG_FILE_HIDDEN_CODE,
   CONFIG_FILE_NOT_TEXT_CODE,
@@ -174,6 +186,7 @@ import {
   CONFIG_VERSION_NO_PARENT_CODE,
   CONFIG_VERSION_NOT_FOUND_CODE,
   CONFIG_VOLUME_OFF_CODE,
+  type ConfigChangeHeldResult,
   type ConfigChangeRefused,
   type ConfigChangeResult,
   type ConfigRestoreRequest,
@@ -187,15 +200,22 @@ import {
 import type { AgentGrant } from '@kortix/db';
 import { createHash } from 'node:crypto';
 import { DriveStorageError, VOLUME_DIFF_PAGE_LIMIT, getVolumeCommit, listVolumeCommits, volumeCommitFirstChangedPaths, type VolumeCommit } from '../../drives/volumes';
-import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { authorize } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { sortUtf8 } from '../../shared/utf8-order';
-import { grantHolds } from '../agents/automerge-grant';
-import { applyConfigChange, type ApplyConfigChangeOptions, type ConfigChange, type ConfigChangeGuard, type ConfigChangeOutcome } from '../config-source/apply-change';
+import {
+  applyConfigChange,
+  applyOrHoldConfigChange,
+  changeBoundsRefusal,
+  type ApplyConfigChangeOptions,
+  type ConfigChange,
+  type ConfigChangeGuard,
+  type ConfigChangeHoldRule,
+  type ConfigChangeOutcome,
+} from '../config-source/apply-change';
 import { isContentPath } from '../config-source/config-paths';
 import { ConfigVersionInvalidError, VOLUME_VERSION_ID, type ConfigTreeEntry } from '../config-source/types';
 import {
@@ -212,10 +232,12 @@ import {
 } from '../config-volume';
 import { CONFIG_PATH_MAX_BYTES, versionPathLists, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { normalizeTreePath } from '../git/mirror';
+import { heldChangeHolds } from '../held-changes';
+import { storeHeldChange, type ConfigSaveFailure, type ConfigSaveHeld } from '../lib/config-save';
 import type { ProjectRow } from '../lib/serializers';
 import { diffVersionFiles } from './detail-diff';
 import { VersionMemo } from './memo';
-import { PathBudget } from './path-budget';
+import { SharedPathBudget } from './path-budget';
 
 /** The code of every bound of one change, as the write path answers it: 400. */
 const CHANGE_TOO_LARGE_CODE = 'config_change_too_large';
@@ -226,7 +248,11 @@ export interface ConfigRouteRefusal {
   body: ConfigRouteRefused;
 }
 
-export type ConfigRouteAnswer<T> = { ok: true; body: T } | ({ ok: false } & ConfigRouteRefusal);
+/** A route's answer: its body with status 200 (or `status`), or a refusal. */
+export type ConfigRouteAnswer<T> = { ok: true; status?: 200 | 202; body: T } | ({ ok: false } & ConfigRouteRefusal);
+
+/** A write's answer: 200 with the version, 202 when an agent's change waits for a person, or the refusal. */
+export type ConfigWriteAnswer = ConfigRouteAnswer<ConfigChangeResult | ConfigChangeHeldResult>;
 
 const refusal = (status: ConfigRouteRefusal['status'], code: string, error: string, detail: Partial<ConfigRouteRefused> = {}): { ok: false } & ConfigRouteRefusal => ({
   ok: false,
@@ -279,6 +305,12 @@ export interface ConfigWriter {
   sessionPrincipal: boolean;
   /** `getAgentGrant(c)`: the session's kortix.yaml grant, when it has one. */
   agentGrant: AgentGrant | null;
+  /** `callerKortixSessionId(c)`: the session whose one open held change an agent's held change joins. */
+  sessionId: string | null;
+  /** Whether the request may still answer a hold (`claimRequestAnswer`): asked last, before a hold commits. */
+  claimAnswer?: () => boolean;
+  /** `configHoldRule` of this writer: set for an agent session (My Kortix included), whose change may be held; undefined for a person. */
+  hold: ConfigChangeHoldRule | undefined;
   /** The caller's agent and skill scope. */
   hiddenAt: ScopeAt;
 }
@@ -292,35 +324,56 @@ const writeOptions = (writer: ConfigWriter, guard: ConfigChangeGuard | undefined
 });
 
 /**
- * Null when `writer` may save a config change of `project` directly; else the
- * refusal. The one place that decides it (see the header).
+ * Null when `writer` may write a config change of `project` through these
+ * routes; else the refusal. A person (no hold rule) needs
+ * `project.gitops.push`: they save directly. An agent session, My Kortix
+ * included (a hold rule), passes here: the hold rule decides whether its
+ * change is saved or held (see the header).
  */
 export async function directApplyRefusal(writer: ConfigWriter, project: ProjectRow): Promise<ConfigRouteRefusal | null> {
-  const resource = { type: 'project' as const, id: project.projectId };
-  if (!writer.sessionPrincipal) {
-    const action = PROJECT_ACTIONS.PROJECT_GITOPS_PUSH;
-    const verdict = await authorize(writer.actor, action, resource);
-    return verdict.allowed ? null : refusal(403, verdict.reason ?? 'forbidden', buildDenialError(action, verdict.reason).message, { action });
-  }
-  const needsReview = (why: string) =>
-    refusal(409, CONFIG_CHANGE_NEEDS_REVIEW_CODE, `${why} An agent's config change needs review here: nothing was saved. Push a branch and open a change request.`);
-  if (!resolveFeatureFlag(project.metadata, 'change_request_automerge')) return needsReview('This workspace does not let agents save config changes without review.');
-  const action = PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE;
-  const grant = writer.agentGrant;
-  if (!grant || !grantHolds(grant, action) || !(await authorize(writer.actor, action, resource)).allowed) {
-    return needsReview(`${grant ? `Agent "${grant.agent}"` : 'This session'} does not hold "${action}".`);
-  }
-  return null;
+  if (writer.hold) return null;
+  const action = PROJECT_ACTIONS.PROJECT_GITOPS_PUSH;
+  const verdict = await authorize(writer.actor, action, { type: 'project', id: project.projectId });
+  return verdict.allowed ? null : refusal(403, verdict.reason ?? 'forbidden', buildDenialError(action, verdict.reason).message, { action });
 }
 
 // ─── outcomes ────────────────────────────────────────────────────────────────
 
 /** The answer of a write: 200 with the version (`noop` as the write path says), or the refusal unchanged. */
-function answerOutcome(outcome: ConfigChangeOutcome): ConfigRouteAnswer<ConfigChangeResult> {
+function answerOutcome(outcome: ConfigChangeOutcome): ConfigWriteAnswer {
   if (outcome.status === 'applied') return { ok: true, body: { status: 'applied', version: outcome.version, noop: outcome.noop === true } };
   if (outcome.status === 'refused') return writeRefusal(outcome);
   // `head_moved` comes from the git store only, which these routes never write.
   return refusal(409, CONFIG_CONFLICT_CODE, 'Another write moved the config; nothing was saved. Read the config again and redo the change.');
+}
+
+/** A held change as these routes answer it: 202 with `status: "held"` and the change request, or why it could not be held (nothing saved). */
+function heldAnswer(stored: ConfigSaveHeld | ConfigSaveFailure): ConfigWriteAnswer {
+  if (stored.held) return { ok: true, status: 202, body: { status: 'held', ...stored.body } };
+  if (stored.conflict) return refusal(409, CONFIG_CONFLICT_CODE, `${stored.error}. Nothing was saved. Read the config again and redo the change.`);
+  const { error: _error, code: _code, ...detail } = stored.body;
+  // Every other failure to hold names its code (`storeHeldChange`).
+  return refusal(stored.status, stored.code!, stored.error, detail as Partial<ConfigRouteRefused>);
+}
+
+/**
+ * Write `change` as `writer`, through the one write path: a person's change
+ * is saved or refused (`applyConfigChange`); an agent session's (My Kortix
+ * too) is saved, refused or held by its hold rule (`applyOrHoldConfigChange`),
+ * and a held change is stored as the open held change of its session
+ * (`storeHeldChange`): 202. A change of a path that held change holds joins
+ * it, even when the agent may save it. `guard` is a restore's scope, for a
+ * save; a held change is merged later on its own paths (see the header).
+ * Nothing is saved once `deadline` aborted, and a hold commits only while the
+ * request may still answer it (`writer.claimAnswer`).
+ */
+async function writeChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, guard: ConfigChangeGuard | undefined, deadline: AbortSignal | undefined): Promise<ConfigWriteAnswer> {
+  const options = writeOptions(writer, guard, deadline);
+  if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
+  const joins = await heldChangeHolds(project.projectId, writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
+  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? 'always' : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
+  if (outcome.status !== 'held') return answerOutcome(outcome);
+  return heldAnswer(await storeHeldChange(writer, project, outcome, change.message));
 }
 
 /**
@@ -329,7 +382,8 @@ function answerOutcome(outcome: ConfigChangeOutcome): ConfigRouteAnswer<ConfigCh
  * a storage service without the save contract, or changes between a version
  * and the head that fill more pages of Platinum's diff than one write reads
  * (`diff_too_large`: 400 `config_change_too_large`, as the other bounds of a
- * change; no outage; the changes on the head decide it). The list and the
+ * change; no outage; the changes on the head decide it; a restore's guard
+ * diff answers its own 503 `config_busy` in the write path). The list and the
  * detail never get one: they read one diff page at most and answer
  * `paths_truncated` past it. Null for anything else (an outage is the global
  * handler's 503).
@@ -390,12 +444,23 @@ export const DETAIL_CONTENT_PATHS = VERSION_PATHS_MAX + 2 * (CONFIG_VERSION_FILE
  * process at most, together: 100,000. A list's sample of one version holds
  * 200 (one diff page of 100 changes, a path and an old path each), a
  * detail's or a revert's changed paths 2,000, a detail's files and diff
- * {@link DETAIL_CONTENT_PATHS} (23,002): 4 details read their files at once,
- * and the fifth waits.
+ * {@link DETAIL_CONTENT_PATHS} (23,002).
  */
 export const CONFIG_VERSION_PATHS_IN_FLIGHT_MAX = 100_000;
+/**
+ * The paths one workspace's loads hold in one process at most, waits
+ * included: 25,000, a quarter of {@link CONFIG_VERSION_PATHS_IN_FLIGHT_MAX}.
+ * One detail's files and diff (23,002) fit; a second waits in the
+ * workspace's own queue, never in the shared one. The guarantee: 3
+ * workspaces at their most hold 75,000 together, so the ask of any other
+ * workspace (a list sample of 200, a detail's or a revert's 2,000, a
+ * detail's 23,002) fits in the 25,000 left at once. A workspace waits for
+ * another's paths only while 4 or more other workspaces hold paths in the
+ * same process; past its own share, its loads wait for each other.
+ */
+export const CONFIG_VERSION_PATHS_PER_WORKSPACE_MAX = CONFIG_VERSION_PATHS_IN_FLIGHT_MAX / 4;
 // replica-local: each replica bounds the paths its own loads in flight hold; a wait never spans replicas.
-export const configVersionPathsInFlight = new PathBudget(CONFIG_VERSION_PATHS_IN_FLIGHT_MAX);
+export const configVersionPathsInFlight = new SharedPathBudget(CONFIG_VERSION_PATHS_IN_FLIGHT_MAX, CONFIG_VERSION_PATHS_PER_WORKSPACE_MAX);
 
 /** Samples of changed paths (from Platinum's diff) one process keeps, and the characters of their paths in all. */
 const CHANGED_PATHS_MEMO_MAX = 2_000;
@@ -424,9 +489,9 @@ const changedPathsMemo = new VersionMemo<PathSample>({ entries: CHANGED_PATHS_ME
 // replica-local: versions never change; each replica keeps what it read of one, bounded by entries and bytes, and a miss reads Platinum again.
 const contentMemo = new VersionMemo<VersionContent>({ entries: CONTENT_MEMO_MAX, bytes: CONTENT_MEMO_MAX_BYTES }, weighContent);
 
-/** Run `load` while it holds `paths` of the per-process budget; the wait for them stops with `signal`. */
-async function holdingPaths<T>(paths: number, signal: AbortSignal, load: () => Promise<T>): Promise<T> {
-  const giveBack = await configVersionPathsInFlight.hold(paths, signal);
+/** Run `load` while it holds `paths` of the per-process budget, in workspace `projectId`'s share; the wait for them stops with `signal`. */
+async function holdingPaths<T>(projectId: string, paths: number, signal: AbortSignal, load: () => Promise<T>): Promise<T> {
+  const giveBack = await configVersionPathsInFlight.hold(projectId, paths, signal);
   try {
     return await load();
   } finally {
@@ -474,15 +539,16 @@ const DIFF_CONCURRENCY = 8;
  * ONE page of Platinum's diff of `max` changes (memoized per volume, version
  * and `max`): each change's path and a rename's old path, at most `2 × max`,
  * sorted, the first `max` kept; `truncated` when the diff holds more. The
- * read holds `2 × max` paths of the per-process budget while it runs; the
- * wait for them and the read stop with `deadline` (a read that other
- * requests share stops when the last of them stops waiting).
+ * read holds `2 × max` paths of the per-process budget, in workspace
+ * `projectId`'s share, while it runs; the wait for them and the read stop
+ * with `deadline` (a read that other requests share stops when the last of
+ * them stops waiting).
  */
-function changedPathSample(cv: ConfigVolume, id: string, max: number, deadline?: AbortSignal): Promise<PathSample> {
+function changedPathSample(cv: ConfigVolume, projectId: string, id: string, max: number, deadline?: AbortSignal): Promise<PathSample> {
   return changedPathsMemo.get(
     `${memoKey(cv, id)}|${max}`,
     (signal) =>
-      holdingPaths(2 * max, signal, async () => {
+      holdingPaths(projectId, 2 * max, signal, async () => {
         const page = await volumeCommitFirstChangedPaths(cv.volume, id, { limit: max, signal });
         const paths = sortUtf8(page.paths);
         return { paths: paths.slice(0, max), truncated: page.more || paths.length > max };
@@ -522,7 +588,7 @@ async function entriesOf(
   const ids = versions.map((v) => v.commit.id);
   const [records, indexed] = await Promise.all([versionRecords(projectId, ids), versionPathLists(projectId, ids, max)]);
   return mapWithConcurrency(versions, DIFF_CONCURRENCY, async ({ commit, parent }) => {
-    const sample: PathSample = indexed.get(commit.id) ?? (parent ? await changedPathSample(cv, commit.id, max, deadline) : { paths: [], truncated: false });
+    const sample: PathSample = indexed.get(commit.id) ?? (parent ? await changedPathSample(cv, projectId, commit.id, max, deadline) : { paths: [], truncated: false });
     return {
       id: commit.id,
       parent_id: parent,
@@ -757,7 +823,7 @@ export async function readConfigVersionDetail(
     hiddenAt(parent ? [id, parent] : [id]),
     contentMemo.get(
       memoKey(cv, id),
-      (signal) => holdingPaths(DETAIL_CONTENT_PATHS, signal, () => readVersionContent(cv, id, parent, entry!.paths, signal)),
+      (signal) => holdingPaths(projectId, DETAIL_CONTENT_PATHS, signal, () => readVersionContent(cv, id, parent, entry!.paths, signal)),
       (read) => read.complete,
       deadline,
       CONTENT_LOADING,
@@ -787,14 +853,19 @@ async function headAnswer(cv: ConfigVolume, projectId: string, head: string, dea
 // ─── writes ──────────────────────────────────────────────────────────────────
 
 /**
- * `POST /config/changes`: 404 when it touches a path hidden at the head or
- * `base`; else the write path's outcome, as it answers. Nothing is saved once
- * `deadline` aborted.
+ * `POST /config/changes`: 400 `config_change_too_large` past one of its 3
+ * bounds (500 paths, a 4,096-byte message, 25 MiB of files), before any other
+ * check (the route's body schema leaves them to this refusal); 404 when it
+ * touches a path hidden at the head or `base`; else the write path's
+ * outcome, as it answers, or 202 when an agent's change is held
+ * ({@link writeChange}). Nothing is saved or held once `deadline` aborted.
  */
-export async function submitConfigChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, deadline?: AbortSignal): Promise<ConfigRouteAnswer<ConfigChangeResult>> {
+export async function submitConfigChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, deadline?: AbortSignal): Promise<ConfigWriteAnswer> {
+  const tooLarge = changeBoundsRefusal(change);
+  if (tooLarge) return writeRefusal(tooLarge);
   const hidden = await writer.hiddenAt(VOLUME_VERSION_ID.test(change.base) ? [change.base] : []);
   if (hidden && [...change.files.map((f) => f.path), ...change.removes].some(hidden)) return hiddenPathRefusal();
-  return answerOutcome(await applyConfigChange(writer.actor, project, change, writeOptions(writer, undefined, deadline)));
+  return writeChange(writer, project, change, undefined, deadline);
 }
 
 /** UTF-8 text of `bytes`, or null when they are not valid UTF-8. A leading byte order mark stays. */
@@ -937,7 +1008,9 @@ const restoreMessage = (paths: string[] | null, version: string) => `Restore ${p
  * `config_change_too_large`, counted before any file read (a compare that
  * finds other bytes adds its write then). Every path already equal: 200
  * `noop`, nothing saved. Its scope guards the save (`guard`): a file of it
- * that another write moves before the save answers 409.
+ * that another write moves before the save answers 409. An agent's restore
+ * that is held (202) is the change it built; its merge guards that change's
+ * own paths (see the header).
  */
 export async function restoreConfig(
   writer: ConfigWriter,
@@ -945,7 +1018,7 @@ export async function restoreConfig(
   cv: ConfigVolume,
   request: ConfigRestoreRequest,
   deadline?: AbortSignal,
-): Promise<ConfigRouteAnswer<ConfigChangeResult>> {
+): Promise<ConfigWriteAnswer> {
   const invalid = versionIdRefusal(request.version);
   if (invalid) return { ok: false, ...invalid };
   const head = cv.head!;
@@ -1002,7 +1075,7 @@ export async function restoreConfig(
   const change = textChange(tally.writes, tally.removes, head, withCallerMessage(restoreMessage(scope, request.version), request.message));
   if ('ok' in change) return change;
   const guard: ConfigChangeGuard = scope ? { paths: scope } : { all: true, ...(hidden ? { except: hidden } : {}) };
-  return answerOutcome(await applyConfigChange(writer.actor, project, change, writeOptions(writer, guard, deadline)));
+  return writeChange(writer, project, change, guard, deadline);
 }
 
 /**
@@ -1031,7 +1104,7 @@ export async function revertConfigVersion(
   id: string,
   message: string | undefined,
   deadline?: AbortSignal,
-): Promise<ConfigRouteAnswer<ConfigChangeResult>> {
+): Promise<ConfigWriteAnswer> {
   const commit = await readVersion(cv, id, deadline);
   if (!commit) return versionNotFound(id);
   const parent = await parentOf(cv, commit, deadline);
@@ -1100,7 +1173,7 @@ export async function revertConfigVersion(
   if (tally.writes.size === 0 && tally.removes.length === 0) return headAnswer(cv, project.projectId, head, deadline);
   const change = textChange(tally.writes, tally.removes, head, withCallerMessage(`Revert ${id}`, message));
   if ('ok' in change) return change;
-  return answerOutcome(await applyConfigChange(writer.actor, project, change, writeOptions(writer, undefined, deadline)));
+  return writeChange(writer, project, change, undefined, deadline);
 }
 
 /** Thrown reads of an unknown version answer 404; anything else is the caller's to classify. */

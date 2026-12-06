@@ -96,6 +96,7 @@ function isExactMarketingPath(pathname: string): boolean {
 const SELF_HOST_MARKETING_ONLY = [
   '/about',
   '/launch',
+  '/stories',
   '/self-hosted',
   '/careers',
   '/changelog',
@@ -131,6 +132,9 @@ const PROTECTED_APP_PREFIXES = [
   '/capture',
   '/checkout',
   '/cli',
+  // The connector sign-in launch page: binds an OAuth sign-in to this browser.
+  // Not a desktop app path: the shell opens it in the system browser.
+  '/connector-sign-in',
   '/debug',
   // The Add to Discord completion page (/discord/install).
   '/discord',
@@ -198,6 +202,7 @@ const PUBLIC_ROUTES = [
   '/presentation', // Legacy deck paths, now 307'd to /presentations (next.config.ts)
   '/presentations', // Deck index + every registered deck. Link-shared, noindex, no login
   '/launch', // Launch page + marketing design reference. Link-shared, noindex until announced
+  '/stories', // Scroll stories, one campaign page each (/stories/<slug>), public, unauthenticated
 
   '/rauch', // Rauch-style particle rendering of the Kortix symbol — public, unauthenticated
   '/contact', // Request-a-demo / contact page should be public

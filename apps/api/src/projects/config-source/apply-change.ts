@@ -48,12 +48,20 @@
  *    manifest names and the references of before and after): 400
  *    `config_path_invalid`. Git checks every path of the change (the repo
  *    holds app source and CI too); the volume checks a path new to it (the
- *    import put only config paths there).
- * 2. Write rights per path, as the direct routes assert them: `agents/` needs
- *    `project.agent.write` (the agent config route); `skills/` needs
- *    `project.skill.write`, and a remove there also `project.agent.write`
- *    (the skills route); every other path `project.file.write` (the files
- *    route). The manifest (at either side) and a file it imports both before
+ *    import put only config paths there). Then a written file where that
+ *    version holds a folder (with files, or empty: a sandbox `mkdir` leaves
+ *    one on the volume), or where the change also writes a file under it:
+ *    400 `config_path_invalid` naming it. The check reads nothing more: the
+ *    volume answers it from the one stat per changed path below, git from
+ *    the commit's file list.
+ * 2. Write rights per path, as the direct routes assert them, keyed by the
+ *    fixed config folders (`CONFIG_FOLDERS` of config-paths.ts, `FOLDER_RIGHTS`
+ *    here): `agents` needs `project.agent.write` (the agent config route);
+ *    `skills` needs `project.skill.write`, and a remove there also
+ *    `project.agent.write` (the skills route); every other folder and path
+ *    `project.file.write` (the files route). A file named as a folder
+ *    (`agents`, `skills`) takes that folder's rights. The manifest (at either
+ *    side) and a file it imports both before
  *    and after the change need no path right: they take only the section
  *    actions of check 3, as the agent config route edits `kortix.yaml` with
  *    `project.agent.write` alone. A change never exempts a file by importing
@@ -107,7 +115,16 @@
  * it, with the change's own paths that moved. The diff compares entries, so a
  * file another write rewrote with the same bytes counts too. The 409 names at
  * most `CONFIG_CHANGE_MAX_PATHS` (500) files in all: the diff's paging stops
- * at the first file past them, and the message says there are more.
+ * at the first file past them, and the message says there are more. A diff
+ * that fills more than its 10 pages first answers 503 `config_busy`
+ * (`retryable`), nothing saved: other writes moved the head that far while
+ * the request ran, and a retry reads the head again.
+ *
+ * `check` (P4.4, a held change's merge): one more check of the person, after
+ * check 4 and before check 5, with the same before and after: the agent
+ * checks of the trigger routes (`projects/held-changes.ts`). Its refusal
+ * answers as a refusal of checks 2 to 5 does. A retry after `head_moved`
+ * asks it again, on the new head.
  *
  * `signal` (volume only): the request's deadline. Every Platinum read before
  * a save stops with it, each save checks it first (nothing is saved once the
@@ -117,7 +134,8 @@
  * bounded by the change, never by the size of the config:
  * - the first attempt: per changed path one stat at `base` (the type, the
  *   size and the mode; at most `CONFIG_CHANGE_MAX_PATHS`, {@link STAT_CONCURRENCY}
- *   at once), never a listing; per changed file present at `base` of at most
+ *   at once; the folder check of check 1 reads the same stat), never a
+ *   listing; per changed file present at `base` of at most
  *   `CONFIG_FILE_MAX_BYTES`, one file read while the files read hold at most
  *   `CONFIG_CHANGE_MAX_BYTES` together (a file past either is never read);
  *   plus the compile of `base` (the manifest's folder, the manifest and its
@@ -142,6 +160,13 @@
  * `ls-tree` of `base`, one read per changed file present at `base`, and the
  * files the compile of `base` reads; then the git writer's own.
  *
+ * `hold` (volume only, P4.4): the change of an agent that a person must
+ * decide is held, not saved. Checks 1 and 6 still refuse. A refusal of checks
+ * 2 to 5 holds the change (`held`, with that refusal as `needs_person`), on
+ * the first attempt or on a retry's head; `always` holds it after checks 1
+ * and 6 pass. A held outcome sends no save: the caller stores it
+ * (`projects/held-changes.ts`).
+ *
  * A save that throws a `CONFIG_SAVE_MAY_HAVE_LANDED` code is never sent
  * again here: it throws to the caller, which answers it as the volume client
  * does (503 or 409 with that code). The caller learns the outcome from the
@@ -163,7 +188,7 @@ import { parseManifestText, validateManifest, type ManifestIssue } from '@kortix
 import { structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
 import { HTTPException } from 'hono/http-exception';
-import { DriveStorageError } from '../../drives/volumes';
+import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
@@ -181,12 +206,14 @@ import {
   CONFIG_LIST_MAX_PAGES,
   CONFIG_LISTING_TOO_LARGE_CODE,
   configFileChanges,
+  configVersionAt,
   findConfigVolume,
   readLiveConfigHead,
   reconcileConfigHead,
   saveConfigVersionBytes,
   statConfigPath,
   type ConfigFileMode,
+  type ConfigPathStat,
   type ConfigVolume,
 } from '../config-volume/index';
 import { storeCompiledVersion, versionReaderOf, type ReadBounds } from '../config-volume/compiled';
@@ -198,7 +225,7 @@ import { withProjectGitAuth } from '../lib/git';
 import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
-import { configReferences, isConfigPath, isContentPath } from './config-paths';
+import { configFolderOf, configReferences, isConfigPath, isContentPath, type ConfigFolder } from './config-paths';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
 import { ConfigVersionInvalidError, GIT_VERSION_ID, VOLUME_VERSION_ID, servableVolumeHead, type ConfigWriteResult } from './types';
@@ -242,6 +269,19 @@ export type ApplyConfigChangeOptions = {
   /** The clock of the stored compile record (tests). */
   now?: Date;
   /**
+   * Volume only (P4.4): hold the change instead of saving it, `always` or
+   * `when_person_needed` (check 2, 3, 4 or 5 refuses it). Checks 1 and 6
+   * still refuse. The outcome is `held`; nothing is saved.
+   */
+  hold?: ConfigChangeHoldRule;
+  /**
+   * Volume only, with `hold` (P4.4): the change joins the open held change of
+   * its session, so it is held even when it equals `base`. Without it, an
+   * `always` hold of a change that equals `base` answers `applied` with
+   * `noop` and holds nothing.
+   */
+  joinsHeld?: boolean;
+  /**
    * Volume only: the paths the change relies on without naming them (a
    * restore's scope): `paths` (a restore's given paths, at most the 500 its
    * request takes), or `all` config paths (workspace content never;
@@ -251,6 +291,14 @@ export type ApplyConfigChangeOptions = {
    * change's own, answers 409 `config_conflict` naming it, nothing saved.
    */
   guard?: ConfigChangeGuard;
+  /**
+   * One more check of the person, after check 4 and before check 5 (P4.4: a
+   * held change's merge asks the trigger routes' agent checks). Asked on
+   * every attempt with the config of the version the save lands on
+   * (`before`) and the config the save makes (`after`). A refusal refuses
+   * the save as checks 2 to 5 do.
+   */
+  check?: (before: CompiledVersion, after: CompiledVersion) => Promise<ConfigChangeRefused | null>;
   /**
    * Volume only: the request's deadline. Once it aborted, no save is sent
    * (each save checks it first: the write path throws its reason) and the
@@ -277,6 +325,24 @@ export type ConfigChangeOutcome = ConfigChangeAppliedOutcome | ConfigChangeRefus
 /** `applied`; on the volume, `noop` says whether the change equaled the head it saved on (no new version). */
 export type ConfigChangeAppliedOutcome = ConfigChangeApplied & { noop?: boolean };
 
+/** When a change is held instead of saved (P4.4). */
+export type ConfigChangeHoldRule = 'always' | 'when_person_needed';
+
+/**
+ * A change held for a person (P4.4): what the save would have sent, on
+ * `base`, and the author it would have saved as. `needs_person`: the refusal
+ * of check 2, 3, 4 or 5 that a person decides at merge; null when the rule is
+ * `always` and every check passed.
+ */
+export interface ConfigChangeHeld {
+  status: 'held';
+  needs_person: ConfigChangeRefused | null;
+  base: string;
+  author: ConfigAuthor;
+  files: Array<{ path: string; bytes: Uint8Array; mode: ConfigFileMode | null }>;
+  removes: string[];
+}
+
 type RefusalDetail = Omit<ConfigChangeRefused, 'status' | 'http_status' | 'code' | 'error'>;
 
 function refused(httpStatus: ConfigChangeRefused['http_status'], code: string, error: string, detail: RefusalDetail = {}): ConfigChangeRefused {
@@ -302,6 +368,27 @@ export async function applyConfigChange(
   change: ConfigChange,
   opts: ApplyConfigChangeOptions = {},
 ): Promise<ConfigChangeOutcome> {
+  const outcome = await applyOrHold(actor, project, change, { ...opts, hold: undefined });
+  if (outcome.status === 'held') throw new Error('A config change without a hold rule was held');
+  return outcome;
+}
+
+/** {@link applyConfigChange} with a hold rule (P4.4): `held` instead of a save when `opts.hold` says so; no rule, no hold. */
+export function applyOrHoldConfigChange(
+  actor: Actor,
+  project: ConfigStoreProject,
+  change: ConfigChange,
+  opts: ApplyConfigChangeOptions,
+): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
+  return applyOrHold(actor, project, change, opts);
+}
+
+async function applyOrHold(
+  actor: Actor,
+  project: ConfigStoreProject,
+  change: ConfigChange,
+  opts: ApplyConfigChangeOptions,
+): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
   const planned = planChange(change);
   if ('status' in planned) return planned;
   const cv = await servingVolume(project);
@@ -325,12 +412,33 @@ async function servingVolume(project: ConfigStoreProject): Promise<ConfigVolume 
 }
 
 /**
+ * 400 `config_change_too_large` for a change past one of its 3 bounds, null
+ * when it fits: at most {@link CONFIG_CHANGE_MAX_PATHS} paths, a message of
+ * at most {@link CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes (it is recorded for
+ * every path), and files of at most {@link CONFIG_CHANGE_MAX_BYTES} bytes in
+ * all (UTF-8; the bounds of one config import request). It counts and reads
+ * no storage, so a route asks it before any other check of the change.
+ */
+export function changeBoundsRefusal(change: Pick<ConfigChange, 'files' | 'removes' | 'message'>): ConfigChangeRefused | null {
+  const paths = change.files.length + change.removes.length;
+  if (paths > CONFIG_CHANGE_MAX_PATHS) {
+    return refused(400, 'config_change_too_large', `A change names at most ${CONFIG_CHANGE_MAX_PATHS} paths; this one names ${paths}.`);
+  }
+  const messageBytes = Buffer.byteLength(change.message, 'utf8');
+  if (messageBytes > CONFIG_CHANGE_MAX_MESSAGE_BYTES) {
+    return refused(400, 'config_change_too_large', `The message of a change holds at most ${CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes; this one holds ${messageBytes}.`);
+  }
+  const total = change.files.reduce((sum, f) => sum + Buffer.byteLength(f.content, 'utf8'), 0);
+  if (total > CONFIG_CHANGE_MAX_BYTES) {
+    return refused(400, 'config_change_too_large', `The files of a change hold at most ${CONFIG_CHANGE_MAX_BYTES} bytes in all; these hold ${total}.`);
+  }
+  return null;
+}
+
+/**
  * Paths normalized and checked, before any storage call; a refusal names
- * every bad path. A change names at most {@link CONFIG_CHANGE_MAX_PATHS} paths
- * and {@link CONFIG_CHANGE_MAX_BYTES} bytes of files (the bounds of one config
- * import request), a message of at most {@link CONFIG_CHANGE_MAX_MESSAGE_BYTES}
- * bytes (it is recorded for every path), and no path holds a control
- * character or what git reads as a pathspec.
+ * every bad path. A change fits its bounds ({@link changeBoundsRefusal}), and
+ * no path holds a control character or what git reads as a pathspec.
  */
 function planChange(change: ConfigChange): PlannedChange | ConfigChangeRefused {
   const normalize = (path: string): string | null => {
@@ -343,13 +451,8 @@ function planChange(change: ConfigChange): PlannedChange | ConfigChangeRefused {
   };
   const all = [...change.files.map((f) => f.path), ...change.removes];
   if (all.length === 0) return refused(400, 'config_change_empty', 'A change writes or removes at least one file.');
-  if (all.length > CONFIG_CHANGE_MAX_PATHS) {
-    return refused(400, 'config_change_too_large', `A change names at most ${CONFIG_CHANGE_MAX_PATHS} paths; this one names ${all.length}.`);
-  }
-  const messageBytes = Buffer.byteLength(change.message, 'utf8');
-  if (messageBytes > CONFIG_CHANGE_MAX_MESSAGE_BYTES) {
-    return refused(400, 'config_change_too_large', `The message of a change holds at most ${CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes; this one holds ${messageBytes}.`);
-  }
+  const tooLarge = changeBoundsRefusal(change);
+  if (tooLarge) return tooLarge;
   const control = all.filter((path) => CONFIG_PATH_CONTROL_CHARACTER.test(path));
   if (control.length) return refused(400, 'config_path_invalid', 'A change path holds no control character.', { paths: control });
   const bad = all.filter((path) => normalize(path) === null);
@@ -368,10 +471,6 @@ function planChange(change: ConfigChange): PlannedChange | ConfigChangeRefused {
     const bytes = encoder.encode(f.content);
     return { path: normalize(f.path)!, content: f.content, bytes, sha: createHash('sha256').update(bytes).digest('hex') };
   });
-  const total = files.reduce((sum, f) => sum + f.bytes.byteLength, 0);
-  if (total > CONFIG_CHANGE_MAX_BYTES) {
-    return refused(400, 'config_change_too_large', `The files of a change hold at most ${CONFIG_CHANGE_MAX_BYTES} bytes in all; these hold ${total}.`);
-  }
   const large = files.filter((f) => f.bytes.byteLength > CONFIG_FILE_MAX_BYTES).map((f) => f.path);
   if (large.length) return refused(400, 'config_file_too_large', `A config file holds at most ${CONFIG_FILE_MAX_BYTES} bytes.`, { paths: large });
   return { files, removes: change.removes.map((path) => normalize(path)!) };
@@ -390,6 +489,8 @@ interface VersionView {
   record: CompileRecord;
   /** The file at `path`: its size and mode; null when the version holds no file there (no entry, a folder, a link). */
   file(path: string): Promise<PathState>;
+  /** Whether the version holds a folder at `path`: from the same read as `file`, never one more. */
+  folder(path: string): Promise<boolean>;
   /** Check 1 applies to every changed path (git: the repo holds more than config), not only to a path new to the store. */
   everyPathChecked: boolean;
 }
@@ -408,17 +509,22 @@ async function checkAt(
   on: VersionView,
   opts: ApplyConfigChangeOptions,
   scan: boolean,
-): Promise<{ denied: ConfigChangeRefused | null; record: CompileRecord }> {
+): Promise<{ denied: ConfigChangeRefused | null; needsPerson: ConfigChangeRefused | null; record: CompileRecord }> {
   const manifestPath = project.manifestPath ?? null;
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
-  const denied =
-    configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
+  // Check 1, with its folder check.
+  const pathRefusal = configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ?? (await folderRefusal(planned, on));
+  // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
+  const personRefusal = async () =>
     (await checkChange(actor, project.projectId, before, compiled, planned)) ??
-    (scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null) ??
-    validationRefusal(compiled);
-  return { denied, record: after.record };
+    (opts.check ? await opts.check(before, compiled) : null) ??
+    (scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null);
+  if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal()) ?? validationRefusal(compiled), needsPerson: null, record: after.record };
+  // Held (P4.4): checks 1 and 6 refuse, as a person cannot fix them by merging.
+  const needsPerson = pathRefusal ? null : await personRefusal();
+  return { denied: pathRefusal ?? validationRefusal(compiled), needsPerson, record: after.record };
 }
 
 /** 400 `config_path_not_found` naming each removed path `base` does not hold, or null. */
@@ -445,7 +551,8 @@ async function applyToGit(
   const base = await gitVersionView(git, change.base);
   if (!base) return refused(400, 'config_base_unknown', `The config has no version "${change.base}".`, { base: change.base });
   const atBase = await statesAt(base, changedPaths(planned));
-  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, opts, true)).denied;
+  // A git-served workspace holds nothing (P4.4): every check refuses as before.
+  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, { ...opts, hold: undefined }, true)).denied;
   if (denied) return denied;
   return configWriterFor(git).applyChange({
     files: planned.files.map(({ path, content }) => ({ path, content })),
@@ -483,6 +590,18 @@ export async function gitVersionView(project: GitBackedProject, at: string): Pro
     reader,
     record: emptyRecord(),
     file: async (path) => (listed.has(path) ? { size: null, mode: null } : null),
+    // Git holds no empty folder: a folder is a listed path under `path/`, found by a binary search of the sorted list.
+    folder: async (path) => {
+      const under = `${path}/`;
+      let lo = 0;
+      let hi = paths.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (paths[mid]! < under) lo = mid + 1;
+        else hi = mid;
+      }
+      return lo < paths.length && paths[lo]!.startsWith(under);
+    },
     everyPathChecked: true,
   };
 }
@@ -491,17 +610,30 @@ export async function gitVersionView(project: GitBackedProject, at: string): Pro
  * Version `at` of the config volume as a {@link VersionView}: its stored
  * compile record first, then Platinum within `bounds` (each compile listing
  * at most {@link CONFIG_LIST_MAX_PAGES} pages, the compile bounds of
- * `volumeReader`; the request's deadline); one stat per path, never a
+ * `volumeReader`; the request's deadline); one stat per path, shared by
+ * `file` and `folder` (at most `CONFIG_CHANGE_MAX_PATHS` per view), never a
  * listing of a folder.
  */
 async function volumeVersionView(cv: ConfigVolume, at: string, bounds: ReadBounds): Promise<VersionView> {
+  const stats = new Map<string, Promise<ConfigPathStat | null>>();
+  const stat = (path: string) => {
+    let read = stats.get(path);
+    if (!read) {
+      read = statConfigPath(cv, path, at, bounds.signal);
+      stats.set(path, read);
+    }
+    return read;
+  };
   return {
     id: at,
     ...(await versionReaderOf(cv, at, bounds)),
     everyPathChecked: false,
     async file(path) {
-      const stat = await statConfigPath(cv, path, at, bounds.signal);
-      return stat?.type === 'file' ? { size: stat.size, mode: stat.mode } : null;
+      const found = await stat(path);
+      return found?.type === 'file' ? { size: found.size, mode: found.mode } : null;
+    },
+    async folder(path) {
+      return (await stat(path))?.type === 'dir';
     },
   };
 }
@@ -520,7 +652,7 @@ async function applyToVolume(
   change: ConfigChange,
   planned: PlannedChange,
   opts: ApplyConfigChangeOptions,
-): Promise<ConfigChangeOutcome> {
+): Promise<ConfigChangeOutcome | ConfigChangeHeld> {
   const manifestPath = project.manifestPath ?? null;
   const bounds: ReadBounds = { maxListPages: CONFIG_LIST_MAX_PAGES, ...(opts.signal ? { signal: opts.signal } : {}) };
   const base = await volumeVersionView(cv, change.base, bounds);
@@ -543,10 +675,20 @@ async function applyToVolume(
       if (tooLarge) return tooLarge;
       throw err;
     }
-    const { denied, record } = checked;
+    const { denied, needsPerson, record } = checked;
     if (denied) return denied;
-    // A request that answered already (its deadline) saves nothing.
+    // A request that answered already (its deadline) saves nothing, and holds nothing.
     opts.signal?.throwIfAborted();
+    // A change that equals its base holds nothing: it answers as the save of it would (P4.4). `always` holds on the
+    // first attempt only, so `on` is the base here. A file never read (over the size bound) is never the same.
+    if (opts.hold === 'always' && !opts.joinsHeld && !needsPerson && unchanged(planned, atBase)) {
+      return { status: 'applied', version: await configVersionAt(cv, on.id), noop: true };
+    }
+    // A retry's head can refuse what the base passed: the change is held then too, never saved past a check (P4.4).
+    if (opts.hold === 'always' || needsPerson) {
+      const files = planned.files.map((f) => ({ path: f.path, bytes: f.bytes, mode: modes.get(f.path) ?? null }));
+      return { status: 'held', needs_person: needsPerson, base: change.base, author, files, removes: planned.removes };
+    }
     const result = await saveConfigVersionBytes(cv, {
       files: planned.files.map((f) => {
         const mode = modes.get(f.path);
@@ -581,6 +723,7 @@ async function applyToVolume(
     let more = false;
     if (opts.guard) {
       const moved = await guardMoved(cv, change.base, head, opts.guard, new Set(own), CONFIG_CHANGE_MAX_PATHS - changed.length, opts.signal);
+      if (moved === 'too_large') return guardTooLarge(change.base);
       changed.push(...moved.files);
       more = moved.more;
     }
@@ -598,13 +741,36 @@ async function applyToVolume(
 
 const changedPaths = (planned: PlannedChange) => [...planned.files.map((f) => f.path), ...planned.removes];
 
+/** The change removes nothing and writes each file with the bytes it holds at the base (its mode is the base's: `modeToSend`). */
+const unchanged = (planned: PlannedChange, atBase: Map<string, FileState | null>) =>
+  planned.removes.length === 0 && planned.files.every((f) => atBase.get(f.path)?.[1] === f.sha);
+
+/**
+ * The paths of `paths` whose file differs between volume versions `from` and
+ * `to` (bytes, mode, or presence; a file over `CONFIG_FILE_MAX_BYTES`, which
+ * is never read, counts as moved): the rule a retry after `head_moved` applies
+ * to a change's own paths. Per version one stat per path and the reads
+ * {@link statesAt} bounds. A held change's merge asks it for paths written on
+ * different bases (P4.4, `projects/held-changes.ts`).
+ */
+export async function volumePathsMoved(cv: ConfigVolume, from: string, to: string, paths: string[]): Promise<string[]> {
+  if (from === to || paths.length === 0) return [];
+  const bounds: ReadBounds = { maxListPages: CONFIG_LIST_MAX_PAGES };
+  const [before, after] = await Promise.all([
+    volumeVersionView(cv, from, bounds).then((view) => statesAt(view, paths)),
+    volumeVersionView(cv, to, bounds).then((view) => statesAt(view, paths)),
+  ]);
+  return paths.filter((path) => !sameState(before.get(path) ?? null, after.get(path) ?? null));
+}
+
 /**
  * The first `max` files of `guard`, other than the change's `own`, that
  * differ between `base` and `head`, in path order, and `more` when another
  * follows them: one Platinum diff between the two (paged, metadata only), no
  * file read. The paging stops at the first file past `max`, and with
  * `signal`. A same-bytes rewrite the diff names counts: the guard compares
- * entries, not bytes.
+ * entries, not bytes. `too_large`: the diff fills more pages than one read
+ * takes (`diff_too_large`) before it names that many files.
  */
 async function guardMoved(
   cv: ConfigVolume,
@@ -614,17 +780,37 @@ async function guardMoved(
   own: Set<string>,
   max: number,
   signal: AbortSignal | undefined,
-): Promise<{ files: string[]; more: boolean }> {
+): Promise<{ files: string[]; more: boolean } | 'too_large'> {
   const listed = 'paths' in guard ? new Set(guard.paths) : null;
   const covers = (path: string) => (listed ? listed.has(path) : !isContentPath(path) && !('except' in guard && guard.except?.(path)));
   const files: string[] = [];
-  for await (const file of configFileChanges(cv, base, head, signal ? { signal } : {})) {
-    if (own.has(file.path) || !covers(file.path)) continue;
-    if (files.length >= max) return { files, more: true };
-    files.push(file.path);
+  try {
+    for await (const file of configFileChanges(cv, base, head, signal ? { signal } : {})) {
+      if (own.has(file.path) || !covers(file.path)) continue;
+      if (files.length >= max) return { files, more: true };
+      files.push(file.path);
+    }
+  } catch (err) {
+    if (err instanceof DriveStorageError && err.code === 'diff_too_large') return 'too_large';
+    throw err;
   }
   return { files, more: false };
 }
+
+/**
+ * 503 `config_busy` (retryable) when the guard's diff from `base` to the head
+ * a save met fills more pages than one check reads. Its size is what other
+ * writes landed while this request ran, not the change: a retry of a restore
+ * reads the head again as its base, so it does not get the same answer. The
+ * code is the one the save loop sends when other writes keep moving the head.
+ */
+const guardTooLarge = (base: string): ConfigChangeRefused =>
+  refused(
+    503,
+    'config_busy',
+    `Other writes moved the config since ${base} by more than one check reads (${VOLUME_DIFF_MAX_PAGES} pages of ${VOLUME_DIFF_PAGE_LIMIT} changes in Platinum's diff); nothing was saved. Try again: a retry reads the head again.`,
+    { retryable: true },
+  );
 /** One path at two versions holds the same file: both absent, or both read with one sha and one mode. A file never read (over the size bound) is never the same. */
 const sameState = (a: FileState | null, b: FileState | null) => (a === null || b === null ? a === b : a[1] !== null && a[1] === b[1] && a[2] === b[2]);
 
@@ -778,17 +964,62 @@ function manifestFiles(before: CompiledVersion, after: CompiledVersion): Set<str
   return files;
 }
 
+/**
+ * A written file where version `on` holds a folder (with files, or empty: a
+ * sandbox `mkdir` leaves one on the volume), or where the change also writes
+ * a file under it: 400 `config_path_invalid` naming each (check 1). Git cannot
+ * hold both, and a file over a folder on the volume hides what is in it. It
+ * reads nothing the checks did not read: `on.folder` shares the one stat per
+ * changed path of the volume (at most `CONFIG_CHANGE_MAX_PATHS`), and git's
+ * is a search of the commit's file list.
+ */
+async function folderRefusal(planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
+  const written = planned.files.map((f) => f.path);
+  const parents = new Set<string>();
+  for (const path of written) for (let slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) parents.add(path.slice(0, slash));
+  const folders = await mapWithConcurrency(written, STAT_CONCURRENCY, (path) => (parents.has(path) ? Promise.resolve(true) : on.folder(path)));
+  const bad = written.filter((_, i) => folders[i]);
+  if (!bad.length) return null;
+  return refused(400, 'config_path_invalid', 'A change writes a file only where the config holds no folder and the change writes no file under it.', { paths: bad });
+}
+
+/** The rights to write and to remove a file in a folder that is not a fixed config folder, or in one with no route of its own. */
+const FILE_RIGHTS = { write: [PROJECT_ACTIONS.PROJECT_FILE_WRITE], remove: [PROJECT_ACTIONS.PROJECT_FILE_WRITE] } as const;
+
+/**
+ * The rights the direct routes assert to write and to remove a file in each
+ * fixed config folder (check 2), keyed by `CONFIG_FOLDERS` of config-paths.ts:
+ * a folder added there gets its rights here, or nothing compiles. A file named
+ * as a folder itself takes that folder's rights.
+ */
+const FOLDER_RIGHTS: Record<ConfigFolder, { readonly write: readonly string[]; readonly remove: readonly string[] }> = {
+  // The agent config route.
+  agents: { write: [PROJECT_ACTIONS.PROJECT_AGENT_WRITE], remove: [PROJECT_ACTIONS.PROJECT_AGENT_WRITE] },
+  // The skills route: a remove also edits the agents that name the skill.
+  skills: { write: [PROJECT_ACTIONS.PROJECT_SKILL_WRITE], remove: [PROJECT_ACTIONS.PROJECT_SKILL_WRITE, PROJECT_ACTIONS.PROJECT_AGENT_WRITE] },
+  // The files route.
+  workflows: FILE_RIGHTS,
+  tools: FILE_RIGHTS,
+  evals: FILE_RIGHTS,
+  prompts: FILE_RIGHTS,
+  commands: FILE_RIGHTS,
+  connectors: FILE_RIGHTS,
+  triggers: FILE_RIGHTS,
+  'harnesses/opencode': FILE_RIGHTS,
+  '.kortix/opencode': FILE_RIGHTS,
+};
+
 /** The actions the direct routes assert for the paths of the change (check 2), in the order they assert them; none for `manifest` paths. */
 function pathActions(planned: PlannedChange, manifest: Set<string>): string[] {
   const actions: string[] = [];
-  const need = (...more: string[]) => {
+  const need = (more: readonly string[]) => {
     for (const action of more) if (!actions.includes(action)) actions.push(action);
   };
   const of = (path: string, remove: boolean) => {
     if (manifest.has(path)) return;
-    if (path.startsWith('agents/')) return need(PROJECT_ACTIONS.PROJECT_AGENT_WRITE);
-    if (path.startsWith('skills/')) return need(PROJECT_ACTIONS.PROJECT_SKILL_WRITE, ...(remove ? [PROJECT_ACTIONS.PROJECT_AGENT_WRITE] : []));
-    return need(PROJECT_ACTIONS.PROJECT_FILE_WRITE);
+    const folder = configFolderOf(path);
+    const rights = folder ? FOLDER_RIGHTS[folder] : FILE_RIGHTS;
+    need(remove ? rights.remove : rights.write);
   };
   for (const f of planned.files) of(f.path, false);
   for (const path of planned.removes) of(path, true);

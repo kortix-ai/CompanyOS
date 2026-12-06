@@ -170,6 +170,14 @@ export type FeatureFlagKey =
   | 'agent_vault'
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
   | 'agent_payments'
+  /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector. Work in progress, off by default. */
+  | 'platinum_browser'
+  /** Library: Apps and artifacts in one page at /apps, with a tab per kind and shared folders. Client-only, off by default. */
+  | 'library'
+  /** Desktop toolbar: the desktop app's title bar holds the sidebar toggle with Back and Forward. Client-only, off by default. */
+  | 'desktop_toolbar'
+  /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
+  | 'untrusted_sessions'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -246,6 +254,10 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'change_request_lifecycle',
   'agent_vault',
   'agent_payments',
+  'platinum_browser',
+  'library',
+  'desktop_toolbar',
+  'untrusted_sessions',
 ] as const;
 
 /**

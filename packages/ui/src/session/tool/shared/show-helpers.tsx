@@ -14,6 +14,7 @@ import {
 import { getFileCategory } from '../../../files/viewer/preview-policy';
 import { binaryBlobKeys } from '../../../files/runtime/hooks/use-binary-blob';
 import { fileContentKeys } from '../../../files/runtime/hooks/use-file-content';
+import { sessionFilesKey } from '../../../files/runtime/session-file-source';
 import {
   ServicePreviewViewport,
   useProxyUrl,
@@ -278,21 +279,22 @@ export function ShowFileActions({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
-  const { openPreview, embedded } = useFilePreview();
+  const { openPreview, embedded, owner } = useFilePreview();
 
   /**
    * A `show` reads its bytes through one of two caches depending on the file:
    * text goes through `fileContentKeys`, binaries through `binaryBlobKeys`.
    * The card doesn't know which one backs it, so refresh invalidates both —
-   * the miss is a no-op, and guessing wrong would silently do nothing.
+   * the miss is a no-op, and guessing wrong would silently do nothing. An
+   * embedded child's card reads its own session's files instead.
    */
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
-    void Promise.all([
-      queryClient.invalidateQueries({ queryKey: fileContentKeys.all }),
-      queryClient.invalidateQueries({ queryKey: binaryBlobKeys.all }),
-    ]).finally(() => setRefreshing(false));
-  }, [queryClient]);
+    const keys = owner ? [sessionFilesKey(owner)] : [fileContentKeys.all, binaryBlobKeys.all];
+    void Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey }))).finally(() =>
+      setRefreshing(false),
+    );
+  }, [queryClient, owner]);
 
   /**
    * `openPreview` already branches on where it is: inside a session it hands

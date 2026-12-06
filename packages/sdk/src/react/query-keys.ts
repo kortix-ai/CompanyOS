@@ -513,6 +513,9 @@ export const qk = {
     /** `listSessionPrompts` — the session's server-side prompt inbox. */
     sessionPrompts: (id: string, sessionId: string) =>
       [...qk.project.session(id, sessionId), 'prompts'] as const,
+    /** `session(pid, sid).computerStatus()` — whether the session has the person's own computer. */
+    sessionComputer: (id: string, sessionId: string) =>
+      [...qk.project.session(id, sessionId), 'computer'] as const,
     /** `getSessionTurn` — server truth about the turns running right now. */
     sessionTurn: (id: string, sessionId: string) =>
       [...qk.project.session(id, sessionId), 'turn'] as const,
@@ -570,6 +573,8 @@ export const qk = {
     appEvents: (id: string, appId: string) => [...qk.project.apps(id), appId, 'events'] as const,
     /** Machines of one App (capability `machines`). */
     appMachines: (id: string, appId: string) => [...qk.project.apps(id), appId, 'machines'] as const,
+    /** Custom domains of one App (capability `custom_domains`). */
+    appDomains: (id: string, appId: string) => [...qk.project.apps(id), appId, 'domains'] as const,
     /** Volumes of one App (capability `volumes`). */
     appVolumes: (id: string, appId: string) => [...qk.project.apps(id), appId, 'volumes'] as const,
     /** Snapshots of one volume (capability `snapshots`). */
@@ -614,6 +619,9 @@ export const qk = {
     /** `listWorkspaceEventTypes` — the types seen, with counts, for one prefix. */
     workspaceEventTypes: (id: string, prefix: string) =>
       [...qk.project.workspaceEvents(id), 'types', prefix] as const,
+    /** `listWorkspaceEventCatalog` — every event type the workspace can listen to, by source. */
+    workspaceEventCatalog: (id: string) =>
+      [...qk.project.workspaceEvents(id), 'catalog'] as const,
 
     /** Every conversation read of a project (flag `agent_rooms`): the prefix of
      *  the keys below, so a post or a read refreshes the list, the unread

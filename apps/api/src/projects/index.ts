@@ -38,6 +38,8 @@ import { registerSecretBrokerRoutes } from './routes/secret-broker';
 import { registerSecretRelayRoutes } from './routes/secret-relay';
 import { registerSetupLinksRoutes } from './routes/setup-links';
 import { registerBrowserLoginsRoutes } from './routes/browser-logins';
+import { registerBrowserAccountsRoutes } from './routes/browser-accounts';
+import { registerSessionBrowserRoutes } from './routes/session-browser';
 import { registerConnectionsRoutes } from './routes/connections';
 import { registerConnectionActionsRoutes } from './routes/connection-actions';
 import { registerComputersRoutes } from './routes/computers';
@@ -158,6 +160,8 @@ export function registerAllProjectRoutes(): void {
   registerSecretRelayRoutes();
   registerSetupLinksRoutes();
   registerBrowserLoginsRoutes();
+  registerBrowserAccountsRoutes();
+  registerSessionBrowserRoutes();
   registerConnectionsRoutes();
   registerConnectionActionsRoutes();
   registerComputersRoutes();

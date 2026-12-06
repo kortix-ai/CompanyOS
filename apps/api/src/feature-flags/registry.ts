@@ -354,7 +354,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'email_channel',
     name: 'Email channel',
     description:
-      'Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. Bring your own Resend API key and domain.',
+      'Give the agent an email inbox on Resend: inbound mail starts and continues sessions, and the agent reads, replies and sends from the inbox. A Kortix inbox in one click, paid from credits at Resend\'s price, or your own Resend account.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -762,7 +762,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'agent roster was read at (`project_sessions.metadata.config_version`); only the create compile reads it. ' +
       'Restart, open and reload compile at the session\'s `base_ref`: the current head, or git when the flag is off. ' +
       'Until plan task P4 writes to the volume, a workspace served from its volume refuses every config write to its ' +
-      'default branch (409 `served_from_config_volume`: the commit writer, change-request merges, git pushes); to make ' +
+      'default branch (409 `served_from_config_volume`: the commit writer, change-request merges), and the git proxy ' +
+      'refuses a push that changes a config path on any branch (`served_from_config_volume`, naming `kortix config ' +
+      'push`); to make ' +
       'an urgent change an operator turns the flag off, and reads return to git, which equals the volume because no ' +
       'write landed after the import. ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
       'for every project without its own choice, KORTIX_CONFIG_VOLUMES=off is the kill switch (the flag resolves off ' +
@@ -861,6 +863,78 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'naming the flag while it is off, so no card is read (connectors/kortix-agent/server.ts); stored cards stay ' +
       'encrypted and come back when it is on. BOX: kortixd withholds the kortix-payments skill.',
   },
+  {
+    key: 'platinum_browser',
+    name: 'Agent browser',
+    description:
+      'Agents browse in the Agent browser, which you can watch live and take over, and can use your saved website accounts without seeing passwords.',
+    stability: 'experimental',
+    // Work in progress. One switch since 2026-12-05: it replaced `browser_accounts` (the Browser connector) and
+    // `session_browser` (a session's own browser), and a workspace that had either one on has it on (RENAMED_FROM).
+    wip: true,
+    // A Platinum browser runs in the sandbox org.
+    available: () => Boolean(config.PLATINUM_API_URL && config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: every /v1/projects/:id/browser-accounts route, the session browser person routes (sessions/:sid/browser, ' +
+      'browser-defaults) answer 403 feature_disabled; the connector catalog hides kortix:kortix_browser ' +
+      '(connectors/routes/catalogues.ts hiddenKortixApps); session-browser/launch answers {kind:"local"}, so a box booted ' +
+      'with it on falls back to the in-sandbox Chromium. SERVER: every tools/call to agent.mcp.kortix.com/browser answers a ' +
+      'tool error naming the flag while it is off, so no browser opens (connectors/kortix-agent/server.ts); saved profiles ' +
+      'stay in Platinum and come back when it is on. BOX: a box boots with AGENT_BROWSER_PROVIDER=kortix only while it is on ' +
+      '(projects/lib/feature-flag-env.ts); off, agent-browser starts the image’s Chromium. kortixd withholds the ' +
+      'kortix-browser-accounts skill. Boot-only: a change reaches the next new box. Turning it on adds the Browser connector ' +
+      '(projects/routes/project-settings.ts).',
+  },
+  {
+    key: 'library',
+    name: 'Library',
+    description: 'One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress.',
+    stability: 'experimental',
+    // Work in progress (2026-12-05): Apps and artifacts merged into one Library at /apps
+    // (#13600). Off, the web app keeps Apps and Artifacts as two pages until the merged
+    // view and its new artifact kinds (slides, sheets) are ready.
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: on, the web sidebar shows one Library row and /apps lists Apps and artifacts together, by kind and in folders; ' +
+      '/artifacts redirects there. Off, the sidebar shows an Apps row and an Artifacts row, /apps lists Apps only and /artifacts ' +
+      'lists artifacts with their folders. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'desktop_toolbar',
+    name: 'Desktop toolbar',
+    description: 'In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged.',
+    stability: 'experimental',
+    // Work in progress (2026-12-05): the desktop title-bar toolbar from #13720 waits behind this
+    // flag until it is reviewed on every platform.
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'ui-only',
+    enforcementNote:
+      'UI-ONLY: in the Electron desktop app, the project sidebar header (project-sidebar.tsx) draws DesktopWindowNav (toggle, Back, Forward), ' +
+      'its foot one row (workspace, Search, Help), the project shell draws Back and Forward after the collapsed toggle (project-shell.tsx), and ' +
+      'Settings swaps its identity header for the toolbar (settings-panel-body.tsx). Off, those surfaces are as before. The web app never reads it. ' +
+      'No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+  },
+  {
+    key: 'untrusted_sessions',
+    name: 'Untrusted sessions',
+    description:
+      'A session that read a message from someone outside the workspace (an email, a Telegram or Discord message, a chat user with no Kortix identity) asks a person before every write and cannot reach secrets, keys, members or billing. The message may be written to hijack the agent. Off: sessions are still marked, and nothing is held.',
+    stability: 'beta',
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: channel delivery always marks the session untrusted (shared/session-trust.ts). While the flag is off the agent rule gate ' +
+      '(middleware/agent-operation-gate.ts) and the connector gateway (connectors/db-deps-gateway.ts sessionTrust) read every session as a principal, ' +
+      'so nothing is held or refused for it; on, the untrusted rules apply (iam/kortix-rules.ts untrustedDecision, gateway writes ask).',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(
@@ -886,20 +960,29 @@ function overridesOf(metadata: unknown): Record<string, unknown> {
   return exp && typeof exp === 'object' ? (exp as Record<string, unknown>) : {};
 }
 
-/** A flag's earlier key: a workspace that set it keeps its choice. `agent_vault` was `agent_authenticator` until 2026-12-02. */
-const RENAMED_FROM: Partial<Record<FeatureFlagKey, string>> = { agent_vault: 'agent_authenticator' };
+/**
+ * A flag's earlier keys: a workspace that set one keeps its choice, and a write of the flag clears them
+ * (./write.ts). `agent_vault` was `agent_authenticator` until 2026-12-02. `platinum_browser` merged
+ * `browser_accounts` and `session_browser` on 2026-12-05: either one on turns it on.
+ */
+export const RENAMED_FROM: Partial<Record<FeatureFlagKey, readonly string[]>> = {
+  agent_vault: ['agent_authenticator'],
+  platinum_browser: ['browser_accounts', 'session_browser'],
+};
 
 /**
  * The project's own stored choice for `key`, or undefined when it stored
- * none; a value that is not a boolean counts as none, and a choice stored
- * under the flag's earlier key ({@link RENAMED_FROM}) counts. Unlike
- * {@link resolveFeatureFlag} it ignores availability and the kill switch: a
- * guard that must hold while the flag is switched off reads this.
+ * none; a value that is not a boolean counts as none. With no choice under
+ * `key`, the choices under its earlier keys ({@link RENAMED_FROM}) count: on
+ * when any of them is on. Unlike {@link resolveFeatureFlag} it ignores
+ * availability and the kill switch: a guard that must hold while the flag is
+ * switched off reads this.
  */
 export function explicitOverride(metadata: unknown, key: FeatureFlagKey): boolean | undefined {
   const overrides = overridesOf(metadata);
-  const value = overrides[key] ?? (RENAMED_FROM[key] ? overrides[RENAMED_FROM[key]!] : undefined);
-  return typeof value === 'boolean' ? value : undefined;
+  if (typeof overrides[key] === 'boolean') return overrides[key] as boolean;
+  const earlier = (RENAMED_FROM[key] ?? []).map((old) => overrides[old]).filter((value): value is boolean => typeof value === 'boolean');
+  return earlier.length === 0 ? undefined : earlier.some(Boolean);
 }
 
 /**

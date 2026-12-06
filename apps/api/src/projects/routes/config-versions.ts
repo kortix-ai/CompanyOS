@@ -18,13 +18,19 @@
  * none of that version's paths.
  * Writes load the project for read, take `project.file.read` too (a write
  * reads the files it restores or reverts), keep an agent session inside its
- * workspace, then ask `directApplyRefusal` who may save directly; the service
- * refuses a write that touches a hidden path. A workspace whose config is in
- * git answers 409 `config_volume_off` on every route.
+ * workspace, ask the one hold rule of every config writer (`configHoldRule`,
+ * Config Volume Plan P4.4) once, then `directApplyRefusal`: a person needs
+ * `project.gitops.push`; an agent session's change is saved, or held for a
+ * person (202 `ConfigChangeHeldResultSchema`, `status: "held"`, nothing
+ * saved). Only the three writes (changes, restore, revert) can answer 202,
+ * and only to an agent session; the list and the detail never do. The
+ * service refuses a write that touches a hidden path. A workspace whose
+ * config is in git answers 409 `config_volume_off` on every route.
  */
 import { createRoute, z } from '@hono/zod-openapi';
 import {
   CONFIG_CHANGE_MAX_BYTES,
+  CONFIG_CHANGE_MAX_MESSAGE_BYTES,
   CONFIG_CHANGE_MAX_PATHS,
   CONFIG_VERSION_DIFF_MAX_BYTES,
   CONFIG_VERSION_DIFF_READ_MAX_BYTES,
@@ -34,6 +40,7 @@ import {
   CONFIG_VERSIONS_PAGE_DEFAULT,
   CONFIG_VERSIONS_PAGE_MAX,
   CONFIG_VERSIONS_SCOPED_PAGE_MAX,
+  ConfigChangeHeldResultSchema,
   ConfigChangeRequestSchema,
   ConfigChangeResultSchema,
   ConfigRestoreRequestSchema,
@@ -45,12 +52,14 @@ import type { Context } from 'hono';
 import { VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam';
 import { actorOf } from '../../middleware/actor';
-import { requestDeadlineSignal } from '../../middleware/request-deadline';
+import { claimRequestAnswer, requestDeadlineSignal } from '../../middleware/request-deadline';
 import { getAgentGrant, isProjectSessionPrincipal } from '../../middleware/agent-scope';
+import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json } from '../../openapi';
 import { workspaceIdParam } from '../../shared/route-params';
 import type { AppEnv } from '../../types';
 import { volumeReadUnavailable } from '../config-source';
+import { MAX_SAVES } from '../config-source/apply-change';
 import { CONFIG_COMPILE_MAX_LIST_PAGES, CONFIG_COMPILE_MAX_READ_BYTES, CONFIG_LIST_MAX_PAGES, FIRST_FILES_MAX_PAGES } from '../config-volume';
 import {
   configVolumeOff,
@@ -71,6 +80,7 @@ import {
   type ScopeAt,
 } from '../config-versions/service';
 import { projectsApp } from '../lib/app';
+import { configHoldRule } from '../lib/config-save';
 import { servedConfigVolume } from '../lib/config-volume-files';
 import { assertProjectCapability, loadProjectForUser } from '../lib/http-project-access';
 import { resourceDeniersAtVersions, resourceScopeApplies, type ResourceDenier } from '../lib/project-resources';
@@ -81,8 +91,8 @@ const VersionIdParams = z.object({ workspaceId: z.string(), versionId: z.string(
 
 const refuse = (c: Context<AppEnv>, refusal: ConfigRouteRefusal): Response => c.json(refusal.body, refusal.status);
 
-/** Send a service answer: 200 with its body, or its refusal. */
-const send = <T>(c: Context<AppEnv>, answer: ConfigRouteAnswer<T>): Response => (answer.ok ? c.json(answer.body as object, 200) : refuse(c, answer));
+/** Send a service answer: its body with 200 (or its `status`: 202 for a held change), or its refusal. */
+const send = <T>(c: Context<AppEnv>, answer: ConfigRouteAnswer<T>): Response => (answer.ok ? c.json(answer.body as object, answer.status ?? 200) : refuse(c, answer));
 
 /**
  * Run `work` and answer what it throws as these routes answer it: an unknown
@@ -111,14 +121,8 @@ async function forRead(c: Context<AppEnv>) {
   return { projectId, loaded, cv };
 }
 
-/** The request context of the caller's agent and skill scope. */
-const scopeContext = (c: Context<AppEnv>, loaded: Loaded) => ({
-  userId: loaded.userId,
-  accountId: loaded.row.accountId,
-  projectId: loaded.row.projectId,
-  actingTokenId: (c.get('iamTokenId') as string | undefined) ?? undefined,
-  row: loaded.row,
-});
+/** The request context of the caller's agent and skill scope: the request's own actor, so a service account bearer stays a service account. */
+const scopeContext = (loaded: Loaded) => ({ actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row });
 
 /**
  * The caller's scope at the head version `head` and at `refs` (a version and
@@ -129,7 +133,7 @@ const scopeContext = (c: Context<AppEnv>, loaded: Loaded) => ({
  */
 function hiddenAt(c: Context<AppEnv>, loaded: Loaded, head: string): ScopeAt {
   return async (refs) => {
-    const deniers = await resourceDeniersAtVersions(scopeContext(c, loaded), head, refs, refs.length);
+    const deniers = await resourceDeniersAtVersions(scopeContext(loaded), head, refs, refs.length);
     if (!deniers) return null;
     const atRefs = refs.map((ref) => deniers.at(ref));
     if (deniers.head === undefined || atRefs.some((denier) => denier === undefined)) return () => true;
@@ -144,7 +148,7 @@ const SCOPED_PAGE_CONFIG_READS = 2 * CONFIG_VERSIONS_SCOPED_PAGE_MAX + 1;
 /** The caller's scope for a list page: the head's and each version's config read once (see `resourceDeniersAtVersions`). */
 function listScope(c: Context<AppEnv>, loaded: Loaded, head: string): ListScope {
   return async (refs) => {
-    const deniers = await resourceDeniersAtVersions(scopeContext(c, loaded), head, refs, SCOPED_PAGE_CONFIG_READS);
+    const deniers = await resourceDeniersAtVersions(scopeContext(loaded), head, refs, SCOPED_PAGE_CONFIG_READS);
     if (!deniers) return null;
     return {
       at: (ref) => {
@@ -166,13 +170,16 @@ async function forWrite(c: Context<AppEnv>) {
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
   const cv = await servedConfigVolume(loaded.row);
   if (!cv) return { response: refuse(c, configVolumeOff()) };
-  const writer: ConfigWriter = {
+  const caller = {
     actor: await actorOf(c, loaded.row.accountId),
     authType: (c.get('authType') as string | undefined) ?? '',
     sessionPrincipal: isProjectSessionPrincipal(c),
     agentGrant: getAgentGrant(c),
-    hiddenAt: hiddenAt(c, loaded, cv.head!),
+    sessionId: callerKortixSessionId(c),
+    // A hold commits only while the request may still answer it (P4.4).
+    claimAnswer: () => claimRequestAnswer(c),
   };
+  const writer: ConfigWriter = { ...caller, hold: await configHoldRule(caller, loaded.row), hiddenAt: hiddenAt(c, loaded, cv.head!) };
   const denied = await directApplyRefusal(writer, loaded.row);
   if (denied) return { response: refuse(c, denied) };
   return { projectId, loaded, cv, writer };
@@ -180,16 +187,46 @@ async function forWrite(c: Context<AppEnv>) {
 
 const WRITE_ERRORS = errors(400, 401, 403, 404, 409, 422, 503);
 
+/**
+ * `ConfigChangeRequestSchema` without its 3 bounds (the paths, the files'
+ * bytes, the message's bytes): as zod refines, `defaultHook` would answer
+ * them with its generic 400 `Validation failed` (no `code`). The service
+ * answers each with the refusal 400 `config_change_too_large` before any
+ * other check (`submitConfigChange`).
+ */
+const ConfigChangeBodySchema = z.object({ ...ConfigChangeRequestSchema.shape, message: z.string() });
+
+/** The bodies of the answers that are not refusals, as they are on the wire (all 5 routes). */
+const OTHER_BODIES =
+  'These answers keep the API\'s own bodies, with no `http_status`: ' +
+  '503 `request_deadline` is `{error: true, message, status: 503, code: "request_deadline"}`; ' +
+  '403 without `project.file.read` is `{error: true, message, status: 403, code, action: "project.file.read", workspace_action: "workspace.file.read"}` (`code` is the reason of the verdict); ' +
+  '404 for a workspace the caller cannot read, or that does not exist, is `{error: "Not found"}`; ' +
+  'a body or query that does not match its schema is 400 `{error: true, message: "Validation failed", status: 400, issues, issue_count}` (no `code`; each issue\'s `path` is an array). ' +
+  'The credential checks before the route (401, 403 `credential_fence_refused`, 403 `session_repository_access_denied`) and, for an agent, the rule gate of its operation (403, or 202 `status: "pending_approval"` while a person decides) answer as on every workspace route. ';
+
+/** The 202 of a write: an agent session's change waits for a person (Config Volume Plan P4.4). */
+const HELD = json(
+  ConfigChangeHeldResultSchema,
+  'Held for a person: nothing was saved. A person merges change request `change_request.number` (`url`) to apply it; one open held change per session, a later one joins it.',
+);
+
 const WRITE_ANSWERS =
   'Refusals of the one write path are sent unchanged: the body is the refusal (`status: "refused"`, `http_status`, `code`, `error` and its detail). ' +
-  '409 `config_volume_off`: the workspace keeps its config in git. 409 `config_change_needs_review`: an agent session may not save without review ' +
-  '(the flag `change_request_automerge` is off, or the agent does not hold `project.config.automerge`); nothing was saved. ' +
-  '403 without `project.file.read`, and for a person without `project.gitops.push`. ' +
+  '409 `config_volume_off`: the workspace keeps its config in git. ' +
+  '202 `status: "held"` (`ConfigChangeHeldResultSchema`: `status`, `held: true`, `change_request` with `cr_id`, `number` and `url`, and `message`): an agent session\'s change waits for a person, nothing saved. ' +
+  'Only an agent session gets it (My Kortix included), on the three writes (changes, restore, revert); a person\'s write never does, and the list and the detail never answer 202. ' +
+  'It waits when the agent may not automerge (the flag `change_request_automerge` is off, or the agent does not hold `project.config.automerge`; for My Kortix, its grant or the person who starts its session does not), ' +
+  'or when a check a person decides refuses it (a path right, a section, a grant escalation, a secret); a person merges the named change request, and one open held change per session takes a later change, restore or revert of that session. ' +
+  'A path that is no config path, a change past its bounds and a manifest that does not validate still refuse an agent. ' +
+  '403 without `project.file.read` (the body below); 403 for a person without `project.gitops.push` (a refusal with `action`); 403 `config_hold_needs_session` for an agent credential that names no session to hold the change for. ' +
   '404 `config_file_not_found`, naming no path: the write touches a file the caller\'s agent and skill scope hides; nothing was saved. ' +
+  `503 \`config_busy\` with \`retryable: true\`, nothing saved: other writes moved the head on each of ${MAX_SAVES} saves, or a merge kept it busy; a retry reads the head again. ` +
   'A request that answered 503 `request_deadline` saves nothing after it: every read before a save stops at the deadline, and each save checks it first. ' +
   `The checks read one stat per changed path, never a listing of its folder, and read the changed files at the base while they hold at most ${CONFIG_CHANGE_MAX_BYTES} bytes together (a file past that is never read). ` +
   `A listing of the checks' compile past ${CONFIG_LIST_MAX_PAGES} pages, the compile's listings past ${CONFIG_COMPILE_MAX_LIST_PAGES} pages in all, or its files past ${CONFIG_COMPILE_MAX_READ_BYTES} bytes: 400 \`config_change_too_large\`, nothing saved. ` +
-  'Every refusal has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail.';
+  'Every refusal (each `code` above but `request_deadline`) has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail. ' +
+  OTHER_BODIES;
 
 /** The answer of a write when Platinum's diff between two versions holds more changes than one request reads: the head's changes decide it. */
 const HEAD_DIFF_BOUND =
@@ -200,17 +237,21 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/config/changes',
+      operationId: 'config.changes.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'Save a config change as one version',
       description:
         'Writes the files of the change (whole) and removes its `removes`, on the version the writer read (`base`), as one new version with the caller as author and `message`. ' +
+        `More than ${CONFIG_CHANGE_MAX_PATHS} paths (files and removes), files of more than ${CONFIG_CHANGE_MAX_BYTES} bytes in all (UTF-8), or a message of more than ${CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes: 400 \`config_change_too_large\` as a refusal, before any other check of the change, nothing saved. ` +
         WRITE_ANSWERS,
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
-        body: { required: true, content: { 'application/json': { schema: ConfigChangeRequestSchema } } },
+        body: { required: true, content: { 'application/json': { schema: ConfigChangeBodySchema } } },
       },
-      responses: { 200: json(ConfigChangeResultSchema, 'Saved, or `noop` when the change equals the head'), ...WRITE_ERRORS },
+      responses: { 200: json(ConfigChangeResultSchema, 'Saved, or `noop` when the change equals the head'), 202: HELD, ...WRITE_ERRORS },
     }),
     async (c) => {
       const ready = await forWrite(c);
@@ -241,13 +282,18 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/config/versions',
+      operationId: 'config.versions.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'List config versions, newest first',
       description:
         `Each version with its id, parent, author, message, time and the paths it changed, and \`head\`, the current version. \`limit\` from 1 to ${CONFIG_VERSIONS_PAGE_MAX} (default ${CONFIG_VERSIONS_PAGE_DEFAULT}); send \`next_cursor\` as \`cursor\` for the next page. ` +
         `Paths the caller's agent and skill scope hides at the head, at the version or at its parent are left out; when that scope applies, a page holds at most ${CONFIG_VERSIONS_SCOPED_PAGE_MAX} versions, and a version whose config cannot be read lists no paths. ` +
         `Each version names at most ${LIST_PATHS_PER_VERSION} of its paths, in byte order: from the path index, else from one page of ${LIST_PATHS_PER_VERSION} changes of Platinum's diff against its parent (folders and workspace content count). A version that changed more has \`paths_truncated: true\`; the detail names up to ${CONFIG_VERSION_FILES_MAX}. ` +
-        'Every Platinum call stops at the request deadline (503 `request_deadline`).',
+        'Every Platinum call stops at the request deadline (503 `request_deadline`). A read never answers 202. ' +
+        'A refusal (409 `config_volume_off`, 400 `config_version_invalid` and 404 `config_version_not_found` for a cursor) has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail. ' +
+        OTHER_BODIES,
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -262,7 +308,7 @@ export function registerConfigVersionRoutes(): void {
       const ready = await forRead(c);
       if ('response' in ready) return ready.response as never;
       const query = c.req.valid('query');
-      const scoped = await resourceScopeApplies(scopeContext(c, ready.loaded));
+      const scoped = await resourceScopeApplies(scopeContext(ready.loaded));
       const asked = query.limit ?? CONFIG_VERSIONS_PAGE_DEFAULT;
       const limit = scoped ? Math.min(asked, CONFIG_VERSIONS_SCOPED_PAGE_MAX) : asked;
       const deadline = requestDeadlineSignal(c);
@@ -285,6 +331,9 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/config/versions/{versionId}',
+      operationId: 'config.versions.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'Read one config version: its files and its diff',
       description:
@@ -297,7 +346,9 @@ export function registerConfigVersionRoutes(): void {
         `Every Platinum call (the version, the listing, the diffs and the file reads) stops at the request deadline (503 \`request_deadline\`). ` +
         `The version names at most ${CONFIG_VERSION_FILES_MAX} of the paths it changed, in byte order: from the path index, else from one page of ${CONFIG_VERSION_FILES_MAX} changes of Platinum's diff against the parent. The sizes of the changed files come from one page of ${VOLUME_DIFF_PAGE_LIMIT} changes of Platinum's diff between the parent and the version (the first version's from its listing; folders and workspace content count). ` +
         '`paths_truncated: true` when the version changed more paths, or when its changed files fill more than that page: the diff then names the files that page holds. ' +
-        '400 `config_version_invalid` for a malformed id; 404 `config_version_not_found` for a version the config does not hold.',
+        '400 `config_version_invalid` for a malformed id; 404 `config_version_not_found` for a version the config does not hold. A read never answers 202. ' +
+        'A refusal (those two, and 409 `config_volume_off`) has the shape `status: "refused"`, `http_status`, `code`, `error` and its detail. ' +
+        OTHER_BODIES,
       ...auth,
       request: { params: VersionIdParams },
       responses: { 200: json(ConfigVersionDetailSchema, 'The version'), ...errors(400, 401, 403, 404, 409, 503) },
@@ -319,6 +370,9 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/config/restore',
+      operationId: 'config.restore',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'Restore files, or the whole config, to an older version',
       description:
@@ -328,13 +382,15 @@ export function registerConfigVersionRoutes(): void {
         HEAD_DIFF_BOUND +
         'A given path the diff does not name is checked by one stat at the head, never a listing: a file there is already equal; no entry, or a folder, at both sides is 400 `config_path_not_found`. ' +
         `Without \`paths\`, workspace content and the paths the caller's agent and skill scope hides are left out. A file of the restore's scope (\`paths\`, or every config path it may restore) that another write moves before the save: 409 \`config_conflict\`, nothing saved, naming at most ${CONFIG_CHANGE_MAX_PATHS} files (the message says when there are more); that check reads Platinum's diff, stops at the first file past them, and stops at the request deadline. ` +
+        `When other writes moved the head by more than that check reads (${VOLUME_DIFF_MAX_PAGES} pages of ${VOLUME_DIFF_PAGE_LIMIT} changes since the head the restore read): 503 \`config_busy\` with \`retryable: true\`, nothing saved; a retry reads the head again. ` +
+        "An agent's restore that is held (202) is the change it built; its merge answers 409 when another write moved one of that change's paths. " +
         WRITE_ANSWERS,
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
         body: { required: true, content: { 'application/json': { schema: ConfigRestoreRequestSchema } } },
       },
-      responses: { 200: json(ConfigChangeResultSchema, 'Restored, or `noop`'), ...WRITE_ERRORS },
+      responses: { 200: json(ConfigChangeResultSchema, 'Restored, or `noop`'), 202: HELD, ...WRITE_ERRORS },
     }),
     async (c) => {
       const ready = await forWrite(c);
@@ -349,6 +405,9 @@ export function registerConfigVersionRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/config/versions/{versionId}/revert',
+      operationId: 'config.versions.revert',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_FILE_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['config'],
       summary: 'Undo one config version',
       description:
@@ -364,7 +423,7 @@ export function registerConfigVersionRoutes(): void {
         params: VersionIdParams,
         body: { required: false, content: { 'application/json': { schema: ConfigRevertRequestSchema } } },
       },
-      responses: { 200: json(ConfigChangeResultSchema, 'Reverted, or `noop`'), ...WRITE_ERRORS },
+      responses: { 200: json(ConfigChangeResultSchema, 'Reverted, or `noop`'), 202: HELD, ...WRITE_ERRORS },
     }),
     async (c) => {
       const { versionId } = c.req.valid('param');

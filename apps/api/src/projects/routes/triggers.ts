@@ -5,6 +5,8 @@ import { projectTriggerRuntime } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { mutateManifestWithRetry } from '../../connectors/manifest-mutation';
 import { requestConfigWriter } from '../../middleware/config-writer';
+import { heldOnDenial } from '../lib/config-save';
+import { HELD_CHANGE_RESPONSE } from '../lib/held-change-response';
 import { addedManifestErrors, manifestIssueSummary } from '../manifest-io';
 import { featureDisabledBody, requireFeatureFlag } from '../../feature-flags/gate';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -158,6 +160,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/triggers',
+      operationId: 'triggers.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'List project triggers',
       ...auth,
@@ -194,6 +199,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/triggers/event-apps',
+      operationId: 'triggers.event_apps.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'List the apps that can trigger an event',
       description:
@@ -274,6 +282,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/triggers/event-types',
+      operationId: 'triggers.event_types.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'List the connector events a connector or an app can trigger on',
       description: 'Send `connector` (a project connector slug) or `app` (an app of an event source, no connector needed) with an optional `source`, not both.',
@@ -354,6 +365,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/triggers',
+      operationId: 'triggers.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Create a project trigger (a schedule, a webhook, a connector event or any workspace event)',
       description:
@@ -401,6 +415,7 @@ export function registerTriggersRoutes(): void {
       },
       responses: {
         201: json(TriggerListSchema, 'Every trigger after the create'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
@@ -431,8 +446,11 @@ export function registerTriggersRoutes(): void {
         if (problem) return c.json({ error: problem }, 400);
       }
       // The writer must hold each action an event the source can match asks for.
-      const sourceProblem = await triggerSourceProblem(c, loaded, draft);
-      if (sourceProblem) return c.json({ error: sourceProblem.error }, sourceProblem.status);
+      // On the config volume an agent it refuses is held for a person, as a
+      // check of the write path holds it (`heldOnDenial`); a person keeps the 403.
+      const sourceCheck = await heldOnDenial(requestConfigWriter(c, loaded.row.accountId), loaded.row, () => triggerSourceProblem(c, loaded, draft));
+      let writer = sourceCheck.writer;
+      if (sourceCheck.answer) return c.json({ error: sourceCheck.answer.error }, sourceCheck.answer.status);
       if (draft.type === 'app' && draft.app) {
         const problem = await handlerAppProblem(c, loaded, draft.app);
         if (problem) return c.json({ error: problem }, 400);
@@ -466,9 +484,11 @@ export function registerTriggersRoutes(): void {
             400,
           );
         }
-        await resolveAndAuthorizeAgent(c, loaded, projectId, null, pinned.session.row.agentName, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE, pinned.session.row.spaceId);
+        ({ writer } = await heldOnDenial(writer, loaded.row, () =>
+          resolveAndAuthorizeAgent(c, loaded, projectId, null, pinned.session.row.agentName, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE, pinned.session.row.spaceId),
+        ));
       } else if (!draft.target) {
-        await authorizeHandlerAgent(c, loaded, draft.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE);
+        ({ writer } = await heldOnDenial(writer, loaded.row, () => authorizeHandlerAgent(c, loaded, draft.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE)));
       }
 
       let committedManifest: ParsedManifest | undefined;
@@ -493,7 +513,7 @@ export function registerTriggersRoutes(): void {
           committedManifest = manifest;
           return { ok: true, commitMessage: `chore: add trigger ${draft.slug}` };
         },
-        requestConfigWriter(c, loaded.row.accountId),
+        writer,
       );
       if (!result.ok) {
         // `body`: a config volume read or save refusal, with its code. Git answers `{ error }`, as before.
@@ -550,6 +570,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/triggers/activation',
+      operationId: 'triggers.activation.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: "Pause or resume all of a project's triggers server-side",
       description:
@@ -598,6 +621,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/triggers/{slug}',
+      operationId: 'triggers.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Update a project trigger',
       description:
@@ -609,6 +635,7 @@ export function registerTriggersRoutes(): void {
       },
       responses: {
         200: json(TriggerListSchema, 'Every trigger after the update'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
@@ -640,10 +667,13 @@ export function registerTriggersRoutes(): void {
       const { nextSpace, access, propagate, agentSpace } = spacePatch;
       let committedManifest: ParsedManifest | undefined;
       let effectivePinnedSessionId: string | null = null;
+      const requestWriter = requestConfigWriter(c, loaded.row.accountId);
       const result = await mutateManifestWithRetry(
         loaded.row,
         `trigger ${slug} was being updated`,
         async (manifest) => {
+          // Each attempt decides again: a check below that refuses an agent holds this attempt's change (`heldOnDenial`).
+          let writer = requestWriter;
           const current = extractTriggers(manifest).specs.find((s) => s.slug === slug);
           if (!current) return { ok: false, error: 'Not found', status: 404 };
           // A PATCH of any key outside `DELIVERY_SAFE_PATCH_KEYS`, or one that
@@ -651,6 +681,7 @@ export function registerTriggersRoutes(): void {
           // checks it (POST /triggers).
           const needsSourceCheck = patchNeedsSourceCheck(body, current);
           if (!touchesManifest) {
+            // No config change to hold: the source check answers its 403 to everyone.
             if (needsSourceCheck) {
               const sourceProblem = await triggerSourceProblem(c, loaded, current);
               if (sourceProblem) return { ok: false, ...sourceProblem };
@@ -682,8 +713,10 @@ export function registerTriggersRoutes(): void {
           const draft = parseTriggerDraft({ ...base, ...body, slug: slug }, { existingSlug: slug });
           if ('error' in draft) return { ok: false, error: draft.error, status: 400 };
           if (needsSourceCheck) {
-            const sourceProblem = await triggerSourceProblem(c, loaded, draft);
-            if (sourceProblem) return { ok: false, ...sourceProblem };
+            // On the config volume an agent it refuses is held for a person; a person keeps the 403.
+            const sourceCheck = await heldOnDenial(writer, loaded.row, () => triggerSourceProblem(c, loaded, draft));
+            writer = sourceCheck.writer;
+            if (sourceCheck.answer) return { ok: false, ...sourceCheck.answer };
           }
           const mismatch = dmAgentMismatch(agentSpace, draft.agent);
           if (mismatch) return { ok: false, status: 400, ...mismatch };
@@ -691,7 +724,7 @@ export function registerTriggersRoutes(): void {
           // (a pinned trigger's: the pinned session's own agent, asked below).
           const changesAgent = 'agent' in body || 'target' in body || 'type' in body || 'session_mode' in body || 'sessionMode' in body || 'session_id' in body;
           if (!draft.target && draft.sessionMode !== 'pinned' && changesAgent) {
-            await authorizeHandlerAgent(c, loaded, draft.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE);
+            ({ writer } = await heldOnDenial(writer, loaded.row, () => authorizeHandlerAgent(c, loaded, draft.agent, PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE)));
           }
           if (draft.type === 'event' && !resolveFeatureFlag(loaded.row.metadata, 'event_triggers')) {
             return { ok: false, error: featureDisabledBody('event_triggers').error, status: 403, code: 'feature_disabled' };
@@ -731,7 +764,9 @@ export function registerTriggersRoutes(): void {
               };
             }
             if (changesAgent) {
-              await resolveAndAuthorizeAgent(c, loaded, projectId, null, pinned.session.row.agentName, PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE, pinned.session.row.spaceId);
+              ({ writer } = await heldOnDenial(writer, loaded.row, () =>
+                resolveAndAuthorizeAgent(c, loaded, projectId, null, pinned.session.row.agentName, PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE, pinned.session.row.spaceId),
+              ));
             }
           }
 
@@ -750,9 +785,9 @@ export function registerTriggersRoutes(): void {
           if (added.length) return { ok: false, error: manifestIssueSummary(added, manifest.path), status: 400 };
           manifest.raw = next.raw;
           committedManifest = manifest;
-          return { ok: true, commitMessage: `chore: update trigger ${slug}` };
+          return { ok: true, commitMessage: `chore: update trigger ${slug}`, writer };
         },
-        requestConfigWriter(c, loaded.row.accountId),
+        requestWriter,
       );
       if (!result.ok) {
         if (result.code === 'feature_disabled') return c.json(featureDisabledBody('event_triggers'), 403);
@@ -791,7 +826,7 @@ export function registerTriggersRoutes(): void {
       if (updatedSpecs) await gateTriggerSetup({ projectId, accountId: loaded.row.accountId, specs: updatedSpecs.filter((s) => s.slug === slug) });
       await followTrigger(c, loaded.row, projectId, slug);
 
-      return c.json(await loadTriggersForResponse(projectId, loaded.row, { userId: loaded.userId, bound: callerKortixSessionId(c) }));
+      return c.json(await loadTriggersForResponse(projectId, loaded.row, { userId: loaded.userId, bound: callerKortixSessionId(c) }), 200);
     },
   );
 
@@ -801,6 +836,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/triggers/{slug}',
+      operationId: 'triggers.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_DELETE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Delete a project trigger',
       ...auth,
@@ -809,6 +847,7 @@ export function registerTriggersRoutes(): void {
       },
       responses: {
         200: json(OkSchema, 'Deleted'),
+        ...HELD_CHANGE_RESPONSE,
         ...errors(400, 403, 404, 409, 422, 502, 503),
       },
     }),
@@ -861,7 +900,7 @@ export function registerTriggersRoutes(): void {
         await reconcileEventSubscriptions(projectId, loaded.row.accountId, extractTriggers(remainingManifest).specs);
       }
 
-      return c.json({ ok: true as const });
+      return c.json({ ok: true as const }, 200);
     },
   );
 
@@ -875,6 +914,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/triggers/{slug}/fire',
+      operationId: 'triggers.fire',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Fire a project trigger now, or dry-run it',
       ...auth,
@@ -936,6 +978,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/triggers/{slug}/runs',
+      operationId: 'triggers.runs.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: "List a trigger's runs",
       description: 'Newest first. A run whose session the caller may not open is left out, so a page can hold fewer than `limit` runs.',
@@ -962,6 +1007,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/trigger-runs',
+      operationId: 'trigger_runs.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: "List a project's trigger runs",
       description: 'Newest first, across every trigger. `status` narrows to one run status, e.g. `failed`.',
@@ -991,6 +1039,9 @@ export function registerTriggersRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/triggers/{slug}/runs/{run_id}/replay',
+      operationId: 'triggers.runs.replay',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Replay a trigger run',
       description: 'A run whose webhook signature never verified needs `confirm_unverified: true`. A truncated payload cannot be replayed.',

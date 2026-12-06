@@ -1,7 +1,7 @@
 'use client';
 
 import type { ArtifactVersion } from '@kortix/sdk';
-import { useArtifact, useArtifactMutations, useArtifactVersions, useArtifacts } from '@kortix/sdk/react';
+import { useArtifact, useArtifactMutations, useArtifactVersions, useArtifacts, useFeatureFlag } from '@kortix/sdk/react';
 import { cn } from '@kortix/ui';
 import { pruneFrames, reloadFrame, requestFrameFullscreen, SESSION_BAR_CLASS } from '@kortix/ui/apps';
 import {
@@ -135,6 +135,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const embedded = !!onClose;
   const t = useTranslations('artifacts');
   const tApps = useTranslations('appsList');
+  const libraryOn = useFeatureFlag(projectId, 'library').enabled === true;
   const locale = useLocale();
   const router = useRouter();
   const [version, setVersion] = useState<string | undefined>(undefined);
@@ -358,7 +359,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
               <>
                 <BreadcrumbItem className="shrink-0">
                   <BreadcrumbLink asChild>
-                    <Link href={libraryHref(projectId)}>{tApps('library')}</Link>
+                    <Link href={libraryHref(projectId)}>{libraryOn ? tApps('library') : t('title')}</Link>
                   </BreadcrumbLink>
                 </BreadcrumbItem>
                 <BreadcrumbSeparator>

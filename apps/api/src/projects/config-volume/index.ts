@@ -83,7 +83,7 @@ import { normalizeTreePath } from '../git/mirror';
 import { authorKindOf, configAttribution, plainAttribution } from './attribution';
 import { hasVersionPaths, recordVersionPaths, versionRecords } from './paths';
 import { CONFIG_LISTING_TOO_LARGE_CODE } from './record';
-import { findConfigVolumeRow, insertConfigVolumeRow, moveConfigVolumeHead, type ConfigVolumeRow } from './rows';
+import { dropQueuedVolumeDeletion, findConfigVolumeRow, insertConfigVolumeRow, moveConfigVolumeHead, queuedVolumeDeletion, type ConfigVolumeRow } from './rows';
 
 export { authorKindOf, configAttribution } from './attribution';
 
@@ -253,10 +253,11 @@ export async function configFileExistsAt(cv: ConfigVolume, path: string, at: str
 /**
  * The permission bits of `path` at version `at`, from Platinum's stat (a
  * listing names the mode only from hosts whose gateway sends it); null when
- * the stat names none (`0`). One Platinum call.
+ * the stat names none (`0`). One Platinum call, which stops with `signal` or
+ * its own 30 s timeout.
  */
-export async function statConfigFileMode(cv: ConfigVolume, path: string, at: string): Promise<number | null> {
-  const stat = await statVolumeFile(cv.volume, volumePath(path), at);
+export async function statConfigFileMode(cv: ConfigVolume, path: string, at: string, signal?: AbortSignal): Promise<number | null> {
+  const stat = await statVolumeFile(cv.volume, volumePath(path), at, signal ? { signal } : {});
   const bits = (stat.mode ?? 0) & 0o7777;
   return bits === 0 ? null : bits;
 }
@@ -292,10 +293,54 @@ async function holdsNoVersion(volume: DriveVolume): Promise<boolean> {
 }
 
 /**
+ * Open `kc-<id>` for a new row, never a volume whose deletion is queued.
+ * Platinum opens by name, so an id used again gets back the volume its
+ * earlier row queued, with that row's config and history: Set up retried
+ * after its create rolled back, or a hard-deleted workspace set up again.
+ * That volume is deleted now (`missing_ok`: the drain deleting it too is
+ * harmless) and the name opened again: Platinum then makes a new, empty
+ * volume, and the queue row is dropped. A delete that fails (the volume is
+ * busy, Platinum is down), or an open that answers the same volume again,
+ * throws 503 `config_volume_deletion_pending` and keeps the queue row: the
+ * caller tries again later, and the drain deletes the volume meanwhile.
+ *
+ * With no queue row, the name is opened once more. The queue is read after
+ * the open, so the drain (or another first use) can delete the volume and
+ * drop its queue row between the two. Each drops the row only after
+ * Platinum deleted the volume, so the second open answers a new volume, or
+ * the same one when nothing deleted it, and no queue row is left that would
+ * delete it later. A first use costs one more open.
+ */
+async function openUnqueuedConfigVolume(projectId: string, region: string | null): Promise<{ volume: DriveVolume; head: string | null }> {
+  const name = configVolumeName(projectId);
+  const opened = await openBlockVolume(name, region);
+  const queued = await queuedVolumeDeletion(opened.volume.name);
+  if (!queued) return openBlockVolume(name, region);
+  const deleting = (why: string) =>
+    new DriveStorageError(503, `The config volume ${opened.volume.name} of project ${projectId} waits for its deletion, ${why}. Try again later`, 'config_volume_deletion_pending');
+  try {
+    await deleteDriveVolume({ name: opened.volume.name, region: queued.region, unfenced: true });
+  } catch (cause) {
+    logger.warn(`[config-volume] deleting the queued volume ${opened.volume.name} before a new first use failed`, { projectId, error: String(cause) });
+    throw deleting('and deleting it failed now');
+  }
+  const fresh = await openBlockVolume(name, region);
+  if (fresh.volume.name === opened.volume.name) throw deleting('and Platinum opened it again');
+  // The volume is gone: a queue row left by a failed drop only makes the drain send one more delete (`missing_ok`).
+  await dropQueuedVolumeDeletion(opened.volume.name).catch((cause: unknown) => {
+    logger.warn(`[config-volume] dropping the queued deletion of ${opened.volume.name} failed; the drain deletes it again`, { error: String(cause) });
+  });
+  logger.info(`[config-volume] deleted the queued volume ${opened.volume.name} of project ${projectId}; opened ${fresh.volume.name} in its place`);
+  return fresh;
+}
+
+/**
  * The workspace's config volume, created with its row on first use. Two
  * requests that race both open the same volume (Platinum opens by name, so
  * a retry never makes a second one); the row insert lets one win and the
  * other reads it. The volume lives in the region of the workspace's sessions.
+ * A volume whose deletion is queued is never taken back
+ * ({@link openUnqueuedConfigVolume}).
  *
  * When the insert fails, the volume is deleted only when the workspace is
  * gone (Postgres `23503`), no row names the volume, and it holds no version
@@ -309,7 +354,7 @@ export async function ensureConfigVolume(projectId: string): Promise<ConfigVolum
   if (!project) throw new Error(`project ${projectId} not found`);
   // A data-boundary project's config stays in the home (EU) region whatever us_region says.
   const region = (await resolveProjectSandboxRegion(projectId, project.metadata ?? null)) ?? null;
-  const { volume, head } = await openBlockVolume(configVolumeName(projectId), region);
+  const { volume, head } = await openUnqueuedConfigVolume(projectId, region);
   let created: ConfigVolumeRow | null;
   try {
     created = await insertConfigVolumeRow({ projectId, volumeId: volume.name, headVersionId: head, region });
@@ -700,6 +745,11 @@ export async function listConfigVersions(cv: ConfigVolume, opts: { limit?: numbe
   return commits.map((c) => ({ id: c.id, created_at: c.created_at, author: c.on_behalf_of ?? null, message: c.message ?? null }));
 }
 
+/** Version `at` as a save answers it: its own author, message and time. One Platinum read. */
+export async function configVersionAt(cv: ConfigVolume, at: string): Promise<ConfigVersion> {
+  return listedVersion(await getVolumeCommit(cv.volume, at));
+}
+
 /** A version as Platinum lists it: its own author, message and time. */
 function listedVersion(c: VolumeCommit): ConfigVersion {
   const said = c.on_behalf_of;
@@ -717,17 +767,20 @@ function listedVersion(c: VolumeCommit): ConfigVersion {
  * The files of version `at`, one listing page at a time (Platinum's pages of
  * up to 5,000 entries; a folder is an entry, never a file), for a reader that
  * stops early: the config git export stops past its caps. Each page waits
- * while Platinum builds an index, and stops at its own 60 s timeout. Ends at
- * once when the version holds no file (`path_not_found`). Throws
- * `ConfigVersionInvalidError` for an unknown version. A caller that stops
- * iterating reads no further page.
+ * while Platinum builds an index, and stops with `signal` or its own 60 s
+ * timeout. Ends at once when the version holds no file (`path_not_found`).
+ * Throws `ConfigVersionInvalidError` for an unknown version. A caller that
+ * stops iterating reads no further page.
  */
-export async function* configTreePages(cv: ConfigVolume, at: string): AsyncGenerator<ConfigTreeEntry[]> {
+export async function* configTreePages(cv: ConfigVolume, at: string, signal?: AbortSignal): AsyncGenerator<ConfigTreeEntry[]> {
   let cursor: string | undefined;
   do {
     let page: { entries: VolumeEntry[]; next_cursor: string | null };
     try {
-      page = await whileIndexPending(() => listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at, signal: AbortSignal.timeout(60_000) }));
+      page = await whileIndexPending(() => {
+        const pageTimeout = AbortSignal.timeout(60_000);
+        return listVolumeFilesPage(cv.volume, '/', { recursive: true, cursor, at, signal: signal ? AbortSignal.any([signal, pageTimeout]) : pageTimeout });
+      }, signal);
     } catch (err) {
       if (isUnknownVersion(err)) throw unknownVersionError(at, err);
       if (isMissingPath(err)) return;
@@ -993,7 +1046,7 @@ export async function saveConfigVersionBytes(
     case 'noop': {
       const at = commit.head_commit_id ?? commit.commit_id;
       if (head && at !== head) await recordHead(cv, head, at);
-      return { status: 'applied', version: listedVersion(await getVolumeCommit(cv.volume, at)) };
+      return { status: 'applied', version: await configVersionAt(cv, at) };
     }
     case 'merged':
       if (write.base !== undefined) {

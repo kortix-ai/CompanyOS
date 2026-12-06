@@ -30,7 +30,7 @@ import {
 } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
-import { decryptProjectSecret, encryptProjectSecret, systemConfigWriter, type ConfigWriterRef } from '../projects/surface';
+import { decryptProjectSecret, encryptProjectSecret, heldBodyOf, systemConfigWriter, type ConfigWriterRef } from '../projects/surface';
 import { db } from '../shared/db';
 import { ensureDefaultConnection } from './credentials';
 import { type CrudResult, type EditableManifest, upsertConnectorInManifest } from './manifest-crud';
@@ -417,8 +417,8 @@ export async function listConnectorMoves(projectId: string): Promise<ConnectorMo
 export type MoveResult =
   | { ok: true; status: 'sign_in'; connection_id: string; to: { slug: string; name: string; url: string } }
   | { ok: true; status: 'moved' }
-  /** `body`: a config volume refusal's response body (`{ error, code, … }`), sent as it is. */
-  | { ok: false; status: 400 | 404 | 409 | 422 | 502 | 503; error: string; body?: Record<string, unknown> };
+  /** `body`: a config volume refusal's response body (`{ error, code, … }`), sent as it is; with 202, an agent's held change (P4.4). */
+  | { ok: false; status: 202 | 400 | 404 | 409 | 422 | 502 | 503; error: string; body?: Record<string, unknown> };
 
 /** Why this connector cannot move now, or null. Checked at the start and again at the switch. */
 async function moveBlocker(projectId: string, connectorId: string, slug: string, to: McpApp): Promise<string | null> {
@@ -488,6 +488,9 @@ export async function moveConnector(input: {
   if (signedIn) {
     const finished = await finishMarkedMove(signedIn.connectionId, input.writer);
     if (finished && !finished.ok) {
+      // An agent's change waits for a person: its held answer alone, with 202 (P4.4).
+      const held = heldBodyOf(finished);
+      if (held) return { ok: false, status: 202, error: finished.error, body: held };
       // A config volume refusal keeps its status, code and body (422 a secret, 503 busy, 409 no kortix.yaml); a git failure answers 409 or 502, as before.
       const status = finished.status;
       if (finished.body && (status === 400 || status === 404 || status === 409 || status === 422 || status === 503)) {

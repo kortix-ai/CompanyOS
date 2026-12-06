@@ -12,9 +12,13 @@
  * platform operator, then turns the `config_volume` flag on.
  *
  * Every write is read back through `GET /config/versions/:id` and
- * `GET /files/content`. Synthetic values only (`example.test`).
+ * `GET /files/content`. An agent session's change that waits for a person
+ * (Config Volume Plan P4.4) answers 202 and is read back through the change
+ * request routes, where a person merges it. Synthetic values only
+ * (`example.test`).
  */
 import { createHash } from "node:crypto";
+import { ConfigChangeHeldResultSchema, type ConfigChangeHeldResult } from "@kortix/api-contract";
 import { flow } from "../core/flow";
 import type { Client } from "../core/client";
 import type { FlowContext } from "../core/types";
@@ -28,6 +32,7 @@ const VERSION = "/v1/workspaces/:projectId/config/versions/:versionId";
 const RESTORE = "/v1/workspaces/:projectId/config/restore";
 const REVERT = "/v1/workspaces/:projectId/config/versions/:versionId/revert";
 const CONTENT = "/v1/workspaces/:projectId/files/content";
+const CHANGE_REQUEST = "/v1/workspaces/:projectId/change-requests/:crId";
 const IMPORT = "/v1/admin/api/projects/:id/config-volume/import";
 const FEATURES = "/v1/admin/api/projects/:id/features";
 
@@ -92,6 +97,8 @@ interface Result {
   version: { id: string; author: Author; message: string; created_at: string };
   noop: boolean;
 }
+/** A write's 202: an agent's change waits for a person (Config Volume Plan P4.4). */
+type Held = ConfigChangeHeldResult;
 
 const check = (ok: boolean, what: string, got: unknown): void => {
   if (!ok) throw new Error(`${what}; got ${typeof got === "string" ? got : JSON.stringify(got)}`);
@@ -354,20 +361,46 @@ flow(
     domain: "config-versions",
     requires: ["database", "configVolume"],
     timeoutMs: 240_000,
-    routes: [...CONFIG_ROUTES, `POST ${RESTORE}`, `POST ${REVERT}`, ...AGENT_SESSION_ROUTES],
+    routes: [...CONFIG_ROUTES, `POST ${RESTORE}`, `POST ${REVERT}`, ...AGENT_SESSION_ROUTES, `GET ${CHANGE_REQUEST}`, `GET ${CHANGE_REQUEST}/diff`, `POST ${CHANGE_REQUEST}/merge`],
   },
   async (ctx) => {
     const w = await configWorld(ctx, { agents: ["kortix", "limited", "sectioned"] });
     const { kortix, limited, sectioned } = w.agents as Record<"kortix" | "limited" | "sectioned", AgentSession>;
     try {
-      await ctx.step("change_request_automerge off: `kortix` (every permission) saves, restores and reverts → 409 config_change_needs_review each; nothing saved", async () => {
+      let edited = "";
+      let held: Held["change_request"] = { cr_id: "", number: 0, url: "" };
+      await ctx.step("change_request_automerge off: `kortix` (every permission) saves, restores and reverts → 202 held each, in one change request; nothing saved", async () => {
         const edit = await w.applied(w.owner, { files: [{ path: "prompts/b.md", content: "B2\n" }], base: w.imported, message: "Edit b" });
-        const r = await w.change(kortix.client, { files: [{ path: "prompts/a.md", content: "A2\n" }], base: edit.version.id, message: "agent edit" });
-        r.status(409).body().has("$.code", "config_change_needs_review");
-        (await w.restore(kortix.client, { version: w.imported, paths: ["prompts/b.md"] })).status(409).body().has("$.code", "config_change_needs_review");
-        (await w.revert(kortix.client, edit.version.id)).status(409).body().has("$.code", "config_change_needs_review");
-        await w.unchanged(edit.version.id);
+        edited = edit.version.id;
+        const r = await w.change(kortix.client, { files: [{ path: "prompts/a.md", content: "A2\n" }], base: edited, message: "agent edit" });
+        r.status(202).body().schema(ConfigChangeHeldResultSchema).has("$.status", "held").matches("$.message", /change request #\d+/);
+        held = r.json<Held>().change_request;
+        check(held.url.includes(`/workspaces/${w.projectId}/review?id=cr%3A${held.cr_id}`), "the held change names its review page", held);
+        (await w.restore(kortix.client, { version: w.imported, paths: ["prompts/b.md"] })).status(202).body().has("$.status", "held").has("$.change_request", held);
+        (await w.revert(kortix.client, edited)).status(202).body().has("$.status", "held").has("$.change_request", held);
+        await w.unchanged(edited);
         check((await w.content("prompts/a.md")) === "A1\n", "prompts/a.md still reads A1", null);
+      });
+
+      await ctx.step("OWNER reads the held change request (open, head `held:<kortix session>`, reason `automerge`), its diff (prompts/a.md and prompts/b.md), and merges it → 200: one version authored by OWNER", async () => {
+        const params = { ...w.params, crId: held.cr_id };
+        const read = await w.owner.get(CHANGE_REQUEST, { params });
+        read
+          .status(200)
+          .body()
+          .has("$.change_request.status", "open")
+          .has("$.change_request.head_ref", `held:${kortix.sessionId}`)
+          .has("$.change_request.origin_session_id", kortix.sessionId)
+          .has("$.change_request.metadata.held_change.reason", "automerge")
+          .has("$.change_request.metadata.held_change.base", edited);
+        const diff = await w.owner.get(`${CHANGE_REQUEST}/diff`, { params });
+        diff.status(200);
+        const files = diff.json<{ files: Array<{ path: string; status: string }> }>().files.map((f) => `${f.path}:${f.status}`);
+        check(JSON.stringify(files) === JSON.stringify(["prompts/a.md:modified", "prompts/b.md:modified"]), "the diff names the two files", files);
+        (await w.owner.post(`${CHANGE_REQUEST}/merge`, {}, { params })).status(200).body().has("$.change_request.status", "merged");
+        const head = await w.head();
+        check(head.author.kind === "person" && head.author.id === ctx.P.OWNER.userId && head.parent_id === edited, "the merge is OWNER's version on the edit", head);
+        check((await w.content("prompts/a.md")) === "A2\n" && (await w.content("prompts/b.md")) === "B1\n", "the head reads A2 and B1", null);
       });
 
       await ctx.step("the operator turns change_request_automerge on → 200", async () => {
@@ -375,17 +408,23 @@ flow(
         check(r.enabled === true, "the flag is on", r);
       });
 
-      await ctx.step("`limited` (no project.config.automerge) saves → 409 config_change_needs_review naming the permission; nothing saved", async () => {
+      await ctx.step("`limited` (no project.config.automerge) saves → 202 held in its own change request, reason `automerge`; nothing saved", async () => {
         const head = await w.head();
-        const r = await w.change(limited.client, { files: [{ path: "prompts/a.md", content: "A2\n" }], base: head.id, message: "limited edit" });
-        r.status(409).body().has("$.code", "config_change_needs_review");
-        check(r.text().includes("project.config.automerge"), "the refusal names project.config.automerge", r.text());
+        const r = await w.change(limited.client, { files: [{ path: "prompts/a.md", content: "A3\n" }], base: head.id, message: "limited edit" });
+        r.status(202).body().has("$.status", "held");
+        const own = r.json<Held>().change_request;
+        check(own.cr_id !== held.cr_id, "a new change request", own);
+        (await w.owner.get(CHANGE_REQUEST, { params: { ...w.params, crId: own.cr_id } }))
+          .status(200)
+          .body()
+          .has("$.change_request.head_ref", `held:${limited.sessionId}`)
+          .has("$.change_request.metadata.held_change.reason", "automerge");
         await w.unchanged(head.id);
       });
 
       await ctx.step("`kortix` (holds project.config.automerge) saves → 200 applied, author the agent session; read back through the version and the file", async () => {
         const head = await w.head();
-        const result = await w.applied(kortix.client, { files: [{ path: "prompts/a.md", content: "A2\n" }], base: head.id, message: "agent edit" });
+        const result = await w.applied(kortix.client, { files: [{ path: "prompts/a.md", content: "A3\n" }], base: head.id, message: "agent edit" });
         check(
           result.version.author.kind === "agent" && result.version.author.id === kortix.sessionId && result.version.author.label === "kortix",
           "the author is the kortix session",
@@ -394,15 +433,18 @@ flow(
         const detail = await w.detail(result.version.id);
         check(detail.version.author.kind === "agent" && detail.version.message === "agent edit" && detail.version.parent_id === head.id, "the version", detail.version);
         ConfigWorld.diffIs(detail, { "prompts/a.md": "changed" });
-        ConfigWorld.fileIs(detail, "prompts/a.md", "A2\n");
-        check((await w.content("prompts/a.md")) === "A2\n", "the head reads A2", null);
+        ConfigWorld.fileIs(detail, "prompts/a.md", "A3\n");
+        check((await w.content("prompts/a.md")) === "A3\n", "the head reads A3", null);
       });
 
-      await ctx.step("`sectioned` (automerge, no project.settings.write) renames the project in kortix.yaml → 403 refused with action project.settings.write, unchanged; nothing saved", async () => {
+      await ctx.step("`sectioned` (automerge, no project.settings.write) renames the project in kortix.yaml → 202 held, the reason names workspace.settings.write; nothing saved", async () => {
         const head = await w.head();
         const renamed = MANIFEST.replace("name: example-org-config", "name: example-org-renamed");
         const r = await w.change(sectioned.client, { files: [{ path: "kortix.yaml", content: renamed }], base: head.id, message: "rename" });
-        r.status(403).body().has("$.status", "refused").has("$.http_status", 403).has("$.action", "project.settings.write");
+        r.status(202).body().has("$.status", "held");
+        const own = r.json<Held>().change_request;
+        const read = await w.owner.get(CHANGE_REQUEST, { params: { ...w.params, crId: own.cr_id } });
+        read.status(200).body().matches("$.change_request.metadata.held_change.detail", /workspace\.settings\.write/);
         await w.unchanged(head.id);
       });
 
@@ -452,6 +494,21 @@ flow(
           const r = await w.change(owner, { files: [{ path, content: "x\n" }], base: w.imported, message: "bad path" });
           r.status(400).body().has("$.status", "refused").has("$.code", "config_path_invalid");
           check(JSON.stringify(r.json<{ paths: string[] }>().paths) === JSON.stringify([path]), `the refusal names ${path}`, r.text());
+        }
+        await w.unchanged(w.imported);
+      });
+
+      await ctx.step("a change of 501 paths, a message of 4,097 bytes, or files of 27 MiB → 400 config_change_too_large as a refusal (no validation 400); nothing saved", async () => {
+        const pastBounds: Array<[string, Record<string, unknown>]> = [
+          ["501 paths", { files: [], removes: Array.from({ length: 501 }, (_, i) => `prompts/r${i}.md`), base: w.imported, message: "x" }],
+          ["a message of 4,097 bytes", { files: [{ path: "prompts/a.md", content: "A2\n" }], base: w.imported, message: "m".repeat(4097) }],
+          // 6 files of 4.5 MiB: each under the 5 MiB of one config file, 27 MiB in all.
+          ["files of 27 MiB", { files: Array.from({ length: 6 }, (_, i) => ({ path: `prompts/big${i}.md`, content: "b".repeat(4.5 * 1024 * 1024) })), base: w.imported, message: "x" }],
+        ];
+        for (const [name, body] of pastBounds) {
+          const r = await w.change(owner, body);
+          r.status(400).body().has("$.status", "refused").has("$.http_status", 400).has("$.code", "config_change_too_large");
+          check(!r.text().includes("Validation failed"), `${name}: a refusal, not a validation 400`, r.text().slice(0, 300));
         }
         await w.unchanged(w.imported);
       });

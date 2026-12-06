@@ -42,6 +42,10 @@
  *   turns it on answers 403 `agent_grant_escalation`, also when it holds
  *   `project.config.automerge`; a person whose role lacks that action turns
  *   it on.
+ * - A file named as a config folder (`agents`, `skills`) takes that folder's
+ *   right. A file where the version holds a folder (with files, or empty), or
+ *   where the change also writes a file under it: 400 `config_path_invalid`,
+ *   read from the one stat per changed path.
  *
  * The git store (flag off) is covered by
  * integration-config-change-apply-git.test.ts. No real sleep: the clock of
@@ -55,7 +59,7 @@ const { configCompiled, configVersionPaths, projects } = await import('@kortix/d
 const { db } = await import('../shared/db');
 const pathIndex = await import('../projects/config-volume/paths');
 const { fakePlatinum, workspaceWithVolume } = await import('./helpers/fake-config-volume');
-const { seedConfigWriters } = await import('./helpers/config-change-writers');
+const { seedConfigWriters, seedMemberWithout } = await import('./helpers/config-change-writers');
 const { applyConfigChange } = await import('../projects/config-source/apply-change');
 const { resetConfigSourceWarnings } = await import('../projects/config-source');
 const { ConfigBaseUnsupportedError, ConfigRemovesUnsupportedError, findConfigVolume, readConfigFile, reconcileConfigHead } = await import('../projects/config-volume');
@@ -117,16 +121,16 @@ const FAKE_GITHUB_TOKEN = ['ghp', Array.from({ length: 36 }, (_, i) => 'aB3dE5gH
 let labels = 0;
 
 /**
- * A workspace served from its config volume (V1: the manifest, two agent
+ * A workspace served from its config volume (V1: `files`, or the manifest, two agent
  * prompts, an import file, a skill with a 0o755 script), with an owner, an
  * editor without `project.connector.write` and `project.config.automerge`, a
  * filer who also lacks `project.agent.write`, an agent writer who lacks
  * `project.file.write` instead, and a governed agent session.
  */
-async function workspace() {
+async function workspace(files?: Record<string, string>) {
   const label = `cvap-${++labels}`;
   const { projectId, cv } = await workspaceWithVolume(fake, label, {
-    [V1]: { 'kortix.yaml': MANIFEST, 'agents/a.md': 'Agent A.\n', 'agents/b.md': 'Agent B.\n', 'team/helper.yaml': HELPER, 'skills/tool/SKILL.md': 'Tool.\n', 'skills/tool/run.sh': RUN_SH },
+    [V1]: files ?? { 'kortix.yaml': MANIFEST, 'agents/a.md': 'Agent A.\n', 'agents/b.md': 'Agent B.\n', 'team/helper.yaml': HELPER, 'skills/tool/SKILL.md': 'Tool.\n', 'skills/tool/run.sh': RUN_SH },
   });
   fake.modesAt.set(V1, new Map([['skills/tool/run.sh', 0o755]]));
   await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, projectId));
@@ -438,6 +442,80 @@ describe('write rights per path', () => {
       paths: ['memory/today.md'],
     });
     expect(writesSince(mark)).toEqual([]);
+  });
+});
+
+describe('a config folder name, and a file over a folder', () => {
+  /** A version with root files named as two config folders, and no such folders. */
+  const FOLDER_NAMES = { 'kortix.yaml': MANIFEST, agents: 'A root file named agents.\n', skills: 'A root file named skills.\n' };
+  /** The stats of the change since `mark`, by path: one per changed path, never a listing of one. */
+  const statsSince = (mark: number) => fake.reads.slice(mark).filter((r) => r.route === 'stat').map((r) => `${r.path.replace(/^\//, '')}@${r.at}`);
+  const listedSince = (mark: number, path: string) => fake.reads.slice(mark).filter((r) => r.route === 'list' && r.path.replace(/^\//, '') === path);
+
+  test('the file `agents` takes project.agent.write and `skills` project.skill.write: a member with project.file.write only answers 403 naming each, nothing saved; the owner saves both', async () => {
+    const w = await workspace(FOLDER_NAMES);
+    const filesOnly = await seedMemberWithout(w.projectId, w.project.accountId, 'cvap', ['project.agent.write', 'project.skill.write']);
+    expect((await authorize(filesOnly, 'project.file.write', { type: 'project', id: w.projectId })).allowed).toBe(true);
+    const mark = fake.writes.length;
+    expect(await apply(w, filesOnly, change({ agents: 'Edited.\n' }))).toMatchObject({ status: 'refused', http_status: 403, action: 'project.agent.write' });
+    expect(await apply(w, filesOnly, change({ skills: 'Edited.\n' }))).toMatchObject({ status: 'refused', http_status: 403, action: 'project.skill.write' });
+    expect(writesSince(mark)).toEqual([]);
+    expect(headOf(w)).toBe(V1);
+    expect((await apply(w, w.owner, change({ agents: 'Edited.\n', skills: 'Edited.\n' }))).status).toBe('applied');
+    expect(new TextDecoder().decode(fileAtHead(w, 'agents') as Uint8Array)).toBe('Edited.\n');
+    expect(new TextDecoder().decode(fileAtHead(w, 'skills') as Uint8Array)).toBe('Edited.\n');
+  });
+
+  test('a remove of the file `skills` also takes project.agent.write: a member with project.skill.write but not project.agent.write answers 403 naming it, nothing saved', async () => {
+    const w = await workspace(FOLDER_NAMES);
+    expect((await authorize(w.filer, 'project.skill.write', { type: 'project', id: w.projectId })).allowed).toBe(true);
+    const mark = fake.writes.length;
+    expect(await apply(w, w.filer, change({}, { removes: ['skills'] }))).toMatchObject({ status: 'refused', http_status: 403, action: 'project.agent.write' });
+    expect(writesSince(mark)).toEqual([]);
+    expect(fileAtHead(w, 'skills')).toBe('A root file named skills.\n');
+  });
+
+  test('a file where the base holds a folder with files: 400 config_path_invalid naming it, nothing saved; the check reads the one stat per changed path, no listing', async () => {
+    const w = await workspace();
+    const mark = fake.writes.length;
+    const reads = fake.reads.length;
+    expect(await apply(w, w.owner, change({ agents: 'A file over the agents folder.\n' }))).toMatchObject({ status: 'refused', http_status: 400, code: 'config_path_invalid', paths: ['agents'] });
+    expect(statsSince(reads)).toEqual([`agents@${V1}`]);
+    expect(listedSince(reads, 'agents')).toEqual([]);
+    expect(await apply(w, w.owner, change({ 'skills/tool': 'A file over a skill folder.\n', 'agents/a.md': 'Edited.\n' }))).toMatchObject({
+      http_status: 400,
+      code: 'config_path_invalid',
+      paths: ['skills/tool'],
+    });
+    expect(writesSince(mark)).toEqual([]);
+    expect(fileAtHead(w, 'agents/a.md')).toBe('Agent A.\n');
+  });
+
+  test('a change that writes a file and a file under it: 400 config_path_invalid naming the outer one, nothing saved', async () => {
+    const w = await workspace();
+    const mark = fake.writes.length;
+    expect(await apply(w, w.owner, change({ 'prompts/guide': 'One.\n', 'prompts/guide/more.md': 'Two.\n' }))).toMatchObject({
+      http_status: 400,
+      code: 'config_path_invalid',
+      paths: ['prompts/guide'],
+    });
+    expect(writesSince(mark)).toEqual([]);
+  });
+
+  test('a file over an empty folder (a sandbox mkdir leaves one): 400 config_path_invalid too, nothing saved', async () => {
+    const w = await workspace();
+    fake.emptyFolders.push('agents/drafts');
+    try {
+      const mark = fake.writes.length;
+      expect(await apply(w, w.owner, change({ 'agents/drafts': 'A file over an empty folder.\n' }))).toMatchObject({
+        http_status: 400,
+        code: 'config_path_invalid',
+        paths: ['agents/drafts'],
+      });
+      expect(writesSince(mark)).toEqual([]);
+    } finally {
+      fake.emptyFolders.length = 0;
+    }
   });
 });
 

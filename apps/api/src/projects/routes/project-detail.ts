@@ -17,7 +17,6 @@ import {
   loadProjectForUser,
 } from '../lib/access';
 import { loadProjectDetailConfig } from '../lib/project-detail-config';
-import { projectReadView } from '../lib/project-read-view';
 import { ProjectSchema, projectsApp } from '../lib/app';
 import { normalizeString, serializeProject, serializeProjectGitConnection } from '../lib/serializers';
 import { MANIFEST_PROJECT_NAME_KEY, commitProjectName } from '../lib/manifest-project-name';
@@ -84,6 +83,10 @@ export async function readProjectRecord(c: Context<AppEnv>, projectId: string) {
       : { ...project, repo_url: '', git_origin_url: '', default_branch: '', manifest_path: '' },
   };
 }
+
+/** A ref made only of hex characters: git reads it as a commit id when no branch has that name. */
+const COMMIT_ID_SHAPE = /^[0-9a-f]{4,64}$/i;
+const DEFAULT_BRANCH_REFUSAL = 'default_branch must name a branch: a session branch or a commit id cannot be the default branch.';
 
 /** `projects.secret_default_strategy`: how a secret with no strategy of its own is delivered. */
 const SECRET_STRATEGIES = ['runtime', 'egress', 'broker', 'denied'] as const satisfies readonly NonNullable<
@@ -179,7 +182,7 @@ export function registerProjectDetailRoutes(): void {
         params: z.object({ workspaceId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
             name: z.string().optional().openapi({ description: 'New project name.' }),
-            default_branch: z.string().optional().openapi({ description: 'New default branch.' }),
+            default_branch: z.string().optional().openapi({ description: 'New default branch: a branch name. A session branch or a commit id answers 400 DEFAULT_BRANCH_INVALID.' }),
             manifest_path: z.string().optional().openapi({ description: 'New manifest path.' }),
             icon: z.string().optional().openapi({ description: 'Project icon name. null clears it.' }),
             icon_glyph: z.string().optional().openapi({ description: 'Project icon glyph. null clears it.' }),
@@ -226,10 +229,12 @@ export async function patchProjectRecord(c: Context<AppEnv>): Promise<Response> 
   if (name) updates.name = name;
   if (defaultBranch) {
     updates.defaultBranch = validateRef(defaultBranch);
-    // Every read without a ref reads the default branch: never a session branch the caller may not open (`refsVisible`).
-    // Only a name with a UUID in it names a session branch.
-    if (uuidsIn(updates.defaultBranch).length > 0 && !(await (await projectReadView(c, loaded)).refsVisible(updates.defaultBranch))) {
-      return c.json({ error: 'default_branch names a branch you may not open.', code: 'DEFAULT_BRANCH_NOT_VISIBLE' }, 404);
+    // Every member reads the default branch: the project page, every read without a ref, the base of a new
+    // session. So it is never a session branch (a name with a UUID in it), even one the caller may open, and
+    // never a commit id (only hex characters, as `validateSha` takes). The rule needs no session lookup, so the
+    // answer does not tell whether a UUID is a session.
+    if (uuidsIn(updates.defaultBranch).length > 0 || COMMIT_ID_SHAPE.test(updates.defaultBranch)) {
+      return c.json({ error: DEFAULT_BRANCH_REFUSAL, code: 'DEFAULT_BRANCH_INVALID' }, 400);
     }
   }
   if (manifestPath) updates.manifestPath = manifestPath;

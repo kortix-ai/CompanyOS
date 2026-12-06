@@ -19,8 +19,10 @@
  * A session whose branch is not pushed reads its base (`sessionReadRef`).
  * The check runs on that base too: a base the caller may not open gets the
  * same answers, and `GET /commits` and `GET /version-diff` answer 404, as for
- * a ref the caller may not open. `PATCH` refuses such a `default_branch` with
- * 404 `DEFAULT_BRANCH_NOT_VISIBLE`, and a UUID that is no session the same.
+ * a ref the caller may not open. Every member reads the default branch, so
+ * `PATCH` refuses, for every caller, a `default_branch` that is a session
+ * branch (any name with a UUID in it) or a commit id: 400
+ * `DEFAULT_BRANCH_INVALID`.
  *
  * Session create refuses such a `base_ref` with 404 `BASE_REF_NOT_VISIBLE`
  * and writes no session. A base that does not exist creates a session whose
@@ -53,6 +55,8 @@ let writer = '';
 let manager = '';
 let hidden: MintedSession;
 let own: MintedSession;
+/** The commit the hidden branch points at. */
+let hiddenSha = '';
 const kortixUrl = config.KORTIX_URL;
 /** Sessions the create route wrote, removed after. */
 const created: string[] = [];
@@ -125,7 +129,7 @@ beforeAll(async () => {
   manager = await world.personToken(world.MANAGER);
   hidden = await world.session('builder', world.MANAGER, { branchIsSessionId: true });
   own = await world.session('builder', WRITER, { branchIsSessionId: true });
-  world.providerPush(hidden.branch, { 'notes/hidden.md': 'hidden\n' });
+  hiddenSha = world.providerPush(hidden.branch, { 'notes/hidden.md': 'hidden\n' });
   world.providerPush(own.branch, { 'notes/own.md': 'own\n' });
 });
 
@@ -253,9 +257,9 @@ describe("a Manager outside a private channel reads a session branch in that cha
   }
 });
 
-describe('PATCH default_branch refuses a branch the caller may not open', () => {
-  const patch = async (token: string, defaultBranch: string) => {
-    const res = await app.request(project(), {
+describe('PATCH default_branch takes a branch name: never a session branch, never a commit id', () => {
+  const patch = async (token: string, defaultBranch: string, route = project()) => {
+    const res = await app.request(route, {
       method: 'PATCH',
       headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ default_branch: defaultBranch }),
@@ -264,19 +268,39 @@ describe('PATCH default_branch refuses a branch the caller may not open', () => 
   };
   const defaultBranch = async () =>
     (await db.select({ branch: projects.defaultBranch }).from(projects).where(eq(projects.projectId, world.project.project_id)))[0]?.branch;
+  const REFUSED = {
+    status: 400,
+    body: {
+      error: 'default_branch must name a branch: a session branch or a commit id cannot be the default branch.',
+      code: 'DEFAULT_BRANCH_INVALID',
+    },
+  };
 
-  test('a hidden branch and a UUID that is no session: the same 404, and the default branch stays', async () => {
-    const refused = await patch(writer, hidden.branch);
-    expect(refused.status, JSON.stringify(refused.body)).toBe(404);
-    expect(refused.body).toEqual({ error: 'default_branch names a branch you may not open.', code: 'DEFAULT_BRANCH_NOT_VISIBLE' });
-    expect(await patch(writer, crypto.randomUUID())).toEqual(refused);
+  test('a session branch, whoever may open it, and a UUID that is no session: the same 400, and the default branch stays', async () => {
+    expect(await patch(writer, hidden.branch)).toEqual(REFUSED);
+    // The WRITER and the Manager may open these, and are refused all the same: every member reads the default branch.
+    expect(await patch(writer, own.branch)).toEqual(REFUSED);
+    expect(await patch(manager, own.branch)).toEqual(REFUSED);
+    expect(await patch(manager, hidden.branch)).toEqual(REFUSED);
+    expect(await patch(manager, `kortix/${hidden.branch}`)).toEqual(REFUSED);
+    expect(await patch(writer, crypto.randomUUID())).toEqual(REFUSED);
+    expect(await patch(manager, hidden.branch, `/v1/workspaces/${world.project.project_id}`)).toEqual(REFUSED);
     expect(await defaultBranch()).toBe('main');
   });
 
-  test('a branch the caller may open: 200, then back to main', async () => {
-    const moved = await patch(writer, own.branch);
+  test('a commit id, full, short or in capitals: the same 400, and the default branch stays', async () => {
+    expect(hiddenSha).toMatch(/^[0-9a-f]{40}$/);
+    expect(await patch(manager, hiddenSha)).toEqual(REFUSED);
+    expect(await patch(manager, hiddenSha.slice(0, 7))).toEqual(REFUSED);
+    expect(await patch(manager, hiddenSha.slice(0, 12).toUpperCase())).toEqual(REFUSED);
+    expect(await patch(manager, hiddenSha, `/v1/workspaces/${world.project.project_id}`)).toEqual(REFUSED);
+    expect(await defaultBranch()).toBe('main');
+  });
+
+  test('a branch name: 200, then back to main', async () => {
+    const moved = await patch(writer, 'release/next-2026');
     expect(moved.status, JSON.stringify(moved.body)).toBe(200);
-    expect(await defaultBranch()).toBe(own.branch);
+    expect(await defaultBranch()).toBe('release/next-2026');
     expect((await patch(writer, 'main')).status).toBe(200);
     expect(await defaultBranch()).toBe('main');
   });

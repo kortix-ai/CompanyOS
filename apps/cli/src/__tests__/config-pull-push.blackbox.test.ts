@@ -1,0 +1,251 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+
+// Black box: the real `kortix` process against a fake API of the config
+// version routes (Config Volume Plan P4.7). The fake keeps the config volume's
+// versions in memory; `config_conflict` is the server's rule: a change whose
+// path another version changed since its base is refused. Synthetic ids only.
+
+const CLI_ENTRY = join(resolve(import.meta.dir, '..', '..'), 'src', 'index.ts');
+const PROJECT_ID = '5a1e0c0a-0000-4000-8000-00000000c0f1';
+const ACCOUNT_ID = '5a1e0c0c-0000-4000-8000-00000000c0f2';
+const SESSION_ID = '5a1e0c0b-0000-4000-8000-00000000c0f3';
+const TOKEN = 'kortix_pat_synthetic_config_cli';
+const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+
+type Files = Record<string, string>;
+let tmp: string;
+let server: ReturnType<typeof Bun.serve> | null = null;
+let versions: Array<{ id: string; files: Files; message: string }>;
+let mode: 'volume' | 'git' | 'held';
+let posted: Array<{ path: string; body: Record<string, unknown> }>;
+
+const head = () => versions.at(-1)!;
+const workspacePath = `/v1/workspaces/${PROJECT_ID}`;
+
+function changedBetween(from: string, to: string): Set<string> {
+  const a = versions.find((v) => v.id === from)!.files;
+  const b = versions.find((v) => v.id === to)!.files;
+  return new Set([...Object.keys(a), ...Object.keys(b)].filter((path) => a[path] !== b[path]));
+}
+
+function save(files: Files, message: string) {
+  versions.push({ id: V(versions.length + 1), files, message });
+  return head();
+}
+
+function entry(v: { id: string; message: string }) {
+  return { id: v.id, parent_id: null, author: { kind: 'person', id: 'user-1', label: 'Ada' }, message: v.message, created_at: '2026-12-06T00:00:00.000Z', paths: [] };
+}
+
+function startApi() {
+  posted = [];
+  return Bun.serve({
+    port: 0,
+    async fetch(req) {
+      const url = new URL(req.url);
+      if (req.headers.get('authorization') !== `Bearer ${TOKEN}`) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+      if (url.pathname === '/v1/me') {
+        return Response.json({ user_id: 'user-1', email: 'owner@example.test', token_context: { auth_type: 'pat', project_id: PROJECT_ID }, accounts: [{ account_id: ACCOUNT_ID, slug: 's', name: 'Synthetic', role: 'owner' }] });
+      }
+      const off = () => Response.json({ status: 'refused', http_status: 409, code: 'config_volume_off', error: 'This workspace keeps its config in git.' }, { status: 409 });
+      if (req.method === 'GET' && url.pathname === `${workspacePath}/config/versions`) {
+        if (mode === 'git') return off();
+        const limit = Number(url.searchParams.get('limit') ?? 20);
+        return Response.json({ versions: [...versions].reverse().slice(0, limit).map(entry), next_cursor: null, head: head().id });
+      }
+      const detail = url.pathname.match(new RegExp(`^${workspacePath}/config/versions/(vc_\\w+)$`));
+      if (req.method === 'GET' && detail) {
+        const v = versions.find((x) => x.id === detail[1]);
+        if (!v) return Response.json({ status: 'refused', http_status: 404, code: 'config_version_not_found', error: 'no' }, { status: 404 });
+        const files = Object.entries(v.files).map(([path, text]) => ({ path, sha256: sha(text), size: text.length, mode: 0o644 }));
+        return Response.json({ version: entry(v), files, files_truncated: false, diff: [{ path: 'kortix.yaml', status: 'changed', patch: '-a\n+b\n', patch_omitted: null }] });
+      }
+      if (req.method === 'GET' && url.pathname === `${workspacePath}/files/raw`) {
+        const v = versions.find((x) => x.id === url.searchParams.get('ref'));
+        const text = v?.files[url.searchParams.get('path') ?? ''];
+        return text === undefined ? Response.json({ error: 'File not found' }, { status: 404 }) : new Response(text);
+      }
+      if (req.method === 'POST' && url.pathname === `${workspacePath}/config/changes`) {
+        const body = (await req.json()) as { files: Array<{ path: string; content: string }>; removes: string[]; base: string; message: string };
+        posted.push({ path: url.pathname, body });
+        if (mode === 'held') {
+          return Response.json(
+            { status: 'held', held: true, change_request: { cr_id: 'cr-1', number: 9, url: 'https://kortix.example.test/review?id=cr-1' }, message: 'Nothing was saved yet: a person must merge change request #9.' },
+            { status: 202 },
+          );
+        }
+        const moved = changedBetween(body.base, head().id);
+        const conflicts = [...body.files.map((f) => f.path), ...body.removes].filter((path) => moved.has(path)).sort();
+        if (conflicts.length) return Response.json({ status: 'refused', http_status: 409, code: 'config_conflict', error: 'Changed since base', files: conflicts }, { status: 409 });
+        const files: Files = { ...head().files };
+        for (const f of body.files) files[f.path] = f.content;
+        for (const path of body.removes) delete files[path];
+        const v = save(files, body.message);
+        return Response.json({ status: 'applied', version: { id: v.id, author: entry(v).author, message: v.message, created_at: entry(v).created_at }, noop: false });
+      }
+      if (req.method === 'POST' && url.pathname === `${workspacePath}/config/restore`) {
+        const body = (await req.json()) as { version: string; paths?: string[] };
+        posted.push({ path: url.pathname, body });
+        const from = versions.find((x) => x.id === body.version)!.files;
+        const files: Files = { ...head().files };
+        for (const path of body.paths ?? Object.keys(from)) files[path] = from[path]!;
+        const v = save(files, `Restore ${body.paths?.length ?? 'every'} path(s) to ${body.version}`);
+        return Response.json({ status: 'applied', version: { id: v.id }, noop: false });
+      }
+      if (req.method === 'POST' && url.pathname === `${workspacePath}/change-requests`) {
+        posted.push({ path: url.pathname, body: (await req.json()) as Record<string, unknown> });
+        return Response.json({ cr_id: 'cr-2', number: 12 }, { status: 201 });
+      }
+      return Response.json({ error: 'not found' }, { status: 404 });
+    },
+  });
+}
+
+async function runCli(args: string[], cwd = tmp) {
+  const proc = Bun.spawn({
+    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cwd,
+    env: {
+      ...process.env,
+      NO_COLOR: '1',
+      FORCE_COLOR: '0',
+      KORTIX_NO_UPDATE_CHECK: '1',
+      KORTIX_DISABLE_SANDBOX_ENV_FILE: '1',
+      KORTIX_CONFIG_FILE: join(tmp, 'cli-config.json'),
+      KORTIX_API_URL: `http://127.0.0.1:${server!.port}`,
+      KORTIX_TOKEN: TOKEN,
+      KORTIX_PROJECT_ID: PROJECT_ID,
+      KORTIX_SESSION_ID: SESSION_ID,
+      GIT_AUTHOR_NAME: 'Synthetic',
+      GIT_AUTHOR_EMAIL: 'synthetic@example.test',
+      GIT_COMMITTER_NAME: 'Synthetic',
+      GIT_COMMITTER_EMAIL: 'synthetic@example.test',
+    },
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  return { stdout, stderr, code };
+}
+
+const at = (...parts: string[]) => join(tmp, 'cfg', ...parts);
+const read = (...parts: string[]) => readFileSync(at(...parts), 'utf8');
+const state = () => JSON.parse(readFileSync(at('.kortix', 'config-state.json'), 'utf8')) as { version: string; files: Record<string, string> };
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), 'kortix-config-cli-'));
+  writeFileSync(join(tmp, 'cli-config.json'), JSON.stringify({ active: 'cloud', hosts: {} }));
+  versions = [{ id: V(1), files: { 'kortix.yaml': 'a: 1\n', 'agents/w.md': 'W1\n', 'prompts/old.md': 'old\n' }, message: 'Import' }];
+  mode = 'volume';
+  server = startApi();
+});
+afterEach(() => {
+  server?.stop(true);
+  server = null;
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+describe('kortix config on a config volume', () => {
+  test('pull writes the head and its state; push sends only what changed, on the version pulled; a second push sends nothing', async () => {
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    expect([read('kortix.yaml'), read('agents', 'w.md'), read('prompts', 'old.md')]).toEqual(['a: 1\n', 'W1\n', 'old\n']);
+    expect(state()).toEqual({ workspace_id: PROJECT_ID, version: V(1), files: { 'agents/w.md': sha('W1\n'), 'kortix.yaml': sha('a: 1\n'), 'prompts/old.md': sha('old\n') } } as never);
+
+    writeFileSync(at('agents', 'w.md'), 'W2\n');
+    mkdirSync(at('skills', 'notes'), { recursive: true });
+    writeFileSync(at('skills', 'notes', 'SKILL.md'), 'notes\n');
+    unlinkSync(at('prompts', 'old.md'));
+    const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: three edits']);
+    expect(pushed.code).toBe(0);
+    expect(pushed.stdout).toContain(`Saved version ${V(2)}`);
+    expect(posted).toEqual([
+      {
+        path: `${workspacePath}/config/changes`,
+        body: { files: [{ path: 'agents/w.md', content: 'W2\n' }, { path: 'skills/notes/SKILL.md', content: 'notes\n' }], removes: ['prompts/old.md'], base: V(1), message: 'synthetic: three edits' },
+      },
+    ]);
+    expect(head().files).toEqual({ 'kortix.yaml': 'a: 1\n', 'agents/w.md': 'W2\n', 'skills/notes/SKILL.md': 'notes\n' });
+    expect(state().version).toBe(V(2));
+
+    const again = await runCli(['config', 'push', 'cfg']);
+    expect([again.code, again.stdout]).toEqual([0, `Nothing to push: the files equal version ${V(2)}.\n`]);
+    expect(posted).toHaveLength(1);
+  });
+
+  test('a file both changed: push exits 1, keeps yours as .mine, writes the server\'s, refreshes an unchanged file that moved; after the merge, push saves', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    // Another writer changes agents/w.md and kortix.yaml on the server.
+    save({ ...head().files, 'agents/w.md': 'W-server\n', 'kortix.yaml': 'a: 2\n' }, 'another writer');
+    writeFileSync(at('agents', 'w.md'), 'W-mine\n');
+
+    const pushed = await runCli(['config', 'push', 'cfg']);
+    expect(pushed.code).toBe(1);
+    expect(pushed.stderr).toContain(`changed on the server since version ${V(1)}: agents/w.md`);
+    expect([read('agents', 'w.md.mine'), read('agents', 'w.md'), read('kortix.yaml')]).toEqual(['W-mine\n', 'W-server\n', 'a: 2\n']);
+    expect(state().version).toBe(V(2));
+    expect(head().id).toBe(V(2));
+
+    writeFileSync(at('agents', 'w.md'), 'W-merged\n');
+    unlinkSync(at('agents', 'w.md.mine'));
+    const merged = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: merged']);
+    expect(merged.code).toBe(0);
+    expect(posted.at(-1)!.body).toEqual({ files: [{ path: 'agents/w.md', content: 'W-merged\n' }], removes: [], base: V(2), message: 'synthetic: merged' });
+    expect(head().files['agents/w.md']).toBe('W-merged\n');
+  });
+
+  test('an agent\'s change that waits for a person: exit 3, the change request printed, the local state unchanged', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    mode = 'held';
+    writeFileSync(at('agents', 'w.md'), 'W2\n');
+    const pushed = await runCli(['config', 'push', 'cfg']);
+    expect(pushed.code).toBe(3);
+    expect(`${pushed.stdout}${pushed.stderr}`).toContain('#9');
+    expect(state().version).toBe(V(1));
+  });
+
+  test('status lists local edits with no network; restore saves a version and log lists it', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    writeFileSync(at('kortix.yaml'), 'a: 9\n');
+    const listed = await runCli(['config', 'status', 'cfg']);
+    expect([listed.code, listed.stdout]).toEqual([0, `Pulled at version ${V(1)}.\n  changed  kortix.yaml\n`]);
+
+    save({ ...head().files, 'agents/w.md': 'W2\n' }, 'edit w');
+    const restored = await runCli(['config', 'restore', V(1), 'agents/w.md', '-m', 'back']);
+    expect(restored.code).toBe(0);
+    expect(posted.at(-1)).toEqual({ path: `${workspacePath}/config/restore`, body: { version: V(1), paths: ['agents/w.md'], message: 'back' } });
+    expect(head().files['agents/w.md']).toBe('W1\n');
+    const log = await runCli(['config', 'log', '-n', '2']);
+    expect(log.code).toBe(0);
+    expect(log.stdout.split('\n')[0]).toStartWith(`${V(3)} (head)`);
+  });
+});
+
+describe('kortix config on a workspace whose config is in git', () => {
+  test('push commits every change, pushes the session branch and opens a change request', async () => {
+    mode = 'git';
+    const bare = join(tmp, 'remote.git');
+    execFileSync('git', ['init', '--bare', '-b', 'main', bare]);
+    const seed = join(tmp, 'seed');
+    execFileSync('git', ['clone', bare, seed]);
+    writeFileSync(join(seed, 'kortix.yaml'), 'a: 1\n');
+    execFileSync('git', ['-C', seed, '-c', 'user.name=S', '-c', 'user.email=s@example.test', 'add', '-A']);
+    execFileSync('git', ['-C', seed, '-c', 'user.name=S', '-c', 'user.email=s@example.test', 'commit', '-m', 'seed']);
+    execFileSync('git', ['-C', seed, 'push', 'origin', 'main']);
+    execFileSync('git', ['clone', bare, at()]);
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+
+    const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: git edit']);
+    expect(pushed.code).toBe(0);
+    expect(pushed.stdout).toContain('opened change request #12');
+    expect(execFileSync('git', ['--git-dir', bare, 'show', `${SESSION_ID}:kortix.yaml`]).toString()).toBe('a: 2\n');
+    expect(posted).toEqual([{ path: `${workspacePath}/change-requests`, body: { head_ref: SESSION_ID, title: 'synthetic: git edit' } }]);
+    expect(existsSync(at('.kortix', 'config-state.json'))).toBe(false);
+  });
+});

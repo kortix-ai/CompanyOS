@@ -25,6 +25,9 @@ import type { FlowContext } from "../core/types";
 import { openWorld, type AgentPrincipalsWorld, type AgentSession } from "../fixtures/agent-principals";
 import { asPlatformAdmin } from "../fixtures/enterprise-access";
 import { setFeatureAsOperator } from "../fixtures/feature-flags";
+import { CliSandbox } from "../fixtures/cli";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 const CHANGES = "/v1/workspaces/:projectId/config/changes";
 const VERSIONS = "/v1/workspaces/:projectId/config/versions";
@@ -770,6 +773,108 @@ flow(
       });
     } finally {
       await w.close();
+    }
+  },
+);
+
+// ─── CFGV-8 and CFGV-9: kortix config, the real CLI ──────────────────────────
+
+const RAW = "/v1/workspaces/:projectId/files/raw";
+const CHANGE_REQUESTS = "/v1/workspaces/:projectId/change-requests";
+
+flow(
+  "CFGV-8",
+  {
+    domain: "config-versions",
+    requires: ["database", "configVolume"],
+    timeoutMs: 240_000,
+    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${RAW}`, `POST ${CHANGES}`, `POST ${RESTORE}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
+  },
+  async (ctx) => {
+    const w = await configWorld(ctx);
+    const cli = new CliSandbox("cfgv8");
+    const file = (path: string) => join(cli.cwd, "cfg", ...path.split("/"));
+    const at = ["--workspace", w.projectId];
+    try {
+      const pat = await ctx.fixtures.pat({ name: ctx.fixtures.name("cli-cfgv8") });
+      const login = await cli.login(pat, { noProject: true });
+      check(login.exitCode === 0, "kortix login", login.all);
+
+      await ctx.step("OWNER runs kortix config pull cfg → exit 0: the import's files and .kortix/config-state.json at the import", async () => {
+        const r = await cli.run(["config", "pull", "cfg", ...at]);
+        check(r.exitCode === 0, "pull exits 0", r.all);
+        check(readFileSync(file("prompts/a.md"), "utf8") === "A1\n" && readFileSync(file("kortix.yaml"), "utf8") === MANIFEST, "the files", r.all);
+        const state = JSON.parse(readFileSync(file(".kortix/config-state.json"), "utf8")) as { version: string };
+        check(state.version === w.imported, "the state names the import", state);
+      });
+
+      await ctx.step("OWNER edits prompts/a.md and runs kortix config push -m → exit 0; the head holds A2 and the message", async () => {
+        writeFileSync(file("prompts/a.md"), "A2\n");
+        const r = await cli.run(["config", "push", "cfg", "-m", "CLI edit of a", ...at]);
+        check(r.exitCode === 0 && r.stdout.includes("Saved version"), "push saves", r.all);
+        const head = await w.head();
+        check(head.message === "CLI edit of a" && JSON.stringify(head.paths) === '["prompts/a.md"]', "the version the CLI saved", head);
+      });
+
+      await ctx.step("another writer changes prompts/b.md; OWNER's local edit of it → push exits 1, keeps it as prompts/b.md.mine, writes the server's", async () => {
+        const head = await w.head();
+        await w.applied(w.owner, { files: [{ path: "prompts/b.md", content: "B-server\n" }], base: head.id, message: "Another writer" });
+        writeFileSync(file("prompts/b.md"), "B-mine\n");
+        const r = await cli.run(["config", "push", "cfg", ...at]);
+        check(r.exitCode === 1 && r.stderr.includes("prompts/b.md"), "push exits 1 naming the path", r.all);
+        check(readFileSync(file("prompts/b.md.mine"), "utf8") === "B-mine\n" && readFileSync(file("prompts/b.md"), "utf8") === "B-server\n", "mine kept, the server's written", r.all);
+      });
+
+      await ctx.step("OWNER runs kortix config restore <import> prompts/a.md → exit 0; the head holds A1 again", async () => {
+        const r = await cli.run(["config", "restore", w.imported, "prompts/a.md", ...at]);
+        check(r.exitCode === 0 && r.stdout.includes("Saved version"), "restore saves", r.all);
+        const head = await w.head();
+        const detail = await w.detail(head.id);
+        ConfigWorld.fileIs(detail, "prompts/a.md", "A1\n");
+      });
+    } finally {
+      cli.dispose();
+      await w.close();
+    }
+  },
+);
+
+flow(
+  "CFGV-9",
+  {
+    domain: "config-versions",
+    requires: ["database"],
+    timeoutMs: 240_000,
+    routes: [`GET ${VERSIONS}`, `POST ${CHANGE_REQUESTS}`],
+  },
+  async (ctx) => {
+    const { project, world } = await openWorld(ctx);
+    const cli = new CliSandbox("cfgv9");
+    const at = ["--workspace", project.id];
+    const branch = `config-cli-${ctx.fixtures.name("b").replace(/[^a-z0-9-]/gi, "").toLowerCase()}`;
+    try {
+      await world.commitToMain(START, "ke2e: config");
+      const pat = await ctx.fixtures.pat({ name: ctx.fixtures.name("cli-cfgv9") });
+      const login = await cli.login(pat, { noProject: true });
+      check(login.exitCode === 0, "kortix login", login.all);
+
+      await ctx.step("a workspace whose config is in git: kortix config pull g → exit 0, a git clone holding kortix.yaml", async () => {
+        const r = await cli.run(["config", "pull", "g", ...at]);
+        check(r.exitCode === 0 && existsSync(join(cli.cwd, "g", ".git")) && existsSync(join(cli.cwd, "g", "kortix.yaml")), "a clone", r.all);
+      });
+
+      await ctx.step("OWNER edits prompts/a.md and runs kortix config push g --branch <b> -m → exit 0: the branch is pushed and a change request from it is open", async () => {
+        writeFileSync(join(cli.cwd, "g", "prompts", "a.md"), "A-git\n");
+        const r = await cli.run(["config", "push", "g", "--branch", branch, "-m", "CLI edit in git", ...at]);
+        check(r.exitCode === 0 && r.stdout.includes("opened change request #"), "push opens a change request", r.all);
+        const list = await ctx.client.as(ctx.P.OWNER).get(CHANGE_REQUESTS, { params: { projectId: project.id } });
+        list.status(200);
+        const crs = list.json<{ change_requests: Array<{ head_ref: string; title: string; status: string }> }>().change_requests;
+        check(crs.some((cr) => cr.head_ref === branch && cr.title === "CLI edit in git" && cr.status === "open"), "the open change request", crs);
+      });
+    } finally {
+      cli.dispose();
+      await world.close();
     }
   },
 );

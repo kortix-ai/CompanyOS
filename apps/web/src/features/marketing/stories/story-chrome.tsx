@@ -12,7 +12,7 @@ import { KortixLogo } from '@kortix/ui/kortix-logo';
 import { ArrowRightIcon } from '@phosphor-icons/react';
 import { useSyncExternalStore } from 'react';
 
-import { storyActions, type StorySlug } from './registry';
+import { storyActions } from './registry';
 
 const noSubscription = () => () => {};
 
@@ -32,18 +32,19 @@ function useStartHref() {
 
 /**
  * The two actions every story ends on. "Start for free" is a real anchor
- * (middle-click, copy link) and fires `cta_signup_clicked` with the story's
+ * (middle-click, copy link) and fires `cta_signup_clicked` with the page's
  * path. "Book a call" opens the global demo modal; the lead records
- * `story-<slug>-<place>` as its source, so each story and each spot on it
- * can be compared.
+ * `<source>-<place>` as its source (`story-go-home-end`, `stories-bar`), so
+ * each story and each spot on it can be compared.
  */
 export function StoryActions({
-  slug,
+  source,
   place,
   size = 'md',
   className,
 }: {
-  slug: StorySlug;
+  /** `story-<slug>` on a story, `stories` on the index. */
+  source: string;
   place: 'bar' | 'end';
   size?: 'sm' | 'md' | 'lg';
   className?: string;
@@ -57,7 +58,7 @@ export function StoryActions({
         variant="secondary"
         size={size}
         className={cn(inBar ? 'hit-area-y-3 hidden sm:inline-flex' : 'hit-area-y-1 min-w-36')}
-        onClick={() => openDemo({ source: `story-${slug}-${place}` })}
+        onClick={() => openDemo({ source: `${source}-${place}` })}
       >
         {storyActions.call}
       </MarketingButton>
@@ -79,9 +80,9 @@ export function StoryActions({
 /**
  * The top row of a story: the logo home, and the two actions. It sits inside
  * the pinned stage, so it stays for the whole story and leaves with it when
- * the site footer scrolls in.
+ * the site footer scrolls in. The index puts it at the top of the page.
  */
-export function StoryBar({ slug }: { slug: StorySlug }) {
+export function StoryBar({ source }: { source: string }) {
   return (
     <header
       className="absolute inset-x-0 top-0 z-50 flex items-center justify-between gap-3 px-4 py-3 sm:px-6"
@@ -90,7 +91,7 @@ export function StoryBar({ slug }: { slug: StorySlug }) {
       <Link href="/" aria-label="Kortix home" className="text-foreground transition-colors duration-slower">
         <KortixLogo size={15} variant="brandmark" />
       </Link>
-      <StoryActions slug={slug} place="bar" size="sm" />
+      <StoryActions source={source} place="bar" size="sm" />
     </header>
   );
 }

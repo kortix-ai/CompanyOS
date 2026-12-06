@@ -142,8 +142,8 @@ export const GoHomeRoom = memo(function GoHomeRoom({ cards }: { cards: readonly 
       </g>
 
       <g>
-        {cards.map((card, i) => (
-          <g key={card.label} data-card={i} opacity="0">
+        {cards.map((card) => (
+          <g key={card.label} data-part="card" opacity="0">
             <rect x="-112" y="-29" width="224" height="58" rx="12" fill="#17191d" stroke="#2c2c2c" strokeWidth="2" />
             <circle cx="-88" cy="0" r="5" fill={card.late ? '#f14b4c' : '#5c6168'} />
             <text x="-72" y="7" fontSize="19" fill="#e9e9e9" style={{ fontFamily: 'inherit', fontWeight: 500 }}>

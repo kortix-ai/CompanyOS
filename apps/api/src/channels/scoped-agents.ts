@@ -1,4 +1,4 @@
-import { filterAccessibleObjects, filterObjectsOpenToEveryMember, unscopedResourceIds } from '../iam';
+import { filterAccessibleObjects, filterUnreservedObjects, unscopedResourceIds } from '../iam';
 import { actorForUser } from '../iam/actor';
 import { listProjectAgents, type ProjectAgent } from './slack/selection';
 import { accountKeyOfWorkspace } from '../workspaces/rows';
@@ -55,15 +55,15 @@ export async function scopedProjectAgents(
 
 /**
  * The agents anyone in a shared chat may pick (Telegram's and Discord's `/agent`): launchable, and
- * ones IAM lets every member of the workspace run. A sender there has no Kortix login, so this is
- * the question `PATCH channels/bindings/:id` asks of a person, asked of a member who holds no grant:
- * an agent no grant row names is closed to that member. Unlike `scopedProjectAgents`, a failed read
+ * granted to no one in particular. That is an agent no grant row names, or one granted to the whole
+ * project. An agent a person or group grant reserves is never offered. The chat's sessions run as the
+ * account owner, so the member tier's rule does not apply. Unlike `scopedProjectAgents`, a failed read
  * throws: a pick must fail closed.
  */
 export async function chatAgents(projectId: string): Promise<ProjectAgent[]> {
   const agents = await listProjectAgents(projectId);
   if (agents.length === 0) return agents;
-  const allow = new Set(await filterObjectsOpenToEveryMember(projectId, 'agent', agents.map((a) => a.name)));
+  const allow = new Set(await filterUnreservedObjects(projectId, 'agent', agents.map((a) => a.name)));
   return agents.filter((a) => allow.has(a.name));
 }
 

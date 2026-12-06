@@ -26,15 +26,16 @@
  *     linked in each app: the answer for an undeclared agent, and the channel
  *     keeps no agent. The owner sets it.
  *   - The Telegram `/agent` command (the chat command Discord shares), whose
- *     sender has no Kortix login: the answer for an unknown name for an agent
- *     IAM closes to the member tier, and nothing is written. An agent IAM
- *     opens to every member (a project-wide grant) is set.
+ *     sender has no Kortix login and whose sessions run as the account owner:
+ *     an agent no grant row names is set. An agent a person grant reserves
+ *     gets the answer for an unknown name, and nothing is written. A grant to
+ *     the whole project opens it again.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { and, eq } from 'drizzle-orm';
 import { chatChannelBindings, chatInstalls, chatUserIdentities, connectors, projectSessions, projects, sessionMessageReactions } from '@kortix/db';
 import { db } from '../shared/db';
-import { upsertResourceGrant } from '../iam/resource-grants';
+import { deleteResourceGrant, upsertResourceGrant } from '../iam/resource-grants';
 import { assignRole, revokeAssignment, SYSTEM_ACTOR } from '../iam/assignments';
 import { clearAuthorizeCaches } from '../iam/authorize';
 import { chatUser, linkChatIdentity } from '../channels/core/identity';
@@ -266,7 +267,7 @@ describe('every writer of a channel agent asks whether the caller may run the ag
     }
   });
 
-  test('the Telegram /agent command: an agent IAM closes to the member tier gets the answer for an unknown name, and nothing is written; an agent IAM opens to every member is set', async () => {
+  test('the Telegram /agent command: an agent no grant row names is set; one a person grant reserves gets the answer for an unknown name, and nothing is written; a grant to the whole project opens it again', async () => {
     const agent = async (name: string) => {
       const replies: CommandReply[] = [];
       const ctx = {
@@ -281,24 +282,38 @@ describe('every writer of a channel agent asks whether the caller may run the ag
       });
       return replies.map((reply) => (reply.kind === 'notice' ? reply.text : reply.kind));
     };
-    expect(await agent('editor')).toEqual(['editor is not an agent this chat can use. Send /agent to see them.']);
-    expect(await agent('nobody')).toEqual(['nobody is not an agent this chat can use. Send /agent to see them.']);
-    expect(await agentOfChannel('telegram', TELEGRAM.botId, TELEGRAM.chatId)).toBeUndefined();
+    const SET = ['Agent for this chat set to editor. Your next message starts a session with it.'];
+    // The chat's sessions run as the account owner, so an agent no grant row names stays a pick, closed to the member tier or not.
+    expect(await agent('editor')).toEqual(SET);
+    expect(await agentOfChannel('telegram', TELEGRAM.botId, TELEGRAM.chatId)).toBe('editor');
+    expect(await agent('default')).toEqual(['Agent for this chat reset to the workspace default.']);
+    expect(await agentOfChannel('telegram', TELEGRAM.botId, TELEGRAM.chatId)).toBeNull();
 
-    // A grant to the whole project opens `editor` to every member.
-    const everyone = await assignRole(SYSTEM_ACTOR, w.accountId, {
-      principal: { type: 'project', id: w.projectId },
-      roleKey: 'agent-user',
-      scope: { type: 'project', id: w.projectId },
-      object: { type: 'agent', id: 'editor' },
-      grantedBy: w.users.OWNER,
-    });
+    // A grant to one person reserves `editor`: the chat gets the answer for an unknown name.
+    const person = await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'editor', principalType: 'member', principalId: w.users.MANAGER, grantedBy: w.users.OWNER });
     clearAuthorizeCaches();
     try {
-      expect(await agent('editor')).toEqual(['Agent for this chat set to editor. Your next message starts a session with it.']);
-      expect(await agentOfChannel('telegram', TELEGRAM.botId, TELEGRAM.chatId)).toBe('editor');
+      expect(await agent('editor')).toEqual(['editor is not an agent this chat can use. Send /agent to see them.']);
+      expect(await agent('nobody')).toEqual(['nobody is not an agent this chat can use. Send /agent to see them.']);
+      expect(await agentOfChannel('telegram', TELEGRAM.botId, TELEGRAM.chatId)).toBeNull();
+
+      // A grant to the whole project names everyone, next to the person grant.
+      const everyone = await assignRole(SYSTEM_ACTOR, w.accountId, {
+        principal: { type: 'project', id: w.projectId },
+        roleKey: 'agent-user',
+        scope: { type: 'project', id: w.projectId },
+        object: { type: 'agent', id: 'editor' },
+        grantedBy: w.users.OWNER,
+      });
+      clearAuthorizeCaches();
+      try {
+        expect(await agent('editor')).toEqual(SET);
+        expect(await agentOfChannel('telegram', TELEGRAM.botId, TELEGRAM.chatId)).toBe('editor');
+      } finally {
+        await revokeAssignment(SYSTEM_ACTOR, w.accountId, everyone.assignmentId);
+      }
     } finally {
-      await revokeAssignment(SYSTEM_ACTOR, w.accountId, everyone.assignmentId);
+      await deleteResourceGrant(person.grantId, w.projectId, w.accountId);
       clearAuthorizeCaches();
     }
   });

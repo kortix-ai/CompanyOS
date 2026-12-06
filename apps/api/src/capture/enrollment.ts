@@ -19,7 +19,7 @@ import { and, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 import { lookupEmailsByUserIds } from '../accounts/core/owner-emails';
 import { emailTrustedSql } from '../iam/email-trust';
 import { userIdByEmailRows } from '../iam/membership-read';
-import { hashSecretKey, randomAlphanumeric } from '../shared/crypto';
+import { hashSecretKey, randomAlphanumeric, scryptHashCandidates } from '../shared/crypto';
 import { db } from '../shared/db';
 import { type StatusRule, transitionStatus } from '../shared/status-transition';
 import { DEVICE_TOKEN_PREFIX } from './devices';
@@ -192,8 +192,8 @@ async function tokenRow(token: string): Promise<EnrollmentToken | null> {
     .from(captureEnrollmentTokens)
     .where(eq(captureEnrollmentTokens.tokenPrefix, token.slice(0, ENROLLMENT_TOKEN_PREFIX.length + 4)));
   if (candidates.length === 0) return null;
-  const hash = hashSecretKey(token);
-  return candidates.find((row) => sameSecret(row.tokenHash, hash)) ?? null;
+  const hashes = scryptHashCandidates(token);
+  return candidates.find((row) => hashes.some((hash) => sameSecret(row.tokenHash, hash))) ?? null;
 }
 
 function sameSecret(a: string | null, b: string): boolean {
@@ -390,7 +390,7 @@ export async function enroll(input: EnrollInput): Promise<EnrollOutcome> {
   // A computer that already has a device proves it with its current token. Without that proof (a reinstall,
   // or someone replaying the machine key) an admin approves one new token; `approved` is that unspent approval.
   const proven =
-    !device?.tokenHash || row.status === 'approved' || (input.deviceToken !== null && sameSecret(device.tokenHash, hashSecretKey(input.deviceToken)));
+    !device?.tokenHash || row.status === 'approved' || (input.deviceToken !== null && scryptHashCandidates(input.deviceToken).some((hash) => sameSecret(device.tokenHash, hash)));
   // An admin approves a computer of an approval-only token once; a revoked device only by a new approval.
   if ((token.requireApproval && !decided) || device?.revokedAt || !proven) {
     await setPending(row, suggested);

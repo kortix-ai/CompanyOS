@@ -20,7 +20,7 @@ import { eq, and, desc, gt, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { anyAccountMembershipOf } from '../iam/membership-read';
 import { hashSecretKey, randomAlphanumeric, verifySecretKey } from '../shared/crypto';
-import { hashSecretKeyAsync } from '../shared/token-hash';
+import { scryptHashCandidatesAsync } from '../shared/token-hash';
 import { supabaseAuth } from '../middleware/auth';
 import { config } from '../config';
 import {
@@ -1086,13 +1086,13 @@ async function handleRefreshTokenGrant(c: Context, body: Record<string, any>, cl
   if (!refreshTokenRaw)
     return c.json({ error: 'invalid_request', error_description: 'Missing refresh_token' }, 400);
 
-  const refreshHash = await hashSecretKeyAsync(refreshTokenRaw);
+  const refreshHashes = await scryptHashCandidatesAsync(refreshTokenRaw);
   const [refreshRow] = await db
     .select()
     .from(oauthRefreshTokens)
     .where(
       and(
-        eq(oauthRefreshTokens.tokenHash, refreshHash),
+        inArray(oauthRefreshTokens.tokenHash, refreshHashes),
         eq(oauthRefreshTokens.clientId, client.clientId),
       ),
     )
@@ -1197,13 +1197,13 @@ oauthApp.openapi(
     const now = new Date();
     let revoked = false;
     if (isOAuthRefreshToken(token)) {
-      const tokenHash = await hashSecretKeyAsync(token);
+      const tokenHashes = await scryptHashCandidatesAsync(token);
       const rows = await db
         .update(oauthRefreshTokens)
         .set({ revokedAt: now })
         .where(
           and(
-            eq(oauthRefreshTokens.tokenHash, tokenHash),
+            inArray(oauthRefreshTokens.tokenHash, tokenHashes),
             eq(oauthRefreshTokens.clientId, client.clientId),
             isNull(oauthRefreshTokens.revokedAt),
           ),
@@ -1217,13 +1217,13 @@ oauthApp.openapi(
       }
       revoked = rows.length > 0;
     } else if (isOAuthAccessToken(token)) {
-      const tokenHash = await hashSecretKeyAsync(token);
+      const tokenHashes = await scryptHashCandidatesAsync(token);
       const rows = await db
         .update(oauthAccessTokens)
         .set({ revokedAt: now })
         .where(
           and(
-            eq(oauthAccessTokens.tokenHash, tokenHash),
+            inArray(oauthAccessTokens.tokenHash, tokenHashes),
             eq(oauthAccessTokens.clientId, client.clientId),
             isNull(oauthAccessTokens.revokedAt),
           ),

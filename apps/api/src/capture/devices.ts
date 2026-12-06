@@ -5,8 +5,8 @@
  * replaces its token. A token is stored only as `hashSecretKey(token)`.
  */
 import { captureDeviceGrants, captureDevices } from '@kortix/db';
-import { and, eq, isNull, sql } from 'drizzle-orm';
-import { generateDeviceCode, hashSecretKey, randomAlphanumeric } from '../shared/crypto';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { generateDeviceCode, hashSecretKey, randomAlphanumeric, scryptHashCandidates } from '../shared/crypto';
 import { bearerToken } from '../shared/bearer-token';
 import { db } from '../shared/db';
 import { accountPrefix, deviceFields } from './format';
@@ -110,7 +110,7 @@ export async function deviceForToken(header: string | undefined): Promise<Device
   const [device] = await db
     .select()
     .from(captureDevices)
-    .where(and(eq(captureDevices.tokenHash, hashSecretKey(token)), isNull(captureDevices.revokedAt)))
+    .where(and(inArray(captureDevices.tokenHash, scryptHashCandidates(token)), isNull(captureDevices.revokedAt)))
     .limit(1);
   return device ?? null;
 }

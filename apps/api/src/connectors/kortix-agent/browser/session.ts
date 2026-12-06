@@ -945,8 +945,10 @@ export async function sessionBrowserLiveLink(input: { projectId: string; session
 
 /**
  * A person takes control: a Platinum handoff holds the agent's input (it can
- * still read the page), and the person gets a `drive` link (tabs and address
- * bar). Ends with {@link releaseSessionBrowser} or after 30 minutes.
+ * still read the page), and the person gets a `control` link on the page the
+ * agent left: their mouse and keyboard reach it (a `drive` link, with tabs and
+ * an address bar, takes no input on every Platinum live page yet). Ends with
+ * {@link releaseSessionBrowser} or after 30 minutes.
  */
 export async function takeOverSessionBrowser(input: { projectId: string; sessionId: string; personName: string | null; mayUseAccount: AccountGate }): Promise<{
   live_url: string;
@@ -960,16 +962,16 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     const asked = openRequest(pending, browser?.handoff ?? null);
     if (asked) {
       const seconds = Math.max(60, Math.floor((Date.parse(asked.expires_at) - Date.now()) / 1000) || TAKEOVER_SECONDS);
-      const drive = await platinum.mintLiveLink(current.browserId, 'drive', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
-      return { live_url: drive.url, expires_at: drive.expires_at, handoff_id: asked.id };
+      const link = await platinum.mintLiveLink(current.browserId, 'control', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
+      return { live_url: link.url, expires_at: link.expires_at, handoff_id: asked.id };
     }
     const handoff = await platinum.startHandoff(current.browserId, {
       instructions: `${input.personName ?? 'A person'} has control. The agent waits until they release it.`,
       timeoutSeconds: TAKEOVER_SECONDS,
       block: 'input',
     });
-    const drive = await platinum.mintLiveLink(current.browserId, 'drive', TAKEOVER_SECONDS, { handoffId: handoff.handoff_id });
-    return { live_url: drive.url, expires_at: drive.expires_at, handoff_id: handoff.handoff_id };
+    const link = await platinum.mintLiveLink(current.browserId, 'control', TAKEOVER_SECONDS, { handoffId: handoff.handoff_id });
+    return { live_url: link.url, expires_at: link.expires_at, handoff_id: handoff.handoff_id };
   } catch (error) {
     throw asSessionBrowserError(error);
   }

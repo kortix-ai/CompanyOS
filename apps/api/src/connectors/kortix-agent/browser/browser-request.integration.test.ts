@@ -257,9 +257,9 @@ test('request_human: one handoff holds the agent, the panel shows why, Take over
   // The connector's status names it for the agent too.
   expect(await agent(session, 'status')).toMatchObject({ status: 'ok', output: { waiting_for_person: { reason: 'Sign in to Example' } } });
 
-  // Take over: a drive link within the agent's handoff, no second handoff.
+  // Take over: a control link within the agent’s handoff, no second handoff.
   const held = await takeOverSessionBrowser({ ...person(session), personName: null });
-  expect(held).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-drive-${requestId}` });
+  expect(held).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-control-${requestId}` });
   expect(calls.filter((c) => c.path === `/v1/browsers/${browserId}/handoff`)).toHaveLength(1);
 
   // Done: the handoff ends, the request is cleared, the agent is told once.
@@ -362,15 +362,15 @@ test('the person drives within the agent\'s request on the handoff\'s own link, 
   await launch(session);
   const browserId = (await openRun(session))!.platinumBrowserId!;
   const requestId = (await agent(session, 'request_human', { reason: 'Sign in to Example' })).output!.request_id as string;
-  // The drive link names the handoff: its page says the person has control and offers Done.
+  // The control link names the handoff: its page says the person has control and offers Done.
   expect(await takeOverSessionBrowser({ ...person(session), personName: null })).toMatchObject({
     handoff_id: requestId,
-    live_url: `https://live.invalid/#${browserId}-drive-${requestId}`,
+    live_url: `https://live.invalid/#${browserId}-control-${requestId}`,
   });
-  expect(calls.filter((c) => c.path === `/v1/browsers/${browserId}/live-url`).at(-1)!.body).toEqual({ mode: 'drive', ttl_seconds: expect.any(Number), handoff_id: requestId });
-  // A Platinum without hand-off links refuses the field: the same drive link without it.
+  expect(calls.filter((c) => c.path === `/v1/browsers/${browserId}/live-url`).at(-1)!.body).toEqual({ mode: 'control', ttl_seconds: expect.any(Number), handoff_id: requestId });
+  // A Platinum without hand-off links refuses the field: the same control link without it.
   handoffLinkAnswer = 'unknown_key';
-  expect(await takeOverSessionBrowser({ ...person(session), personName: null })).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-drive` });
+  expect(await takeOverSessionBrowser({ ...person(session), personName: null })).toMatchObject({ handoff_id: requestId, live_url: `https://live.invalid/#${browserId}-control` });
 });
 
 test('Done on the handoff\'s own page: the panel\'s release still tells the waiting agent at once, once', async () => {

@@ -378,13 +378,13 @@ export function acceptedRefsOf(answer: Uint8Array, opts: { sideband: boolean }):
   return accepted;
 }
 
+/** The longest refusal reason git shows: a longer one is cut (`sanitizeReason`). */
+export const MAX_REASON_CHARS = 200;
+
 /**
  * git accepts any single-line reason and prints it verbatim in parentheses.
  * Strip anything that would break the pkt-line framing or the report grammar.
  */
-/** The longest refusal reason git shows: a longer one is cut (`sanitizeReason`). */
-export const MAX_REASON_CHARS = 200;
-
 function sanitizeReason(reason: string): string {
   return (
     reason

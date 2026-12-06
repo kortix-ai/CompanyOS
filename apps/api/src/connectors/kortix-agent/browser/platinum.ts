@@ -124,6 +124,15 @@ export function replicating(error: unknown): error is BrowserPlatformError {
   return error.details.state === 'replicating' || (error.details.state === undefined && /being copied/.test(error.message));
 }
 
+/**
+ * Platinum asks for a retry: a create refused while its browser image is set up after a release
+ * (`503 browser_template_unavailable`, "try again in a minute"), or another 503 that names when to
+ * retry. Nothing was made; the same create succeeds later.
+ */
+export function retryLater(error: unknown): error is BrowserPlatformError {
+  return error instanceof BrowserPlatformError && error.status === 503 && (error.code === 'browser_template_unavailable' || error.details.retryAfterS !== undefined);
+}
+
 const DEFAULT_TIMEOUT_MS = 20_000;
 
 /** Statuses of a browser that still exists and may run again. */
@@ -733,10 +742,21 @@ async function cdpCall(cdpUrl: string, method: string, timeoutMs: number): Promi
 export type LiveMode = 'view' | 'control' | 'drive';
 export const LIVE_MODES: readonly LiveMode[] = ['view', 'control', 'drive'];
 
-/** A live link of any mode, for one viewer. Never stored or logged: whoever holds the URL holds the link. */
-export async function mintLiveLink(browserId: string, mode: LiveMode, ttlSeconds: number): Promise<LiveLink> {
-  const res = await call<LiveLink>('POST', `/v1/browsers/${encodeURIComponent(browserId)}/live-url`, { mode, ttl_seconds: ttlSeconds });
-  return res.body;
+/**
+ * A live link of any mode, for one viewer. Never stored or logged: whoever holds the URL holds the link.
+ * With `handoffId` (the browser's active handoff) the link is the handoff's own: its page says the viewer
+ * has control and offers Done. A Platinum older than that field refuses it: the same link without it.
+ */
+export async function mintLiveLink(browserId: string, mode: LiveMode, ttlSeconds: number, opts: { handoffId?: string | null } = {}): Promise<LiveLink> {
+  const path = `/v1/browsers/${encodeURIComponent(browserId)}/live-url`;
+  if (opts.handoffId) {
+    try {
+      return (await call<LiveLink>('POST', path, { mode, ttl_seconds: ttlSeconds, handoff_id: opts.handoffId })).body;
+    } catch (error) {
+      if (!(error instanceof BrowserPlatformError && error.status === 400 && /handoff_id/.test(error.message))) throw error;
+    }
+  }
+  return (await call<LiveLink>('POST', path, { mode, ttl_seconds: ttlSeconds })).body;
 }
 
 /**

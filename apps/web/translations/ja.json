@@ -29389,6 +29389,51 @@
     "connectRowDescription": "このワークスペースを既存の GitHub リポジトリに接続します。ルートにマニフェストファイルが必要です。",
     "connectAction": "接続"
   },
+  "configExport": {
+    "title": "Git エクスポート",
+    "description": "設定の保存済みバージョンは、それぞれこのリポジトリの 1 つのコミットになります。",
+    "statusLabel": "ステータス",
+    "status": {
+      "upToDate": "最新",
+      "queued": "待機中",
+      "paused": "一時停止中",
+      "retrying": "再試行中",
+      "failed": "失敗",
+      "noRepository": "リポジトリなし",
+      "noVersions": "バージョンなし",
+      "archived": "アーカイブ済み"
+    },
+    "detail": {
+      "upToDate": "最新バージョンは <code>{branch}</code> のコミット <code>{commit}</code> です。",
+      "upToDateNoCommit": "保存済みのバージョンはすべてエクスポートされています。",
+      "pathSkipped": "git で保持できないパスは除外されました。",
+      "queued": "最新バージョンは次回の実行でエクスポートされます。",
+      "paused": "新しいバージョンは保存されますが、エクスポートされません。",
+      "retryingAt": "{reason} 次回の試行は {time} です。",
+      "retrying": "{reason} 次回の実行で再試行します。",
+      "noRepository": "バージョンをエクスポートするには、リポジトリを接続してください。",
+      "noVersions": "最初の変更が保存されるまで、何もエクスポートされません。",
+      "archived": "アーカイブされたワークスペースは何もエクスポートしません。"
+    },
+    "reason": {
+      "auth": "リポジトリが Kortix の認証情報を拒否しました。",
+      "rejected": "リポジトリがコミットを拒否しました。",
+      "tooLarge": "最新バージョンが大きすぎてエクスポートできません。",
+      "other": "エクスポートはエラーで停止しました。"
+    },
+    "runLabel": "最新バージョンをエクスポート",
+    "runDescription": "次回の実行を今すぐ開始します。",
+    "runAction": "今すぐエクスポート",
+    "runQueued": "エクスポートを予約しました",
+    "runNothing": "エクスポートするものはありません",
+    "runFailed": "エクスポートを開始できませんでした",
+    "pauseLabel": "新しいバージョンをエクスポート",
+    "pauseDescription": "オフにしても、バージョンは保存され、リポジトリは接続されたままです。",
+    "pausedToast": "エクスポートを一時停止しました",
+    "resumedToast": "エクスポートを再開しました",
+    "pauseFailed": "エクスポートを一時停止できませんでした",
+    "resumeFailed": "エクスポートを再開できませんでした"
+  },
   "connectorEvents": {
     "intro": "このコネクタが発行するイベントです。トリガーはそのどれでもエージェントやアプリを実行できます。",
     "createTrigger": "トリガーを作成",

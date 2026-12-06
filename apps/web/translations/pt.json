@@ -29389,6 +29389,51 @@
     "connectRowDescription": "Aponte este workspace para um repositório do GitHub que você já tem. Ele precisa de um arquivo de manifesto na raiz.",
     "connectAction": "Conectar"
   },
+  "configExport": {
+    "title": "Exportação para Git",
+    "description": "Cada versão salva da configuração se torna um commit neste repositório.",
+    "statusLabel": "Status",
+    "status": {
+      "upToDate": "Atualizado",
+      "queued": "Na fila",
+      "paused": "Pausado",
+      "retrying": "Tentando de novo",
+      "failed": "Falhou",
+      "noRepository": "Sem repositório",
+      "noVersions": "Sem versões",
+      "archived": "Arquivado"
+    },
+    "detail": {
+      "upToDate": "A versão mais recente é o commit <code>{commit}</code> em <code>{branch}</code>.",
+      "upToDateNoCommit": "Todas as versões salvas foram exportadas.",
+      "pathSkipped": "Caminhos que o git não consegue manter ficaram de fora.",
+      "queued": "A versão mais recente é exportada na próxima execução.",
+      "paused": "Novas versões são salvas, mas não exportadas.",
+      "retryingAt": "{reason} A próxima tentativa é às {time}.",
+      "retrying": "{reason} Uma nova tentativa ocorre na próxima execução.",
+      "noRepository": "Conecte um repositório para exportar versões.",
+      "noVersions": "Nada é exportado até a primeira alteração ser salva.",
+      "archived": "Um workspace arquivado não exporta nada."
+    },
+    "reason": {
+      "auth": "O repositório recusou as credenciais do Kortix.",
+      "rejected": "O repositório recusou o commit.",
+      "tooLarge": "A versão mais recente é grande demais para exportar.",
+      "other": "A exportação parou com um erro."
+    },
+    "runLabel": "Exportar a versão mais recente",
+    "runDescription": "Inicia a próxima execução agora.",
+    "runAction": "Exportar agora",
+    "runQueued": "Exportação na fila",
+    "runNothing": "Nada para exportar",
+    "runFailed": "Não foi possível iniciar a exportação",
+    "pauseLabel": "Exportar novas versões",
+    "pauseDescription": "Desativado, as versões continuam salvas e o repositório continua conectado.",
+    "pausedToast": "Exportação pausada",
+    "resumedToast": "Exportação retomada",
+    "pauseFailed": "Não foi possível pausar a exportação",
+    "resumeFailed": "Não foi possível retomar a exportação"
+  },
   "connectorEvents": {
     "intro": "Os eventos que este conector emite. Um trigger pode executar um agente ou um app em qualquer um deles.",
     "createTrigger": "Criar trigger",

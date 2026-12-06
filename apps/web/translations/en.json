@@ -29389,6 +29389,51 @@
     "connectRowDescription": "Point this workspace at a GitHub repository you already have. It needs a manifest file at its root.",
     "connectAction": "Connect"
   },
+  "configExport": {
+    "title": "Git export",
+    "description": "Every saved version of the config becomes one commit in this repository.",
+    "statusLabel": "Status",
+    "status": {
+      "upToDate": "Up to date",
+      "queued": "Queued",
+      "paused": "Paused",
+      "retrying": "Retrying",
+      "failed": "Failed",
+      "noRepository": "No repository",
+      "noVersions": "No versions",
+      "archived": "Archived"
+    },
+    "detail": {
+      "upToDate": "The newest version is commit <code>{commit}</code> on <code>{branch}</code>.",
+      "upToDateNoCommit": "Every saved version is exported.",
+      "pathSkipped": "Paths that git cannot keep were left out.",
+      "queued": "The newest version is exported at the next run.",
+      "paused": "New versions are saved but not exported.",
+      "retryingAt": "{reason} The next try is at {time}.",
+      "retrying": "{reason} It tries again at the next run.",
+      "noRepository": "Connect a repository to export versions.",
+      "noVersions": "Nothing is exported until the first change is saved.",
+      "archived": "An archived workspace exports nothing."
+    },
+    "reason": {
+      "auth": "The repository refused the Kortix credentials.",
+      "rejected": "The repository refused the commit.",
+      "tooLarge": "The newest version is too large to export.",
+      "other": "The export stopped with an error."
+    },
+    "runLabel": "Export the newest version",
+    "runDescription": "Starts the next run now.",
+    "runAction": "Export now",
+    "runQueued": "Export queued",
+    "runNothing": "Nothing to export",
+    "runFailed": "Could not start the export",
+    "pauseLabel": "Export new versions",
+    "pauseDescription": "When off, versions are still saved and the repository stays connected.",
+    "pausedToast": "Export paused",
+    "resumedToast": "Export resumed",
+    "pauseFailed": "Could not pause the export",
+    "resumeFailed": "Could not resume the export"
+  },
   "connectorEvents": {
     "intro": "The events this connector emits. A trigger can run an agent or an App on any of them.",
     "createTrigger": "Create trigger",

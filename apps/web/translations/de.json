@@ -29389,6 +29389,51 @@
     "connectRowDescription": "Verknüpft diesen Workspace mit einem vorhandenen GitHub-Repository. Es braucht eine Manifestdatei im Stammverzeichnis.",
     "connectAction": "Verbinden"
   },
+  "configExport": {
+    "title": "Git-Export",
+    "description": "Jede gespeicherte Version der Konfiguration wird zu einem Commit in diesem Repository.",
+    "statusLabel": "Status",
+    "status": {
+      "upToDate": "Aktuell",
+      "queued": "Eingeplant",
+      "paused": "Pausiert",
+      "retrying": "Neuer Versuch",
+      "failed": "Fehlgeschlagen",
+      "noRepository": "Kein Repository",
+      "noVersions": "Keine Versionen",
+      "archived": "Archiviert"
+    },
+    "detail": {
+      "upToDate": "Die neueste Version ist Commit <code>{commit}</code> auf <code>{branch}</code>.",
+      "upToDateNoCommit": "Jede gespeicherte Version ist exportiert.",
+      "pathSkipped": "Pfade, die Git nicht speichern kann, wurden ausgelassen.",
+      "queued": "Die neueste Version wird beim nächsten Lauf exportiert.",
+      "paused": "Neue Versionen werden gespeichert, aber nicht exportiert.",
+      "retryingAt": "{reason} Der nächste Versuch ist um {time}.",
+      "retrying": "{reason} Beim nächsten Lauf folgt ein neuer Versuch.",
+      "noRepository": "Verbinde ein Repository, um Versionen zu exportieren.",
+      "noVersions": "Bis die erste Änderung gespeichert ist, wird nichts exportiert.",
+      "archived": "Ein archivierter Workspace exportiert nichts."
+    },
+    "reason": {
+      "auth": "Das Repository hat die Kortix-Zugangsdaten abgelehnt.",
+      "rejected": "Das Repository hat den Commit abgelehnt.",
+      "tooLarge": "Die neueste Version ist zu groß für den Export.",
+      "other": "Der Export wurde mit einem Fehler beendet."
+    },
+    "runLabel": "Neueste Version exportieren",
+    "runDescription": "Startet den nächsten Lauf sofort.",
+    "runAction": "Jetzt exportieren",
+    "runQueued": "Export eingeplant",
+    "runNothing": "Nichts zu exportieren",
+    "runFailed": "Export konnte nicht gestartet werden",
+    "pauseLabel": "Neue Versionen exportieren",
+    "pauseDescription": "Wenn aus, werden Versionen weiter gespeichert und das Repository bleibt verbunden.",
+    "pausedToast": "Export pausiert",
+    "resumedToast": "Export fortgesetzt",
+    "pauseFailed": "Export konnte nicht pausiert werden",
+    "resumeFailed": "Export konnte nicht fortgesetzt werden"
+  },
   "connectorEvents": {
     "intro": "Die Ereignisse, die dieser Connector auslöst. Ein Trigger kann bei jedem davon einen Agenten oder eine App starten.",
     "createTrigger": "Trigger erstellen",

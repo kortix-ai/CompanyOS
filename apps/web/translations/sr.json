@@ -29389,6 +29389,51 @@
     "connectRowDescription": "Usmeri ovaj radni prostor na GitHub repozitorijum koji već imaš. Potrebna mu je datoteka manifesta u korenu.",
     "connectAction": "Poveži"
   },
+  "configExport": {
+    "title": "Git извоз",
+    "description": "Свака сачувана верзија конфигурације постаје један commit у овом репозиторијуму.",
+    "statusLabel": "Статус",
+    "status": {
+      "upToDate": "Ажурно",
+      "queued": "На чекању",
+      "paused": "Паузирано",
+      "retrying": "Нови покушај",
+      "failed": "Неуспешно",
+      "noRepository": "Нема репозиторијума",
+      "noVersions": "Нема верзија",
+      "archived": "Архивирано"
+    },
+    "detail": {
+      "upToDate": "Најновија верзија је commit <code>{commit}</code> на <code>{branch}</code>.",
+      "upToDateNoCommit": "Свака сачувана верзија је извезена.",
+      "pathSkipped": "Путање које git не може да сачува су изостављене.",
+      "queued": "Најновија верзија се извози при следећем покретању.",
+      "paused": "Нове верзије се чувају, али се не извозе.",
+      "retryingAt": "{reason} Следећи покушај је у {time}.",
+      "retrying": "{reason} Нови покушај следи при следећем покретању.",
+      "noRepository": "Повежи репозиторијум за извоз верзија.",
+      "noVersions": "Ништа се не извози док се не сачува прва измена.",
+      "archived": "Архивирани workspace ништа не извози."
+    },
+    "reason": {
+      "auth": "Репозиторијум је одбио Kortix приступне податке.",
+      "rejected": "Репозиторијум је одбио commit.",
+      "tooLarge": "Најновија верзија је превелика за извоз.",
+      "other": "Извоз се зауставио због грешке."
+    },
+    "runLabel": "Извези најновију верзију",
+    "runDescription": "Одмах покреће следећи извоз.",
+    "runAction": "Извези сада",
+    "runQueued": "Извоз заказан",
+    "runNothing": "Нема шта да се извезе",
+    "runFailed": "Извоз није могао да се покрене",
+    "pauseLabel": "Извози нове верзије",
+    "pauseDescription": "Када је искључено, верзије се и даље чувају, а репозиторијум остаје повезан.",
+    "pausedToast": "Извоз паузиран",
+    "resumedToast": "Извоз настављен",
+    "pauseFailed": "Извоз није могао да се паузира",
+    "resumeFailed": "Извоз није могао да се настави"
+  },
   "connectorEvents": {
     "intro": "Događaji koje ovaj konektor emituje. Okidač može da pokrene agenta ili aplikaciju na bilo kom od njih.",
     "createTrigger": "Napravi okidač",

@@ -29,6 +29,7 @@ export * from './prompt-attachments';
 export * from './git-history';
 export * from './change-requests';
 export * from './config-versions';
+export * from './config-export';
 export * from './sessions';
 export * from './manifest-spaces';
 export * from './session-groups';

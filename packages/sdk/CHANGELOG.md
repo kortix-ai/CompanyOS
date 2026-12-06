@@ -5,6 +5,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (the git export of the config, Config Volume Plan P7.2)
+- `getConfigExport`, `runConfigExport` and `setConfigExportPaused`, on the client
+  `kortix.workspace(id).config.{export, exportNow, setExportPaused}`, and the hook
+  `useConfigExport(workspaceId)` (`run`, `setPaused`), with the types `ConfigExportState` and
+  `ConfigExportRunResult`. A paused export answers `runConfigExport` with 409
+  `config_export_paused`.
+
 ### Added (config versions, Config Volume Plan P4.6)
 - A workspace that keeps its config on its config volume saves it as versions:
   `saveConfigChange`, `listConfigVersions`, `getConfigVersion`, `restoreConfigVersion` and

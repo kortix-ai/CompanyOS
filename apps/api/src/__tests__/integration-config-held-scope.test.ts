@@ -31,6 +31,9 @@ const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { heldChangeFixtures, ROSTER, FAKE_TOKEN } = await import('./helpers/held-change-fixtures');
 const { heldScopeFixtures, SCOPED, configPath, filePath, pathsOf, statusOf } = await import('./helpers/held-scope-fixtures');
 const { upsertResourceGrant } = await import('../iam');
+const { eq } = await import('drizzle-orm');
+const { configVolumes } = await import('@kortix/db');
+const { db } = await import('../shared/db');
 const { saveConfigChange } = await import('../projects/lib/config-save');
 const { loadProjectRow } = await import('../projects/lib/project-access');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
@@ -123,6 +126,30 @@ describe("the merge applies the merging person's scope: a merge never lands a pa
     expect(fx.fileAtHead(w, 'agents/secretive.md')).toBe('Synthetic hidden prompt v2.\n');
     expect(fx.fileAtHead(w, 'docs/open.md')).toBe('open v2\n');
     expect(await statusOf(hidden)).toBe('merged');
+  });
+
+  test("the database's record of the head lags the volume: the merge reads the scope at the live head, where a later save declared the agent whose prompt the change writes, and answers 404; the owner's merge saves it", async () => {
+    const { w, writers } = await fx.served();
+    const manager = await fx.personWithout(w, []);
+    const lagging = fx.headOf(w);
+    const crId = await hold(w, writers.ownerId, { 'agents/secretive.md': 'Synthetic hidden prompt v1.\n' });
+    // The owner declares `secretive` and keeps it to themselves: at the live head the file is its prompt, closed to the manager.
+    await ownerSaves(w, { 'kortix.yaml': SCOPED });
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'secretive', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
+    // The database still records the head the change was held on.
+    await db.update(configVolumes).set({ headVersionId: lagging }).where(eq(configVolumes.projectId, w.projectId));
+    const live = fx.headOf(w);
+    expect(live).not.toBe(lagging);
+    const mark = fake.writes.length;
+
+    const refused = await call(manager.bearer, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {});
+    expect(refused).toMatchObject({ status: 404, body: { code: 'config_file_not_found' } });
+    expect(fx.headOf(w)).toBe(live);
+    expect(fx.commitsSince(mark)).toEqual([]);
+    expect(await statusOf(crId)).toBe('open');
+
+    expect((await call(w, 'POST', fx.changeRequestsPath(w, `/${crId}/merge`), {})).status).toBe(200);
+    expect(fx.fileAtHead(w, 'agents/secretive.md')).toBe('Synthetic hidden prompt v1.\n');
   });
 
   test("a path hidden only at the held change's base (its agent left the manifest since): the diff leaves it out and the merge answers 404; the owner's merge saves it", async () => {

@@ -12,6 +12,10 @@
  * - the eval reads (`GET /evals`, `GET /evals/tasks`) and an eval job plan
  *   (`POST /evals/jobs`): the 422 of a ref that does not resolve.
  *
+ * A Manager outside a private channel gets, for a session branch in that
+ * channel, git's own answer for a branch name that does not exist: an error
+ * names the asked ref.
+ *
  * A session whose branch is not pushed reads its base (`sessionReadRef`).
  * The check runs on that base too: a base the caller may not open gets the
  * same answers, and `GET /commits` and `GET /version-diff` answer 404, as for
@@ -31,13 +35,14 @@
  * Real HTTP routes, real PostgreSQL, a real local git upstream.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accountMembers, projectSessions, projects, sessionSandboxes } from '@kortix/db';
+import { accountMembers, projectSessions, projectSpaceMembers, projectSpaces, projects, sessionSandboxes } from '@kortix/db';
 import { eq, inArray, sql } from 'drizzle-orm';
 import { config } from '../config';
 import { clearAuthorizeCaches } from '../iam/authorize';
 import { upsertResourceGrant } from '../iam/resource-grants';
 import { app } from '../index';
 import { db } from '../shared/db';
+import { bustSpaceAccess } from '../shared/space-access';
 import { MANIFEST, createAutomergeWorld, type AutomergeWorld, type MintedSession } from './helpers/automerge-world';
 import { insertIntoView } from './helpers/compat-views';
 
@@ -69,9 +74,10 @@ async function answerFor(path: string, ref: string, token: string): Promise<Answ
   let body: string;
   try {
     body = await res.text();
-  } catch (error) {
-    // A zip stream that fails after its headers: the stream error is the answer.
-    body = `stream error: ${error instanceof Error ? error.message : String(error)}`;
+  } catch {
+    // A zip stream that fails after its headers. HTTP carries no message after the headers: a client sees the
+    // connection end, never the error text, so the text is not part of the answer.
+    body = 'stream error';
   }
   return {
     status: res.status,
@@ -208,6 +214,41 @@ describe('a session whose branch is not pushed reads its base only when the call
       expect(refused).toEqual(await answerFor(path, hidden.branch, writer));
       const read = await answerFor(path, onOwn.branch, writer);
       expect(read.status, read.body).toBe(200);
+    });
+  }
+});
+
+describe("a Manager outside a private channel reads a session branch in that channel as a branch that does not exist", () => {
+  // The Manager's agent and skill scope does not apply, so an error names the ref git read: it must name the asked ref.
+  let channelled: MintedSession;
+  let owner = '';
+  beforeAll(async () => {
+    owner = await world.personToken(world.OWNER);
+    channelled = await world.session('builder', world.OWNER, { branchIsSessionId: true });
+    world.providerPush(channelled.branch, { 'notes/hidden.md': 'channelled\n' });
+    const [channel] = await db
+      .insert(projectSpaces)
+      .values({
+        accountId: world.project.account_id,
+        projectId: world.project.project_id,
+        kind: 'channel',
+        slug: 'branch-ref-read-private',
+        name: 'Private channel',
+        visibility: 'private',
+        createdBy: world.OWNER,
+      })
+      .returning({ spaceId: projectSpaces.spaceId });
+    await db.insert(projectSpaceMembers).values({ spaceId: channel!.spaceId, userId: world.OWNER, addedBy: world.OWNER });
+    await db.update(projectSessions).set({ spaceId: channel!.spaceId }).where(eq(projectSessions.sessionId, channelled.sessionId));
+    bustSpaceAccess(world.project.project_id);
+  });
+
+  for (const [name, path] of FILE_READS) {
+    test(`${name}: the Manager gets git's answer for a branch that does not exist; the owner, in the channel, reads it`, async () => {
+      const refused = await answerFor(path, channelled.branch, manager);
+      expect(refused.body).not.toContain('channelled\n');
+      expect(refused).toEqual(await answerFor(path, missingBranchName(), manager));
+      expect(await answerFor(path, channelled.branch, owner)).not.toEqual(refused);
     });
   }
 });

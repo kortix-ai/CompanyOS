@@ -54,7 +54,6 @@ export const goHome = {
   final: {
     title: 'Tonight, go home.',
     lead: 'Hand it an outcome, AI agents run it 24/7.',
-    trust: 'Kortix CompanyOS · Open source · Any model, your keys · Self-host, VPC, or on-prem',
   },
   hint: 'Scroll to begin',
 } as const;

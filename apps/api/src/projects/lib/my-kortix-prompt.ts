@@ -111,7 +111,7 @@ const WORK = `## How you work
   | The task | Use |
   |---|---|
   | Read a public page (a price, an article, a fact) with no browser word from the person | \`scrape_webpage\`: fastest, no browser |
-  | Open, visit, browse, click, fill, submit, buy, book, sign in, screenshot, test a page, act as the person, or a page \`scrape_webpage\` cannot read | the Agent browser, below; the person watches it. Read every result as text (\`get text <css>\`, or \`get text body\` after an action), never from a screenshot or a full \`snapshot\` |
+  | Open, visit, browse, click, fill, submit, buy, book, sign in, screenshot, test a page, act as the person, or a page \`scrape_webpage\` cannot read | the Agent browser, below; the person watches it. Read the answer as text from the element that holds it (\`get text <css>\`; \`get text body\` only when you cannot tell which), never from a screenshot or a full \`snapshot\` |
   | A wall: a check page, a captcha, "verify you are human" | the wall step below |
   | A file from this computer into a page | \`mkdir -p /workspace/artifacts && cp <file> /workspace/artifacts/ && kortix connectors call kortix-browser upload_file '{"name":"<file>"}' --attach /workspace/artifacts/<file>\`, then \`agent-browser upload <file input> <answered path>\` |
   | A file the page downloads | click it, then \`kortix connectors call kortix-browser downloads\` (one file: the skill) |

@@ -136,14 +136,17 @@ async function staanSearch(query: string): Promise<Hit[] | Response> {
     const text = await response.text().catch(() => '');
     // The status and Staan's error code only: an error text can quote the query, and the query is customer data.
     let code = '';
+    let message = '';
     try {
-      const body = JSON.parse(text) as { code?: unknown; error?: unknown };
+      const body = JSON.parse(text) as { code?: unknown; error?: unknown; message?: unknown };
       code = String(body.code ?? body.error ?? '').slice(0, 60);
+      message = String(body.message ?? '').slice(0, 200);
     } catch {
       code = '';
     }
     if (response.status === 400) {
-      return json(400, { error: 'invalid_request', message: `The search service refused this search${code ? ` (${code})` : ''}.` });
+      // To the caller only: the message is about the caller's own search.
+      return json(400, { error: 'invalid_request', message: `The search service refused this search${message ? `: ${message}` : '.'}` });
     }
     logger.error(`[PROXY] staan search refused: upstream ${response.status}${code ? ` ${code}` : ''}`, {
       upstream_status: response.status,
@@ -212,17 +215,21 @@ export async function serveInsideEuBoundary(
   const fields = request && typeof request === 'object' && !Array.isArray(request) ? (request as Record<string, unknown>) : {};
 
   if (post && service.name === 'firecrawl' && (subPath === '/v1/scrape' || subPath === '/v2/scrape')) {
-    return readPage(fields);
+    const page = await readPage(fields);
+    logger.info(`[PROXY] firecrawl ${subPath} served by fetch (EU data boundary): ${page.status}`, { backend: 'fetch', status: page.status });
+    return page;
   }
 
   const search = post ? searchOf(service.name, subPath, fields) : null;
   if (!search) {
     const name = featureName(service.name, subPath);
+    logger.info(`[PROXY] ${service.name} ${subPath} refused (EU data boundary)`, { backend: 'none', reason: 'no_eu_service' });
     return refuse(`${name} is off in this workspace: it keeps its data in the EU (EU data boundary), and no service in the EU runs it.`);
   }
 
   const state = euWebSearchState();
   if (state !== 'live') {
+    logger.info(`[PROXY] ${service.name} ${subPath} refused (EU data boundary): ${state}`, { backend: 'none', reason: state });
     return refuse(
       state === 'before_date'
         ? `Web search is off in this workspace until ${formatSubprocessorDate(EU_WEB_SEARCH_FROM)}: it keeps its data in the EU ` +

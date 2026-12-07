@@ -107,6 +107,11 @@ export function ReviewBody({
               {action.previewAuthorized !== false && action.resolvedPreview ? (
                 <Text variant="code" selectable>{JSON.stringify(action.resolvedPreview, null, 2)}</Text>
               ) : null}
+              {action.previewAuthorized !== false && action.resolvedError ? (
+                <Text variant="muted">
+                  Couldn't load the draft. Review the agent's description carefully.
+                </Text>
+              ) : null}
               {action.previewAuthorized === false ? (
                 <Text variant="muted">You do not have access to this call's arguments.</Text>
               ) : action.argsPreview.length === 0 ? (

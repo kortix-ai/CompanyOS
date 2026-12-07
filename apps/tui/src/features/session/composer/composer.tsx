@@ -58,6 +58,7 @@ import { ModelPicker } from '../pickers/model-picker.tsx';
 import { useComposerSelection } from '../pickers/use-composer-selection.ts';
 import { matchesComposerBinding } from './keys.ts';
 import { PromptInput, type PromptInputMetrics } from './prompt-input.tsx';
+import { useLocalAttachments } from './use-local-attachments.ts';
 import { AgentsStrip, stripHeight } from '../../agents/agents-strip.tsx';
 
 export type SessionState = UseSessionResult;
@@ -163,6 +164,7 @@ export function Composer({
   });
 
   const inbox = useSessionPrompts(projectId, sessionId);
+  const attachments = useLocalAttachments(projectId, onToast);
   // What this session started (agents, workflow runs) and held messages; `/agents` lists them.
   const agentsSummary = useAgentsSummary(projectId, sessionId);
   // The model the session's newest message ran on: the server pins every
@@ -236,12 +238,12 @@ export function Composer({
   }, [session.picks.model, session.picks.agent, selection.variant]);
 
   const enqueue = useCallback(
-    async (text: string) => {
+    async (text: string, files: readonly SessionPromptPart[] = []) => {
       const clientMessageId =
         typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
           ? crypto.randomUUID()
           : `tui_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-      const parts: SessionPromptPart[] = [{ type: 'text', text }];
+      const parts: SessionPromptPart[] = [{ type: 'text', text }, ...files];
       await inbox.enqueue({
         clientMessageId,
         messageId: mintSessionWireMessageId(sessionId, clientMessageId),
@@ -257,21 +259,25 @@ export function Composer({
   const sendText = useCallback(
     (text: string) => {
       setQueueError(null);
-      const queued = session.isBusy || inbox.prompts.length > 0;
-      if (!queued) {
-        session.send(text);
-        return;
-      }
-      void enqueue(text).catch((error: unknown) => {
+      const fail = (error: unknown) => {
         // The row never became durable, so the draft is the only copy left.
         // Put it back rather than losing what the user typed.
         const message = error instanceof Error ? error.message : String(error);
         setQueueError(message);
         setRestore((current) => ({ text, seq: (current?.seq ?? 0) + 1 }));
         onToast?.(`Could not send: ${message}`, 'error');
-      });
+      };
+      // Files from this computer ride as file parts on an inbox row: `send` takes text only.
+      void attachments
+        .take(text)
+        .then((files) => {
+          const queued = session.isBusy || inbox.prompts.length > 0;
+          if (files.length === 0 && !queued) return void session.send(text);
+          return enqueue(text, files);
+        })
+        .catch(fail);
     },
-    [session, inbox.prompts.length, enqueue, onToast],
+    [session, inbox.prompts.length, enqueue, onToast, attachments],
   );
 
   const stop = useCallback(() => {
@@ -593,6 +599,7 @@ export function Composer({
         onActivate={onRequestFocus}
         seed={seed}
         insert={insert}
+        attachments={attachments}
         footer={showTray ? tray : null}
       />
 

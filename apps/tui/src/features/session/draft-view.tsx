@@ -15,6 +15,7 @@
  * (`useDraftSelection`).
  */
 
+import type { SessionPromptPart } from '@kortix/sdk';
 import type { BoxRenderable, KeyEvent, MouseEvent } from '@opentui/core';
 import { type ReactNode, useCallback, useRef, useState } from 'react';
 
@@ -24,6 +25,7 @@ import { Panel, Splash, type SplashLine, Spinner } from '../../ui/index.ts';
 import { PICKER_RESERVE_ROWS } from './composer/composer.tsx';
 import { matchesComposerBinding } from './composer/keys.ts';
 import { PromptInput, type PromptInputMetrics } from './composer/prompt-input.tsx';
+import { useLocalAttachments } from './composer/use-local-attachments.ts';
 import { AgentPicker } from './pickers/agent-picker.tsx';
 import { EffortPicker } from './pickers/effort-picker.tsx';
 import { ModelPicker } from './pickers/model-picker.tsx';
@@ -54,7 +56,8 @@ export interface DraftViewProps {
   /** Each new value starts Game of Life on the splash (`/life`). */
   lifeSignal?: number;
   /** Create the session with this first prompt. Resolves when it is open. */
-  onStart(prompt: string): Promise<void>;
+  /** The first prompt, with the files from this computer it carries. */
+  onStart(prompt: string, files: readonly SessionPromptPart[]): Promise<void>;
   onCommand(command: CommandName, args: string): void;
   onToast(message: string, kind?: 'info' | 'error'): void;
   onMetrics?(metrics: PromptInputMetrics): void;
@@ -88,6 +91,7 @@ export function DraftView({
   const [starting, setStarting] = useState(false);
   const [picker, setPicker] = useState<DraftPicker>(null);
   const selection = useDraftSelection(projectId ?? '', picks, onPicks);
+  const attachments = useLocalAttachments(projectId, onToast);
   const closePicker = useCallback(() => setPicker(null), []);
   const [restore, setRestore] = useState<{ text: string; seq: number } | null>(null);
 
@@ -99,14 +103,20 @@ export function DraftView({
         return;
       }
       setStarting(true);
-      onStart(prompt)
+      attachments
+        .take(prompt)
+        .catch((error: unknown) => {
+          onToast(error instanceof Error ? error.message : String(error), 'error');
+          throw error;
+        })
+        .then((files) => onStart(prompt, files))
         .catch(() => {
-          // The app already toasted the reason. Give the prompt back.
+          // The app or the upload already toasted the reason. Give the prompt back.
           setRestore((current) => ({ text: prompt, seq: (current?.seq ?? 0) + 1 }));
         })
         .finally(() => setStarting(false));
     },
-    [context.hasProject, onStart, onToast],
+    [context.hasProject, onStart, onToast, attachments],
   );
 
   const runEntry = useCallback(
@@ -290,6 +300,7 @@ export function DraftView({
           onToast={onToast}
           onMetrics={reportMetrics}
           seed={seed}
+          attachments={attachments}
           footer={showTray ? tray : null}
         />
       </box>

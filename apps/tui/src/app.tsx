@@ -32,7 +32,7 @@
 
 import { clearAuth } from '@kortix/cli/src/api/auth.ts';
 import { webDashboardUrl } from '@kortix/cli/src/web-url.ts';
-import { ApiError, sessionParentId, sessionStartKey } from '@kortix/sdk';
+import { ApiError, type SessionPromptPart, sessionParentId, sessionStartKey } from '@kortix/sdk';
 import { useFeatureFlag, useProjectSessions, useProjects } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react';
@@ -629,7 +629,7 @@ export function App({
 
   /** `/new <prompt>`, the draft's first prompt, `/fork`. Throws so the draft can restore. */
   const start = useCallback(
-    async (prompt: string, forkFrom?: string, picks: StartPicks = {}) => {
+    async (prompt: string, forkFrom?: string, picks: StartPicks = {}, files: readonly SessionPromptPart[] = []) => {
       if (!projectId) {
         pushToast(PICK_WORKSPACE_TEXT, 'error');
         throw new Error('no workspace');
@@ -637,7 +637,7 @@ export function App({
       try {
         const id = forkFrom
           ? await forkSession(kortix(), projectId, forkFrom, prompt)
-          : await startSession(kortix(), projectId, prompt, picks);
+          : await startSession(kortix(), projectId, prompt, picks, files);
         void refreshSessions();
         if (picks.model || picks.variant) setStartPicks({ sessionId: id, picks });
         openSession(id);
@@ -1176,7 +1176,7 @@ export function App({
             trayLeft={trayLeft}
             showTray={ui.tray.on}
             lifeSignal={lifeSignal}
-            onStart={(prompt) => start(prompt, undefined, draftPicks)}
+            onStart={(prompt, files) => start(prompt, undefined, draftPicks, files)}
             onCommand={runCommand}
             onToast={pushToast}
             onMetrics={onComposerMetrics}

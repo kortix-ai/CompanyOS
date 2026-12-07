@@ -511,6 +511,61 @@
       "slack": {
         "status": "skipped"
       }
+    },
+    "2026-W49": {
+      "week": "2026-W49",
+      "start": "2026-11-30T00:00:00.000Z",
+      "end": "2026-12-07T00:00:00.000Z",
+      "releases": [
+        "v0.18.1",
+        "v0.18.0",
+        "v0.17.1",
+        "v0.17.0",
+        "v0.16.12",
+        "v0.16.10",
+        "v0.16.9",
+        "v0.16.8"
+      ],
+      "highlights": [
+        {
+          "text": "Agents can use signed-in browser accounts, and an experimental session browser lets you watch and take over.",
+          "tags": [
+            "v0.18.0"
+          ]
+        },
+        {
+          "text": "Agents can get phone numbers for texts and calls, with configurable voices and live call audio.",
+          "tags": [
+            "v0.16.12",
+            "v0.17.0"
+          ]
+        },
+        {
+          "text": "Event triggers start work from workspace events, including Slack messages, with a live events page.",
+          "tags": [
+            "v0.16.12",
+            "v0.17.0"
+          ]
+        },
+        {
+          "text": "Create agent environments with enforced outbound network rules, and give agents their own Vault accounts for passwords and two-factor codes.",
+          "tags": [
+            "v0.16.8",
+            "v0.17.0"
+          ]
+        },
+        {
+          "text": "Revert merged change requests from the web, mobile app or CLI.",
+          "tags": [
+            "v0.17.1",
+            "v0.18.0"
+          ]
+        }
+      ],
+      "generated_at": "2026-12-07T06:06:08.151Z",
+      "slack": {
+        "status": "skipped"
+      }
     }
   }
 }

@@ -28785,6 +28785,7 @@
     "sendClarification": "Enviar esclarecimento",
     "continue": "Continuar",
     "skip": "Pular",
+    "needsInput": "Precisa da sua resposta",
     "skipNote": "O agente decide o que você pular.",
     "selectAll": "Selecione todas as opções aplicáveis"
   },

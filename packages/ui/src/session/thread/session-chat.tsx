@@ -10,6 +10,7 @@ import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
+import { NeedsInputStatus } from '../prompts/needs-input-status';
 import { useSessionWallpaperLayer } from '../panel/session-wallpaper-layer';
 import { useTranslations } from '../../i18n';
 import { errorMessageOf, isDeliveredButDisconnected } from '../../internal/lib/delivered-but-disconnected';
@@ -5208,6 +5209,7 @@ export function SessionChat({
                                 : 'duration-normal pointer-events-none translate-y-1 opacity-0',
                             )}
                           >
+                            <NeedsInputStatus />
                             <QuestionPrompt
                               key={`${renderedQuestion.id}:${questionRetries[renderedQuestion.id] ?? 0}`}
                               ref={questionPromptRef}
@@ -5222,10 +5224,15 @@ export function SessionChat({
                         {/* Decisions the run waits on sit with the question, at the
                             transcript's end. Each card hides itself when nothing
                             is pending; `empty:hidden` drops its frame with it. */}
-                        <div className="bg-background mt-6 w-full rounded-lg border empty:hidden">
-                          <SessionApprovalPrompt onDockedChange={setApprovalShown} />
+                        {/* The approval card stays mounted to report when it has an
+                            ask; its status line and frame show only then. */}
+                        <div className={cn('w-full', approvalShown ? 'mt-6' : 'hidden')}>
+                          {approvalShown ? <NeedsInputStatus /> : null}
+                          <div className={cn(approvalShown && 'bg-background rounded-lg border')}>
+                            <SessionApprovalPrompt onDockedChange={setApprovalShown} />
+                          </div>
                         </div>
-                        <div className="bg-background mt-6 w-full rounded-lg border empty:hidden">
+                        <div className="mt-6 w-full empty:hidden">
                           <SessionAccessPrompt
                             projectId={projectId ?? ''}
                             asks={accessAsks}

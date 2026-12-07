@@ -366,10 +366,12 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     return (
       <div
         ref={cardRef}
-        className="bg-background relative isolate z-10 mb-1 w-full rounded-lg border wrap-anywhere"
+        className="bg-background relative isolate z-10 mb-1 w-full overflow-hidden rounded-lg border wrap-anywhere"
         onKeyDown={onKeyDown}
         aria-busy={replying || undefined}
       >
+        {/* The header band: the pager and close, then the question itself. */}
+        <div className="bg-muted/50 border-border border-b">
         <div className="flex items-center gap-2 pt-1.5 pr-1.5 pl-4">
           {total > 1 ? (
             <div className="text-muted-foreground -ml-1.5 flex items-center text-xs tabular-nums">
@@ -407,7 +409,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
           </button>
         </div>
 
-        <div className="text-foreground max-h-40 overflow-y-auto px-4 pt-0.5 pb-2 text-sm leading-5 font-medium">
+        <div className="text-foreground max-h-40 overflow-y-auto px-4 pt-0.5 pb-3 text-sm leading-5 font-medium">
           <QuestionMarkdown className="[&_p]:my-0 [&_p+p]:mt-1" content={currentQuestion.question} />
           {isMulti && (
             <p className="text-muted-foreground mt-0.5 text-xs font-normal">
@@ -415,9 +417,10 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
             </p>
           )}
         </div>
+        </div>
 
         {error && (
-          <p role="alert" className="text-destructive px-4 pb-1 text-xs">
+          <p role="alert" className="text-destructive px-4 pt-2 text-xs">
             {error}
           </p>
         )}
@@ -426,7 +429,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
           ref={rowsRef}
           role="group"
           aria-label={tI18nComplete.raw('text9a72221a2747')}
-          className="divide-border max-h-[min(50vh,22rem)] divide-y overflow-y-auto px-1.5"
+          className="divide-border max-h-[min(50vh,22rem)] divide-y overflow-y-auto px-1.5 pt-1"
         >
           {options.map((opt, i) => {
             const isPicked = currentAnswerSet.has(opt.label);

@@ -18,15 +18,21 @@
  */
 
 import type { SessionAsk } from '@kortix/sdk';
-import { useAnswerSessionAsk } from '@kortix/sdk/react';
+import { listConnectors } from '@kortix/sdk';
+import { contract, qk, useAnswerSessionAsk } from '@kortix/sdk/react';
+import { useQuery } from '@tanstack/react-query';
 import {
   CaretLeftIcon,
   CaretRightIcon,
   KeyIcon,
-  PlugsConnectedIcon,
-  ShieldWarningIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ConnectorLogo } from '../../internal/connector-logo/connector-logo';
+import {
+  installedConnectorLogoSource,
+  type ConnectorLogoSource,
+} from '../../internal/connector-logo/connector-logo-source';
+import { NeedsInputStatus } from './needs-input-status';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
@@ -104,14 +110,39 @@ export function SessionAccessPrompt({
     );
   };
 
+  // The project's installed connectors give each requested one its own logo.
+  const connectorsQuery = useQuery({
+    queryKey: qk.project.connectors(projectId),
+    queryFn: () => listConnectors(projectId, { includeSchemas: false }),
+    enabled: docked && projectId.length > 0,
+    ...contract('config'),
+  });
+  const connectorLogos = useMemo(
+    () =>
+      Object.fromEntries(
+        (connectorsQuery.data?.connectors ?? []).map((connector) => [
+          connector.slug,
+          installedConnectorLogoSource(connector),
+        ]),
+      ),
+    [connectorsQuery.data],
+  );
+
+  if (!docked) return null;
   return (
-    <SessionAccessNotice
-      asks={shown}
-      current={deciding?.ask.id ?? current}
-      deciding={deciding ? { askId: deciding.ask.id, decision: deciding.decision } : null}
-      onSelect={setCurrent}
-      onDecide={decide}
-    />
+    <>
+      <NeedsInputStatus />
+      <div className="bg-background w-full overflow-hidden rounded-lg border">
+        <SessionAccessNotice
+          asks={shown}
+          current={deciding?.ask.id ?? current}
+          deciding={deciding ? { askId: deciding.ask.id, decision: deciding.decision } : null}
+          connectorLogos={connectorLogos}
+          onSelect={setCurrent}
+          onDecide={decide}
+        />
+      </div>
+    </>
   );
 }
 
@@ -125,6 +156,8 @@ interface SessionAccessNoticeProps {
   current: string | null;
   /** The ask whose decision is in flight: every button is off. */
   deciding: AccessDeciding | null;
+  /** Logo sources by connector slug; a slug not listed gets a logo from its name. */
+  connectorLogos?: Readonly<Record<string, ConnectorLogoSource>>;
   onSelect: (askId: string) => void;
   onDecide: (ask: SessionAsk, decision: AccessDecision) => void;
 }
@@ -134,7 +167,14 @@ interface SessionAccessNoticeProps {
  * test. The headline and the task, each connector and secret on a row, then
  * the limit beside Deny and Allow.
  */
-export function SessionAccessNotice({ asks, current, deciding, onSelect, onDecide }: SessionAccessNoticeProps) {
+export function SessionAccessNotice({
+  asks,
+  current,
+  deciding,
+  connectorLogos,
+  onSelect,
+  onDecide,
+}: SessionAccessNoticeProps) {
   const t = useTranslations('hardcodedUi.colleagueAccess');
   const tCommon = useTranslations('common');
   const open = asks.filter((ask) => ask.kind === 'access' && ask.access);
@@ -156,8 +196,7 @@ export function SessionAccessNotice({ asks, current, deciding, onSelect, onDecid
   return (
     // `w-full`: a host's flex column would otherwise size the card to its content.
     <div className="w-full wrap-anywhere">
-      <div className="flex items-start gap-3 px-3 pt-2.5 pb-2">
-        <ShieldWarningIcon aria-hidden="true" className="text-kortix-orange mt-0.5 size-4 shrink-0" />
+      <div className="bg-muted/50 flex items-start gap-3 py-2.5 pr-2 pl-4">
         <div className="min-w-0 flex-1">
           <p className="text-foreground text-sm font-medium">{t('headline')}</p>
           <p className="text-muted-foreground text-xs">
@@ -194,11 +233,13 @@ export function SessionAccessNotice({ asks, current, deciding, onSelect, onDecid
       {items.length > 0 ? (
         <ul key={ask.id} className="divide-border border-border max-h-[min(50vh,22rem)] divide-y overflow-y-auto border-t">
           {items.map((item) => (
-            <li key={`${item.kind}:${item.name}`} className="flex min-w-0 items-center gap-3 px-3 py-2 text-sm">
+            <li key={`${item.kind}:${item.name}`} className="flex min-w-0 items-center gap-3 px-4 py-2 text-sm">
               {item.kind === 'connector' ? (
-                <PlugsConnectedIcon aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+                <ConnectorLogo source={connectorLogos?.[item.name] ?? { slug: item.name, nativeApp: item.name }} size="xs" />
               ) : (
-                <KeyIcon aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+                <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">
+                  <KeyIcon className="text-muted-foreground size-4" />
+                </span>
               )}
               <code className="text-foreground min-w-0 flex-1 truncate font-mono text-xs" title={item.name}>
                 {item.name}
@@ -211,7 +252,7 @@ export function SessionAccessNotice({ asks, current, deciding, onSelect, onDecid
         </ul>
       ) : null}
 
-      <div className="border-border flex flex-wrap items-center gap-2 border-t py-2 pr-2 pl-3">
+      <div className="border-border flex flex-wrap items-center gap-2 border-t py-2 pr-2 pl-4">
         <p className="text-muted-foreground min-w-0 flex-1 text-xs text-pretty">{t('onlyThis')}</p>
         <div className="flex shrink-0 items-center gap-1.5">
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onDecide(ask, 'deny')}>

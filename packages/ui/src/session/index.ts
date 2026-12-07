@@ -35,6 +35,7 @@ export { AgentSelector } from './composer/agent-selector';
 export { ModelSelector, type ModelSelectorProps, type ModelReasoningControls } from './models/model-selector';
 export { SessionPermissionPrompt } from './prompts/session-permission-prompt';
 export { SessionAccessNotice } from './prompts/session-access-prompt';
+export { NeedsInputStatus } from './prompts/needs-input-status';
 export { QuestionPrompt, type QuestionPromptHandle } from './prompts/question-prompt';
 export { TurnErrorDisplay } from './status/session-error-banner';
 export { SessionBusyIndicator } from './status/session-busy-indicator';

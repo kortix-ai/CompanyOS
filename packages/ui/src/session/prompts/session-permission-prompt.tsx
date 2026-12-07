@@ -37,10 +37,10 @@ import {
 } from '@kortix/sdk/react';
 import {
   CaretDownIcon,
-  ShieldWarningIcon as ShieldAlert,
   ShieldCheckIcon as ShieldCheck,
 } from '@phosphor-icons/react';
 import { useSessionIds } from '../../providers/session-ids';
+import { NeedsInputStatus } from './needs-input-status';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 
 /**
@@ -104,14 +104,14 @@ function DetailShell({
   children: ReactNode;
 }) {
   if (!expandable) {
-    return <div className="mt-0.5 flex w-full items-start gap-1 text-left">{children}</div>;
+    return <div className="flex w-full items-start gap-1 text-left">{children}</div>;
   }
   return (
     <button
       type="button"
       aria-expanded={expanded}
       onClick={onToggle}
-      className="mt-0.5 flex w-full cursor-pointer items-start gap-1 text-left"
+      className="flex w-full cursor-pointer items-start gap-1 text-left"
     >
       {children}
     </button>
@@ -339,6 +339,8 @@ export function SessionPermissionPrompt({
   );
 
   return (
+    <>
+    {sessionControls ? <NeedsInputStatus /> : null}
     <div className="bg-background w-full overflow-hidden rounded-lg border">
       <ul className="divide-border divide-y">
         {permissions.map((p) => {
@@ -346,13 +348,16 @@ export function SessionPermissionPrompt({
           const expandable = !!detail && detail.length > EXPANDABLE_DETAIL_LENGTH;
           const expanded = expandedRows.has(p.id);
           return (
-            <li key={p.id} className="flex items-start gap-3 px-3 py-2.5">
-              <ShieldAlert aria-hidden="true" className="text-kortix-orange mt-0.5 size-4 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <p className="text-foreground text-sm font-medium">{permissionLabel(p)}</p>
-                {detail ? (
-                  // Only a detail that actually expands is a control: a flat
-                  // one as a `<button>` put a dead stop in the tab order.
+            <li key={p.id}>
+              {/* The header band names the capability; the request itself sits under it. */}
+              <div className="bg-muted/50 border-border flex min-h-11 items-center gap-3 border-b py-1.5 pr-2 pl-4">
+                <p className="text-foreground min-w-0 flex-1 text-sm font-medium">{permissionLabel(p)}</p>
+                {single ? null : decisions(p)}
+              </div>
+              {detail ? (
+                <div className="px-4 py-3">
+                  {/* Only a detail that actually expands is a control: a flat
+                      one as a `<button>` put a dead stop in the tab order. */}
                   <DetailShell
                     expandable={expandable}
                     expanded={expanded}
@@ -361,7 +366,7 @@ export function SessionPermissionPrompt({
                     <code
                       title={expandable ? undefined : detail}
                       className={cn(
-                        'text-muted-foreground font-mono text-xs',
+                        'text-foreground min-w-0 flex-1 font-mono text-xs leading-5',
                         expanded ? 'wrap-break-word whitespace-pre-wrap' : 'truncate',
                       )}
                     >
@@ -370,15 +375,14 @@ export function SessionPermissionPrompt({
                     {expandable ? (
                       <CaretDownIcon
                         className={cn(
-                          'text-muted-foreground duration-fast mt-0.5 size-3 shrink-0 transition-transform',
+                          'text-muted-foreground duration-fast mt-1 size-3 shrink-0 transition-transform',
                           expanded && 'rotate-180',
                         )}
                       />
                     ) : null}
                   </DetailShell>
-                ) : null}
-              </div>
-              {single ? null : decisions(p)}
+                </div>
+              ) : null}
             </li>
           );
         })}
@@ -433,5 +437,6 @@ export function SessionPermissionPrompt({
         </div>
       ) : null}
     </div>
+    </>
   );
 }

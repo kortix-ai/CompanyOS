@@ -11889,6 +11889,7 @@ const catalog = {
     "sendClarification": "Send clarification",
     "continue": "Continue",
     "skip": "Skip",
+    "needsInput": "Needs your input",
     "skipNote": "The agent decides anything you skip.",
     "selectAll": "Select all that apply"
   },

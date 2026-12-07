@@ -1,5 +1,6 @@
 import type { SessionAsk, SessionAskAnswer } from '@kortix/sdk';
 import { afterEach, describe, expect, mock, test } from 'bun:test';
+import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -19,6 +20,14 @@ mock.module('@kortix/sdk/react', () => ({
     mutate: (variables: Variables, callbacks: Callbacks) => calls.push({ variables, callbacks }),
   }),
 }));
+const realSdkCore = await import('@kortix/sdk');
+mock.module('@kortix/sdk', () => ({
+  ...realSdkCore,
+  listConnectors: async () => ({ connectors: [] }),
+}));
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+const withQuery = (node: ReactNode) => <QueryClientProvider client={queryClient}>{node}</QueryClientProvider>;
 const realToast = await import('../../primitives/toast');
 mock.module('../../primitives/toast', () => ({
   ...realToast,
@@ -138,7 +147,7 @@ describe('SessionAccessPrompt', () => {
       const ask = accessAsk('a1');
       let renderer!: ReactTestRenderer;
       await act(async () => {
-        renderer = create(<SessionAccessPrompt projectId="project-1" asks={[ask]} onDockedChange={onDockedChange} />);
+        renderer = create(withQuery(<SessionAccessPrompt projectId="project-1" asks={[ask]} onDockedChange={onDockedChange} />));
       });
 
       await act(async () => {
@@ -149,7 +158,7 @@ describe('SessionAccessPrompt', () => {
 
       // The hook drops the ask from the cache at once; the card holds it, both buttons off.
       await act(async () => {
-        renderer.update(<SessionAccessPrompt projectId="project-1" asks={[]} onDockedChange={onDockedChange} />);
+        renderer.update(withQuery(<SessionAccessPrompt projectId="project-1" asks={[]} onDockedChange={onDockedChange} />));
       });
       expect(button(renderer, 'Allow').props.disabled).toBe(true);
       expect(button(renderer, 'Deny').props.disabled).toBe(true);
@@ -178,7 +187,7 @@ describe('SessionAccessPrompt', () => {
     const ask = accessAsk('a1');
     let renderer!: ReactTestRenderer;
     await act(async () => {
-      renderer = create(<SessionAccessPrompt projectId="project-1" asks={[ask]} />);
+      renderer = create(withQuery(<SessionAccessPrompt projectId="project-1" asks={[ask]} />));
     });
     await act(async () => {
       button(renderer, 'Allow').props.onClick();

@@ -28785,6 +28785,7 @@
     "sendClarification": "Envoyer la demande",
     "continue": "Continuer",
     "skip": "Passer",
+    "needsInput": "Attend votre réponse",
     "skipNote": "L’agent décide de tout ce que vous passez.",
     "selectAll": "Sélectionnez toutes les réponses pertinentes"
   },

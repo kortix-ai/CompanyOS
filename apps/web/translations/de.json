@@ -28785,6 +28785,7 @@
     "sendClarification": "Nachfrage senden",
     "continue": "Weiter",
     "skip": "Überspringen",
+    "needsInput": "Braucht deine Eingabe",
     "skipNote": "Was du überspringst, entscheidet der Agent.",
     "selectAll": "Wähle alles Zutreffende"
   },

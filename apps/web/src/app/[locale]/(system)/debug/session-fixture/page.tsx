@@ -24,6 +24,7 @@ import { useEffect, useMemo, useState } from 'react';
 import '@kortix/ui/session/tool/tools/register';
 
 import {
+  NeedsInputStatus,
   QuestionPrompt,
   SessionAccessNotice,
   SessionPermissionPrompt,
@@ -72,6 +73,7 @@ const FIXTURE_ACCESS_ASK = {
   expires_at: '2026-12-08T10:00:00.000Z',
   access: { colleague: 'Research', connectors: ['slack', 'github'], secrets: ['OPENAI_API_KEY'] },
 } as SessionAsk;
+const FIXTURE_CONNECTOR_LOGOS = { github: { domain: 'github.com' } };
 const NO_OUTCOME = {};
 
 function ControlButton({ label, onClick }: { label: string; onClick: () => void }) {
@@ -183,20 +185,25 @@ export default function SessionFixturePage() {
             </div>
             {showDecisions ? (
               <div className="flex flex-col gap-6 px-4 pt-6" data-testid="decision-cards">
+                <div>
                 <SessionPermissionPrompt
                   sessionId={SESSION_ID}
                   permissions={FIXTURE_PERMISSION}
                   onReply={noopAsync}
-                  sessionControls={false}
                 />
-                <div className="bg-background w-full rounded-lg border">
+                </div>
+                <div>
+                  <NeedsInputStatus />
+                  <div className="bg-background w-full overflow-hidden rounded-lg border">
                   <SessionAccessNotice
                     asks={[FIXTURE_ACCESS_ASK]}
                     current={null}
                     deciding={null}
+                    connectorLogos={FIXTURE_CONNECTOR_LOGOS}
                     onSelect={NOOP}
                     onDecide={NOOP}
                   />
+                  </div>
                 </div>
               </div>
             ) : null}
@@ -210,6 +217,7 @@ export default function SessionFixturePage() {
 
           {showQuestion && question ? (
             <div className="border-border bg-background sticky bottom-0 border-t px-4 py-3">
+              <NeedsInputStatus />
               <QuestionPrompt request={question} onReply={NOOP} onReject={NOOP} />
             </div>
           ) : null}

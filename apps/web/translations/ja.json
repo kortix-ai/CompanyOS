@@ -28785,6 +28785,7 @@
     "sendClarification": "説明の依頼を送信",
     "continue": "続ける",
     "skip": "スキップ",
+    "needsInput": "入力が必要です",
     "skipNote": "スキップした項目はエージェントが決めます。",
     "selectAll": "当てはまるものをすべて選択"
   },

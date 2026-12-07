@@ -28785,6 +28785,7 @@
     "sendClarification": "Pošalji pojašnjenje",
     "continue": "Nastavi",
     "skip": "Preskoči",
+    "needsInput": "Potreban je tvoj odgovor",
     "skipNote": "Agent odlučuje o svemu što preskočiš.",
     "selectAll": "Izaberi sve što važi"
   },

@@ -158,7 +158,8 @@ export function setPlatinumBrowsersFetchForTests(fn: Fetch | null): void {
 // PLATINUM_API_URL is Platinum's global API. It forwards a call about a browser in another region to
 // that region's control plane: one more hop (from us-east, about 0.2 to 0.7 s a call). A browser's
 // calls (`/v1/browsers/<id>...`: its CDP URL, status, captcha, handoff, live link, files, delete) go
-// to `https://<region>.<global host>` instead, the same key, once an answer named its region. Creates
+// to `https://<region>.<global host>` instead, the same key, once an answer named its region and that
+// region has an API host of its own (REGIONAL_API_REGIONS); the global API serves the others. Creates
 // stay on the global API: one call per browser, and a create retried elsewhere could make two.
 
 /** The region of each browser an answer named, newest last. */
@@ -171,6 +172,11 @@ const BROWSER_REGIONS_MAX = 10_000;
 const regionDownUntil = new Map<string, number>();
 const REGION_DOWN_MS = 10 * 60_000;
 const REGION_LABEL = /^[a-z]{2,10}(?:-[a-z0-9]{1,20}){1,3}$/;
+/**
+ * The regions that have an API host of their own, `https://<region>.<global host>`. The global API
+ * serves every other region itself (eu-west has no host of its own), so a browser there stays on it.
+ */
+const REGIONAL_API_REGIONS: ReadonlySet<string> = new Set(['us-east']);
 
 function rememberRegion(id: unknown, region: unknown): void {
   if (typeof id !== 'string' || !id.startsWith('brw_') || typeof region !== 'string' || !REGION_LABEL.test(region)) return;
@@ -191,7 +197,7 @@ function rememberRegions(parsed: unknown): void {
 function regionalBase(global: string, path: string): { base: string; region: string; browserId: string } | null {
   const browserId = /^\/v1\/browsers\/(brw_[A-Za-z0-9]+)/.exec(path)?.[1];
   const region = browserId ? browserRegions.get(browserId) : undefined;
-  if (!browserId || !region || (regionDownUntil.get(region) ?? 0) > Date.now()) return null;
+  if (!browserId || !region || !REGIONAL_API_REGIONS.has(region) || (regionDownUntil.get(region) ?? 0) > Date.now()) return null;
   const url = new URL(global);
   if (url.hostname.startsWith(`${region}.`)) return null;
   return { base: `${url.protocol}//${region}.${url.host}${url.pathname.replace(/\/+$/, '')}`, region, browserId };

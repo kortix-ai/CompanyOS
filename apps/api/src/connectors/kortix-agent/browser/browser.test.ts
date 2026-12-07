@@ -393,6 +393,7 @@ describe('the browser Kortix asks Platinum for', () => {
     platinum.resetBrowserRegionsForTests();
     const hosts: string[] = [];
     let usEast: 'up' | 'down' | 'gone' = 'up';
+    let region = 'us-east';
     platinum.setPlatinumBrowsersFetchForTests(async (url, init) => {
       const u = new URL(url);
       hosts.push(`${init?.method ?? 'GET'} ${u.host}${u.pathname}`);
@@ -400,7 +401,7 @@ describe('the browser Kortix asks Platinum for', () => {
       if (u.host.startsWith('us-east.') && usEast === 'gone') return Response.json({ error: 'no such browser', code: 'browser_not_found' }, { status: 404 });
       if (u.pathname === '/v1/browsers') return Response.json({ id: 'brw_r1', status: 'running', region: 'us-east', sandbox_id: 'sbx_r1', cdp_url: 'wss://cdp.invalid/x' }, { status: 201 });
       if (u.pathname.endsWith('/cdp-url')) return Response.json({ cdp_url: 'wss://cdp.invalid/fresh', expires_at: '2026-12-07T03:00:00Z' });
-      return Response.json({ id: 'brw_r1', status: 'running', region: 'us-east' });
+      return Response.json({ id: 'brw_r1', status: 'running', region });
     });
     try {
       await platinum.createBrowser({ profileId: null, fields: {}, maxDurationMinutes: 30, metadata: {}, idempotencyKey: 'kortix-agent-r-1', waitMs: 5_000 });
@@ -421,6 +422,13 @@ describe('the browser Kortix asks Platinum for', () => {
       hosts.length = 0;
       await platinum.mintCdpUrl('brw_r1', 60);
       expect(hosts).toEqual(['POST us-east.platinum.invalid/v1/browsers/brw_r1/cdp-url', 'POST platinum.invalid/v1/browsers/brw_r1/cdp-url']);
+      // A region with no API host of its own (eu-west is the global API's): its browser's calls stay global, never <region>.<host>.
+      usEast = 'up';
+      region = 'eu-west';
+      hosts.length = 0;
+      await platinum.getBrowser('brw_r1');
+      await platinum.mintCdpUrl('brw_r1', 60);
+      expect(hosts).toEqual(['GET platinum.invalid/v1/browsers/brw_r1', 'POST platinum.invalid/v1/browsers/brw_r1/cdp-url']);
     } finally {
       platinum.resetBrowserRegionsForTests();
     }

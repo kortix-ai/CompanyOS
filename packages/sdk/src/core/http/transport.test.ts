@@ -51,6 +51,46 @@ beforeEach(() => {
   configure('web');
 });
 
+test('bodyless success returns null without consuming a binary body', async () => {
+  const responses = [
+    new Response(null, { status: 204, headers: { 'content-type': 'application/json' } }),
+    new Response(null, { status: 202 }),
+    new Response(new Uint8Array([42]), { headers: { 'content-type': 'application/octet-stream' } }),
+  ];
+  configureKortix({
+    backendUrl: 'http://backend.test/v1',
+    getToken: async () => 'test-token',
+    fetch: async () => responses.shift()!,
+  });
+  const noContent = await backendApi.delete('/bodyless', { showErrors: false });
+  const accepted = await backendApi.delete('/bodyless', { showErrors: false });
+  const binary = await backendApi.get('/file');
+  expect(noContent).toMatchObject({ success: true, data: null });
+  expect(accepted).toMatchObject({ success: true, data: null });
+  expect(await binary.data.arrayBuffer()).toEqual(new Uint8Array([42]).buffer);
+});
+
+test.each([undefined, 'application/json', 'text/plain', 'application/octet-stream'])(
+  'a zero-byte 202 stream with content type %s returns null',
+  async (contentType) => {
+    const response = new Response(new ReadableStream({ start: (controller) => controller.close() }), {
+      status: 202,
+      headers: contentType ? { 'content-type': contentType } : undefined,
+    });
+    expect(response.body).not.toBeNull();
+    expect(response.headers.get('content-length')).toBeNull();
+    configureKortix({
+      backendUrl: 'http://backend.test/v1',
+      getToken: async () => 'test-token',
+      fetch: async () => response,
+    });
+    expect(await backendApi.delete('/bodyless', { showErrors: false })).toMatchObject({
+      success: true,
+      data: null,
+    });
+  },
+);
+
 afterEach(() => {
   setAdminBypass(false);
   clearImpersonationSession();

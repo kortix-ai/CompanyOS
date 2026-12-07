@@ -47,6 +47,7 @@ import { isSlackBlockRejection } from '../channels/slack/agent-blocks';
 import { configuredTimeoutMs, withTimeout } from '../shared/with-timeout';
 import { invalidArgsReason, undeclaredArgReason } from './args-validate';
 import { mayRunAccountless, runsAccountless, kortixAgentServiceForUrl } from './kortix-agent/host';
+import { markTiming } from '../lib/server-timing';
 /**
  * Connector gateway — the chokepoint every tool call goes through. Resolves the
  * connector + action, resolves the credential SERVER-SIDE, runs the call,
@@ -1034,6 +1035,7 @@ async function accountlessTarget(deps: GatewayDeps, input: CallInput): Promise<{
 }
 
 export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<CallResult> {
+  markTiming('gw');
   const accountless = await accountlessTarget(deps, input);
   const resolved = accountless ?? (await resolveConnectorForCall(deps, input));
   const fullPath = `${resolved.slug}.${input.actionPath}`;
@@ -1802,7 +1804,9 @@ async function runConnectorAction(
             fetchImpl: (url, init) => deps.fetchImpl(url, { ...init, signal, maxResponseBytes: MAX_UPSTREAM_RESPONSE_BYTES }),
           }),
         );
+      markTiming('exec');
       result = await runAction();
+      markTiming('exec-end');
       // Slack refused the post's blocks (rendered or the agent's): post the
       // same text without them, once, so the message still lands. Only a
       // refusal of the payload proves nothing was posted.

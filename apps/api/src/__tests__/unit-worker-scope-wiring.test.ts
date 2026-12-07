@@ -60,6 +60,7 @@ const WORKERS: Record<string, string> = {
   'space-watcher': 'worker/jobs/space-watcher.ts',
   'space-memory': 'worker/jobs/space-memory.ts',
   'bot-runs': 'worker/jobs/bot-runs.ts',
+  'bot-imessage-cleanup': 'worker/jobs/bot-imessage-cleanup.ts',
   'goal-reconciler': 'worker/jobs/goal-reconciler.ts',
   'eval-runner': 'worker/jobs/eval-runner.ts',
   'config-git-export': 'worker/jobs/config-git-export.ts',

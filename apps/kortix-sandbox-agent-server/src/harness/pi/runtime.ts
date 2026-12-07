@@ -48,6 +48,7 @@ import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from 
 import { cloudChildReport, cloudChildToolDetails, cloudSpawnSession, cloudStopChild, cloudSubagentApiFrom, routeSubagent, subagentContextFrom, type CloudSubagentApi, type SubagentContext } from './cloud-subagent'
 import { callApi, sessionPath, type ControlPlane } from './extensions/control-plane'
 import { messaging, MESSAGING_TOOLS } from './extensions/messaging'
+import { taskPlan } from './extensions/task-plan'
 import { TEAM_TASK_TOOLS, teamTasks } from './extensions/team-tasks'
 import { VOICE_CALL_FLAG, voice } from './extensions/voice'
 import { LOOPS_FLAG, followThrough } from './extensions/follow-through'
@@ -2100,12 +2101,14 @@ export class PiRuntime {
    * The multi-agent extensions this box serves: `send_message` and
    * `list_agents` wherever the box has a control plane (`session.messaging`),
    * and the team task tools while the project's `agent_teams` flag is on and
-   * this session leads a team (depth 0) or is a teammate (`session.team_tasks`).
+   * this session leads a team (depth 0) or is a teammate (`session.team_tasks`),
+   * and `update_plan` on a task a Kortix Bot started (`kortix.bot.task`).
    */
   private multiAgentExtensions(): InlineExtension[] {
     const plane = () => this.controlPlane()
     if (!plane()) return []
     const extensions = [messaging({ controlPlane: plane })]
+    if (this.subagentContext.botTask) extensions.push(taskPlan({ controlPlane: plane }))
     const lead = this.teamListLead()
     if (lead) extensions.push(teamTasks({ controlPlane: plane, teamLead: () => lead, isTeammate: () => this.subagentContext.teamLead !== undefined }))
     return extensions

@@ -53,6 +53,8 @@ describe('the notice text', () => {
     expect(body).toContain('does NOT change the config this')
     expect(body).toContain('lands on the base branch')
     expect(body).toContain('It commits, pushes your session branch and opens a change request against the base branch')
+    // A merge wakes the session that opened the request: an agent adds no loop and no trigger to wait for it.
+    expect(body).toContain('When a person merges that change request, Kortix wakes this session: report it then. Add no loop and no trigger for it.')
     expect(body).toContain('Review the Git diff of those source files')
     expect(body).toContain('no reverse mapping to kortix.yaml')
   })
@@ -70,6 +72,7 @@ describe('the notice text', () => {
     expect(body).toContain('`kortix config push <dir> -m "<what and why>"`')
     expect(body).toContain('It saves them as a new config version')
     expect(body).toContain('the change request that waits for a person')
+    expect(body).toContain('When a person merges that change request, Kortix wakes this session: report it then. Add no loop and no trigger for it.')
     expect(body).toContain('once it is saved as a new config version')
     expect(body).toContain("moves this session onto the workspace's current config")
     expect(body).toContain('no reverse mapping to kortix.yaml')

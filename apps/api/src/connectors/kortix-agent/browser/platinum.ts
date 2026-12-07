@@ -40,6 +40,8 @@ export interface PlatinumBrowser {
   id: string;
   status: string;
   created_at?: string;
+  /** From the create to the browser's hand-out (its ready mark); null until then. */
+  started_in_ms?: number | null;
   /** The browser's sandbox: the id Platinum's billing events name. */
   sandbox_id?: string | null;
   cdp_url?: string;
@@ -563,6 +565,20 @@ export async function readBrowserDownload(browserId: string, name: string): Prom
 export async function resumeBrowser(browserId: string, timeoutMs = 60_000): Promise<PlatinumBrowser> {
   const res = await call<PlatinumBrowser>('POST', `/v1/browsers/${encodeURIComponent(browserId)}/resume`, {}, { timeoutMs, okStatuses: [409] });
   return res.body;
+}
+
+/**
+ * When Platinum starts billing a new browser: its hand-out, the create's ready mark
+ * (`created_at + started_in_ms`). Platinum bills nothing of a create that never handed its browser out,
+ * so a browser without `started_in_ms` is not billed (null). `sandboxStart`: a Platinum older than
+ * `started_in_ms` bills from its sandbox's start.
+ */
+export function billedFrom(browser: Pick<PlatinumBrowser, 'created_at' | 'started_in_ms'>, sandboxStart: Date | null): Date | null {
+  if (typeof browser.started_in_ms === 'number' && browser.created_at) {
+    const at = Date.parse(browser.created_at) + browser.started_in_ms;
+    if (Number.isFinite(at)) return new Date(at);
+  }
+  return browser.started_in_ms === null ? null : sandboxStart;
 }
 
 /** When a browser's sandbox last started and stopped, as Platinum bills it (GET /v1/sandboxes/:id). */

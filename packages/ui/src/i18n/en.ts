@@ -7355,8 +7355,8 @@ const catalog = {
       },
       "channels": {
         "name": "Channels",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord, email and phone still work. Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States.",
-        "open": "Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, email, phone and iMessage still work. Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States. Kortix Bot iMessage also runs in the United States.",
+        "open": "Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes and phone numbers run in the United States. Kortix Bot iMessage also runs in the United States."
       },
       "web_search": {
         "name": "Web search",
@@ -12067,8 +12067,8 @@ const catalog = {
       "intro": {
         "hello": "Hi, I'm {name}.",
         "ask": "What should I work on first?",
-        "putToWork": "Put this Bot to work",
-        "ownTitle": "Type your own…",
+        "putToWork": "Put {name} to work",
+        "ownTitle": "Write your own",
         "ownHint": "Write what you want in the message box"
       },
       "examples": {
@@ -12090,7 +12090,8 @@ const catalog = {
       "unarchive": "Unarchive",
       "unarchiveFailed": "Could not unarchive the bot",
       "rememberThis": "Remember this",
-      "remembered": "Saved to memory",
+      "rememberedShared": "Saved to shared memory. Everyone who uses {name} sees it.",
+      "rememberedMine": "Saved to your memory. Only you see it.",
       "rememberFailed": "Could not save to memory",
       "sendFailed": "Could not send the message",
       "reply": "Reply",
@@ -12107,7 +12108,6 @@ const catalog = {
       "discard": "Discard",
       "save": "Save",
       "saveFailed": "Could not save the bot",
-      "editDetails": "Edit details",
       "browser": "Browser",
       "files": "Files",
       "terminal": "Terminal"
@@ -12121,7 +12121,6 @@ const catalog = {
     },
     "inbox": {
       "emptyTitle": "Nothing needs you",
-      "emptyDescription": "{name} asks here when it needs a decision.",
       "loadFailed": "Requests did not load",
       "kind": {
         "decision": "Decision",
@@ -12129,10 +12128,10 @@ const catalog = {
         "permission": "Permission",
         "report": "Report"
       },
-      "recommended": "Recommended: {option}",
+      "recommended": "{option} (recommended)",
       "openLink": "Open link",
       "answerLabel": "Your answer",
-      "markRead": "Mark read",
+      "markRead": "Mark as read",
       "answerFailed": "Could not send the answer",
       "markReadFailed": "Could not mark it read",
       "resolved": "Resolved",
@@ -12151,7 +12150,6 @@ const catalog = {
       "memoryMine": "Only you",
       "channels": "Channels",
       "addChannel": "Add to channel",
-      "noChannels": "Not in a channel yet.",
       "noChannelsToAdd": "No other channels",
       "channelsLoadFailed": "Could not load the channels.",
       "remove": "Remove",
@@ -12160,6 +12158,7 @@ const catalog = {
       "channelRemoved": "Removed from #{channel}",
       "channelAddFailed": "Could not add the bot to #{channel}",
       "channelRemoveFailed": "Could not remove the bot from #{channel}",
+      "undo": "Undo",
       "archiveLabel": "Archive bot",
       "archiveButton": "Archive…",
       "archive": "Archive",
@@ -12194,17 +12193,53 @@ const catalog = {
       "bot": "Bot",
       "people": "People",
       "invitePeople": "Invite people",
+      "editPeople": "Edit people",
       "inviteDescription": "They chat with {name} in the same chat and see every message in it.",
       "peopleEveryone": "Everyone in the workspace",
+      "everyoneOffTitle": "Turn off access for everyone?",
+      "everyoneOffDescription": "Only invited people keep access.",
+      "everyoneOffConfirm": "Turn off",
       "peopleOwner": "Owner",
       "peopleMember": "Member",
       "peopleGroup": "Group",
       "peopleLoadFailed": "Could not load the people.",
       "peopleRemoveFailed": "Could not remove {name}",
+      "peopleRemoved": "Removed {name}",
       "peopleSaveFailed": "Could not save the people",
       "peopleSaved": "People saved",
-      "peopleSave": "Save",
-      "peopleCancel": "Cancel"
+      "peopleAdd": "Add {count}",
+      "peopleSaveChanges": "Save changes",
+      "peopleCancel": "Cancel",
+      "imessageThisDevice": "Set up on this device",
+      "imessageThisDeviceHint": "Opens Messages with the code filled in. Send the message to connect.",
+      "imessageOpenMessages": "Open Messages",
+      "imessageIphone": "Set up on your iPhone",
+      "imessageIphoneHint": "Scan the QR code with the iPhone camera, then send the message.",
+      "imessageShowQr": "Show QR code",
+      "imessageHideQr": "Hide QR code",
+      "imessageQrLabel": "QR code that opens Messages to connect to {name}",
+      "imessageManual": "Send “{text}”. From a new number, the code alone works.",
+      "imessageNewCode": "Get a new code",
+      "imessagePairFailed": "Could not create a code.",
+      "imessageNumbers": "Connected numbers",
+      "imessageNumbersEmpty": "Numbers you connect will show up here.",
+      "imessageNumbersLoadFailed": "Could not load the connected numbers.",
+      "imessageConnectedOn": "Connected {date}",
+      "imessageLastText": "Last text {date}",
+      "imessageDisconnect": "Disconnect",
+      "imessageDisconnectLabel": "Disconnect {handle}",
+      "imessageRemoved": "{handle} disconnected",
+      "imessageRemoveFailed": "Could not disconnect {handle}",
+      "imessageUnavailable": "iMessage is not available in this workspace.",
+      "imessageConnect": "Connect a phone",
+      "imessageCode": "Code",
+      "imessageTextTo": "Text it to",
+      "imessageCopyMessage": "Copy the message",
+      "imessageCopyLine": "Copy the number",
+      "imessageExpiresIn": "Expires in {minutes} min",
+      "imessageConnected": "{handle} connected. Text {name} any time.",
+      "imessageDisconnectTitle": "Disconnect {handle}?",
+      "imessageDisconnectDescription": "{name} stops answering texts from this number."
     },
     "startFromTemplate": "Or start from a template",
     "rail": {
@@ -12214,7 +12249,7 @@ const catalog = {
       "search": "Search bots",
       "noMatch": "No bots match",
       "empty": "No bots yet",
-      "loadFailed": "Bots did not load",
+      "loadFailed": "Could not load bots",
       "archived": "Archived",
       "allBots": "All bots",
       "moreOptions": "More options",
@@ -12224,7 +12259,7 @@ const catalog = {
       "emptyTitle": "Your first bot",
       "emptyDescription": "A bot works in the background and brings back the result.",
       "templates": "Start from a template",
-      "loadFailed": "Bots did not load",
+      "loadFailed": "Could not load bots",
       "loadFailedDescription": "Bots keep working in the background.",
       "groups": {
         "needsYou": "Needs you",
@@ -12238,7 +12273,7 @@ const catalog = {
       "settings": "Settings",
       "needsYou": "Needs you",
       "archived": "Archived",
-      "editDetails": "Edit details"
+      "textFromPhone": "Text from your phone"
     },
     "work": {
       "emptyTitle": "No work yet",
@@ -12278,9 +12313,6 @@ const catalog = {
       "descriptionLabel": "Description",
       "descriptionPlaceholder": "What this bot does, in one line",
       "nameRequired": "Name is required",
-      "title": "Edit details",
-      "cancel": "Cancel",
-      "save": "Save",
       "failed": "Could not save the bot"
     },
     "media": {
@@ -12308,13 +12340,14 @@ const catalog = {
       "channelsEmptyDescription": "Add {name} to a channel to work there with its members.",
       "everyoneHint": "Everyone in this workspace can use {name} and post in its chat.",
       "agentRowHint": "Its settings decide which apps this bot can use.",
-      "memoryEmptyTitle": "Nothing in memory yet",
       "memoryEmptyShared": "{name} saves what it learns here as it works.",
       "memoryEmptyMine": "What {name} keeps about you shows here.",
       "memoryPages": "Memory pages",
       "memoryUpdated": "Updated {time}",
       "discardTitle": "Discard your changes?",
-      "discardDescription": "Your edits to the instructions are not saved."
+      "discardDescription": "Your edits to the instructions are not saved.",
+      "navImessage": "iMessage",
+      "imessageSubtitle": "Text {name} from your phone. Its answers come back in the same thread."
     },
     "meter": {
       "title": "Conversation size",
@@ -12339,20 +12372,20 @@ const catalog = {
       "all": "All",
       "featured": "Featured",
       "allTemplates": "All templates",
-      "create": "Create",
+      "create": "Use template",
       "createFrom": "Create a bot from {name}"
     },
     "tasks": {
-      "working": "Working · {time}",
-      "done": "Done · {time}",
-      "failed": "Failed · {time}",
-      "viewWork": "View work",
-      "bar": "{count, plural, one {Working on # task} other {Working on # tasks}}",
-      "more": "{count, plural, one {+# more} other {+# more}}",
-      "allFiles": "{count, plural, other {Show all # files}}",
-      "fewerFiles": "Show fewer",
       "app": "Live app",
-      "appPort": "Running on port {port}"
+      "appPort": "Running on port {port}",
+      "subagents": "{count, plural, one {# subagent working} other {# subagents working}}",
+      "stepsLabel": "Plan, {done} of {total} steps done",
+      "step": {
+        "done": "Done",
+        "now": "In progress",
+        "todo": "To do",
+        "stopped": "Stopped here"
+      }
     }
   },
   "gitHosting": {

@@ -2136,6 +2136,20 @@
       "when": 1796643487000,
       "tag": "20261207113807_config_git_export_pause",
       "breakpoints": true
+    },
+    {
+      "idx": 305,
+      "version": "7",
+      "when": 1796650159000,
+      "tag": "20261207132919_bot_imessage",
+      "breakpoints": true
+    },
+    {
+      "idx": 306,
+      "version": "7",
+      "when": 1796650160000,
+      "tag": "20261207132920_bot_run_steps",
+      "breakpoints": true
     }
   ]
 }

@@ -769,6 +769,8 @@ export const qk = {
     botChannels: (id: string, botId: string) => [...qk.project.bots(id), 'channels', botId] as const,
     /** `listBotMembers` — the people and groups one Bot is shared with. */
     botMembers: (id: string, botId: string) => [...qk.project.bots(id), 'members', botId] as const,
+    /** `listBotImessageHandles` — the caller's phone numbers and emails paired with one Bot and whether iMessage is available. */
+    botImessageHandles: (id: string, botId: string) => [...qk.project.bots(id), 'imessage-handles', botId] as const,
     /** `listWorkspaceEvalSuites` — the `evals:` suites of kortix.yaml. Every eval key starts with it. */
     evals: (id: string) => [...qk.project.scope(id), 'evals'] as const,
     /** `listWorkspaceEvalJobs`, filtered by suite (`''`: every suite). */

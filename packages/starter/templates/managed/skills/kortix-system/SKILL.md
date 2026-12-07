@@ -58,7 +58,7 @@ Explicit download formats and other file outputs use `kortix-drives`; do not sub
 1. `kortix config pull <dir>`: a new folder the first time; pull again before each change (your edits stay). Edit there until `kortix validate` exits 0.
 2. `kortix config push <dir> -m "<imperative summary>"`, then do what it prints. `Saved version vc_…`: live in new sessions and, when idle, in running ones. Report it; ask nobody to approve it.
    Exit 3, `A person must merge change request #<n>`: tell the user the reason in one line and end the turn; the merge wakes you. Exit 1 with `<path>.mine`: merge it into `<path>`, delete it, push again.
-   Config in Git: push opens a CR as `kortix cr open` does; go on at `<change-requests>` step 5. `kortix config restore <version>` only when the user asks.
+   Config in Git: push opens a CR as `kortix cr open` does; go on at `<change-requests>` step 5. Its merge wakes you too: add no loop or trigger for it. `kortix config restore <version>` only when the user asks.
 </config>
 <change-requests>
 ## Land work through a change request

@@ -22527,8 +22527,8 @@
       },
       "channels": {
         "name": "Canais",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord, e-mail e telefone continuam funcionando. As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos.",
-        "open": "As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, e-mail, telefone e iMessage continuam funcionando. As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos. O Kortix Bot no iMessage também funciona nos Estados Unidos.",
+        "open": "As mensagens passam pelo serviço que você conecta: onde ele as guarda depende desse serviço e do seu plano com ele. As caixas de e-mail e os números de telefone do Kortix funcionam nos Estados Unidos. O Kortix Bot no iMessage também funciona nos Estados Unidos."
       },
       "web_search": {
         "name": "Busca na web",
@@ -29058,8 +29058,8 @@
       "intro": {
         "hello": "Olá, eu sou {name}.",
         "ask": "Em que devo trabalhar primeiro?",
-        "putToWork": "Ponha este bot para trabalhar",
-        "ownTitle": "Escreva a sua…",
+        "putToWork": "Ponha {name} para trabalhar",
+        "ownTitle": "Escreva a sua",
         "ownHint": "Escreva o que você quer na caixa de mensagem"
       },
       "examples": {
@@ -29081,7 +29081,8 @@
       "unarchive": "Desarquivar",
       "unarchiveFailed": "Não foi possível desarquivar o bot",
       "rememberThis": "Lembrar isto",
-      "remembered": "Salvo na memória",
+      "rememberedShared": "Salvo na memória compartilhada. Todos que usam {name} veem.",
+      "rememberedMine": "Salvo na sua memória. Só você vê.",
       "rememberFailed": "Não foi possível salvar na memória",
       "sendFailed": "Não foi possível enviar a mensagem",
       "reply": "Responder",
@@ -29098,7 +29099,6 @@
       "discard": "Descartar",
       "save": "Salvar",
       "saveFailed": "Não foi possível salvar o bot",
-      "editDetails": "Editar detalhes",
       "browser": "Navegador",
       "files": "Arquivos",
       "terminal": "Terminal"
@@ -29112,7 +29112,6 @@
     },
     "inbox": {
       "emptyTitle": "Nada precisa de você",
-      "emptyDescription": "{name} pergunta aqui quando precisa de uma decisão.",
       "loadFailed": "As solicitações não carregaram",
       "kind": {
         "decision": "Decisão",
@@ -29120,7 +29119,7 @@
         "permission": "Permissão",
         "report": "Relatório"
       },
-      "recommended": "Recomendado: {option}",
+      "recommended": "{option} (recomendado)",
       "openLink": "Abrir link",
       "answerLabel": "Sua resposta",
       "markRead": "Marcar como lido",
@@ -29142,7 +29141,6 @@
       "memoryMine": "Só você",
       "channels": "Canais",
       "addChannel": "Adicionar a um canal",
-      "noChannels": "Ainda não está em nenhum canal.",
       "noChannelsToAdd": "Nenhum outro canal",
       "channelsLoadFailed": "Não foi possível carregar os canais.",
       "remove": "Remover",
@@ -29151,6 +29149,7 @@
       "channelRemoved": "Removido de #{channel}",
       "channelAddFailed": "Não foi possível adicionar o bot a #{channel}",
       "channelRemoveFailed": "Não foi possível remover o bot de #{channel}",
+      "undo": "Desfazer",
       "archiveLabel": "Arquivar bot",
       "archiveButton": "Arquivar…",
       "archive": "Arquivar",
@@ -29185,17 +29184,53 @@
       "bot": "Bot",
       "people": "Pessoas",
       "invitePeople": "Convidar pessoas",
+      "editPeople": "Editar pessoas",
       "inviteDescription": "Elas conversam com {name} no mesmo chat e veem todas as mensagens.",
       "peopleEveryone": "Todos no workspace",
+      "everyoneOffTitle": "Desativar o acesso para todos?",
+      "everyoneOffDescription": "Só as pessoas convidadas mantêm o acesso.",
+      "everyoneOffConfirm": "Desativar",
       "peopleOwner": "Proprietário",
       "peopleMember": "Membro",
       "peopleGroup": "Grupo",
       "peopleLoadFailed": "Não foi possível carregar as pessoas.",
       "peopleRemoveFailed": "Não foi possível remover {name}",
+      "peopleRemoved": "{name} removido",
       "peopleSaveFailed": "Não foi possível salvar as pessoas",
       "peopleSaved": "Pessoas salvas",
-      "peopleSave": "Salvar",
-      "peopleCancel": "Cancelar"
+      "peopleAdd": "Adicionar {count}",
+      "peopleSaveChanges": "Salvar alterações",
+      "peopleCancel": "Cancelar",
+      "imessageThisDevice": "Configurar neste dispositivo",
+      "imessageThisDeviceHint": "Abre o Mensagens com o código já preenchido. Envie a mensagem para conectar.",
+      "imessageOpenMessages": "Abrir Mensagens",
+      "imessageIphone": "Configurar no seu iPhone",
+      "imessageIphoneHint": "Leia o código QR com a câmera do iPhone e envie a mensagem.",
+      "imessageShowQr": "Mostrar código QR",
+      "imessageHideQr": "Ocultar código QR",
+      "imessageQrLabel": "Código QR que abre o Mensagens para conectar a {name}",
+      "imessageManual": "Envie “{text}”. De um número novo, basta o código.",
+      "imessageNewCode": "Obter um novo código",
+      "imessagePairFailed": "Não foi possível criar um código.",
+      "imessageNumbers": "Números conectados",
+      "imessageNumbersEmpty": "Os números que você conectar aparecerão aqui.",
+      "imessageNumbersLoadFailed": "Não foi possível carregar os números conectados.",
+      "imessageConnectedOn": "Conectado em {date}",
+      "imessageLastText": "Última mensagem em {date}",
+      "imessageDisconnect": "Desconectar",
+      "imessageDisconnectLabel": "Desconectar {handle}",
+      "imessageRemoved": "{handle} desconectado",
+      "imessageRemoveFailed": "Não foi possível desconectar {handle}",
+      "imessageUnavailable": "O iMessage não está disponível neste espaço de trabalho.",
+      "imessageConnect": "Conectar um telefone",
+      "imessageCode": "Código",
+      "imessageTextTo": "Envie para",
+      "imessageCopyMessage": "Copiar a mensagem",
+      "imessageCopyLine": "Copiar o número",
+      "imessageExpiresIn": "Expira em {minutes} min",
+      "imessageConnected": "{handle} conectado. Envie mensagens para {name} quando quiser.",
+      "imessageDisconnectTitle": "Desconectar {handle}?",
+      "imessageDisconnectDescription": "{name} deixa de responder às mensagens deste número."
     },
     "startFromTemplate": "Ou comece com um modelo",
     "rail": {
@@ -29205,7 +29240,7 @@
       "search": "Pesquisar bots",
       "noMatch": "Nenhum bot corresponde",
       "empty": "Ainda não há bots",
-      "loadFailed": "Os bots não carregaram",
+      "loadFailed": "Não foi possível carregar os bots",
       "archived": "Arquivados",
       "allBots": "Todos os bots",
       "moreOptions": "Mais opções",
@@ -29215,7 +29250,7 @@
       "emptyTitle": "Seu primeiro bot",
       "emptyDescription": "Um bot trabalha em segundo plano e traz o resultado.",
       "templates": "Começar com um modelo",
-      "loadFailed": "Os bots não carregaram",
+      "loadFailed": "Não foi possível carregar os bots",
       "loadFailedDescription": "Os bots continuam trabalhando em segundo plano.",
       "groups": {
         "needsYou": "Precisa de você",
@@ -29229,7 +29264,7 @@
       "settings": "Configurações",
       "needsYou": "Precisa de você",
       "archived": "Arquivado",
-      "editDetails": "Editar detalhes"
+      "textFromPhone": "Escreva pelo telefone"
     },
     "work": {
       "emptyTitle": "Nenhum trabalho ainda",
@@ -29269,9 +29304,6 @@
       "descriptionLabel": "Descrição",
       "descriptionPlaceholder": "O que este bot faz, em uma linha",
       "nameRequired": "O nome é obrigatório",
-      "title": "Editar detalhes",
-      "cancel": "Cancelar",
-      "save": "Salvar",
       "failed": "Não foi possível salvar o bot"
     },
     "media": {
@@ -29299,13 +29331,14 @@
       "channelsEmptyDescription": "Adicione {name} a um canal para trabalhar lá com os membros.",
       "everyoneHint": "Todos neste workspace podem usar {name} e escrever no chat dele.",
       "agentRowHint": "As configurações dele definem quais apps este bot pode usar.",
-      "memoryEmptyTitle": "Nada na memória ainda",
       "memoryEmptyShared": "{name} salva aqui o que aprende enquanto trabalha.",
       "memoryEmptyMine": "O que {name} guarda sobre você aparece aqui.",
       "memoryPages": "Páginas de memória",
       "memoryUpdated": "Atualizado {time}",
       "discardTitle": "Descartar as alterações?",
-      "discardDescription": "Suas alterações nas instruções não estão salvas."
+      "discardDescription": "Suas alterações nas instruções não estão salvas.",
+      "navImessage": "iMessage",
+      "imessageSubtitle": "Envie mensagens para {name} pelo seu telefone. As respostas chegam na mesma conversa."
     },
     "meter": {
       "title": "Tamanho da conversa",
@@ -29330,20 +29363,20 @@
       "all": "Todos",
       "featured": "Destaques",
       "allTemplates": "Todos os modelos",
-      "create": "Criar",
+      "create": "Usar modelo",
       "createFrom": "Criar um bot a partir de {name}"
     },
     "tasks": {
-      "working": "Em andamento · {time}",
-      "done": "Concluído · {time}",
-      "failed": "Falhou · {time}",
-      "viewWork": "Ver trabalho",
-      "bar": "{count, plural, one {Trabalhando em # tarefa} other {Trabalhando em # tarefas}}",
-      "more": "{count, plural, one {+# outra} other {+# outras}}",
-      "allFiles": "{count, plural, other {Ver os # arquivos}}",
-      "fewerFiles": "Ver menos",
       "app": "App ao vivo",
-      "appPort": "Rodando na porta {port}"
+      "appPort": "Rodando na porta {port}",
+      "subagents": "{count, plural, one {# subagente trabalhando} other {# subagentes trabalhando}}",
+      "stepsLabel": "Plano, {done} de {total} etapas feitas",
+      "step": {
+        "done": "Feito",
+        "now": "Em andamento",
+        "todo": "A fazer",
+        "stopped": "Parou aqui"
+      }
     }
   },
   "gitHosting": {

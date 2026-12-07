@@ -545,6 +545,17 @@ describe('kortix config on a workspace whose config is in git', () => {
     ]);
   });
 
+  test('a commit subject that titles the change request is sent and printed terminal-safe: anyone may write it', async () => {
+    const { as } = gitWorkspace({ 'kortix.yaml': 'a: 1\n' });
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+    execFileSync('git', [...as(at()), 'commit', '-q', '-am', 'synthetic \x1b]0;a title\x07subject \x1b[31mred']);
+    const pushed = await runCli(['config', 'push', 'cfg']);
+    expect(pushed.code).toBe(0);
+    expect(pushed.stdout).toContain('Opened CR #12: synthetic subject red');
+    expect(pushed.stdout).not.toContain('\x1b');
+    expect(posted.at(-1)?.body.title).toBe('synthetic subject red');
+  });
+
   test('pull in a clone prints git\'s output terminal-safe, file names included', async () => {
     mode = 'git';
     const bare = join(tmp, 'remote.git');

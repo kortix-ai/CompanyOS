@@ -26,6 +26,7 @@ import {
   type CtxOpts,
 } from '../command-helpers.ts';
 import { C, help, pad, status } from '../style.ts';
+import { terminalText } from '../terminal-text.ts';
 import { hasEnvTokenHost } from '../api/config.ts';
 import { machineErrors, writeMachineError } from '../token-denial.ts';
 import {
@@ -220,7 +221,7 @@ function crOutcomeLine(cr: ChangeRequest): string | null {
   if (cr.status !== 'open') return null;
   if (isChecking(cr)) return `Not merged yet. It is still being checked: run kortix cr show ${cr.number} again.`;
   const held = cr.auto_merge?.status === 'held' ? cr.auto_merge : null;
-  const reason = held?.reason ? ` ${held.reason}` : '';
+  const reason = held?.reason ? ` ${terminalText(held.reason)}` : '';
   if (held?.retryable) return `Not merged yet.${reason} It is checked again on the next push.`;
   if (held?.code && AUTHOR_FIXES.has(held.code)) return `Not merged.${reason} Fix it and push: the push checks it again.`;
   return `Waits for a person to review and merge it.${reason}`;
@@ -236,7 +237,7 @@ function lsNote(cr: ChangeRequest): string | null {
   }
   if (cr.status !== 'open') return null;
   if (isChecking(cr)) return 'being checked';
-  if (cr.auto_merge?.status === 'held') return cr.auto_merge.reason ? `held: ${cr.auto_merge.reason}` : 'held';
+  if (cr.auto_merge?.status === 'held') return cr.auto_merge.reason ? `held: ${terminalText(cr.auto_merge.reason)}` : 'held';
   return null;
 }
 
@@ -360,7 +361,7 @@ async function crLs(argv: string[], opts: CtxOpts, json = false): Promise<number
     const cr = crs[i];
     const note = lsNote(cr);
     process.stdout.write(
-      `  ${pad(`#${cr.number}`, numW)}  ${pad(statusBadge(cr), statusW)}  ${pad(headBaseStrs[i], branchW)}  ${cr.title}${note ? `  ${C.dim}${note}${C.reset}` : ''}\n`,
+      `  ${pad(`#${cr.number}`, numW)}  ${pad(statusBadge(cr), statusW)}  ${pad(headBaseStrs[i], branchW)}  ${terminalText(cr.title)}${note ? `  ${C.dim}${note}${C.reset}` : ''}\n`,
     );
   }
   process.stdout.write(
@@ -387,12 +388,12 @@ async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Pro
   const url = await changeRequestWebUrl(ctx, cr.cr_id);
 
   process.stdout.write('\n');
-  process.stdout.write(`  ${C.bold}#${cr.number}${C.reset}  ${cr.title}\n`);
+  process.stdout.write(`  ${C.bold}#${cr.number}${C.reset}  ${terminalText(cr.title)}\n`);
   process.stdout.write(`  ${statusBadge(cr)}\n`);
   printOutcome(cr);
   process.stdout.write('\n');
   if (cr.description) {
-    process.stdout.write(`  ${cr.description.replace(/\n/g, '\n  ')}\n\n`);
+    process.stdout.write(`  ${terminalText(cr.description).replace(/\n/g, '\n  ')}\n\n`);
   }
   const head = displayBranch(cr.head_ref);
   const base = displayBranch(cr.base_ref);
@@ -428,7 +429,7 @@ async function crShow(ref: string | undefined, opts: CtxOpts, json = false): Pro
     } catch (err) {
       // Surface but don't block the rest of show.
       const message = (err as Error).message;
-      process.stdout.write(`  ${C.dim}(merge preview unavailable: ${message})${C.reset}\n\n`);
+      process.stdout.write(`  ${C.dim}(merge preview unavailable: ${terminalText(message)})${C.reset}\n\n`);
     }
   }
 
@@ -513,7 +514,7 @@ export async function crOpen(argv: string[], opts: CtxOpts, json = false): Promi
     emitJson(updated ? { ...payload, change_request: { ...payload.change_request, updated: true } } : payload);
   } else {
     process.stdout.write(
-      `\n  ${C.green}✓${C.reset} ${updated ? 'Updated' : 'Opened'} ${C.bold}CR #${created.number}${C.reset}: ${created.title}\n`,
+      `\n  ${C.green}✓${C.reset} ${updated ? 'Updated' : 'Opened'} ${C.bold}CR #${created.number}${C.reset}: ${terminalText(created.title)}\n`,
     );
     process.stdout.write(
       `  ${C.dim}${displayBranch(created.head_ref)} → ${displayBranch(created.base_ref)}${C.reset}\n`,

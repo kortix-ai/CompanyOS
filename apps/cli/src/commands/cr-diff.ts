@@ -23,6 +23,7 @@ import {
 } from '../command-helpers.ts';
 import { UUID_RE } from '../iam.ts';
 import { C, pad, status } from '../style.ts';
+import { terminalText } from '../terminal-text.ts';
 import { webDashboardUrl } from '../web-url.ts';
 
 // `kortix cr` — the diff surfaces, plus the plumbing every CR verb shares.
@@ -63,14 +64,15 @@ export function printMergeVerdict(preview: ChangeRequestMergePreview): void {
       `  ${C.yellow}⚠${C.reset} Conflicts in ${preview.conflicts.length} file${preview.conflicts.length === 1 ? '' : 's'}:\n`,
     );
     for (const path of preview.conflicts) {
-      process.stdout.write(`    ${C.faded}${path}${C.reset}\n`);
+      process.stdout.write(`    ${C.faded}${terminalText(path)}${C.reset}\n`);
     }
     process.stdout.write('\n');
   }
 }
 
 export function displayBranch(name: string): string {
-  return UUID_RE.test(name) ? `${name.slice(0, 8)}…` : name;
+  // A branch name is anyone's words: terminal-safe.
+  return UUID_RE.test(name) ? `${name.slice(0, 8)}…` : terminalText(name);
 }
 
 /**

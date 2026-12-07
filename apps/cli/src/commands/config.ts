@@ -456,7 +456,8 @@ async function gitPush(opts: CtxOpts, dir: string, message: string | undefined, 
       process.stdout.write('Nothing to push: no changes to commit.\n');
       return 0;
     }
-    subject ??= runGit(dir, ['log', '-1', '--format=%s']).stdout.trim() || 'Edit the config';
+    // A commit subject is anyone's words, and the request stores and prints it as its title.
+    subject ??= shown(runGit(dir, ['log', '-1', '--format=%s']).stdout.trim()) || 'Edit the config';
     process.stdout.write('No changes to commit: pushing the commits the default branch lacks.\n');
   } else {
     subject ??= 'Edit the config';

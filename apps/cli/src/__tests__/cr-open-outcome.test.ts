@@ -60,6 +60,9 @@ function startServer(): string {
       if (url.pathname === `${base}/change-requests` && req.method === 'POST') {
         return Response.json(changeRequest(created), { status: createStatus });
       }
+      if (url.pathname === `${base}/change-requests` && req.method === 'GET') {
+        return Response.json({ change_requests: [changeRequest(created)], next_cursor: null });
+      }
       if (url.pathname === `${base}/change-requests/${CR_ID}/diff`) {
         return Response.json({ files_changed: 1, files: [], additions: 1, deletions: 0 });
       }
@@ -288,6 +291,23 @@ describe('kortix cr open and cr show print what happens next', () => {
     expect(firstLine(r.stdout)).toBe('✓ Updated CR #7: Second title');
     expect(r.stdout).not.toContain('Opened');
     expect(outcomeLines(r.stdout).filter((l) => !l.startsWith('✓ Updated'))).toEqual(['Waits for a person to review and merge it.']);
+  });
+
+  test('open, show and ls print a title, a description, a branch and a held reason terminal-safe: anyone writes them', async () => {
+    created = {
+      title: 'evil\x1b]0;a title\x07 title',
+      description: 'line one\n\x1b[2Jline two',
+      head_ref: 'agent/\x1b[31mred',
+      ...held('MANIFEST_INVALID', 'kortix.yaml \x1b]8;;https://example.test\x07is invalid'),
+    };
+    const config = writeConfig(startServer());
+    for (const args of [OPEN, ['cr', 'show', '7', '--workspace', PROJECT], ['cr', 'ls', '--workspace', PROJECT]]) {
+      const r = await runCli(args, config);
+      expect(r.code).toBe(0);
+      expect(r.stdout).toContain(' title');
+      expect(r.stdout).not.toContain('\x1b');
+      expect(r.stdout).not.toContain('\x07');
+    }
   });
 
   test('open of a new request prints Opened', async () => {

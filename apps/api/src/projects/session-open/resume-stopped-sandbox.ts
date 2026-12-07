@@ -3,6 +3,7 @@
  * an in-place resume of a stopped sandbox. Split out of the former
  * routes/shared.ts (KRTX-274); every block below moved verbatim.
  */
+import { recordWakeTiming } from '../speed/session-timings';
 import { sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
 import { markComputeSessionAlive, reopenComputeForSandbox } from '../../billing/services/compute-metering';
@@ -392,6 +393,14 @@ export async function resumeStoppedSandbox(
         sessionId: row.sessionId,
         accountId: row.accountId,
       });
+      if (outcome === 'ok' && bootEpochMs !== null) {
+        void recordWakeTiming({
+          sandboxId: row.sandboxId,
+          bootEpochMs,
+          timeline: summary,
+          provider: row.provider,
+        });
+      }
     })
     .catch((err) =>
       console.error(

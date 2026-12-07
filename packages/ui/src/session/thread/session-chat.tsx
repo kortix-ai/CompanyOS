@@ -239,7 +239,7 @@ import { openTabAndNavigate, useTabStore } from '../../internal/stores/tab-store
 import { projectSessionHref } from '../../internal/lib/navigation/session-href';
 import { type Command, type PermissionRequest, type QuestionRequest, getRetryInfo } from '../../internal/session-types';
 import { useModelPricingLookup } from '../../internal/lib/model-pricing';
-import { isAbortError, latestPromptModel, SESSION_NOTICE, turnEndNotice } from '@kortix/sdk';
+import { isAbortError, latestPromptModel, observeReplyTiming, SESSION_NOTICE, startReplyTiming, turnEndNotice } from '@kortix/sdk';
 import {
   failureShownByTurn,
   failurePredatesModelChange,
@@ -807,6 +807,10 @@ export function SessionChat({
   });
   const loaded = fullTexts.key === historyKey ? fullTexts : { key: historyKey, texts: NO_FULL_TEXTS, state: {} };
   const messages: SessionLogMessage[] | undefined = thread?.messages.length ? thread.messages : undefined;
+  // Time to first output as the person sees it: a timed send reports once its reply shows content.
+  useEffect(() => {
+    if (projectSessionId) observeReplyTiming(projectSessionId, messages);
+  }, [projectSessionId, messages]);
   // The thread for handlers that read it at call time (the optimistic answers cache).
   const threadRef = useRef(thread);
   useLayoutEffect(() => {
@@ -3361,6 +3365,7 @@ export function SessionChat({
             if (!projectId || !projectSessionId) {
               throw new Error('This session has no project — cannot queue a prompt');
             }
+            const requestAtMs = Date.now();
             const created = await promptInbox.enqueue({
               placement,
               ...(delivery ? { delivery } : {}),
@@ -3391,6 +3396,15 @@ export function SessionChat({
                 'This prompt was refused — its earlier delivery already failed. Edit it and send again.',
               );
             }
+            // The server holds the prompt: time its reply from the Enter key.
+            startReplyTiming({
+              projectId,
+              sessionId: projectSessionId,
+              messageId: created.message_id,
+              enterAtMs: sentAtMs,
+              requestAtMs,
+              messages: threadRef.current?.messages,
+            });
             // The server has the prompt. From here — and NOT before — a
             // `GET .../turn` read is able to see it, so one is allowed to answer
             // for it. `useSessionPrompts` raises the inbox floor at the same

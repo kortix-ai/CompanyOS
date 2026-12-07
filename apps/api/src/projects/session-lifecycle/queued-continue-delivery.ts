@@ -1,3 +1,4 @@
+import { recordPromptDelivery } from '../speed/session-timings';
 import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
 import { goalPromptRefusal } from '../goals/admission';
 
@@ -194,10 +195,17 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
     }
     // Timeline starts at admission; include the durable queue wait without logging prompt contents.
     const elapsed = Date.now() - row.createdAt.getTime();
-    tl.log({
+    const queueWaitMs = Math.max(0, elapsed - tl.totalMs);
+    const summary = tl.log({
       sessionId: row.sessionId, source: row.source, outcome: delivery,
-      queueWaitMs: Math.max(0, elapsed - tl.totalMs), enqueueToDeliveryMs: elapsed,
+      queueWaitMs, enqueueToDeliveryMs: elapsed,
     });
+    if (delivery === 'delivered') {
+      void recordPromptDelivery({
+        sessionId: row.sessionId!, projectId: row.projectId, idempotencyKey: row.idempotencyKey, payload, forwardedMessageId: wireMessageId,
+        queuedAt: row.createdAt, queueWaitMs, timeline: summary, source: row.source,
+      });
+    }
     return delivery === 'delivered' ? 'succeeded' : settleDelivery(row, delivery);
   } catch (e) {
     if (e instanceof InboxDeliveryPaused) {

@@ -250,6 +250,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'room_members',
     'session_peer_messages',
     'session_tasks',
+    // Step timings of a session's boots and prompts (2026-12-07); deleted after 90 days.
+    'session_timings',
     'session_tool_approvals',
     'teams_pending_uploads',
     'trigger_watchers',

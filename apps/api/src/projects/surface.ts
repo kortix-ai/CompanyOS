@@ -116,6 +116,17 @@ export async function runConfigGitExportTick(now?: Date): Promise<number> {
   return tick(now);
 }
 
+// The `config_volume` switch (consumed by feature-flags): on, the export is
+// due at once; off, the switch first waits for git to hold every version.
+export async function makeConfigExportDue(projectId: string): Promise<void> {
+  const { makeConfigExportDue: due } = await import('./config-git-export/export');
+  return due(projectId);
+}
+export async function flushConfigExportBeforeOff(projectId: string): Promise<boolean> {
+  const { flushConfigExportBeforeOff: flush } = await import('./config-git-export/export');
+  return flush(projectId);
+}
+
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 
@@ -435,3 +446,13 @@ export function loadProjectFolderImport(): Promise<typeof import('./config-volum
 export { withProjectGitWrite, GitMigrationBusyError } from './lib/git-migration-lock';
 // Other people's private work in the workspace-wide logs (consumed by ../accounts/audit).
 export { auditSearchOpenToSql, redactPrivateAuditRows } from './lib/private-work';
+
+// Session speed records (projects/speed): the boot steps the provisioner and
+// the boot-timeline relay report, and the worker's sweep and retention.
+export {
+  deleteExpiredTimings,
+  emitDuePromptTimings,
+  emitDueStartTimings,
+  recordBootRelayTiming,
+  recordProvisionTiming,
+} from './speed/session-timings';

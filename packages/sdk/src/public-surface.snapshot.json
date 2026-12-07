@@ -1331,6 +1331,7 @@
     "parseLocalhostUrl",
     "parseMemoryView",
     "parseNoticeBatch",
+    "parseNotices",
     "parsePeerMessagePrompt",
     "parsePeerSend",
     "parsePresentationOutput",

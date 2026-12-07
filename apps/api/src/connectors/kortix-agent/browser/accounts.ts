@@ -872,7 +872,7 @@ export async function startConnect(input: { projectId: string; connectionId: str
     // The sign-in page first (a browser Platinum restarted comes back on a blank tab): a control link has no address bar.
     const startUrl = loaded.startUrl;
     const onPage = await platinum
-      .mintCdpUrl(decision.browserId, 120)
+      .mintCdpUrlForUse(decision.browserId, 120)
       .then((cdp) => platinum.openPage(cdp.cdp_url, startUrl, OPEN_PAGE_WAIT_MS, { onlyIfBlank: true }))
       .then(() => true)
       .catch((error) => {
@@ -1254,7 +1254,8 @@ export async function openForCaller(input: { projectId: string; connectionId: st
   const reuse = decision.kind === 'mine' && leased.platinumBrowserId ? leased.platinumBrowserId : null;
   try {
     if (reuse) {
-      const cdp = await platinum.mintCdpUrl(reuse, minutes * 60).catch((error) => {
+      // An idle-paused browser is resumed first: after a filter generation change Platinum wakes it only on its own resume.
+      const cdp = await platinum.mintCdpUrlForUse(reuse, minutes * 60).catch((error) => {
         if (!platinum.notReadyYet(error)) throw error;
         throw new BrowserAccountError(409, 'browser_account_starting', 'The account’s browser is restarting. Call open again in 15 seconds: you get this same browser.', {
           retry_after_seconds: 15,

@@ -91,7 +91,7 @@ export async function takeBrowserRequest(sessionId: string, handoffId: string): 
 type RequestOutcome = 'done' | 'timeout' | 'browser_stopped' | 'signed_in';
 
 /** What the agent reads when the request ends. */
-function browserRequestEndedPrompt(reason: string, outcome: RequestOutcome): string {
+export function browserRequestEndedPrompt(reason: string, outcome: RequestOutcome): string {
   const what = JSON.stringify(reason);
   if (outcome === 'done') {
     return `The person finished in the browser: ${what}. You have the browser again, on the same tab. Check the page first (agent-browser snapshot -i), then continue the task.`;
@@ -100,9 +100,9 @@ function browserRequestEndedPrompt(reason: string, outcome: RequestOutcome): str
     return `The person signed in to the Browser account ${what}. Open it with kortix connectors call kortix-browser open --account ${what} --secrets-to /tmp/browser.json, then continue the task.`;
   }
   if (outcome === 'timeout') {
-    return `Nobody took over the browser for ${what} in time, so the request ended and you have the browser again. Tell the person what you still need from them, then stop.`;
+    return `Nobody took over the browser for ${what} in time (or it restarted under them), so the request ended and you have the browser again. Check the page (agent-browser snapshot -i). If you have not asked again for this yet, call request_human again with the same reason, so the person gets a fresh card, and tell them in one line that the earlier one expired; if you already asked again once, tell the person what you still need from them and stop.`;
   }
-  return `The browser stopped while it waited for the person (${what}). Open it again and continue, or call request_human again if you still need them.`;
+  return `The browser stopped while it waited for the person (${what}). Open the page again (agent-browser open <url>). If you still need the person, call request_human again with the same reason and tell them in one line that the earlier card expired.`;
 }
 
 /**
@@ -200,7 +200,10 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     // The agent asked for a person (request_human): its handoff already holds the agent's input; the person drives within it.
     const [browser, pending] = await Promise.all([platinum.getBrowser(current.browserId), readBrowserRequest(input.sessionId)]);
     const asked = openRequest(pending, browser?.handoff ?? null);
-    if (asked && pending?.link) return { live_url: decryptProjectSecret(input.projectId, pending.link), expires_at: asked.expires_at, handoff_id: asked.id };
+    // A browser that idle-paused while it waited for the person: its own resume wakes it, and that resume
+    // revokes every earlier URL (the request's saved link too), so the person gets a fresh link for the handoff.
+    const resumed = await platinum.wakeForUse(current.browserId, browser?.status ?? null);
+    if (asked && pending?.link && !resumed) return { live_url: decryptProjectSecret(input.projectId, pending.link), expires_at: asked.expires_at, handoff_id: asked.id };
     if (asked) {
       // A request saved before its link was kept: a control link that names the handoff.
       const seconds = Math.max(60, Math.floor((Date.parse(asked.expires_at) - Date.now()) / 1000) || TAKEOVER_SECONDS);

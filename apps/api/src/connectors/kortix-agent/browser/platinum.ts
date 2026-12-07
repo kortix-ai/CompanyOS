@@ -658,6 +658,39 @@ export async function mintCdpUrl(browserId: string, ttlSeconds: number): Promise
   return res.body;
 }
 
+/** Paused by its idle timeout (or pausing): a connect does not always wake it (see {@link wakeForUse}). */
+export const isPausedStatus = (status: string | null | undefined): boolean => status === 'paused' || status === 'pausing';
+
+/**
+ * Wake a browser the caller is about to hand out, when it is paused. A restricted browser paused under
+ * an older CDP filter (Platinum raises the filter generation with a release, #4281) is not woken by a
+ * connect: its cdp-url answers `409 browser_not_running` and its old URLs are refused until the
+ * browser's own `POST /resume`, which brings it up to date (Chromium restarts once). Answers whether it
+ * resumed. `known`: the status the caller already read (no second read).
+ */
+export async function wakeForUse(browserId: string, known?: string | null): Promise<boolean> {
+  const status = known !== undefined ? known : (await getBrowser(browserId).catch(() => null))?.status;
+  if (!isPausedStatus(status)) return false;
+  await resumeBrowser(browserId);
+  return true;
+}
+
+/**
+ * {@link mintCdpUrl} for a browser the caller is about to use: a paused one is resumed first, and a
+ * `409 browser_not_running` (paused since the read) resumes it once and mints again. A browser still not
+ * ready after that answers as before ({@link notReadyYet}: retry).
+ */
+export async function mintCdpUrlForUse(browserId: string, ttlSeconds: number, known?: string | null): Promise<{ cdp_url: string; expires_at: string }> {
+  const resumed = await wakeForUse(browserId, known);
+  try {
+    return await mintCdpUrl(browserId, ttlSeconds);
+  } catch (error) {
+    if (resumed || !(error instanceof BrowserPlatformError && error.code === 'browser_not_running')) throw error;
+    if (!(await wakeForUse(browserId))) throw error;
+    return mintCdpUrl(browserId, ttlSeconds);
+  }
+}
+
 /**
  * Cut every client of a running browser off: Platinum rotates its CDP URL, so
  * every earlier URL and every open CDP connection ends (close 1008 within

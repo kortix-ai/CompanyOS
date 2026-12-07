@@ -17,7 +17,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { type SQL, eq, sql } from 'drizzle-orm';
 
-const { projectSessionGroups, projectSessions } = await import('@kortix/db');
+const { projectSessionGroups, projectSessions, sessionLifecycleCommands } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { cleanupFixtures } = await import('./helpers/config-import');
 const { installFollowSuite, person, startSession, world } = await import('./helpers/project-folder-follow');
@@ -129,5 +129,28 @@ describe('session_reached_by_others_backfill', () => {
     expect(sent.filter((s) => s.startsWith('with win as')).length).toBe(3 * perWalk);
     for (const id of [ownShared, forkOfOthers, forkOfShared, forkOfFork, fromEmail]) expect(await markOf(id)).toBeInstanceOf(Date);
     for (const id of [othersPrivate, ownPrivate, forkOfOwn]) expect(await markOf(id)).toBeNull();
+  });
+
+  test('marks a private session that another person prompted, and one it started, from the prompt ledger; prompts of its creator or of no person mark nothing', async () => {
+    const w = await world('reached-backfill-ledger');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const colleague = await person(w, 'colleague', { projectRole: 'manager' });
+    const prompted = (await startSession(w, launcher)).sessionId;
+    const started = (await startSession(w, launcher)).sessionId;
+    const ownOnly = (await startSession(w, launcher)).sessionId;
+    await db.update(projectSessions).set({ parentSessionId: prompted }).where(eq(projectSessions.sessionId, started));
+    const turn = (sessionId: string, actorUserId: string | null, commandType = 'continue_session') =>
+      db.insert(sessionLifecycleCommands).values({ commandType, source: 'ui', projectId: w.projectId, accountId: w.accountId, sessionId, actorUserId });
+    // Shared once, prompted by the colleague then, private today.
+    await turn(prompted, colleague.userId);
+    await turn(prompted, launcher.userId);
+    // Its creator's turns, a turn of no person (a trigger fire), and another command of the colleague.
+    await turn(ownOnly, launcher.userId);
+    await turn(ownOnly, null);
+    await turn(ownOnly, colleague.userId, 'stop_session');
+    await runBackfill();
+    expect(await markOf(prompted)).toBeInstanceOf(Date);
+    expect(await markOf(started)).toBeInstanceOf(Date);
+    expect(await markOf(ownOnly)).toBeNull();
   });
 });

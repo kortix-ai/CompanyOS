@@ -28,7 +28,7 @@ import { installFakePlatinum, platinum, removeFakePlatinum } from './config-impo
 export const MADE = { made_at: '2026-12-03T00:00:00.000Z', git_sha: 'a'.repeat(40) };
 const MOUNT = '/drives/project';
 /** Opens and self-merges its change request: the session's change lands on the default branch without a person. */
-export const MERGE_GRANT: AgentGrant = { agent: 'helper', permissions: ['project.gitops.read', 'project.gitops.push', 'project.gitops.merge', 'project.file.read'], connectors: [] };
+export const MERGE_GRANT: AgentGrant = { agent: 'helper', permissions: ['project.gitops.read', 'project.gitops.push', 'project.gitops.merge', 'project.file.read', 'project.file.write'], connectors: [] };
 /** What a custom role needs for a session folded with {@link MERGE_GRANT} to write `/Project`. */
 export const MERGER_ACTIONS = ['project.read', 'project.file.read', 'project.file.write', 'project.gitops.read', 'project.gitops.push', 'project.gitops.merge'];
 /** Reads `/Project`, lands nothing: a session folded with it mounts the folder read-only. */

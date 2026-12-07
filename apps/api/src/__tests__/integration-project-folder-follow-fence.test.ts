@@ -8,7 +8,13 @@
  *   queued, and the next pass detaches the folder that no record names.
  * - A turn reads the level of `/Project` at every turn: after an access change
  *   whose follow has not run, the turn is refused while the box holds the
- *   folder read-write, and runs once the box is lowered.
+ *   folder read-write, and runs once the box is lowered. A turn below write
+ *   while a pass that planned a raise holds the box is refused, though the
+ *   record does not show the raise yet.
+ * - The record never holds less than the box: a raise records the writable
+ *   folder before its attach, a lowering keeps the old access until its
+ *   detach, and of two folders a pass takes out, the second stays recorded
+ *   until its own detach.
  * - An access change records each box it lowers as pending before the pass
  *   runs (the sync routes fence it), and the pass clears it when it lands.
  * - The person's folders leave a box that resumed from memory: a running box
@@ -22,8 +28,18 @@ import type { RecordedDriveMount } from '../drives/service';
 
 const { roleAssignments, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
-const { detachPersonalDrives, enforceDriveMounts, followAccessChange, followPendingMountPass, mountRevocationPending, reconcileSessionDrives, recordedDriveMounts, retryMountRevocations, sweepStaleGuest } =
-  await import('../drives/service');
+const {
+  detachPersonalDrives,
+  enforceDriveMounts,
+  followAccessChange,
+  followPendingMountPass,
+  mountRevocationPending,
+  reconcileSessionDrives,
+  recordedDriveMounts,
+  retryMountRevocations,
+  setPromptFollowBudgetForTests,
+  sweepStaleGuest,
+} = await import('../drives/service');
 const { config } = await import('../config');
 const { bindSessionTurnIdentity } = await import('../projects/lib/on-behalf-of');
 const { setSessionSharing } = await import('../connectors/share');
@@ -37,20 +53,31 @@ afterAll(cleanupFixtures);
 
 type Box = Awaited<ReturnType<typeof runningBox>>;
 
-/** Holds the next `method` request of the box's `/drives/project` at the fake Platinum: `reached` when it arrives, `release()` answers it. */
-function holdRequest(box: Box, method: 'POST' | 'DELETE'): { reached: Promise<void>; release: () => void } {
+/** Holds the next `method` request of the box's mount at `mountPath` (default `/drives/project`) at the fake Platinum: `reached` when it arrives, `release()` answers it. */
+function holdRequest(box: Box, method: 'POST' | 'DELETE', mountPath?: string): { reached: Promise<void>; release: () => void } {
+  const target = mountPath ? `/v1/sandboxes/${box.ext}/volumes/${encodeURIComponent(mountPath)}` : box.mountRequest;
   let arrived!: () => void;
   let answer!: () => void;
   const reached = new Promise<void>((resolve) => (arrived = resolve));
   const answered = new Promise<void>((resolve) => (answer = resolve));
   let holding = true;
   platinum.onSandboxRequest = async (m, path) => {
-    if (!holding || m !== method || path !== box.mountRequest) return;
+    if (!holding || m !== method || path !== target) return;
     holding = false;
     arrived();
     await answered;
   };
   return { reached, release: () => answer() };
+}
+
+/** Runs `run` with the prompt's follow budget at `ms`. */
+async function withBudget<T>(ms: number, run: () => Promise<T>): Promise<T> {
+  setPromptFollowBudgetForTests(ms);
+  try {
+    return await run();
+  } finally {
+    setPromptFollowBudgetForTests(null);
+  }
 }
 
 async function boxMetadata(box: Box): Promise<Record<string, unknown>> {
@@ -82,7 +109,8 @@ describe('a pass that lost its lease', () => {
     const attach = holdRequest(box, 'POST');
     const raising = turn(launcher);
     await attach.reached;
-    expect(await recordedProject(box)).toBeNull();
+    // The raise recorded the writable folder before its attach.
+    expect(await recordedProject(box)).toMatchObject({ readOnly: false });
     // The raise's renewal stalls past its lease, and the launcher loses the merger role meanwhile.
     await db.execute(sql`update kortix.session_sandboxes set metadata = jsonb_set(metadata, '{driveMountsLease,untilMs}', to_jsonb(floor(extract(epoch from now()) * 1000) - 1000)) where sandbox_id = ${box.sessionId}`);
     await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, merger));
@@ -163,6 +191,29 @@ describe('the turn reads the level of /Project at every turn', () => {
     expect(await outcome(followPendingMountPass(box.sessionId))).toBe('ran');
   });
 
+  test('a turn below write while a pass that planned a raise holds the box is refused, though the record does not show the raise yet', async () => {
+    const { w, launcher, merger, reader, box, turn } = await mergerBox('fence-raise-turn');
+    expect(await turn(reader)).toBe(true);
+    // A folder Platinum holds that no record names: the raise detaches it after it planned, before it records anything.
+    platinum.sandboxes.get(box.ext)!.set('/drives/orphan', { volume: 'orphan-volume', read_only: false, subdir: '/Orphan' });
+    platinum.reset();
+    const orphan = holdRequest(box, 'DELETE', '/drives/orphan');
+    const raising = turn(launcher);
+    await orphan.reached;
+    expect(await recordedProject(box)).toMatchObject({ readOnly: true });
+    // The launcher keeps only a reader role: the level of now drops to read while the raise is on its way.
+    // The record (read-only) is not above it; the raise is.
+    await bindRole(w, { type: 'user', id: launcher.userId }, await customRole(w, 'reader-now', READER_ACTIONS));
+    await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, merger));
+    expect(await withBudget(300, () => outcome(followPendingMountPass(box.sessionId)))).toBe('ProjectFolderStayed');
+    orphan.release();
+    await raising;
+    // The follow queued the box: the drive worker's pass brings it to the level of now, and the next turn runs.
+    await retryMountRevocations();
+    expect(mountOf(box)).toMatchObject({ read_only: true, subdir: '/Project' });
+    expect(await outcome(followPendingMountPass(box.sessionId))).toBe('ran');
+  });
+
   test('an access change records each box it lowers as pending before the pass runs, and the pass clears it when it lands', async () => {
     const { w, merger, box } = await mergerBox('fence-marker');
     await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, merger));
@@ -170,6 +221,8 @@ describe('the turn reads the level of /Project at every turn', () => {
     const following = followAccessChange({ projectId: w.projectId });
     await detach.reached;
     expect(await mountRevocationPending(box.sessionId)).toBe(true);
+    // The folder stays recorded at its old access until its detach lands.
+    expect(await recordedProject(box)).toMatchObject({ readOnly: false });
     detach.release();
     await following;
     await expectLost(box);
@@ -266,5 +319,30 @@ describe("the person's folders leave a box that resumed from memory", () => {
     }
     expect(platinum.execs.filter((script) => script.includes('mountinfo'))).toHaveLength(1);
     expect((await boxMetadata(box)).driveGuestStale).toBeUndefined();
+  });
+});
+
+describe('the record never holds less than the box', () => {
+  test('of two folders a pass takes out, the second stays recorded until its own detach lands', async () => {
+    const { box } = await mergerBox('fence-two-gone');
+    const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+    const project = recordedDriveMounts(row?.metadata).find((m) => m.subdir === '/Project')!;
+    // Two folders of the drive that the plan no longer names, held by Platinum and recorded.
+    const extra = ['A', 'B'].map((x) => ({ ...project, mountPath: `/drives/extra-${x}`, subdir: `/Extra${x}`, readOnly: false }));
+    await db
+      .update(sessionSandboxes)
+      .set({ metadata: sql`metadata || ${JSON.stringify({ driveMounts: [...recordedDriveMounts(row?.metadata), ...extra] })}::jsonb` })
+      .where(eq(sessionSandboxes.sandboxId, box.sessionId));
+    for (const m of extra) platinum.sandboxes.get(box.ext)!.set(m.mountPath, { volume: 'drive-volume', read_only: false, subdir: m.subdir });
+    platinum.reset();
+    const second = holdRequest(box, 'DELETE', extra[1]!.mountPath);
+    const pass = enforceDriveMounts({ sandboxIds: [box.sessionId] });
+    await second.reached;
+    const during = recordedDriveMounts(await boxMetadata(box)).map((m) => m.mountPath);
+    expect(during).not.toContain(extra[0]!.mountPath);
+    expect(during).toContain(extra[1]!.mountPath);
+    second.release();
+    await pass;
+    expect(recordedDriveMounts(await boxMetadata(box)).map((m) => m.mountPath)).not.toContain(extra[1]!.mountPath);
   });
 });

@@ -21,7 +21,7 @@ import { seedProject } from './integration-fixtures';
 import { type Box, MADE, MERGE_GRANT, type Person, type World, mountOf, person, projectRequests, recordedProject, startSession } from './project-folder-follow';
 
 /** The permissions of `helper`, as {@link MERGE_GRANT} names them: it opens and self-merges its change request. */
-export const HELPER_PERMISSIONS = ['project.gitops.read', 'project.gitops.push', 'project.gitops.merge', 'project.file.read'];
+export const HELPER_PERMISSIONS = ['project.gitops.read', 'project.gitops.push', 'project.gitops.merge', 'project.file.read', 'project.file.write'];
 /** The permissions of `reader`: it reads the project and lands nothing. */
 export const READER_PERMISSIONS = ['project.gitops.read', 'project.file.read'];
 

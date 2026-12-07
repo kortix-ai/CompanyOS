@@ -39,6 +39,8 @@ export const MAINTAINER = crypto.randomUUID();
 export const GONE = crypto.randomUUID();
 /** May merge, may not push. */
 export const MERGER = crypto.randomUUID();
+/** May push and merge, may not write files. */
+export const GIT_ONLY = crypto.randomUUID();
 /** A super-admin: `authorize` allows every action to a credential that acts as them, so only the routes' grant checks narrow their sessions. */
 export const SUPER = crypto.randomUUID();
 /** A project admin (`project.write`) who publishes, edits and manages artifacts, public links included, without file rights. */
@@ -68,6 +70,8 @@ export const ROLE_NO_MERGE = crypto.randomUUID();
 export const ROLE_NO_PUSH = crypto.randomUUID();
 export const GRANT_NO_MERGE = crypto.randomUUID();
 export const GRANT_NO_PUSH = crypto.randomUUID();
+export const GRANT_NO_FILE_WRITE = crypto.randomUUID();
+export const ROLE_NO_FILE_WRITE = crypto.randomUUID();
 export const PUSHES_MAIN_SHORT = crypto.randomUUID();
 export const GOVERNED_PUSHES_MAIN = crypto.randomUUID();
 /** Mounts read-write until its only token expires. */
@@ -76,10 +80,10 @@ export const EXPIRES = crypto.randomUUID();
 export const MADE = { made_at: '2026-12-03T00:00:00.000Z', git_sha: 'a'.repeat(40) };
 export const GUIDE = '# Guide\n';
 export const grant = (permissions: string[]): AgentGrant => ({ agent: 'helper', permissions, connectors: [] });
-/** Opens and self-merges its change request: lands on the default branch without a person. */
-export const MERGE_GRANT = grant(['project.gitops.read', 'project.gitops.push', 'project.gitops.merge', 'project.file.read']);
-/** Pushes the default branch, folded with a launcher who may (no service account: launcher ∩ grant). */
-export const DEFAULT_PUSH_GRANT = grant(['project.gitops.read', 'project.file.read', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]);
+/** Opens and self-merges its change request: lands on the default branch without a person, and may write the files. */
+export const MERGE_GRANT = grant(['project.gitops.read', 'project.gitops.push', 'project.gitops.merge', 'project.file.read', 'project.file.write']);
+/** Pushes the default branch, folded with a launcher who may (no service account: launcher ∩ grant), and may write the files. */
+export const DEFAULT_PUSH_GRANT = grant(['project.gitops.read', 'project.file.read', 'project.file.write', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]);
 
 export let driveId = '';
 export let volumeName = '';
@@ -207,8 +211,9 @@ export function installProjectFolderAccessSuite(label: string): void {
     const writes = await customRole('files-writer', ['project.read', 'project.file.read', 'project.file.write', 'project.gitops.read', 'project.gitops.push']);
     const half = await customRole('files-editor', ['project.read', 'project.file.read', 'project.file.write']);
     const admin = await customRole('project-admin', ['project.read', 'project.write']);
-    const maintains = await customRole('maintainer', ['project.read', 'project.file.read', 'project.gitops.read', 'project.gitops.push', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]);
+    const maintains = await customRole('maintainer', ['project.read', 'project.file.read', 'project.file.write', 'project.gitops.read', 'project.gitops.push', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS]);
     const merges = await customRole('merger', ['project.read', 'project.file.read', 'project.gitops.read', 'project.gitops.merge']);
+    const gitOnly = await customRole('git-only', ['project.read', 'project.file.read', 'project.gitops.read', 'project.gitops.push', 'project.gitops.merge']);
     const publishes = await customRole('artifact-admin', ['project.read', 'project.write', 'project.artifact.read', 'project.artifact.write', 'project.artifact.manage', 'project.artifact.public']);
     await person(OWNER, 'owner', 'owner');
     await person(READER, 'reader', 'member', reads);
@@ -220,6 +225,7 @@ export function installProjectFolderAccessSuite(label: string): void {
     await person(MAINTAINER, 'maintainer', 'member', maintains);
     await person(GONE, 'gone', 'member', writes);
     await person(MERGER, 'merger', 'member', merges);
+    await person(GIT_ONLY, 'git-only', 'member', gitOnly);
     await person(SUPER, 'super', 'owner', undefined, { superAdmin: true });
     await person(PUBLISHER, 'publisher', 'member', publishes);
     await db.insert(serviceAccounts).values({
@@ -259,6 +265,8 @@ export function installProjectFolderAccessSuite(label: string): void {
     await session(ROLE_NO_PUSH, MERGER, { grant: MERGE_GRANT, folded: true });
     await session(GRANT_NO_MERGE, SUPER, { grant: grant(['project.gitops.read', 'project.gitops.push', 'project.file.read']), folded: true });
     await session(GRANT_NO_PUSH, SUPER, { grant: grant(['project.gitops.read', 'project.gitops.merge', 'project.file.read']), folded: true });
+    await session(GRANT_NO_FILE_WRITE, WRITER, { grant: grant(['project.gitops.read', 'project.gitops.push', 'project.gitops.merge', 'project.file.read']) });
+    await session(ROLE_NO_FILE_WRITE, GIT_ONLY, { grant: MERGE_GRANT, folded: true });
     await session(PUSHES_MAIN_SHORT, MAINTAINER, { grant: grant(['project.gitops.read', 'project.file.read', 'project.gitops.ref.any', ...MANIFEST_WRITE_ACTIONS.slice(1)]), folded: true });
     await session(GOVERNED_PUSHES_MAIN, MAINTAINER, { grant: DEFAULT_PUSH_GRANT });
     await session(EXPIRES, WRITER, { grant: MERGE_GRANT });

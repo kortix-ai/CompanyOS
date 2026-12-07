@@ -12,8 +12,9 @@
  *
  * - A reader's turn during the raise: its pass waits, and the box ends read-only.
  * - An IAM change during the raise (`followAccessChange`, lower only): it finds
- *   the box although the raise took the folder out of the box's record, waits,
- *   and the box ends without the folder.
+ *   the box under the raise, whose record already names the writable folder
+ *   it attaches (a record never holds less than the box), waits, and the box
+ *   ends without the folder.
  * - The share of the session during the raise (`detachPersonalDrives`): the
  *   share finds the raise's pass, waits for it, then writes the sharing; the
  *   record keeps the folder the raise attached. The reader's turn marked the
@@ -174,13 +175,13 @@ describe('a pass that starts while another pass changes the box waits for it', (
     expect(await leaseOf(box)).toBeUndefined();
   });
 
-  test('an IAM change during the raise (followAccessChange): it finds the box the raise took the folder out of, and the box ends without it', async () => {
+  test('an IAM change during the raise (followAccessChange): it finds the box under the raise, and the box ends without the folder', async () => {
     const { w, launcher, merger, box, turn } = await readOnlyBox('iam');
     const attach = holdAttach(box);
     const raising = turn(launcher);
     await attach.reached;
-    // The raise took the read-only mount out of the record and attaches the writable one.
-    expect(await recordedProject(box)).toBeNull();
+    // The raise recorded the writable folder before its attach: the record never holds less than the box.
+    expect(await recordedProject(box)).toMatchObject({ readOnly: false });
     await db.delete(roleAssignments).where(eq(roleAssignments.assignmentId, merger));
     const waits = firstLeaseWait();
     const following = followAccessChange({ projectId: w.projectId });
@@ -378,7 +379,7 @@ describe('the default branch moves during the raise (PATCH /v1/projects/:id)', (
   test.each([
     ['no request pending', false],
     ['a request pending from an earlier failed pass, due in an hour', true],
-  ])("%s: the box is queued although the raise took the folder out of its record; the raise's own pass does not clear the request; the drive worker remounts it read-only", async (_label, earlierRequest) => {
+  ])("%s: the box is queued while the raise holds it; the raise's own pass does not clear the request; the drive worker remounts it read-only", async (_label, earlierRequest) => {
     const { w, launcher, box, turn } = await readOnlyBox(earlierRequest ? 'default-branch-pending' : 'default-branch');
     if (earlierRequest) {
       await db.insert(driveMountRevocations).values({ sandboxId: box.sessionId, lastError: 'an earlier pass failed', notBefore: new Date(Date.now() + 3_600_000) });
@@ -386,7 +387,7 @@ describe('the default branch moves during the raise (PATCH /v1/projects/:id)', (
     const attach = holdAttach(box);
     const raising = turn(launcher);
     await attach.reached;
-    expect(await recordedProject(box)).toBeNull();
+    expect(await recordedProject(box)).toMatchObject({ readOnly: false });
     expect((await call(w.owner.key, 'PATCH', `/v1/projects/${w.projectId}`, { default_branch: 'release' })).status).toBe(200);
     expect(await pendingBoxes(w.projectId)).toEqual([box.sessionId]);
     attach.release();

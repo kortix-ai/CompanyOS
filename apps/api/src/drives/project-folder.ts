@@ -10,7 +10,9 @@
 //   while the flag `config_volume` resolves on and the import made the folder
 //   (project metadata `project_folder`), at `sessionProjectFolderLevel`: the
 //   lowest level of the session's live credentials (each provisioning mints one):
-//     write: it may push its own branch, and its change lands on the default
+//     write: its token's actor holds `project.file.write` (the folder holds
+//       the workspace's files, which every file route gates on it), it may push
+//       its own branch, and its change lands on the default
 //       branch without a person: it opens and merges its own change request
 //       (its base is the default branch, and its actor and its agent grant
 //       hold `project.gitops.push` and `project.gitops.merge`: the change
@@ -288,8 +290,8 @@ async function sessionWritesDefaultBranch(input: SessionRef, token: GrantedToken
 async function credentialLevel(input: SessionRef, token: SessionToken, branches: () => Promise<SessionBranches | null>): Promise<'write' | 'read' | null> {
   const actor = await actorForToken(token.userId, input.accountId, token.tokenId);
   const { agentGrant } = token;
-  // Rule 1: write.
-  if (agentGrant && (await sessionWritesDefaultBranch(input, { ...token, agentGrant }, actor, await branches()))) return 'write';
+  // Rule 1: write. The folder holds the workspace's files: writing it needs the file write right, as every file route asks.
+  if (agentGrant && (await allowed(actor, PROJECT_ACTIONS.PROJECT_FILE_WRITE, input.projectId)) && (await sessionWritesDefaultBranch(input, { ...token, agentGrant }, actor, await branches()))) return 'write';
   // Rule 2: read, by the file routes' live check.
   return (await allowed(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, input.projectId)) ? 'read' : null;
 }

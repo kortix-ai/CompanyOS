@@ -1639,16 +1639,29 @@ async function applyDriveToRunningSandbox(input: {
     await passDetach(box.externalId, path);
   }
   let kept = have.filter((h) => !gone.includes(h));
+  const placed = fresh.length || lost.length ? [...lost, ...placeNew(plan.drive, fresh, [...others, ...kept])] : [];
+  // The record never holds less than the box, so a turn that reads it
+  // (`boxAboveLevelOfNow`) never runs on a box above it. A folder this pass
+  // takes out leaves the record only after its own detach (`leaving`). A
+  // folder it attaches enters the record before its attach, at its planned
+  // access (`entering`), unless a folder it takes out at that path grants as
+  // much: a lowering keeps the old access recorded until its detach lands, and
+  // a raise records read-write before it takes the read-only folder out. A
+  // folder whose attach does not land leaves the record at the end.
+  let leaving = [...gone];
+  let entering = placed.filter((m) => !kept.includes(m) && !gone.some((g) => g.mountPath === m.mountPath && (m.readOnly || !g.readOnly)));
+  const writeRecord = () =>
+    writeRecordedMounts(box.sandboxId, [...others, ...kept, ...leaving.filter((g) => !entering.some((m) => m.mountPath === g.mountPath)), ...entering]);
+  if (entering.length) await writeRecord();
   for (const m of gone) {
     await passDetach(box.externalId, m.mountPath);
     // A folder Platinum does not list (or a list Platinum could not give) may
     // still be in the guest (a resume from memory): it leaves the guest too.
     if (!held?.includes(m.mountPath)) await passUnmountInGuest(box.externalId, m.mountPath);
-    kept = kept.filter((k) => k !== m);
-    await writeRecordedMounts(box.sandboxId, [...others, ...kept]);
+    leaving = leaving.filter((g) => g !== m);
+    await writeRecord();
   }
-  if (fresh.length || lost.length) {
-    const placed = [...lost, ...placeNew(plan.drive, fresh, [...others, ...kept])];
+  if (placed.length) {
     // A box mounts only a volume of its own region, and none while a region
     // move copies it. A box that booted before the drive moved keeps running
     // without the new folders; its next box mounts them. Recorded, not
@@ -1673,6 +1686,8 @@ async function applyDriveToRunningSandbox(input: {
         try {
           await attachDriveMount(box.externalId, m, volume);
         } catch (err) {
+          // Another pass decides the box now: this one stops.
+          if (err instanceof MountLeaseLost) throw err;
           const code = err instanceof DriveStorageError ? err.code : undefined;
           const detail = err instanceof Error ? err.message.slice(0, 300) : undefined;
           if (code === 'sub_path_too_large') {
@@ -1707,7 +1722,8 @@ async function applyDriveToRunningSandbox(input: {
         // A lost folder is in the record already.
         if (kept.includes(m)) continue;
         kept = [...kept, m];
-        await writeRecordedMounts(box.sandboxId, [...others, ...kept]);
+        entering = entering.filter((e) => e !== m);
+        await writeRecord();
       }
       if (!elsewhere) {
         // Every folder was tried: it mounted, it is too large, or storage still refuses it.
@@ -1718,7 +1734,16 @@ async function applyDriveToRunningSandbox(input: {
         const next = [...settled, ...tooLarge, ...refused];
         if (next.length !== before.length || tooLarge.length || refused.length) await writeSkippedMounts(box.sandboxId, next);
       }
+      if (entering.length) {
+        entering = [];
+        await writeRecord();
+      }
       if (firstRefusal) throw firstRefusal;
+    }
+    // Not attached here (the box runs in another region, the drive moves, or the attach failed): out of the record.
+    if (entering.length) {
+      entering = [];
+      await writeRecord();
     }
   }
   // Awaited: the ownership pass inside makes a newly writable mount writable
@@ -2323,12 +2348,14 @@ async function queuePassOfRefusedTurn(sessionId: string, why: string): Promise<v
  * move, `queueProjectFolderRecheck`; an access change whose pass runs now,
  * `followAccessChangeNow`; a pass that failed, did not end or lost its lease)
  * runs its mount pass, within `promptFollowBudgetMs` (`followWithinBudget`).
- * Then the turn is refused
- * while the box holds more than the session may use now
- * (`boxAboveLevelOfNow`): the level is read at every turn of a box whose
- * record holds `/Project`, since a lowering pass in flight has recorded
- * nothing yet. A box with neither and no `/Project` costs one read. A failed
- * read lets the turn go on, and the drive worker retries the box.
+ * A turn below write waits for a pass that holds the box (it may raise the box
+ * on a plan made before the level dropped) and is refused while one still
+ * does. Then the turn is refused while the box holds more than the session
+ * may use now (`boxAboveLevelOfNow`): the level is read at every turn of a box
+ * whose record holds `/Project`. The record never holds less than the box (a
+ * pass records a folder before its attach and drops one after its detach). A
+ * box with none of these and no `/Project` costs one read. A failed read lets
+ * the turn go on, and the drive worker retries the box.
  */
 export async function followPendingMountPass(sessionId: string): Promise<void> {
   let box = await turnBox(sessionId).catch((err) => {
@@ -2350,7 +2377,38 @@ export async function followPendingMountPass(sessionId: string): Promise<void> {
     box = await turnBox(sessionId);
     if (!box) return;
   }
+  // A pass on its way may raise the box past the level of now: it planned
+  // before a change lowered the level. A turn below write waits for it, within
+  // the budget (the follow runs a pass at the level of now after it), and is
+  // refused while a pass still holds the box.
+  if (box.passRunning && (await belowWriteNow(sessionId, box))) {
+    try {
+      await followWithinBudget(box.sandboxId);
+    } catch (err) {
+      logger.error(`[drives] the mount pass of session ${sessionId} did not end before its turn; the drive worker retries it:`, { error: err instanceof Error ? err.message : String(err) });
+    }
+    box = await turnBox(sessionId);
+    if (!box) return;
+    if (box.passRunning) throw new ProjectFolderStayed(sessionId);
+  }
   if (await boxAboveLevelOfNow(sessionId, box)) throw new ProjectFolderStayed(sessionId);
+}
+
+/**
+ * Is the session's `/Project` level of now below write: read, none, or a
+ * level that cannot be read? A project whose folder is not live mounts no
+ * `/Project`, so no pass can raise it there.
+ */
+async function belowWriteNow(sessionId: string, box: { accountId: string; projectId: string }): Promise<boolean> {
+  if (!projectFolderLive(await projectDriveState(box.projectId))) return false;
+  try {
+    const session = await sessionFacts(sessionId);
+    const level = session ? await sessionProjectFolderLevel({ accountId: box.accountId, projectId: box.projectId, sessionId, session }) : null;
+    return level !== 'write';
+  } catch (err) {
+    logger.warn(`[drives] the project folder level of session ${sessionId} could not be read before its turn; the turn waits for the box's pass:`, { error: err instanceof Error ? err.message : String(err) });
+    return true;
+  }
 }
 
 /** The session's box for its turn: one read of the box row by its unique session, its session and its pending revocation. */
@@ -2364,6 +2422,7 @@ async function turnBox(sessionId: string) {
       projectId: projectSessions.projectId,
       metadata: sessionSandboxes.metadata,
       pending: sql<boolean>`exists (select 1 from ${driveMountRevocations} where ${driveMountRevocations.sandboxId} = ${qualifiedColumn(sessionSandboxes.sandboxId)})`,
+      passRunning: mountLeaseLive,
     })
     .from(sessionSandboxes)
     .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))

@@ -22,9 +22,15 @@
 // - the chain goes on past 32 levels;
 // - outside senders prompt it (metadata.source: email, telegram, discord, phone);
 // - it is a fork (metadata.forkedFromSessionId) of a session that is marked,
-//   not private, created by another person, or reached by the rules above.
-// A session that was shared in the past and is private today cannot be found
-// from current data: nothing records a past share. It stays unmarked.
+//   not private, created by another person, or reached by the rules above;
+// - a person other than its creator sent a turn into it, or into a session up
+//   its chain: the prompt ledger (kortix.session_lifecycle_commands) holds a
+//   `continue_session` row whose actor is that person. This finds a session
+//   that was shared in the past, prompted by a colleague then, and is private
+//   today. A past share that no colleague prompted left nothing to find: that
+//   session stays unmarked. From this release on, every turn of another person
+//   marks its session as it runs (markSessionReachedByTurn), so the ledger is
+//   read here once.
 //
 // Only reached_by_others_at is written. updated_at is not (it is the session
 // list's sort key). The UPDATE triggers on project_sessions fire on UPDATE OF
@@ -58,6 +64,11 @@ const reachedByOthers = (s) => `exists (
    where c.marked
       or (c.depth > 0 and c.visibility <> 'private')
       or (c.depth = ${STARTER_DEPTH} and c.starter is not null)
+      or exists (select 1 from kortix.session_lifecycle_commands l
+                  where l.session_id = c.session_id
+                    and l.command_type = 'continue_session'
+                    and l.actor_user_id is not null
+                    and l.actor_user_id is distinct from ${s}.created_by)
       or exists (select 1 from kortix.project_session_groups g
                   where g.project_id = ${s}.project_id
                     and g.group_id = c.group_id

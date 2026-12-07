@@ -2,7 +2,8 @@
  * CAPTCHA solving in every Kortix browser: Platinum solves inside the browser
  * when it is created with `captcha: {solve: "auto"}` (granted per Platinum org;
  * ./platinum.ts createBrowser drops the field when Platinum refuses it, and
- * remembers the refusal for 10 minutes). Platinum caps the solves per browser
+ * remembers a not-granted refusal for at most a minute, forgotten as soon as a
+ * create answer shows captcha auto). Platinum caps the solves per browser
  * and per org; Kortix keeps no count of its own. The agent does nothing: it
  * reads the state here, as text, and asks its person (`request_human`) for a
  * captcha that stays up.

@@ -4,7 +4,7 @@
  * lease, the per-call token that names the account and the session, and the
  * browser Kortix asks Platinum for.
  */
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 
 process.env.API_KEY_SECRET ||= 'browser-accounts-test-secret-0123456789abcdef';
 // Config is read once, at import: name a Platinum org before anything loads it.
@@ -334,6 +334,58 @@ describe('the browser Kortix asks Platinum for', () => {
     platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'body: Unrecognized key: "extra"', code: 'bad_request' }, { status: 400 }));
     expect(await platinum.createBrowser(input).catch((e) => (e as { code?: string }).code)).toBe('bad_request');
     platinum.resetCreateRefusalsForTests();
+  });
+
+  test('captcha: a not-granted refusal is remembered at most a minute, a passing one not at all, and a grant is asked for again', async () => {
+    platinum.resetCreateRefusalsForTests();
+    const seen: Array<unknown> = [];
+    let answer: 'not_granted' | 'granted' | 'no_solver' = 'not_granted';
+    let defaultCaptcha: unknown = null;
+    platinum.setPlatinumBrowsersFetchForTests(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      seen.push(body.captcha);
+      if (body.captcha && answer === 'not_granted') return Response.json({ error: 'captcha solving is not enabled for this organization', code: 'captcha_solving_not_enabled' }, { status: 403 });
+      if (body.captcha && answer === 'no_solver') return Response.json({ error: 'no solver right now', code: 'captcha_solving_unavailable' }, { status: 503 });
+      return Response.json({ id: 'brw_1', status: 'running', sandbox_id: 'sbx_1', cdp_url: 'wss://cdp.invalid/x', captcha: body.captcha ?? defaultCaptcha }, { status: 201 });
+    });
+    const input = { profileId: null, fields: { captcha: { solve: 'auto', max_solves: 25 } }, maxDurationMinutes: 70, metadata: {}, idempotencyKey: 'kortix-agent-x-9', waitMs: 5_000 };
+    const t0 = Date.parse('2026-12-07T01:00:00Z');
+    try {
+      setSystemTime(new Date(t0));
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }, undefined]);
+      // Remembered: within the minute, creates go without asking.
+      seen.length = 0;
+      setSystemTime(new Date(t0 + 30_000));
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([undefined]);
+      // The org is granted; the first create after the minute asks again and gets it.
+      answer = 'granted';
+      seen.length = 0;
+      setSystemTime(new Date(t0 + platinum.CAPTCHA_REFUSAL_MEMO_MS + 1_000));
+      expect(await platinum.createBrowser(input)).toMatchObject({ captcha: { solve: 'auto' } });
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }]);
+      // A passing refusal (no solver this instant): this create goes without, the next one asks again.
+      answer = 'no_solver';
+      seen.length = 0;
+      await platinum.createBrowser(input);
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }, undefined, { solve: 'auto', max_solves: 25 }, undefined]);
+      // A create answer that shows captcha auto forgets a remembered refusal at once.
+      answer = 'not_granted';
+      seen.length = 0;
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }, undefined]);
+      defaultCaptcha = { solve: 'auto' };
+      await platinum.createBrowser({ ...input, fields: {} });
+      answer = 'granted';
+      seen.length = 0;
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }]);
+    } finally {
+      setSystemTime();
+      platinum.resetCreateRefusalsForTests();
+    }
   });
 
   test('a create still starting is not a failure: Platinum still on it, or this call stopped waiting', async () => {

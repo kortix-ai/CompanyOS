@@ -51,11 +51,13 @@ Subcommands:
   pull [<dir>]                 Write the config into <dir> (default: .). On a
                                config volume: the head's files and
                                .kortix/config-state.json; your unpushed edits stay. In
-                               git: a clone, or git pull in one.
+                               git: a clone; in a clone, the default branch is
+                               merged into yours, your edits kept.
   push [<dir>] [-m <message>]  Save your edits. On a config volume: only the
                                changed files, as one version on the version you
                                pulled. In git: commit, push the session branch
-       [--branch <name>]       (or --branch) and open a change request.
+       [--branch <name>]       ($KORTIX_BRANCH_NAME, or --branch) and open a
+                               change request as kortix cr open does.
   status [<dir>]               The files you changed since the pull (no network).
   log [-n <count>]             The newest versions (default 20).
   diff [<version>] [<dir>]     A version's changes; without one, your local edits.
@@ -395,15 +397,27 @@ function gitShown(dir: string, args: string[]): number {
 /** Run git, print its output terminal-safe (branch and file names are anyone's words), and say whether it worked. */
 const gitOrFail = (dir: string, args: string[]): boolean => gitShown(dir, args) === 0;
 
+/**
+ * A clone: the remote's default branch (`origin HEAD`) merged into the branch
+ * checked out, a session branch with no upstream included; a fast-forward when
+ * it can be. Unsaved edits are kept (`--autostash`). A conflict stops with
+ * git's message and exit 1. Otherwise, a clone of the workspace.
+ */
 async function gitPull(dir: string, opts: CtxOpts, projectId: string): Promise<number> {
-  if (isGitClone(dir)) return gitOrFail(dir, ['pull', '--ff-only']) ? 0 : 1;
+  if (isGitClone(dir)) return gitOrFail(dir, ['pull', '--no-rebase', '--ff', '--autostash', 'origin', 'HEAD']) ? 0 : 1;
   const { projectsClone } = await import('./projects.ts');
   return projectsClone(projectId, dir, opts.hostArg, { captureGit: true });
 }
 
-async function gitPush(ctx: Ctx, dir: string, message: string | undefined, branchFlag: string | undefined): Promise<number> {
+/**
+ * Commit every change, push the session branch (`--branch`, else
+ * `KORTIX_BRANCH_NAME`, else `KORTIX_SESSION_ID`), and open its change request
+ * with `kortix cr open` itself: the same request, the same retries, and the
+ * same line that says what happens next.
+ */
+async function gitPush(opts: CtxOpts, dir: string, message: string | undefined, branchFlag: string | undefined, json: boolean): Promise<number> {
   if (!isGitClone(dir)) return fatal(`${dir} is no git clone of the workspace: run kortix config pull first.`);
-  const branch = branchFlag ?? process.env.KORTIX_SESSION_ID;
+  const branch = branchFlag ?? (process.env.KORTIX_BRANCH_NAME || process.env.KORTIX_SESSION_ID);
   if (!branch) return fatal('This workspace keeps its config in git: push needs a branch. Run it in a session, or pass --branch <name>.');
   if (!gitOrFail(dir, ['checkout', '-B', branch])) return 1;
   if (!gitOrFail(dir, ['add', '-A'])) return 1;
@@ -416,20 +430,8 @@ async function gitPush(ctx: Ctx, dir: string, message: string | undefined, branc
   // The clone's own git auth: `kortix config pull` clones through the Kortix git proxy and sets a credential
   // helper for that one URL. The CLI never hands its token to the remote a local checkout names.
   if (!gitOrFail(dir, ['push', 'origin', `HEAD:refs/heads/${branch}`])) return 1;
-  try {
-    const cr = await ctx.client.post<{ cr_id: string; number: number }>(`/workspaces/${encodeURIComponent(ctx.projectId)}/change-requests`, {
-      head_ref: branch,
-      title: subject.split('\n')[0],
-    });
-    process.stdout.write(`${status.ok(`Pushed ${shown(branch)}`)} and opened change request #${shown(String(cr.number))}. A person merges it to apply the change.\n`);
-    return 0;
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 409) {
-      process.stdout.write(`${status.ok(`Pushed ${shown(branch)}`)}. Its open change request shows the new commit.\n`);
-      return 0;
-    }
-    return surface(err);
-  }
+  const { crOpen } = await import('./cr.ts');
+  return crOpen(['--head', branch, '--title', subject.split('\n')[0]!], opts, json);
 }
 
 // ─── dispatch ────────────────────────────────────────────────────────────────
@@ -491,7 +493,7 @@ export async function runConfig(argv: string[]): Promise<number> {
         const dir = rest[0] ?? '.';
         const mode = await volumeMode(ctx);
         if (mode === null) return 1;
-        return mode ? volumePush(ctx, dir, message, json) : gitPush(ctx, dir, message, branch);
+        return mode ? volumePush(ctx, dir, message, json) : gitPush(opts, dir, message, branch, json);
       }
       case 'log': {
         const n = count ? Number.parseInt(count, 10) : 20;

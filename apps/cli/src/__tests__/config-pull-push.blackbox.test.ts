@@ -27,6 +27,10 @@ let posted: Array<{ path: string; body: Record<string, unknown> }>;
 let patch: string;
 /** What `GET /v1/workspaces/:id` answers (the clone of a git-mode pull reads it); null answers 404. */
 let workspaceSummary: Record<string, unknown> | null;
+/** Fields the created change request carries besides the ones echoed from the request (`status: 'merged'`, `auto_merge`). */
+let crFields: Record<string, unknown>;
+/** A refusal `POST /change-requests` answers instead of creating the request. */
+let crRefusal: { status: number; body: Record<string, unknown> } | null;
 
 const head = () => versions.at(-1)!;
 const workspacePath = `/v1/workspaces/${PROJECT_ID}`;
@@ -110,8 +114,13 @@ function startApi() {
         return Response.json({ status: 'applied', version: { id: v.id }, noop: false });
       }
       if (req.method === 'POST' && url.pathname === `${workspacePath}/change-requests`) {
-        posted.push({ path: url.pathname, body: (await req.json()) as Record<string, unknown> });
-        return Response.json({ cr_id: 'cr-2', number: 12 }, { status: 201 });
+        const body = (await req.json()) as Record<string, unknown>;
+        posted.push({ path: url.pathname, body });
+        if (crRefusal) return Response.json(crRefusal.body, { status: crRefusal.status });
+        return Response.json(
+          { cr_id: 'cr-2', number: 12, title: body.title, status: 'open', head_ref: body.head_ref, base_ref: 'main', auto_merge: null, ...crFields },
+          { status: 201 },
+        );
       }
       return Response.json({ error: 'not found' }, { status: 404 });
     },
@@ -160,6 +169,8 @@ beforeEach(() => {
   mode = 'volume';
   patch = '-a\n+b\n';
   workspaceSummary = null;
+  crFields = {};
+  crRefusal = null;
   server = startApi();
 });
 afterEach(() => {
@@ -405,10 +416,92 @@ describe('kortix config on a workspace whose config is in git', () => {
 
     const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: git edit']);
     expect(pushed.code).toBe(0);
-    expect(pushed.stdout).toContain('opened change request #12');
+    // The request `kortix cr open` sends, and what it prints: the request and the line that says what happens next.
+    expect(pushed.stdout).toContain('Opened CR #12: synthetic: git edit');
+    expect(pushed.stdout).toContain('Waits for a person to review and merge it.');
     expect(execFileSync('git', ['--git-dir', bare, 'show', `${SESSION_ID}:kortix.yaml`]).toString()).toBe('a: 2\n');
-    expect(posted).toEqual([{ path: `${workspacePath}/change-requests`, body: { head_ref: SESSION_ID, title: 'synthetic: git edit' } }]);
+    expect(posted).toEqual([{ path: `${workspacePath}/change-requests`, body: { head_ref: SESSION_ID, title: 'synthetic: git edit', session_id: SESSION_ID } }]);
     expect(existsSync(at('.kortix', 'config-state.json'))).toBe(false);
+  });
+
+  /** A bare `main` holding `files`, and the folder `cfg` cloned from it; `as(dir)` runs git there as a synthetic author. */
+  function gitWorkspace(files: Files) {
+    mode = 'git';
+    const bare = join(tmp, 'remote.git');
+    execFileSync('git', ['init', '--bare', '-q', '-b', 'main', bare]);
+    const seed = join(tmp, 'seed');
+    const as = (dir: string) => ['-C', dir, '-c', 'user.name=S', '-c', 'user.email=s@example.test'];
+    execFileSync('git', ['clone', '-q', bare, seed], { stdio: 'ignore' });
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(join(seed, path, '..'), { recursive: true });
+      writeFileSync(join(seed, path), text);
+    }
+    execFileSync('git', [...as(seed), 'add', '-A']);
+    execFileSync('git', [...as(seed), 'commit', '-q', '-m', 'seed']);
+    execFileSync('git', ['-C', seed, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
+    execFileSync('git', ['clone', '-q', bare, at()], { stdio: 'ignore' });
+    /** A teammate's change that lands on `main` after the clone. */
+    const landOnMain = (path: string, text: string) => {
+      mkdirSync(join(seed, path, '..'), { recursive: true });
+      writeFileSync(join(seed, path), text);
+      execFileSync('git', [...as(seed), 'add', '-A']);
+      execFileSync('git', [...as(seed), 'commit', '-q', '-m', `a teammate changes ${path}`]);
+      execFileSync('git', ['-C', seed, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' });
+    };
+    return { bare, as, landOnMain };
+  }
+
+  test('push names the session branch KORTIX_BRANCH_NAME names, before KORTIX_SESSION_ID, as kortix cr open does', async () => {
+    const { bare } = gitWorkspace({ 'kortix.yaml': 'a: 1\n' });
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+
+    const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: named branch'], tmp, { KORTIX_BRANCH_NAME: 'session-named' });
+    expect(pushed.code).toBe(0);
+    expect(execFileSync('git', ['--git-dir', bare, 'show', 'session-named:kortix.yaml']).toString()).toBe('a: 2\n');
+    expect(posted.map((p) => p.body.head_ref)).toEqual(['session-named']);
+  });
+
+  test('push prints the line kortix cr open prints for what happens next: merged automatically, or why it waits', async () => {
+    gitWorkspace({ 'kortix.yaml': 'a: 1\n' });
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+    crFields = { status: 'merged', merge_mode: 'auto' };
+    const merged = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: lands']);
+    expect(merged.code).toBe(0);
+    expect(merged.stdout).toContain('Merged automatically into main.');
+
+    writeFileSync(at('kortix.yaml'), 'a: 3\n');
+    crFields = { auto_merge: { status: 'held', code: 'CR_AUTOMERGE_NOT_PERMITTED', reason: 'The agent may not merge on its own.' } };
+    const held = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: waits']);
+    expect(held.code).toBe(0);
+    expect(held.stdout).toContain('Waits for a person to review and merge it. The agent may not merge on its own.');
+  });
+
+  test('a change request the API refuses (409 MERGE_CONFLICT) fails the push and names the refusal', async () => {
+    gitWorkspace({ 'kortix.yaml': 'a: 1\n' });
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+    crRefusal = { status: 409, body: { error: 'The branch conflicts with main in kortix.yaml.', code: 'MERGE_CONFLICT', files: ['kortix.yaml'] } };
+
+    const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: conflict']);
+    expect(pushed.code).toBe(1);
+    expect(`${pushed.stdout}${pushed.stderr}`).toContain('conflicts with main');
+    expect(pushed.stdout).not.toContain('Pushed');
+  });
+
+  test('pull in a clone on its session branch brings in what landed on the default branch, keeps its commits and unsaved edits, and stays on the branch', async () => {
+    const { as, landOnMain } = gitWorkspace({ 'kortix.yaml': 'a: 1\n', 'agents/w.md': 'W1\n' });
+    // A session's clone: its own branch, no upstream (kortix workspaces clone in a new session).
+    execFileSync('git', ['-C', at(), 'checkout', '-q', '-b', 'session-x']);
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+    execFileSync('git', [...as(at()), 'commit', '-q', '-am', 'my committed change']);
+    writeFileSync(at('agents', 'w.md'), 'mine\n');
+    landOnMain('prompts/new.md', 'new\n');
+
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    expect(read('prompts', 'new.md')).toBe('new\n');
+    expect(read('kortix.yaml')).toBe('a: 2\n');
+    expect(read('agents', 'w.md')).toBe('mine\n');
+    expect(execFileSync('git', ['-C', at(), 'branch', '--show-current']).toString().trim()).toBe('session-x');
   });
 
   test('pull in a clone prints git\'s output terminal-safe, file names included', async () => {

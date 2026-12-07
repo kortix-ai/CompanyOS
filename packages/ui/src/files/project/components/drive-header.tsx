@@ -1,5 +1,6 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { CountBadge } from '../../../primitives/count-badge';
 import { Button } from '../../../primitives/button';
 import Hint from '../../../primitives/hint';
@@ -19,6 +20,7 @@ import { DrivePathBar, DriveViewMenu } from './drive-toolbar';
 import { VersionSelector } from './version-selector';
 
 interface DriveHeaderProps {
+  start?: ReactNode;
   /** The project the header belongs to. Without it, the Drive label and the sidebar offset stay off. */
   projectId?: string;
   historyToggle: { open: boolean; onToggle: () => void };
@@ -79,6 +81,7 @@ export function driveHeaderClass(offsetForSidebarToggle: boolean) {
  * two review panels, then everything rare behind `⋯`.
  */
 export function DriveHeader({
+  start,
   historyToggle,
   reviewsToggle,
   onRefresh,
@@ -166,7 +169,7 @@ export function DriveHeader({
       filesNavLabel(volumes.enabled) === 'drive' ? tSidebar('repo') : tI18nComplete.raw('textabc7e9892806');
     return (
       <>
-        <ProjectPageHeader title={title}>
+        <ProjectPageHeader title={title} breadcrumb={start}>
           {actions}
         </ProjectPageHeader>
         <DrivePathBar rootLabel={title} as="row" />

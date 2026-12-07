@@ -5,8 +5,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
@@ -33,12 +31,12 @@ import {
 } from '@kortix/ui/files';
 import Hint from '@kortix/ui/hint';
 import { useOptionalSidebar } from '@kortix/ui/sidebar';
-import { SidebarToggle } from '@kortix/ui/workspace';
+import { ProjectFilesView, SidebarToggle } from '@kortix/ui/workspace';
 import { sessionOversightQueryKey } from '@kortix/ui/access/iam/session-oversight-card';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
 import { type Drive, getProjectDetail, getSessionOversight } from '@kortix/sdk';
-import { contract, qk } from '@kortix/sdk/react';
+import { contract, qk, useCan } from '@kortix/sdk/react';
 import {
   FolderSimpleIcon,
   HardDriveIcon,
@@ -49,6 +47,8 @@ import {
   UserIcon,
   UsersIcon,
   ListIcon,
+  GitBranchIcon,
+  MagnifyingGlassIcon,
 } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -59,10 +59,12 @@ import { DriveConflictsBar } from './drive-conflicts-bar';
 import {
   DriveFilesProvider,
   driveExplorerSource,
+  distinguishPeople,
   driveFolderTest,
   heldDriveOf,
   parentDrivePath,
   toDrivePath,
+  useDriveFileSearch,
 } from './drive-explorer-source';
 import { useBoxPaths } from './drive-box-path';
 import { DriveFolderTree } from './drive-folder-tree';
@@ -71,13 +73,8 @@ import { FolderAccessPanel } from './folder-access-panel';
 import { folderAudience } from './folder-audience';
 
 /**
- * /workspaces/[id]/drive — the project's Drive: one folder tree, stored as one
- * volume, that everyone in the project works in. The top is the project
- * itself; under it the folders as they are stored (Company, Users, Channels,
- * team folders), each opening for whoever may open it. A folder tree beside
- * the grid or list moves through it. A folder's header names who can open it
- * and where sessions see it. A person's own folder (`Users/<name>`) opens for
- * its owner and the project's admins; each admin open is recorded for the owner.
+ * The workspace file browser. Drive and Repo keep their own listings and
+ * operations; navigation does not change either source's access rules.
  */
 export function FilesView({ projectId }: { projectId: string }) {
   const t = useTranslations('drives');
@@ -123,7 +120,7 @@ export function FilesView({ projectId }: { projectId: string }) {
       />
     );
   } else {
-    body = <FilesBrowser drive={drive.data} projectId={projectId} projectName={detail.data?.project.name ?? t('driveLabel')} />;
+    body = <FilesBrowser key={drive.data.driveId} drive={drive.data} projectId={projectId} />;
   }
 
   // The browser draws its own opener in its action row.
@@ -136,29 +133,63 @@ export function FilesView({ projectId }: { projectId: string }) {
   );
 }
 
-function FilesBrowser({ drive, projectId, projectName }: { drive: Drive; projectId: string; projectName: string }) {
+function FilesBrowser({ drive, projectId }: { drive: Drive; projectId: string }) {
   const { user } = useAuth();
   const searchParams = useSearchParams();
-  // Read once: the URL picks the folder to open; after that the store leads.
-  // Without one, Drive opens on My files, the one place every person has.
-  const [openAt] = useState(() => {
-    const param = searchParams.get('path');
-    return param ? drivePathFromParam(param, drive.personalFolder) : (drive.personalFolder ?? '/');
-  });
-  const store = useMemo(() => {
+  const router = useRouter();
+  const canOpenRepo = useCan({ projectId, accountId: drive.accountId }, 'project.file.read').allowed === true;
+  const repoActive = canOpenRepo && searchParams.get('source') === 'repo';
+  // All files is the default; old storage paths and the '~' shortcut still resolve.
+  const [store] = useState(() => {
     const s = createFilesStore();
-    // Root held to `/`, so "home" (the root crumb, an empty path) is the top
-    // of Files and never the sandbox default `/workspace`, which Files has not.
-    s.setState({ currentPath: openAt, rootPath: '/', expandedDirs: new Set() });
+    s.setState({ currentPath: drivePathFromParam(searchParams.get('path'), drive.personalFolder), rootPath: '/', expandedDirs: new Set() });
     return s;
-  }, [openAt]);
+  });
+  const repo = canOpenRepo ? { active: repoActive, onOpen: () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('source', 'repo');
+    router.push(driveUrlWithPath(url.href, drivePathToParam(store.getState().currentPath, drive.personalFolder)));
+  } } : undefined;
+  const open = (path: string) => {
+    store.getState().navigateToPath(path);
+    if (!repoActive) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('source');
+    router.push(driveUrlWithPath(url.href, drivePathToParam(path, drive.personalFolder)));
+  };
   return (
-    <DriveFilesProvider driveId={drive.driveId} userId={user?.id} personalFolder={drive.personalFolder}>
+    <DriveFilesProvider driveId={drive.driveId} projectId={projectId} userId={user?.id} personalFolder={drive.personalFolder}>
       <FilesStoreProvider store={store}>
-        <DrivePathInUrl personal={drive.personalFolder} />
-        <FilesExplorer drive={drive} projectId={projectId} projectName={projectName} />
+        <DriveBrowserContent drive={drive} projectId={projectId} repo={repo} onOpen={open} />
       </FilesStoreProvider>
     </DriveFilesProvider>
+  );
+}
+
+type RepoPlace = { active: boolean; onOpen: () => void };
+
+function DriveBrowserContent({ drive, projectId, repo, onOpen }: {
+  drive: Drive; projectId: string; repo?: RepoPlace; onOpen: (path: string) => void;
+}) {
+  const t = useTranslations('drives');
+  const path = toDrivePath(useFilesStore((s) => s.currentPath));
+  const jump = <DriveJump drive={drive} repo={repo} onOpen={onOpen} />;
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1">
+      <DriveTreeColumn>
+        <DriveFolderTree drive={drive} rootLabel={t('allFiles')} path={path} onOpen={onOpen} repo={repo} />
+      </DriveTreeColumn>
+      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        {repo?.active ? (
+          <ProjectFilesView projectId={projectId} headerStart={jump} />
+        ) : (
+          <>
+            <DrivePathInUrl personal={drive.personalFolder} />
+            <FilesExplorer drive={drive} projectId={projectId} jump={jump} />
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -177,28 +208,31 @@ function DrivePathInUrl({ personal }: { personal: string | null }) {
   const param = useSearchParams().get('path');
   useEffect(() => {
     const want = drivePathFromParam(param, personal);
-    if (want !== store.getState().currentPath) navigateToPath(want);
+    if (toDrivePath(want) !== toDrivePath(store.getState().currentPath)) navigateToPath(want);
   }, [param, personal, store, navigateToPath]);
   const { debouncedValue } = useDebounce(currentPath, 300);
   useEffect(() => {
+    if (store.getState().currentPath !== debouncedValue) return;
     const next = driveUrlWithPath(window.location.href, drivePathToParam(debouncedValue, personal));
     const now = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     // `null`, not `window.history.state`: Next syncs `useSearchParams` only for
     // a replace that does not carry its own marker, and the sidebar's Drive
     // places read the folder from `?path=`. Still no history entry per folder.
     if (next !== now) window.history.replaceState(null, '', next);
-  }, [debouncedValue, personal]);
+  }, [debouncedValue, personal, store]);
   return null;
 }
 
-function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projectId: string; projectName: string }) {
+function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: string; jump: ReactNode }) {
   const router = useRouter();
   const t = useTranslations('drives');
+  const ui = useTranslations('hardcodedUi.i18nComplete');
+  const toggleSearch = useFilesStore((s) => s.toggleSearch);
   const currentPath = useFilesStore((s) => s.currentPath);
   const navigateToPath = useFilesStore((s) => s.navigateToPath);
   const path = toDrivePath(currentPath);
   const folder = useDriveFolder(drive.driveId, path);
-  const access = folder.data?.access ?? 'none';
+  const access = folder.isError ? 'none' : (folder.data?.access ?? 'none');
   // People (`/Users`) holds the tree together: nothing is made or shared there.
   const structural = path === PEOPLE_ROOT;
   const canWrite = !structural && (access === 'write' || access === 'manage');
@@ -223,7 +257,8 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
   const source = useMemo(
     () => ({
       ...driveExplorerSource,
-      capabilities: { ...driveExplorerSource.capabilities, write: canWrite, maxUploadBytes, driveAt: isDrive },
+      useFileSearch: useDriveFileSearch,
+      capabilities: { ...driveExplorerSource.capabilities, search: true, write: canWrite, maxUploadBytes, driveAt: isDrive },
     }),
     [canWrite, maxUploadBytes, isDrive],
   );
@@ -234,12 +269,11 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
   // `/Spaces/<id>` → the space's name): its holder's listing knows it.
   const heldDrive = heldDriveOf(path);
   const holder = useDriveFolder(drive.driveId, heldDrive ? parentDrivePath(heldDrive) : PEOPLE_ROOT);
-  const heldNames = new Map((holder.data?.entries ?? []).map((e) => [e.path, e.name] as const));
-  const here = locateInDrive(path, drive, t, projectName, heldNames);
+  const holderEntries = holder.data?.entries ?? [];
+  const heldNames = new Map((heldDrive?.startsWith('/Users/') ? distinguishPeople(holderEntries) : holderEntries).map((e) => [e.path, e.name]));
+  const here = locateInDrive(path, drive, t, t('allFiles'), heldNames);
   const HereGlyph = here.icon;
-  // My files or a shared folder reads as its own root: `Users/<name>` and the
-  // folders above a share are storage paths, not places people go.
-  const base = here.base ? { path: here.base, label: here.label, icon: <HereGlyph /> } : undefined;
+  const labelPath = (p: string) => p === PEOPLE_ROOT ? t('users') : heldNames.get(p) ?? (heldDrive === p ? t('driveLabel') : undefined);
   const location = {
     icon: <HereGlyph />,
     crumbs: [
@@ -259,9 +293,9 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
           phone), so this page is never a dead end. From `md` the folder tree
           is the first column and carries it (`DriveTreeColumn`). */}
       <SidebarToggle className="md:hidden" />
-      <DriveJump drive={drive} projectName={projectName} onOpen={open} />
+      {jump}
       {path === '/' ? (
-        <PlaceTitle icon={HardDrivesIcon} title={projectName} />
+        <PlaceTitle icon={HardDrivesIcon} title={t('allFiles')} />
       ) : (
         <FolderTitle drive={drive} path={path} label={nameOfPath(path, here)} isDrive={isDrive(path)} />
       )}
@@ -270,79 +304,80 @@ function FilesExplorer({ drive, projectId, projectName }: { drive: Drive; projec
   // Where sessions see the folder, then Share. A folder the caller only
   // passes through (on the way to a share) has no sharing they may see, and
   // nothing is shared while `shared_drives` is off.
-  const trailing =
+  const sharingActions =
     path !== '/' && !structural && access !== 'none' ? (
       <>
         {boxPath ? <BoxPathChip path={boxPath} /> : null}
         {drive.sharedDrives ? (
-        <Popover open={accessOpen} onOpenChange={setAccessOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              aria-label={t('shareFolder')}
-              className="gap-1.5 active:scale-[0.96]"
-            >
-              <ShareNetworkIcon className="size-3.5 shrink-0" />
-              <span className="hidden sm:inline">{t('shareFolder')}</span>
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="w-88 p-4">
-            <FolderAccessPanel
-              driveId={drive.driveId}
-              path={path}
-              name={nameOfPath(path, here)}
-              onManage={() => {
-                setAccessOpen(false);
-                setSharing(true);
-              }}
-            />
-          </PopoverContent>
-        </Popover>
+          <Popover open={accessOpen} onOpenChange={setAccessOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                aria-label={t('shareFolder')}
+                className="gap-1.5 active:scale-[0.96]"
+              >
+                <ShareNetworkIcon className="size-3.5 shrink-0" />
+                <span className="hidden sm:inline">{t('shareFolder')}</span>
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-88 p-4">
+              <FolderAccessPanel
+                driveId={drive.driveId}
+                path={path}
+                name={nameOfPath(path, here)}
+                onManage={() => {
+                  setAccessOpen(false);
+                  setSharing(true);
+                }}
+              />
+            </PopoverContent>
+          </Popover>
         ) : null}
       </>
     ) : undefined;
 
   return (
     <FileExplorerSourceProvider value={source}>
-      <div className="flex min-h-0 min-w-0 flex-1">
-      <DriveTreeColumn>
-        <DriveFolderTree drive={drive} rootLabel={projectName} path={path} onOpen={open} />
-      </DriveTreeColumn>
-      <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-        <DriveExplorer
-          leading={leading}
-          trailing={trailing}
-          // The top of the window: on the desktop app, the title-bar band.
-          // Below `md` the tree hides and the row clears the window controls.
-          actionRowClassName="kx-titlebar-row"
-          rootLabel={projectName}
-          rootIcon={<HardDrivesIcon className="text-muted-foreground" />}
-          location={location}
-          pathBase={base}
-          onTeamFolderCreated={
-            drive.sharedDrives
-              ? (p, audience) => {
-                  // Specific agents: open the new Drive and pick them there.
-                  if (audience !== 'specific') return;
-                  open(p);
-                  setSharing(true);
-                }
-              : undefined
-          }
-          onOpenFolder={(p) =>
-            router.push(
-              driveUrlWithPath(
-                `${window.location.origin}/workspaces/${projectId}/drive`,
-                drivePathToParam(p, drive.personalFolder),
-              ),
-            )
-          }
-        />
-        <DriveConflictsBar driveId={drive.driveId} onOpenFolder={open} />
-      </div>
-      </div>
+      <DriveExplorer
+        leading={leading}
+        trailing={(
+          <>
+            <Button type="button" variant="ghost" size="icon-sm" onClick={toggleSearch} aria-label={`${ui.raw('text4230011827fe')}: ${path === '/' ? t('allFiles') : nameOfPath(path, here)}`}>
+              <MagnifyingGlassIcon />
+            </Button>
+            {sharingActions}
+          </>
+        )}
+        // The top of the window: on the desktop app, the title-bar band.
+        // Below `md` the tree hides and the row clears the window controls.
+        actionRowClassName="kx-titlebar-row"
+        rootLabel={t('allFiles')}
+        rootIcon={<HardDrivesIcon className="text-muted-foreground" />}
+        location={location}
+        pathLabel={labelPath}
+        searchInToolbar
+        onTeamFolderCreated={
+          drive.sharedDrives
+            ? (p, audience) => {
+                // Specific agents: open the new Drive and pick them there.
+                if (audience !== 'specific') return;
+                open(p);
+                setSharing(true);
+              }
+            : undefined
+        }
+        onOpenFolder={(p) =>
+          router.push(
+            driveUrlWithPath(
+              `${window.location.origin}/workspaces/${projectId}/drive`,
+              drivePathToParam(p, drive.personalFolder),
+            ),
+          )
+        }
+      />
+      <DriveConflictsBar driveId={drive.driveId} onOpenFolder={open} />
       <FolderAccessDialog
         driveId={drive.driveId}
         projectId={projectId}
@@ -394,27 +429,24 @@ function isUnder(path: string, root: string): boolean {
 type DriveGlyph = ComponentType<{ className?: string }>;
 
 /**
- * Where a path is: My files, a shared Drive, a held drive (a person's, an
- * agent's, a space's), or a folder of the tree. `base` is the folder that
- * reads as the root there, so a holder (`Users`, `Agents`) never shows as a crumb.
+ * The display name of the source location for folder titles and creation dialogs.
  */
 function locateInDrive(
   path: string,
   drive: Drive,
   t: ReturnType<typeof useTranslations>,
-  projectName: string,
+  rootLabel: string,
   heldNames: ReadonlyMap<string, string>,
 ): { icon: DriveGlyph; label: string; base?: string } {
   const personal = drive.personalFolder;
   const person = personFolderOf(path);
   const held = heldDriveOf(path);
-  const nameOf = (folder: string) => heldNames.get(folder) ?? folder.split('/').pop() ?? folder;
+  const nameOf = (folder: string) => heldNames.get(folder) ?? t('driveLabel');
   if (person && person === personal) return { icon: Home, label: t('myDrive'), base: person };
-  const shared = (drive.sharedWithMe ?? []).find((f) => isUnder(path, f.path));
-  if (shared) return { icon: HardDriveIcon, label: shared.path.split('/').filter(Boolean).pop() ?? shared.path, base: shared.path };
   if (person) return { icon: UserIcon, label: nameOf(person), base: person };
+  if (path === PEOPLE_ROOT) return { icon: UsersIcon, label: t('users'), base: path };
   if (held) return { icon: HardDriveIcon, label: nameOf(held), base: held };
-  return { icon: HardDrivesIcon, label: projectName };
+  return { icon: HardDrivesIcon, label: rootLabel };
 }
 
 function nameOfPath(path: string, here: { label: string; base?: string }): string {
@@ -422,47 +454,23 @@ function nameOfPath(path: string, here: { label: string; base?: string }): strin
   return path.split('/').filter(Boolean).pop() ?? path;
 }
 
-/**
- * Small screens have no folder tree: one menu jumps to My files and, with
- * `shared_drives` on, the shared Drives the caller reaches and (an admin) the
- * top of the Drive.
- */
-function DriveJump({ drive, projectName, onOpen }: { drive: Drive; projectName: string; onOpen: (path: string) => void }) {
+/** On phones the same roots are reachable without a permanently visible tree. */
+function DriveJump({ drive, repo, onOpen }: { drive: Drive; repo?: RepoPlace; onOpen: (path: string) => void }) {
   const t = useTranslations('drives');
-  const shared = drive.sharedDrives ? (drive.sharedWithMe ?? []) : [];
+  const sidebar = useTranslations('sidebar');
+  const personal = drive.personalFolder;
   return (
-    <div className="md:hidden">
+    <div className="shrink-0 md:hidden">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={t('folderTree')}>
+          <Button type="button" variant="ghost" size="icon-sm" className="min-h-11 min-w-11" aria-label={t('folderTree')}>
             <ListIcon className="size-4" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="w-64">
-          {drive.personalFolder ? (
-            <DropdownMenuItem onSelect={() => onOpen(drive.personalFolder!)}>
-              <Home className="size-4 shrink-0" />
-              {t('myDrive')}
-            </DropdownMenuItem>
-          ) : null}
-          {drive.sharedDrives && drive.access === 'manage' ? (
-            <DropdownMenuItem onSelect={() => onOpen('/')}>
-              <HardDrivesIcon className="size-4 shrink-0" />
-              <span className="truncate">{projectName}</span>
-            </DropdownMenuItem>
-          ) : null}
-          {shared.length > 0 ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuLabel className="text-muted-foreground text-xs font-normal">{t('drivesSection')}</DropdownMenuLabel>
-              {shared.map((f) => (
-                <DropdownMenuItem key={f.path} onSelect={() => onOpen(f.path)}>
-                  <HardDriveIcon className="size-4 shrink-0" />
-                  <span className="truncate">{f.path.split('/').filter(Boolean).pop() ?? f.path}</span>
-                </DropdownMenuItem>
-              ))}
-            </>
-          ) : null}
+        <DropdownMenuContent align="start">
+          {personal ? <DropdownMenuItem onSelect={() => onOpen(personal)}><Home />{t('myDrive')}</DropdownMenuItem> : null}
+          <DropdownMenuItem onSelect={() => onOpen('/')}><HardDrivesIcon />{t('allFiles')}</DropdownMenuItem>
+          {repo ? <DropdownMenuItem onSelect={repo.onOpen}><GitBranchIcon />{sidebar('repo')}</DropdownMenuItem> : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

@@ -23907,6 +23907,7 @@
     "viewFolderAccess": "See access",
     "myDrive": "My files",
     "allFiles": "All files",
+    "users": "Users",
     "drivesSection": "Drives",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",

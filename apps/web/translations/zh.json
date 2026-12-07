@@ -23907,6 +23907,7 @@
     "viewFolderAccess": "查看访问权限",
     "myDrive": "My drive",
     "allFiles": "All files",
+    "users": "用户",
     "drivesSection": "云盘",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",

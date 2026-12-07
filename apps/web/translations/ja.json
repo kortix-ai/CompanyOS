@@ -23907,6 +23907,7 @@
     "viewFolderAccess": "アクセスを表示",
     "myDrive": "My drive",
     "allFiles": "All files",
+    "users": "ユーザー",
     "drivesSection": "ドライブ",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
     "teamFolders": "Team folders",

@@ -22,6 +22,7 @@ import type { Writable } from 'node:stream';
 import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { childProcessEnv } from '../../config';
 import { logger } from '../../lib/logger';
 import { ensureCommitTrees, ensureStoreObjects, lsTreeBlobs, partialStoreUpstream, provenMirrorTip, refreshMirror } from './mirror';
 import { missingObjectIdsFromGitError } from './object-store';
@@ -347,7 +348,7 @@ async function inQuarantine<T>(
     let env: NodeJS.ProcessEnv | undefined;
     if (upstream) {
       if (!(await promisorQuarantine(quarantine, upstream.url))) return undecided;
-      env = { ...process.env, ...upstream.env, GIT_TERMINAL_PROMPT: '0' };
+      env = childProcessEnv({ ...upstream.env, GIT_TERMINAL_PROMPT: '0' });
       // The one git command of the API that fetches on its own: with the store's
       // credential, the check's time bound and a pack bound (config.ts sets
       // GIT_NO_LAZY_FETCH for every other one).

@@ -384,7 +384,7 @@ milliseconds.
 | `client_send_ms` | web, desktop | Send → the prompt request left (uploads, the session create) |
 | `client_post_ms` | web, desktop | the prompt request → its answer |
 | `queue_ms` | API | the prompt row stored → its delivery starts (burst window, the turn ahead of it, the boot claim) |
-| `sandbox_wait_ms` | API | admitted → the box was ready (0 on a running box) |
+| `sandbox_wait_ms` | API | admitted → the box was ready (0 on a running box). A first prompt sent with the create waits from the create until the box claims it |
 | `handoff_ms` | API | settings sync and the hand-off, until the box accepted the turn |
 | `box_queue_ms`, `box_prep_ms` | box | the box accepted the turn → it started running → the model request left (config, attachments, context) |
 | `box_model_wait_ms` | box | the model request left → the response headers |
@@ -406,6 +406,10 @@ milliseconds.
   /v1/workspaces/:id/sessions/:sid/prompt-timings` (`reportPromptTiming`,
   `startReplyTiming` and `observeReplyTiming` in `@kortix/sdk`). Only the
   person who sent the prompt may add to its row.
+- `delivery` names how the API handed the prompt over: `drain` (the inbox
+  delivered it to a running or woken box), `boot_claim` (the box took a web
+  first prompt at boot), `initial_claim` (the box took the create's
+  `initial_prompt` at boot: the CLI, a trigger, an eval).
 - A web or desktop prompt waits up to 60 s for those steps; the worker sweep
   (`worker/jobs/session-timings.ts`) sends it without them after that. A CLI,
   mobile, trigger or channel prompt goes at its turn end.

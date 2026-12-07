@@ -86,6 +86,11 @@ const created = new Map<string, Record<string, unknown>>();
 const downloadsOf = new Map<string, Map<string, Uint8Array>>();
 const uploadsOf = new Map<string, Map<string, Uint8Array>>();
 let filesApi = true;
+/** Browsers whose GET answers captcha auto; captcha reads seen; a browser GET held until its captcha read arrives. */
+const captchaAuto = new Set<string>();
+const captchaReads = new Set<string>();
+let holdBrowserReads = false;
+let captchaReadWhileBrowserHeld = false;
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
 
 setPlatinumBrowsersFetchForTests(async (url, init) => {
@@ -116,6 +121,14 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
       const bytes = files.get(decodeURIComponent(name!));
       return bytes ? new Response(bytes.slice()) : Response.json({ error: 'no such file in this browser', code: 'file_not_found' }, { status: 404 });
     }
+  }
+  if (method === 'GET' && browserId && path.endsWith('/captcha')) {
+    captchaReads.add(browserId);
+    return Response.json({ totals: { solved: 1 }, solves: [{ type: 'recaptcha_v2', status: 'solved', created_at: '2026-12-07T05:00:00Z' }] });
+  }
+  if (method === 'GET' && browserId && path === `/v1/browsers/${browserId}` && holdBrowserReads) {
+    for (let i = 0; i < 40 && !captchaReads.has(browserId); i++) await Bun.sleep(50);
+    captchaReadWhileBrowserHeld = captchaReads.has(browserId);
   }
   if (method === 'POST' && path === '/v1/browsers') {
     let id = key ? byKey.get(key) : undefined;
@@ -151,7 +164,7 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
     const s = status.get(browserId);
     if (!s) return Response.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     const c = created.get(browserId) ?? {};
-    return Response.json({ id: browserId, status: s, headful: c.headful === true, proxy: c.proxy ?? null, mode: c.mode ?? null, sandbox_id: `sbx_${browserId.slice(4)}`, usage: { running_seconds: 600, residential_bytes: 2_097_152 }, handoff: null });
+    return Response.json({ id: browserId, status: s, headful: c.headful === true, proxy: c.proxy ?? null, mode: c.mode ?? null, sandbox_id: `sbx_${browserId.slice(4)}`, usage: { running_seconds: 600, residential_bytes: 2_097_152 }, handoff: null, ...(captchaAuto.has(browserId) ? { captcha: { solve: 'auto', max_solves: 25 } } : {}) });
   }
   if (method === 'DELETE' && browserId) {
     status.set(browserId, 'deleted');
@@ -616,6 +629,39 @@ test('a starting browser shows when its start began, for the "Starting… (~N s)
     starting: { since: pending!.openedAt.toISOString(), typical_seconds: 5 },
   });
   await db.update(browserAccountRuns).set({ closedAt: new Date(), closeReason: 'test' }).where(eq(browserAccountRuns.runId, pending!.runId));
+});
+
+test('status asks Platinum for the browser and its captcha report at once; a browser with captcha off drops the report', async () => {
+  const runs: string[] = [];
+  const sessionWith = async (browserId: string) => {
+    const sessionId = await fixtures.seedSession(project, USER);
+    status.set(browserId, 'running');
+    const [run] = await db
+      .insert(browserAccountRuns)
+      .values({ browserAccountId: null, accountId: project.account_id, projectId: project.project_id, sessionId, userId: USER, purpose: 'session', platinumBrowserId: browserId })
+      .returning();
+    runs.push(run!.runId);
+    return sessionId;
+  };
+  try {
+    const auto = await sessionWith('brw_captcha_auto');
+    captchaAuto.add('brw_captcha_auto');
+    holdBrowserReads = true;
+    const view = await sessionBrowserView({ projectId: project.project_id, sessionId: auto, projectMetadata: ON });
+    holdBrowserReads = false;
+    // The browser's read was held until its captcha report was asked for: both were in flight together.
+    expect(captchaReadWhileBrowserHeld).toBe(true);
+    expect(view).toMatchObject({ state: 'running', captcha: { mode: 'auto', solved: 1, last: { type: 'recaptcha_v2', status: 'solved' } } });
+
+    const off = await sessionWith('brw_captcha_off');
+    expect(await sessionBrowserView({ projectId: project.project_id, sessionId: off, projectMetadata: ON })).toMatchObject({
+      state: 'running',
+      captcha: { mode: 'off', solved: 0, last: null },
+    });
+  } finally {
+    holdBrowserReads = false;
+    for (const runId of runs) await db.update(browserAccountRuns).set({ closedAt: new Date(), closeReason: 'test' }).where(eq(browserAccountRuns.runId, runId));
+  }
 });
 
 test('open with network residential: the managed exit in the workspace’s country; open again keeps it; direct replaces it', async () => {

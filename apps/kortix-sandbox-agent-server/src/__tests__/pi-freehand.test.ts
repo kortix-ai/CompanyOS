@@ -8,12 +8,17 @@ import { createMonitorTool } from '@/harness/pi/freehand/monitor'
 import { freehandSystemPrompt } from '@/harness/pi/freehand/prompt'
 
 type Handler = (event: { messages: ContextMessage[] }) => { messages: ContextMessage[] }
+type TurnEnd = (event: { entries: unknown[]; context: { contextMessages: ContextMessage[] } }) => { entries: Array<{ type: string; customType: string; content: string; display: boolean }> }
 
+function hooks(path: string) {
+  const handlers: Record<string, unknown> = {}
+  const extension = freehandContext({ contextPath: path, now: () => 90_000, window: () => 1_000_000 })
+  ;(extension as { factory: (pi: unknown) => void }).factory({ on: (name: string, fn: unknown) => (handlers[name] = fn) })
+  return handlers as { context: Handler; turn_end: TurnEnd }
+}
 function contextHook(path: string) {
-  let handler: Handler | undefined
-  const extension = freehandContext({ contextPath: path, now: () => 0, window: () => 1_000_000 })
-  ;(extension as { factory: (pi: unknown) => void }).factory({ on: (name: string, fn: Handler) => (name === 'context' ? (handler = fn) : undefined) })
-  return (messages: ContextMessage[]) => handler!({ messages })
+  const h = hooks(path)
+  return (messages: ContextMessage[]) => h.context({ messages })
 }
 
 const user = (text: string): ContextMessage => ({ role: 'user', content: [{ type: 'text', text }] })
@@ -22,12 +27,20 @@ const result = (id: string, text: string): ContextMessage => ({ role: 'toolResul
 const texts = (messages: ContextMessage[]) => messages.map((m) => (Array.isArray(m.content) ? m.content.map((b) => b.text ?? b.type).join('|') : m.content))
 
 describe('freehand context', () => {
-  test('the model context is written before each call, and the meter line ends the request', () => {
+  test('the model context is written before each call and sent unchanged', () => {
     const path = join(mkdtempSync(join(tmpdir(), 'fh-')), 'context.json')
-    const hook = contextHook(path)
-    const sent = hook([user('fix the test')]).messages
+    const sent = contextHook(path)([user('fix the test')]).messages
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual([user('fix the test')])
-    expect(texts(sent)[0]).toBe('fix the test|[harness] turn 1 | context 0 / 1,000,000 tokens | total in 0 (cached 0) out 0 | 0.0 min elapsed')
+    expect(sent).toEqual([user('fix the test')])
+  })
+
+  test('each turn appends one stored meter line, so the history only grows', () => {
+    const turnEnd = hooks(join(mkdtempSync(join(tmpdir(), 'fh-')), 'context.json')).turn_end
+    const ended = turnEnd({ entries: [], context: { contextMessages: [user('task'), call('a'), result('a', 'x')] } })
+    expect(ended.entries).toEqual([{
+      type: 'custom_message', customType: 'freehand-meter', display: false,
+      content: '[harness] turn 1 | context 160 / 1,000,000 tokens | total in 150 (cached 50) out 10 | 0.0 min elapsed',
+    }])
   })
 
   test('an edited file replaces what it held, and the messages added since follow it, on every later call', () => {
@@ -39,7 +52,7 @@ describe('freehand context', () => {
     writeFileSync(path, JSON.stringify([user('task'), call('a'), result('a', 'log: 3 errors')]))
     store.push(call('b'), result('b', 'ok'))
     const sent = hook(store).messages
-    expect(texts(sent)).toEqual(['task', 'toolCall', 'log: 3 errors', 'toolCall', expect.stringContaining('[harness] loaded your edited context (3 -> 3 messages).')])
+    expect(texts(sent)).toEqual(['task', 'toolCall', 'log: 3 errors', 'toolCall', 'ok|[harness] loaded your edited context (3 -> 3 messages).'])
     store.push(call('c'), result('c', 'done'))
     expect(texts(hook(store).messages).slice(0, 3)).toEqual(['task', 'toolCall', 'log: 3 errors'])
   })

@@ -13,8 +13,11 @@
  *   person reads and the session log keep every message.
  * - A file that does not parse, or that breaks a tool call/result pair, is not
  *   adopted; the meter line says why.
- * - Each call ends with one meter line: turn, context size, tokens so far,
- *   elapsed time. It is added to the request only, never stored.
+ * - After each turn (one model call and its tool results) the framework appends
+ *   one meter line: turn, context size, tokens so far, elapsed time. It is
+ *   stored as a hidden message, so the history only grows: a provider that
+ *   resumes a session by its history (Claude subscription models,
+ *   `claude/sync.ts`) and the prompt cache both see a prefix that never changes.
  *
  * The edit is kept in `<contextPath>.edit.json`, so a restart of the daemon
  * keeps it; a store with fewer messages than the edit replaced drops it.
@@ -34,6 +37,8 @@ interface Edit {
   /** How many of the store's messages they replace. */
   replaces: number
 }
+
+export const METER_TYPE = 'freehand-meter'
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
@@ -156,9 +161,13 @@ export function freehandContext(options: FreehandContextOptions): InlineExtensio
         const raw = JSON.stringify(sent, null, 1)
         writeFileSync(options.contextPath, raw)
         written = { sha: sha(raw), count: store.length }
-        const figures = meterFigures(store)
-        const line = meterLine({ ...figures, turn: figures.turn + 1, window: options.window(), elapsedMs: options.now() - started })
-        return { messages: [...head, ...withLine(sent, note ? `${note}\n${line}` : line)] as never }
+        // A note on an adopted edit goes with this call only: the edit already changed the history.
+        return { messages: [...head, ...(note ? withLine(sent, note) : sent)] as never }
+      })
+      pi.on('turn_end', (event) => {
+        const figures = meterFigures(event.context.contextMessages as unknown as ContextMessage[])
+        const line = meterLine({ ...figures, window: options.window(), elapsedMs: options.now() - started })
+        return { entries: [...event.entries, { type: 'custom_message' as const, customType: METER_TYPE, content: line, display: false }] }
       })
     },
   }

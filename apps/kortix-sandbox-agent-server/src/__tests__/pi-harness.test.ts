@@ -787,10 +787,10 @@ describe('pi harness', () => {
     expect(system).toContain('/freehand/skills/<name>/SKILL.md for kortix-my-kortix')
     expect(system).not.toContain('MY-KORTIX-GUIDE')
     expect(system).not.toContain("Today's date")
-    // The date reaches the model as a message, and the meter line ends every request.
+    // The date reaches the model as a message, and the first turn's meter line reaches the second call.
     const rest = JSON.stringify(sent.filter((m) => m.role !== 'system'))
     expect(rest).toContain("Today's date")
-    expect(rest).toMatch(/\[harness\] turn 2 \| context [\d,]+/)
+    expect(rest).toMatch(/\[harness\] turn 1 \| context [\d,]+/)
   })
 
   test('a permission policy of ask pauses the tool until the product replies', async () => {

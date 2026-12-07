@@ -272,9 +272,10 @@ export function SessionAccessNotice({
                   source={connectorLogos?.[item.name] ?? { slug: item.name, nativeApp: item.name }}
                   size="xs"
                   bare
+                  className="size-4"
                 />
               ) : (
-                <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">
+                <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
                   <KeyIcon className="text-muted-foreground size-4" />
                 </span>
               )}

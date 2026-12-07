@@ -147,7 +147,7 @@ export function ConnectorLogo({
         decoding="async"
         referrerPolicy="no-referrer"
         draggable={false}
-        className={cn('size-full object-contain select-none', TILE[size], !bare && DARK_LOGO_INSET[size])}
+        className={cn('size-full object-contain select-none', !bare && TILE[size], !bare && DARK_LOGO_INSET[size])}
         onError={() => setFailedUrl(logo.src)}
       />
     </span>

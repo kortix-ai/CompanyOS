@@ -354,8 +354,8 @@ describe('kortix config on a config volume', () => {
     const pulled = await runCli(['config', 'pull', 'cfg']);
     expect(pulled.code).toBe(0);
     for (const path of hostile.slice(0, 5)) expect(pulled.stderr).toContain(path);
-    // The escape sequence is dropped from the name, so it prints as agents/x.md.
-    expect(pulled.stderr.split('agents/x.md').length - 1).toBe(2);
+    // The escape sequence leaves a mark in the name: agents/?x.md.
+    expect(pulled.stderr).toContain('agents/?x.md');
     expect(pulled.stderr).not.toContain('\x1b');
     expect(hostile.map((path) => existsSync(at(...path.split('/'))))).toEqual(hostile.map(() => false));
     expect(Object.keys(state().files).sort()).toEqual(['agents/w.md', 'kortix.yaml', 'prompts/old.md']);
@@ -400,11 +400,12 @@ describe('kortix config on a config volume', () => {
     patch = '-a: 1\n+a: 2\x1b[31m\x1b]8;;https://example.test\x07link\x1b]8;;\x07\n';
     const diff = await runCli(['config', 'diff', V(2)]);
     expect(diff.code).toBe(0);
-    expect(diff.stdout).toContain('+a: 2link');
+    // Each sequence leaves a mark, so a reader sees that the text held one.
+    expect(diff.stdout).toContain('+a: 2??link?');
     expect(diff.stdout).not.toContain('\x1b');
     const log = await runCli(['config', 'log', '-n', '1']);
     expect(log.code).toBe(0);
-    expect(log.stdout).toContain('synthetic edit');
+    expect(log.stdout).toContain('synthetic? edit?');
     expect(log.stdout).not.toContain('\x1b');
   });
 });
@@ -566,9 +567,10 @@ describe('kortix config on a workspace whose config is in git', () => {
     execFileSync('git', [...as(at()), 'commit', '-q', '-am', 'synthetic \x1b]0;a title\x07subject \x1b[31mred']);
     const pushed = await runCli(['config', 'push', 'cfg']);
     expect(pushed.code).toBe(0);
-    expect(pushed.stdout).toContain('Opened CR #12: synthetic subject red');
+    // Each sequence leaves a mark: a reader sees that the subject held one.
+    expect(pushed.stdout).toContain('Opened CR #12: synthetic ?subject ?red');
     expect(pushed.stdout).not.toContain('\x1b');
-    expect(posted.at(-1)?.body.title).toBe('synthetic subject red');
+    expect(posted.at(-1)?.body.title).toBe('synthetic ?subject ?red');
   });
 
   test('pull in a clone prints git\'s output terminal-safe, file names included', async () => {

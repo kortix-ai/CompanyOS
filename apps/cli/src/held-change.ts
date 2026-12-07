@@ -13,6 +13,7 @@
  * "an answer, not a failure" code (a version conflict, a taken task).
  */
 import { C, status } from './style.ts';
+import { terminalName } from './terminal-text.ts';
 
 /** The API's held answer (`HeldChangeAnswer`, apps/api/src/projects/held-changes.ts). */
 export interface HeldChangeAnswer {
@@ -60,10 +61,11 @@ export function reportHeldChange(answer: HeldChangeAnswer, argv: readonly string
     process.stdout.write(`${JSON.stringify(answer, null, 2)}\n`);
     return HELD_CHANGE_EXIT;
   }
-  const number = answer.change_request.number;
+  // The API's answer: a number and a URL, printed terminal-safe as any other API text.
+  const number = terminalName(String(answer.change_request.number));
   process.stdout.write(
     `${status.warn(`Nothing was saved yet. A person must merge change request #${number} to apply this change.`)}\n` +
-      `  ${C.dim}Review:${C.reset} ${answer.change_request.url}\n` +
+      `  ${C.dim}Review:${C.reset} ${terminalName(String(answer.change_request.url))}\n` +
       `  ${C.dim}Status:${C.reset} ${C.cyan}kortix cr show ${number}${C.reset}\n`,
   );
   return HELD_CHANGE_EXIT;

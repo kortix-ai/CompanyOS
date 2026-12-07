@@ -328,6 +328,14 @@ describe('kortix cr open and cr show print what happens next', () => {
     }
   });
 
+  test('diff shows a committed line that carries an escape sequence, with a mark where the sequence was', async () => {
+    diffAnswer = { files: [{ path: 'kortix.yaml', status: 'modified', additions: 2, deletions: 0 }], patch: '+keep \x1b]0;a title\n+hidden line\n+tail\x07 visible \x1b[31mred\n' };
+    const r = await runCli(['cr', 'diff', '7', '--no-color', '--workspace', PROJECT], writeConfig(startServer()));
+    expect(r.code).toBe(0);
+    // An OSC sequence with no end before the line break takes no line with it.
+    expect(r.stdout).toContain('+keep ?]0;a title\n+hidden line\n+tail? visible ?red\n');
+  });
+
   test('open of a new request prints Opened', async () => {
     const r = await runCli(OPEN, writeConfig(startServer()));
     expect(r.code).toBe(0);

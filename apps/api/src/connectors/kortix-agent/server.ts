@@ -66,9 +66,16 @@ const UNAUTHORIZED = (description: string): Answer => ({
   headers: { 'WWW-Authenticate': `Bearer error="invalid_token", error_description="${description}"` },
 });
 
-function toolResult(output: unknown): Record<string, unknown> {
+/**
+ * The result in both MCP shapes. A file's bytes (`content_base64`, the Browser's `downloads`) go in
+ * `structuredContent` only: the text names where they are, so the answer carries them once under the
+ * gateway's answer cap.
+ */
+export function toolResult(output: unknown): Record<string, unknown> {
   const structured = output && typeof output === 'object' && !Array.isArray(output) ? (output as Record<string, unknown>) : { result: output };
-  return { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured };
+  const bytes = structured.content_base64;
+  const text = typeof bytes === 'string' ? { ...structured, content_base64: `${bytes.length} base64 characters in structuredContent.content_base64` } : structured;
+  return { content: [{ type: 'text', text: JSON.stringify(text) }], structuredContent: structured };
 }
 
 const toolError = (message: string) => ({ content: [{ type: 'text', text: message }], isError: true });

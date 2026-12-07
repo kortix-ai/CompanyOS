@@ -271,7 +271,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'downloads',
     title: 'Files the browser downloaded',
     description:
-      'What pages in this session’s browser downloaded (a click on a download link saves it in the browser, not on this computer). No name: the list, with each file’s size and sha256. name: that file as content_base64, up to 16 MB: `kortix connectors call kortix-browser downloads \'{"name":"invoice.pdf"}\' --out /tmp/dl.json`, then `jq -r .data.result.structuredContent.content_base64 /tmp/dl.json | base64 -d > /workspace/invoice.pdf`. A file that needs no sign-in: fetch it with curl instead.',
+      'What pages in this session’s browser downloaded (a click on a download link saves it in the browser, not on this computer). No name: the list, with each file’s size and sha256. name: that file as content_base64, up to 40 MB: `kortix connectors call kortix-browser downloads \'{"name":"invoice.pdf"}\' --out /tmp/dl.json`, then `jq -r .data.result.structuredContent.content_base64 /tmp/dl.json | base64 -d > /workspace/invoice.pdf`. A file that needs no sign-in: fetch it with curl instead.',
     inputSchema: schema({ name: s('A file name from the list. Omit it for the list.') }),
     annotations: READ,
     async run(args, ctx) {

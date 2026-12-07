@@ -157,7 +157,7 @@ The browser runs in the cloud, so it cannot reach this computer:
   (up to 25 MB, or the browser's own limit if lower: its refusal names it). Download: click the link, then
   `kortix connectors call kortix-browser downloads '{"name":"<name>"}' --out /tmp/dl.json`
   and `jq -r .data.result.structuredContent.content_base64 /tmp/dl.json | base64 -d > /workspace/<name>`
-  (up to 16 MB; `downloads` with no name lists them). Never move to this
+  (up to 40 MB; `downloads` with no name lists them). Never move to this
   computer's own browser for a file: it has none of the person's sign-ins.
 - **Inside an iframe**, `wait --text` and `wait "<css>"` see only the top
   page and time out: read the frame with `snapshot -i`, whose @refs reach into

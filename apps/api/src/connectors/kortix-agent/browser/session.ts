@@ -1034,10 +1034,11 @@ export async function sessionBrowserForAgent(input: { projectId: string; session
  * The largest file each way that Kortix carries. In: a connector call carries it as base64
  * (connectors/attachments.ts stages up to 25 MB); the browser's own limit is Platinum's, and a file
  * over it gets Platinum's 413, which names the limit. Out: the file comes back as base64 inside the
- * call's answer, which holds it twice (text and structured) under the gateway's 64 MB answer cap (gateway.ts).
+ * call's answer, once (server.ts toolResult keeps it out of the text), under the gateway's 64 MB answer cap
+ * (gateway.ts): 40 MB is 53.3 MB of base64.
  */
 export const BROWSER_UPLOAD_MAX_BYTES = 25 * 2 ** 20;
-export const BROWSER_DOWNLOAD_MAX_BYTES = 16 * 2 ** 20;
+export const BROWSER_DOWNLOAD_MAX_BYTES = 40 * 2 ** 20;
 
 /** The browser agent-browser in this session drives: an account's it holds, or its own. */
 async function browserForFiles(projectId: string, sessionId: string): Promise<string> {

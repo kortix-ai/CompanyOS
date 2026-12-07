@@ -33,7 +33,7 @@ test('a Kortix agent connector missing a new action syncs that connector once an
   expect(synced).toEqual([{ projectId: 'p1', slugs: ['kortix-browser', 'kortix_browser'] }]);
 });
 
-test('an action still missing after the sync is not synced again for 5 minutes; other connectors and answers never sync', async () => {
+test('a connector whose sync left the action missing is not synced again for 5 minutes, whatever action is named; other connectors and answers never sync', async () => {
   let calls = 0;
   const always = async () => {
     calls++;
@@ -41,8 +41,9 @@ test('an action still missing after the sync is not synced again for 5 minutes; 
   };
   expect(await withPlatformConnector('p2', 'a1', 'kortix-browser', always, 'no_such_tool')).toBe(missing as never);
   expect(await withPlatformConnector('p2', 'a1', 'kortix-browser', always, 'no_such_tool')).toBe(missing as never);
+  expect(await withPlatformConnector('p2', 'a1', 'kortix-browser', always, 'another_made_up_name')).toBe(missing as never);
   expect(synced).toHaveLength(1);
-  expect(calls).toBe(3);
+  expect(calls).toBe(4);
 
   // Not a Kortix agent connector, or not a missing action: answered as is.
   expect(await withPlatformConnector('p3', 'a1', 'github', always, 'list_repos')).toBe(missing as never);

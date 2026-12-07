@@ -12,8 +12,9 @@
  * wait_captcha` refused in 2 of 3 runs minutes after its deploy). A call that
  * names an action such a connector lacks syncs that connector once (its
  * stored hash covers the code catalog, so a release's new tool materializes)
- * and calls again; an action still missing after that is not synced again
- * for 5 minutes.
+ * and calls again. One sync refreshes every action of the connector, so a
+ * connector whose sync left the action missing is not synced again for 5
+ * minutes in that project, whatever action is named.
  */
 import { connectors } from '@kortix/db';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -26,7 +27,8 @@ const PLATFORM_SLUGS: ReadonlySet<string> = new Set([KORTIX_CONNECTOR_SLUG, TOOL
 const RETRY_AFTER_MS = 5 * 60_000;
 // replica-local: projects whose platform sync left a row missing, not synced again until the time.
 const failedUntil = new Map<string, number>();
-// replica-local: `<project>:<slug>:<action>` an agent connector's sync left missing, not synced again until the time.
+// replica-local: `<project>:<slug>` whose sync left a named action missing, not synced again until the time.
+// Keyed by connector, not by the caller's action name, so it holds at most one entry per project and connector.
 const actionMissingUntil = new Map<string, number>();
 
 export function isPlatformConnectorSlug(slug: string): boolean {
@@ -71,13 +73,16 @@ export async function withPlatformConnector(
   }
   // A Kortix agent connector the project has, missing an action this release's code has.
   if (!isPerCallerConnectorSlug(connectorSlug) || first.status !== 'denied' || first.reason !== 'action_not_found') return first;
-  const key = `${projectId}:${connectorSlug}:${actionPath ?? ''}`;
+  const key = `${projectId}:${connectorSlug}`;
   if ((actionMissingUntil.get(key) ?? 0) > Date.now()) return first;
   const { syncProjectConnectors } = await import('../sync');
   // The declared slug may be either spelling of the reserved one (`kortix-browser`, `kortix_browser`).
   await syncProjectConnectors(projectId, accountId, { onlySlugs: new Set([connectorSlug, connectorSlug.replace(/-/g, '_'), connectorSlug.replace(/_/g, '-')]) });
   const again = await call();
-  if (again.status === 'denied' && again.reason === 'action_not_found') actionMissingUntil.set(key, Date.now() + RETRY_AFTER_MS);
-  else actionMissingUntil.delete(key);
+  if (again.status === 'denied' && again.reason === 'action_not_found') {
+    const now = Date.now();
+    for (const [k, until] of actionMissingUntil) if (until <= now) actionMissingUntil.delete(k);
+    actionMissingUntil.set(key, now + RETRY_AFTER_MS);
+  } else actionMissingUntil.delete(key);
   return again;
 }

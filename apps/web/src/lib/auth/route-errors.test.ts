@@ -20,7 +20,7 @@ const createClient = mock(async () => ({ auth: {
 // Keep the handlers, translation wrapper, catalogs and origin guard real.
 // Only the request-scoped next-intl adapter and upstream session service are replaced.
 mock.module('next-intl/server', () => ({
-  getTranslations: async (namespace: string) => createTranslator({
+  getTranslations: async (namespace: 'auth.routeErrors') => createTranslator({
     locale, messages: locale === 'de' ? de : en, namespace,
   }),
 }));

@@ -176,6 +176,14 @@ const DURABLE_ACCESS_PATHS = [
   '/v1/projects/p1/config/export/run',
   '/v1/projects/p1/connectors/c1/move',
   '/v1/connectors/projects/p1/discover/install',
+  // Every git write: a collaborator invite (push access to the repository), a provider connect, a repository
+  // created on the provider, a migration, a repository replacement, a stored git credential.
+  '/v1/projects/p1/git/collaborators',
+  '/v1/projects/p1/git/providers/github/connect',
+  '/v1/projects/p1/git/providers/github/repositories',
+  '/v1/projects/p1/git/migrate',
+  '/v1/projects/p1/git/repository',
+  '/v1/projects/p1/git-credential',
   // Machine credentials minted per workspace or account.
   `${ACC_PREFIX}/iam/service-accounts`,
   '/v1/projects/p1/cli-token',
@@ -445,6 +453,9 @@ describe('decideImpersonation', () => {
       ['/v1/projects/p1/skills', 'GET'],
       ['/v1/projects/p1/config/export', 'GET'],
       ['/v1/accounts/a1', 'GET'],
+      ['/v1/projects/p1/git/connection', 'GET'],
+      ['/v1/projects/p1/git/collaborators', 'GET'],
+      ['/v1/projects/p1/git/providers', 'GET'],
       // The web app's permission probe: a read sent as POST. Refusing it 403s
       // every page the operator opens and toasts "Impersonation grant is not valid".
       ['/v1/accounts/a1/iam/members/u1/effective:batch', 'POST'],
@@ -753,6 +764,13 @@ describe('applyImpersonation', () => {
         await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'POST' });
       }
       for (const leaf of ['files/content', 'agents/a1/config', 'default-agent', 'config/export']) {
+        await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'PUT' });
+      }
+      // Every git write, the same on both spellings.
+      for (const leaf of ['git/collaborators', 'git/providers/github/connect', 'git/providers/github/repositories', 'git/migrate']) {
+        await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'POST' });
+      }
+      for (const leaf of ['git/repository', 'git-credential']) {
         await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'PUT' });
       }
     }

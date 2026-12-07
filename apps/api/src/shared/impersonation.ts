@@ -140,6 +140,13 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // (SCIM tokens and service accounts: the IAM subtree rule below.)
   { re: /^\/v1\/projects\/[^/]+\/cli-token(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/git-token(\/|$)/ },
+  // Every git write: a collaborator invite gives a GitHub account push access
+  // to the repository; a provider connect, a repository created on the
+  // provider, a migration, a repository replacement and a stored git
+  // credential all change who or what reaches the repository after the
+  // grant. Reading the git state stays open.
+  { re: /^\/v1\/projects\/[^/]+\/git(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/git-credential$/ },
   { re: /^\/v1\/projects\/[^/]+\/gateway\/keys(\/|$)/ },
   // Membership. `POST /v1/accounts/:id/members` adds an EXISTING Kortix user
   // straight into the account (optionally as `admin`) with no invite to

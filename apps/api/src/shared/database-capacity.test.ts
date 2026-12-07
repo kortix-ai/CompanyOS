@@ -11,7 +11,9 @@ import {
   PROD_DB_USABLE_CONNECTIONS,
   PROD_WORKER_TASKS,
   ROLLING_TASK_OVERLAP,
+  AUDIT_ARCHIVE_POOL_MAX,
   DEV_API_MAX_TASKS,
+  DEV_DB_POOL_MAX,
   DEV_POOLER_NON_API_RESERVE,
   DEV_POOLER_ROLLING_CLIENT_CEILING,
   DEV_POOLER_SESSION_CLIENTS,
@@ -108,28 +110,42 @@ describe('production database connection capacity', () => {
 });
 
 describe('dev database pooler capacity', () => {
-  test('a maximum dev roll fits the pooler\'s 50 session clients', () => {
+  test("a maximum dev roll fits the pooler's 50 session clients, transient pools counted", () => {
     expect(DEV_POOLER_SESSION_CLIENTS).toBe(50);
+    expect(DEV_DB_POOL_MAX).toBe(4);
     expect(DEV_API_MAX_TASKS).toBe(2);
     expect(DEV_WORKER_TASKS).toBe(1);
-    const webTask = DEFAULT_DB_POOL_MAX + DEFAULT_AUDIT_POOL_MAX + PG_BROADCAST_POOL_MAX;
-    const workerTask = webTask + LEADER_ELECTION_POOL_MAX;
-    // Recomputed, not trusted: the API roll is the peak; a worker roll holds less.
+    expect(AUDIT_ARCHIVE_POOL_MAX).toBe(2);
+    // Recomputed, not trusted. A web task: request pool, audit pool, the
+    // broadcast client's NOTIFY pool and its LISTEN connection.
+    const webTask = DEV_DB_POOL_MAX + DEFAULT_AUDIT_POOL_MAX + PG_BROADCAST_POOL_MAX + 1;
+    const workerTask = webTask + LEADER_ELECTION_POOL_MAX + AUDIT_ARCHIVE_POOL_MAX;
     const apiRoll = DEV_API_MAX_TASKS * ROLLING_TASK_OVERLAP * webTask + DEV_WORKER_TASKS * workerTask;
     const workerRoll = DEV_API_MAX_TASKS * webTask + DEV_WORKER_TASKS * ROLLING_TASK_OVERLAP * workerTask;
     expect(DEV_POOLER_ROLLING_CLIENT_CEILING).toBe(apiRoll);
-    expect(apiRoll).toBe(46);
+    expect(apiRoll).toBe(43);
     expect(workerRoll).toBeLessThan(apiRoll);
     expect(DEV_POOLER_ROLLING_CLIENT_CEILING).toBeLessThanOrEqual(DEV_POOLER_SESSION_CLIENTS - DEV_POOLER_NON_API_RESERVE);
     // One more task does not fit: the reason the ceiling is the floor.
     expect((DEV_API_MAX_TASKS + 1) * ROLLING_TASK_OVERLAP * webTask + DEV_WORKER_TASKS * workerTask).toBeGreaterThan(DEV_POOLER_SESSION_CLIENTS);
   });
 
-  test("matches dev's ECS autoscaling ceiling", () => {
+  test('matches what dev deploys: the ECS ceiling and the request pool', () => {
     const devTerraform = readFileSync(
       new URL('../../../../infra/terraform/environments/dev-eu-central-1/main.tf', import.meta.url),
       'utf8',
     );
     expect(devTerraform).toMatch(new RegExp(`module "api"[\\s\\S]*?max_capacity\\s*=\\s*${DEV_API_MAX_TASKS}\\b`));
+    const deployDev = readFileSync(new URL('../../../../.github/workflows/deploy-dev.yml', import.meta.url), 'utf8');
+    expect(deployDev).toContain(`"DB_POOL_MAX":"${DEV_DB_POOL_MAX}"`);
+  });
+
+  test('the archive job and the broadcast client open the pools the budget counts', () => {
+    const archive = readFileSync(new URL('./audit-archive/worker.ts', import.meta.url), 'utf8');
+    expect(archive).toContain('max: AUDIT_ARCHIVE_POOL_MAX');
+    const broadcast = readFileSync(new URL('./pg-broadcast.ts', import.meta.url), 'utf8');
+    // The NOTIFY pool idles out; the LISTEN connection is the one that stays.
+    expect(broadcast).toContain('idle_timeout: 30,');
+    expect(broadcast).toContain('await sql?.end({ timeout: 0 })');
   });
 });

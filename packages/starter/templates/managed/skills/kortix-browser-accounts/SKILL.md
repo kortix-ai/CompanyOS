@@ -104,10 +104,11 @@ plugin: read it from `status` (or `open`). A captcha is never yours to solve:
 when status shows captcha auto the browser solves it; otherwise call
 request_human at once and tell the person, in one line: "Captcha solving
 isn't on for this workspace yet, so it's over to you: tick the box on the card
-and press Done." With `captcha: auto` a challenge clears within about 30 s
-(billed per solve): look again then; one that stays up goes to request_human
-too. Never click a
-captcha's tiles, read or download its images, or script its frame.
+and press Done." With `captcha: auto` the browser solves it (billed per
+solve): never click the captcha, its box or its tiles, and carry on with the
+task (submit the form, press its button), even if the box still looks
+unticked. Status says pending (wait 15 s, then try again), solved, or failed
+(request_human). Never read or download its images, or script its frame.
 `captcha_last` names the latest challenge and how it ended.
 
 - Cloudflare's "checking your browser" page: wait, reload once, then a fresh

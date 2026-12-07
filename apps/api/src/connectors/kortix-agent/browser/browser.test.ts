@@ -17,6 +17,7 @@ const settingsModule = await import('./settings');
 const { DEFAULT_BROWSER_SETTINGS, browserCreateFields, identityChanges, parseBrowserSettings, parseCustomProxy, readCustomProxySecret, settingsFromStored, settingsToStored } = settingsModule;
 const { mintBrowserCallToken, readBrowserCallToken } = await import('./call-token');
 const platinum = await import('./platinum');
+const { captchaForAgent } = await import('./captcha');
 const { asAccountError } = await import('./accounts');
 
 describe('the sign-in page of an account', () => {
@@ -427,5 +428,22 @@ describe('the browser Kortix asks Platinum for', () => {
     const failed = asAccountError(await platinum.saveProfile('brw_01abc', 'bpf_01def').catch((e) => e));
     expect(failed).toMatchObject({ status: 502, code: 'browser_account_platform_error' });
     expect(failed.message).not.toContain('brw_01abc');
+  });
+});
+
+describe('what the agent reads about captcha auto', () => {
+  const note = (last: Parameters<typeof captchaForAgent>[0] extends infer V ? (V extends { last: infer L } ? L : never) : never) =>
+    String(captchaForAgent({ mode: 'auto', solved: 0, last })?.captcha_note);
+  const challenge = (status: string, code: string | null = null) => ({ type: 'recaptcha_v2', status, code, host: 'www.google.com', at: '2026-12-07T00:49:31Z' });
+
+  test('never click it and carry on: a solved captcha can still look unticked, and waiting for it to go away waits forever', () => {
+    for (const last of [null, challenge('pending'), challenge('solved'), challenge('failed', 'timeout')]) {
+      expect(note(last)).toContain('Never click a captcha, its box or its pictures: carry on with the task (submit the form, press its button)');
+      expect(note(last)).not.toContain('stays up');
+    }
+    expect(note(challenge('pending'))).toContain('run status again in 15 s, then carry on');
+    expect(note(challenge('solved'))).toContain('The latest one is solved: carry on now.');
+    expect(note(challenge('failed', 'timeout'))).toContain('The latest one failed (timeout): call request_human.');
+    expect(note(null)).toContain('pending, wait 15 s and try again; failed, call request_human');
   });
 });

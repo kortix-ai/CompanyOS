@@ -354,11 +354,20 @@ describe('kortix config on a config volume', () => {
     const pulled = await runCli(['config', 'pull', 'cfg']);
     expect(pulled.code).toBe(0);
     for (const path of hostile.slice(0, 5)) expect(pulled.stderr).toContain(path);
-    // The escape sequence is dropped from the name, so it prints as agents/x.md.
-    expect(pulled.stderr.split('agents/x.md').length - 1).toBe(2);
+    // The escape sequence leaves a mark in the name: agents/?x.md.
+    expect(pulled.stderr).toContain('agents/?x.md');
     expect(pulled.stderr).not.toContain('\x1b');
     expect(hostile.map((path) => existsSync(at(...path.split('/'))))).toEqual(hostile.map(() => false));
     expect(Object.keys(state().files).sort()).toEqual(['agents/w.md', 'kortix.yaml', 'prompts/old.md']);
+  });
+
+  test('status prints a new file whose name holds a line break on one line', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    writeFileSync(at('x\n  removed  kortix.yaml'), 'x\n');
+    const listed = await runCli(['config', 'status', 'cfg']);
+    expect(listed.code).toBe(0);
+    expect(listed.stdout.split('\n').filter((line) => line === '  removed  kortix.yaml')).toEqual([]);
+    expect(listed.stdout).toContain('x?  removed  kortix.yaml');
   });
 
   test('status prints the pulled version terminal-safe, even from an edited state file', async () => {
@@ -391,11 +400,12 @@ describe('kortix config on a config volume', () => {
     patch = '-a: 1\n+a: 2\x1b[31m\x1b]8;;https://example.test\x07link\x1b]8;;\x07\n';
     const diff = await runCli(['config', 'diff', V(2)]);
     expect(diff.code).toBe(0);
-    expect(diff.stdout).toContain('+a: 2link');
+    // Each sequence leaves a mark, so a reader sees that the text held one.
+    expect(diff.stdout).toContain('+a: 2??link?');
     expect(diff.stdout).not.toContain('\x1b');
     const log = await runCli(['config', 'log', '-n', '1']);
     expect(log.code).toBe(0);
-    expect(log.stdout).toContain('synthetic edit');
+    expect(log.stdout).toContain('synthetic? edit?');
     expect(log.stdout).not.toContain('\x1b');
   });
 });
@@ -502,6 +512,65 @@ describe('kortix config on a workspace whose config is in git', () => {
     expect(read('kortix.yaml')).toBe('a: 2\n');
     expect(read('agents', 'w.md')).toBe('mine\n');
     expect(execFileSync('git', ['-C', at(), 'branch', '--show-current']).toString().trim()).toBe('session-x');
+  });
+
+  test('status in a clone lists what push commits, terminal-safe, with no network', async () => {
+    gitWorkspace({ 'kortix.yaml': 'a: 1\n', 'agents/w.md': 'W1\n', 'prompts/old.md': 'old\n' });
+    // No network: an API call would fail on this port.
+    const offline = { KORTIX_API_URL: 'http://127.0.0.1:9' };
+    const clean = await runCli(['config', 'status', 'cfg'], tmp, offline);
+    expect([clean.code, clean.stdout]).toEqual([0, 'Git clone on branch main.\nNo local changes.\n']);
+
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+    mkdirSync(at('skills', 'hi'), { recursive: true });
+    writeFileSync(at('skills', 'hi', 'SKILL.md'), 'hi\n');
+    unlinkSync(at('prompts', 'old.md'));
+    writeFileSync(at('evil\x1b]0;a title\x07name.md'), 'x\n');
+    const listed = await runCli(['config', 'status', 'cfg'], tmp, offline);
+    expect(listed.code).toBe(0);
+    expect(listed.stdout).not.toContain('\x1b');
+    expect(listed.stdout).not.toContain('\x07');
+    expect(listed.stdout.split('\n')).toEqual(
+      expect.arrayContaining(['Git clone on branch main.', '  changed  kortix.yaml', '  added    skills/hi/SKILL.md', '  removed  prompts/old.md']),
+    );
+    expect(listed.stdout).toContain('name.md');
+    // A name with a line break starts no line of its own.
+    rmSync(at('evil\x1b]0;a title\x07name.md'));
+    writeFileSync(at('x\n  removed  kortix.yaml'), 'x\n');
+    const forged = await runCli(['config', 'status', 'cfg'], tmp, offline);
+    expect(forged.stdout.split('\n').filter((line) => line === '  removed  kortix.yaml')).toEqual([]);
+    expect(forged.stdout).toContain('x?  removed  kortix.yaml');
+  });
+
+  test('push with nothing to commit pushes the commits the default branch lacks, titled by the newest; with none, it opens nothing', async () => {
+    const { bare, as } = gitWorkspace({ 'kortix.yaml': 'a: 1\n' });
+    const none = await runCli(['config', 'push', 'cfg']);
+    expect(none.code).toBe(0);
+    expect(none.stdout).toContain('Nothing to push: no changes to commit.');
+    expect(posted).toEqual([]);
+
+    // A commit made by hand, or a push that failed after its commit: the next push delivers it.
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+    execFileSync('git', [...as(at()), 'commit', '-q', '-am', 'synthetic: committed by hand']);
+    const pushed = await runCli(['config', 'push', 'cfg']);
+    expect(pushed.code).toBe(0);
+    expect(pushed.stdout).toContain('Opened CR #12: synthetic: committed by hand');
+    expect(execFileSync('git', ['--git-dir', bare, 'show', `${SESSION_ID}:kortix.yaml`]).toString()).toBe('a: 2\n');
+    expect(posted).toEqual([
+      { path: `${workspacePath}/change-requests`, body: { head_ref: SESSION_ID, title: 'synthetic: committed by hand', session_id: SESSION_ID } },
+    ]);
+  });
+
+  test('a commit subject that titles the change request is sent and printed terminal-safe: anyone may write it', async () => {
+    const { as } = gitWorkspace({ 'kortix.yaml': 'a: 1\n' });
+    writeFileSync(at('kortix.yaml'), 'a: 2\n');
+    execFileSync('git', [...as(at()), 'commit', '-q', '-am', 'synthetic \x1b]0;a title\x07subject \x1b[31mred']);
+    const pushed = await runCli(['config', 'push', 'cfg']);
+    expect(pushed.code).toBe(0);
+    // Each sequence leaves a mark: a reader sees that the subject held one.
+    expect(pushed.stdout).toContain('Opened CR #12: synthetic ?subject ?red');
+    expect(pushed.stdout).not.toContain('\x1b');
+    expect(posted.at(-1)?.body.title).toBe('synthetic ?subject ?red');
   });
 
   test('pull in a clone prints git\'s output terminal-safe, file names included', async () => {

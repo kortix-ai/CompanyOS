@@ -184,6 +184,8 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `auth_completed` | web | the browser lands after sign-up or sign-in | `kind` (`signup`/`login`), `method` |
 | `screen_ready` | web | an app screen (signed-in and token pages; Speed Insights covers the rest) shows its data, once per navigation (`lib/analytics/screen-timing.ts`): the React Query reads behind it settled (no request for 0.5 s), or, on the session screen, the saved conversation is visible. A new session, a fully cached screen, a hidden tab and anything over 60 s send nothing | `screen` (route template, `/workspaces/:id`), `duration_ms`, `navigation` (`load`: from the browser's navigation start; `route`: from the in-app route change), `fetches` (React Query fetches it took) |
 | `setup_prompt_copied` | web | a Loopmaxxing copy button (or its C key) put the setup prompt on the clipboard | `template` (the one the prompt names, else `none`), `method` (`button`/`key`), `location` |
+| `agent_setup_cta_clicked` | web | "Set up with your coding agent" on the homepage opened its dialog (`features/marketing/agent-setup/agent-setup-cta.tsx`); once per click | `source` (`homepage`), `page_path`, `prompt_version` |
+| `agent_setup_prompt_copied` | web, docs | the general-purpose setup prompt reached the clipboard (a refused write sends nothing): the homepage dialog, or the docs quickstart (`blume-components/SetupPrompt.astro`, see below) | `source` (`homepage`, `docs`), `page_path`, `prompt_version` |
 | `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx; `features/contact/demo-qualifier-modal.tsx`). Browser only: an ad blocker drops some, so `kortix.contact_forms` holds the count and this event splits it by campaign | `source` (the button: `story-<slug>-end`, `stories-bar`, `pricing`), `qualified`, `location` |
 | `demo_booked` | web | a call was booked in the demo form's Cal.com calendar. Browser only, as above | `source`, `location` |
 | panel events (`panel_opened`, …) | web (`@kortix/ui`) | session panel and conversation UI | `source`, `kind`, `count` |
@@ -277,6 +279,39 @@ events read `source: web`. API events
 that two code paths can report carry a fixed uuid (`dedupeKey`), and the
 Stripe activation and credit grant report only when their keyed wallet grant
 was not a replay.
+
+### The general-purpose setup prompt (KRTX-5433)
+
+- One prompt, `setupPromptFor` in `packages/shared/src/setup-guide.ts`,
+  renders on the homepage dialog and in the docs. `prompt_version` is
+  `SETUP_PROMPT_VERSION`: an 8-hex fingerprint of the production prompt. It
+  changes by itself when the words change, so a chart can split by wording.
+- The two events carry no prompt text, no query string and nothing the visitor
+  typed. Event names and properties come from `AGENT_SETUP_EVENTS` and
+  `agentSetupEventProperties`, shared by both surfaces.
+- The docs site (Blume, `/docs`) has no posthog-js. `SetupPrompt.astro` sends
+  its one event to `/ingest/i/v0/e/` with the key `posthogProjectForHost`
+  picks for the host (`packages/shared/src/posthog-projects.ts`, the same map
+  the web app uses). It writes no cookie and no storage. It reuses the
+  visitor's id only when posthog-js stored one with consent; otherwise the id
+  lasts one page view and `$process_person_profile` is false. `$lib` is
+  `kortix-docs`. Production drops bot traffic, as posthog-js does.
+- Report: Kortix · Setup, "Coding-agent setup: clicks and copies by source"
+  (events and unique visitors) and "Coding-agent setup per day, by source".
+  The same numbers in HogQL:
+
+  ```sql
+  SELECT event, properties.source AS source, count() AS events,
+         count(DISTINCT distinct_id) AS visitors
+  FROM events
+  WHERE event IN ('agent_setup_cta_clicked', 'agent_setup_prompt_copied')
+    AND properties.environment = 'production'
+    AND timestamp >= now() - INTERVAL 30 DAY
+  GROUP BY event, source ORDER BY event, source
+  ```
+
+  Without cookie consent a visitor's id lasts one page view, so `visitors` is
+  an upper bound.
 
 ## Activation funnels
 

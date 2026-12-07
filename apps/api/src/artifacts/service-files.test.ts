@@ -32,7 +32,10 @@ mock.module('../drives/project-folder', () => ({
   markProjectFolderMade() {}, personProjectFolderLevel() {}, projectFolderGrant() {}, projectFolderLive() {}, projectFolderMade() {},
   sessionProjectFolderLevel() {},
 }));
+// Spread the real module: a hand-listed stub loses every export added later.
+const realPlatinum = await import('../shared/platinum');
 mock.module('../shared/platinum', () => ({
+  ...realPlatinum,
   isPlatinumConfigured: () => true,
   platinumRegionControlPlane: () => null,
   platinumFetch: async (path: string) => {

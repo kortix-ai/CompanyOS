@@ -229,12 +229,13 @@ export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAn
   const account = held && (await input.mayUseAccount(held.connectionId)) ? held : null;
   if (account) {
     const browser = account.platinumBrowserId ? await platinum.getBrowser(account.platinumBrowserId).catch(() => null) : null;
-    if (!account.platinumBrowserId || !browser || !platinum.LIVE_BROWSER_STATUSES.has(browser.status)) {
+    // An idle-paused account browser the session still holds is resumed by this launch (agent-browser reconnecting).
+    if (!account.platinumBrowserId || !browser || !(platinum.LIVE_BROWSER_STATUSES.has(browser.status) || platinum.isPausedStatus(browser.status))) {
       // The session asked for this identity: never browse as someone else instead.
       throw new SessionBrowserError(409, 'session_browser_account_not_open', `“${account.label}” is not open. Open it again: kortix connectors call kortix-browser open`);
     }
     const ttl = Math.max(60, Math.floor((account.leaseExpiresAt.getTime() - Date.now()) / 1000));
-    const cdp = await platinum.mintCdpUrl(account.platinumBrowserId, ttl).catch((error) => {
+    const cdp = await platinum.mintCdpUrlForUse(account.platinumBrowserId, ttl, { status: browser.status, admit: () => requireFunded(input.accountId) }).catch((error) => {
       if (platinum.notReadyYet(error)) {
         throw new SessionBrowserError(409, 'session_browser_starting', 'The account’s browser is restarting. Run the command again in 15 seconds.', { retry_after_seconds: 15 });
       }

@@ -2392,6 +2392,35 @@ export async function switchWorkspaceSessionModel(
 /** @deprecated Use `switchWorkspaceSessionModel`. Kept permanently. */
 export const switchProjectSessionModel = switchWorkspaceSessionModel;
 
+/** `PUT …/sessions/:id/agent`: what the switch did. */
+export interface SessionAgentSwitchResult {
+  agent_name: string;
+  previous_agent: string | null;
+  /** True when the running box loaded the agent now; false when it applies at the next start. */
+  applied_live: boolean;
+  detail?: string;
+}
+
+/**
+ * Switch a session's agent and keep the conversation. The next turns run the
+ * new agent with its own prompt, tools, connectors and secrets. Refused with
+ * `409 SESSION_BUSY` while a turn runs, `403` when the caller or the session's
+ * owner may not run the agent, `400` when the workspace has no such agent.
+ */
+export async function switchWorkspaceSessionAgent(
+  projectId: string,
+  sessionId: string,
+  agentName: string,
+): Promise<SessionAgentSwitchResult> {
+  return unwrap(
+    await backendApi.put<SessionAgentSwitchResult>(
+      `/workspaces/${projectId}/sessions/${encodeURIComponent(sessionId)}/agent`,
+      { agent_name: agentName },
+      { showErrors: false },
+    ),
+  );
+}
+
 /** Read the durable model pin. Null means this session follows its configured default. */
 export async function getWorkspaceSessionModel(
   projectId: string,

@@ -29528,10 +29528,11 @@
     "startedTitle": "Your free trial has started",
     "startedDescription": "Opening your first chat with Kortix.",
     "pendingTitle": "Your trial is still being set up",
-    "pendingDescription": "It starts in a moment. Your first chat opens from here once it does.",
+    "pendingDescription": "It can take a minute. Try again to open your first chat.",
     "canceledTitle": "Your trial has not started",
     "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
     "startAction": "Start free trial",
+    "retryAction": "Try again",
     "onboardingFailed": "Could not open your first chat. Start one from the sidebar."
   }
 }

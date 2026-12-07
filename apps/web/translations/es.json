@@ -29528,10 +29528,11 @@
     "startedTitle": "Tu prueba gratis ha empezado",
     "startedDescription": "Abriendo tu primer chat con Kortix.",
     "pendingTitle": "Tu prueba aún se está configurando",
-    "pendingDescription": "Empieza en un momento. Tu primer chat se abrirá desde aquí cuando lo haga.",
+    "pendingDescription": "Puede tardar un minuto. Vuelve a intentarlo para abrir tu primer chat.",
     "canceledTitle": "Tu prueba no ha empezado",
     "canceledDescription": "No se ha cobrado nada. Empieza la prueba gratis de 7 días cuando quieras.",
     "startAction": "Empezar prueba gratis",
+    "retryAction": "Reintentar",
     "onboardingFailed": "No se pudo abrir tu primer chat. Empieza uno desde la barra lateral."
   }
 }

@@ -29528,10 +29528,11 @@
     "startedTitle": "無料トライアルが始まりました",
     "startedDescription": "Kortix との最初のチャットを開いています。",
     "pendingTitle": "トライアルを準備しています",
-    "pendingDescription": "まもなく始まります。始まると、ここから最初のチャットが開きます。",
+    "pendingDescription": "1分ほどかかることがあります。もう一度試して最初のチャットを開いてください。",
     "canceledTitle": "トライアルは開始されていません",
     "canceledDescription": "請求は発生していません。準備ができたら 7 日間の無料トライアルを開始してください。",
     "startAction": "無料トライアルを開始",
+    "retryAction": "再試行",
     "onboardingFailed": "最初のチャットを開けませんでした。サイドバーから開始してください。"
   }
 }

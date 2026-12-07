@@ -23,10 +23,12 @@ import {
  * `?signup_trial=<account>`: confetti at once, then, once the server has the
  * trial, straight into the onboarding chat with the kickoff sent (one chat
  * per workspace, `startOnboardingChat`). Nothing waits on the celebration,
- * and `fireConfetti` honours reduced motion.
+ * and `fireConfetti` honours reduced motion. The param stays until the chat
+ * starts: a trial still pending or a failed chat create keeps it, so a
+ * reload tries again, and the toast's action tries again in place.
  * `?signup_trial_canceled=<account>`: the Checkout was left. Nothing started;
- * the toast offers it again. Either param is stripped, so a refresh replays
- * neither. Mount once, app-wide, inside Suspense (it reads search params).
+ * the param is stripped and the toast offers the trial again. Mount once,
+ * app-wide, inside Suspense (it reads search params).
  */
 export function SignupTrialReturnWatcher() {
   const t = useTranslations('signupTrial');
@@ -44,9 +46,9 @@ export function SignupTrialReturnWatcher() {
     const accountId = started ?? canceled;
     if (!projectId || !accountId || handled.current === accountId) return;
     handled.current = accountId;
-    stripParam(started ? SIGNUP_TRIAL_PARAM : SIGNUP_TRIAL_CANCELED_PARAM);
 
     if (!started) {
+      stripParam(SIGNUP_TRIAL_CANCELED_PARAM);
       infoToast(t('canceledTitle'), {
         description: t('canceledDescription'),
         duration: Infinity,
@@ -56,18 +58,21 @@ export function SignupTrialReturnWatcher() {
     }
 
     fireConfetti();
-    void finishSignupTrialReturn(projectId, accountId, tFirstChat('kickoff'))
-      .then((result) => {
-        if (result.status === 'pending') {
-          infoToast(t('pendingTitle'), { description: t('pendingDescription') });
-          return;
-        }
-        invalidateAccountState(queryClient, true, true, accountId);
-        void refreshModelAvailability(queryClient);
-        successToast(t('startedTitle'), { description: t('startedDescription') });
-        router.replace(uiRoutes().session(projectId, result.sessionId));
-      })
-      .catch(() => errorToast(t('onboardingFailed')));
+    const retry = [{ label: t('retryAction'), onClick: () => finish() }];
+    const finish = () =>
+      void finishSignupTrialReturn(projectId, accountId, tFirstChat('kickoff'))
+        .then((result) => {
+          if (result.status === 'pending') {
+            infoToast(t('pendingTitle'), { description: t('pendingDescription'), duration: Infinity, actions: retry });
+            return;
+          }
+          invalidateAccountState(queryClient, true, true, accountId);
+          void refreshModelAvailability(queryClient);
+          successToast(t('startedTitle'), { description: t('startedDescription') });
+          router.replace(uiRoutes().session(projectId, result.sessionId));
+        })
+        .catch(() => errorToast(t('onboardingFailed'), { duration: Infinity, actions: retry }));
+    finish();
   }, [params?.id, searchParams, queryClient, router, t, tFirstChat]);
 
   return null;

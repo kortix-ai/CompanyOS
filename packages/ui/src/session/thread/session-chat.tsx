@@ -2015,11 +2015,15 @@ export function SessionChat({
   }, [activePendingQuestion?.id, smoothScrollToAbsoluteBottom]);
   const [renderedQuestion, setRenderedQuestion] = useState<QuestionRequest | null>(null);
   const [questionPromptVisible, setQuestionPromptVisible] = useState(false);
-  // A connector call waiting on a decision docks onto the composer the way a
-  // question does (`SessionApprovalPrompt` reports it).
-  const [approvalDocked, setApprovalDocked] = useState(false);
-  // My Kortix asking to give a colleague access docks the same way.
-  const [accessDocked, setAccessDocked] = useState(false);
+  // A connector approval and a colleague-access ask sit at the end of the
+  // transcript like the question; each reports when it is on screen, so the
+  // end comes into view once when one arrives.
+  const [approvalShown, setApprovalShown] = useState(false);
+  const [accessShown, setAccessShown] = useState(false);
+  const decisionShown = approvalShown || accessShown || pendingPermissions.length > 0;
+  useEffect(() => {
+    if (decisionShown) smoothScrollToAbsoluteBottom();
+  }, [decisionShown, smoothScrollToAbsoluteBottom]);
   const questionPromptTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const nextQuestion = activePendingQuestion;
@@ -4332,35 +4336,6 @@ export function SessionChat({
     ],
   );
 
-  const chatInputSlot = useMemo(
-    () => (
-      <>
-        {/* Connector actions a policy gated for approval — pauses the run
-            until the human decides. Self-hides when nothing's pending. */}
-        <SessionApprovalPrompt onDockedChange={setApprovalDocked} />
-        {/* My Kortix asks to start a colleague with extra connectors or
-            secrets. Self-hides when nothing's pending. */}
-        <SessionAccessPrompt projectId={projectId ?? ''} asks={accessAsks} onDockedChange={setAccessDocked} />
-        {/* Runtime tool permissions (bash/edit/…) awaiting a decision —
-            the turn is blocked inside the runtime and resumes the moment
-            a reply lands. Self-hides when nothing's pending. */}
-        <SessionPermissionPrompt
-          sessionId={sessionId}
-          agentName={sessionScopeAgentName}
-          permissions={pendingPermissions}
-          onReply={handlePermissionReply}
-        />
-      </>
-    ),
-    [
-      projectId,
-      accessAsks,
-      sessionId,
-      sessionScopeAgentName,
-      pendingPermissions,
-      handlePermissionReply,
-    ],
-  );
 
   // The rewound-path notice lives on the composer toolbar, beside send/stop —
   // send is what commits the path, so the control sits at the moment of
@@ -5244,6 +5219,27 @@ export function SessionChat({
                             />
                           </div>
                         ) : null}
+                        {/* Decisions the run waits on sit with the question, at the
+                            transcript's end. Each card hides itself when nothing
+                            is pending; `empty:hidden` drops its frame with it. */}
+                        <div className="bg-background mt-6 w-full rounded-lg border empty:hidden">
+                          <SessionApprovalPrompt onDockedChange={setApprovalShown} />
+                        </div>
+                        <div className="bg-background mt-6 w-full rounded-lg border empty:hidden">
+                          <SessionAccessPrompt
+                            projectId={projectId ?? ''}
+                            asks={accessAsks}
+                            onDockedChange={setAccessShown}
+                          />
+                        </div>
+                        <div className="mt-6 w-full empty:hidden">
+                          <SessionPermissionPrompt
+                            sessionId={sessionId}
+                            agentName={sessionScopeAgentName}
+                            permissions={pendingPermissions}
+                            onReply={handlePermissionReply}
+                          />
+                        </div>
                       </ToolActivateContext.Provider>
                     </SessionOutcomesProvider>
 
@@ -5492,14 +5488,12 @@ export function SessionChat({
                 lockForApproval={runtimePermissionLocksComposer(livePermissions.length, isBusy)}
                 onCustomAnswer={handleCustomAnswer}
                 questionButtonLabel={renderedQuestion ? questionAction.label : null}
-                questionActive={approvalDocked || accessDocked}
                 // A docked question's answers are given in its card; the
                 // composer asks the agent about it (`QuestionPrompt` `onDiscuss`).
                 questionPlaceholder={questionLock ? tQuestionPrompt('clarifyPlaceholder') : null}
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
-                inputSlot={chatInputSlot}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}
                 // The shell can now render on a cached transcript alone, i.e. before

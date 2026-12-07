@@ -20,7 +20,6 @@
 import type { SessionAsk } from '@kortix/sdk';
 import { useAnswerSessionAsk } from '@kortix/sdk/react';
 import {
-  CaretDownIcon,
   CaretLeftIcon,
   CaretRightIcon,
   KeyIcon,
@@ -29,7 +28,6 @@ import {
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from '../../i18n';
-import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
 import { errorToast, successToast } from '../../primitives/toast';
@@ -133,14 +131,12 @@ interface SessionAccessNoticeProps {
 
 /**
  * The card itself: no data fetching, no mutation, so every state renders in a
- * test. A quiet `1 / 2 · headline` line collapses the body; the body names
- * the task, lists each connector and secret, states the limit, then Deny and
- * Allow.
+ * test. The headline and the task, each connector and secret on a row, then
+ * the limit beside Deny and Allow.
  */
 export function SessionAccessNotice({ asks, current, deciding, onSelect, onDecide }: SessionAccessNoticeProps) {
   const t = useTranslations('hardcodedUi.colleagueAccess');
   const tCommon = useTranslations('common');
-  const [collapsed, setCollapsed] = useState(false);
   const open = asks.filter((ask) => ask.kind === 'access' && ask.access);
   if (open.length === 0) return null;
 
@@ -151,7 +147,6 @@ export function SessionAccessNotice({ asks, current, deciding, onSelect, onDecid
   const ask = open[index];
   const access = ask.access!;
   const total = open.length;
-  const panelId = `${ask.id}-access-panel`;
   const busy = deciding !== null;
   const items = [
     ...access.connectors.map((name) => ({ name, kind: 'connector' as const })),
@@ -159,40 +154,18 @@ export function SessionAccessNotice({ asks, current, deciding, onSelect, onDecid
   ];
 
   return (
-    // `w-full`, or the composer's `items-center` strip shrinks this to its
-    // content width (composer.tsx). Same reason `SessionApprovalNotice` carries it.
-    <div className="relative isolate z-10 w-full">
-      <div className="flex w-full items-center gap-2 px-3 py-1 pr-1.5">
-        <button
-          type="button"
-          onClick={() => setCollapsed((c) => !c)}
-          aria-expanded={!collapsed}
-          aria-controls={panelId}
-          className="text-muted-foreground hover:text-foreground flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-xs transition-colors"
-        >
-          <ShieldWarningIcon className="text-kortix-orange size-3.5 shrink-0" />
-          {total > 1 && (
-            <span className="shrink-0 tabular-nums">
-              {index + 1} / {total}
-            </span>
-          )}
-          <span className={cn('min-w-0 truncate', collapsed && 'text-foreground')}>
-            {total > 1 && (
-              <span aria-hidden="true" className="text-muted-foreground">
-                ·{' '}
-              </span>
-            )}
-            {collapsed ? access.colleague : t('headline')}
-          </span>
-          <CaretDownIcon
-            className={cn(
-              'duration-normal size-3 shrink-0 transition-transform ease-out motion-reduce:transition-none',
-              collapsed && '-rotate-90',
-            )}
-          />
-        </button>
-        {total > 1 && !collapsed && (
-          <div className="flex shrink-0 items-center">
+    // `w-full`: a host's flex column would otherwise size the card to its content.
+    <div className="w-full wrap-anywhere">
+      <div className="flex items-start gap-3 px-3 pt-2.5 pb-2">
+        <ShieldWarningIcon aria-hidden="true" className="text-kortix-orange mt-0.5 size-4 shrink-0" />
+        <div className="min-w-0 flex-1">
+          <p className="text-foreground text-sm font-medium">{t('headline')}</p>
+          <p className="text-muted-foreground text-xs">
+            {t('task')} <span className="text-foreground">{access.colleague}</span>
+          </p>
+        </div>
+        {total > 1 && (
+          <div className="text-muted-foreground flex shrink-0 items-center text-xs tabular-nums">
             <button
               type="button"
               onClick={() => onSelect(open[index - 1].id)}
@@ -202,6 +175,9 @@ export function SessionAccessNotice({ asks, current, deciding, onSelect, onDecid
             >
               <CaretLeftIcon className="size-3.5" />
             </button>
+            <span className="px-0.5">
+              {index + 1} / {total}
+            </span>
             <button
               type="button"
               onClick={() => onSelect(open[index + 1].id)}
@@ -215,61 +191,41 @@ export function SessionAccessNotice({ asks, current, deciding, onSelect, onDecid
         )}
       </div>
 
-      {/* The 0fr/1fr grid row animates the collapse without measuring height. */}
-      <div
-        className={cn(
-          'duration-normal grid transition-[grid-template-rows] ease-out motion-reduce:transition-none',
-          collapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]',
-        )}
-      >
-        <div
-          id={panelId}
-          inert={collapsed}
-          className={cn(
-            'duration-normal min-h-0 overflow-y-auto transition-opacity ease-out motion-reduce:transition-none',
-            collapsed ? 'opacity-0' : 'max-h-[420px]',
-          )}
-        >
-          <div key={ask.id} className="flex flex-col gap-2 px-3 pt-0.5 pb-2.5">
-            <p className="min-w-0 text-sm">
-              <span className="text-muted-foreground">{t('task')} </span>
-              <span className="text-foreground font-medium wrap-anywhere">{access.colleague}</span>
-            </p>
-            {items.length > 0 ? (
-              <ul className="border-border divide-border divide-y overflow-hidden rounded-sm border">
-                {items.map((item) => (
-                  <li key={`${item.kind}:${item.name}`} className="flex min-w-0 items-center gap-2 px-3 py-2 text-xs">
-                    {item.kind === 'connector' ? (
-                      <PlugsConnectedIcon className="text-muted-foreground size-3.5 shrink-0" />
-                    ) : (
-                      <KeyIcon className="text-muted-foreground size-3.5 shrink-0" />
-                    )}
-                    <code className="text-foreground min-w-0 flex-1 truncate font-mono" title={item.name}>
-                      {item.name}
-                    </code>
-                    <span className="text-muted-foreground shrink-0">
-                      {item.kind === 'connector' ? t('connector') : t('secret')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
+      {items.length > 0 ? (
+        <ul key={ask.id} className="divide-border border-border max-h-[min(50vh,22rem)] divide-y overflow-y-auto border-t">
+          {items.map((item) => (
+            <li key={`${item.kind}:${item.name}`} className="flex min-w-0 items-center gap-3 px-3 py-2 text-sm">
+              {item.kind === 'connector' ? (
+                <PlugsConnectedIcon aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+              ) : (
+                <KeyIcon aria-hidden="true" className="text-muted-foreground size-4 shrink-0" />
+              )}
+              <code className="text-foreground min-w-0 flex-1 truncate font-mono text-xs" title={item.name}>
+                {item.name}
+              </code>
+              <span className="text-muted-foreground shrink-0 text-xs">
+                {item.kind === 'connector' ? t('connector') : t('secret')}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="border-border flex flex-wrap items-center gap-2 border-t py-2 pr-2 pl-3">
+        <p className="text-muted-foreground min-w-0 flex-1 text-xs text-pretty">{t('onlyThis')}</p>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onDecide(ask, 'deny')}>
+            {deciding?.askId === ask.id && deciding.decision === 'deny' ? (
+              <Loading className="size-4 shrink-0" />
             ) : null}
-            <p className="text-muted-foreground text-xs text-pretty">{t('onlyThis')}</p>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onDecide(ask, 'deny')}>
-                {deciding?.askId === ask.id && deciding.decision === 'deny' ? (
-                  <Loading className="size-4 shrink-0" />
-                ) : null}
-                {t('deny')}
-              </Button>
-              <Button type="button" size="sm" disabled={busy} onClick={() => onDecide(ask, 'allow')}>
-                {deciding?.askId === ask.id && deciding.decision === 'allow' ? (
-                  <Loading className="size-4 shrink-0" />
-                ) : null}
-                {t('allow')}
-              </Button>
-            </div>
-          </div>
+            {t('deny')}
+          </Button>
+          <Button type="button" size="sm" disabled={busy} onClick={() => onDecide(ask, 'allow')}>
+            {deciding?.askId === ask.id && deciding.decision === 'allow' ? (
+              <Loading className="size-4 shrink-0" />
+            ) : null}
+            {t('allow')}
+          </Button>
         </div>
       </div>
     </div>

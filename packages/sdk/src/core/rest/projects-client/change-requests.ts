@@ -3,6 +3,7 @@
 import { backendApi } from '../../http/api-client';
 import { unwrap } from './shared';
 import type { ProjectCommitFile } from './git-history';
+import type { ApiReviewItem } from './review';
 
 // ---------------------------------------------------------------------------
 // Change Requests — Kortix-native PR layer. Backend-agnostic: the underlying
@@ -85,6 +86,9 @@ export interface ChangeRequest {
   metadata: Record<string, unknown>;
   created_at: string;
   updated_at: string;
+  /** Set when the review stale dismiss closed it after `after_days` days
+   *  without activity. Absent on older servers. */
+  auto_dismissed?: { at: string; after_days: number } | null;
 }
 
 export interface ChangeRequestDetailResponse {
@@ -250,7 +254,11 @@ export async function openChangeRequest(
 export async function mergeChangeRequest(
   projectId: string,
   crId: string,
-  input?: { message?: string },
+  input?: {
+    message?: string;
+    /** `'low'`: merge only if the server rates the change low risk now; else 409 `CR_RISK_NOT_LOW`. */
+    max_risk?: 'low';
+  },
 ) {
   return unwrap(
     await backendApi.post<ChangeRequestMergeResponse>(
@@ -298,11 +306,98 @@ export async function revertChangeRequest(
   );
 }
 
-export async function closeChangeRequest(projectId: string, crId: string) {
+
+/** Why a person dismissed a change. `agent_could_merge`: it did not need a person. */
+export type ChangeRequestDismissReason = 'agent_could_merge' | 'not_my_area' | 'duplicate' | 'not_wanted';
+
+export interface ChangeRequestDismissInput {
+  reason?: ChangeRequestDismissReason;
+  /** Up to 500 characters. */
+  note?: string;
+}
+
+/**
+ * Close (dismiss) a change request. `input.reason` and `input.note` are stored
+ * with the close; a server older than review v2 ignores them.
+ */
+export async function closeChangeRequest(projectId: string, crId: string, input?: ChangeRequestDismissInput) {
   return unwrap(
     await backendApi.post<ChangeRequest>(
       `/workspaces/${projectId}/change-requests/${crId}/close`,
-      {},
+      input ?? {},
+    ),
+  );
+}
+
+/** `ask`: a question to the agent. `changes`: Ask for changes (recorded on the change). */
+export type ChangeRequestReplyMode = 'ask' | 'changes';
+
+/** A note pinned on one output of the change: a page, a slide, a sheet cell or a line. */
+export interface ChangeRequestReplyAnchor {
+  path: string;
+  page?: number;
+  slide?: number;
+  sheet?: string;
+  /** A cell name such as `B4`. */
+  cell?: string;
+  line?: number;
+  /** Up to 500 characters. */
+  note: string;
+}
+
+export interface ChangeRequestReplyInput {
+  mode: ChangeRequestReplyMode;
+  /** 1 to 4000 characters. */
+  text: string;
+  /** Up to 20. */
+  anchors?: ChangeRequestReplyAnchor[];
+  /** Reuse it to retry safely: the same id answers the same prompt. */
+  client_message_id?: string;
+}
+
+export interface ChangeRequestReplyResult {
+  sent: true;
+  session_id: string;
+  prompt_id: string;
+  /** True when this `client_message_id` was already sent. */
+  deduped: boolean;
+}
+
+/**
+ * Send one prompt to the agent of a change request, in its origin session. A
+ * person only. 409 `CR_NO_SESSION` when the change has no session to reply to
+ * (hide the composer); 400 `CR_REPLY_INVALID`.
+ */
+export async function replyToChangeRequest(projectId: string, crId: string, input: ChangeRequestReplyInput) {
+  return unwrap(
+    await backendApi.post<ChangeRequestReplyResult>(
+      `/workspaces/${projectId}/change-requests/${crId}/reply`,
+      input,
+      { showErrors: false },
+    ),
+  );
+}
+
+export interface ChangeRequestRiskInput {
+  level: 'low' | 'medium' | 'high';
+  /** Up to 500 characters. */
+  note?: string;
+}
+
+/**
+ * Set a change's risk level for its current head; a new push clears it. A
+ * person with `project.gitops.merge`. Raising is always allowed; lowering only
+ * for a change to documents, tables and images, else 409
+ * `CR_RISK_OVERRIDE_REFUSED` with `reason` (`not_rated`, `high_reason`,
+ * `not_content`). Answers the change as a raw review item; map it with
+ * `mapApiReviewItem`.
+ */
+export async function setChangeRequestRisk(projectId: string, crId: string, input: ChangeRequestRiskInput) {
+  return unwrap(
+    await backendApi.patch<{ review_item: ApiReviewItem }>(
+      `/workspaces/${projectId}/change-requests/${crId}/risk`,
+      input,
+      { showErrors: false },
     ),
   );
 }

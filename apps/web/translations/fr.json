@@ -1443,6 +1443,10 @@
         "library": {
           "name": "Library",
           "description": "Une seule page Library pour tout ce que créent les agents : les Apps qu'ils déploient et les documents, présentations, feuilles et pages qu'ils publient partagent une grille, une recherche et un ensemble de dossiers, avec un onglet par type et Créer pour les présentations et les feuilles. Désactivée, Apps et Artifacts sont deux pages avec leurs propres lignes dans la barre latérale. En cours de développement."
+        },
+        "review_automation": {
+          "description": "Les personnes sont prévenues des changements proposés qui attendent une revue : le 2e jour ouvré la personne qui a lancé la session, le 5e aussi les personnes qui peuvent fusionner. Environ une semaine après la dernière activité, et un jour après le dernier rappel, un changement toujours en attente est ignoré ; son travail est conservé, et Rouvrir le ramène et relance l’attente. Rien n’est jamais fusionné en raison de son ancienneté.",
+          "name": "Rappels de revue"
         }
       },
       "channelsSwitch": {
@@ -2203,7 +2207,7 @@
       "message": "L’espace de travail a changé depuis le début de cette session. Mettez-la à jour pour continuer sur la dernière version.",
       "update": "Mettre à jour",
       "updating": "Mise à jour…",
-      "dismiss": "Ignorer",
+      "dismiss": "Rejeter",
       "updateHint": "Demande à l’agent de mettre à jour cette session",
       "updateSent": "Mise à jour lancée dans cette session",
       "updateFailed": "Impossible d’envoyer le prompt de mise à jour."
@@ -2449,7 +2453,9 @@
       "revertTitle": "Annuler la demande de modification #{number} ?",
       "revertDescription": "Un nouveau commit sur {branch} retire ce que cette demande de modification a fusionné. Les commits suivants restent.",
       "revertedToast": "Demande de modification #{number} annulée",
-      "revertFailed": "Impossible d’annuler la demande de modification."
+      "revertFailed": "Impossible d’annuler la demande de modification.",
+      "autoDismissed": "Ignoré automatiquement après {days, plural, one {# jour} other {# jours}}",
+      "reopenFailed": "Impossible de restaurer la demande de changement."
     }
   },
   "agents": {
@@ -3756,7 +3762,8 @@
       "capture_device_down": "Ordinateur Capture arrêté",
       "capture_device_recovered": "Ordinateur Capture à nouveau en marche",
       "channel_failed": "Canal en échec",
-      "channel_recovered": "Canal de nouveau opérationnel"
+      "channel_recovered": "Canal de nouveau opérationnel",
+      "review_waiting": "Changements en attente de revue"
     },
     "kindDescription": {
       "turn_done": "Un tour se termine.",
@@ -3769,7 +3776,8 @@
       "capture_device_down": "Un ordinateur Kortix Capture n’enregistre pas. Envoyé aux personnes qui gèrent Capture.",
       "capture_device_recovered": "Un ordinateur Kortix Capture arrêté enregistre à nouveau.",
       "channel_failed": "Une boîte e-mail ou une app de chat ne démarre aucune session à partir de ses messages. Envoyé aux personnes qui gèrent l’espace de travail.",
-      "channel_recovered": "Un canal en échec démarre de nouveau des sessions."
+      "channel_recovered": "Un canal en échec démarre de nouveau des sessions.",
+      "review_waiting": "Des changements attendent votre revue. Au plus un message par jour."
     },
     "inbox": {
       "title": "Boîte de réception",
@@ -3790,7 +3798,7 @@
       "promptPush": "Être notifié quand Kortix est fermé",
       "promptBackground": "Être notifié quand Kortix est en arrière-plan",
       "turnOn": "Activer",
-      "dismiss": "Ignorer",
+      "dismiss": "Rejeter",
       "settings": "Paramètres de notification",
       "emailOptIn": "L'e-mail est désactivé pour la plupart des types jusqu'à ce que vous l'activiez."
     },
@@ -18754,7 +18762,7 @@
       "texte630a4b77462": "Mettre le déclencheur en pause",
       "texte640da5d14fd": "Non défini — chaque outil suit la valeur par défaut du runtime.",
       "texte647ccbd2777": "Il arrive là où vous êtes déjà",
-      "texte648ea58ae80": "Envoyées à l’agent — il va réviser et mettre à jour cette modification.",
+      "texte648ea58ae80": "Envoyées à l’agent. Il va réviser et mettre à jour cette modification.",
       "texte64e02c862bd": "Moyen · 500",
       "texte64eb6b9ded3": "Affectez des utilisateurs et des groupes",
       "texte654b63c8098": "Créer une boîte de réception Email gérée",
@@ -21890,7 +21898,7 @@
       "send": "Envoyer la réponse",
       "approve": "Approuver",
       "deny": "Refuser",
-      "dismiss": "Ignorer",
+      "dismiss": "Rejeter",
       "undo": "Annuler",
       "allowSession": "Autoriser {tool} pour la session",
       "typeAnswer": "Ou saisissez votre réponse",
@@ -21918,7 +21926,7 @@
     "reviewBulk": {
       "approve": "Approuver",
       "deny": "Refuser",
-      "dismiss": "Ignorer",
+      "dismiss": "Rejeter",
       "selectRow": "Sélectionner {title}",
       "limitNote": "Jusqu'à {count} à la fois",
       "approving": "Approbation de {count}…",
@@ -21947,6 +21955,53 @@
       "reasonForbidden": "non autorisé",
       "reasonNotFound": "introuvable",
       "reasonNotBulkActionable": "à décider une par une"
+    },
+    "reviewRisk": {
+      "filter": "Risque",
+      "any": "Tout risque",
+      "level": {
+        "none": "Aucun risque",
+        "low": "Risque faible",
+        "medium": "Risque moyen",
+        "high": "Risque élevé"
+      },
+      "sectionTitle": "Risque faible",
+      "sectionHint": "Prêts à fusionner. Chacun modifie uniquement des documents, des données ou des images.",
+      "mergeAll": "Tout fusionner",
+      "merging": "Fusion de {done} sur {total}",
+      "stop": "Arrêter",
+      "confirmTitle": "{count, plural, one {Fusionner # changement ?} other {Fusionner # changements ?}}",
+      "confirmDescription": "Kortix revérifie chaque changement avant de le fusionner. Un changement qui n’est plus à faible risque est ignoré.",
+      "confirmAction": "{count, plural, one {Fusionner # changement} other {Fusionner # changements}}",
+      "doneAll": "{count, plural, one {# fusionné} other {# fusionnés}}",
+      "doneSome": "{merged} fusionnés · {skipped} non fusionnés",
+      "stopped": "Arrêté. {merged} fusionnés, {left} non démarrés.",
+      "notMerged": "Non fusionné : {reason}",
+      "reason": {
+        "governed_manifest": "Modifie ce qu’un agent peut faire ou démarrer seul",
+        "grant_change": "Modifie ce qu’un agent est autorisé à faire",
+        "secret_found": "Contient un mot de passe ou une clé",
+        "scan_incomplete": "Kortix n’a pas pu terminer sa vérification de sécurité",
+        "steers_agent": "Modifie les instructions d’un agent",
+        "runs_code": "Modifie du code exécuté",
+        "config": "Modifie la configuration",
+        "special_file": "Ajoute un lien ou un fichier exécutable",
+        "deletes_files": "{count, plural, one {Supprime # fichier} other {Supprime # fichiers}}",
+        "large": "Changement important : {count, plural, one {# fichier} other {# fichiers}}",
+        "unknown_type": "Contient un type de fichier que Kortix n’évalue pas"
+      },
+      "blocked": {
+        "conflict": "{count, plural, one {Modifie le même fichier qu’un changement plus récent} other {Modifie les mêmes # fichiers qu’un changement plus récent}}",
+        "nothing_to_merge": "Déjà dans l’espace de travail"
+      },
+      "checking": "Évaluation du risque…",
+      "files": "{count, plural, one {# fichier} other {# fichiers}}",
+      "guidance": {
+        "low": "Peut être fusionné sans lecture",
+        "medium": "Lisez ce qui a changé",
+        "high": "Demandez à quelqu’un qui connaît ce domaine, ou ouvrez la session"
+      },
+      "notRated": "Pas encore évalué"
     },
     "approvalWaiting": {
       "byManager": "En attente d’une personne qui gère cet espace de travail pour approuver ou refuser l’appel.",
@@ -22027,7 +22082,7 @@
       "close": "Fermer",
       "approve": "Approuver",
       "deny": "Refuser",
-      "dismiss": "Ignorer",
+      "dismiss": "Rejeter",
       "yes": "Oui",
       "no": "Non",
       "skip": "Passer",
@@ -22050,6 +22105,169 @@
       "cancel": "Annuler",
       "reviews": "Revues",
       "questions": "Questions"
+    },
+    "mergeFailure": {
+      "nothingMerged": "Rien n’a été fusionné.",
+      "nothingUndone": "Rien n’a été annulé.",
+      "stillMerging": "Fusion toujours en cours…",
+      "stillUndoing": "Annulation toujours en cours…",
+      "stillHint": "Kortix revérifie le changement dans un instant.",
+      "notFinished": "La fusion n’a pas abouti.",
+      "notFinishedHint": "Ouvrez le changement et réessayez.",
+      "conflict": "{count, plural, =0 {Ce changement et un plus récent modifient les mêmes fichiers.} one {Ce changement et un plus récent modifient le même fichier.} other {Ce changement et un plus récent modifient les mêmes # fichiers.}}",
+      "headMoved": "L’agent a mis à jour ce changement après que vous l’avez ouvert.",
+      "alreadyInWorkspace": "Ce changement est déjà dans l’espace de travail.",
+      "alreadyMerged": "Quelqu’un a déjà fusionné ce changement.",
+      "alreadyDismissed": "Quelqu’un a déjà ignoré ce changement.",
+      "headGone": "Le travail de ce changement a été supprimé.",
+      "secret": "{count, plural, =0 {Ce changement contient un mot de passe ou une clé.} one {Ce changement contient un mot de passe ou une clé à # endroit.} other {Ce changement contient un mot de passe ou une clé à # endroits.}}",
+      "secretHint": "Kortix ne le fusionne pas.",
+      "scanIncomplete": "Kortix n’a pas pu terminer sa vérification de sécurité.",
+      "manifest": "{count, plural, =0 {La configuration de l’espace de travail dans ce changement contient des erreurs.} one {La configuration de l’espace de travail dans ce changement contient # erreur.} other {La configuration de l’espace de travail dans ce changement contient # erreurs.}}",
+      "governanceUnverified": "Kortix n’a pas pu vérifier ce que ce changement permet aux agents.",
+      "disconnected": "Kortix a perdu la connexion à votre dépôt.",
+      "pushRejected": "Votre dépôt a refusé le changement à cause d’une règle qui y est définie.",
+      "unavailable": "Le dépôt n’a pas répondu.",
+      "riskNotLow": "Non fusionné : ce changement n’est plus à faible risque.",
+      "selfMerge": "Un agent ne peut pas fusionner un changement qu’il a ouvert.",
+      "forbidden": "Vous n’avez pas l’autorisation de fusionner ici.",
+      "undoForbidden": "Vous n’avez pas l’autorisation d’annuler cette fusion.",
+      "forbiddenHint": "Toute personne qui gère cet espace de travail peut le faire.",
+      "generic": "Impossible de fusionner ce changement.",
+      "undoGeneric": "Impossible d’annuler la fusion.",
+      "notMerged": "Ce changement n’est pas fusionné.",
+      "alreadyUndone": "Quelqu’un a déjà annulé cette fusion.",
+      "undoConflict": "{count, plural, =0 {Des changements ultérieurs modifient les mêmes fichiers.} one {Un changement ultérieur modifie le même fichier.} other {Des changements ultérieurs modifient les mêmes # fichiers.}}",
+      "undoNotAttributable": "Ce changement a été fusionné dans le cadre d’un autre.",
+      "undoNotAttributableHint": "Annulez plutôt la fusion de cet autre changement.",
+      "undoEmpty": "Les fichiers sont déjà tels qu’avant cette fusion.",
+      "personOnly": "Seule une personne peut annuler une fusion.",
+      "action": {
+        "solveWithAgent": "Résoudre avec l’agent",
+        "fixWithAgent": "Corriger avec l’agent",
+        "askAgent": "Demander à l’agent de le retirer",
+        "reconnect": "Reconnecter",
+        "repositorySettings": "Ouvrir les réglages du dépôt",
+        "tryAgain": "Réessayer",
+        "dismiss": "Rejeter",
+        "open": "Ouvrir"
+      }
+    },
+    "reviewUndo": {
+      "undoMerge": "Annuler la fusion",
+      "confirmTitle": "Annuler la fusion de #{number} ?",
+      "confirmTitleUnnumbered": "Annuler cette fusion ?",
+      "confirmDescription": "L’annulation restaure les fichiers. Elle ne revient pas sur un déclencheur déjà exécuté.",
+      "undoneToast": "Fusion de #{number} annulée",
+      "undoneToastUnnumbered": "Fusion annulée",
+      "mergedToastUnnumbered": "Changement fusionné"
+    },
+    "reviewV2": {
+      "receipt": {
+        "line": "{count, plural, one {# modification fusionnée automatiquement aujourd’hui} other {# modifications fusionnées automatiquement aujourd’hui}}",
+        "see": "Les voir",
+        "filter": "Fusionnées automatiquement"
+      },
+      "composer": {
+        "label": "Répondre à l’agent",
+        "placeholder": "Que doit faire l’agent ensuite ?",
+        "ask": "Demander",
+        "changes": "Demander des modifications",
+        "sent": "Envoyé à la session",
+        "openSession": "Ouvrir la session",
+        "noSession": "Cette modification n’a pas de session à laquelle répondre.",
+        "notOpen": "Cette modification n’est plus ouverte.",
+        "failed": "Impossible d’envoyer la réponse. Réessayez."
+      },
+      "choices": {
+        "title": "Choisir",
+        "recommended": "Recommandé",
+        "cannotMerge": "Vous ne pouvez pas fusionner cette modification.",
+        "sentFallback": "Votre choix a été envoyé à l’agent."
+      },
+      "risk": {
+        "label": "Niveau de risque",
+        "setBy": "Défini par {name}",
+        "setByPerson": "Défini par une personne",
+        "computed": "Kortix l’a évalué {level}."
+      },
+      "riskRefused": {
+        "notRated": "Kortix n’a pas encore évalué cette modification. Réessayez dans un instant.",
+        "highReason": "Cette modification touche des secrets, des autorisations ou la configuration. Son risque ne peut pas être abaissé.",
+        "notContent": "Seule une modification de documents, de tableaux ou d’images peut être abaissée.",
+        "headMoved": "L’agent a mis à jour cette modification. Ouvrez-la de nouveau.",
+        "generic": "Impossible de changer le niveau de risque."
+      },
+      "dismiss": {
+        "title": "Pourquoi cela ne nécessitait-il pas votre intervention ?",
+        "reason": {
+          "agent_could_merge": "L’agent aurait pu la fusionner",
+          "not_my_area": "Pas mon domaine",
+          "duplicate": "Doublon",
+          "not_wanted": "Pas voulue"
+        },
+        "note": "Ajouter une note (facultatif)",
+        "confirm": "Rejeter"
+      },
+      "comments": {
+        "title": "Commentaires",
+        "hint": "Cliquez sur une page, une diapositive, une cellule ou une ligne pour ajouter un commentaire.",
+        "mode": "Commenter",
+        "remove": "Supprimer le commentaire",
+        "note": "Commentaire {n}",
+        "notePlaceholder": "Que faut-il changer ici ?",
+        "send": "{count, plural, one {Envoyer # commentaire comme demande de modifications} other {Envoyer # commentaires comme demande de modifications}}",
+        "sent": "{count, plural, one {# commentaire envoyé à l’agent} other {# commentaires envoyés à l’agent}}",
+        "requestText": "{count, plural, one {Veuillez traiter mon commentaire sur les résultats.} other {Veuillez traiter mes # commentaires sur les résultats.}}",
+        "page": "Page {n}",
+        "slide": "Diapositive {n}",
+        "sheetCell": "{sheet}, cellule {cell}",
+        "cell": "Cellule {cell}",
+        "line": "Ligne {n}",
+        "file": "Fichier entier"
+      },
+      "help": {
+        "openChange": "Dans une modification ouverte",
+        "merge": "Fusionner",
+        "ask": "Demander",
+        "changes": "Demander des modifications",
+        "dismiss": "Rejeter",
+        "choose": "Choisir une option",
+        "close": "Fermer"
+      },
+      "mergeConfirm": {
+        "title": "Fusionner #{number} ?",
+        "titleNoNumber": "Fusionner ce changement ?",
+        "medium": "Il est classé en risque moyen : {reason}.",
+        "mediumNoReason": "Il est classé en risque moyen.",
+        "high": "Il est classé en risque élevé : {reason}.",
+        "highNoReason": "Il est classé en risque élevé.",
+        "merge": "Fusionner",
+        "cancel": "Annuler"
+      }
+    },
+    "reviewOutcome": {
+      "openPreview": "Ouvrir l’aperçu",
+      "whatChanged": "Ce qui a changé",
+      "checked": "Ce qui a été vérifié",
+      "reportedByAgent": "Signalé par l’agent",
+      "review": "Examiner",
+      "moreActions": "Plus d’actions",
+      "openSession": "Ouvrir la session",
+      "dismiss": "Rejeter",
+      "dismissHint": "Fermer sans fusionner. Vous pourrez le rouvrir.",
+      "status": {
+        "open": "Ouvert",
+        "merged": "Fusionné",
+        "dismissed": "Ignoré"
+      },
+      "changes": "Changements",
+      "into": "dans",
+      "moreFiles": "{count, plural, one {# autre fichier} other {# autres fichiers}}",
+      "moreOutputs": "+{count} de plus",
+      "showChanges": "Afficher les changements de {name}",
+      "previewFile": "Aperçu de {name}",
+      "position": "{index} sur {total}"
     }
   },
   "commandPalette": {

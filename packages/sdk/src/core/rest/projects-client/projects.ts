@@ -178,6 +178,8 @@ export type FeatureFlagKey =
   | 'desktop_toolbar'
   /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
   | 'untrusted_sessions'
+  /** Review reminders: people hear about proposed changes that wait for review on working day 2 and 5, and a change still waiting after 7 days is dismissed (work kept; Reopen brings it back). Experimental, off by default. */
+  | 'review_automation'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -258,6 +260,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'library',
   'desktop_toolbar',
   'untrusted_sessions',
+  'review_automation',
 ] as const;
 
 /**

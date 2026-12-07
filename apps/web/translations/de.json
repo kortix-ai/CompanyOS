@@ -1443,6 +1443,10 @@
         "library": {
           "name": "Library",
           "description": "Eine Library-Seite für alles, was Agenten erstellen: Die Apps, die sie bereitstellen, und die Dokumente, Folien, Tabellen und Seiten, die sie veröffentlichen, teilen sich ein Raster, eine Suche und eine Ordnerstruktur, mit einem Tab pro Art und Erstellen für Folien und Tabellen. Ausgeschaltet sind Apps und Artifacts zwei Seiten mit eigenen Zeilen in der Seitenleiste. In Arbeit."
+        },
+        "review_automation": {
+          "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
+          "name": "Prüf-Erinnerungen"
         }
       },
       "channelsSwitch": {
@@ -2449,7 +2453,9 @@
       "revertTitle": "Änderungsanfrage #{number} rückgängig machen?",
       "revertDescription": "Ein neuer Commit auf {branch} nimmt zurück, was diese Änderungsanfrage zusammengeführt hat. Spätere Commits bleiben.",
       "revertedToast": "Änderungsanfrage #{number} rückgängig gemacht",
-      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden."
+      "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden.",
+      "autoDismissed": "Automatisch verworfen nach {days, plural, one {# Tag} other {# Tagen}}",
+      "reopenFailed": "Die Änderungsanfrage konnte nicht wiederhergestellt werden."
     }
   },
   "agents": {
@@ -3756,7 +3762,8 @@
       "capture_device_down": "Capture-Computer gestoppt",
       "capture_device_recovered": "Capture-Computer nimmt wieder auf",
       "channel_failed": "Kanal gestört",
-      "channel_recovered": "Kanal funktioniert wieder"
+      "channel_recovered": "Kanal funktioniert wieder",
+      "review_waiting": "Änderungen warten auf Prüfung"
     },
     "kindDescription": {
       "turn_done": "Ein Durchlauf endet.",
@@ -3769,7 +3776,8 @@
       "capture_device_down": "Ein Kortix-Capture-Computer nimmt nicht auf. Geht an Personen, die Capture verwalten.",
       "capture_device_recovered": "Ein gestoppter Kortix-Capture-Computer nimmt wieder auf.",
       "channel_failed": "Ein E-Mail-Postfach oder eine Chat-App startet aus ihren Nachrichten keine Sitzung. Geht an Personen, die den Workspace verwalten.",
-      "channel_recovered": "Ein gestörter Kanal startet wieder Sitzungen."
+      "channel_recovered": "Ein gestörter Kanal startet wieder Sitzungen.",
+      "review_waiting": "Änderungen warten auf deine Prüfung. Höchstens eine Nachricht pro Tag."
     },
     "inbox": {
       "title": "Posteingang",
@@ -18754,7 +18762,7 @@
       "texte630a4b77462": "Trigger pausieren",
       "texte640da5d14fd": "Nicht festgelegt — jedes Tool folgt dem Laufzeitstandard.",
       "texte647ccbd2777": "Es kommt dort an, wo du bereits bist",
-      "texte648ea58ae80": "An den Agenten gesendet — er überarbeitet und aktualisiert diese Änderung.",
+      "texte648ea58ae80": "An den Agenten gesendet. Er überarbeitet und aktualisiert diese Änderung.",
       "texte64e02c862bd": "Mittel · 500",
       "texte64eb6b9ded3": "Benutzer und Gruppen zuweisen",
       "texte654b63c8098": "Verwalteten E-Mail-Posteingang erstellen",
@@ -21948,6 +21956,53 @@
       "reasonNotFound": "nicht gefunden",
       "reasonNotBulkActionable": "einzeln entscheiden"
     },
+    "reviewRisk": {
+      "filter": "Risiko",
+      "any": "Jedes Risiko",
+      "level": {
+        "none": "Kein Risiko",
+        "low": "Geringes Risiko",
+        "medium": "Mittleres Risiko",
+        "high": "Hohes Risiko"
+      },
+      "sectionTitle": "Geringes Risiko",
+      "sectionHint": "Bereit zum Zusammenführen. Jede Änderung bearbeitet nur Dokumente, Daten oder Bilder.",
+      "mergeAll": "Alle zusammenführen",
+      "merging": "{done} von {total} werden zusammengeführt",
+      "stop": "Stoppen",
+      "confirmTitle": "{count, plural, one {# Änderung zusammenführen?} other {# Änderungen zusammenführen?}}",
+      "confirmDescription": "Kortix prüft jede Änderung vor dem Zusammenführen erneut. Eine Änderung, die nicht mehr risikoarm ist, wird übersprungen.",
+      "confirmAction": "{count, plural, one {# Änderung zusammenführen} other {# Änderungen zusammenführen}}",
+      "doneAll": "{count, plural, one {# zusammengeführt} other {# zusammengeführt}}",
+      "doneSome": "{merged} zusammengeführt · {skipped} nicht zusammengeführt",
+      "stopped": "Gestoppt. {merged} zusammengeführt, {left} nicht gestartet.",
+      "notMerged": "Nicht zusammengeführt: {reason}",
+      "reason": {
+        "governed_manifest": "Ändert, was ein Agent selbst tun oder starten darf",
+        "grant_change": "Ändert, was ein Agent tun darf",
+        "secret_found": "Enthält ein Passwort oder einen Schlüssel",
+        "scan_incomplete": "Kortix konnte die Sicherheitsprüfung nicht abschließen",
+        "steers_agent": "Ändert die Anweisungen eines Agenten",
+        "runs_code": "Ändert ausführbaren Code",
+        "config": "Ändert die Konfiguration",
+        "special_file": "Fügt einen Link oder eine ausführbare Datei hinzu",
+        "deletes_files": "{count, plural, one {Löscht # Datei} other {Löscht # Dateien}}",
+        "large": "Große Änderung: {count, plural, one {# Datei} other {# Dateien}}",
+        "unknown_type": "Enthält einen Dateityp, den Kortix nicht bewertet"
+      },
+      "blocked": {
+        "conflict": "{count, plural, one {Bearbeitet dieselbe Datei wie eine neuere Änderung} other {Bearbeitet dieselben # Dateien wie eine neuere Änderung}}",
+        "nothing_to_merge": "Bereits im Workspace"
+      },
+      "checking": "Risiko wird geprüft…",
+      "files": "{count, plural, one {# Datei} other {# Dateien}}",
+      "guidance": {
+        "low": "Ohne Lesen sicher zusammenführbar",
+        "medium": "Lies, was sich geändert hat",
+        "high": "Frag jemanden, der diesen Bereich kennt, oder öffne die Sitzung"
+      },
+      "notRated": "Noch nicht bewertet"
+    },
     "approvalWaiting": {
       "byManager": "Wartet darauf, dass eine Person, die diesen Workspace verwaltet, den Aufruf genehmigt oder ablehnt.",
       "byName": "Wartet darauf, dass {name} oder eine Person, die diesen Workspace verwaltet, den Aufruf genehmigt oder ablehnt.",
@@ -22050,6 +22105,169 @@
       "cancel": "Abbrechen",
       "reviews": "Reviews",
       "questions": "Fragen"
+    },
+    "mergeFailure": {
+      "nothingMerged": "Nichts wurde zusammengeführt.",
+      "nothingUndone": "Nichts wurde rückgängig gemacht.",
+      "stillMerging": "Wird noch zusammengeführt…",
+      "stillUndoing": "Wird noch rückgängig gemacht…",
+      "stillHint": "Kortix prüft die Änderung gleich noch einmal.",
+      "notFinished": "Das Zusammenführen wurde nicht abgeschlossen.",
+      "notFinishedHint": "Öffne die Änderung und versuche es erneut.",
+      "conflict": "{count, plural, =0 {Diese Änderung und eine neuere bearbeiten dieselben Dateien.} one {Diese Änderung und eine neuere bearbeiten dieselbe Datei.} other {Diese Änderung und eine neuere bearbeiten dieselben # Dateien.}}",
+      "headMoved": "Der Agent hat diese Änderung aktualisiert, nachdem du sie geöffnet hast.",
+      "alreadyInWorkspace": "Diese Änderung ist bereits im Workspace.",
+      "alreadyMerged": "Jemand hat diese Änderung bereits zusammengeführt.",
+      "alreadyDismissed": "Jemand hat diese Änderung bereits verworfen.",
+      "headGone": "Die Arbeit für diese Änderung wurde gelöscht.",
+      "secret": "{count, plural, =0 {Diese Änderung enthält ein Passwort oder einen Schlüssel.} one {Diese Änderung enthält an # Stelle ein Passwort oder einen Schlüssel.} other {Diese Änderung enthält an # Stellen ein Passwort oder einen Schlüssel.}}",
+      "secretHint": "Kortix führt sie nicht zusammen.",
+      "scanIncomplete": "Kortix konnte die Sicherheitsprüfung nicht abschließen.",
+      "manifest": "{count, plural, =0 {Die Workspace-Konfiguration in dieser Änderung enthält Fehler.} one {Die Workspace-Konfiguration in dieser Änderung enthält # Fehler.} other {Die Workspace-Konfiguration in dieser Änderung enthält # Fehler.}}",
+      "governanceUnverified": "Kortix konnte nicht prüfen, was diese Änderung Agenten erlaubt.",
+      "disconnected": "Kortix hat die Verbindung zu deinem Repository verloren.",
+      "pushRejected": "Dein Repository hat die Änderung wegen einer dort festgelegten Regel abgelehnt.",
+      "unavailable": "Das Repository hat nicht geantwortet.",
+      "riskNotLow": "Nicht zusammengeführt: Diese Änderung ist nicht mehr risikoarm.",
+      "selfMerge": "Ein Agent kann eine Änderung, die er geöffnet hat, nicht zusammenführen.",
+      "forbidden": "Du darfst hier nicht zusammenführen.",
+      "undoForbidden": "Du darfst dieses Zusammenführen nicht rückgängig machen.",
+      "forbiddenHint": "Alle, die diesen Workspace verwalten, können das tun.",
+      "generic": "Diese Änderung konnte nicht zusammengeführt werden.",
+      "undoGeneric": "Das Zusammenführen konnte nicht rückgängig gemacht werden.",
+      "notMerged": "Diese Änderung ist nicht zusammengeführt.",
+      "alreadyUndone": "Jemand hat dieses Zusammenführen bereits rückgängig gemacht.",
+      "undoConflict": "{count, plural, =0 {Spätere Änderungen bearbeiten dieselben Dateien.} one {Eine spätere Änderung bearbeitet dieselbe Datei.} other {Spätere Änderungen bearbeiten dieselben # Dateien.}}",
+      "undoNotAttributable": "Diese Änderung wurde als Teil einer anderen zusammengeführt.",
+      "undoNotAttributableHint": "Mach stattdessen das Zusammenführen dieser Änderung rückgängig.",
+      "undoEmpty": "Die Dateien sind bereits so wie vor diesem Zusammenführen.",
+      "personOnly": "Nur eine Person kann ein Zusammenführen rückgängig machen.",
+      "action": {
+        "solveWithAgent": "Mit Agent lösen",
+        "fixWithAgent": "Mit Agent beheben",
+        "askAgent": "Den Agenten bitten, es zu entfernen",
+        "reconnect": "Neu verbinden",
+        "repositorySettings": "Repository-Einstellungen öffnen",
+        "tryAgain": "Erneut versuchen",
+        "dismiss": "Verwerfen",
+        "open": "Öffnen"
+      }
+    },
+    "reviewUndo": {
+      "undoMerge": "Zusammenführen rückgängig machen",
+      "confirmTitle": "Zusammenführen von #{number} rückgängig machen?",
+      "confirmTitleUnnumbered": "Dieses Zusammenführen rückgängig machen?",
+      "confirmDescription": "Rückgängig stellt die Dateien wieder her. Einen Trigger, der schon gelaufen ist, nimmt es nicht zurück.",
+      "undoneToast": "Zusammenführen von #{number} rückgängig gemacht",
+      "undoneToastUnnumbered": "Zusammenführen rückgängig gemacht",
+      "mergedToastUnnumbered": "Änderung zusammengeführt"
+    },
+    "reviewV2": {
+      "receipt": {
+        "line": "{count, plural, one {# Änderung heute automatisch zusammengeführt} other {# Änderungen heute automatisch zusammengeführt}}",
+        "see": "Anzeigen",
+        "filter": "Automatisch zusammengeführt"
+      },
+      "composer": {
+        "label": "Dem Agenten antworten",
+        "placeholder": "Was soll der Agent als Nächstes tun?",
+        "ask": "Fragen",
+        "changes": "Änderungen anfordern",
+        "sent": "An die Sitzung gesendet",
+        "openSession": "Sitzung öffnen",
+        "noSession": "Diese Änderung hat keine Sitzung, an die geantwortet werden kann.",
+        "notOpen": "Diese Änderung ist nicht mehr offen.",
+        "failed": "Die Antwort konnte nicht gesendet werden. Versuche es erneut."
+      },
+      "choices": {
+        "title": "Auswählen",
+        "recommended": "Empfohlen",
+        "cannotMerge": "Du kannst diese Änderung nicht zusammenführen.",
+        "sentFallback": "Deine Auswahl wurde an den Agenten gesendet."
+      },
+      "risk": {
+        "label": "Risikostufe",
+        "setBy": "Festgelegt von {name}",
+        "setByPerson": "Von einer Person festgelegt",
+        "computed": "Kortix hat es als {level} eingestuft."
+      },
+      "riskRefused": {
+        "notRated": "Kortix hat diese Änderung noch nicht bewertet. Versuche es gleich erneut.",
+        "highReason": "Diese Änderung betrifft Geheimnisse, Berechtigungen oder Konfiguration. Ihr Risiko kann nicht gesenkt werden.",
+        "notContent": "Nur bei einer Änderung an Dokumenten, Tabellen oder Bildern kann das Risiko gesenkt werden.",
+        "headMoved": "Der Agent hat diese Änderung aktualisiert. Öffne sie erneut.",
+        "generic": "Die Risikostufe konnte nicht geändert werden."
+      },
+      "dismiss": {
+        "title": "Warum brauchte das dich nicht?",
+        "reason": {
+          "agent_could_merge": "Der Agent hätte es zusammenführen können",
+          "not_my_area": "Nicht mein Bereich",
+          "duplicate": "Duplikat",
+          "not_wanted": "Nicht gewünscht"
+        },
+        "note": "Notiz hinzufügen (optional)",
+        "confirm": "Verwerfen"
+      },
+      "comments": {
+        "title": "Kommentare",
+        "hint": "Klicke auf eine Seite, Folie, Zelle oder Zeile, um einen Kommentar hinzuzufügen.",
+        "mode": "Kommentieren",
+        "remove": "Kommentar entfernen",
+        "note": "Kommentar {n}",
+        "notePlaceholder": "Was soll sich hier ändern?",
+        "send": "{count, plural, one {# Kommentar als Änderungsanforderung senden} other {# Kommentare als Änderungsanforderung senden}}",
+        "sent": "{count, plural, one {# Kommentar an den Agenten gesendet} other {# Kommentare an den Agenten gesendet}}",
+        "requestText": "{count, plural, one {Bitte bearbeite meinen Kommentar zu den Ergebnissen.} other {Bitte bearbeite meine # Kommentare zu den Ergebnissen.}}",
+        "page": "Seite {n}",
+        "slide": "Folie {n}",
+        "sheetCell": "{sheet}, Zelle {cell}",
+        "cell": "Zelle {cell}",
+        "line": "Zeile {n}",
+        "file": "Ganze Datei"
+      },
+      "help": {
+        "openChange": "In einer offenen Änderung",
+        "merge": "Zusammenführen",
+        "ask": "Fragen",
+        "changes": "Änderungen anfordern",
+        "dismiss": "Verwerfen",
+        "choose": "Option wählen",
+        "close": "Schließen"
+      },
+      "mergeConfirm": {
+        "title": "#{number} zusammenführen?",
+        "titleNoNumber": "Diese Änderung zusammenführen?",
+        "medium": "Sie ist als mittleres Risiko eingestuft: {reason}.",
+        "mediumNoReason": "Sie ist als mittleres Risiko eingestuft.",
+        "high": "Sie ist als hohes Risiko eingestuft: {reason}.",
+        "highNoReason": "Sie ist als hohes Risiko eingestuft.",
+        "merge": "Zusammenführen",
+        "cancel": "Abbrechen"
+      }
+    },
+    "reviewOutcome": {
+      "openPreview": "Vorschau öffnen",
+      "whatChanged": "Was sich geändert hat",
+      "checked": "Was geprüft wurde",
+      "reportedByAgent": "Vom Agenten gemeldet",
+      "review": "Prüfen",
+      "moreActions": "Weitere Aktionen",
+      "openSession": "Sitzung öffnen",
+      "dismiss": "Verwerfen",
+      "dismissHint": "Ohne Zusammenführen schließen. Du kannst sie wieder öffnen.",
+      "status": {
+        "open": "Offen",
+        "merged": "Zusammengeführt",
+        "dismissed": "Verworfen"
+      },
+      "changes": "Änderungen",
+      "into": "in",
+      "moreFiles": "{count, plural, one {# weitere Datei} other {# weitere Dateien}}",
+      "moreOutputs": "+{count} weitere",
+      "showChanges": "Änderungen an {name} anzeigen",
+      "previewFile": "Vorschau von {name}",
+      "position": "{index} von {total}"
     }
   },
   "commandPalette": {

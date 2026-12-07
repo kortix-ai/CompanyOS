@@ -55,6 +55,7 @@ export * from './admin-providers';
 export * from './presentations';
 export * from './review';
 export * from './review-items';
+export * from './review-policy';
 export * from './sandbox-shares';
 export * from './session-reminders';
 export * from './runtime-triggers';

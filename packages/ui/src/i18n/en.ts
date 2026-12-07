@@ -943,6 +943,10 @@ const catalog = {
         "library": {
           "name": "Library",
           "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
+        },
+        "review_automation": {
+          "name": "Review reminders",
+          "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
         }
       },
       "channelsSwitch": {
@@ -1832,7 +1836,7 @@ const catalog = {
       "merge": "Merge",
       "merging": "Merging…",
       "moreActions": "More actions",
-      "close": "Close change request",
+      "close": "Dismiss",
       "openInReview": "Open in Review",
       "resolveConflict": "Resolve conflict",
       "open": "Open",
@@ -1840,9 +1844,9 @@ const catalog = {
       "closed": "Closed",
       "conflicts": "{count, plural, one {# conflict} other {# conflicts}}",
       "mergedToast": "Change request #{number} merged",
-      "closedToast": "Change request #{number} closed",
+      "closedToast": "Change request #{number} dismissed",
       "mergeFailed": "Could not merge the change request.",
-      "closeFailed": "Could not close the change request.",
+      "closeFailed": "Could not dismiss the change request.",
       "files": "{count, plural, one {# file} other {# files}}",
       "into": "into {branch}",
       "number": "Change request #{number}",
@@ -1850,7 +1854,7 @@ const catalog = {
       "mergeInto": "Merge into {branch}",
       "readyToMerge": "ready to merge",
       "mergedInto": "Merged into {branch}",
-      "closedNote": "Closed without merging",
+      "closedNote": "Dismissed without merging",
       "mergedAutomatically": "Merged automatically",
       "reverted": "Reverted",
       "checking": "Checking",
@@ -1862,7 +1866,9 @@ const catalog = {
       "revertTitle": "Revert change request #{number}?",
       "revertDescription": "A new commit on {branch} takes back what this change request merged. Later commits stay.",
       "revertedToast": "Change request #{number} reverted",
-      "revertFailed": "Could not revert the change request."
+      "revertFailed": "Could not revert the change request.",
+      "reopenFailed": "Could not restore the change request.",
+      "autoDismissed": "Dismissed automatically after {days, plural, one {# day} other {# days}}"
     }
   },
   "agents": {
@@ -2498,7 +2504,8 @@ const catalog = {
       "capture_device_down": "Capture computer stopped",
       "capture_device_recovered": "Capture computer recording again",
       "channel_failed": "Channel failing",
-      "channel_recovered": "Channel working again"
+      "channel_recovered": "Channel working again",
+      "review_waiting": "Changes waiting for review"
     },
     "kindDescription": {
       "turn_done": "A turn ends.",
@@ -2511,7 +2518,8 @@ const catalog = {
       "capture_device_down": "A Kortix Capture computer is not recording. Sent to people who manage Capture.",
       "capture_device_recovered": "A Kortix Capture computer that stopped records again.",
       "channel_failed": "An email inbox or a chat app starts no session from its messages. Sent to people who manage the workspace.",
-      "channel_recovered": "A failing channel starts sessions again."
+      "channel_recovered": "A failing channel starts sessions again.",
+      "review_waiting": "Changes wait for your review. At most one message a day."
     },
     "inbox": {
       "title": "Inbox",
@@ -5897,7 +5905,7 @@ const catalog = {
       "texte62f2148a64d": "Triggers",
       "texte630a4b77462": "Pause Trigger",
       "texte640da5d14fd": "Unset — each tool follows the runtime default.",
-      "texte648ea58ae80": "Sent to the agent — it'll revise and update this change.",
+      "texte648ea58ae80": "Sent to the agent. It will revise and update this change.",
       "texte654b63c8098": "Create managed Email inbox",
       "texte65afdeb4024": "Couldn't reach the preview server. The sandbox may still be starting up.",
       "texte65f8a02d565": "Could not load the changes",
@@ -6730,7 +6738,7 @@ const catalog = {
       "dismiss": "Dismiss",
       "undo": "Undo",
       "allowSession": "Allow {tool} for the session",
-      "typeAnswer": "Or type your answer",
+      "typeAnswer": "Type an answer…",
       "answered": "Answer sent",
       "dismissed": "Question dismissed",
       "approved": "Approved",
@@ -6784,6 +6792,53 @@ const catalog = {
       "reasonForbidden": "not allowed",
       "reasonNotFound": "not found",
       "reasonNotBulkActionable": "decide individually"
+    },
+    "reviewRisk": {
+      "filter": "Risk",
+      "any": "Any risk",
+      "level": {
+        "none": "No risk",
+        "low": "Low risk",
+        "medium": "Medium risk",
+        "high": "High risk"
+      },
+      "sectionTitle": "Low risk",
+      "sectionHint": "Ready to merge. Each one only edits documents, data or images.",
+      "mergeAll": "Merge all",
+      "merging": "Merging {done} of {total}",
+      "stop": "Stop",
+      "confirmTitle": "{count, plural, one {Merge # change?} other {Merge # changes?}}",
+      "confirmDescription": "Kortix checks each one again before it merges. A change that is no longer low risk is skipped.",
+      "confirmAction": "{count, plural, one {Merge # change} other {Merge # changes}}",
+      "doneAll": "{count, plural, one {# merged} other {# merged}}",
+      "doneSome": "{merged} merged · {skipped} not merged",
+      "stopped": "Stopped. {merged} merged, {left} not started.",
+      "notMerged": "Not merged: {reason}",
+      "reason": {
+        "governed_manifest": "Changes what an agent may do or start on its own",
+        "grant_change": "Changes what an agent is allowed to do",
+        "secret_found": "Contains a password or key",
+        "scan_incomplete": "Kortix could not finish its safety check",
+        "steers_agent": "Changes an agent's instructions",
+        "runs_code": "Changes code that runs",
+        "config": "Changes configuration",
+        "special_file": "Adds a link or a runnable file",
+        "deletes_files": "{count, plural, one {Deletes # file} other {Deletes # files}}",
+        "large": "Large change: {count, plural, one {# file} other {# files}}",
+        "unknown_type": "Has a file type Kortix does not rate"
+      },
+      "blocked": {
+        "conflict": "{count, plural, one {Edits the same file as a newer change} other {Edits the same # files as a newer change}}",
+        "nothing_to_merge": "Already in the workspace"
+      },
+      "checking": "Checking risk…",
+      "files": "{count, plural, one {# file} other {# files}}",
+      "guidance": {
+        "low": "Safe to merge without reading",
+        "medium": "Read what changed",
+        "high": "Ask someone who knows this area, or open the session"
+      },
+      "notRated": "Not rated yet"
     },
     "approvalWaiting": {
       "byManager": "Waiting for anyone who manages this workspace to approve or deny it.",
@@ -6882,6 +6937,169 @@ const catalog = {
       "cancel": "Cancel",
       "reviews": "Reviews",
       "questions": "Questions"
+    },
+    "mergeFailure": {
+      "nothingMerged": "Nothing was merged.",
+      "nothingUndone": "Nothing was undone.",
+      "stillMerging": "Still merging…",
+      "stillUndoing": "Still undoing…",
+      "stillHint": "Kortix checks the change again in a moment.",
+      "notFinished": "The merge did not finish.",
+      "notFinishedHint": "Open the change and try again.",
+      "conflict": "{count, plural, =0 {This change and a newer one edit the same files.} one {This change and a newer one edit the same file.} other {This change and a newer one edit the same # files.}}",
+      "headMoved": "The agent updated this change after you opened it.",
+      "alreadyInWorkspace": "This change is already in the workspace.",
+      "alreadyMerged": "Someone already merged this change.",
+      "alreadyDismissed": "Someone already dismissed this change.",
+      "headGone": "The work for this change was deleted.",
+      "secret": "{count, plural, =0 {This change contains a password or key.} one {This change contains a password or key in # place.} other {This change contains a password or key in # places.}}",
+      "secretHint": "Kortix does not merge it.",
+      "scanIncomplete": "Kortix could not finish its safety check.",
+      "manifest": "{count, plural, =0 {The workspace configuration in this change has errors.} one {The workspace configuration in this change has # error.} other {The workspace configuration in this change has # errors.}}",
+      "governanceUnverified": "Kortix could not check what this change lets agents do.",
+      "disconnected": "Kortix lost its connection to your repository.",
+      "pushRejected": "Your repository refused the change because of a rule set there.",
+      "unavailable": "The repository did not answer.",
+      "riskNotLow": "Not merged: this change is no longer low risk.",
+      "selfMerge": "An agent cannot merge a change it opened.",
+      "forbidden": "You do not have permission to merge here.",
+      "undoForbidden": "You do not have permission to undo this merge.",
+      "forbiddenHint": "Anyone who manages this workspace can do it.",
+      "generic": "Could not merge this change.",
+      "undoGeneric": "Could not undo the merge.",
+      "notMerged": "This change is not merged.",
+      "alreadyUndone": "Someone already undid this merge.",
+      "undoConflict": "{count, plural, =0 {Later changes edit the same files.} one {A later change edits the same file.} other {Later changes edit the same # files.}}",
+      "undoNotAttributable": "This change was merged as part of another one.",
+      "undoNotAttributableHint": "Undo the merge of that change instead.",
+      "undoEmpty": "The files are already as they were before this merge.",
+      "personOnly": "Only a person can undo a merge.",
+      "action": {
+        "solveWithAgent": "Solve with agent",
+        "fixWithAgent": "Fix with agent",
+        "askAgent": "Ask the agent to remove it",
+        "reconnect": "Reconnect",
+        "repositorySettings": "Open repository settings",
+        "tryAgain": "Try again",
+        "dismiss": "Dismiss",
+        "open": "Open"
+      }
+    },
+    "reviewUndo": {
+      "undoMerge": "Undo merge",
+      "confirmTitle": "Undo the merge of #{number}?",
+      "confirmTitleUnnumbered": "Undo this merge?",
+      "confirmDescription": "Undo restores the files. It cannot take back a trigger that already ran.",
+      "undoneToast": "Merge of #{number} undone",
+      "undoneToastUnnumbered": "Merge undone",
+      "mergedToastUnnumbered": "Change merged"
+    },
+    "reviewV2": {
+      "receipt": {
+        "line": "{count, plural, one {# change merged automatically today} other {# changes merged automatically today}}",
+        "see": "See them",
+        "filter": "Merged automatically"
+      },
+      "composer": {
+        "label": "Reply to the agent",
+        "placeholder": "What should the agent do next?",
+        "ask": "Ask",
+        "changes": "Ask for changes",
+        "sent": "Sent to the session",
+        "openSession": "Open session",
+        "noSession": "This change has no session to reply to.",
+        "notOpen": "This change is no longer open.",
+        "failed": "Could not send the reply. Try again."
+      },
+      "choices": {
+        "title": "Choose",
+        "recommended": "Recommended",
+        "cannotMerge": "You cannot merge this change.",
+        "sentFallback": "Sent your choice to the agent."
+      },
+      "risk": {
+        "label": "Risk level",
+        "setBy": "Set by {name}",
+        "setByPerson": "Set by a person",
+        "computed": "Kortix rated it {level}."
+      },
+      "riskRefused": {
+        "notRated": "Kortix has not rated this change yet. Try again in a moment.",
+        "highReason": "This change touches secrets, permissions or configuration. Its risk cannot be lowered.",
+        "notContent": "Only a change to documents, tables or images can be lowered.",
+        "headMoved": "The agent updated this change. Open it again.",
+        "generic": "Could not change the risk level."
+      },
+      "dismiss": {
+        "title": "Why didn't this need you?",
+        "reason": {
+          "agent_could_merge": "The agent could have merged it",
+          "not_my_area": "Not my area",
+          "duplicate": "Duplicate",
+          "not_wanted": "Not wanted"
+        },
+        "note": "Add a note (optional)",
+        "confirm": "Dismiss"
+      },
+      "comments": {
+        "title": "Comments",
+        "hint": "Click a page, slide, cell or line to add a comment.",
+        "mode": "Comment",
+        "remove": "Remove comment",
+        "note": "Comment {n}",
+        "notePlaceholder": "What should change here?",
+        "send": "{count, plural, one {Send # comment as Ask for changes} other {Send # comments as Ask for changes}}",
+        "sent": "{count, plural, one {Sent # comment to the agent} other {Sent # comments to the agent}}",
+        "requestText": "{count, plural, one {Please address my comment on the outputs.} other {Please address my # comments on the outputs.}}",
+        "page": "Page {n}",
+        "slide": "Slide {n}",
+        "sheetCell": "{sheet}, cell {cell}",
+        "cell": "Cell {cell}",
+        "line": "Line {n}",
+        "file": "Whole file"
+      },
+      "help": {
+        "openChange": "In an open change",
+        "merge": "Merge",
+        "ask": "Ask",
+        "changes": "Ask for changes",
+        "dismiss": "Dismiss",
+        "choose": "Pick a choice",
+        "close": "Close"
+      },
+      "mergeConfirm": {
+        "title": "Merge #{number}?",
+        "titleNoNumber": "Merge this change?",
+        "medium": "It is rated medium risk: {reason}.",
+        "mediumNoReason": "It is rated medium risk.",
+        "high": "It is rated high risk: {reason}.",
+        "highNoReason": "It is rated high risk.",
+        "merge": "Merge",
+        "cancel": "Cancel"
+      }
+    },
+    "reviewOutcome": {
+      "openPreview": "Open preview",
+      "whatChanged": "What changed",
+      "checked": "What was checked",
+      "reportedByAgent": "Reported by the agent",
+      "review": "Review",
+      "moreActions": "More actions",
+      "openSession": "Open session",
+      "dismiss": "Dismiss",
+      "dismissHint": "Close without merging. You can reopen it.",
+      "status": {
+        "open": "Open",
+        "merged": "Merged",
+        "dismissed": "Dismissed"
+      },
+      "changes": "Changes",
+      "into": "into",
+      "moreFiles": "{count, plural, one {# more file} other {# more files}}",
+      "moreOutputs": "+{count} more",
+      "showChanges": "Show the changes to {name}",
+      "previewFile": "Preview {name}",
+      "position": "{index} of {total}"
     }
   },
   "commandPalette": {

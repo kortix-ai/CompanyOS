@@ -406,3 +406,6 @@ export function loadConfigImport(): Promise<typeof import('./config-volume/impor
 export { withProjectGitWrite, GitMigrationBusyError } from './lib/git-migration-lock';
 // Other people's private work in the workspace-wide logs (consumed by ../accounts/audit).
 export { auditSearchOpenToSql, redactPrivateAuditRows } from './lib/private-work';
+
+// Review automation (flag `review_automation`): the reminder and dismiss passes (consumed by worker/jobs/review-*).
+export { runReviewRemindersTick, runReviewStaleDismissTick } from './review-waiting-tick';

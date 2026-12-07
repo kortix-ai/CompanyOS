@@ -6,7 +6,7 @@
  * without `project.review.act`. That switched the inbox into its prototype
  * mode, which still drew every verdict control and "applied" each one locally:
  * the item moved to Done, a success toast showed, and no request was sent. The
- * next poll put it back. Ship it showed to a merge-only role the same way. The
+ * next poll put it back. Merge showed to a merge-only role the same way. The
  * inbox now stays live, and each control and shortcut reads the shared rule.
  *
  * Runs the real inbox against `happy-dom`, the pattern of
@@ -172,39 +172,6 @@ describe('the inbox shortcuts a, e and d', () => {
   });
 });
 
-describe('the row menu', () => {
-  /** Opens the ⋯ menu of the first row and returns its item labels. */
-  function openRowMenu(): string[] {
-    const trigger = document.querySelector<HTMLButtonElement>(
-      `button[aria-label="More actions for ${OUTPUT.title}"]`,
-    )!;
-    act(() => {
-      // A real tap: pointerdown, mousedown, then click. A touch press opens the menu on click.
-      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
-      trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
-    });
-    return [...document.querySelectorAll('[role="menuitem"]')].map(
-      (item) => item.textContent?.replace(/[ed↵]$/, '').trim() ?? '',
-    );
-  }
-
-  test('a built-in member gets Open, and no Ask for changes and no Dismiss', () => {
-    mount([OUTPUT], MEMBER);
-    const labels = openRowMenu();
-    expect(labels).toContain('Open');
-    expect(labels).not.toContain('Ask for changes');
-    expect(labels).not.toContain('Dismiss');
-  });
-
-  test('a manager gets Ask for changes and Dismiss', () => {
-    mount([OUTPUT], MANAGER);
-    const labels = openRowMenu();
-    expect(labels).toContain('Ask for changes');
-    expect(labels).toContain('Dismiss');
-  });
-});
-
 describe('an item opens in the detail pane beside the list', () => {
   /** The detail pane's item: `ReviewDetail` renders one `article`. */
   const pane = () => document.querySelector<HTMLElement>('article');
@@ -261,37 +228,69 @@ describe('the review page of one item', () => {
     expect(buttons()).toContain('Request changes');
   });
 
-  test('a merge-only role gets Ship it and no Ask for changes on a change request', () => {
+  test('a merge-only role gets Merge and no Ask for changes on a change request', () => {
     search = `id=${CHANGE.id}`;
     mount([CHANGE], MERGER);
-    expect(buttons()).toContain('Ship it');
+    expect(buttons()).toContain('Merge');
     expect(buttons()).not.toContain('Ask for changes');
   });
 
-  test('a reviewer gets Ask for changes and no Ship it on a change request', () => {
+  test('a reviewer gets Ask for changes and no Merge on a change request', () => {
     search = `id=${CHANGE.id}`;
     mount([CHANGE], REVIEWER);
     expect(buttons()).toContain('Ask for changes');
-    expect(buttons()).not.toContain('Ship it');
+    expect(buttons()).not.toContain('Merge');
   });
 
-  test('a change request opens the session that proposed it, before Ask for changes', () => {
+  /** Opens the change pane's ⋯ menu and returns its rows. */
+  function openPaneMenu(): HTMLElement[] {
+    const trigger = document.querySelector<HTMLButtonElement>('article [data-testid="change-overflow"]');
+    if (!trigger) return [];
+    act(() => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+    });
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  }
+
+  // The pane keeps one primary and one secondary in view: Open session and
+  // Dismiss sit in its ⋯ menu.
+  test('a change request opens the session that proposed it from the ⋯ menu', () => {
     const fromSession = { ...CHANGE, sessionId: 'ses_origin' } as ReviewItem;
     search = `id=${fromSession.id}`;
     mount([fromSession], REVIEWER);
-    const labels = buttons();
-    expect(labels.indexOf('Open session')).toBeGreaterThan(-1);
-    expect(labels.indexOf('Open session')).toBeLessThan(labels.indexOf('Ask for changes'));
-    const open = [...host!.querySelectorAll('button')].find((b) => b.textContent === 'Open session');
+    expect(buttons()).not.toContain('Open session');
+    const open = openPaneMenu().find((row) => row.textContent?.includes('Open session'));
+    expect(open).toBeDefined();
     act(() => open!.click());
     expect(calls).toContain('open ses_origin');
+  });
+
+  // Dismiss on a change request closes it. The pane had no control for it: the
+  // row menu's Dismiss only said "skipped", and the close handler had no caller.
+  test('a reviewer gets Dismiss in the pane\'s ⋯ menu, and it sends dismiss', () => {
+    search = `id=${CHANGE.id}`;
+    mount([CHANGE], REVIEWER);
+    expect(buttons()).not.toContain('Dismiss');
+    const dismiss = openPaneMenu().find((row) => row.textContent?.startsWith('Dismiss'));
+    expect(dismiss?.textContent).toContain('Close without merging. You can reopen it.');
+    act(() => dismiss!.click());
+    expect(calls).toContain(`act ${CHANGE.id} dismiss`);
+  });
+
+  test('a merge-only role gets no Dismiss on a change request', () => {
+    search = `id=${CHANGE.id}`;
+    mount([CHANGE], MERGER);
+    expect(buttons()).not.toContain('Dismiss');
+    expect(openPaneMenu().some((row) => row.textContent?.startsWith('Dismiss'))).toBe(false);
   });
 
   test('a built-in member gets neither on a change request', () => {
     search = `id=${CHANGE.id}`;
     mount([CHANGE], MEMBER);
     expect(buttons()).not.toContain('Ask for changes');
-    expect(buttons()).not.toContain('Ship it');
+    expect(buttons()).not.toContain('Merge');
   });
 
   // A connector call: the API lets a project manager or the session's launcher
@@ -385,7 +384,7 @@ describe('the review page of one item', () => {
     );
   });
 
-  // Resolving the conflicts stands in for Ship it, the same rule as mobile.
+  // Resolving the conflicts stands in for Merge, the same rule as mobile.
   test('a conflicted change offers the conflict fix only to a viewer who may merge', () => {
     search = `id=${CONFLICTED.id}`;
     mount([CONFLICTED], REVIEWER);
@@ -403,8 +402,9 @@ describe('a pending approval row', () => {
   const expiringIn = (ms: number) =>
     ({ ...APPROVAL, expiresAt: new Date(Date.now() + ms).toISOString() }) as ReviewItem;
   const expiryLabel = () =>
-    [...document.querySelectorAll('span')].find((span) =>
-      span.textContent?.startsWith('Expires in'),
+    // The innermost span: the row's meta line now starts with the label too.
+    [...document.querySelectorAll('span')].find(
+      (span) => span.textContent?.startsWith('Expires in') && !span.querySelector('span'),
     );
 
   /** The orange glyph in the row's meta line, beside the label. */

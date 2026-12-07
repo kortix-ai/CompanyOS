@@ -75,8 +75,8 @@ export async function createChangeRequest(
   return openChangeRequest(projectId, input);
 }
 
-export async function performMerge(projectId: string, crId: string) {
-  return mergeChangeRequest(projectId, crId);
+export async function performMerge(projectId: string, crId: string, input?: { max_risk?: 'low' }) {
+  return mergeChangeRequest(projectId, crId, input);
 }
 
 export async function performClose(projectId: string, crId: string) {

@@ -127,6 +127,7 @@ import { LightningIcon as LightningGlyph } from 'phosphor-react-native/src/icons
 import { LinkSimpleIcon as LinkSimpleGlyph } from 'phosphor-react-native/src/icons/LinkSimple';
 import { ListChecksIcon as ListChecksGlyph } from 'phosphor-react-native/src/icons/ListChecks';
 import { ListIcon as ListGlyph } from 'phosphor-react-native/src/icons/List';
+import { LinkIcon as LinkGlyph } from 'phosphor-react-native/src/icons/Link';
 import { LockIcon as LockGlyph } from 'phosphor-react-native/src/icons/Lock';
 import { LockOpenIcon as LockOpenGlyph } from 'phosphor-react-native/src/icons/LockOpen';
 import { MagnifyingGlassIcon as MagnifyingGlassGlyph } from 'phosphor-react-native/src/icons/MagnifyingGlass';
@@ -325,6 +326,7 @@ export const LightningIcon = withAppWeight(LightningGlyph, 'LightningIcon');
 export const LinkSimpleIcon = withAppWeight(LinkSimpleGlyph, 'LinkSimpleIcon');
 export const ListChecksIcon = withAppWeight(ListChecksGlyph, 'ListChecksIcon');
 export const ListIcon = withAppWeight(ListGlyph, 'ListIcon');
+export const LinkIcon = withAppWeight(LinkGlyph, 'LinkIcon');
 export const LockIcon = withAppWeight(LockGlyph, 'LockIcon');
 export const LockOpenIcon = withAppWeight(LockOpenGlyph, 'LockOpenIcon');
 export const MagnifyingGlassIcon = withAppWeight(MagnifyingGlassGlyph, 'MagnifyingGlassIcon');

@@ -1443,6 +1443,10 @@
         "library": {
           "name": "Library",
           "description": "一个 Library 页面汇集代理创建的所有内容：它们部署的应用，以及发布的文档、幻灯片、表格和页面，共用一个网格、一个搜索和一套文件夹，每种类型一个标签页，并可新建幻灯片和表格。关闭后，应用和 Artifacts 是两个页面，在侧边栏中各占一行。仍在开发中。"
+        },
+        "review_automation": {
+          "description": "提议的更改等待审查时会通知相关人员：第 2 个工作日通知发起会话的人，第 5 个工作日还会通知可以合并的人。在最后一次活动约一周后、最后一次提醒一天后，仍在等待的更改会被忽略；其工作会保留，重新打开即可恢复并重新开始等待。不会因为时间长而合并任何更改。",
+          "name": "审查提醒"
         }
       },
       "channelsSwitch": {
@@ -2449,7 +2453,9 @@
       "revertTitle": "撤销变更请求 #{number}？",
       "revertDescription": "在 {branch} 上新建一个提交，撤回此变更请求合并的内容。之后的提交会保留。",
       "revertedToast": "变更请求 #{number} 已撤销",
-      "revertFailed": "无法撤销变更请求。"
+      "revertFailed": "无法撤销变更请求。",
+      "autoDismissed": "{days, plural, other {# 天}}后自动忽略",
+      "reopenFailed": "无法恢复更改请求。"
     }
   },
   "agents": {
@@ -3756,7 +3762,8 @@
       "capture_device_down": "Capture 电脑已停止",
       "capture_device_recovered": "Capture 电脑恢复录制",
       "channel_failed": "渠道故障",
-      "channel_recovered": "渠道已恢复"
+      "channel_recovered": "渠道已恢复",
+      "review_waiting": "等待审查的更改"
     },
     "kindDescription": {
       "turn_done": "一轮结束。",
@@ -3769,7 +3776,8 @@
       "capture_device_down": "有一台 Kortix Capture 电脑未在录制。发送给管理 Capture 的人员。",
       "capture_device_recovered": "停止的 Kortix Capture 电脑已重新录制。",
       "channel_failed": "某个邮件收件箱或聊天应用无法根据其消息启动会话。发送给管理工作区的人员。",
-      "channel_recovered": "出现故障的渠道重新开始启动会话。"
+      "channel_recovered": "出现故障的渠道重新开始启动会话。",
+      "review_waiting": "有更改等待你审查。每天最多一条消息。"
     },
     "inbox": {
       "title": "收件箱",
@@ -18754,7 +18762,7 @@
       "texte630a4b77462": "暂停触发器",
       "texte640da5d14fd": "未设置 — 每个工具遵循运行时默认设置。",
       "texte647ccbd2777": "内容会送到你现有的工作位置",
-      "texte648ea58ae80": "已发送给代理 — 它将修订并更新此变更。",
+      "texte648ea58ae80": "已发送给代理。它将修订并更新此变更。",
       "texte64e02c862bd": "中等 · 500",
       "texte64eb6b9ded3": "分配用户和组",
       "texte654b63c8098": "创建托管 Email 收件箱",
@@ -21948,6 +21956,53 @@
       "reasonNotFound": "未找到",
       "reasonNotBulkActionable": "请逐项决定"
     },
+    "reviewRisk": {
+      "filter": "风险",
+      "any": "任意风险",
+      "level": {
+        "none": "无风险",
+        "low": "低风险",
+        "medium": "中风险",
+        "high": "高风险"
+      },
+      "sectionTitle": "低风险",
+      "sectionHint": "可以合并。每项只编辑文档、数据或图片。",
+      "mergeAll": "全部合并",
+      "merging": "正在合并 {done}/{total}",
+      "stop": "停止",
+      "confirmTitle": "{count, plural, other {合并 # 项更改？}}",
+      "confirmDescription": "Kortix 会在合并前再次检查每项更改。不再是低风险的更改会被跳过。",
+      "confirmAction": "{count, plural, other {合并 # 项更改}}",
+      "doneAll": "{count, plural, other {已合并 # 项}}",
+      "doneSome": "已合并 {merged} 项 · {skipped} 项未合并",
+      "stopped": "已停止。已合并 {merged} 项，{left} 项未开始。",
+      "notMerged": "未合并：{reason}",
+      "reason": {
+        "governed_manifest": "更改代理可以自行执行或启动的内容",
+        "grant_change": "更改代理被允许执行的操作",
+        "secret_found": "包含密码或密钥",
+        "scan_incomplete": "Kortix 无法完成安全检查",
+        "steers_agent": "更改代理的指令",
+        "runs_code": "更改会运行的代码",
+        "config": "更改配置",
+        "special_file": "添加链接或可执行文件",
+        "deletes_files": "{count, plural, other {删除 # 个文件}}",
+        "large": "大型更改：{count, plural, other {# 个文件}}",
+        "unknown_type": "包含 Kortix 不评级的文件类型"
+      },
+      "blocked": {
+        "conflict": "{count, plural, other {与一项较新的更改编辑了相同的 # 个文件}}",
+        "nothing_to_merge": "已在工作区中"
+      },
+      "checking": "正在检查风险…",
+      "files": "{count, plural, other {# 个文件}}",
+      "guidance": {
+        "low": "无需阅读即可安全合并",
+        "medium": "请阅读更改内容",
+        "high": "请咨询熟悉此领域的人，或打开会话"
+      },
+      "notRated": "尚未评级"
+    },
     "approvalWaiting": {
       "byManager": "等待管理此工作区的人批准或拒绝此次调用。",
       "byName": "等待 {name} 或管理此工作区的人批准或拒绝此次调用。",
@@ -22050,6 +22105,169 @@
       "cancel": "取消",
       "reviews": "审阅",
       "questions": "问题"
+    },
+    "mergeFailure": {
+      "nothingMerged": "没有合并任何内容。",
+      "nothingUndone": "没有撤销任何内容。",
+      "stillMerging": "仍在合并…",
+      "stillUndoing": "仍在撤销…",
+      "stillHint": "Kortix 稍后会再次检查此更改。",
+      "notFinished": "合并未完成。",
+      "notFinishedHint": "请打开此更改并重试。",
+      "conflict": "{count, plural, =0 {此更改与一项较新的更改编辑了相同的文件。} other {此更改与一项较新的更改编辑了相同的 # 个文件。}}",
+      "headMoved": "你打开此更改后，代理更新了它。",
+      "alreadyInWorkspace": "此更改已在工作区中。",
+      "alreadyMerged": "已有人合并了此更改。",
+      "alreadyDismissed": "已有人驳回了此更改。",
+      "headGone": "此更改的工作已被删除。",
+      "secret": "{count, plural, =0 {此更改包含密码或密钥。} other {此更改在 # 处包含密码或密钥。}}",
+      "secretHint": "Kortix 不会合并它。",
+      "scanIncomplete": "Kortix 无法完成安全检查。",
+      "manifest": "{count, plural, =0 {此更改中的工作区配置有错误。} other {此更改中的工作区配置有 # 个错误。}}",
+      "governanceUnverified": "Kortix 无法检查此更改允许代理做什么。",
+      "disconnected": "Kortix 与你的仓库断开了连接。",
+      "pushRejected": "你的仓库因其中设置的规则拒绝了此更改。",
+      "unavailable": "仓库没有响应。",
+      "riskNotLow": "未合并：此更改已不再是低风险。",
+      "selfMerge": "代理无法合并自己打开的更改。",
+      "forbidden": "你没有在此合并的权限。",
+      "undoForbidden": "你没有撤销此合并的权限。",
+      "forbiddenHint": "管理此工作区的任何人都可以执行此操作。",
+      "generic": "无法合并此更改。",
+      "undoGeneric": "无法撤销合并。",
+      "notMerged": "此更改未合并。",
+      "alreadyUndone": "已有人撤销了此合并。",
+      "undoConflict": "{count, plural, =0 {后续更改编辑了相同的文件。} other {后续更改编辑了相同的 # 个文件。}}",
+      "undoNotAttributable": "此更改是作为另一项更改的一部分合并的。",
+      "undoNotAttributableHint": "请改为撤销那项更改的合并。",
+      "undoEmpty": "文件已与此合并之前相同。",
+      "personOnly": "只有人员可以撤销合并。",
+      "action": {
+        "solveWithAgent": "让代理解决",
+        "fixWithAgent": "使用代理修复",
+        "askAgent": "请代理将其移除",
+        "reconnect": "重新连接",
+        "repositorySettings": "打开仓库设置",
+        "tryAgain": "重试",
+        "dismiss": "驳回",
+        "open": "打开"
+      }
+    },
+    "reviewUndo": {
+      "undoMerge": "撤销合并",
+      "confirmTitle": "撤销 #{number} 的合并？",
+      "confirmTitleUnnumbered": "撤销此合并？",
+      "confirmDescription": "撤销会恢复文件，但无法收回已运行的触发器。",
+      "undoneToast": "已撤销 #{number} 的合并",
+      "undoneToastUnnumbered": "已撤销合并",
+      "mergedToastUnnumbered": "更改已合并"
+    },
+    "reviewV2": {
+      "receipt": {
+        "line": "{count, plural, other {今天自动合并了 # 个变更}}",
+        "see": "查看",
+        "filter": "自动合并"
+      },
+      "composer": {
+        "label": "回复智能体",
+        "placeholder": "智能体接下来该做什么？",
+        "ask": "提问",
+        "changes": "请求修改",
+        "sent": "已发送到会话",
+        "openSession": "打开会话",
+        "noSession": "此变更没有可回复的会话。",
+        "notOpen": "此变更已不再打开。",
+        "failed": "无法发送回复。请重试。"
+      },
+      "choices": {
+        "title": "选择",
+        "recommended": "推荐",
+        "cannotMerge": "你无法合并此变更。",
+        "sentFallback": "已将你的选择发送给智能体。"
+      },
+      "risk": {
+        "label": "风险级别",
+        "setBy": "由 {name} 设置",
+        "setByPerson": "由某人设置",
+        "computed": "Kortix 评为{level}风险。"
+      },
+      "riskRefused": {
+        "notRated": "Kortix 尚未评估此变更。请稍后重试。",
+        "highReason": "此变更涉及密钥、权限或配置。无法降低其风险。",
+        "notContent": "只有文档、表格或图片的变更才能降低风险。",
+        "headMoved": "智能体更新了此变更。请重新打开。",
+        "generic": "无法更改风险级别。"
+      },
+      "dismiss": {
+        "title": "为什么这不需要你处理？",
+        "reason": {
+          "agent_could_merge": "智能体本可以合并",
+          "not_my_area": "不在我的范围",
+          "duplicate": "重复",
+          "not_wanted": "不需要"
+        },
+        "note": "添加备注（可选）",
+        "confirm": "忽略"
+      },
+      "comments": {
+        "title": "评论",
+        "hint": "点击页面、幻灯片、单元格或行即可添加评论。",
+        "mode": "评论",
+        "remove": "删除评论",
+        "note": "评论 {n}",
+        "notePlaceholder": "这里需要改什么？",
+        "send": "{count, plural, other {将 # 条评论作为修改请求发送}}",
+        "sent": "{count, plural, other {已向智能体发送 # 条评论}}",
+        "requestText": "{count, plural, other {请处理我对输出的 # 条评论。}}",
+        "page": "第 {n} 页",
+        "slide": "幻灯片 {n}",
+        "sheetCell": "{sheet}，单元格 {cell}",
+        "cell": "单元格 {cell}",
+        "line": "第 {n} 行",
+        "file": "整个文件"
+      },
+      "help": {
+        "openChange": "在打开的变更中",
+        "merge": "合并",
+        "ask": "提问",
+        "changes": "请求修改",
+        "dismiss": "忽略",
+        "choose": "选择一个选项",
+        "close": "关闭"
+      },
+      "mergeConfirm": {
+        "title": "合并 #{number}？",
+        "titleNoNumber": "合并此更改？",
+        "medium": "它被评为中风险：{reason}。",
+        "mediumNoReason": "它被评为中风险。",
+        "high": "它被评为高风险：{reason}。",
+        "highNoReason": "它被评为高风险。",
+        "merge": "合并",
+        "cancel": "取消"
+      }
+    },
+    "reviewOutcome": {
+      "openPreview": "打开预览",
+      "whatChanged": "更改内容",
+      "checked": "检查内容",
+      "reportedByAgent": "由代理报告",
+      "review": "审查",
+      "moreActions": "更多操作",
+      "openSession": "打开会话",
+      "dismiss": "驳回",
+      "dismissHint": "不合并直接关闭。你可以重新打开。",
+      "status": {
+        "open": "待处理",
+        "merged": "已合并",
+        "dismissed": "已驳回"
+      },
+      "changes": "更改",
+      "into": "合并到",
+      "moreFiles": "{count, plural, other {另外 # 个文件}}",
+      "moreOutputs": "另外 {count} 项",
+      "showChanges": "显示 {name} 的更改",
+      "previewFile": "预览 {name}",
+      "position": "{index} / {total}"
     }
   },
   "commandPalette": {

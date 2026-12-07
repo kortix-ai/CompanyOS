@@ -347,6 +347,7 @@ describe('useFeatureFlags', () => {
     'platinum_browser',
     'library',
     'desktop_toolbar',
+    'review_automation',
     'volumes',
     'drives',
     'artifacts',

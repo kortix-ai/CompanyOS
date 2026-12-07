@@ -1443,6 +1443,10 @@
         "library": {
           "name": "Library",
           "description": "Una pagina Library per tutto ciò che gli agenti creano: le App che pubblicano e i documenti, le slide, i fogli e le pagine che condividono usano una sola griglia, una sola ricerca e un solo insieme di cartelle, con una scheda per tipo e Crea per slide e fogli. Se disattivata, App e Artifacts sono due pagine con le proprie righe nella barra laterale. In lavorazione."
+        },
+        "review_automation": {
+          "description": "Le persone vengono avvisate delle modifiche proposte in attesa di revisione: il 2° giorno lavorativo chi ha avviato la sessione, il 5° anche chi può unire. Circa una settimana dopo l’ultima attività, e un giorno dopo l’ultimo promemoria, una modifica ancora in attesa viene ignorata; il suo lavoro resta e Riapri la riporta indietro e fa ripartire l’attesa. Nulla viene mai unito per la sua età.",
+          "name": "Promemoria di revisione"
         }
       },
       "channelsSwitch": {
@@ -2203,7 +2207,7 @@
       "message": "Il workspace è cambiato dopo l’avvio di questa sessione. Aggiornala per continuare a lavorare sull’ultima versione.",
       "update": "Aggiorna all’ultima versione",
       "updating": "Aggiornamento…",
-      "dismiss": "Ignora",
+      "dismiss": "Scarta",
       "updateHint": "Chiede all’agente di aggiornare questa sessione",
       "updateSent": "Aggiornamento avviato in questa sessione",
       "updateFailed": "Impossibile inviare il prompt di aggiornamento."
@@ -2449,7 +2453,9 @@
       "revertTitle": "Annullare la richiesta di modifica #{number}?",
       "revertDescription": "Un nuovo commit su {branch} annulla ciò che questa richiesta di modifica ha unito. I commit successivi restano.",
       "revertedToast": "Richiesta di modifica #{number} annullata",
-      "revertFailed": "Impossibile annullare la richiesta di modifica."
+      "revertFailed": "Impossibile annullare la richiesta di modifica.",
+      "autoDismissed": "Ignorata automaticamente dopo {days, plural, one {# giorno} other {# giorni}}",
+      "reopenFailed": "Impossibile ripristinare la richiesta di modifica."
     }
   },
   "agents": {
@@ -3756,7 +3762,8 @@
       "capture_device_down": "Computer Capture fermo",
       "capture_device_recovered": "Computer Capture di nuovo in registrazione",
       "channel_failed": "Canale in errore",
-      "channel_recovered": "Canale di nuovo funzionante"
+      "channel_recovered": "Canale di nuovo funzionante",
+      "review_waiting": "Modifiche in attesa di revisione"
     },
     "kindDescription": {
       "turn_done": "Un turno termina.",
@@ -3769,7 +3776,8 @@
       "capture_device_down": "Un computer Kortix Capture non registra. Inviato a chi gestisce Capture.",
       "capture_device_recovered": "Un computer Kortix Capture che si era fermato registra di nuovo.",
       "channel_failed": "Una casella email o un’app di chat non avvia sessioni dai suoi messaggi. Inviato a chi gestisce il workspace.",
-      "channel_recovered": "Un canale in errore avvia di nuovo le sessioni."
+      "channel_recovered": "Un canale in errore avvia di nuovo le sessioni.",
+      "review_waiting": "Ci sono modifiche in attesa della tua revisione. Al massimo un messaggio al giorno."
     },
     "inbox": {
       "title": "Posta in arrivo",
@@ -3790,7 +3798,7 @@
       "promptPush": "Ricevi notifiche quando Kortix è chiuso",
       "promptBackground": "Ricevi notifiche quando Kortix è in background",
       "turnOn": "Attiva",
-      "dismiss": "Ignora",
+      "dismiss": "Scarta",
       "settings": "Impostazioni delle notifiche",
       "emailOptIn": "L'email è disattivata per la maggior parte dei tipi finché non la attivi."
     },
@@ -18754,7 +18762,7 @@
       "texte630a4b77462": "Metti in pausa il trigger",
       "texte640da5d14fd": "Non impostato — ogni strumento segue il valore predefinito del runtime.",
       "texte647ccbd2777": "Arriva dove ti trovi già",
-      "texte648ea58ae80": "Inviato all’agente — rivedrà e aggiornerà questa modifica.",
+      "texte648ea58ae80": "Inviato all’agente. Rivedrà e aggiornerà questa modifica.",
       "texte64e02c862bd": "Medio · 500",
       "texte64eb6b9ded3": "Assegna utenti e gruppi",
       "texte654b63c8098": "Crea una posta in arrivo Email gestita",
@@ -21890,7 +21898,7 @@
       "send": "Invia risposta",
       "approve": "Approva",
       "deny": "Nega",
-      "dismiss": "Ignora",
+      "dismiss": "Scarta",
       "undo": "Annulla",
       "allowSession": "Consenti {tool} per la sessione",
       "typeAnswer": "Oppure scrivi la tua risposta",
@@ -21918,7 +21926,7 @@
     "reviewBulk": {
       "approve": "Approva",
       "deny": "Nega",
-      "dismiss": "Ignora",
+      "dismiss": "Scarta",
       "selectRow": "Seleziona {title}",
       "limitNote": "Fino a {count} alla volta",
       "approving": "Approvazione di {count}…",
@@ -21947,6 +21955,53 @@
       "reasonForbidden": "non consentito",
       "reasonNotFound": "non trovato",
       "reasonNotBulkActionable": "da decidere singolarmente"
+    },
+    "reviewRisk": {
+      "filter": "Rischio",
+      "any": "Qualsiasi rischio",
+      "level": {
+        "none": "Nessun rischio",
+        "low": "Rischio basso",
+        "medium": "Rischio medio",
+        "high": "Rischio alto"
+      },
+      "sectionTitle": "Rischio basso",
+      "sectionHint": "Pronte da unire. Ognuna modifica solo documenti, dati o immagini.",
+      "mergeAll": "Unisci tutte",
+      "merging": "Unione di {done} su {total}",
+      "stop": "Interrompi",
+      "confirmTitle": "{count, plural, one {Unire # modifica?} other {Unire # modifiche?}}",
+      "confirmDescription": "Kortix ricontrolla ognuna prima di unirla. Una modifica che non è più a basso rischio viene saltata.",
+      "confirmAction": "{count, plural, one {Unisci # modifica} other {Unisci # modifiche}}",
+      "doneAll": "{count, plural, one {# unita} other {# unite}}",
+      "doneSome": "{merged} unite · {skipped} non unite",
+      "stopped": "Interrotto. {merged} unite, {left} non avviate.",
+      "notMerged": "Non unita: {reason}",
+      "reason": {
+        "governed_manifest": "Cambia ciò che un agente può fare o avviare da solo",
+        "grant_change": "Cambia ciò che un agente è autorizzato a fare",
+        "secret_found": "Contiene una password o una chiave",
+        "scan_incomplete": "Kortix non è riuscito a completare il controllo di sicurezza",
+        "steers_agent": "Cambia le istruzioni di un agente",
+        "runs_code": "Cambia codice che viene eseguito",
+        "config": "Cambia la configurazione",
+        "special_file": "Aggiunge un link o un file eseguibile",
+        "deletes_files": "{count, plural, one {Elimina # file} other {Elimina # file}}",
+        "large": "Modifica grande: {count, plural, one {# file} other {# file}}",
+        "unknown_type": "Contiene un tipo di file che Kortix non valuta"
+      },
+      "blocked": {
+        "conflict": "{count, plural, one {Modifica lo stesso file di una modifica più recente} other {Modifica gli stessi # file di una modifica più recente}}",
+        "nothing_to_merge": "Già nel workspace"
+      },
+      "checking": "Verifica del rischio…",
+      "files": "{count, plural, one {# file} other {# file}}",
+      "guidance": {
+        "low": "Si può unire senza leggerla",
+        "medium": "Leggi cosa è cambiato",
+        "high": "Chiedi a chi conosce quest’area, oppure apri la sessione"
+      },
+      "notRated": "Non ancora valutata"
     },
     "approvalWaiting": {
       "byManager": "In attesa che chi gestisce questo workspace approvi o rifiuti la chiamata.",
@@ -22027,7 +22082,7 @@
       "close": "Chiudi",
       "approve": "Approva",
       "deny": "Nega",
-      "dismiss": "Ignora",
+      "dismiss": "Scarta",
       "yes": "Sì",
       "no": "No",
       "skip": "Salta",
@@ -22050,6 +22105,169 @@
       "cancel": "Annulla",
       "reviews": "Revisioni",
       "questions": "Domande"
+    },
+    "mergeFailure": {
+      "nothingMerged": "Non è stato unito nulla.",
+      "nothingUndone": "Non è stato annullato nulla.",
+      "stillMerging": "Unione ancora in corso…",
+      "stillUndoing": "Annullamento ancora in corso…",
+      "stillHint": "Kortix ricontrolla la modifica tra un momento.",
+      "notFinished": "L’unione non è stata completata.",
+      "notFinishedHint": "Apri la modifica e riprova.",
+      "conflict": "{count, plural, =0 {Questa modifica e una più recente modificano gli stessi file.} one {Questa modifica e una più recente modificano lo stesso file.} other {Questa modifica e una più recente modificano gli stessi # file.}}",
+      "headMoved": "L’agente ha aggiornato questa modifica dopo che l’hai aperta.",
+      "alreadyInWorkspace": "Questa modifica è già nel workspace.",
+      "alreadyMerged": "Qualcuno ha già unito questa modifica.",
+      "alreadyDismissed": "Qualcuno ha già ignorato questa modifica.",
+      "headGone": "Il lavoro di questa modifica è stato eliminato.",
+      "secret": "{count, plural, =0 {Questa modifica contiene una password o una chiave.} one {Questa modifica contiene una password o una chiave in # punto.} other {Questa modifica contiene una password o una chiave in # punti.}}",
+      "secretHint": "Kortix non la unisce.",
+      "scanIncomplete": "Kortix non è riuscito a completare il controllo di sicurezza.",
+      "manifest": "{count, plural, =0 {La configurazione del workspace in questa modifica contiene errori.} one {La configurazione del workspace in questa modifica contiene # errore.} other {La configurazione del workspace in questa modifica contiene # errori.}}",
+      "governanceUnverified": "Kortix non è riuscito a verificare cosa questa modifica consente agli agenti.",
+      "disconnected": "Kortix ha perso la connessione al tuo repository.",
+      "pushRejected": "Il tuo repository ha rifiutato la modifica per una regola impostata lì.",
+      "unavailable": "Il repository non ha risposto.",
+      "riskNotLow": "Non unita: questa modifica non è più a basso rischio.",
+      "selfMerge": "Un agente non può unire una modifica che ha aperto.",
+      "forbidden": "Non hai il permesso di unire qui.",
+      "undoForbidden": "Non hai il permesso di annullare questa unione.",
+      "forbiddenHint": "Chiunque gestisca questo workspace può farlo.",
+      "generic": "Impossibile unire questa modifica.",
+      "undoGeneric": "Impossibile annullare l’unione.",
+      "notMerged": "Questa modifica non è unita.",
+      "alreadyUndone": "Qualcuno ha già annullato questa unione.",
+      "undoConflict": "{count, plural, =0 {Modifiche successive modificano gli stessi file.} one {Una modifica successiva modifica lo stesso file.} other {Modifiche successive modificano gli stessi # file.}}",
+      "undoNotAttributable": "Questa modifica è stata unita come parte di un’altra.",
+      "undoNotAttributableHint": "Annulla invece l’unione di quella modifica.",
+      "undoEmpty": "I file sono già com’erano prima di questa unione.",
+      "personOnly": "Solo una persona può annullare un’unione.",
+      "action": {
+        "solveWithAgent": "Risolvi con l’agente",
+        "fixWithAgent": "Correggi con l’agente",
+        "askAgent": "Chiedi all’agente di rimuoverla",
+        "reconnect": "Riconnetti",
+        "repositorySettings": "Apri le impostazioni del repository",
+        "tryAgain": "Riprova",
+        "dismiss": "Scarta",
+        "open": "Apri"
+      }
+    },
+    "reviewUndo": {
+      "undoMerge": "Annulla unione",
+      "confirmTitle": "Annullare l’unione di #{number}?",
+      "confirmTitleUnnumbered": "Annullare questa unione?",
+      "confirmDescription": "Annullare ripristina i file. Non può revocare un trigger già eseguito.",
+      "undoneToast": "Unione di #{number} annullata",
+      "undoneToastUnnumbered": "Unione annullata",
+      "mergedToastUnnumbered": "Modifica unita"
+    },
+    "reviewV2": {
+      "receipt": {
+        "line": "{count, plural, one {# modifica unita automaticamente oggi} other {# modifiche unite automaticamente oggi}}",
+        "see": "Vedile",
+        "filter": "Unite automaticamente"
+      },
+      "composer": {
+        "label": "Rispondi all’agente",
+        "placeholder": "Cosa deve fare l’agente adesso?",
+        "ask": "Chiedi",
+        "changes": "Chiedi modifiche",
+        "sent": "Inviato alla sessione",
+        "openSession": "Apri sessione",
+        "noSession": "Questa modifica non ha una sessione a cui rispondere.",
+        "notOpen": "Questa modifica non è più aperta.",
+        "failed": "Impossibile inviare la risposta. Riprova."
+      },
+      "choices": {
+        "title": "Scegli",
+        "recommended": "Consigliata",
+        "cannotMerge": "Non puoi unire questa modifica.",
+        "sentFallback": "La tua scelta è stata inviata all’agente."
+      },
+      "risk": {
+        "label": "Livello di rischio",
+        "setBy": "Impostato da {name}",
+        "setByPerson": "Impostato da una persona",
+        "computed": "Kortix lo ha valutato {level}."
+      },
+      "riskRefused": {
+        "notRated": "Kortix non ha ancora valutato questa modifica. Riprova tra poco.",
+        "highReason": "Questa modifica tocca segreti, permessi o configurazione. Il suo rischio non può essere abbassato.",
+        "notContent": "Solo il rischio di una modifica a documenti, tabelle o immagini può essere abbassato.",
+        "headMoved": "L’agente ha aggiornato questa modifica. Riaprila.",
+        "generic": "Impossibile cambiare il livello di rischio."
+      },
+      "dismiss": {
+        "title": "Perché non serviva il tuo intervento?",
+        "reason": {
+          "agent_could_merge": "L’agente avrebbe potuto unirla",
+          "not_my_area": "Non è il mio ambito",
+          "duplicate": "Duplicato",
+          "not_wanted": "Non voluta"
+        },
+        "note": "Aggiungi una nota (facoltativa)",
+        "confirm": "Scarta"
+      },
+      "comments": {
+        "title": "Commenti",
+        "hint": "Fai clic su una pagina, una slide, una cella o una riga per aggiungere un commento.",
+        "mode": "Commenta",
+        "remove": "Rimuovi commento",
+        "note": "Commento {n}",
+        "notePlaceholder": "Cosa deve cambiare qui?",
+        "send": "{count, plural, one {Invia # commento come richiesta di modifiche} other {Invia # commenti come richiesta di modifiche}}",
+        "sent": "{count, plural, one {# commento inviato all’agente} other {# commenti inviati all’agente}}",
+        "requestText": "{count, plural, one {Gestisci il mio commento sui risultati.} other {Gestisci i miei # commenti sui risultati.}}",
+        "page": "Pagina {n}",
+        "slide": "Slide {n}",
+        "sheetCell": "{sheet}, cella {cell}",
+        "cell": "Cella {cell}",
+        "line": "Riga {n}",
+        "file": "Intero file"
+      },
+      "help": {
+        "openChange": "In una modifica aperta",
+        "merge": "Unisci",
+        "ask": "Chiedi",
+        "changes": "Chiedi modifiche",
+        "dismiss": "Scarta",
+        "choose": "Scegli un'opzione",
+        "close": "Chiudi"
+      },
+      "mergeConfirm": {
+        "title": "Unire #{number}?",
+        "titleNoNumber": "Unire questa modifica?",
+        "medium": "È classificata a rischio medio: {reason}.",
+        "mediumNoReason": "È classificata a rischio medio.",
+        "high": "È classificata a rischio alto: {reason}.",
+        "highNoReason": "È classificata a rischio alto.",
+        "merge": "Unisci",
+        "cancel": "Annulla"
+      }
+    },
+    "reviewOutcome": {
+      "openPreview": "Apri anteprima",
+      "whatChanged": "Cosa è cambiato",
+      "checked": "Cosa è stato controllato",
+      "reportedByAgent": "Segnalato dall’agente",
+      "review": "Rivedi",
+      "moreActions": "Altre azioni",
+      "openSession": "Apri sessione",
+      "dismiss": "Scarta",
+      "dismissHint": "Chiudi senza unire. Puoi riaprirla.",
+      "status": {
+        "open": "Aperta",
+        "merged": "Unita",
+        "dismissed": "Ignorata"
+      },
+      "changes": "Modifiche",
+      "into": "in",
+      "moreFiles": "{count, plural, one {# altro file} other {altri # file}}",
+      "moreOutputs": "+{count} altri",
+      "showChanges": "Mostra le modifiche a {name}",
+      "previewFile": "Anteprima di {name}",
+      "position": "{index} di {total}"
     }
   },
   "commandPalette": {

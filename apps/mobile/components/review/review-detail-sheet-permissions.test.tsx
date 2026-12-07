@@ -20,13 +20,37 @@ const can = (allowed: boolean, isLoading = false): Can => ({ allowed, reason: nu
 let cans: Record<string, Can> = {};
 const probes: Array<{ target: unknown; actions: readonly string[] }> = [];
 let sendCalls: Array<{ itemId: string; verdict: string }> = [];
+// The verdict hook's callbacks, so a test can land or fail a verdict.
+let verdictOptions: any;
+let toasts: Array<{ type: string; text: string; options?: any }> = [];
+let reopenCalls: string[] = [];
+let invalidated = 0;
 // The Merge/dismiss confirm (`AlertDialog`): its `open` and the footer's
 // two buttons, captured so a test can drive the dialog like the real one.
 let alertOpen: boolean | null = null;
 let alertOnOpenChange: ((open: boolean) => void) | null = null;
 let rows: string[] = [];
+let rowProps: Record<string, any> = {};
 let body: any;
 let previewData: { is_up_to_date: boolean; can_merge: boolean; conflicts: string[] } | undefined;
+// Review v2: the composer, choices and pick sheets the sheet renders, and the calls they make.
+let composerProps: any;
+let choicesProps: any;
+let riskSheetProps: any;
+let dismissSheetProps: any;
+let sheetOpens: string[] = [];
+let replyCalls: any[] = [];
+let replyResult: () => Promise<unknown> = () => Promise.resolve({ sent: true });
+let riskCalls: any[] = [];
+let riskOutcome: (callbacks: any) => void = (callbacks) => callbacks?.onSuccess?.();
+let revertCalls: string[] = [];
+let confirmRequests: any[] = [];
+const pickSheet = (name: string, capture: (props: any) => void) =>
+  React.forwardRef((props: any, ref: any) => {
+    capture(props);
+    React.useImperativeHandle(ref, () => ({ open: () => sheetOpens.push(name), close() {} }));
+    return null;
+  });
 const idle = { data: undefined, isLoading: false, isError: false, refetch() {} };
 
 const fakes: Record<string, Record<string, unknown>> = {
@@ -59,12 +83,26 @@ const fakes: Record<string, Record<string, unknown>> = {
     SettingsGroup: host('Group'),
     SettingsRow: (props: any) => {
       rows.push(props.label);
+      rowProps[props.label] = props;
       return null;
     },
   },
-  '@/components/kortix/toast-provider': { useToast: () => ({ error() {}, success() {} }) },
+  '@/components/kortix/toast-provider': {
+    useToast: () => ({
+      info: (text: string) => toasts.push({ type: 'info', text }),
+      error: (text: string) => toasts.push({ type: 'error', text }),
+      success: (text: string, options?: any) => toasts.push({ type: 'success', text, options }),
+    }),
+  },
+  '@tanstack/react-query': { useQueryClient: () => ({}) },
+  '@/components/ui/badge': { Badge: host('Badge') },
   // The key stands in for the string: the catalogs have their own key test.
-  'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
+  // Values follow it, so a test can read the count a sentence carries.
+  'react-i18next': {
+    useTranslation: () => ({
+      t: (key: string, values?: Record<string, unknown>) => (values ? `${key} ${JSON.stringify(values)}` : key),
+    }),
+  },
   '@/components/ui/button': { Button: host('Button') },
   '@/components/ui/text': { Text: host('Text') },
   '@/components/review/ReviewItemBody': {
@@ -77,13 +115,33 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/lib/projects/hooks': {
     useChangeRequestDiff: () => idle,
     useChangeRequestMergePreview: () => ({ ...idle, data: previewData }),
+    useRevertChangeRequest: () => ({
+      mutate: (crId: string, callbacks?: { onSuccess?: (result: unknown) => void }) => {
+        revertCalls.push(crId);
+        callbacks?.onSuccess?.({ also_reverted: [{ cr_id: 'cr-0', number: 4 }] });
+      },
+    }),
+    useReopenChangeRequest: () => ({
+      mutate: (crId: string, callbacks?: { onSuccess?: () => void }) => {
+        reopenCalls.push(crId);
+        callbacks?.onSuccess?.();
+      },
+    }),
   },
   '@/lib/review/review-detail': {
     changeRequestWebUrl: () => 'https://example.test',
     reviewDetailRows: () => [],
     splitFilePath: (path: string) => ({ name: path }),
   },
-  '@/lib/review/use-review': { useReviewVerdict: () => ({ mutate: (args: any) => sendCalls.push(args) }) },
+  '@/lib/review/use-review': {
+    useReviewVerdict: (_projectId: string, options: any) => {
+      verdictOptions = options;
+      return { mutate: (args: any) => sendCalls.push(args) };
+    },
+    invalidateReviewItems: () => {
+      invalidated += 1;
+    },
+  },
   '@/components/ui/alert-dialog': {
     AlertDialog: ({ open, onOpenChange, children }: any) => {
       alertOpen = open;
@@ -101,6 +159,37 @@ const fakes: Record<string, Record<string, unknown>> = {
       React.createElement('alert-cancel', null, React.cloneElement(children, { onPress: () => alertOnOpenChange?.(false) })),
   },
   '@/lib/utils/open-link': { openLink: async () => {} },
+  '@/components/kortix/confirm-dialog': {
+    useConfirmDialog: () => ({ confirm: (request: any) => confirmRequests.push(request), dialog: null }),
+  },
+  '@/lib/review/use-review-v2': {
+    useReplyToChangeRequest: () => ({
+      mutateAsync: (args: any) => {
+        replyCalls.push(args);
+        return replyResult();
+      },
+    }),
+    useSetChangeRequestRisk: () => ({
+      mutate: (args: any, callbacks: any) => {
+        riskCalls.push(args);
+        riskOutcome(callbacks);
+      },
+    }),
+  },
+  '@/components/review/ReviewTalk': {
+    ReviewChoices: (props: any) => {
+      choicesProps = props;
+      return null;
+    },
+    ReviewReplyComposer: (props: any) => {
+      composerProps = props;
+      return null;
+    },
+  },
+  '@/components/review/ReviewPickSheets': {
+    RiskLevelSheet: pickSheet('risk', (props) => (riskSheetProps = props)),
+    DismissReasonSheet: pickSheet('dismiss', (props) => (dismissSheetProps = props)),
+  },
   '@/stores/session-prompt-request-store': {
     useSessionPromptRequestStore: { getState: () => ({ requestSend() {} }) },
   },
@@ -108,8 +197,11 @@ const fakes: Record<string, Record<string, unknown>> = {
 const real = new Set([
   'react',
   '@kortix/sdk',
+  '@/lib/review/merge-error',
+  '@/lib/review/review-risk',
   '@/lib/review/review-verdict',
   '@/lib/review/review-meta',
+  '@/lib/review/review-v2',
   '@/lib/review/change-request-recovery',
   '@/lib/session/connector-handoff',
 ]);
@@ -150,10 +242,25 @@ let sheetRef: any;
 function renderAs(item: unknown, next: Record<string, Can>) {
   cans = next;
   rows = [];
+  rowProps = {};
   body = undefined;
   sendCalls = [];
+  toasts = [];
+  reopenCalls = [];
+  invalidated = 0;
   alertOpen = null;
   alertOnOpenChange = null;
+  composerProps = undefined;
+  choicesProps = undefined;
+  riskSheetProps = undefined;
+  dismissSheetProps = undefined;
+  sheetOpens = [];
+  replyCalls = [];
+  replyResult = () => Promise.resolve({ sent: true });
+  riskCalls = [];
+  riskOutcome = (callbacks) => callbacks?.onSuccess?.();
+  revertCalls = [];
+  confirmRequests = [];
   sheetRef = React.createRef();
   act(() => {
     tree = create(<ReviewDetailSheet ref={sheetRef} projectId="proj-1" item={item as never} />);
@@ -197,28 +304,28 @@ describe('review sheet verdicts', () => {
     });
   });
 
-  test('a manager gets Merge, Request changes and Close on a change request', () => {
+  test('a manager gets Merge, Request changes and Dismiss on a change request', () => {
     renderAs(CHANGE, MANAGER);
     expect(footer()).toEqual(['Request changes', 'Merge']);
-    expect(rows).toContain('Close change request');
+    expect(rows).toContain('Dismiss');
   });
 
-  test('a built-in member gets no Merge, no Request changes and no Close', () => {
+  test('a built-in member gets no Merge, no Request changes and no Dismiss', () => {
     renderAs(CHANGE, MEMBER);
     expect(footer()).toEqual([]);
-    expect(rows).not.toContain('Close change request');
+    expect(rows).not.toContain('Dismiss');
   });
 
-  test('a custom role with review.act but without gitops.merge sends back and closes, and does not merge', () => {
+  test('a custom role with review.act but without gitops.merge sends back and dismisses, and does not merge', () => {
     renderAs(CHANGE, allow('project.write', 'project.review.act'));
     expect(footer()).toEqual(['Request changes']);
-    expect(rows).toContain('Close change request');
+    expect(rows).toContain('Dismiss');
   });
 
   test('while the probe is unresolved, no verdict shows (fail closed)', () => {
     renderAs(CHANGE, {});
     expect(footer()).toEqual([]);
-    expect(rows).not.toContain('Close change request');
+    expect(rows).not.toContain('Dismiss');
   });
 
   test('a native output: a manager gets its three verdicts, a member none', () => {
@@ -311,25 +418,42 @@ describe('review sheet verdicts', () => {
     act(() => button.props.onPress());
   };
 
-  test('Merge confirms in the dialog before the request goes out', () => {
+  const MEDIUM = {
+    ...CHANGE,
+    risk: 'medium',
+    detail: { ...CHANGE.detail, riskReasons: [{ code: 'runs_code', count: 3, paths: [] }], blocked: null },
+  };
+
+  test('Merge on a low-risk change goes at once, with no confirm', () => {
     renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    expect(alertOpen).toBe(false);
+    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', plan: { call: 'merge', changeRequestId: '42' } });
+  });
+
+  test('Merge on a medium-risk change confirms with its number and first reason before the request goes out', () => {
+    renderAs(MEDIUM, MANAGER);
     act(() => sheetRef.current.open()); // the parent presents the sheet
     pressVerdict('Merge');
     // The sheet closed with the verdict queued: no request yet, the dialog up.
     expect(sendCalls).toEqual([]);
     expect(alertOpen).toBe(true);
     const dialog = tree.root.findByType('alert-dialog');
-    const title = dialog.findByType('alert-title').props.children;
-    expect(String(title)).toBe('Merge');
+    expect(String(dialog.findByType('alert-title').props.children)).toBe('review.v2.mergeConfirm.title {"number":7}');
+    expect(String(dialog.findByType('alert-description').props.children)).toBe(
+      'review.v2.mergeConfirm.medium {"reason":"review.risk.reason.runs_code {\\"count\\":3}"}',
+    );
     const confirm = dialog.findAllByType('Button').find((b: any) =>
-      b.findAllByType('Text').some((t: any) => String(t.props.children) === 'Merge'));
+      b.findAllByType('Text').some((t: any) => String(t.props.children) === 'review.v2.mergeConfirm.merge'));
     act(() => confirm.props.onPress());
     expect(sendCalls.length).toBe(1);
     expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', kind: 'change', number: 7 });
   });
 
   test('canceling the Merge confirm sends nothing and closes the dialog', () => {
-    renderAs(CHANGE, MANAGER);
+    renderAs({ ...MEDIUM, risk: 'high' }, MANAGER);
     act(() => sheetRef.current.open());
     pressVerdict('Merge');
     expect(alertOpen).toBe(true);
@@ -337,5 +461,215 @@ describe('review sheet verdicts', () => {
     act(() => cancel.props.onPress());
     expect(sendCalls).toEqual([]);
     expect(alertOpen).toBe(false);
+  });
+
+  test('Dismiss is not red: it asks why in its sheet, then closes with the reason and note, no confirm', () => {
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    expect(rowProps.Dismiss.destructive).toBeFalsy();
+    act(() => rowProps.Dismiss.onPress());
+    expect(sheetOpens).toEqual(['dismiss']);
+    expect(sendCalls).toEqual([]);
+    act(() => dismissSheetProps.onDismissChange({ reason: 'duplicate', note: 'Synthetic note' }));
+    expect(alertOpen).toBe(false);
+    expect(sendCalls.length).toBe(1);
+    expect(sendCalls[0]).toMatchObject({
+      itemId: 'cr:42',
+      verdict: 'dismiss',
+      plan: { call: 'close', changeRequestId: '42', input: { reason: 'duplicate', note: 'Synthetic note' } },
+    });
+  });
+
+  test('Dismiss with no reason closes with no input', () => {
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    act(() => rowProps.Dismiss.onPress());
+    act(() => dismissSheetProps.onDismissChange(undefined));
+    expect((sendCalls[0] as { plan?: unknown }).plan).toEqual({ call: 'close', changeRequestId: '42' });
+  });
+
+  test("a dismissed change's toast carries Undo, which reopens it and refreshes the review list", () => {
+    renderAs(CHANGE, MANAGER);
+    act(() =>
+      verdictOptions.onSuccess({
+        itemId: 'cr:42',
+        verdict: 'dismiss',
+        plan: { call: 'close', changeRequestId: '42' },
+        kind: 'change',
+        number: 7,
+      }),
+    );
+    expect(toasts).toHaveLength(1);
+    expect(toasts[0].text).toBe('review.dismissed {"number":7}');
+    const action = toasts[0].options.action;
+    expect(action).toMatchObject({ label: 'review.undo', kind: 'undo' });
+    act(() => action.onPress());
+    expect(reopenCalls).toEqual(['42']);
+    expect(invalidated).toBe(1);
+  });
+
+  test("a merge toast offers Undo merge: it asks once, reverts through dev's revert route and names what it also undid", () => {
+    renderAs(CHANGE, MANAGER);
+    act(() =>
+      verdictOptions.onSuccess({
+        itemId: 'cr:42',
+        verdict: 'approve',
+        plan: { call: 'merge', changeRequestId: '42' },
+        kind: 'change',
+        number: 7,
+      }),
+    );
+    expect(toasts[0].text).toBe('Change request #7 merged');
+    const action = toasts[0].options.action;
+    expect(action).toMatchObject({ label: 'review.v2.undoMerge.action', kind: 'undo' });
+    act(() => action.onPress());
+    expect(confirmRequests).toHaveLength(1);
+    expect(confirmRequests[0].title).toBe('review.v2.undoMerge.confirmTitle {"number":7}');
+    expect(revertCalls).toEqual([]);
+    act(() => confirmRequests[0].onConfirm());
+    expect(revertCalls).toEqual(['42']);
+    expect(toasts[1]).toEqual({
+      type: 'success',
+      text: 'review.v2.undoMerge.undone {"number":7}',
+      options: { description: 'review.v2.undoMerge.alsoReverted {"numbers":"#4"}' },
+    });
+  });
+
+  test('a refused merge toasts the sentence for its code, not the server message', () => {
+    renderAs(CHANGE, MANAGER);
+    const merge = { itemId: 'cr:42', verdict: 'approve', plan: { call: 'merge', changeRequestId: '42' }, kind: 'change' };
+    act(() =>
+      verdictOptions.onError(
+        { message: 'raw server text', status: 409, code: 'MERGE_CONFLICT', details: { conflicts: ['a.md', 'b.md'] } },
+        merge,
+      ),
+    );
+    act(() => verdictOptions.onError({ message: 'Forbidden', status: 403, code: '403' }, merge));
+    expect(toasts.map((toast) => toast.text)).toEqual([
+      'review.mergeError.conflict {"count":2}',
+      'review.mergeError.forbidden',
+    ]);
+  });
+
+  test("a change shows its risk badge and the reason it is not low risk", () => {
+    const risky = {
+      ...CHANGE,
+      risk: 'medium',
+      detail: { ...CHANGE.detail, riskReasons: [{ code: 'runs_code', count: 3, paths: [] }], blocked: null },
+    };
+    renderAs(risky, MANAGER);
+    const texts = tree.root.findAllByType('Text').map((t: any) => String(t.props.children));
+    expect(texts).toContain('review.risk.level.medium');
+    expect(texts).toContain('review.risk.reason.runs_code {"count":3}');
+  });
+
+  test('a low-risk change shows its badge and no reason', () => {
+    renderAs({ ...CHANGE, risk: 'low', detail: { ...CHANGE.detail, riskReasons: [], blocked: null } }, MANAGER);
+    const texts = tree.root.findAllByType('Text').map((t: any) => String(t.props.children));
+    expect(texts).toContain('review.risk.level.low');
+    expect(texts.some((text: string) => text.startsWith('review.risk.reason'))).toBe(false);
+  });
+});
+
+describe('Review v2 in the sheet', () => {
+  const OPTIONS = [
+    { label: 'Merge it', recommended: true },
+    { label: 'Add a Gantt sheet', recommended: false },
+  ];
+  const TALK = {
+    ...CHANGE,
+    risk: 'medium',
+    sessionId: 'sess-1',
+    detail: { ...CHANGE.detail, options: OPTIONS, riskReasons: [], blocked: null },
+  };
+  const flush = () => act(async () => await new Promise((resolve) => setTimeout(resolve, 0)));
+
+  test('with a session, the composer replaces the footer Request changes pill; without one, no composer', () => {
+    renderAs(TALK, MANAGER);
+    expect(footer()).toEqual(['Merge']);
+    expect(composerProps.canAskChanges).toBe(true);
+    act(() => tree.unmount());
+    renderAs(CHANGE, MANAGER);
+    expect(composerProps).toBeUndefined();
+    expect(footer()).toEqual(['Request changes', 'Merge']);
+  });
+
+  test('a reply shows Sent at once and goes to the change with its mode and text', async () => {
+    renderAs(TALK, MANAGER);
+    let sending: Promise<unknown> | undefined;
+    act(() => {
+      sending = composerProps.onSend('ask', 'Which sheet holds the milestones?');
+    });
+    expect(composerProps.sent).toBe(true);
+    await act(async () => {
+      await sending;
+    });
+    expect(replyCalls).toHaveLength(1);
+    expect(replyCalls[0]).toMatchObject({ crId: '42', input: { mode: 'ask', text: 'Which sheet holds the milestones?' } });
+    expect(String(replyCalls[0].input.client_message_id)).toStartWith('review-');
+  });
+
+  test('a refused reply rolls the Sent line back; CR_NO_SESSION hides the composer', async () => {
+    renderAs(TALK, MANAGER);
+    replyResult = () => Promise.reject(Object.assign(new Error('no session'), { status: 409, code: 'CR_NO_SESSION' }));
+    let failed = false;
+    await act(async () => {
+      await composerProps.onSend('changes', 'Split the PDF').catch(() => {
+        failed = true;
+      });
+    });
+    expect(failed).toBe(true);
+    expect(toasts.at(-1)).toEqual({ type: 'info', text: 'review.v2.composer.noSession' });
+    // No session: the composer is gone and the footer's Request changes is back.
+    expect(footer()).toEqual(['Request changes', 'Merge']);
+  });
+
+  test('a failed reply takes the Sent line back and says so', async () => {
+    renderAs(TALK, MANAGER);
+    replyResult = () => Promise.reject(Object.assign(new Error('down'), { status: 503 }));
+    await act(async () => {
+      await composerProps.onSend('ask', 'Is this final?').catch(() => undefined);
+    });
+    expect(composerProps.sent).toBe(false);
+    expect(toasts.at(-1)).toEqual({ type: 'error', text: 'review.v2.composer.failed' });
+  });
+
+  test('choices: a label asks for changes with its text; "Merge it" on medium risk opens the merge confirm', async () => {
+    renderAs(TALK, MANAGER);
+    act(() => sheetRef.current.open());
+    expect(choicesProps.choices).toEqual(OPTIONS);
+    act(() => choicesProps.onChoose(1));
+    await flush();
+    expect(replyCalls[0]).toMatchObject({ crId: '42', input: { mode: 'changes', text: 'Add a Gantt sheet' } });
+    act(() => choicesProps.onChoose(0));
+    expect(sendCalls).toEqual([]);
+    expect(alertOpen).toBe(true);
+  });
+
+  test('the risk chip opens the risk sheet; a pick shows at once and a refusal puts the old level back', () => {
+    renderAs(TALK, MANAGER);
+    const chip = () => tree.root.findAll((node: any) => node.props?.testID === 'risk-chip')[0];
+    const chipText = () => chip().findAllByType('Text').map((t: any) => String(t.props.children));
+    expect(chipText()).toContain('review.risk.level.medium');
+    act(() => chip().props.onPress());
+    expect(sheetOpens).toEqual(['risk']);
+    expect(riskSheetProps.level).toBe('medium');
+    let refuse: any;
+    riskOutcome = (callbacks) => {
+      refuse = callbacks;
+    };
+    act(() => riskSheetProps.onPick('low'));
+    expect(riskCalls).toEqual([{ crId: '42', input: { level: 'low' } }]);
+    expect(chipText()).toContain('review.risk.level.low');
+    act(() =>
+      refuse.onError(Object.assign(new Error('refused'), { status: 409, code: 'CR_RISK_OVERRIDE_REFUSED', details: { reason: 'not_content' } })),
+    );
+    expect(chipText()).toContain('review.risk.level.medium');
+    expect(toasts.at(-1)).toEqual({ type: 'info', text: 'review.v2.riskRefused.notContent' });
+  });
+
+  test('a viewer who may not merge gets the risk as a badge, not a menu', () => {
+    renderAs(TALK, allow('project.write', 'project.review.act'));
+    expect(tree.root.findAll((node: any) => node.props?.testID === 'risk-chip')).toHaveLength(0);
   });
 });

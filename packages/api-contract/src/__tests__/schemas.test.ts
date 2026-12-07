@@ -188,6 +188,7 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       library: false,
       desktop_toolbar: false,
       untrusted_sessions: false,
+      review_automation: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -1004,6 +1005,7 @@ describe('envelopes', () => {
       'library',
       'desktop_toolbar',
       'untrusted_sessions',
+      'review_automation',
     ]);
   });
 

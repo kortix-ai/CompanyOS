@@ -2115,6 +2115,13 @@
       "when": 1796631311151,
       "tag": "20261207081511_artifact_file_type",
       "breakpoints": true
+    },
+    {
+      "idx": 302,
+      "version": "7",
+      "when": 1796637922000,
+      "tag": "20261207100522_review_waiting_notification_kind",
+      "breakpoints": true
     }
   ]
 }

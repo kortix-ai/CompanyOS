@@ -115,6 +115,8 @@ import { registerChangeRequestsRoutes } from './routes/change-requests';
 import { registerPromptAttachmentsRoutes } from './routes/prompt-attachments';
 import { registerDictationRoutes } from './routes/dictation';
 import { registerChangeRequestActionsRoutes } from './routes/change-request-actions';
+import { registerChangeRequestReviewRoutes } from './routes/change-request-review';
+import { registerReviewPolicyRoutes } from './routes/review-policy';
 import { registerReviewItemsRoutes } from './routes/review-items';
 import { registerAgentScopeRoutes } from './routes/agent-scope';
 import { registerAgentCapabilitiesRoutes } from './routes/agent-capabilities';
@@ -235,6 +237,8 @@ export function registerAllProjectRoutes(): void {
   registerPromptAttachmentsRoutes();
   registerDictationRoutes();
   registerChangeRequestActionsRoutes();
+  registerChangeRequestReviewRoutes();
+  registerReviewPolicyRoutes();
   registerReviewItemsRoutes();
   registerAgentScopeRoutes();
   registerAgentConfigRoutes();

@@ -67,3 +67,38 @@ for (const answer of ['running', 'recovering', 'unavailable', 'throw', 'leased',
     expect(result.billingClosed).toBe(answer === 'unavailable' || answer === 'teardown' ? 1 : 0);
   });
 }
+
+for (const live of [true, false]) {
+  test(`recovery claim respects a ${live ? 'live' : 'expired'} stop acquired after its row was read`, async () => {
+    const { claimInPlaceRuntimeRecovery } = await import('../projects/runtime-identity');
+    const { stopClaimMetadata } = await import('../projects/session-lifecycle/stop-claim');
+    const sandboxId = crypto.randomUUID();
+    const sessionId = `reaper-stop-${sandboxId}`;
+    const externalId = `sbx_test_${sandboxId}`;
+    const now = new Date();
+    await db.execute(sql`INSERT INTO kortix.project_sessions (session_id, account_id, project_id, branch_name, status)
+      VALUES (${sessionId}, ${accountId}::uuid, ${projectId}::uuid, ${sessionId}, 'running')`);
+    await db.execute(sql`INSERT INTO kortix.session_sandboxes
+      (sandbox_id, session_id, account_id, project_id, provider, status, external_id)
+      VALUES (${sandboxId}::uuid, ${sessionId}, ${accountId}::uuid, ${projectId}::uuid, 'platinum', 'active', ${externalId})`);
+    const stale = await db.query.sessionSandboxes.findFirst({ where: (table, { eq }) => eq(table.sandboxId, sandboxId) });
+    if (!stale) throw new Error('synthetic runtime row missing');
+    const stopMetadata = stopClaimMetadata('synthetic-stop-token', new Date(now.getTime() - (live ? 0 : 86_400_000)));
+    await db.execute(sql`UPDATE kortix.session_sandboxes SET metadata = ${JSON.stringify(stopMetadata)}::jsonb
+      WHERE sandbox_id = ${sandboxId}::uuid`);
+    const claim = await claimInPlaceRuntimeRecovery(stale, now);
+    const persisted = await db.query.sessionSandboxes.findFirst({ where: (table, { eq }) => eq(table.sandboxId, sandboxId) });
+    if (live) {
+      expect(claim).toBeNull();
+      expect(persisted?.status).toBe('active');
+      expect(persisted?.metadata).toEqual(stopMetadata);
+      const callsBefore = recoveredIds.length;
+      const result = await reapAndReconcileSandboxes(now, undefined, { sandboxIds: [sandboxId] });
+      expect(recoveredIds.length).toBe(callsBefore);
+      expect(result.billingClosed).toBe(0);
+    } else {
+      expect(claim?.row.externalId).toBe(externalId);
+      expect(persisted?.status).toBe('provisioning');
+    }
+  });
+}

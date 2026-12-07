@@ -68,6 +68,11 @@ export { myKortixSessionGrant } from './lib/colleague-access';
 // A session's repository access, decided again from the current kortix.yaml (consumed by config-releases/routes).
 export { refreshSessionRepositoryAccess } from './lib/session-repository-access';
 
+// A session's stored repository access, as the Git proxy reads it (consumed by drives/project-folder).
+export { repositoryAccessFromSessionMetadata } from './lib/session-sandbox-metadata';
+
+// The change request routes' base and self-merge rules (consumed by drives/project-folder).
+export { refusesSelfMerge, resolveChangeRequestBase } from './change-request-policy';
 // The person whose own resources a session reaches (consumed by the Browser connector's create_account).
 export { resolveSessionPersonalOwner } from './lib/personal-resources';
 
@@ -109,6 +114,17 @@ export async function runEvalRunnerTick(now?: Date): Promise<number> {
 export async function runConfigGitExportTick(now?: Date): Promise<number> {
   const { runConfigGitExportTick: tick } = await import('./config-git-export/export');
   return tick(now);
+}
+
+// The `config_volume` switch (consumed by feature-flags): on, the export is
+// due at once; off, the switch first waits for git to hold every version.
+export async function makeConfigExportDue(projectId: string): Promise<void> {
+  const { makeConfigExportDue: due } = await import('./config-git-export/export');
+  return due(projectId);
+}
+export async function flushConfigExportBeforeOff(projectId: string): Promise<boolean> {
+  const { flushConfigExportBeforeOff: flush } = await import('./config-git-export/export');
+  return flush(projectId);
 }
 
 // A person's pins and archive (consumed by account erasure and offboarding).
@@ -418,6 +434,13 @@ export { secretValueWriteRefusalFor } from './lib/secret-env-budget';
 // on first use: it reaches the Platinum volume client and the git reader.
 export function loadConfigImport(): Promise<typeof import('./config-volume/import')> {
   return import('./config-volume/import');
+}
+
+// The project folder import of a workspace (Config Volume Plan P6.1; consumed by
+// admin/project-folder-import-routes.ts and scripts/config-volume-import.ts).
+// Loaded on first use, like the config import it builds on.
+export function loadProjectFolderImport(): Promise<typeof import('./config-volume/project-folder-import')> {
+  return import('./config-volume/project-folder-import');
 }
 
 export { withProjectGitWrite, GitMigrationBusyError } from './lib/git-migration-lock';

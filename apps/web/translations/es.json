@@ -26461,8 +26461,8 @@
         "title": "Aún no hay memoria en {place}",
         "titleDm": "Aún no hay memoria con {place}",
         "description": "Los agentes guardan aquí lo que aprenden y lo leen antes de cada respuesta.",
-        "titleCompany": "Aún no hay memoria de la empresa",
-        "openCompany": "Abrir memoria de la empresa · {count, plural, one {# página} other {# páginas}}"
+        "titleCompany": "Aún no hay memoria del espacio de trabajo",
+        "openCompany": "Abrir memoria del espacio de trabajo · {count, plural, one {# página} other {# páginas}}"
       },
       "source": {
         "thread": "Abrir el hilo «{label}»",
@@ -26475,7 +26475,7 @@
       "used": {
         "label": "Usó la memoria de {places} · {count, plural, one {# página} other {# páginas}}",
         "title": "Páginas con las que empezó este hilo",
-        "company": "Empresa",
+        "company": "Espacio de trabajo",
         "removed": "Eliminada"
       },
       "searchError": "No se pudo buscar en esta memoria.",
@@ -26485,9 +26485,9 @@
       },
       "company": {
         "subtitle": "Lo que sabe cada agente de este espacio de trabajo.",
-        "gateDescription": "La memoria de la empresa viene con Espacios: cada agente de este espacio de trabajo empieza cada hilo con lo que el equipo guardó aquí.",
-        "title": "Memoria",
-        "place": "Empresa"
+        "title": "Memoria del espacio de trabajo",
+        "place": "Espacio de trabajo",
+        "unavailable": "Aún no está disponible en este espacio de trabajo."
       },
       "rememberThis": {
         "label": "Recordar esto",
@@ -26504,8 +26504,8 @@
         "import": "archivo"
       },
       "pageCount": "{count, plural, one {# página} other {# páginas}}",
-      "companyLink": "Memoria de la empresa · {count, plural, one {# página} other {# páginas}}",
-      "companyLinkHint": "El agente de aquí también usa la memoria de la empresa.",
+      "companyLink": "Memoria del espacio de trabajo · {count, plural, one {# página} other {# páginas}}",
+      "companyLinkHint": "El agente de aquí también usa la memoria del espacio de trabajo.",
       "group": {
         "other": "Acerca de",
         "people": "Personas",

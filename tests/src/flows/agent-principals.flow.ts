@@ -762,28 +762,17 @@ flow(
         await expectReach(trigger, false, 'trigger session');
       });
 
-      await ctx.step("an admin prompts the private session (202) while its delivery waits; the token still acts for the human", async () => {
-        // Hold delivery: a claimed command keeps the queued prompts away from
-        // a runtime this flow never provisions (same device as SESS-29).
-        await world.db.query(
-          `INSERT INTO kortix.session_lifecycle_commands
-             (command_id, command_type, source, status, project_id, session_id, account_id,
-              actor_user_id, payload, locked_by, locked_until)
-           VALUES (gen_random_uuid(), 'continue_session', 'ui', 'running', $1, $2, $3, $4,
-             '{"text":"hold","clientMessageId":"agp8-hold"}'::jsonb, 'AGP-8', now() + interval '1 hour')`,
-          [project.id, privateRun.sessionId, team.id, human.userId],
-        );
+      await ctx.step("an admin under session oversight cannot prompt the private session (403 session_read_only); the token still acts for the human", async () => {
+        // Oversight reads a private session's chat only: no turn.
         const r = await ctx.client.as(admin).post('/v1/workspaces/:projectId/sessions/:sessionId/prompts', {
           client_message_id: 'agp8-admin',
           message_id: 'msg_0123456789abAgPeIgHtAdMnXy',
           parts: [{ type: 'text', text: 'status please' }],
         }, { params: { projectId: project.id, sessionId: privateRun.sessionId } });
-        r.status([200, 202]);
-        // The session token changes hands when the admin's TURN starts
-        // (SESS-39), not when the prompt is queued behind the human's turn.
+        r.status(403).body().has('$.code', 'session_read_only');
         const onBehalfOf = await world.readOnBehalfOf(privateRun.sessionId);
-        if (onBehalfOf !== human.userId) throw new Error(`on_behalf_of = ${onBehalfOf} while the admin's prompt waits`);
-        await expectReach(privateRun, true, 'private session while the admin prompt waits');
+        if (onBehalfOf !== human.userId) throw new Error(`on_behalf_of = ${onBehalfOf} after the refused admin prompt`);
+        await expectReach(privateRun, true, 'private session after the refused admin prompt');
       });
     } finally {
       await world.db.query('DELETE FROM kortix.connectors WHERE project_id = $1 AND slug = $2', [project.id, slug]).catch(() => {});

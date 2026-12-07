@@ -113,7 +113,7 @@ import { FIRST_PROMPT_MAX_CHARS, SPACE_NOT_FOUND, ensureDefaultSpace, findForkSo
 import { liveTriggerSpace, triggerRunSpace } from './trigger-space';
 import { findSessionGroup } from './session-groups';
 import { canSeeGroup, groupMemberIds } from '../../shared/session-group-access';
-import { groupViewerFor, privateSpaceCreateSharing, privateSpaceOfSession, SPACE_SESSION_PRIVATE } from './session-group-viewer';
+import { privateSpaceCreateSharing, privateSpaceOfSession, SPACE_SESSION_PRIVATE } from './session-group-viewer';
 
 import {
 } from '../../git-proxy/project-snapshot';
@@ -142,6 +142,7 @@ import { childSessionLimitRefusal } from './child-session-limit';
 import type { SessionInvocationSource } from '../session-lifecycle/types';
 import { captureProductEvent } from '../../shared/product-analytics';
 import type { AnalyticsSource } from '../../middleware/analytics-source';
+import { markSessionReachedAtCreate } from '../../drives/session-reach';
 /** Every status a failed create answers with. Routes that create a session
  *  declare these, so the published spec lists them. */
 export const SESSION_CREATE_ERROR_STATUSES = [400, 402, 403, 404, 409, 429, 500, 503] as const;
@@ -480,13 +481,18 @@ export async function resolveRequestedSessionGroup(
   return { groupId: group.groupId, privateGroup: group.visibility === 'private' };
 }
 
-/** The group when it is a group of this project that the caller sees; else null. */
+/**
+ * The group when it is a group of this project that the caller sees as its
+ * creator or a member (or it is project-wide); else null. Account session
+ * oversight is left out: it reads a private session's chat and files no new
+ * session into a private Space, whose box would mount the Space's folder.
+ */
 async function visibleGroup(input: CreateProjectSessionInput, groupId: string): Promise<{ groupId: string; visibility: string } | null> {
   const { project } = input;
   const group = await findSessionGroup(project.projectId, groupId);
   if (!group || !input.userId) return null;
   const members = (await groupMemberIds([group.groupId])).get(group.groupId) ?? [];
-  return canSeeGroup(group, members, await groupViewerFor(input.userId, project.accountId)) ? { groupId: group.groupId, visibility: group.visibility } : null;
+  return canSeeGroup(group, members, { userId: input.userId, oversight: false }) ? { groupId: group.groupId, visibility: group.visibility } : null;
 }
 
 /** The session's sharing: explicit, or inherited from the spawning session. */
@@ -1810,6 +1816,13 @@ async function insertSessionAndBindings(
         });
       }
     }
+    // The create's last statements, before it commits and before any box
+    // boots: a session another person can reach from birth (shared, in a Space
+    // another person sees, started by a reached session, a fork of a reached
+    // session or of another person's) never mounts its creator's personal
+    // folders. Last, so the project's shared reach lock is held only from here
+    // to the commit; nothing runs between the mark and the commit.
+    await markSessionReachedAtCreate(tx, projectId, sessionId, typeof body.fork_from_session_id === 'string' ? body.fork_from_session_id : null);
     return row;
   });
   // In the workspace event log when a trigger listens to it, caused by the event that started it.

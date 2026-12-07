@@ -444,10 +444,13 @@ export function withTasks(
 
 /**
  * A task's goal as a short title: the brief's first sentence (its first line,
- * up to the first ". "), without a trailing "requested by <name>". Pure.
+ * up to the first ". "), without a leading "Task:" or "Goal:" label and
+ * without a trailing "requested by <name>". Pure.
  */
 export function taskTitle(brief: string): string {
-  const line = brief.trim().split('\n')[0]!.trim();
+  const first = brief.trim().split('\n')[0]!.trim();
+  const unlabelled = first.replace(/^(?:task|goal)\s*:\s*/i, '');
+  const line = unlabelled ? unlabelled.charAt(0).toUpperCase() + unlabelled.slice(1) : first;
   const sentence = line.split(/(?<=[.!?])\s/)[0]!.trim();
   return sentence.replace(/\s+(?:as\s+)?requested by [^.!?]+([.!?]?)$/i, '$1').replace(/[.]$/, '') || line;
 }

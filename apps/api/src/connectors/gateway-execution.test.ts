@@ -18,7 +18,7 @@ test('provider execution uses the persisted provider session, never the caller s
     resolveCredential: async () => null, loadPolicies: async () => [],
     loadProjectPolicies: async () => [], loadDefaultMode: async () => 'allow_all',
     recordExecution: async () => null,
-    fetchImpl: async () => ({ status: 200, body: '{}' }),
+    fetchImpl: async () => ({ status: 200, ok: true, text: async () => '{}' }),
     executeComposio: async (value) => { received.push(value); return { ok: true, status: 200, data: {} }; },
   };
   const binding = { kind: 'composio', toolkit: 'gmail', toolSlug: 'GMAIL_GET_DRAFT' } as const;

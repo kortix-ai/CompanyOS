@@ -165,7 +165,7 @@ export function registerChangeRequestActionsRoutes(): void {
       method: 'post',
       path: '/{workspaceId}/change-requests/{crId}/revert',
       operationId: 'change_requests.revert',
-      'x-kortix-action': 'project.gitops.merge',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
       'x-kortix-exposure': 'agent',
       tags: ['change-requests'],
       summary: 'Revert a merged change request',

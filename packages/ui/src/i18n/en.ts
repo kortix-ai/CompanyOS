@@ -23,6 +23,8 @@ const catalog = {
     "verifyAgain": "Verify GitHub again",
     "verify": "Verify GitHub access",
     "noInstallation": "No Kortix App installation is available for this repository owner. Add the repository to the App installation in GitHub, then verify again.",
+    "enterRepositoryUrl": "Enter the repository URL to choose its App installation.",
+    "installApp": "Install the Kortix App on GitHub",
     "installation": "GitHub App installation",
     "selectInstallation": "Select installation",
     "manifestRequirement": "The new repository needs {manifest} on its default branch. Stop active sessions and close open change requests first.",
@@ -310,7 +312,7 @@ const catalog = {
       "repositoryLabel": "Repository",
       "loadingOptions": "Loading repository options…",
       "managedUnavailable": "Kortix-managed repositories are not available on this instance. A platform admin sets this up in the admin console.",
-      "githubAfterCreate": "To use your own GitHub for later workspaces, connect it in Workspace settings › Git once this one exists.",
+      "githubAfterCreate": "To use your own GitHub, open Workspace settings › Git › Migrate repository once this workspace exists.",
       "installationUnreachable": "This GitHub connection no longer works. Reconnect it to list repositories.",
       "reconnect": "Reconnect in Git settings",
       "managedImportLabel": "Import an existing managed repository",
@@ -8318,38 +8320,6 @@ const catalog = {
       "description": "Your private sessions can now open files on {name}.",
       "tryIt": "Try it in a private session",
       "pasteHint": "Paste a path from {name} into a private session. It opens as it is."
-    },
-    "session": {
-      "title": "Your computer",
-      "chipLinked": "{name} is linked to this session",
-      "linkedAllows": "Linked to this session. It allows {list}.",
-      "linkedNothing": "Linked to this session. It allows nothing right now.",
-      "paths": "Paths like <example></example> work here as they are.",
-      "mountFailed": "Its files could not be mounted in this session.",
-      "idle": "It links when this session needs it: a path, the clipboard or a link.",
-      "linkFailed": "Could not link your computer. Try again.",
-      "allows": {
-        "files": "files",
-        "filesReadOnly": "files (read only)",
-        "clipboard": "the clipboard",
-        "links": "links",
-        "notifications": "notifications"
-      },
-      "reason": {
-        "not_private": "Only your private sessions reach your computer. This session is shared, or a trigger started it.",
-        "no_computer": "Connect your computer, and this session opens its files at their own paths.",
-        "computer_offline": "Your computer is offline. Wake it, then try again.",
-        "agent_outdated": "Update the Kortix app on your computer to use it in sessions.",
-        "access_off": "Your computer's access is off, or it denied this session.",
-        "no_file_access": "Files is off on your computer. Turn it on to open its files here."
-      },
-      "fix": {
-        "connect": "Connect your computer",
-        "files": "Turn on Files",
-        "access": "Change access",
-        "retry": "Try again",
-        "linkNow": "Connect now"
-      }
     }
   },
   "messageFrom": {
@@ -9227,7 +9197,8 @@ const catalog = {
     "title": "Artifacts",
     "type": {
       "doc": "Doc",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "File"
     },
     "scope": {
       "all": "All",
@@ -9260,7 +9231,6 @@ const catalog = {
     "actions": "Actions",
     "actionsFor": "Actions for {name}",
     "openNewTab": "Open in new tab",
-    "downloadOriginal": "Download original",
     "downloadFailed": "Could not download “{title}”. Try again.",
     "pin": "Pin",
     "unpin": "Unpin",
@@ -9387,7 +9357,19 @@ const catalog = {
     "linkCopyFailed": "Could not copy the link. Select it in the field and copy it.",
     "shareDropsPeople": "{count, plural, one {Saving removes the person you added. Only Private keeps a list of people.} other {Saving removes the # people you added. Only Private keeps a list of people.}}",
     "askAgentHistoryError": "Could not load earlier chats.",
-    "embedUnavailable": "This link has no preview, so it stays a link."
+    "embedUnavailable": "This link has no preview, so it stays a link.",
+    "download": "Download",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "HTML page (.html)"
+    },
+    "downloadZip": "All files (.zip)",
+    "downloadPreparing": "Preparing the download…"
   },
   "emailConnect": {
     "homeTitle": "Where the inbox lives",
@@ -10503,6 +10485,16 @@ const catalog = {
     "captchaSolved": "Captcha solved",
     "captchaFailed": "Captcha needs you",
     "onPage": "On {host}"
+  },
+  "browserLive": {
+    "title": "Live",
+    "artifact": "Artifact",
+    "port": "Port {port}",
+    "desktop": "Agent desktop",
+    "notRunning": "Not running",
+    "browserIdle": "Starts when the agent opens a page",
+    "browserStopped": "Stopped",
+    "watching": "Live"
   },
   "browserRequest": {
     "waiting": "Your turn",

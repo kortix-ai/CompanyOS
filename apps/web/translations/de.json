@@ -30,6 +30,8 @@
     "verifyAgain": "GitHub erneut überprüfen",
     "verify": "GitHub-Zugriff überprüfen",
     "noInstallation": "Für diesen Repository-Eigentümer ist keine Kortix-App-Installation verfügbar. Fügen Sie das Repository in GitHub zur App-Installation hinzu und überprüfen Sie es erneut.",
+    "enterRepositoryUrl": "Gib die Repository-URL ein, um die App-Installation zu wählen.",
+    "installApp": "Kortix-App auf GitHub installieren",
     "installation": "GitHub-App-Installation",
     "selectInstallation": "Installation auswählen",
     "manifestRequirement": "Das neue Repository benötigt {manifest} auf seinem Standard-Branch. Beenden Sie zuerst aktive Sitzungen und schließen Sie offene Änderungsanfragen.",
@@ -361,7 +363,7 @@
       "repositoryLabel": "Repository",
       "loadingOptions": "Repository-Optionen werden geladen …",
       "managedUnavailable": "Von Kortix verwaltete Repositories sind auf dieser Instanz nicht verfügbar. Ein Plattform-Administrator richtet das in der Admin-Konsole ein.",
-      "githubAfterCreate": "Um dein eigenes GitHub für weitere Workspaces zu nutzen, verbinde es unter Workspace-Einstellungen › Git, sobald dieser Workspace existiert.",
+      "githubAfterCreate": "Um dein eigenes GitHub zu nutzen, öffne Workspace-Einstellungen › Git › Repository migrieren, sobald dieser Workspace existiert.",
       "installationUnreachable": "Diese GitHub-Verbindung funktioniert nicht mehr. Stellen Sie sie wieder her, um Repositories aufzulisten.",
       "reconnect": "In den Git-Einstellungen neu verbinden",
       "managedImportLabel": "Ein vorhandenes verwaltetes Repository importieren",
@@ -23577,38 +23579,6 @@
       "description": "Deine privaten Sitzungen können jetzt Dateien auf {name} öffnen.",
       "tryIt": "Probier es in einer privaten Sitzung aus",
       "pasteHint": "Füge einen Pfad von {name} in eine private Sitzung ein. Er öffnet sich unverändert."
-    },
-    "session": {
-      "title": "Dein Computer",
-      "chipLinked": "{name} ist mit dieser Sitzung verbunden",
-      "linkedAllows": "Mit dieser Sitzung verbunden. Erlaubt: {list}.",
-      "linkedNothing": "Mit dieser Sitzung verbunden. Gerade ist nichts erlaubt.",
-      "paths": "Pfade wie <example></example> funktionieren hier unverändert.",
-      "mountFailed": "Seine Dateien konnten in dieser Sitzung nicht eingebunden werden.",
-      "idle": "Die Verbindung entsteht, wenn diese Sitzung sie braucht: ein Pfad, die Zwischenablage oder ein Link.",
-      "linkFailed": "Dein Computer konnte nicht verbunden werden. Versuch es erneut.",
-      "allows": {
-        "files": "Dateien",
-        "filesReadOnly": "Dateien (nur lesen)",
-        "clipboard": "die Zwischenablage",
-        "links": "Links",
-        "notifications": "Mitteilungen"
-      },
-      "reason": {
-        "not_private": "Nur deine privaten Sitzungen erreichen deinen Computer. Diese Sitzung ist geteilt oder wurde von einem Trigger gestartet.",
-        "no_computer": "Verbinde deinen Computer, dann öffnet diese Sitzung seine Dateien unter ihren eigenen Pfaden.",
-        "computer_offline": "Dein Computer ist offline. Wecke ihn auf und versuch es erneut.",
-        "agent_outdated": "Aktualisiere die Kortix-App auf deinem Computer, um ihn in Sitzungen zu nutzen.",
-        "access_off": "Der Zugriff auf deinen Computer ist aus, oder er hat diese Sitzung abgelehnt.",
-        "no_file_access": "Dateien ist auf deinem Computer aus. Schalte es ein, um seine Dateien hier zu öffnen."
-      },
-      "fix": {
-        "connect": "Computer verbinden",
-        "files": "Dateien einschalten",
-        "access": "Zugriff ändern",
-        "retry": "Erneut versuchen",
-        "linkNow": "Jetzt verbinden"
-      }
     }
   },
   "messageFrom": {
@@ -25943,7 +25913,8 @@
     "title": "Artefakte",
     "type": {
       "doc": "Dokument",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "Datei"
     },
     "scope": {
       "all": "Alle",
@@ -25972,7 +25943,6 @@
     "actions": "Aktionen",
     "actionsFor": "Aktionen für {name}",
     "openNewTab": "In neuem Tab öffnen",
-    "downloadOriginal": "Original herunterladen",
     "downloadFailed": "„{title}“ konnte nicht heruntergeladen werden. Versuche es erneut.",
     "pin": "Anheften",
     "unpin": "Lösen",
@@ -26103,7 +26073,19 @@
     "linkCopyFailed": "Der Link konnte nicht kopiert werden. Markiere ihn im Feld und kopiere ihn.",
     "shareDropsPeople": "{count, plural, one {Beim Speichern wird die hinzugefügte Person entfernt. Nur Privat behält eine Liste von Personen.} other {Beim Speichern werden die # hinzugefügten Personen entfernt. Nur Privat behält eine Liste von Personen.}}",
     "askAgentHistoryError": "Frühere Chats konnten nicht geladen werden.",
-    "embedUnavailable": "Dieser Link hat keine Vorschau und bleibt ein Link."
+    "embedUnavailable": "Dieser Link hat keine Vorschau und bleibt ein Link.",
+    "download": "Herunterladen",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "HTML-Seite (.html)"
+    },
+    "downloadZip": "Alle Dateien (.zip)",
+    "downloadPreparing": "Download wird vorbereitet…"
   },
   "emailConnect": {
     "homeTitle": "Wo das Postfach liegt",
@@ -27296,6 +27278,16 @@
     "captchaSolved": "Captcha gelöst",
     "captchaFailed": "Captcha braucht dich",
     "onPage": "Auf {host}"
+  },
+  "browserLive": {
+    "title": "Live",
+    "artifact": "Artefakt",
+    "port": "Port {port}",
+    "desktop": "Agent-Desktop",
+    "notRunning": "Läuft nicht",
+    "browserIdle": "Startet, wenn der Agent eine Seite öffnet",
+    "browserStopped": "Gestoppt",
+    "watching": "Live"
   },
   "browserRequest": {
     "waiting": "Du bist dran",
@@ -28839,32 +28831,32 @@
       "pitchDeck": {
         "title": "Pitch-Deck",
         "description": "Problem, Produkt, Traktion und das Ziel der Runde in zehn Folien",
-        "prompt": "Erstelle ein Foliendeck, das unser Unternehmen in zehn Folien vorstellt: das Problem, unser Produkt, wie es funktioniert, Traktion, der Markt, das Team und was wir brauchen. Nutze echte Fakten aus Files, wo es sie gibt. Veröffentliche es als Artefakt."
+        "prompt": "Erstelle ein Foliendeck, das unser Unternehmen in zehn Folien vorstellt: das Problem, unser Produkt, wie es funktioniert, Traktion, der Markt, das Team und was wir brauchen. Nutze echte Fakten aus Files, wo es sie gibt. Lege sie als PowerPoint-Datei mit PDF-Kopie in der Bibliothek ab."
       },
       "quarterlyReview": {
         "title": "Quartalsbericht",
         "description": "Ergebnisse gegenüber den Zielen, mit Diagrammen und dem Plan fürs nächste Quartal",
-        "prompt": "Erstelle ein Foliendeck für unseren Quartalsbericht: Ergebnisse je Ziel mit einem Diagramm, was gut lief, was nicht, und der Plan für das nächste Quartal. Nutze echte Zahlen aus Files oder unseren verbundenen Tools. Veröffentliche es als Artefakt."
+        "prompt": "Erstelle ein Foliendeck für unseren Quartalsbericht: Ergebnisse je Ziel mit einem Diagramm, was gut lief, was nicht, und der Plan für das nächste Quartal. Nutze echte Zahlen aus Files oder unseren verbundenen Tools. Lege sie als PowerPoint-Datei mit PDF-Kopie in der Bibliothek ab."
       },
       "productLaunch": {
         "title": "Produktlaunch",
         "description": "Was erscheint, für wen es ist und wie wir es ankündigen",
-        "prompt": "Erstelle ein Foliendeck für einen Produktlaunch: was erscheint, für wen es ist, welches Problem es löst, ein Demo-Ablauf, Preise und der Ankündigungsplan. Veröffentliche es als Artefakt."
+        "prompt": "Erstelle ein Foliendeck für einen Produktlaunch: was erscheint, für wen es ist, welches Problem es löst, ein Demo-Ablauf, Preise und der Ankündigungsplan. Lege sie als PowerPoint-Datei mit PDF-Kopie in der Bibliothek ab."
       },
       "budget": {
         "title": "Budget",
         "description": "Geplante und tatsächliche Ausgaben nach Kategorie, mit Summen",
-        "prompt": "Erstelle eine Tabelle für unser Budget: eine Zeile pro Kategorie mit geplanten und tatsächlichen Ausgaben und der Differenz, Monatsspalten und eine Summenzeile. Veröffentliche sie als Artefakt."
+        "prompt": "Erstelle eine Tabelle für unser Budget: eine Zeile pro Kategorie mit geplanten und tatsächlichen Ausgaben und der Differenz, Monatsspalten und eine Summenzeile. Lege sie als Excel-Datei in der Bibliothek ab."
       },
       "salesPipeline": {
         "title": "Vertriebspipeline",
         "description": "Deals nach Phase mit Wert, Verantwortlichen und nächstem Schritt",
-        "prompt": "Erstelle eine Tabelle für unsere Vertriebspipeline: eine Zeile pro Deal mit Firma, Phase, Wert, verantwortlicher Person, nächstem Schritt und Abschlussdatum, sortiert nach Phase. Nutze Deals aus unserem verbundenen CRM, falls es eines gibt. Veröffentliche sie als Artefakt."
+        "prompt": "Erstelle eine Tabelle für unsere Vertriebspipeline: eine Zeile pro Deal mit Firma, Phase, Wert, verantwortlicher Person, nächstem Schritt und Abschlussdatum, sortiert nach Phase. Nutze Deals aus unserem verbundenen CRM, falls es eines gibt. Lege sie als Excel-Datei in der Bibliothek ab."
       },
       "contentCalendar": {
         "title": "Redaktionsplan",
         "description": "Beiträge nach Datum, Kanal und Verantwortlichen für den Monat",
-        "prompt": "Erstelle eine Tabelle für den Redaktionsplan des nächsten Monats: eine Zeile pro Beitrag mit Datum, Kanal, Thema, verantwortlicher Person und Status. Veröffentliche sie als Artefakt."
+        "prompt": "Erstelle eine Tabelle für den Redaktionsplan des nächsten Monats: eine Zeile pro Beitrag mit Datum, Kanal, Thema, verantwortlicher Person und Status. Lege sie als Excel-Datei in der Bibliothek ab."
       },
       "projectBrief": {
         "title": "Projektsteckbrief",

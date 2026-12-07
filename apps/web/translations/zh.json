@@ -30,6 +30,8 @@
     "verifyAgain": "重新验证 GitHub",
     "verify": "验证 GitHub 访问权限",
     "noInstallation": "此仓库所有者没有可用的 Kortix App 安装。请在 GitHub 中将该仓库添加到 App 安装，然后重新验证。",
+    "enterRepositoryUrl": "输入仓库 URL 以选择其 App 安装。",
+    "installApp": "在 GitHub 上安装 Kortix App",
     "installation": "GitHub App 安装",
     "selectInstallation": "选择安装",
     "manifestRequirement": "新仓库的默认分支需要包含 {manifest}。请先停止活动会话并关闭未完成的变更请求。",
@@ -361,7 +363,7 @@
       "repositoryLabel": "仓库",
       "loadingOptions": "正在加载仓库选项…",
       "managedUnavailable": "此实例无法使用由 Kortix 托管的仓库。平台管理员可在管理控制台中完成设置。",
-      "githubAfterCreate": "如需在之后的工作区中使用你自己的 GitHub，请在此工作区创建后前往「工作区设置 › Git」连接。",
+      "githubAfterCreate": "如需使用你自己的 GitHub，请在此工作区创建后打开「工作区设置 › Git › 迁移仓库」。",
       "installationUnreachable": "此 GitHub 连接已失效。请重新连接以列出仓库。",
       "reconnect": "在 Git 设置中重新连接",
       "managedImportLabel": "导入现有的托管仓库",
@@ -23577,38 +23579,6 @@
       "description": "你的私人会话现在可以打开 {name} 上的文件。",
       "tryIt": "在私人会话中试试",
       "pasteHint": "把 {name} 上的路径粘贴到私人会话中，它会原样打开。"
-    },
-    "session": {
-      "title": "你的电脑",
-      "chipLinked": "{name} 已关联到此会话",
-      "linkedAllows": "已关联到此会话。允许：{list}。",
-      "linkedNothing": "已关联到此会话。目前不允许任何内容。",
-      "paths": "像 <example></example> 这样的路径在这里可以直接使用。",
-      "mountFailed": "无法在此会话中挂载它的文件。",
-      "idle": "当此会话需要时会自动关联：一个路径、剪贴板或一个链接。",
-      "linkFailed": "无法关联你的电脑。请重试。",
-      "allows": {
-        "files": "文件",
-        "filesReadOnly": "文件（只读）",
-        "clipboard": "剪贴板",
-        "links": "链接",
-        "notifications": "通知"
-      },
-      "reason": {
-        "not_private": "只有你的私人会话能访问你的电脑。此会话是共享的，或由触发器启动。",
-        "no_computer": "连接你的电脑后，此会话会在原路径打开它的文件。",
-        "computer_offline": "你的电脑处于离线状态。唤醒它后再试一次。",
-        "agent_outdated": "请更新电脑上的 Kortix 应用，才能在会话中使用它。",
-        "access_off": "你电脑的访问已关闭，或它拒绝了此会话。",
-        "no_file_access": "你电脑上的“文件”已关闭。打开它即可在这里打开它的文件。"
-      },
-      "fix": {
-        "connect": "连接你的电脑",
-        "files": "打开“文件”",
-        "access": "更改访问",
-        "retry": "重试",
-        "linkNow": "立即关联"
-      }
     }
   },
   "messageFrom": {
@@ -25943,7 +25913,8 @@
     "title": "工件",
     "type": {
       "doc": "文档",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "文件"
     },
     "scope": {
       "all": "全部",
@@ -25972,7 +25943,6 @@
     "actions": "操作",
     "actionsFor": "{name} 的操作",
     "openNewTab": "在新标签页中打开",
-    "downloadOriginal": "下载原始文件",
     "downloadFailed": "无法下载“{title}”。请重试。",
     "pin": "置顶",
     "unpin": "取消置顶",
@@ -26103,7 +26073,19 @@
     "linkCopyFailed": "无法复制链接。请在输入框中选中后复制。",
     "shareDropsPeople": "{count, plural, other {保存后将移除你添加的 # 人。只有“私密”会保留人员列表。}}",
     "askAgentHistoryError": "无法加载之前的聊天。",
-    "embedUnavailable": "此链接没有预览，因此保持为链接。"
+    "embedUnavailable": "此链接没有预览，因此保持为链接。",
+    "download": "下载",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "HTML 页面 (.html)"
+    },
+    "downloadZip": "全部文件 (.zip)",
+    "downloadPreparing": "正在准备下载…"
   },
   "emailConnect": {
     "homeTitle": "收件箱所在位置",
@@ -27296,6 +27278,16 @@
     "captchaSolved": "验证码已解决",
     "captchaFailed": "验证码需要你处理",
     "onPage": "正在浏览 {host}"
+  },
+  "browserLive": {
+    "title": "实时",
+    "artifact": "工件",
+    "port": "端口 {port}",
+    "desktop": "智能体桌面",
+    "notRunning": "未运行",
+    "browserIdle": "智能体打开页面时启动",
+    "browserStopped": "已停止",
+    "watching": "实时"
   },
   "browserRequest": {
     "waiting": "轮到你了",
@@ -28839,32 +28831,32 @@
       "pitchDeck": {
         "title": "融资路演",
         "description": "用十页幻灯片讲清问题、产品、进展和诉求",
-        "prompt": "制作一份用十页介绍我们公司的幻灯片：问题、我们的产品、工作原理、进展、市场、团队和诉求。尽量使用 Files 中的真实信息。将其发布为工件。"
+        "prompt": "制作一份用十页介绍我们公司的幻灯片：问题、我们的产品、工作原理、进展、市场、团队和诉求。尽量使用 Files 中的真实信息。以 PowerPoint 文件及其 PDF 副本的形式保存到资料库。"
       },
       "quarterlyReview": {
         "title": "季度回顾",
         "description": "对照目标的结果、图表和下季度计划",
-        "prompt": "为我们的季度回顾制作幻灯片：每个目标的结果及图表、做得好的、做得不好的，以及下季度计划。使用 Files 或已连接工具中的真实数据。将其发布为工件。"
+        "prompt": "为我们的季度回顾制作幻灯片：每个目标的结果及图表、做得好的、做得不好的，以及下季度计划。使用 Files 或已连接工具中的真实数据。以 PowerPoint 文件及其 PDF 副本的形式保存到资料库。"
       },
       "productLaunch": {
         "title": "产品发布",
         "description": "发布什么、面向谁、如何宣布",
-        "prompt": "为一次产品发布制作幻灯片：发布什么、面向谁、解决什么问题、演示流程、定价和宣布计划。将其发布为工件。"
+        "prompt": "为一次产品发布制作幻灯片：发布什么、面向谁、解决什么问题、演示流程、定价和宣布计划。以 PowerPoint 文件及其 PDF 副本的形式保存到资料库。"
       },
       "budget": {
         "title": "预算",
         "description": "按类别列出计划支出和实际支出，附合计",
-        "prompt": "为我们的预算制作一张表格：每个类别一行，包含计划支出、实际支出和差额，按月分列，并附合计行。将其发布为工件。"
+        "prompt": "为我们的预算制作一张表格：每个类别一行，包含计划支出、实际支出和差额，按月分列，并附合计行。以 Excel 文件的形式保存到资料库。"
       },
       "salesPipeline": {
         "title": "销售管道",
         "description": "按阶段列出商机及其金额、负责人和下一步",
-        "prompt": "为我们的销售管道制作一张表格：每个商机一行，包含公司、阶段、金额、负责人、下一步和预计成交日期，按阶段排序。如果已连接 CRM，就使用其中的商机。将其发布为工件。"
+        "prompt": "为我们的销售管道制作一张表格：每个商机一行，包含公司、阶段、金额、负责人、下一步和预计成交日期，按阶段排序。如果已连接 CRM，就使用其中的商机。以 Excel 文件的形式保存到资料库。"
       },
       "contentCalendar": {
         "title": "内容日历",
         "description": "按日期、渠道和负责人排列本月的内容",
-        "prompt": "为下个月的内容日历制作一张表格：每条内容一行，包含日期、渠道、主题、负责人和状态。将其发布为工件。"
+        "prompt": "为下个月的内容日历制作一张表格：每条内容一行，包含日期、渠道、主题、负责人和状态。以 Excel 文件的形式保存到资料库。"
       },
       "projectBrief": {
         "title": "项目简介",

@@ -30,6 +30,8 @@
     "verifyAgain": "Verifica di nuovo GitHub",
     "verify": "Verifica accesso a GitHub",
     "noInstallation": "Nessuna installazione dell’app Kortix è disponibile per il proprietario di questo repository. Aggiungi il repository all’installazione dell’app su GitHub, poi verifica di nuovo.",
+    "enterRepositoryUrl": "Inserisci l'URL del repository per scegliere la sua installazione dell'app.",
+    "installApp": "Installa l'app Kortix su GitHub",
     "installation": "Installazione dell’app GitHub",
     "selectInstallation": "Seleziona installazione",
     "manifestRequirement": "Il nuovo repository deve contenere {manifest} nel branch predefinito. Prima interrompi le sessioni attive e chiudi le richieste di modifica aperte.",
@@ -361,7 +363,7 @@
       "repositoryLabel": "Repository",
       "loadingOptions": "Caricamento delle opzioni del repository…",
       "managedUnavailable": "I repository gestiti da Kortix non sono disponibili in questa istanza. Un amministratore della piattaforma lo configura nella console di amministrazione.",
-      "githubAfterCreate": "Per usare il tuo GitHub nei prossimi workspace, collegalo in Impostazioni workspace › Git quando questo esiste.",
+      "githubAfterCreate": "Per usare il tuo GitHub, apri Impostazioni workspace › Git › Migra repository quando questo esiste.",
       "installationUnreachable": "Questa connessione GitHub non funziona più. Ricollegala per elencare i repository.",
       "reconnect": "Ricollega nelle impostazioni Git",
       "managedImportLabel": "Importa un repository gestito esistente",
@@ -23577,38 +23579,6 @@
       "description": "Le tue sessioni private ora possono aprire i file su {name}.",
       "tryIt": "Provalo in una sessione privata",
       "pasteHint": "Incolla un percorso di {name} in una sessione privata. Si apre così com’è."
-    },
-    "session": {
-      "title": "Il tuo computer",
-      "chipLinked": "{name} è collegato a questa sessione",
-      "linkedAllows": "Collegato a questa sessione. Consente {list}.",
-      "linkedNothing": "Collegato a questa sessione. Al momento non consente nulla.",
-      "paths": "I percorsi come <example></example> funzionano qui così come sono.",
-      "mountFailed": "Non è stato possibile montare i suoi file in questa sessione.",
-      "idle": "Si collega quando questa sessione ne ha bisogno: un percorso, gli appunti o un link.",
-      "linkFailed": "Impossibile collegare il tuo computer. Riprova.",
-      "allows": {
-        "files": "i file",
-        "filesReadOnly": "i file (sola lettura)",
-        "clipboard": "gli appunti",
-        "links": "i link",
-        "notifications": "le notifiche"
-      },
-      "reason": {
-        "not_private": "Solo le tue sessioni private raggiungono il tuo computer. Questa sessione è condivisa, o l’ha avviata un trigger.",
-        "no_computer": "Connetti il tuo computer e questa sessione aprirà i suoi file nei loro percorsi.",
-        "computer_offline": "Il tuo computer è offline. Riattivalo, poi riprova.",
-        "agent_outdated": "Aggiorna l’app Kortix sul tuo computer per usarlo nelle sessioni.",
-        "access_off": "L’accesso al tuo computer è disattivato, oppure ha rifiutato questa sessione.",
-        "no_file_access": "File è disattivato sul tuo computer. Attivalo per aprire qui i suoi file."
-      },
-      "fix": {
-        "connect": "Connetti il tuo computer",
-        "files": "Attiva File",
-        "access": "Cambia accesso",
-        "retry": "Riprova",
-        "linkNow": "Collega ora"
-      }
     }
   },
   "messageFrom": {
@@ -25943,7 +25913,8 @@
     "title": "Artefatti",
     "type": {
       "doc": "Documento",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "File"
     },
     "scope": {
       "all": "Tutti",
@@ -25972,7 +25943,6 @@
     "actions": "Azioni",
     "actionsFor": "Azioni per {name}",
     "openNewTab": "Apri in una nuova scheda",
-    "downloadOriginal": "Scarica originale",
     "downloadFailed": "Impossibile scaricare “{title}”. Riprova.",
     "pin": "Fissa",
     "unpin": "Rimuovi",
@@ -26103,7 +26073,19 @@
     "linkCopyFailed": "Impossibile copiare il link. Selezionalo nel campo e copialo.",
     "shareDropsPeople": "{count, plural, one {Salvando si rimuove la persona aggiunta. Solo Privato mantiene un elenco di persone.} other {Salvando si rimuovono le # persone aggiunte. Solo Privato mantiene un elenco di persone.}}",
     "askAgentHistoryError": "Impossibile caricare le chat precedenti.",
-    "embedUnavailable": "Questo link non ha un’anteprima, quindi resta un link."
+    "embedUnavailable": "Questo link non ha un’anteprima, quindi resta un link.",
+    "download": "Scarica",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "Pagina HTML (.html)"
+    },
+    "downloadZip": "Tutti i file (.zip)",
+    "downloadPreparing": "Preparazione del download…"
   },
   "emailConnect": {
     "homeTitle": "Dove si trova la casella",
@@ -27296,6 +27278,16 @@
     "captchaSolved": "Captcha risolto",
     "captchaFailed": "Il captcha ha bisogno di te",
     "onPage": "Su {host}"
+  },
+  "browserLive": {
+    "title": "Live",
+    "artifact": "Artefatto",
+    "port": "Porta {port}",
+    "desktop": "Desktop dell’agente",
+    "notRunning": "Non in esecuzione",
+    "browserIdle": "Si avvia quando l’agente apre una pagina",
+    "browserStopped": "Arrestato",
+    "watching": "Live"
   },
   "browserRequest": {
     "waiting": "Tocca a te",
@@ -28839,32 +28831,32 @@
       "pitchDeck": {
         "title": "Pitch deck",
         "description": "Il problema, il prodotto, la trazione e la richiesta, in dieci slide",
-        "prompt": "Crea una presentazione che presenti la nostra azienda in dieci slide: il problema, il nostro prodotto, come funziona, la trazione, il mercato, il team e la richiesta. Usa fatti reali da Files dove esistono. Pubblicala come artefatto."
+        "prompt": "Crea una presentazione che presenti la nostra azienda in dieci slide: il problema, il nostro prodotto, come funziona, la trazione, il mercato, il team e la richiesta. Usa fatti reali da Files dove esistono. Consegnala nella Libreria come file PowerPoint con una copia PDF."
       },
       "quarterlyReview": {
         "title": "Revisione trimestrale",
         "description": "Risultati rispetto agli obiettivi, con grafici e il piano del prossimo trimestre",
-        "prompt": "Crea una presentazione per la nostra revisione trimestrale: i risultati per ogni obiettivo con un grafico, cosa è andato bene, cosa no e il piano del prossimo trimestre. Usa numeri reali da Files o dai nostri strumenti collegati. Pubblicala come artefatto."
+        "prompt": "Crea una presentazione per la nostra revisione trimestrale: i risultati per ogni obiettivo con un grafico, cosa è andato bene, cosa no e il piano del prossimo trimestre. Usa numeri reali da Files o dai nostri strumenti collegati. Consegnala nella Libreria come file PowerPoint con una copia PDF."
       },
       "productLaunch": {
         "title": "Lancio di prodotto",
         "description": "Cosa esce, per chi è e come lo annunciamo",
-        "prompt": "Crea una presentazione per un lancio di prodotto: cosa esce, per chi è, quale problema risolve, una scaletta della demo, il prezzo e il piano di annuncio. Pubblicala come artefatto."
+        "prompt": "Crea una presentazione per un lancio di prodotto: cosa esce, per chi è, quale problema risolve, una scaletta della demo, il prezzo e il piano di annuncio. Consegnala nella Libreria come file PowerPoint con una copia PDF."
       },
       "budget": {
         "title": "Budget",
         "description": "Spesa prevista ed effettiva per categoria, con totali",
-        "prompt": "Crea un foglio per il nostro budget: una riga per categoria con spesa prevista, spesa effettiva e differenza, colonne mensili e una riga dei totali. Pubblicalo come artefatto."
+        "prompt": "Crea un foglio per il nostro budget: una riga per categoria con spesa prevista, spesa effettiva e differenza, colonne mensili e una riga dei totali. Consegnalo nella Libreria come file Excel."
       },
       "salesPipeline": {
         "title": "Pipeline di vendita",
         "description": "Trattative per fase con valore, responsabile e prossimo passo",
-        "prompt": "Crea un foglio per la nostra pipeline di vendita: una riga per trattativa con azienda, fase, valore, responsabile, prossimo passo e data di chiusura, ordinato per fase. Usa le trattative del nostro CRM collegato, se c'è. Pubblicalo come artefatto."
+        "prompt": "Crea un foglio per la nostra pipeline di vendita: una riga per trattativa con azienda, fase, valore, responsabile, prossimo passo e data di chiusura, ordinato per fase. Usa le trattative del nostro CRM collegato, se c'è. Consegnalo nella Libreria come file Excel."
       },
       "contentCalendar": {
         "title": "Calendario editoriale",
         "description": "Post per data, canale e responsabile del mese",
-        "prompt": "Crea un foglio per il calendario editoriale del prossimo mese: una riga per post con data, canale, argomento, responsabile e stato. Pubblicalo come artefatto."
+        "prompt": "Crea un foglio per il calendario editoriale del prossimo mese: una riga per post con data, canale, argomento, responsabile e stato. Consegnalo nella Libreria come file Excel."
       },
       "projectBrief": {
         "title": "Brief di progetto",

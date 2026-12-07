@@ -30,6 +30,8 @@
     "verifyAgain": "Поново провери GitHub",
     "verify": "Провери приступ GitHub-у",
     "noInstallation": "За власника овог репозиторијума није доступна инсталација апликације Kortix. Додајте репозиторијум у инсталацију апликације на GitHub-у, па проверите поново.",
+    "enterRepositoryUrl": "Унесите URL репозиторијума да изаберете његову инсталацију апликације.",
+    "installApp": "Инсталирај Kortix апликацију на GitHub-у",
     "installation": "Инсталација GitHub апликације",
     "selectInstallation": "Изабери инсталацију",
     "manifestRequirement": "Нови репозиторијум мора да садржи {manifest} на подразумеваној грани. Прво зауставите активне сесије и затворите отворене захтеве за измену.",
@@ -361,7 +363,7 @@
       "repositoryLabel": "Repozitorijum",
       "loadingOptions": "Učitavanje opcija repozitorijuma…",
       "managedUnavailable": "Repozitorijumi kojima upravlja Kortix nisu dostupni na ovoj instanci. Administrator platforme to podešava u administratorskoj konzoli.",
-      "githubAfterCreate": "Da biste koristili svoj GitHub za sledeće radne prostore, povežite ga u Podešavanja radnog prostora › Git kada ovaj bude napravljen.",
+      "githubAfterCreate": "Да бисте користили свој GitHub, отворите Подешавања радног простора › Git › Мигрирај репозиторијум када овај радни простор буде направљен.",
       "installationUnreachable": "Ova GitHub veza više ne radi. Povežite je ponovo da biste izlistali repozitorijume.",
       "reconnect": "Ponovo poveži u Git podešavanjima",
       "managedImportLabel": "Uvezi postojeći upravljani repozitorijum",
@@ -23577,38 +23579,6 @@
       "description": "Твоје приватне сесије сада могу да отворе фајлове на {name}.",
       "tryIt": "Пробај у приватној сесији",
       "pasteHint": "Налепи путању са {name} у приватну сесију. Отвара се онаква каква је."
-    },
-    "session": {
-      "title": "Твој рачунар",
-      "chipLinked": "{name} је повезан са овом сесијом",
-      "linkedAllows": "Повезан са овом сесијом. Дозвољава: {list}.",
-      "linkedNothing": "Повезан са овом сесијом. Тренутно ништа не дозвољава.",
-      "paths": "Путање као <example></example> овде раде онакве какве су.",
-      "mountFailed": "Његови фајлови нису могли да се монтирају у овој сесији.",
-      "idle": "Повезује се кад овој сесији затреба: путања, остава или линк.",
-      "linkFailed": "Повезивање рачунара није успело. Покушај поново.",
-      "allows": {
-        "files": "фајлове",
-        "filesReadOnly": "фајлове (само читање)",
-        "clipboard": "оставу",
-        "links": "линкове",
-        "notifications": "обавештења"
-      },
-      "reason": {
-        "not_private": "Само твоје приватне сесије досежу твој рачунар. Ова сесија је дељена или ју је покренуо окидач.",
-        "no_computer": "Повежи свој рачунар и ова сесија отвара његове фајлове на њиховим путањама.",
-        "computer_offline": "Твој рачунар је ван мреже. Пробуди га, па покушај поново.",
-        "agent_outdated": "Ажурирај Kortix апликацију на рачунару да би га користио у сесијама.",
-        "access_off": "Приступ твом рачунару је искључен или је одбио ову сесију.",
-        "no_file_access": "Фајлови су искључени на твом рачунару. Укључи их да би овде отварао његове фајлове."
-      },
-      "fix": {
-        "connect": "Повежи рачунар",
-        "files": "Укључи фајлове",
-        "access": "Промени приступ",
-        "retry": "Покушај поново",
-        "linkNow": "Повежи сада"
-      }
     }
   },
   "messageFrom": {
@@ -25943,7 +25913,8 @@
     "title": "Артефакти",
     "type": {
       "doc": "Документ",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "Datoteka"
     },
     "scope": {
       "all": "Сви",
@@ -25972,7 +25943,6 @@
     "actions": "Радње",
     "actionsFor": "Радње за {name}",
     "openNewTab": "Отвори у новом језичку",
-    "downloadOriginal": "Преузми оригинал",
     "downloadFailed": "„{title}“ није могао да се преузме. Покушај поново.",
     "pin": "Закачи",
     "unpin": "Откачи",
@@ -26103,7 +26073,19 @@
     "linkCopyFailed": "Веза није могла да се копира. Изаберите је у пољу и копирајте.",
     "shareDropsPeople": "{count, plural, one {Чувањем се уклања # особа коју сте додали. Само Приватно чува листу особа.} few {Чувањем се уклањају # особе које сте додали. Само Приватно чува листу особа.} other {Чувањем се уклања # особа које сте додали. Само Приватно чува листу особа.}}",
     "askAgentHistoryError": "Ранији разговори нису могли да се учитају.",
-    "embedUnavailable": "Ова веза нема преглед, па остаје веза."
+    "embedUnavailable": "Ова веза нема преглед, па остаје веза.",
+    "download": "Preuzmi",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "HTML stranica (.html)"
+    },
+    "downloadZip": "Sve datoteke (.zip)",
+    "downloadPreparing": "Priprema preuzimanja…"
   },
   "emailConnect": {
     "homeTitle": "Gde je sanduče",
@@ -27296,6 +27278,16 @@
     "captchaSolved": "Captcha je rešena",
     "captchaFailed": "Captcha traži tebe",
     "onPage": "Na {host}"
+  },
+  "browserLive": {
+    "title": "Uživo",
+    "artifact": "Artefakt",
+    "port": "Port {port}",
+    "desktop": "Desktop agenta",
+    "notRunning": "Nije pokrenut",
+    "browserIdle": "Pokreće se kada agent otvori stranicu",
+    "browserStopped": "Zaustavljen",
+    "watching": "Uživo"
   },
   "browserRequest": {
     "waiting": "Na tebi je red",
@@ -28839,32 +28831,32 @@
       "pitchDeck": {
         "title": "Prezentacija za investitore",
         "description": "Problem, proizvod, rast i zahtev, u deset slajdova",
-        "prompt": "Napravi prezentaciju koja predstavlja našu kompaniju u deset slajdova: problem, naš proizvod, kako radi, rast, tržište, tim i zahtev. Koristi stvarne činjenice iz Files gde postoje. Objavi je kao artefakt."
+        "prompt": "Napravi prezentaciju koja predstavlja našu kompaniju u deset slajdova: problem, naš proizvod, kako radi, rast, tržište, tim i zahtev. Koristi stvarne činjenice iz Files gde postoje. Predaj je u Biblioteku kao PowerPoint datoteku sa PDF kopijom."
       },
       "quarterlyReview": {
         "title": "Kvartalni pregled",
         "description": "Rezultati u odnosu na ciljeve, sa grafikonima i planom za sledeći kvartal",
-        "prompt": "Napravi prezentaciju za naš kvartalni pregled: rezultate po svakom cilju sa grafikonom, šta je prošlo dobro, šta nije i plan za sledeći kvartal. Koristi stvarne brojeve iz Files ili naših povezanih alata. Objavi je kao artefakt."
+        "prompt": "Napravi prezentaciju za naš kvartalni pregled: rezultate po svakom cilju sa grafikonom, šta je prošlo dobro, šta nije i plan za sledeći kvartal. Koristi stvarne brojeve iz Files ili naših povezanih alata. Predaj je u Biblioteku kao PowerPoint datoteku sa PDF kopijom."
       },
       "productLaunch": {
         "title": "Lansiranje proizvoda",
         "description": "Šta izlazi, za koga je i kako to najavljujemo",
-        "prompt": "Napravi prezentaciju za lansiranje proizvoda: šta izlazi, za koga je, koji problem rešava, plan demonstracije, cenu i plan najave. Objavi je kao artefakt."
+        "prompt": "Napravi prezentaciju za lansiranje proizvoda: šta izlazi, za koga je, koji problem rešava, plan demonstracije, cenu i plan najave. Predaj je u Biblioteku kao PowerPoint datoteku sa PDF kopijom."
       },
       "budget": {
         "title": "Budžet",
         "description": "Planirani i stvarni troškovi po kategoriji, sa zbirovima",
-        "prompt": "Napravi tabelu za naš budžet: jedan red po kategoriji sa planiranim troškom, stvarnim troškom i razlikom, kolone po mesecima i red sa zbirovima. Objavi je kao artefakt."
+        "prompt": "Napravi tabelu za naš budžet: jedan red po kategoriji sa planiranim troškom, stvarnim troškom i razlikom, kolone po mesecima i red sa zbirovima. Predaj je u Biblioteku kao Excel datoteku."
       },
       "salesPipeline": {
         "title": "Prodajni levak",
         "description": "Poslovi po fazi sa vrednošću, nosiocem i sledećim korakom",
-        "prompt": "Napravi tabelu za naš prodajni levak: jedan red po poslu sa kompanijom, fazom, vrednošću, nosiocem, sledećim korakom i datumom zatvaranja, sortirano po fazi. Koristi poslove iz našeg povezanog CRM-a ako postoji. Objavi je kao artefakt."
+        "prompt": "Napravi tabelu za naš prodajni levak: jedan red po poslu sa kompanijom, fazom, vrednošću, nosiocem, sledećim korakom i datumom zatvaranja, sortirano po fazi. Koristi poslove iz našeg povezanog CRM-a ako postoji. Predaj je u Biblioteku kao Excel datoteku."
       },
       "contentCalendar": {
         "title": "Kalendar sadržaja",
         "description": "Objave po datumu, kanalu i nosiocu za mesec",
-        "prompt": "Napravi tabelu za kalendar sadržaja za sledeći mesec: jedan red po objavi sa datumom, kanalom, temom, nosiocem i statusom. Objavi je kao artefakt."
+        "prompt": "Napravi tabelu za kalendar sadržaja za sledeći mesec: jedan red po objavi sa datumom, kanalom, temom, nosiocem i statusom. Predaj je u Biblioteku kao Excel datoteku."
       },
       "projectBrief": {
         "title": "Opis projekta",

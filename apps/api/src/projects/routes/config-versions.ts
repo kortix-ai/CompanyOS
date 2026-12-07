@@ -176,6 +176,8 @@ async function forWrite(c: Context<AppEnv>) {
     sessionPrincipal: isProjectSessionPrincipal(c),
     agentGrant: getAgentGrant(c),
     sessionId: callerKortixSessionId(c),
+    // Unset stays undefined, as the agent checks of the trigger routes read it (`requestOnBehalfOf`).
+    onBehalfOfUserId: c.get('onBehalfOfUserId') as string | null | undefined,
     // A hold commits only while the request may still answer it (P4.4).
     claimAnswer: () => claimRequestAnswer(c),
   };

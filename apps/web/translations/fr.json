@@ -30,6 +30,8 @@
     "verifyAgain": "Vérifier GitHub à nouveau",
     "verify": "Vérifier l’accès à GitHub",
     "noInstallation": "Aucune installation de l’application Kortix n’est disponible pour le propriétaire de ce dépôt. Ajoutez le dépôt à l’installation de l’application sur GitHub, puis vérifiez à nouveau.",
+    "enterRepositoryUrl": "Saisissez l'URL du dépôt pour choisir son installation de l'app.",
+    "installApp": "Installer l'app Kortix sur GitHub",
     "installation": "Installation de l’application GitHub",
     "selectInstallation": "Sélectionner une installation",
     "manifestRequirement": "Le nouveau dépôt doit contenir {manifest} sur sa branche par défaut. Arrêtez d’abord les sessions actives et fermez les demandes de modification ouvertes.",
@@ -361,7 +363,7 @@
       "repositoryLabel": "Dépôt",
       "loadingOptions": "Chargement des options de dépôt…",
       "managedUnavailable": "Les dépôts gérés par Kortix ne sont pas disponibles sur cette instance. Un administrateur de la plateforme les configure dans la console d'administration.",
-      "githubAfterCreate": "Pour utiliser votre propre GitHub pour vos prochains espaces de travail, connectez-le dans Paramètres de l'espace de travail › Git une fois celui-ci créé.",
+      "githubAfterCreate": "Pour utiliser votre propre GitHub, ouvrez Paramètres de l'espace de travail › Git › Migrer le dépôt une fois celui-ci créé.",
       "installationUnreachable": "Cette connexion GitHub ne fonctionne plus. Reconnectez-la pour lister les dépôts.",
       "reconnect": "Reconnecter dans les réglages Git",
       "managedImportLabel": "Importer un dépôt géré existant",
@@ -23577,38 +23579,6 @@
       "description": "Vos sessions privées peuvent maintenant ouvrir des fichiers sur {name}.",
       "tryIt": "Essayez dans une session privée",
       "pasteHint": "Collez un chemin de {name} dans une session privée. Il s’ouvre tel quel."
-    },
-    "session": {
-      "title": "Votre ordinateur",
-      "chipLinked": "{name} est lié à cette session",
-      "linkedAllows": "Lié à cette session. Il autorise {list}.",
-      "linkedNothing": "Lié à cette session. Il n’autorise rien pour le moment.",
-      "paths": "Les chemins comme <example></example> fonctionnent ici tels quels.",
-      "mountFailed": "Ses fichiers n’ont pas pu être montés dans cette session.",
-      "idle": "Le lien s’établit quand cette session en a besoin : un chemin, le presse-papiers ou un lien.",
-      "linkFailed": "Impossible de lier votre ordinateur. Réessayez.",
-      "allows": {
-        "files": "les fichiers",
-        "filesReadOnly": "les fichiers (lecture seule)",
-        "clipboard": "le presse-papiers",
-        "links": "les liens",
-        "notifications": "les notifications"
-      },
-      "reason": {
-        "not_private": "Seules vos sessions privées atteignent votre ordinateur. Cette session est partagée, ou un déclencheur l’a lancée.",
-        "no_computer": "Connectez votre ordinateur, et cette session ouvrira ses fichiers à leurs propres chemins.",
-        "computer_offline": "Votre ordinateur est hors ligne. Réveillez-le, puis réessayez.",
-        "agent_outdated": "Mettez à jour l’app Kortix sur votre ordinateur pour l’utiliser dans les sessions.",
-        "access_off": "L’accès à votre ordinateur est désactivé, ou il a refusé cette session.",
-        "no_file_access": "Fichiers est désactivé sur votre ordinateur. Activez-le pour ouvrir ses fichiers ici."
-      },
-      "fix": {
-        "connect": "Connecter votre ordinateur",
-        "files": "Activer Fichiers",
-        "access": "Modifier l’accès",
-        "retry": "Réessayer",
-        "linkNow": "Lier maintenant"
-      }
     }
   },
   "messageFrom": {
@@ -25943,7 +25913,8 @@
     "title": "Artefacts",
     "type": {
       "doc": "Document",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "Fichier"
     },
     "scope": {
       "all": "Tous",
@@ -25972,7 +25943,6 @@
     "actions": "Actions",
     "actionsFor": "Actions pour {name}",
     "openNewTab": "Ouvrir dans un nouvel onglet",
-    "downloadOriginal": "Télécharger l’original",
     "downloadFailed": "Impossible de télécharger « {title} ». Réessayez.",
     "pin": "Épingler",
     "unpin": "Désépingler",
@@ -26103,7 +26073,19 @@
     "linkCopyFailed": "Impossible de copier le lien. Sélectionnez-le dans le champ et copiez-le.",
     "shareDropsPeople": "{count, plural, one {L’enregistrement retire la personne ajoutée. Seul Privé conserve une liste de personnes.} other {L’enregistrement retire les # personnes ajoutées. Seul Privé conserve une liste de personnes.}}",
     "askAgentHistoryError": "Impossible de charger les discussions précédentes.",
-    "embedUnavailable": "Ce lien n’a pas d’aperçu, il reste donc un lien."
+    "embedUnavailable": "Ce lien n’a pas d’aperçu, il reste donc un lien.",
+    "download": "Télécharger",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "Page HTML (.html)"
+    },
+    "downloadZip": "Tous les fichiers (.zip)",
+    "downloadPreparing": "Préparation du téléchargement…"
   },
   "emailConnect": {
     "homeTitle": "Où se trouve la boîte",
@@ -27296,6 +27278,16 @@
     "captchaSolved": "Captcha résolu",
     "captchaFailed": "Le captcha a besoin de vous",
     "onPage": "Sur {host}"
+  },
+  "browserLive": {
+    "title": "En direct",
+    "artifact": "Artefact",
+    "port": "Port {port}",
+    "desktop": "Bureau de l’agent",
+    "notRunning": "Ne tourne pas",
+    "browserIdle": "Démarre quand l’agent ouvre une page",
+    "browserStopped": "Arrêté",
+    "watching": "En direct"
   },
   "browserRequest": {
     "waiting": "À vous",
@@ -28839,32 +28831,32 @@
       "pitchDeck": {
         "title": "Pitch deck",
         "description": "Le problème, le produit, la traction et la demande, en dix diapositives",
-        "prompt": "Crée une présentation qui présente notre entreprise en dix diapositives : le problème, notre produit, son fonctionnement, la traction, le marché, l'équipe et la demande. Utilise des faits réels issus de Files quand ils existent. Publie-la comme artefact."
+        "prompt": "Crée une présentation qui présente notre entreprise en dix diapositives : le problème, notre produit, son fonctionnement, la traction, le marché, l'équipe et la demande. Utilise des faits réels issus de Files quand ils existent. Dépose-la dans la Bibliothèque en fichier PowerPoint avec une copie PDF."
       },
       "quarterlyReview": {
         "title": "Bilan trimestriel",
         "description": "Résultats par rapport aux objectifs, avec graphiques et plan du trimestre suivant",
-        "prompt": "Crée une présentation pour notre bilan trimestriel : les résultats par objectif avec un graphique, ce qui a marché, ce qui n'a pas marché et le plan du trimestre suivant. Utilise des chiffres réels issus de Files ou de nos outils connectés. Publie-la comme artefact."
+        "prompt": "Crée une présentation pour notre bilan trimestriel : les résultats par objectif avec un graphique, ce qui a marché, ce qui n'a pas marché et le plan du trimestre suivant. Utilise des chiffres réels issus de Files ou de nos outils connectés. Dépose-la dans la Bibliothèque en fichier PowerPoint avec une copie PDF."
       },
       "productLaunch": {
         "title": "Lancement produit",
         "description": "Ce qui sort, pour qui, et comment on l'annonce",
-        "prompt": "Crée une présentation pour un lancement produit : ce qui sort, pour qui, le problème résolu, un déroulé de démo, le prix et le plan d'annonce. Publie-la comme artefact."
+        "prompt": "Crée une présentation pour un lancement produit : ce qui sort, pour qui, le problème résolu, un déroulé de démo, le prix et le plan d'annonce. Dépose-la dans la Bibliothèque en fichier PowerPoint avec une copie PDF."
       },
       "budget": {
         "title": "Budget",
         "description": "Dépenses prévues et réelles par catégorie, avec totaux",
-        "prompt": "Crée une feuille pour notre budget : une ligne par catégorie avec la dépense prévue, la dépense réelle et l'écart, des colonnes mensuelles et une ligne de totaux. Publie-la comme artefact."
+        "prompt": "Crée une feuille pour notre budget : une ligne par catégorie avec la dépense prévue, la dépense réelle et l'écart, des colonnes mensuelles et une ligne de totaux. Dépose-la dans la Bibliothèque en fichier Excel."
       },
       "salesPipeline": {
         "title": "Pipeline commercial",
         "description": "Affaires par étape avec montant, responsable et prochaine étape",
-        "prompt": "Crée une feuille pour notre pipeline commercial : une ligne par affaire avec l'entreprise, l'étape, le montant, le responsable, la prochaine étape et la date de clôture, triée par étape. Utilise les affaires de notre CRM connecté s'il y en a un. Publie-la comme artefact."
+        "prompt": "Crée une feuille pour notre pipeline commercial : une ligne par affaire avec l'entreprise, l'étape, le montant, le responsable, la prochaine étape et la date de clôture, triée par étape. Utilise les affaires de notre CRM connecté s'il y en a un. Dépose-la dans la Bibliothèque en fichier Excel."
       },
       "contentCalendar": {
         "title": "Calendrier éditorial",
         "description": "Publications par date, canal et responsable pour le mois",
-        "prompt": "Crée une feuille pour le calendrier éditorial du mois prochain : une ligne par publication avec la date, le canal, le sujet, le responsable et le statut. Publie-la comme artefact."
+        "prompt": "Crée une feuille pour le calendrier éditorial du mois prochain : une ligne par publication avec la date, le canal, le sujet, le responsable et le statut. Dépose-la dans la Bibliothèque en fichier Excel."
       },
       "projectBrief": {
         "title": "Fiche projet",

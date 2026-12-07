@@ -30,6 +30,8 @@
     "verifyAgain": "Verificar GitHub de nuevo",
     "verify": "Verificar acceso a GitHub",
     "noInstallation": "No hay una instalación de la aplicación Kortix disponible para el propietario de este repositorio. Añade el repositorio a la instalación de la aplicación en GitHub y vuelve a verificar.",
+    "enterRepositoryUrl": "Introduce la URL del repositorio para elegir su instalación de la app.",
+    "installApp": "Instalar la app de Kortix en GitHub",
     "installation": "Instalación de la aplicación de GitHub",
     "selectInstallation": "Seleccionar instalación",
     "manifestRequirement": "El repositorio nuevo necesita {manifest} en su rama predeterminada. Primero detén las sesiones activas y cierra las solicitudes de cambio abiertas.",
@@ -361,7 +363,7 @@
       "repositoryLabel": "Repositorio",
       "loadingOptions": "Cargando opciones de repositorio…",
       "managedUnavailable": "Los repositorios gestionados por Kortix no están disponibles en esta instancia. Un administrador de la plataforma lo configura en la consola de administración.",
-      "githubAfterCreate": "Para usar tu propio GitHub en próximos espacios de trabajo, conéctalo en Ajustes del espacio de trabajo › Git cuando este exista.",
+      "githubAfterCreate": "Para usar tu propio GitHub, abre Ajustes del espacio de trabajo › Git › Migrar repositorio cuando este exista.",
       "installationUnreachable": "Esta conexión de GitHub ya no funciona. Vuelve a conectarla para ver los repositorios.",
       "reconnect": "Volver a conectar en los ajustes de Git",
       "managedImportLabel": "Importar un repositorio gestionado existente",
@@ -23577,38 +23579,6 @@
       "description": "Tus sesiones privadas ya pueden abrir archivos de {name}.",
       "tryIt": "Pruébalo en una sesión privada",
       "pasteHint": "Pega una ruta de {name} en una sesión privada. Se abre tal cual."
-    },
-    "session": {
-      "title": "Tu ordenador",
-      "chipLinked": "{name} está vinculado a esta sesión",
-      "linkedAllows": "Vinculado a esta sesión. Permite {list}.",
-      "linkedNothing": "Vinculado a esta sesión. Ahora no permite nada.",
-      "paths": "Las rutas como <example></example> funcionan aquí tal cual.",
-      "mountFailed": "Sus archivos no se pudieron montar en esta sesión.",
-      "idle": "Se vincula cuando esta sesión lo necesita: una ruta, el portapapeles o un enlace.",
-      "linkFailed": "No se pudo vincular tu ordenador. Inténtalo de nuevo.",
-      "allows": {
-        "files": "archivos",
-        "filesReadOnly": "archivos (solo lectura)",
-        "clipboard": "el portapapeles",
-        "links": "enlaces",
-        "notifications": "notificaciones"
-      },
-      "reason": {
-        "not_private": "Solo tus sesiones privadas llegan a tu ordenador. Esta sesión está compartida o la inició un disparador.",
-        "no_computer": "Conecta tu ordenador y esta sesión abrirá sus archivos en sus propias rutas.",
-        "computer_offline": "Tu ordenador está desconectado. Actívalo e inténtalo de nuevo.",
-        "agent_outdated": "Actualiza la app de Kortix en tu ordenador para usarlo en sesiones.",
-        "access_off": "El acceso de tu ordenador está desactivado, o denegó esta sesión.",
-        "no_file_access": "Archivos está desactivado en tu ordenador. Actívalo para abrir sus archivos aquí."
-      },
-      "fix": {
-        "connect": "Conectar tu ordenador",
-        "files": "Activar Archivos",
-        "access": "Cambiar acceso",
-        "retry": "Reintentar",
-        "linkNow": "Vincular ahora"
-      }
     }
   },
   "messageFrom": {
@@ -25943,7 +25913,8 @@
     "title": "Artefactos",
     "type": {
       "doc": "Documento",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "Archivo"
     },
     "scope": {
       "all": "Todos",
@@ -25972,7 +25943,6 @@
     "actions": "Acciones",
     "actionsFor": "Acciones para {name}",
     "openNewTab": "Abrir en una pestaña nueva",
-    "downloadOriginal": "Descargar original",
     "downloadFailed": "No se pudo descargar «{title}». Inténtalo de nuevo.",
     "pin": "Fijar",
     "unpin": "Dejar de fijar",
@@ -26103,7 +26073,19 @@
     "linkCopyFailed": "No se pudo copiar el enlace. Selecciónalo en el campo y cópialo.",
     "shareDropsPeople": "{count, plural, one {Al guardar se quita la persona que añadiste. Solo Privado mantiene una lista de personas.} other {Al guardar se quitan las # personas que añadiste. Solo Privado mantiene una lista de personas.}}",
     "askAgentHistoryError": "No se pudieron cargar los chats anteriores.",
-    "embedUnavailable": "Este enlace no tiene vista previa, así que sigue siendo un enlace."
+    "embedUnavailable": "Este enlace no tiene vista previa, así que sigue siendo un enlace.",
+    "download": "Descargar",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "Página HTML (.html)"
+    },
+    "downloadZip": "Todos los archivos (.zip)",
+    "downloadPreparing": "Preparando la descarga…"
   },
   "emailConnect": {
     "homeTitle": "Dónde vive el buzón",
@@ -27296,6 +27278,16 @@
     "captchaSolved": "Captcha resuelto",
     "captchaFailed": "El captcha te necesita",
     "onPage": "En {host}"
+  },
+  "browserLive": {
+    "title": "En vivo",
+    "artifact": "Artefacto",
+    "port": "Puerto {port}",
+    "desktop": "Escritorio del agente",
+    "notRunning": "No está en marcha",
+    "browserIdle": "Se inicia cuando el agente abre una página",
+    "browserStopped": "Detenido",
+    "watching": "En vivo"
   },
   "browserRequest": {
     "waiting": "Tu turno",
@@ -28839,32 +28831,32 @@
       "pitchDeck": {
         "title": "Presentación para inversores",
         "description": "El problema, el producto, la tracción y lo que pedimos, en diez diapositivas",
-        "prompt": "Haz una presentación que presente nuestra empresa en diez diapositivas: el problema, nuestro producto, cómo funciona, la tracción, el mercado, el equipo y lo que pedimos. Usa datos reales de Files donde existan. Publícala como artefacto."
+        "prompt": "Haz una presentación que presente nuestra empresa en diez diapositivas: el problema, nuestro producto, cómo funciona, la tracción, el mercado, el equipo y lo que pedimos. Usa datos reales de Files donde existan. Entrégala en la Biblioteca como archivo de PowerPoint con una copia en PDF."
       },
       "quarterlyReview": {
         "title": "Revisión trimestral",
         "description": "Resultados frente a objetivos, con gráficos y el plan del próximo trimestre",
-        "prompt": "Haz una presentación para nuestra revisión trimestral: resultados frente a cada objetivo con un gráfico, qué salió bien, qué no y el plan del próximo trimestre. Usa cifras reales de Files o de nuestras herramientas conectadas. Publícala como artefacto."
+        "prompt": "Haz una presentación para nuestra revisión trimestral: resultados frente a cada objetivo con un gráfico, qué salió bien, qué no y el plan del próximo trimestre. Usa cifras reales de Files o de nuestras herramientas conectadas. Entrégala en la Biblioteca como archivo de PowerPoint con una copia en PDF."
       },
       "productLaunch": {
         "title": "Lanzamiento de producto",
         "description": "Qué sale, para quién es y cómo lo anunciamos",
-        "prompt": "Haz una presentación para un lanzamiento de producto: qué sale, para quién es, qué problema resuelve, un guion de demo, el precio y el plan de anuncio. Publícala como artefacto."
+        "prompt": "Haz una presentación para un lanzamiento de producto: qué sale, para quién es, qué problema resuelve, un guion de demo, el precio y el plan de anuncio. Entrégala en la Biblioteca como archivo de PowerPoint con una copia en PDF."
       },
       "budget": {
         "title": "Presupuesto",
         "description": "Gasto previsto y real por categoría, con totales",
-        "prompt": "Haz una hoja para nuestro presupuesto: una fila por categoría con el gasto previsto, el gasto real y la diferencia, columnas por mes y una fila de totales. Publícala como artefacto."
+        "prompt": "Haz una hoja para nuestro presupuesto: una fila por categoría con el gasto previsto, el gasto real y la diferencia, columnas por mes y una fila de totales. Entrégala en la Biblioteca como archivo de Excel."
       },
       "salesPipeline": {
         "title": "Embudo de ventas",
         "description": "Oportunidades por etapa con valor, responsable y siguiente paso",
-        "prompt": "Haz una hoja para nuestro embudo de ventas: una fila por oportunidad con empresa, etapa, valor, responsable, siguiente paso y fecha de cierre, ordenada por etapa. Usa las oportunidades de nuestro CRM conectado si hay uno. Publícala como artefacto."
+        "prompt": "Haz una hoja para nuestro embudo de ventas: una fila por oportunidad con empresa, etapa, valor, responsable, siguiente paso y fecha de cierre, ordenada por etapa. Usa las oportunidades de nuestro CRM conectado si hay uno. Entrégala en la Biblioteca como archivo de Excel."
       },
       "contentCalendar": {
         "title": "Calendario de contenido",
         "description": "Publicaciones por fecha, canal y responsable del mes",
-        "prompt": "Haz una hoja para el calendario de contenido del próximo mes: una fila por publicación con fecha, canal, tema, responsable y estado. Publícala como artefacto."
+        "prompt": "Haz una hoja para el calendario de contenido del próximo mes: una fila por publicación con fecha, canal, tema, responsable y estado. Entrégala en la Biblioteca como archivo de Excel."
       },
       "projectBrief": {
         "title": "Resumen de proyecto",

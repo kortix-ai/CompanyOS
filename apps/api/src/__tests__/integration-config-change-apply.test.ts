@@ -68,6 +68,7 @@ const { readCompiledConfig, resetCompiledMemo } = await import('../projects/conf
 const triggers = await import('../projects/lib/config-convergence-triggers');
 const { loadProjectRow } = await import('../projects/lib/project-access');
 const { authorize } = await import('../iam/authorize');
+const { CONFIG_CHANGE_MAX_PATHS } = await import('@kortix/api-contract');
 type Actor = import('../iam/actor').Actor;
 
 const fake = fakePlatinum();
@@ -489,6 +490,48 @@ describe('a config folder name, and a file over a folder', () => {
     });
     expect(writesSince(mark)).toEqual([]);
     expect(fileAtHead(w, 'agents/a.md')).toBe('Agent A.\n');
+  });
+
+  test('a file under a path the version holds as a file: 400 config_path_invalid naming it, nothing saved; the same change that removes that file saves', async () => {
+    const w = await workspace(FOLDER_NAMES);
+    const mark = fake.writes.length;
+    expect(await apply(w, w.owner, change({ 'agents/x.md': 'Under the file agents.\n' }))).toMatchObject({
+      status: 'refused',
+      http_status: 400,
+      code: 'config_path_invalid',
+      paths: ['agents/x.md'],
+    });
+    expect(writesSince(mark)).toEqual([]);
+    expect(headOf(w)).toBe(V1);
+    // The file goes and the folder takes its name in one change.
+    const r = await apply(w, w.owner, change({ 'agents/x.md': 'Under the folder agents.\n' }, { removes: ['agents'] }));
+    expect(r.status).toBe('applied');
+    expect(fileAtHead(w, 'agents')).toBeNull();
+    expect(new TextDecoder().decode(fileAtHead(w, 'agents/x.md') as Uint8Array)).toBe('Under the folder agents.\n');
+  });
+
+  test('a file under more folders than one check may stat (500): 400 config_change_too_large before any of them is stat\'ed, nothing saved', async () => {
+    const w = await workspace();
+    // A file under 501 folders that V1 does not hold (`prompts` and 500 below it), so no compile listed or read
+    // them; 1,012 bytes, under the 1,024-byte path bound.
+    const deep = `prompts/${'d/'.repeat(CONFIG_CHANGE_MAX_PATHS)}x.md`;
+    const mark = fake.writes.length;
+    const reads = fake.reads.length;
+    expect(await apply(w, w.owner, change({ [deep]: 'Deep.\n' }))).toMatchObject({ status: 'refused', http_status: 400, code: 'config_change_too_large' });
+    expect(statsSince(reads).filter((s) => s !== `${deep}@${V1}`)).toEqual([]);
+    expect(writesSince(mark)).toEqual([]);
+  });
+
+  test('a file under exactly 500 folders the compile never read: each folder is stat\'ed once, and the change saves', async () => {
+    const w = await workspace();
+    // `prompts` and 499 folders below it: 500 folders V1 does not hold.
+    const deep = `prompts/${'e/'.repeat(CONFIG_CHANGE_MAX_PATHS - 1)}x.md`;
+    const reads = fake.reads.length;
+    expect((await apply(w, w.owner, change({ [deep]: 'At the bound.\n' }))).status).toBe('applied');
+    // The checks read version V1; a read after the save is at the new version.
+    const folderStats = statsSince(reads).filter((s) => s.endsWith(`@${V1}`) && s !== `${deep}@${V1}`);
+    expect(folderStats.length).toBe(CONFIG_CHANGE_MAX_PATHS);
+    expect(new Set(folderStats).size).toBe(CONFIG_CHANGE_MAX_PATHS);
   });
 
   test('a change that writes a file and a file under it: 400 config_path_invalid naming the outer one, nothing saved', async () => {

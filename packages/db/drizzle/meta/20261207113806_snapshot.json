@@ -6673,7 +6673,7 @@
       "checkConstraints": {
         "artifacts_type_check": {
           "name": "artifacts_type_check",
-          "value": "\"kortix\".\"artifacts\".\"type\" in ('doc', 'html')"
+          "value": "\"kortix\".\"artifacts\".\"type\" in ('doc', 'html', 'file')"
         },
         "artifacts_kind_check": {
           "name": "artifacts_kind_check",

@@ -192,7 +192,8 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `user_logged_in` | API | a CLI device login or a headless sign-in (not a token refresh) | `method` |
 | `project_created` | API | a project is provisioned or linked | `origin` (blank, template, github_import; `marketplace` until 2026-11-20), `provider` (`none`: a workspace created with no repository, its config on its config volume), `source` (provisioned projects, since 2026-11-30) |
 | `session_created` | API | a person creates a session (not triggers, channels, agents) | `session_id`, `source`, `with_prompt` |
-| `session_started` | API | the session's runtime answers for the first time in one boot: first open, every wake after sleep, every restart. It counts boots, not sessions | `provider`, `boot_ms` |
+| `session_started` | API | the session's runtime answers a person's open for the first time in one boot: first open, every wake after sleep, every restart. It counts boots, not sessions. Since 2026-12-07 it waits (up to 60 s) for the new box's own boot report, so it carries the boot's steps | `provider`, `boot_ms`, `path` (new, wake, restart), `image`, `volume`, `attempts`, `initial_prompt`, and the steps in "Session speed records" below |
+| `reply_started` | API | a prompt to a person's session (`initiator_type = member`) showed its first output, once its speed record is complete (2026-12-07) | `path` (new, running), `client`, `delivery`, `woke`, `model`, `provider`, `first_output` (text, thinking, tool), `gateway_missing`, and the steps in "Session speed records" below |
 | `session_restarted` | API | a person restarts a session | `provider` |
 | `session_stopped` | API | a person's session's sandbox stops | `reason`, `active_ms` |
 | `prompt_sent` | API | a person sends a prompt: the prompt POST, or inside the session create (workspace home, mobile, sessions board) | `model` (`default` = the project default), `attachment_count`, `at_create` |
@@ -335,6 +336,50 @@ The chooser displays it through `apps/web/src/lib/analytics/survey-gate.ts`.
 The answer is the event property
 `$survey_response_709452a5-5925-4704-a85a-0618d2f78ed3` on `survey sent`.
 
+### Session speed records
+
+Every prompt and every boot has one row in `kortix.session_timings`
+(`apps/api/src/projects/speed/session-timings.ts`), kept 90 days. Each writer
+adds its own steps to the row; the row goes to PostHog once, as
+`reply_started` or `session_started`, when it is complete. All steps are
+milliseconds.
+
+| Prompt step (`reply_started`) | From | Is |
+|---|---|---|
+| `client_send_ms` | web, desktop | Send → the prompt request left (uploads, the session create) |
+| `client_post_ms` | web, desktop | the prompt request → its answer |
+| `queue_ms` | API | the prompt row stored → its delivery starts (burst window, the turn ahead of it, the boot claim) |
+| `sandbox_wait_ms` | API | admitted → the box was ready (0 on a running box) |
+| `handoff_ms` | API | settings sync and the hand-off, until the box accepted the turn |
+| `box_queue_ms`, `box_prep_ms` | box | the box accepted the turn → it started running → the model request left (config, attachments, context) |
+| `box_model_wait_ms` | box | the model request left → the response headers |
+| `gateway_prep_ms`, `model_first_byte_ms` | gateway | inside `box_model_wait_ms`: the gateway's own work, then the provider until its first byte |
+| `first_output_ms` | box | response headers → the first text, thinking or tool call |
+| `server_first_output_ms` | derived | the prompt row stored → the first output: `queue_ms` through `first_output_ms`, sent when the box's steps are in |
+| `client_visible_ms` | web, desktop | Send → the reply's first content on screen |
+| `network_and_render_ms` | derived | `client_visible_ms` minus every step above it on the path |
+
+| Boot step (`session_started`) | From | Is |
+|---|---|---|
+| `row_ms`, `image_ms`, `volume_open_ms`, `rows_ms` | API | the sandbox row and tokens, the image check, the workspace volume, the rows after create |
+| `platinum_ms` (`platinum_vm_ms`, `platinum_expose_ms` inside) | API | Platinum's create (new box) or start (wake) call, until the box runs; `platinum_running_ms` (wake) is the wait after the start call answered |
+| `box_until_daemon_ms` | API and box clocks | the create answered → the daemon started |
+| `box_daemon_start_ms`, `box_config_ms`, `box_runtime_start_ms`, `box_ready_ms` | box | the daemon's own boot marks, until the runtime is ready; `box_daemon_ms` is their total |
+| `ready_seen_ms` | API | the box reported ready → a person's `/start` saw it |
+
+- The web and desktop apps report their three steps through `POST
+  /v1/workspaces/:id/sessions/:sid/prompt-timings` (`reportPromptTiming`,
+  `startReplyTiming` and `observeReplyTiming` in `@kortix/sdk`). Only the
+  person who sent the prompt may add to its row.
+- A web or desktop prompt waits up to 60 s for those steps; the worker sweep
+  (`worker/jobs/session-timings.ts`) sends it without them after that. A CLI,
+  mobile, trigger or channel prompt goes at its turn end.
+- A boot nobody opens (a trigger, a channel, a CLI prompt without `/start`)
+  keeps its steps in Postgres and sends no event: `session_started` means a
+  person saw the session ready.
+- Ids, the person and clocks stay in the row (`UNSENT_FACTS`); they are never
+  event properties.
+
 ## Where to look
 
 The dashboards are code: `infra/posthog/` (Terraform, state in S3; see its
@@ -348,6 +393,7 @@ README). They follow the design of the closed PR #7144.
 | Boot time, active time, turn outcomes | Kortix · Sessions |
 | How workspaces use triggers, connectors, apps and artifacts, and who does the work (person, agent, automation); secrets, flags, billing gates | Kortix · Setup & adoption |
 | How long screens take to show their data, by continent, country and screen (`screen_ready`) | Kortix · Speed |
+| Where a prompt's wait and a boot's time go, step by step (`reply_started`, `session_started`) | Kortix · Session speed |
 | Visitors, referrers, UTM, landing pages, first-touch signups, survey answers | Kortix · Acquisition |
 | Each scroll story: visitors, how far they scroll (all, phone vs desktop), which button they press, demo opened → requested → booked, signups | Kortix · Stories |
 | Goals, visitor → paid, signup → paid, time to paid, billing gate → paid (by workspace), billing modal → paid (by trigger) | Kortix · Conversion |

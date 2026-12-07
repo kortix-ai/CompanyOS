@@ -189,6 +189,11 @@ const GENERIC_SURFACES_NOTE =
  * `computer` connector. The platform-wide `TUNNEL_ENABLED` env is the only gate.
  */
 const FLAGS: readonly FeatureFlagDef[] = [
+  // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
+  // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
+  // workspace, Search and Help in one row, and Settings shows the same toolbar.
+  // The web app never read it. A stored `experimental.desktop_toolbar` override
+  // is inert; the API still sends `true` to older clients.
   // `marketplace` withdrawn (2026-11-20): the marketplace was removed (11
   // installs in the 90 days before). Its routes answer 410 (routes/retired.ts).
   // The API no longer lists, resolves or accepts the key. A stored
@@ -907,23 +912,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'UI-ONLY: on, the web sidebar shows one Library row and /apps lists Apps and artifacts together, by kind and in folders; ' +
       '/artifacts redirects there. Off, the sidebar shows an Apps row and an Artifacts row, /apps lists Apps only and /artifacts ' +
       'lists artifacts with their folders. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
-  },
-  {
-    key: 'desktop_toolbar',
-    name: 'Desktop toolbar',
-    description: 'In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged.',
-    stability: 'experimental',
-    // Work in progress (2026-12-05): the desktop title-bar toolbar from #13720 waits behind this
-    // flag until it is reviewed on every platform.
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'ui-only',
-    enforcementNote:
-      'UI-ONLY: in the Electron desktop app, the project sidebar header (project-sidebar.tsx) draws DesktopWindowNav (toggle, Back, Forward), ' +
-      'its foot one row (workspace, Search, Help), the project shell draws Back and Forward after the collapsed toggle (project-shell.tsx), and ' +
-      'Settings swaps its identity header for the toolbar (settings-panel-body.tsx). Off, those surfaces are as before. The web app never reads it. ' +
-      'No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
   {
     key: 'untrusted_sessions',

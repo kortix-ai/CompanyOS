@@ -63,6 +63,7 @@ const WORKERS: Record<string, string> = {
   'bot-imessage-cleanup': 'worker/jobs/bot-imessage-cleanup.ts',
   'goal-reconciler': 'worker/jobs/goal-reconciler.ts',
   'eval-runner': 'worker/jobs/eval-runner.ts',
+  'config-git-export': 'worker/jobs/config-git-export.ts',
   'workspace-cache-builder': 'worker/jobs/workspace-cache-builder.ts',
   'session-lifecycle': 'projects/session-lifecycle/drain.ts',
   'tunnel-cleanup': 'worker/jobs/tunnel-cleanup.ts',

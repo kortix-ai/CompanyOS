@@ -10371,6 +10371,38 @@ export const configVersionPaths = kortixSchema.table('config_version_paths', {
   check('config_version_paths_path_bytes_check', sql`octet_length(${table.path}) <= 1024`),
 ]).enableRLS();
 
+/**
+ * The git export of a workspace's config volume (Config Volume Plan P7.1,
+ * apps/api/src/projects/config-git-export/): one row per project the export
+ * job looked at. Each version becomes one commit on the repository (managed:
+ * the default branch; the account's own: branch `kortix`). Git itself says
+ * what was exported (the `Kortix-Config-Version` trailer); this row is the
+ * status and the retry schedule. `last_error_code` is a class
+ * (`push_rejected`), never repository content or a remote's message.
+ */
+export const configGitExports = kortixSchema.table('config_git_exports', {
+  projectId: uuid('project_id').primaryKey().references(() => projects.projectId, { onDelete: 'cascade' }),
+  /** The newest version exported, as its commit's trailer names it. */
+  lastVersionId: text('last_version_id'),
+  /** The commit of {@link lastVersionId}. */
+  lastCommitSha: text('last_commit_sha'),
+  status: text('status').notNull(),
+  /** Failed runs in a row; 0 after a run that exported. */
+  attempts: integer('attempts').default(0).notNull(),
+  /** No run before this time; null: the next tick. */
+  nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+  lastErrorCode: text('last_error_code'),
+  /** The volume head when the row turned `failed`: a new head retries it. */
+  failedHeadVersionId: text('failed_head_version_id'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  /** When a person paused the export (P7.2); null: it runs. The job never looks at a paused project. */
+  pausedAt: timestamp('paused_at', { withTimezone: true }),
+  /** The person who paused it. */
+  pausedBy: uuid('paused_by'),
+}, (table) => [
+  check('config_git_exports_status_check', sql`${table.status} IN ('ok', 'retrying', 'failed', 'skipped')`),
+]).enableRLS();
+
 // Session sandboxes whose folder access narrowed but whose mounts could not be
 // brought in line yet (a hot detach the provider refused or never answered).
 // While a row is here the sync routes authorize that sandbox against what it
@@ -11611,6 +11643,31 @@ export const botChannels = kortixSchema.table(
     index('idx_bot_channels_space').on(table.spaceId),
   ],
 ).enableRLS();
+
+/**
+ * The files of a held change (Config Volume Plan P4.4): an agent's config
+ * change that waits for a person, served as change request `cr_id`. One row
+ * per path. `content`: the file's bytes, null for a remove. `mode`: the mode
+ * the save sends (420 = 0o644, 493 = 0o755), null for a remove or when the
+ * store names none. `base`: the config version the write that set the row
+ * read; the merge checks the path against it. A held change holds at most
+ * 500 rows and 25 MiB of content (`CONFIG_CHANGE_MAX_PATHS`,
+ * `CONFIG_CHANGE_MAX_BYTES`). The rows are deleted when the request is merged
+ * or closed; the first base, message and author stay on the request
+ * (`metadata.held_change`, `description`).
+ */
+export const configHeldFiles = kortixSchema.table('config_held_files', {
+  crId: uuid('cr_id').notNull().references(() => changeRequests.crId, { onDelete: 'cascade' }),
+  path: text('path').notNull(),
+  content: bytea('content'),
+  mode: integer('mode'),
+  base: text('base').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  primaryKey({ columns: [table.crId, table.path] }),
+  check('config_held_files_mode_check', sql`${table.mode} is null or ${table.mode} in (420, 493)`),
+  check('config_held_files_remove_check', sql`${table.content} is not null or ${table.mode} is null`),
+]).enableRLS();
 
 // ─── Bots over iMessage (flag `kortix_bot` + a configured provider). RLS on, no policy: only the API reads these. ───
 

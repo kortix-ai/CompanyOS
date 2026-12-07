@@ -91,6 +91,8 @@ const captchaAuto = new Set<string>();
 const captchaReads = new Set<string>();
 let holdBrowserReads = false;
 let captchaReadWhileBrowserHeld = false;
+/** A browser's captcha report per read (wait_captcha): the latest challenge as Platinum lists it. */
+const captchaScript = new Map<string, () => { status: string; created_at: string; settled_at?: string }>();
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
 
 setPlatinumBrowsersFetchForTests(async (url, init) => {
@@ -124,6 +126,8 @@ setPlatinumBrowsersFetchForTests(async (url, init) => {
   }
   if (method === 'GET' && browserId && path.endsWith('/captcha')) {
     captchaReads.add(browserId);
+    const scripted = captchaScript.get(browserId)?.();
+    if (scripted) return Response.json({ totals: { solved: scripted.status === 'solved' ? 1 : 0 }, solves: [{ type: 'recaptcha_v2', ...scripted }] });
     return Response.json({ totals: { solved: 1 }, solves: [{ type: 'recaptcha_v2', status: 'solved', created_at: '2026-12-07T05:00:00Z' }] });
   }
   if (method === 'GET' && browserId && path === `/v1/browsers/${browserId}` && holdBrowserReads) {
@@ -441,6 +445,39 @@ test('files: upload_file puts a workspace file into the session’s browser for 
     expect(refusal(await agent('upload_file', { name: 'report.csv', attachments: ['AA=='] }))).toContain('browser_files_unavailable');
   } finally {
     filesApi = true;
+    await agent('close');
+    await remove();
+  }
+});
+
+test('wait_captcha: answers once the browser has solved the captcha on the page, so the agent submits after the solve, never during it', async () => {
+  const session = await fixtures.seedSession(project, USER);
+  await seedBox(session, 'active');
+  const { agent, remove } = await browserConnector(session);
+  try {
+    expect((await agent('wait_captcha')) as unknown).toMatchObject({ status: 'ok', output: { browser: null } });
+    await agent('open');
+    const browserId = (await openRun(session))!.platinumBrowserId!;
+    captchaAuto.add(browserId);
+    // Platinum is solving it: pending for the first reads, then solved.
+    const since = new Date().toISOString();
+    let reads = 0;
+    captchaScript.set(browserId, () => (++reads < 3 ? { status: 'pending', created_at: since } : { status: 'solved', created_at: since, settled_at: new Date().toISOString() }));
+    const waited = (await agent('wait_captcha', { timeout_seconds: 20 })) as { status: string; risk: string; output: Record<string, unknown> };
+    expect(waited).toMatchObject({ status: 'ok', risk: 'read' });
+    expect(waited.output).toMatchObject({ captcha: 'auto', captcha_state: 'solved', captcha_last: { status: 'solved' } });
+    expect(waited.output.next).toContain('submit now');
+    expect(reads).toBe(3);
+    expect(Number(waited.output.waited_seconds)).toBeGreaterThanOrEqual(1.5);
+    // status names the same state while it solves.
+    captchaScript.set(browserId, () => ({ status: 'pending', created_at: new Date().toISOString() }));
+    expect(((await agent('status')) as { output: Record<string, unknown> }).output).toMatchObject({ captcha: 'auto', captcha_state: 'solving' });
+    // A browser without captcha solving: nothing to wait for, the person is asked.
+    captchaAuto.delete(browserId);
+    const off = (await agent('wait_captcha')) as { output: Record<string, unknown> };
+    expect(off.output).toMatchObject({ captcha: 'off' });
+    expect(String(off.output.captcha_note)).toContain('request_human');
+  } finally {
     await agent('close');
     await remove();
   }

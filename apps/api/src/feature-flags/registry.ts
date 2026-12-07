@@ -766,7 +766,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'agent roster was read at (`project_sessions.metadata.config_version`); only the create compile reads it. ' +
       'Restart, open and reload compile at the session\'s `base_ref`: the current head, or git when the flag is off. ' +
       'Until plan task P4 writes to the volume, a workspace served from its volume refuses every config write to its ' +
-      'default branch (409 `served_from_config_volume`: the commit writer, change-request merges, git pushes); to make ' +
+      'default branch (409 `served_from_config_volume`: the commit writer, change-request merges), and the git proxy ' +
+      'refuses a push that changes a config path on any branch (`served_from_config_volume`, naming `kortix config ' +
+      'push`); to make ' +
       'an urgent change an operator turns the flag off, and reads return to git, which equals the volume because no ' +
       'write landed after the import. ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
       'for every project without its own choice, KORTIX_CONFIG_VOLUMES=off is the kill switch (the flag resolves off ' +

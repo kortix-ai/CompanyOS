@@ -1,6 +1,6 @@
 {
-  "id": "0029eee8-7fb4-4c34-a68f-bdfb2e0c45e2",
-  "prevId": "96d6d0f9-6a0a-4985-bae7-2019e30e94ae",
+  "id": "0902311b-abf8-4119-ab07-8c19de735c4a",
+  "prevId": "5d020097-2aea-45f6-9a4a-a6af4170b066",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8260,240 +8260,6 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
-    "kortix.bot_handle_throttle": {
-      "name": "bot_handle_throttle",
-      "schema": "kortix",
-      "columns": {
-        "platform": {
-          "name": "platform",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_id": {
-          "name": "line_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "handle": {
-          "name": "handle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "window_started_at": {
-          "name": "window_started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "count": {
-          "name": "count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "blocked_until": {
-          "name": "blocked_until",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "idx_bot_handle_throttle_window": {
-          "name": "idx_bot_handle_throttle_window",
-          "columns": [
-            {
-              "expression": "window_started_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "bot_handle_throttle_platform_line_id_handle_kind_pk": {
-          "name": "bot_handle_throttle_platform_line_id_handle_kind_pk",
-          "columns": [
-            "platform",
-            "line_id",
-            "handle",
-            "kind"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "bot_handle_throttle_kind_check": {
-          "name": "bot_handle_throttle_kind_check",
-          "value": "\"kortix\".\"bot_handle_throttle\".\"kind\" in ('pair_fail', 'unknown_reply')"
-        }
-      },
-      "isRLSEnabled": true
-    },
-    "kortix.bot_handles": {
-      "name": "bot_handles",
-      "schema": "kortix",
-      "columns": {
-        "platform": {
-          "name": "platform",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "line_id": {
-          "name": "line_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "handle": {
-          "name": "handle",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bot_id": {
-          "name": "bot_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "last_message_at": {
-          "name": "last_message_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_prompt_key": {
-          "name": "pending_prompt_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_session_id": {
-          "name": "pending_session_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending_since": {
-          "name": "pending_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "switch_offered_at": {
-          "name": "switch_offered_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "idx_bot_handles_bot_user": {
-          "name": "idx_bot_handles_bot_user",
-          "columns": [
-            {
-              "expression": "bot_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_bot_handles_pending_session": {
-          "name": "idx_bot_handles_pending_session",
-          "columns": [
-            {
-              "expression": "pending_session_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"kortix\".\"bot_handles\".\"pending_session_id\" IS NOT NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "bot_handles_bot_id_bots_bot_id_fk": {
-          "name": "bot_handles_bot_id_bots_bot_id_fk",
-          "tableFrom": "bot_handles",
-          "tableTo": "bots",
-          "schemaTo": "kortix",
-          "columnsFrom": [
-            "bot_id"
-          ],
-          "columnsTo": [
-            "bot_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "bot_handles_platform_line_id_handle_pk": {
-          "name": "bot_handles_platform_line_id_handle_pk",
-          "columns": [
-            "platform",
-            "line_id",
-            "handle"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "bot_handles_platform_check": {
-          "name": "bot_handles_platform_check",
-          "value": "\"kortix\".\"bot_handles\".\"platform\" in ('imessage')"
-        }
-      },
-      "isRLSEnabled": true
-    },
     "kortix.bot_inbox_items": {
       "name": "bot_inbox_items",
       "schema": "kortix",
@@ -8753,114 +8519,6 @@
           "value": "\"kortix\".\"bot_members\".\"principal_type\" in ('member', 'group')"
         }
       },
-      "isRLSEnabled": true
-    },
-    "kortix.bot_pairing_codes": {
-      "name": "bot_pairing_codes",
-      "schema": "kortix",
-      "columns": {
-        "code_hash": {
-          "name": "code_hash",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "bot_id": {
-          "name": "bot_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "used_at": {
-          "name": "used_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "idx_bot_pairing_codes_bot_user": {
-          "name": "idx_bot_pairing_codes_bot_user",
-          "columns": [
-            {
-              "expression": "bot_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_bot_pairing_codes_expiry": {
-          "name": "idx_bot_pairing_codes_expiry",
-          "columns": [
-            {
-              "expression": "expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "bot_pairing_codes_bot_id_bots_bot_id_fk": {
-          "name": "bot_pairing_codes_bot_id_bots_bot_id_fk",
-          "tableFrom": "bot_pairing_codes",
-          "tableTo": "bots",
-          "schemaTo": "kortix",
-          "columnsFrom": [
-            "bot_id"
-          ],
-          "columnsTo": [
-            "bot_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "kortix.bot_runs": {
@@ -41680,6 +41338,531 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
+    },
+    "kortix.config_git_exports": {
+      "name": "config_git_exports",
+      "schema": "kortix",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "last_version_id": {
+          "name": "last_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_commit_sha": {
+          "name": "last_commit_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempts": {
+          "name": "attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "next_attempt_at": {
+          "name": "next_attempt_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_error_code": {
+          "name": "last_error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "failed_head_version_id": {
+          "name": "failed_head_version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "paused_at": {
+          "name": "paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paused_by": {
+          "name": "paused_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "config_git_exports_project_id_projects_project_id_fk": {
+          "name": "config_git_exports_project_id_projects_project_id_fk",
+          "tableFrom": "config_git_exports",
+          "tableTo": "projects",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "project_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "config_git_exports_status_check": {
+          "name": "config_git_exports_status_check",
+          "value": "\"kortix\".\"config_git_exports\".\"status\" IN ('ok', 'retrying', 'failed', 'skipped')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "kortix.config_held_files": {
+      "name": "config_held_files",
+      "schema": "kortix",
+      "columns": {
+        "cr_id": {
+          "name": "cr_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "path": {
+          "name": "path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content": {
+          "name": "content",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "mode": {
+          "name": "mode",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "base": {
+          "name": "base",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "config_held_files_cr_id_change_requests_cr_id_fk": {
+          "name": "config_held_files_cr_id_change_requests_cr_id_fk",
+          "tableFrom": "config_held_files",
+          "tableTo": "change_requests",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "cr_id"
+          ],
+          "columnsTo": [
+            "cr_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "config_held_files_cr_id_path_pk": {
+          "name": "config_held_files_cr_id_path_pk",
+          "columns": [
+            "cr_id",
+            "path"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "config_held_files_mode_check": {
+          "name": "config_held_files_mode_check",
+          "value": "\"kortix\".\"config_held_files\".\"mode\" is null or \"kortix\".\"config_held_files\".\"mode\" in (420, 493)"
+        },
+        "config_held_files_remove_check": {
+          "name": "config_held_files_remove_check",
+          "value": "\"kortix\".\"config_held_files\".\"content\" is not null or \"kortix\".\"config_held_files\".\"mode\" is null"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "kortix.bot_handle_throttle": {
+      "name": "bot_handle_throttle",
+      "schema": "kortix",
+      "columns": {
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line_id": {
+          "name": "line_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "handle": {
+          "name": "handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_started_at": {
+          "name": "window_started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "blocked_until": {
+          "name": "blocked_until",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_bot_handle_throttle_window": {
+          "name": "idx_bot_handle_throttle_window",
+          "columns": [
+            {
+              "expression": "window_started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "bot_handle_throttle_platform_line_id_handle_kind_pk": {
+          "name": "bot_handle_throttle_platform_line_id_handle_kind_pk",
+          "columns": [
+            "platform",
+            "line_id",
+            "handle",
+            "kind"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "bot_handle_throttle_kind_check": {
+          "name": "bot_handle_throttle_kind_check",
+          "value": "\"kortix\".\"bot_handle_throttle\".\"kind\" in ('pair_fail', 'unknown_reply')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "kortix.bot_handles": {
+      "name": "bot_handles",
+      "schema": "kortix",
+      "columns": {
+        "platform": {
+          "name": "platform",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line_id": {
+          "name": "line_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "handle": {
+          "name": "handle",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bot_id": {
+          "name": "bot_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_message_at": {
+          "name": "last_message_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_prompt_key": {
+          "name": "pending_prompt_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_session_id": {
+          "name": "pending_session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_since": {
+          "name": "pending_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "switch_offered_at": {
+          "name": "switch_offered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_bot_handles_bot_user": {
+          "name": "idx_bot_handles_bot_user",
+          "columns": [
+            {
+              "expression": "bot_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_bot_handles_pending_session": {
+          "name": "idx_bot_handles_pending_session",
+          "columns": [
+            {
+              "expression": "pending_session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"kortix\".\"bot_handles\".\"pending_session_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "bot_handles_bot_id_bots_bot_id_fk": {
+          "name": "bot_handles_bot_id_bots_bot_id_fk",
+          "tableFrom": "bot_handles",
+          "tableTo": "bots",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "bot_id"
+          ],
+          "columnsTo": [
+            "bot_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "bot_handles_platform_line_id_handle_pk": {
+          "name": "bot_handles_platform_line_id_handle_pk",
+          "columns": [
+            "platform",
+            "line_id",
+            "handle"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "bot_handles_platform_check": {
+          "name": "bot_handles_platform_check",
+          "value": "\"kortix\".\"bot_handles\".\"platform\" in ('imessage')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "kortix.bot_pairing_codes": {
+      "name": "bot_pairing_codes",
+      "schema": "kortix",
+      "columns": {
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "bot_id": {
+          "name": "bot_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "used_at": {
+          "name": "used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_bot_pairing_codes_bot_user": {
+          "name": "idx_bot_pairing_codes_bot_user",
+          "columns": [
+            {
+              "expression": "bot_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_bot_pairing_codes_expiry": {
+          "name": "idx_bot_pairing_codes_expiry",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "bot_pairing_codes_bot_id_bots_bot_id_fk": {
+          "name": "bot_pairing_codes_bot_id_bots_bot_id_fk",
+          "tableFrom": "bot_pairing_codes",
+          "tableTo": "bots",
+          "schemaTo": "kortix",
+          "columnsFrom": [
+            "bot_id"
+          ],
+          "columnsTo": [
+            "bot_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": true
     }
   },
   "enums": {

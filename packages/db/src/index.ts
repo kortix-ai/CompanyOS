@@ -201,6 +201,9 @@ export {
   configVolumes,
   configCompiled,
   configVersionPaths,
+  configGitExports,
+  // The files of a held config change, one row per path (P4.4)
+  configHeldFiles,
   driveMountRevocations,
   driveConflicts,
   driveIndexEntries,

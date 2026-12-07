@@ -1205,7 +1205,9 @@ const envSchema = z.object({
 
   // ── Product analytics (PostHog, shared/product-analytics.ts) ─────────────
   // The project key is public (the web app ships it to every browser). Unset
-  // = no server events: self-host and tests send nothing.
+  // = no server events: self-host and tests send nothing. Prod holds the
+  // production key, dev and staging the dev project's key
+  // (@kortix/shared/posthog-projects); the other side's key turns events off.
   POSTHOG_PROJECT_KEY: optStr,
   POSTHOG_HOST: z.string().optional().default('https://eu.i.posthog.com'),
 

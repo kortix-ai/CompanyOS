@@ -11,6 +11,7 @@ import { canonicalConnectorAlias } from '../../projects/lib/session-connector-bi
 import { ATTACHMENT_REF_KEY } from '../attachment-inline';
 import { MAX_CONNECTOR_ATTACHMENT_BYTES, type StageConnectorAttachmentInput } from '../attachments';
 import { INVALID_ARGS, handleCall } from '../gateway';
+import { markTiming } from '../../lib/server-timing';
 import {
   type ConnectorDenialReason,
   callPolicySetOf,
@@ -155,6 +156,7 @@ const catalogResponse = async (deps: ConnectorRouterDeps, c: any, p: ConnectorPr
   return c.json({ connectors });
 };
 const callResponse = async (deps: ConnectorRouterDeps, c: any, p: ConnectorPrincipal) => {
+  markTiming('route');
   let body: any;
   try {
     body = await c.req.json();
@@ -244,6 +246,7 @@ const callResponse = async (deps: ConnectorRouterDeps, c: any, p: ConnectorPrinc
     policySet: callPolicySetOf(p, connectorSlug),
     agentGrant: p.agentGrant ?? null,
   }));
+  markTiming('route-end');
   switch (result.status) {
     case 'ok':
       // The tool ran and reported a failure inside a 2xx (MCP `isError`, a

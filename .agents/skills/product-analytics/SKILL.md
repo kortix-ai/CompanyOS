@@ -155,7 +155,11 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `app_opened` | mobile | the app comes to the foreground | `launch` (`cold`, `resume`) |
 | `auth_completed` | mobile | a sign-in started in this launch finishes and the app lets the person in (a restored session does not count) | `kind` (`signup`: the account is under 10 min old, a web registration handed back; else `login`), `method` (apple, google, github, email, sso, other) |
 | `auth_rejected` | mobile | a new person signed in with Apple or Google on the phone and the app signed them out (login-only) | `method`, `reason` (`no_account`) |
-| `cta_signup_clicked` | web | a sign-up button on a marketing page | `location` |
+| `cta_signup_clicked` | web | a sign-up button on a marketing page | `location`; `source` on a page that names its buttons (`story-<slug>-bar`, `story-<slug>-end`, `stories-bar`) |
+| `demo_opened` | web | the demo form opens ("Book a call", "Talk to sales") | `source` (the button; `request-demo` when unnamed), `location` |
+| `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx) | `source`, `qualified`, `location` |
+| `demo_booked` | web | a call was booked in the form's calendar | `source`, `location` |
+| `story_progress` | web | a scroll story (`/stories/<slug>`) passed 25, 50 or 75 % of the way to its last frame, or its last frame shows (100); once each per page view | `story` (slug), `percent` |
 | `auth_completed` | web | the browser lands after sign-up or sign-in | `kind` (`signup`/`login`), `method` |
 | `screen_ready` | web | an app screen (signed-in and token pages; Speed Insights covers the rest) shows its data, once per navigation (`lib/analytics/screen-timing.ts`): the React Query reads behind it settled (no request for 0.5 s), or, on the session screen, the saved conversation is visible. A new session, a fully cached screen, a hidden tab and anything over 60 s send nothing | `screen` (route template, `/workspaces/:id`), `duration_ms`, `navigation` (`load`: from the browser's navigation start; `route`: from the in-app route change), `fetches` (React Query fetches it took) |
 | `setup_prompt_copied` | web | a Loopmaxxing copy button (or its C key) put the setup prompt on the clipboard | `template` (the one the prompt names, else `none`), `method` (`button`/`key`), `location` |
@@ -324,6 +328,7 @@ README). They follow the design of the closed PR #7144.
 | How workspaces use triggers, connectors, apps and artifacts, and who does the work (person, agent, automation); secrets, flags, billing gates | Kortix · Setup & adoption |
 | How long screens take to show their data, by continent, country and screen (`screen_ready`) | Kortix · Speed |
 | Visitors, referrers, UTM, landing pages, first-touch signups, survey answers | Kortix · Acquisition |
+| Each scroll story: visitors, how far they scroll (all, phone vs desktop), which button they press, demo opened → requested → booked, signups | Kortix · Stories |
 | Goals, visitor → paid, signup → paid, time to paid, billing gate → paid (by workspace), billing modal → paid (by trigger) | Kortix · Conversion |
 | Does the setup prompt end in working loops, which coding agent ran it, where onboard stops | Kortix · Setup |
 | One person's journey | PostHog → People → the person → Events |

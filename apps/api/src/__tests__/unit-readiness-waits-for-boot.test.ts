@@ -1,11 +1,12 @@
 // `/health/ready` is the load balancer's check: a new API task takes traffic
 // only once it answers 200. It must wait for boot (`bootServices`, the
 // session-path warm included), not only for the schema, so the first sessions
-// on a new task find it warm.
+// on a new task find it warm, and for one logged-in read to have gone through,
+// so a task that booted but cannot serve one never takes traffic.
 import { expect, test } from 'bun:test';
 
 const { app } = await import('../index');
-const { markSchemaReady, markServicesBooted } = await import('../bootstrap');
+const { markSchemaReady, markServicesBooted, markServingPathProven } = await import('../bootstrap');
 const url = (path: string) => `http://localhost${path}`;
 
 test('readiness answers 503 until boot finished, then 200', async () => {
@@ -16,6 +17,13 @@ test('readiness answers 503 until boot finished, then 200', async () => {
   expect((await app.request(url('/v1/health/ready'))).status).toBe(503);
 
   markServicesBooted();
+  // Booted, but no logged-in read has gone through yet (replica/serving-path-check.ts).
+  const booted = await app.request(url('/health/ready'));
+  expect(booted.status).toBe(503);
+  expect(await booted.json()).toEqual({ status: 'starting', reason: 'no logged-in read has gone through yet' });
+  expect((await app.request(url('/v1/health/ready'))).status).toBe(503);
+
+  markServingPathProven();
   expect((await app.request(url('/health/ready'))).status).toBe(200);
   expect((await app.request(url('/v1/health/ready'))).status).toBe(200);
 });

@@ -3,7 +3,7 @@ import { config } from '../config';
 import { metricsEnabled, renderMetrics } from '../lib/metrics';
 import { json, mountOpenApiDocs } from '../openapi';
 import { mcpProtectedResourceMetadata, oauthAuthorizationServerMetadata } from '../oauth/discovery';
-import { draining, schemaReady, servicesBooted } from '../bootstrap';
+import { draining, schemaReady, servicesBooted, servingPathProven } from '../bootstrap';
 import { eventLoopLagMs } from '../replica/event-loop-lag';
 import { hasInternalServiceKey } from '../shared/internal-service-key';
 
@@ -118,7 +118,9 @@ app.openapi(
 //   2. Once bootServices() completes → returns 200 (ALB registers it, traffic
 //      flows to the new task before the old one is drained). Boot includes the
 //      session-path warm (replica/session-path-warm.ts), so the first sessions
-//      on a new task do not pay its first-use loads.
+//      on a new task do not pay its first-use loads, and one logged-in read
+//      (replica/serving-path-check.ts): a task that booted but cannot serve
+//      that read stays out, and the ALB replaces it after 3 failed checks.
 //   3. On SIGTERM/SIGINT → draining flag is set → returns 503 (ALB deregisters
 //      the old task, giving in-flight requests time to complete within the
 //      deregistration_delay window).
@@ -134,6 +136,9 @@ const readinessHandler = (c: any) => {
   }
   if (!servicesBooted) {
     return c.json({ status: 'starting', reason: 'boot not finished' }, 503);
+  }
+  if (!servingPathProven) {
+    return c.json({ status: 'starting', reason: 'no logged-in read has gone through yet' }, 503);
   }
   return c.json({ status: 'ok' });
 };

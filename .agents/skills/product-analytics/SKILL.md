@@ -394,10 +394,13 @@ staging events go to the Kortix Dev project and never reach these charts.
 
 - Organization "Kortix Dev", project 387053, EU Cloud, free plan: its own
   1 M events and 5,000 recordings a month, apart from production's.
-- Session replay on: recording domains `https://dev.kortix.com` and
-  `https://staging.kortix.com`, the same minimum and capture settings as
-  production.
-- Authorized URLs `https://dev.kortix.com`, `https://staging.kortix.com`.
+- Session replay on: recording domains `https://dev.kortix.com`,
+  `https://staging.kortix.com` and `http://localhost` (every port), the same
+  minimum, masking and capture settings as production.
+- Authorized URLs: the same three.
+- Data pipelines → Transformations: "Drop production events" drops every
+  event whose `environment` is `production` or `prod`, so the project agents
+  read never holds a customer event.
 - IP anonymization on.
 - No dashboards. Query events directly (Verify an event, step 1).
 
@@ -438,7 +441,9 @@ sink that logs what the API sends.
    ```
 
    Web events take ~1 min to show. Replays: PostHog → Kortix Dev → Session
-   replay, or `GET /api/projects/387053/session_recordings/`.
+   replay, or `GET /api/projects/387053/session_recordings/`. A headless
+   browser uploads no replay snapshots: test replay with
+   `agent-browser --headed` (it uploads `/ingest/s/`) or a real Chrome.
 
 2. Web, local: put the dev key (`POSTHOG_DEV_KEY`) or your own project's key
    as `NEXT_PUBLIC_POSTHOG_KEY=phc_…` in `apps/web/.env.local`. A localhost run

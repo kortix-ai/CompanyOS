@@ -117,10 +117,9 @@ import type { GitCommitFile } from './git/types';
 import { boundConfigMessage } from './lib/config-commit-message';
 import type { ConfigWriterRef } from './lib/config-save';
 import { triggerAgentRefusal, type ConfigTriggers, type TriggerAgentRefusal } from './lib/handler-agent';
+import { NO_TRIGGERS, refusalNamesTrigger, triggersOf } from './lib/config-trigger-check';
 import { declaredResourcesOf, type DeclaredResources } from './lib/resource-config-at';
-import { extractAgents } from './agents/parse';
-import { parsedManifestFromFile, runtimeManifest } from './manifest-io';
-import { extractTriggers } from './trigger-entry';
+import { parsedManifestFromFile } from './manifest-io';
 import type { HeldRead, ParsedManifest } from './trigger-types';
 import {
   DIFF_LINE_BUDGET_MS,
@@ -738,20 +737,6 @@ function mergeRefusal(cr: Pick<ChangeRequestRow, 'number'>, outcome: Exclude<Con
   return refuse(409, code, { error });
 }
 
-/** The triggers of a side that does not compile: none, so every trigger of the other side is new. */
-const NO_TRIGGERS: ConfigTriggers = { specs: [], defaultAgent: null };
-
-/**
- * The triggers of config `compiled` and its `default_agent`, as the trigger
- * runtime and the session start read them (`runtimeManifest`); null when it
- * does not compile.
- */
-function triggersOf(compiled: CompiledVersion): ConfigTriggers | null {
-  if (!compiled.valid || !compiled.manifest) return null;
-  const applied = runtimeManifest(parsedManifestFromFile(compiled.manifest));
-  return { specs: extractTriggers(applied).specs, defaultAgent: extractAgents(applied).defaultAgent ?? null };
-}
-
 /**
  * The merge's `check` of `applyConfigChange`: the agent and pinned-session
  * checks the trigger routes ask a person who writes a trigger
@@ -772,9 +757,7 @@ function triggerAgentCheck(input: HeldMergeInput, files: HeldFile[]) {
     if (!next) return null;
     const refusal = await triggerAgentRefusal(input.actor, { row: input.project, userId: input.mergedBy }, triggersOf(before) ?? NO_TRIGGERS, next);
     if (!refusal) return null;
-    const { path } = refusal.trigger;
-    const declaredIn = path.slice(0, path.lastIndexOf('#triggers.'));
-    const named = declaredIn === after.manifest?.path || written.has(declaredIn);
+    const named = refusalNamesTrigger(refusal, after, written);
     return { status: 'refused', http_status: 403, code: 'agent_not_accessible', error: triggerRefusalMessage(input.cr, refusal, named), action: refusal.action };
   };
 }

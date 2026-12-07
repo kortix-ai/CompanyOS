@@ -234,6 +234,7 @@ import { CONFIG_PATH_MAX_BYTES, versionPathLists, versionRecords, type ConfigPat
 import { normalizeTreePath } from '../git/mirror';
 import { heldChangeHolds } from '../held-changes';
 import { storeHeldChange, type ConfigSaveFailure, type ConfigSaveHeld } from '../lib/config-save';
+import { triggerSaveCheck } from '../lib/config-trigger-check';
 import type { ProjectRow } from '../lib/serializers';
 import { diffVersionFiles } from './detail-diff';
 import { VersionMemo } from './memo';
@@ -368,7 +369,11 @@ function heldAnswer(stored: ConfigSaveHeld | ConfigSaveFailure): ConfigWriteAnsw
  * request may still answer it (`writer.claimAnswer`).
  */
 async function writeChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, guard: ConfigChangeGuard | undefined, deadline: AbortSignal | undefined): Promise<ConfigWriteAnswer> {
-  const options = writeOptions(writer, guard, deadline);
+  // The agent and pinned-session checks of the triggers the change adds or changes, asked of the writer itself
+  // (config-trigger-check.ts): a person's refused write answers 403; an agent's is held for a person, even when it
+  // may automerge. A restore and a revert write through here too, so a trigger they bring back is asked as well.
+  const check = triggerSaveCheck(writer.actor, async () => project, new Set(change.files.map((f) => f.path)));
+  const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check };
   if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
   const joins = await heldChangeHolds(project.projectId, writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
   const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? 'always' : writer.hold, ...(joins ? { joinsHeld: true } : {}) });

@@ -2102,7 +2102,7 @@ await config.revert(versions[0].id, { message: 'Undo the rename' });
   a write without a workspace id rejects and sends nothing. A merge in
   `useChangeRequests` refreshes every read of the workspace.
   `useConfigVersion(workspaceId, versionId)` reads one version.
-- The git export (P7.2): every version becomes a commit in the workspace's
+- The git export: every version becomes a commit in the workspace's
   repository. `getConfigExport` (or `config.export()`) reads what it did
   last (`status`, `code`, `up_to_date`, `branch`) and whether it is
   `paused`; `runConfigExport` (`config.exportNow()`) answers `due` (it runs

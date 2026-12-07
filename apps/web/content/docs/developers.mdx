@@ -781,6 +781,42 @@ fixtures export-ignore
 datasets/raw export-ignore
 ```
 
+On a workspace served from its config volume, a session runs the current config version instead of a branch, and a change takes effect once it is saved. See [Config versions](#config-versions).
+
+### Config versions
+
+A workspace served from its config volume keeps its config, `kortix.yaml` and the files it names, as versions instead of in Git. Each change is one version: an id (`vc_…`), its author (a person, an agent session or Kortix), a message, and the files it changed. Kortix keeps every version, and any version can be restored.
+
+- A person saves a change at once. The change needs `workspace.gitops.push`, and the write permission of each `kortix.yaml` section it changes, as a [change request](#change-requests) merge does.
+- An agent session's change saves at once only where automatic merges are on for the workspace and the agent holds `workspace.config.automerge`. Otherwise it waits in Review as a change request (HTTP `202`, nothing saved) until a person merges it. A check the change fails, such as a trigger that starts an agent the session's person may not run, also holds it, with the reason.
+- A change names the version it was made on (`base`). When a file it changes also changed since, the save answers `409 config_conflict` and names the files: read them again and send the change again.
+
+Change the config from the CLI, in any folder:
+
+```bash
+kortix config pull cfg                              # the config's files, and cfg/.kortix/config-state.json
+(cd cfg && kortix validate)                         # exits 0 when the config is valid
+kortix config push cfg -m "Rename the support agent"
+kortix config log                                   # the newest versions
+kortix config restore vc_… agents/support.md -m "Bring back the old prompt"
+```
+
+`push` sends only the files you changed, as one version on the version you pulled. When a file you changed also changed on the server, `push` keeps yours as `<path>.mine`, writes the server's copy and exits `1`: merge the two and push again. An agent session's change that waits for a person prints its change request and exits `3`. On a workspace whose config is in Git, the same commands clone the repository, commit, push the session branch and open a change request.
+
+In the web app, **Settings › Infrastructure › Versions** lists every version, shows a version's diff, restores a whole version or one file, and reverts a version. Changes that wait for a person come first, with their reason and a link to Review.
+
+| Call | What it does |
+| --- | --- |
+| `GET /v1/workspaces/{workspace_id}/config/versions` | The versions, newest first: `versions`, `head` and `next_cursor`. `limit` from 1 to 100 (default 20), `cursor`. |
+| `GET /v1/workspaces/{workspace_id}/config/versions/{version_id}` | One version: its files and its diff against its parent. |
+| `POST /v1/workspaces/{workspace_id}/config/changes` | Save `files` (whole files) and `removes` on `base`, with a `message`. |
+| `POST /v1/workspaces/{workspace_id}/config/restore` | Restore `paths` (every path when omitted) to `version`, as one new version. |
+| `POST /v1/workspaces/{workspace_id}/config/versions/{version_id}/revert` | Undo one version, as one new version. |
+
+A workspace that keeps its config in Git answers `409 config_volume_off`. One change holds at most 500 paths and 25 MiB (`400 config_change_too_large`). In the SDK the calls are on `kortix.workspace(id).config`: `versions`, `version`, `save`, `restore` and `revert`.
+
+**Export to Git.** When the workspace has a repository, every version can also become a commit there, in one direction: Kortix never reads the config back from it. **Settings › Git** shows what the export did last, runs it and pauses it. `GET /v1/workspaces/{workspace_id}/config/export` reads it, `PUT` with `{ "paused": true }` pauses it, and `POST …/config/export/run` runs it now (`config.export()`, `config.setExportPaused(paused)` and `config.exportNow()` in the SDK).
+
 ### Manage the repository
 
 **Workspace admin** → **Git repo** (`/workspaces/<workspace_id>/admin/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. Workspace admin opens from **Settings** in Customize. The base branch is the branch new sessions and change requests start from.
@@ -7051,6 +7087,9 @@ These calls read and write the workspace repository. To work with the files of a
 | `p.changeRequests.list(status?, { limit?, cursor? })` | One page, newest number first: `{ change_requests, next_cursor }`. `status` is `open`, `merged`, `closed` or `all`. `limit` defaults to 50. Above 500 the server answers `400`. |
 | `p.changeRequests.open({ title, head_ref, base_ref?, description? })` | Open a change request from a branch. |
 | `p.changeRequests.merge(crId, { message? })` · `.close(crId)` | Merge or close it. |
+| `p.config.versions({ limit?, cursor? })` · `p.config.version(versionId)` | A config volume's versions, newest first, and one version with its diff ([Config versions](#config-versions)). A workspace whose config is in Git answers `409 config_volume_off`. |
+| `p.config.save({ files, removes, base, message })` | Save a config change as one version: `status: 'applied'`, or `'held'` with the change request that waits for a person. |
+| `p.config.restore({ version, paths? })` · `p.config.revert(versionId, { message? })` | Restore paths to a version, or undo a version, as one new version. |
 
 Edit one file without overwriting a concurrent change:
 

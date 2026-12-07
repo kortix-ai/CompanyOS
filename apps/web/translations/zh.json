@@ -22522,8 +22522,8 @@
       },
       "channels": {
         "name": "频道",
-        "depends": "Slack、Microsoft Teams、Telegram、Discord、电子邮件和电话仍可使用。消息会经过你连接的服务：消息存放在哪里取决于该服务以及你在该服务的套餐。Kortix 邮箱和电话号码在美国运行。",
-        "open": "消息会经过你连接的服务：消息存放在哪里取决于该服务以及你在该服务的套餐。Kortix 邮箱和电话号码在美国运行。"
+        "depends": "Slack、Microsoft Teams、Telegram、Discord、电子邮件、电话和 iMessage 仍可使用。消息会经过你连接的服务：消息存放在哪里取决于该服务以及你在该服务的套餐。Kortix 邮箱和电话号码在美国运行。通过 iMessage 使用的 Kortix Bot 也在美国运行。",
+        "open": "消息会经过你连接的服务：消息存放在哪里取决于该服务以及你在该服务的套餐。Kortix 邮箱和电话号码在美国运行。通过 iMessage 使用的 Kortix Bot 也在美国运行。"
       },
       "web_search": {
         "name": "网页搜索",

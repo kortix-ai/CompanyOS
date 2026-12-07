@@ -22522,8 +22522,8 @@
       },
       "channels": {
         "name": "Kanäle",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord, E-Mail und Telefon funktionieren weiter. Nachrichten laufen über den Dienst, den du verbindest: Wo er sie speichert, hängt von diesem Dienst und deinem Tarif dort ab. Kortix-E-Mail-Postfächer und -Telefonnummern laufen in den USA.",
-        "open": "Nachrichten laufen über den Dienst, den du verbindest: Wo er sie speichert, hängt von diesem Dienst und deinem Tarif dort ab. Kortix-E-Mail-Postfächer und -Telefonnummern laufen in den USA."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, E-Mail, Telefon und iMessage funktionieren weiter. Nachrichten laufen über den Dienst, den du verbindest: Wo er sie speichert, hängt von diesem Dienst und deinem Tarif dort ab. Kortix-E-Mail-Postfächer und -Telefonnummern laufen in den USA. Kortix Bot über iMessage läuft ebenfalls in den USA.",
+        "open": "Nachrichten laufen über den Dienst, den du verbindest: Wo er sie speichert, hängt von diesem Dienst und deinem Tarif dort ab. Kortix-E-Mail-Postfächer und -Telefonnummern laufen in den USA. Kortix Bot über iMessage läuft ebenfalls in den USA."
       },
       "web_search": {
         "name": "Websuche",

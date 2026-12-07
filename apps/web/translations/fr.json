@@ -22522,8 +22522,8 @@
       },
       "channels": {
         "name": "Canaux",
-        "depends": "Slack, Microsoft Teams, Telegram, Discord, l'e-mail et le téléphone fonctionnent toujours. Les messages passent par le service que vous connectez : l'endroit où il les conserve dépend de ce service et de votre offre chez lui. Les boîtes e-mail et les numéros de téléphone Kortix fonctionnent aux États-Unis.",
-        "open": "Les messages passent par le service que vous connectez : l'endroit où il les conserve dépend de ce service et de votre offre chez lui. Les boîtes e-mail et les numéros de téléphone Kortix fonctionnent aux États-Unis."
+        "depends": "Slack, Microsoft Teams, Telegram, Discord, l'e-mail, le téléphone et iMessage fonctionnent toujours. Les messages passent par le service que vous connectez : l'endroit où il les conserve dépend de ce service et de votre offre chez lui. Les boîtes e-mail et les numéros de téléphone Kortix fonctionnent aux États-Unis. Kortix Bot via iMessage fonctionne aussi aux États-Unis.",
+        "open": "Les messages passent par le service que vous connectez : l'endroit où il les conserve dépend de ce service et de votre offre chez lui. Les boîtes e-mail et les numéros de téléphone Kortix fonctionnent aux États-Unis. Kortix Bot via iMessage fonctionne aussi aux États-Unis."
       },
       "web_search": {
         "name": "Recherche web",

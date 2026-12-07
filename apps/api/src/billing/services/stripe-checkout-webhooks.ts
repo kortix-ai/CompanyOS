@@ -123,8 +123,11 @@ export async function activateSubscriptionForAccount(params: {
   // second activation of the same live subscription (checkout and the first
   // invoice both activate; Stripe redelivers) keeps the customer's own
   // choice: a replay must never turn back on what they turned off.
+  // A signup trial activates in its trial: the account keeps `trialing`, so
+  // Billing shows the first charge, until the renewal sync writes `active`.
+  const status = isSignupTrial(subscription) ? 'trialing' : 'active';
   const switchesOntoSubscription =
-    existingAccount?.stripeSubscriptionId !== subscriptionId || existingAccount?.stripeSubscriptionStatus !== 'active';
+    existingAccount?.stripeSubscriptionId !== subscriptionId || existingAccount?.stripeSubscriptionStatus !== status;
   const previousSubscriptionId = previousSubscriptionIdHint
     ?? (
       existingAccount?.tier === 'free' &&
@@ -151,7 +154,7 @@ export async function activateSubscriptionForAccount(params: {
       planMonthlyUsd: tierKey === 'credits' ? String(monthlyUsd) : null,
       provider: 'stripe',
       stripeSubscriptionId: subscriptionId,
-      stripeSubscriptionStatus: 'active',
+      stripeSubscriptionStatus: status,
       planType: isYearly ? 'yearly' : 'monthly',
       commitmentType: commitmentType === 'yearly_commitment' ? commitmentType : null,
       nextCreditGrant: nextCreditGrantTs,

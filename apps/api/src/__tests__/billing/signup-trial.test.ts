@@ -37,6 +37,21 @@ mock.module('../../llm-gateway/models/managed-models', () => ({
   getRuntimeManagedModel: (id: string) => (id === 'ergo-1.0' ? { id } : undefined),
 }));
 
+// The account lock: a pass-through, or (serializeLocks) one holder per account
+// at a time like the real advisory lock, for the concurrent-request test.
+let serializeLocks = false;
+const lockTails = new Map<string, Promise<unknown>>();
+const concurrency = await import('../../billing/services/webhook-concurrency');
+mock.module('../../billing/services/webhook-concurrency', () => ({
+  ...concurrency,
+  withAccountLock: <T>(accountId: string, fn: () => Promise<T>): Promise<T> => {
+    if (!serializeLocks) return fn();
+    const run = (lockTails.get(accountId) ?? Promise.resolve()).then(fn);
+    lockTails.set(accountId, run.catch(() => undefined));
+    return run;
+  },
+}));
+
 const { processStripeWebhook } = await import('../../billing/services/webhooks');
 const { startSignupTrial } = await import('../../billing/services/subscriptions');
 const { config } = await import('../../config');
@@ -84,6 +99,8 @@ beforeEach(() => {
   mockRegistry.getCustomerByAccountId = async () => ({ id: 'cus_test_123', accountId: ACCOUNT, provider: 'stripe', active: true });
   claimAccount = ACCOUNT;
   mutableConfig.KORTIX_SIGNUP_TRIAL_ENABLED = true;
+  serializeLocks = false;
+  lockTails.clear();
 });
 
 describe('signup trial webhooks', () => {
@@ -150,6 +167,34 @@ describe('signup trial webhooks', () => {
     // 5,000 plan credits plus at most the trial's leftover (the mock wallet's 80-credit expiring bucket is capped at $50).
     expect(fakeWallet.calls.reset[0].amount).toBeGreaterThanOrEqual(50);
     expect(modelPreferences).toHaveLength(0);
+  });
+
+  test('every activation path keeps the account trialing, so Billing shows the first charge', async () => {
+    const statuses: unknown[] = [];
+    const record = async (_id: string, data: { stripeSubscriptionStatus?: unknown }) => {
+      if ('stripeSubscriptionStatus' in data) statuses.push(data.stripeSubscriptionStatus);
+    };
+    mockRegistry.updateCreditAccount = record;
+    mockRegistry.upsertCreditAccount = record;
+    mockRegistry.stripeClient.subscriptions.retrieve = async () => trialSubscription();
+
+    await deliver('customer.subscription.created', trialSubscription());
+    await deliver('checkout.session.completed', createMockStripeCheckoutSession({
+      subscription: 'sub_trial_1',
+      payment_status: 'no_payment_required',
+      amount_total: 0,
+      metadata: { account_id: ACCOUNT, tier_key: 'credits', plan_key: 'credits', signup_trial: 'true' },
+    }));
+    await deliver('invoice.paid', createMockStripeInvoice({
+      id: 'in_trial_0',
+      subscription: 'sub_trial_1',
+      billing_reason: 'subscription_create',
+      amount_total: 0,
+      amount_paid: 0,
+    }));
+
+    expect(statuses.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(statuses)).toEqual(new Set(['trialing']));
   });
 
   test('a subscription without the trial marker keeps the plan grant', async () => {
@@ -219,11 +264,26 @@ describe('startSignupTrial', () => {
     expect(otherLocale).toEqual(first);
   });
 
+  test('concurrent first requests in different locales open one trial Checkout', async () => {
+    serializeLocks = true;
+    const calls = recordCheckouts();
+    const [en, de] = await Promise.all([
+      startSignupTrial({ ...input, locale: 'en' }),
+      startSignupTrial({ ...input, locale: 'de' }),
+    ]);
+
+    expect(calls).toHaveLength(1);
+    expect(de).toEqual(en);
+  });
+
   test.each([
     ['the trial is off', () => { mutableConfig.KORTIX_SIGNUP_TRIAL_ENABLED = false; }],
     ['the person has no free-credit claim', () => { claimAccount = null; }],
     ['the claim is another workspace', () => { claimAccount = 'acc_other'; }],
     ['the workspace already pays', () => { mockRegistry.getCreditAccount = async () => createMockCreditAccount(); }],
+    ['Stripe already holds a subscription the webhook has not written yet', () => {
+      mockRegistry.stripeClient.subscriptions.list = async () => ({ data: [trialSubscription()] });
+    }],
     ['the workspace had a subscription (a cancelled trial)', () => {
       mockRegistry.getCreditAccount = async () => createMockCreditAccount({ tier: 'free', stripeSubscriptionId: 'sub_old', stripeSubscriptionStatus: 'canceled' });
     }],

@@ -39,6 +39,18 @@ import type {
 import type { SessionLogPage } from './core/session-log/source';
 import type { KortixAccount } from './core/rest/projects-client/accounts';
 import type { ChangeRequest } from './core/rest/projects-client/change-requests';
+import type { ConfigExportRunResult, ConfigExportState } from './core/rest/projects-client/config-export';
+import type {
+  ConfigChangeInput,
+  ConfigChangeApplied,
+  ConfigChangeHeld,
+  ConfigChangeResult,
+  ConfigRefusal,
+  ConfigRestoreInput,
+  ConfigRevertInput,
+  ConfigVersionDetail,
+  ConfigVersionList,
+} from './core/rest/projects-client/config-versions';
 import type { KortixProject } from './core/rest/projects-client/projects';
 import type { SchedulingState, WorkspaceSchedulingState } from './core/rest/projects-client/scheduling';
 import type {
@@ -90,6 +102,9 @@ import type {
   BotChannel,
   BotChat,
   BotCreateInput,
+  BotImessageHandle,
+  BotImessageHandleList,
+  BotImessagePairing,
   BotInboxItem,
   BotInboxResolveInput,
   BotMember,
@@ -222,6 +237,17 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<BotCreateInput, C.BotCreateInput>>();
   fits<C.BotUpdateInput>(wire<BotUpdateInput>());
   fits<C.BotInboxResolveInput>(wire<BotInboxResolveInput>());
+  // iMessage (flag `kortix_bot`, with a configured provider).
+  fits<BotImessagePairing>(wire<C.BotImessagePairing>());
+  noPhantom<NoPhantom<BotImessagePairing, C.BotImessagePairing>>();
+  noPhantom<NoPhantom<C.BotImessagePairing, BotImessagePairing>>();
+  fits<BotImessageHandle>(wire<C.BotImessageHandle>());
+  noPhantom<NoPhantom<BotImessageHandle, C.BotImessageHandle>>();
+  noPhantom<NoPhantom<C.BotImessageHandle, BotImessageHandle>>();
+  fits<BotImessageHandle[]>(wire<C.BotImessageHandleListResponse['handles']>());
+  fits<BotImessageHandleList>(wire<C.BotImessageHandleListResponse>());
+  noPhantom<NoPhantom<BotImessageHandleList, C.BotImessageHandleListResponse>>();
+  noPhantom<NoPhantom<C.BotImessageHandleListResponse, BotImessageHandleList>>();
   noPhantom<NoPhantom<SessionMemoryUsage['layers'][number]['pages'][number], C.MemoryUsage['layers'][number]['pages'][number]>>();
 
   fits<SessionStartResult>(wire<C.SessionStartResult>());
@@ -264,6 +290,34 @@ export function contractDrift(): void {
 
   fits<ChangeRequest>(wire<C.ChangeRequest>());
   noPhantom<NoPhantom<ChangeRequest, C.ChangeRequest>>();
+
+  // Config versions (P4.3 routes, P4.6 SDK). What the SDK sends fits the request schemas;
+  // what the server answers fits the SDK types.
+  fits<C.ConfigChangeRequest>(wire<ConfigChangeInput>());
+  noPhantom<NoPhantom<ConfigChangeInput, C.ConfigChangeRequest>>();
+  fits<C.ConfigRestoreRequest>(wire<ConfigRestoreInput>());
+  noPhantom<NoPhantom<ConfigRestoreInput, C.ConfigRestoreRequest>>();
+  fits<C.ConfigRevertRequest>(wire<ConfigRevertInput>());
+  noPhantom<NoPhantom<ConfigRevertInput, C.ConfigRevertRequest>>();
+  fits<ConfigVersionList>(wire<C.ConfigVersionList>());
+  noPhantom<NoPhantom<ConfigVersionList, C.ConfigVersionList>>();
+  noPhantom<NoPhantom<ConfigVersionList['versions'][number], C.ConfigVersionEntry>>();
+  fits<ConfigVersionDetail>(wire<C.ConfigVersionDetail>());
+  noPhantom<NoPhantom<ConfigVersionDetail, C.ConfigVersionDetail>>();
+  noPhantom<NoPhantom<ConfigVersionDetail['files'][number], C.ConfigVersionFile>>();
+  noPhantom<NoPhantom<ConfigVersionDetail['diff'][number], C.ConfigVersionDiffFile>>();
+  // The two answers of a write: 200 applied, 202 held (P4.4).
+  fits<ConfigChangeApplied>(wire<C.ConfigChangeResult>());
+  noPhantom<NoPhantom<ConfigChangeApplied, C.ConfigChangeResult>>();
+  fits<ConfigChangeHeld>(wire<C.ConfigChangeHeldResult>());
+  noPhantom<NoPhantom<ConfigChangeHeld, C.ConfigChangeHeldResult>>();
+  fits<ConfigChangeResult>(wire<C.ConfigChangeResult | C.ConfigChangeHeldResult>());
+  fits<ConfigRefusal>(wire<C.ConfigRouteRefused>());
+  noPhantom<NoPhantom<ConfigRefusal, C.ConfigRouteRefused>>();
+  fits<ConfigExportState>(wire<C.ConfigExportState>());
+  noPhantom<NoPhantom<ConfigExportState, C.ConfigExportState>>();
+  fits<ConfigExportRunResult>(wire<C.ConfigExportRunResult>());
+  noPhantom<NoPhantom<ConfigExportRunResult, C.ConfigExportRunResult>>();
 
   fits<KortixAccount>(wire<C.AccountSummary>());
   noPhantom<NoPhantom<KortixAccount, C.AccountSummary>>();

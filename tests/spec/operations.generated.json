@@ -5017,6 +5017,42 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/config/export",
+    "typed": true,
+    "operation_id": "config.export.get",
+    "action": "project.gitops.read",
+    "exposure": "agent",
+    "summary": "Read the git export of the config",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/config/versions",
+    "typed": true,
+    "operation_id": "config.versions.list",
+    "action": "project.file.read",
+    "exposure": "agent",
+    "summary": "List config versions, newest first",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/config/versions/:versionId",
+    "typed": true,
+    "operation_id": "config.versions.get",
+    "action": "project.file.read",
+    "exposure": "agent",
+    "summary": "Read one config version: its files and its diff",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/connections",
     "typed": true,
     "operation_id": "connections.list",
@@ -10037,18 +10073,6 @@
   },
   {
     "method": "POST",
-    "path": "/v1/webhooks/sandbox/daytona",
-    "typed": true,
-    "operation_id": "webhooks.sandbox.daytona.receive",
-    "action": "none",
-    "exposure": "internal",
-    "summary": "Daytona sandbox lifecycle webhook (Svix-signed, public)",
-    "tags": [
-      "webhooks"
-    ]
-  },
-  {
-    "method": "POST",
     "path": "/v1/webhooks/slack",
     "typed": true,
     "operation_id": "webhooks.slack.events.receive",
@@ -11251,6 +11275,54 @@
     "action": "project.connector.connections.manage",
     "exposure": "human",
     "summary": "Add a paired computer to this workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/config/changes",
+    "typed": true,
+    "operation_id": "config.changes.create",
+    "action": "project.file.write",
+    "exposure": "agent",
+    "summary": "Save a config change as one version",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/config/export/run",
+    "typed": true,
+    "operation_id": "config.export.run",
+    "action": "project.gitops.push",
+    "exposure": "agent",
+    "summary": "Export the config now",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/config/restore",
+    "typed": true,
+    "operation_id": "config.restore",
+    "action": "project.file.write",
+    "exposure": "agent",
+    "summary": "Restore files, or the whole config, to an older version",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/config/versions/:versionId/revert",
+    "typed": true,
+    "operation_id": "config.versions.revert",
+    "action": "project.file.write",
+    "exposure": "agent",
+    "summary": "Undo one config version",
     "tags": [
       "workspaces"
     ]
@@ -13655,6 +13727,18 @@
     "action": "project.secret.write",
     "exposure": "human",
     "summary": "Store a Claude subscription token you made",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/config/export",
+    "typed": true,
+    "operation_id": "config.export.set",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Pause or resume the git export of the config",
     "tags": [
       "workspaces"
     ]

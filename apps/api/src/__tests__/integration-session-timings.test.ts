@@ -246,6 +246,18 @@ describe('a new box boot', () => {
     expect((await row(key)).steps).toMatchObject({ box_daemon_ms: 2_000 });
   });
 
+  test('a daemon that started before the API saw the box running waits 0 ms, not a dropped step', async () => {
+    const sessionId = await seedSession(project, USER);
+    const epoch = Date.now() - 2_000;
+    await db.insert(sessionSandboxes).values({
+      sandboxId: sessionId, sessionId, accountId: project.account_id, projectId: project.project_id,
+      status: 'active', metadata: { initSucceededAt: new Date(epoch).toISOString() },
+    });
+    // The report arrives 1_257 ms after the epoch from a daemon that has run 1_280 ms.
+    await recordBootRelayTiming({ sandboxId: sessionId, receivedAtMs: epoch + 1_257, timeline: [{ label: 'runtime-ready', atMs: 1_280 }] });
+    expect((await row(startTimingKey(sessionId, epoch))).steps).toMatchObject({ box_until_daemon_ms: 0, box_daemon_ms: 1_280 });
+  });
+
   test('a boot whose box never reports is sent by the sweep a minute after it answered', async () => {
     const sessionId = await seedSession(project, USER);
     const epoch = Date.now() - 1_000;

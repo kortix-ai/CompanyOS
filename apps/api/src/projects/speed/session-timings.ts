@@ -89,7 +89,8 @@ export const START_STEPS = [
    * The box ran (the API's boot epoch) → its daemon process started: the
    * guest's start, the entrypoint and its `/workspace` check. Measured on the
    * API's clock (the ready report's arrival minus the daemon's own boot
-   * time), so it includes the report's network time.
+   * time), so it includes the report's network time. 0 when the daemon
+   * started before the API saw the box running.
    */
   'box_until_daemon_ms',
   /** Box: the daemon started → its proxy is up. */
@@ -540,7 +541,8 @@ export async function recordBootRelayTiming(input: {
     const piReady = at.get('pi-ready');
     const answeredAt = numberFact(current, 'answered_at_ms');
     const steps: Record<string, number | undefined> = {
-      box_until_daemon_ms: untilDaemon,
+      // Below 0: the daemon started while Platinum's create was still answering (it overlaps platinum_ms).
+      box_until_daemon_ms: Math.max(0, untilDaemon),
       box_daemon_start_ms: proxyUp,
       box_config_ms: configDone !== undefined && proxyUp !== undefined ? configDone - proxyUp : undefined,
       box_runtime_start_ms: piReady !== undefined ? piReady - (configDone ?? proxyUp ?? 0) : undefined,

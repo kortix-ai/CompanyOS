@@ -29040,8 +29040,8 @@
       "intro": {
         "hello": "Zdravo, ja sam {name}.",
         "ask": "Na čemu da radim prvo?",
-        "putToWork": "Zaposli ovog bota",
-        "ownTitle": "Napiši svoj…",
+        "putToWork": "Zaposli {name}",
+        "ownTitle": "Napiši svoj",
         "ownHint": "Napiši šta ti treba u polje za poruku"
       },
       "examples": {
@@ -29080,7 +29080,6 @@
       "discard": "Odbaci",
       "save": "Sačuvaj",
       "saveFailed": "Bot nije sačuvan",
-      "editDetails": "Измени детаље",
       "browser": "Pregledač",
       "files": "Datoteke",
       "terminal": "Terminal"
@@ -29094,7 +29093,6 @@
     },
     "inbox": {
       "emptyTitle": "Ништа вас не чека",
-      "emptyDescription": "{name} pita ovde kada mu treba odluka.",
       "loadFailed": "Zahtevi nisu učitani",
       "kind": {
         "decision": "Одлука",
@@ -29102,7 +29100,7 @@
         "permission": "Дозвола",
         "report": "Извештај"
       },
-      "recommended": "Preporučeno: {option}",
+      "recommended": "{option} (preporučeno)",
       "openLink": "Отвори везу",
       "answerLabel": "Ваш одговор",
       "markRead": "Означи као прочитано",
@@ -29124,7 +29122,6 @@
       "memoryMine": "Samo ti",
       "channels": "Канали",
       "addChannel": "Додај у канал",
-      "noChannels": "Још није ни у једном каналу.",
       "noChannelsToAdd": "Нема других канала",
       "channelsLoadFailed": "Није могуће учитати канале.",
       "remove": "Уклони",
@@ -29133,6 +29130,7 @@
       "channelRemoved": "Уклоњен из #{channel}",
       "channelAddFailed": "Није могуће додати бота у #{channel}",
       "channelRemoveFailed": "Није могуће уклонити бота из #{channel}",
+      "undo": "Opozovi",
       "archiveLabel": "Архивирај бота",
       "archiveButton": "Архивирај…",
       "archive": "Архивирај",
@@ -29167,17 +29165,53 @@
       "bot": "Bot",
       "people": "Osobe",
       "invitePeople": "Pozovi osobe",
+      "editPeople": "Uredi osobe",
       "inviteDescription": "Ćaskaju sa {name} u istom četu i vide svaku poruku.",
       "peopleEveryone": "Svi u radnom prostoru",
+      "everyoneOffTitle": "Isključiti pristup za sve?",
+      "everyoneOffDescription": "Pristup zadržavaju samo pozvane osobe.",
+      "everyoneOffConfirm": "Isključi",
       "peopleOwner": "Vlasnik",
       "peopleMember": "Član",
       "peopleGroup": "Grupa",
       "peopleLoadFailed": "Nije moguće učitati osobe.",
       "peopleRemoveFailed": "Nije moguće ukloniti {name}",
+      "peopleRemoved": "{name} je uklonjen",
       "peopleSaveFailed": "Nije moguće sačuvati osobe",
       "peopleSaved": "Osobe sačuvane",
-      "peopleSave": "Sačuvaj",
-      "peopleCancel": "Otkaži"
+      "peopleAdd": "Dodaj {count}",
+      "peopleSaveChanges": "Sačuvaj izmene",
+      "peopleCancel": "Otkaži",
+      "imessageThisDevice": "Podesite na ovom uređaju",
+      "imessageThisDeviceHint": "Otvara Poruke sa već upisanim kodom. Pošaljite poruku da biste se povezali.",
+      "imessageOpenMessages": "Otvori Poruke",
+      "imessageIphone": "Podesite na svom iPhone-u",
+      "imessageIphoneHint": "Skenirajte QR kod kamerom iPhone-a, pa pošaljite poruku.",
+      "imessageShowQr": "Prikaži QR kod",
+      "imessageHideQr": "Sakrij QR kod",
+      "imessageQrLabel": "QR kod koji otvara Poruke za povezivanje sa botom {name}",
+      "imessageManual": "Pošaljite „{text}“. Sa novog broja dovoljan je samo kod.",
+      "imessageNewCode": "Dobij novi kod",
+      "imessagePairFailed": "Nije moguće napraviti kod.",
+      "imessageNumbers": "Povezani brojevi",
+      "imessageNumbersEmpty": "Brojevi koje povežete pojaviće se ovde.",
+      "imessageNumbersLoadFailed": "Nije moguće učitati povezane brojeve.",
+      "imessageConnectedOn": "Povezano {date}",
+      "imessageLastText": "Poslednja poruka {date}",
+      "imessageDisconnect": "Prekini vezu",
+      "imessageDisconnectLabel": "Prekini vezu za {handle}",
+      "imessageRemoved": "Veza za {handle} je prekinuta",
+      "imessageRemoveFailed": "Nije moguće prekinuti vezu za {handle}",
+      "imessageUnavailable": "iMessage nije dostupan u ovom radnom prostoru.",
+      "imessageConnect": "Poveži telefon",
+      "imessageCode": "Kod",
+      "imessageTextTo": "Pošaljite na",
+      "imessageCopyMessage": "Kopiraj poruku",
+      "imessageCopyLine": "Kopiraj broj",
+      "imessageExpiresIn": "Ističe za {minutes} min",
+      "imessageConnected": "{handle} je povezan. Pišite {name} bilo kada.",
+      "imessageDisconnectTitle": "Prekinuti vezu sa {handle}?",
+      "imessageDisconnectDescription": "{name} prestaje da odgovara na poruke sa ovog broja."
     },
     "startFromTemplate": "Или почните од шаблона",
     "rail": {
@@ -29187,7 +29221,7 @@
       "search": "Pretraži botove",
       "noMatch": "Nijedan bot se ne poklapa",
       "empty": "Još nema botova",
-      "loadFailed": "Botovi se nisu učitali",
+      "loadFailed": "Није могуће учитати ботове",
       "archived": "Arhivirani",
       "allBots": "Svi botovi",
       "moreOptions": "Još opcija",
@@ -29197,7 +29231,7 @@
       "emptyTitle": "Tvoj prvi bot",
       "emptyDescription": "Bot radi u pozadini i donosi ti rezultat.",
       "templates": "Počni od šablona",
-      "loadFailed": "Botovi se nisu učitali",
+      "loadFailed": "Није могуће учитати ботове",
       "loadFailedDescription": "Botovi nastavljaju da rade u pozadini.",
       "groups": {
         "needsYou": "Čeka te",
@@ -29211,7 +29245,7 @@
       "settings": "Podešavanja",
       "needsYou": "Treba te",
       "archived": "Arhivirano",
-      "editDetails": "Измени детаље"
+      "textFromPhone": "Piši sa telefona"
     },
     "work": {
       "emptyTitle": "Još nema posla",
@@ -29251,9 +29285,6 @@
       "descriptionLabel": "Опис",
       "descriptionPlaceholder": "Šta ovaj bot radi, u jednom redu",
       "nameRequired": "Ime je obavezno",
-      "title": "Измени детаље",
-      "cancel": "Откажи",
-      "save": "Sačuvaj",
       "failed": "Bot nije sačuvan"
     },
     "media": {
@@ -29281,13 +29312,14 @@
       "channelsEmptyDescription": "Dodaj {name} u kanal da bi tamo radio sa njegovim članovima.",
       "everyoneHint": "Svi u ovom radnom prostoru mogu da koriste {name} i pišu u njegovom četu.",
       "agentRowHint": "Njegova podešavanja određuju koje aplikacije ovaj bot može da koristi.",
-      "memoryEmptyTitle": "Memorija je još prazna",
       "memoryEmptyShared": "{name} ovde čuva ono što nauči dok radi.",
       "memoryEmptyMine": "Ovde se prikazuje šta {name} pamti o tebi.",
       "memoryPages": "Stranice memorije",
       "memoryUpdated": "Ažurirano {time}",
       "discardTitle": "Odbaciti izmene?",
-      "discardDescription": "Tvoje izmene uputstava nisu sačuvane."
+      "discardDescription": "Tvoje izmene uputstava nisu sačuvane.",
+      "navImessage": "iMessage",
+      "imessageSubtitle": "Pišite botu {name} sa telefona. Odgovori stižu u istu prepisku."
     },
     "meter": {
       "title": "Veličina razgovora",
@@ -29312,7 +29344,7 @@
       "all": "Сви",
       "featured": "Издвојено",
       "allTemplates": "Сви шаблони",
-      "create": "Направи",
+      "create": "Користи шаблон",
       "createFrom": "Направи бот од шаблона {name}"
     },
     "tasks": {

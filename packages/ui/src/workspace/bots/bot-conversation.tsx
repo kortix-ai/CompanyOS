@@ -249,6 +249,18 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
   const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
   const pick = useCallback((text: string) => setDraft((prev) => ({ id: (prev?.id ?? 0) + 1, text })), []);
 
+  // Memoized, so a streamed word re-renders only the rows it changes (`RowView` is memoized).
+  const rows = useMemo(() => conversationRows(shown, viewerId, memberCount > 1), [shown, viewerId, memberCount]);
+  const lastPerson = useMemo(() => lastPersonText(shown, viewerId, memberCount > 1), [shown, viewerId, memberCount]);
+  // Only the viewer's own last message: never resend someone else's under the viewer's name.
+  const retry = useMemo(() => (canChat && !working && lastPerson ? () => submit(lastPerson) : undefined), [canChat, working, lastPerson, submit]);
+  const runtimeSessionId = session.runtimeSessionId ?? undefined;
+  const onReply = canChat ? startReply : undefined;
+  const groupProps = useMemo(
+    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, onReply, senderName }),
+    [enter, workHref, runtimeSessionId, session.sessionId, onReply, senderName],
+  );
+
   // A chat with older sessions draws them at once: a session just switched has no log yet
   // (its box is booting), and a blank page there read as a brand-new Bot.
   const loading = shown.length === 0 && !thread && !session.conversationEmpty && !session.isError && previousSessionIds.length === 0;
@@ -275,25 +287,11 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
     );
   }
 
-  const rows = conversationRows(shown, viewerId, memberCount > 1);
   const lastItem = shown[shown.length - 1];
   // Three dots in the Bot's lane while it works and no reply streams in.
   const typing = working && !(lastItem?.kind === 'bot' && lastItem.streaming);
   const lastRow = rows[rows.length - 1];
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
-  const retry = (() => {
-    // Only the viewer's own last message: never resend someone else's under the viewer's name.
-    const text = lastPersonText(shown, viewerId, memberCount > 1);
-    return canChat && !working && text ? () => submit(text) : undefined;
-  })();
-  const groupProps = {
-    enter,
-    workHref,
-    runtimeSessionId: session.runtimeSessionId ?? undefined,
-    sessionId: session.sessionId,
-    onReply: canChat ? startReply : undefined,
-    senderName,
-  };
   const history = previousSessionIds.length > 0;
 
   // The composer floats over the bottom of the conversation: no band behind it, the
@@ -309,7 +307,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
           ) : (
             <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-6 pb-40')}>
               {/* The older sessions sit above this one's own older pages: they load once those are all in. */}
-              {history && !session.hasOlder ? <BotEarlierSessions projectId={session.projectId} sessionIds={previousSessionIds} senderName={senderName} onReply={canChat ? startReply : undefined} runs={runList} shared={memberCount > 1} /> : null}
+              {history && !session.hasOlder ? <BotEarlierSessions projectId={session.projectId} sessionIds={previousSessionIds} senderName={senderName} onReply={onReply} runs={runList} shared={memberCount > 1} /> : null}
               {session.hasOlder ? <EarlierButton session={session} keepPlace={keepPlace} /> : null}
               {rows.map((row, index) => (
                 <Fragment key={row.key}>
@@ -403,7 +401,7 @@ function ScrollButton({ unseen, far, onClick }: { unseen: boolean; far: boolean;
         className="hit-area-2 bg-background hover:bg-muted pointer-events-auto rounded-full active:scale-[0.96] motion-reduce:scale-100"
         onClick={onClick}
       >
-        <CaretDownIcon className="size-4" />
+        <CaretDownIcon />
       </Button>
     </div>
   );
@@ -580,7 +578,7 @@ function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEnd: { re
       document.removeEventListener('visibilitychange', check);
     };
   }, [key, line]);
-  return { key, lineRef: setLine };
+  return useMemo(() => ({ key, lineRef: setLine }), [key]);
 }
 
 /**
@@ -588,38 +586,63 @@ function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEnd: { re
  * they animate in. The history the page opened on, and older pages loaded
  * above it, appear at once. A key that entered keeps its class: the
  * animation runs once, on mount.
+ *
+ * A person message drawn before its echo (`waiting:`, `outgoing:`, the
+ * thread's own copy at Enter) is replaced by the server's copy under a new
+ * key. That copy takes the place of one that left and does not fade in a
+ * second time: each person message that leaves lets the next new one in
+ * without the animation.
  */
 function useEnteringKeys(items: ConversationItem[], loaded: boolean): ReadonlySet<string> {
   const signature = loaded ? items.map((item) => item.key).join('\n') : null;
   const [state, setState] = useState<{
     signature: string | null;
     known: ReadonlySet<string> | null;
+    /** The person messages on screen after the last change. */
+    people: ReadonlySet<string>;
+    /** Person messages that left and were not replaced yet. */
+    left: number;
     entering: ReadonlySet<string>;
   }>({
     signature: null,
     known: null,
+    people: new Set(),
+    left: 0,
     entering: new Set(),
   });
   if (signature !== null && signature !== state.signature) {
+    const people = new Set(items.filter((item) => item.kind === 'person').map((item) => item.key));
     if (state.known === null) {
       setState({
         signature,
         known: new Set(items.map((item) => item.key)),
+        people,
+        left: 0,
         entering: state.entering,
       });
     } else {
       const known = new Set(state.known);
       const entering = new Set(state.entering);
+      let left = state.left;
+      for (const key of state.people) if (!people.has(key)) left += 1;
       let lastKnown = -1;
       items.forEach((item, index) => {
         if (known.has(item.key)) lastKnown = index;
       });
+      let added = false;
       items.forEach((item, index) => {
         if (known.has(item.key)) return;
-        if (index > lastKnown) entering.add(item.key);
         known.add(item.key);
+        if (index <= lastKnown) return;
+        added = true;
+        if (item.kind === 'person' && left > 0) {
+          left -= 1;
+          return;
+        }
+        entering.add(item.key);
       });
-      setState({ signature, known, entering });
+      // A message that left with nothing new in its place (a send that failed) lets no later one skip the fade.
+      setState({ signature, known, people, left: added ? 0 : left, entering });
     }
   }
   return state.entering;

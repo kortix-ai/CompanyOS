@@ -29040,8 +29040,8 @@
       "intro": {
         "hello": "Ciao, sono {name}.",
         "ask": "Su cosa lavoro per primo?",
-        "putToWork": "Metti al lavoro questo bot",
-        "ownTitle": "Scrivi la tua…",
+        "putToWork": "Metti al lavoro {name}",
+        "ownTitle": "Scrivi la tua",
         "ownHint": "Scrivi quello che ti serve nella casella del messaggio"
       },
       "examples": {
@@ -29080,7 +29080,6 @@
       "discard": "Scarta",
       "save": "Salva",
       "saveFailed": "Impossibile salvare il bot",
-      "editDetails": "Modifica dettagli",
       "browser": "Browser",
       "files": "File",
       "terminal": "Terminale"
@@ -29094,7 +29093,6 @@
     },
     "inbox": {
       "emptyTitle": "Niente ti aspetta",
-      "emptyDescription": "{name} chiede qui quando serve una decisione.",
       "loadFailed": "Le richieste non sono state caricate",
       "kind": {
         "decision": "Decisione",
@@ -29102,7 +29100,7 @@
         "permission": "Permesso",
         "report": "Resoconto"
       },
-      "recommended": "Consigliato: {option}",
+      "recommended": "{option} (consigliato)",
       "openLink": "Apri link",
       "answerLabel": "La tua risposta",
       "markRead": "Segna come letto",
@@ -29124,7 +29122,6 @@
       "memoryMine": "Solo tu",
       "channels": "Canali",
       "addChannel": "Aggiungi a un canale",
-      "noChannels": "Non è ancora in nessun canale.",
       "noChannelsToAdd": "Nessun altro canale",
       "channelsLoadFailed": "Impossibile caricare i canali.",
       "remove": "Rimuovi",
@@ -29133,6 +29130,7 @@
       "channelRemoved": "Rimosso da #{channel}",
       "channelAddFailed": "Impossibile aggiungere il bot a #{channel}",
       "channelRemoveFailed": "Impossibile rimuovere il bot da #{channel}",
+      "undo": "Annulla",
       "archiveLabel": "Archivia bot",
       "archiveButton": "Archivia…",
       "archive": "Archivia",
@@ -29167,17 +29165,53 @@
       "bot": "Bot",
       "people": "Persone",
       "invitePeople": "Invita persone",
+      "editPeople": "Modifica persone",
       "inviteDescription": "Chattano con {name} nella stessa chat e vedono ogni messaggio.",
       "peopleEveryone": "Tutti nel workspace",
+      "everyoneOffTitle": "Disattivare l’accesso per tutti?",
+      "everyoneOffDescription": "Solo le persone invitate mantengono l’accesso.",
+      "everyoneOffConfirm": "Disattiva",
       "peopleOwner": "Proprietario",
       "peopleMember": "Membro",
       "peopleGroup": "Gruppo",
       "peopleLoadFailed": "Impossibile caricare le persone.",
       "peopleRemoveFailed": "Impossibile rimuovere {name}",
+      "peopleRemoved": "{name} rimosso",
       "peopleSaveFailed": "Impossibile salvare le persone",
       "peopleSaved": "Persone salvate",
-      "peopleSave": "Salva",
-      "peopleCancel": "Annulla"
+      "peopleAdd": "Aggiungi {count}",
+      "peopleSaveChanges": "Salva modifiche",
+      "peopleCancel": "Annulla",
+      "imessageThisDevice": "Configura su questo dispositivo",
+      "imessageThisDeviceHint": "Apre Messaggi con il codice già inserito. Invia il messaggio per collegarti.",
+      "imessageOpenMessages": "Apri Messaggi",
+      "imessageIphone": "Configura sul tuo iPhone",
+      "imessageIphoneHint": "Scansiona il codice QR con la fotocamera dell’iPhone, poi invia il messaggio.",
+      "imessageShowQr": "Mostra codice QR",
+      "imessageHideQr": "Nascondi codice QR",
+      "imessageQrLabel": "Codice QR che apre Messaggi per collegarti a {name}",
+      "imessageManual": "Invia «{text}». Da un nuovo numero basta il codice.",
+      "imessageNewCode": "Ottieni un nuovo codice",
+      "imessagePairFailed": "Impossibile creare un codice.",
+      "imessageNumbers": "Numeri collegati",
+      "imessageNumbersEmpty": "I numeri che colleghi compariranno qui.",
+      "imessageNumbersLoadFailed": "Impossibile caricare i numeri collegati.",
+      "imessageConnectedOn": "Collegato il {date}",
+      "imessageLastText": "Ultimo messaggio il {date}",
+      "imessageDisconnect": "Scollega",
+      "imessageDisconnectLabel": "Scollega {handle}",
+      "imessageRemoved": "{handle} scollegato",
+      "imessageRemoveFailed": "Impossibile scollegare {handle}",
+      "imessageUnavailable": "iMessage non è disponibile in questo spazio di lavoro.",
+      "imessageConnect": "Collega un telefono",
+      "imessageCode": "Codice",
+      "imessageTextTo": "Invialo a",
+      "imessageCopyMessage": "Copia il messaggio",
+      "imessageCopyLine": "Copia il numero",
+      "imessageExpiresIn": "Scade tra {minutes} min",
+      "imessageConnected": "{handle} collegato. Scrivi a {name} quando vuoi.",
+      "imessageDisconnectTitle": "Scollegare {handle}?",
+      "imessageDisconnectDescription": "{name} smette di rispondere ai messaggi da questo numero."
     },
     "startFromTemplate": "Oppure parti da un modello",
     "rail": {
@@ -29187,7 +29221,7 @@
       "search": "Cerca bot",
       "noMatch": "Nessun bot corrisponde",
       "empty": "Ancora nessun bot",
-      "loadFailed": "I bot non sono stati caricati",
+      "loadFailed": "Impossibile caricare i bot",
       "archived": "Archiviati",
       "allBots": "Tutti i bot",
       "moreOptions": "Altre opzioni",
@@ -29197,7 +29231,7 @@
       "emptyTitle": "Il tuo primo bot",
       "emptyDescription": "Un bot lavora in background e ti porta il risultato.",
       "templates": "Parti da un modello",
-      "loadFailed": "I bot non sono stati caricati",
+      "loadFailed": "Impossibile caricare i bot",
       "loadFailedDescription": "I bot continuano a lavorare in background.",
       "groups": {
         "needsYou": "Ha bisogno di te",
@@ -29211,7 +29245,7 @@
       "settings": "Impostazioni",
       "needsYou": "Ti aspetta",
       "archived": "Archiviato",
-      "editDetails": "Modifica dettagli"
+      "textFromPhone": "Scrivi dal telefono"
     },
     "work": {
       "emptyTitle": "Ancora nessun lavoro",
@@ -29251,9 +29285,6 @@
       "descriptionLabel": "Descrizione",
       "descriptionPlaceholder": "Cosa fa questo bot, in una riga",
       "nameRequired": "Il nome è obbligatorio",
-      "title": "Modifica dettagli",
-      "cancel": "Annulla",
-      "save": "Salva",
       "failed": "Impossibile salvare il bot"
     },
     "media": {
@@ -29281,13 +29312,14 @@
       "channelsEmptyDescription": "Aggiungi {name} a un canale per lavorarci con i suoi membri.",
       "everyoneHint": "Tutti in questo workspace possono usare {name} e scrivere nella sua chat.",
       "agentRowHint": "Le sue impostazioni decidono quali app può usare questo bot.",
-      "memoryEmptyTitle": "Ancora niente in memoria",
       "memoryEmptyShared": "{name} salva qui ciò che impara mentre lavora.",
       "memoryEmptyMine": "Qui compare ciò che {name} conserva su di te.",
       "memoryPages": "Pagine di memoria",
       "memoryUpdated": "Aggiornato {time}",
       "discardTitle": "Annullare le modifiche?",
-      "discardDescription": "Le modifiche alle istruzioni non sono salvate."
+      "discardDescription": "Le modifiche alle istruzioni non sono salvate.",
+      "navImessage": "iMessage",
+      "imessageSubtitle": "Scrivi a {name} dal tuo telefono. Le risposte arrivano nella stessa conversazione."
     },
     "meter": {
       "title": "Dimensione della conversazione",
@@ -29312,7 +29344,7 @@
       "all": "Tutti",
       "featured": "In evidenza",
       "allTemplates": "Tutti i modelli",
-      "create": "Crea",
+      "create": "Usa modello",
       "createFrom": "Crea un bot da {name}"
     },
     "tasks": {

@@ -719,7 +719,12 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'which the box reads whatever the flag says: they exist only on Bot chat sessions. A child of a Bot session is recorded as a run ' +
       '(lib/bots/runs.ts) and settles on its turn end (subagent-notice.ts). BOX: the API writes the whole Bot prompt into `kortix.agent.instructions` ' +
       '(lib/bots/prompt.ts), which every released kortixd reads at boot; a changed prompt replaces the chat session (`kortix.bot.version`, generation + 1). ' +
-      'WEB: the icon rail shows a Bots button under Home and /workspaces/:id/bot renders while this is on.',
+      'WEB: the icon rail shows a Bots button under Home and /workspaces/:id/bot renders while this is on. ' +
+      'iMessage has no flag of its own: it is on when this flag is on and the server has an iMessage provider (imessageConfigured(): ' +
+      'IMESSAGE_PROVIDER, IMESSAGE_WEBHOOK_SECRET and IMESSAGE_LINE_HANDLE set, IMESSAGE_PROVIDER_API_KEY for linq, never the local provider in prod). ' +
+      'Without one, POST /bots/:botId/imessage/pairing and DELETE /bots/:botId/imessage/handles/:handle answer 404 imessage_unavailable and ' +
+      'GET /bots/:botId/imessage/handles answers available: false. POST /v1/webhooks/imessage re-checks both per text (imessageBotGate). ' +
+      'Tables bot_handles, bot_pairing_codes, bot_handle_throttle (migration 20261203201534235_bot_imessage.sql).',
   },
   {
     key: 'agent_rail',

@@ -1,16 +1,16 @@
 'use client';
 
-import type { Bot } from '@kortix/sdk';
-import { useUpdateBot } from '@kortix/sdk/react';
+import type { Bot, BotUpdateInput } from '@kortix/sdk';
+import { useBotImessageHandles, useUpdateBot } from '@kortix/sdk/react';
 import {
   BrainIcon,
+  ChatCircleTextIcon,
   GearSixIcon,
   HashIcon,
   PencilSimpleIcon,
   RobotIcon,
   SquaresFourIcon,
   UsersThreeIcon,
-  XIcon,
 } from '@phosphor-icons/react';
 import { type ComponentType, type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react';
 
@@ -19,16 +19,15 @@ import { AgentMark } from '../../internal/components/agent-mark';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { cn } from '../../lib/utils';
 import { ActionBar, ActionBarDock } from '../../primitives/action-bar';
-import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import Hint from '../../primitives/hint';
 import { Input } from '../../primitives/input';
-import { Modal, ModalClose, ModalContent, ModalTitle } from '../../primitives/modal';
+import { Modal, ModalContent, ModalTitle } from '../../primitives/modal';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { errorToast } from '../../primitives/toast';
 import { BotApps } from './bot-apps';
-import { detailsChanges } from './bot-edit-details-dialog';
 import { BotAgentCard, BotArchiveCard, BotChannelsPane, BotInstructionsField } from './bot-settings';
+import { BotSettingsImessage } from './bot-settings-imessage';
 import { BotSettingsMemory } from './bot-settings-memory';
 import { BotSettingsPeople } from './bot-settings-people';
 import { BotMarkTile, botMarkSlug } from './bot-status';
@@ -37,13 +36,43 @@ import { BotMarkTile, botMarkSlug } from './bot-status';
 const NAME_MAX = 80;
 const DESCRIPTION_MAX = 500;
 
-export const BOT_SETTINGS_PANES = ['general', 'people', 'channels', 'agent', 'apps', 'memory'] as const;
+/** The name and description fields that differ from the saved Bot, as a PATCH body. Pure. */
+export function detailsChanges(bot: Pick<Bot, 'name' | 'description'>, draft: { name: string; description: string }): BotUpdateInput {
+  return {
+    ...(draft.name.trim() !== bot.name ? { name: draft.name.trim() } : {}),
+    ...(draft.description.trim() !== bot.description ? { description: draft.description.trim() } : {}),
+  };
+}
+
+export const BOT_SETTINGS_PANES = ['general', 'people', 'channels', 'imessage', 'agent', 'apps', 'memory'] as const;
 export type BotSettingsPane = (typeof BOT_SETTINGS_PANES)[number];
 
-/** The panes a viewer may open: every pane with `configure`; People alone with `share` but not `configure`; none otherwise. */
-export function botSettingsPanes(access: Pick<Bot['access'], 'configure' | 'share'>): BotSettingsPane[] {
-  if (access.configure) return [...BOT_SETTINGS_PANES];
-  return access.share ? ['people'] : [];
+/**
+ * The panes a viewer may open, in `BOT_SETTINGS_PANES` order: every pane with
+ * `configure`; People alone with `share` but not `configure`. iMessage joins
+ * only with `opts.imessage` (the server offers iMessage, Bot not archived)
+ * and `use`, so a person who may only use the Bot still connects their phone.
+ */
+/**
+ * Whether the iMessage pane is offered for this Bot: not archived, the viewer
+ * has `use`, and the handles read says `available` (the server has an iMessage
+ * provider). iMessage has no flag of its own: the Bots area renders only under
+ * `kortix_bot`. False while the read is pending or refused.
+ */
+export function useBotImessageAvailable(projectId: string, bot: Bot): boolean {
+  const handles = useBotImessageHandles(projectId, bot.bot_id, { enabled: !bot.archived_at && bot.access.use });
+  return !bot.archived_at && handles.data?.available === true;
+}
+
+export function botSettingsPanes(
+  access: Pick<Bot['access'], 'configure' | 'share' | 'use'>,
+  opts?: { imessage?: boolean },
+): BotSettingsPane[] {
+  const imessage = !!opts?.imessage && access.use;
+  const allowed = new Set<BotSettingsPane>(access.configure ? BOT_SETTINGS_PANES : access.share ? ['people'] : []);
+  if (imessage) allowed.add('imessage');
+  else allowed.delete('imessage');
+  return BOT_SETTINGS_PANES.filter((pane) => allowed.has(pane));
 }
 
 /**
@@ -86,7 +115,7 @@ export function BotSettingsModal({
   const update = useUpdateBot(projectId);
   const instructionsId = useId();
   const open = pane !== null;
-  const allowed = botSettingsPanes(bot.access);
+  const allowed = botSettingsPanes(bot.access, { imessage: useBotImessageAvailable(projectId, bot) });
   const shown: BotSettingsPane = pane && allowed.includes(pane) ? pane : (allowed[0] ?? 'general');
 
   // The draft belongs to one Bot and one opening: a fresh draft each time the dialog opens.
@@ -125,6 +154,7 @@ export function BotSettingsModal({
       panes: [
         { id: 'people', label: t('navPeople'), icon: UsersThreeIcon },
         { id: 'channels', label: t('navChannels'), icon: HashIcon },
+        { id: 'imessage', label: t('navImessage'), icon: ChatCircleTextIcon },
       ],
     },
     {
@@ -144,6 +174,7 @@ export function BotSettingsModal({
   const subtitles: Partial<Record<BotSettingsPane, string>> = {
     people: t('peopleSubtitle', { name: bot.name }),
     channels: t('channelsSubtitle', { name: bot.name }),
+    imessage: t('imessageSubtitle', { name: bot.name }),
     apps: t('appsSubtitle', { name: bot.name }),
   };
   const subtitle = subtitles[shown];
@@ -153,9 +184,10 @@ export function BotSettingsModal({
   return (
     <>
       <Modal open={open} onOpenChange={(next) => (next ? onOpenChange(true) : requestClose())}>
+        {/* The built-in × closes through `onOpenChange`, so it asks before an unsaved draft is lost too. */}
         <ModalContent
           variant="base"
-          showCloseButton={false}
+          closeLabel={t('close')}
           aria-describedby={undefined}
           onEscapeKeyDown={(event: { preventDefault: () => void }) => {
             if (hasOpenFloatingLayer() || inlineEditing.current) event.preventDefault();
@@ -201,27 +233,12 @@ export function BotSettingsModal({
             </aside>
 
             <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-              {/* One header over every pane: its name, one line of fact when it has one, then close. */}
-              <header className="flex shrink-0 items-start gap-3 px-6 pt-6 pb-4">
-                <div className="min-w-0 flex-1">
-                  <h2 ref={titleRef} tabIndex={-1} className="text-foreground truncate text-lg font-medium outline-none">
-                    {paneTitle}
-                  </h2>
-                  {subtitle ? <p className="text-muted-foreground mt-1 text-sm text-pretty">{subtitle}</p> : null}
-                </div>
-                <Hint label={t('close')}>
-                  <ModalClose asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="text-muted-foreground hover:text-foreground -mt-1 -mr-2 shrink-0"
-                      aria-label={t('close')}
-                      disabled={saving}
-                    >
-                      <XIcon className="size-4" />
-                    </Button>
-                  </ModalClose>
-                </Hint>
+              {/* One header over every pane: its name and one line of fact when it has one. `pr-12` clears the dialog's ×. */}
+              <header className="shrink-0 px-6 pt-6 pr-12 pb-4">
+                <h2 ref={titleRef} tabIndex={-1} className="text-foreground truncate text-lg font-medium outline-none">
+                  {paneTitle}
+                </h2>
+                {subtitle ? <p className="text-muted-foreground mt-1 text-sm text-pretty">{subtitle}</p> : null}
               </header>
 
               {allowed.includes('general') ? (
@@ -252,6 +269,11 @@ export function BotSettingsModal({
               {allowed.includes('channels') ? (
                 <PaneContent value="channels">
                   <BotChannelsPane projectId={projectId} bot={bot} />
+                </PaneContent>
+              ) : null}
+              {allowed.includes('imessage') ? (
+                <PaneContent value="imessage">
+                  <BotSettingsImessage projectId={projectId} bot={bot} />
                 </PaneContent>
               ) : null}
               {allowed.includes('agent') ? (
@@ -344,8 +366,8 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
   };
 
   return (
-    <div className="bg-muted flex flex-col items-center gap-3 rounded-md px-6 pt-10 pb-8 text-center">
-      <AgentMark slug={botMarkSlug(bot)} size={56} label={bot.name} />
+    <div className="bg-muted flex flex-col items-center gap-3 rounded-md px-6 pt-6 pb-5 text-center">
+      <AgentMark slug={botMarkSlug(bot)} size={42} label={bot.name} />
       <div className="flex w-full max-w-md min-w-0 flex-col items-center gap-1">
         {editing === 'name' ? (
           <InlineField
@@ -359,7 +381,7 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
         ) : (
           <InlineText
             label={t('editName')}
-            disabled={archived || update.isPending}
+            disabled={archived}
             className="text-foreground h-9 text-xl font-medium"
             onEdit={() => setEditing('name')}
           >
@@ -379,7 +401,7 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
         ) : (
           <InlineText
             label={t('editDescription')}
-            disabled={archived || update.isPending}
+            disabled={archived}
             className="text-muted-foreground h-8 text-sm"
             onEdit={() => setEditing('description')}
           >
@@ -412,13 +434,13 @@ function InlineText({
     <Hint label={label} side="bottom">
       <button
         type="button"
-        aria-label={label}
         onClick={onEdit}
         className={cn(
           'hover:bg-hover focus-visible:ring-ring duration-fast flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 transition-colors outline-none focus-visible:ring-2',
           className,
         )}
       >
+        <span className="sr-only">{label}: </span>
         <span className="truncate">{children}</span>
         <PencilSimpleIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
       </button>

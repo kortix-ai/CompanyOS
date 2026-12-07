@@ -90,6 +90,9 @@ import type {
   BotChannel,
   BotChat,
   BotCreateInput,
+  BotImessageHandle,
+  BotImessageHandleList,
+  BotImessagePairing,
   BotInboxItem,
   BotInboxResolveInput,
   BotMember,
@@ -222,6 +225,17 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<BotCreateInput, C.BotCreateInput>>();
   fits<C.BotUpdateInput>(wire<BotUpdateInput>());
   fits<C.BotInboxResolveInput>(wire<BotInboxResolveInput>());
+  // iMessage (flag `kortix_bot`, with a configured provider).
+  fits<BotImessagePairing>(wire<C.BotImessagePairing>());
+  noPhantom<NoPhantom<BotImessagePairing, C.BotImessagePairing>>();
+  noPhantom<NoPhantom<C.BotImessagePairing, BotImessagePairing>>();
+  fits<BotImessageHandle>(wire<C.BotImessageHandle>());
+  noPhantom<NoPhantom<BotImessageHandle, C.BotImessageHandle>>();
+  noPhantom<NoPhantom<C.BotImessageHandle, BotImessageHandle>>();
+  fits<BotImessageHandle[]>(wire<C.BotImessageHandleListResponse['handles']>());
+  fits<BotImessageHandleList>(wire<C.BotImessageHandleListResponse>());
+  noPhantom<NoPhantom<BotImessageHandleList, C.BotImessageHandleListResponse>>();
+  noPhantom<NoPhantom<C.BotImessageHandleListResponse, BotImessageHandleList>>();
   noPhantom<NoPhantom<SessionMemoryUsage['layers'][number]['pages'][number], C.MemoryUsage['layers'][number]['pages'][number]>>();
 
   fits<SessionStartResult>(wire<C.SessionStartResult>());

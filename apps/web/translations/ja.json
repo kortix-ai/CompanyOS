@@ -29040,8 +29040,8 @@
       "intro": {
         "hello": "こんにちは、{name}です。",
         "ask": "まず何から始めましょうか？",
-        "putToWork": "このボットに任せる",
-        "ownTitle": "自分で入力…",
+        "putToWork": "{name}に任せる",
+        "ownTitle": "自分で書く",
         "ownHint": "メッセージ欄にやりたいことを書いてください"
       },
       "examples": {
@@ -29080,7 +29080,6 @@
       "discard": "破棄",
       "save": "保存",
       "saveFailed": "ボットを保存できませんでした",
-      "editDetails": "詳細を編集",
       "browser": "ブラウザ",
       "files": "ファイル",
       "terminal": "ターミナル"
@@ -29094,7 +29093,6 @@
     },
     "inbox": {
       "emptyTitle": "対応待ちはありません",
-      "emptyDescription": "{name} は判断が必要なときにここで尋ねます。",
       "loadFailed": "リクエストを読み込めませんでした",
       "kind": {
         "decision": "判断",
@@ -29102,7 +29100,7 @@
         "permission": "許可",
         "report": "レポート"
       },
-      "recommended": "おすすめ: {option}",
+      "recommended": "{option}（おすすめ）",
       "openLink": "リンクを開く",
       "answerLabel": "あなたの回答",
       "markRead": "既読にする",
@@ -29124,7 +29122,6 @@
       "memoryMine": "自分のみ",
       "channels": "チャンネル",
       "addChannel": "チャンネルに追加",
-      "noChannels": "まだどのチャンネルにも参加していません。",
       "noChannelsToAdd": "他のチャンネルはありません",
       "channelsLoadFailed": "チャンネルを読み込めませんでした。",
       "remove": "削除",
@@ -29133,6 +29130,7 @@
       "channelRemoved": "#{channel} から削除しました",
       "channelAddFailed": "ボットを #{channel} に追加できませんでした",
       "channelRemoveFailed": "ボットを #{channel} から削除できませんでした",
+      "undo": "元に戻す",
       "archiveLabel": "ボットをアーカイブ",
       "archiveButton": "アーカイブ…",
       "archive": "アーカイブ",
@@ -29167,17 +29165,53 @@
       "bot": "ボット",
       "people": "メンバー",
       "invitePeople": "メンバーを招待",
+      "editPeople": "メンバーを編集",
       "inviteDescription": "招待された人は同じチャットで{name}とやり取りし、すべてのメッセージを見られます。",
       "peopleEveryone": "ワークスペースの全員",
+      "everyoneOffTitle": "全員のアクセスをオフにしますか？",
+      "everyoneOffDescription": "招待された人だけがアクセスを維持します。",
+      "everyoneOffConfirm": "オフにする",
       "peopleOwner": "オーナー",
       "peopleMember": "メンバー",
       "peopleGroup": "グループ",
       "peopleLoadFailed": "メンバーを読み込めませんでした。",
       "peopleRemoveFailed": "{name}を削除できませんでした",
+      "peopleRemoved": "{name}を削除しました",
       "peopleSaveFailed": "メンバーを保存できませんでした",
       "peopleSaved": "メンバーを保存しました",
-      "peopleSave": "保存",
-      "peopleCancel": "キャンセル"
+      "peopleAdd": "{count} 件を追加",
+      "peopleSaveChanges": "変更を保存",
+      "peopleCancel": "キャンセル",
+      "imessageThisDevice": "このデバイスで設定",
+      "imessageThisDeviceHint": "コードが入力された状態でメッセージが開きます。そのまま送信すると接続されます。",
+      "imessageOpenMessages": "メッセージを開く",
+      "imessageIphone": "iPhoneで設定",
+      "imessageIphoneHint": "iPhoneのカメラでQRコードを読み取り、メッセージを送信してください。",
+      "imessageShowQr": "QRコードを表示",
+      "imessageHideQr": "QRコードを隠す",
+      "imessageQrLabel": "{name} に接続するためにメッセージを開くQRコード",
+      "imessageManual": "「{text}」を送信してください。新しい番号からはコードだけでも使えます。",
+      "imessageNewCode": "新しいコードを取得",
+      "imessagePairFailed": "コードを作成できませんでした。",
+      "imessageNumbers": "接続済みの番号",
+      "imessageNumbersEmpty": "接続した番号がここに表示されます。",
+      "imessageNumbersLoadFailed": "接続済みの番号を読み込めませんでした。",
+      "imessageConnectedOn": "{date} に接続",
+      "imessageLastText": "最終メッセージ {date}",
+      "imessageDisconnect": "接続を解除",
+      "imessageDisconnectLabel": "{handle} の接続を解除",
+      "imessageRemoved": "{handle} の接続を解除しました",
+      "imessageRemoveFailed": "{handle} の接続を解除できませんでした",
+      "imessageUnavailable": "このワークスペースでは iMessage を利用できません。",
+      "imessageConnect": "電話を接続",
+      "imessageCode": "コード",
+      "imessageTextTo": "送信先",
+      "imessageCopyMessage": "メッセージをコピー",
+      "imessageCopyLine": "番号をコピー",
+      "imessageExpiresIn": "あと{minutes}分で期限切れ",
+      "imessageConnected": "{handle} を接続しました。いつでも {name} にメッセージを送れます。",
+      "imessageDisconnectTitle": "{handle} の接続を解除しますか？",
+      "imessageDisconnectDescription": "{name} はこの番号からのメッセージに応答しなくなります。"
     },
     "startFromTemplate": "またはテンプレートから始める",
     "rail": {
@@ -29211,7 +29245,7 @@
       "settings": "設定",
       "needsYou": "対応待ち",
       "archived": "アーカイブ済み",
-      "editDetails": "詳細を編集"
+      "textFromPhone": "スマホからメッセージ"
     },
     "work": {
       "emptyTitle": "まだ作業はありません",
@@ -29251,9 +29285,6 @@
       "descriptionLabel": "説明",
       "descriptionPlaceholder": "このボットの役割を1行で",
       "nameRequired": "名前は必須です",
-      "title": "詳細を編集",
-      "cancel": "キャンセル",
-      "save": "保存",
       "failed": "ボットを保存できませんでした"
     },
     "media": {
@@ -29281,13 +29312,14 @@
       "channelsEmptyDescription": "{name} をチャンネルに追加すると、そのメンバーと一緒に作業できます。",
       "everyoneHint": "このワークスペースの全員が {name} を使い、そのチャットに投稿できます。",
       "agentRowHint": "このボットが使えるアプリはエージェントの設定で決まります。",
-      "memoryEmptyTitle": "メモリはまだ空です",
       "memoryEmptyShared": "{name} は作業中に学んだことをここに保存します。",
       "memoryEmptyMine": "{name} があなたについて覚えていることがここに表示されます。",
       "memoryPages": "メモリページ",
       "memoryUpdated": "{time}に更新",
       "discardTitle": "変更を破棄しますか？",
-      "discardDescription": "指示への変更は保存されていません。"
+      "discardDescription": "指示への変更は保存されていません。",
+      "navImessage": "iMessage",
+      "imessageSubtitle": "スマートフォンから {name} にメッセージを送れます。返信は同じスレッドに届きます。"
     },
     "meter": {
       "title": "会話のサイズ",
@@ -29312,7 +29344,7 @@
       "all": "すべて",
       "featured": "おすすめ",
       "allTemplates": "すべてのテンプレート",
-      "create": "作成",
+      "create": "テンプレートを使う",
       "createFrom": "{name} からボットを作成"
     },
     "tasks": {

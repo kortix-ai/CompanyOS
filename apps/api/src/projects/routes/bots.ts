@@ -16,6 +16,8 @@ import {
   BotChannelSchema,
   BotChatSchema,
   BotCreateInputSchema,
+  BotImessageHandleListResponseSchema,
+  BotImessagePairingSchema,
   BotInboxCreateInputSchema,
   BotInboxItemSchema,
   BotInboxListResponseSchema,
@@ -40,6 +42,7 @@ import { projectsApp } from '../lib/app';
 import type { ProjectRow } from '../lib/serializers';
 import { botActorGroupIds } from '../lib/bots/members';
 import * as bots from '../lib/bots/service';
+import { issueImessagePairing, listImessageHandles, removeImessageHandle } from '../lib/bots/imessage';
 
 type BotContextC = Context<AppEnv>;
 
@@ -47,6 +50,7 @@ const projectParams = z.object({ workspaceId: z.string() });
 const botParams = projectParams.extend({ botId: z.string() });
 const itemParams = botParams.extend({ itemId: z.string() });
 const channelParams = botParams.extend({ spaceId: z.string() });
+const handleParams = botParams.extend({ handle: z.string() });
 const memberParams = botParams.extend({ principalType: z.enum(['member', 'group']), principalId: z.string() });
 const BOT_ERRORS = errors(400, 403, 404);
 
@@ -417,6 +421,64 @@ export function registerBotRoutes(): void {
     }),
     handler(async (c, scope) => {
       await bots.removeBotMember(scope.project, scope.actor, param(c, 'botId'), param(c, 'principalType'), param(c, 'principalId'));
+      return c.body(null, 204);
+    }),
+  );
+
+  // ─── iMessage (`kortix_bot` plus a configured iMessage provider) ────────────
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/bots/{botId}/imessage/pairing',
+      tags: ['bots'],
+      summary: 'Issue an iMessage pairing code for a Bot',
+      description:
+        'A single-use code for the caller and this Bot, valid 15 minutes. The caller texts `Connect to <Bot name>: <code>` to `line_handle` ' +
+        '(`sms_url` opens Messages with that text) and the number that sends it is paired with the Bot as the caller. A fourth live code ' +
+        'expires the oldest. Needs `use`. A session token is `403 bot_forbidden`. Flag `kortix_bot`; with no iMessage provider on the server, `404 imessage_unavailable`.',
+      ...auth,
+      request: { params: botParams },
+      responses: { 201: json(BotImessagePairingSchema, 'The pairing code'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      return c.json(await issueImessagePairing(scope.project, scope.actor, param(c, 'botId')), 201);
+    }),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/bots/{botId}/imessage/handles',
+      tags: ['bots'],
+      summary: "List the caller's iMessage numbers paired with a Bot",
+      description:
+        "The caller's own paired numbers (E.164) and Apple ID emails, oldest first. Needs `use`. A session token is `403 bot_forbidden`. " +
+        'Flag `kortix_bot`. `available` is false (and `handles` empty) when the server has no iMessage provider.',
+      ...auth,
+      request: { params: botParams },
+      responses: { 200: json(BotImessageHandleListResponseSchema, 'The paired numbers'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      return c.json(await listImessageHandles(scope.project, scope.actor, param(c, 'botId')), 200);
+    }),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/{workspaceId}/bots/{botId}/imessage/handles/{handle}',
+      tags: ['bots'],
+      summary: 'Unpair an iMessage number from a Bot',
+      description:
+        '`handle` is URL-encoded (`%2B15551230001`). Needs to be the person who paired the number, or `configure`. A number not paired ' +
+        'with this Bot is `404 bot_not_found`. A session token is `403 bot_forbidden`. Later texts from it are not delivered. Flag `kortix_bot`; with no iMessage provider on the server, `404 imessage_unavailable`.',
+      ...auth,
+      request: { params: handleParams },
+      responses: { 204: { description: 'Unpaired' }, ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      await removeImessageHandle(scope.project, scope.actor, param(c, 'botId'), param(c, 'handle'));
       return c.body(null, 204);
     }),
   );

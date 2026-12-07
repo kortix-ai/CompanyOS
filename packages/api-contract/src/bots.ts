@@ -26,8 +26,13 @@
  *
  * Errors: `404 bot_not_found` (missing, archived for a non-configurer, or not
  * visible to the caller), `403 bot_forbidden` (visible but the action needs a
- * right the caller lacks), `400 bot_invalid`. With the flag off every route
- * answers like any flag-gated route (`requireFeatureFlag`).
+ * right the caller lacks), `400 bot_invalid`, `404 imessage_unavailable`
+ * (an iMessage pairing or unpair on a server with no iMessage provider). With
+ * the flag off every route answers like any flag-gated route
+ * (`requireFeatureFlag`).
+ *
+ * One flag, `kortix_bot`. iMessage has no flag of its own: it is on when
+ * `kortix_bot` is on and the server has an iMessage provider configured.
  */
 import { z } from 'zod';
 
@@ -260,6 +265,50 @@ export type BotChannel = z.infer<typeof BotChannelSchema>;
 export const BotChannelListResponseSchema = z.object({ channels: z.array(BotChannelSchema) });
 export type BotChannelListResponse = z.infer<typeof BotChannelListResponseSchema>;
 
+/** iMessage pairing limits. A code is single use. */
+export const BOT_IMESSAGE_LIMITS = {
+  /** Characters in a pairing code (no 0, O, 1, I, L). */
+  code_chars: 6,
+  /** Minutes a pairing code stays valid. */
+  code_ttl_minutes: 15,
+  /** Most live (unused, unexpired) codes per person per Bot; a new code expires the oldest. */
+  live_codes_max: 3,
+} as const;
+
+/**
+ * A pairing code for the caller and one Bot. The person texts
+ * `Connect to <Bot name>: <code>` to `line_handle` from their phone.
+ * `sms_url` opens Messages with that text filled in; `qr_url` encodes the same link.
+ */
+export const BotImessagePairingSchema = z.object({
+  code: z.string(),
+  expires_at: z.string(),
+  sms_url: z.string(),
+  qr_url: z.string(),
+  /** The Kortix iMessage line: a phone number (E.164) or an Apple ID email. */
+  line_handle: z.string(),
+});
+export type BotImessagePairing = z.infer<typeof BotImessagePairingSchema>;
+
+/** One phone number (or Apple ID email) paired with a Bot. Texts from it prompt the Bot's chat as `user_id`. */
+export const BotImessageHandleSchema = z.object({
+  /** Normalized: E.164 (`+15551230001`) or a lowercase email. */
+  handle: z.string(),
+  bot_id: z.string(),
+  user_id: z.string(),
+  created_at: z.string(),
+  last_message_at: z.string().nullable(),
+});
+export type BotImessageHandle = z.infer<typeof BotImessageHandleSchema>;
+
+/**
+ * The caller's paired numbers. `available` is false when the server has no
+ * iMessage provider: then `handles` is empty and pairing answers
+ * `404 imessage_unavailable`.
+ */
+export const BotImessageHandleListResponseSchema = z.object({ available: z.boolean(), handles: z.array(BotImessageHandleSchema) });
+export type BotImessageHandleListResponse = z.infer<typeof BotImessageHandleListResponseSchema>;
+
 /**
  * Routes (all under `/v1/projects/:projectId`):
  * - `GET    /bots`                               → BotListResponse (Bots the caller can use; `?archived=1` adds archived ones the caller can configure)
@@ -279,6 +328,9 @@ export type BotChannelListResponse = z.infer<typeof BotChannelListResponseSchema
  * - `GET    /bots/:botId/members`                → BotMemberListResponse (use or share)
  * - `PUT    /bots/:botId/members/:principalType/:principalId`    → BotMember (share; idempotent)
  * - `DELETE /bots/:botId/members/:principalType/:principalId`    → 204 (share, or the member themselves)
+ * - `POST   /bots/:botId/imessage/pairing`                       → BotImessagePairing (201; use; 404 imessage_unavailable without a provider)
+ * - `GET    /bots/:botId/imessage/handles`                       → BotImessageHandleListResponse (use; the caller's own numbers; `available`)
+ * - `DELETE /bots/:botId/imessage/handles/:handle`               → 204 (the number's owner, or configure)
  */
 export const BOT_ROUTES = {
   list: '/bots',
@@ -295,4 +347,7 @@ export const BOT_ROUTES = {
   channel: '/bots/:botId/channels/:spaceId',
   members: '/bots/:botId/members',
   member: '/bots/:botId/members/:principalType/:principalId',
+  imessagePairing: '/bots/:botId/imessage/pairing',
+  imessageHandles: '/bots/:botId/imessage/handles',
+  imessageHandle: '/bots/:botId/imessage/handles/:handle',
 } as const;

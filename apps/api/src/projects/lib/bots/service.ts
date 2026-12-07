@@ -83,7 +83,7 @@ export interface BotActor {
   sessionBound?: boolean;
 }
 
-export type BotErrorCode = 'bot_not_found' | 'bot_forbidden' | 'bot_invalid';
+export type BotErrorCode = 'bot_not_found' | 'bot_forbidden' | 'bot_invalid' | 'imessage_unavailable';
 
 export class BotError extends Error {
   constructor(
@@ -131,8 +131,8 @@ async function withMembers(row: BotRow): Promise<MemberedBot> {
   return { ...row, members: await loadBotMembers(row.botId) };
 }
 
-/** The Bot, visible to the caller, or `404`. */
-async function visibleBot(projectId: string, botId: string, actor: BotActor): Promise<MemberedBot> {
+/** The Bot, visible to the caller, or `404`. Also read by imessage.ts. */
+export async function visibleBot(projectId: string, botId: string, actor: BotActor): Promise<MemberedBot> {
   const found = await loadBot(projectId, botId);
   const row = found ? await withMembers(found) : null;
   if (!row || !botVisible(row, actor, row.members)) throw notFound();
@@ -145,7 +145,8 @@ async function configurableBot(projectId: string, botId: string, actor: BotActor
   return row;
 }
 
-async function usableBot(projectId: string, botId: string, actor: BotActor): Promise<MemberedBot> {
+/** The Bot the caller may use, or `404`/`403`. Also read by imessage.ts. */
+export async function usableBot(projectId: string, botId: string, actor: BotActor): Promise<MemberedBot> {
   const row = await visibleBot(projectId, botId, actor);
   if (!botAccess(row, actor, row.members).use) {
     throw forbidden(row.archivedAt ? 'This Bot is archived.' : 'Only the owner and the members of this private Bot can use it.');

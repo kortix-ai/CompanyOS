@@ -171,6 +171,46 @@ export interface BotChannel {
   created_at: string;
 }
 
+/**
+ * A one-time pairing code for the caller and one Bot (flag `kortix_bot`, on a
+ * server with an iMessage provider).
+ * The person sends `Connect to <Bot>: <code>` from their phone to `line_handle`;
+ * `sms_url` opens Messages with that text filled in. `qr_url` is the same link
+ * for a QR code on another device.
+ */
+export interface BotImessagePairing {
+  /** 6 characters, uppercase; single use. */
+  code: string;
+  /** ISO time; the code stops working after it (15 minutes). */
+  expires_at: string;
+  /** `sms:<line>&body=<text>`: opens Messages with the pairing text. */
+  sms_url: string;
+  /** The link to encode in a QR code. */
+  qr_url: string;
+  /** The Kortix iMessage line: a phone number (E.164) or an email. */
+  line_handle: string;
+}
+
+/** A phone number or email the caller paired with a Bot: texts from it reach the Bot's chat as the caller. */
+export interface BotImessageHandle {
+  /** E.164 (`+15551230001`) or a lowercase email. */
+  handle: string;
+  bot_id: string;
+  user_id: string;
+  created_at: string;
+  last_message_at: string | null;
+}
+
+/**
+ * The caller's paired numbers for one Bot. `available` is false when the
+ * server has no iMessage provider: then `handles` is empty and pairing rejects
+ * with 404 `imessage_unavailable`.
+ */
+export interface BotImessageHandleList {
+  available: boolean;
+  handles: BotImessageHandle[];
+}
+
 function segment(value: string, what: string): string {
   if (value === '.' || value === '..' || !value) {
     throw new Error(`Refused the ${what} "${value}": a "." or ".." segment would send the request to another endpoint. Pass ids exactly as Kortix prints them.`);
@@ -276,4 +316,33 @@ export async function addBotMember(projectId: string, botId: string, principalTy
 /** Stop sharing the Bot with a person or a group (`access.share`; a person may remove themselves). A non-member is a no-op. */
 export async function removeBotMember(projectId: string, botId: string, principalType: BotMemberPrincipalType, principalId: string): Promise<void> {
   unwrap(await backendApi.delete<unknown>(memberPath(projectId, botId, principalType, principalId), { showErrors: false }), 'Bot member remove failed');
+}
+
+/**
+ * Issue a pairing code so the caller can text the Bot over iMessage (`access.use`,
+ * flag `kortix_bot`). The code lives 15 minutes; a new code past 3 live ones
+ * retires the oldest. With the flag off, rejects with an `ApiError` 403
+ * `feature_disabled`; with no iMessage provider on the server, 404 `imessage_unavailable`.
+ */
+export async function createBotImessagePairing(projectId: string, botId: string): Promise<BotImessagePairing> {
+  return unwrap(
+    await backendApi.post<BotImessagePairing>(`${botPath(projectId, botId)}/imessage/pairing`, {}, { showErrors: false }),
+    'iMessage pairing failed',
+  );
+}
+
+/** The caller's own phone numbers and emails paired with the Bot, and whether the server offers iMessage (`available`). */
+export async function listBotImessageHandles(projectId: string, botId: string): Promise<BotImessageHandleList> {
+  return unwrap(
+    await backendApi.get<BotImessageHandleList>(`${botPath(projectId, botId)}/imessage/handles`, { showErrors: false }),
+    'iMessage handles request failed',
+  );
+}
+
+/** Disconnect a phone number or email from the Bot (its owner, or `access.configure`). Texts from it stop reaching the Bot. */
+export async function removeBotImessageHandle(projectId: string, botId: string, handle: string): Promise<void> {
+  unwrap(
+    await backendApi.delete<unknown>(`${botPath(projectId, botId)}/imessage/handles/${segment(handle, 'handle')}`, { showErrors: false }),
+    'iMessage handle remove failed',
+  );
 }

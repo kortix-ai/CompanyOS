@@ -74,6 +74,7 @@ export const PUBLIC_OPERATIONS: ReadonlySet<string> = new Set([
   'post /v1/webhooks/discord',
   'post /v1/webhooks/email/resend',
   'post /v1/webhooks/phone/telnyx',
+  'post /v1/webhooks/imessage',
   'post /v1/webhooks/auth/send-email',
   'get /v1/access/signup-status',
   'get /v1/access/branding',

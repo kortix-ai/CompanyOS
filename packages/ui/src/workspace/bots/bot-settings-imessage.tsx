@@ -6,8 +6,12 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { qrPath } from '../../internal/components/mobile-store-qr';
+import { cn } from '../../lib/utils';
+import { CopyButton } from '../../markdown/copy-button';
 import { Button } from '../../primitives/button';
+import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import Loading from '../../primitives/loading';
+import { SettingsEmpty } from '../../primitives/settings-row';
 import { errorToast, successToast } from '../../primitives/toast';
 import { BOT_SETTINGS_CARD, BOT_SETTINGS_ROW, BotSettingsRow, BotSettingsSection } from './bot-settings-section';
 
@@ -18,6 +22,9 @@ import { BOT_SETTINGS_CARD, BOT_SETTINGS_ROW, BotSettingsRow, BotSettingsSection
  */
 const QR_TILE = 'size-44 shrink-0 rounded-md border bg-white p-3';
 const QR_INK = '#000';
+
+/** Messages opens an `sms:` link only on Apple devices (the same check as `bot-view.tsx`). */
+const isApple = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** The API answers 403 `feature_disabled` when `kortix_bot` is off, and 404 `imessage_unavailable` when the server has no iMessage provider. */
 const unavailable = (error: unknown) => error instanceof ApiError && (error.code === 'feature_disabled' || error.code === 'imessage_unavailable');
@@ -33,13 +40,19 @@ function pairingMessage(smsUrl: string, code: string): string {
   }
 }
 
+/** Whole minutes left until `expiresAt`, rounded up; 0 once it has passed. */
+const minutesLeft = (expiresAt: string, now: number) => Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 60_000));
+
 /**
  * The iMessage pane (flag `kortix_bot`, shown when the server has an iMessage
- * provider): connect the caller's phone to the Bot. Opening the pane issues one pairing code. "Open Messages" sends it
- * from this device; the QR code sends it from an iPhone. The code expires
- * after 15 minutes ("Create new code" issues another). Below: the caller's
- * connected numbers, re-read every 2 s while the pane is open, so a phone that
- * sends the code appears at once. Each one disconnects with one click.
+ * provider): connect the caller's phone to the Bot. Opening the pane issues one
+ * pairing code; the code and the line show as their own rows, each with a copy
+ * button. "Open Messages" (Apple devices only) sends it from this device; the
+ * QR code sends it from an iPhone. A code works for 15 minutes; the pane
+ * counts the minutes down and issues a new one when it runs out. Below: the
+ * caller's connected numbers, re-read every 2 s while the pane is open. A
+ * number that appears while the pane is open is announced, and a new code
+ * replaces the used one. Disconnect asks first.
  */
 export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot: Bot }) {
   const t = useTranslations('botPage.settings');
@@ -50,7 +63,8 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
   const handles = useBotImessageHandles(projectId, bot.bot_id, { poll: true });
   const remove = useRemoveBotImessageHandle(projectId, bot.bot_id);
   const [qrOpen, setQrOpen] = useState(false);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   // One code per opening. The ref keeps StrictMode's second effect run from issuing a second code.
   const issued = useRef(false);
@@ -65,62 +79,116 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
   // Idle is the first render, before the effect issues the code: a spinner, not the failure line.
   const issuing = pair.isIdle || pair.isPending;
   const qr = useMemo(() => (pairing ? qrPath(pairing.qr_url) : null), [pairing]);
-  // The handles poll (every 2 s) is the clock: each poll result re-checks the expiry, with no timer of its own.
-  const checkedAt = Math.max(handles.dataUpdatedAt, handles.errorUpdatedAt);
-  const expired = !!pairing && checkedAt >= Date.parse(pairing.expires_at);
-  const time = (iso: string) => new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
+  const minutes = pairing ? minutesLeft(pairing.expires_at, now) : 0;
+  const expired = !!pairing && minutes === 0;
+
+  // The clock: one tick each time the minute count changes, so "Expires in" stays true.
+  useEffect(() => {
+    if (!pairing || expired) return;
+    const left = Date.parse(pairing.expires_at) - Date.now();
+    const timer = setTimeout(() => setNow(Date.now()), (left % 60_000 || 60_000) + 50);
+    return () => clearTimeout(timer);
+  }, [pairing, expired, now]);
+
+  // An expired code is replaced once, while the pane is open.
+  const renewedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!expired || !pairing || pair.isPending || renewedFor.current === pairing.code) return;
+    renewedFor.current = pairing.code;
+    mutate();
+  }, [expired, pairing, pair.isPending, mutate]);
+
+  // A number that appears while the pane is open has used the code: say so, and issue a fresh one.
+  // A refused disconnect puts its number back: that return is not a new connection.
+  const known = useRef<Set<string> | null>(null);
+  const disconnecting = useRef(new Set<string>());
+  useEffect(() => {
+    const list = handles.data?.handles;
+    if (!list) return;
+    const before = known.current;
+    known.current = new Set(list.map((entry) => entry.handle));
+    if (!before) return;
+    const added = list.filter((entry) => !before.has(entry.handle) && !disconnecting.current.delete(entry.handle));
+    if (added.length === 0) return;
+    for (const entry of added) successToast(t('imessageConnected', { handle: entry.handle, name: bot.name }));
+    mutate();
+  }, [handles.data, bot.name, t, mutate]);
+
   const day = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(iso));
 
   if (unavailable(pair.error) || unavailable(handles.error) || handles.data?.available === false) {
     return <p className="text-muted-foreground text-sm">{t('imessageUnavailable')}</p>;
   }
 
-  const onRemove = (handle: string) => {
-    setRemoving(handle);
+  const disconnect = (handle: string) => {
+    setConfirming(null);
+    disconnecting.current.add(handle);
+    // Optimistic: the row leaves at once; a refusal puts it back.
     remove.mutate(handle, {
-      onSuccess: () => successToast(t('imessageRemoved', { handle })),
+      onSuccess: () => {
+        disconnecting.current.delete(handle);
+        successToast(t('imessageRemoved', { handle }));
+      },
       onError: () => errorToast(t('imessageRemoveFailed', { handle })),
-      onSettled: () => setRemoving(null),
     });
   };
 
   const list: BotImessageHandle[] = handles.data?.handles ?? [];
+  const text = pairing ? pairingMessage(pairing.sms_url, pairing.code) : '';
+  const ready = !!pairing && !issuing && !expired;
   return (
     <div className="space-y-6">
-      <section className="space-y-2" aria-busy={issuing || undefined}>
-        {issuing ? (
-          <div className="flex justify-center py-6">
-            <Loading className="size-5" />
-          </div>
-        ) : pair.isError || !pairing ? (
-          <div className={BOT_SETTINGS_CARD}>
-            <BotSettingsRow label={t('imessagePairFailed')}>
-              <Button variant="outline" size="sm" onClick={() => mutate()}>
-                {tBot('tryAgain')}
-              </Button>
-            </BotSettingsRow>
-          </div>
-        ) : (
-          <>
+      <BotSettingsSection
+        title={t('imessageConnect')}
+        action={
+          ready ? (
+            <span className="text-muted-foreground text-xs tabular-nums">{t('imessageExpiresIn', { minutes })}</span>
+          ) : null
+        }
+      >
+        <div aria-busy={issuing || undefined}>
+          {pair.isError && !issuing ? (
             <div className={BOT_SETTINGS_CARD}>
-              <BotSettingsRow label={t('imessageThisDevice')} description={t('imessageThisDeviceHint')}>
-                <Button asChild variant="outline" size="sm" aria-disabled={expired || undefined}>
-                  <a href={expired ? undefined : pairing.sms_url}>{t('imessageOpenMessages')}</a>
+              <BotSettingsRow label={t('imessagePairFailed')}>
+                <Button variant="secondary" size="sm" onClick={() => mutate()}>
+                  {t('imessageNewCode')}
                 </Button>
               </BotSettingsRow>
+            </div>
+          ) : !ready || !pairing ? (
+            // The rows' own height (code and line), so nothing moves when the code arrives.
+            <div className={cn(BOT_SETTINGS_CARD, 'flex h-28 items-center justify-center')}>
+              <Loading className="size-5" />
+            </div>
+          ) : (
+            <div className={BOT_SETTINGS_CARD}>
+              <BotSettingsRow label={t('imessageCode')}>
+                <span className="text-foreground font-mono text-lg tracking-[0.2em] tabular-nums">{pairing.code}</span>
+                <CopyButton code={text} label={t('imessageCopyMessage')} />
+              </BotSettingsRow>
+              <BotSettingsRow label={t('imessageTextTo')}>
+                <span className="text-foreground font-mono text-sm tabular-nums">{pairing.line_handle}</span>
+                <CopyButton code={pairing.line_handle} label={t('imessageCopyLine')} />
+              </BotSettingsRow>
+              {isApple ? (
+                <BotSettingsRow label={t('imessageThisDevice')} description={t('imessageThisDeviceHint')}>
+                  <Button asChild variant="secondary" size="sm">
+                    <a href={pairing.sms_url}>{t('imessageOpenMessages')}</a>
+                  </Button>
+                </BotSettingsRow>
+              ) : null}
               <BotSettingsRow label={t('imessageIphone')} description={t('imessageIphoneHint')}>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   aria-expanded={qrOpen}
                   aria-controls={`${id}-qr`}
-                  disabled={expired}
                   onClick={() => setQrOpen((open) => !open)}
                 >
                   {qrOpen ? t('imessageHideQr') : t('imessageShowQr')}
                 </Button>
               </BotSettingsRow>
-              {qrOpen && qr && !expired ? (
+              {qrOpen && qr ? (
                 <div id={`${id}-qr`} className="flex justify-center px-4 py-6">
                   <div className={QR_TILE}>
                     <svg
@@ -136,22 +204,10 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
                 </div>
               ) : null}
             </div>
-            {expired ? (
-              <div className="flex min-h-8 items-center justify-between gap-2">
-                <p className="text-muted-foreground text-xs">{t('imessageExpired')}</p>
-                <Button variant="outline" size="sm" onClick={() => mutate()}>
-                  {t('imessageNewCode')}
-                </Button>
-              </div>
-            ) : (
-              <p className="text-muted-foreground text-xs text-pretty">
-                {t('imessageManual', { text: pairingMessage(pairing.sms_url, pairing.code), line: pairing.line_handle })}{' '}
-                {t('imessageExpires', { time: time(pairing.expires_at) })}
-              </p>
-            )}
-          </>
-        )}
-      </section>
+          )}
+          {ready ? <p className="text-muted-foreground mt-2 text-xs text-pretty">{t('imessageManual', { text })}</p> : null}
+        </div>
+      </BotSettingsSection>
 
       <BotSettingsSection title={t('imessageNumbers')} labelId={`${id}-numbers`}>
         {handles.isLoading ? (
@@ -159,15 +215,21 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
             <Loading className="size-4" />
           </div>
         ) : handles.isError && !handles.data ? (
-          <p className="text-muted-foreground text-sm">{t('imessageNumbersLoadFailed')}</p>
+          <div className={BOT_SETTINGS_CARD}>
+            <BotSettingsRow label={t('imessageNumbersLoadFailed')}>
+              <Button variant="secondary" size="sm" onClick={() => void handles.refetch()}>
+                {tBot('tryAgain')}
+              </Button>
+            </BotSettingsRow>
+          </div>
         ) : list.length === 0 ? (
-          <p className="text-muted-foreground text-sm">{t('imessageNumbersEmpty')}</p>
+          <SettingsEmpty>{t('imessageNumbersEmpty')}</SettingsEmpty>
         ) : (
           <ul className={BOT_SETTINGS_CARD} aria-labelledby={`${id}-numbers`}>
             {list.map((entry) => (
               <li key={entry.handle} className={BOT_SETTINGS_ROW}>
                 <div className="min-w-0 flex-1">
-                  <p className="text-foreground truncate text-sm leading-tight">{entry.handle}</p>
+                  <p className="text-foreground truncate font-mono text-sm leading-tight tabular-nums">{entry.handle}</p>
                   <p className="text-muted-foreground mt-1 text-xs leading-tight">
                     {entry.last_message_at
                       ? t('imessageLastText', { date: day(entry.last_message_at) })
@@ -175,13 +237,11 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
                   </p>
                 </div>
                 <Button
-                  variant="outline"
+                  variant="secondary"
                   size="sm"
                   className="shrink-0"
                   aria-label={t('imessageDisconnectLabel', { handle: entry.handle })}
-                  disabled={removing === entry.handle}
-                  aria-busy={removing === entry.handle || undefined}
-                  onClick={() => onRemove(entry.handle)}
+                  onClick={() => setConfirming(entry.handle)}
                 >
                   {t('imessageDisconnect')}
                 </Button>
@@ -190,6 +250,17 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
           </ul>
         )}
       </BotSettingsSection>
+      <ConfirmDialog
+        open={confirming !== null}
+        onOpenChange={(open) => (open ? undefined : setConfirming(null))}
+        title={t('imessageDisconnectTitle', { handle: confirming ?? '' })}
+        description={t('imessageDisconnectDescription', { name: bot.name })}
+        confirmLabel={t('imessageDisconnect')}
+        confirmVariant="destructive"
+        onConfirm={() => {
+          if (confirming) disconnect(confirming);
+        }}
+      />
     </div>
   );
 }

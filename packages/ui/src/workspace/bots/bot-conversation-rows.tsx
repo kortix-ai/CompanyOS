@@ -4,7 +4,7 @@ import type { ToolCallBlock } from '@kortix/sdk';
 import type { BotRun } from '@kortix/sdk';
 import { useWorkspaceSession } from '@kortix/sdk/react';
 import { GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
@@ -74,16 +74,41 @@ export interface GroupProps {
   senderName?: (item: ConversationItem) => string | null;
 }
 
-export function RowView({
-  row,
-  unsent,
-  resend,
-  ...props
-}: GroupProps & {
+type RowViewProps = GroupProps & {
   row: ConversationRow;
   unsent: string | null;
   resend?: (text: string) => void;
-}) {
+};
+
+/** One level of `===`: two arrays or plain objects whose entries are the same values. */
+function shallowSame(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  const ak = Object.keys(a);
+  if (ak.length !== Object.keys(b).length) return false;
+  return ak.every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown>)[k]);
+}
+
+/** Two items that draw the same: every field equal, nested arrays and objects one level deep. */
+function sameItem(a: ConversationItem, b: ConversationItem): boolean {
+  if (a === b) return true;
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((k) => shallowSame((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+/** A row that draws the same as before: `conversationRows` builds new objects on every pass. */
+function sameRow(a: ConversationRow, b: ConversationRow): boolean {
+  if (a === b) return true;
+  if (a.type === 'time' || b.type === 'time') return a.type === 'time' && b.type === 'time' && a.key === b.key && a.at === b.at;
+  return a.key === b.key && a.side === b.side && a.items.length === b.items.length && a.items.every((item, i) => sameItem(item, b.items[i]!));
+}
+
+/**
+ * One row of the chat. Memoized: a streamed word re-draws only the row whose
+ * items changed, not every row above it.
+ */
+export const RowView = memo(function RowView({ row, unsent, resend, ...props }: RowViewProps) {
   if (row.type === 'time') return <TimeLine at={row.at} />;
   if (row.side === 'person' || row.side === 'peer') {
     const first = row.items[0];
@@ -101,7 +126,12 @@ export function RowView({
     );
   }
   return <BotGroup {...props} items={row.items} />;
-}
+},
+(prev, next) => {
+  const keys = Object.keys(next) as (keyof RowViewProps)[];
+  if (keys.length !== Object.keys(prev).length) return false;
+  return keys.every((key) => (key === 'row' ? sameRow(prev.row, next.row) : prev[key] === next[key]));
+});
 
 /** Splice the "New" line in before the first unread item of a group (a group's first item gets it above the group). */
 function withUnread(item: ConversationItem, index: number, unread: UnreadMarker, node: ReactNode) {

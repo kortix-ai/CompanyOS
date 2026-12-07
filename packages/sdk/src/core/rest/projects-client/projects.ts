@@ -178,6 +178,8 @@ export type FeatureFlagKey =
   | 'desktop_toolbar'
   /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
   | 'untrusted_sessions'
+  /** Freehand harness: My Kortix runs the Freehand agent harness (a short descriptive prompt, one bash tool with model-set timeouts, a monitor, and a context the model edits itself). Off by default. */
+  | 'freehand_harness'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -258,6 +260,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'platinum_browser',
   'library',
   'untrusted_sessions',
+  'freehand_harness',
 ] as const;
 
 /**

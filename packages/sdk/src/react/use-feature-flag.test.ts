@@ -364,6 +364,7 @@ describe('useFeatureFlags', () => {
     'chrome',
     'session_log',
     'untrusted_sessions',
+    'freehand_harness',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

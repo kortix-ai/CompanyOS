@@ -55,13 +55,12 @@
  *     for a typo. `kortix system-skills` follows the same rule for a skill.
  *   • IAM — `iamActions` on the entry: the account permission catalog leaves
  *     them out until a project of the account has the flag on.
- *   • Notification kind — map it to its flag in `NOTIFICATION_KIND_FLAGS`
- *     (@kortix/sdk notifications.ts). The settings screens hide its row with
- *     `hiddenNotificationKinds` while the flag is off in every workspace of
- *     the person, read from the workspace list the app already holds (no
- *     query on the preferences read, which runs on every page load). The
- *     inbox hides a flagged kind's rows from a project with the flag off. The
- *     preferences API's `hidden_kinds` stays for a kind the server must hide.
+ *   • Notification kind — no kind is feature-flagged today. Before adding
+ *     one, implement its settings and inbox gating together. Settings use
+ *     the SDK's `hiddenNotificationKinds`, which currently returns only the
+ *     preferences API's `hidden_kinds`; the projects argument is retained
+ *     for compatibility, not flag evaluation. A flagged inbox kind must be
+ *     hidden for a project with the flag off.
  *   • Web — `useFeatureFlag` hides every entry point (sidebar row, More menu,
  *     palette via `requiresFlag`, permission group via `featureFlag` in
  *     agent-editor-catalog.ts); a page a deep link still reaches renders

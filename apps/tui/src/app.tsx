@@ -95,6 +95,7 @@ import { PeekView } from './features/agents/peek-view.tsx';
 import { SCREEN_TITLE, Screen, type ScreenRoute, isScreenRoute } from './screens.tsx';
 import { theme } from './theme.ts';
 import { printable } from './lib/printable.ts';
+import { type SessionActivity, rendererWriter, useHerdrStatus } from './lib/herdr-status.ts';
 import { PICK_WORKSPACE_TEXT } from './lib/workspaces.ts';
 import { Panel, type SplashLine, StatusBar, Toast, type ToastKind } from './ui/index.ts';
 
@@ -317,6 +318,7 @@ export function App({
   const onPortsApi = useCallback((api: UsePortsResult) => setPortsApi(api), []);
   const [links, setLinks] = useState<LinkRow[]>([]);
   const [capabilities, setCapabilities] = useState<readonly string[] | null>(null);
+  const [activity, setActivity] = useState<SessionActivity | null>(null);
 
   const wide = dimensions.width >= SPLIT_MIN_COLUMNS;
   const showSidebar = sidebarVisible(dimensions.width, sidebarShown);
@@ -444,6 +446,11 @@ export function App({
     renderer.setTerminalTitle(windowTitle);
   }, [renderer, ui.title.on, windowTitle]);
   useEffect(() => () => renderer.setTerminalTitle(''), [renderer]);
+
+  // Herdr lists this terminal as an agent from its OSC 7501 reports: idle with
+  // no session open, then what the open session is doing (`lib/herdr-status`).
+  const herdrWrite = useMemo(() => rendererWriter(renderer), [renderer]);
+  useHerdrStatus(activity, herdrWrite);
 
   // Drag over any text to copy it (OSC 52): the TUI holds the mouse, so
   // the terminal's own selection never sees the drag.
@@ -1124,6 +1131,7 @@ export function App({
             onSwitchAgent={switchAgent}
             onToast={pushToast}
             onCapabilities={setCapabilities}
+            onActivity={setActivity}
             onComposerMetrics={onComposerMetrics}
             panel={panelNode}
             panelTakesKeyboard={panel?.kind !== 'computer-offer'}

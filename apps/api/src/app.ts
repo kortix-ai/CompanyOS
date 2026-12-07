@@ -27,10 +27,12 @@ import {
   discordInbound,
   discordOauthApp,
   emailWebhookApp,
+  imessageWebhookApp,
   phoneWebhookApp,
   registerAgentMarkRoutes,
   registerDiscordOauthRoutes,
   registerEmailWebhookRoutes,
+  registerImessageWebhookRoutes,
   registerPhoneWebhookRoutes,
   registerSlackWebhookRoutes,
   registerTeamsWebhookRoutes,
@@ -342,10 +344,12 @@ registerEmailWebhookRoutes();
 app.route('/v1/webhooks/email', emailWebhookApp); // /v1/webhooks/email/resend — Resend inbound inbox email (Svix-signed)
 registerPhoneWebhookRoutes();
 app.route('/v1/webhooks/phone', phoneWebhookApp); // /v1/webhooks/phone/telnyx — Telnyx texts and calls (Ed25519-signed)
+registerImessageWebhookRoutes();
+app.route('/v1/webhooks/imessage', imessageWebhookApp); // hosted iMessage provider (HMAC-signed)
 registerSendEmailHookRoutes();
 app.route('/v1/webhooks/auth', authEmailHookApp); // /v1/webhooks/auth/send-email — Supabase Auth send-email hook (Standard Webhooks-signed)
 
-app.route('/v1/webhooks/sandbox', sandboxWebhooksApp); // /v1/webhooks/sandbox/{daytona,platinum} — provider lifecycle → close billing
+app.route('/v1/webhooks/sandbox', sandboxWebhooksApp); // /v1/webhooks/sandbox/platinum — provider lifecycle → close billing
 
 // Access control — public endpoints for signup gating
 app.route('/v1/access', accessControlApp); // /v1/access/signup-status, /v1/access/check-email, /v1/access/request-access

@@ -53,8 +53,18 @@ const CLI_FILES = new Set([`${STATE_DIR}/${STATE_FILE}`, `${STATE_DIR}/link.json
  * One of the CLI's own names, in any letter case: on a case-insensitive disk
  * (macOS, Windows) `.KORTIX/link.json` is `.kortix/link.json`.
  */
-const isCliFile = (path: string) => CLI_FILES.has(path.toLowerCase());
-const isMineName = (path: string) => path.toLowerCase().endsWith(MINE_SUFFIX);
+const isCliFile = (path: string) => CLI_FILES.has(fold(path));
+const isMineName = (path: string) => fold(path).endsWith(MINE_SUFFIX);
+/**
+ * Under `.kortix/` only `.kortix/opencode/` is config; everything else there
+ * (this state, an older CLI's link, settings) is the CLI's or no one's. The
+ * first two names are compared folded, as a case-insensitive or HFS+ disk
+ * compares them.
+ */
+const outsideConfig = (path: string) => {
+  const [first, second] = path.split('/').map(fold);
+  return first === STATE_DIR && second !== 'opencode';
+};
 
 /** Every file of the local copy: repository path → sha256. */
 export function scanLocal(dir: string): Map<string, string> {
@@ -66,7 +76,7 @@ export function scanLocal(dir: string): Map<string, string> {
       if (entry.isDirectory()) {
         if (entry.name.toLowerCase() === '.git') continue;
         walk(full);
-      } else if (entry.isFile() && !isMineName(rel) && !isCliFile(rel)) {
+      } else if (entry.isFile() && !isMineName(rel) && !isCliFile(rel) && !outsideConfig(rel)) {
         found.set(rel, sha256(readFileSync(full)));
       }
     }
@@ -84,6 +94,8 @@ export function localChanges(state: ConfigState, local: Map<string, string>): { 
 
 /** Code points HFS+ ignores in a name: git strips them before it compares a name with `.git` (`is_hfs_dotgit`). */
 const HFS_IGNORED = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/g;
+/** A name as a case-insensitive HFS+ or NTFS disk compares it. */
+const fold = (name: string) => name.replace(HFS_IGNORED, '').toLowerCase();
 /** `.git` or its NTFS short name `git~1` (any case), then only dots and spaces up to the end or a `:` stream name (`is_ntfs_dotgit`). */
 const NTFS_DOTGIT = /^(?:\.git|git~1)[. ]*(?::|$)/i;
 /** A Windows device name, alone or with an extension: `con`, `nul.md`, `com1`. */
@@ -113,7 +125,9 @@ export function unsafeLocalPath(dir: string, path: string): 'path' | 'symlink' |
   const segments = path.split('/');
   const namesGit = (segment: string) => /^\.git$/i.test(segment.replace(HFS_IGNORED, '')) || NTFS_DOTGIT.test(segment);
   if (segments.some((segment) => segment === '' || segment === '.' || segment === '..' || namesGit(segment) || windowsAlias(segment))) return 'path';
-  if (isCliFile(path) || isMineName(path)) return 'path';
+  if (isCliFile(path) || isMineName(path) || outsideConfig(path)) return 'path';
+  // An NTFS 8.3 short name (`KORTI~1`) can stand for any longer name, `.kortix` included.
+  if (segments.some((segment) => /~[0-9]/.test(segment))) return 'path';
   for (let depth = 1; depth <= segments.length; depth++) {
     let entry: ReturnType<typeof lstatSync>;
     try {

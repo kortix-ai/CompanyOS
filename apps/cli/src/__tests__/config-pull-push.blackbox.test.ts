@@ -118,27 +118,30 @@ function startApi() {
   });
 }
 
-async function runCli(args: string[], cwd = tmp, extraEnv: Record<string, string> = {}) {
+async function runCli(args: string[], cwd = tmp, extraEnv: Record<string, string | undefined> = {}) {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    NO_COLOR: '1',
+    FORCE_COLOR: '0',
+    KORTIX_NO_UPDATE_CHECK: '1',
+    KORTIX_DISABLE_SANDBOX_ENV_FILE: '1',
+    KORTIX_CONFIG_FILE: join(tmp, 'cli-config.json'),
+    KORTIX_API_URL: `http://127.0.0.1:${server!.port}`,
+    KORTIX_TOKEN: TOKEN,
+    KORTIX_PROJECT_ID: PROJECT_ID,
+    KORTIX_SESSION_ID: SESSION_ID,
+    GIT_AUTHOR_NAME: 'Synthetic',
+    GIT_AUTHOR_EMAIL: 'synthetic@example.test',
+    GIT_COMMITTER_NAME: 'Synthetic',
+    GIT_COMMITTER_EMAIL: 'synthetic@example.test',
+    ...extraEnv,
+  };
+  // An undefined value unsets the variable.
+  for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key];
   const proc = Bun.spawn({
     cmd: [process.execPath, CLI_ENTRY, ...args],
     cwd,
-    env: {
-      ...process.env,
-      NO_COLOR: '1',
-      FORCE_COLOR: '0',
-      KORTIX_NO_UPDATE_CHECK: '1',
-      KORTIX_DISABLE_SANDBOX_ENV_FILE: '1',
-      KORTIX_CONFIG_FILE: join(tmp, 'cli-config.json'),
-      KORTIX_API_URL: `http://127.0.0.1:${server!.port}`,
-      KORTIX_TOKEN: TOKEN,
-      KORTIX_PROJECT_ID: PROJECT_ID,
-      KORTIX_SESSION_ID: SESSION_ID,
-      GIT_AUTHOR_NAME: 'Synthetic',
-      GIT_AUTHOR_EMAIL: 'synthetic@example.test',
-      GIT_COMMITTER_NAME: 'Synthetic',
-      GIT_COMMITTER_EMAIL: 'synthetic@example.test',
-      ...extraEnv,
-    },
+    env: env as Record<string, string>,
     stdout: 'pipe',
     stderr: 'pipe',
   });
@@ -269,16 +272,38 @@ describe('kortix config on a config volume', () => {
   });
 
   test('pull never writes through a symbolic link in the folder', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
     const outside = join(tmp, 'outside');
     mkdirSync(outside);
-    mkdirSync(at(), { recursive: true });
+    rmSync(at('agents'), { recursive: true });
     symlinkSync(outside, at('agents'));
+    save({ ...head().files, 'agents/w.md': 'W2\n' }, 'another writer');
     const pulled = await runCli(['config', 'pull', 'cfg']);
     expect(pulled.code).toBe(0);
     expect(pulled.stderr).toContain('agents/w.md');
     expect(existsSync(join(outside, 'w.md'))).toBe(false);
-    expect(read('kortix.yaml')).toBe('a: 1\n');
     expect(state().files['agents/w.md']).toBeUndefined();
+  });
+
+  test('a first pull writes only into an empty folder: a folder with files is left as it is', async () => {
+    mkdirSync(at('agents'), { recursive: true });
+    writeFileSync(at('agents', 'w.md'), 'a teammate\'s file\n');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(1);
+    expect(pulled.stderr).toContain('is not empty');
+    expect(read('agents', 'w.md')).toBe('a teammate\'s file\n');
+    expect(existsSync(at('.kortix', 'config-state.json'))).toBe(false);
+  });
+
+  test('under .kortix/ only .kortix/opencode/ is written; HFS+ and NTFS short-name spellings are skipped', async () => {
+    const hostile = ['.kortix/li\u200cnk.json', '.KORTI~1/link.json', '.kortix/settings.json', 'agents/x.mi\u200cne', 'skills/GIT~1/config'];
+    save({ ...head().files, '.kortix/opencode/agents/old.md': 'legacy\n', ...Object.fromEntries(hostile.map((path) => [path, 'hostile\n'])) }, 'aliases');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    for (const path of hostile) expect(pulled.stderr).toContain(path);
+    expect(read('.kortix', 'opencode', 'agents', 'old.md')).toBe('legacy\n');
+    expect(hostile.map((path) => existsSync(at(...path.split('/'))))).toEqual(hostile.map(() => false));
+    expect(existsSync(at('.kortix', 'link.json'))).toBe(false);
   });
 
   test('pull skips the CLI\'s own files and .mine names in any letter case', async () => {
@@ -333,6 +358,14 @@ describe('kortix config on a config volume', () => {
     expect(listed.code).toBe(0);
     expect(listed.stdout).toContain('Pulled at version vc_');
     expect(listed.stdout).not.toContain('\x1b');
+  });
+
+  test('the default-workspace notice prints the workspace name terminal-safe', async () => {
+    workspaceSummary = { project_id: PROJECT_ID, account_id: ACCOUNT_ID, name: 'synthetic \x1b]0;a title\x07workspace', repo_url: '', default_branch: 'main', manifest_path: 'kortix.yaml', status: 'active', metadata: {} };
+    const log = await runCli(['config', 'log', '-n', '1'], tmp, { KORTIX_PROJECT_ID: undefined, KORTIX_WORKSPACE_ID: undefined });
+    expect(log.code).toBe(0);
+    expect(log.stderr).toContain('Default workspace: synthetic');
+    expect(`${log.stdout}${log.stderr}`).not.toContain('\x1b');
   });
 
   test('a refusal prints the API text with no terminal escape sequence', async () => {

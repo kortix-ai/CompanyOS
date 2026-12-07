@@ -15,6 +15,7 @@
  *   commits every change, pushes the session's branch (or `--branch`) and
  *   opens a change request; `log`, `diff` and `restore` run git.
  */
+import { existsSync, readdirSync } from 'node:fs';
 import { fetchWorkspaceFileRaw } from '@kortix/sdk';
 import { ApiError, type ApiClient } from '../api/client.ts';
 import { withKortixScope } from '../api/sdk.ts';
@@ -238,6 +239,10 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
 async function volumePull(ctx: Ctx, dir: string, at: { head: string; files: ConfigFileEntry[] }): Promise<number> {
   const state = readState(dir);
   if (state && state.workspace_id !== ctx.projectId) return fatal(`${dir} holds the config of workspace ${state.workspace_id}. Pull into another folder.`);
+  // A first pull writes only into an empty folder: it never takes over files it did not write.
+  if (!state && existsSync(dir) && readdirSync(dir).length > 0) {
+    return fatal(`${dir} is not empty. Pull into a new folder, or into the folder you pulled before.`);
+  }
   const synced = await syncTo(ctx, dir, at.head, at.files, state);
   writeState(dir, synced.state);
   process.stdout.write(`${status.ok(`Pulled version ${shown(at.head)}`)}: ${synced.written} written, ${synced.removed} removed, ${synced.kept.length} of your edits kept.\n`);

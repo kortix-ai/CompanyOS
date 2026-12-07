@@ -33,7 +33,7 @@ import {
   type DesktopComputerStatus,
 } from '../lib/desktop';
 import { cn } from '../lib/utils';
-import { DeployCommand } from '../../apps/app-shared';
+import { DeployCommand } from '../components/deploy-command';
 import { buildTunnelConnectCommand } from './tunnel-connect-command';
 
 /**

@@ -3432,6 +3432,11 @@
         "title": "Este enlace está incompleto",
         "description": "Solicita un nuevo correo desde la página de inicio de sesión."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Solicitud entre sitios rechazada",
+      "invalidRequest": "Solicitud no válida",
+      "missingSession": "No hay sesión después de la verificación"
     }
   },
   "onboarding": {

@@ -3432,6 +3432,11 @@
         "title": "Questo link è incompleto",
         "description": "Richiedi una nuova email dalla pagina di accesso."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Richiesta da un altro sito rifiutata",
+      "invalidRequest": "Richiesta non valida",
+      "missingSession": "Nessuna sessione dopo la verifica"
     }
   },
   "onboarding": {

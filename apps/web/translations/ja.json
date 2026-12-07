@@ -3432,6 +3432,11 @@
         "title": "このリンクは不完全です",
         "description": "サインインページから新しいメールをリクエストしてください。"
       }
+    },
+    "routeErrors": {
+      "crossSite": "クロスサイトリクエストが拒否されました",
+      "invalidRequest": "無効なリクエスト",
+      "missingSession": "認証後のセッションがありません"
     }
   },
   "onboarding": {

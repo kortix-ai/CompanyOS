@@ -3432,6 +3432,11 @@
         "title": "Ce lien est incomplet",
         "description": "Demandez un nouvel e-mail depuis la page de connexion."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Requête intersite refusée",
+      "invalidRequest": "Requête non valide",
+      "missingSession": "Aucune session après la vérification"
     }
   },
   "onboarding": {

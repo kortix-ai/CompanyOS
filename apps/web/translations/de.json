@@ -3432,6 +3432,11 @@
         "title": "Dieser Link ist unvollständig",
         "description": "Fordere auf der Anmeldeseite eine neue E-Mail an."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Websiteübergreifende Anfrage abgelehnt",
+      "invalidRequest": "Ungültige Anfrage",
+      "missingSession": "Keine Sitzung nach der Verifizierung"
     }
   },
   "onboarding": {

@@ -3432,6 +3432,11 @@
         "title": "Este link está incompleto",
         "description": "Solicite um novo e-mail na página de login."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Solicitação entre sites recusada",
+      "invalidRequest": "Solicitação inválida",
+      "missingSession": "Nenhuma sessão após a verificação"
     }
   },
   "onboarding": {

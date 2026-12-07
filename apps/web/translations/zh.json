@@ -3432,6 +3432,11 @@
         "title": "此链接不完整",
         "description": "请在登录页面重新请求一封邮件。"
       }
+    },
+    "routeErrors": {
+      "crossSite": "已拒绝跨站请求",
+      "invalidRequest": "请求无效",
+      "missingSession": "验证后没有会话"
     }
   },
   "onboarding": {

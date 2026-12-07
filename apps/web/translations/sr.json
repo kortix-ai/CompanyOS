@@ -3432,6 +3432,11 @@
         "title": "Ovaj link je nepotpun",
         "description": "Zatražite novi imejl sa stranice za prijavu."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Zahtev sa drugog sajta je odbijen",
+      "invalidRequest": "Nevažeći zahtev",
+      "missingSession": "Nema sesije nakon verifikacije"
     }
   },
   "onboarding": {

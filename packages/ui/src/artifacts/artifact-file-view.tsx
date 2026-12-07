@@ -21,7 +21,7 @@ import {
   type FileContentResult,
   type FileSource,
 } from '../files/viewer/file-source';
-import { useNearViewport } from '../files/project/components/file-thumbnail';
+import { useNearViewport } from '../hooks/use-near-viewport';
 import { blobToFileContent, typedDriveBlob } from '../internal/files/session-drive-files';
 import Loading from '../primitives/loading';
 

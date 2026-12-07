@@ -31,6 +31,7 @@
  * serving meanwhile (minimum healthy 100 %).
  */
 import { randomBytes } from 'node:crypto';
+import { config } from '../config';
 import { projectSessions } from '@kortix/db';
 import { DEFAULT_DB_POOL_MAX } from '@kortix/db/connection-defaults';
 import { isNotNull, sql } from 'drizzle-orm';
@@ -46,7 +47,7 @@ export const RETRY_MS = 2_000;
 /** Sessions sampled per attempt: a session of an archived workspace has no read. */
 const SAMPLE = 5;
 /** The main pool's size, read as `@kortix/db` reads it. */
-export const POOL_SIZE = Number.parseInt(process.env.DB_POOL_MAX ?? '', 10) || DEFAULT_DB_POOL_MAX;
+export const POOL_SIZE = Number.parseInt(config.DB_POOL_MAX, 10) || DEFAULT_DB_POOL_MAX;
 
 export interface SampledSession {
   sessionId: string;

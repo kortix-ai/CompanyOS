@@ -131,6 +131,7 @@ const envSchema = z.object({
 
   // ── Database (REQUIRED) ──────────────────────────────────────────────────
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required — cannot start without a database'),
+  DB_POOL_MAX: optStr,
   // Debug only: append each SQL statement the API pool sends (whitespace-normalized
   // text, no params) as one line to this file. Empty = off.
   KORTIX_SQL_TRACE: optStr,
@@ -1608,6 +1609,7 @@ export const config = {
 
   // ─── Database ──────────────────────────────────────────────────────────────
   DATABASE_URL: env.DATABASE_URL,
+  DB_POOL_MAX: env.DB_POOL_MAX,
   KORTIX_SQL_TRACE: env.KORTIX_SQL_TRACE,
   KORTIX_GIT_TRACE: env.KORTIX_GIT_TRACE,
 

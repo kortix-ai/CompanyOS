@@ -1,6 +1,5 @@
 'use client';
 
-
 import { localizeUiCatalog, translateUiCatalogText } from '../i18n/ui-catalog/localize-ui-catalog';
 import { PRODUCT_CATALOG_TRANSLATION_KEYS } from '../i18n/ui-catalog/product-catalog-translation-keys.generated';
 import type { UiTranslator } from '../i18n';

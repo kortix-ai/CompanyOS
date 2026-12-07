@@ -26,4 +26,3 @@ export function DeployCommand({ code, className }: { code: string; className?: s
     </span>
   );
 }
-

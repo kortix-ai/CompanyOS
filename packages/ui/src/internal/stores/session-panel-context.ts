@@ -58,4 +58,3 @@ export const SessionPanelContext = createContext<SessionPanelValue | null>(null)
 export function useOptionalSessionPanel(): SessionPanelValue | null {
   return useContext(SessionPanelContext);
 }
-

@@ -35,4 +35,3 @@ export function useNearViewport<T extends Element>(): [(node: T | null) => void,
   }, []);
   return [ref, near];
 }
-

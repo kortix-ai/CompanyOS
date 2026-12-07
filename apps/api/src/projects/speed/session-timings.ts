@@ -687,6 +687,42 @@ export async function recordPromptBootClaim(input: {
 }
 
 /**
+ * The box claimed the create's `initial_prompt` at boot (`claimInitialTurn`):
+ * the first prompt of the CLI, a trigger or an eval. It has no inbox row, so
+ * the create's first record is its record; the prompt waited from the create
+ * until the box asked for it. A daemon restart claims again: the first claim's
+ * steps stay. A session whose create kept no first record gets none.
+ */
+export async function recordInitialPromptClaim(input: {
+  sessionId: string;
+  projectId: string;
+  turnMessageId: string;
+  claimHandledMs: number;
+}): Promise<void> {
+  const key = promptTimingKey(input.sessionId, FIRST_PROMPT_KEY);
+  const [first] = await db
+    .select({ startedAt: sessionTimings.startedAt, steps: sessionTimings.steps })
+    .from(sessionTimings)
+    .where(eq(sessionTimings.key, key))
+    .limit(1)
+    .catch(() => []);
+  if (!first || (first.steps as Record<string, unknown> | null)?.sandbox_wait_ms !== undefined) return;
+  await addTimingSteps({
+    kind: 'prompt',
+    key,
+    projectId: input.projectId,
+    sessionId: input.sessionId,
+    startedAt: first.startedAt,
+    steps: {
+      queue_ms: 0,
+      sandbox_wait_ms: Math.max(0, Date.now() - first.startedAt.getTime() - input.claimHandledMs),
+      handoff_ms: input.claimHandledMs,
+    },
+    facts: { turn_message_id: input.turnMessageId, delivery: 'initial_claim' },
+  });
+}
+
+/**
  * The gateway's share of a prompt: its preparation and the provider's first
  * byte, from the request log row of the turn's first model call. The row names
  * the call's assistant message (`metadata.messageId`) and the prompt

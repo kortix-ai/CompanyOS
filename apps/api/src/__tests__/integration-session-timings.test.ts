@@ -18,6 +18,7 @@ import {
   promptTimingKey,
   recordBootRelayTiming,
   recordClientPromptSteps,
+  recordInitialPromptClaim,
   recordPromptDelivery,
   recordPromptTurnEnd,
   recordProvisionTiming,
@@ -256,6 +257,32 @@ describe("a session's first prompt, sent with the create", () => {
     const sent = await row(key);
     expect(sent.emittedAt).not.toBeNull();
     expect(sent.facts).toMatchObject({ gateway_missing: true });
+  });
+
+  test("the box's claim of the create's initial prompt (CLI, trigger) adds its wait for the box, once", async () => {
+    const sessionId = await seedSession(project, USER);
+    const key = promptTimingKey(sessionId, FIRST_PROMPT_KEY);
+    await addTimingSteps({
+      kind: 'prompt', key, projectId: project.project_id, sessionId,
+      startedAt: new Date(Date.now() - 3_000), facts: { client: 'cli', path: 'new' },
+    });
+    await recordInitialPromptClaim({ sessionId, projectId: project.project_id, turnMessageId: 'msg_initial', claimHandledMs: 40 });
+
+    const claimed = await row(key);
+    expect(claimed.steps).toMatchObject({ queue_ms: 0, handoff_ms: 40 });
+    expect(claimed.steps.sandbox_wait_ms).toBeGreaterThanOrEqual(2_900);
+    expect(claimed.steps.sandbox_wait_ms).toBeLessThan(4_000);
+    expect(claimed.facts).toMatchObject({ delivery: 'initial_claim', turn_message_id: 'msg_initial' });
+
+    // A daemon restart claims again: the first claim's steps stay.
+    await recordInitialPromptClaim({ sessionId, projectId: project.project_id, turnMessageId: 'msg_initial', claimHandledMs: 900 });
+    expect((await row(key)).steps).toMatchObject({ handoff_ms: 40, sandbox_wait_ms: claimed.steps.sandbox_wait_ms });
+  });
+
+  test('a claim for a session whose create kept no first record writes nothing', async () => {
+    const sessionId = await seedSession(project, USER);
+    await recordInitialPromptClaim({ sessionId, projectId: project.project_id, turnMessageId: 'msg_initial', claimHandledMs: 40 });
+    expect(await row(promptTimingKey(sessionId, FIRST_PROMPT_KEY))).toBeUndefined();
   });
 
   test('a turn end that names no known prompt (an in-box subagent) writes nothing', async () => {

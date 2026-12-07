@@ -235,7 +235,7 @@ export async function launchSessionBrowser(input: LaunchInput): Promise<LaunchAn
       throw new SessionBrowserError(409, 'session_browser_account_not_open', `“${account.label}” is not open. Open it again: kortix connectors call kortix-browser open`);
     }
     const ttl = Math.max(60, Math.floor((account.leaseExpiresAt.getTime() - Date.now()) / 1000));
-    const cdp = await platinum.mintCdpUrlForUse(account.platinumBrowserId, ttl, browser.status).catch((error) => {
+    const cdp = await platinum.mintCdpUrlForUse(account.platinumBrowserId, ttl, { status: browser.status, admit: () => requireFunded(input.accountId) }).catch((error) => {
       if (platinum.notReadyYet(error)) {
         throw new SessionBrowserError(409, 'session_browser_starting', 'The account’s browser is restarting. Run the command again in 15 seconds.', { retry_after_seconds: 15 });
       }

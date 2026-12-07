@@ -202,9 +202,8 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     const asked = openRequest(pending, browser?.handoff ?? null);
     // A browser that idle-paused while it waited for the person: its own resume wakes it, and that resume
     // revokes every earlier URL (the request's saved link too), so the person gets a fresh link for the handoff.
-    // A resume runs the browser again, so it passes the same billing admission as any open of a paused one.
-    if (platinum.isPausedStatus(browser?.status)) await requireSessionFunded(input.sessionId);
-    const resumed = await platinum.wakeForUse(current.browserId, browser?.status ?? null);
+    // A resume runs the browser again, so it passes the billing admission on this same read.
+    const resumed = await platinum.wakeForUse(current.browserId, browser?.status ?? null, () => requireSessionFunded(input.sessionId));
     if (asked && pending?.link && !resumed) return { live_url: decryptProjectSecret(input.projectId, pending.link), expires_at: asked.expires_at, handoff_id: asked.id };
     if (asked) {
       // A request saved before its link was kept: a control link that names the handoff.

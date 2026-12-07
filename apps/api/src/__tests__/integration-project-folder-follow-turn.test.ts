@@ -18,9 +18,12 @@
  *   `/Project` read-only before the forward; a turn back to `helper`
  *   remounts it read-write before the forward.
  * - Another pass holds the box's mount lease past the prompt's budget
- *   (`setPromptFollowBudgetForTests`, a few ms), or the provider does not
- *   answer within it: the turn goes on at the deadline and logs it once, the
- *   box stays a pending revocation, and a pass brings it in line later.
+ *   (`setPromptFollowBudgetForTests`, a few ms), the provider does not answer
+ *   within it, or the remount fails: a turn whose box still holds `/Project`
+ *   above the turn's level is refused (502 `project_folder_leveling`) and
+ *   logged once; the box stays a pending revocation, a pass brings it in line,
+ *   and the retried turn runs. A turn whose level is above the box's mount
+ *   (a raise) goes on at the deadline.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { sql } from 'drizzle-orm';
@@ -189,14 +192,18 @@ describe("the project's default branch moved: the next turn brings the box in li
     expect(await pendingOf(box)).toBeNull();
   });
 
-  test("a pass that failed left the box pending; the next turn's grant does not change: the turn runs the pass before the forward", async () => {
+  test("a pass that failed left the box pending and refused the turn; the next turn's grant does not change: the turn runs the pass before the forward", async () => {
     const { w, launcher, box } = await turnWorld('turn-failed-pass');
     const project = encodeURIComponent('/drives/project');
     platinum.onSandboxRequest = async (_method, path) => {
       if (path.includes(project)) throw new Error('storage refused the remount');
     };
     try {
-      expect((await prompt(w, box, launcher, 'reader')).status).toBe(200);
+      // /Project stays read-write above the reader's level: no turn runs.
+      const refused = await prompt(w, box, launcher, 'reader');
+      expect(refused.status).toBe(502);
+      expect(await refused.json()).toMatchObject({ code: 'project_folder_leveling' });
+      expect(platinum.requests).not.toContain(FORWARD);
     } finally {
       platinum.onSandboxRequest = null;
     }
@@ -241,7 +248,7 @@ describe('a turn names another agent: the re-mint follows before the forward', (
 });
 
 describe("another pass holds the box's lease past the prompt's budget", () => {
-  test('the turn after a default-branch move goes on at the deadline; the box stays pending, and the drive worker remounts it once the lease is free', async () => {
+  test('the turn after a default-branch move is refused at the deadline while /Project stays read-write; the drive worker remounts it once the lease is free, and the turn runs', async () => {
     const { w, launcher, box } = await turnWorld('turn-lease-pending');
     await moveDefaultBranch(w, box);
     const queued = await pendingOf(box);
@@ -249,11 +256,13 @@ describe("another pass holds the box's lease past the prompt's budget", () => {
     setPromptFollowBudgetForTests(5);
     const warnedBefore = budgetWarnings();
     const started = performance.now();
-    expect((await prompt(w, box, launcher)).status).toBe(200);
+    const refused = await prompt(w, box, launcher);
+    expect(refused.status).toBe(502);
+    expect(await refused.json()).toMatchObject({ code: 'project_folder_leveling' });
     expect(performance.now() - started).toBeLessThan(2_000);
     // Two follows ran (the re-mint's, the pending pass) against one deadline: one warning.
     expect(budgetWarnings() - warnedBefore).toBe(1);
-    expect(platinum.requests).toEqual([FORWARD]);
+    expect(platinum.requests).toEqual([]);
     expect(mountOf(box)).toMatchObject({ read_only: false });
     // Recorded again at the deadline: newer than the request the lease holder read, so its pass does not clear it.
     const pending = await pendingOf(box);
@@ -264,9 +273,13 @@ describe("another pass holds the box's lease past the prompt's budget", () => {
     expect(await retryMountRevocations()).toEqual({ retried: 1, failed: 0 });
     await expectReadOnly(box);
     expect(await pendingOf(box)).toBeNull();
+    // The retried turn finds /Project at its level.
+    platinum.reset();
+    expect((await prompt(w, box, launcher)).status).toBe(200);
+    expect(platinum.requests).toEqual([FORWARD]);
   });
 
-  test('the provider does not answer the remount within the budget: the turn goes on at the deadline; the pass settles the box when the provider answers', async () => {
+  test('the provider does not answer the remount within the budget: the turn is refused at the deadline; the pass settles the box when the provider answers, and the turn runs', async () => {
     const { w, launcher, box } = await turnWorld('turn-slow-provider');
     const project = encodeURIComponent('/drives/project');
     let answer!: () => void;
@@ -280,9 +293,11 @@ describe("another pass holds the box's lease past the prompt's budget", () => {
     };
     setPromptFollowBudgetForTests(50);
     const started = performance.now();
-    expect((await prompt(w, box, launcher, 'reader')).status).toBe(200);
+    const refused = await prompt(w, box, launcher, 'reader');
+    expect(refused.status).toBe(502);
+    expect(await refused.json()).toMatchObject({ code: 'project_folder_leveling' });
     expect(performance.now() - started).toBeLessThan(1_000);
-    expect(platinum.requests).toContain(FORWARD);
+    expect(platinum.requests).not.toContain(FORWARD);
     expect(mountOf(box)).toMatchObject({ read_only: false });
     expect(await pendingOf(box)).not.toBeNull();
     answer();
@@ -294,25 +309,46 @@ describe("another pass holds the box's lease past the prompt's budget", () => {
     expect(await retryMountRevocations()).toEqual({ retried: 1, failed: 0 });
     await expectReadOnly(box);
     expect(await pendingOf(box)).toBeNull();
+    platinum.reset();
+    expect((await prompt(w, box, launcher, 'reader')).status).toBe(200);
+    expect(platinum.requests).toContain(FORWARD);
   });
 
-  test("a re-mint's follow goes on at the deadline: the prompt is forwarded, and the box is recorded for the drive worker", async () => {
+  test("a re-mint's follow misses the deadline: the turn is refused, and the box is recorded for the drive worker; after its pass the turn runs", async () => {
     const { w, launcher, box } = await turnWorld('turn-lease-remint');
     expect(await pendingOf(box)).toBeNull();
     await holdLease(box);
     setPromptFollowBudgetForTests(5);
-    expect((await prompt(w, box, launcher, 'reader')).status).toBe(200);
+    const refused = await prompt(w, box, launcher, 'reader');
+    expect(refused.status).toBe(502);
+    expect(await refused.json()).toMatchObject({ code: 'project_folder_leveling' });
     expect(await storedGrantOf(box)).toMatchObject({ agent: 'reader' });
-    expect(platinum.requests).toEqual([FORWARD]);
+    expect(platinum.requests).toEqual([]);
     expect(await pendingOf(box)).not.toBeNull();
     await releaseLease(box);
     // The follow stopped waiting at the deadline: no pass of the prompt takes the free lease later (lease polls are at most 250 ms apart).
     await Bun.sleep(600);
-    expect(platinum.requests).toEqual([FORWARD]);
+    expect(platinum.requests).toEqual([]);
     expect(mountOf(box)).toMatchObject({ read_only: false });
     platinum.reset();
     expect(await retryMountRevocations()).toEqual({ retried: 1, failed: 0 });
     await expectReadOnly(box);
+    platinum.reset();
+    expect((await prompt(w, box, launcher, 'reader')).status).toBe(200);
+    expect(platinum.requests).toEqual([FORWARD]);
+  });
+
+  test('a raise misses the deadline: the box holds /Project below the turn\'s level, so the turn goes on, and the box is recorded for the drive worker', async () => {
+    const { w, launcher, box } = await turnWorld('turn-lease-raise');
+    expect((await prompt(w, box, launcher, 'reader')).status).toBe(200);
+    await expectReadOnly(box);
+    platinum.reset();
+    await holdLease(box);
+    setPromptFollowBudgetForTests(5);
+    expect((await prompt(w, box, launcher, 'helper')).status).toBe(200);
+    expect(platinum.requests).toEqual([FORWARD]);
+    expect(mountOf(box)).toMatchObject({ read_only: true });
+    expect(await pendingOf(box)).not.toBeNull();
   });
 
   test('a follow while another pass holds the lease, with no pending revocation and the record in line: it waits for that pass, and the box is recorded at the deadline', async () => {

@@ -347,6 +347,13 @@ export async function runPrePromptEnvSync(
           code: 'personal_folders_leaving',
         }, 502, origin);
       }
+      // The box still holds `/Project` above this turn's level (drives/service.ts `followPendingMountPass`).
+      if (err instanceof Error && err.name === 'ProjectFolderStayed') {
+        return jsonProxyError({
+          error: "the session's project folder is changing to this turn's access level; retry the turn",
+          code: 'project_folder_leveling',
+        }, 502, origin);
+      }
       return jsonProxyError({ error }, 502, origin);
     };
     const within = deps.withinFollowBudget ?? (<T,>(run: () => Promise<T>) => run());
@@ -394,8 +401,15 @@ export async function runPrePromptEnvSync(
         requestedAgent,
       });
       // After the re-mint, whose own follow may already have brought the box in
-      // line: a box with no pending revocation costs one read here.
-      await deps.followPendingMounts?.({ sessionId: record.sessionId });
+      // line: a box with no pending revocation costs one read here. A box that
+      // still holds `/Project` above this turn's level after the budget refuses the turn.
+      const leveled = deps.followPendingMounts
+        ? await deps.followPendingMounts({ sessionId: record.sessionId }).then(
+            () => null,
+            (err: unknown) => turnRefusal(err, 'Project folder level check', "could not bring the session's project folder to this turn's level"),
+          )
+        : null;
+      if (leveled) return leveled;
       return null;
     });
     if (refused) return refused;

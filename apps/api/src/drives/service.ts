@@ -2151,6 +2151,7 @@ async function queuePassOfRefusedTurn(sessionId: string, why: string): Promise<v
  * on, and the drive worker retries the box.
  */
 export async function followPendingMountPass(sessionId: string): Promise<void> {
+  let pendingBox: string | null = null;
   try {
     const [pending] = await db
       .select({ sandboxId: driveMountRevocations.sandboxId })
@@ -2158,9 +2159,54 @@ export async function followPendingMountPass(sessionId: string): Promise<void> {
       .innerJoin(driveMountRevocations, eq(driveMountRevocations.sandboxId, sessionSandboxes.sandboxId))
       .where(eq(sessionSandboxes.sessionId, sessionId))
       .limit(1);
-    if (pending) await followWithinBudget(pending.sandboxId);
+    if (pending) {
+      pendingBox = pending.sandboxId;
+      await followWithinBudget(pending.sandboxId);
+    }
   } catch (err) {
     logger.error(`[drives] the pending mount pass of session ${sessionId} did not run before its turn; the drive worker retries it:`, { error: err instanceof Error ? err.message : String(err) });
+  }
+  // Every follow of the turn that missed the budget left the box pending: no
+  // turn runs while its box holds `/Project` above the level of now.
+  if (pendingBox && (await projectFolderAboveLevel(sessionId))) throw new ProjectFolderStayed(sessionId);
+}
+
+/**
+ * A box still holds `/Project` above its session's level of now (read-write
+ * where the level is read, or at all where it is none) after the turn's follow
+ * budget: the turn is refused. The proxy answers 502; the client retries the
+ * turn, and the drive worker brings the box in line.
+ */
+export class ProjectFolderStayed extends Error {
+  constructor(sessionId: string) {
+    super(`the project folder of session ${sessionId} is still mounted above the level of this turn; the turn waits for the box's mount pass`);
+    this.name = 'ProjectFolderStayed';
+  }
+}
+
+/**
+ * Does the box's record hold `/Project` above the session's level of now? A
+ * record is written when a pass lands, so a pass still on its way reads as
+ * the old level. With the project folder not live, any `/Project` is above.
+ * A level that cannot be read counts as above: the turn is refused, not run.
+ */
+async function projectFolderAboveLevel(sessionId: string): Promise<boolean> {
+  const [box] = await db
+    .select({ accountId: projectSessions.accountId, projectId: projectSessions.projectId, metadata: sessionSandboxes.metadata })
+    .from(sessionSandboxes)
+    .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
+    .where(eq(sessionSandboxes.sessionId, sessionId))
+    .limit(1);
+  const held = box ? recordedDriveMounts(box.metadata).find((m) => m.subdir === PROJECT_FOLDER_DIR) : undefined;
+  if (!box || !held) return false;
+  if (!projectFolderLive(await projectDriveState(box.projectId))) return true;
+  try {
+    const session = await sessionFacts(sessionId);
+    const level = session ? await sessionProjectFolderLevel({ accountId: box.accountId, projectId: box.projectId, sessionId, session }) : null;
+    return level === null || (level === 'read' && !held.readOnly);
+  } catch (err) {
+    logger.warn(`[drives] the project folder level of session ${sessionId} could not be read before its turn; the turn is refused:`, { error: err instanceof Error ? err.message : String(err) });
+    return true;
   }
 }
 

@@ -68,7 +68,11 @@ const REAL_PRE_PROMPT_DEPS: PrePromptEnvSyncDeps = {
   followPendingMounts: (input) =>
     import('../../drives/service')
       .then(({ followPendingMountPass }) => followPendingMountPass(input.sessionId))
-      .catch((error: unknown) => logger.warn('[turn-start] the pending mount pass did not run before the turn; the drive worker retries it', { session_id: input.sessionId, error: error instanceof Error ? error.message : String(error) })),
+      .catch((error: unknown) => {
+        // A box that still holds `/Project` above this turn's level refuses the turn (by name: no value import of the drive service).
+        if (error instanceof Error && error.name === 'ProjectFolderStayed') throw error;
+        logger.warn('[turn-start] the pending mount pass did not run before the turn; the drive worker retries it', { session_id: input.sessionId, error: error instanceof Error ? error.message : String(error) });
+      }),
   // One deadline for every box follow of the turn's preparation; a suite whose drive service lacks it runs without one.
   withinFollowBudget: async (run) => {
     const { withinPromptFollowBudget } = await import('../../drives/service');

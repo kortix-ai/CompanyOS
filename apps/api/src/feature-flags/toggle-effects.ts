@@ -19,7 +19,6 @@ import type { FeatureFlagKey } from '@kortix/api-contract';
 import { reconcileChannelConnectors } from '../connectors/sync';
 import { refreshRunningThreadNotes } from '../drives/space-folders';
 import {
-  invalidateDesiredRelease,
   notifyConfigSourceSwitched,
   reconcileEventSubscriptionsFromCatalog,
   recordChangeRequestLifecycleOn,
@@ -82,13 +81,6 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   config_volume: async ({ projectId, metadata, previousMetadata }) => {
     if (previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'config_volume') === resolveFeatureFlag(metadata, 'config_volume')) return;
     notifyConfigSourceSwitched(projectId, 'feature-flag:config_volume');
-  },
-  // On or off: My Kortix's compiled config changes (buildMyKortixConfig lists the `freehand` extension),
-  // so the cached desired release is dropped and the next box builds the new one. Running boxes are
-  // not converged here: a box loads its built-in extensions once, at boot.
-  freehand_harness: async ({ projectId, metadata, previousMetadata }) => {
-    if (previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'freehand_harness') === resolveFeatureFlag(metadata, 'freehand_harness')) return;
-    invalidateDesiredRelease(projectId);
   },
   // Off to on: record the time. The 7-day expiry counts idle time from no earlier than it, so
   // turning the flag on closes no backlog at once (projects/change-request-expiry.ts). On again

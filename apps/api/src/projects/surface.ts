@@ -371,7 +371,6 @@ export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
 export { notifyConfigSourceSwitched } from './lib/config-convergence-triggers';
-export { invalidateDesiredRelease } from './lib/turn-start-convergence';
 
 // The transfer engine and the workspace split's data movement (consumed by workspaces/split).
 export {

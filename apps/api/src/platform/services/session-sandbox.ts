@@ -893,8 +893,6 @@ async function prepareAttemptVolumes(ctx: SessionProvisionContext, state: Sessio
     state.workspaceVolume = await (early ?? resolveWorkspaceVolume(sandbox.sandboxId));
     if (state.workspaceVolume) ctx.tl.mark('workspace-volume');
   }
-  // A My Kortix session has a volume only as a cloud dev environment (`freehand_harness`,
-  // session-create.ts), and its box mounts it like any session's.
   if (state.workspaceVolume && providerName !== 'platinum') {
     // A box anywhere else would boot without the session's files.
     throw new Error('[workspace] This session’s files are on a Platinum volume, and this box would not mount it, so the session did not start.');

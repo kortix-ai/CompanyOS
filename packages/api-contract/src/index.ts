@@ -95,7 +95,6 @@ export const FeatureFlagMapSchema = z.object({
   library: z.boolean(),
   /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
   untrusted_sessions: z.boolean(),
-  freehand_harness: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 

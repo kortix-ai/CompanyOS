@@ -60,7 +60,8 @@ import { GOAL_MODE_BOX_FLAG, goalMode, type ChatGoal } from './extensions/goal-m
 import { BUNDLED_WORKFLOWS } from './extensions/bundled-workflows'
 import { isWorkflowRunner, WORKFLOW_TOOL, WorkflowRuns, type WorkflowControlAnswer } from './extensions/workflow'
 import { contextRecord } from './extensions/context-record'
-import { FREEHAND_EXTENSION, freehandExtension } from './freehand'
+import { freehandExtension } from './freehand'
+import { freehandSystemPrompt } from './freehand/prompt'
 import { listCheckout } from './extensions/workflow-store'
 import { promptOrigin, TRIGGER_EVENT_TAG, ULTRACODE_SYSTEM_LINE, ultracodeRequested, type PromptOrigin } from './prompt-origin'
 import { modelPromptText, PROMPT_AUTHOR_SECTION, type PromptAuthor } from './prompt-author'
@@ -898,7 +899,8 @@ export class PiRuntime {
       this.selected = this.selectFor(this.agentName, this.defaultModelId())
       // `KORTIX_PI_CODEMODE` (the API sends the session agent's), else the session agent's compiled
       // `codemode`, else `on`. Extensions load once, so a later agent switch or config push keeps it.
-      this.codemodeMode = this.cfg.piCodemode ?? this.compiled?.agent?.[this.sessionAgentName]?.codemode ?? 'on'
+      // The model calls its tools directly; codemode is an opt-in tool an agent's `codemode` turns on.
+      this.codemodeMode = this.cfg.piCodemode ?? this.compiled?.agent?.[this.sessionAgentName]?.codemode ?? 'off'
       this.adapter = new PiTurnEvents({
         sessionID: this.rootId,
         mintMessageId: () => this.clock.mint(this.now()),
@@ -1398,7 +1400,7 @@ export class PiRuntime {
   /** The workflows a `/name` command runs: none where the agent may not run a workflow. */
   private workflowCommands(): Array<{ name: string; description: string; source: 'workflow'; template: string; hints: string[] }> {
     if (!this.rootToolAllowed('workflow') || !this.cloudTarget()) return []
-    const checkout = this.env.KORTIX_META_AGENT !== '1' && existsSync(join(this.workspace, '.git')) ? this.workspace : null
+    const checkout = existsSync(join(this.workspace, '.git')) ? this.workspace : null
     const saved = checkout ? listCheckout(checkout) : []
     const entry = (name: string, description: string) => ({ name, description, source: 'workflow' as const, template: '', hints: ['$ARGUMENTS'] })
     return [
@@ -2028,8 +2030,6 @@ export class PiRuntime {
    */
   private compactionFor(floor: number) {
     const settings = compactionSettings(this.models!.catalog, floor)
-    // Freehand: the model manages its own context (`freehand/context.ts`); no threshold compaction.
-    if (this.builtinExtension(FREEHAND_EXTENSION)) return { ...settings, enabled: false }
     return this.recordContext() ? { ...settings, keepRecentTokens: 1 } : settings
   }
 
@@ -2040,7 +2040,7 @@ export class PiRuntime {
 
   /** Retrieval instead of compaction, on the session log: a Kortix session, unless the agent's `context` is `summary`. */
   private recordContext(): boolean {
-    return !this.builtinExtension(FREEHAND_EXTENSION) && this.cfg.piContext !== 'summary' && this.loggedSession() !== null
+    return this.cfg.piContext !== 'summary' && this.loggedSession() !== null
   }
 
   /** `extensions/context-record.ts` when `recordContext()`. */
@@ -2049,37 +2049,24 @@ export class PiRuntime {
   }
 
   /**
-   * True when the session agent's config lists the built-in extension `name` (`CompiledAgent.extensions`).
-   * A top-level session only: a subagent runs its own agent's harness.
+   * The Freehand harness (`freehand/`) runs every session's agent. Only a space's watcher and a
+   * router keep prompts of their own (WATCHER_PROMPT, FRONT_PROMPT).
    */
-  private builtinExtension(name: string): boolean {
-    return this.subagentContext.depth === 0 && (this.compiledAgent()?.extensions ?? []).includes(name)
+  private freehandHarness(): boolean {
+    return !this.subagentContext.watcher && !this.subagentContext.front
   }
 
-  /** A built-in extension's system prompt, which replaces the agent's own (`freehand/`). */
-  private promptOverride: (() => string) | null = null
-
-  /** The built-in extensions the session agent lists (`freehand/`). */
+  /** The harness's own extensions (`freehand/`). */
   private builtinExtensions(): InlineExtension[] {
-    if (!this.builtinExtension(FREEHAND_EXTENSION)) return []
-    const web = this.env.KORTIX_FRONTEND_URL?.trim().replace(/\/+$/, '')
-    const sessionId = this.env.KORTIX_SESSION_ID?.trim()
-    const projectId = this.env.KORTIX_PROJECT_ID?.trim()
-    const freehand = freehandExtension({
-      workspace: this.workspace,
-      stateDir: this.cfg.piStateDir,
-      now: this.now,
-      piBash: this.workspaceTools.find((tool) => tool.name === 'bash')!,
-      skills: () => this.skills.filter((skill) => this.skillVisible(this.policy, skill.name)).map((skill) => ({ name: skill.name, dir: skill.baseDir, description: skill.description })),
-      agentPrompt: () => this.compiledAgent()?.prompt,
-      session: sessionId ? { sessionId, projectId, webLink: web && projectId ? `${web}/workspaces/${projectId}/sessions/${sessionId}` : undefined } : undefined,
-      devEnv: this.cfg.workspaceVolume ? { setupNotePath: WORKSPACE_SETUP_NOTE_PATH, branch: this.env.KORTIX_BRANCH_NAME?.trim() || undefined } : undefined,
-      turnContext: () => [todayLine(this.now()), this.turnSystem, this.ultracodeLine()].filter(Boolean).join('\n\n'),
-      contextWindow: () => this.selected?.contextWindow,
-      deliver: (text, key) => this.postTaskNotice(text, key),
-    })
-    this.promptOverride = freehand.systemPrompt
-    return freehand.extensions
+    if (!this.freehandHarness()) return []
+    return [
+      freehandExtension({
+        workspace: this.workspace,
+        // The base tool: it carries the sequential execution mode (two bash calls in one step run in turn).
+        piBash: this.baseTools.find((tool) => tool.name === 'bash')!,
+        deliver: (text, key) => this.postTaskNotice(text, key),
+      }),
+    ]
   }
 
   /** Post a platform notice into this session (monitor events): the API delivers it like a finished subagent's report. */
@@ -2208,7 +2195,7 @@ export class PiRuntime {
   private followThroughExtensions(): InlineExtension[] {
     const plane = this.controlPlane()
     // Freehand sends no runtime reminders: the model decides when its turn is done.
-    if (!plane || this.subagentContext.depth !== 0 || this.builtinExtension(FREEHAND_EXTENSION) || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
+    if (!plane || this.subagentContext.depth !== 0 || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
     return [
       followThrough({
         applies: () => {
@@ -2395,8 +2382,7 @@ export class PiRuntime {
         }
       },
       workflowStateDir: () => join(resolveKortixRuntimeStateDirectory(this.env), 'workflows'),
-      // My Kortix's box has no project files on purpose, whatever its workspace holds.
-      projectCheckout: () => (this.env.KORTIX_META_AGENT !== '1' && existsSync(join(this.workspace, '.git')) ? this.workspace : null),
+      projectCheckout: () => (existsSync(join(this.workspace, '.git')) ? this.workspace : null),
       projectApi: () => {
         const cloud = this.cloudTarget()
         return cloud ? { apiUrl: cloud.apiUrl, projectId: cloud.projectId, token: cloud.token } : null
@@ -2930,6 +2916,8 @@ export class PiRuntime {
   }
 
   private thinkingLevel(variant: string | undefined, selected: SelectedModel | null = this.selected): ModelThinkingLevel {
+    // Freehand runs every call at high reasoning effort unless the agent or the prompt picks another.
+    if (!variant && this.freehandHarness() && selected?.variants.includes('high')) return 'high'
     if (!selected || !variant) return 'off'
     return selected.variants.includes(variant) ? (variant as ModelThinkingLevel) : 'off'
   }
@@ -2979,18 +2967,29 @@ export class PiRuntime {
     child?: { base: string; tools: AgentTool<any, any>[]; policy: PermissionPolicy; interactive: false; codemode?: CodemodeMode },
   ): string {
     if (!child && this.subagentContext.watcher) return WATCHER_PROMPT
-    if (!child && this.promptOverride) return this.promptOverride()
+    // The Freehand harness: its runtime description and the agent's own instructions lead; the
+    // session's context sections follow as before; the old harness's behavior sections do not.
+    const freehand = !child && this.freehandHarness()
     // A router's own prompt leads; its agent's instructions, skills and capabilities follow, since it now works too.
     const front = !child && this.subagentContext.front
     // An inline agent's instructions (`kortix.agent.instructions`) replace its agent's own prompt.
-    const parts = [front ? FRONT_PROMPT : child?.base || this.subagentContext.instructions || this.compiledAgent()?.prompt?.trim() || DEFAULT_SYSTEM_PROMPT]
+    const instructions = this.subagentContext.instructions || this.compiledAgent()?.prompt?.trim()
+    const parts = [
+      freehand
+        ? freehandSystemPrompt({
+            instructions,
+            skills: this.skills.filter((skill) => this.skillVisible(this.policy, skill.name)).map((skill) => ({ name: skill.name, dir: skill.baseDir, description: skill.description })),
+            devEnv: this.cfg.workspaceVolume ? { setupNotePath: WORKSPACE_SETUP_NOTE_PATH, branch: this.env.KORTIX_BRANCH_NAME?.trim() || undefined } : undefined,
+          })
+        : front ? FRONT_PROMPT : child?.base || instructions || DEFAULT_SYSTEM_PROMPT,
+    ]
     // pi's own context-file format. pi's own loader stays off (`noContextFiles`): it reads `/workspace` and its ancestors, for the root only.
     if (this.instructions) parts.push(`<project_instructions path="${this.instructions.name}">\n${this.instructions.text}\n</project_instructions>`)
     // pi appends the working directory (and package skills) to the root's prompt.
     // A subagent skips the root's `before_agent_start` (turnExtension): it is told today's date when it starts.
     if (child) parts.push(`Working directory: ${this.workspace}`, todayLine(this.now()))
     const skills = this.skills.filter((skill) => this.skillVisible(child?.policy ?? this.policy, skill.name))
-    if (skills.length > 0) parts.push(this.coding!.formatSkillsForPrompt(skills))
+    if (skills.length > 0 && !freehand) parts.push(this.coding!.formatSkillsForPrompt(skills))
     const capabilities = this.readInstruction(SECRET_CAPABILITIES_INSTRUCTION_PATH)
     if (capabilities) parts.push(capabilities)
     const releaseNotice = this.releases?.notice()
@@ -3010,13 +3009,8 @@ export class PiRuntime {
       inProcessChild: Boolean(child),
     })
     if (ids) parts.push(ids)
-    parts.push(
-      [
-        '## Runtime capabilities',
-        `Registered tools: ${(child?.tools ?? this.agent?.state.tools ?? this.baseTools).map((t) => t.name).join(', ')}.`,
-        'Call tools normally; the runtime asks the user for permission when the project policy requires it.',
-        // pi's own codemode guideline; Kortix builds the prompt itself, so pi's prompt builder never adds it.
-        ...(() => {
+    // pi's own codemode guideline; Kortix builds the prompt itself, so pi's prompt builder never adds it.
+    const codemodeLines = (() => {
           const toolList = child ? child.tools : this.agent?.state.tools
           if (!toolList?.some((t) => t.name === CODEMODE_TOOL)) return []
           if ((child ? child.codemode : this.codemodeMode) !== 'only')
@@ -3030,12 +3024,19 @@ export class PiRuntime {
           return [show
             ? 'Call show directly to present outputs. Every other tool runs from a codemode script: `await tools.<name>(args)`.'
             : 'Every tool call runs from a codemode script: `await tools.<name>(args)`.']
-        })(),
+        })()
+    // Freehand's prompt already says how tools work; an agent that turns codemode on still gets its guideline.
+    if (freehand && codemodeLines.length > 0) parts.push(codemodeLines.join('\n'))
+    if (!freehand) parts.push(
+      [
+        '## Runtime capabilities',
+        `Registered tools: ${(child?.tools ?? this.agent?.state.tools ?? this.baseTools).map((t) => t.name).join(', ')}.`,
+        'Call tools normally; the runtime asks the user for permission when the project policy requires it.',
+        ...codemodeLines,
         ...(child ? [] : ['Use question to collect answers through the interactive question UI.']),
       ].join('\n'),
     )
-    parts.push(HOW_YOU_WRITE)
-    parts.push(ACT_BEFORE_YOU_ASK)
+    if (!freehand) parts.push(HOW_YOU_WRITE, ACT_BEFORE_YOU_ASK)
     // People write to the root; a subagent's task comes from its parent agent.
     if (!child) parts.push(PROMPT_AUTHOR_SECTION)
     if (!child && this.subagentContext.frontThread) parts.push(FRONT_WORKER_NOTE)

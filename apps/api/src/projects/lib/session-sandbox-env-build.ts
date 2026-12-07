@@ -165,7 +165,7 @@ async function resolveSessionAgentConfig(input: SessionSandboxEnvInput): Promise
   // same `defaultBranch` presence as the `agents:` grant resolution below
   // (both need git context; optional call sites that omit it get neither).
   let compiledAgentConfig: string | null = input.platformMetaAgent
-    ? buildMyKortixConfig({ freehand: resolveFeatureFlag(input.projectMetadata, 'freehand_harness') })
+    ? buildMyKortixConfig()
     : null;
   // The agent's pi packages and codemode, read off the SAME fetch that
   // compiles the agent config, so they cost no extra git round trip.
@@ -174,10 +174,9 @@ async function resolveSessionAgentConfig(input: SessionSandboxEnvInput): Promise
   let manifestContext: 'record' | 'summary' | null = null;
   let workspaceSetup: SessionWorkspaceSetup | null = null;
   let requiredSecrets: string[] = [];
-  // My Kortix on the Freehand harness is a cloud dev environment: it reads the workspace's
-  // environment (`repos`, `setup`, `env.required`) from kortix.yaml, never its agents or release.
-  const myKortixDevEnv = input.platformMetaAgent && resolveFeatureFlag(input.projectMetadata, 'freehand_harness');
-  if (input.defaultBranch && myKortixDevEnv) {
+  // My Kortix works in the workspace like any agent: it reads the workspace's environment
+  // (`repos`, `setup`, `env.required`) from kortix.yaml. Its agent definition is the platform's.
+  if (input.defaultBranch && input.platformMetaAgent) {
     const onManifest = (raw: Record<string, unknown>) => {
       workspaceSetup = manifestWorkspaceSetup(raw, input.agentName);
       const required = (raw.env as { required?: unknown } | undefined)?.required;

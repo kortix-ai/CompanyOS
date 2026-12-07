@@ -823,9 +823,7 @@ describe('buildConfigRelease', () => {
   // the tool dependencies, and its failures quarantined that release for every
   // session of the project.
   test('the meta variant is the platform governance alone, whatever the tree holds', async () => {
-    // `metadata` carries the project's flags, so the My Kortix compile reads none from the database.
-    const mine = { ...project, metadata: null } as GitBackedProject;
-    const first = await buildConfigRelease(mine, seed(), 'mykortix', { store });
+    const first = await buildConfigRelease(project, seed(), 'mykortix', { store });
     expect(first.compiled_governance).toBe(buildMyKortixConfig());
     expect(first.release_id).toBe(configReleaseId(null, first.compiled_governance_etag));
     expect(first.config_dir).toBeNull();
@@ -836,7 +834,7 @@ describe('buildConfigRelease', () => {
     expect(toDescriptor(first, { repositoryAccess: true }).archive).toBeNull();
 
     const moved = commit({ 'tools/hello.ts': 'export default { changed: true }\n' }, 'tool change');
-    expect((await buildConfigRelease(mine, moved, 'mykortix', { store })).release_id).toBe(first.release_id);
+    expect((await buildConfigRelease(project, moved, 'mykortix', { store })).release_id).toBe(first.release_id);
   });
 
   test('a repository over the archive limit keeps its release; only the archive is withheld', async () => {

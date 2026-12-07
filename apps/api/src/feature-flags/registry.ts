@@ -929,20 +929,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(middleware/agent-operation-gate.ts) and the connector gateway (connectors/db-deps-gateway.ts sessionTrust) read every session as a principal, ' +
       'so nothing is held or refused for it; on, the untrusted rules apply (iam/kortix-rules.ts untrustedDecision, gateway writes ask).',
   },
-  {
-    key: 'freehand_harness',
-    name: 'Freehand harness',
-    description:
-      'My Kortix runs the Freehand agent harness (Microsoft Research, arXiv 2612.02442): a short descriptive prompt, one bash tool whose timeout it sets, a monitor for events after its turn ends, hand-offs to other agents, and a context it edits itself. Its Kortix know-how loads from skills when it needs it. Off: My Kortix runs the standard harness.',
-    stability: 'experimental',
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'behavioral',
-    enforcementNote:
-      'BEHAVIORAL: listed in KORTIX_FEATURE_FLAGS (projects/lib/feature-flag-env.ts); kortixd runs a top-level My Kortix session ' +
-      'with the Freehand profile (harness/pi/freehand/) when the box lists it. A change reaches the next new box. No route reads it.',
-  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(

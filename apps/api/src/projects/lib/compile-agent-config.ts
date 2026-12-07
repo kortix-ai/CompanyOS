@@ -563,7 +563,7 @@ export function manifestPiContext(raw: unknown, agentName?: string | null): 'rec
   return manifestAgentBlock(raw as Record<string, unknown>, agentName)?.context ?? null;
 }
 
-/** The agent's `codemode`; null when it sets none (the daemon's default, `on`). */
+/** The agent's `codemode`; null when it sets none (the daemon's default, `off`). */
 export function manifestPiCodemode(raw: unknown, agentName?: string | null): 'off' | 'on' | 'only' | null {
   if (!raw || typeof raw !== 'object') return null;
   return manifestAgentBlock(raw as Record<string, unknown>, agentName)?.codemode ?? null;

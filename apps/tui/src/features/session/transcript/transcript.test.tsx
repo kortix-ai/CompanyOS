@@ -869,25 +869,29 @@ describe('<Transcript/> show card', () => {
 describe('<Transcript/> working line', () => {
   // The transcript is 22 rows: rows 0-20 are the scrollbox, row 21 the working line.
   const WORKING_ROW = 21;
+  const forty = Array.from({ length: 40 }, (_, index) => `thought-${index + 1}`).join('\n');
+  const reasoning = { id: 'r1', sessionID: 's1', messageID: 'm2', type: 'reasoning', text: forty };
+  const shell = toolPart('t1', 'bash', 'completed', { command: 'seq 1 40' }, shellOutput(forty));
+  const parts = { 'a reasoning part': reasoning, 'a shell call': shell };
 
-  test('an expanded part straddling the viewport edge leaves the working line reading exactly idle', async () => {
-    const thinking = Array.from({ length: 40 }, (_, index) => `thought-${index + 1}`).join('\n');
-    const reasoning = { id: 'r1', sessionID: 's1', messageID: 'm2', type: 'reasoning', text: thinking };
-    const session = fakeSession({
-      messages: [
-        message('m1', 'user', [textPart('p0', 'think it through')]),
-        message('m2', 'assistant', [reasoning], { parentID: 'm1' }),
-      ],
+  for (const [name, part] of Object.entries(parts)) {
+    test(`${name} opened across the viewport edge leaves the working line reading exactly idle`, async () => {
+      const session = fakeSession({
+        messages: [
+          message('m1', 'user', [textPart('p0', 'think it through')]),
+          message('m2', 'assistant', [part], { parentID: 'm1' }),
+        ],
+      });
+      const { captureCharFrame, flush, mockInput, renderer } = await render(session);
+      await settle(flush);
+      await act(async () => mockInput.pressEnter());
+      await settle(flush);
+      await act(async () => mockInput.pressKey('g'));
+      await settle(flush);
+      const rows = captureCharFrame().split('\n');
+      expect(rows[WORKING_ROW - 1]).toContain('thought-');
+      expect(rows[WORKING_ROW]?.trim()).toBe('idle');
+      renderer.destroy();
     });
-    const { captureCharFrame, flush, mockInput, renderer } = await render(session);
-    await settle(flush);
-    await act(async () => mockInput.pressEnter());
-    await settle(flush);
-    await act(async () => mockInput.pressKey('g'));
-    await settle(flush);
-    const rows = captureCharFrame().split('\n');
-    expect(rows[WORKING_ROW - 1]).toContain('thought-');
-    expect(rows[WORKING_ROW]?.trim()).toBe('idle');
-    renderer.destroy();
-  });
+  }
 });

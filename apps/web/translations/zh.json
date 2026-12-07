@@ -29446,6 +29446,7 @@
     "heldTitle": "等待人工处理",
     "heldDescription": "需要人工批准的智能体更改。",
     "heldReview": "审核",
+    "heldAutomerge": "该智能体不能自行应用配置更改。",
     "historyTitle": "所有版本",
     "showMore": "显示更多",
     "current": "当前",

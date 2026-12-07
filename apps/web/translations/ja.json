@@ -29446,6 +29446,7 @@
     "heldTitle": "人の承認待ち",
     "heldDescription": "人が承認する必要があるエージェントの変更です。",
     "heldReview": "確認",
+    "heldAutomerge": "このエージェントは設定の変更を自分で適用できません。",
     "historyTitle": "すべてのバージョン",
     "showMore": "さらに表示",
     "current": "現在",

@@ -29446,6 +29446,7 @@
     "heldTitle": "Wartet auf eine Person",
     "heldDescription": "Änderungen eines Agents, die eine Person freigeben muss.",
     "heldReview": "Prüfen",
+    "heldAutomerge": "Der Agent darf Konfigurationsänderungen nicht selbst übernehmen.",
     "historyTitle": "Alle Versionen",
     "showMore": "Mehr anzeigen",
     "current": "Aktuell",

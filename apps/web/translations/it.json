@@ -29446,6 +29446,7 @@
     "heldTitle": "In attesa di una persona",
     "heldDescription": "Modifiche di un agente che una persona deve approvare.",
     "heldReview": "Rivedi",
+    "heldAutomerge": "L’agente non può applicare da solo modifiche alla configurazione.",
     "historyTitle": "Tutte le versioni",
     "showMore": "Mostra altro",
     "current": "Attuale",

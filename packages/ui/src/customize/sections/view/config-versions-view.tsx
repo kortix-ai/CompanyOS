@@ -39,6 +39,22 @@ import { UiLink as Link } from '../../../providers/ui-provider';
 /** The write leaf of the config versions routes; module level, because the list is part of the probe's query key. */
 const VERSION_WRITE_ACTIONS = [PROJECT_ACTIONS.PROJECT_FILE_WRITE] as const;
 
+/**
+ * A change an agent made that waits for a person (Config Volume Plan P4.4):
+ * a change request whose `metadata.held_change` names why. `reason` is
+ * `automerge` (the agent may not apply config on its own) or the code of the
+ * check that held it, with that check's sentence in `detail`.
+ */
+interface HeldRecord {
+  reason?: string;
+  detail?: string | null;
+  author?: { label?: string };
+}
+const heldRecord = (cr: ChangeRequest): HeldRecord | null => {
+  const record = (cr.metadata as { held_change?: unknown } | null | undefined)?.held_change;
+  return record && typeof record === 'object' ? (record as HeldRecord) : null;
+};
+
 const isVolumeOff = (error: unknown) => error instanceof ApiError && error.status === 409 && error.code === 'config_volume_off';
 const firstLine = (text: string) => text.split('\n')[0] ?? '';
 
@@ -56,7 +72,9 @@ export function ConfigVersionsView({ projectId }: { projectId: string }) {
   const pages = versions.data?.pages ?? [];
   const head = pages[0]?.head ?? null;
   const rows = useMemo(() => pages.flatMap((page) => page.versions), [pages]);
-  const waiting = (held.data?.change_requests ?? []).filter((cr: ChangeRequest) => cr.auto_merge?.status === 'held');
+  const waiting = (held.data?.change_requests ?? []).filter((cr: ChangeRequest) => heldRecord(cr) !== null);
+  const heldReason = (record: HeldRecord) =>
+    record.detail || (record.reason === 'automerge' ? t('heldAutomerge') : (record.reason ?? ''));
   const review = reviewHref(projectId);
 
   if (versions.isLoading) {
@@ -108,15 +126,18 @@ export function ConfigVersionsView({ projectId }: { projectId: string }) {
         <section className="space-y-3">
           <SettingsSubsectionHeader title={t('heldTitle')} description={t('heldDescription')} />
           <SettingsRowGroup>
-            {waiting.map((cr) => (
+            {waiting.map((cr) => {
+              const record = heldRecord(cr)!;
+              return (
               <div key={cr.cr_id} className="flex min-h-14 items-center gap-3 px-4 py-2">
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-foreground truncate text-sm">
                     {cr.title} <span className="text-muted-foreground tabular-nums">#{cr.number}</span>
                   </span>
-                  {cr.auto_merge?.reason ? (
-                    <span className="text-muted-foreground text-xs text-pretty">{cr.auto_merge.reason}</span>
-                  ) : null}
+                  <span className="text-muted-foreground text-xs text-pretty">
+                    {record.author?.label ? `${record.author.label} · ` : ''}
+                    {heldReason(record)}
+                  </span>
                 </span>
                 {review ? (
                   <Button variant="secondary" size="sm" asChild>
@@ -124,7 +145,8 @@ export function ConfigVersionsView({ projectId }: { projectId: string }) {
                   </Button>
                 ) : null}
               </div>
-            ))}
+              );
+            })}
           </SettingsRowGroup>
         </section>
       ) : null}

@@ -12455,6 +12455,7 @@ const catalog = {
     "heldTitle": "Waiting for a person",
     "heldDescription": "Changes an agent made that a person must approve.",
     "heldReview": "Review",
+    "heldAutomerge": "The agent may not apply config changes on its own.",
     "historyTitle": "All versions",
     "showMore": "Show more",
     "current": "Current",

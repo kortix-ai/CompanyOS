@@ -50,14 +50,33 @@ const page: ConfigVersionList = {
   head: V(3),
 };
 
+// A held config change (P4.4): `metadata.held_change` names why it waits.
 const heldRequest = {
   cr_id: 'cr-held',
   number: 7,
   title: 'Give the helper agent a new skill',
   status: 'open',
-  auto_merge: { status: 'held', code: 'CR_AUTOMERGE_NOT_PERMITTED', reason: 'The agent may not change skills on its own.', agent: 'triage', head_commit_sha: null, checked_at: hoursAgo(1) },
+  head_ref: 'held:session-1',
+  metadata: { held_change: { base: V(3), author: { kind: 'agent', id: 'session-1', label: 'triage' }, reason: 'automerge', detail: null } },
 } as unknown as ChangeRequest;
-const openRequest = { cr_id: 'cr-open', number: 8, title: 'A person\'s open request', status: 'open' } as unknown as ChangeRequest;
+const checkedRequest = {
+  cr_id: 'cr-checked',
+  number: 9,
+  title: 'Rename the workspace',
+  status: 'open',
+  head_ref: 'held:session-2',
+  metadata: { held_change: { base: V(3), author: { kind: 'agent', id: 'session-2', label: 'sectioned' }, reason: 'settings_write', detail: 'Renaming the workspace needs workspace.settings.write.' } },
+} as unknown as ChangeRequest;
+// An open request from a git branch, held by auto-merge: not a held config change.
+const openRequest = {
+  cr_id: 'cr-open',
+  number: 8,
+  title: 'A branch request',
+  status: 'open',
+  head_ref: 'session-3',
+  metadata: {},
+  auto_merge: { status: 'held', code: 'CR_AUTOMERGE_NOT_PERMITTED', reason: 'held', agent: 'triage', head_commit_sha: null, checked_at: hoursAgo(1) },
+} as unknown as ChangeRequest;
 
 function render(state: { list?: ConfigVersionList; requests?: ChangeRequest[] }, i18n?: UiI18nHost) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -123,13 +142,14 @@ describe('ConfigVersionsView', () => {
     expect(html).not.toContain('Show more');
   });
 
-  test('a held agent change waits above the list with its reason and a Review link; an ordinary open request does not', () => {
-    const html = render({ list: page, requests: [heldRequest, openRequest] });
+  test('a held agent change waits above the list with its agent, its reason and a Review link; a branch request does not', () => {
+    const html = render({ list: page, requests: [heldRequest, checkedRequest, openRequest] });
     expect(html).toContain('Waiting for a person');
     expect(html).toContain('Give the helper agent a new skill');
-    expect(html).toContain('The agent may not change skills on its own.');
+    expect(html).toContain('triage · The agent may not apply config changes on its own.');
+    expect(html).toContain('sectioned · Renaming the workspace needs workspace.settings.write.');
     expect(html).toContain('?id=cr:cr-held');
-    expect(html).not.toContain('A person&#x27;s open request');
+    expect(html).not.toContain('A branch request');
   });
 
   test('no held change: no waiting group', () => {

@@ -14,7 +14,7 @@ Pick the path that matches what you have:
 | You have | Start here |
 | --- | --- |
 | Nothing yet | [Create a workspace](#create-or-get-a-workspace) with `kortix init` |
-| A repository you already work in | [Set up an existing repository](#set-up-an-existing-repository): one prompt to your coding agent adds `kortix.yaml`, a [template](#templates) and its agents |
+| A project you already work in | [Set up an existing repository](#set-up-an-existing-repository): one prompt to your coding agent sets up a general-purpose workspace, or a [template](#templates) when the project fits one |
 | A workspace a teammate made | [Clone it](#create-or-get-a-workspace) with `kortix workspaces clone` |
 
 Each path ends at a merged change request. Each step is a git operation on your workspace's repository. Workspace and session objects in the API, and `kortix workspaces create --json`, carry the workspace id as `workspace_id`. Some older responses name it only `project_id`, which always holds the same id. The older project names keep working permanently: `kortix projects`, `--project`, `project_id` and `KORTIX_PROJECT_ID` all mean the workspace. The SDK names are `kortix.workspaces` and `kortix.workspace(id)`.
@@ -119,28 +119,25 @@ my-agent/
 
 ### Set up an existing repository
 
-One prompt adds Kortix agents to a repository you already work in. Paste it into the coding agent on your computer (Claude Code, Codex, Cursor) in your clone:
+One prompt sets up a Kortix workspace for a project you already work in. Paste it into the coding agent on your computer (Claude Code, Codex, Cursor) in your project's folder. The homepage's **Set up with your coding agent** and the Guide's [Set up with your coding agent](/docs/guide#set-up-with-your-coding-agent) show the same prompt:
 
-```text
-Set up Kortix cloud agents on this repository with me.
-Read https://kortix.com/setup.md (curl -fsSL https://kortix.com/setup.md) and follow it step by step.
-Ask all your questions in one message. Never print a secret value.
-```
+<SetupPrompt />
 
 Your agent reads the guide at [kortix.com/setup.md](https://kortix.com/setup.md) and does each step with you:
 
 1. Installs the `kortix` CLI and signs you in (one click in your browser; a new person signs up on the same page).
-2. Reads the repository, your other repositories and the software you use, and matches them to the [templates](#templates). It notes which repositories hold your product's code, and the skills and agents you already have. It asks nothing yet.
-3. Asks every question in one message of at most 8 questions, each with its recommended answer. It starts with what the agents will do in your repository, then asks: the template (the one that fits, and at most one more), its sources to start with, where work lands, the software to connect (every app it found, and "Anything missing?"), Slack and the models. You reply once: `go`, or `go` with changes.
-4. Puts Kortix in a new repository Kortix hosts, in a folder beside your clone, and copies your skills there. Your code stays where it is: the agents reach each code repository on GitHub, and nobody installs the Kortix GitHub App on your organization. A workspace that already runs on your repository keeps its setup there: each skill folder stays where it is and is registered in `kortix.yaml` (`skills: { <name>: .claude/skills/<name> }`), and each `.claude/agents/<name>.md` becomes an agent's `prompt_file`.
-5. Writes the dev environment: a `Dockerfile` at the root (a sandbox template) and the `dev-environment` skill in `skills/dev-environment/` (the install, start and test commands every agent loads).
-6. Uploads the `.env` names classed `local` that your app reads, never a value it read itself (`kortix env push --names`, `--only`). A `remote` or `prod` name is never uploaded.
-7. Leaves the plan your agents run on to you, on the setup page: your Claude or ChatGPT subscription, shared with the workspace so triggered sessions use it, or an API key.
-8. Runs `kortix validate`, commits the Kortix files on the new repository's default branch, and runs `kortix onboard`, which creates the workspace and pushes them.
-9. Stores each template secret: it generates a random webhook secret, and opens the [setup page](#plan-one-go-onboard) in your browser, where you connect each app, add Kortix to Slack and paste your GitHub token. No value passes through the agent. With Slack added, your team gives the agents work by mentioning @Kortix in a channel or in a direct message.
-10. Creates the GitHub webhooks with your own `gh`.
-11. Proves the dev environment: it starts a Kortix session on the workspace image, which installs your app, starts it, runs the tests and opens it with agent-browser while it measures peak memory and disk. It reads the real command output, fixes the `Dockerfile`, the skill or a missing secret, and resizes the sandbox from the measured peaks (`kortix sandboxes update`), until the check passes. The final report names the size and its cost per hour: a running sandbox costs $0.0324 per vCPU-hour plus $0.0108 per GB-hour of memory, and a stopped one only its disk.
-12. Runs one real task and shows you what it made: the pull request, ticket or draft, with its link.
+2. Checks what exists already: a workspace linked to the folder, a workspace in `kortix workspaces ls` that matches the project, an earlier setup folder, the connectors, Slack, the models and the Kortix MCP server. It reuses what serves the project and creates nothing twice. The CLI's default workspace is reused only with your yes.
+3. Reads the project, your other repositories and the software you use. It notes which repositories hold your product's code, and the skills and agents you already have. It recommends a general-purpose workspace (My Kortix, the `worker` agent, your skills and a connector for every app), or a [template](#templates) when the evidence fits one. It asks nothing yet.
+4. Asks every question in one message of at most 8 questions, each with its recommended answer. It starts with what the agents will do in your project, then asks: the setup (general-purpose or a template), what to start with, where work lands, the software to connect (every app it found, and "Anything missing?"), Slack and the models. It names the stops that need you: the sign-in and the setup page. You reply once: `go`, or `go` with changes.
+5. Puts Kortix in a new repository Kortix hosts, in a folder beside your clone (`kortix init` writes the general-purpose starter there), and copies your skills there. Your code stays where it is: the agents reach each code repository on GitHub, and nobody installs the Kortix GitHub App on your organization. A workspace that already runs on your repository keeps its setup there: each skill folder stays where it is and is registered in `kortix.yaml` (`skills: { <name>: .claude/skills/<name> }`), and each `.claude/agents/<name>.md` becomes an agent's `prompt_file`.
+6. Writes the dev environment when the project has code to run: a `Dockerfile` at the root (a sandbox template) and the `dev-environment` skill in `skills/dev-environment/` (the install, start and test commands every agent loads).
+7. Uploads the `.env` names classed `local` that your app reads, never a value it read itself (`kortix env push --names`, `--only`). A `remote` or `prod` name is never uploaded.
+8. Leaves the plan your agents run on to you, on the setup page: your Claude or ChatGPT subscription, shared with the workspace so triggered sessions use it, or an API key.
+9. Runs `kortix validate`, commits the Kortix files on the new repository's default branch, and runs `kortix onboard`, which creates the workspace and pushes them.
+10. Stores each template secret: it generates a random webhook secret, and opens the [setup page](#plan-one-go-onboard) in your browser, where you connect each app, add Kortix to Slack and paste your GitHub token. No value passes through the agent. With Slack added, your team gives the agents work by mentioning @Kortix in a channel or in a direct message.
+11. Creates the GitHub webhooks with your own `gh`, when a trigger needs them.
+12. Proves the dev environment, when step 6 wrote one: it starts a Kortix session on the workspace image, which installs your app, starts it, runs the tests and opens it with agent-browser while it measures peak memory and disk. It reads the real command output, fixes the `Dockerfile`, the skill or a missing secret, and resizes the sandbox from the measured peaks (`kortix sandboxes update`), until the check passes. The final report names the size and its cost per hour: a running sandbox costs $0.0324 per vCPU-hour plus $0.0108 per GB-hour of memory, and a stopped one only its disk.
+13. Runs one useful task and shows you what it made: the answer, pull request, ticket or draft, with its link. The final report says what is ready and what is blocked, with the step that unblocks each blocked item.
 
 While it runs, the CLI reports each step to Kortix: `kortix plan` starts a setup, then `templates add`, each `onboard` and the first green `doctor --loops`. Each report carries the step's outcome, counts and durations, and the name of the coding agent; never a repository, secret, channel or connector name. Set `DO_NOT_TRACK=1` or `KORTIX_TELEMETRY=0` to turn it off.
 
@@ -165,7 +162,7 @@ A workspace that already reads a repository with no `kortix.yaml` shows **Copy s
 
 #### Templates
 
-A template is a hand-approved set of agents and triggers. The setup prompt offers the one that fits your repository. A template's own prompt runs the same setup with that template chosen. By hand, run `kortix templates add <id> --repo <owner/repo>` in the workspace repository, with the code repository named. It writes the template in the workspace layout: its agent in `agents/<name>.md`, its skills in `skills/<name>/`, and `<id>.yaml` and its settings JSON at the root. Then it adds `<id>.yaml` under `imports:` in `kortix.yaml`. Remove a template by deleting those files and the import line.
+A template is a hand-approved set of agents and triggers. The setup prompt recommends one only when your project fits it; otherwise it sets up a general-purpose workspace. A template's own prompt runs the same setup with that template chosen. By hand, run `kortix templates add <id> --repo <owner/repo>` in the workspace repository, with the code repository named. It writes the template in the workspace layout: its agent in `agents/<name>.md`, its skills in `skills/<name>/`, and `<id>.yaml` and its settings JSON at the root. Then it adds `<id>.yaml` under `imports:` in `kortix.yaml`. Remove a template by deleting those files and the import line.
 
 | Template | `id` | What runs |
 | --- | --- | --- |

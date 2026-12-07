@@ -29361,20 +29361,8 @@
       "createFrom": "{name} からボットを作成"
     },
     "tasks": {
-      "working": "作業中 · {time}",
-      "done": "完了 · {time}",
-      "failed": "失敗 · {time}",
-      "viewWork": "作業を見る",
-      "bar": "{count, plural, other {# 件のタスクを実行中}}",
-      "more": "{count, plural, other {ほか # 件}}",
-      "allFiles": "{count, plural, other {# 件のファイルをすべて表示}}",
-      "fewerFiles": "表示を減らす",
       "app": "ライブアプリ",
       "appPort": "ポート {port} で実行中",
-      "withSteps": "{status} · {total}ステップ中{done}完了",
-      "showSteps": "ステップを表示",
-      "hideSteps": "ステップを隠す",
-      "progress": "{done}/{total}",
       "subagents": "{count, plural, other {#個のサブエージェントが作業中}}",
       "stepsLabel": "計画、{total}ステップ中{done}完了",
       "step": {

@@ -33,7 +33,6 @@ import {
 import { BotConversationEmpty } from './bot-conversation-empty';
 import { BotGroup, RowView, UnreadLine } from './bot-conversation-rows';
 import { BotEarlierSessions } from './bot-earlier-sessions';
-import { BotTasksBar } from './bot-tasks-bar';
 import { BotRememberContext } from './bot-message-actions';
 
 /**
@@ -197,7 +196,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
     return out;
   }, [items, waiting, outgoing, personCount, unsent, self, viewerId, memberCount]);
   // Typing dots while the Bot itself writes. Work it handed to background sessions shows
-  // as task cards in the chat and in the tasks bar above the composer (`BotTasksBar`).
+  // as task cards in the chat: each one its plan, live while the task runs.
   const working = session.isBusy || waiting.length > 0 || outgoing.some((item) => personCount <= item.after);
 
   const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
@@ -352,7 +351,6 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
         />
         <div className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton unseen={unseen} far={far} onClick={jump} />
-          <BotTasksBar runs={runList ?? []} />
           {canChat ? (
             <BotComposer
               session={session}

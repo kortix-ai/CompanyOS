@@ -61,7 +61,7 @@ export function BotTaskSteps({ steps, subagents = 0, className }: { steps: reado
   const t = useTranslations('botPage.tasks');
   if (steps.length === 0) return null;
   return (
-    <ol aria-label={t('stepsLabel', stepProgress(steps))} className={cn('flex flex-col gap-0.5', className)}>
+    <ol aria-label={t('stepsLabel', stepProgress(steps))} className={cn('flex flex-col gap-1', className)}>
       {steps.map((step, index) => (
         <li key={`${index}:${step.title}`} className="flex gap-2.5">
           <span role="img" aria-label={t(`step.${step.state}`)} className="flex h-6 w-4 shrink-0 items-center justify-center">

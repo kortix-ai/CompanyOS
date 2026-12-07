@@ -29361,20 +29361,8 @@
       "createFrom": "从 {name} 创建机器人"
     },
     "tasks": {
-      "working": "进行中 · {time}",
-      "done": "已完成 · {time}",
-      "failed": "失败 · {time}",
-      "viewWork": "查看工作",
-      "bar": "{count, plural, other {正在处理 # 个任务}}",
-      "more": "{count, plural, other {还有 # 个}}",
-      "allFiles": "{count, plural, other {显示全部 # 个文件}}",
-      "fewerFiles": "收起",
       "app": "运行中的应用",
       "appPort": "运行在端口 {port}",
-      "withSteps": "{status} · 已完成 {done}/{total} 步",
-      "showSteps": "显示步骤",
-      "hideSteps": "隐藏步骤",
-      "progress": "{done}/{total}",
       "subagents": "{count, plural, other {# 个子代理在工作}}",
       "stepsLabel": "计划，已完成 {done}/{total} 步",
       "step": {

@@ -3,7 +3,6 @@ import { describe, expect, test } from 'bun:test';
 
 import { withTasks } from './bot-conversation-items';
 import { shownSteps, stepProgress, workingSubagents } from './bot-task-steps';
-import { barTasks } from './bot-tasks-bar';
 
 const run = (session: string, extra: Partial<BotRun> = {}): BotRun => ({
   run_id: `run-${session}`,
@@ -51,7 +50,6 @@ describe('task steps', () => {
       run('a1', { parent_session_id: 'a', created_at: '2026-12-07T10:02:00.000Z' }),
       run('a2', { parent_session_id: 'a', status: 'done' }),
     ];
-    expect(barTasks(runs).map((task) => task.session_id)).toEqual(['b', 'a']);
     expect(workingSubagents(runs[0]!, runs)).toBe(1);
     const task = withTasks([], runs, 'chat').find((item) => item.kind === 'task' && item.run.session_id === 'a');
     expect(task && task.kind === 'task' ? task.subagents : undefined).toBe(1);

@@ -29361,20 +29361,8 @@
       "createFrom": "Направи бот од шаблона {name}"
     },
     "tasks": {
-      "working": "U toku · {time}",
-      "done": "Gotovo · {time}",
-      "failed": "Neuspešno · {time}",
-      "viewWork": "Pogledaj rad",
-      "bar": "{count, plural, one {Radi na # zadatku} few {Radi na # zadatka} other {Radi na # zadataka}}",
-      "more": "{count, plural, one {+# još} few {+# još} other {+# još}}",
-      "allFiles": "{count, plural, other {Prikaži svih # datoteka}}",
-      "fewerFiles": "Prikaži manje",
       "app": "Aplikacija uživo",
       "appPort": "Radi na portu {port}",
-      "withSteps": "{status} · {done} од {total} корака",
-      "showSteps": "Прикажи кораке",
-      "hideSteps": "Сакриј кораке",
-      "progress": "{done}/{total}",
       "subagents": "{count, plural, one {# подагент ради} few {# подагента раде} other {# подагената ради}}",
       "stepsLabel": "План, урађено {done} од {total} корака",
       "step": {

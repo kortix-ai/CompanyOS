@@ -29361,20 +29361,8 @@
       "createFrom": "Bot aus {name} erstellen"
     },
     "tasks": {
-      "working": "Läuft · {time}",
-      "done": "Fertig · {time}",
-      "failed": "Fehlgeschlagen · {time}",
-      "viewWork": "Arbeit ansehen",
-      "bar": "{count, plural, one {Arbeitet an # Aufgabe} other {Arbeitet an # Aufgaben}}",
-      "more": "{count, plural, one {+# weitere} other {+# weitere}}",
-      "allFiles": "{count, plural, other {Alle # Dateien zeigen}}",
-      "fewerFiles": "Weniger zeigen",
       "app": "Live-App",
       "appPort": "Läuft auf Port {port}",
-      "withSteps": "{status} · {done} von {total} Schritten",
-      "showSteps": "Schritte zeigen",
-      "hideSteps": "Schritte ausblenden",
-      "progress": "{done}/{total}",
       "subagents": "{count, plural, one {# Subagent arbeitet} other {# Subagenten arbeiten}}",
       "stepsLabel": "Plan, {done} von {total} Schritten erledigt",
       "step": {

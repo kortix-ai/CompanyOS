@@ -469,12 +469,15 @@ function ResultItems({ items, shape, entering }: { items: BotMediaItem[]; shape:
   );
 }
 
-/** Now, re-read every 15 s while `live`: a running task's time moves without a re-render from above. */
+/**
+ * Now, re-read every second while `live`: a running task's time ("12s", then "1m") moves
+ * without a re-render from above, and is never older than the seconds it shows.
+ */
 export function useTaskClock(live: boolean): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!live) return;
-    const timer = setInterval(() => setNow(Date.now()), 15_000);
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
   }, [live]);
   return now;

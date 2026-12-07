@@ -113,6 +113,18 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
   // task runs (`useBotRuns`), so a new task and each of its steps show within 5 s.
   const runs = useBotRuns(session.projectId, bot.bot_id, { live: busy });
   const runList = runs.data;
+  // A task's run exists before the Bot's reply about it lands, so each new message or block in
+  // the chat re-reads the runs: a task shows as soon as the Bot says it started one, and the
+  // 5 s poll takes over while it runs.
+  const { refetch: refetchRuns } = runs;
+  const lastMessage = thread?.messages.at(-1);
+  const threadMark = `${thread?.messages.length ?? 0}:${lastMessage?.seq ?? ''}:${lastMessage?.blocks.length ?? 0}`;
+  const seenMark = useRef(threadMark);
+  useEffect(() => {
+    if (seenMark.current === threadMark) return;
+    seenMark.current = threadMark;
+    void refetchRuns();
+  }, [threadMark, refetchRuns]);
   const items = useMemo(() => {
     const all = conversationItems(thread?.messages ?? []);
     // A failed model call the turn is still retrying is not a failed reply yet.

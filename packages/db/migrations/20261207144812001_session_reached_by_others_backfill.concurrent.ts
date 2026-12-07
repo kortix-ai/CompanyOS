@@ -1,21 +1,28 @@
 // Migration: session_reached_by_others_backfill  (NON-TRANSACTIONAL -- batched data pass)
 //
-// batched-dml: one walk over kortix.project_sessions in session_id order, 1,000
-// rows per statement, each statement its own short transaction. The walk ends
-// after the last row, so the number of statements is the row count / 1,000,
-// rounded up, and MAX_BATCHES bounds it. Idempotent: a marked row is never
-// written again, and a second run marks nothing.
+// batched-dml: walks over kortix.project_sessions in session_id order, 1,000
+// rows per statement, each statement its own short transaction. A walk ends
+// after the last row, so its number of statements is the row count / 1,000,
+// rounded up, and MAX_BATCHES bounds it. A mark can make another session
+// markable (a fork of a marked session), and one statement does not see the
+// rows its own pass marked, so the walk repeats until a walk marks nothing:
+// one walk more per level of forks, at most MAX_PASSES. Idempotent: a marked
+// row is never written again, and a second run marks nothing in one walk.
 //
 // Marks each session that a person other than its creator can reach today,
-// with the rule the API applies from now on (apps/api/src/drives/session-reach.ts
-// `REACHED_BY_OTHERS`, copied here as it stands on 2026-12-04; a migration
+// with the rule the API applies to a session it creates from now on
+// (apps/api/src/drives/session-reach.ts `markSessionReachedAtCreate` and
+// `REACHED_BY_OTHERS`, copied here as they stand on 2026-12-07; a migration
 // never imports API code):
 // - the session is not private;
 // - a session up its chain of starters (parent_session_id, else
 //   metadata.spawned_by_session, up to 32 levels) is not private or is marked;
 // - the Space of the session or of a session up its chain is a `project` Space,
 //   a Space another person created, or one with another person as a member;
-// - the chain goes on past 32 levels.
+// - the chain goes on past 32 levels;
+// - outside senders prompt it (metadata.source: email, telegram, discord, phone);
+// - it is a fork (metadata.forkedFromSessionId) of a session that is marked,
+//   not private, created by another person, or reached by the rules above.
 // A session that was shared in the past and is private today cannot be found
 // from current data: nothing records a past share. It stays unmarked.
 //
@@ -32,28 +39,44 @@ const BATCH = 1000;
 // A bound, not an expectation: 10 million sessions.
 const MAX_BATCHES = 10000;
 const STARTER_DEPTH = 32;
+// A bound, not an expectation: each walk marks one more level of forks of forks.
+const MAX_PASSES = STARTER_DEPTH + 1;
+// The API's OUTSIDE_SENDER_SOURCES (drives/session-reach.ts).
+const OUTSIDE_SENDER_SOURCES = `('email', 'telegram', 'discord', 'phone')`;
 
 const STARTER_OF = (a) => `coalesce(${a}.parent_session_id, ${a}.metadata->>'spawned_by_session')`;
 
-const REACHED_BY_OTHERS = `exists (
+const reachedByOthers = (s) => `exists (
   with recursive chain(session_id, starter, visibility, group_id, marked, depth) as (
-    select s.session_id, ${STARTER_OF('s')}, s.visibility::text, s.group_id, s.reached_by_others_at is not null, 0
+    select ${s}.session_id, ${STARTER_OF(s)}, ${s}.visibility::text, ${s}.group_id, ${s}.reached_by_others_at is not null, 0
     union all
     select p.session_id, ${STARTER_OF('p')}, p.visibility::text, p.group_id, p.reached_by_others_at is not null, c.depth + 1
       from chain c
-      join kortix.project_sessions p on p.project_id = s.project_id and p.session_id = c.starter
+      join kortix.project_sessions p on p.project_id = ${s}.project_id and p.session_id = c.starter
      where c.depth < ${STARTER_DEPTH})
   select 1 from chain c
    where c.marked
       or (c.depth > 0 and c.visibility <> 'private')
       or (c.depth = ${STARTER_DEPTH} and c.starter is not null)
       or exists (select 1 from kortix.project_session_groups g
-                  where g.project_id = s.project_id
+                  where g.project_id = ${s}.project_id
                     and g.group_id = c.group_id
                     and (g.visibility = 'project'
-                         or g.created_by is distinct from s.created_by
+                         or g.created_by is distinct from ${s}.created_by
                          or exists (select 1 from kortix.project_session_group_members m
-                                     where m.group_id = g.group_id and m.user_id is distinct from s.created_by))))`;
+                                     where m.group_id = g.group_id and m.user_id is distinct from ${s}.created_by))))`;
+
+/** The API's create rule for session `s`, all of it (`markSessionReachedAtCreate`). */
+const REACHED_AT_CREATE = (s) => `(${s}.visibility <> 'private'
+  or ${reachedByOthers(s)}
+  or ${s}.metadata->>'source' in ${OUTSIDE_SENDER_SOURCES}
+  or exists (select 1 from kortix.project_sessions f
+              where f.project_id = ${s}.project_id
+                and f.session_id::text = ${s}.metadata->>'forkedFromSessionId'
+                and (f.reached_by_others_at is not null
+                     or f.visibility <> 'private'
+                     or f.created_by is distinct from ${s}.created_by
+                     or ${reachedByOthers('f')})))`;
 
 /** @param {import('node-pg-migrate').MigrationBuilder} pgm */
 export const up = async (pgm) => {
@@ -63,7 +86,16 @@ export const up = async (pgm) => {
   await pgm.db.query(`set lock_timeout = '5s'`);
   await pgm.db.query(`set statement_timeout = '5min'`);
 
+  for (let pass = 0; pass < MAX_PASSES; pass += 1) {
+    if ((await walk(pgm)) === 0) return;
+  }
+  throw new Error('session_reached_by_others_backfill: pass bound reached');
+};
+
+/** One walk over every row; answers how many rows it marked. */
+async function walk(pgm) {
   let after = '';
+  let total = 0;
   for (let batch = 0; batch < MAX_BATCHES; batch += 1) {
     const { rows } = await pgm.db.query(
       `
@@ -77,18 +109,19 @@ export const up = async (pgm) => {
            set reached_by_others_at = now()
          where s.session_id in (select session_id from win)
            and s.reached_by_others_at is null
-           and (s.visibility <> 'private' or ${REACHED_BY_OTHERS})
+           and ${REACHED_AT_CREATE('s')}
         returning 1
       )
       select (select max(session_id) from win) as last, (select count(*) from marked) as marked
       `,
       [after],
     );
+    total += Number(rows[0]?.marked ?? 0);
     const last = rows[0]?.last;
-    if (last == null) return;
+    if (last == null) return total;
     after = last;
   }
   throw new Error('session_reached_by_others_backfill: batch bound reached');
-};
+}
 
 export const down = false;

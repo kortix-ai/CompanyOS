@@ -2,9 +2,12 @@
  * Integration test (real Postgres): the batched data pass
  * packages/db/migrations/20261207144812001_session_reached_by_others_backfill.concurrent.ts
  * marks every session that a person other than its creator can reach today
- * (`reached_by_others_at`), and nothing else. It walks the table in
- * session_id order, 1,000 rows per statement, and a second run changes
- * nothing.
+ * (`reached_by_others_at`), and nothing else, by the API's create rule: a
+ * shared session, one its starter chain or Space reaches, one outside senders
+ * prompt, and a fork of a session that is marked, shared, another person's or
+ * reached. It walks the table in session_id order, 1,000 rows per statement,
+ * and walks again until a walk marks nothing (a fork of a fork is markable only
+ * once its source is marked); a second run changes nothing in one walk.
  *
  * The file's database ran the migration when it was made, on an empty table.
  * Each test writes rows with no mark and runs the pass's `up` again through a
@@ -79,7 +82,8 @@ describe('session_reached_by_others_backfill', () => {
         from generate_series(1, 2100) i`);
 
     const sent = await runBackfill();
-    expect(sent.filter((s) => s.startsWith('with win as')).length).toBe(4);
+    // Two walks of four statements: the first marks rows, the second marks nothing.
+    expect(sent.filter((s) => s.startsWith('with win as')).length).toBe(8);
     for (const id of [shared, startedByShared, inSpace]) expect(await markOf(id)).toBeInstanceOf(Date);
     expect(await markOf(own)).toBeNull();
     expect(await markOf(earlier)).toEqual(firstMark);
@@ -91,7 +95,39 @@ describe('session_reached_by_others_backfill', () => {
     const marks = async () =>
       (await db.execute(sql`select session_id, reached_by_others_at::text as at from kortix.project_sessions where project_id = ${w.projectId}::uuid order by session_id`)) as unknown as unknown[];
     const before = await marks();
-    await runBackfill();
+    const again = await runBackfill();
+    expect(again.filter((s) => s.startsWith('with win as')).length).toBe(4);
     expect(await marks()).toEqual(before);
+  });
+
+  test("marks forks by the create path's rule, a fork of a fork on the next walk, and sessions outside senders prompt; a fork of one's own private session stays unmarked", async () => {
+    const w = await world('reached-backfill-forks');
+    const launcher = await person(w, 'launcher', { projectRole: 'manager' });
+    const other = await person(w, 'other', { projectRole: 'manager' });
+    const othersPrivate = (await startSession(w, other)).sessionId;
+    const ownShared = (await startSession(w, launcher)).sessionId;
+    const ownPrivate = (await startSession(w, launcher)).sessionId;
+    const forkOfOthers = (await startSession(w, launcher)).sessionId;
+    const forkOfShared = (await startSession(w, launcher)).sessionId;
+    const forkOfOwn = (await startSession(w, launcher)).sessionId;
+    const forkOfFork = (await startSession(w, launcher)).sessionId;
+    const fromEmail = (await startSession(w, launcher)).sessionId;
+    await db.update(projectSessions).set({ visibility: 'project' }).where(eq(projectSessions.sessionId, ownShared));
+    const forkOf = (source: string) => sql`coalesce(metadata, '{}'::jsonb) || jsonb_build_object('forkedFromSessionId', ${source}::text)`;
+    await db.update(projectSessions).set({ metadata: forkOf(othersPrivate) }).where(eq(projectSessions.sessionId, forkOfOthers));
+    await db.update(projectSessions).set({ metadata: forkOf(ownShared) }).where(eq(projectSessions.sessionId, forkOfShared));
+    await db.update(projectSessions).set({ metadata: forkOf(ownPrivate) }).where(eq(projectSessions.sessionId, forkOfOwn));
+    // The launcher's fork of their own fork: markable only once forkOfOthers is marked, which one statement cannot see.
+    await db.update(projectSessions).set({ metadata: forkOf(forkOfOthers) }).where(eq(projectSessions.sessionId, forkOfFork));
+    await db.update(projectSessions).set({ metadata: sql`coalesce(metadata, '{}'::jsonb) || '{"source":"email"}'::jsonb` }).where(eq(projectSessions.sessionId, fromEmail));
+
+    // One walk takes a statement per 1,000 rows of the table (this file's rows included) and one past the end.
+    const [{ rows }] = (await db.execute(sql`select count(*)::int as rows from kortix.project_sessions`)) as unknown as Array<{ rows: number }>;
+    const perWalk = Math.ceil(rows / 1000) + 1;
+    const sent = await runBackfill();
+    // Three walks: the forks, then the fork of a fork, then nothing.
+    expect(sent.filter((s) => s.startsWith('with win as')).length).toBe(3 * perWalk);
+    for (const id of [ownShared, forkOfOthers, forkOfShared, forkOfFork, fromEmail]) expect(await markOf(id)).toBeInstanceOf(Date);
+    for (const id of [othersPrivate, ownPrivate, forkOfOwn]) expect(await markOf(id)).toBeNull();
   });
 });

@@ -221,6 +221,10 @@ export function ModelPickerPanel({
         <Loading className="text-muted-foreground size-4 shrink-0" />
       </div>
     );
+  } else if (!searching && rows.length === 0 && tab === 'claude-agent' && onConnectClaude) {
+    // Before the empty state: Claude can be the project's only provider, and
+    // its sign-in is then the way to a first model.
+    body = <ConnectPlan label={tClaude('connectClaude')} onClick={onConnectClaude} />;
   } else if (browseModels.length === 0 && !searching) {
     body = emptyState;
   } else if (searching && rows.length === 0) {
@@ -229,8 +233,6 @@ export function ModelPickerPanel({
     body = <p className="text-muted-foreground px-3 py-6 text-center text-sm">{t('favoritesEmpty')}</p>;
   } else if (rows.length === 0 && tab === 'chatgpt' && onConnectChatGpt) {
     body = <ConnectPlan label={tPooled('connectChatGpt')} onClick={onConnectChatGpt} />;
-  } else if (rows.length === 0 && tab === 'claude-agent' && onConnectClaude) {
-    body = <ConnectPlan label={tClaude('connectClaude')} onClick={onConnectClaude} />;
   } else {
     let index = 0;
     body = sections.map((section) => (

@@ -180,3 +180,18 @@ test('a search miss shows the search empty state, never the Claude sign-in', asy
     await view.cleanup();
   }
 });
+
+test('Claude as the only provider: an empty catalog still offers Connect Claude on its tab', async () => {
+  const onConnectClaude = jest.fn();
+  const view = await renderPanel({ browseModels: [], pickableModels: [], emptyState: <p>No models</p>, onConnectClaude, onConnectChatGpt: () => {} });
+  try {
+    await view.click(view.tab('Claude')!);
+    await view.click(view.button('Connect Claude')!);
+    expect(onConnectClaude).toHaveBeenCalledTimes(1);
+    // ChatGPT's tab keeps the empty state it showed before.
+    await view.click(view.tab('ChatGPT')!);
+    expect(view.host.textContent).toContain('No models');
+  } finally {
+    await view.cleanup();
+  }
+});

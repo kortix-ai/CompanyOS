@@ -237,6 +237,19 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/projects\/[^/]+\/config\/(changes|restore)(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/config\/versions\/[^/]+\/revert(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/files\/content$/ },
+  // Every other route that writes the config, as a commit or a new version:
+  // the agent editor (a whole agent block, its permissions included, and its
+  // prompt), the default agent, the skills form, a connector's catalog
+  // install and move, the account rename (it renames the account's one
+  // workspace in its config) and the export settings (a pause stops the
+  // customer's export; a run pushes to their repository).
+  { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/config$/ },
+  { re: /^\/v1\/projects\/[^/]+\/default-agent$/ },
+  { re: /^\/v1\/projects\/[^/]+\/skills(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/config\/export(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/connectors\/[^/]+\/move$/ },
+  { re: /^\/v1\/connectors\/projects\/[^/]+\/discover\/install$/ },
+  { re: /^\/v1\/accounts\/[^/]+$/, methods: ['PATCH'] },
   { re: /^\/v1\/projects\/[^/]+\/oauth(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/apps(?!\/[^/]+\/access-session$)(\/|$)/ },
   // Repository / provider replacement rides PATCH on the project itself, and

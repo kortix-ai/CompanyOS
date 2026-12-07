@@ -491,6 +491,24 @@ describe('a config folder name, and a file over a folder', () => {
     expect(fileAtHead(w, 'agents/a.md')).toBe('Agent A.\n');
   });
 
+  test('a file under a path the version holds as a file: 400 config_path_invalid naming it, nothing saved; the same change that removes that file saves', async () => {
+    const w = await workspace(FOLDER_NAMES);
+    const mark = fake.writes.length;
+    expect(await apply(w, w.owner, change({ 'agents/x.md': 'Under the file agents.\n' }))).toMatchObject({
+      status: 'refused',
+      http_status: 400,
+      code: 'config_path_invalid',
+      paths: ['agents/x.md'],
+    });
+    expect(writesSince(mark)).toEqual([]);
+    expect(headOf(w)).toBe(V1);
+    // The file goes and the folder takes its name in one change.
+    const r = await apply(w, w.owner, change({ 'agents/x.md': 'Under the folder agents.\n' }, { removes: ['agents'] }));
+    expect(r.status).toBe('applied');
+    expect(fileAtHead(w, 'agents')).toBeNull();
+    expect(new TextDecoder().decode(fileAtHead(w, 'agents/x.md') as Uint8Array)).toBe('Under the folder agents.\n');
+  });
+
   test('a change that writes a file and a file under it: 400 config_path_invalid naming the outer one, nothing saved', async () => {
     const w = await workspace();
     const mark = fake.writes.length;

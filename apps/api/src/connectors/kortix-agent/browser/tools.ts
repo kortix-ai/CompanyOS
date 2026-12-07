@@ -147,7 +147,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     title: 'Open the Agent browser',
     description:
       'Open the Agent browser the person can watch live and take over. No --account: a fresh browser with no saved login, for any site that needs no sign-in; it leaves through the datacenter network (fastest); when status shows network auto, a site that blocks it moves to a residential address by itself. Otherwise network "residential" only for a site that blocks datacenter IPs (a block page, 403 or "unusual traffic" on the direct network): it reopens the fresh browser on a residential address. --account "<label>": that account’s saved sign-in, on its own residential address. Always run it with --secrets-to <file> (an account’s CDP URL is written there; never print it), then drive it with agent-browser open <url>: agent-browser in this session drives this browser. Calling open again returns the same browser. Close it when done.\n\n' +
-      'A captcha is never yours to solve: when status shows captcha auto the browser solves it; otherwise call request_human at once. With captcha auto, a challenge that shows clears within about 30 s (billed per solve): look again then. Call request_human too for a sign-in code or two-factor prompt and a payment confirmation; never guess codes. Headful does not change captchas.',
+      'A captcha is never yours to solve: when status shows captcha auto the browser solves it; otherwise call request_human at once. With captcha auto, never click a captcha or its box: carry on with the task (submit the form); the browser solves it (billed per solve) even when the box still looks unticked, and status says pending, solved or failed. Call request_human too for a sign-in code or two-factor prompt and a payment confirmation; never guess codes. Headful does not change captchas.',
     inputSchema: schema({
       minutes: i('With an account: how long to hold it, 5 to 240 minutes. Default 30. Calling open again extends it.'),
       network: s('No account: omit it (the datacenter network, or auto where Platinum picks per site), "direct" to force the datacenter network, or "residential" (only for a site that blocks datacenter IPs).'),
@@ -244,7 +244,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'upload_file',
     title: 'Put a workspace file into the browser',
     description:
-      'Give a page in this session’s browser a file from this computer: the browser runs in the cloud, so agent-browser upload cannot read a local path. `kortix connectors call kortix-browser upload_file \'{"name":"report.csv"}\' --attach /workspace/report.csv`, then `agent-browser upload <file input> <path>` with the path this answers. Up to 25 MB, or the browser’s own limit if lower (its refusal names it).',
+      'Give a page in this session’s browser a file from this computer: the browser runs in the cloud, so agent-browser upload cannot read a local path. A file is attached from /workspace/artifacts (or output, reports, deliverables): `mkdir -p /workspace/artifacts && cp report.csv /workspace/artifacts/ && kortix connectors call kortix-browser upload_file \'{"name":"report.csv"}\' --attach /workspace/artifacts/report.csv`, then `agent-browser upload <file input> <path>` with the path this answers. Up to 25 MB, or the browser’s own limit if lower (its refusal names it).',
     inputSchema: schema(
       {
         name: s('The file name the page sees, e.g. "report.csv".'),
@@ -271,7 +271,7 @@ export const BROWSER_TOOLS: readonly AgentTool[] = [
     name: 'downloads',
     title: 'Files the browser downloaded',
     description:
-      'What pages in this session’s browser downloaded (a click on a download link saves it in the browser, not on this computer). No name: the list, with each file’s size and sha256. name: that file as content_base64, up to 16 MB: `kortix connectors call kortix-browser downloads \'{"name":"invoice.pdf"}\' --out /tmp/dl.json`, then `jq -r .data.result.structuredContent.content_base64 /tmp/dl.json | base64 -d > /workspace/invoice.pdf`. A file that needs no sign-in: fetch it with curl instead.',
+      'What pages in this session’s browser downloaded (a click on a download link saves it in the browser, not on this computer). No name: the list, with each file’s size and sha256. name: that file as content_base64, up to 40 MB: `kortix connectors call kortix-browser downloads \'{"name":"invoice.pdf"}\' --out /tmp/dl.json`, then `jq -r .data.result.structuredContent.content_base64 /tmp/dl.json | base64 -d > /workspace/invoice.pdf`. A file that needs no sign-in: fetch it with curl instead.',
     inputSchema: schema({ name: s('A file name from the list. Omit it for the list.') }),
     annotations: READ,
     async run(args, ctx) {

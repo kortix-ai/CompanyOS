@@ -104,10 +104,11 @@ plugin: read it from `status` (or `open`). A captcha is never yours to solve:
 when status shows captcha auto the browser solves it; otherwise call
 request_human at once and tell the person, in one line: "Captcha solving
 isn't on for this workspace yet, so it's over to you: tick the box on the card
-and press Done." With `captcha: auto` a challenge clears within about 30 s
-(billed per solve): look again then; one that stays up goes to request_human
-too. Never click a
-captcha's tiles, read or download its images, or script its frame.
+and press Done." With `captcha: auto` the browser solves it (billed per
+solve): never click the captcha, its box or its tiles, and carry on with the
+task (submit the form, press its button), even if the box still looks
+unticked. Status says pending (wait 15 s, then try again), solved, or failed
+(request_human). Never read or download its images, or script its frame.
 `captcha_last` names the latest challenge and how it ended.
 
 - Cloudflare's "checking your browser" page: wait, reload once, then a fresh
@@ -151,12 +152,13 @@ The browser runs in the cloud, so it cannot reach this computer:
 - **Files.** The browser cannot read this computer, and what it downloads
   stays in the browser, so `agent-browser upload <path>` and `download` fail.
   A file that needs no sign-in: `curl` is fastest, both ways. Otherwise:
-  upload: `kortix connectors call kortix-browser upload_file '{"name":"report.csv"}' --attach /workspace/report.csv`,
+  upload (a file is attached from /workspace/artifacts):
+  `mkdir -p /workspace/artifacts && cp report.csv /workspace/artifacts/ && kortix connectors call kortix-browser upload_file '{"name":"report.csv"}' --attach /workspace/artifacts/report.csv`,
   then `agent-browser upload <file input> <path>` with the path it answers
   (up to 25 MB, or the browser's own limit if lower: its refusal names it). Download: click the link, then
   `kortix connectors call kortix-browser downloads '{"name":"<name>"}' --out /tmp/dl.json`
   and `jq -r .data.result.structuredContent.content_base64 /tmp/dl.json | base64 -d > /workspace/<name>`
-  (up to 16 MB; `downloads` with no name lists them). Never move to this
+  (up to 40 MB; `downloads` with no name lists them). Never move to this
   computer's own browser for a file: it has none of the person's sign-ins.
 - **Inside an iframe**, `wait --text` and `wait "<css>"` see only the top
   page and time out: read the frame with `snapshot -i`, whose @refs reach into

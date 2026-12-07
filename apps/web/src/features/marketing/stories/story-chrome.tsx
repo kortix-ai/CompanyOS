@@ -12,7 +12,7 @@ import { KortixLogo } from '@kortix/ui/kortix-logo';
 import { ArrowRightIcon } from '@phosphor-icons/react';
 import { useSyncExternalStore } from 'react';
 
-import { storyActions, type StorySlug } from './registry';
+import { storyActions } from './registry';
 
 const noSubscription = () => () => {};
 
@@ -30,46 +30,58 @@ function useStartHref() {
   );
 }
 
+/** Which action a story leads with: "Start for free" (the default) or "Book a call". */
+export type StoryLead = 'start' | 'call';
+
 /**
  * The two actions every story ends on. "Start for free" is a real anchor
- * (middle-click, copy link) and fires `cta_signup_clicked` with the story's
+ * (middle-click, copy link) and fires `cta_signup_clicked` with the page's
  * path. "Book a call" opens the global demo modal; the lead records
- * `story-<slug>-<place>` as its source, so each story and each spot on it
- * can be compared.
+ * `<source>-<place>` as its source (`story-go-home-end`, `stories-bar`), so
+ * each story and each spot on it can be compared.
+ *
+ * The `lead` action is the filled button: first in the last frame, rightmost
+ * in the bar, and the only action in a phone's bar.
  */
 export function StoryActions({
-  slug,
+  source,
   place,
+  lead = 'start',
   size = 'md',
   className,
 }: {
-  slug: StorySlug;
+  /** `story-<slug>` on a story, `stories` on the index. */
+  source: string;
   place: 'bar' | 'end';
+  lead?: StoryLead;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
 }) {
   const openDemo = useRequestDemo();
   const href = useStartHref();
   const inBar = place === 'bar';
+  const variant = (action: StoryLead) => (action === lead ? 'primary' : 'secondary');
+  const classes = (action: StoryLead) =>
+    cn(
+      inBar ? 'hit-area-y-3' : 'hit-area-y-1 min-w-36',
+      action === lead ? (inBar ? 'order-last' : 'order-first') : inBar && 'hidden sm:inline-flex',
+    );
+  const arrow = (action: StoryLead) => (!inBar && action === lead ? <ArrowRightIcon /> : null);
   return (
     <div className={cn('flex items-center gap-2', className)}>
       <MarketingButton
-        variant="secondary"
+        variant={variant('call')}
         size={size}
-        className={cn(inBar ? 'hit-area-y-3 hidden sm:inline-flex' : 'hit-area-y-1 min-w-36')}
-        onClick={() => openDemo({ source: `story-${slug}-${place}` })}
+        className={classes('call')}
+        onClick={() => openDemo({ source: `${source}-${place}` })}
       >
         {storyActions.call}
+        {arrow('call')}
       </MarketingButton>
-      <MarketingButton
-        variant="primary"
-        size={size}
-        className={cn(inBar ? 'hit-area-y-3' : 'hit-area-y-1 min-w-36', !inBar && 'order-first')}
-        asChild
-      >
+      <MarketingButton variant={variant('start')} size={size} className={classes('start')} asChild>
         <HoverPrefetchLink href={href} prefetch onClick={trackCtaSignup}>
           {storyActions.start}
-          {inBar ? null : <ArrowRightIcon />}
+          {arrow('start')}
         </HoverPrefetchLink>
       </MarketingButton>
     </div>
@@ -78,19 +90,23 @@ export function StoryActions({
 
 /**
  * The top row of a story: the logo home, and the two actions. It sits inside
- * the pinned stage, so it stays for the whole story and leaves with it when
- * the site footer scrolls in.
+ * the pinned stage, so it stays for the whole story. The index puts it at the
+ * top of the page.
  */
-export function StoryBar({ slug }: { slug: StorySlug }) {
+export function StoryBar({ source, lead }: { source: string; lead?: StoryLead }) {
   return (
     <header
       className="absolute inset-x-0 top-0 z-50 flex items-center justify-between gap-3 px-4 py-3 sm:px-6"
       data-kx-titlebar-owner=""
     >
-      <Link href="/" aria-label="Kortix home" className="text-foreground transition-colors duration-slower">
+      <Link
+        href="/"
+        aria-label="Kortix home"
+        className="text-foreground duration-slower transition-colors"
+      >
         <KortixLogo size={15} variant="brandmark" />
       </Link>
-      <StoryActions slug={slug} place="bar" size="sm" />
+      <StoryActions source={source} place="bar" lead={lead} size="sm" />
     </header>
   );
 }

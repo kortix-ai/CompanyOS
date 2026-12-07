@@ -254,17 +254,21 @@ export async function createBrowser(input: CreateBrowserInput): Promise<Platinum
   };
   // Optional create fields a Platinum may refuse: `captcha` (not granted to the org, no solver set up,
   // or older than the field) and `mode: "auto"` (not granted, or older). The create is retried without
-  // the refused field and the refusal is remembered, so later creates do not ask first. A refusal comes
-  // before Platinum makes anything, so the same Idempotency-Key is free for the retry.
+  // the refused field. A refusal Platinum repeats is remembered for a while, so later creates do not ask
+  // first; an answer that shows the field granted forgets it. A refusal comes before Platinum makes
+  // anything, so the same Idempotency-Key is free for the retry.
   let fields = input.fields;
   for (const field of OPTIONAL_FIELDS) if (field.asked(fields) && field.refusedUntil > Date.now()) fields = field.strip(fields);
   for (;;) {
     try {
-      return await post(fields);
+      const browser = await post(fields);
+      for (const field of OPTIONAL_FIELDS) if (field.granted?.(browser)) field.refusedUntil = 0;
+      return browser;
     } catch (error) {
       const field = OPTIONAL_FIELDS.find((f) => f.asked(fields) && f.refused(error));
       if (!field) throw error;
-      field.refusedUntil = Date.now() + REFUSAL_MEMO_MS;
+      const memoMs = field.memoMs(error);
+      if (memoMs > 0) field.refusedUntil = Date.now() + memoMs;
       fields = field.strip(fields);
     }
   }
@@ -277,11 +281,12 @@ export async function createBrowser(input: CreateBrowserInput): Promise<Platinum
  */
 export function captchaRefused(error: unknown): boolean {
   if (!(error instanceof BrowserPlatformError)) return false;
-  return (
-    (error.status === 403 && error.code === 'captcha_solving_not_enabled') ||
-    (error.status === 503 && error.code === 'captcha_solving_unavailable') ||
-    (error.status === 400 && /unrecognized key[^"]*"captcha"/i.test(error.message))
-  );
+  return captchaNotGranted(error) || (error.status === 503 && error.code === 'captcha_solving_unavailable');
+}
+
+/** The captcha refusals Platinum repeats until an operator changes something: not granted, or an older Platinum. */
+function captchaNotGranted(error: BrowserPlatformError): boolean {
+  return (error.status === 403 && error.code === 'captcha_solving_not_enabled') || (error.status === 400 && /unrecognized key[^"]*"captcha"/i.test(error.message));
 }
 function withoutCaptcha(fields: Record<string, unknown>): Record<string, unknown> {
   const { captcha: _captcha, ...rest } = fields;
@@ -333,17 +338,34 @@ function withoutAuto(fields: Record<string, unknown>): Record<string, unknown> {
   return rest;
 }
 
-/** How long a refusal is remembered, so every create does not ask again first. */
+/** How long a refusal of `mode: "auto"` is remembered, so every create does not ask again first. */
 const REFUSAL_MEMO_MS = 10 * 60_000;
+/**
+ * A captcha refusal is remembered for a minute at most, and only one Platinum repeats (not granted,
+ * or an older Platinum): an org's grant can come at any moment, and solving must not stay off for
+ * 10 minutes after it, nor after one passing refusal (no solver this instant: only that create goes without).
+ */
+export const CAPTCHA_REFUSAL_MEMO_MS = 60_000;
 /** The create fields Platinum may refuse, and until when a refusal of each is remembered. */
 const OPTIONAL_FIELDS: Array<{
   asked: (fields: Record<string, unknown>) => boolean;
   refused: (error: unknown) => boolean;
   strip: (fields: Record<string, unknown>) => Record<string, unknown>;
+  /** How long this refusal is remembered; 0: only this create goes without the field. */
+  memoMs: (error: unknown) => number;
+  /** A create answer that shows the field granted: the refusal is forgotten. */
+  granted?: (browser: PlatinumBrowser) => boolean;
   refusedUntil: number;
 }> = [
-  { asked: (f) => f.captcha !== undefined, refused: captchaRefused, strip: withoutCaptcha, refusedUntil: 0 },
-  { asked: (f) => f.mode === 'auto', refused: autoRefused, strip: withoutAuto, refusedUntil: 0 },
+  {
+    asked: (f) => f.captcha !== undefined,
+    refused: captchaRefused,
+    strip: withoutCaptcha,
+    memoMs: (error) => (error instanceof BrowserPlatformError && captchaNotGranted(error) ? CAPTCHA_REFUSAL_MEMO_MS : 0),
+    granted: (browser) => browser.captcha?.solve === 'auto',
+    refusedUntil: 0,
+  },
+  { asked: (f) => f.mode === 'auto', refused: autoRefused, strip: withoutAuto, memoMs: () => REFUSAL_MEMO_MS, refusedUntil: 0 },
 ];
 /** Tests start with no refusal remembered. */
 export function resetCreateRefusalsForTests(): void {

@@ -412,7 +412,12 @@ test('files: upload_file puts a workspace file into the session’s browser for 
     expect(got.output.sha256).toBe(sha256(pdf));
     expect(refusal(await agent('downloads', { name: 'nope.pdf' }))).toContain('browser_file_not_found');
     // Too large to come back inside the answer: refused from the listing, the bytes never read.
-    downloadsOf.get(browserId)!.set('big.bin', new Uint8Array(16 * 2 ** 20 + 1));
+    // 20 MB comes back whole, once: the text names it, structuredContent holds the bytes.
+    const twenty = new Uint8Array(20 * 2 ** 20).fill(7);
+    downloadsOf.get(browserId)!.set('twenty.bin', twenty);
+    const big20 = (await agent('downloads', { name: 'twenty.bin' })) as { output: { content_base64: string } };
+    expect(Buffer.from(big20.output.content_base64, 'base64').length).toBe(twenty.length);
+    downloadsOf.get(browserId)!.set('big.bin', new Uint8Array(40 * 2 ** 20 + 1));
     const reads = calls.filter((c) => c.path.endsWith('/downloads/big.bin')).length;
     expect(refusal(await agent('downloads', { name: 'big.bin' }))).toContain('browser_file_too_large');
     expect(calls.filter((c) => c.path.endsWith('/downloads/big.bin')).length).toBe(reads);

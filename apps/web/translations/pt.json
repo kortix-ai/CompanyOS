@@ -1436,10 +1436,6 @@
           "name": "Kortix Bot",
           "description": "Uma página de Bots abaixo de Início na barra lateral. Cada pessoa conversa em privado com um bot. O bot trabalha em segundo plano, pergunta quando precisa de você e traz o resultado."
         },
-        "desktop_toolbar": {
-          "name": "Desktop toolbar",
-          "description": "No app para desktop, a barra de título traz o botão da barra lateral com Voltar e Avançar, o rodapé da barra lateral mostra o espaço de trabalho, Pesquisar e Ajuda em uma linha, e as Configurações mostram a mesma barra de ferramentas no lugar do seu nome. Desativado, o app para desktop mantém a barra de título anterior. O app web não muda."
-        },
         "library": {
           "name": "Library",
           "description": "Uma página Library para tudo o que os agentes criam: os Apps que publicam e os documentos, apresentações, planilhas e páginas que compartilham usam uma só grade, uma só pesquisa e um só conjunto de pastas, com uma aba por tipo e Criar para apresentações e planilhas. Desativado, Apps e Artifacts são duas páginas com suas próprias linhas na barra lateral. Em desenvolvimento."
@@ -3432,6 +3428,11 @@
         "title": "Este link está incompleto",
         "description": "Solicite um novo e-mail na página de login."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Solicitação entre sites recusada",
+      "invalidRequest": "Solicitação inválida",
+      "missingSession": "Nenhuma sessão após a verificação"
     }
   },
   "onboarding": {
@@ -22460,10 +22461,10 @@
     "noPermissionDescription": "Mantém os dados deste workspace na UE. Só os proprietários e admins do workspace podem mudar isso.",
     "modelsNoticeTitle": "A fronteira de dados da UE está ativada",
     "enableTitle": "Ativar a fronteira de dados da UE?",
-    "enableDescription": "As sandboxes e os arquivos ficam na UE, e os conectores que funcionam fora da UE são desativados para todos neste workspace. Os modelos, os canais, a busca na web, o ditado e as notificações do app móvel continuam funcionando por meio de serviços fora da UE.",
+    "enableDescription": "As sandboxes e os arquivos ficam na UE, e a busca na web funciona só na UE. Os conectores e a busca de imagens, que funcionam fora da UE, são desativados para todos neste workspace. Os modelos, os canais, o ditado e as notificações do app móvel continuam funcionando por meio de serviços fora da UE.",
     "enableConfirm": "Ativar",
     "disableTitle": "Desativar a fronteira de dados da UE?",
-    "disableDescription": "Todos os conectores voltam a funcionar, e novas sandboxes e novos arquivos podem ser criados fora da UE.",
+    "disableDescription": "Todos os conectores e a busca de imagens voltam a funcionar, a busca na web volta a usar serviços nos Estados Unidos, e novas sandboxes e novos arquivos podem ser criados fora da UE.",
     "disableConfirm": "Desativar",
     "enabledToast": "Fronteira de dados da UE ativada",
     "disabledToast": "Fronteira de dados da UE desativada",
@@ -22527,7 +22528,9 @@
       },
       "web_search": {
         "name": "Busca na web",
-        "depends": "Os agentes continuam buscando na web e lendo páginas, por meio do Tavily, do Serper e do Firecrawl nos Estados Unidos.",
+        "in_eu": "As buscas rodam no Staan, na UE. O Kortix lê as páginas da web por conta própria, na UE. A busca de imagens está desativada.",
+        "blocked": "Os agentes não podem buscar na web até {date}. A partir daí, as buscas rodam no Staan, na UE. O Kortix lê as páginas da web por conta própria, na UE. A busca de imagens está desativada.",
+        "blocked_no_service": "Os agentes não podem buscar na web: nenhum serviço de busca na UE está configurado nesta implantação. O Kortix lê as páginas da web por conta própria, na UE. A busca de imagens está desativada.",
         "open": "O Tavily, o Serper e o Firecrawl cuidam disso, nos Estados Unidos."
       },
       "toolbox": {

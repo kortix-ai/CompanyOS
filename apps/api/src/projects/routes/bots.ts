@@ -459,6 +459,9 @@ export function registerBotRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/bots/{botId}/imessage/pairing',
+      operationId: 'bots.imessage.pairing.create',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
       tags: ['bots'],
       summary: 'Issue an iMessage pairing code for a Bot',
       description:
@@ -478,6 +481,9 @@ export function registerBotRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/bots/{botId}/imessage/handles',
+      operationId: 'bots.imessage.handles.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
       tags: ['bots'],
       summary: "List the caller's iMessage numbers paired with a Bot",
       description:
@@ -496,6 +502,10 @@ export function registerBotRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/bots/{botId}/imessage/handles/{handle}',
+      operationId: 'bots.imessage.handles.remove',
+      // project.read: the person who paired the number removes it with `use` only (lib/bots/imessage.ts).
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
       tags: ['bots'],
       summary: 'Unpair an iMessage number from a Bot',
       description:

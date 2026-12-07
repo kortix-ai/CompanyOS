@@ -1436,10 +1436,6 @@
           "name": "Kortix Bot",
           "description": "侧边栏中“首页”下方的机器人页面。每个人都可以和机器人私聊。机器人在后台工作，需要你时会询问，并带回结果。"
         },
-        "desktop_toolbar": {
-          "name": "Desktop toolbar",
-          "description": "在桌面应用中，标题栏包含侧边栏开关以及后退和前进按钮，侧边栏底部在一行中显示工作区、搜索和帮助，设置页面会在你的名字位置显示同样的工具栏。关闭后，桌面应用保留原来的标题栏。网页应用不变。"
-        },
         "library": {
           "name": "Library",
           "description": "一个 Library 页面汇集代理创建的所有内容：它们部署的应用，以及发布的文档、幻灯片、表格和页面，共用一个网格、一个搜索和一套文件夹，每种类型一个标签页，并可新建幻灯片和表格。关闭后，应用和 Artifacts 是两个页面，在侧边栏中各占一行。仍在开发中。"
@@ -3432,6 +3428,11 @@
         "title": "此链接不完整",
         "description": "请在登录页面重新请求一封邮件。"
       }
+    },
+    "routeErrors": {
+      "crossSite": "已拒绝跨站请求",
+      "invalidRequest": "请求无效",
+      "missingSession": "验证后没有会话"
     }
   },
   "onboarding": {
@@ -22460,10 +22461,10 @@
     "noPermissionDescription": "将此工作区的数据保留在欧盟内。只有工作区所有者和管理员可以更改此设置。",
     "modelsNoticeTitle": "欧盟数据边界已开启",
     "enableTitle": "开启欧盟数据边界？",
-    "enableDescription": "沙箱和文件保留在欧盟内，此工作区中所有人在欧盟以外运行的连接器都将关闭。模型、频道、网页搜索、语音输入和移动应用通知仍可使用，它们通过欧盟以外的服务运行。",
+    "enableDescription": "沙箱和文件保留在欧盟内，网页搜索只在欧盟内运行。在欧盟以外运行的连接器和图片搜索将对此工作区中的所有人关闭。模型、频道、语音输入和移动应用通知仍可使用，它们通过欧盟以外的服务运行。",
     "enableConfirm": "开启",
     "disableTitle": "关闭欧盟数据边界？",
-    "disableDescription": "所有连接器恢复可用，新的沙箱和文件可能会在欧盟以外创建。",
+    "disableDescription": "所有连接器和图片搜索恢复可用，网页搜索改回使用美国的服务，新的沙箱和文件可能会在欧盟以外创建。",
     "disableConfirm": "关闭",
     "enabledToast": "欧盟数据边界已开启",
     "disabledToast": "欧盟数据边界已关闭",
@@ -22527,7 +22528,9 @@
       },
       "web_search": {
         "name": "网页搜索",
-        "depends": "智能体仍可通过美国的 Tavily、Serper 和 Firecrawl 搜索网页和读取网页。",
+        "in_eu": "搜索在欧盟内的 Staan 上运行。Kortix 在欧盟内自行读取网页。图片搜索已关闭。",
+        "blocked": "在 {date} 之前，智能体无法搜索网页。从那天起，搜索在欧盟内的 Staan 上运行。Kortix 在欧盟内自行读取网页。图片搜索已关闭。",
+        "blocked_no_service": "智能体无法搜索网页：此部署未设置欧盟内的搜索服务。Kortix 在欧盟内自行读取网页。图片搜索已关闭。",
         "open": "由美国的 Tavily、Serper 和 Firecrawl 处理。"
       },
       "toolbox": {

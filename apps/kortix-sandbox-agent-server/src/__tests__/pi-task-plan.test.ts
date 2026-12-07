@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
-import { PLAN_FIRST_REFUSALS, planFirstGate, planSteps, taskPlan, updatePlan } from '../harness/pi/extensions/task-plan'
-import { subagentContextFrom } from '../harness/pi/cloud-subagent'
+import { PLAN_FIRST_REFUSALS, planFirstGate, planSteps, taskPlan, updatePlan } from '@/harness/pi/extensions/task-plan'
+import { subagentContextFrom } from '@/harness/pi/cloud-subagent'
 
 describe('update_plan', () => {
   test('keeps well-formed steps, trims titles and drops the rest', () => {

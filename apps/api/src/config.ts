@@ -131,6 +131,7 @@ const envSchema = z.object({
 
   // ── Database (REQUIRED) ──────────────────────────────────────────────────
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required — cannot start without a database'),
+  DB_POOL_MAX: optStr,
   // Debug only: append each SQL statement the API pool sends (whitespace-normalized
   // text, no params) as one line to this file. Empty = off.
   KORTIX_SQL_TRACE: optStr,
@@ -494,6 +495,11 @@ const envSchema = z.object({
   TAVILY_API_KEY: optStr,
   SERPER_API_URL: optUrl('https://google.serper.dev'),
   SERPER_API_KEY: optStr,
+  // Staan (European Perspective SAS, OVHcloud France): web search for accounts
+  // with the EU data boundary on (router/routes/proxy/eu-boundary.ts). Unset:
+  // their web search answers 403 data_boundary.
+  STAAN_API_URL: optUrl('https://api.staan.ai'),
+  STAAN_API_KEY: optStr,
 
   // ── Proxy Providers (optional) ───────────────────────────────────────────
   FIRECRAWL_API_URL: optUrl('https://api.firecrawl.dev'),
@@ -1627,6 +1633,7 @@ export const config = {
 
   // ─── Database ──────────────────────────────────────────────────────────────
   DATABASE_URL: env.DATABASE_URL,
+  DB_POOL_MAX: env.DB_POOL_MAX,
   KORTIX_SQL_TRACE: env.KORTIX_SQL_TRACE,
   KORTIX_GIT_TRACE: env.KORTIX_GIT_TRACE,
 
@@ -1656,6 +1663,8 @@ export const config = {
   TAVILY_API_KEY: env.TAVILY_API_KEY,
   SERPER_API_URL: env.SERPER_API_URL,
   SERPER_API_KEY: env.SERPER_API_KEY,
+  STAAN_API_URL: env.STAAN_API_URL,
+  STAAN_API_KEY: env.STAAN_API_KEY,
 
   // ─── Proxy Providers ──────────────────────────────────────────────────────
   FIRECRAWL_API_URL: env.FIRECRAWL_API_URL,
@@ -2052,6 +2061,12 @@ const TOOL_PRICING: Record<string, ToolPricing> = {
   },
   proxy_firecrawl: {
     baseCost: 0.01,
+    perResultCost: 0,
+    markupMultiplier: 1.5,
+  },
+  // A web search inside the EU data boundary (Staan, EUR 2 per 1,000 searches).
+  proxy_staan: {
+    baseCost: 0.0025,
     perResultCost: 0,
     markupMultiplier: 1.5,
   },

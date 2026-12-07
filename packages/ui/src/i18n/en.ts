@@ -936,10 +936,6 @@ const catalog = {
           "name": "Kortix Bot",
           "description": "A Bot page under Home in the sidebar rail. Each person chats with a bot in private. The bot works in the background, asks when it needs you and brings back the result."
         },
-        "desktop_toolbar": {
-          "name": "Desktop toolbar",
-          "description": "In the desktop app, the title bar holds the sidebar toggle with Back and Forward, the sidebar foot holds the workspace, Search and Help in one row, and Settings shows the same toolbar in place of your name. Off, the desktop app keeps its earlier title bar. The web app is unchanged."
-        },
         "library": {
           "name": "Library",
           "description": "One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress."
@@ -2186,6 +2182,11 @@ const catalog = {
         "title": "This link is incomplete",
         "description": "Request a new email from the sign-in page."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Cross-site request refused",
+      "invalidRequest": "Invalid request",
+      "missingSession": "No session after verification"
     }
   },
   "tools": {
@@ -7288,10 +7289,10 @@ const catalog = {
     "noPermissionDescription": "Keeps this workspace's data in the EU. Only workspace owners and admins can change this.",
     "modelsNoticeTitle": "The EU data boundary is on",
     "enableTitle": "Turn on the EU data boundary?",
-    "enableDescription": "Sandboxes and files stay in the EU, and connectors that run outside the EU turn off for everyone in this workspace. Models, channels, web search, dictation, and mobile notifications still work, through services outside the EU.",
+    "enableDescription": "Sandboxes and files stay in the EU, and web search runs only in the EU. Connectors and image search, which run outside the EU, turn off for everyone in this workspace. Models, channels, dictation, and mobile notifications still work, through services outside the EU.",
     "enableConfirm": "Turn on",
     "disableTitle": "Turn off the EU data boundary?",
-    "disableDescription": "All connectors work again, and new sandboxes and files can be created outside the EU.",
+    "disableDescription": "All connectors and image search work again, web search goes back to services in the United States, and new sandboxes and files can be created outside the EU.",
     "disableConfirm": "Turn off",
     "enabledToast": "EU data boundary on",
     "disabledToast": "EU data boundary off",
@@ -7355,7 +7356,9 @@ const catalog = {
       },
       "web_search": {
         "name": "Web search",
-        "depends": "Agents still search the web and read pages, through Tavily, Serper and Firecrawl in the United States.",
+        "in_eu": "Searches run on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.",
+        "blocked": "Agents can't search the web until {date}. From then, searches run on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.",
+        "blocked_no_service": "Agents can't search the web: no search service in the EU is set up on this deployment. Kortix reads web pages itself, in the EU. Image search is off.",
         "open": "Tavily, Serper and Firecrawl run it, in the United States."
       },
       "toolbox": {

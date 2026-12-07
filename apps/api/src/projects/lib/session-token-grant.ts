@@ -567,8 +567,9 @@ export async function reconcileStoredSessionAgentGrant(input: {
         },
         // Runs on EVERY connector call: the tip proof bounds the remote reads
         // to one per refresh interval, and a manifest commit handled by another
-        // replica drops it (see `MirrorRefresh`).
-        { rethrowReadErrors: true, forceRefresh: 'tip-proof' },
+        // replica drops it (see `MirrorRefresh`). The roster of a commit is kept
+        // (`memoByCommit`): this function only reads it.
+        { rethrowReadErrors: true, forceRefresh: 'tip-proof', memoByCommit: true },
       );
     } catch (err) {
       manifestError = err;
@@ -637,7 +638,8 @@ export async function reconcileStoredSessionAgentGrant(input: {
     // No git context: no per-agent governance, the unrestricted grant.
     running = null;
   } else if (loaded) {
-    running = withGrantProvenance(grantFromLoadedAgents(runningAgent, loaded), loaded);
+    // A copy: the roster is shared by every call at this commit (`memoByCommit`), and the grant goes on to be written and returned.
+    running = withGrantProvenance(structuredClone(grantFromLoadedAgents(runningAgent, loaded)), loaded);
     // A My Kortix colleague also holds the list a person allowed it (colleague-access.ts).
     if (running && isMyKortixAgentName(runningAgent)) {
       running = withColleagueAccess(running, await readColleagueAccess(input.sessionId));

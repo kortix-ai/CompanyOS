@@ -1436,10 +1436,6 @@
           "name": "Kortix Bot",
           "description": "Una página de Bots bajo Inicio en la barra lateral. Cada persona chatea en privado con un bot. El bot trabaja en segundo plano, pregunta cuando te necesita y trae el resultado."
         },
-        "desktop_toolbar": {
-          "name": "Desktop toolbar",
-          "description": "En la app de escritorio, la barra de título tiene el botón de la barra lateral con Atrás y Adelante, el pie de la barra lateral muestra el espacio de trabajo, Buscar y Ayuda en una fila, y Ajustes muestra la misma barra de herramientas en lugar de tu nombre. Desactivada, la app de escritorio mantiene su barra de título anterior. La app web no cambia."
-        },
         "library": {
           "name": "Library",
           "description": "Una sola página Library para todo lo que crean los agentes: las Apps que despliegan y los documentos, presentaciones, hojas y páginas que publican comparten una cuadrícula, una búsqueda y un conjunto de carpetas, con una pestaña por tipo y Crear para presentaciones y hojas. Desactivada, Apps y Artifacts son dos páginas con sus propias filas en la barra lateral. En desarrollo."
@@ -3432,6 +3428,11 @@
         "title": "Este enlace está incompleto",
         "description": "Solicita un nuevo correo desde la página de inicio de sesión."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Solicitud entre sitios rechazada",
+      "invalidRequest": "Solicitud no válida",
+      "missingSession": "No hay sesión después de la verificación"
     }
   },
   "onboarding": {
@@ -22460,10 +22461,10 @@
     "noPermissionDescription": "Mantiene los datos de este workspace en la UE. Solo los propietarios y administradores del workspace pueden cambiarlo.",
     "modelsNoticeTitle": "La frontera de datos de la UE está activada",
     "enableTitle": "¿Activar el límite de datos de la UE?",
-    "enableDescription": "Las sandboxes y los archivos se quedan en la UE, y los conectores que funcionan fuera de la UE se desactivan para todos en este workspace. Los modelos, los canales, la búsqueda web, el dictado y las notificaciones de la app móvil siguen funcionando a través de servicios fuera de la UE.",
+    "enableDescription": "Las sandboxes y los archivos se quedan en la UE, y la búsqueda web funciona solo en la UE. Los conectores y la búsqueda de imágenes, que funcionan fuera de la UE, se desactivan para todos en este workspace. Los modelos, los canales, el dictado y las notificaciones de la app móvil siguen funcionando a través de servicios fuera de la UE.",
     "enableConfirm": "Activar",
     "disableTitle": "¿Desactivar el límite de datos de la UE?",
-    "disableDescription": "Todos los conectores vuelven a funcionar, y las nuevas sandboxes y archivos pueden crearse fuera de la UE.",
+    "disableDescription": "Todos los conectores y la búsqueda de imágenes vuelven a funcionar, la búsqueda web vuelve a usar servicios en Estados Unidos, y las nuevas sandboxes y archivos pueden crearse fuera de la UE.",
     "disableConfirm": "Desactivar",
     "enabledToast": "Límite de datos de la UE activado",
     "disabledToast": "Límite de datos de la UE desactivado",
@@ -22527,7 +22528,9 @@
       },
       "web_search": {
         "name": "Búsqueda web",
-        "depends": "Los agentes siguen buscando en la web y leyendo páginas, a través de Tavily, Serper y Firecrawl en Estados Unidos.",
+        "in_eu": "Las búsquedas funcionan en Staan, en la UE. Kortix lee las páginas web por sí mismo, en la UE. La búsqueda de imágenes está desactivada.",
+        "blocked": "Los agentes no pueden buscar en la web hasta el {date}. Desde entonces, las búsquedas funcionan en Staan, en la UE. Kortix lee las páginas web por sí mismo, en la UE. La búsqueda de imágenes está desactivada.",
+        "blocked_no_service": "Los agentes no pueden buscar en la web: este despliegue no tiene configurado ningún servicio de búsqueda en la UE. Kortix lee las páginas web por sí mismo, en la UE. La búsqueda de imágenes está desactivada.",
         "open": "Tavily, Serper y Firecrawl se encargan de ello, en Estados Unidos."
       },
       "toolbox": {

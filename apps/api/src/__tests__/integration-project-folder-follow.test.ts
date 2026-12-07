@@ -35,7 +35,7 @@ const { findProjectDrive } = await import('../drives/service');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { seedProject } = await import('./helpers/integration-fixtures');
 const { cleanupFixtures, installFakePlatinum, platinum, removeFakePlatinum, workspace } = await import('./helpers/config-import');
-const { OPERATOR, tokensFor } = await import('./helpers/project-folder-import');
+const { OPERATOR, disposeOperatorSessions, tokensFor } = await import('./helpers/project-folder-import');
 
 const MADE = { made_at: '2026-12-03T00:00:00.000Z', git_sha: 'a'.repeat(40) };
 const LAUNCHER = crypto.randomUUID();
@@ -150,6 +150,7 @@ afterAll(async () => {
   await db.execute(sql`update kortix.project_sessions set metadata = coalesce(metadata, '{}'::jsonb) || '{"deletedAt":"cleanup"}'::jsonb where session_id = ${SESSION}`);
   await db.delete(sessionSandboxes).where(eq(sessionSandboxes.sessionId, SESSION));
   await db.delete(platformUserRoles).where(eq(platformUserRoles.accountId, OPERATOR));
+  await disposeOperatorSessions();
   await db.execute(sql`DELETE FROM auth.users WHERE id = ${LAUNCHER}::uuid`);
   await cleanupFixtures();
 });

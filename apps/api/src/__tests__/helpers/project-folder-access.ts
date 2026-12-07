@@ -97,7 +97,8 @@ export async function setProject(state: { configVolume: boolean; made: boolean }
 export async function customRole(name: string, actions: readonly string[]): Promise<string> {
   const roleId = crypto.randomUUID();
   await db.insert(iamRoles).values({ roleId, accountId: ACCOUNT, key: `${name}-${roleId.slice(0, 8)}`, name, scopeType: 'project' });
-  await db.insert(iamRoleActions).values(actions.map((action) => ({ roleId, action })));
+  // Each action once: a list may spread MANIFEST_WRITE_ACTIONS, which names project.gitops.read too.
+  await db.insert(iamRoleActions).values([...new Set(actions)].map((action) => ({ roleId, action })));
   return roleId;
 }
 

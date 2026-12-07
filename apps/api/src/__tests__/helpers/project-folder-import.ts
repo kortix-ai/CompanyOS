@@ -17,12 +17,15 @@ import { importWorkspaceConfigFromGit } from '../../projects/config-volume/impor
 import { PROJECT_FOLDER_IMPORT_AUDIT_ACTION } from '../../projects/config-volume/project-folder-import';
 import { createAccountToken } from '../../repositories/account-tokens';
 import { db } from '../../shared/db';
+import { browserSession } from './browser-session';
 import { insertIntoView } from './compat-views';
 import { type Fixture, cleanupFixtures, headOf, installFakePlatinum, platinum, pushRaw, removeFakePlatinum, workspace } from './config-import';
 
 export const MEMBER = crypto.randomUUID();
 export const OPERATOR = crypto.randomUUID();
 const minted: string[] = [];
+/** The operator's signed-in browser sessions, ended by {@link disposeOperatorSessions}. */
+const browsers: Array<Awaited<ReturnType<typeof browserSession>>> = [];
 
 /** The Drive's file limit in these tests: `data/big.bin` (5,000 bytes) is over it. */
 export const FILE_LIMIT = 4096;
@@ -42,6 +45,7 @@ export function installProjectFolderImportSuite(label: string): void {
     platinum.limits = null;
     removeFakePlatinum();
     for (const tokenId of minted) await db.execute(sql`delete from kortix.account_tokens where token_id = ${tokenId}`);
+    await disposeOperatorSessions();
     await db.delete(platformUserRoles).where(eq(platformUserRoles.accountId, OPERATOR));
   });
   afterEach(cleanupFixtures);
@@ -115,9 +119,16 @@ export async function tokensFor(accountId: string): Promise<{ member: string; op
     { userId: OPERATOR, accountId, accountRole: 'member', isSuperAdmin: false },
   ]);
   const member = await createAccountToken({ accountId, userId: MEMBER, name: 'project-folder-member' });
-  const operator = await createAccountToken({ accountId, userId: OPERATOR, name: 'project-folder-operator' });
-  minted.push(member.tokenId, operator.tokenId);
-  return { member: member.secretKey, operator: operator.secretKey };
+  // A platform admin acts from a signed-in browser session with two factors (aal2); a personal token gets 403.
+  const operator = await browserSession(OPERATOR);
+  browsers.push(operator);
+  minted.push(member.tokenId);
+  return { member: member.secretKey, operator: operator.token };
+}
+
+/** End the operator's browser sessions, newest first: each restores the JWT secret it found. */
+export async function disposeOperatorSessions(): Promise<void> {
+  for (const session of browsers.splice(0).reverse()) await session.dispose();
 }
 
 export const postImport = async (projectId: string, bearer: string, dryRun = false) => {

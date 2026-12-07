@@ -199,7 +199,7 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
     });
     if (delivery === 'delivered') {
       void recordPromptDelivery({
-        sessionId: row.sessionId!, projectId: row.projectId, payload, forwardedMessageId: wireMessageId,
+        sessionId: row.sessionId!, projectId: row.projectId, idempotencyKey: row.idempotencyKey, payload, forwardedMessageId: wireMessageId,
         queuedAt: row.createdAt, queueWaitMs, timeline: summary, source: row.source,
       });
     }

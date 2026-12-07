@@ -97,6 +97,7 @@ export async function claimBootPrompt(input: {
       payload: commands.payload,
       result: commands.result,
       createdAt: commands.createdAt,
+      idempotencyKey: commands.idempotencyKey,
     })
     .from(commands)
     .where(
@@ -207,6 +208,7 @@ export async function claimBootPrompt(input: {
   void recordPromptBootClaim({
     sessionId: input.sessionId,
     projectId: input.projectId,
+    idempotencyKey: row.idempotencyKey,
     payload,
     claimedMessageId: messageId,
     queuedAt: row.createdAt,

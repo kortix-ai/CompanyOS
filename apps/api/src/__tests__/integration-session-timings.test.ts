@@ -65,6 +65,7 @@ describe('a prompt to a running session', () => {
     });
     await recordPromptDelivery({
       sessionId, projectId: project.project_id,
+      idempotencyKey: `prompt:${sessionId}:cli-1`,
       payload: { wireMessageId: messageId }, forwardedMessageId: messageId,
       queuedAt: arrived, queueWaitMs: 120,
       timeline: { totalMs: 1_000, marks: [{ label: 'admission', deltaMs: 50 }, { label: 'open-ready', deltaMs: 800 }, { label: 'delivered', deltaMs: 150 }] },
@@ -112,6 +113,7 @@ describe("a web prompt and its browser's steps", () => {
     });
     await recordPromptDelivery({
       sessionId, projectId: project.project_id,
+      idempotencyKey: `prompt:${sessionId}:web-1`,
       payload: { wireMessageId: messageId }, forwardedMessageId: messageId,
       queuedAt: new Date(Date.now() - 4_000), queueWaitMs: 10,
       timeline: { totalMs: 90, marks: [{ label: 'delivered', deltaMs: 90 }] },
@@ -160,27 +162,40 @@ describe('who a record belongs to, and what the box may write', () => {
     expect(await recordClientPromptSteps({ projectId: project.project_id, sessionId, messageId, personId: USER, steps })).toBe(true);
   });
 
-  test("a prompt that types the first prompt's marker into its client id fills its own record, not the first", async () => {
+  test("a prompt that copies the first prompt's marker and wire id fills its own record, not the first", async () => {
     const sessionId = await seedSession(project, USER);
     const firstKey = promptTimingKey(sessionId, FIRST_PROMPT_KEY);
     await addTimingSteps({
       kind: 'prompt', key: firstKey, projectId: project.project_id, sessionId, messageId: 'msg_real_first',
       startedAt: new Date(), facts: { client: 'web', path: 'new', person: USER },
     });
-    const ownKey = promptTimingKey(sessionId, 'msg_forged');
-    await addTimingSteps({
-      kind: 'prompt', key: ownKey, projectId: project.project_id, sessionId, messageId: 'msg_forged',
-      startedAt: new Date(), facts: { client: 'web', path: 'running', person: crypto.randomUUID() },
-    });
+    // The inbox names a caller's row by its own client id, never `pending-first`.
+    const ownKey = promptTimingKey(sessionId, 'msg_real_first');
     await recordPromptDelivery({
       sessionId, projectId: project.project_id,
-      payload: { clientMessageId: `pending:${sessionId}`, wireMessageId: 'msg_forged' }, forwardedMessageId: 'msg_forged',
+      idempotencyKey: `prompt:${sessionId}:pending:${sessionId}`,
+      payload: { clientMessageId: `pending:${sessionId}`, wireMessageId: 'msg_real_first' }, forwardedMessageId: 'msg_forged',
       queuedAt: new Date(), queueWaitMs: 5,
       timeline: { totalMs: 40, marks: [{ label: 'delivered', deltaMs: 40 }] },
       source: 'ui',
     });
     expect((await row(firstKey)).steps).toEqual({});
     expect((await row(ownKey)).steps).toMatchObject({ queue_ms: 5, handoff_ms: 40 });
+  });
+
+  test('a session created without a first prompt gets no first record from a later prompt', async () => {
+    const sessionId = await seedSession(project, USER);
+    // A caller whose client id is `pending-first` lands on that key only when no create prompt holds it.
+    await recordPromptDelivery({
+      sessionId, projectId: project.project_id,
+      idempotencyKey: `prompt:${sessionId}:pending-first`,
+      payload: { clientMessageId: 'pending-first', wireMessageId: 'msg_later' }, forwardedMessageId: 'msg_later',
+      queuedAt: new Date(), queueWaitMs: 7,
+      timeline: { totalMs: 30, marks: [{ label: 'delivered', deltaMs: 30 }] },
+      source: 'ui',
+    });
+    expect(await row(promptTimingKey(sessionId, FIRST_PROMPT_KEY))).toBeUndefined();
+    expect((await row(promptTimingKey(sessionId, 'msg_later'))).steps).toMatchObject({ queue_ms: 7 });
   });
 
   test("the box's turn report keeps only known first-output kinds and a well-formed message id", async () => {
@@ -222,6 +237,7 @@ describe("a session's first prompt, sent with the create", () => {
     });
     await recordPromptDelivery({
       sessionId, projectId: project.project_id,
+      idempotencyKey: `prompt:${sessionId}:pending-first`,
       payload: { clientMessageId: `pending:${sessionId}`, wireMessageId: 'msg_created' }, forwardedMessageId: 'msg_reminted',
       queuedAt: new Date(Date.now() - 9_000), queueWaitMs: 0,
       timeline: { totalMs: 300, marks: [{ label: 'delivered', deltaMs: 300 }] },

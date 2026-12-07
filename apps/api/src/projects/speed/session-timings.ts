@@ -22,6 +22,7 @@
 import { gatewayRequestLogs, projectSessions, sessionSandboxes, sessionTimings } from '@kortix/db';
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from 'drizzle-orm';
 
+import { pendingFirstPromptIdempotencyKey } from '../session-lifecycle/pending-prompt';
 import { runtimeBootEpochMs } from '../session-lifecycle/readiness-clocks';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -577,28 +578,28 @@ export async function recordBootRelayTiming(input: {
 
 /**
  * The row key of an inbox prompt: the session's first prompt, or its arrival
- * message id. The create marks its first prompt `pending:<session>`, but any
- * member can type that client id into a prompt of their own: the first record
- * counts only when it holds this prompt's wire id.
+ * message id. The first prompt is the row the session create made
+ * (`pendingFirstPromptIdempotencyKey`), never a value a caller types, and only
+ * when the create left a first record: otherwise the prompt fills its own.
  */
 async function inboxPromptTimingKey(
   sessionId: string,
-  payload: { clientMessageId?: unknown; wireMessageId?: unknown },
+  idempotencyKey: string | null | undefined,
+  payload: { wireMessageId?: unknown },
   fallbackMessageId: string | undefined,
 ): Promise<string | null> {
-  const wireMessageId = typeof payload.wireMessageId === 'string' ? payload.wireMessageId : undefined;
-  if (payload.clientMessageId === `pending:${sessionId}` && wireMessageId) {
+  if (idempotencyKey === pendingFirstPromptIdempotencyKey(sessionId)) {
     const firstKey = promptTimingKey(sessionId, FIRST_PROMPT_KEY);
     // A failed read leaves the steps on the prompt's own record: callers never await a throw.
     const [first] = await db
       .select({ id: sessionTimings.id })
       .from(sessionTimings)
-      .where(and(eq(sessionTimings.key, firstKey), eq(sessionTimings.messageId, wireMessageId)))
+      .where(eq(sessionTimings.key, firstKey))
       .limit(1)
       .catch(() => []);
     if (first) return firstKey;
   }
-  const arrival = wireMessageId ?? fallbackMessageId;
+  const arrival = typeof payload.wireMessageId === 'string' ? payload.wireMessageId : fallbackMessageId;
   return arrival ? promptTimingKey(sessionId, arrival) : null;
 }
 
@@ -612,6 +613,8 @@ const SANDBOX_WAIT_MARKS = new Set(['open-ready']);
 export async function recordPromptDelivery(input: {
   sessionId: string;
   projectId: string;
+  /** The inbox row's idempotency key: it names the session create's first prompt. */
+  idempotencyKey: string | null;
   payload: { clientMessageId?: unknown; wireMessageId?: unknown };
   /** The message id the box got (a re-mint changes it). The turn-end relay names it. */
   forwardedMessageId: string | undefined;
@@ -620,7 +623,7 @@ export async function recordPromptDelivery(input: {
   timeline: { totalMs: number; marks: Array<{ label: string; deltaMs: number }> };
   source: string;
 }): Promise<void> {
-  const key = await inboxPromptTimingKey(input.sessionId, input.payload, input.forwardedMessageId);
+  const key = await inboxPromptTimingKey(input.sessionId, input.idempotencyKey, input.payload, input.forwardedMessageId);
   if (!key) return;
   const sandboxWait = input.timeline.marks
     .filter((mark) => SANDBOX_WAIT_MARKS.has(mark.label))
@@ -653,13 +656,15 @@ export async function recordPromptDelivery(input: {
 export async function recordPromptBootClaim(input: {
   sessionId: string;
   projectId: string;
+  /** The inbox row's idempotency key: it names the session create's first prompt. */
+  idempotencyKey: string | null;
   payload: { clientMessageId?: unknown; wireMessageId?: unknown };
   claimedMessageId: string | undefined;
   queuedAt: Date;
   claimHandledMs: number;
   source: string;
 }): Promise<void> {
-  const key = await inboxPromptTimingKey(input.sessionId, input.payload, input.claimedMessageId);
+  const key = await inboxPromptTimingKey(input.sessionId, input.idempotencyKey, input.payload, input.claimedMessageId);
   if (!key) return;
   await addTimingSteps({
     kind: 'prompt',

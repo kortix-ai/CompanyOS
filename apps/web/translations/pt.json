@@ -23579,38 +23579,6 @@
       "description": "Suas sessões privadas agora podem abrir arquivos em {name}.",
       "tryIt": "Experimente em uma sessão privada",
       "pasteHint": "Cole um caminho de {name} em uma sessão privada. Ele abre como está."
-    },
-    "session": {
-      "title": "Seu computador",
-      "chipLinked": "{name} está vinculado a esta sessão",
-      "linkedAllows": "Vinculado a esta sessão. Permite {list}.",
-      "linkedNothing": "Vinculado a esta sessão. No momento não permite nada.",
-      "paths": "Caminhos como <example></example> funcionam aqui como estão.",
-      "mountFailed": "Não foi possível montar os arquivos dele nesta sessão.",
-      "idle": "O vínculo é feito quando esta sessão precisa: um caminho, a área de transferência ou um link.",
-      "linkFailed": "Não foi possível vincular seu computador. Tente novamente.",
-      "allows": {
-        "files": "arquivos",
-        "filesReadOnly": "arquivos (somente leitura)",
-        "clipboard": "a área de transferência",
-        "links": "links",
-        "notifications": "notificações"
-      },
-      "reason": {
-        "not_private": "Só suas sessões privadas alcançam seu computador. Esta sessão é compartilhada ou foi iniciada por um gatilho.",
-        "no_computer": "Conecte seu computador e esta sessão abre os arquivos dele nos próprios caminhos.",
-        "computer_offline": "Seu computador está offline. Desperte-o e tente novamente.",
-        "agent_outdated": "Atualize o app Kortix no seu computador para usá-lo em sessões.",
-        "access_off": "O acesso do seu computador está desativado, ou ele negou esta sessão.",
-        "no_file_access": "Arquivos está desativado no seu computador. Ative para abrir os arquivos dele aqui."
-      },
-      "fix": {
-        "connect": "Conectar seu computador",
-        "files": "Ativar Arquivos",
-        "access": "Alterar acesso",
-        "retry": "Tentar novamente",
-        "linkNow": "Vincular agora"
-      }
     }
   },
   "messageFrom": {
@@ -27298,6 +27266,16 @@
     "captchaSolved": "Captcha resolvido",
     "captchaFailed": "O captcha precisa de você",
     "onPage": "Em {host}"
+  },
+  "browserLive": {
+    "title": "Ao vivo",
+    "artifact": "Artefato",
+    "port": "Porta {port}",
+    "desktop": "Desktop do agente",
+    "notRunning": "Não está em execução",
+    "browserIdle": "Inicia quando o agente abre uma página",
+    "browserStopped": "Parado",
+    "watching": "Ao vivo"
   },
   "browserRequest": {
     "waiting": "Sua vez",

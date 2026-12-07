@@ -8,7 +8,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import { isUuid } from './shared/validate';
 import { clientIpFromHeaders } from './shared/client-ip';
 import { schemaReady } from './bootstrap';
-import { handleAppPublicRequest, resolveAppRequest } from './apps/public-proxy';
+import { handleAppPublicRequest, resolveServedAppRequest } from './apps/public-proxy';
 import { prepareAppWsUpgrade } from './apps/ws-proxy';
 // Subdomain preview routing — `p{port}-{sandboxId}.localhost:{apiPort}/...`
 // Handled at the Bun.serve level so the proxied app sees itself at root `/`
@@ -64,7 +64,14 @@ export async function dispatchInbound(
   // ── Subdomain preview routing ──────────────────────────────────────
   // Matches `p{port}-{sandboxId}.localhost:{apiPort}` regardless of path.
   // Same per-request long-poll/SSE timeout posture as /v1/p/.
-  if (resolveAppRequest(req, url)) {
+  // An App host, or a custom domain connected to an App. A custom domain costs
+  // a database read only when the request could be one (see
+  // resolveServedAppRequest), and the answer is cached for 30 s.
+  const appRequest = await resolveServedAppRequest(req, url).catch(() => 'unavailable' as const);
+  if (appRequest === 'unavailable') {
+    return Response.json({ error: 'App lookup unavailable', code: 'app_lookup_unavailable' }, { status: 503 });
+  }
+  if (appRequest) {
     server.timeout(req, 0);
     if (isWsUpgrade) {
       setInboundAuditEntrypoint('app_origin', 'app_origin:websocket');
@@ -312,10 +319,11 @@ async function handlePreviewProxyUpgrade(req: Request, url: URL, server: any): P
         headers: { 'Content-Type': 'application/json', 'Retry-After': '5' },
       });
     }
-    const prep = await preparePreviewWsUpgrade(url);
+    const prep = await preparePreviewWsUpgrade(url, req.headers);
     if (!prep.ok) {
+      // Which credential arrived, never its value.
       console.warn(
-        `[preview-ws] REFUSED ${prep.status} ${prep.message} path=${url.pathname} hasToken=${url.searchParams.has('token')}`,
+        `[preview-ws] REFUSED ${prep.status} ${prep.message} path=${url.pathname} hasTicket=${url.searchParams.has('ws_ticket')} hasBearer=${req.headers.has('authorization')} hasToken=${url.searchParams.has('token')}`,
       );
       return new Response(JSON.stringify({ error: prep.message }), {
         status: prep.status,

@@ -189,6 +189,7 @@ mock.module('@kortix/db', () => ({
   accountTokens: {},
   projectSessions: {},
   readStoredAgentGrant: () => null,
+  supabaseTls: () => ({ ca: [], rejectUnauthorized: true }),
 }));
 
 mock.module('../channels/install-store', () => ({

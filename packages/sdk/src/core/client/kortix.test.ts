@@ -97,6 +97,20 @@ test('project(id).apps binds the project id on every capability call', async () 
   expect('backends' in kortix.project('PID123')).toBe(false);
 });
 
+test('project(id).apps.domains binds the project id: list, add, get, verify, remove', async () => {
+  const domains = kortix.project('PID123').apps.domains;
+  await domains.list('A1').catch(() => undefined);
+  expect(last()).toMatchObject({ method: 'GET', url: 'http://test.local/workspaces/PID123/apps/A1/domains' });
+  await domains.add('A1', 'app.shop.example').catch(() => undefined);
+  expect(last()).toMatchObject({ method: 'POST', url: 'http://test.local/workspaces/PID123/apps/A1/domains', body: { hostname: 'app.shop.example' } });
+  await domains.get('A1', 'D1').catch(() => undefined);
+  expect(last()).toMatchObject({ method: 'GET', url: 'http://test.local/workspaces/PID123/apps/A1/domains/D1' });
+  await domains.verify('A1', 'D1').catch(() => undefined);
+  expect(last()).toMatchObject({ method: 'POST', url: 'http://test.local/workspaces/PID123/apps/A1/domains/D1/verify' });
+  await domains.remove('A1', 'D1').catch(() => undefined);
+  expect(last()).toMatchObject({ method: 'DELETE', url: 'http://test.local/workspaces/PID123/apps/A1/domains/D1' });
+});
+
 test('project(id).apps exposes the complete App lifecycle with the project id bound', async () => {
   const apps = kortix.project('PID123').apps;
 
@@ -825,7 +839,7 @@ test('project(id) covers experimental-feature toggle, sandbox provider pin, and 
   expect(last().url).toContain('/workspaces/PID123/default-agent');
   expect(last().method).toBe('PUT');
 
-  await kortix.project('PID123').sandbox.setProvider('daytona');
+  await kortix.project('PID123').sandbox.setProvider('platinum');
   expect(last().url).toContain('/workspaces/PID123/sandbox-provider');
   expect(last().method).toBe('PATCH');
 

@@ -1,6 +1,7 @@
 // Main exports
 export { createDb, connectRetry, instrumentSql, type Database, type DbHooks } from './client';
-export { requiresTls } from './tls';
+export { requiresTls, supabaseTls, verifiedSupabaseUrl } from './tls';
+export { SUPABASE_ROOT_CAS } from './supabase-ca';
 export * as schema from './schema';
 
 // Re-export frequently used schemas and types for convenience
@@ -118,6 +119,9 @@ export {
   botRuns,
   botInboxItems,
   botChannels,
+  botHandles,
+  botPairingCodes,
+  botHandleThrottle,
   projectSpaceWatchers,
   projectSpaceEvents,
   projectGoals,
@@ -197,6 +201,9 @@ export {
   configVolumes,
   configCompiled,
   configVersionPaths,
+  configGitExports,
+  // The files of a held config change, one row per path (P4.4)
+  configHeldFiles,
   driveMountRevocations,
   driveConflicts,
   driveIndexEntries,
@@ -240,6 +247,11 @@ export {
   sandboxComputeSessions,
   apps,
   appAccessGrants,
+  appDomains,
+  appDomainEdgeBudgets,
+  appDomainEdgeReleases,
+  edgeCertificateNames,
+  previewPortOpens,
   appLinks,
   appConvexInstances,
   projectSigningKeys,
@@ -348,6 +360,9 @@ export {
   projectSessionConnectorBindingSourceEnum,
   connectors,
   connectorConnections,
+  // Kortix Web Accounts (apps/api/src/connectors/kortix-agent/browser)
+  browserAccounts,
+  browserAccountRuns,
   projectSessionConnectorBindings,
   connectionCredentials,
   connectionOAuthApplications,

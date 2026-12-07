@@ -10,7 +10,9 @@ mock.module('./manifest-mutation', () => ({
     return change.ok ? { ok: true } : change;
   },
 }));
+// Not served from a config volume: the git path, which resolves the git credential.
 mock.module('../projects/surface', () => ({
+  servedConfigVolumeHead: async () => null,
   withProjectGitAuth: async (row: unknown) => row,
   // drives/project-folder.ts, drives/routes.ts and the project folder import load these; inert in this suite.
   loadProjectFolderImport: async () => ({}),

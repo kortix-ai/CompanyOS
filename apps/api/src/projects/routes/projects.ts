@@ -18,6 +18,7 @@ import { getBackend, hasBackend } from '../git-backends';
 import {
   buildNewWorkspaceProvisionContext,
   dataBoundaryOnExistingAccount,
+  workspaceRegionRefusal,
   runProvision,
   type ProvisionContext,
   type ProvisionResult,
@@ -32,7 +33,7 @@ import type { Context } from 'hono';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { enforceProjectQuota, resolveProjectAccount } from '../lib/access';
 import { projectQuotaState } from '../lib/project-quota';
-import { DATA_BOUNDARY_FIELD, ProjectSchema, projectsApp } from '../lib/app';
+import { DATA_BOUNDARY_FIELD, ProjectSchema, WORKSPACE_REGION_FIELD, projectsApp } from '../lib/app';
 import {
   GitHubInstallationRequiredError,
   createGitHubInstallationInstallUrl,
@@ -81,8 +82,8 @@ async function provisionContextOf(c: Context): Promise<{ result: ProvisionResult
     return built;
   };
   // A provision into an existing account never sets the EU data boundary.
-  const existingAccount = (scope: ProvisionContext['scope']): { result: ProvisionResult } | { ctx: ProvisionContext } => {
-    const refused = dataBoundaryOnExistingAccount(body);
+  const existingAccount = async (scope: ProvisionContext['scope']): Promise<{ result: ProvisionResult } | { ctx: ProvisionContext }> => {
+    const refused = dataBoundaryOnExistingAccount(body) ?? (await workspaceRegionRefusal(body, { boundary: null, accountId: scope.accountId }));
     return refused ? { result: refused } : { ctx: { body, scope, ownGit } };
   };
   // `new_workspace: true`: the server picks or creates the account
@@ -204,6 +205,9 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/',
+      operationId: 'projects.list',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'List projects',
       description:
@@ -261,6 +265,9 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/',
+      operationId: 'projects.create',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Create a project from an existing GitHub repository',
       description:
@@ -370,6 +377,9 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/managed-git/status',
+      operationId: 'workspaces.managed_git.status.get',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Get managed Git availability',
       ...auth,
@@ -396,6 +406,9 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'get',
       path: '/quota',
+      operationId: 'projects.quota.get',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Get whether an account may create its project',
       description:
@@ -441,10 +454,16 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/provision',
+      operationId: 'projects.provision',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Create a project with a new managed repository',
       description:
-        'Create a project with a new managed repository. Send an Idempotency-Key header to make retries safe.',
+        'Create a project with a new managed repository. Send an Idempotency-Key header to make retries safe. ' +
+        'A server with no managed Git backend and config volumes on (`KORTIX_CONFIG_VOLUMES=on`) creates the project with no repository: ' +
+        'the starter config is the first version of its config volume, and `repo_url` is empty. ' +
+        'There, `provider` or `seed_starter: false` answers 503, as on a server without config volumes.',
       ...auth,
         request: {
           body: { content: { 'application/json': { schema: lenientBody({
@@ -459,6 +478,7 @@ export function registerProjectsRoutes(): void {
               git: z.unknown().optional().openapi({ description: 'Own Git source: source_workspace_id, provider, connection_id, and repository.clone_url or create.name/namespace.' }),
               new_workspace: NEW_WORKSPACE_FIELD,
               data_boundary: DATA_BOUNDARY_FIELD,
+              region: WORKSPACE_REGION_FIELD,
             }) } } },
         },
       responses: {
@@ -501,8 +521,14 @@ export function registerProjectsRoutes(): void {
     createRoute({
       method: 'post',
       path: '/provision-stream',
+      operationId: 'projects.provision_stream',
+      'x-kortix-action': ACCOUNT_ACTIONS.PROJECT_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Create a project with a new managed repository (streamed progress)',
+      description:
+        'POST /provision with its phases streamed as Server-Sent Events. ' +
+        'A server with no managed Git backend and config volumes on creates the project with no repository, as POST /provision does.',
       ...auth,
         request: {
           body: { content: { 'application/json': { schema: lenientBody({
@@ -517,6 +543,7 @@ export function registerProjectsRoutes(): void {
               git: z.unknown().optional().openapi({ description: 'Own Git source: source_workspace_id, provider, connection_id, and repository.clone_url or create.name/namespace.' }),
               new_workspace: NEW_WORKSPACE_FIELD,
               data_boundary: DATA_BOUNDARY_FIELD,
+              region: WORKSPACE_REGION_FIELD,
             }) } } },
         },
       responses: {

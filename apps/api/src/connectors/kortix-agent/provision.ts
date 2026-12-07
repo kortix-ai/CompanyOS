@@ -17,7 +17,7 @@ import { db } from '../../shared/db';
 import { logger } from '../../lib/logger';
 import { assignRole, SYSTEM_ACTOR } from '../../iam/assignments';
 import { ensureAgentServiceAccount } from '../../repositories/service-accounts';
-import { ConfigVolumeUnavailableError } from '../../projects/surface';
+import { ConfigVolumeUnavailableError, systemConfigWriter } from '../../projects/surface';
 import { rulesMatrixFromManifest } from '../manifest-policies';
 import { DEFAULT_SLOT_KEY } from '../connection-identity';
 import { connectConnection, revokeConnections } from '../connection-status';
@@ -56,6 +56,9 @@ export async function provisionKortixAgentAccountIfOwn(input: {
   if (input.providerType !== 'mcp') return false;
   const service = kortixAgentServiceForUrl(String((input.config as { url?: unknown } | null)?.url ?? ''));
   if (!service) return false;
+  // A Browser account is minted when it is created (./browser/accounts.ts
+  // createBrowserAccount), with its sign-in state in the account row.
+  if (service === 'browser') return false;
   await ensureKortixAgentAccount({ projectId: input.projectId, connectorId: input.connectorId, connectionId: input.connectionId, service });
   return true;
 }
@@ -76,7 +79,7 @@ export async function installKortixVault(projectId: string, accountId: string): 
       provider: 'mcp',
       url: kortixAgentMcpUrl('vault'),
       create_only: true,
-    });
+    }, { writer: systemConfigWriter(accountId) });
     if (!result.ok) logger.warn('[kortix-vault] install on flag failed', { projectId, error: result.error });
     await provisionAgentVaults(projectId, accountId);
   } catch (error) {
@@ -188,7 +191,7 @@ export async function installKortixPayments(projectId: string, accountId: string
       provider: 'mcp',
       url: kortixAgentMcpUrl('payments'),
       create_only: true,
-    });
+    }, { writer: systemConfigWriter(accountId) });
     if (!result.ok) logger.warn('[kortix-payments] install on flag failed', { projectId, error: result.error });
   } catch (error) {
     logger.warn('[kortix-payments] install on flag failed', { projectId, error: error instanceof Error ? error.message : String(error) });

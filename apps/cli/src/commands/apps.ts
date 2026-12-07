@@ -26,6 +26,7 @@ import { sourceCommand, stageCommand } from './apps-source-command.ts';
 import { addAppBlocks } from './apps-launch-yaml.ts';
 import { authEnvCommand, execCommand, labelsCommand, machinesCommand, releasesCommand, scaleCommand, volumesCommand } from './apps-fleet.ts';
 import { connectCommand, deployOrder, deployableBlocks, linkCommand, tokenCommand, usesList } from './apps-capabilities.ts';
+import { domainsCommand } from './apps-domains.ts';
 import {
   type ContextOptions,
   commandArg,
@@ -83,7 +84,11 @@ Subcommands:
                                     HTTP-action services, an admins-only dashboard);
                                     watcher (a 24/7 watcher: Kortix calls its check
                                     on a schedule; it posts App events only on a
-                                    change; edit watch.js in its source folder).
+                                    change; edit watch.js in its source folder);
+                                    connector (your own connector: the events it
+                                    emits and the actions agents call; edit
+                                    connector.js in its source folder, then
+                                    declare it with provider: app).
                                     Run it from the checkout: it writes kortix.yaml
                                     in the folder it runs in, and is refused inside
                                     the project folder. Once the project folder is
@@ -91,7 +96,7 @@ Subcommands:
                                     folder there, and the steps it prints install
                                     and build in the stage folder (see stage).
     --name <slug>                   Default: the template's default (convex: backend,
-                                    watcher: watcher).
+                                    watcher: watcher, connector: connector).
     --no-deploy                     Write kortix.yaml only.
   source [<slug>]                   Print the folder that holds an App's source: the
                                     manifest path (default apps/<slug>) in the
@@ -227,6 +232,15 @@ Subcommands:
                                     A new, unattached copy (instant).
   volumes destroy <id|slug> <volume> --yes
                                     Admins. A final snapshot is kept 7 days.
+  domains [ls] <id|slug>            Custom domains: domain, status, what is next.
+  domains add <id|slug> <domain>    Connect a domain you own (app.acme.com). Prints the two
+                                    DNS records to add: TXT (ownership), CNAME (routing).
+                                    An active domain costs 30 credits per 30 days. Max 5.
+  domains show <id|slug> <domain>   The domain's DNS records and what is missing.
+  domains verify <id|slug> <domain> Check DNS now. --wait[=<s>]: check every 10 s until
+                                    active (exit 0) or failed (exit 1), default 600 s.
+  domains remove <id|slug> <domain> --yes
+                                    Disconnect: the App stops answering there; the charge stops.
   labels <id|slug> [a,b]            Show or replace labels (e.g. backend). --clear.
   auth-env <id|slug>                What verifies the App's sign-in tokens offline, as
                                     dotenv lines: KORTIX_AUTH_ISSUER, _AUDIENCE, _JWKS
@@ -373,6 +387,9 @@ export async function runApps(argv: string[]): Promise<number> {
       case 'volumes':
       case 'volume':
         return await volumesCommand(rest, common.options, common.json);
+      case 'domains':
+      case 'domain':
+        return await domainsCommand(rest, common.options, common.json);
       case 'auth-env':
         return await authEnvCommand(rest, common.options, common.json);
       case 'labels':
@@ -459,6 +476,16 @@ function displaySummary(app: App): string | null {
   return parts.length ? parts.join(' · ') : null;
 }
 
+/**
+ * Whether Kortix found the App's icon: a static release reads it from its
+ * index.html at publish. A server App has none to find, so it prints nothing.
+ */
+function iconSummary(app: App): string | null {
+  if (app.icon_url) return 'yes';
+  if (app.hosting_type !== 'static' || !app.active_deployment_id) return null;
+  return 'none: link one in index.html, then deploy (kortix system-skills file kortix-apps references/web-static.md)';
+}
+
 /** The facts `show`, `create` and `set` print about an App. */
 function appLines(app: App): string {
   const row = (label: string, value: string | null | undefined) =>
@@ -470,6 +497,7 @@ function appLines(app: App): string {
     row('uses', app.uses?.length ? app.uses.join(', ') : 'none') +
     row('used by', app.used_by?.length ? app.used_by.join(', ') : null) +
     row('shown', displaySummary(app)) +
+    row('icon', iconSummary(app)) +
     (app.external_url ? '' : row('machine', `${app.machine.cpu} vCPU · ${app.machine.memory_gb} GB · ${app.machine.disk_gb} GB disk`)) +
     runModeRows(app)
   );

@@ -27,6 +27,7 @@ import {
   callerHasManagerStanding,
   loadSessionForSharing,
   loadVisibleSession,
+  readableSession,
   readsThroughOversightOnly,
   sessionIsTombstoned,
 } from './access';
@@ -67,14 +68,13 @@ export async function guardSession(
   need: SessionNeed,
 ): Promise<{ ok: true; session: VisibleSession } | SessionAccessDenial> {
   const binding = callerKortixSessionId(c);
-  const session = await loadVisibleSession(loaded, sessionId, binding, binding);
+  const session = await readableSession(loaded, sessionId, binding);
   if (!session) {
     // Oversight reads the chat only: none of these routes opens to it.
     return (await readsThroughOversightOnly(loaded, sessionId, binding, binding))
       ? { ok: false, status: 403, error: OVERSIGHT_CHAT_ONLY_ERROR, code: 'session_read_only' }
       : NOT_FOUND;
   }
-  if (sessionIsTombstoned(session.row)) return NOT_FOUND;
   if (need === 'lifecycle' && !session.canManageLifecycle && binding !== sessionId) {
     return {
       ok: false,

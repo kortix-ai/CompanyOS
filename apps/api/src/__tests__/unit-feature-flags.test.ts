@@ -683,3 +683,47 @@ test('agent_vault keeps the choice a workspace made under its earlier key, agent
   expect(resolveFeatureFlag({ experimental: { agent_authenticator: true, agent_vault: false } }, 'agent_vault')).toBe(false);
   expect(resolveFeatureFlag({}, 'agent_vault')).toBe(false);
 });
+
+describe('platinum_browser: one switch for the Platinum browser (2026-12-05)', () => {
+  const settings = config as { PLATINUM_API_URL?: string; PLATINUM_API_KEY?: string };
+  const before = { url: settings.PLATINUM_API_URL, key: settings.PLATINUM_API_KEY };
+  beforeAll(() => {
+    settings.PLATINUM_API_URL = 'https://platinum.example.test';
+    settings.PLATINUM_API_KEY = 'test-key';
+  });
+  afterAll(() => {
+    settings.PLATINUM_API_URL = before.url;
+    settings.PLATINUM_API_KEY = before.key;
+  });
+
+  test('a workspace that had either earlier flag on has it on; its own choice wins; off by default', () => {
+    expect(resolveFeatureFlag({ experimental: { browser_accounts: true } }, 'platinum_browser')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { session_browser: true } }, 'platinum_browser')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { browser_accounts: false, session_browser: true } }, 'platinum_browser')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { browser_accounts: false, session_browser: false } }, 'platinum_browser')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { browser_accounts: true, platinum_browser: false } }, 'platinum_browser')).toBe(false);
+    expect(resolveFeatureFlag({}, 'platinum_browser')).toBe(false);
+  });
+
+  test('Settings lists one entry, Agent browser, and neither earlier key is a flag', () => {
+    const browsers = buildFeatureFlagCatalog({ experimental: { session_browser: true } }).filter((flag) => /browser/i.test(`${flag.key} ${flag.name}`));
+    expect(browsers).toEqual([expect.objectContaining({ key: 'platinum_browser', name: 'Agent browser', enabled: true, overridden: true, wip: true })]);
+    for (const key of ['browser_accounts', 'session_browser']) expect(isFeatureFlagKey(key)).toBe(false);
+  });
+});
+
+describe('experimental flags (Marko, 2026-12-04)', () => {
+  const listed = REGISTERED_FEATURE_FLAGS.filter((f) => !f.withdrawn && !f.catalogHidden);
+
+  test('a listed flag that is not experimental is on by default for every project', () => {
+    const notExperimental = listed.filter((f) => !f.wip);
+    expect(notExperimental.map((f) => f.key).sort()).toEqual(['reminders', 'shared_drives']);
+    for (const f of notExperimental) expect(f.platformDefault()).toBe(true);
+  });
+
+  test('the catalog carries the experimental mark', () => {
+    expect(findCatalogFlag('agent_rail').wip).toBe(true);
+    expect(findCatalogFlag('us_region').wip).toBe(true);
+    expect(findCatalogFlag('reminders').wip).toBe(false);
+  });
+});

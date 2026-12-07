@@ -483,8 +483,11 @@ export interface AdminConnector {
     | 'graphql'
     | 'http'
     | 'channel'
-    | 'computer';
+    | 'computer'
+    | 'app';
   platform?: 'slack' | 'email' | 'phone' | null;
+  /** App connector (`provider: app`) only: the workspace App that serves it. */
+  app?: string | null;
   /** Provider icon materialized during connector synchronization. */
   iconUrl?: string | null;
   status: 'active' | 'disabled' | 'needs_auth' | 'error';
@@ -798,6 +801,11 @@ export interface OAuth2ResourceDiscovery {
   /** Kortix signs in with its own OAuth client: a catalogue app whose server
    *  has no dynamic registration. Register without `registration_endpoint`. */
   kortix_client?: boolean;
+  /** Kortix signs in with its Client ID Metadata Document URL as the
+   *  client_id (CIMD): the server reads such documents and publishes no
+   *  registration endpoint (tldraw). Register without
+   *  `registration_endpoint`. */
+  client_id_metadata_document?: boolean;
   /** The server publishes a registration endpoint but registers only clients
    *  its vendor approved (Figma): why Kortix cannot sign in there. */
   registration_refused?: string;
@@ -813,8 +821,9 @@ export interface OAuth2ResourceDiscoveryInput {
 }
 
 export interface OAuth2ClientRegistrationInput {
-  /** RFC 7591 endpoint. Absent: the API uses Kortix's own OAuth client, which
-   *  only a catalogue app with `kortix_client` discovery has. */
+  /** RFC 7591 endpoint. Absent: the API uses Kortix's own OAuth client (a
+   *  catalogue app, `kortix_client` discovery), else Kortix's Client ID
+   *  Metadata Document (`client_id_metadata_document` discovery). */
   registration_endpoint?: string;
   /** Authorization server issuer, recorded for RFC 9207 `iss` validation. */
   issuer?: string;
@@ -1025,6 +1034,11 @@ export async function registerConnectionOAuth2Client(
   );
 }
 
+/**
+ * Start an Authorization Code + PKCE sign-in. `authorization_url` is the web
+ * app's sign-in launch page, not the provider: open it in the browser that
+ * should finish the sign-in. That page calls `launchConnectionOAuth2Authorization`.
+ */
 export async function startConnectionOAuth2Authorization(
   projectId: string,
   connectionId: string,
@@ -1034,6 +1048,28 @@ export async function startConnectionOAuth2Authorization(
     await backendApi.post<OAuth2AuthorizationStartResult>(
       connectionOAuth2Path(projectId, connectionId, 'authorize'),
       input,
+    ),
+  );
+}
+
+/**
+ * Launch a sign-in in this browser from the `ticket` of its launch URL. The
+ * API sets an HttpOnly browser-binding cookie on this response and answers the
+ * provider URL; the OAuth callback completes only in a browser that holds the
+ * cookie. Browser hosts only: the caller must be signed in as the person who
+ * asked for the sign-in, or as one who may manage the connection.
+ */
+export async function launchConnectionOAuth2Authorization(
+  projectId: string,
+  connectionId: string,
+  ticket: string,
+) {
+  return unwrap(
+    // The launch page shows the refusal itself: no global toast.
+    await backendApi.post<OAuth2AuthorizationStartResult>(
+      connectionOAuth2Path(projectId, connectionId, 'launch'),
+      { ticket },
+      { showErrors: false, credentials: 'include' },
     ),
   );
 }
@@ -1351,7 +1387,9 @@ export type ConnectorPolicySource =
   | 'policy_set'
   | 'connector'
   | 'risk_default'
-  | 'allow_all';
+  | 'allow_all'
+  /** A `kortix` operation an agent always needs a person for. Newer servers only. */
+  | 'always_ask';
 
 export interface ConnectorEffectivePolicy {
   /** Connector-relative tool path, e.g. `send_email`. */
@@ -1362,6 +1400,8 @@ export interface ConnectorEffectivePolicy {
   risk?: ConnectorAction['risk'];
   /** The rule that decided; absent when the default did. Older servers omit it. */
   rule?: ConnectorPolicyRule;
+  /** A `kortix` operation an agent always needs a person for: a rule can block it, never allow it. Older servers omit it. */
+  always_asks?: boolean;
 }
 
 /** Selects one policy set on a connector. Absent, empty or `base` = the base rules. */
@@ -2309,7 +2349,7 @@ export async function setConnectorSecretBinding(
   secretIdentifier: string | null,
 ) {
   return unwrap(
-    await backendApi.put<{ ok: boolean }>(
+    await backendApi.put<{ ok: boolean; sync?: ConnectorSyncResult }>(
       `/connectors/workspaces/${projectId}/connectors/${encodeURIComponent(slug)}/secret-binding`,
       { secret_identifier: secretIdentifier },
     ),

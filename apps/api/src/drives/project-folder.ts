@@ -47,7 +47,7 @@ import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { type Actor, actorForToken } from '../iam/actor';
-import { agentMayPerform } from '../iam/agent-scope';
+import { agentListAllows } from '../iam/agent-scope';
 import { authorize } from '../iam/authorize';
 import { accountMemberRow } from '../iam/membership-read';
 import { db } from '../shared/db';
@@ -238,9 +238,9 @@ async function selfMergeLands(input: SessionRef, token: GrantedToken, actor: Act
   const { refusesSelfMerge, resolveChangeRequestBase } = await import('../projects/surface');
   const base = resolveChangeRequestBase({ requested: null, sessionBase: branches.baseRef, projectDefault: branches.defaultBranch, actorIsSession: true });
   if (!base.ok || base.baseRef !== branches.defaultBranch) return false;
-  if (!agentMayPerform(token.agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH)) return false;
+  if (!agentListAllows(token.agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH)) return false;
   if (!(await allowed(actor, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH, input.projectId))) return false;
-  const hasExplicitMergeGrant = agentMayPerform(token.agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE);
+  const hasExplicitMergeGrant = agentListAllows(token.agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE);
   if (refusesSelfMerge({ actingSessionId: input.sessionId, originSessionId: input.sessionId, hasExplicitMergeGrant })) return false;
   return (await allowed(actor, PROJECT_ACTIONS.PROJECT_READ, input.projectId)) && (await allowed(actor, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE, input.projectId));
 }

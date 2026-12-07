@@ -38,6 +38,10 @@ import { GitHubApiError } from './github';
 import { GitHubPersonalAccountCreateUnsupportedError } from './lib/github-create-errors';
 import { buildProjectSeedFiles, defaultAgentFromSeedFiles } from './seed-files';
 import { remoteBranchExists } from './git';
+import { configVolumeUnavailableBody, volumeReadUnavailable } from './config-source';
+import { saveStarterConfigVersion } from './config-volume/starter';
+import { DriveStorageError } from '../drives/volumes';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { config } from '../config';
 import { logger as appLogger } from '../lib/logger';
 import { db } from '../shared/db';
@@ -79,7 +83,9 @@ import type { AccountRole, ProjectRole } from './access';
 import type { AnalyticsSource } from '../middleware/analytics-source';
 import { captureProductEvent } from '../shared/product-analytics';
 import { recordAuditEvent } from '../shared/audit';
-import { enableAccountDataBoundary } from '../accounts/data-boundary';
+import { accountDataBoundary, dataBoundaryRefusal, enableAccountDataBoundary } from '../accounts/data-boundary';
+import { isWorkspaceRegionId, offeredWorkspaceRegions, WORKSPACE_REGION_METADATA_KEY, type WorkspaceRegionId } from '../platform/services/sandbox-region';
+import { INVALID_WORKSPACE_REGION_CODE } from './workspace-region';
 import {
   type NewWorkspaceCaller,
   newWorkspaceCallerDenial,
@@ -202,10 +208,37 @@ export function dataBoundaryOnExistingAccount(body: Record<string, unknown>): Pr
   return {
     status: 400,
     body: {
-      error: 'data_boundary applies only to a new workspace. Turn the EU data boundary on in Security instead.',
+      error: 'data_boundary applies only to a new workspace. Turn the EU data boundary on in Workspace settings → General instead.',
       code: INVALID_DATA_BOUNDARY_CODE,
     },
   };
+}
+
+/**
+ * `region` on a create: where the new workspace's Files and sessions run
+ * (projects/workspace-region.ts). Absent or null: the deployment default.
+ * Refused with 400 when this deployment does not offer it, and with 403
+ * `data_boundary` for `us` when the workspace keeps its data in the EU: the
+ * request's own `data_boundary: 'eu'`, or the existing account's switch.
+ */
+export async function workspaceRegionRefusal(
+  body: Record<string, unknown>,
+  input: { boundary: 'eu' | null; accountId?: string },
+): Promise<ProvisionResult | null> {
+  const value = body.region ?? null;
+  if (value === null) return null;
+  const offered = offeredWorkspaceRegions();
+  if (!isWorkspaceRegionId(value) || !offered.some((r) => r.id === value)) {
+    return {
+      status: 400,
+      body: { error: `region must be one of: ${offered.map((r) => `'${r.id}'`).join(', ')}`, code: INVALID_WORKSPACE_REGION_CODE },
+    };
+  }
+  if (value === 'us') {
+    const boundary = input.boundary ?? (input.accountId ? await accountDataBoundary(input.accountId) : null);
+    if (boundary) return { status: 403, body: { ...dataBoundaryRefusal('sandbox_region') } };
+  }
+  return null;
 }
 
 /**
@@ -259,6 +292,8 @@ export async function buildNewWorkspaceProvisionContext(
   if (conflict) return { result: conflict };
   const boundary = requestedDataBoundary(body);
   if ('result' in boundary) return boundary;
+  const regionRefused = await workspaceRegionRefusal(body, { boundary: boundary.boundary });
+  if (regionRefused) return { result: regionRefused };
   const validated = await validateProvisionRequest(body, ownGit);
   if ('result' in validated) return validated;
   const delegationDenied = await ownGit?.delegationDenial?.();
@@ -310,13 +345,17 @@ async function provisionReplayAccess(
 // registers the project.
 // Used by the web "Create project" button and `kortix ship` when a working tree
 // has no `origin` remote. BYO-repo projects go through POST / and /create-repo.
+// With no managed git backend and config volumes on, the project gets no
+// repository: its config lives in its config volume (`provisionWithoutRepository`).
 export async function runProvision(ctx: ProvisionContext, emit: ProvisionEmit): Promise<ProvisionResult> {
   emit('validating');
   const { body, scope } = ctx;
   const delegationDenied = await ctx.ownGit?.delegationDenial?.(scope.accountId, scope.accountRole);
   if (delegationDenied) return delegationDenied;
 
-  const validated = ctx.validated ? { request: ctx.validated } : await validateProvisionRequest(body, ctx.ownGit);
+  const validated = ctx.validated
+    ? { request: ctx.validated }
+    : await validateProvisionRequest(body, ctx.ownGit, { evalTrial: ctx.evalTrial === true });
   if ('result' in validated) return validated.result;
   const { request } = validated;
   const { provider, backend, name, starterTemplate } = request;
@@ -335,6 +374,8 @@ export async function runProvision(ctx: ProvisionContext, emit: ProvisionEmit): 
 
   const replayed = await replayOrEnforceProjectQuota(ctx, request.idempotencyKey);
   if (replayed) return replayed;
+
+  if (request.withoutRepository) return provisionWithoutRepository(emit, ctx, request, { projectId, repoSlug, defaultBranch });
 
   const created = await createManagedRepo(emit, request, scope, projectId, repoSlug, defaultBranch);
   if ('result' in created) return created.result;
@@ -371,6 +412,7 @@ export async function runProvision(ctx: ProvisionContext, emit: ProvisionEmit): 
 
   const inserted = await insertProvisionedProject(emit, request, scope, {
     projectId,
+    defaultBranch,
     provisioned,
     authMethod,
     initialSeedState,
@@ -515,6 +557,117 @@ export async function runProvision(ctx: ProvisionContext, emit: ProvisionEmit): 
   }
 }
 
+/**
+ * A project with no repository (Config Volume Plan P7.4): the row, the
+ * caller's manager role, then the config volume with the starter's config as
+ * its first version (`config-volume/starter.ts`). No repository, connection
+ * row, token, mirror or template prebuild. A failure after the insert removes
+ * the row; the removal queues the volume's deletion. The answer is 503
+ * `config_volume_unavailable` for a Platinum outage, 403 with Platinum's code
+ * for a Platinum limit, else 502 `config_volume_seed_failed`.
+ */
+async function provisionWithoutRepository(
+  emit: ProvisionEmit,
+  ctx: ProvisionContext,
+  request: ProvisionRequest,
+  { projectId, repoSlug, defaultBranch }: { projectId: string; repoSlug: string; defaultBranch: string },
+): Promise<ProvisionResult> {
+  const { scope } = ctx;
+  const { name, starterTemplate } = request;
+  const now = new Date();
+  const inserted = await insertProvisionedProject(emit, request, scope, {
+    projectId,
+    defaultBranch,
+    provisioned: null,
+    authMethod: null,
+    // Pending until the version is saved: a replay inside the window answers 409 provision_in_flight.
+    initialSeedState: buildManagedRepoSeedState({ seeded: false, expected: true, reason: 'pending', at: now.toISOString(), template: starterTemplate }),
+    now,
+  });
+  if ('result' in inserted) return inserted.result;
+  const { row } = inserted;
+  setContextField('projectId', row.projectId);
+
+  emit('seeding');
+  try {
+    await grantProjectRole({ accountId: scope.accountId, projectId: row.projectId, userId: scope.userId, role: 'manager', grantedBy: scope.userId });
+    const starter = await saveStarterConfigVersion({
+      projectId: row.projectId,
+      projectName: name,
+      repoFullName: repoSlug,
+      template: starterTemplate,
+      manifestPath: row.manifestPath,
+    });
+    const seed = buildManagedRepoSeedState({ seeded: true, expected: true, reason: 'seeded', at: new Date().toISOString(), template: starterTemplate });
+    const defaultAgent = starter.defaultAgent ? { default_agent: starter.defaultAgent } : {};
+    await updateProjectRows(eq(projectsView.projectId, row.projectId), { metadata: metadataMergeGitSeed(seed, defaultAgent), updatedAt: new Date() });
+    row.metadata = { ...row.metadata, ...defaultAgent, git: { ...((row.metadata?.git as Record<string, unknown>) ?? {}), seed } };
+    // Publish the version's config release before the first session asks.
+    void import('./lib/config-convergence-triggers')
+      .then((triggers) => triggers.notifyConfigVersionSaved(row.projectId, starter.versionId, 'provision'))
+      .catch(() => {});
+  } catch (error) {
+    appLogger.error('[projects] provision without a repository rolled back', {
+      projectId: row.projectId,
+      accountId: scope.accountId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    await deleteProjectRows(eq(projectsView.projectId, row.projectId)).catch((deleteError) => {
+      appLogger.error(`[projects] provision rollback left the project row project=${row.projectId}`, {
+        error: deleteError instanceof Error ? deleteError.message : String(deleteError),
+      });
+    });
+    const unavailable = volumeReadUnavailable(row.projectId, error);
+    if (unavailable) return { status: 503, body: configVolumeUnavailableBody(unavailable), headers: { 'Retry-After': '10' } };
+    // A Platinum limit (the volume count of a free Platinum plan) is a refusal
+    // a retry cannot outlast: 403 with its code and numbers, as the Files
+    // routes answer it. Anything else stays in the log.
+    if (error instanceof DriveStorageError && error.status === 403) {
+      return { status: 403, body: { error: platinumLimitMessage(error), code: error.code ?? 'config_volume_seed_failed', ...(error.detail ?? {}) } };
+    }
+    return { status: 502, body: { error: 'The config volume of the new workspace could not be created.', code: 'config_volume_seed_failed' } };
+  }
+
+  if (ctx.newWorkspace) await renameAccountOfSoleProject(row, row.name);
+  captureProductEvent({
+    userId: scope.userId,
+    accountId: scope.accountId,
+    event: 'project_created',
+    dedupeKey: row.projectId,
+    properties: {
+      project_id: row.projectId,
+      origin: ((ctx.body as Record<string, unknown>).starter_template ?? (ctx.body as Record<string, unknown>).starterTemplate) ? 'template' : 'blank',
+      // No git provider: the config lives in the config volume.
+      provider: 'none',
+      starter_template: starterTemplate ? String(starterTemplate) : null,
+      seeded: true,
+      ...(ctx.source ? { source: ctx.source } : {}),
+    },
+  });
+  return {
+    status: 201,
+    body: {
+      ...serializeProject(row, { projectRole: 'manager', effectiveRole: 'manager' }),
+      push_token: null,
+      git_username: null,
+      repo_id: null,
+      seeded: true,
+    },
+  };
+}
+
+/**
+ * The text of a Platinum limit on a create with no repository. The volume
+ * count (3 on a free Platinum plan) says what frees it; any other limit keeps
+ * the Files text.
+ */
+function platinumLimitMessage(error: DriveStorageError): string {
+  const detail = error.detail;
+  if (detail?.limit !== 'volumes') return error.message;
+  const numbers = detail.max !== undefined && detail.used !== undefined ? ` (${detail.used} of ${detail.max})` : '';
+  return `This instance holds its most Platinum volumes${numbers}. Delete a workspace or move the Platinum organization to a paid plan, then try again.`;
+}
+
 /** What a provision request resolved to once every check passed. */
 interface ProvisionRequest {
   provider: string;
@@ -523,14 +676,35 @@ interface ProvisionRequest {
   idempotencyKey: string | null;
   icon: string | null;
   iconGlyph: ReturnType<typeof normalizeProjectGlyph>;
+  /** The region the create asked for (validated by {@link workspaceRegionRefusal}); null = the deployment default. */
+  region: WorkspaceRegionId | null;
   starterTemplate: ReturnType<typeof normalizeStarterTemplateId>;
   ownGit?: PreparedOwnGit;
+  /** True: no managed git backend, and the project is created with no repository ({@link servesWithoutRepository}). */
+  withoutRepository: boolean;
+}
+
+/**
+ * True when a create on a server with no managed git backend makes a project
+ * with no repository, served from its config volume (Config Volume Plan P7.4).
+ * Config volumes serve a new project: `config_volume` resolves on with no
+ * stored choice (`PLATINUM_API_KEY` set, `KORTIX_CONFIG_VOLUMES=on`). And the
+ * request asks for no git: no `provider`, not `seed_starter: false` (`kortix
+ * ship` pushes its own history), not an eval trial (it commits its task files
+ * with git). A request with own git never gets here: its backend is always
+ * configured (`own-host-provision.ts`).
+ */
+function servesWithoutRepository(body: Record<string, unknown>, evalTrial: boolean): boolean {
+  if (evalTrial || normalizeString(body.provider)) return false;
+  if (body.seed_starter === false || body.seedStarter === false) return false;
+  return resolveFeatureFlag(null, 'config_volume');
 }
 
 /** The request checks. They all run before anything is created upstream. */
 async function validateProvisionRequest(
   body: Record<string, unknown>,
   ownGit?: PreparedOwnGit,
+  opts: { evalTrial?: boolean } = {},
 ): Promise<{ result: ProvisionResult } | { request: ProvisionRequest }> {
   // Managed-git provider, provider-agnostic via the backend registry. GitHub is
   // the default + only active managed backend. Forgejo / Artifacts slot in here
@@ -556,7 +730,8 @@ async function validateProvisionRequest(
     };
   }
   const backend = ownGit?.backend ?? getBackend(provider);
-  if (!(await backend.isConfigured())) {
+  const withoutRepository = !(await backend.isConfigured());
+  if (withoutRepository && !servesWithoutRepository(body, opts.evalTrial === true)) {
     return {
       result: {
         status: 503,
@@ -625,8 +800,10 @@ async function validateProvisionRequest(
       idempotencyKey,
       icon,
       iconGlyph,
+      region: isWorkspaceRegionId(body.region) ? body.region : null,
       starterTemplate,
       ownGit,
+      withoutRepository,
     },
   };
 }
@@ -797,18 +974,22 @@ async function deleteMintedRepo(
 /** Insert the project row. The loser of an idempotency-key race deletes the repo it minted. */
 async function insertProvisionedProject(
   emit: ProvisionEmit,
-  { provider, backend, name, idempotencyKey, icon, iconGlyph, ownGit }: ProvisionRequest,
+  { provider, backend, name, idempotencyKey, icon, iconGlyph, region, ownGit }: ProvisionRequest,
   scope: ProvisionContext['scope'],
   {
     projectId,
+    defaultBranch,
     provisioned,
     authMethod,
     initialSeedState,
     now,
   }: {
     projectId: string;
-    provisioned: ProvisionedRepo;
-    authMethod: 'github_app' | 'managed' | 'oauth';
+    /** The branch the request named. A created repository's own default branch wins. */
+    defaultBranch: string;
+    /** The repository created upstream; null for a project with no repository (Config Volume Plan P7.4). */
+    provisioned: ProvisionedRepo | null;
+    authMethod: 'github_app' | 'managed' | 'oauth' | null;
     initialSeedState: ManagedRepoSeedState;
     now: Date;
   },
@@ -821,8 +1002,10 @@ async function insertProvisionedProject(
     // unique index makes "one key, one project" true even when two calls
     // race past the pre-check. Null when the caller sent no key.
     idempotencyKey,
-    repoUrl: provisioned.upstreamUrl,
-    defaultBranch: provisioned.defaultBranch,
+    // No repository: an empty URL (the column is NOT NULL), what every reader
+    // of a project without one expects.
+    repoUrl: provisioned?.upstreamUrl ?? '',
+    defaultBranch: provisioned?.defaultBranch ?? defaultBranch,
     // The starter this route seeds (buildProjectSeedFiles, below) ships
     // kortix.yaml — record that as the canonical path. A CLI `kortix ship`
     // that pushes its own files instead of seeding still scaffolded via
@@ -831,7 +1014,8 @@ async function insertProvisionedProject(
     manifestPath: 'kortix.yaml',
     status: 'active',
     metadata: {
-      git: {
+      // No repository: only the seed state, which the replay window reads.
+      git: !provisioned ? { seed: initialSeedState } : {
         url: provisioned.upstreamUrl,
         upstream_url: provisioned.upstreamUrl,
         default_branch: provisioned.defaultBranch,
@@ -852,6 +1036,9 @@ async function insertProvisionedProject(
         // skills, and session start 500s on refs/heads/main".
         seed: initialSeedState,
       },
+      // No repository: served from its config volume whatever the deployment
+      // default becomes later, because it has no other config.
+      ...(!provisioned ? { experimental: { config_volume: true } } : {}),
       // MANDATORY DECLARED AGENTS (Phase 2): every project created through this
       // route is "new" in the spec's sense — subject to declared-agent
       // enforcement from birth, regardless of the platform-wide
@@ -860,6 +1047,7 @@ async function insertProvisionedProject(
       // keep the v1 adopt-to-govern behavior untouched.
       require_declared_agents: true,
       ...(iconGlyph ? { icon_glyph: iconGlyph } : icon ? { icon } : {}),
+      ...(region ? { [WORKSPACE_REGION_METADATA_KEY]: region } : {}),
     },
     updatedAt: now,
   };
@@ -886,27 +1074,31 @@ async function insertProvisionedProject(
       idempotencyKey,
     );
     if (workspaceConflict && !winner) {
-      await deleteMintedRepo(
-        backend,
-        provider,
-        provisioned,
-        `account=${scope.accountId} repo=${provisioned.repoName ?? provisioned.upstreamUrl} ` +
-          `owner=${provisioned.repoOwner ?? 'unknown'} repo_id=${provisioned.externalRepoId ?? 'unknown'}`,
-        'workspace_has_project',
-      );
+      if (provisioned) {
+        await deleteMintedRepo(
+          backend,
+          provider,
+          provisioned,
+          `account=${scope.accountId} repo=${provisioned.repoName ?? provisioned.upstreamUrl} ` +
+            `owner=${provisioned.repoOwner ?? 'unknown'} repo_id=${provisioned.externalRepoId ?? 'unknown'}`,
+          'workspace_has_project',
+        );
+      }
       const occupied = await workspaceHasProjectDenial(scope.accountId);
       return { result: { status: 409, body: occupied ?? workspaceHasProjectBody(scope.accountId, null) } };
     }
-    const mintedRepo = provisioned.repoName ?? provisioned.upstreamUrl;
-    const orphanContext =
-      `account=${scope.accountId} key=${idempotencyKey} ` +
-      `winner=${winner?.projectId ?? 'unresolved'} repo=${mintedRepo} ` +
-      `owner=${provisioned.repoOwner ?? 'unknown'} repo_id=${provisioned.externalRepoId ?? 'unknown'}`;
-    console.warn(
-      `[projects] provision lost an idempotency-key race ${orphanContext} — deleting the repo ` +
-        `this request minted`,
-    );
-    await deleteMintedRepo(backend, provider, provisioned, orphanContext, 'idempotency_race');
+    if (provisioned) {
+      const mintedRepo = provisioned.repoName ?? provisioned.upstreamUrl;
+      const orphanContext =
+        `account=${scope.accountId} key=${idempotencyKey} ` +
+        `winner=${winner?.projectId ?? 'unresolved'} repo=${mintedRepo} ` +
+        `owner=${provisioned.repoOwner ?? 'unknown'} repo_id=${provisioned.externalRepoId ?? 'unknown'}`;
+      console.warn(
+        `[projects] provision lost an idempotency-key race ${orphanContext} — deleting the repo ` +
+          `this request minted`,
+      );
+      await deleteMintedRepo(backend, provider, provisioned, orphanContext, 'idempotency_race');
+    }
     // ONE RULE, BOTH CALL SITES — the winner goes through the SAME classifier
     // the pre-check uses. This path is MORE exposed to the in-flight problem,
     // not less: we re-read the winner milliseconds after its own INSERT, while

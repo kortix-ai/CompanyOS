@@ -7,7 +7,6 @@ import {
   CreditCardIcon,
   FingerprintIcon,
   KeyIcon,
-  LockKeyIcon as SecurityIcon,
   MonitorPlayIcon,
   NetworkIcon,
   PaintBrushIcon,
@@ -63,7 +62,6 @@ export interface WorkspaceSettingsRailHost {
 
 /** Rail glyphs for the account rows, the account hub's own (`sections.ts`). */
 const ACCOUNT_SECTION_ICONS: Record<WorkspaceAccountSectionKey, Icon> = {
-  security: SecurityIcon,
   branding: PaintBrushIcon,
   'api-keys': KeyIcon,
   members: UsersIcon,
@@ -127,6 +125,8 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   const projectRowsOpen = canAdmin?.allowed === true;
   const drives = useFeatureFlag(projectId, 'drives');
   const evals = useFeatureFlag(projectId, 'evals');
+  // Versions lists the config volume's versions: no row while the workspace keeps its config in git.
+  const configVolume = useFeatureFlag(projectId, 'config_volume');
 
   // The account rows: the account hub's own rule, for a member of the
   // workspace's account. A project shared into an account the caller does not
@@ -155,6 +155,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     settingsAnswered &&
     !drives.isLoading &&
     !evals.isLoading &&
+    !configVolume.isLoading &&
     // Members needs the account id: wait for the project so it never pops in.
     project.isFetched &&
     accountsQuery.isFetched &&
@@ -164,6 +165,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
   const allowedTabs = resources.tabs.join(',');
   const drivesOn = drives.enabled;
   const evalsOn = evals.enabled;
+  const configVolumeOn = configVolume.enabled;
   const visibleSections = hub.sectionVisible;
   const groups = useMemo<RailGroupRows[]>(() => {
     const allowed = new Set(allowedTabs.split(','));
@@ -214,6 +216,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
       }
       const setting = settingsByKey.get(key as ProjectAdminSettingsKey);
       if (!setting) return null;
+      if (key === 'versions' && !configVolumeOn) return null;
       // The Settings page's rule: a failed probe hides nothing. The pane
       // itself reports a 403 if the server refuses it.
       const projectOpen =
@@ -238,6 +241,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     host.apps,
     drivesOn,
     evalsOn,
+    configVolumeOn,
     settingsCans,
     settingsProbeFailed,
     tI18nComplete,

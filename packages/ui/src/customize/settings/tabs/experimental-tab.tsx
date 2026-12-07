@@ -54,7 +54,7 @@ import { useTranslations as useI18nTranslations } from '../../../i18n';
  * in `settings-panel.tsx` guarantees happens only while this tab is active.
  */
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '../../../primitives/button';
 import { InlineCodeText } from '../../../markdown/inline-code-text';
@@ -65,6 +65,7 @@ import {
   InputGroupSearchInput,
 } from '../../../primitives/input-group';
 import Loading from '../../../primitives/loading';
+import { Badge } from '../../../primitives/badge';
 import { SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { Skeleton } from '../../../primitives/skeleton';
@@ -111,9 +112,14 @@ export interface ExperimentalCopy {
   emptyTitle: string;
   emptyDescription: string;
   permission: string;
-  /** Every flag is work in progress: the one line above the list says what that means. */
-  wip: string;
-  wipNote: string;
+  /** The badge on an experimental row (`wip` in the catalog). */
+  experimental: string;
+  /** The switch above the list that lists every experimental flag. */
+  showExperimental: string;
+  /** The line under that switch while every experimental flag shows. */
+  experimentalNote: string;
+  /** The line under that switch while it hides `count` experimental flags. */
+  experimentalHidden: (count: number) => string;
   /** How many of the flags are on. */
   onCount: (on: number, total: number) => string;
   /** Heading and one-line description of each group, in {@link FEATURE_FLAG_GROUP_ORDER}. */
@@ -133,8 +139,11 @@ export const DEFAULT_EXPERIMENTAL_COPY: ExperimentalCopy = {
   emptyTitle: 'No experimental features',
   emptyDescription: 'This deployment exposes no per-workspace feature flags.',
   permission: "You need the workspace's settings permission to change a feature flag.",
-  wip: 'Work in progress',
-  wipNote: 'Not recommended yet: it can change or break.',
+  experimental: 'Experimental',
+  showExperimental: 'Show experimental',
+  experimentalNote: 'Experimental flags can change or break.',
+  experimentalHidden: (count) =>
+    `${count} experimental ${count === 1 ? 'flag is' : 'flags are'} hidden. They can change or break.`,
   onCount: (on, total) => `${on} of ${total} on`,
   groups: {
     experience: {
@@ -214,13 +223,16 @@ export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGrou
   agent_rail: 'experience',
   channels: 'experience',
   desktop_tabs: 'experience',
+  desktop_toolbar: 'experience',
   kortix_bot: 'experience',
+  library: 'experience',
   review_swipe: 'experience',
   session_groups: 'experience',
   sidebar_rail: 'experience',
   voice_call: 'experience',
   agent_payments: 'identity',
   agent_vault: 'identity',
+  platinum_browser: 'identity',
   email_channel: 'identity',
   phone_channel: 'identity',
   agent_teams: 'automation',
@@ -311,6 +323,21 @@ export function filterFeatures<T extends FeatureFlagView>(features: T[], query: 
   );
 }
 
+/**
+ * The rows the page lists (Marko, 2026-12-04: nearly every flag is
+ * experimental). With Show experimental off, an experimental flag (`wip`)
+ * shows only while it is on, so a workspace can always turn it off again. A
+ * search lists every match: the reader is looking for one flag by name.
+ */
+export function visibleFeatures<T extends FeatureFlagView>(
+  features: T[],
+  showExperimental: boolean,
+  searching: boolean,
+): T[] {
+  if (showExperimental || searching) return features;
+  return features.filter((f) => f.wip !== true || f.enabled);
+}
+
 function ExperimentalFeatureRow({
   feature,
   pending,
@@ -341,9 +368,16 @@ function ExperimentalFeatureRow({
   return (
     <div className="flex items-center justify-between gap-4 px-4 py-3">
       <div className="min-w-0 space-y-0.5">
-        <p id={nameId} className="text-foreground text-sm font-medium">
-          {feature.name}
-        </p>
+        <div className="flex min-w-0 items-center gap-2">
+          <p id={nameId} className="text-foreground text-sm font-medium">
+            {feature.name}
+          </p>
+          {feature.wip ? (
+            <Badge variant="outline">
+              {copy.experimental}
+            </Badge>
+          ) : null}
+        </div>
         <p className="text-muted-foreground line-clamp-1 text-xs" title={feature.description.replaceAll('`', '')}>
           <InlineCodeText text={feature.description} />
         </p>
@@ -409,6 +443,11 @@ export interface ExperimentalTabViewProps {
    */
   query?: string;
   onQueryChange?: (next: string) => void;
+  /** Show experimental: off lists an experimental flag only while it is on
+   *  ({@link visibleFeatures}). CONTROLLED, like `query`; the container keeps
+   *  the reader's choice in this browser. */
+  showExperimental?: boolean;
+  onShowExperimentalChange?: (next: boolean) => void;
   /** Renders the "you need the settings permission" line. Separate from `canManage`
    *  because the two differ while the IAM probe is still in flight: the
    *  switches are already disabled (fail-closed) but the reason is not yet
@@ -436,10 +475,14 @@ export function ExperimentalTabView({
   onToggle = () => {},
   showPermissionNotice = false,
   query = '',
+  showExperimental = false,
+  onShowExperimentalChange = () => {},
   onQueryChange = () => {},
   copy = DEFAULT_EXPERIMENTAL_COPY,
 }: ExperimentalTabViewProps) {
   const searching = query.trim().length > 0;
+  const shown = visibleFeatures(features, showExperimental, searching);
+  const hiddenCount = features.length - shown.length;
   // Shown once there is something to search, or while a query is active so the
   // field does not vanish under the cursor the moment it matches nothing.
   const showSearch = features.length > 0 || searching;
@@ -505,14 +548,33 @@ export function ExperimentalTabView({
           )
         ) : (
           <>
-            <div className="text-muted-foreground flex items-baseline justify-between gap-4 px-1 text-xs">
-              <p className="min-w-0">{copy.wipNote}</p>
-              <span className="shrink-0 tabular-nums">
-                {copy.onCount(features.filter((f) => f.enabled).length, features.length)}
-              </span>
-            </div>
+            <SettingsRowGroup>
+              <div className="flex items-center justify-between gap-4 px-4 py-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p
+                    id="feature-flags-show-experimental"
+                    className="text-foreground text-sm font-medium"
+                  >
+                    {copy.showExperimental}
+                  </p>
+                  <p className="text-muted-foreground text-xs">
+                    {hiddenCount > 0 ? copy.experimentalHidden(hiddenCount) : copy.experimentalNote}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className="text-muted-foreground text-xs tabular-nums">
+                    {copy.onCount(features.filter((f) => f.enabled).length, features.length)}
+                  </span>
+                  <Switch
+                    aria-labelledby="feature-flags-show-experimental"
+                    checked={showExperimental}
+                    onCheckedChange={onShowExperimentalChange}
+                  />
+                </div>
+              </div>
+            </SettingsRowGroup>
             <div className="space-y-8 pt-3">
-              {groupFeatures(features).map((section) => (
+              {groupFeatures(shown).map((section) => (
                 <section
                   key={section.group}
                   aria-labelledby={`feature-flags-group-${section.group}`}
@@ -551,6 +613,25 @@ export function ExperimentalTabView({
       </div>
     </div>
   );
+}
+
+const SHOW_EXPERIMENTAL_KEY = 'kortix:feature-flags:show-experimental';
+
+function readShowExperimental(): boolean {
+  try {
+    return window.localStorage.getItem(SHOW_EXPERIMENTAL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeShowExperimental(next: boolean) {
+  try {
+    if (next) window.localStorage.setItem(SHOW_EXPERIMENTAL_KEY, '1');
+    else window.localStorage.removeItem(SHOW_EXPERIMENTAL_KEY);
+  } catch {
+    // Storage blocked: the choice lasts until the page closes.
+  }
 }
 
 /** Container: owns every hook (React Query, IAM probe, the optimistic
@@ -635,6 +716,17 @@ export function ExperimentalTab({ projectId }: { projectId: string }) {
   });
 
   const [query, setQuery] = useState('');
+  // Show experimental is the reader's view, not the workspace's: it lives in
+  // this browser. Read after mount so the server render and the first client
+  // render agree.
+  const [showExperimental, setShowExperimental] = useState(false);
+  useEffect(() => {
+    setShowExperimental(readShowExperimental());
+  }, []);
+  const changeShowExperimental = (next: boolean) => {
+    setShowExperimental(next);
+    writeShowExperimental(next);
+  };
 
   const rawFeatures = (project?.experimental_features ?? [])
     .filter((f) => f.available)
@@ -694,6 +786,8 @@ export function ExperimentalTab({ projectId }: { projectId: string }) {
         showPermissionNotice={!canEdit && !writeCap.isLoading}
         query={query}
         onQueryChange={setQuery}
+        showExperimental={showExperimental}
+        onShowExperimentalChange={changeShowExperimental}
         copy={{
           overridden: t('origin.overridden'),
           reset: t('reset'),
@@ -707,8 +801,10 @@ export function ExperimentalTab({ projectId }: { projectId: string }) {
           emptyTitle: t('emptyTitle'),
           emptyDescription: t('emptyDescription'),
           permission: t('permission'),
-          wip: t('wip'),
-          wipNote: t('wipNote'),
+          experimental: t('stability.experimental'),
+          showExperimental: t('showExperimental'),
+          experimentalNote: t('experimentalNote'),
+          experimentalHidden: (count) => t('experimentalHidden', { count }),
           onCount: (on, total) => t('onCount', { on, total }),
           groups: {
             experience: {

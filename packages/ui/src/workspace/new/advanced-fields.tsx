@@ -32,7 +32,7 @@ import {
 } from './repository-options';
 import { withRepositoryChoice } from './github-source';
 import { useGitHostingProviders } from '../git/git-destination-fields';
-import { GIT_PROVIDERS, PROVIDER_LABEL, emptyDestination } from '../git/git-destination';
+import { GIT_PROVIDERS, PROVIDER_LABEL, availableGitProviders, emptyDestination } from '../git/git-destination';
 import { GitDestinationFields } from '../git/git-destination-fields';
 import { newWorkspaceReturnPath } from './source-param';
 import { useDebounce } from '../../hooks/use-debounce';
@@ -133,7 +133,7 @@ export function AdvancedFields({
   const t = useTranslations('newWorkspace');
   const [addOpen, setAddOpen] = useState(false);
   const hostingProviders = useGitHostingProviders(gitSourceWorkspaceId);
-  const ownGitProviders = OWN_GIT_PROVIDERS.filter(provider => hostingProviders.data?.providers.some(status => status.provider === provider && status.configured));
+  const ownGitProviders = availableGitProviders(hostingProviders.data?.providers).filter((provider) => provider !== 'github');
 
   // Whether this instance can create a managed repository at all. Any
   // authenticated user may read it; the platform-admin status endpoint must
@@ -208,16 +208,25 @@ export function AdvancedFields({
       }
       return;
     }
+    // A state that already names a listed option is a pick, and stays: Kortix
+    // managed where managed git exists (connections or not), your own Git, or
+    // a GitHub account chosen before Advanced closed and opened again (its
+    // fields remount). Only an unlisted state, such as `?source=` back from
+    // `/github/setup` with no installation yet, takes the first account.
+    if (state.git || selectedGitAccount(options, state)) return;
     const fallback = defaultGitAccount(options);
     // `managed` is already the initial state; only a connection is a change.
-    // Where managed git exists it stays the default, connections or not,
-    // unless `?source=` brought back a GitHub pick from `/github/setup`.
-    if (!fallback || fallback.kind === 'managed' || (managedConfigured && state.source === 'managed')) return;
+    if (!fallback || fallback.kind === 'managed') return;
     onChange(withGitAccount(state, fallback));
     // Fires on the arrival of the options, not on every keystroke in the name
     // field, and `seeded` makes it idempotent.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [optionsLoading]);
+
+  // Kortix managed is the only git account and nothing can be added here (no
+  // account to connect GitHub to yet): a statement, never a one-row dropdown.
+  const managedOnly =
+    !accountId && ownGitProviders.length === 0 && options.length === 1 && options[0]?.kind === 'managed';
 
   // A personal account creates on the user's own GitHub authorization, so the
   // submit opens one popup the first time (`github-user-authorization.ts`).
@@ -248,7 +257,7 @@ export function AdvancedFields({
     <>
       {choiceShown ? (
         <div className="flex flex-col space-y-3">
-          <Label htmlFor="workspace-source">{t('repository.gitAccountLabel')}</Label>
+          <Label htmlFor={managedOnly ? undefined : 'workspace-source'}>{t('repository.gitAccountLabel')}</Label>
           {optionsLoading ? (
             // The trigger's own shape (md: `h-10`, the field radius), so the
             // Select lands in exactly the box that was holding its place — no
@@ -258,6 +267,14 @@ export function AdvancedFields({
               aria-label={t('repository.loadingOptions')}
               className="bg-muted h-10 w-full rounded-md motion-safe:animate-pulse"
             />
+          ) : managedOnly ? (
+            <div className="space-y-1">
+              <p className="text-sm">{t('repository.sources.managed.label')}</p>
+              <p className="text-muted-foreground text-xs">
+                {t('repository.sources.managed.description')}
+                {noGitHubSourceAccount ? <> {t('repository.githubAfterCreate')}</> : null}
+              </p>
+            </div>
           ) : options.length === 0 && ownGitProviders.length === 0 ? (
             // No connection, no managed git and no own GitLab or Bitbucket: the
             // only honest thing left is to say managed git is unavailable and

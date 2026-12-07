@@ -26,13 +26,14 @@ import {
 import { Badge } from '../../../primitives/badge';
 import { SETTINGS_ROW_GROUP_CLASS, SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
+import { Switch } from '../../../primitives/switch';
 import { Skeleton } from '../../../primitives/skeleton';
 import { TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE, triggerVariants } from '../../../primitives/trigger-variants';
-import { errorToast, successToast } from '../../../primitives/toast';
+import { errorToast, infoToast, successToast } from '../../../primitives/toast';
 import { Github as GithubIcon } from '../../../internal/icons/github';
 import { ErrorState } from '../../../primitives/error-state';
 import { useDebounce } from '../../../hooks/use-debounce';
-import { useTranslations as useI18nTranslations } from '../../../i18n';
+import { useLocale, useTranslations as useI18nTranslations } from '../../../i18n';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { useDeploymentCliInstallCommand } from '../../../internal/lib/use-deployment-cli-install-command';
 import { useProjectCans } from '../../../internal/lib/use-project-can';
@@ -44,6 +45,8 @@ import {
   githubAppRepositoryReady,
   type GitHubAppRepository,
 } from '../../../workspace/git/github-app-repository-fields';
+import { PROVIDER_LABEL, availableGitProviders } from '../../../workspace/git/git-destination';
+import { useGitHostingProviders } from '../../../workspace/git/git-destination-fields';
 import { MigrateGitDialog } from '../../../workspace/git/migrate-git-dialog';
 import { cn } from '../../../internal/lib/utils';
 import {
@@ -59,7 +62,7 @@ import {
   platformConfig,
   stripTrailingSlashes,
 } from '@kortix/sdk';
-import { contract, qk } from '@kortix/sdk/react';
+import { contract, qk, useConfigExport } from '@kortix/sdk/react';
 import {
   CaretDownIcon,
   CheckIcon,
@@ -76,6 +79,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 import { CopyButton } from '../../../markdown/copy-button';
 import { RepositoryDisconnectedBanner, repositoryDisconnectOf } from '../../../internal/components/repository-disconnected';
 import {
+  configExportReason,
+  configExportStatus,
   filterBranchNames,
   connectionStatusLabel,
   providerLabel,
@@ -94,6 +99,10 @@ import {
 const GIT_VIEW_ACTIONS = [
   PROJECT_ACTIONS.PROJECT_WRITE,
   PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE,
+  // The git export: Export now asks `project.gitops.push`, the pause switch
+  // `project.settings.write` (the export routes' own actions).
+  PROJECT_ACTIONS.PROJECT_GITOPS_PUSH,
+  PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE,
 ] as const;
 
 const DOCS_CLI = '/docs/developers#cli';
@@ -418,6 +427,15 @@ function RepositoryGroup({
   const tRepo = useI18nTranslations('repositoryChange');
   const tHosting = useI18nTranslations('gitHosting');
   const canMigrate = useViewerIsAccountAdmin(project.account_id);
+  // The migrate dialog's providers as "A, B or C", so the copy names only what it offers.
+  // Null until the list loads (or fails): the copy then names no host.
+  const locale = useLocale();
+  const hostingProviders = useGitHostingProviders(managed ? project.project_id : null);
+  const migrateHosts = hostingProviders.data
+    ? new Intl.ListFormat(locale, { type: 'disjunction' }).format(
+        availableGitProviders(hostingProviders.data.providers).map((provider) => PROVIDER_LABEL[provider]),
+      )
+    : null;
   const queryClient = useQueryClient();
   const branchesQuery = useQuery({
     queryKey: qk.project.branches(project.project_id),
@@ -539,7 +557,9 @@ function RepositoryGroup({
       {managed ? (
         <BannerAlert data-testid="managed-git-notice">
           <BannerAlertTitle>{tHosting('managedTitle')}</BannerAlertTitle>
-          <BannerAlertDescription>{tHosting('managedDescription')}</BannerAlertDescription>
+          <BannerAlertDescription>
+            {migrateHosts ? tHosting('managedDescription', { providers: migrateHosts }) : tHosting('managedDescriptionAnyHost')}
+          </BannerAlertDescription>
         </BannerAlert>
       ) : null}
 
@@ -604,7 +624,14 @@ function RepositoryGroup({
           <SettingsSubsectionHeader title={tHosting('changeTitle')} description={tHosting('changeDescription')} />
           <SettingsRowGroup>
             {managed && canMigrate ? (
-              <SettingsRow label={tHosting('migrateRowTitle')} description={tHosting('migrateRowDescription')}>
+              <SettingsRow
+                label={tHosting('migrateRowTitle')}
+                description={
+                  migrateHosts
+                    ? tHosting('migrateRowDescription', { providers: migrateHosts })
+                    : tHosting('migrateRowDescriptionAnyHost')
+                }
+              >
                 <Button variant="secondary" onClick={() => setMigrateOpen(true)}>
                   {tHosting('migrateAction')}
                 </Button>
@@ -652,6 +679,114 @@ function RepositoryGroup({
       {managed && canManage ? (
         <MigrateGitDialog project={project} open={migrateOpen} onOpenChange={setMigrateOpen} />
       ) : null}
+    </section>
+  );
+}
+
+/** How often a waiting export is read again: a run starts about every 20 s. */
+const EXPORT_WAIT_REFRESH_MS = 10_000;
+
+/**
+ * The git export of a workspace served from its config volume (Config Volume
+ * Plan P7.3): what the export did last, Export now, and the switch that
+ * pauses it. The repository is the one above; a pause keeps it connected. A
+ * workspace that keeps its config in git answers the read with 409
+ * `config_volume_off`, and a viewer without `project.gitops.read` with 403:
+ * then nothing is drawn. Nothing is drawn while the read is in flight either,
+ * so a workspace without the export never shows a placeholder.
+ */
+function ConfigExportSection({
+  projectId,
+  canRun,
+  canPause,
+}: {
+  projectId: string;
+  canRun: boolean;
+  canPause: boolean;
+}) {
+  const t = useI18nTranslations('configExport');
+  const locale = useLocale();
+  const exportState = useConfigExport(projectId);
+  const state = exportState.data;
+  const { refetch } = exportState;
+  // A queued or retrying export changes on the server within a run: read it
+  // again while it waits, so the status moves on without a reload.
+  const waiting = !!state && !state.paused && !state.up_to_date && !!state.head_version_id;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void refetch(), EXPORT_WAIT_REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [waiting, refetch]);
+  if (!state) return null;
+
+  const { key, tone } = configExportStatus(state);
+  const reason = t(`reason.${configExportReason(state.code)}`);
+  const code = (chunks: ReactNode) => <code className="font-mono">{chunks}</code>;
+  const nextTry = state.next_attempt_at
+    ? new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(state.next_attempt_at))
+    : null;
+  const detail: ReactNode =
+    key === 'upToDate' ? (
+      <>
+        {state.last_commit_sha && state.branch
+          ? t.rich('detail.upToDate', { code, commit: state.last_commit_sha.slice(0, 7), branch: state.branch })
+          : t('detail.upToDateNoCommit')}
+        {state.code === 'path_skipped' ? ` ${t('detail.pathSkipped')}` : null}
+      </>
+    ) : key === 'retrying' ? (
+      nextTry ? t('detail.retryingAt', { reason, time: nextTry }) : t('detail.retrying', { reason })
+    ) : key === 'failed' ? (
+      reason
+    ) : (
+      t(`detail.${key}`)
+    );
+  // Export now only where a run can do something: never paused, up to date,
+  // without a version, archived or without a repository.
+  const showRun = canRun && (key === 'queued' || key === 'retrying' || key === 'failed');
+  const showPause = canPause && key !== 'archived';
+
+  const runNow = () =>
+    exportState.run.mutate(undefined, {
+      onSuccess: (result) => (result.status === 'due' ? successToast(t('runQueued')) : infoToast(t('runNothing'))),
+      onError: (error: Error) => errorToast(t('runFailed'), { description: error.message }),
+    });
+  const setPaused = (paused: boolean) =>
+    exportState.setPaused.mutate(paused, {
+      onSuccess: () => successToast(paused ? t('pausedToast') : t('resumedToast')),
+      onError: (error: Error) =>
+        errorToast(paused ? t('pauseFailed') : t('resumeFailed'), { description: error.message }),
+    });
+
+  return (
+    <section className="space-y-3" data-testid="config-export">
+      <SettingsSubsectionHeader title={t('title')} description={t('description')} />
+      <SettingsRowGroup>
+        <SettingsRow label={t('statusLabel')} description={detail}>
+          <Badge variant={tone}>{t(`status.${key}`)}</Badge>
+        </SettingsRow>
+        {showRun ? (
+          <SettingsRow label={t('runLabel')} description={t('runDescription')}>
+            <Button
+              variant="secondary"
+              onClick={runNow}
+              disabled={exportState.run.isPending}
+              aria-busy={exportState.run.isPending || undefined}
+            >
+              {t('runAction')}
+            </Button>
+          </SettingsRow>
+        ) : null}
+        {showPause ? (
+          <SettingsRow label={t('pauseLabel')} description={t('pauseDescription')}>
+            <Switch
+              checked={!state.paused}
+              onCheckedChange={(on) => setPaused(!on)}
+              disabled={exportState.setPaused.isPending}
+              aria-label={t('pauseLabel')}
+            />
+          </SettingsRow>
+        ) : null}
+      </SettingsRowGroup>
     </section>
   );
 }
@@ -986,6 +1121,8 @@ export function GitView({ projectId }: { projectId: string }) {
   const cans = useProjectCans(projectId, GIT_VIEW_ACTIONS);
   const canEdit = cans[PROJECT_ACTIONS.PROJECT_WRITE]?.allowed === true;
   const canManageMembers = cans[PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE]?.allowed === true;
+  const canRunExport = cans[PROJECT_ACTIONS.PROJECT_GITOPS_PUSH]?.allowed === true;
+  const canPauseExport = cans[PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE]?.allowed === true;
   // Managed = Kortix created this repository, so the managed-org admin
   // credential has repo-admin scope on it. False for a BYO repo and for a
   // repository on any provider other than GitHub.
@@ -1040,6 +1177,9 @@ export function GitView({ projectId }: { projectId: string }) {
             canManage={canEdit}
             managed={managed}
           />
+          {/* The export writes each config version into the repository above,
+              so it sits right under it. */}
+          <ConfigExportSection projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
           {/* Who can reach the repo comes before how to work on it locally:
               access is the decision, the local setup is the how-to. */}
           <RepoAccessSection

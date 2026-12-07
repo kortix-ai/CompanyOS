@@ -77,7 +77,7 @@ beforeEach(() => {
 
 const last = () => calls.at(-1)!;
 
-test('AppHostingProvider is exactly the supported hosted provider set', () => {
+test('AppHostingProvider is Platinum plus the deprecated Daytona value kept for compatibility', () => {
   const exactProviderSet: Equal<AppHostingProvider, 'platinum' | 'daytona'> = true;
   expect(exactProviderSet).toBe(true);
 });
@@ -259,8 +259,8 @@ test('an App carries its capabilities and sign-in values; no kind, no instance',
   expect(auth?.audience).toBe('app-2');
 });
 
-test('AppCapability is exactly the generic capabilities (machines, scale, exec, volumes, snapshots)', () => {
-  const exact: Equal<AppCapability, 'deployments' | 'rollback' | 'preview' | 'sleep' | 'static' | 'member_tokens' | 'machines' | 'scale' | 'exec' | 'volumes' | 'snapshots'> = true;
+test('AppCapability is exactly the generic capabilities (machines, scale, exec, volumes, snapshots, custom_domains)', () => {
+  const exact: Equal<AppCapability, 'deployments' | 'rollback' | 'preview' | 'sleep' | 'static' | 'member_tokens' | 'machines' | 'scale' | 'exec' | 'volumes' | 'snapshots' | 'custom_domains'> = true;
   expect(exact).toBe(true);
 });
 
@@ -338,7 +338,7 @@ test('artifact registration, finalization, and deployment preserve the wire spec
       readiness_path: '/health',
       restart_limit: 3,
     },
-    provider: 'daytona',
+    provider: 'platinum',
     environment: { NODE_ENVIRONMENT: 'production' },
     secrets: { DATABASE_URL: 'database-primary' },
   });
@@ -352,7 +352,7 @@ test('artifact registration, finalization, and deployment preserve the wire spec
       readiness_path: '/health',
       restart_limit: 3,
     },
-    provider: 'daytona',
+    provider: 'platinum',
     environment: { NODE_ENVIRONMENT: 'production' },
     secrets: { DATABASE_URL: 'database-primary' },
   });

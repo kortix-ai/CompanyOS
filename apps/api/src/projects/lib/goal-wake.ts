@@ -68,6 +68,7 @@ export async function wakeGoalForMergedChangeRequest(input: {
     goal,
     source: 'change_request',
     sourceId: String(input.changeRequest.number),
+    // Fixed text: the title is data another author may have written, never prompt text.
     reason: `Change request #${input.changeRequest.number} merged.`,
   });
   if (result !== 'woken') logger.info('[goal-wake] change request merge did not wake the goal', { goal_id: goal.goalId, result, refusal });

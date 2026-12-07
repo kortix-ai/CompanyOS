@@ -14,6 +14,7 @@ import {
   parseDurationSeconds,
   parseTriggerFilter,
 } from '@kortix/manifest-schema';
+import { triggerEntryEnabled } from './events/capability-events';
 import { listenedApp } from './lib/app-event-types';
 import { isPlainObject } from '../shared/json';
 import { agentRunCommand } from './agents/program';
@@ -651,7 +652,8 @@ function parseTriggerEntry(
   const model = typeof row.model === 'string' && row.model.trim() ? row.model.trim() : null;
   const capacityFallbackModels = row.capacity_fallback_models;
   if (capacityFallbackModels !== undefined && !isTriggerCapacityChain(model, capacityFallbackModels)) return err(slug, 'capacity_fallback_models requires explicit Claude model and Sonnet/Sol or Sol chain');
-  const enabled = coerceBool(row.enabled, true);
+  // The merge gate reads `enabled` by the same rule (`triggerEntryEnabled`).
+  const enabled = triggerEntryEnabled(row.enabled);
 
   const sessionModeRaw =
     typeof row.session_mode === 'string'
@@ -906,17 +908,6 @@ function parseTriggerEntry(
       secretEnv,
     },
   };
-}
-
-function coerceBool(value: unknown, fallback: boolean): boolean {
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'number') return value !== 0;
-  if (typeof value === 'string') {
-    const v = value.trim().toLowerCase();
-    if (v === 'true' || v === '1' || v === 'yes' || v === 'on') return true;
-    if (v === 'false' || v === '0' || v === 'no' || v === 'off') return false;
-  }
-  return fallback;
 }
 
 function makeTriggerError(

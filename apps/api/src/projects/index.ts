@@ -38,6 +38,8 @@ import { registerSecretBrokerRoutes } from './routes/secret-broker';
 import { registerSecretRelayRoutes } from './routes/secret-relay';
 import { registerSetupLinksRoutes } from './routes/setup-links';
 import { registerBrowserLoginsRoutes } from './routes/browser-logins';
+import { registerBrowserAccountsRoutes } from './routes/browser-accounts';
+import { registerSessionBrowserRoutes } from './routes/session-browser';
 import { registerConnectionsRoutes } from './routes/connections';
 import { registerConnectionActionsRoutes } from './routes/connection-actions';
 import { registerComputersRoutes } from './routes/computers';
@@ -60,6 +62,8 @@ import { registerOauth2ConnectorsRoutes } from './routes/oauth2-connectors';
 import { registerConnectorMoveRoutes } from './routes/connector-moves';
 import { registerProjectDetailRoutes } from './routes/project-detail';
 import { registerProjectFilesRoutes } from './routes/project-files';
+import { registerConfigVersionRoutes } from './routes/config-versions';
+import { registerConfigExportRoutes } from './routes/config-export';
 import { registerProjectSettingsRoutes } from './routes/project-settings';
 import { registerProjectAccessRoutes } from './routes/project-access';
 import { registerAccessRequestsRoutes } from './routes/access-requests';
@@ -157,6 +161,8 @@ export function registerAllProjectRoutes(): void {
   registerSecretRelayRoutes();
   registerSetupLinksRoutes();
   registerBrowserLoginsRoutes();
+  registerBrowserAccountsRoutes();
+  registerSessionBrowserRoutes();
   registerConnectionsRoutes();
   registerConnectionActionsRoutes();
   registerComputersRoutes();
@@ -179,6 +185,8 @@ export function registerAllProjectRoutes(): void {
   registerConnectorMoveRoutes();
   registerProjectDetailRoutes();
   registerProjectFilesRoutes();
+  registerConfigVersionRoutes();
+  registerConfigExportRoutes();
   registerProjectSettingsRoutes();
   registerProjectAccessRoutes();
   registerAccessRequestsRoutes();
@@ -246,7 +254,7 @@ export { projectsApp, projectWebhooksApp, sessionsApp };
 // `/v1/sessions` (one session by id). app.ts calls it right before mounting sessionsApp.
 export { registerSessionLookupRoutes };
 // The canonical workspace records (`workspaces/routes.ts` declares the routes).
-export { DATA_BOUNDARY_FIELD, ProjectSchema } from './lib/app';
+export { DATA_BOUNDARY_FIELD, ProjectSchema, WORKSPACE_REGION_FIELD } from './lib/app';
 export { createWorkspace, listCallerWorkspaces, patchWorkspace, readWorkspace } from './routes/workspace-records';
 
 // The service surface (git-proxy, session, trigger and manifest helpers).

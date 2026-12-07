@@ -29,6 +29,7 @@ import { startAuditReconciliationWorker, stopAuditReconciliationWorker } from '.
 import { startAuditWebhookWorker, stopAuditWebhookWorker } from './audit-webhook';
 import { startBillingRotation, stopBillingRotation } from './billing-rotation';
 import { startBotRunsJob, stopBotRunsJob } from './bot-runs';
+import { startBotImessageCleanup, stopBotImessageCleanup } from './bot-imessage-cleanup';
 import { startCaptureWorkers, stopCaptureWorkers } from './capture';
 import { startCaptureHealthWorker, stopCaptureHealthWorker } from './capture-health';
 import { startChangeRequestExpirySweeper, stopChangeRequestExpirySweeper } from './change-request-expiry';
@@ -43,6 +44,9 @@ import { startProjectMaintenance, stopProjectMaintenance } from './project-maint
 import { startProjectSnapshotWorker, stopProjectSnapshotWorker } from './project-snapshot';
 import { startProviderTransitionWorker, stopProviderTransitionWorker } from './provider-transition';
 import { startPhoneUsageWorker, stopPhoneUsageWorker } from './phone-usage';
+import { startEmailBillingWorker, stopEmailBillingWorker } from './email-billing';
+import { startAppDomainsWorker, stopAppDomainsWorker } from './app-domains';
+import { startBrowserAccountsWorker, stopBrowserAccountsWorker } from './browser-accounts';
 import { startProductUsageWorker, stopProductUsageWorker } from './product-usage';
 import { startResidentialProxyBillingWorker, stopResidentialProxyBillingWorker } from './residential-proxy-billing';
 import { startRetentionErasureWorker, stopRetentionErasureWorker } from './retention-erasure';
@@ -52,6 +56,7 @@ import { startSessionModelFallbackWorker, stopSessionModelFallbackWorker } from 
 import { startSpaceWatcher, stopSpaceWatcher } from './space-watcher';
 import { startSpaceMemoryJob, stopSpaceMemoryJob } from './space-memory';
 import { startGoalReconciler, stopGoalReconciler } from './goal-reconciler';
+import { startConfigGitExport, stopConfigGitExport } from './config-git-export';
 import { startEvalRunner, stopEvalRunner } from './eval-runner';
 import { startWorkspaceCacheBuilder, stopWorkspaceCacheBuilder } from './workspace-cache-builder';
 import { startSlackTurnGc, stopSlackTurnGc } from './slack-turn-gc';
@@ -151,9 +156,14 @@ export const JOBS: readonly Job[] = [
   { ticks: { 'space-memory': 15 * MIN }, start: startSpaceMemoryJob, stop: stopSpaceMemoryJob },
   // Bots (flag `kortix_bot`): settle child, channel and schedule runs whose session ended without a notice, 500 per tick.
   { ticks: { 'bot-runs': 30 * MIN }, start: startBotRunsJob, stop: stopBotRunsJob },
+  // Bots over iMessage (flag `kortix_bot`, with a configured provider): answers failed prompts every minute; spent pairing codes and throttle rows hourly, 1000 per table.
+  { ticks: { 'bot-imessage-cleanup': 10 * MIN }, start: startBotImessageCleanup, stop: stopBotImessageCleanup },
   // Goals (flag `goals`): finishes partial creates, repairs heartbeats, flags lost owners and stalled verifications.
   { ticks: { 'goal-reconciler': 10 * MIN }, start: startGoalReconciler, stop: stopGoalReconciler },
   { ticks: { 'eval-runner': 10 * MIN }, start: startEvalRunner, stop: stopEvalRunner },
+  // Config volumes (flag `config_volume`): each version becomes one git commit. Every 20 s, 10 projects × 20 versions per tick.
+  // Stale limit: 20 s between ticks + a tick of up to 10 projects' fetch, reads and push, with margin.
+  { ticks: { 'config-git-export': 15 * MIN }, start: startConfigGitExport, stop: stopConfigGitExport },
   // Workspace cache (flag `platinum_cache`): each project's daily rebuild by its recorded builder.
   { ticks: { 'workspace-cache-builder': 20 * MIN }, start: startWorkspaceCacheBuilder, stop: stopWorkspaceCacheBuilder },
   // Idle sessions off a fallback model once their own model serves again.
@@ -168,6 +178,11 @@ export const JOBS: readonly Job[] = [
   },
   // Phone usage the webhooks could not charge, and each number's monthly rent, 1:1.
   { ticks: { 'phone-usage': 45 * MIN, 'phone-texting-campaign': 45 * MIN }, start: startPhoneUsageWorker, stop: stopPhoneUsageWorker },
+  // Managed email inboxes: each inbox's 30-day rent at Resend's price (each email is charged by its webhook).
+  { ticks: { 'email-billing': 45 * MIN }, start: startEmailBillingWorker, stop: stopEmailBillingWorker },
+  // App custom domains: DNS checks, the edge, and each active domain's 30-day charge.
+  { ticks: { 'app-domains': 10 * MIN }, start: startAppDomainsWorker, stop: stopAppDomainsWorker },
+  { ticks: { 'browser-accounts': 10 * MIN, 'session-browsers': 10 * MIN }, start: startBrowserAccountsWorker, stop: stopBrowserAccountsWorker },
   // Per-workspace daily usage of triggers, connectors, apps and artifacts to PostHog. Hourly; only where POSTHOG_PROJECT_KEY is set.
   { ticks: { 'product-usage-daily': 90 * MIN }, start: startProductUsageWorker, stop: stopProductUsageWorker },
   // Volume storage Platinum metered, charged once per (volume, UTC day, charge).

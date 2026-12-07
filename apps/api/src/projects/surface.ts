@@ -60,7 +60,7 @@ export { autoMergeAfterPush } from './change-request-automerge';
 export { markForeignSessionBranchPush, recordSessionBranchMove } from './lib/session-foreign-push';
 
 // The 7-day expiry of change requests agent sessions opened (consumed by worker/jobs/change-request-expiry).
-export { runChangeRequestExpiryTick } from './change-request-expiry';
+export { recordChangeRequestLifecycleOn, runChangeRequestExpiryTick } from './change-request-expiry';
 
 // A My Kortix session's grant, with the list a person allowed a colleague (consumed by platform/services/session-sandbox).
 export { myKortixSessionGrant } from './lib/colleague-access';
@@ -73,6 +73,8 @@ export { repositoryAccessFromSessionMetadata } from './lib/session-sandbox-metad
 
 // The change request routes' base and self-merge rules (consumed by drives/project-folder).
 export { refusesSelfMerge, resolveChangeRequestBase } from './change-request-policy';
+// The person whose own resources a session reaches (consumed by the Browser connector's create_account).
+export { resolveSessionPersonalOwner } from './lib/personal-resources';
 
 // Idle sessions off a fallback model (consumed by worker/jobs/session-model-fallback).
 export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert';
@@ -106,12 +108,23 @@ export async function runEvalRunnerTick(now?: Date): Promise<number> {
   return tick(now);
 }
 
+// The config git export's tick (consumed by worker/jobs/config-git-export).
+// Loaded on the first tick, as the eval runner: the export reaches the git
+// writer and the config volume, which no other surface reader needs.
+export async function runConfigGitExportTick(now?: Date): Promise<number> {
+  const { runConfigGitExportTick: tick } = await import('./config-git-export/export');
+  return tick(now);
+}
+
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';
 
 // Bots (`kortix_bot`): a Bot's two memory layers (consumed by memory/layers.ts) a Bot turn's memory list (memory/turn-context.ts), and a Bot session's folder mount (drives/service.ts).
 export { botFolderGrantsFor, botMemoryLayer, botSessionFolder, botTurnMemory, parseBotMemoryLayerKey } from './lib/bots/memory';
 export { sweepStaleBotRuns } from './lib/bots/runs';
+// Bots over iMessage (`kortix_bot` + a configured provider): the gate, the `switch` list and the prompt the channel module (channels/imessage) calls per text.
+export { imessageBotGate, imessageSwitchBots, promptBotChatFromImessage } from './lib/bots/imessage';
+export type { ImessageBotGate, ImessagePromptInput, ImessagePromptResult } from './lib/bots/imessage';
 
 // Session helpers (consumed by channels and provisioning).
 export {
@@ -129,6 +142,7 @@ export {
   deleteSession,
   deliverThroughQueue,
   drainSessionLifecycleQueue,
+  enqueueContinueSessionCommand,
   resolveProjectAutomationActor,
 } from './session-lifecycle';
 export type { CreateSessionCommand } from './session-lifecycle';
@@ -136,9 +150,13 @@ export type { PromptPartWire } from './session-lifecycle/prompt-payload';
 export { promptWireModel } from './lib/effort-default';
 export { continuationOverrides } from './session-lifecycle/queued-continue-delivery';
 export { sessionIsTombstoned } from './lib/session-visibility';
+// The session metadata keys only the server writes (a connector's own key is checked against it at compile time).
+export { SERVER_MANAGED_SESSION_METADATA_KEYS } from './lib/session-metadata-keys';
 
 // The shutdown hand-back of lifecycle claims (consumed by bootstrap.ts).
 export { handBackClaims } from './session-lifecycle/claim-handover';
+// A box reported ready: a composer's first prompt it did not take goes to the drain now (boot-timeline route).
+export { recoverUnadmittedBootClaim, releaseBootHold } from './session-lifecycle/boot-claim';
 
 // Trigger + manifest helpers (consumed by channels and connectors).
 export {
@@ -146,8 +164,12 @@ export {
   runProjectTriggerSweep,
   schedulerSweepIsStale,
   loadManifestForEdit,
+  manifestReadRefusal,
   commitManifest,
 } from './lib/triggers';
+// A config volume version with no kortix.yaml (`loadManifestForEdit` throws it; readers of rules read it as no rule).
+export { ConfigVolumeNoManifestError } from './config-source/volume';
+export { synthesizeBlankManifest } from './manifest-io';
 
 // Every declared agent's grant (consumed by the connectors rules matrix).
 export { extractAgents, grantsByAgent, loadProjectAgents } from './agents';
@@ -177,8 +199,14 @@ export { mayResolveApproval } from './lib/approval-authority';
 export { approvalCallerOf } from './lib/http-approval-caller';
 export { approvalTargetSession, expireDueApprovals } from './lib/connector-approval-decision';
 export { projectsApp } from './lib/app';
-export { decryptProjectSecret, encryptProjectSecret } from './secrets/envelope';
-export { listProjectSecretNamesForConsumer, listResolvedProjectSecrets, resolveProjectSecretForConsumer } from './secrets';
+export { decryptProjectSecret, encryptProjectSecret, rewriteProjectSecretForCurrentKey } from './secrets/envelope';
+export {
+  confineSharedProjectSecretToConnector,
+  listProjectSecretNamesForConsumer,
+  listResolvedProjectSecrets,
+  resolveProjectSecretForConsumer,
+  writeSharedProjectSecret,
+} from './secrets';
 export { browserLoginSavedPrompt, saveBrowserLoginsFromLink } from './lib/browser-logins';
 // App events (`type: app` triggers): apps/event-routes.ts appends through these.
 export {
@@ -259,6 +287,14 @@ export const deliverSlackMessage = async (...args: Parameters<typeof import('./t
 // Emit a workspace event, best effort, with the handler runs it matches (consumed by channels/core/channel-event.ts).
 export const produceWorkspaceEvent: typeof import('./events/producers').produce =
   async (...args) => (await import('./events/producers')).produce(...args);
+// Emit workspace events and their matched handler runs, throwing past the quota (consumed by connectors/app-connector-events.ts).
+export const emitWorkspaceEvents: typeof import('./events/emit').emit =
+  async (...args) => (await import('./events/emit')).emit(...args);
+// One segment of an event type (consumed by connectors/app-connector.ts).
+export { typeSegment } from './events/producers';
+// The enabled Event triggers of a workspace (consumed by connectors/app-connector-events.ts: which declared types anyone hears).
+export const loadEventTriggers: typeof import('./events/match').loadMatchedHandlers =
+  async (...args) => (await import('./events/match')).loadMatchedHandlers(...args);
 
 // Drive sync's last push before a synced box loses a writable folder (consumed by drives/service.ts).
 export { flushDriveSyncBeforeStop } from './reaping/stop-box';
@@ -330,13 +366,15 @@ export { missingClaudeSubscription, sessionModelPin } from './claude-subscriptio
 // The push gate's manifest check (consumed by the git proxy).
 export {
   MAX_CHECKED_PUSH_BYTES,
-  pushedChangedPaths,
+  pushedChangedPathsByRef,
   pushedManifestRefusal,
   pushedManifestSyntaxError,
 } from './git/push-manifest-check';
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
-export { refusedServedConfigPaths, servedConfigVolumeHead, volumeServedWriteRule } from './lib/config-volume-head';
+export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
+export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
 export { notifyConfigSourceSwitched } from './lib/config-convergence-triggers';
 
 // The transfer engine and the workspace split's data movement (consumed by workspaces/split).

@@ -31,6 +31,7 @@ import { errorToast, successToast } from '@kortix/ui/toast';
 import {
   ArrowSquareOutIcon,
   DotsThreeIcon,
+  DownloadSimpleIcon,
   FolderIcon,
   PushPinIcon,
   PushPinSlashIcon,
@@ -41,8 +42,14 @@ import {
 import Link from 'next/link';
 import { memo, useState, type ReactNode } from 'react';
 
-import { AppPreview, appCan, appStatus, pruneFrames } from '@kortix/ui/apps';
-import { ArtifactFrame, artifactFrameKey } from '@kortix/ui/artifacts';
+import { AppIcon, AppPreview, appCan, appStatus, pruneFrames } from '@kortix/ui/apps';
+import {
+  ArtifactFileThumbnail,
+  ArtifactFrame,
+  SLIDE_STAGE,
+  artifactFrameKey,
+  downloadArtifactFile,
+} from '@kortix/ui/artifacts';
 
 import { KIND_ICON, type LibraryKind } from '@/features/apps/apps-library';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
@@ -135,15 +142,30 @@ export function CreatingCard() {
   );
 }
 
-/** "[glyph] Slides · Updated 3 hours ago", then the item's own marks (who can see it, whether it is up). */
-function ItemMeta({ kind, updatedAt, space, children }: { kind: LibraryKind; updatedAt: string; space?: string; children?: ReactNode }) {
+/**
+ * "[glyph] Slides · Updated 3 hours ago", then the item's own marks (who can see it, whether it is up).
+ * An App leads with its own icon (its kind glyph when it has none).
+ */
+function ItemMeta({
+  kind,
+  app,
+  updatedAt,
+  space,
+  children,
+}: {
+  kind: LibraryKind;
+  app?: App;
+  updatedAt: string;
+  space?: string;
+  children?: ReactNode;
+}) {
   const t = useTranslations('artifacts');
   const tApps = useTranslations('appsList');
   const locale = useLocale();
   const Glyph = KIND_ICON[kind];
   return (
     <span className="text-muted-foreground flex min-w-0 items-center gap-1.5 text-xs">
-      <Glyph className="size-3.5 shrink-0" aria-hidden />
+      {app ? <AppIcon app={app} glyph={Glyph} className="size-3.5 shrink-0" /> : <Glyph className="size-3.5 shrink-0" aria-hidden />}
       <span className="shrink-0">{tApps(`kind.${kind}`)}</span>
       <span aria-hidden>·</span>
       <span className="truncate">
@@ -233,9 +255,16 @@ export function ArtifactMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => window.open(artifact.view_url, '_blank', 'noopener')}>
-            <ArrowSquareOutIcon /> {t('openNewTab')}
-          </DropdownMenuItem>
+          {/* A file opens in Kortix's viewer, not a browser tab: its row saves the file instead. */}
+          {artifact.type === 'file' ? (
+            <DropdownMenuItem onSelect={() => downloadArtifactFile(artifact.view_url, artifact.entry)}>
+              <DownloadSimpleIcon /> {t('download')}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => window.open(artifact.view_url, '_blank', 'noopener')}>
+              <ArrowSquareOutIcon /> {t('openNewTab')}
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem onSelect={() => mutations.pin.mutate({ artifactId: artifact.artifact_id, pinned: !artifact.pinned })}>
             {artifact.pinned ? <PushPinSlashIcon /> : <PushPinIcon />} {artifact.pinned ? t('unpin') : t('pin')}
           </DropdownMenuItem>
@@ -388,16 +417,26 @@ export const ArtifactCard = memo(function ArtifactCard({
   return (
     <div className={cn(CARD, 'transition-opacity', drag.dragging && 'opacity-40')} data-kind={kind} {...drag.props}>
       <div className={CARD_PREVIEW}>
-        {artifact.view_url ? (
+        {!artifact.view_url ? null : artifact.type === 'file' ? (
+          // A deck, a sheet, a PDF: the Files viewer's own picture of it, read once the card is near.
+          <ArtifactFileThumbnail
+            viewUrl={artifact.view_url}
+            entry={artifact.entry}
+            revision={artifact.updated_at}
+            className="absolute inset-0"
+          />
+        ) : (
           // The frame lives in the project's frame pool: a tab switch remounts the card, not the page.
           <ArtifactFrame
             frameKey={artifactFrameKey(artifact)}
             preview
             src={artifact.view_url}
             title={artifact.title}
+            // A deck is laid out for 1920 × 1080: the card shows its first slide whole.
+            stage={kind === 'slides' ? SLIDE_STAGE : undefined}
             className="pointer-events-none absolute top-0 left-0 h-[400%] w-[400%] origin-top-left scale-25 border-0"
           />
-        ) : null}
+        )}
       </div>
       <div className={CARD_FOOTER}>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -471,7 +510,7 @@ export const AppArtifactCard = memo(function AppArtifactCard({
           />
         ) : (
           <div className="bg-muted/20 text-muted-foreground absolute inset-0 grid place-items-center">
-            <AppGlyph className="size-8" aria-hidden />
+            <AppIcon app={app} glyph={AppGlyph} className="size-8" />
           </div>
         )}
       </div>
@@ -484,7 +523,7 @@ export const AppArtifactCard = memo(function AppArtifactCard({
           >
             {app.name}
           </button>
-          <ItemMeta kind="app" updatedAt={app.updated_at} space={space}>
+          <ItemMeta kind="app" app={app} updatedAt={app.updated_at} space={space}>
             {app.external_url ? null : <span aria-hidden>·</span>}
             <StatusMark app={app} />
           </ItemMeta>
@@ -516,11 +555,12 @@ function RowCells({ kind, state, updatedAt }: { kind: LibraryKind; state: ReactN
   );
 }
 
-function KindSlot({ kind }: { kind: LibraryKind }) {
+/** The leading slot: the item's kind glyph, or an App's own icon (its kind glyph when it has none). */
+function KindSlot({ kind, app }: { kind: LibraryKind; app?: App }) {
   const Glyph = KIND_ICON[kind];
   return (
     <span className="text-muted-foreground flex w-5 shrink-0 justify-center">
-      <Glyph className="size-4" aria-hidden />
+      {app ? <AppIcon app={app} glyph={Glyph} /> : <Glyph className="size-4" aria-hidden />}
     </span>
   );
 }
@@ -584,7 +624,7 @@ export const AppRow = memo(function AppRow({
   const drag = useDragSource(onMoveToFolder && folders.length ? { type: 'app', id: app.app_id, folderId: app.folder_id ?? null } : null);
   return (
     <li className={cn(LIBRARY_ROW, drag.dragging && 'opacity-40')} data-kind="app" {...drag.props}>
-      <KindSlot kind="app" />
+      <KindSlot kind="app" app={app} />
       <button
         type="button"
         onClick={() => onOpen(app.app_id)}

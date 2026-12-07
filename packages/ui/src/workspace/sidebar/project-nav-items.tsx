@@ -1,6 +1,6 @@
 'use client';
 
-import { ProjectAppsNavItem } from './footer/project-apps-nav';
+import { ProjectAppsNavItem, ProjectArtifactsNavItem } from './footer/project-apps-nav';
 import { ProjectBotsNavItem } from './footer/project-bots-nav';
 import { ProjectGoalsNavItem } from './footer/project-goals-nav';
 import { ProjectMemoryNavItem } from './footer/project-memory-nav';
@@ -33,8 +33,8 @@ import { adminPath } from '../../lib/routes';
  * requests, agent questions, approvals), as Review is first in the Spaces
  * list and a top row of the mobile drawer.
  *
- * `apps` is the one library of Apps and artifacts (KRTX-5370): its page has a
- * tab per type, so there is no Artifacts row beside it.
+ * `apps` is the Apps row. With the `library` flag on it is the one Library of
+ * Apps and artifacts; off, the Artifacts row follows it.
  *
  * `memory` (`config_volume`) is last and not pinnable. It is the only entry to
  * workspace memory when `chat` is off.
@@ -164,7 +164,12 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
     case 'customize':
       return <CustomizeNavEntry projectId={projectId} />;
     case 'apps':
-      return <ProjectAppsNavItem projectId={projectId} />;
+      return (
+        <>
+          <ProjectAppsNavItem projectId={projectId} />
+          <ProjectArtifactsNavItem projectId={projectId} />
+        </>
+      );
     case 'files':
       return <ProjectFilesNavItem projectId={projectId} showCount={counts} />;
     case 'goals':

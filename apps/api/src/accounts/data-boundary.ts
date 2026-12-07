@@ -26,8 +26,8 @@
  *   bedrockProfilePrefixes), and a new session prefers an EU Bedrock model
  *   when the workspace has one (llm-gateway/resolution/default-model.ts).
  * - Channels (Slack, Teams, Telegram, Discord, the email inbox, phone
- *   numbers), web search and page fetch, dictation and push notifications to
- *   the mobile app.
+ *   numbers, Kortix Bot over iMessage through Linq), web search and page fetch, Kortix Toolbox's paid data tools
+ *   (Treg), dictation and push notifications to the mobile app.
  *
  * Two parts cannot be enforced per account; the status names them as open
  * until they move (`dataBoundaryStatus`):
@@ -50,10 +50,9 @@ import { connectorConnections, connectors, drives, projectGitConnections, projec
 import { and, eq, isNotNull, ne, sql } from 'drizzle-orm';
 
 import { config } from '../config';
-import { resolveFeatureFlag } from '../feature-flags/registry';
 import { db } from '../shared/db';
 import { isPlatinumConfigured } from '../shared/platinum';
-import { platinumUsRegion } from '../shared/platinum-region';
+import { workspaceRegionChoice } from '../shared/workspace-region-choice';
 import { accountsView, projectsView, updateAccountRows } from '../workspaces/rows';
 import { accountDataBoundary, type DataBoundary } from './data-boundary-core';
 
@@ -77,7 +76,7 @@ export const DATA_BOUNDARY_MODELS_NOTICE =
 export type DataBoundaryPartState = 'in_eu' | 'blocked' | 'open' | 'depends';
 
 export interface DataBoundaryPart {
-  id: 'hosting' | 'workspace_config' | 'sandboxes' | 'models' | 'dictation' | 'connectors' | 'channels' | 'web_search' | 'push_notifications';
+  id: 'hosting' | 'workspace_config' | 'sandboxes' | 'models' | 'dictation' | 'connectors' | 'channels' | 'web_search' | 'toolbox' | 'push_notifications' | 'browser_accounts';
   name: string;
   /**
    * in_eu: runs in the EU. blocked: refused while on. open: outside the EU
@@ -297,12 +296,12 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
   const blockers = off ? await dataBoundaryBlockers(accountId) : [];
   // Off, the sandboxes part says where they are, not what could happen: on an
   // EU home region every sandbox and drive is in the EU unless a blocker lists
-  // one, or a project's `us_region` flag starts new sessions in
-  // KORTIX_PLATINUM_US_REGION (platform/services/sandbox-region.ts, which
-  // imports this module, so the flag is read here directly). Without Platinum
+  // one, or a project's region (`us`) starts new sessions in
+  // KORTIX_PLATINUM_US_REGION (shared/workspace-region-choice.ts; placement in
+  // platform/services/sandbox-region.ts imports this module). Without Platinum
   // the provider decides, and the place is unknown.
   const sandboxesAbroad = blockers.some((blocker) => blocker.id === 'sandbox' || blocker.id === 'files_region');
-  const newSessionsInUs = platinumUsRegion() !== null && projects.some((project) => resolveFeatureFlag(project.metadata, 'us_region'));
+  const newSessionsInUs = projects.some((project) => workspaceRegionChoice(project.metadata) === 'us');
   const sandboxesState: DataBoundaryPartState = !off || (isPlatinumConfigured() && !sandboxesAbroad && !newSessionsInUs) ? 'in_eu' : 'open';
   const parts: DataBoundaryPart[] = [
     {
@@ -332,7 +331,7 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
           : sandboxesAbroad
             ? 'Some sessions or files are outside the EU: see the blockers.'
             : newSessionsInUs
-              ? 'New sessions start in the United States (the us_region flag).'
+              ? 'New sessions start in the United States (the workspace region).'
               : 'The sandbox provider of this deployment decides where sandboxes run.',
     },
     {
@@ -357,12 +356,12 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
     },
     {
       id: 'channels',
-      name: 'Channels (Slack, Teams, Telegram, Discord, email, phone)',
+      name: 'Channels (Slack, Teams, Telegram, Discord, email, phone, iMessage)',
       state: usState,
       detail:
         (off ? '' : 'Still work. ') +
         'Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. ' +
-        'Kortix email inboxes (Resend) and phone numbers (Telnyx) run in the United States.',
+        'Kortix email inboxes (Resend), phone numbers (Telnyx) and Kortix Bot over iMessage (Linq) run in the United States.',
     },
     {
       id: 'web_search',
@@ -371,12 +370,32 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
       detail: (off ? '' : 'Still work. ') + 'Tavily, Serper and Firecrawl run them, in the United States.',
     },
     {
+      // Kortix Toolbox (connectors/kortix-agent/toolbox.ts): an agent calls a
+      // paid data tool, and treg (treg.ts) runs it with the tool's provider.
+      id: 'toolbox',
+      name: 'Kortix Toolbox',
+      state: usState,
+      detail: (off ? '' : 'Still works. ') + 'Its paid data tools run through Treg and each tool\'s provider, in the United States.',
+    },
+    {
       id: 'push_notifications',
       name: 'Push notifications',
       state: usState,
       detail:
         "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. " +
         'Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them.',
+    },
+    {
+      // The Browser connector (connectors/kortix-agent/browser): each account's
+      // browser runs on Platinum, like a sandbox, and reaches its site through
+      // a residential exit in the account's country. With the boundary on, a
+      // country outside the EU is refused when the account is added.
+      id: 'browser_accounts',
+      name: 'Agent browser',
+      state: off ? 'open' : isPlatinumConfigured() ? 'in_eu' : 'open',
+      detail: off
+        ? 'Each Browser account reaches its site from the country picked for it.'
+        : 'Browser accounts reach their sites from EU countries only. Other countries are refused.',
     },
   ];
   return {

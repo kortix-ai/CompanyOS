@@ -13653,7 +13653,7 @@
     "typed": true,
     "operation_id": "browser_defaults.set",
     "action": "project.settings.write",
-    "exposure": "agent",
+    "exposure": "human",
     "summary": "Set the workspace’s Agent browser defaults",
     "tags": [
       "workspaces"

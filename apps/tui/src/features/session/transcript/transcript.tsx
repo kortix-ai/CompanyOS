@@ -208,9 +208,8 @@ export function Transcript({
   });
 
   return (
-    // `overflow: hidden` is load-bearing, not tidiness: without it the
-    // scrollbox's last row painted over the working line below it ("idle"
-    // overwrote "◆ kortix · now" in a live frame).
+    // `overflow: hidden` clips what the column cannot fit (a tall prompt card).
+    // It does not keep the scrollbox off the working line: `flexBasis={0}` does.
     <TranscriptSessionProvider projectId={session.projectId ?? null} sessionId={session.sessionId ?? null}>
     <box flexDirection="column" width={width} height={height} overflow="hidden">
       <scrollbox
@@ -219,6 +218,11 @@ export function Transcript({
         stickyScroll
         stickyStart="bottom"
         flexGrow={1}
+        // Zero basis: the scrollbox gets only the rows its siblings leave. With
+        // the default `auto` basis it kept the full column height once its
+        // content grew past it (an opened part), and its last row painted under
+        // the working line ("idle" over that row's text).
+        flexBasis={0}
         // NOT `scrollbarOptions={{ visible: true }}` — forcing both bars on
         // blanks the viewport in 0.5.11 (verified: the content rows render
         // empty and only the bar glyphs paint). Let the bars auto-show.

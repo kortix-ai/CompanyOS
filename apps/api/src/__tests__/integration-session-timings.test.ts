@@ -17,6 +17,7 @@ import {
   FIRST_PROMPT_KEY,
   promptTimingKey,
   recordBootRelayTiming,
+  recordClientPromptSteps,
   recordPromptDelivery,
   recordPromptTurnEnd,
   recordProvisionTiming,
@@ -94,7 +95,49 @@ describe('a prompt to a running session', () => {
     const properties = timingEventProperties(done);
     expect(properties).not.toHaveProperty('turn_message_id');
     expect(properties).not.toHaveProperty('first_message_id');
-    expect(properties).toMatchObject({ session_id: sessionId, queue_ms: 120, model_first_byte_ms: 700 });
+    // The server's steps summed: 120 + 800 + 200 + 3 + 50 + 750 + 100.
+    expect(properties).toMatchObject({ session_id: sessionId, queue_ms: 120, model_first_byte_ms: 700, server_first_output_ms: 2_023 });
+    expect(properties).not.toHaveProperty('network_and_render_ms');
+  });
+});
+
+describe("a web prompt and its browser's steps", () => {
+  test('the turn end waits for the browser; only the sender may add steps; the report sends the record', async () => {
+    const sessionId = await seedSession(project, USER);
+    const messageId = 'msg_web_1';
+    const key = promptTimingKey(sessionId, messageId);
+    await addTimingSteps({
+      kind: 'prompt', key, projectId: project.project_id, sessionId, messageId,
+      startedAt: new Date(Date.now() - 4_000), facts: { client: 'web', path: 'running', person: USER },
+    });
+    await recordPromptDelivery({
+      sessionId, projectId: project.project_id,
+      payload: { wireMessageId: messageId }, forwardedMessageId: messageId,
+      queuedAt: new Date(Date.now() - 4_000), queueWaitMs: 10,
+      timeline: { totalMs: 90, marks: [{ label: 'delivered', deltaMs: 90 }] },
+      source: 'ui',
+    });
+    await recordPromptTurnEnd({
+      sessionId, projectId: project.project_id, turnMessageId: messageId,
+      boxTiming: { queue_ms: 0, prep_ms: 40, model_wait_ms: 600, first_output_ms: 60 },
+    });
+    await db.update(sessionTimings).set({ facts: sql`${sessionTimings.facts} || '{"gateway_missing": true}'::jsonb` }).where(eq(sessionTimings.key, key));
+    expect((await row(key)).emittedAt).toBeNull();
+
+    const steps = { client_send_ms: 15, client_post_ms: 120, client_visible_ms: 1_200, queue_ms: 999_999 } as never;
+    // Someone else, another session, an unknown prompt: nothing changes.
+    expect(await recordClientPromptSteps({ projectId: project.project_id, sessionId, messageId, personId: crypto.randomUUID(), steps })).toBe(false);
+    expect(await recordClientPromptSteps({ projectId: project.project_id, sessionId: crypto.randomUUID(), messageId, personId: USER, steps })).toBe(false);
+    expect(await recordClientPromptSteps({ projectId: project.project_id, sessionId, messageId: 'msg_none', personId: USER, steps })).toBe(false);
+    expect((await row(key)).steps).not.toHaveProperty('client_visible_ms');
+
+    expect(await recordClientPromptSteps({ projectId: project.project_id, sessionId, messageId, personId: USER, steps })).toBe(true);
+    const sent = await row(key);
+    // Only the client steps are taken; the browser cannot overwrite a server step.
+    expect(sent.steps).toMatchObject({ client_send_ms: 15, client_post_ms: 120, client_visible_ms: 1_200, queue_ms: 10 });
+    expect(sent.emittedAt).not.toBeNull();
+    // 1_200 - 15 - (10 + 0 + 90 + 0 + 40 + 600 + 60)
+    expect(timingEventProperties(sent)).toMatchObject({ server_first_output_ms: 800, network_and_render_ms: 385 });
   });
 });
 

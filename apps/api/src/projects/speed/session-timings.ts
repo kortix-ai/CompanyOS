@@ -8,13 +8,13 @@
  *   - the API (provision and wake timelines, prompt delivery),
  *   - the box (`boot-timeline` relay at boot, `end` relay at a turn's end),
  *   - the gateway (its request log row, read when a prompt completes),
- *   - the browser that sent the prompt (`POST …/sessions/:id/timings`).
+ *   - the browser that sent the prompt (`POST …/sessions/:id/prompt-timings`).
  *
  * A step is always a duration measured on ONE clock. No step subtracts one
  * machine's timestamp from another's, so clock skew between the browser, the
  * API, the box and the gateway never enters a step. The only derived value,
  * `network_and_render_ms`, is the browser's total minus the sum of the steps
- * on its path.
+ * on its path; `server_first_output_ms` is the sum of the server's steps.
  *
  * Writes never throw and never delay the caller: a lost step leaves a gap in
  * one row, never a failed prompt or boot.
@@ -196,28 +196,36 @@ type TimingRow = typeof sessionTimings.$inferSelect;
 /** How long a completed prompt waits for its browser's steps before it is sent without them. */
 export const CLIENT_STEPS_WAIT_MS = 60_000;
 
-/** The sum of the steps on a prompt's path from Enter to the reply's first content, when the browser sent its total. */
+/** The server's steps of a prompt, in order: the prompt row stored → the reply's first output. */
+const SERVER_PROMPT_PATH: PromptStep[] = [
+  'queue_ms',
+  'sandbox_wait_ms',
+  'handoff_ms',
+  'box_queue_ms',
+  'box_prep_ms',
+  'box_model_wait_ms',
+  'first_output_ms',
+];
+
+/**
+ * Steps derived from a prompt's measured steps. `server_first_output_ms`: the
+ * server's steps summed, when the box's last step is in (so the sum is whole);
+ * every app has it. `network_and_render_ms`: the browser's total minus every
+ * step on its path, when the browser sent its total.
+ */
 export function derivedPromptSteps(steps: Record<string, number>): Record<string, number> {
+  const derived: Record<string, number> = {};
+  const server = SERVER_PROMPT_PATH.reduce((sum, name) => sum + (steps[name] ?? 0), 0);
+  if (steps.first_output_ms !== undefined) derived.server_first_output_ms = server;
   const total = steps.client_visible_ms;
-  if (total === undefined) return {};
-  const path: PromptStep[] = [
-    'client_send_ms',
-    'queue_ms',
-    'sandbox_wait_ms',
-    'handoff_ms',
-    'box_queue_ms',
-    'box_prep_ms',
-    'box_model_wait_ms',
-    'first_output_ms',
-  ];
-  const known = path.reduce((sum, name) => sum + (steps[name] ?? 0), 0);
-  return { network_and_render_ms: Math.max(0, total - known) };
+  if (total !== undefined) derived.network_and_render_ms = Math.max(0, total - (steps.client_send_ms ?? 0) - server);
+  return derived;
 }
 
-/** What a row sends to PostHog: steps, derived steps and facts. Never a person id. */
 /** Facts a row keeps for itself: who to send it as, ids and clocks. Never event properties. */
 const UNSENT_FACTS = new Set(['person', 'account', 'turn_message_id', 'first_message_id', 'answered_at_ms', 'box_reported_at_ms']);
 
+/** What a row sends to PostHog: steps, derived steps and facts. Never a person id. */
 export function timingEventProperties(row: Pick<TimingRow, 'projectId' | 'sessionId' | 'steps' | 'facts'>): ProductEventProperties {
   const facts = Object.fromEntries(
     Object.entries((row.facts ?? {}) as Facts).filter(([name]) => !UNSENT_FACTS.has(name)),
@@ -239,6 +247,7 @@ export function timingEventProperties(row: Pick<TimingRow, 'projectId' | 'sessio
  */
 async function emitPromptRow(claimed: TimingRow): Promise<void> {
   const row = await withGatewaySteps(claimed, true);
+  logSentRow(row);
   const [session] = await db
     .select({
       createdBy: projectSessions.createdBy,
@@ -259,6 +268,14 @@ async function emitPromptRow(claimed: TimingRow): Promise<void> {
     timestamp: row.startedAt,
     properties: timingEventProperties(row),
   });
+}
+
+/**
+ * One log line per sent record, every session included (triggers and agents
+ * too, which send no event): Better Stack alerts and ad-hoc queries read it.
+ */
+function logSentRow(row: TimingRow): void {
+  logger.info('[session-timings] record', { kind: row.kind, ...timingEventProperties(row) });
 }
 
 /** Claim rows for sending: set `emitted_at` where it is still null, so one process sends each. */
@@ -360,6 +377,7 @@ async function readTimingRow(key: string): Promise<TimingRow | undefined> {
  * session (`facts.person`), at the moment the runtime first answered.
  */
 function emitStartRow(row: TimingRow): void {
+  logSentRow(row);
   const facts = (row.facts ?? {}) as Facts;
   if (typeof facts.person !== 'string' || typeof facts.account !== 'string') return;
   const answeredAt = numberFact(row, 'answered_at_ms');

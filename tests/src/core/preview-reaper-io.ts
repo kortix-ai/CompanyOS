@@ -20,22 +20,40 @@ import { selectStalePreviewSandboxIds, selectTeardownSandboxIds } from './sandbo
 
 export type ListedPlatinumSandbox = PlatinumSandbox & PlatinumListedSandbox;
 
-interface PlatinumSandboxPage {
-  rows?: ListedPlatinumSandbox[];
-  has_more?: boolean;
+/** Platinum's largest list page. */
+const LIST_PAGE = 200;
+
+/**
+ * The org's sandboxes in `states` (each walked on its own), or in every state
+ * when none is named: pages of 200 with no total, each walk ending at its first
+ * short page (platinumSandboxListPath). Name the states the caller needs: the
+ * running set is a few dozen boxes; stopped and archived are thousands.
+ */
+export async function allPlatinumPreviewSandboxes(
+  api: PlatinumApi,
+  opts: { states?: readonly string[] } = {},
+): Promise<ListedPlatinumSandbox[]> {
+  const sandboxes = new Map<string, ListedPlatinumSandbox>();
+  for (const state of opts.states?.length ? opts.states : [undefined]) {
+    for (let offset = 0; ; offset += LIST_PAGE) {
+      const page = await api.json<ListedPlatinumSandbox[] | { rows?: ListedPlatinumSandbox[] }>(
+        platinumSandboxListPath(LIST_PAGE, offset, state),
+      );
+      const rows = Array.isArray(page) ? page : (page.rows ?? []);
+      // Newest first: a box created mid-walk shifts the pages, so one can repeat.
+      for (const row of rows) if (row?.id) sandboxes.set(row.id, row);
+      if (rows.length < LIST_PAGE) break;
+    }
+  }
+  return [...sandboxes.values()];
 }
 
-export async function allPlatinumPreviewSandboxes(api: PlatinumApi): Promise<ListedPlatinumSandbox[]> {
-  const sandboxes: ListedPlatinumSandbox[] = [];
-  const limit = 100;
-  for (let offset = 0; ; offset += limit) {
-    const page = await api.json<PlatinumSandboxPage>(
-      platinumSandboxListPath(limit, offset),
-    );
-    sandboxes.push(...(page.rows ?? []));
-    if (!page.has_more || (page.rows ?? []).length === 0) return sandboxes;
-  }
-}
+/**
+ * Running boxes only: what the pool's RAM, every session stop, and a deploy's or
+ * a teardown's host replacement read. A stopped or archived host holds no RAM;
+ * the hourly reconcile, which walks every state, deletes it once it is stale.
+ */
+export const runningPlatinumSandboxes = (api: PlatinumApi) => allPlatinumPreviewSandboxes(api, { states: ['running'] });
 
 export async function deletePlatinum(api: PlatinumApi, sandboxId: string): Promise<void> {
   try {
@@ -170,7 +188,7 @@ export async function teardownPlatinumPreview(input: {
 }): Promise<number> {
   if (!input.apiKey) return 0;
   const api = new PlatinumApi(input.apiUrl, input.apiKey);
-  const sandboxes = await allPlatinumPreviewSandboxes(api);
+  const sandboxes = await runningPlatinumSandboxes(api);
   const owned = selectTeardownSandboxIds(sandboxes, input);
   const ownedNames = sandboxes
     .filter((sandbox) => owned.includes(sandbox.id) && sandbox.name)

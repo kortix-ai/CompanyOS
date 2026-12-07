@@ -33,6 +33,7 @@ import { type PreviewRuntimeSecrets, previewOrigin } from './preview-stack';
 import {
   type ListedPlatinumSandbox,
   allPlatinumPreviewSandboxes,
+  runningPlatinumSandboxes,
   deletePlatinum,
   envNumber,
   reportPoolUsage,
@@ -136,7 +137,7 @@ async function stopOwnSessionsAfterSuite(
   createdSinceMs?: number,
 ): Promise<void> {
   try {
-    await stopPreviewSessionsOf(api, await allPlatinumPreviewSandboxes(api), [hostName], createdSinceMs);
+    await stopPreviewSessionsOf(api, await runningPlatinumSandboxes(api), [hostName], createdSinceMs);
   } catch (error) {
     console.warn(`[sandbox-preview] post-suite session stop failed: ${String(error)}`);
   }
@@ -233,7 +234,10 @@ async function provisionPreviewSandbox(
   sandboxId: string;
   sandboxOrigin: string;
 }> {
-  const listing = await allPlatinumPreviewSandboxes(api);
+  // A branch environment's host is reused in any state, archived included (rare: a persistent
+  // environment). A PR preview replaces its running host; a stopped or archived one holds no RAM and
+  // the hourly reconcile deletes it.
+  const listing = identity.reuseExisting ? await allPlatinumPreviewSandboxes(api) : await runningPlatinumSandboxes(api);
   // A branch environment reuses its sandbox; only an ephemeral PR preview is
   // replaced, which is what rotates its URL on every push.
   const reusable = identity.reuseExisting
@@ -512,7 +516,8 @@ async function waitForSuiteCapacity(
   const token = process.env.MANAGED_GIT_GITHUB_TOKEN?.trim();
   const deadline = Date.now() + envNumber('PREVIEW_SUITE_WAIT_MINUTES', 45) * 60_000;
   for (;;) {
-    const listing = await allPlatinumPreviewSandboxes(api);
+    // Every 60-90 s for up to 45 min while a suite waits: running boxes only (the pool's RAM).
+    const listing = await runningPlatinumSandboxes(api);
     const usage = await reportPoolUsage(api, listing);
     const recentRepos = owner && token ? await managedReposCreatedLastHour(owner, token) : null;
     const poolShort = poolCannotFit(usage, neededMb);

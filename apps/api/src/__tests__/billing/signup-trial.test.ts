@@ -169,10 +169,12 @@ describe('signup trial webhooks', () => {
     expect(modelPreferences).toHaveLength(0);
   });
 
-  test('every activation path keeps the account trialing, so Billing shows the first charge', async () => {
+  test('every activation path keeps the account trialing with auto top-up off, so Billing shows the first charge', async () => {
     const statuses: unknown[] = [];
-    const record = async (_id: string, data: { stripeSubscriptionStatus?: unknown }) => {
+    const autoTopup: unknown[] = [];
+    const record = async (_id: string, data: { stripeSubscriptionStatus?: unknown; autoTopupEnabled?: unknown }) => {
       if ('stripeSubscriptionStatus' in data) statuses.push(data.stripeSubscriptionStatus);
+      if ('autoTopupEnabled' in data) autoTopup.push(data.autoTopupEnabled);
     };
     mockRegistry.updateCreditAccount = record;
     mockRegistry.upsertCreditAccount = record;
@@ -195,6 +197,8 @@ describe('signup trial webhooks', () => {
 
     expect(statuses.length).toBeGreaterThanOrEqual(3);
     expect(new Set(statuses)).toEqual(new Set(['trialing']));
+    // "No charge today": the trial never turns on auto top-up.
+    expect(autoTopup).not.toContain(true);
   });
 
   test('a subscription without the trial marker keeps the plan grant', async () => {

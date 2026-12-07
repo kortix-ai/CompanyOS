@@ -119,15 +119,16 @@ export async function activateSubscriptionForAccount(params: {
     logger.info(`[Webhook] activation skipped: ${accountId} is closed (sub=${subscriptionId})`);
     return;
   }
-  // Auto top-up turns on when the account moves ONTO this subscription. A
-  // second activation of the same live subscription (checkout and the first
-  // invoice both activate; Stripe redelivers) keeps the customer's own
-  // choice: a replay must never turn back on what they turned off.
   // A signup trial activates in its trial: the account keeps `trialing`, so
   // Billing shows the first charge, until the renewal sync writes `active`.
   const status = isSignupTrial(subscription) ? 'trialing' : 'active';
-  const switchesOntoSubscription =
-    existingAccount?.stripeSubscriptionId !== subscriptionId || existingAccount?.stripeSubscriptionStatus !== status;
+  // Auto top-up turns on when the account moves ONTO this paid subscription.
+  // A second activation of the same live subscription (checkout and the first
+  // invoice both activate; Stripe redelivers) keeps the customer's own
+  // choice: a replay must never turn back on what they turned off. A trial
+  // promised no charge, so it never turns auto top-up on.
+  const switchesOntoSubscription = status === 'active' &&
+    (existingAccount?.stripeSubscriptionId !== subscriptionId || existingAccount?.stripeSubscriptionStatus !== 'active');
   const previousSubscriptionId = previousSubscriptionIdHint
     ?? (
       existingAccount?.tier === 'free' &&

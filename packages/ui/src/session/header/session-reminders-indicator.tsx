@@ -220,6 +220,8 @@ export function SessionRemindersIndicator({ runtimeSessionId }: { runtimeSession
     );
   }
   const shown = activeCard ? rows.find((reminder) => reminder.id === activeCard?.id) : undefined;
+  // An unnamed loop's title is its prompt's first line, so the details hold the lines after it.
+  const details = shown?.name ? shown.prompt : shown?.prompt.split('\n').slice(1).join('\n').trim();
 
   return (
     <>
@@ -357,9 +359,9 @@ export function SessionRemindersIndicator({ runtimeSessionId }: { runtimeSession
                             </p>
                           </div>
                         </div>
-                        {shown.name ? (
+                        {details ? (
                           <p className="text-muted-foreground px-4 pb-3 text-xs text-pretty wrap-break-word whitespace-pre-line">
-                            {shown.prompt}
+                            {details}
                           </p>
                         ) : null}
                         <ReminderFacts reminder={shown} now={now} className="border-t px-4 py-3" />

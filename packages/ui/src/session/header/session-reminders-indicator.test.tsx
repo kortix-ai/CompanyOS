@@ -182,6 +182,10 @@ function expectBoundedAndScrollable(card: HTMLElement) {
 test('an unnamed loop with a long prompt keeps its title in a bounded, wrapping scroll region', async () => {
   const card = await openCard('Check the nightly build');
   expectBoundedAndScrollable(card);
+  // The title is the first line; the later paragraphs show below it, once.
+  const body = one(card, '[data-testid="session-reminder-card-body"]');
+  expect(body.textContent).toContain('Then post one summary.');
+  expect(body.textContent?.split(LONG_ID)).toHaveLength(2);
 });
 
 test('a named loop shows its whole long prompt in the scroll region, not clamped to 4 lines', async () => {

@@ -26,28 +26,27 @@ export function isSignupTrial(subscription: Stripe.Subscription): boolean {
 }
 
 /**
- * The monthly credits (USD) a plan grants from this subscription: a signup
- * trial's own credits while it trials; on a paid plan, the subscription's own
- * amount plus its volume bonus (`planCreditsUsd`; a comped $0 subscription
- * keeps the row's amount); the plan's fixed grant otherwise (free = $5).
+ * The monthly credits (USD) a plan grants from this subscription: on a paid
+ * plan, the subscription's own amount plus its volume bonus (`planCreditsUsd`;
+ * a comped $0 subscription keeps the row's amount); the plan's fixed grant
+ * otherwise (free = $5). A signup trial grants its own (`grantSignupTrial`).
  */
 export function allowanceForSubscription(
   tierKey: string,
   subscription: Stripe.Subscription,
   row?: Parameters<typeof paidMonthlyUsd>[1],
 ): number {
-  if (isSignupTrial(subscription)) return SIGNUP_TRIAL.creditsUsd;
   return tierKey === 'free' ? getTier('free').monthlyCredits : planCreditsUsd(paidMonthlyUsd(subscription, row));
 }
 
 /** The model a signup trial starts on. Explicit-only, so the platform never picks it by itself. */
-export const SIGNUP_TRIAL_DEFAULT_MODEL = 'ergo-1.0';
+const SIGNUP_TRIAL_DEFAULT_MODEL = 'ergo-1.0';
 
 /**
  * A signup trial starts on `SIGNUP_TRIAL_DEFAULT_MODEL` as the account
  * default, when Platinum serves it. Never replaces a default the account set.
  */
-export async function seedSignupTrialDefaultModel(accountId: string): Promise<void> {
+async function seedSignupTrialDefaultModel(accountId: string): Promise<void> {
   // Loaded here, not at the top: every Stripe webhook imports this module,
   // and only a trial activation needs the model layer.
   const [{ getRuntimeManagedModel }, { upsertAccountModelPreference }, { invalidateAccountModelDefaults }] = await Promise.all([

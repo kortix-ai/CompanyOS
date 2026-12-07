@@ -11541,6 +11541,11 @@ export const botRuns = kortixSchema.table(
     status: text('status').default('running').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     finishedAt: timestamp('finished_at', { withTimezone: true }),
+    /**
+     * The task's plan, as its session last wrote it (`PUT …/sessions/:id/plan`):
+     * `[{ title, status }]`, `status` `pending`, `in_progress` or `completed`. Empty until it writes one.
+     */
+    steps: jsonb('steps').$type<{ title: string; status: 'pending' | 'in_progress' | 'completed' }[]>().default(sql`'[]'::jsonb`).notNull(),
   },
   (table) => [
     check('bot_runs_trigger_check', sql`${table.trigger} in ('chat', 'channel', 'child', 'schedule')`),

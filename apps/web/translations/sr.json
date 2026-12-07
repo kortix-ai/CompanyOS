@@ -29358,7 +29358,19 @@
       "allFiles": "{count, plural, other {Prikaži svih # datoteka}}",
       "fewerFiles": "Prikaži manje",
       "app": "Aplikacija uživo",
-      "appPort": "Radi na portu {port}"
+      "appPort": "Radi na portu {port}",
+      "withSteps": "{status} · {done} од {total} корака",
+      "showSteps": "Прикажи кораке",
+      "hideSteps": "Сакриј кораке",
+      "progress": "{done}/{total}",
+      "subagents": "{count, plural, one {# подагент ради} few {# подагента раде} other {# подагената ради}}",
+      "stepsLabel": "План, урађено {done} од {total} корака",
+      "step": {
+        "done": "Урађено",
+        "now": "У току",
+        "todo": "Треба урадити",
+        "stopped": "Заустављено овде"
+      }
     }
   },
   "gitHosting": {

@@ -223,6 +223,8 @@
     "BotMemberPrincipalType",
     "BotRun",
     "BotRunStatus",
+    "BotRunStep",
+    "BotRunStepStatus",
     "BotRunTrigger",
     "BotStatus",
     "BotUpdateInput",

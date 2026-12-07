@@ -24,7 +24,7 @@ export type ConversationItem =
   | { kind: 'bot'; key: string; text: string; at: string; streaming: boolean }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
   | { kind: 'failed'; key: string; at: string }
-  | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport };
+  | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number };
 
 /**
  * What a finished task reported back (the platform's subagent notice in the
@@ -433,7 +433,9 @@ export function withTasks(
     const started = Date.parse(run.created_at);
     const before = out.findIndex((item) => item.kind === 'person' && Date.parse(messageTime(item.at)) > started);
     const report = reports.get(run.session_id);
-    const task: ConversationItem = { kind: 'task', key: `task:${run.run_id}`, at: run.created_at, run, ...(report ? { report } : {}) };
+    // Sessions the task started itself show on its step in progress, never as tasks of their own.
+    const subagents = runs.filter((other) => other.parent_session_id === run.session_id && other.status === 'running').length;
+    const task: ConversationItem = { kind: 'task', key: `task:${run.run_id}`, at: run.created_at, run, ...(report ? { report } : {}), ...(subagents ? { subagents } : {}) };
     if (before < 0) out.push(task);
     else out.splice(before, 0, task);
   }

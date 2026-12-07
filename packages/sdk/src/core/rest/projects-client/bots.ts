@@ -112,6 +112,15 @@ export interface BotMember {
 
 export type BotRunTrigger = 'chat' | 'channel' | 'child' | 'schedule';
 export type BotRunStatus = 'running' | 'done' | 'failed';
+/** `in_progress` marks the step the task works on now. */
+export type BotRunStepStatus = 'pending' | 'in_progress' | 'completed';
+
+/** One step of a Bot task's plan, as the task's session last wrote it. */
+export interface BotRunStep {
+  /** Short and verb-first, e.g. "Install the repo". */
+  title: string;
+  status: BotRunStepStatus;
+}
 
 /** One run = one session the Bot owns: who asked, what started it, where. */
 export interface BotRun {
@@ -128,6 +137,8 @@ export interface BotRun {
   status: BotRunStatus;
   created_at: string;
   finished_at: string | null;
+  /** The task's plan, in order; empty until the task writes one. Absent from a server older than plans. */
+  steps?: BotRunStep[];
 }
 
 /** `decision`: pick one of `options`. `review`: accept or reject a result. `permission`: allow an action. `report`: an FYI. */

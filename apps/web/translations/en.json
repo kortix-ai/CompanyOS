@@ -29358,7 +29358,19 @@
       "allFiles": "{count, plural, other {Show all # files}}",
       "fewerFiles": "Show fewer",
       "app": "Live app",
-      "appPort": "Running on port {port}"
+      "appPort": "Running on port {port}",
+      "withSteps": "{status} · {done} of {total} steps",
+      "showSteps": "Show steps",
+      "hideSteps": "Hide steps",
+      "progress": "{done}/{total}",
+      "subagents": "{count, plural, one {# subagent working} other {# subagents working}}",
+      "stepsLabel": "Plan, {done} of {total} steps done",
+      "step": {
+        "done": "Done",
+        "now": "In progress",
+        "todo": "To do",
+        "stopped": "Stopped here"
+      }
     }
   },
   "gitHosting": {

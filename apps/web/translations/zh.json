@@ -29358,7 +29358,19 @@
       "allFiles": "{count, plural, other {显示全部 # 个文件}}",
       "fewerFiles": "收起",
       "app": "运行中的应用",
-      "appPort": "运行在端口 {port}"
+      "appPort": "运行在端口 {port}",
+      "withSteps": "{status} · 已完成 {done}/{total} 步",
+      "showSteps": "显示步骤",
+      "hideSteps": "隐藏步骤",
+      "progress": "{done}/{total}",
+      "subagents": "{count, plural, other {# 个子代理在工作}}",
+      "stepsLabel": "计划，已完成 {done}/{total} 步",
+      "step": {
+        "done": "已完成",
+        "now": "进行中",
+        "todo": "待办",
+        "stopped": "在此停止"
+      }
     }
   },
   "gitHosting": {

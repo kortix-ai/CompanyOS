@@ -29358,7 +29358,19 @@
       "allFiles": "{count, plural, other {# 件のファイルをすべて表示}}",
       "fewerFiles": "表示を減らす",
       "app": "ライブアプリ",
-      "appPort": "ポート {port} で実行中"
+      "appPort": "ポート {port} で実行中",
+      "withSteps": "{status} · {total}ステップ中{done}完了",
+      "showSteps": "ステップを表示",
+      "hideSteps": "ステップを隠す",
+      "progress": "{done}/{total}",
+      "subagents": "{count, plural, other {#個のサブエージェントが作業中}}",
+      "stepsLabel": "計画、{total}ステップ中{done}完了",
+      "step": {
+        "done": "完了",
+        "now": "進行中",
+        "todo": "未着手",
+        "stopped": "ここで停止"
+      }
     }
   },
   "gitHosting": {

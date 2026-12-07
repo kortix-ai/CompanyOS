@@ -26,6 +26,8 @@ import {
   BotMemberListResponseSchema,
   BotMemberSchema,
   BotRunListResponseSchema,
+  BotRunPlanBodySchema,
+  BotRunSchema,
   BotSchema,
   BotUpdateInputSchema,
 } from '@kortix/api-contract';
@@ -242,6 +244,32 @@ export function registerBotRoutes(): void {
       responses: { 200: json(BotRunListResponseSchema, 'The runs'), ...BOT_ERRORS },
     }),
     handler(async (c, scope) => c.json({ runs: await bots.listBotRuns(scope.project, scope.actor, param(c, 'botId')) }, 200)),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{workspaceId}/sessions/{sessionId}/plan',
+      operationId: 'bots.runs.plan.set',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Set a Bot task's plan",
+      description:
+        "The task's session sends its whole plan, replacing the last one: at most 12 steps, each a title and `pending`, `in_progress` or `completed`. " +
+        "Only the task's own session token: `403` for any other caller, `404` when the session is no task of a Bot. Flag `kortix_bot`.",
+      ...auth,
+      request: {
+        params: projectParams.extend({ sessionId: z.string().min(1).max(128) }),
+        body: { content: { 'application/json': { schema: BotRunPlanBodySchema } }, required: true },
+      },
+      responses: { 200: json(BotRunSchema, 'The task with its plan'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const body = await parseBody(c, BotRunPlanBodySchema);
+      if (body instanceof Response) return body;
+      return c.json(await bots.setBotRunPlan(scope.project, scope.actor, param(c, 'sessionId'), body.steps), 200);
+    }),
   );
 
   projectsApp.openapi(

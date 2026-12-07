@@ -27,6 +27,7 @@ import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
 import { bubbleCorners, messageTime, parseReply, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
 import { runDuration } from './bot-runs';
+import { BotTaskSteps, shownSteps, stepProgress } from './bot-task-steps';
 import { shownResultDetail, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { BotMessageActions } from './bot-message-actions';
 
@@ -502,8 +503,13 @@ function TaskCard({ item, shape, entering }: { item: Extract<ConversationItem, {
   const running = run.status === 'running';
   const now = useTaskClock(running);
   const [all, setAll] = useState(false);
+  // The live checklist sits in the task bar while the task runs; here it opens on request.
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const steps = shownSteps(run);
+  const progress = stepProgress(steps);
   const time = runDuration(run, now);
-  const state = running ? t('working', { time }) : run.status === 'failed' ? t('failed', { time }) : t('done', { time });
+  const status = running ? t('working', { time }) : run.status === 'failed' ? t('failed', { time }) : t('done', { time });
+  const state = steps.length > 0 ? t('withSteps', { status, done: progress.done, total: progress.total }) : status;
   const files: BotMediaItem[] = (report?.files ?? []).map((path) => ({
     kind: 'file',
     key: `file:${path}`,
@@ -530,7 +536,15 @@ function TaskCard({ item, shape, entering }: { item: Extract<ConversationItem, {
           </ItemTitle>
           <ItemDescription className="truncate text-xs tabular-nums">{state}</ItemDescription>
         </ItemContent>
+        {steps.length > 0 ? (
+          <ItemActions>
+            <Button variant="ghost" size="sm" aria-expanded={stepsOpen} onClick={() => setStepsOpen((open) => !open)}>
+              {stepsOpen ? t('hideSteps') : t('showSteps')}
+            </Button>
+          </ItemActions>
+        ) : null}
       </Item>
+      {stepsOpen && steps.length > 0 ? <BotTaskSteps steps={steps} subagents={item.subagents ?? 0} className="px-3 py-2" /> : null}
       {ports.map((port) => (
         <TaskAppRow key={port} sessionId={run.session_id} port={port} title={title} />
       ))}

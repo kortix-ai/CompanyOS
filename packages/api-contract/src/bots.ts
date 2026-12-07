@@ -36,6 +36,8 @@
  */
 import { z } from 'zod';
 
+import { BotRunStepSchema } from './multi-agent';
+
 export const BOT_LIMITS = {
   name_chars: 80,
   description_chars: 500,
@@ -177,6 +179,17 @@ export const BotRunStatusSchema = z.enum(['running', 'done', 'failed']);
 export type BotRunStatus = z.infer<typeof BotRunStatusSchema>;
 
 /** One run = one session the Bot owns. The audit trail: who asked, what started it, where. */
+// A Bot task's plan lives with the multi-agent contract: kortixd's `update_plan` imports it from there.
+export {
+  BOT_RUN_STEP_TITLE_MAX,
+  BOT_RUN_STEPS_MAX,
+  BotRunPlanBodySchema,
+  BotRunStepSchema,
+  BotRunStepStatusSchema,
+  type BotRunPlanBody,
+  type BotRunStep,
+  type BotRunStepStatus,
+} from './multi-agent';
 export const BotRunSchema = z.object({
   run_id: z.string(),
   bot_id: z.string(),
@@ -191,6 +204,8 @@ export const BotRunSchema = z.object({
   status: BotRunStatusSchema,
   created_at: z.string(),
   finished_at: z.string().nullable(),
+  /** The task's plan as its session last wrote it; empty until it writes one. */
+  steps: z.array(BotRunStepSchema),
 });
 export type BotRun = z.infer<typeof BotRunSchema>;
 

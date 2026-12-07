@@ -177,7 +177,9 @@ export async function addTimingSteps(write: TimingWrite): Promise<void> {
         target: sessionTimings.key,
         set: {
           steps: sql`${sessionTimings.steps} || excluded.steps`,
-          facts: sql`${sessionTimings.facts} || excluded.facts`,
+          // The first writer to name a person keeps the row: a later prompt that
+          // reuses the message id cannot re-attribute it.
+          facts: sql`case when ${sessionTimings.facts} ? 'person' then ${sessionTimings.facts} || (excluded.facts - 'person') else ${sessionTimings.facts} || excluded.facts end`,
           startedAt: sql`least(${sessionTimings.startedAt}, excluded.started_at)`,
           completedAt: sql`coalesce(${sessionTimings.completedAt}, excluded.completed_at)`,
           updatedAt: sql`now()`,
@@ -500,6 +502,11 @@ export async function recordSessionStarted(input: {
   }
 }
 
+/** `TurnTiming.first_output` in `@kortix/api-contract` (`runtime-relay.ts`). */
+const FIRST_OUTPUTS = new Set(['text', 'reasoning', 'tool']);
+/** A runtime message id: `msg_` and up to 64 letters and digits. */
+const WIRE_MESSAGE_ID = /^msg_[A-Za-z0-9]{1,64}$/;
+
 /** Boot marks that end the config step, newest wins. */
 const CONFIG_DONE_MARKS = ['config-release-proven', 'config-release-fetched', 'config-release-published'];
 /** A report whose daemon started this long after the boot epoch belongs to a later daemon start. */
@@ -771,8 +778,11 @@ export async function recordPromptTurnEnd(input: {
       steps,
       facts: {
         turn_message_id: input.turnMessageId,
-        ...(typeof box.first_message_id === 'string' ? { first_message_id: box.first_message_id } : {}),
-        ...(typeof box.first_output === 'string' ? { first_output: box.first_output } : {}),
+        // The box's report is free-form JSON: keep only the values the contract allows.
+        ...(typeof box.first_message_id === 'string' && WIRE_MESSAGE_ID.test(box.first_message_id)
+          ? { first_message_id: box.first_message_id }
+          : {}),
+        ...(typeof box.first_output === 'string' && FIRST_OUTPUTS.has(box.first_output) ? { first_output: box.first_output } : {}),
       },
       completed: true,
     });

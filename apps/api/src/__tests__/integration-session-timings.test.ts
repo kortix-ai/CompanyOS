@@ -141,6 +141,54 @@ describe("a web prompt and its browser's steps", () => {
   });
 });
 
+describe('who a record belongs to, and what the box may write', () => {
+  test("a second writer with the same message id cannot take over the sender's record", async () => {
+    const sessionId = await seedSession(project, USER);
+    const messageId = 'msg_shared_id';
+    const key = promptTimingKey(sessionId, messageId);
+    const arrival = (person: string) =>
+      addTimingSteps({
+        kind: 'prompt', key, projectId: project.project_id, sessionId, messageId,
+        startedAt: new Date(), facts: { client: 'web', path: 'running', person },
+      });
+    await arrival(USER);
+    const other = crypto.randomUUID();
+    await arrival(other);
+    expect((await row(key)).facts).toMatchObject({ person: USER });
+    const steps = { client_visible_ms: 900 };
+    expect(await recordClientPromptSteps({ projectId: project.project_id, sessionId, messageId, personId: other, steps })).toBe(false);
+    expect(await recordClientPromptSteps({ projectId: project.project_id, sessionId, messageId, personId: USER, steps })).toBe(true);
+  });
+
+  test("the box's turn report keeps only known first-output kinds and a well-formed message id", async () => {
+    const sessionId = await seedSession(project, USER);
+    const messageId = 'msg_box_report';
+    const key = promptTimingKey(sessionId, messageId);
+    await addTimingSteps({
+      kind: 'prompt', key, projectId: project.project_id, sessionId, messageId,
+      startedAt: new Date(), facts: { client: 'cli', path: 'running' },
+    });
+    await recordPromptTurnEnd({
+      sessionId, projectId: project.project_id, turnMessageId: messageId,
+      boxTiming: { first_output_ms: 4, first_output: 'free text from the box', first_message_id: `msg_${'x'.repeat(500)}` },
+    });
+    const facts = (await row(key)).facts as Record<string, unknown>;
+    expect(facts).not.toHaveProperty('first_output');
+    expect(facts).not.toHaveProperty('first_message_id');
+
+    const okKey = promptTimingKey(sessionId, 'msg_box_ok');
+    await addTimingSteps({
+      kind: 'prompt', key: okKey, projectId: project.project_id, sessionId, messageId: 'msg_box_ok',
+      startedAt: new Date(), facts: { client: 'cli', path: 'running' },
+    });
+    await recordPromptTurnEnd({
+      sessionId, projectId: project.project_id, turnMessageId: 'msg_box_ok',
+      boxTiming: { first_output_ms: 4, first_output: 'tool', first_message_id: 'msg_2518fc71a001GgLkct6tbRcTyc' },
+    });
+    expect((await row(okKey)).facts).toMatchObject({ first_output: 'tool', first_message_id: 'msg_2518fc71a001GgLkct6tbRcTyc' });
+  });
+});
+
 describe("a session's first prompt, sent with the create", () => {
   test('the re-minted delivery and the turn end find the `first` row; a web row waits for its browser', async () => {
     const sessionId = await seedSession(project, USER);

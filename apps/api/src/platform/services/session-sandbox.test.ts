@@ -1335,3 +1335,27 @@ describe("provisionSessionSandbox — a new box's row records only what its sess
     expect(bootRecords).toMatchObject([{ subdirs: [] }]);
   });
 });
+
+// Native Platinum mounts replace the retired provider's unconfirmed sync copy.
+describe('provisionSessionSandbox — native drive records do not enable sync', () => {
+  test.each([true, false])('personal and project folders present: %s', async (withFolders) => {
+    const mounts = withFolders ? [
+      { driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/me', readOnly: false, subdir: '/Users/synthetic', role: 'me' as const },
+      { driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/shared', readOnly: false, subdir: '/Shared', role: 'drive' as const, viaPerson: true },
+      { driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/project', readOnly: false, subdir: '/Project', role: 'drive' as const },
+    ] : [];
+    drivePlanForTest = {
+      volumes: Object.fromEntries(mounts.map((mount) => [mount.mountPath, { volume: 'kd-synthetic', read_only: mount.readOnly, subdir: mount.subdir, share: 'node' as const }])),
+      mounts, slots: 8, skipped: [], region: null,
+    };
+    const opened = waitFor((resolve) => { onComputeOpened = resolve; });
+    await provisionSessionSandbox(baseOpts());
+    await opened;
+    expect(providerNamesRequested).toEqual(['platinum']);
+    const activation = updateCalls.find((call) => call.table === sessionSandboxes && 'externalId' in call.updates && 'config' in call.updates);
+    expect(mergedMetadata(activation?.updates)).toMatchObject({ driveMounts: mounts });
+    expect(mergedMetadata(activation?.updates)).not.toHaveProperty('driveSync');
+    expect(providerCreateOpts[0]?.envVars).not.toHaveProperty('KORTIX_DRIVE_SYNC');
+    expect(bootRecords).toMatchObject([{ subdirs: mounts.map((mount) => mount.subdir) }]);
+  });
+});

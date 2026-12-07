@@ -25,8 +25,9 @@
  *   and the retried turn runs. A turn whose level is above the box's mount
  *   (a raise) goes on at the deadline.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { eq, sql } from 'drizzle-orm';
+import { sessionSandboxes } from '@kortix/db';
 import * as realLogger from '../lib/logger';
 import * as realRequestContext from '../lib/request-context';
 import * as realEnvSync from '../projects/lib/sandbox-env-sync';
@@ -266,6 +267,70 @@ describe("another pass holds the box's lease past the prompt's budget", () => {
     platinum.reset();
     expect((await prompt(w, box, launcher)).status).toBe(200);
     expect(platinum.requests).toEqual([FORWARD]);
+  });
+
+  test('a provider call still in flight at the deadline refuses the turn, settles in the background, and permits retry', async () => {
+    const { w, launcher, box } = await turnWorld('turn-slow-provider');
+    const entered = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    const realSetTimeout = globalThis.setTimeout;
+    const deadline = Date.now() + 60_001;
+    const clock = spyOn(Date, 'now');
+    let expire: () => void = () => { throw new Error('the prompt did not arm its deadline'); };
+    // Leave preparation a full budget. Fire its timer only after its own
+    // provider call is held, so slow DB/git setup cannot take the lease path.
+    setPromptFollowBudgetForTests(60_000);
+    const timer = spyOn(globalThis, 'setTimeout').mockImplementation(new Proxy(realSetTimeout, {
+      apply(target, receiver, args) {
+        const [handler, delay] = args;
+        if (typeof handler === 'function' && typeof delay === 'number' && delay > 50_000 && delay <= 60_000) {
+          expire = () => handler();
+        }
+        return Reflect.apply(target, receiver, args);
+      },
+    }));
+    platinum.onSandboxRequest = async (method, path) => {
+      if (method === 'GET' && path === `/v1/sandboxes/${box.ext}`) {
+        entered.resolve();
+        await answer.promise;
+      }
+    };
+    const lowering = prompt(w, box, launcher, 'reader');
+    try {
+      expect(await Promise.race([entered.promise.then(() => 'provider'), lowering.then(() => 'returned')])).toBe('provider');
+      clock.mockReturnValue(deadline);
+      expire();
+      const refused = await lowering;
+      clock.mockRestore();
+      expect(refused.status).toBe(502);
+      expect(await refused.json()).toMatchObject({ code: 'project_folder_leveling' });
+      expect(platinum.requests).not.toContain(FORWARD);
+      expect(mountOf(box)).toMatchObject({ read_only: false });
+      expect(await pendingOf(box)).not.toBeNull();
+      // A new pass cannot finish while the provider remains held. Its lease
+      // release proves the detached pass finished, not just its last attach.
+    } finally {
+      answer.resolve();
+      clock.mockRestore();
+      timer.mockRestore();
+      platinum.onSandboxRequest = null;
+      await lowering;
+      for (let attempt = 0; attempt < 200; attempt++) {
+        const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+        if (!row?.metadata?.driveMountsLease) break;
+        await Bun.sleep(1);
+      }
+    }
+    const [row] = await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sandboxId, box.sessionId));
+    expect(row?.metadata?.driveMountsLease).toBeUndefined();
+    expect(mountOf(box)).toMatchObject({ read_only: true });
+    expect(await pendingOf(box)).not.toBeNull();
+    expect(await retryMountRevocations()).toEqual({ retried: 1, failed: 0 });
+    expect(await pendingOf(box)).toBeNull();
+    platinum.reset();
+    setPromptFollowBudgetForTests(null);
+    expect((await prompt(w, box, launcher, 'reader')).status).toBe(200);
+    expect(platinum.requests).toContain(FORWARD);
   });
 
   test("a re-mint's follow misses the deadline: the turn is refused, and the box is recorded for the drive worker; after its pass the turn runs", async () => {

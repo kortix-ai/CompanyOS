@@ -1,6 +1,6 @@
 {
   "id": "3f65fca3-c76a-47e1-831a-823a3bc2dc24",
-  "prevId": "7526e352-61bb-481c-85d5-32a0b4896365",
+  "prevId": "47f69cd6-672d-4f04-acdf-005b36b54baa",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6673,7 +6673,7 @@
       "checkConstraints": {
         "artifacts_type_check": {
           "name": "artifacts_type_check",
-          "value": "\"kortix\".\"artifacts\".\"type\" in ('doc', 'html')"
+          "value": "\"kortix\".\"artifacts\".\"type\" in ('doc', 'html', 'file')"
         },
         "artifacts_kind_check": {
           "name": "artifacts_kind_check",

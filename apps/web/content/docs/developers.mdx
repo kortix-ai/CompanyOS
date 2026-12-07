@@ -2422,6 +2422,7 @@ Every command prints its subcommands and flags with `kortix <command> --help`, o
 | `files <subcommand>` | Read the committed repository: files, history, branches, commits, diffs and a zip download. | [Git](/docs/developers#git) |
 | `drive <subcommand>` | The project's Drive: list, read, upload, move and delete files, and share folders. | [Drive](/docs/guide#drive) |
 | `search <query>` | Search the project's Drive by file name and text, with your folder access. Inside a session it covers every folder the session may mount, also the ones past its mounts. | [Drive](/docs/guide#drive) |
+| `config <subcommand>` | The config (`kortix.yaml` and the files it names) as local files: `pull`, edit, `push`. On a config volume, `push` saves one version; in git, it pushes your session branch and opens a change request. Also `status`, `log`, `diff` and `restore`. | [Config versions](#config-versions) |
 | `cr <subcommand>` | Change requests: list, show, diff, open, merge, request changes, close and reopen. | [Git](/docs/developers#git) |
 | `review <subcommand>` | The review inbox: change requests, held connector calls and submitted outputs. | [Git](/docs/developers#git) |
 | `triggers <subcommand>` | Every trigger, `kortix.yaml` and runtime: `ls` lists both, `add` writes `kortix.yaml` (with `--on`, `--session` or `--runtime` it creates a runtime trigger), `fire`, `enable`, `disable`, `run`, `pause`, `resume` and `rm` take a slug or a runtime id. | [Triggers](/docs/guide#triggers) |

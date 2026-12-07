@@ -878,14 +878,21 @@ export async function sessionBrowserView(input: {
       activity: null,
     };
   }
-  const browser = await platinum.getBrowser(current.browserId).catch(() => null);
+  // The browser, its captcha report and the agent's open request at once: none needs another's answer,
+  // and each Platinum read is a round trip to the browser's region. Every Kortix browser asks for captcha
+  // auto (CAPTCHA_CREATE_FIELD), so the report is asked for with the browser and dropped when the browser
+  // has captcha off.
+  const captchaReport = platinum.captchaReport(current.browserId);
+  const [browser, pending] = await Promise.all([
+    platinum.getBrowser(current.browserId).catch(() => null),
+    readBrowserRequest(input.sessionId),
+  ]);
   const handoff = browser?.handoff ?? null;
   const proxy = browser?.proxy as { type?: unknown; country?: unknown } | null | undefined;
   // The page only for a person (the agent knows its own), only on a running browser (a connection wakes a paused one).
   const readPage = !!input.mayUseAccount && browser?.status === 'running' && handoff?.status !== 'active';
-  const [pending, captcha, page] = await Promise.all([
-    readBrowserRequest(input.sessionId),
-    browser ? captchaViewOf(browser).catch(() => null) : null,
+  const [captcha, page] = await Promise.all([
+    browser ? captchaViewOf(browser, captchaReport).catch(() => null) : null,
     readPage ? platinum.currentPage(current.browserId).catch(() => null) : null,
   ]);
   const request = openRequest(pending, handoff);
@@ -1034,10 +1041,11 @@ export async function sessionBrowserForAgent(input: { projectId: string; session
  * The largest file each way that Kortix carries. In: a connector call carries it as base64
  * (connectors/attachments.ts stages up to 25 MB); the browser's own limit is Platinum's, and a file
  * over it gets Platinum's 413, which names the limit. Out: the file comes back as base64 inside the
- * call's answer, which holds it twice (text and structured) under the gateway's 64 MB answer cap (gateway.ts).
+ * call's answer, once (server.ts toolResult keeps it out of the text), under the gateway's 64 MB answer cap
+ * (gateway.ts): 40 MB is 53.3 MB of base64.
  */
 export const BROWSER_UPLOAD_MAX_BYTES = 25 * 2 ** 20;
-export const BROWSER_DOWNLOAD_MAX_BYTES = 16 * 2 ** 20;
+export const BROWSER_DOWNLOAD_MAX_BYTES = 40 * 2 ** 20;
 
 /** The browser agent-browser in this session drives: an account's it holds, or its own. */
 async function browserForFiles(projectId: string, sessionId: string): Promise<string> {

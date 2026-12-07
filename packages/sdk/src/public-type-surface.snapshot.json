@@ -2250,6 +2250,7 @@
     "archiveBot",
     "archiveProject",
     "archiveWorkspace",
+    "artifactFileUrl",
     "assignTicket",
     "attachGroupToProject",
     "attachGroupToWorkspace",

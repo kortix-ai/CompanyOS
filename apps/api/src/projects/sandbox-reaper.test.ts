@@ -17,6 +17,14 @@ mock.module('./reaping/orphan-box-references', () => ({
 }));
 // `terminal` is a real provider answer (Platinum `failed`), so
 // the fixture has to be able to express it — see decideReconcile.
+let removalOutcome: 'recovered' | 'recovery-in-flight' | 'preserve-lost' = 'preserve-lost';
+let removalRecoveryCalls: string[] = [];
+mock.module('./reaping/parked-runtime-verification', () => ({
+  recoverRemovedParkedRuntime: async (row: unknown, externalId: string) => {
+    removalRecoveryCalls.push(externalId);
+    return { outcome: removalOutcome, row };
+  },
+}));
 let statusByExternal: Record<
   string,
   'running' | 'stopped' | 'removed' | 'terminal' | 'unknown'
@@ -518,6 +526,8 @@ const HOUR = 3_600_000;
 
 beforeEach(() => {
   candidates = [];
+  removalOutcome = 'preserve-lost';
+  removalRecoveryCalls = [];
   appRuntimeKeepRows = [];
   monitorKeepRows = [];
   freshReference = async () => false;
@@ -3224,6 +3234,21 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     expect(pausedCompute).toEqual([]);
   });
 
+  for (const outcome of ['recovered', 'recovery-in-flight'] as const) {
+    test(`a removed active runtime is not condemned when recovery is ${outcome}`, async () => {
+      candidates = [candidate({ provider: 'platinum' })];
+      statusByExternal['ext-1'] = 'removed';
+      removalOutcome = outcome;
+
+      const result = await reapAndReconcileSandboxes(NOW);
+
+      expect(removalRecoveryCalls).toEqual(['ext-1']);
+      expect(endedCompute).toEqual([]);
+      expect(result.billingClosed).toBe(0);
+      expect(rowUpdates()).toEqual([]);
+    });
+  }
+
   test('provider-removed preserves the established external identity', async () => {
     candidates = [candidate()];
     statusByExternal['ext-1'] = 'removed';
@@ -3231,6 +3256,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
     const r = await reapAndReconcileSandboxes(NOW);
 
     expect(r.reconciled).toBe(1);
+    expect(removalRecoveryCalls).toEqual(['ext-1']);
     expect(endedCompute).toEqual(['sb-1']);
     const sbUpdate = updateCalls.find((c) => c.table === sessionSandboxes);
     expect(sbUpdate?.updates.status).toBe('stopped');
@@ -3249,6 +3275,7 @@ describe('reapAndReconcileSandboxes — the one rule: deadline_at <= now', () =>
 
     expect(r.reconciled).toBe(1);
     expect(statusCalls).toEqual([]);
+    expect(removalRecoveryCalls).toEqual([]);
     expect(endedCompute).toEqual(['sb-1']);
     expect(updateCalls.find((c) => c.table === sessionSandboxes)?.updates.status).toBe('stopped');
     expect(stops).toEqual([]);

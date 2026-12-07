@@ -966,23 +966,63 @@ function manifestFiles(before: CompiledVersion, after: CompiledVersion): Set<str
   return files;
 }
 
+/** The folders above `path`, outermost first: `a/b/c.md` → `a`, `a/b`. */
+function foldersAbove(path: string): string[] {
+  const out: string[] = [];
+  for (let slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) out.push(path.slice(0, slash));
+  return out;
+}
+
+/** Every folder above a file the compile of `record` listed or read: a folder, known with no read. */
+function knownFolders(record: CompileRecord): Set<string> {
+  const folders = new Set<string>();
+  const add = (path: string) => {
+    for (const folder of foldersAbove(path)) folders.add(folder);
+  };
+  for (const entries of Object.values(record.lists)) for (const [path] of entries) add(path);
+  for (const [path, file] of Object.entries(record.files)) if (file) add(path);
+  return folders;
+}
+
 /**
  * A written file where version `on` holds a folder (with files, or empty: a
- * sandbox `mkdir` leaves one on the volume), or where the change also writes
- * a file under it: 400 `config_path_invalid` naming each (check 1). Git cannot
- * hold both, and a file over a folder on the volume hides what is in it. It
- * reads nothing the checks did not read: `on.folder` shares the one stat per
- * changed path of the volume (at most `CONFIG_CHANGE_MAX_PATHS`), and git's
- * is a search of the commit's file list.
+ * sandbox `mkdir` leaves one on the volume), where the change also writes a
+ * file under it, or under a folder `on` holds as a file the change keeps: 400
+ * `config_path_invalid` naming each (check 1). Git cannot hold a file and a
+ * folder at one name, and on the volume one hides the other. `on.folder`
+ * shares the one stat per changed path of the volume (at most
+ * `CONFIG_CHANGE_MAX_PATHS`); a folder above a written file is stat'ed only
+ * when the compile listed or read no file in it, at most
+ * `CONFIG_CHANGE_MAX_PATHS` of them: a change that needs more is refused
+ * (400 `config_change_too_large`) before any read. Git's is a search of the
+ * commit's file list.
  */
 async function folderRefusal(planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
   const written = planned.files.map((f) => f.path);
-  const parents = new Set<string>();
-  for (const path of written) for (let slash = path.indexOf('/'); slash > 0; slash = path.indexOf('/', slash + 1)) parents.add(path.slice(0, slash));
-  const folders = await mapWithConcurrency(written, STAT_CONCURRENCY, (path) => (parents.has(path) ? Promise.resolve(true) : on.folder(path)));
-  const bad = written.filter((_, i) => folders[i]);
+  const writtenSet = new Set(written);
+  const removed = new Set(planned.removes);
+  const known = knownFolders(on.record);
+  // A written file with another written file under it: refused with no read.
+  const outer = new Set<string>();
+  // The folders above a written file that only a stat can tell apart from a file: the change neither writes nor removes them.
+  const asked = new Set<string>();
+  for (const path of written) {
+    for (const folder of foldersAbove(path)) {
+      if (writtenSet.has(folder)) outer.add(folder);
+      else if (!removed.has(folder) && !known.has(folder)) asked.add(folder);
+    }
+    if (asked.size > CONFIG_CHANGE_MAX_PATHS) {
+      return refused(400, 'config_change_too_large', `A change writes under at most ${CONFIG_CHANGE_MAX_PATHS} folders that Kortix checks one by one. Split it into smaller changes.`);
+    }
+  }
+  const folders = await mapWithConcurrency(written, STAT_CONCURRENCY, (path) => (outer.has(path) ? Promise.resolve(true) : on.folder(path)));
+  // A folder the change writes into where `on` holds a file.
+  const askedList = [...asked];
+  const isFile = await mapWithConcurrency(askedList, STAT_CONCURRENCY, async (folder) => (await on.file(folder)) !== null);
+  const files = new Set(askedList.filter((_, i) => isFile[i]));
+  const bad = written.filter((path, i) => folders[i] || foldersAbove(path).some((folder) => files.has(folder)));
   if (!bad.length) return null;
-  return refused(400, 'config_path_invalid', 'A change writes a file only where the config holds no folder and the change writes no file under it.', { paths: bad });
+  return refused(400, 'config_path_invalid', 'A change writes a file only where the config holds no folder, where no folder above it is a file, and where the change writes no file under it.', { paths: bad });
 }
 
 /** The rights to write and to remove a file in a folder that is not a fixed config folder, or in one with no route of its own. */

@@ -17,7 +17,7 @@ const settingsModule = await import('./settings');
 const { DEFAULT_BROWSER_SETTINGS, browserCreateFields, identityChanges, parseBrowserSettings, parseCustomProxy, readCustomProxySecret, settingsFromStored, settingsToStored } = settingsModule;
 const { mintBrowserCallToken, readBrowserCallToken } = await import('./call-token');
 const platinum = await import('./platinum');
-const { captchaForAgent } = await import('./captcha');
+const { captchaForAgent, waitForCaptcha, CAPTCHA_APPEAR_MS } = await import('./captcha');
 const { asAccountError } = await import('./accounts');
 
 describe('the sign-in page of an account', () => {
@@ -477,18 +477,75 @@ describe('the browser Kortix asks Platinum for', () => {
 });
 
 describe('what the agent reads about captcha auto', () => {
-  const note = (last: Parameters<typeof captchaForAgent>[0] extends infer V ? (V extends { last: infer L } ? L : never) : never) =>
-    String(captchaForAgent({ mode: 'auto', solved: 0, last })?.captcha_note);
+  const view = (last: Parameters<typeof captchaForAgent>[0] extends infer V ? (V extends { last: infer L } ? L : never) : never) =>
+    captchaForAgent({ mode: 'auto', solved: 0, last });
+  const note = (last: Parameters<typeof view>[0]) => String(view(last)?.captcha_note);
   const challenge = (status: string, code: string | null = null) => ({ type: 'recaptcha_v2', status, code, host: 'www.google.com', at: '2026-12-07T00:49:31Z' });
 
-  test('never click it and carry on: a solved captcha can still look unticked, and waiting for it to go away waits forever', () => {
+  test('never click it, and submit only once wait_captcha answers solved: a submit while it solves costs a second solve', () => {
     for (const last of [null, challenge('pending'), challenge('solved'), challenge('failed', 'timeout')]) {
-      expect(note(last)).toContain('Never click a captcha, its box or its pictures: carry on with the task (submit the form, press its button)');
-      expect(note(last)).not.toContain('stays up');
+      expect(note(last)).toContain('Never click a captcha, its box or its pictures.');
+      expect(note(last)).toContain('run `kortix connectors call kortix-browser wait_captcha` and submit only once it answers captcha_state solved');
+      expect(note(last)).not.toContain('carry on with the task');
     }
-    expect(note(challenge('pending'))).toContain('run status again in 15 s, then carry on');
-    expect(note(challenge('solved'))).toContain('The latest one is solved: carry on now.');
+    expect(view(challenge('pending'))?.captcha_state).toBe('solving');
+    expect(note(challenge('pending'))).toContain('It is solving one now (10 to 30 s): run wait_captcha, then submit.');
+    expect(view(challenge('solved'))?.captcha_state).toBe('solved');
+    expect(view(challenge('passed'))?.captcha_state).toBe('solved');
+    expect(note(challenge('solved'))).toContain('The latest one is solved: submit now.');
+    expect(view(challenge('failed', 'timeout'))?.captcha_state).toBe('failed');
     expect(note(challenge('failed', 'timeout'))).toContain('The latest one failed (timeout): call request_human.');
-    expect(note(null)).toContain('pending, wait 15 s and try again; failed, call request_human');
+    expect(view(null)?.captcha_state).toBe('none');
+    expect(captchaForAgent({ mode: 'off', solved: 0, last: null }).captcha_state).toBeUndefined();
+  });
+});
+
+describe('wait_captcha: the wait for the browser’s solve', () => {
+  /** A fake clock: each poll reads the report the script gives for that second. */
+  function clock(script: (sec: number) => { status: string; atSec: number } | null) {
+    let t = Date.parse('2026-12-07T12:00:00Z');
+    const t0 = t;
+    const reads: number[] = [];
+    return {
+      reads,
+      opts: { now: () => t, sleep: async (ms: number) => void (t += ms) },
+      read: async () => {
+        const sec = Math.round((t - t0) / 1000);
+        reads.push(sec);
+        const c = script(sec);
+        return { solved: c?.status === 'solved' ? 1 : 0, last: c ? { type: 'recaptcha_v2', status: c.status, code: null, host: 'www.google.com', at: new Date(t0 + c.atSec * 1000).toISOString() } : null };
+      },
+    };
+  }
+
+  test('a solve in progress: answers solved at the poll after it settles, never before', async () => {
+    const c = clock((sec) => (sec < 17 ? { status: 'pending', atSec: -2 } : { status: 'solved', atSec: 17 }));
+    const w = await waitForCaptcha(c.read, c.opts);
+    expect(w).toMatchObject({ state: 'solved', timedOut: false, waitedMs: 17_000 });
+  });
+
+  test('the page just loaded and the browser has not met the captcha yet: waits for it to show up, then for the solve', async () => {
+    const c = clock((sec) => (sec < 2 ? null : sec < 12 ? { status: 'pending', atSec: 2 } : { status: 'solved', atSec: 12 }));
+    expect(await waitForCaptcha(c.read, c.opts)).toMatchObject({ state: 'solved', waitedMs: 12_000 });
+  });
+
+  test('a solve that ended moments ago answers at once; an old one on another page gives a new captcha time to show up', async () => {
+    const recent = clock(() => ({ status: 'solved', atSec: -5 }));
+    expect(await waitForCaptcha(recent.read, recent.opts)).toMatchObject({ state: 'solved', waitedMs: 0 });
+    const old = clock((sec) => (sec < 2 ? { status: 'solved', atSec: -120 } : sec < 9 ? { status: 'pending', atSec: 2 } : { status: 'solved', atSec: 9 }));
+    expect(await waitForCaptcha(old.read, old.opts)).toMatchObject({ state: 'solved', waitedMs: 9_000 });
+    const oldOnly = clock(() => ({ status: 'solved', atSec: -120 }));
+    expect(await waitForCaptcha(oldOnly.read, oldOnly.opts)).toMatchObject({ state: 'solved', waitedMs: CAPTCHA_APPEAR_MS });
+  });
+
+  test('no captcha at all: answers none after the short grace; a solve that never ends: still solving at the deadline', async () => {
+    const none = clock(() => null);
+    expect(await waitForCaptcha(none.read, none.opts)).toMatchObject({ state: 'none', waitedMs: CAPTCHA_APPEAR_MS, timedOut: false });
+    const stuck = clock(() => ({ status: 'pending', atSec: 0 }));
+    const w = await waitForCaptcha(stuck.read, { ...stuck.opts, timeoutMs: 10_000 });
+    expect(w).toMatchObject({ state: 'solving', timedOut: true });
+    expect(w.waitedMs).toBeLessThanOrEqual(10_000);
+    const failed = clock((sec) => (sec < 3 ? { status: 'pending', atSec: 0 } : { status: 'failed', atSec: 3 }));
+    expect(await waitForCaptcha(failed.read, failed.opts)).toMatchObject({ state: 'failed', waitedMs: 3_000 });
   });
 });

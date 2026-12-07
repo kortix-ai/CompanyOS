@@ -57,7 +57,7 @@ import { metadataMerge, projectsView, updateProjectRowsReturning } from '../../.
 import { decryptProjectSecret, encryptProjectSecret } from '../../../projects/surface';
 import { BrowserAccountError, closeForCaller, requireFunded } from './accounts';
 import { type BrowserActivity, browserActivity } from './activity';
-import { CAPTCHA_CREATE_FIELD, captchaViewOf, type CaptchaView } from './captcha';
+import { CAPTCHA_CREATE_FIELD, captchaViewOf, type CaptchaView, type CaptchaWait, waitForCaptcha } from './captcha';
 import { type BrowserRequest, notifyBrowserRequestEnded, readBrowserRequest, saveBrowserRequest, takeBrowserRequest } from './handoff';
 import { asksForWebsite } from '@kortix/api-contract/browser-intent';
 import { placeNextToBoxes } from './placement';
@@ -1027,6 +1027,21 @@ export async function sessionCaptchaState(projectId: string, sessionId: string):
   const browser = await platinum.getBrowser(current.browserId).catch(() => null);
   if (!browser || !platinum.LIVE_BROWSER_STATUSES.has(browser.status)) return null;
   return captchaViewOf(browser).catch(() => null);
+}
+
+/**
+ * `wait_captcha`: wait (at most `timeoutMs`) until the browser agent-browser in this session drives
+ * (its own or an account's) has finished solving its latest captcha. Null: no live browser, or a
+ * browser without captcha auto (the caller reads that from {@link sessionCaptchaState}).
+ */
+export async function waitSessionCaptcha(projectId: string, sessionId: string, timeoutMs?: number): Promise<CaptchaWait | { view: CaptchaView | null; state: null }> {
+  const current = await currentBrowser(projectId, sessionId);
+  if (!current?.browserId) return { view: null, state: null };
+  const browser = await platinum.getBrowser(current.browserId).catch(() => null);
+  if (!browser || !platinum.LIVE_BROWSER_STATUSES.has(browser.status)) return { view: null, state: null };
+  if (browser.captcha?.solve !== 'auto') return { view: await captchaViewOf(browser).catch(() => null), state: null };
+  const browserId = browser.id;
+  return waitForCaptcha(() => platinum.captchaReport(browserId), { timeoutMs });
 }
 
 /** The connector's `status` with no account: the session's browser as the agent sees it, or null. */

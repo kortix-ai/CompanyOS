@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
+import { NEEDS_INPUT_PRIMARY_BUTTON, NEEDS_INPUT_PRIMARY_LABEL } from './needs-input-primary';
 import { Icon } from '@/components/ui/icon';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { INPUT_FONT_FAMILY, INPUT_FONT_SIZE } from '@/components/kortix/pill-input';
@@ -284,13 +285,13 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
           <Button
             variant="default"
             size="lg"
-            className="flex-1 rounded-full"
+            className={`flex-1 rounded-full ${NEEDS_INPUT_PRIMARY_BUTTON}`}
             onPress={send}
             disabled={replying || !canSend}
             accessibilityLabel={isLast ? 'Send answers' : 'Next question'}
           >
-            <Text>{isLast ? 'Send' : 'Next'}</Text>
-            {isLast ? null : <Icon as={ArrowRightIcon} size={16} className="text-primary-foreground" />}
+            <Text className={NEEDS_INPUT_PRIMARY_LABEL}>{isLast ? 'Send' : 'Next'}</Text>
+            {isLast ? null : <Icon as={ArrowRightIcon} size={16} className={NEEDS_INPUT_PRIMARY_LABEL} />}
           </Button>
         </View>
       </View>

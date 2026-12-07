@@ -24,6 +24,15 @@ const realSdkCore = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
   ...realSdkCore,
   listConnectors: async () => ({ connectors: [] }),
+  // The catalogue answers a requested connector the project has no logo for.
+  listDiscoverConnectors: async (_projectId: string, query: { q?: string }) => ({
+    items:
+      query.q === 'gmail'
+        ? [{ id: 'composio:gmail', slug: 'gmail', icon: 'https://logos.example/gmail.svg', domain: 'gmail.com' }]
+        : [],
+    total: 0,
+    hasMore: false,
+  }),
 }));
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -100,6 +109,22 @@ describe('SessionAccessNotice', () => {
     expect(html).toContain('>Allow<');
     // One ask: no pager.
     expect(html).not.toContain('1 / 1');
+  });
+
+  test('draws a connector logo bare, with no tile behind it', () => {
+    const html = renderToStaticMarkup(
+      <SessionAccessNotice
+        asks={[accessAsk('a1')]}
+        current={null}
+        deciding={null}
+        connectorLogos={{ gmail: { icon: 'https://logos.example/gmail.svg' } }}
+        onSelect={() => undefined}
+        onDecide={() => undefined}
+      />,
+    );
+    expect(html).toContain('src="https://logos.example/gmail.svg"');
+    expect(html).not.toContain('dark:bg-white');
+    expect(html).not.toContain('dark:p-px');
   });
 
   test('several asks show one at a time behind a pager', () => {
@@ -182,6 +207,18 @@ describe('SessionAccessPrompt', () => {
       await act(async () => renderer.unmount());
     });
   }
+
+  test('a requested connector the project has no logo for takes the catalogue logo', async () => {
+    let renderer!: ReactTestRenderer;
+    await act(async () => {
+      renderer = create(withQuery(<SessionAccessPrompt projectId="project-logo" asks={[accessAsk('a1')]} />));
+    });
+    // listConnectors, then the catalogue lookup, each settle on their own tick.
+    for (let i = 0; i < 3; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    const logos = renderer.root.findAllByType('img').map((img) => img.props.src);
+    expect(logos).toEqual(['https://logos.example/gmail.svg']);
+    await act(async () => renderer.unmount());
+  });
 
   test('a refusal shows the API error text and the card answers again', async () => {
     const ask = accessAsk('a1');

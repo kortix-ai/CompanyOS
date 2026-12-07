@@ -40,7 +40,8 @@ import {
   ShieldCheckIcon as ShieldCheck,
 } from '@phosphor-icons/react';
 import { useSessionIds } from '../../providers/session-ids';
-import { NeedsInputStatus } from './needs-input-status';
+import { HighlightedCode } from '../../markdown/code/code-block';
+import { NEEDS_INPUT_PRIMARY_BUTTON, NeedsInputStatus } from './needs-input-status';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 
 /**
@@ -88,6 +89,12 @@ function permissionDetail(p: PermissionRequest): string | null {
   if (p.patterns?.length) return p.patterns.join('  ');
   const title = (p.metadata as Record<string, unknown> | undefined)?.title;
   return typeof title === 'string' ? title : null;
+}
+
+/** The grammar the detail is drawn in: a shell command reads as one; a path
+ *  or a URL pattern stays plain. */
+function permissionLanguage(p: PermissionRequest): string {
+  return p.permission === 'bash' ? 'bash' : 'text';
 }
 
 /** Wraps a permission detail: a real toggle when there is more to reveal,
@@ -329,6 +336,7 @@ export function SessionPermissionPrompt({
       </DecisionButton>
       <DecisionButton
         variant="default"
+        className={NEEDS_INPUT_PRIMARY_BUTTON}
         disabled={!!busy}
         onClick={() => void reply(p.id, 'once')}
         pending={busy === `${p.id}:once`}
@@ -363,15 +371,19 @@ export function SessionPermissionPrompt({
                     expanded={expanded}
                     onToggle={() => toggleExpanded(p.id)}
                   >
-                    <code
+                    <span
                       title={expandable ? undefined : detail}
                       className={cn(
                         'text-foreground min-w-0 flex-1 font-mono text-xs leading-5',
-                        expanded ? 'wrap-break-word whitespace-pre-wrap' : 'truncate',
+                        // Shiki's root `<code>` sets text-sm and whitespace-pre; the card keeps xs.
+                        '[&>code]:text-xs [&>code]:leading-5 [&>code]:tracking-normal',
+                        expanded
+                          ? 'wrap-break-word [&>code]:whitespace-pre-wrap'
+                          : 'truncate [&>code]:whitespace-pre',
                       )}
                     >
-                      {detail}
-                    </code>
+                      <HighlightedCode code={detail} language={permissionLanguage(p)} />
+                    </span>
                     {expandable ? (
                       <CaretDownIcon
                         className={cn(

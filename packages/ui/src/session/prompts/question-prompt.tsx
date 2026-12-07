@@ -21,6 +21,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } 
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Button } from '../../primitives/button';
+import { NEEDS_INPUT_PRIMARY_BUTTON } from './needs-input-status';
 import { Textarea } from '../../primitives/textarea';
 import Loading from '../../primitives/loading';
 import { Close } from '../../icons/close';
@@ -561,7 +562,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
               )}
               <Button
                 size="sm"
-                className="ml-auto"
+                className={cn('ml-auto', NEEDS_INPUT_PRIMARY_BUTTON)}
                 onClick={proceed}
                 disabled={locked || stepAnswer.length === 0}
               >

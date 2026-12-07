@@ -18,9 +18,9 @@
  */
 
 import type { SessionAsk } from '@kortix/sdk';
-import { listConnectors } from '@kortix/sdk';
+import { listConnectors, listDiscoverConnectors } from '@kortix/sdk';
 import { contract, qk, useAnswerSessionAsk } from '@kortix/sdk/react';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   CaretLeftIcon,
   CaretRightIcon,
@@ -29,10 +29,12 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ConnectorLogo } from '../../internal/connector-logo/connector-logo';
 import {
+  discoverLogoSource,
   installedConnectorLogoSource,
+  resolveConnectorLogo,
   type ConnectorLogoSource,
 } from '../../internal/connector-logo/connector-logo-source';
-import { NeedsInputStatus } from './needs-input-status';
+import { NEEDS_INPUT_PRIMARY_BUTTON, NeedsInputStatus } from './needs-input-status';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
@@ -117,7 +119,7 @@ export function SessionAccessPrompt({
     enabled: docked && projectId.length > 0,
     ...contract('config'),
   });
-  const connectorLogos = useMemo(
+  const installedLogos = useMemo(
     () =>
       Object.fromEntries(
         (connectorsQuery.data?.connectors ?? []).map((connector) => [
@@ -127,6 +129,27 @@ export function SessionAccessPrompt({
       ),
     [connectorsQuery.data],
   );
+  // A requested connector the project has no logo for (not installed yet, or
+  // installed without an icon) takes the app's logo from the catalogue.
+  const requested = [...new Set(shown.flatMap((ask) => ask.access?.connectors ?? []))];
+  const unresolved = connectorsQuery.isSuccess
+    ? requested.filter(
+        (name) => resolveConnectorLogo(installedLogos[name] ?? { slug: name, nativeApp: name }).kind === 'none',
+      )
+    : [];
+  const catalogueLogos = useQueries({
+    queries: unresolved.map((name) => ({
+      queryKey: ['discover-connectors', projectId, name, 'access-logo'],
+      queryFn: () => listDiscoverConnectors(projectId, { q: name, limit: 5 }),
+      staleTime: 5 * 60_000,
+      select: (page: Awaited<ReturnType<typeof listDiscoverConnectors>>) => catalogueMatch(page.items, name),
+    })),
+  });
+  const connectorLogos: Record<string, ConnectorLogoSource> = { ...installedLogos };
+  unresolved.forEach((name, i) => {
+    const found = catalogueLogos[i]?.data;
+    if (found) connectorLogos[name] = found;
+  });
 
   if (!docked) return null;
   return (
@@ -144,6 +167,16 @@ export function SessionAccessPrompt({
       </div>
     </>
   );
+}
+
+/** The catalogue entry a requested connector names: its slug, or the id after the source prefix. */
+function catalogueMatch(
+  items: readonly { id: string; slug: string; icon: string | null; domain: string; kortix?: { app?: string | null } | null }[],
+  name: string,
+): ConnectorLogoSource | null {
+  const key = name.toLowerCase();
+  const hit = items.find((item) => item.slug.toLowerCase() === key || item.id.toLowerCase().endsWith(`:${key}`));
+  return hit ? discoverLogoSource(hit) : null;
 }
 
 const ICON_BUTTON_CLASS =
@@ -235,7 +268,11 @@ export function SessionAccessNotice({
           {items.map((item) => (
             <li key={`${item.kind}:${item.name}`} className="flex min-w-0 items-center gap-3 px-4 py-2 text-sm">
               {item.kind === 'connector' ? (
-                <ConnectorLogo source={connectorLogos?.[item.name] ?? { slug: item.name, nativeApp: item.name }} size="xs" />
+                <ConnectorLogo
+                  source={connectorLogos?.[item.name] ?? { slug: item.name, nativeApp: item.name }}
+                  size="xs"
+                  bare
+                />
               ) : (
                 <span aria-hidden="true" className="flex size-5 shrink-0 items-center justify-center">
                   <KeyIcon className="text-muted-foreground size-4" />
@@ -261,7 +298,13 @@ export function SessionAccessNotice({
             ) : null}
             {t('deny')}
           </Button>
-          <Button type="button" size="sm" disabled={busy} onClick={() => onDecide(ask, 'allow')}>
+          <Button
+            type="button"
+            size="sm"
+            className={NEEDS_INPUT_PRIMARY_BUTTON}
+            disabled={busy}
+            onClick={() => onDecide(ask, 'allow')}
+          >
             {deciding?.askId === ask.id && deciding.decision === 'allow' ? (
               <Loading className="size-4 shrink-0" />
             ) : null}

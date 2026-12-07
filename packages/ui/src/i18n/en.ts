@@ -2186,6 +2186,11 @@ const catalog = {
         "title": "This link is incomplete",
         "description": "Request a new email from the sign-in page."
       }
+    },
+    "routeErrors": {
+      "crossSite": "Cross-site request refused",
+      "invalidRequest": "Invalid request",
+      "missingSession": "No session after verification"
     }
   },
   "tools": {

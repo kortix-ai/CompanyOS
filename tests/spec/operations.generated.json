@@ -12725,6 +12725,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/prompt-timings",
+    "typed": true,
+    "operation_id": "sessions.prompt_timings.report",
+    "action": "project.session.read",
+    "exposure": "human",
+    "summary": "Report the browser's steps of a prompt's time to first output",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/prompts",
     "typed": true,
     "operation_id": "sessions.prompts.send",
@@ -14159,6 +14171,18 @@
     "action": "project.session.start",
     "exposure": "agent",
     "summary": "Reorder the session groups of a workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/agent",
+    "typed": true,
+    "operation_id": "sessions.agent.set",
+    "action": "project.session.stop",
+    "exposure": "agent",
+    "summary": "Switch a session's agent and keep the conversation",
     "tags": [
       "workspaces"
     ]

@@ -6,6 +6,7 @@
  * bodies are moved verbatim, so the traffic contract — statuses, response
  * fields, and side-effect order — is unchanged.
  */
+import { recordInitialPromptClaim, recordPromptTurnEnd } from '../speed/session-timings';
 import { produce, sessionEventContext, sessionTurnEndedEvent } from '../events/producers';
 import { ABORT_END_ERROR_NAMES } from '../session-turn-ledger';
 import { SUBAGENT_NOTIFY_PARENT_KEY, type TurnStreamRelayBody } from '@kortix/api-contract/runtime-relay';
@@ -129,6 +130,7 @@ export async function claimInitialTurn(
   runtimeSessionId: string | null,
   boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; promptBody: boolean },
 ): Promise<Response> {
+  const claimStartedMs = Date.now();
   const denial = requireSandboxCredential(c, authenticatedSandboxId, 'initial_turn_claim');
   if (denial) return denial;
   // The pinned root, under its W3 name and its pre-W3 name (an older daemon reads it).
@@ -189,6 +191,13 @@ export async function claimInitialTurn(
     typeof turnStreamMetadata.initial_context === 'string'
       ? turnStreamMetadata.initial_context
       : undefined;
+  // The prompt's speed record (projects/speed): its wait for this box, and this claim.
+  void recordInitialPromptClaim({
+    sessionId: boot.sessionId,
+    projectId: boot.projectId,
+    turnMessageId: messageId,
+    claimHandledMs: Date.now() - claimStartedMs,
+  });
   return c.json({
     ok: true,
     initial_turn: {
@@ -688,7 +697,23 @@ export async function settleTurnEnd(
   if (turnEndWorkDue(settled.turnCompletion)) {
     trackDetached(onPeerTurnEnded(ctx.sessionId, settled.status, settled.errorInfo?.name ?? null));
   }
+  // THE TURN ENDED, SO ITS PROMPT'S SPEED RECORD IS COMPLETE (projects/speed):
+  // the box's steps ride on this frame (`timing`). Tracked, never awaited, never throws.
+  if (turnEndWorkDue(settled.turnCompletion) && typeof body.turn_message_id === 'string') {
+    trackDetached(
+      recordPromptTurnEnd({
+        sessionId: ctx.sessionId,
+        projectId: ctx.projectId,
+        turnMessageId: body.turn_message_id,
+        boxTiming: isPlainObject(body.timing) ? body.timing : undefined,
+      }),
+    );
+  }
   return response;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**

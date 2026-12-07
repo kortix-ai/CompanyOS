@@ -38,3 +38,61 @@ export type PostHogEnvironment = 'production' | 'staging' | 'dev' | 'local' | 'p
 export function posthogKeyAllowed(environment: PostHogEnvironment, key: string): boolean {
   return environment === 'production' ? key !== POSTHOG_DEV_KEY : key !== POSTHOG_PRODUCTION_KEY;
 }
+
+/** The `environment` a browser reports from. A PR preview never reports. */
+export type AnalyticsEnvironment = Exclude<PostHogEnvironment, 'preview'>;
+
+export interface PostHogProject {
+  key: string;
+  environment: AnalyticsEnvironment;
+  /** Session replay may run on this host (`shouldRecordSession` in the web app). */
+  replay: boolean;
+}
+
+const PRODUCTION: PostHogProject = { key: POSTHOG_PRODUCTION_KEY, environment: 'production', replay: true };
+
+/**
+ * Hosts that report, with their project. The production key appears only on
+ * production hosts; dev and staging share the dev project (decision 2026-12-07).
+ * The web app (`apps/web/src/lib/analytics/posthog-config.ts`) and the static
+ * docs site (`apps/web/blume-components/SetupPrompt.astro`) both read it.
+ */
+const HOST_PROJECTS: Record<string, PostHogProject> = {
+  'kortix.com': PRODUCTION,
+  'www.kortix.com': PRODUCTION,
+  // The developer landing (Loopmaxxing) on its own domain: the setup prompt is
+  // copied there. Not recorded yet: its CookieYes banner does not load there,
+  // so a visitor could not reject.
+  'loopmaxxing.sh': { ...PRODUCTION, replay: false },
+  'www.loopmaxxing.sh': { ...PRODUCTION, replay: false },
+  'dev.kortix.com': { key: POSTHOG_DEV_KEY, environment: 'dev', replay: true },
+  'staging.kortix.com': { key: POSTHOG_DEV_KEY, environment: 'staging', replay: true },
+};
+
+function isLocalHost(hostname: string): boolean {
+  return (
+    hostname === 'localhost' ||
+    hostname === '127.0.0.1' ||
+    hostname === '[::1]' ||
+    hostname.endsWith('.localhost')
+  );
+}
+
+/**
+ * The project a page on `hostname` reports to, or null when it must not report
+ * at all. `localKey` is NEXT_PUBLIC_POSTHOG_KEY: it enables a local run and
+ * nothing else, so a self-host image built with the variable still sends
+ * nothing. The production key never works as a local key.
+ */
+export function posthogProjectForHost(
+  hostname: string,
+  localKey: string | undefined,
+): PostHogProject | null {
+  const host = hostname.toLowerCase();
+  const project = HOST_PROJECTS[host];
+  if (project) return project;
+  if (isLocalHost(host) && localKey?.startsWith('phc_') && posthogKeyAllowed('local', localKey)) {
+    return { key: localKey, environment: 'local', replay: true };
+  }
+  return null;
+}

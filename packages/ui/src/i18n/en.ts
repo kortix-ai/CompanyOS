@@ -7270,10 +7270,10 @@ const catalog = {
   },
   "sessionOversight": {
     "label": "Admins can open private sessions, channels and folders",
-    "description": "Owners and admins can open private work. Every open is logged.",
-    "ownerOnlyDescription": "Owners and admins can open private work. Only an owner can change this.",
+    "description": "Owners and admins can open private work. In another person's private session they read the chat only. Every open is logged.",
+    "ownerOnlyDescription": "Owners and admins can open private work. In another person's private session they read the chat only. Only an owner can change this.",
     "enableTitle": "Let admins open private work?",
-    "enableDescription": "Workspace owners and admins will be able to open every session, channel and person's own folder in Files, including the ones members kept private. They can also manage people's own ChatGPT and Claude logins. Members see a notice in the share dialog. Each open is recorded in the audit log, and a folder's owner sees which admins opened it.",
+    "enableDescription": "Workspace owners and admins will be able to open every session, channel and person's own folder in Files, including the ones members kept private. In another person's private session they read the chat only: they cannot send to it, open its computer or files, or share it. They can also manage people's own ChatGPT and Claude logins. Members see a notice in the share dialog. Each open is recorded in the audit log, and a folder's owner sees which admins opened it.",
     "enableConfirm": "Turn on",
     "disableTitle": "Stop admins opening private work?",
     "disableDescription": "Private sessions, channels and people's own folders go back to their owners and the people they are shared with. So do people's own ChatGPT and Claude logins. Admins keep access only to what is shared with them.",
@@ -7281,7 +7281,7 @@ const catalog = {
     "enabledToast": "Admins can now open private sessions, channels and folders",
     "disabledToast": "Private work is owner-only again",
     "failedToast": "Could not update this setting",
-    "shareDisclosure": "Workspace owners and admins can open every session in this workspace, whatever you choose here."
+    "shareDisclosure": "Workspace owners and admins can read the chat of every session in this workspace, whatever you choose here."
   },
   "dataBoundary": {
     "label": "EU data boundary",
@@ -7289,10 +7289,10 @@ const catalog = {
     "noPermissionDescription": "Keeps this workspace's data in the EU. Only workspace owners and admins can change this.",
     "modelsNoticeTitle": "The EU data boundary is on",
     "enableTitle": "Turn on the EU data boundary?",
-    "enableDescription": "Sandboxes and files stay in the EU, and connectors that run outside the EU turn off for everyone in this workspace. Models, channels, web search, dictation, and mobile notifications still work, through services outside the EU.",
+    "enableDescription": "Sandboxes and files stay in the EU, and web search runs only in the EU. Connectors and image search, which run outside the EU, turn off for everyone in this workspace. Models, channels, dictation, and mobile notifications still work, through services outside the EU.",
     "enableConfirm": "Turn on",
     "disableTitle": "Turn off the EU data boundary?",
-    "disableDescription": "All connectors work again, and new sandboxes and files can be created outside the EU.",
+    "disableDescription": "All connectors and image search work again, web search goes back to services in the United States, and new sandboxes and files can be created outside the EU.",
     "disableConfirm": "Turn off",
     "enabledToast": "EU data boundary on",
     "disabledToast": "EU data boundary off",
@@ -7356,7 +7356,9 @@ const catalog = {
       },
       "web_search": {
         "name": "Web search",
-        "depends": "Agents still search the web and read pages, through Tavily, Serper and Firecrawl in the United States.",
+        "in_eu": "Searches run on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.",
+        "blocked": "Agents can't search the web until {date}. From then, searches run on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.",
+        "blocked_no_service": "Agents can't search the web: no search service in the EU is set up on this deployment. Kortix reads web pages itself, in the EU. Image search is off.",
         "open": "Tavily, Serper and Firecrawl run it, in the United States."
       },
       "toolbox": {
@@ -9666,8 +9668,8 @@ const catalog = {
         "title": "No memory in {place} yet",
         "titleDm": "No memory with {place} yet",
         "description": "Agents save what they learn here, and read it before every reply.",
-        "titleCompany": "No Company memory yet",
-        "openCompany": "Open Company memory · {count, plural, one {# page} other {# pages}}"
+        "titleCompany": "No Workspace memory yet",
+        "openCompany": "Open Workspace memory · {count, plural, one {# page} other {# pages}}"
       },
       "source": {
         "thread": "Open the session “{label}”",
@@ -9680,7 +9682,7 @@ const catalog = {
       "used": {
         "label": "Used {places} memory · {count, plural, one {# page} other {# pages}}",
         "title": "Pages this session started with",
-        "company": "Company",
+        "company": "Workspace",
         "removed": "Removed"
       },
       "searchError": "Could not search this memory.",
@@ -9690,9 +9692,9 @@ const catalog = {
       },
       "company": {
         "subtitle": "What every agent in this workspace knows.",
-        "gateDescription": "Company memory comes with channels. Every agent in this workspace starts each session with what the team saved here.",
-        "title": "Memory",
-        "place": "Company"
+        "title": "Workspace memory",
+        "place": "Workspace",
+        "unavailable": "Not available in this workspace yet."
       },
       "rememberThis": {
         "label": "Remember this",
@@ -9709,8 +9711,8 @@ const catalog = {
         "import": "file"
       },
       "pageCount": "{count, plural, one {# page} other {# pages}}",
-      "companyLink": "Company memory · {count, plural, one {# page} other {# pages}}",
-      "companyLinkHint": "The agent here also uses Company memory.",
+      "companyLink": "Workspace memory · {count, plural, one {# page} other {# pages}}",
+      "companyLinkHint": "The agent here also uses Workspace memory.",
       "group": {
         "other": "About",
         "people": "People",
@@ -11886,7 +11888,12 @@ const catalog = {
     "askClarification": "Ask for clarification",
     "clarificationFailed": "Could not send clarification. Try again.",
     "discussionLabel": "Discuss the question without answering it",
-    "sendClarification": "Send clarification"
+    "sendClarification": "Send clarification",
+    "continue": "Continue",
+    "skip": "Skip",
+    "needsInput": "Needs your input",
+    "skipNote": "The agent decides anything you skip.",
+    "selectAll": "Select all that apply"
   },
   "configureComposer": {
     "title": "New chat",

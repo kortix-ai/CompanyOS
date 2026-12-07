@@ -38,7 +38,10 @@ export function childProcessEnv(extra: Record<string, string> = {}): NodeJS.Proc
 
 // No git process the API starts may download a missing object on its own
 // (projects/git/object-store.ts): it would run without credentials, one object
-// per round trip, with no size bound. Every child inherits this.
+// per round trip, with no size bound. Every child inherits this. The one
+// exception is the push check's `git index-pack --fix-thin`
+// (projects/git/push-manifest-check.ts): it fetches a thin pack's missing bases
+// in one batch, with the store's credential, a time bound and a pack bound.
 process.env.GIT_NO_LAZY_FETCH = '1';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -495,6 +498,11 @@ const envSchema = z.object({
   TAVILY_API_KEY: optStr,
   SERPER_API_URL: optUrl('https://google.serper.dev'),
   SERPER_API_KEY: optStr,
+  // Staan (European Perspective SAS, OVHcloud France): web search for accounts
+  // with the EU data boundary on (router/routes/proxy/eu-boundary.ts). Unset:
+  // their web search answers 403 data_boundary.
+  STAAN_API_URL: optUrl('https://api.staan.ai'),
+  STAAN_API_KEY: optStr,
 
   // ── Proxy Providers (optional) ───────────────────────────────────────────
   FIRECRAWL_API_URL: optUrl('https://api.firecrawl.dev'),
@@ -1563,6 +1571,10 @@ export const config = {
   // but reads its own database, so it must never delete provider images it
   // did not build (KRTX-2546). No deployed environment sets it.
   KORTIX_LOCAL_DEV: process.env.KORTIX_LOCAL_DEV === '1',
+  // Tests only: keeps the TTL memos on under `bun test` (shared/ttl-memo.ts),
+  // for a test that a cache bust lands. Outside tests NODE_ENV is never
+  // `test` and the memos are on anyway, so it changes nothing there.
+  KORTIX_TTL_MEMO_IN_TESTS: process.env.KORTIX_TTL_MEMO_IN_TESTS === '1',
   // Empty string reads as unset: the launchers always export the var, and a
   // blank value must not turn into an instance called "".
   KORTIX_INSTANCE_ID: env.KORTIX_INSTANCE_ID || undefined,
@@ -1658,6 +1670,8 @@ export const config = {
   TAVILY_API_KEY: env.TAVILY_API_KEY,
   SERPER_API_URL: env.SERPER_API_URL,
   SERPER_API_KEY: env.SERPER_API_KEY,
+  STAAN_API_URL: env.STAAN_API_URL,
+  STAAN_API_KEY: env.STAAN_API_KEY,
 
   // ─── Proxy Providers ──────────────────────────────────────────────────────
   FIRECRAWL_API_URL: env.FIRECRAWL_API_URL,
@@ -2054,6 +2068,12 @@ const TOOL_PRICING: Record<string, ToolPricing> = {
   },
   proxy_firecrawl: {
     baseCost: 0.01,
+    perResultCost: 0,
+    markupMultiplier: 1.5,
+  },
+  // A web search inside the EU data boundary (Staan, EUR 2 per 1,000 searches).
+  proxy_staan: {
+    baseCost: 0.0025,
     perResultCost: 0,
     markupMultiplier: 1.5,
   },

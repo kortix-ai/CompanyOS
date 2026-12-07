@@ -221,6 +221,7 @@ export {
   // Cross-session messages and agent-team tasks (@kortix/api-contract/multi-agent)
   sessionPeerMessages,
   sessionTasks,
+  sessionTimings,
   // Artifacts: published HTML pages (flag artifacts)
   artifactFolders,
   artifacts,

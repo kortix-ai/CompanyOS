@@ -871,8 +871,10 @@ export async function startConnect(input: { projectId: string; connectionId: str
   if (decision.kind === 'mine' && decision.browserId) {
     // The sign-in page first (a browser Platinum restarted comes back on a blank tab): a control link has no address bar.
     const startUrl = loaded.startUrl;
+    // A sign-in browser its idle timeout paused is resumed: that runs it again, so every resume passes the admission.
+    const status = (await platinum.getBrowser(decision.browserId).catch(() => null))?.status ?? null;
     const onPage = await platinum
-      .mintCdpUrl(decision.browserId, 120)
+      .mintCdpUrlForUse(decision.browserId, 120, { status, admit: () => requireFunded(loaded.accountId) })
       .then((cdp) => platinum.openPage(cdp.cdp_url, startUrl, OPEN_PAGE_WAIT_MS, { onlyIfBlank: true }))
       .then(() => true)
       .catch((error) => {
@@ -1219,12 +1221,6 @@ export interface OpenResult {
   cdp_url_expires_at: string;
 }
 
-/** The browser is paused (or pausing): its idle timeout stopped it. Unknown counts as not paused. */
-async function browserPaused(browserId: string): Promise<boolean> {
-  const browser = await platinum.getBrowser(browserId).catch(() => null);
-  return browser?.status === 'paused' || browser?.status === 'pausing';
-}
-
 function callerHolder(caller: BrowserCaller): string {
   const holder = holderFor(caller);
   if (!holder) throw new BrowserAccountError(403, 'browser_account_no_caller', 'Open a Browser account from a Kortix session.');
@@ -1248,13 +1244,17 @@ export async function openForCaller(input: { projectId: string; connectionId: st
   // A new browser needs a funded workspace; the holder's running browser (or its create still starting) does not.
   // One its idle timeout paused does: connecting to it resumes it, and its compute is charged again.
   const holdsBrowser = decision.kind === 'mine' && (loaded.platinumBrowserId || loaded.pendingBrowserKey);
-  if (!holdsBrowser || (loaded.platinumBrowserId && (await browserPaused(loaded.platinumBrowserId)))) await requireFunded(loaded.accountId);
+  // One read of the held browser's status decides both the admission here and the resume at its hand-out.
+  const heldStatus = loaded.platinumBrowserId ? ((await platinum.getBrowser(loaded.platinumBrowserId).catch(() => null))?.status ?? null) : null;
+  if (!holdsBrowser || platinum.isPausedStatus(heldStatus)) await requireFunded(loaded.accountId);
   const leased = await leaseOrBusy(input.projectId, input.connectionId, loaded, holder, 'agent', minutes);
   const base = { account: connection.label, site: leased.siteOrigin, state: leased.state, lease_expires_at: leased.leaseExpiresAt!.toISOString() };
   const reuse = decision.kind === 'mine' && leased.platinumBrowserId ? leased.platinumBrowserId : null;
   try {
     if (reuse) {
-      const cdp = await platinum.mintCdpUrl(reuse, minutes * 60).catch((error) => {
+      // An idle-paused browser is resumed first: after a filter generation change Platinum wakes it only on its own resume.
+      // Every resume passes the billing admission on the read that triggers it.
+      const cdp = await platinum.mintCdpUrlForUse(reuse, minutes * 60, { status: heldStatus, admit: () => requireFunded(loaded.accountId) }).catch((error) => {
         if (!platinum.notReadyYet(error)) throw error;
         throw new BrowserAccountError(409, 'browser_account_starting', 'The account’s browser is restarting. Call open again in 15 seconds: you get this same browser.', {
           retry_after_seconds: 15,

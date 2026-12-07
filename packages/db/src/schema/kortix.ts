@@ -2120,6 +2120,11 @@ export const projectSessions = kortixSchema.table(
     spaceId: uuid('space_id'),
     // The session group it is filed in (`session_groups`). null = no group.
     groupId: uuid('group_id'),
+    // When a person other than the creator could first reach the session: its
+    // sharing, a Space, or a session up its chain of starters. Set once by the
+    // API (drives/session-reach.ts), never cleared, never written by a client.
+    // Set: the session never mounts its creator's personal folders again.
+    reachedByOthersAt: timestamp('reached_by_others_at', { withTimezone: true }),
     // Backend-only per-session secrets allowlist (KaaB): a list of project-secret
     // IDENTIFIERS this session may receive. Set ONLY by a backend-origin caller
     // at create; immutable afterward. Semantics are pure NARROWING — the injected
@@ -11749,5 +11754,50 @@ export const botHandleThrottle = kortixSchema.table(
     check('bot_handle_throttle_kind_check', sql`${table.kind} in ('pair_fail', 'unknown_reply')`),
     // The `bot-imessage-cleanup` sweep deletes rows whose window ended long ago.
     index('idx_bot_handle_throttle_window').on(table.windowStartedAt),
+  ],
+).enableRLS();
+
+/**
+ * How long a session took to start and a prompt took to answer, step by step
+ * (`apps/api/src/projects/speed/`). One row per boot (`kind = 'start'`, key
+ * `<sandbox_id>:<boot epoch ms>`) and one per prompt (`kind = 'prompt'`, key
+ * `<session_id>:<user message id>`). Several processes add their steps to the
+ * same row: the API, the box's turn-end and boot relays, and the browser that
+ * sent the prompt. Each step is a duration measured on one clock, never a
+ * difference of two machines' clocks. Timings and our own ids only: no prompt
+ * text, no names. Rows are deleted after 90 days (`worker/jobs/session-timings-retention.ts`).
+ */
+export const sessionTimings = kortixSchema.table(
+  'session_timings',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    /** `start` (a boot or a wake) | `prompt` (a person's or an agent's prompt). */
+    kind: text('kind').notNull(),
+    key: text('key').notNull(),
+    projectId: uuid('project_id').notNull(),
+    sessionId: text('session_id').notNull(),
+    /** Prompt: the user message id. Null for a start. */
+    messageId: text('message_id'),
+    /** When the API received the prompt, or when the boot began. */
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    /** Step name → milliseconds. */
+    steps: jsonb('steps').$type<Record<string, number>>().default({}).notNull(),
+    /** What the steps depend on: model, provider, path (new | wake | running), source. */
+    facts: jsonb('facts').$type<Record<string, string | number | boolean | null>>().default({}).notNull(),
+    /** Prompt: the turn ended. Start: the API saw the runtime answer. */
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    /** The analytics event left (once per row). */
+    emittedAt: timestamp('emitted_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('session_timings_key_idx').on(table.key),
+    check('session_timings_kind_check', sql`${table.kind} in ('start', 'prompt')`),
+    index('session_timings_session_idx').on(table.sessionId, table.createdAt.desc()),
+    // The retention job deletes by age.
+    index('session_timings_created_idx').on(table.createdAt),
+    // The emit sweep reads completed rows that have not left yet.
+    index('session_timings_unemitted_idx').on(table.completedAt).where(sql`${table.emittedAt} is null`),
   ],
 ).enableRLS();

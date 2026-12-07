@@ -30,6 +30,8 @@
     "verifyAgain": "Vérifier GitHub à nouveau",
     "verify": "Vérifier l’accès à GitHub",
     "noInstallation": "Aucune installation de l’application Kortix n’est disponible pour le propriétaire de ce dépôt. Ajoutez le dépôt à l’installation de l’application sur GitHub, puis vérifiez à nouveau.",
+    "enterRepositoryUrl": "Saisissez l'URL du dépôt pour choisir son installation de l'app.",
+    "installApp": "Installer l'app Kortix sur GitHub",
     "installation": "Installation de l’application GitHub",
     "selectInstallation": "Sélectionner une installation",
     "manifestRequirement": "Le nouveau dépôt doit contenir {manifest} sur sa branche par défaut. Arrêtez d’abord les sessions actives et fermez les demandes de modification ouvertes.",
@@ -361,7 +363,7 @@
       "repositoryLabel": "Dépôt",
       "loadingOptions": "Chargement des options de dépôt…",
       "managedUnavailable": "Les dépôts gérés par Kortix ne sont pas disponibles sur cette instance. Un administrateur de la plateforme les configure dans la console d'administration.",
-      "githubAfterCreate": "Pour utiliser votre propre GitHub pour vos prochains espaces de travail, connectez-le dans Paramètres de l'espace de travail › Git une fois celui-ci créé.",
+      "githubAfterCreate": "Pour utiliser votre propre GitHub, ouvrez Paramètres de l'espace de travail › Git › Migrer le dépôt une fois celui-ci créé.",
       "installationUnreachable": "Cette connexion GitHub ne fonctionne plus. Reconnectez-la pour lister les dépôts.",
       "reconnect": "Reconnecter dans les réglages Git",
       "managedImportLabel": "Importer un dépôt géré existant",
@@ -1099,10 +1101,6 @@
         "title": "Supprimer le modèle de sandbox « {name} » ?",
         "description": "Cette action retire le modèle de l’espace de travail. Les sessions qui l’utilisent déjà ne changent pas.",
         "confirm": "Supprimer"
-      },
-      "provider": {
-        "legacy": "Hérité",
-        "legacyNote": "Daytona est un fournisseur de repli hérité. Son retrait est planifié. Les sessions Daytona existantes continuent de fonctionner pour l’instant, mais Daytona ne reçoit plus de nouvelles fonctionnalités ni de garantie d’assistance. Utilisez Platinum."
       },
       "loadFailed": "Impossible de charger les modèles de sandbox :",
       "retry": "Réessayer",
@@ -11062,7 +11060,6 @@
       "text05cc7bb328c6": "git commit -am \"Describe your change\"",
       "text05da7af7e394": "Échec de la révocation de l'essai",
       "text05dcf5ae7043": "SHA-256 de la sortie",
-      "text888237b5222c": "Les sessions ne partagent jamais un système de fichiers, une table de processus ni un espace de noms réseau. Sur Platinum, le calcul propre à Kortix et le fournisseur de référence, la frontière est une microVM Cloud Hypervisor. Daytona reste une solution de repli héritée, et nous vous disons sur lequel vous êtes.",
       "text05e7bb1645cd": "L’aller-retour",
       "text05fa2e3b0a10": "Numéro de page",
       "text05fb96e3f84d": "Page des paramètres de l’application avec l’onglet Sign On sélectionné",
@@ -11693,7 +11690,6 @@
       "text192173c3beda": "facturées sur vos propres clés de fournisseur",
       "text19229283a276": "déclencheurs kortix",
       "text1931491100e0": "Document Word",
-      "text9c282c968d5e": "Le calcul des sandboxes s’exécute sur Platinum. Daytona reste une solution de repli héritée, dont le retrait est planifié. Les topologies entièrement isolées se définissent avec nous plutôt qu’en libre-service.",
       "text19466f874498": "Voir le fonctionnement des déclencheurs",
       "text194e9fe656a1": "En-têtes",
       "text1955194aaa79": "Un utilisateur transmis apparaît sous Members (comme invitation en attente jusqu’à sa première connexion).",
@@ -15280,7 +15276,6 @@
       "text83536ce31c42": "gmail.send_email",
       "text8353713597b6": "Le problème d’abord",
       "text83622a3d7d8e": "Qui la connexion représente",
-      "text4752074ca727": "Sur Platinum, le calcul propre à Kortix et le fournisseur de référence, une sandbox est une microVM Cloud Hypervisor. Daytona reste une solution de repli héritée, dont le retrait est planifié. Nous vous disons sur lequel vous êtes, sans les confondre.",
       "text836cd8e8a791": "Instructions et scripts que cet agent peut charger dans une session. Cliquez sur une compétence pour la lire.",
       "text837988d39c32": "Détermine la session dans laquelle un déclenchement s’exécute.",
       "text838198290fbc": "Affectez l’application : Users → ouvrez un utilisateur → « Applications » → « + » → ajoutez « Kortix » (ou affectez l’application à un Role pour provisionner toutes les personnes de ce Role).",
@@ -20053,7 +20048,6 @@
       "text2f117e01e356": "Rotation annuelle des crédits exécutée",
       "text83ab3fb9b2a2": "Événements d’audit de session limités en débit",
       "text689b17c24936": "Abonnement réactivé",
-      "text9cb53a5e9417": "Événement de cycle de vie de sandbox Daytona reçu",
       "text16fc1646649f": "Événement de cycle de vie de sandbox Platinum reçu",
       "text195566b17137": "Événement Slack reçu",
       "text3d6839e05f1c": "Interaction Slack reçue",
@@ -23585,38 +23579,6 @@
       "description": "Vos sessions privées peuvent maintenant ouvrir des fichiers sur {name}.",
       "tryIt": "Essayez dans une session privée",
       "pasteHint": "Collez un chemin de {name} dans une session privée. Il s’ouvre tel quel."
-    },
-    "session": {
-      "title": "Votre ordinateur",
-      "chipLinked": "{name} est lié à cette session",
-      "linkedAllows": "Lié à cette session. Il autorise {list}.",
-      "linkedNothing": "Lié à cette session. Il n’autorise rien pour le moment.",
-      "paths": "Les chemins comme <example></example> fonctionnent ici tels quels.",
-      "mountFailed": "Ses fichiers n’ont pas pu être montés dans cette session.",
-      "idle": "Le lien s’établit quand cette session en a besoin : un chemin, le presse-papiers ou un lien.",
-      "linkFailed": "Impossible de lier votre ordinateur. Réessayez.",
-      "allows": {
-        "files": "les fichiers",
-        "filesReadOnly": "les fichiers (lecture seule)",
-        "clipboard": "le presse-papiers",
-        "links": "les liens",
-        "notifications": "les notifications"
-      },
-      "reason": {
-        "not_private": "Seules vos sessions privées atteignent votre ordinateur. Cette session est partagée, ou un déclencheur l’a lancée.",
-        "no_computer": "Connectez votre ordinateur, et cette session ouvrira ses fichiers à leurs propres chemins.",
-        "computer_offline": "Votre ordinateur est hors ligne. Réveillez-le, puis réessayez.",
-        "agent_outdated": "Mettez à jour l’app Kortix sur votre ordinateur pour l’utiliser dans les sessions.",
-        "access_off": "L’accès à votre ordinateur est désactivé, ou il a refusé cette session.",
-        "no_file_access": "Fichiers est désactivé sur votre ordinateur. Activez-le pour ouvrir ses fichiers ici."
-      },
-      "fix": {
-        "connect": "Connecter votre ordinateur",
-        "files": "Activer Fichiers",
-        "access": "Modifier l’accès",
-        "retry": "Réessayer",
-        "linkNow": "Lier maintenant"
-      }
     }
   },
   "messageFrom": {
@@ -27304,6 +27266,16 @@
     "captchaSolved": "Captcha résolu",
     "captchaFailed": "Le captcha a besoin de vous",
     "onPage": "Sur {host}"
+  },
+  "browserLive": {
+    "title": "En direct",
+    "artifact": "Artefact",
+    "port": "Port {port}",
+    "desktop": "Bureau de l’agent",
+    "notRunning": "Ne tourne pas",
+    "browserIdle": "Démarre quand l’agent ouvre une page",
+    "browserStopped": "Arrêté",
+    "watching": "En direct"
   },
   "browserRequest": {
     "waiting": "À vous",

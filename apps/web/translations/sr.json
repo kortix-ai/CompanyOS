@@ -30,6 +30,8 @@
     "verifyAgain": "Поново провери GitHub",
     "verify": "Провери приступ GitHub-у",
     "noInstallation": "За власника овог репозиторијума није доступна инсталација апликације Kortix. Додајте репозиторијум у инсталацију апликације на GitHub-у, па проверите поново.",
+    "enterRepositoryUrl": "Унесите URL репозиторијума да изаберете његову инсталацију апликације.",
+    "installApp": "Инсталирај Kortix апликацију на GitHub-у",
     "installation": "Инсталација GitHub апликације",
     "selectInstallation": "Изабери инсталацију",
     "manifestRequirement": "Нови репозиторијум мора да садржи {manifest} на подразумеваној грани. Прво зауставите активне сесије и затворите отворене захтеве за измену.",
@@ -361,7 +363,7 @@
       "repositoryLabel": "Repozitorijum",
       "loadingOptions": "Učitavanje opcija repozitorijuma…",
       "managedUnavailable": "Repozitorijumi kojima upravlja Kortix nisu dostupni na ovoj instanci. Administrator platforme to podešava u administratorskoj konzoli.",
-      "githubAfterCreate": "Da biste koristili svoj GitHub za sledeće radne prostore, povežite ga u Podešavanja radnog prostora › Git kada ovaj bude napravljen.",
+      "githubAfterCreate": "Да бисте користили свој GitHub, отворите Подешавања радног простора › Git › Мигрирај репозиторијум када овај радни простор буде направљен.",
       "installationUnreachable": "Ova GitHub veza više ne radi. Povežite je ponovo da biste izlistali repozitorijume.",
       "reconnect": "Ponovo poveži u Git podešavanjima",
       "managedImportLabel": "Uvezi postojeći upravljani repozitorijum",
@@ -1099,10 +1101,6 @@
         "title": "Избрисати шаблон песковника „{name}“?",
         "description": "Ово уклања шаблон из радног простора. Не утиче на сесије које га већ користе.",
         "confirm": "Избриши"
-      },
-      "provider": {
-        "legacy": "Застарело",
-        "legacyNote": "Daytona је застарели резервни провајдер. Његово уклањање је заказано. Постојеће Daytona сесије за сада и даље раде, али Daytona не добија нове функције ни гаранцију подршке. Користите Platinum."
       },
       "loadFailed": "Није могуће учитати шаблоне песковника:",
       "retry": "Покушај поново",
@@ -11062,7 +11060,6 @@
       "text05cc7bb328c6": "git commit -am \"Describe your change\"",
       "text05da7af7e394": "Опозив суђења није успео",
       "text05dcf5ae7043": "Излазни SHA-256",
-      "text888237b5222c": "Сесије никада не деле систем датотека, табелу процеса или мрежни namespace. На Platinum-у, сопственом compute-у компаније Kortix и референтном провајдеру, граница је Cloud Hypervisor microVM. Daytona остаје застарела резервна опција, а рећи ћемо вам који користите.",
       "text05e7bb1645cd": "Повратни ток",
       "text05fa2e3b0a10": "Број странице",
       "text05fb96e3f84d": "Страница подешавања апликације са изабраном картицом Sign On",
@@ -11693,7 +11690,6 @@
       "text192173c3beda": "наплаћено преко ваших сопствених кључева провајдера",
       "text19229283a276": "kortix окидачи",
       "text1931491100e0": "Word документ",
-      "text9c282c968d5e": "Сандбокс рачунарски ресурси раде на Platinum-у. Daytona остаје застарела резервна опција, а њено уклањање је заказано. Потпуно изоловане топологије дефинишемо заједно с вама, уместо да их сами подешавате.",
       "text19466f874498": "Погледајте како trigger-и раде",
       "text194e9fe656a1": "Заглавља",
       "text1955194aaa79": "Послати user се појављује под Members (као позив на чекању до прве пријаве).",
@@ -15280,7 +15276,6 @@
       "text83536ce31c42": "gmail.send_email",
       "text8353713597b6": "Прво проблем",
       "text83622a3d7d8e": "У чије име веза делује",
-      "text4752074ca727": "На Platinum-у, сопственом compute-у компаније Kortix и референтном провајдеру, сандбокс је Cloud Hypervisor microVM. Daytona остаје застарела резервна опција, а њено уклањање је заказано. Рећи ћемо вам који користите, уместо да их мешамо.",
       "text836cd8e8a791": "Упутства и скрипте које овај агент може учитати у сесију. Кликните на вештину да бисте је прочитали.",
       "text837988d39c32": "Сесија у којој се покреће окидач.",
       "text838198290fbc": "Доделите app: Users → отворите user-а → „Applications“ → „+“ → додајте „Kortix“ (или доделите app Role-у да би сви у тој Role били provision-овани).",
@@ -20053,7 +20048,6 @@
       "text2f117e01e356": "Покренута годишња ротација кредита",
       "text83ab3fb9b2a2": "Ограничена брзина догађаја ревизије сесије",
       "text689b17c24936": "Претплата поново активирана",
-      "text9cb53a5e9417": "Примљен догађај животног циклуса Daytona sandbox-а",
       "text16fc1646649f": "Примљен догађај животног циклуса Platinum sandbox-а",
       "text195566b17137": "Примљен Slack догађај",
       "text3d6839e05f1c": "Примљена Slack интеракција",
@@ -23585,38 +23579,6 @@
       "description": "Твоје приватне сесије сада могу да отворе фајлове на {name}.",
       "tryIt": "Пробај у приватној сесији",
       "pasteHint": "Налепи путању са {name} у приватну сесију. Отвара се онаква каква је."
-    },
-    "session": {
-      "title": "Твој рачунар",
-      "chipLinked": "{name} је повезан са овом сесијом",
-      "linkedAllows": "Повезан са овом сесијом. Дозвољава: {list}.",
-      "linkedNothing": "Повезан са овом сесијом. Тренутно ништа не дозвољава.",
-      "paths": "Путање као <example></example> овде раде онакве какве су.",
-      "mountFailed": "Његови фајлови нису могли да се монтирају у овој сесији.",
-      "idle": "Повезује се кад овој сесији затреба: путања, остава или линк.",
-      "linkFailed": "Повезивање рачунара није успело. Покушај поново.",
-      "allows": {
-        "files": "фајлове",
-        "filesReadOnly": "фајлове (само читање)",
-        "clipboard": "оставу",
-        "links": "линкове",
-        "notifications": "обавештења"
-      },
-      "reason": {
-        "not_private": "Само твоје приватне сесије досежу твој рачунар. Ова сесија је дељена или ју је покренуо окидач.",
-        "no_computer": "Повежи свој рачунар и ова сесија отвара његове фајлове на њиховим путањама.",
-        "computer_offline": "Твој рачунар је ван мреже. Пробуди га, па покушај поново.",
-        "agent_outdated": "Ажурирај Kortix апликацију на рачунару да би га користио у сесијама.",
-        "access_off": "Приступ твом рачунару је искључен или је одбио ову сесију.",
-        "no_file_access": "Фајлови су искључени на твом рачунару. Укључи их да би овде отварао његове фајлове."
-      },
-      "fix": {
-        "connect": "Повежи рачунар",
-        "files": "Укључи фајлове",
-        "access": "Промени приступ",
-        "retry": "Покушај поново",
-        "linkNow": "Повежи сада"
-      }
     }
   },
   "messageFrom": {
@@ -27304,6 +27266,16 @@
     "captchaSolved": "Captcha je rešena",
     "captchaFailed": "Captcha traži tebe",
     "onPage": "Na {host}"
+  },
+  "browserLive": {
+    "title": "Uživo",
+    "artifact": "Artefakt",
+    "port": "Port {port}",
+    "desktop": "Desktop agenta",
+    "notRunning": "Nije pokrenut",
+    "browserIdle": "Pokreće se kada agent otvori stranicu",
+    "browserStopped": "Zaustavljen",
+    "watching": "Uživo"
   },
   "browserRequest": {
     "waiting": "Na tebi je red",

@@ -30,6 +30,8 @@
     "verifyAgain": "Verificar GitHub de nuevo",
     "verify": "Verificar acceso a GitHub",
     "noInstallation": "No hay una instalación de la aplicación Kortix disponible para el propietario de este repositorio. Añade el repositorio a la instalación de la aplicación en GitHub y vuelve a verificar.",
+    "enterRepositoryUrl": "Introduce la URL del repositorio para elegir su instalación de la app.",
+    "installApp": "Instalar la app de Kortix en GitHub",
     "installation": "Instalación de la aplicación de GitHub",
     "selectInstallation": "Seleccionar instalación",
     "manifestRequirement": "El repositorio nuevo necesita {manifest} en su rama predeterminada. Primero detén las sesiones activas y cierra las solicitudes de cambio abiertas.",
@@ -361,7 +363,7 @@
       "repositoryLabel": "Repositorio",
       "loadingOptions": "Cargando opciones de repositorio…",
       "managedUnavailable": "Los repositorios gestionados por Kortix no están disponibles en esta instancia. Un administrador de la plataforma lo configura en la consola de administración.",
-      "githubAfterCreate": "Para usar tu propio GitHub en próximos espacios de trabajo, conéctalo en Ajustes del espacio de trabajo › Git cuando este exista.",
+      "githubAfterCreate": "Para usar tu propio GitHub, abre Ajustes del espacio de trabajo › Git › Migrar repositorio cuando este exista.",
       "installationUnreachable": "Esta conexión de GitHub ya no funciona. Vuelve a conectarla para ver los repositorios.",
       "reconnect": "Volver a conectar en los ajustes de Git",
       "managedImportLabel": "Importar un repositorio gestionado existente",
@@ -1099,10 +1101,6 @@
         "title": "¿Eliminar la plantilla de sandbox «{name}»?",
         "description": "Esto elimina la plantilla del espacio de trabajo. Las sesiones que ya la usan no cambian.",
         "confirm": "Eliminar"
-      },
-      "provider": {
-        "legacy": "Heredado",
-        "legacyNote": "Daytona es un proveedor alternativo heredado. Su retirada está programada. Las sesiones de Daytona existentes siguen funcionando por ahora, pero Daytona no recibe funciones nuevas ni garantía de soporte. Use Platinum."
       },
       "loadFailed": "No se pudieron cargar las plantillas de sandbox:",
       "retry": "Reintentar",
@@ -11062,7 +11060,6 @@
       "text05cc7bb328c6": "git commit -am \"Describe tu cambio\"",
       "text05da7af7e394": "No se pudo revocar el juicio",
       "text05dcf5ae7043": "SHA-256 de salida",
-      "text888237b5222c": "Las sesiones nunca comparten un sistema de archivos, una tabla de procesos ni un espacio de nombres de red. En Platinum, el cómputo propio de Kortix y el proveedor de referencia, el límite es una microVM de Cloud Hypervisor. Daytona sigue como alternativa heredada, y le diremos en cuál está.",
       "text05e7bb1645cd": "El recorrido completo",
       "text05fa2e3b0a10": "Número de página",
       "text05fb96e3f84d": "Página de configuración de la aplicación con la pestaña Sign On seleccionada",
@@ -11693,7 +11690,6 @@
       "text192173c3beda": "facturado a tus propias claves de proveedor",
       "text19229283a276": "activadores de kortix",
       "text1931491100e0": "Documento de Word",
-      "text9c282c968d5e": "El cómputo de sandbox se ejecuta en Platinum. Daytona sigue como alternativa heredada y su retirada está programada. Las topologías totalmente aisladas se definen con nosotros, no en autoservicio.",
       "text19466f874498": "Descubre cómo funcionan los triggers",
       "text194e9fe656a1": "Encabezados",
       "text1955194aaa79": "Un usuario enviado aparece en Members (como una invitación pendiente hasta su primer inicio de sesión).",
@@ -15280,7 +15276,6 @@
       "text83536ce31c42": "gmail.send_email",
       "text8353713597b6": "El problema primero",
       "text83622a3d7d8e": "Quién actúa como la conexión",
-      "text4752074ca727": "En Platinum, el cómputo propio de Kortix y el proveedor de referencia, un sandbox es una microVM de Cloud Hypervisor. Daytona sigue como alternativa heredada y su retirada está programada. Le diremos en cuál está, sin mezclar ambos.",
       "text836cd8e8a791": "Instrucciones y scripts que este agente puede cargar en una sesión. Haga clic en una habilidad para leerla.",
       "text837988d39c32": "En qué sesión recae una ejecución.",
       "text838198290fbc": "Asigna la aplicación: Users → abre un usuario → «Applications» → «+» → añade «Kortix» (o asigna la aplicación a un Role para aprovisionar a todas las personas de ese Role).",
@@ -20053,7 +20048,6 @@
       "text2f117e01e356": "Rotación anual de créditos ejecutada",
       "text83ab3fb9b2a2": "Eventos de auditoría de sesión limitados por frecuencia",
       "text689b17c24936": "Suscripción reactivada",
-      "text9cb53a5e9417": "Evento de ciclo de vida del sandbox de Daytona recibido",
       "text16fc1646649f": "Evento de ciclo de vida del sandbox de Platinum recibido",
       "text195566b17137": "Evento de Slack recibido",
       "text3d6839e05f1c": "Interacción de Slack recibida",
@@ -23585,38 +23579,6 @@
       "description": "Tus sesiones privadas ya pueden abrir archivos de {name}.",
       "tryIt": "Pruébalo en una sesión privada",
       "pasteHint": "Pega una ruta de {name} en una sesión privada. Se abre tal cual."
-    },
-    "session": {
-      "title": "Tu ordenador",
-      "chipLinked": "{name} está vinculado a esta sesión",
-      "linkedAllows": "Vinculado a esta sesión. Permite {list}.",
-      "linkedNothing": "Vinculado a esta sesión. Ahora no permite nada.",
-      "paths": "Las rutas como <example></example> funcionan aquí tal cual.",
-      "mountFailed": "Sus archivos no se pudieron montar en esta sesión.",
-      "idle": "Se vincula cuando esta sesión lo necesita: una ruta, el portapapeles o un enlace.",
-      "linkFailed": "No se pudo vincular tu ordenador. Inténtalo de nuevo.",
-      "allows": {
-        "files": "archivos",
-        "filesReadOnly": "archivos (solo lectura)",
-        "clipboard": "el portapapeles",
-        "links": "enlaces",
-        "notifications": "notificaciones"
-      },
-      "reason": {
-        "not_private": "Solo tus sesiones privadas llegan a tu ordenador. Esta sesión está compartida o la inició un disparador.",
-        "no_computer": "Conecta tu ordenador y esta sesión abrirá sus archivos en sus propias rutas.",
-        "computer_offline": "Tu ordenador está desconectado. Actívalo e inténtalo de nuevo.",
-        "agent_outdated": "Actualiza la app de Kortix en tu ordenador para usarlo en sesiones.",
-        "access_off": "El acceso de tu ordenador está desactivado, o denegó esta sesión.",
-        "no_file_access": "Archivos está desactivado en tu ordenador. Actívalo para abrir sus archivos aquí."
-      },
-      "fix": {
-        "connect": "Conectar tu ordenador",
-        "files": "Activar Archivos",
-        "access": "Cambiar acceso",
-        "retry": "Reintentar",
-        "linkNow": "Vincular ahora"
-      }
     }
   },
   "messageFrom": {
@@ -27304,6 +27266,16 @@
     "captchaSolved": "Captcha resuelto",
     "captchaFailed": "El captcha te necesita",
     "onPage": "En {host}"
+  },
+  "browserLive": {
+    "title": "En vivo",
+    "artifact": "Artefacto",
+    "port": "Puerto {port}",
+    "desktop": "Escritorio del agente",
+    "notRunning": "No está en marcha",
+    "browserIdle": "Se inicia cuando el agente abre una página",
+    "browserStopped": "Detenido",
+    "watching": "En vivo"
   },
   "browserRequest": {
     "waiting": "Tu turno",

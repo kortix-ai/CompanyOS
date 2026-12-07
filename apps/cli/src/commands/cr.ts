@@ -26,7 +26,7 @@ import {
   type CtxOpts,
 } from '../command-helpers.ts';
 import { C, help, pad, status } from '../style.ts';
-import { terminalText } from '../terminal-text.ts';
+import { terminalName, terminalText } from '../terminal-text.ts';
 import { hasEnvTokenHost } from '../api/config.ts';
 import { machineErrors, writeMachineError } from '../token-denial.ts';
 import {
@@ -611,7 +611,7 @@ function surfaceRevertError(err: unknown): number {
   if (err.status === 403) {
     const exit = surfaceApiError(err);
     if (typeof body?.action === 'string' && body.action && !machineErrors()) {
-      process.stderr.write(`  Needs the permission ${body.action}.\n`);
+      process.stderr.write(`  Needs the permission ${terminalName(body.action)}.\n`);
     }
     return exit;
   }
@@ -622,10 +622,10 @@ function surfaceRevertError(err: unknown): number {
     writeMachineError({ kind: 'failed', status: 409, code, message: err.message, ...(conflicts.length > 0 ? { conflicts } : {}) });
     return 1;
   }
-  process.stderr.write(`${status.err(err.message)}\n  code: ${code}\n${conflictLines(err)}`);
+  process.stderr.write(`${status.err(terminalText(err.message))}\n  code: ${terminalName(code)}\n${conflictLines(err)}`);
   const remediation = typeof body?.remediation === 'string' && body.remediation ? body.remediation : null;
   if (remediation) {
-    process.stderr.write(`  ${C.dim}${remediation}${C.reset}\n`);
+    process.stderr.write(`  ${C.dim}${terminalText(remediation)}${C.reset}\n`);
   } else if (code === 'CR_SECRET_DETECTED' && !hasEnvTokenHost()) {
     // Fallback for a server that sends no remediation. An agent session may not override: it gets no hint.
     process.stderr.write('  Pass --allow-secrets to revert anyway after a person checked it.\n');

@@ -26,6 +26,7 @@ import {
   collapseToolRuns,
   findToolCall,
   orderedMessages,
+  toggleKey,
   toggleableKeys,
 } from '../../../lib/turn-layout.ts';
 import { theme } from '../../../theme.ts';
@@ -95,9 +96,9 @@ export function Transcript({
   const rowKeys = useMemo(
     () =>
       ordered.flatMap((message) =>
-        toggleableKeys(collapseToolRuns(classifySessionLogMessage(message).parts)),
+        toggleableKeys(collapseToolRuns(classifySessionLogMessage(message).parts), expanded),
       ),
-    [ordered],
+    [ordered, expanded],
   );
 
   const busy = session.isBusy || session.working.state === 'working';
@@ -105,13 +106,18 @@ export function Transcript({
   const cursorKey = focused && cursorIndex >= 0 ? (rowKeys[cursorIndex] ?? null) : null;
 
   const toggle = useCallback((key: string) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    setExpanded((current) => toggleKey(current, key));
   }, []);
+
+  // A click on a row's header opens or closes it and puts the cursor there. It is
+  // the way in where the transcript never takes focus (the minimal layout).
+  const clickRow = useCallback(
+    (key: string) => {
+      setCursorIndex(rowKeys.indexOf(key));
+      toggle(key);
+    },
+    [rowKeys, toggle],
+  );
 
   const scrollBy = useCallback((delta: number) => {
     scrollRef.current?.scrollBy(delta);
@@ -235,6 +241,7 @@ export function Transcript({
             width={Math.max(width - 2, 12)}
             expanded={expanded}
             cursorKey={cursorKey}
+            onToggle={clickRow}
             streaming={busy && message.message_id === lastMessageId}
           />
         ))}

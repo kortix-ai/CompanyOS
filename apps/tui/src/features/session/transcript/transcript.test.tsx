@@ -192,13 +192,32 @@ describe('<Transcript/> step collapsing', () => {
     await settle(flush);
     const frame = captureCharFrame();
     expect(frame).toContain('▾ Completed 3 steps');
-    expect(frame).toContain('$ ls -la /workspace');
-    expect(frame).toContain('$ echo done');
-    expect(frame).toContain('exit');
+    // Each call is its own closed row inside the open run.
+    expect(frame).toContain('▸ ✓ Shell · ls -la /workspace');
+    expect(frame).toContain('▸ ✓ Shell · echo done');
+    expect(frame).not.toContain('$ ');
 
     await act(async () => mockInput.pressEnter());
     await settle(flush);
     expect(captureCharFrame()).toContain('▸ Completed 3 steps');
+    renderer.destroy();
+  });
+
+  test('J moves into an open run and Enter opens one call, not its neighbours', async () => {
+    const { captureCharFrame, flush, mockInput, renderer } = await render(session);
+    await settle(flush);
+    await act(async () => mockInput.pressEnter());
+    await settle(flush);
+    await act(async () => mockInput.pressKey('J'));
+    await settle(flush);
+    await act(async () => mockInput.pressEnter());
+    await settle(flush);
+    const frame = captureCharFrame();
+    expect(frame).toContain('▌▾ ✓ Shell · ls -la /workspace');
+    expect(frame).toContain('$ ls -la /workspace');
+    expect(frame).toContain('total 0');
+    expect(frame).toContain('▸ ✓ Shell · echo one');
+    expect(frame).not.toContain('$ echo one');
     renderer.destroy();
   });
 
@@ -227,7 +246,7 @@ describe('<Transcript/> step collapsing', () => {
     await settle(flush);
     const frame = captureCharFrame();
     expect(frame).not.toContain('Completed 1 step');
-    expect(frame).toContain('$ ls -la /workspace');
+    expect(frame).toContain('▸ ✓ Shell · ls -la /workspace');
     renderer.destroy();
   });
 
@@ -267,6 +286,168 @@ describe('<Transcript/> step collapsing', () => {
     expect(frame).toContain('Working · step 2: Shell');
     expect(frame).not.toContain('failed');
     expect(frame).toContain('working · 12s');
+    renderer.destroy();
+  });
+});
+
+describe('<Transcript/> shell rows', () => {
+  const output = Array.from(
+    { length: 40 },
+    (_, index) => `line-${String(index + 1).padStart(2, '0')}`,
+  ).join('\n');
+  const session = fakeSession({
+    messages: [
+      message('m1', 'user', [textPart('p0', 'build it')]),
+      message(
+        'm2',
+        'assistant',
+        [
+          textPart('p1', 'BEFORE'),
+          toolPart('p2', 'bash', 'completed', { command: 'make build' }, shellOutput(output)),
+          textPart('p3', 'AFTER'),
+        ],
+        { agent: 'galileo', parentID: 'm1' },
+      ),
+    ],
+  });
+
+  test('a shell call starts closed: one row with its status, command and output size', async () => {
+    const { captureCharFrame, flush, renderer } = await render(session);
+    await settleUntil(flush, captureCharFrame, 'AFTER');
+    const frame = captureCharFrame();
+    expect(frame).toContain('▸ ✓ Shell · make build · 40 lines');
+    expect(frame).not.toContain('$ make build');
+    expect(frame).not.toContain('line-40');
+    expect(frame).toContain('BEFORE');
+    renderer.destroy();
+  });
+
+  test('Enter opens the call with its whole output; Enter again closes it and keeps the text around it', async () => {
+    const { captureCharFrame, flush, mockInput, renderer } = await render(session);
+    await settleUntil(flush, captureCharFrame, 'AFTER');
+    await act(async () => mockInput.pressEnter());
+    await settle(flush);
+    // Opening pins the view to the bottom: the end of the output, then the reply.
+    let frame = captureCharFrame();
+    expect(frame).toContain('line-40');
+    expect(frame).toContain('exit 0');
+    expect(frame).toContain('AFTER');
+    expect(frame).not.toContain('more line');
+    // The start of a long output is there too: nothing is cut to a tail.
+    await act(async () => mockInput.pressKey('g'));
+    await settle(flush);
+    frame = captureCharFrame();
+    expect(frame).toContain('▌▾ ✓ Shell · make build');
+    expect(frame).toContain('$ make build');
+    expect(frame).toContain('line-01');
+
+    await act(async () => mockInput.pressEnter());
+    await settle(flush);
+    frame = captureCharFrame();
+    expect(frame).toContain('▌▸ ✓ Shell · make build · 40 lines');
+    expect(frame).not.toContain('line-01');
+    expect(frame).toContain('BEFORE');
+    expect(frame).toContain('AFTER');
+    renderer.destroy();
+  });
+
+  test('a click on the row opens it where the transcript has no focus; a second click closes it', async () => {
+    seedSessionStore(session);
+    // Tall enough that the open call and its header share the screen.
+    const { captureCharFrame, flush, mockMouse, renderer } = await testRender(
+      <Transcript session={session} focused={false} width={70} height={62} />,
+      { width: 72, height: 64 },
+    );
+    await settleUntil(flush, captureCharFrame, 'AFTER');
+    const header = () => {
+      const rows = captureCharFrame().split('\n');
+      const y = rows.findIndex((row) => row.includes('Shell · make build'));
+      return { x: rows[y]?.indexOf('Shell') ?? 0, y };
+    };
+    const closed = header();
+    await act(async () => mockMouse.click(closed.x, closed.y));
+    await settle(flush);
+    expect(captureCharFrame()).toContain('line-40');
+    expect(captureCharFrame()).not.toContain('▌');
+
+    const open = header();
+    expect(open.y).toBeGreaterThanOrEqual(0);
+    await act(async () => mockMouse.click(open.x, open.y));
+    await settle(flush);
+    expect(captureCharFrame()).toContain('▸ ✓ Shell · make build · 40 lines');
+    expect(captureCharFrame()).not.toContain('line-40');
+    renderer.destroy();
+  });
+
+  test('a closed row still tells a failed call from a running one', async () => {
+    const mixed = fakeSession({
+      messages: [
+        message('m1', 'user', [textPart('p0', 'go')]),
+        message(
+          'm2',
+          'assistant',
+          [
+            toolPart(
+              'p1',
+              'bash',
+              'completed',
+              { command: 'npm test' },
+              shellOutput('1 failing', 1),
+            ),
+            textPart('p2', 'retrying'),
+            // pi records the exit code beside the output instead of tagging it.
+            {
+              ...toolPart('p3', 'bash', 'completed', { command: 'make check' }, '2 failing'),
+              state: {
+                status: 'completed',
+                input: { command: 'make check' },
+                output: '2 failing',
+                metadata: { exit: 3 },
+                time: { start: 0, end: 1 },
+              },
+            },
+            textPart('p4', 'once more'),
+            toolPart('p5', 'bash', 'running', { command: 'sleep 5' }),
+          ],
+          { agent: 'galileo', parentID: 'm1' },
+        ),
+      ],
+      isBusy: true,
+      working: { state: 'working', since: Date.now() - 3_000, source: 'stream' },
+    });
+    const { captureCharFrame, flush, renderer } = await render(mixed);
+    await settleUntil(flush, captureCharFrame, 'retrying');
+    const frame = captureCharFrame();
+    expect(frame).toContain('▸ ✗ Shell · npm test · exit 1');
+    expect(frame).not.toContain('1 failing');
+    expect(frame).toContain('▸ ✗ Shell · make check · exit 3');
+    expect(frame).toMatch(/▸ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Shell · sleep 5/);
+    renderer.destroy();
+  });
+
+  test('a command wider than the row is cut, never its exit code or output size', async () => {
+    const command = `echo ${'x'.repeat(160)}`;
+    const long = fakeSession({
+      messages: [
+        message('m1', 'user', [textPart('p0', 'go')]),
+        message(
+          'm2',
+          'assistant',
+          [
+            toolPart('p1', 'bash', 'completed', { command }, shellOutput('a\nb\nc', 3)),
+            textPart('p2', 'again'),
+            toolPart('p3', 'bash', 'completed', { command }, shellOutput('a\nb')),
+            textPart('p4', 'done'),
+          ],
+          { agent: 'galileo', parentID: 'm1' },
+        ),
+      ],
+    });
+    const { captureCharFrame, flush, renderer } = await render(long);
+    await settleUntil(flush, captureCharFrame, 'done');
+    const frame = captureCharFrame();
+    expect(frame).toMatch(/✗ Shell · echo x+… · exit 3 · 3 lines/);
+    expect(frame).toMatch(/✓ Shell · echo x+… · 2 lines/);
     renderer.destroy();
   });
 });

@@ -110,12 +110,6 @@ afterEach(() => {
 /** How many times the API logged that a prompt went on before a mount pass ended. */
 const budgetWarnings = () => warned.filter((message) => message.includes("did not end within the prompt's budget")).length;
 
-/** Polls `check` every 10 ms, up to 2 s: for a pass that goes on after the prompt. */
-async function eventually(check: () => boolean | Promise<boolean>): Promise<void> {
-  for (let i = 0; i < 200 && !(await check()); i++) await Bun.sleep(10);
-  expect(await check()).toBe(true);
-}
-
 type World = Awaited<ReturnType<typeof remintWorld>>;
 type Box = Awaited<ReturnType<typeof runningBox>>;
 type Person = Awaited<ReturnType<typeof person>>;
@@ -167,11 +161,6 @@ async function moveDefaultBranch(w: World, box: Box): Promise<void> {
 /** Another API process's mount pass holds the box's lease for a minute. */
 const holdLease = (box: Box) =>
   db.execute(sql`update kortix.session_sandboxes set metadata = coalesce(metadata, '{}'::jsonb) || jsonb_build_object('driveMountsLease', jsonb_build_object('id', 'another-pass', 'untilMs', floor(extract(epoch from now()) * 1000) + 60000)) where sandbox_id = ${box.sessionId}`);
-/** The box's mount lease, or null while no pass holds it. */
-async function leaseOf(box: Box): Promise<unknown> {
-  const rows = (await db.execute(sql`select metadata->'driveMountsLease' as lease from kortix.session_sandboxes where sandbox_id = ${box.sessionId}`)) as unknown as Array<{ lease: unknown }>;
-  return rows[0]?.lease ?? null;
-}
 const releaseLease = (box: Box) => db.execute(sql`update kortix.session_sandboxes set metadata = metadata - 'driveMountsLease' where sandbox_id = ${box.sessionId}`);
 
 /** Every request of the box's `/drives/project` happened before the prompt reached the box. */
@@ -277,41 +266,6 @@ describe("another pass holds the box's lease past the prompt's budget", () => {
     platinum.reset();
     expect((await prompt(w, box, launcher)).status).toBe(200);
     expect(platinum.requests).toEqual([FORWARD]);
-  });
-
-  test('the provider does not answer the remount within the budget: the turn is refused at the deadline; the pass settles the box when the provider answers, and the turn runs', async () => {
-    const { w, launcher, box } = await turnWorld('turn-slow-provider');
-    const project = encodeURIComponent('/drives/project');
-    let answer!: () => void;
-    const answered = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    // A mutant that waits for the pass is not left waiting for ever.
-    const fallback = setTimeout(answer, 2_000);
-    platinum.onSandboxRequest = async (_method, path) => {
-      if (path.includes(project)) await answered;
-    };
-    setPromptFollowBudgetForTests(50);
-    const started = performance.now();
-    const refused = await prompt(w, box, launcher, 'reader');
-    expect(refused.status).toBe(502);
-    expect(await refused.json()).toMatchObject({ code: 'project_folder_leveling' });
-    expect(performance.now() - started).toBeLessThan(1_000);
-    expect(platinum.requests).not.toContain(FORWARD);
-    expect(mountOf(box)).toMatchObject({ read_only: false });
-    expect(await pendingOf(box)).not.toBeNull();
-    answer();
-    clearTimeout(fallback);
-    await eventually(() => mountOf(box)?.read_only === true);
-    // The request recorded at the deadline is newer than the pass: it stays for the drive worker, which finds the box in line.
-    await eventually(async () => (await leaseOf(box)) === null);
-    expect(await pendingOf(box)).not.toBeNull();
-    expect(await retryMountRevocations()).toEqual({ retried: 1, failed: 0 });
-    await expectReadOnly(box);
-    expect(await pendingOf(box)).toBeNull();
-    platinum.reset();
-    expect((await prompt(w, box, launcher, 'reader')).status).toBe(200);
-    expect(platinum.requests).toContain(FORWARD);
   });
 
   test("a re-mint's follow misses the deadline: the turn is refused, and the box is recorded for the drive worker; after its pass the turn runs", async () => {

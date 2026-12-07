@@ -60,10 +60,7 @@ import { GOAL_MODE_BOX_FLAG, goalMode, type ChatGoal } from './extensions/goal-m
 import { BUNDLED_WORKFLOWS } from './extensions/bundled-workflows'
 import { isWorkflowRunner, WORKFLOW_TOOL, WorkflowRuns, type WorkflowControlAnswer } from './extensions/workflow'
 import { contextRecord } from './extensions/context-record'
-import { FREEHAND_FLAG, FREEHAND_TOOLS, createFreehandBash, freehandContextPath, isMyKortixAgentName } from './freehand'
-import { freehandContext } from './freehand/context'
-import { createMonitorTool } from './freehand/monitor'
-import { freehandSystemPrompt } from './freehand/prompt'
+import { FREEHAND_EXTENSION, freehandExtension } from './freehand'
 import { listCheckout } from './extensions/workflow-store'
 import { promptOrigin, TRIGGER_EVENT_TAG, ULTRACODE_SYSTEM_LINE, ultracodeRequested, type PromptOrigin } from './prompt-origin'
 import { modelPromptText, PROMPT_AUTHOR_SECTION, type PromptAuthor } from './prompt-author'
@@ -283,17 +280,6 @@ export function sessionIdsSection(input: {
  */
 export const REPORT_RULE =
   'Your final message is the report the session that started you reads; the person does not see it. Lead with the outcome in one line. Then what you found, as specific facts (numbers, names, links); what you changed (file paths, ids, settings); what you could not do or did not check, and why; and where the evidence is. A claim you did not check is marked unverified.'
-
-/**
- * The My Kortix guide names the tools of the standard harness. Under Freehand each one is a `kortix`
- * command run with bash (the platform tools themselves wrap these commands: services/tools/platform).
- */
-export const MY_KORTIX_TOOL_MAP = [
-  '> Your tools are bash, monitor and agent. This guide also names tools of another harness; with bash, each is a `kortix` command (add `--json` to read the result):',
-  '> kortix_agents → `kortix agents` · kortix_sessions → `kortix sessions` · kortix_schedules → `kortix loops`, `kortix triggers` · kortix_connectors → `kortix connectors`',
-  '> kortix_people → `kortix members` · kortix_access → `kortix access` · kortix_usage → `kortix billing` · kortix_change_requests → `kortix cr` · kortix_memory → the memory skills',
-  '> web_search, scrape_webpage → `kortix connectors call kortix_toolbox <action> \'<json>\'` · send_message, list_agents → `kortix sessions` · question → ask in your reply and end your turn · show → link the file or artifact in your reply',
-].join('\n')
 
 /** The system prompt's `Today's date` line, with the box's time zone. Without it an agent with no shell cannot resolve "yesterday". */
 export const todayLine = (now: number) => `Today's date: ${new Date(now).toDateString()} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`
@@ -912,8 +898,7 @@ export class PiRuntime {
       this.selected = this.selectFor(this.agentName, this.defaultModelId())
       // `KORTIX_PI_CODEMODE` (the API sends the session agent's), else the session agent's compiled
       // `codemode`, else `on`. Extensions load once, so a later agent switch or config push keeps it.
-      // Freehand has one tool to call, so no script tool batches calls.
-      this.codemodeMode = this.freehand() ? 'off' : this.cfg.piCodemode ?? this.compiled?.agent?.[this.sessionAgentName]?.codemode ?? 'on'
+      this.codemodeMode = this.cfg.piCodemode ?? this.compiled?.agent?.[this.sessionAgentName]?.codemode ?? 'on'
       this.adapter = new PiTurnEvents({
         sessionID: this.rootId,
         mintMessageId: () => this.clock.mint(this.now()),
@@ -933,10 +918,7 @@ export class PiRuntime {
       // to sequential, so only a batch made entirely of parallel tools (agent, image_gen calls) runs
       // concurrently. pi applies the same mode to a script's nested calls.
       // Every built-in tool is registered; the agent's `tools` switches pick the active ones (rebuildSystemPrompt).
-      const tools = this.freehand()
-        ? [createFreehandBash(this.workspaceTools.find((tool) => tool.name === 'bash')!), createMonitorTool({ cwd: this.workspace, deliver: (text, key) => this.postTaskNotice(text, key) })]
-        : [...this.workspaceTools, createQuestionTool(this.questions, (toolCallId) => this.adapter?.toolRef(toolCallId))]
-      this.baseTools = tools.map(
+      this.baseTools = [...this.workspaceTools, createQuestionTool(this.questions, (toolCallId) => this.adapter?.toolRef(toolCallId))].map(
         (tool) => ({ ...tool, executionMode: PARALLEL_TOOLS.includes(tool.name) ? ('parallel' as const) : ('sequential' as const) }),
       )
       this.skills = await this.loadSkills()
@@ -1000,7 +982,7 @@ export class PiRuntime {
         prebuilt: project.prebuilt,
         baseTools: this.baseTools,
         // The nested-call gate is first: pi runs `tool_call` handlers in load order and stops at the first block.
-        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), this.replyGuardExtension(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
+        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.builtinExtensions(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), this.replyGuardExtension(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
         systemPrompt: () => this.systemPrompt(),
         skillAllowed: (name) => this.skillVisible(this.policy, name),
         // Every provider a turn may switch to: the gateway, Claude subscription models, and a program agent's stand-in.
@@ -2047,7 +2029,7 @@ export class PiRuntime {
   private compactionFor(floor: number) {
     const settings = compactionSettings(this.models!.catalog, floor)
     // Freehand: the model manages its own context (`freehand/context.ts`); no threshold compaction.
-    if (this.freehand()) return { ...settings, enabled: false }
+    if (this.builtinExtension(FREEHAND_EXTENSION)) return { ...settings, enabled: false }
     return this.recordContext() ? { ...settings, keepRecentTokens: 1 } : settings
   }
 
@@ -2058,56 +2040,40 @@ export class PiRuntime {
 
   /** Retrieval instead of compaction, on the session log: a Kortix session, unless the agent's `context` is `summary`. */
   private recordContext(): boolean {
-    return !this.freehand() && this.cfg.piContext !== 'summary' && this.loggedSession() !== null
+    return !this.builtinExtension(FREEHAND_EXTENSION) && this.cfg.piContext !== 'summary' && this.loggedSession() !== null
   }
 
-  /** `extensions/context-record.ts` when `recordContext()`; Freehand's editable context and meter instead. */
+  /** `extensions/context-record.ts` when `recordContext()`. */
   private contextExtensions(): InlineExtension[] {
-    if (this.freehand()) return [freehandContext({ contextPath: freehandContextPath(this.cfg.piStateDir), now: this.now, window: () => this.selected?.contextWindow })]
     return this.recordContext() ? [contextRecord({ session: () => this.loggedSession() })] : []
   }
 
   /**
-   * The Freehand harness (`freehand/`): a top-level My Kortix session while the project's
-   * `freehand_harness` flag is on. Fixed for the life of the box, as the flags are.
+   * True when the session agent's config lists the built-in extension `name` (`CompiledAgent.extensions`).
+   * A top-level session only: a subagent runs its own agent's harness.
    */
-  private freehand(): boolean {
-    return this.subagentContext.depth === 0 && !this.subagentContext.front && !this.subagentContext.watcher && isMyKortixAgentName(this.sessionAgentName) && enabledFeatureFlags(this.env).has(FREEHAND_FLAG)
+  private builtinExtension(name: string): boolean {
+    return this.subagentContext.depth === 0 && (this.compiledAgent()?.extensions ?? []).includes(name)
   }
 
-  /** Freehand's prompt: static for the session, so the provider caches it whole. The legacy My Kortix prompt becomes a skill. */
-  private freehandPrompt(): string {
-    const skills = this.skills.filter((skill) => this.skillVisible(this.policy, skill.name)).map((skill) => ({ name: skill.name, dir: skill.baseDir }))
-    const guide = this.compiledAgent()?.prompt?.trim()
-    if (guide) skills.push({ name: 'kortix-my-kortix', dir: this.writeMyKortixSkill(guide) })
+  /** The built-in extensions the session agent lists (`freehand/`). */
+  private builtinExtensions(): InlineExtension[] {
+    if (!this.builtinExtension(FREEHAND_EXTENSION)) return []
     const web = this.env.KORTIX_FRONTEND_URL?.trim().replace(/\/+$/, '')
     const sessionId = this.env.KORTIX_SESSION_ID?.trim()
     const projectId = this.env.KORTIX_PROJECT_ID?.trim()
-    return freehandSystemPrompt({
-      contextPath: freehandContextPath(this.cfg.piStateDir),
-      skills,
+    return freehandExtension({
+      workspace: this.workspace,
+      stateDir: this.cfg.piStateDir,
+      now: this.now,
+      piBash: this.workspaceTools.find((tool) => tool.name === 'bash')!,
+      skills: () => this.skills.filter((skill) => this.skillVisible(this.policy, skill.name)).map((skill) => ({ name: skill.name, dir: skill.baseDir })),
+      agentPrompt: () => this.compiledAgent()?.prompt,
       session: sessionId ? { sessionId, projectId, webLink: web && projectId ? `${web}/workspaces/${projectId}/sessions/${sessionId}` : undefined } : undefined,
+      turnContext: () => [todayLine(this.now()), this.turnSystem, this.ultracodeLine()].filter(Boolean).join('\n\n'),
+      contextWindow: () => this.selected?.contextWindow,
+      deliver: (text, key) => this.postTaskNotice(text, key),
     })
-  }
-
-  /** The My Kortix guide (the API's compiled prompt) as a skill folder the model reads on demand. */
-  private writeMyKortixSkill(guide: string): string {
-    const dir = join(this.cfg.piStateDir, 'freehand', 'skills', 'kortix-my-kortix')
-    mkdirSync(dir, { recursive: true })
-    writeFileSync(
-      join(dir, 'SKILL.md'),
-      `---\nname: kortix-my-kortix\ndescription: "How My Kortix works for the person: voice, rights, asking before actions that affect others, hand-offs, follow-through, automations, goals, memory and a plain-language map of Kortix."\n---\n${MY_KORTIX_TOOL_MAP}\n\n${guide}\n`,
-    )
-    return dir
-  }
-
-  /**
-   * Freehand keeps the system prompt static: the turn's date and the API's per-turn context (where the chat
-   * is, the person's memory, the board) go into the conversation as one hidden message after the prompt.
-   */
-  private freehandTurnContext() {
-    const content = [todayLine(this.now()), this.turnSystem, this.ultracodeLine()].filter(Boolean).join('\n\n')
-    return { message: { customType: 'kortix-turn-context', content, display: false } }
   }
 
   /** Post a platform notice into this session (monitor events): the API delivers it like a finished subagent's report. */
@@ -2123,7 +2089,7 @@ export class PiRuntime {
       name: 'kortix-turn',
       hidden: true,
       factory: (pi) => {
-        pi.on('before_agent_start', (event) => this.freehand() ? this.freehandTurnContext() : ({
+        pi.on('before_agent_start', (event) => ({
           systemPrompt: [
             event.systemPrompt,
             todayLine(this.now()),
@@ -2236,7 +2202,7 @@ export class PiRuntime {
   private followThroughExtensions(): InlineExtension[] {
     const plane = this.controlPlane()
     // Freehand sends no runtime reminders: the model decides when its turn is done.
-    if (!plane || this.subagentContext.depth !== 0 || this.freehand() || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
+    if (!plane || this.subagentContext.depth !== 0 || this.builtinExtension(FREEHAND_EXTENSION) || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
     return [
       followThrough({
         applies: () => {
@@ -2528,7 +2494,6 @@ export class PiRuntime {
    * (`kortix.subagent.tools` in KORTIX_SESSION_CONTEXT). Only ever narrows.
    */
   private rootToolAllowed(name: string): boolean {
-    if (this.freehand()) return FREEHAND_TOOLS.includes(name)
     // A router does quick work with its agent's own tools and always keeps its hand-off tools (front.ts).
     if (this.subagentContext.front && FRONT_TOOLS.includes(name)) return true
     // A space's watcher has none: the API carries out its decision (watcher.ts).
@@ -2959,8 +2924,6 @@ export class PiRuntime {
   }
 
   private thinkingLevel(variant: string | undefined, selected: SelectedModel | null = this.selected): ModelThinkingLevel {
-    // Freehand runs every call at high reasoning effort (its `reasoning_effort` default).
-    if (!variant && this.freehand() && selected?.variants.includes('high')) return 'high'
     if (!selected || !variant) return 'off'
     return selected.variants.includes(variant) ? (variant as ModelThinkingLevel) : 'off'
   }
@@ -3010,7 +2973,6 @@ export class PiRuntime {
     child?: { base: string; tools: AgentTool<any, any>[]; policy: PermissionPolicy; interactive: false; codemode?: CodemodeMode },
   ): string {
     if (!child && this.subagentContext.watcher) return WATCHER_PROMPT
-    if (!child && this.freehand()) return this.freehandPrompt()
     // A router's own prompt leads; its agent's instructions, skills and capabilities follow, since it now works too.
     const front = !child && this.subagentContext.front
     // An inline agent's instructions (`kortix.agent.instructions`) replace its agent's own prompt.

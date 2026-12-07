@@ -1,3 +1,4 @@
+import { toolAllowed } from '@kortix/api-contract/runtime-relay';
 import { describe, expect, test } from 'bun:test';
 import { canonicalAgentName, isMyKortixAgentName } from '@kortix/shared';
 import { KORTIX_PLATFORM_TOOL_NAMES } from '@kortix/api-contract/kortix-tool-card';
@@ -73,6 +74,14 @@ describe('My Kortix agent', () => {
     // The guide ships in the prompt now: the meta image carries no AGENTS.md to point at.
     expect(MY_KORTIX_PROMPT).not.toContain('/workspace/AGENTS.md');
     expect(config.kortix_tools).toContain('kortix_change_requests');
+  });
+
+  test('with the freehand_harness flag, My Kortix lists the freehand extension and only bash, monitor and agent', () => {
+    const agent = JSON.parse(buildMyKortixConfig({ freehand: true })).agent.mykortix;
+    expect(agent).toMatchObject({ prompt: MY_KORTIX_PROMPT, extensions: ['freehand'], variant: 'high', codemode: 'off' });
+    const allowed = (tool: string) => toolAllowed(agent.tools, tool);
+    expect(['bash', 'monitor', 'agent'].filter(allowed)).toEqual(['bash', 'monitor', 'agent']);
+    expect(['read', 'question', 'kortix_agents', 'web_search', 'workflow', 'send_message', 'task_stop'].filter(allowed)).toEqual([]);
   });
 
   test('the prompt reuses the same colleague for a follow-up, starts teams only with team: true, and merges through the change request tool', () => {

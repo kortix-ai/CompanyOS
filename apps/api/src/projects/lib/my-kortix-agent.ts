@@ -150,13 +150,28 @@ export { MY_KORTIX_PROMPT } from './my-kortix-prompt';
  */
 export const MY_KORTIX_TOOLS: readonly string[] = [...KORTIX_TOOL_NAMES, ...KORTIX_PLATFORM_TOOL_NAMES];
 
-export function buildMyKortixConfig(): string {
+/**
+ * My Kortix on the Freehand harness (project flag `freehand_harness`): the
+ * daemon's built-in `freehand` extension, and the agent settings it implies:
+ * high reasoning effort, no codemode, and only bash, monitor and agent. The
+ * extension keeps `prompt` as a skill the agent reads on demand.
+ */
+const FREEHAND_SETTINGS = {
+  extensions: ['freehand'],
+  variant: 'high',
+  codemode: 'off',
+  tools: { '*': false, bash: true, monitor: true, agent: true, workflow: false, send_message: false, list_agents: false, task_stop: false },
+} as const;
+
+/** `freehand`: the caller resolved the project's `freehand_harness` flag (this module reads no flags). */
+export function buildMyKortixConfig(options: { freehand?: boolean } = {}): string {
   return JSON.stringify({
     agent: {
       [MY_KORTIX_AGENT_NAME]: {
         description: MY_KORTIX_DESCRIPTION,
         mode: 'primary',
         prompt: MY_KORTIX_PROMPT,
+        ...(options.freehand ? FREEHAND_SETTINGS : {}),
       },
     },
     kortix_tools: MY_KORTIX_TOOLS,

@@ -759,6 +759,40 @@ describe('pi harness', () => {
     expect(gateway.sampling.slice(before).map((s) => s.reasoning_effort)).toEqual(['high', 'max', undefined])
   })
 
+  test('an agent that lists the built-in freehand extension runs the Freehand harness', async () => {
+    // The settings the API sends for My Kortix with `freehand_harness` on (apps/api buildMyKortixConfig).
+    const agent = {
+      prompt: 'MY-KORTIX-GUIDE: how I work.',
+      extensions: ['freehand'],
+      variant: 'high',
+      codemode: 'off',
+      tools: { '*': false, bash: true, monitor: true, agent: true, workflow: false, send_message: false, list_agents: false, task_stop: false },
+    }
+    const r = await boot({
+      script: [{ tool: 'bash', args: { command: 'echo hi', description: 'Say hi' } }, { text: 'Done.' }],
+      catalog: testModel({ reasoning: true, reasoning_options: [{ type: 'effort', values: ['low', 'high'] }] }),
+      env: { KORTIX_AGENT_NAME: 'mykortix', KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { mykortix: agent } }) },
+    })
+    const root = r.service.runtime()!.rootId
+    const before = gateway.sampling.length
+    expect((await prompt(r, root, { parts: [{ type: 'text', text: 'go' }] })).status).toBe(204)
+    await waitFor(() => !r.service.runtime()!.busy())
+    const calls = gateway.sampling.slice(before)
+    expect(calls.map((c) => [...c.toolNames].sort())).toEqual([['agent', 'bash', 'monitor'], ['agent', 'bash', 'monitor']])
+    expect(calls.map((c) => c.reasoning_effort)).toEqual(['high', 'high'])
+    const sent = gateway.sent.at(-1)!
+    const system = systemSent(sent)
+    // The short Freehand prompt, not the agent's own: that one is a skill the model reads on demand.
+    expect(system).toStartWith('You are My Kortix, the agent one person talks to in their Kortix workspace.')
+    expect(system).toContain('/freehand/skills/<name>/SKILL.md for kortix-my-kortix')
+    expect(system).not.toContain('MY-KORTIX-GUIDE')
+    expect(system).not.toContain("Today's date")
+    // The date reaches the model as a message, and the meter line ends every request.
+    const rest = JSON.stringify(sent.filter((m) => m.role !== 'system'))
+    expect(rest).toContain("Today's date")
+    expect(rest).toMatch(/\[harness\] turn 2 \| context [\d,]+/)
+  })
+
   test('a permission policy of ask pauses the tool until the product replies', async () => {
     const r = await boot({
       script: [{ tool: 'bash', args: { command: 'echo gated' } }, { text: 'done' }],

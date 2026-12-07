@@ -1,31 +1,51 @@
 /**
- * The Freehand harness for My Kortix (microsoft/FreeHand, arXiv 2612.02442):
- * a ~200-word descriptive prompt (`prompt.ts`), one `bash` tool whose timeout
- * the model sets, a context the model edits itself plus a meter
- * (`context.ts`), no automatic compaction and no runtime reminders. My Kortix
- * adds `monitor` (events after the turn ended, `monitor.ts`) and `agent`
- * (hand-offs to other Kortix agents). Kortix knowledge lives in skills the
- * model reads on demand.
+ * `freehand`: a built-in extension that runs the Freehand agent harness
+ * (microsoft/FreeHand, arXiv 2612.02442) for any agent whose config lists it
+ * (`CompiledAgent.extensions: ['freehand']`). The API lists it for My Kortix
+ * while the project's `freehand_harness` flag is on (apps/api
+ * `buildMyKortixConfig`), together with the agent settings Freehand implies:
+ * `variant: 'high'`, `codemode: 'off'` and a `tools` allowlist of bash,
+ * monitor and agent.
  *
- * On for a top-level My Kortix session while the project's `freehand_harness`
- * flag is on (runtime.ts `freehand()`).
+ * The extension owns everything else:
+ * - a short descriptive system prompt, static for the session (`prompt.ts`);
+ *   the turn's date and the API's per-turn context go in as one hidden message
+ * - `bash` with Freehand's schema: `timeout_s` (default 120 s) and a required
+ *   plain-language `description`. It replaces pi's `bash` by name and runs it.
+ * - `monitor`: events after the turn ended (`monitor.ts`)
+ * - the model-editable context and the meter (`context.ts`)
+ * - the agent's own prompt, kept as the `kortix-my-kortix` skill it reads on demand
+ *
+ * The runtime reads the list for two harness settings only: no threshold
+ * compaction and no follow-through reminders (runtime.ts `builtinExtension`).
  */
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
+import type { InlineExtension } from '@earendil-works/pi-coding-agent'
 import { Type } from 'typebox'
+import { freehandContext } from './context'
+import { createMonitorTool, type DeliverNotice } from './monitor'
+import { freehandSystemPrompt } from './prompt'
 
-export const FREEHAND_FLAG = 'freehand_harness'
-
-/** My Kortix's slug and its pre-2026-10-30 slug (packages/shared/src/my-kortix-agent.ts `isMyKortixAgentName`; the box bundles no @kortix/shared module it does not copy). */
-export const isMyKortixAgentName = (name: string | null | undefined) => name === 'mykortix' || name === 'meta'
-/** The tools the model sees. Every other registered tool stays off. */
-export const FREEHAND_TOOLS: readonly string[] = ['bash', 'monitor', 'agent']
+export const FREEHAND_EXTENSION = 'freehand'
 export const FREEHAND_BASH_TIMEOUT_S = 120
 export const FREEHAND_BASH_MAX_TIMEOUT_S = 86_400
 
 export const freehandContextPath = (stateDir: string) => join(stateDir, 'freehand', 'context.json')
 
-const schema = Type.Object(
+/**
+ * The agent's own prompt names tools of the standard harness. Under Freehand each one is a `kortix`
+ * command run with bash (the platform tools themselves wrap these commands: services/tools/platform).
+ */
+export const TOOL_MAP = [
+  '> Your tools are bash, monitor and agent. This guide also names tools of another harness; with bash, each is a `kortix` command (add `--json` to read the result):',
+  '> kortix_agents → `kortix agents` · kortix_sessions → `kortix sessions` · kortix_schedules → `kortix loops`, `kortix triggers` · kortix_connectors → `kortix connectors`',
+  '> kortix_people → `kortix members` · kortix_access → `kortix access` · kortix_usage → `kortix billing` · kortix_change_requests → `kortix cr` · kortix_memory → the memory skills',
+  "> web_search, scrape_webpage → `kortix connectors call kortix_toolbox <action> '<json>'` · send_message, list_agents → `kortix sessions` · question → ask in your reply and end your turn · show → link the file or artifact in your reply",
+].join('\n')
+
+const bashSchema = Type.Object(
   {
     command: Type.String({ minLength: 1 }),
     timeout_s: Type.Optional(Type.Integer({ minimum: 1, maximum: FREEHAND_BASH_MAX_TIMEOUT_S, description: 'seconds before the command is killed' })),
@@ -41,20 +61,77 @@ const schema = Type.Object(
 )
 
 /**
- * Freehand's `bash` on pi's own: pi already kills the process group and returns
- * at once from a detached `nohup` job. Freehand changes the schema (`timeout_s`,
- * a required `description`) and gives every command a timeout, 120 s unless the
- * model sets one; pi's has none.
+ * Freehand's `bash` on pi's own: pi already kills the process group and returns at once from a
+ * detached `nohup` job. Freehand changes the schema and gives every command a timeout, 120 s
+ * unless the model sets one; pi's has none.
  */
-export function createFreehandBash(piBash: AgentTool<any, any>): AgentTool<typeof schema, unknown> {
+export function createFreehandBash(piBash: AgentTool<any, any>): AgentTool<typeof bashSchema, unknown> {
   return {
     ...piBash,
     description:
       'Run a bash command (bash -lc) in /workspace. Returns combined stdout+stderr and the exit code; the process group is killed after timeout_s seconds ' +
       `(default ${FREEHAND_BASH_TIMEOUT_S}). For a job that should keep running, start it detached and log to a file: nohup CMD > LOG 2>&1 &  then read LOG later.`,
-    parameters: schema,
+    parameters: bashSchema,
     prepareArguments: undefined,
     execute: (toolCallId, params, signal, onUpdate) =>
       piBash.execute(toolCallId, { command: params.command, timeout: params.timeout_s ?? FREEHAND_BASH_TIMEOUT_S }, signal, onUpdate),
   }
+}
+
+/** What the extension reads from the runtime. Every getter is read when it is used. */
+export interface FreehandHost {
+  workspace: string
+  stateDir: string
+  now: () => number
+  /** pi's own `bash`, bound to this sandbox and its shell environment. */
+  piBash: AgentTool<any, any>
+  /** Every skill the agent may read. */
+  skills: () => Array<{ name: string; dir: string }>
+  /** The agent's own prompt (the API's compiled `prompt`), kept as a skill. */
+  agentPrompt: () => string | undefined
+  session?: { sessionId: string; projectId?: string; webLink?: string }
+  /** The turn's per-turn context: the date, the API's `system` text, the ultracode line. */
+  turnContext: () => string
+  contextWindow: () => number | undefined
+  deliver: DeliverNotice
+}
+
+/** The agent's own prompt as a skill folder; returns the folder. */
+function writeGuideSkill(stateDir: string, guide: string): string {
+  const dir = join(stateDir, 'freehand', 'skills', 'kortix-my-kortix')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(
+    join(dir, 'SKILL.md'),
+    `---\nname: kortix-my-kortix\ndescription: "How My Kortix works for the person: voice, rights, asking before actions that affect others, hand-offs, follow-through, automations, goals, memory and a plain-language map of Kortix."\n---\n${TOOL_MAP}\n\n${guide}\n`,
+  )
+  return dir
+}
+
+export function freehandExtension(host: FreehandHost): InlineExtension[] {
+  const contextPath = freehandContextPath(host.stateDir)
+  let prompt: string | null = null
+  const systemPrompt = () => {
+    if (prompt) return prompt
+    const skills = host.skills()
+    const guide = host.agentPrompt()?.trim()
+    if (guide) skills.push({ name: 'kortix-my-kortix', dir: writeGuideSkill(host.stateDir, guide) })
+    prompt = freehandSystemPrompt({ contextPath, skills, session: host.session })
+    return prompt
+  }
+  return [
+    {
+      name: FREEHAND_EXTENSION,
+      hidden: true,
+      factory: (pi) => {
+        pi.registerTool(createFreehandBash(host.piBash) as never)
+        pi.registerTool(createMonitorTool({ cwd: host.workspace, deliver: host.deliver }) as never)
+        // Runs after the runtime's own turn hook, so this prompt is the one sent.
+        pi.on('before_agent_start', () => ({
+          systemPrompt: systemPrompt(),
+          message: { customType: 'kortix-turn-context', content: host.turnContext(), display: false },
+        }))
+      },
+    },
+    freehandContext({ contextPath, now: host.now, window: host.contextWindow }),
+  ]
 }

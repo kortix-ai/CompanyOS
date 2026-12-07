@@ -165,7 +165,7 @@ async function resolveSessionAgentConfig(input: SessionSandboxEnvInput): Promise
   // same `defaultBranch` presence as the `agents:` grant resolution below
   // (both need git context; optional call sites that omit it get neither).
   let compiledAgentConfig: string | null = input.platformMetaAgent
-    ? buildMyKortixConfig()
+    ? buildMyKortixConfig({ freehand: resolveFeatureFlag(input.projectMetadata, 'freehand_harness') })
     : null;
   // The agent's pi packages and codemode, read off the SAME fetch that
   // compiles the agent config, so they cost no extra git round trip.

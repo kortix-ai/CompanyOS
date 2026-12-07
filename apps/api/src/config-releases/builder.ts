@@ -34,6 +34,8 @@ import {
   resolveSelectedAgentConfigForSession,
 } from '../projects/lib/compile-agent-config';
 import { buildMyKortixConfig } from '../projects/lib/my-kortix-agent';
+import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import type { GitBackedProject } from '../projects/git/types';
 import { __clearOverLimitMemoForTests, isObjectFetchTooLarge, noteOverLimit, recentOverLimit } from '../shared/over-limit-memo';
 import { bumpBounded } from '../shared/ttl-memo';
@@ -400,6 +402,15 @@ const EMPTY_GOVERNANCE = '{}';
  */
 const MAX_GOVERNANCE_PROMPT_CHARS = 16 * 1024 * 1024;
 
+/**
+ * The project's `freehand_harness` flag, which changes My Kortix's compiled config: from the metadata
+ * the caller passed (no query), else one read. A failed read fails the compile: no release, and the
+ * session keeps the config it runs, never a config with the harness switched.
+ */
+async function freehandHarnessOn(project: GitBackedProject & { metadata?: unknown }): Promise<boolean> {
+  return 'metadata' in project ? resolveFeatureFlag(project.metadata, 'freehand_harness') : projectFeatureFlagEnabled(project.projectId, 'freehand_harness');
+}
+
 async function compileGovernance(
   project: GitBackedProject,
   commit: string,
@@ -408,7 +419,7 @@ async function compileGovernance(
   const read = { maxPromptChars: MAX_GOVERNANCE_PROMPT_CHARS };
   if (variant === 'project') return resolveCompiledAgentConfigForSession(project, commit, read);
   if (variant === 'none') return EMPTY_GOVERNANCE;
-  if (variant === 'mykortix') return buildMyKortixConfig();
+  if (variant === 'mykortix') return buildMyKortixConfig({ freehand: await freehandHarnessOn(project) });
   return resolveSelectedAgentConfigForSession(project, variantAgent(variant)!, commit, read);
 }
 

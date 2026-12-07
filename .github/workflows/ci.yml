@@ -436,7 +436,8 @@ jobs:
           cache-from: |
             type=gha,scope=api
             type=registry,ref=kortix/kortix-api:dev-buildcache
-          cache-to: type=gha,mode=max,scope=api
+          # ignore-error: a cache the runner refuses costs this job its cache, never the job.
+          cache-to: type=gha,mode=max,scope=api,ignore-error=true
 
       - name: Self-host schema-bootstrap check (fresh DB)
         run: bash apps/cli/scripts/self-host-e2e/schema-check.sh

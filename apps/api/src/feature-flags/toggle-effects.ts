@@ -19,6 +19,7 @@ import type { FeatureFlagKey } from '@kortix/api-contract';
 import { reconcileChannelConnectors } from '../connectors/sync';
 import { refreshRunningThreadNotes } from '../drives/space-folders';
 import {
+  makeConfigExportDue,
   notifyConfigSourceSwitched,
   reconcileEventSubscriptionsFromCatalog,
   recordChangeRequestLifecycleOn,
@@ -78,9 +79,11 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
   // Republish the default branch's config release at once and converge every running session, so no
   // new box boots the other kind for up to 20 days (Config Volume Plan P3.6). A write that leaves the
   // effective state as it was (on again, or a clear to the same default) changes nothing.
+  // On: the git export is due at once, so the first commit lands within a tick, not after a skip's wait.
   config_volume: async ({ projectId, metadata, previousMetadata }) => {
     if (previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'config_volume') === resolveFeatureFlag(metadata, 'config_volume')) return;
     notifyConfigSourceSwitched(projectId, 'feature-flag:config_volume');
+    if (resolveFeatureFlag(metadata, 'config_volume')) await makeConfigExportDue(projectId);
   },
   // Off to on: record the time. The 7-day expiry counts idle time from no earlier than it, so
   // turning the flag on closes no backlog at once (projects/change-request-expiry.ts). On again

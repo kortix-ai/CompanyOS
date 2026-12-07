@@ -127,7 +127,13 @@
  * volume head retries a failed project. A tip that moved under the push is
  * tried again at the next tick. A skip (`flag_off`, `no_head`, `no_remote`,
  * `archived`) is looked at again after 10, 20, 40, then every 60 minutes;
- * no head or flag change shortens that. A run that throws writes a failure
+ * a head change does not shorten that. A switch of `config_volume` does:
+ * on, the workspace is due at once (`makeConfigExportDue`); off, the switch
+ * first waits for git to hold every version (`flushConfigExportBeforeOff`).
+ *
+ * The first export to a branch (no commit on it names a version) starts
+ * after the volume's newest import: the import copied the branch's config,
+ * so older versions never reach it. A run that throws writes a failure
  * row with its backoff. One project's failure never stops another's.
  */
 import type { ConfigAuthor } from '@kortix/api-contract';
@@ -145,6 +151,7 @@ import { gitAuthorName, gitManifestValidator, type ManifestValidator } from '../
 import type { ConfigTreeEntry } from '../config-source/types';
 import { servableVolumeHead } from '../config-source/volume';
 import { authorKindOf, configTreePages, findConfigVolume, readConfigFileBytes, statConfigFileMode, type ConfigVolume } from '../config-volume';
+import { CONFIG_IMPORT_AUTHOR } from '../config-volume/import';
 import { indexedPaths, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { RepoFileNotFoundError } from '../git/files';
 import type { GitBackedProject } from '../git/types';
@@ -358,16 +365,30 @@ interface Unexported {
   listed: string[];
 }
 
-/** The versions after the last exported one, oldest first. */
+/** A version the config import wrote (`CONFIG_IMPORT_AUTHOR`): it holds git's config at the commit its message names. */
+const isImportVersion = (commit: VolumeCommit) => commit.on_behalf_of?.kind === CONFIG_IMPORT_AUTHOR.kind && commit.on_behalf_of.id === CONFIG_IMPORT_AUTHOR.id;
+
+/**
+ * The versions after the last exported one, oldest first. With none exported
+ * to the branch yet (`exported` null), the versions after the newest import:
+ * the import copied the branch's config, so the versions before it, older
+ * copies included, never reach the branch. A volume with no import in the
+ * walk exports every version it lists.
+ */
 async function unexportedVersions(cv: ConfigVolume, exported: string | null): Promise<Unexported> {
   const newer: VolumeCommit[] = [];
   let anchored = false;
+  let imported = false;
   let before: string | undefined;
-  for (let page = 0; page < WALK_PAGES && !anchored; page++) {
+  for (let page = 0; page < WALK_PAGES && !anchored && !imported; page++) {
     const listed = await listVolumeCommits(cv.volume, WALK_PAGE, before ? { before } : {});
     for (const commit of listed) {
       if (commit.id === exported) {
         anchored = true;
+        break;
+      }
+      if (exported === null && isImportVersion(commit)) {
+        imported = true;
         break;
       }
       newer.push(commit);
@@ -870,6 +891,73 @@ async function exportProject(candidate: Candidate, now: Date): Promise<number> {
   }
   if (run.exported > 0) logger.info(`[config-git-export] project ${project.projectId}: exported ${run.exported} version(s)`);
   return run.exported;
+}
+
+/**
+ * The workspace's `config_volume` switch: a wait the export set (a skip
+ * waits up to 60 minutes, a retry up to 60) ends, so the job's next tick
+ * looks at the workspace. No time is written: a row with no next attempt is
+ * due on any clock (`selectCandidates`).
+ */
+export async function makeConfigExportDue(projectId: string): Promise<void> {
+  await db.update(configGitExports).set({ nextAttemptAt: null }).where(eq(configGitExports.projectId, projectId));
+}
+
+/** How long a switch of `config_volume` to off waits for git to hold the volume's head: two ticks of the job (20 s each) and a short run. */
+export const FLUSH_BEFORE_OFF_MS = 45_000;
+const FLUSH_POLL_MS = 500;
+
+/**
+ * Before `config_volume` goes off: git serves the config again, so it first
+ * gets every version made while on. The export is made due, and this waits,
+ * at most {@link FLUSH_BEFORE_OFF_MS}, until git's export covers the volume's
+ * head. The job exports; this only waits, so no two runs export one
+ * workspace. It answers at once for a workspace with no repository or
+ * nothing to export, and stops waiting for a paused export, a failed one, or
+ * one the job looked at since and skipped or will retry later. Answers whether
+ * git holds the head. Never throws: the switch goes on either way, and the log
+ * and the export status say that git lacks versions.
+ */
+export async function flushConfigExportBeforeOff(projectId: string): Promise<boolean> {
+  // A monotonic clock: the bound holds whatever the wall clock does.
+  const until = performance.now() + FLUSH_BEFORE_OFF_MS;
+  // The status row as the wait found it (null: no row yet). The job writes the row at each look, so a row
+  // that changed since is one the job looked at. No clock is compared: the job runs in another process.
+  let found: string | null | undefined;
+  try {
+    const [project] = await db.select({ repoUrl: projectsView.repoUrl }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+    if (!project?.repoUrl) return true;
+    await makeConfigExportDue(projectId);
+    for (;;) {
+      const [row] = await db
+        .select({
+          head: configVolumes.headVersionId,
+          last: configGitExports.lastVersionId,
+          status: configGitExports.status,
+          failedHead: configGitExports.failedHeadVersionId,
+          pausedAt: configGitExports.pausedAt,
+          updatedAt: configGitExports.updatedAt,
+        })
+        .from(configVolumes)
+        .leftJoin(configGitExports, eq(configGitExports.projectId, configVolumes.projectId))
+        .where(eq(configVolumes.projectId, projectId))
+        .limit(1);
+      if (!row?.head || row.head === row.last) return true;
+      const stamp = row.updatedAt ? `${row.updatedAt.getTime()} ${row.status} ${row.last}` : null;
+      if (found === undefined) found = stamp;
+      const looked = stamp !== found;
+      // A failed export on this head is never picked again; a skip or a retry the job set since waits longer than the switch.
+      const stopped = row.pausedAt !== null || (row.status === 'failed' && row.failedHead === row.head) || (looked && row.status !== 'ok');
+      if (stopped || performance.now() >= until) {
+        logger.error(`[config-git-export] project ${projectId}: config_volume goes off before git holds the volume's head (${stopped ? row.status ?? 'paused' : 'timed out'}); the export status shows it`);
+        return false;
+      }
+      await Bun.sleep(FLUSH_POLL_MS);
+    }
+  } catch (err) {
+    logger.error(`[config-git-export] project ${projectId}: the wait for the export before config_volume goes off failed`, { error: err instanceof Error ? err.name : typeof err });
+    return false;
+  }
 }
 
 /**

@@ -11,11 +11,15 @@ import { browserSession } from './helpers/browser-session';
  * - Flag off: it names the git tip again.
  * - Both: every running session of the project converges, whatever its base ref.
  * - A write that leaves the effective state as it was triggers nothing.
+ *
+ * Git's export already holds the volume head (the job's row says so), so the
+ * switch to off does not wait for the export
+ * (`integration-config-git-export-switch.test.ts` covers that wait).
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const { eq } = await import('drizzle-orm');
-const { accountMembers, platformUserRoles, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
+const { accountMembers, configGitExports, platformUserRoles, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { projectsView } = await import('../workspaces/rows');
@@ -56,6 +60,8 @@ beforeAll(async () => {
   const w = await workspaceWithVolume(fake, 'cvflip-http', { [V(1)]: { 'kortix.yaml': manifest('from-volume'), 'agents/from-volume.md': 'You read the config volume.\n' } });
   projectId = w.projectId;
   await db.update(projects).set({ repoUrl: upstream.repoUrl, metadata: {} }).where(eq(projects.projectId, projectId));
+  // The export job covered the volume head: git holds every version.
+  await db.insert(configGitExports).values({ projectId, status: 'ok', attempts: 0, lastVersionId: V(1) });
   const [row] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId));
   gitTip = await gitConfigSource(row!).head();
   const accountId = row!.accountId;

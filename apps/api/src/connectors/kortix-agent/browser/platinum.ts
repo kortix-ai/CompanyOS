@@ -682,7 +682,12 @@ export function setOpenPageForTests(fn: OpenPage | null): void {
   openPageImpl = fn ?? openPageOverCdp;
 }
 
-async function openPageOverCdp(cdpUrl: string, url: string, timeoutMs: number, opts: { onlyIfBlank?: boolean }): Promise<void> {
+/** One scoped socket owns request ids, response dispatch, deadline and teardown. */
+class CdpFailure extends Error {
+  constructor(readonly kind: 'refused' | 'closed' | 'deadline' | 'rpc', message: string) { super(message); }
+}
+
+async function withCdp<T>(cdpUrl: string, timeoutMs: number, work: (send: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<Record<string, unknown>>) => Promise<T>): Promise<T> {
   const ws = new WebSocket(cdpUrl);
   let nextId = 1;
   const pending = new Map<number, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>();
@@ -701,34 +706,21 @@ async function openPageOverCdp(cdpUrl: string, url: string, timeoutMs: number, o
     }
     if (typeof message.id !== 'number') return;
     const waiter = pending.get(message.id);
+    // The id comes from the remote end: call only a callback this socket stored.
     if (!waiter) return;
     pending.delete(message.id);
-    if (message.error) waiter.reject(new Error(message.error.message ?? 'CDP error'));
+    if (message.error) waiter.reject(new CdpFailure('rpc', message.error.message ?? 'CDP error'));
     else waiter.resolve(message.result ?? {});
   };
-  const opened = new Promise<void>((resolve, reject) => {
-    ws.onopen = () => resolve();
-    ws.onerror = () => reject(new Error('the browser did not accept the CDP connection'));
-  });
-  const work = (async () => {
-    await opened;
-    const { targetInfos } = (await send('Target.getTargets')) as { targetInfos?: Array<{ targetId: string; type: string; url?: string }> };
-    const first = targetInfos?.find((t) => t.type === 'page');
-    // A person may be half-way through a sign-in: only a blank tab is navigated again.
-    if (opts.onlyIfBlank && first && first.url && !/^(about:blank|chrome:\/\/newtab)/.test(first.url)) return;
-    let targetId = first?.targetId;
-    if (!targetId) targetId = String(((await send('Target.createTarget', { url: 'about:blank' })) as { targetId?: string }).targetId ?? '');
-    const { sessionId } = (await send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId?: string };
-    await send('Page.navigate', { url }, sessionId);
-  })();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const stopped = new Promise<never>((_, reject) => {
+    ws.onerror = () => reject(new CdpFailure('refused', 'the browser did not accept the CDP connection'));
+    ws.onclose = () => reject(new CdpFailure('closed', 'closed'));
+    timer = setTimeout(() => reject(new CdpFailure('deadline', 'the browser did not open the page in time')), timeoutMs);
+  });
+  const opened = new Promise<void>((resolve) => { ws.onopen = () => resolve(); });
   try {
-    await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('the browser did not open the page in time')), timeoutMs);
-      }),
-    ]);
+    return await Promise.race([opened.then(() => work(send)), stopped]);
   } finally {
     if (timer) clearTimeout(timer);
     for (const waiter of pending.values()) waiter.reject(new Error('closed'));
@@ -739,6 +731,22 @@ async function openPageOverCdp(cdpUrl: string, url: string, timeoutMs: number, o
       // already closed
     }
   }
+}
+
+async function openPageOverCdp(cdpUrl: string, url: string, timeoutMs: number, opts: { onlyIfBlank?: boolean }): Promise<void> {
+  return withCdp(cdpUrl, timeoutMs, async (send) => {
+    const { targetInfos } = (await send('Target.getTargets')) as { targetInfos?: Array<{ targetId: string; type: string; url?: string }> };
+    const first = targetInfos?.find((t) => t.type === 'page');
+    // A person may be half-way through a sign-in: only a blank tab is navigated again.
+    if (opts.onlyIfBlank && first && first.url && !/^(about:blank|chrome:\/\/newtab)/.test(first.url)) return;
+    let targetId = first?.targetId;
+    if (!targetId) targetId = String(((await send('Target.createTarget', { url: 'about:blank' })) as { targetId?: string }).targetId ?? '');
+    const { sessionId } = (await send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId?: string };
+    await send('Page.navigate', { url }, sessionId);
+  }).catch((error: unknown) => {
+    if (error instanceof CdpFailure && error.kind === 'closed') throw new Error('the browser did not open the page in time');
+    throw error;
+  });
 }
 
 /**
@@ -765,54 +773,14 @@ export async function warmCdp(cdpUrl: string, opts: { budgetMs: number; roundMs?
 
 /** One attach round over a fresh socket; true once it answered. */
 async function cdpRound(cdpUrl: string, timeoutMs: number): Promise<boolean> {
-  const ws = new WebSocket(cdpUrl);
-  let nextId = 1;
-  const pending = new Map<number, (value: Record<string, unknown> | null) => void>();
-  const send = (method: string, params: Record<string, unknown> = {}, sessionId?: string) =>
-    new Promise<Record<string, unknown> | null>((resolve) => {
-      const id = nextId++;
-      pending.set(id, resolve);
-      ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
-    });
-  ws.onmessage = (event) => {
-    let message: { id?: number; result?: Record<string, unknown>; error?: unknown };
-    try {
-      message = JSON.parse(String(event.data));
-    } catch {
-      return;
-    }
-    if (typeof message.id !== 'number') return;
-    const waiter = pending.get(message.id);
-    // The id comes from the remote end: call only a callback this socket stored.
-    if (typeof waiter !== 'function') return;
-    pending.delete(message.id);
-    waiter(message.error ? null : (message.result ?? {}));
-  };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const work = (async () => {
-    await new Promise<void>((resolve, reject) => {
-      ws.onopen = () => resolve();
-      ws.onerror = () => reject(new Error('refused'));
-    });
+  return withCdp(cdpUrl, timeoutMs, async (send) => {
     const targets = (await send('Target.getTargets')) as { targetInfos?: Array<{ targetId: string; type: string }> } | null;
     const page = targets?.targetInfos?.find((t) => t.type === 'page');
     if (!page) return targets !== null;
     const attached = (await send('Target.attachToTarget', { targetId: page.targetId, flatten: true })) as { sessionId?: string } | null;
     if (!attached?.sessionId) return false;
     return (await send('Runtime.evaluate', { expression: '1', returnByValue: true }, attached.sessionId)) !== null;
-  })();
-  try {
-    return await Promise.race([work, new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); })]);
-  } finally {
-    if (timer) clearTimeout(timer);
-    for (const waiter of pending.values()) waiter(null);
-    pending.clear();
-    try {
-      ws.close();
-    } catch {
-      // already closed
-    }
-  }
+  }).catch(() => false);
 }
 
 /** The page a browser showed when it was read: its address and title. */
@@ -859,32 +827,9 @@ export async function currentPage(browserId: string, timeoutMs = 2_000): Promise
 
 /** One browser-level CDP call over a fresh socket: its result; `refused` when the socket closed first; null when late or an error. */
 async function cdpCall(cdpUrl: string, method: string, timeoutMs: number): Promise<Record<string, unknown> | 'refused' | null> {
-  const ws = new WebSocket(cdpUrl);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const answer = new Promise<Record<string, unknown> | 'refused' | null>((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
-    ws.onerror = () => resolve('refused');
-    ws.onclose = () => resolve('refused');
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method }));
-    ws.onmessage = (event) => {
-      try {
-        const message = JSON.parse(String(event.data)) as { id?: unknown; result?: Record<string, unknown>; error?: unknown };
-        if (message.id === 1) resolve(message.error ? null : (message.result ?? {}));
-      } catch {
-        // not a reply
-      }
-    };
-  });
-  try {
-    return await answer;
-  } finally {
-    if (timer) clearTimeout(timer);
-    try {
-      ws.close();
-    } catch {
-      // already closed
-    }
-  }
+  return withCdp(cdpUrl, timeoutMs, (send) => send(method)).catch((error: unknown) =>
+    error instanceof CdpFailure && (error.kind === 'closed' || error.kind === 'refused') ? 'refused' : null,
+  );
 }
 
 // ─── live view and handoff (the session browser, ./session.ts) ──────────────

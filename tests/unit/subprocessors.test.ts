@@ -47,6 +47,7 @@ const ENV_KEYS: [RegExp, Use][] = [
   [/^POSTHOG_/, { rows: ['PostHog, Inc.'] }],
   [/^(TAVILY|SERPER|FIRECRAWL)_/, { rows: ['Tavily; Serper; Firecrawl'] }],
   [/^STAAN_/, { rows: ['European Perspective SAS (Staan)'] }],
+  [/^TREG_/, { rows: ['Superdesign Dev Pty Ltd'] }],
   [/^STRIPE_/, { rows: ['Stripe, Inc.'] }],
   [/^TELNYX_/, { rows: ['Telnyx LLC'] }],
   [/^COMPOSIO_/, { rows: ['Composio'] }],
@@ -73,7 +74,7 @@ const ENV_KEYS: [RegExp, Use][] = [
 
   [/^(KORTIX_|INTERNAL_|LLM_GATEWAY_|CHANNELS_|MOBILE_|TUNNEL_)/, { not: 'Kortix setting' }],
   [
-    /^(DOTENV_PUBLIC_KEY_PROD|PORT|API_KEY_SECRET|ALLOWED_SANDBOX_PROVIDERS|FRONTEND_URL|CORS_ALLOWED_ORIGINS|ENCRYPTION_KEY|ENV_MODE|GATEWAY_INTERNAL_TOKEN|INTEGRATION_AUTH_PROVIDER|MCP_CREDENTIAL_ENCRYPTION_KEY|POOL_ENABLED|SCHEDULER_ENABLED|SESSION_LOG_BACKFILL|TRIGGER_WEBHOOK_SECRET)$/,
+    /^(DOTENV_PUBLIC_KEY_PROD|PORT|API_KEY_SECRET|API_KEY_SECRET_PREVIOUS|ALLOWED_SANDBOX_PROVIDERS|FRONTEND_URL|CORS_ALLOWED_ORIGINS|ENCRYPTION_KEY|ENV_MODE|GATEWAY_INTERNAL_TOKEN|INTEGRATION_AUTH_PROVIDER|MCP_CREDENTIAL_ENCRYPTION_KEY|POOL_ENABLED|SCHEDULER_ENABLED|SESSION_LOG_BACKFILL|TRIGGER_WEBHOOK_SECRET)$/,
     { not: 'Kortix setting' },
   ],
 ];
@@ -82,8 +83,12 @@ const ENV_KEYS: [RegExp, Use][] = [
 const OTHER_EVIDENCE: Record<string, { path?: string; note: string }> = {
   'Vercel Inc.': { path: 'apps/web/vercel.json', note: 'Vercel builds and serves apps/web' },
   Plain: { note: 'the support desk; no product code calls it (kortix-ai/company support/README.md)' },
-  // Until prod holds STAAN_API_KEY (from the row's effective date, 2027-01-12): EU web search stays off without it.
+  // Until prod holds STAAN_API_KEY (from the row's effective date, 2027-01-13): EU web search stays off without it.
   'European Perspective SAS (Staan)': { path: 'apps/api/src/router/routes/proxy/eu-boundary.ts', note: 'web search for accounts with the EU data boundary' },
+  'Superdesign Dev Pty Ltd': {
+    path: 'apps/api/src/connectors/kortix-agent/treg.ts',
+    note: "Kortix Toolbox's catalog calls treg; on prod only from the row's effective date (tregNoticeServed), when TREG_API_TOKEN is set there",
+  },
 };
 
 /** Where code reads environment variables; a key no file here names is unread. */

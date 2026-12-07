@@ -160,7 +160,7 @@ async function sessionBox(c: Context): Promise<{ loaded: Loaded; sessionId: stri
   const sessionId = kortixSessionOf(c);
   if (!sessionId) {
     return {
-      refusal: c.json({ error: 'Only an agent session launches its browser. People watch it in the session’s Cloud browser panel.', code: 'session_browser_session_only' }, 403),
+      refusal: c.json({ error: 'Only an agent session launches its browser. People watch it in the session’s Agent browser panel.', code: 'session_browser_session_only' }, 403),
     };
   }
   return { loaded, sessionId };
@@ -196,10 +196,13 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/session-browser/launch',
+      operationId: 'sessions.browser.box.launch',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
-      summary: 'Launch the session’s cloud browser',
+      summary: 'Launch the session’s Agent browser',
       description:
-        'The calling session’s cloud browser for agent-browser: created on the first launch, else the same browser with a fresh CDP URL. A session holding a Browser account gets that account’s browser. `kind: "local"` means the cloud browser cannot be used now (flag off, no Platinum, no capacity) and the caller uses its own Chromium. Session tokens only. 402 when the account cannot pay for compute, like a sandbox start. 409 `session_browser_starting`: run it again.',
+        'The calling session’s Agent browser for agent-browser: created on the first launch, else the same browser with a fresh CDP URL. A session holding a Browser account gets that account’s browser. `kind: "local"` means the Agent browser cannot be used now (flag off, no Platinum, no capacity) and the caller uses its own Chromium. Session tokens only. 402 when the account cannot pay for compute, like a sandbox start. 409 `session_browser_starting`: run it again.',
       ...auth,
       request: {
         params: workspaceParams,
@@ -257,8 +260,11 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/session-browser/close',
+      operationId: 'sessions.browser.box.close',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
-      summary: 'Close the session’s cloud browser',
+      summary: 'Close the session’s Agent browser',
       description: '`agent-browser close` in the session: its own browser is deleted; a Browser account’s browser is saved and closed. Session tokens only.',
       ...auth,
       request: {
@@ -289,8 +295,11 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/session-browser',
+      operationId: 'sessions.browser.box.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'internal',
       tags: ['sessions'],
-      summary: 'The calling session’s cloud browser',
+      summary: 'The calling session’s Agent browser',
       ...auth,
       request: { params: workspaceParams },
       responses: { 200: json(StatusSchema, 'Status'), ...errors(403, 404) },
@@ -311,9 +320,12 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/sessions/{sessionId}/browser',
+      operationId: 'sessions.browser.get',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
-      summary: 'The session’s cloud browser',
-      description: 'What the session’s cloud browser is now. `browser` is null until the agent first opens a page.',
+      summary: 'The session’s Agent browser',
+      description: 'What the session’s Agent browser is now. `browser` is null until the agent first opens a page.',
       ...auth,
       request: { params: sessionParams },
       responses: { 200: json(StatusSchema, 'Status'), ...errors(403, 404) },
@@ -335,8 +347,11 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/browser/live-url',
+      operationId: 'sessions.browser.live_url.create',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
-      summary: 'A live view of the session’s cloud browser',
+      summary: 'A live view of the session’s Agent browser',
       description:
         'A live link for this viewer, to embed in an iframe. `view` (default) watches; `control` and `drive` act on the page and need the session owner or a workspace manager. Treat the URL as a secret: whoever holds it holds the link. 15 minutes.',
       ...auth,
@@ -374,8 +389,11 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/browser/takeover',
+      operationId: 'sessions.browser.takeover',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
-      summary: 'Take control of the session’s cloud browser',
+      summary: 'Take control of the session’s Agent browser',
       description:
         'The agent’s input, navigation and tab changes are held (it can still read the page) and you get a `drive` live link: tabs, an address bar, mouse and keyboard. Ends with release, or after 30 minutes. Session owner or workspace manager.',
       ...auth,
@@ -404,8 +422,11 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/sessions/{sessionId}/browser/release',
+      operationId: 'sessions.browser.release',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
-      summary: 'Give control of the session’s cloud browser back to the agent',
+      summary: 'Give control of the session’s Agent browser back to the agent',
       description: 'Done: the handoff ends and the agent’s input flows again. When the agent asked for the person (`request_human`), it is told at once and resumes on the same tab.',
       ...auth,
       request: {
@@ -442,9 +463,12 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/browser-defaults',
+      operationId: 'browser_defaults.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
-      summary: 'The workspace’s cloud browser defaults',
-      description: 'The settings a session’s own cloud browser is created with. A session that uses a Browser account takes that account’s settings instead.',
+      summary: 'The workspace’s Agent browser defaults',
+      description: 'The settings a session’s own Agent browser is created with. A session that uses a Browser account takes that account’s settings instead.',
       ...auth,
       request: { params: workspaceParams },
       responses: { 200: json(BrowserDefaultsSchema, 'Defaults'), ...errors(403, 404) },
@@ -467,8 +491,12 @@ export function registerSessionBrowserRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/browser-defaults',
+      operationId: 'browser_defaults.set',
+      'x-kortix-action': 'project.settings.write',
+      // People only: the handler refuses every session token, so an agent's call held for approval could never run.
+      'x-kortix-exposure': 'human',
       tags: ['projects'],
-      summary: 'Set the workspace’s cloud browser defaults',
+      summary: 'Set the workspace’s Agent browser defaults',
       description:
         'Change the fields you name; the others keep their value. Applies to session browsers started after the change. The network is `auto` (the default: the network picked per site), `managed` or `none`: a custom proxy (and its credentials) is set on a Browser account, never on the workspace. Needs project.settings.write.',
       ...auth,

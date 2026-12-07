@@ -16,6 +16,7 @@ import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { and, eq } from 'drizzle-orm';
 import { type TeamsFormSpec, buildFormCard } from '../../channels/teams/cards';
 import { notifySessionChannel, settleSessionChat } from '../../channels/core/session-notice';
+import { notifyTurnAnswer } from '../../channels/core/turn-answer';
 import {
   relayTurnAnswerDetailed,
   relayTurnEnd,
@@ -39,13 +40,14 @@ import {
 } from '../sandbox-turn-lifecycle';
 import { drainSessionLifecycleQueue } from '../session-lifecycle';
 import { confirmInboxPromptConsumed, steerTargetAtTurnEnd } from '../session-lifecycle/consumption';
-import { claimBootPrompt, releaseBootHold } from '../session-lifecycle/boot-claim';
+import { claimBootPrompt, deliveringTurnLedgerRow, releaseBootHold } from '../session-lifecycle/boot-claim';
 import { requeueDroppedSteer } from '../session-lifecycle/redelivery';
 import { reconcileForwardedTurnsAtEnd } from '../session-lifecycle/forwarded-strand-reconcile';
 import { promoteNextInboxRow } from '../session-lifecycle/store';
 import { generateSessionTitleFromFirstPrompt } from '../session-title-generate';
 import { revertSessionModelFallback } from '../lib/session-model-fallback-revert';
 import {
+  recordTurnLedger,
   recordUnidentifiedTurnCause,
   turnCompletionAllowsQueuePromotion,
   turnEndWorkDue,
@@ -125,7 +127,7 @@ export async function claimInitialTurn(
   authenticatedSandboxMetadata: unknown,
   turnStreamMetadata: Record<string, unknown>,
   runtimeSessionId: string | null,
-  boot: { sessionId: string; projectId: string; agentName: string | null; promptBody: boolean },
+  boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; promptBody: boolean },
 ): Promise<Response> {
   const denial = requireSandboxCredential(c, authenticatedSandboxId, 'initial_turn_claim');
   if (denial) return denial;
@@ -166,6 +168,21 @@ export async function claimInitialTurn(
   if (typeof messageId !== 'string' || !messageId.trim()) {
     return c.json({ ok: true, initial_turn: null, ...pin });
   }
+  // The ledger knows the message before the daemon admits it, as for a
+  // composer's boot prompt (boot-claim.ts): its `turn_begin` cannot adopt the
+  // same message as a second turn. Observation, like every ledger write: a
+  // failure is logged and the claim answers.
+  await recordTurnLedger(
+    deliveringTurnLedgerRow({
+      turnToken,
+      messageId,
+      sessionId: boot.sessionId,
+      sandboxId: authenticatedSandboxId!,
+      projectId: boot.projectId,
+      accountId: boot.accountId,
+    }),
+    `boot claim ${turnToken}`,
+  );
   // Harness context stored beside the prompt at create (e.g. the CLI's worker
   // contract); an older daemon ignores the field and keeps its old shape.
   const context =
@@ -577,6 +594,25 @@ async function publishTurnEnd(
     promoted: promotedPromptId !== null,
   });
   if (settlement) trackDetached(settleSessionChat(sessionId, settlement));
+  // A Bot chat answered by text (iMessage): the channel finds who waits for
+  // this answer (channels/core/turn-answer.ts). Only a top-level turn that
+  // ended. A prompt delivered into this turn gets its answer even when a
+  // queued prompt is promoted next; the promoted prompt itself has not run
+  // yet, so it is named and its answer waits for its own turn end.
+  if (relayEnd && !childSession && turnEndWorkDue(turnCompletion)) {
+    trackDetached(
+      notifyTurnAnswer({
+        projectId,
+        sessionId,
+        status,
+        aborted: status === 'error' && Boolean(errorInfo?.name && ABORT_END_ERROR_NAMES.includes(errorInfo.name)),
+        finalText,
+        turnMessageId,
+        errorMessage: errorInfo?.message ?? null,
+        promotedPromptKey: promotedPromptId,
+      }),
+    );
+  }
   return c.json({
     ok,
     turn_completion: {

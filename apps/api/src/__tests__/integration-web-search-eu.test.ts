@@ -3,7 +3,8 @@
  * data boundary on never reaches Tavily, Serper or Firecrawl through
  * `/v1/router/*`. Its web search runs on Staan (EU) in the shape of the route
  * it called, a page is read by the Kortix API itself, and everything else is
- * refused with 403 `data_boundary`. Until Staan is live (prod before its
+ * refused with 403 `data_boundary`. Kortix Toolbox's web tools, which call the
+ * router in-process, follow the same rule. Until Staan is live (prod before its
  * subprocessor effective date, or no key) the search is refused too. An
  * account without the boundary keeps the US providers. Every upstream is a
  * fetch stub: the test reads which hosts each request reached.
@@ -13,6 +14,10 @@ import { app } from '../index';
 import { config } from '../config';
 import { dataBoundaryStatus, EU_WEB_SEARCH_FROM, euWebSearchState, setAccountDataBoundary } from '../accounts/data-boundary';
 import { createAccountToken } from '../repositories/account-tokens';
+import { kortixAgentMcpUrl } from '../connectors/kortix-agent/host';
+import { dispatchKortixAgentMcp } from '../connectors/kortix-agent/server';
+import { encodeAccountState } from '../connectors/kortix-agent/state';
+import { setWebCallForTests } from '../connectors/kortix-agent/toolbox';
 import { db } from '../shared/db';
 import { sql } from 'drizzle-orm';
 import { removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
@@ -127,10 +132,10 @@ const call = (token: string, path: string, body: unknown, headers: Record<string
 
 const hosts = () => sent.map((request) => request.host);
 
-test('the EU web search date is the Staan subprocessor row: 2026-12-06 plus 37 days', () => {
-  expect(EU_WEB_SEARCH_FROM).toBe('2027-01-12');
-  const dayBefore = new Date('2027-01-11T23:59:59Z');
-  const effectiveDay = new Date('2027-01-12T00:00:00Z');
+test('the EU web search date is the Staan subprocessor row: 2026-12-07 plus 37 days', () => {
+  expect(EU_WEB_SEARCH_FROM).toBe('2027-01-13');
+  const dayBefore = new Date('2027-01-12T23:59:59Z');
+  const effectiveDay = new Date('2027-01-13T00:00:00Z');
   expect(euWebSearchState(dayBefore, 'prod', 'key')).toBe('before_date');
   expect(euWebSearchState(effectiveDay, 'prod', 'key')).toBe('live');
   expect(euWebSearchState(effectiveDay, 'prod', '')).toBe('no_key');
@@ -201,6 +206,57 @@ test('a page is read by the Kortix API itself, never by Firecrawl', async () => 
   expect(hosts()).toEqual(['1.1.1.1']);
 });
 
+/** One Kortix Toolbox tool call, through its MCP server, for `seeded`'s workspace. */
+async function toolbox(seeded: SeededProject, name: string, args: Record<string, unknown>) {
+  const token = encodeAccountState({
+    projectId: seeded.project_id,
+    connectorId: crypto.randomUUID(),
+    connectionId: crypto.randomUUID(),
+    service: 'toolbox',
+    data: {},
+  });
+  const res = await dispatchKortixAgentMcp(
+    new Request(kortixAgentMcpUrl('toolbox'), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    }),
+  );
+  return ((await res.json()) as { result: { structuredContent?: any; isError?: boolean; content: Array<{ text: string }> } }).result;
+}
+
+test('Kortix Toolbox follows the boundary too: search on Staan, pages read by Kortix, map and images refused', async () => {
+  setWebCallForTests(null); // the router's real in-process call, installed when its routes register
+  const search = await toolbox(eu, 'search', { query: 'eu cloud regions', num_results: 1 });
+  expect(search.isError).toBeFalsy();
+  expect(search.structuredContent).toMatchObject({
+    query: 'eu cloud regions',
+    answer: '',
+    results: [{ title: 'Cloud regions in Europe', url: 'https://example.test/regions' }],
+    images: [],
+  });
+  expect(hosts()).toEqual(['staan.test']);
+
+  sent = [];
+  const scrape = await toolbox(eu, 'scrape', { url: PAGE });
+  expect(scrape.structuredContent.pages[0]).toMatchObject({ url: PAGE, success: true, title: 'An EU page' });
+  expect(scrape.structuredContent.pages[0].content).toContain('Read from Frankfurt.');
+  expect(hosts()).toEqual(['1.1.1.1']);
+
+  sent = [];
+  const images = await toolbox(eu, 'image_search', { query: 'eu map' });
+  expect(images.isError).toBe(true);
+  expect(images.content[0]!.text).toContain('Image search is off in this workspace');
+  const map = await toolbox(eu, 'map', { url: PAGE });
+  expect(map.isError).toBe(true);
+  expect(map.content[0]!.text).toContain('Mapping a website is off in this workspace');
+  expect(sent).toEqual([]);
+
+  const plainSearch = await toolbox(plain, 'search', { query: 'eu cloud regions' });
+  expect(plainSearch.structuredContent).toMatchObject({ answer: 'from the United States' });
+  expect(hosts()).toEqual(['api.tavily.com']);
+});
+
 test('Staan failing is the answer: 503, and the search is never sent to the United States', async () => {
   staanStatus = 500;
   const res = await call(euToken, '/tavily/search', { query: 'eu cloud regions' });
@@ -214,7 +270,7 @@ test('before Staan is live a search is refused: on prod before the date, or with
   if (euWebSearchState() === 'before_date') {
     const res = await call(euToken, '/tavily/search', { query: 'eu cloud regions' });
     expect(res.status).toBe(403);
-    expect((await res.json()).error).toContain('until January 12, 2027');
+    expect((await res.json()).error).toContain('until January 13, 2027');
   }
   config.INTERNAL_KORTIX_ENV = 'dev';
   config.STAAN_API_KEY = '';
@@ -245,7 +301,7 @@ test('the status says where web search runs: in the EU when live, turned off bef
   if (euWebSearchState() === 'before_date') {
     expect(await part(eu)).toMatchObject({
       state: 'blocked',
-      detail: 'Web search is off until January 12, 2027, then it runs on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.',
+      detail: 'Web search is off until January 13, 2027, then it runs on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.',
     });
   }
 });

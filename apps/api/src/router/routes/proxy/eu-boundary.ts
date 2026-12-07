@@ -8,8 +8,10 @@ import { scrapePage } from './web-fallback';
 
 /**
  * The router for an account with the EU data boundary on
- * (accounts/data-boundary.ts). Its requests never reach Tavily, Serper or
- * Firecrawl, which run in the United States (decision 2026-12-06):
+ * (accounts/data-boundary.ts), for the HTTP route and Kortix Toolbox's web
+ * tools alike (handlers.ts `callKortixProxy`). Its requests never reach
+ * Tavily, Serper or Firecrawl, which run in the United States (decision
+ * 2026-12-06):
  *
  * - A web search (Tavily `/search`, Serper `/search`, Firecrawl `/v1|v2/search`)
  *   runs on Staan (European Perspective SAS, api.staan.ai, OVHcloud France)

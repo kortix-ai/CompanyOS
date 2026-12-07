@@ -19,16 +19,20 @@
  * committed, so exactly one of them takes the row, and none can take it twice:
  * the hold never comes back.
  *
- * After the box's claim the row is an ordinary forwarded prompt, and the
- * existing machinery owns it. Acceptance (`turn_accepted` → `acceptSandboxTurn`)
+ * After the box's claim the row is an ordinary forwarded prompt with a
+ * `delivering` turn record and ledger row, as the proxy leaves one it posted,
+ * and the existing machinery owns it. Acceptance (`turn_accepted` → `acceptSandboxTurn`)
  * closes it `delivered`. A box that dies or restarts before acceptance leaves a
  * `delivering` turn record: the same daemon re-claims it here (same token, same
  * message id, which pi admits once), and a lost box is settled by the reaper,
  * whose never-ran end requeues the row (`requeueAbandonedPrompt`) for the drain.
+ * A live daemon whose claim answer never arrived (it stopped reading after 15 s)
+ * boots without the prompt and says so in its boot timeline; that relay gives
+ * the prompt back to the drain at once (`recoverUnadmittedBootClaim`).
  */
 import { randomUUID } from 'node:crypto';
 import { projectSessions, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
-import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import { type SQL, and, asc, eq, inArray, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import { effortVariantForPrompt } from '../lib/effort-default';
@@ -36,6 +40,8 @@ import { inboxPromptPersonId, promptAuthorName } from '../lib/prompt-author';
 import { DEFAULT_AGENT_SENTINEL } from '../../sandbox-proxy/prompt-body';
 import { recordSessionActivity } from '../session-activity';
 import { initialSandboxTurnMetadata } from '../session-turn-ledger';
+import { abandonSandboxTurn } from '../sandbox-turn-lifecycle';
+import { requeueAbandonedPrompt } from './redelivery';
 import { promptAgent } from './agent-availability';
 import { forwardedSql, notHeldSql } from './delivery-state';
 import type { QueuedContinueSessionPayload } from './prompt-payload';
@@ -47,6 +53,14 @@ const BOX_RUNNING: Array<'active' | 'provisioning'> = ['active', 'provisioning']
 /** The hold is on the row and has not ended. */
 const bootHoldLive = sql`${commands.payload} ? 'bootClaimUntil'
   AND (${commands.payload}->>'bootClaimUntil')::timestamptz > now()`;
+
+/**
+ * How long a claim may take before it leaves the prompt to the drain. The
+ * daemon reads the answer under a 15 s timeout that covers the body
+ * (harness/shared/turn-relay.ts): a row taken later than that is answered to a
+ * box that is no longer reading, and the prompt waits for the box's next boot.
+ */
+export const BOOT_CLAIM_ANSWER_BUDGET_MS = 8_000;
 
 /** The `initial_turn` a box receives for a claimed composer prompt. */
 export interface BootPromptClaim {
@@ -69,7 +83,10 @@ export async function claimBootPrompt(input: {
   sandboxId: string;
   projectId: string;
   agentName: string | null;
+  /** Test seam: how long the claim may take before it leaves the row to the drain. */
+  answerBudgetMs?: number;
 }): Promise<BootPromptClaim | null> {
+  const startedMs = Date.now();
   const [row] = await db
     .select({
       commandId: commands.commandId,
@@ -108,6 +125,12 @@ export async function claimBootPrompt(input: {
   // Built before the claim: a failure here leaves the row queued, and the
   // daemon retries the claim.
   const body = await bootPromptBody({ ...input, actorUserId: row.actorUserId, payload, messageId });
+  // Too slow to answer before the daemon stops reading (BOOT_CLAIM_ANSWER_BUDGET_MS):
+  // take nothing, and the drain sends the prompt now.
+  if (Date.now() - startedMs > (input.answerBudgetMs ?? BOOT_CLAIM_ANSWER_BUDGET_MS)) {
+    await releaseBootHold(input.sessionId);
+    return null;
+  }
 
   const turnToken = randomUUID();
   const taken = await db
@@ -157,10 +180,19 @@ export async function claimBootPrompt(input: {
             inArray(sessionSandboxes.status, BOX_RUNNING),
           ),
         )
-        .returning({ sandboxId: sessionSandboxes.sandboxId });
+        .returning({
+          sandboxId: sessionSandboxes.sandboxId,
+          projectId: sessionSandboxes.projectId,
+          accountId: sessionSandboxes.accountId,
+        });
       // No running box to record the turn on: undo the claim. The hold stays,
       // and the drain sends the prompt when it ends.
       if (!box) throw new NoRunningBox();
+      // The ledger row the proxy writes before it posts a prompt
+      // (`beginSandboxTurn`): with it the box's `turn_begin` for this message
+      // reads `known_message`, so a begin relay that lands before `turn_accepted`
+      // cannot adopt the same message as a second turn.
+      await tx.execute(deliveringTurnLedgerRow({ turnToken, messageId, sessionId: input.sessionId, ...box }));
       return true;
     })
     .catch((error) => {
@@ -171,6 +203,66 @@ export async function claimBootPrompt(input: {
   // The sidebar's "last activity", as the proxy stamps it for a prompt it forwards.
   void recordSessionActivity({ sessionId: input.sessionId, projectId: input.projectId });
   return { prompt: payload.text, turnToken, messageId, body };
+}
+
+/**
+ * The `delivering` ledger row of a boot turn, as `beginSandboxTurn` writes one
+ * before the proxy posts a prompt. A boot turn otherwise gets its first ledger
+ * row at `turn_accepted`, and a `turn_begin` relay that lands first adopts the
+ * same message as a second turn (`adoptRuntimeSandboxTurn` reads the ledger).
+ * Idempotent per turn token.
+ */
+export function deliveringTurnLedgerRow(turn: {
+  turnToken: string;
+  messageId: string;
+  sessionId: string;
+  sandboxId: string;
+  projectId: string;
+  accountId: string;
+}): SQL {
+  return sql`
+    INSERT INTO kortix.session_turns
+      (turn_token, session_id, sandbox_id, project_id, account_id,
+       runtime_session_id, message_id, state, started_at, created_at, updated_at)
+    VALUES (${turn.turnToken}, ${turn.sessionId}, ${turn.sandboxId}::uuid, ${turn.projectId}::uuid,
+            ${turn.accountId}::uuid, NULL, ${turn.messageId}, 'delivering', now(), now(), now())
+    ON CONFLICT (turn_token) DO NOTHING`;
+}
+
+/**
+ * Give a boot-claimed prompt back to the drain when the box booted without it.
+ *
+ * The box's claim took the row, but its daemon never admitted the prompt: the
+ * answer reached a daemon that had stopped reading (a slow claim, a lost
+ * response). That daemon boots with no first turn and claims nothing more until
+ * it restarts. Its boot timeline says so: `initial-prompt-delivered` is absent.
+ * Then the turn is ended `abandoned` exactly as the reaper ends one that never
+ * ran (`abandonSandboxTurn`, a compare-and-set on the `delivering` record, so a
+ * `turn_accepted` that landed first wins and nothing is requeued), and the row
+ * goes back to the queue (`requeueAbandonedPrompt`) and out through the drain.
+ */
+export async function recoverUnadmittedBootClaim(sessionId: string, sandboxId: string): Promise<'requeued' | 'none'> {
+  const [row] = await db
+    .select({ result: commands.result, payload: commands.payload, idempotencyKey: commands.idempotencyKey })
+    .from(commands)
+    .where(
+      and(
+        eq(commands.sessionId, sessionId),
+        eq(commands.commandType, 'continue_session'),
+        eq(commands.status, 'succeeded'),
+        forwardedSql,
+        sql`${commands.result} ? 'boot_turn_token'`,
+      ),
+    )
+    .limit(1);
+  const token = (row?.result as { boot_turn_token?: unknown } | null)?.boot_turn_token;
+  const messageId = (row?.payload as { wireMessageId?: unknown } | null)?.wireMessageId;
+  if (typeof token !== 'string' || typeof messageId !== 'string') return 'none';
+  if (!(await abandonSandboxTurn({ sandboxId }, token))) return 'none';
+  const outcome = await requeueAbandonedPrompt({ sessionId, wireMessageId: messageId, turnToken: token, endReason: 'abandoned' });
+  if (outcome !== 'requeued') return 'none';
+  if (row?.idempotencyKey) kickDrain(row.idempotencyKey);
+  return 'requeued';
 }
 
 /**
@@ -195,13 +287,14 @@ export async function releaseBootHold(sessionId: string): Promise<void> {
       ),
     )
     .returning({ idempotencyKey: commands.idempotencyKey });
-  for (const { idempotencyKey } of released) {
-    if (!idempotencyKey) continue;
-    // Dynamic: the drain's module graph stays out of the turn-stream route's.
-    void import('./drain')
-      .then(({ drainSessionLifecycleQueue }) => drainSessionLifecycleQueue({ idempotencyKey }))
-      .catch(() => undefined);
-  }
+  for (const { idempotencyKey } of released) if (idempotencyKey) kickDrain(idempotencyKey);
+}
+
+function kickDrain(idempotencyKey: string): void {
+  // Dynamic: the drain's module graph stays out of the turn-stream route's.
+  void import('./drain')
+    .then(({ drainSessionLifecycleQueue }) => drainSessionLifecycleQueue({ idempotencyKey }))
+    .catch(() => undefined);
 }
 
 /**

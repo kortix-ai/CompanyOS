@@ -3,8 +3,10 @@
 import { cn } from '@kortix/ui';
 import type { CSSProperties, ReactNode, Ref } from 'react';
 
-import type { StorySlug } from './registry';
-import { StoryActions, StoryBar } from './story-chrome';
+import Link from '@/components/site-link';
+
+import { storyPrivacy, type StorySlug } from './registry';
+import { StoryActions, StoryBar, type StoryLead } from './story-chrome';
 
 export type StoryTheme = 'dark' | 'light';
 
@@ -31,9 +33,10 @@ export type StoryCopy = {
 /**
  * The frame every scroll story shares: a section `screens + 1` viewports tall
  * whose stage sticks to the viewport, the bar, the captions, the progress
- * dots, a status line (bottom left, the scene writes it), and the last frame
- * with both actions. Nothing follows the story: no site footer, so the last
- * frame and its two actions are where the page ends. The story puts its art in
+ * dots, a status line (bottom left, the scene writes it), a quiet Privacy
+ * link (bottom right), and the last frame with both actions. Nothing follows
+ * the story: no site footer, so the last frame and its two actions are where
+ * the page ends. The story puts its art in
  * `children`, under the captions, and mounts its scene on `ref` with
  * `mountScrollStory` (engine/scroll-story.ts), which looks these parts up by
  * `data-part`.
@@ -48,6 +51,7 @@ export function ScrollStory({
   screens,
   copy,
   theme,
+  lead,
   finalBackdrop,
   className,
   children,
@@ -60,6 +64,8 @@ export function ScrollStory({
   screens: number;
   copy: StoryCopy;
   theme: StoryTheme;
+  /** The action the story leads with; "Start for free" when unset. */
+  lead?: StoryLead;
   /** Drawn behind the last frame's words, so they read over the scene. */
   finalBackdrop?: ReactNode;
   /** Classes for the stage, e.g. its background before the scene paints. */
@@ -81,7 +87,7 @@ export function ScrollStory({
           data-part="stage"
           className={cn('bg-background sticky top-0 h-svh overflow-hidden', className)}
         >
-          <StoryBar source={`story-${slug}`} />
+          <StoryBar source={`story-${slug}`} lead={lead} />
           {children}
 
           <ol className="m-0 list-none p-0">
@@ -126,6 +132,7 @@ export function ScrollStory({
             <StoryActions
               source={`story-${slug}`}
               place="end"
+              lead={lead}
               className="mt-7 flex-col justify-center sm:flex-row"
             />
           </div>
@@ -135,6 +142,12 @@ export function ScrollStory({
             aria-hidden
             className="text-muted-foreground absolute bottom-5 left-4 text-sm whitespace-nowrap tabular-nums sm:left-6"
           />
+          <Link
+            href={storyPrivacy.href}
+            className="text-muted-foreground hover:text-foreground duration-normal absolute right-4 bottom-5 text-sm transition-colors sm:right-6"
+          >
+            {storyPrivacy.label}
+          </Link>
           <span
             data-part="hint"
             className="text-muted-foreground absolute bottom-5 left-1/2 hidden -translate-x-1/2 text-sm whitespace-nowrap sm:block"

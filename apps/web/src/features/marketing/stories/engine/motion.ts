@@ -15,7 +15,8 @@ export const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) *
 export const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 /** Fades in over `fade` after `a` and out over `fade` before `b`: how long a thing is on screen. */
-export const span = (t: number, a: number, b: number, fade = 0.1) => ramp(t, a, a + fade) * (1 - ramp(t, b - fade, b));
+export const span = (t: number, a: number, b: number, fade = 0.1) =>
+  ramp(t, a, a + fade) * (1 - ramp(t, b - fade, b));
 
 /** A value keyed by `t`: `[t, value]` pairs in order, linear between them. */
 export function piecewise(pts: readonly (readonly [number, number])[], t: number) {

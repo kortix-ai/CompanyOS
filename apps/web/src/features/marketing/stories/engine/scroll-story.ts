@@ -71,8 +71,11 @@ export function mountScrollStory(
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const { screens, rest } = timeline;
 
-  let W = 0, H = 0, DPR = 1;
-  let queued = false, lastSeg = -1;
+  let W = 0,
+    H = 0,
+    DPR = 1;
+  let queued = false,
+    lastSeg = -1;
 
   function size() {
     DPR = Math.min(devicePixelRatio || 1, 2);
@@ -90,7 +93,8 @@ export function mountScrollStory(
     if (reduced) {
       const seg = Math.min(screens - 1, Math.floor(raw));
       t = rest[seg] ?? raw;
-      if (seg !== lastSeg && lastSeg !== -1) stage.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+      if (seg !== lastSeg && lastSeg !== -1)
+        stage.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
       lastSeg = seg;
     }
 

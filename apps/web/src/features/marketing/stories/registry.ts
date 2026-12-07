@@ -36,15 +36,8 @@ export const STORIES = [
     metaTitle: 'One table: AI for the whole team',
     description:
       'One AI for the whole team: the same agents, skills and memory for everyone, shared sessions, and people approving what agents do. Members are free.',
-    logline: 'Everyone has their own AI, and three people write the same report. Then the walls come down.',
-  },
-  {
-    slug: 'own-roof',
-    title: 'Under your own roof',
-    metaTitle: 'Under your own roof: open-source AI agents on your infrastructure',
-    description:
-      'Open-source AI agents that work inside your own walls. Run it on Kortix Cloud, in your VPC, or on your own on-prem network. Any model, your keys.',
-    logline: 'The keys hang on a hook by the door. The agents work in your own rooms.',
+    logline:
+      'Everyone has their own AI, and three people write the same report. Then the walls come down, and the team sits at one table.',
   },
   {
     slug: 'someday',
@@ -59,8 +52,16 @@ export const STORIES = [
     title: 'Close the lid',
     metaTitle: 'Close the lid: coding agents that keep running in the cloud',
     description:
-      'Background agents with a preview per change. Hand your coding agent the task, close the laptop, and review the change request when you arrive.',
+      'A managed cloud for your coding agents. Hand your coding agent the task, close the laptop, and review the change request when you arrive.',
     logline: 'A night train, 4% battery, a run half done. Close the lid. It keeps going.',
+  },
+  {
+    slug: 'own-roof',
+    title: 'Under your own roof',
+    metaTitle: 'Under your own roof: open-source AI agents on your infrastructure',
+    description:
+      'Open-source AI agents. Run it on Kortix Cloud, in your VPC, or on your own on-prem network. Any model provider with your own keys.',
+    logline: 'The keys hang on a hook by the door. At night, you lock up and keep them.',
   },
 ] as const satisfies readonly Story[];
 
@@ -90,6 +91,13 @@ export const storyActions = {
   start: 'Start for free',
   call: 'Book a call',
 } as const;
+
+/**
+ * The one legal link a story carries. A story has no site footer, so this
+ * quiet link (bottom right, opposite the status line) is how a visitor, and
+ * Google's landing page check, reaches the privacy policy.
+ */
+export const storyPrivacy = { label: 'Privacy', href: '/legal?tab=privacy' } as const;
 
 /** The index page's own words. */
 export const storiesIndex = {

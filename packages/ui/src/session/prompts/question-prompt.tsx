@@ -443,7 +443,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                 className={ROW}
               >
                 <NumberBadge index={i} picked={isPicked} />
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5 pt-0.5">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="flex min-w-0 items-baseline gap-2">
                     <span className="text-foreground">{optTitle}</span>
                     {recommended && (
@@ -473,13 +473,13 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
               className={ROW}
             >
               <NumberBadge index={options.length + i} picked />
-              <span className="text-foreground min-w-0 flex-1 pt-0.5 break-words">{answer}</span>
+              <span className="text-foreground min-w-0 flex-1 break-words">{answer}</span>
               <PickedCheck picked />
             </button>
           ))}
           {inlineCustom && (
             <form
-              className="flex items-center gap-3 px-2.5 py-2"
+              className="flex items-baseline gap-3 px-2.5 py-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 answerCustom(draft);
@@ -585,7 +585,7 @@ const ICON_BUTTON =
 // The row is square, so the hairline between rows runs straight to its ends.
 // The rounded hover fill is a layer inset from the hairlines.
 const ROW =
-  'relative isolate flex w-full cursor-pointer items-start gap-3 px-2.5 py-2 text-left text-sm outline-none before:absolute before:inset-x-0 before:inset-y-0.5 before:-z-10 before:rounded-md before:transition-colors before:duration-fast hover:before:bg-muted/60 focus-visible:before:bg-muted/60 disabled:cursor-default';
+  'relative isolate flex w-full cursor-pointer items-baseline gap-3 px-2.5 py-2 text-left text-sm outline-none before:absolute before:inset-x-0 before:inset-y-0.5 before:-z-10 before:rounded-md before:transition-colors before:duration-fast hover:before:bg-muted/60 focus-visible:before:bg-muted/60 disabled:cursor-default';
 
 /** The row's number (1, 2, …): muted at rest, blue once picked. */
 function NumberBadge({ index, picked }: { index: number; picked: boolean }) {
@@ -602,14 +602,16 @@ function NumberBadge({ index, picked }: { index: number; picked: boolean }) {
   );
 }
 
-/** A check at the row's end once it is picked; the slot keeps its width so the row never shifts. */
+/** A check at the row's end once it is picked; the slot keeps its width so the row never shifts.
+ *  The row aligns on the title's baseline; an SVG's baseline is its bottom edge, so `-mb-1`
+ *  lowers the check until its middle meets the middle of the title's capitals. */
 function PickedCheck({ picked }: { picked: boolean }) {
   return (
     <svg
       viewBox="0 0 16 16"
       fill="none"
       aria-hidden="true"
-      className={cn('text-kortix-blue mt-1 size-4 shrink-0', !picked && 'invisible')}
+      className={cn('text-kortix-blue -mb-1 size-4 shrink-0', !picked && 'invisible')}
     >
       <path
         d="M3.5 8.5l3 3 6-7"

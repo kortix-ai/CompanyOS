@@ -496,7 +496,8 @@ export function registerSessionPromptsRoutes(): void {
         sessionId,
         messageId: response.message_id,
         startedAt: new Date(receivedAtMs),
-        facts: { client: analyticsSource(c), path: 'running' },
+        // `person`: the sender. Only they may add their browser's steps; never sent as a property.
+        facts: { client: analyticsSource(c), path: 'running', ...(authorSessionId ? {} : { person: loaded.userId }) },
       });
 
       // A person's prompt; an agent's session token or an API key is not a person.

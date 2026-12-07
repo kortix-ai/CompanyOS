@@ -249,8 +249,10 @@ async function emitPromptRow(claimed: TimingRow): Promise<void> {
     .where(eq(projectSessions.sessionId, row.sessionId))
     .limit(1);
   if (!session?.createdBy || session.initiatorType !== 'member') return;
+  // The sender when known (a colleague's prompt in a shared session), else the session's owner.
+  const person = ((row.facts ?? {}) as Facts).person;
   captureProductEvent({
-    userId: session.createdBy,
+    userId: typeof person === 'string' ? person : session.createdBy,
     accountId: session.accountId,
     event: 'reply_started',
     dedupeKey: `reply_started:${row.key}`,
@@ -864,4 +866,44 @@ export async function recordWakeTiming(input: {
       api_ms: input.timeline.totalMs,
     },
   });
+}
+
+/** The steps a browser reports for its own prompt: measured on its clock, from Enter. */
+export const CLIENT_PROMPT_STEPS = ['client_send_ms', 'client_post_ms', 'client_visible_ms'] as const;
+
+/**
+ * A browser's steps for a prompt its person sent (`POST
+ * /sessions/:id/prompt-timings`). Adds only the client steps, only to a prompt
+ * record of this session whose sender is `personId`, then sends the record if
+ * the turn already ended. False when there is no such record.
+ */
+export async function recordClientPromptSteps(input: {
+  projectId: string;
+  sessionId: string;
+  /** The prompt's message id, or null for the session's first prompt (sent with the create). */
+  messageId: string | null;
+  personId: string;
+  steps: Partial<Record<(typeof CLIENT_PROMPT_STEPS)[number], number>>;
+}): Promise<boolean> {
+  const key = promptTimingKey(input.sessionId, input.messageId ?? FIRST_PROMPT_KEY);
+  const steps = cleanSteps(
+    Object.fromEntries(CLIENT_PROMPT_STEPS.map((name) => [name, input.steps[name]])) as Record<string, unknown>,
+  );
+  if (Object.keys(steps).length === 0) return false;
+  const updated = await db
+    .update(sessionTimings)
+    .set({ steps: sql`${sessionTimings.steps} || ${JSON.stringify(steps)}::jsonb`, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(sessionTimings.key, key),
+        eq(sessionTimings.kind, 'prompt'),
+        eq(sessionTimings.projectId, input.projectId),
+        eq(sessionTimings.sessionId, input.sessionId),
+        sql`${sessionTimings.facts}->>'person' = ${input.personId}`,
+      ),
+    )
+    .returning({ id: sessionTimings.id });
+  if (updated.length === 0) return false;
+  await emitPromptTimingIfReady(key);
+  return true;
 }

@@ -12725,6 +12725,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/prompt-timings",
+    "typed": true,
+    "operation_id": "sessions.prompt_timings.report",
+    "action": "project.session.read",
+    "exposure": "human",
+    "summary": "Report the browser's steps of a prompt's time to first output",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/prompts",
     "typed": true,
     "operation_id": "sessions.prompts.send",

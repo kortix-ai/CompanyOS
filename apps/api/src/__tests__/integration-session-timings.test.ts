@@ -1,0 +1,223 @@
+/**
+ * Integration test (real PostgreSQL, fresh migrated database): session speed
+ * records (`projects/speed/session-timings.ts`). One row per prompt and per
+ * boot; each writer adds its steps; a row is sent once, when it is complete.
+ *
+ * Real: every row and query. Not covered: the PostHog call itself (rows are
+ * "sent" when `emitted_at` is set; `captureProductEvent` is a no-op without a
+ * key). The clock: rows are aged by moving `completed_at` back, never by sleeping.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { gatewayRequestLogs, projectSessions, sessionSandboxes, sessionTimings } from '@kortix/db';
+import { eq, sql } from 'drizzle-orm';
+import {
+  addTimingSteps,
+  emitDuePromptTimings,
+  emitDueStartTimings,
+  FIRST_PROMPT_KEY,
+  promptTimingKey,
+  recordBootRelayTiming,
+  recordPromptDelivery,
+  recordPromptTurnEnd,
+  recordProvisionTiming,
+  recordSessionStarted,
+  startTimingKey,
+  timingEventProperties,
+} from '../projects/speed/session-timings';
+import { db } from '../shared/db';
+import { removeSeeded, seedProject, seedSession, type SeededProject } from './helpers/integration-fixtures';
+
+const USER = crypto.randomUUID();
+const seeded: SeededProject[] = [];
+let project: SeededProject;
+
+const row = async (key: string) => {
+  const [found] = await db.select().from(sessionTimings).where(eq(sessionTimings.key, key)).limit(1);
+  return found;
+};
+const age = (key: string) =>
+  db.update(sessionTimings).set({ completedAt: sql`now() - interval '2 minutes'` }).where(eq(sessionTimings.key, key));
+
+beforeAll(async () => {
+  project = await seedProject('session-timings');
+  seeded.push(project);
+});
+
+afterAll(async () => {
+  await db.delete(sessionTimings).where(eq(sessionTimings.projectId, project.project_id));
+  await db.delete(gatewayRequestLogs).where(eq(gatewayRequestLogs.projectId, project.project_id));
+  await db.delete(sessionSandboxes).where(eq(sessionSandboxes.projectId, project.project_id));
+  await db.delete(projectSessions).where(eq(projectSessions.projectId, project.project_id));
+  await removeSeeded(seeded);
+});
+
+describe('a prompt to a running session', () => {
+  test('arrival, delivery, the box and the gateway fill one row, sent at the turn end', async () => {
+    const sessionId = await seedSession(project, USER);
+    const messageId = 'msg_running_1';
+    const key = promptTimingKey(sessionId, messageId);
+    const arrived = new Date(Date.now() - 5_000);
+
+    await addTimingSteps({
+      kind: 'prompt', key, projectId: project.project_id, sessionId, messageId,
+      startedAt: arrived, facts: { client: 'cli', path: 'running' },
+    });
+    await recordPromptDelivery({
+      sessionId, projectId: project.project_id,
+      payload: { wireMessageId: messageId }, forwardedMessageId: messageId,
+      queuedAt: arrived, queueWaitMs: 120,
+      timeline: { totalMs: 1_000, marks: [{ label: 'admission', deltaMs: 50 }, { label: 'open-ready', deltaMs: 800 }, { label: 'delivered', deltaMs: 150 }] },
+      source: 'ui',
+    });
+    await db.insert(gatewayRequestLogs).values({
+      requestId: `req_${crypto.randomUUID()}`, accountId: project.account_id, projectId: project.project_id, sessionId,
+      requestedModel: 'm', resolvedModel: 'model-x', provider: 'provider-y', status: 200, ok: true,
+      metadata: { turnId: messageId, messageId: 'asst_1', timing: { prep_ms: 12, upstream_response_ms: 700 } },
+      createdAt: new Date(),
+    });
+    await recordPromptTurnEnd({
+      sessionId, projectId: project.project_id, turnMessageId: messageId,
+      boxTiming: { queue_ms: 3, prep_ms: 50, model_wait_ms: 750, first_output_ms: 100, first_output: 'text', first_message_id: 'asst_1' },
+    });
+
+    const done = await row(key);
+    expect(done.steps).toEqual({
+      queue_ms: 120, sandbox_wait_ms: 800, handoff_ms: 200,
+      box_queue_ms: 3, box_prep_ms: 50, box_model_wait_ms: 750, first_output_ms: 100,
+      gateway_prep_ms: 12, model_first_byte_ms: 700,
+    });
+    expect(done.facts).toMatchObject({ client: 'cli', woke: true, delivery: 'drain', provider: 'provider-y', model: 'model-x', first_output: 'text' });
+    expect(done.completedAt).not.toBeNull();
+    // A CLI sends no browser steps: the turn end sent it.
+    expect(done.emittedAt).not.toBeNull();
+    // Ids and the person stay out of the event.
+    const properties = timingEventProperties(done);
+    expect(properties).not.toHaveProperty('turn_message_id');
+    expect(properties).not.toHaveProperty('first_message_id');
+    expect(properties).toMatchObject({ session_id: sessionId, queue_ms: 120, model_first_byte_ms: 700 });
+  });
+});
+
+describe("a session's first prompt, sent with the create", () => {
+  test('the re-minted delivery and the turn end find the `first` row; a web row waits for its browser', async () => {
+    const sessionId = await seedSession(project, USER);
+    const key = promptTimingKey(sessionId, FIRST_PROMPT_KEY);
+    await addTimingSteps({
+      kind: 'prompt', key, projectId: project.project_id, sessionId, messageId: 'msg_created',
+      startedAt: new Date(Date.now() - 9_000), facts: { client: 'web', path: 'new' },
+    });
+    await recordPromptDelivery({
+      sessionId, projectId: project.project_id,
+      payload: { clientMessageId: `pending:${sessionId}`, wireMessageId: 'msg_created' }, forwardedMessageId: 'msg_reminted',
+      queuedAt: new Date(Date.now() - 9_000), queueWaitMs: 0,
+      timeline: { totalMs: 300, marks: [{ label: 'delivered', deltaMs: 300 }] },
+      source: 'ui',
+    });
+    await recordPromptTurnEnd({ sessionId, projectId: project.project_id, turnMessageId: 'msg_reminted', boxTiming: { queue_ms: 0 } });
+
+    const ended = await row(key);
+    expect(ended.steps).toMatchObject({ queue_ms: 0, sandbox_wait_ms: 0, handoff_ms: 300, box_queue_ms: 0 });
+    expect(ended.facts).toMatchObject({ turn_message_id: 'msg_reminted' });
+    expect(ended.emittedAt).toBeNull();
+
+    // A minute later the sweep sends it without browser steps, and without a gateway row.
+    await age(key);
+    expect(await emitDuePromptTimings()).toBeGreaterThanOrEqual(1);
+    const sent = await row(key);
+    expect(sent.emittedAt).not.toBeNull();
+    expect(sent.facts).toMatchObject({ gateway_missing: true });
+  });
+
+  test('a turn end that names no known prompt (an in-box subagent) writes nothing', async () => {
+    const sessionId = await seedSession(project, USER);
+    await addTimingSteps({
+      kind: 'prompt', key: promptTimingKey(sessionId, 'msg_a'), projectId: project.project_id, sessionId,
+      messageId: 'msg_a', startedAt: new Date(), facts: { client: 'cli' },
+    });
+    await recordPromptTurnEnd({ sessionId, projectId: project.project_id, turnMessageId: 'msg_other', boxTiming: {} });
+    const rows = await db.select().from(sessionTimings).where(eq(sessionTimings.sessionId, sessionId));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.completedAt).toBeNull();
+  });
+});
+
+describe('a new box boot', () => {
+  test('API marks, Platinum timing and the box report fill one row; session_started waits for the report', async () => {
+    const sessionId = await seedSession(project, USER);
+    const epoch = Date.now() - 4_000;
+    const initSucceededAt = new Date(epoch).toISOString();
+    await db.insert(sessionSandboxes).values({
+      sandboxId: sessionId, sessionId, accountId: project.account_id, projectId: project.project_id,
+      status: 'active', metadata: { initSucceededAt },
+    });
+    await recordProvisionTiming({
+      sandboxId: sessionId, projectId: project.project_id, initSucceededAt,
+      timeline: {
+        totalMs: 2_100,
+        marks: [
+          { label: 'row+tokens', deltaMs: 40 },
+          { label: 'image-cached', deltaMs: 10 },
+          { label: 'workspace-volume', deltaMs: 600 },
+          { label: 'provider-create:1x', deltaMs: 1_400 },
+          { label: 'row-active', deltaMs: 50 },
+        ],
+      },
+      providerTiming: { platinum_vm_ms: 1_200, platinum_expose_ms: 150 },
+      provider: 'platinum', attempts: 1,
+    });
+    const key = startTimingKey(sessionId, epoch);
+    expect((await row(key)).steps).toEqual({
+      row_ms: 40, image_ms: 10, volume_open_ms: 600, platinum_ms: 1_400, rows_ms: 50,
+      platinum_vm_ms: 1_200, platinum_expose_ms: 150,
+    });
+
+    await recordSessionStarted({
+      userId: USER, accountId: project.account_id, sandboxId: sessionId, projectId: project.project_id, sessionId,
+      provider: 'platinum', bootMs: 3_000, bootEpochMs: epoch, afterWake: false,
+    });
+    // Answered, but the box has not reported its boot yet.
+    expect((await row(key)).emittedAt).toBeNull();
+
+    await recordBootRelayTiming({
+      sandboxId: sessionId,
+      receivedAtMs: epoch + 3_500,
+      timeline: [
+        { label: 'static-web', atMs: 30 },
+        { label: 'proxy-up', atMs: 200 },
+        { label: 'config-release-proven', atMs: 900 },
+        { label: 'pi-ready', atMs: 1_700 },
+        { label: 'runtime-ready', atMs: 2_000 },
+      ],
+    });
+    const booted = await row(key);
+    expect(booted.steps).toMatchObject({
+      box_until_daemon_ms: 1_500, box_daemon_start_ms: 200, box_config_ms: 700,
+      box_runtime_start_ms: 800, box_ready_ms: 300, box_daemon_ms: 2_000,
+    });
+    expect(booted.facts).toMatchObject({ path: 'new', image: 'cached', volume: true, initial_prompt: false });
+    expect(booted.emittedAt).not.toBeNull();
+    expect(timingEventProperties(booted)).not.toHaveProperty('person');
+
+    // A later daemon start on the same boot is not a boot.
+    await recordBootRelayTiming({ sandboxId: sessionId, receivedAtMs: epoch + 60_000, timeline: [{ label: 'runtime-ready', atMs: 900 }] });
+    expect((await row(key)).steps).toMatchObject({ box_daemon_ms: 2_000 });
+  });
+
+  test('a boot whose box never reports is sent by the sweep a minute after it answered', async () => {
+    const sessionId = await seedSession(project, USER);
+    const epoch = Date.now() - 1_000;
+    await recordProvisionTiming({
+      sandboxId: sessionId, projectId: project.project_id, initSucceededAt: new Date(epoch).toISOString(),
+      timeline: { totalMs: 100, marks: [{ label: 'row-active', deltaMs: 100 }] }, provider: 'platinum', attempts: 1,
+    });
+    await recordSessionStarted({
+      userId: USER, accountId: project.account_id, sandboxId: sessionId, projectId: project.project_id, sessionId,
+      provider: 'platinum', bootMs: 900, bootEpochMs: epoch, afterWake: false,
+    });
+    const key = startTimingKey(sessionId, epoch);
+    expect((await row(key)).emittedAt).toBeNull();
+    await age(key);
+    expect(await emitDueStartTimings()).toBeGreaterThanOrEqual(1);
+    expect((await row(key)).emittedAt).not.toBeNull();
+  });
+});

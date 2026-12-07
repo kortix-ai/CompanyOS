@@ -2493,7 +2493,12 @@ export async function createProjectSession(rawInput: {
       sessionId,
       messageId: pendingPayload?.wireMessageId ?? null,
       startedAt: new Date(receivedAtMs),
-      facts: { client: input.analyticsSource ?? null, path: 'new' },
+      // `person`: the sender. Only they may add their browser's steps; never sent as a property.
+      facts: {
+        client: input.analyticsSource ?? null,
+        path: 'new',
+        ...(input.requestingPrincipalType === 'human' ? { person: userId } : {}),
+      },
     });
   }
 

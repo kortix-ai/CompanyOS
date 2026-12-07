@@ -25913,7 +25913,8 @@
     "title": "Artefatti",
     "type": {
       "doc": "Documento",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "File"
     },
     "scope": {
       "all": "Tutti",
@@ -25942,7 +25943,6 @@
     "actions": "Azioni",
     "actionsFor": "Azioni per {name}",
     "openNewTab": "Apri in una nuova scheda",
-    "downloadOriginal": "Scarica originale",
     "downloadFailed": "Impossibile scaricare “{title}”. Riprova.",
     "pin": "Fissa",
     "unpin": "Rimuovi",
@@ -26073,7 +26073,19 @@
     "linkCopyFailed": "Impossibile copiare il link. Selezionalo nel campo e copialo.",
     "shareDropsPeople": "{count, plural, one {Salvando si rimuove la persona aggiunta. Solo Privato mantiene un elenco di persone.} other {Salvando si rimuovono le # persone aggiunte. Solo Privato mantiene un elenco di persone.}}",
     "askAgentHistoryError": "Impossibile caricare le chat precedenti.",
-    "embedUnavailable": "Questo link non ha un’anteprima, quindi resta un link."
+    "embedUnavailable": "Questo link non ha un’anteprima, quindi resta un link.",
+    "download": "Scarica",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "Pagina HTML (.html)"
+    },
+    "downloadZip": "Tutti i file (.zip)",
+    "downloadPreparing": "Preparazione del download…"
   },
   "emailConnect": {
     "homeTitle": "Dove si trova la casella",
@@ -28818,32 +28830,32 @@
       "pitchDeck": {
         "title": "Pitch deck",
         "description": "Il problema, il prodotto, la trazione e la richiesta, in dieci slide",
-        "prompt": "Crea una presentazione che presenti la nostra azienda in dieci slide: il problema, il nostro prodotto, come funziona, la trazione, il mercato, il team e la richiesta. Usa fatti reali da Files dove esistono. Pubblicala come artefatto."
+        "prompt": "Crea una presentazione che presenti la nostra azienda in dieci slide: il problema, il nostro prodotto, come funziona, la trazione, il mercato, il team e la richiesta. Usa fatti reali da Files dove esistono. Consegnala nella Libreria come file PowerPoint con una copia PDF."
       },
       "quarterlyReview": {
         "title": "Revisione trimestrale",
         "description": "Risultati rispetto agli obiettivi, con grafici e il piano del prossimo trimestre",
-        "prompt": "Crea una presentazione per la nostra revisione trimestrale: i risultati per ogni obiettivo con un grafico, cosa è andato bene, cosa no e il piano del prossimo trimestre. Usa numeri reali da Files o dai nostri strumenti collegati. Pubblicala come artefatto."
+        "prompt": "Crea una presentazione per la nostra revisione trimestrale: i risultati per ogni obiettivo con un grafico, cosa è andato bene, cosa no e il piano del prossimo trimestre. Usa numeri reali da Files o dai nostri strumenti collegati. Consegnala nella Libreria come file PowerPoint con una copia PDF."
       },
       "productLaunch": {
         "title": "Lancio di prodotto",
         "description": "Cosa esce, per chi è e come lo annunciamo",
-        "prompt": "Crea una presentazione per un lancio di prodotto: cosa esce, per chi è, quale problema risolve, una scaletta della demo, il prezzo e il piano di annuncio. Pubblicala come artefatto."
+        "prompt": "Crea una presentazione per un lancio di prodotto: cosa esce, per chi è, quale problema risolve, una scaletta della demo, il prezzo e il piano di annuncio. Consegnala nella Libreria come file PowerPoint con una copia PDF."
       },
       "budget": {
         "title": "Budget",
         "description": "Spesa prevista ed effettiva per categoria, con totali",
-        "prompt": "Crea un foglio per il nostro budget: una riga per categoria con spesa prevista, spesa effettiva e differenza, colonne mensili e una riga dei totali. Pubblicalo come artefatto."
+        "prompt": "Crea un foglio per il nostro budget: una riga per categoria con spesa prevista, spesa effettiva e differenza, colonne mensili e una riga dei totali. Consegnalo nella Libreria come file Excel."
       },
       "salesPipeline": {
         "title": "Pipeline di vendita",
         "description": "Trattative per fase con valore, responsabile e prossimo passo",
-        "prompt": "Crea un foglio per la nostra pipeline di vendita: una riga per trattativa con azienda, fase, valore, responsabile, prossimo passo e data di chiusura, ordinato per fase. Usa le trattative del nostro CRM collegato, se c'è. Pubblicalo come artefatto."
+        "prompt": "Crea un foglio per la nostra pipeline di vendita: una riga per trattativa con azienda, fase, valore, responsabile, prossimo passo e data di chiusura, ordinato per fase. Usa le trattative del nostro CRM collegato, se c'è. Consegnalo nella Libreria come file Excel."
       },
       "contentCalendar": {
         "title": "Calendario editoriale",
         "description": "Post per data, canale e responsabile del mese",
-        "prompt": "Crea un foglio per il calendario editoriale del prossimo mese: una riga per post con data, canale, argomento, responsabile e stato. Pubblicalo come artefatto."
+        "prompt": "Crea un foglio per il calendario editoriale del prossimo mese: una riga per post con data, canale, argomento, responsabile e stato. Consegnalo nella Libreria come file Excel."
       },
       "projectBrief": {
         "title": "Brief di progetto",

@@ -25913,7 +25913,8 @@
     "title": "工件",
     "type": {
       "doc": "文档",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "文件"
     },
     "scope": {
       "all": "全部",
@@ -25942,7 +25943,6 @@
     "actions": "操作",
     "actionsFor": "{name} 的操作",
     "openNewTab": "在新标签页中打开",
-    "downloadOriginal": "下载原始文件",
     "downloadFailed": "无法下载“{title}”。请重试。",
     "pin": "置顶",
     "unpin": "取消置顶",
@@ -26073,7 +26073,19 @@
     "linkCopyFailed": "无法复制链接。请在输入框中选中后复制。",
     "shareDropsPeople": "{count, plural, other {保存后将移除你添加的 # 人。只有“私密”会保留人员列表。}}",
     "askAgentHistoryError": "无法加载之前的聊天。",
-    "embedUnavailable": "此链接没有预览，因此保持为链接。"
+    "embedUnavailable": "此链接没有预览，因此保持为链接。",
+    "download": "下载",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "HTML 页面 (.html)"
+    },
+    "downloadZip": "全部文件 (.zip)",
+    "downloadPreparing": "正在准备下载…"
   },
   "emailConnect": {
     "homeTitle": "收件箱所在位置",
@@ -28818,32 +28830,32 @@
       "pitchDeck": {
         "title": "融资路演",
         "description": "用十页幻灯片讲清问题、产品、进展和诉求",
-        "prompt": "制作一份用十页介绍我们公司的幻灯片：问题、我们的产品、工作原理、进展、市场、团队和诉求。尽量使用 Files 中的真实信息。将其发布为工件。"
+        "prompt": "制作一份用十页介绍我们公司的幻灯片：问题、我们的产品、工作原理、进展、市场、团队和诉求。尽量使用 Files 中的真实信息。以 PowerPoint 文件及其 PDF 副本的形式保存到资料库。"
       },
       "quarterlyReview": {
         "title": "季度回顾",
         "description": "对照目标的结果、图表和下季度计划",
-        "prompt": "为我们的季度回顾制作幻灯片：每个目标的结果及图表、做得好的、做得不好的，以及下季度计划。使用 Files 或已连接工具中的真实数据。将其发布为工件。"
+        "prompt": "为我们的季度回顾制作幻灯片：每个目标的结果及图表、做得好的、做得不好的，以及下季度计划。使用 Files 或已连接工具中的真实数据。以 PowerPoint 文件及其 PDF 副本的形式保存到资料库。"
       },
       "productLaunch": {
         "title": "产品发布",
         "description": "发布什么、面向谁、如何宣布",
-        "prompt": "为一次产品发布制作幻灯片：发布什么、面向谁、解决什么问题、演示流程、定价和宣布计划。将其发布为工件。"
+        "prompt": "为一次产品发布制作幻灯片：发布什么、面向谁、解决什么问题、演示流程、定价和宣布计划。以 PowerPoint 文件及其 PDF 副本的形式保存到资料库。"
       },
       "budget": {
         "title": "预算",
         "description": "按类别列出计划支出和实际支出，附合计",
-        "prompt": "为我们的预算制作一张表格：每个类别一行，包含计划支出、实际支出和差额，按月分列，并附合计行。将其发布为工件。"
+        "prompt": "为我们的预算制作一张表格：每个类别一行，包含计划支出、实际支出和差额，按月分列，并附合计行。以 Excel 文件的形式保存到资料库。"
       },
       "salesPipeline": {
         "title": "销售管道",
         "description": "按阶段列出商机及其金额、负责人和下一步",
-        "prompt": "为我们的销售管道制作一张表格：每个商机一行，包含公司、阶段、金额、负责人、下一步和预计成交日期，按阶段排序。如果已连接 CRM，就使用其中的商机。将其发布为工件。"
+        "prompt": "为我们的销售管道制作一张表格：每个商机一行，包含公司、阶段、金额、负责人、下一步和预计成交日期，按阶段排序。如果已连接 CRM，就使用其中的商机。以 Excel 文件的形式保存到资料库。"
       },
       "contentCalendar": {
         "title": "内容日历",
         "description": "按日期、渠道和负责人排列本月的内容",
-        "prompt": "为下个月的内容日历制作一张表格：每条内容一行，包含日期、渠道、主题、负责人和状态。将其发布为工件。"
+        "prompt": "为下个月的内容日历制作一张表格：每条内容一行，包含日期、渠道、主题、负责人和状态。以 Excel 文件的形式保存到资料库。"
       },
       "projectBrief": {
         "title": "项目简介",

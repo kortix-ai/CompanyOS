@@ -177,6 +177,15 @@ export function Turn({ message, width, expanded, cursorKey, streaming }: TurnPro
     );
   if (platform && 'notices' in platform)
     return <NoticeRows items={platform.notices} width={width} />;
+  // Harness context the person never wrote (a hidden note: Freehand's turn context or meter) is
+  // synthetic text only: there is nothing of the reader's to draw, not even an empty frame.
+  if (
+    isUser &&
+    rows.length === 0 &&
+    !classified.error &&
+    classified.parts.some((part) => part.kind === 'text' && part.synthetic)
+  )
+    return null;
 
   const body = (
     <box flexDirection="column" width={inner}>

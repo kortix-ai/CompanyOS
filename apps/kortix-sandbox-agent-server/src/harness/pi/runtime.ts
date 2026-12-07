@@ -2070,7 +2070,7 @@ export class PiRuntime {
       stateDir: this.cfg.piStateDir,
       now: this.now,
       piBash: this.workspaceTools.find((tool) => tool.name === 'bash')!,
-      skills: () => this.skills.filter((skill) => this.skillVisible(this.policy, skill.name)).map((skill) => ({ name: skill.name, dir: skill.baseDir })),
+      skills: () => this.skills.filter((skill) => this.skillVisible(this.policy, skill.name)).map((skill) => ({ name: skill.name, dir: skill.baseDir, description: skill.description })),
       agentPrompt: () => this.compiledAgent()?.prompt,
       session: sessionId ? { sessionId, projectId, webLink: web && projectId ? `${web}/workspaces/${projectId}/sessions/${sessionId}` : undefined } : undefined,
       devEnv: this.cfg.workspaceVolume ? { setupNotePath: WORKSPACE_SETUP_NOTE_PATH, branch: this.env.KORTIX_BRANCH_NAME?.trim() || undefined } : undefined,

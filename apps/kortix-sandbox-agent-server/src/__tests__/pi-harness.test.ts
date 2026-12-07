@@ -784,7 +784,7 @@ describe('pi harness', () => {
     const system = systemSent(sent)
     // The short Freehand prompt, not the agent's own: that one is a skill the model reads on demand.
     expect(system).toStartWith('You are My Kortix, the agent one person talks to in their Kortix workspace.')
-    expect(system).toContain('/freehand/skills/<name>/SKILL.md for kortix-my-kortix')
+    expect(system).toMatch(/- kortix-my-kortix \(\S+\/freehand\/skills\/kortix-my-kortix\/SKILL\.md\): How you work as My Kortix/)
     expect(system).not.toContain('MY-KORTIX-GUIDE')
     expect(system).not.toContain("Today's date")
     // The date reaches the model as a message, and the first turn's meter line reaches the second call.

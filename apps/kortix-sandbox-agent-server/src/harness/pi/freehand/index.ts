@@ -19,7 +19,7 @@
  * The runtime reads the list for two harness settings only: no threshold
  * compaction and no follow-through reminders (runtime.ts `builtinExtension`).
  */
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
@@ -87,7 +87,7 @@ export interface FreehandHost {
   /** pi's own `bash`, bound to this sandbox and its shell environment. */
   piBash: AgentTool<any, any>
   /** Every skill the agent may read. */
-  skills: () => Array<{ name: string; dir: string }>
+  skills: () => Array<{ name: string; dir: string; description?: string }>
   /** The agent's own prompt (the API's compiled `prompt`), kept as a skill. */
   agentPrompt: () => string | undefined
   session?: { sessionId: string; projectId?: string; webLink?: string }
@@ -97,6 +97,15 @@ export interface FreehandHost {
   turnContext: () => string
   contextWindow: () => number | undefined
   deliver: DeliverNotice
+}
+
+/** A SKILL.md without its frontmatter, or undefined when it cannot be read. */
+export function readSkillBody(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim() || undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** The agent's own prompt as a skill folder; returns the folder. */
@@ -121,8 +130,11 @@ export function freehandExtension(host: FreehandHost): { extensions: InlineExten
     if (prompt) return prompt
     const skills = host.skills()
     const guide = host.agentPrompt()?.trim()
-    if (guide) skills.push({ name: 'kortix-my-kortix', dir: writeGuideSkill(host.stateDir, guide) })
-    prompt = freehandSystemPrompt({ contextPath, skills, session: host.session, devEnv: host.devEnv })
+    if (guide) skills.push({ name: 'kortix-my-kortix', dir: writeGuideSkill(host.stateDir, guide), description: 'How you work as My Kortix: voice, rights, asking before actions that affect others, hand-offs, follow-through, automations, goals and memory.' })
+    // The Kortix reference is always in context: read from the live managed skills at session start.
+    const system = skills.find((skill) => skill.name === 'kortix-system')
+    const kortixSystem = system ? readSkillBody(join(system.dir, 'SKILL.md')) : undefined
+    prompt = freehandSystemPrompt({ contextPath, skills, kortixSystem, session: host.session, devEnv: host.devEnv })
     return prompt
   }
   return { systemPrompt, extensions: [

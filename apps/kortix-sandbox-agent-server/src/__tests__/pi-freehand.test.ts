@@ -115,18 +115,18 @@ describe('monitor', () => {
 })
 
 describe('freehand prompt', () => {
-  test('is short, descriptive and names each skill folder once', () => {
+  test('is descriptive, always carries the Kortix reference, and lists each skill with what it is for', () => {
     const prompt = freehandSystemPrompt({
       contextPath: '/state/freehand/context.json',
       skills: [
-        { name: 'kortix-system', dir: '/opt/kortix/managed-skills/kortix-system' },
-        { name: 'kortix-goals', dir: '/opt/kortix/managed-skills/kortix-goals' },
-        { name: 'kortix-my-kortix', dir: '/state/freehand/skills/kortix-my-kortix' },
+        { name: 'kortix-system', dir: '/opt/kortix/managed-skills/kortix-system', description: 'Operate Kortix workspaces.' },
+        { name: 'kortix-goals', dir: '/opt/kortix/managed-skills/kortix-goals', description: 'Goals that run until verified.' },
       ],
+      kortixSystem: '## The model\n- A workspace has a config, kortix.yaml.',
       session: { sessionId: 's1', projectId: 'p1' },
     })
-    expect(prompt.split(/\s+/).length).toBeLessThan(450)
-    expect(prompt).toContain('/opt/kortix/managed-skills/<name>/SKILL.md for kortix-system, kortix-goals; /state/freehand/skills/<name>/SKILL.md for kortix-my-kortix')
+    expect(prompt).toContain('How Kortix works (the kortix-system skill, always loaded):\n\n## The model\n- A workspace has a config, kortix.yaml.')
+    expect(prompt).toContain('- kortix-goals (/opt/kortix/managed-skills/kortix-goals/SKILL.md): Goals that run until verified.')
     expect(prompt).toContain('Tools: bash, monitor, agent.')
     expect(prompt).toContain('Your editable context is stored in /state/freehand/context.json.')
     expect(prompt).not.toContain('cloud dev environment')

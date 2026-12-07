@@ -9,24 +9,21 @@
 export interface FreehandPromptInput {
   /** The model-editable context file (`context.ts`). */
   contextPath: string
-  /** Every skill the agent may read, with the folder that holds its SKILL.md. */
-  skills: ReadonlyArray<{ name: string; dir: string }>
+  /** Every skill the agent may read, with the folder that holds its SKILL.md and its one-line description. */
+  skills: ReadonlyArray<{ name: string; dir: string; description?: string }>
+  /** The always-loaded Kortix reference: the `kortix-system` skill's body, read at session start. */
+  kortixSystem?: string
   /** This session's id, workspace id and web link; absent on a local box. */
   session?: { sessionId: string; projectId?: string; webLink?: string }
   /** The box is the person's dev environment: /workspace is a volume kept for the session, and the repo is cloned there. */
   devEnv?: { setupNotePath: string; branch?: string }
 }
 
-/** The skills grouped by parent folder, so each folder is named once: `<root>/<name>/SKILL.md for a, b`. */
-export function skillLine(skills: FreehandPromptInput['skills']): string {
+/** One line per skill: where its SKILL.md is and what it is for, so the model knows when to read it. */
+export function skillsSection(skills: FreehandPromptInput['skills']): string {
   if (skills.length === 0) return ''
-  const byRoot = new Map<string, string[]>()
-  for (const skill of skills) {
-    const root = skill.dir.replace(/\/+$/, '').replace(/\/[^/]+$/, '')
-    byRoot.set(root, [...(byRoot.get(root) ?? []), skill.name])
-  }
-  const groups = [...byRoot].map(([root, names]) => `${root}/<name>/SKILL.md for ${names.join(', ')}`)
-  return ` Your knowledge of Kortix, and of how you work as My Kortix, is in skills: ${groups.join('; ')}.`
+  const lines = skills.map((skill) => `- ${skill.name} (${skill.dir.replace(/\/+$/, '')}/SKILL.md)${skill.description ? `: ${skill.description.replace(/\s+/g, ' ').trim()}` : ''}`)
+  return ['Skills: each is a folder with a SKILL.md and its references. Read the one for a task before you work on it.', ...lines].join('\n')
 }
 
 export function freehandSystemPrompt(input: FreehandPromptInput): string {
@@ -41,8 +38,6 @@ export function freehandSystemPrompt(input: FreehandPromptInput): string {
       'agent hands a task to another Kortix agent in its own session: its report reaches you as a new message.',
     'The `kortix` CLI on this computer acts as this person: agents, sessions, connected apps (their mail, calendar, Slack, Drive and others), ' +
       'secrets, schedules and triggers, goals, people, usage, files and artifacts, and web search and page reading (the kortix_toolbox connector). Kortix checks their rights on every call.' +
-      skillLine(input.skills) +
-      ' `kortix system-skills get kortix-system` is the complete reference.' +
       (session ? ` This session is ${session.sessionId}${session.projectId ? ` in workspace ${session.projectId}` : ''}${session.webLink ? ` (${session.webLink})` : ''}.` : ''),
     ...(input.devEnv
       ? [
@@ -53,6 +48,8 @@ export function freehandSystemPrompt(input: FreehandPromptInput): string {
             ' Secrets the person shared with this session are environment variables.',
         ]
       : []),
+    ...(input.kortixSystem ? [`How Kortix works (the kortix-system skill, always loaded):\n\n${input.kortixSystem.trim()}`] : []),
+    ...(input.skills.length > 0 ? [skillsSection(input.skills)] : []),
     'The person reads your replies in the Kortix web app or a chat channel, rendered as Markdown. They see each bash call by its description, and they may not be technical.',
     `Your editable context is stored in ${input.contextPath}. The framework writes it before every model call. You can edit it to remove, shorten or reorganize anything; ` +
       'if the file changes, your version is what gets sent next. Good context management should reduce overhead and remove irrelevant information from the context so you can stay more focused and do better work. ' +

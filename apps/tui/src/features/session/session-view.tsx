@@ -35,6 +35,7 @@ import { useRenderer } from '@opentui/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ResolvedHost } from '../../auth/hosts.ts';
+import type { SessionActivity } from '../../lib/herdr-status.ts';
 import { printable } from '../../lib/printable.ts';
 import { hintFor } from '../../keymap.ts';
 import { kortix } from '../../kortix.ts';
@@ -154,6 +155,8 @@ export interface SessionViewProps {
   onToast(message: string, kind?: ToastKind): void;
   /** The runtime's `/kortix/health` capabilities, hoisted for the app's commands. */
   onCapabilities?: (capabilities: readonly string[] | null) => void;
+  /** What the session is doing (busy, asking, failed), hoisted for the Herdr status report. Null on unmount. */
+  onActivity?: (activity: SessionActivity | null) => void;
   /** The composer metrics, hoisted so the app can stand down while the slash menu is open. */
   onComposerMetrics?: (metrics: ComposerMetrics) => void;
   /** A host panel above the input: `/sessions`, `/projects`, a confirm. */
@@ -219,6 +222,7 @@ export function SessionView({
   onNewSessionWithAgent,
   onToast,
   onCapabilities,
+  onActivity,
   onComposerMetrics,
   panel = null,
   panelTakesKeyboard = true,
@@ -264,6 +268,19 @@ export function SessionView({
   useEffect(() => {
     onCapabilities?.(capabilities);
   }, [capabilities, onCapabilities]);
+
+  // What the session is doing, for the app's Herdr status report.
+  const asking =
+    session.questions.length > 0
+      ? 'question'
+      : session.permissions.length > 0
+        ? 'permission'
+        : null;
+  const failed = Boolean(session.startError);
+  useEffect(() => {
+    onActivity?.({ sessionId, busy: session.isBusy, asking, failed });
+  }, [onActivity, sessionId, session.isBusy, asking, failed]);
+  useEffect(() => () => onActivity?.(null), [onActivity]);
 
   // The full-screen terminal. It needs the runtime, so a request made while the
   // session boots (`--terminal`) waits here and starts on the first ready

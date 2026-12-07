@@ -1237,10 +1237,10 @@ the hidden `kortix-nested-calls` gate and `codemode`.
 
 ### The harness (`pi/kortix-harness/`)
 
-Every session's agent runs on one harness, shaped like Claude Code and cloud-first. Only a
+Every session's agent runs on one harness, cloud-first. Only a
 space's watcher and a router keep their own prompts (`kortixHarness`).
 
-- **Prompt** (`kortix-harness/prompt.ts`): Claude Code's structure — identity, `# Harness`,
+- **Prompt** (`kortix-harness/prompt.ts`): identity, `# Harness`,
   `# Your computer` (the cloud sandbox, bash and monitor, the `kortix` CLI, agents and workflows,
   the dev-environment note when /workspace is a volume), outward-facing actions and faithful
   reporting, privacy, `# Skills` (one line per skill the agent may read, `name (dir/SKILL.md):
@@ -1677,8 +1677,7 @@ in the closed `harness` block ("Health and capabilities" above).
 
 ## Agents working together (`session.messaging`, `session.team_tasks`)
 
-Kortix's version of Claude Code's subagents, agent teams, cross-session
-messaging and dynamic workflows. The wire contract is
+Subagents, agent teams, cross-session messaging and dynamic workflows. The wire contract is
 `@kortix/api-contract/multi-agent`; the tools reach the API with the session's
 own token (`pi/extensions/control-plane.ts`), so every call acts as this
 session for its person. No tool waits on another session: each call is one
@@ -1790,10 +1789,9 @@ bundled ones are listed; a saved workflow still runs by name from the API's proj
   within 60 s is dropped, a held message expires after 5 minutes, at most 100
   held, a `notify_when_idle` watch lapses after 12 hours.
 
-Kortix differs from Claude Code's design on purpose: separate children nest
-2 levels deep (not 3), a workflow runs 8 agents at once (not 16), every
-session and teammate is a cloud session on its own computer, and teams have
-no plan-approval step and no hooks.
+By design, separate children nest 2 levels deep, a workflow runs 8 agents at
+once, every session and teammate is a cloud session on its own computer, and
+teams have no plan-approval step and no hooks.
 
 ## Hosted tools
 

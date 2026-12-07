@@ -1,5 +1,5 @@
 /**
- * The harness's system prompt (index.ts), in Claude Code's structure: who the agent is, how the
+ * The harness's system prompt (index.ts): who the agent is, how the
  * harness works, the rules for outward-facing actions and private data, context management, and
  * acting when it can. It is cloud-first: the computer is a Kortix sandbox, the platform is the
  * `kortix` CLI, and every skill the agent may read is listed (read on demand, never inlined). The

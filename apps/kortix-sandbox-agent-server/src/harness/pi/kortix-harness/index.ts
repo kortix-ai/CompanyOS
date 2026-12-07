@@ -1,16 +1,16 @@
 /**
- * The pi harness every session's agent runs on (runtime.ts `kortixHarness`), shaped like Claude
- * Code and cloud-first.
- * - prompt (`prompt.ts`): Claude Code's structure (harness, your computer, outward-facing actions,
- *   privacy, skills, memory, context), every skill the agent may read with its description (read on
- *   demand, never inlined), then the agent's own kortix.yaml prompt. The runtime appends the
- *   session's context sections and the turn's date, as before.
- * - tools: every tool the agent's grant allows, as before (bash, read, edit, write, glob, grep, agent, workflow,
- *   messaging, question, show, web search). The platform is the
- *   `kortix` CLI through bash (the API lists no platform tools). `bash` takes Claude Code's shape (an optional plain-language
- *   `description` the person sees, a 120 s default timeout) and replaces pi's by name; `monitor`
- *   (`monitor.ts`) streams a background command's lines as messages.
- * - high reasoning effort; codemode beside the tools unless the agent turns it off; threshold compaction.
+ * The pi harness every session's agent runs on (runtime.ts `kortixHarness`), cloud-first.
+ * - prompt (`prompt.ts`): harness, your computer, outward-facing actions, privacy, skills, memory
+ *   and context sections; every skill the agent may read with its description (read on demand,
+ *   never inlined); then the agent's own kortix.yaml prompt. The runtime appends the session's
+ *   context sections and the turn's date, as before.
+ * - tools: every tool the agent's grant allows, as before (bash, read, edit, write, glob, grep,
+ *   agent, workflow, messaging, question, show, web search), codemode beside them unless the agent
+ *   turns it off. The platform is the `kortix` CLI through bash (the API lists no platform tool
+ *   except My Kortix's `kortix_memory`). `bash` adds an optional plain-language `description` the
+ *   person sees and a 120 s default timeout, and replaces pi's by name; `monitor` (`monitor.ts`)
+ *   streams a background command's lines as messages.
+ * - high reasoning effort; threshold compaction.
  */
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
@@ -35,7 +35,7 @@ const bashSchema = Type.Object(
 )
 
 /**
- * pi's own `bash` with Claude Code's shape: a plain-language `description` the person sees as the
+ * pi's own `bash` plus a plain-language `description` the person sees as the
  * call's title, and a timeout on every command, 120 s unless the model sets one (pi's has none).
  * pi already kills the process group and returns at once from a detached `nohup` job.
  */

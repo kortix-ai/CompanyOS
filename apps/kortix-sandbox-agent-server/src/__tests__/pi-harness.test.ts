@@ -770,7 +770,7 @@ describe('pi harness', () => {
     expect((await prompt(r, root, { parts: [{ type: 'text', text: 'go' }] })).status).toBe(204)
     await waitFor(() => !r.service.runtime()!.busy())
     const calls = gateway.sampling.slice(before)
-    // Claude Code's set: the file tools, bash and monitor, delegation, question and show; codemode beside them.
+    // The full set: the file tools, bash and monitor, delegation, question and show; codemode beside them.
     expect(calls[0]!.toolNames).toEqual(expect.arrayContaining(['bash', 'read', 'edit', 'write', 'glob', 'grep', 'monitor', 'agent', 'workflow', 'question', 'show', 'codemode']))
     expect(calls.map((c) => c.reasoning_effort)).toEqual(['high', 'high'])
     const system = systemSent(gateway.sent.at(-1)!)

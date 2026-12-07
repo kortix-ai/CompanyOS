@@ -80,7 +80,9 @@ export function toolOutputText(result: unknown): string {
  */
 export function toolTitle(name: string, args: unknown): string {
   const description = args && typeof args === 'object' ? (args as { description?: unknown }).description : undefined
-  return typeof description === 'string' && description.trim() ? description.trim() : name
+  // The model writes it: one line, no control characters, so a terminal client shows only this title.
+  const title = typeof description === 'string' ? description.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) : ''
+  return title || name
 }
 
 function toolInput(args: unknown): { [key: string]: unknown } {

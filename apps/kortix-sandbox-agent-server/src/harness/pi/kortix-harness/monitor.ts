@@ -1,5 +1,5 @@
 /**
- * `monitor`: Claude Code's Monitor. A command runs in the background; each line
+ * `monitor`: a command runs in the background; each line
  * it prints reaches the session as a platform notice, also after the turn
  * ended. A detached `nohup` job covers "check it later in this turn"; only a
  * notice can wake the agent once the turn is over.
@@ -20,8 +20,18 @@ const BATCH_MS = 1_500
 const BATCH_MAX_LINES = 100
 const LINE_MAX_CHARS = 2_000
 
-/** Sends one notice into this session. `key` is unique per notice, for the API's idempotency. */
-export type DeliverNotice = (text: string, key: string) => Promise<void>
+/**
+ * One Monitor event, as the API's task-notice route takes it: the API writes the notice text, so the
+ * box can post only a Monitor notice.
+ */
+export type MonitorEvent =
+  | { kind: 'lines'; lines: string[] }
+  | { kind: 'ended'; exitCode: number | null }
+  | { kind: 'expired'; afterSeconds: number }
+  | { kind: 'failed'; error: string }
+
+/** Sends one Monitor event into this session. `key` is unique per notice, for the API's idempotency. */
+export type DeliverNotice = (notice: { monitorId: string; description: string; event: MonitorEvent }, key: string) => Promise<void>
 
 const monitorSchema = Type.Object(
   {
@@ -32,7 +42,6 @@ const monitorSchema = Type.Object(
   { additionalProperties: false },
 )
 
-const HEAD = 'This message is from the platform, not from the user.'
 
 export function createMonitorTool(options: { cwd: string; deliver: DeliverNotice; env?: () => NodeJS.ProcessEnv }): AgentTool<typeof monitorSchema, { id: string; pid: number | undefined }> {
   let count = 0
@@ -58,15 +67,15 @@ export function createMonitorTool(options: { cwd: string; deliver: DeliverNotice
       let seq = 0
       let pending: string[] = []
       let timer: ReturnType<typeof setTimeout> | null = null
-      const send = (text: string) => {
+      const send = (event: MonitorEvent) => {
         seq += 1
-        void options.deliver(`${HEAD}\n${label}:\n${text}`, `${id}:${seq}`).catch(() => undefined)
+        void options.deliver({ monitorId: id, description: params.description, event }, `${id}:${seq}`).catch(() => undefined)
       }
       const flush = () => {
         if (timer) clearTimeout(timer)
         timer = null
         if (pending.length === 0) return
-        send(pending.join('\n'))
+        send({ kind: 'lines', lines: pending })
         pending = []
       }
       let partial = ''
@@ -95,9 +104,9 @@ export function createMonitorTool(options: { cwd: string; deliver: DeliverNotice
         clearTimeout(deadline)
         if (partial.trim()) pending.push(partial)
         flush()
-        send(expired ? `It expired after ${Math.round(timeoutMs / 1000)}s and stopped. Start it again to keep watching.` : `It ended (exit ${code ?? 'signal'}).`)
+        send(expired ? { kind: 'expired', afterSeconds: Math.round(timeoutMs / 1000) } : { kind: 'ended', exitCode: code })
       })
-      child.once('error', (err) => send(`It could not start: ${err.message}`))
+      child.once('error', (err) => send({ kind: 'failed', error: err.message }))
       return {
         content: [{ type: 'text', text: `${label} started, process group ${child.pid}. Each line it prints arrives as a new message. Stop it with: kill -- -${child.pid}` }],
         details: { id, pid: child.pid },

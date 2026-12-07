@@ -62,6 +62,7 @@ import { BUNDLED_WORKFLOWS } from './extensions/bundled-workflows'
 import { isWorkflowRunner, WORKFLOW_TOOL, WorkflowRuns, type WorkflowControlAnswer } from './extensions/workflow'
 import { contextRecord } from './extensions/context-record'
 import { harnessExtension } from './kortix-harness'
+import type { DeliverNotice } from './kortix-harness/monitor'
 import { harnessSystemPrompt } from './kortix-harness/prompt'
 import { listCheckout } from './extensions/workflow-store'
 import { promptOrigin, TRIGGER_EVENT_TAG, ULTRACODE_SYSTEM_LINE, ultracodeRequested, type PromptOrigin } from './prompt-origin'
@@ -1388,7 +1389,7 @@ export class PiRuntime {
    * A command shadows a skill of the same name. Then the workflows this
    * session can run by name (`source: 'workflow'`, listed as a template): the
    * project checkout's saved `workflows/<name>.js` and the bundled
-   * ones, as Claude Code lists saved and bundled workflows as `/name`.
+   * ones, each as `/name`.
    */
   commandList(): Array<{ name: string; description: string; source: 'command' | 'skill' | 'workflow'; template: string; hints: string[]; agents?: string[] }> {
     const commands = this.commandEntries()
@@ -2077,16 +2078,26 @@ export class PiRuntime {
         workspace: this.workspace,
         // The base tool: it carries the sequential execution mode (two bash calls in one step run in turn).
         piBash: this.baseTools.find((tool) => tool.name === 'bash')!,
-        deliver: (text, key) => this.postTaskNotice(text, key),
+        deliver: (notice, key) => this.postTaskNotice(notice, key),
       }),
     ]
   }
 
-  /** Post a platform notice into this session (monitor events): the API delivers it like a finished subagent's report. */
-  private async postTaskNotice(text: string, key: string): Promise<void> {
+  /** Post a Monitor event into this session: the API writes the notice and delivers it like a finished subagent's report. */
+  private async postTaskNotice(notice: Parameters<DeliverNotice>[0], key: string): Promise<void> {
     const plane = this.controlPlane()
     if (!plane) return
-    const answer = await callApi(plane, 'POST', sessionPath(plane.projectId, plane.sessionId, '/task-notices'), { text, key })
+    const { event } = notice
+    const answer = await callApi(plane, 'POST', sessionPath(plane.projectId, plane.sessionId, '/task-notices'), {
+      monitor_id: notice.monitorId,
+      description: notice.description,
+      event: event.kind,
+      ...(event.kind === 'lines' ? { lines: event.lines } : {}),
+      ...(event.kind === 'ended' ? { exit_code: event.exitCode } : {}),
+      ...(event.kind === 'expired' ? { after_s: event.afterSeconds } : {}),
+      ...(event.kind === 'failed' ? { error: event.error } : {}),
+      key,
+    })
     if (answer.status >= 300) logger.warn('[pi] task notice refused', { status: answer.status, key })
   }
 
@@ -2505,7 +2516,7 @@ export class PiRuntime {
     // A workflow runs `agent` calls, and the multi-agent tools talk to the sessions it starts: they follow the
     // agent tool's grant, unless the agent's `tools` names them.
     if (DELEGATION_TOOLS.includes(name) && !Object.hasOwn(this.compiledAgent()?.tools ?? {}, name)) {
-      // A teammate keeps messaging and the task list, as Claude Code adds them to every teammate.
+      // A teammate keeps messaging and the task list.
       if (name !== 'workflow' && this.subagentContext.teamLead) return true
       if (name !== 'workflow' && this.subagentContext.tools?.includes(name)) return true
       return this.rootToolAllowed('agent') || this.rootToolAllowed('task')

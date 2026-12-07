@@ -29,7 +29,7 @@
  * this session as a new message when it finishes, so the parent keeps working
  * or ends its turn meanwhile, and the person keeps talking to it. Default:
  * true for a separate session started from depth 0 (a session a person
- * started, My Kortix included), as Claude Code's main conversation does;
+ * started, My Kortix included), so the person keeps talking to it;
  * false deeper, and for every workflow `agent()` (the workflow waits itself).
  * `task_stop` stops a child by its `task_id` or its name; a follow-up is
  * `agent` with the `task_id`.
@@ -38,8 +38,8 @@
  * it, and `list_agents` lists it (metadata `agent_handle`, unique among this
  * session's children that still work). A `name` that an earlier child of this
  * session holds and that child finished its turn is a FOLLOW-UP to that child,
- * the same as its `task_id` (`cloud-subagent.ts`): reuse first, as Claude Code
- * continues an agent instead of starting a second one. `team: true` (with a
+ * the same as its `task_id` (`cloud-subagent.ts`): reuse first, continuing an
+ * agent instead of starting a second one. `team: true` (with a
  * name, flag `agent_teams`, depth 0 only) starts a TEAMMATE: metadata
  * `team_lead` = this session, always in the background, told about
  * `send_message` and the shared task list (`team-tasks.ts`), and told to claim
@@ -607,7 +607,7 @@ const stopParameters = Type.Object({
   name: Type.Optional(Type.String({ description: 'The name you started the subagent with.' })),
 })
 
-/** `task_stop`: Claude Code's TaskStop for separate-session subagents. Returns at once; it waits on nothing. */
+/** `task_stop`: stops a separate-session subagent. Returns at once; it waits on nothing. */
 function stopTool(host: KortixHost) {
   return {
     name: TASK_STOP_TOOL,

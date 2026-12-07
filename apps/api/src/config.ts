@@ -38,7 +38,10 @@ export function childProcessEnv(extra: Record<string, string> = {}): NodeJS.Proc
 
 // No git process the API starts may download a missing object on its own
 // (projects/git/object-store.ts): it would run without credentials, one object
-// per round trip, with no size bound. Every child inherits this.
+// per round trip, with no size bound. Every child inherits this. The one
+// exception is the push check's `git index-pack --fix-thin`
+// (projects/git/push-manifest-check.ts): it fetches a thin pack's missing bases
+// in one batch, with the store's credential, a time bound and a pack bound.
 process.env.GIT_NO_LAZY_FETCH = '1';
 
 // ─── Types ──────────────────────────────────────────────────────────────────

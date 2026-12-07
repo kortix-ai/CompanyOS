@@ -557,17 +557,18 @@ async function closeBrowser(row: AccountRow, reason: string, ifUnchanged = false
     const [now] = await db.select().from(browserAccounts).where(eq(browserAccounts.browserAccountId, row.browserAccountId)).limit(1);
     if (now && !browserStateMatches(row, now)) return now;
   }
-  if (row.platinumBrowserId) {
-    const browserId = row.platinumBrowserId;
-    const usage = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
-    await platinum.deleteBrowser(browserId);
-    await closeRun(browserId, reason, usage);
-  }
+  if (row.platinumBrowserId) await retireBrowserRun(row.platinumBrowserId, reason);
   // A create Platinum was still starting: find it by its tags and delete it too.
   if (row.pendingBrowserKey) await deleteStrayBrowsers(row, null);
   return ifUnchanged
     ? clearBrowserColumns(row)
     : updateAccount(row.browserAccountId, { platinumBrowserId: null, pendingBrowserKey: null, leaseKind: null, leaseHolder: null, leaseExpiresAt: null });
+}
+
+async function retireBrowserRun(browserId: string, reason: string): Promise<void> {
+  const usage = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
+  await platinum.deleteBrowser(browserId);
+  await closeRun(browserId, reason, usage);
 }
 
 /** Close the open run of `browserId` and its compute window. */
@@ -843,11 +844,8 @@ async function leaseOrBusy(projectId: string, connectionId: string, loaded: Acco
 
 async function retireStaleBrowser(row: AccountRow, previousKind: LeaseKind | null): Promise<AccountRow> {
   if (row.platinumBrowserId) {
-    const browserId = row.platinumBrowserId;
-    if (previousKind === 'agent' && row.platinumProfileId) await platinum.saveProfile(browserId, row.platinumProfileId).catch(() => null);
-    const usage = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
-    await platinum.deleteBrowser(browserId);
-    await closeRun(browserId, 'lease_ended', usage);
+    if (previousKind === 'agent' && row.platinumProfileId) await platinum.saveProfile(row.platinumBrowserId, row.platinumProfileId).catch(() => null);
+    await retireBrowserRun(row.platinumBrowserId, 'lease_ended');
   }
   if (row.pendingBrowserKey) await deleteStrayBrowsers(row, null);
   return updateAccount(row.browserAccountId, { platinumBrowserId: null, pendingBrowserKey: null });
@@ -1074,12 +1072,7 @@ export async function deleteBrowserAccount(input: {
 
 /** Delete everything the account holds in Platinum. Each step tolerates "already gone". */
 export async function destroyPlatinumSide(row: AccountRow, reason: string): Promise<void> {
-  if (row.platinumBrowserId) {
-    const browserId = row.platinumBrowserId;
-    const usage = await platinum.getBrowser(browserId).then((b) => b?.usage ?? null).catch(() => null);
-    await platinum.deleteBrowser(browserId);
-    await closeRun(browserId, reason, usage);
-  }
+  if (row.platinumBrowserId) await retireBrowserRun(row.platinumBrowserId, reason);
   await deleteStrayBrowsers(row, null);
   if (row.platinumProfileId) await platinum.deleteProfile(row.platinumProfileId);
   // The account's old project secret, if its credentials were never moved onto the row.

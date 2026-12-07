@@ -479,7 +479,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
           ))}
           {inlineCustom && (
             <form
-              className="flex items-center gap-3 rounded-md px-2.5 py-2"
+              className="flex items-center gap-3 px-2.5 py-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 answerCustom(draft);
@@ -582,8 +582,10 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 const ICON_BUTTON =
   'text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-7 max-sm:size-12 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40';
 
+// The row is square, so the hairline between rows runs straight to its ends.
+// The rounded hover fill is a layer inset from the hairlines.
 const ROW =
-  'hover:bg-muted/60 focus-visible:bg-muted/60 flex w-full cursor-pointer items-start gap-3 rounded-md px-2.5 py-2 text-left text-sm outline-none transition-colors duration-fast disabled:cursor-default';
+  'relative isolate flex w-full cursor-pointer items-start gap-3 px-2.5 py-2 text-left text-sm outline-none before:absolute before:inset-x-0 before:inset-y-0.5 before:-z-10 before:rounded-md before:transition-colors before:duration-fast hover:before:bg-muted/60 focus-visible:before:bg-muted/60 disabled:cursor-default';
 
 /** The row's number (1, 2, …): muted at rest, blue once picked. */
 function NumberBadge({ index, picked }: { index: number; picked: boolean }) {

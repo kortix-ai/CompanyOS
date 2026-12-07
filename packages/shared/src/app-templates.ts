@@ -47,7 +47,8 @@ export interface AppTemplateSecret {
 }
 
 /** `text` as one shell word: as it is when it holds only safe characters, else single-quoted. */
-function shellWord(text: string): string {
+/** `text` as one shell word: as it is when it is plain, else single-quoted. */
+export function shellWord(text: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 }
 

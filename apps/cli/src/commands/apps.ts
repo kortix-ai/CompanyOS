@@ -1,7 +1,7 @@
 import { appReleaseInputFromBlock, fixManifestText } from '@kortix/manifest-schema';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { APP_TEMPLATES, appTemplate, type AppTemplateSecret } from '@kortix/shared/app-templates';
+import { APP_TEMPLATES, appTemplate, shellWord, type AppTemplateSecret } from '@kortix/shared/app-templates';
 import { parseDocument } from 'yaml';
 import { basename, join, posix, resolve, sep } from 'node:path';
 import type { App, AppDeployment, CreateAppInput, UpdateAppInput } from '@kortix/sdk';
@@ -762,8 +762,9 @@ async function deployOne(
   const fromCheckout = Boolean(checkoutCopy && sourcePath && (sourcePath === checkoutCopy || sourcePath.startsWith(`${checkoutCopy}${sep}`)));
   if (fromCheckout && !flags.force) {
     const name = manifestDefaults!.name;
-    // `name` is a key of kortix.yaml, which any member who commits may write.
-    throw new Error(terminalSafe(`${sourcePath} is the checkout copy of ${name}. Its source is in the project folder: ${onDrive!.path}. Deploy that with \`kortix apps deploy --manifest-app ${name}\` (no path), or deploy a build of it (\`kortix apps stage ${name}\` prints the folder to build in), or pass --force`));
+    // `name` is a key of kortix.yaml, which any member who commits may write: one shell word in each command the reader may paste.
+    const word = shellWord(name);
+    throw new Error(terminalSafe(`${sourcePath} is the checkout copy of ${name}. Its source is in the project folder: ${onDrive!.path}. Deploy that with \`kortix apps deploy --manifest-app ${word}\` (no path), or deploy a build of it (\`kortix apps stage ${word}\` prints the folder to build in), or pass --force`));
   }
   // `drive:` provenance is only what the CLI resolved itself: the block's folder in the live
   // project folder, deployed with no path. A path (a stage folder, a build, the Drive folder

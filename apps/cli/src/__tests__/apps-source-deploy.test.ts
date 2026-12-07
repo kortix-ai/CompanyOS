@@ -98,6 +98,16 @@ describe('kortix apps deploy', () => {
     expect(await archiveEntries()).toContain('from-checkout.html');
   });
 
+  test("live: the checkout-copy refusal prints the App's kortix.yaml key as one shell word in each command: any member may write the key", async () => {
+    writeFileSync(join(box.repo, 'kortix.yaml'), ['apps:', "  'shop$(touch pwned)':", '    path: apps/storefront', '    type: static', ''].join('\n'));
+    writeFile(join(box.repo, 'apps', 'storefront', 'from-checkout.html'), '<!doctype html>');
+    const refused = await runCli(['apps', 'deploy', 'apps/storefront', '--no-wait']);
+    expect(refused.code).not.toBe(0);
+    expect(refused.stderr).toContain("kortix apps deploy --manifest-app 'shop$(touch pwned)'");
+    expect(refused.stderr).toContain("kortix apps stage 'shop$(touch pwned)'");
+    expect(api.uploaded).toBeNull();
+  });
+
   test('live: an App whose path is config deploys from the checkout and records its commit', async () => {
     writeFileSync(join(box.repo, 'kortix.yaml'), `${MANIFEST}  linkcheck:\n    path: tools/linkcheck\n    type: static\n`);
     writeFile(join(box.repo, 'tools', 'linkcheck', 'index.html'), '<!doctype html>');

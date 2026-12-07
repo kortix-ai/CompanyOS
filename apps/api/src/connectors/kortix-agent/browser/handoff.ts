@@ -202,6 +202,8 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     const asked = openRequest(pending, browser?.handoff ?? null);
     // A browser that idle-paused while it waited for the person: its own resume wakes it, and that resume
     // revokes every earlier URL (the request's saved link too), so the person gets a fresh link for the handoff.
+    // A resume runs the browser again, so it passes the same billing admission as any open of a paused one.
+    if (platinum.isPausedStatus(browser?.status)) await requireSessionFunded(input.sessionId);
     const resumed = await platinum.wakeForUse(current.browserId, browser?.status ?? null);
     if (asked && pending?.link && !resumed) return { live_url: decryptProjectSecret(input.projectId, pending.link), expires_at: asked.expires_at, handoff_id: asked.id };
     if (asked) {
@@ -219,6 +221,15 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
   } catch (error) {
     throw asSessionBrowserError(error);
   }
+}
+
+/** The billing admission of the workspace account that owns the session (accounts.ts requireFunded: 402 when it fails). */
+async function requireSessionFunded(sessionId: string): Promise<void> {
+  const [session] = await db.select({ accountId: projectSessions.accountId }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+  if (!session) throw new SessionBrowserError(404, 'session_browser_none', 'This session no longer exists.');
+  // Loaded on use: accounts.ts tells a waiting session through this file.
+  const { requireFunded } = await import('./accounts');
+  await requireFunded(session.accountId);
 }
 
 /**

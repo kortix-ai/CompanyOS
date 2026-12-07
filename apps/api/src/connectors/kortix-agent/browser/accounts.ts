@@ -871,8 +871,11 @@ export async function startConnect(input: { projectId: string; connectionId: str
   if (decision.kind === 'mine' && decision.browserId) {
     // The sign-in page first (a browser Platinum restarted comes back on a blank tab): a control link has no address bar.
     const startUrl = loaded.startUrl;
+    // A sign-in browser its idle timeout paused is resumed: that runs it again, so the workspace must be funded.
+    const status = (await platinum.getBrowser(decision.browserId).catch(() => null))?.status ?? null;
+    if (platinum.isPausedStatus(status)) await requireFunded(loaded.accountId);
     const onPage = await platinum
-      .mintCdpUrlForUse(decision.browserId, 120)
+      .mintCdpUrlForUse(decision.browserId, 120, status)
       .then((cdp) => platinum.openPage(cdp.cdp_url, startUrl, OPEN_PAGE_WAIT_MS, { onlyIfBlank: true }))
       .then(() => true)
       .catch((error) => {

@@ -169,6 +169,17 @@ is left out of the sidebar.
 | `/ports` | Sandbox ports noticed in the transcript/terminal, and every local forward. See [Ports](#ports). | a session |
 | `/links` | Every URL in the transcript or on the terminal screen, wrapped ones rejoined. See [Links](#links). | a session |
 
+## Shell calls in the transcript
+
+Each shell command the agent ran is one closed row: its status (a spinner while
+it runs, `✓`, or a red `✗` with the exit code), its description or `Shell`, its
+first command line, and how many lines it printed:
+`▸ ✓ Shell · ls -la /workspace · 12 lines`. Open it to read the whole command
+and the whole output: click the row, or move the cursor to it with `J`/`K` and
+press `Enter` or `Space` (the transcript takes the keys when it has focus;
+`Tab` reaches it while the sidebar shows). Open again to close it. Inside an
+open "Completed N steps" run, each command is its own row the same way.
+
 ## What the session showed you
 
 When the agent hands something over with `show` (an artifact, a running page,

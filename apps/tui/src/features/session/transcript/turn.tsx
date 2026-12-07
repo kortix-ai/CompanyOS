@@ -55,6 +55,8 @@ export interface TurnProps {
   expanded: ReadonlySet<string>;
   /** The row the cursor is on, or null. Only drawn when the transcript has focus. */
   cursorKey: string | null;
+  /** The reader clicked the header of the row with this key. */
+  onToggle?(key: string): void;
   /** True when this is the last message of a turn that is still running. */
   streaming: boolean;
 }
@@ -64,25 +66,43 @@ function PartRow({
   width,
   expanded,
   cursor,
+  onToggle,
   streaming,
 }: {
   part: ClassifiedPart;
   width: number;
   expanded: boolean;
   cursor: boolean;
+  onToggle?(): void;
   streaming: boolean;
 }) {
   switch (part.kind) {
     case 'text':
       return <TextPart text={part.text} streaming={streaming} width={width} />;
     case 'reasoning':
-      return <ReasoningPart text={part.text} expanded={expanded} cursor={cursor} width={width} />;
+      return (
+        <ReasoningPart
+          text={part.text}
+          expanded={expanded}
+          cursor={cursor}
+          onToggle={onToggle}
+          width={width}
+        />
+      );
     // A lone tool call is its own card, never a one-row group. `collapseToolRuns`
     // already refuses to fold a run of one; wrapping it here put the
     // "▾ Completed 1 step" header back on top of a single card — verified in a
     // live run before this line existed.
     case 'tool':
-      return <ToolCard tool={part.tool} width={width} />;
+      return (
+        <ToolCard
+          tool={part.tool}
+          width={width}
+          expanded={expanded}
+          cursor={cursor}
+          onToggle={onToggle}
+        />
+      );
     case 'file':
       return <FilePart part={part} width={width} />;
     case 'subtask':
@@ -141,7 +161,7 @@ function Header({
   );
 }
 
-export function Turn({ message, width, expanded, cursorKey, streaming }: TurnProps) {
+export function Turn({ message, width, expanded, cursorKey, onToggle, streaming }: TurnProps) {
   const classified = useMemo(() => classifySessionLogMessage(message), [message]);
   // A compaction is one line: its summary is the context the model continues from (with
   // the path of the full record it may read), written for the model, not for the reader.
@@ -197,6 +217,10 @@ export function Turn({ message, width, expanded, cursorKey, streaming }: TurnPro
             tools={row.tools}
             expanded={expanded.has(row.key)}
             cursor={cursorKey === row.key}
+            openKeys={expanded}
+            cursorKey={cursorKey}
+            rowKey={row.key}
+            onToggle={onToggle}
             width={inner}
           />
         ) : (
@@ -206,6 +230,7 @@ export function Turn({ message, width, expanded, cursorKey, streaming }: TurnPro
             width={inner}
             expanded={expanded.has(row.key)}
             cursor={cursorKey === row.key}
+            onToggle={onToggle && (() => onToggle(row.key))}
             streaming={streaming && row.key === lastRowKey}
           />
         ),

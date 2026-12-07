@@ -560,3 +560,85 @@ describe('when Platinum starts billing a browser', () => {
     expect(platinum.billedFrom({ created_at: '2026-12-06T18:25:37.518Z' }, sandboxStart)).toBe(sandboxStart);
   });
 });
+
+describe('a paused restricted browser is resumed before it is handed out (Platinum raises the CDP filter generation, #4281)', () => {
+  afterEach(() => platinum.setPlatinumBrowsersFetchForTests(null));
+  /** A fake Platinum: the browser's status, whether its cdp-url refuses until a resume, and every call. */
+  function fake(state: { status: string; refuseUntilResume: boolean }) {
+    const calls: string[] = [];
+    platinum.setPlatinumBrowsersFetchForTests(async (url, init) => {
+      const path = new URL(url).pathname;
+      calls.push(`${init?.method ?? 'GET'} ${path}`);
+      if (path.endsWith('/resume')) {
+        state.status = 'running';
+        state.refuseUntilResume = false;
+        return Response.json({ id: 'brw_1', status: 'running' });
+      }
+      if (path.endsWith('/cdp-url')) {
+        if (state.refuseUntilResume) return Response.json({ error: 'the CDP port is not exposed; resume the browser first', code: 'browser_not_running' }, { status: 409 });
+        return Response.json({ cdp_url: 'wss://cdp.invalid/fresh', expires_at: '2026-12-07T19:00:00Z' });
+      }
+      return Response.json({ id: 'brw_1', status: state.status });
+    });
+    return calls;
+  }
+
+  const funded = async () => {};
+  const unfunded = async () => {
+    throw Object.assign(new Error('the workspace has no credit'), { status: 402 });
+  };
+
+  test('paused when read: resumed first, then one URL', async () => {
+    const calls = fake({ status: 'paused', refuseUntilResume: true });
+    expect((await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'paused', admit: funded })).cdp_url).toBe('wss://cdp.invalid/fresh');
+    expect(calls).toEqual(['POST /v1/browsers/brw_1/resume', 'POST /v1/browsers/brw_1/cdp-url']);
+  });
+
+  test('paused since the read: the 409 resumes it once and mints again', async () => {
+    const calls = fake({ status: 'paused', refuseUntilResume: true });
+    expect((await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'running', admit: funded })).cdp_url).toBe('wss://cdp.invalid/fresh');
+    expect(calls).toEqual(['POST /v1/browsers/brw_1/cdp-url', 'GET /v1/browsers/brw_1', 'POST /v1/browsers/brw_1/resume', 'POST /v1/browsers/brw_1/cdp-url']);
+  });
+
+  test('every resume passes the billing admission first: refused, nothing is resumed (on the first read or after the 409)', async () => {
+    let calls = fake({ status: 'paused', refuseUntilResume: true });
+    expect(await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'paused', admit: unfunded }).catch((e) => e.status)).toBe(402);
+    expect(calls).toEqual([]);
+    calls = fake({ status: 'paused', refuseUntilResume: true });
+    expect(await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'running', admit: unfunded }).catch((e) => e.status)).toBe(402);
+    expect(calls).toEqual(['POST /v1/browsers/brw_1/cdp-url', 'GET /v1/browsers/brw_1']);
+  });
+
+  test('a status that cannot be read never resumes: the 409 stays a retry', async () => {
+    const calls: string[] = [];
+    platinum.setPlatinumBrowsersFetchForTests(async (url, init) => {
+      const path = new URL(url).pathname;
+      calls.push(`${init?.method ?? 'GET'} ${path}`);
+      if (path.endsWith('/cdp-url')) return Response.json({ error: 'resume the browser first', code: 'browser_not_running' }, { status: 409 });
+      return Response.json({ error: 'boom' }, { status: 500 });
+    });
+    const refused = await platinum.mintCdpUrlForUse('brw_1', 600, { status: null, admit: funded }).catch((error) => error);
+    expect(platinum.notReadyYet(refused)).toBe(true);
+    expect(calls.some((c) => c.endsWith('/resume'))).toBe(false);
+  });
+
+  test('a running browser that is still starting is not resumed: the 409 stays a retry', async () => {
+    const calls = fake({ status: 'running', refuseUntilResume: true });
+    const refused = await platinum.mintCdpUrlForUse('brw_1', 600, { status: 'running', admit: funded }).catch((error) => error);
+    expect(platinum.notReadyYet(refused)).toBe(true);
+    expect(calls).toEqual(['POST /v1/browsers/brw_1/cdp-url', 'GET /v1/browsers/brw_1']);
+  });
+});
+
+describe('a hand-off that ended without the person is offered again once, and the person is told', () => {
+  test('timeout and a stopped browser both re-offer the card; a second timeout stops', async () => {
+    const { browserRequestEndedPrompt } = await import('./handoff');
+    const timeout = browserRequestEndedPrompt('Enter the code sent to your phone', 'timeout');
+    expect(timeout).toContain('call request_human again with the same reason');
+    expect(timeout).toContain('tell them in one line that the earlier one expired');
+    expect(timeout).toContain('if you already asked again once, tell the person what you still need from them and stop');
+    const stopped = browserRequestEndedPrompt('Enter the code sent to your phone', 'browser_stopped');
+    expect(stopped).toContain('call request_human again with the same reason');
+    expect(stopped).toContain('the earlier card expired');
+  });
+});

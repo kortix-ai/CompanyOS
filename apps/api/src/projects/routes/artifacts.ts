@@ -135,7 +135,7 @@ const ArtifactSchema = z.object({
   created_by: PersonSchema,
   created_by_session_id: z.string().nullable(),
   can_manage: z.boolean().openapi({ description: 'May share, rename or unshare it.' }),
-  view_url: z.string().openapi({ description: 'Signed URL of the current state, valid 12 h. Embed it in an iframe.' }),
+  view_url: z.string().openapi({ description: 'Signed URL of the current state, valid 12 h. Embed it in an iframe. For an artifact in the project folder (`/Project`) while Kortix owns it, the URL answers 404.' }),
   web_url: z.string(),
   public_url: z.string().nullable().openapi({ description: 'Anyone-with-the-link page, when public.' }),
   public_content_url: z.string().nullable().openapi({ description: 'The raw page without Kortix chrome, when public.' }),
@@ -361,7 +361,9 @@ export function registerArtifactRoutes(): void {
     'x-kortix-action': PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE,
     'x-kortix-exposure': 'agent',
     summary: 'Share a path that is already in Files as an artifact',
-    description: 'A .md file (doc), a .html file (page), a document file (.pptx, .xlsx, .xls, .csv, .tsv, .pdf, .docx: a file artifact of that one file), or a folder with index.md, index.html or a document at its top. You must be able to read it in Files. 409 already_shared when the path already is an artifact.',
+    description:
+      'A .md file (doc), a .html file (page), a document file (.pptx, .xlsx, .xls, .csv, .tsv, .pdf, .docx: a file artifact of that one file), or a folder with index.md, index.html or a document at its top. You must be able to read it in Files. 409 already_shared when the path already is an artifact. ' +
+      '400 project_folder_not_shareable for a path in the project folder (`/Project`) while Kortix owns it: who reaches it follows repository access.',
     ...auth,
     request: { params: ProjectParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: { 201: json(ArtifactDetailSchema, 'The artifact'), ...errors(400, 403, 404, 409, 413, 503) },
@@ -432,7 +434,9 @@ export function registerArtifactRoutes(): void {
     'x-kortix-action': PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE,
     'x-kortix-exposure': 'agent',
     summary: 'Rename or share an artifact',
-    description: 'visibility: private (you and shared_with_user_ids), project (every project member), public (anyone with the link).',
+    description:
+      'visibility: private (you and shared_with_user_ids), project (every project member), public (anyone with the link). ' +
+      'The sharing of an artifact in the project folder (`/Project`) while Kortix owns it only narrows: a visibility wider than the current one (private < project < public) or a new recipient answers 400 project_folder_not_shareable.',
     ...auth,
     request: { params: ArtifactParams, body: { required: true, content: { 'application/json': { schema: PatchBody } } } },
     responses: { 200: json(ArtifactSchema, 'The artifact'), ...errors(400, 403, 404) },

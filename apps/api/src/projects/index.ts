@@ -93,6 +93,7 @@ import { registerSessionDriveSyncRoutes } from './routes/session-drive-sync';
 import { registerSessionLogRoutes } from './routes/session-log';
 import { registerSessionRuntimeRoutes } from './routes/session-runtime';
 import { registerSessionPresenceRoutes } from './routes/session-presence';
+import { registerSessionPromptTimingRoutes } from './routes/session-prompt-timings';
 import { registerSessionWatchRoutes } from './routes/session-watch';
 import { registerSessionListFreshnessMiddleware } from './routes/session-list-freshness';
 import { registerSessionGroupsRoutes } from './routes/session-groups';
@@ -216,6 +217,7 @@ export function registerAllProjectRoutes(): void {
   registerSessionLogRoutes();
   registerSessionRuntimeRoutes();
   registerSessionPresenceRoutes();
+  registerSessionPromptTimingRoutes();
   registerSessionWatchRoutes();
   registerSessionListStateRoutes();
   registerSessionGroupsRoutes();

@@ -1453,5 +1453,38 @@
     "loadError": "No se pudo cargar la biblioteca.",
     "openAppError": "No se pudo abrir esta app",
     "clearFilter": "Vuelve a mostrar todo"
+  },
+  "versions": {
+    "title": "Versiones",
+    "heldTitle": "Esperando a una persona",
+    "heldAutomerge": "El agente no puede aplicar cambios de configuración por su cuenta.",
+    "historyTitle": "Todas las versiones",
+    "current": "Actual",
+    "noMessage": "Sin mensaje",
+    "showMore": "Mostrar más",
+    "gitOnly": "Este workspace guarda su configuración en git. Su historial son los commits del repositorio.",
+    "loadFailed": "No se pudieron cargar las versiones",
+    "detailFailed": "No se pudo cargar esta versión",
+    "filesChanged": "Archivos modificados",
+    "status": {
+      "added": "Añadido",
+      "removed": "Eliminado",
+      "changed": "Modificado"
+    },
+    "restoreVersion": "Restaurar versión",
+    "revertVersion": "Revertir versión",
+    "restoreTitle": "¿Restaurar esta versión?",
+    "restoreDescription": "La configuración vuelve a esta versión, como una nueva versión. Todas las versiones siguen en la lista.",
+    "restoreConfirm": "Restaurar",
+    "revertTitle": "¿Revertir esta versión?",
+    "revertDescription": "Sus cambios se deshacen en la configuración actual, como una nueva versión. Todas las versiones siguen en la lista.",
+    "revertConfirm": "Revertir",
+    "restoredToast": "Versión restaurada",
+    "revertedToast": "Versión revertida",
+    "heldToast": "Esperando a una persona",
+    "noopToast": "Nada cambió",
+    "restoreFailed": "No se pudo restaurar la versión",
+    "revertFailed": "No se pudo revertir la versión",
+    "openReviewHint": "Abre Review"
   }
 }

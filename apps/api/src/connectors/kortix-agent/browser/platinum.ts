@@ -658,6 +658,47 @@ export async function mintCdpUrl(browserId: string, ttlSeconds: number): Promise
   return res.body;
 }
 
+/** Paused by its idle timeout (or pausing): a connect does not always wake it (see {@link wakeForUse}). */
+export const isPausedStatus = (status: string | null | undefined): boolean => status === 'paused' || status === 'pausing';
+
+/**
+ * Wake a browser the caller is about to hand out, when it is paused. A restricted browser paused under
+ * an older CDP filter (Platinum raises the filter generation with a release, #4281) is not woken by a
+ * connect: its cdp-url answers `409 browser_not_running` and its old URLs are refused until the
+ * browser's own `POST /resume`, which brings it up to date (Chromium restarts once). `status`: the read
+ * that decides it (null or unreadable: not resumed). `admit` runs right before the resume, on that same
+ * read: a resume runs the browser again, so it passes the billing admission (402) every time. Answers
+ * whether it resumed.
+ */
+export async function wakeForUse(browserId: string, status: string | null | undefined, admit: () => Promise<void>): Promise<boolean> {
+  if (!isPausedStatus(status)) return false;
+  await admit();
+  await resumeBrowser(browserId);
+  return true;
+}
+
+/**
+ * {@link mintCdpUrl} for a browser the caller is about to use: one paused on `status` (the caller's read)
+ * is resumed first; a `409 browser_not_running` on one that paused since then is read again and, paused,
+ * resumed once and minted again. Every resume passes `admit` first. A browser still not ready (or whose
+ * status cannot be read) answers as before ({@link notReadyYet}: retry).
+ */
+export async function mintCdpUrlForUse(
+  browserId: string,
+  ttlSeconds: number,
+  opts: { status: string | null; admit: () => Promise<void> },
+): Promise<{ cdp_url: string; expires_at: string }> {
+  const resumed = await wakeForUse(browserId, opts.status, opts.admit);
+  try {
+    return await mintCdpUrl(browserId, ttlSeconds);
+  } catch (error) {
+    if (resumed || !(error instanceof BrowserPlatformError && error.code === 'browser_not_running')) throw error;
+    const now = (await getBrowser(browserId).catch(() => null))?.status ?? null;
+    if (!(await wakeForUse(browserId, now, opts.admit))) throw error;
+    return mintCdpUrl(browserId, ttlSeconds);
+  }
+}
+
 /**
  * Cut every client of a running browser off: Platinum rotates its CDP URL, so
  * every earlier URL and every open CDP connection ends (close 1008 within

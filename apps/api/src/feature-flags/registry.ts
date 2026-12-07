@@ -770,12 +770,13 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(`configSourceFor`, projects/config-source/index.ts). A session created then records the volume version its ' +
       'agent roster was read at (`project_sessions.metadata.config_version`); only the create compile reads it. ' +
       'Restart, open and reload compile at the session\'s `base_ref`: the current head, or git when the flag is off. ' +
-      'Until plan task P4 writes to the volume, a workspace served from its volume refuses every config write to its ' +
-      'default branch (409 `served_from_config_volume`: the commit writer, change-request merges), and the git proxy ' +
-      'refuses a push that changes a config path on any branch (`served_from_config_volume`, naming `kortix config ' +
-      'push`); to make ' +
-      'an urgent change an operator turns the flag off, and reads return to git, which equals the volume because no ' +
-      'write landed after the import. ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
+      'A workspace served from its volume refuses every config write to its default branch (409 ' +
+      '`served_from_config_volume`: the commit writer, change-request merges), and the git proxy refuses a push that ' +
+      'changes a config path on any branch (`served_from_config_volume`, naming `kortix config push`). Config writes ' +
+      'land on the volume, and the git export writes each version to the repository as one commit ' +
+      '(projects/config-git-export). Turning the flag on makes the export due at once; turning it off first waits, ' +
+      'at most 45 s and while the flag is still on, for the export to hold every version, and then reads return to ' +
+      'git. ' + GENERIC_SURFACES_NOTE + ' KORTIX_CONFIG_VOLUMES=on makes it the default ' +
       'for every project without its own choice, KORTIX_CONFIG_VOLUMES=off is the kill switch (the flag resolves off ' +
       'for every project, whatever is stored), unset leaves it to each project (default off). With the switch off, ' +
       'a read at a config volume version id still reaches Platinum, because git cannot serve that version.',

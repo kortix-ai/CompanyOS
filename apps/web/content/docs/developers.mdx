@@ -14,7 +14,7 @@ Pick the path that matches what you have:
 | You have | Start here |
 | --- | --- |
 | Nothing yet | [Create a workspace](#create-or-get-a-workspace) with `kortix init` |
-| A repository you already work in | [Set up an existing repository](#set-up-an-existing-repository): one prompt to your coding agent adds `kortix.yaml`, a [template](#templates) and its agents |
+| A project you already work in | [Set up an existing repository](#set-up-an-existing-repository): one prompt to your coding agent sets up a general-purpose workspace, or a [template](#templates) when the project fits one |
 | A workspace a teammate made | [Clone it](#create-or-get-a-workspace) with `kortix workspaces clone` |
 
 Each path ends at a merged change request. Each step is a git operation on your workspace's repository. Workspace and session objects in the API, and `kortix workspaces create --json`, carry the workspace id as `workspace_id`. Some older responses name it only `project_id`, which always holds the same id. The older project names keep working permanently: `kortix projects`, `--project`, `project_id` and `KORTIX_PROJECT_ID` all mean the workspace. The SDK names are `kortix.workspaces` and `kortix.workspace(id)`.
@@ -119,28 +119,25 @@ my-agent/
 
 ### Set up an existing repository
 
-One prompt adds Kortix agents to a repository you already work in. Paste it into the coding agent on your computer (Claude Code, Codex, Cursor) in your clone:
+One prompt sets up a Kortix workspace for a project you already work in. Paste it into the coding agent on your computer (Claude Code, Codex, Cursor) in your project's folder. The homepage's **Set up with your coding agent** and the Guide's [Set up with your coding agent](/docs/guide#set-up-with-your-coding-agent) show the same prompt:
 
-```text
-Set up Kortix cloud agents on this repository with me.
-Read https://kortix.com/setup.md (curl -fsSL https://kortix.com/setup.md) and follow it step by step.
-Ask all your questions in one message. Never print a secret value.
-```
+<SetupPrompt />
 
 Your agent reads the guide at [kortix.com/setup.md](https://kortix.com/setup.md) and does each step with you:
 
 1. Installs the `kortix` CLI and signs you in (one click in your browser; a new person signs up on the same page).
-2. Reads the repository, your other repositories and the software you use, and matches them to the [templates](#templates). It notes which repositories hold your product's code, and the skills and agents you already have. It asks nothing yet.
-3. Asks every question in one message of at most 8 questions, each with its recommended answer. It starts with what the agents will do in your repository, then asks: the template (the one that fits, and at most one more), its sources to start with, where work lands, the software to connect (every app it found, and "Anything missing?"), Slack and the models. You reply once: `go`, or `go` with changes.
-4. Puts Kortix in a new repository Kortix hosts, in a folder beside your clone, and copies your skills there. Your code stays where it is: the agents reach each code repository on GitHub, and nobody installs the Kortix GitHub App on your organization. A workspace that already runs on your repository keeps its setup there: each skill folder stays where it is and is registered in `kortix.yaml` (`skills: { <name>: .claude/skills/<name> }`), and each `.claude/agents/<name>.md` becomes an agent's `prompt_file`.
-5. Writes the dev environment: a `Dockerfile` at the root (a sandbox template) and the `dev-environment` skill in `skills/dev-environment/` (the install, start and test commands every agent loads).
-6. Uploads the `.env` names classed `local` that your app reads, never a value it read itself (`kortix env push --names`, `--only`). A `remote` or `prod` name is never uploaded.
-7. Leaves the plan your agents run on to you, on the setup page: your Claude or ChatGPT subscription, shared with the workspace so triggered sessions use it, or an API key.
-8. Runs `kortix validate`, commits the Kortix files on the new repository's default branch, and runs `kortix onboard`, which creates the workspace and pushes them.
-9. Stores each template secret: it generates a random webhook secret, and opens the [setup page](#plan-one-go-onboard) in your browser, where you connect each app, add Kortix to Slack and paste your GitHub token. No value passes through the agent. With Slack added, your team gives the agents work by mentioning @Kortix in a channel or in a direct message.
-10. Creates the GitHub webhooks with your own `gh`.
-11. Proves the dev environment: it starts a Kortix session on the workspace image, which installs your app, starts it, runs the tests and opens it with agent-browser while it measures peak memory and disk. It reads the real command output, fixes the `Dockerfile`, the skill or a missing secret, and resizes the sandbox from the measured peaks (`kortix sandboxes update`), until the check passes. The final report names the size and its cost per hour: a running sandbox costs $0.0324 per vCPU-hour plus $0.0108 per GB-hour of memory, and a stopped one only its disk.
-12. Runs one real task and shows you what it made: the pull request, ticket or draft, with its link.
+2. Checks what exists already: a workspace linked to the folder, a workspace in `kortix workspaces ls` that matches the project, an earlier setup folder, the connectors, Slack, the models and the Kortix MCP server. It reuses what serves the project and creates nothing twice. The CLI's default workspace is reused only with your yes.
+3. Reads the project, your other repositories and the software you use. It notes which repositories hold your product's code, and the skills and agents you already have. It recommends a general-purpose workspace (My Kortix, the `worker` agent, your skills and a connector for every app), or a [template](#templates) when the evidence fits one. It asks nothing yet.
+4. Asks every question in one message of at most 8 questions, each with its recommended answer. It starts with what the agents will do in your project, then asks: the setup (general-purpose or a template), what to start with, where work lands, the software to connect (every app it found, and "Anything missing?"), Slack and the models. It names the stops that need you: the sign-in and the setup page. You reply once: `go`, or `go` with changes.
+5. Puts Kortix in a new repository Kortix hosts, in a folder beside your clone (`kortix init` writes the general-purpose starter there), and copies your skills there. Your code stays where it is: the agents reach each code repository on GitHub, and nobody installs the Kortix GitHub App on your organization. A workspace that already runs on your repository keeps its setup there: each skill folder stays where it is and is registered in `kortix.yaml` (`skills: { <name>: .claude/skills/<name> }`), and each `.claude/agents/<name>.md` becomes an agent's `prompt_file`.
+6. Writes the dev environment when the project has code to run: a `Dockerfile` at the root (a sandbox template) and the `dev-environment` skill in `skills/dev-environment/` (the install, start and test commands every agent loads).
+7. Uploads the `.env` names classed `local` that your app reads, never a value it read itself (`kortix env push --names`, `--only`). A `remote` or `prod` name is never uploaded.
+8. Leaves the plan your agents run on to you, on the setup page: your Claude or ChatGPT subscription, shared with the workspace so triggered sessions use it, or an API key.
+9. Runs `kortix validate`, commits the Kortix files on the new repository's default branch, and runs `kortix onboard`, which creates the workspace and pushes them.
+10. Stores each template secret: it generates a random webhook secret, and opens the [setup page](#plan-one-go-onboard) in your browser, where you connect each app, add Kortix to Slack and paste your GitHub token. No value passes through the agent. With Slack added, your team gives the agents work by mentioning @Kortix in a channel or in a direct message.
+11. Creates the GitHub webhooks with your own `gh`, when a trigger needs them.
+12. Proves the dev environment, when step 6 wrote one: it starts a Kortix session on the workspace image, which installs your app, starts it, runs the tests and opens it with agent-browser while it measures peak memory and disk. It reads the real command output, fixes the `Dockerfile`, the skill or a missing secret, and resizes the sandbox from the measured peaks (`kortix sandboxes update`), until the check passes. The final report names the size and its cost per hour: a running sandbox costs $0.0324 per vCPU-hour plus $0.0108 per GB-hour of memory, and a stopped one only its disk.
+13. Runs one useful task and shows you what it made: the answer, pull request, ticket or draft, with its link. The final report says what is ready and what is blocked, with the step that unblocks each blocked item.
 
 While it runs, the CLI reports each step to Kortix: `kortix plan` starts a setup, then `templates add`, each `onboard` and the first green `doctor --loops`. Each report carries the step's outcome, counts and durations, and the name of the coding agent; never a repository, secret, channel or connector name. Set `DO_NOT_TRACK=1` or `KORTIX_TELEMETRY=0` to turn it off.
 
@@ -165,7 +162,7 @@ A workspace that already reads a repository with no `kortix.yaml` shows **Copy s
 
 #### Templates
 
-A template is a hand-approved set of agents and triggers. The setup prompt offers the one that fits your repository. A template's own prompt runs the same setup with that template chosen. By hand, run `kortix templates add <id> --repo <owner/repo>` in the workspace repository, with the code repository named. It writes the template in the workspace layout: its agent in `agents/<name>.md`, its skills in `skills/<name>/`, and `<id>.yaml` and its settings JSON at the root. Then it adds `<id>.yaml` under `imports:` in `kortix.yaml`. Remove a template by deleting those files and the import line.
+A template is a hand-approved set of agents and triggers. The setup prompt recommends one only when your project fits it; otherwise it sets up a general-purpose workspace. A template's own prompt runs the same setup with that template chosen. By hand, run `kortix templates add <id> --repo <owner/repo>` in the workspace repository, with the code repository named. It writes the template in the workspace layout: its agent in `agents/<name>.md`, its skills in `skills/<name>/`, and `<id>.yaml` and its settings JSON at the root. Then it adds `<id>.yaml` under `imports:` in `kortix.yaml`. Remove a template by deleting those files and the import line.
 
 | Template | `id` | What runs |
 | --- | --- | --- |
@@ -3315,6 +3312,40 @@ Rules:
   other blocks.
 - `kortix apps deploy <path>` uses the block whose `path` is that path.
   `--manifest-app <slug>` names a block. A flag you pass wins over the block.
+- `kortix apps source [<slug>]` prints the folder that holds an App's source:
+  the block's `path` (default `apps/<slug>`) in the checkout, or the same path
+  in the workspace's project folder (`Apps/<slug>`, mounted at
+  `/drives/project`) once that folder is live: the workspace's `config_volume`
+  flag is on and the project folder import made the folder. Live and not
+  mounted, it fails with the reason: the checkout is never read. A path under a
+  config folder (`agents/`, `skills/`, `tools/` …) stays in the checkout.
+  `kortix apps stage <slug>` prints the folder to install and build in: the
+  source folder, or a copy of the project folder's source in a stage folder
+  outside every git work tree (default `~/.cache/kortix/build/<slug>`). It
+  never empties a folder that it did not make, and it refuses a `--to` inside
+  the project folder. Only a deploy with no path
+  (`kortix apps deploy --manifest-app <slug>`, or `kortix apps deploy` for
+  every App of `kortix.yaml`) records `source_ref: drive:/Project/Apps/<slug>`:
+  the CLI computes it from `kortix.yaml` while the project folder is live.
+  When `Apps/<slug>` is a link to another folder of the project folder,
+  `stage` and that deploy use that folder, the deploy records it, and both
+  say so. `stage` and that deploy copy the project folder's source with no
+  snapshot. The copy leaves out a link that leads out of the App folder, also
+  through other links, and names it. A
+  folder that another session replaces between the path check and the end of
+  the copy stops the command. A
+  deploy of a path (a stage folder, a build, any folder) records no `drive:`
+  ref, whatever files it holds. `kortix.yaml` keeps `path: apps/<slug>` either
+  way. The `path` names one App's folder inside the repository: `source`,
+  `stage` and `deploy` refuse `.` (the whole repository), `apps` (the folder
+  of every App) and `memory`, in any case. They refuse a path through `.git`,
+  `.kortix`, `node_modules` or a `.env` name, an absolute path, and a `..`
+  segment. They refuse a folder that a link leads out of the checkout or the
+  project folder, or to one of the folders above, also a link that appears
+  while they read the folder. A
+  block with no `path` and no `image` names no source: `kortix apps deploy
+  --manifest-app <slug>` refuses it, and the deploy of every App skips it. To
+  deploy a folder for it, name the folder: `kortix apps deploy <folder>`.
 - `kortix validate` applies the API's release config rules. The API refuses a
   bad config with `400 app_config_invalid` and `issues: [{ path, message }]`.
   It checks the machine size at deploy: see
@@ -4132,7 +4163,8 @@ kortix apps launch --template convex   # --no-deploy writes kortix.yaml only
 
 Run it in the directory that holds your `kortix.yaml`. Without one, `launch`
 creates it. A slug that is already in the file is refused: pick another
-`--name`.
+`--name`. `kortix.yaml` is config, so `launch` run inside the project folder
+is refused: run it from the checkout.
 
 `launch` writes two blocks into `kortix.yaml` and the dashboard's two files,
 `apps/backend/dashboard/Dockerfile` and `apps/backend/dashboard/start.js` (a file
@@ -4143,6 +4175,14 @@ that already exists is kept). It then:
    secret `BACKEND_ADMIN_KEY` (the slug in capitals, `-` becomes `_`). It never
    prints the key. Every launch writes the key again.
 3. Deploys `backend-dashboard`.
+
+Once the project folder is live, the dashboard's files go to
+`Apps/backend/dashboard` in it. `launch` writes them before `kortix.yaml`, and
+only in the folder that it checked. A folder that another session replaces
+after the check stops `launch` before it makes a folder or a file where the
+link leads, and before `kortix.yaml` changes: run it again. A file that
+`launch` fails to write in full (a full disk) is removed, so the next run
+writes it.
 
 There are two Apps because Convex ships the backend and the dashboard as two
 images, and a Kortix App runs one image. The **Apps** page shows them as one:
@@ -4165,11 +4205,30 @@ Connect and push your Convex code, for example from `apps/backend/`. A session h
 `BACKEND_ADMIN_KEY` in its environment:
 
 ```bash
-cd apps/backend
-npm install convex@1.46.0 @kortix/sdk
-export CONVEX_SELF_HOSTED_URL=<backend App URL> CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY"
-kortix apps auth-env backend | while IFS='=' read -r k v; do printf '%s' "$v" | npx convex env set "$k"; done
-npx convex deploy
+mkdir -p apps/backend && (cd apps/backend && { [ -f package.json ] || npm init -y >/dev/null; } && npm i convex@1.46.0 @kortix/sdk)
+(cd apps/backend && kortix apps auth-env backend | while IFS='=' read -r k v; do printf '%s' "$v" | CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx convex env set "$k"; done)
+(cd apps/backend && CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx convex@1.46.0 deploy)
+```
+
+`<backend URL>` is the App's URL: `kortix apps show backend --json`, field
+`.app.url`. Replace it before you run a line: it is single-quoted, so a line
+that keeps it sets a wrong URL and the convex CLI fails. Each line sets the two
+variables for its own command and starts in the checkout, so the lines run in
+one shell or each in a new shell (an agent's bash tool starts a new shell for
+each command).
+
+Once the project folder is live, keep the code in the source folder
+(`kortix apps source backend`) and install and push in the stage folder
+(`kortix apps stage backend`), never in the project folder: `node_modules`
+would fill a folder that every session mounts. The steps `launch` prints do
+that. Every step starts in the checkout (`source` and `stage` find
+`kortix.yaml` only there), sets what it needs, and enters the stage folder in a
+subshell, so the steps run in order in one shell or each in a new shell.
+
+```bash
+SRC="$(kortix apps source backend)" && mkdir -p "$SRC" && BUILD="$(kortix apps stage backend)" && (cd "$BUILD" && { [ -f package.json ] || npm init -y >/dev/null; } && npm i convex@1.46.0 && cp package.json package-lock.json "$SRC"/)   # each stage replaces the stage folder's files, not node_modules
+BUILD="$(kortix apps stage backend)" && kortix apps auth-env backend | (cd "$BUILD" && while IFS='=' read -r k v; do printf '%s' "$v" | CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx convex env set "$k"; done)
+BUILD="$(kortix apps stage backend)" && (cd "$BUILD" && CONVEX_SELF_HOSTED_URL='<backend URL>' CONVEX_SELF_HOSTED_ADMIN_KEY="$BACKEND_ADMIN_KEY" npx convex@1.46.0 deploy)   # after each edit in the source folder; <backend URL> as above
 ```
 
 Use Convex CLI `1.46.0`: it matches the pinned backend.
@@ -9257,7 +9316,7 @@ Goals are root exports that take `projectId` first. Kortix keeps each goal as a 
 | `listWorkspaceGoalEvents(projectId, goalId, { cursor? })` | The audit trail, oldest first: `{ events, nextCursor }`. |
 | `createWorkspaceGoal(projectId, { outcome, criteria?, agent?, assignedUser?, goalId? })` | Creates a goal in the caller's own folder and starts its owner session. `goalId` is the idempotency key: a retry with the same id returns the same goal. `sessionId` is deprecated and is sent as the goal id. |
 | `pauseWorkspaceGoal(projectId, goal, reason)` · `resumeWorkspaceGoal(projectId, goal)` · `stopWorkspaceGoal(projectId, goal, reason)` · `restartWorkspaceGoal(projectId, goal, reason)` | Person controls. Pause keeps the state and starts no new turn. Stop closes the goal and stops the owner's running turn; a retry on a stopped goal succeeds. |
-| `replyToWorkspaceGoal(projectId, goal, text, { answerId? })` | Answers the goal as the caller. `answerId` is the idempotency key: the owner gets one answer per id. A goal that waits on a person goes back to active. |
+| `replyToWorkspaceGoal(projectId, goal, text, { answerId? })` | Answers the goal as the caller, who must be its creator (anyone else: 403 `goal_forbidden`, and `capabilities.answer` is false). `answerId` is the idempotency key: the owner gets one answer per id. A goal that waits on a person goes back to active. |
 | `setWorkspaceGoalBinding(goal, { space?, agent? })` | Groups the goal under a space or an agent. `null` clears a field. It grants nothing. |
 | `getWorkspaceGoalFiles(driveId, folder)` | `GOAL.md` (`brief`), `log.md`, `notes.md` and `evidence/verification.md` as text, `null` when absent. |
 | `goalHealth(goalOrRecord, heartbeat, now?)` | `healthy`, `attention` or `closed`, with issues. For a record it reads `blocked_reason` (issue `blocked`), `next_wake_at` (`missed_wake` after 15 minutes, `no_heartbeat` for an active goal with no wake) and a pending verification older than 24 hours (`verification_stalled`). |

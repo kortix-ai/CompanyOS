@@ -1047,6 +1047,7 @@ export class PlatinumProvider implements SandboxProvider {
     return {
       externalId,
       baseUrl,
+      timing: { platinum_vm_ms: _vmMs, ...(inlineExposed ? {} : { platinum_expose_ms: _exposeMs }) },
       metadata: {
         provisionedBy: opts.userId,
         platinumSandboxId: externalId,

@@ -47,6 +47,18 @@ export const JOURNEY_EVENTS = [
    */
   'setup_prompt_copied',
   /**
+   * The homepage's "Set up with your coding agent" opened its dialog: once per click.
+   * `source`: `homepage`. `page_path`: page path. `prompt_version`: `SETUP_PROMPT_VERSION`.
+   * Names and properties come from `AGENT_SETUP_EVENTS` (`@kortix/shared/setup-guide`).
+   */
+  'agent_setup_cta_clicked',
+  /**
+   * The general-purpose setup prompt reached the clipboard, only after the write
+   * succeeded. `source`: `homepage` (here) or `docs` (sent by the docs page's
+   * `SetupPrompt`). `page_path`, `prompt_version` as above.
+   */
+  'agent_setup_prompt_copied',
+  /**
    * The demo form was stored (`/api/demo-request` answered 2xx). `source`: the button that
    * opened it (`story-<slug>-end`, `stories-bar`, `pricing`). `qualified`: the company size
    * qualifies for a call, so the calendar shows next. `location`: page path. The row in

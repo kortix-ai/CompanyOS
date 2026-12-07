@@ -1064,10 +1064,13 @@ const BLOCK_CONCURRENCY = 8;
  * A shared volume has no block protocol and no commits: each file is written
  * whole with its own PUT, 4 at a time, and a reader may see some of them
  * before the rest. No commit is returned.
+ *
+ * A file's `mode` (its permission bits) rides in the upload plan, or with its
+ * PUT on a shared volume; without one storage writes 0o644.
  */
 export async function writeVolumeFiles(
   volume: DriveVolume,
-  files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer> }>,
+  files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer>; mode?: number }>,
   opts: { overwrite: boolean },
 ): Promise<VolumeWriteCommit | undefined> {
   if (!files.length) return;
@@ -1081,7 +1084,7 @@ export async function writeVolumeFiles(
       blocks.set(sha, block);
       shas.push(sha);
     }
-    return { path: f.path, size: f.bytes.byteLength, blocks: shas };
+    return { path: f.path, size: f.bytes.byteLength, blocks: shas, ...(f.mode !== undefined ? { mode: f.mode } : {}) };
   });
   let plan: { upload_id: string; missing?: string[] };
   try {
@@ -1105,12 +1108,14 @@ const SHARED_WRITE_CONCURRENCY = 4;
 
 async function writeSharedFiles(
   volume: DriveVolume,
-  files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer> }>,
+  files: Array<{ path: string; bytes: Uint8Array<ArrayBuffer>; mode?: number }>,
   opts: { overwrite: boolean },
 ): Promise<undefined> {
   for (let i = 0; i < files.length; i += SHARED_WRITE_CONCURRENCY) {
     await Promise.all(
-      files.slice(i, i + SHARED_WRITE_CONCURRENCY).map((f) => writeVolumeFile(volume, f.path, f.bytes, { overwrite: opts.overwrite })),
+      files
+        .slice(i, i + SHARED_WRITE_CONCURRENCY)
+        .map((f) => writeVolumeFile(volume, f.path, f.bytes, { overwrite: opts.overwrite, ...(f.mode !== undefined ? { mode: f.mode } : {}) })),
     );
   }
   return undefined;
@@ -1531,6 +1536,35 @@ const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 export async function unmountInGuest(externalId: string, mountPath: string): Promise<void> {
   const q = shellQuote(mountPath);
   await execInSandbox(externalId, `if mountpoint -q ${q}; then umount ${q} 2>/dev/null || umount -l ${q}; fi`);
+}
+
+/** How `/proc/self/mountinfo` writes a mount point: a space, a tab, a newline and a backslash as octal escapes. */
+const mountinfoPath = (path: string) => path.replace(/\\/g, '\\134').replace(/ /g, '\\040').replace(/\t/g, '\\011').replace(/\n/g, '\\012');
+
+/**
+ * Unmount in the guest every mount point under `root` that `keep` does not
+ * name, nested ones first: a VM resumed from memory keeps the mounts its
+ * kernel had, which Platinum no longer lists. Throws when one stays mounted.
+ */
+export async function unmountGuestMountsExcept(externalId: string, root: string, keep: readonly string[]): Promise<void> {
+  await execInSandbox(externalId, guestUnmountScript(root, keep));
+}
+
+/**
+ * The script of {@link unmountGuestMountsExcept}. It reads the mount points
+ * from `mountinfo` (the kernel's table; a test passes a file), unmounts each
+ * one under `root` that `keep` does not name, deepest first, and exits 1 when
+ * one stays mounted.
+ */
+export function guestUnmountScript(root: string, keep: readonly string[], mountinfo = '/proc/self/mountinfo'): string {
+  return (
+    `keep=${shellQuote(keep.map(mountinfoPath).join('\n'))}; ` +
+    `awk -v r=${shellQuote(`${root}/`)} 'index($5, r) == 1 { print $5 }' ${shellQuote(mountinfo)} | LC_ALL=C sort -r | { rc=0; while IFS= read -r p; do ` +
+    `printf '%s\\n' "$keep" | grep -Fxq -- "$p" && continue; ` +
+    // The mount point as the kernel escaped it: `\NNN` becomes `\0NNN`, which `printf %b` reads as one octal byte.
+    `t=$(printf '%b' "$(printf '%s' "$p" | sed 's/\\\\\\([0-7][0-7][0-7]\\)/\\\\0\\1/g')"); ` +
+    `umount "$t" 2>/dev/null || umount -l "$t" || rc=1; done; exit $rc; }`
+  );
 }
 
 /**

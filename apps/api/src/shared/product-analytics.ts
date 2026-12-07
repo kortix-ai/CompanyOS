@@ -56,7 +56,11 @@ export type ProductEvent =
   | 'project_created'
   /** A person created a session (not a trigger, channel or agent). `source`. */
   | 'session_created'
-  /** A session's runtime answered for the first time in one boot: every boot, wake and restart. `provider`, `boot_ms`, `stage`. */
+  /**
+   * A session's runtime answered for the first time in one boot: every boot, wake and restart. `provider`, `boot_ms`, `stage`.
+   * Since 2026-12-07 also the boot's step timings (`path`, `settings_ms` … `ready_seen_ms`, projects/speed/session-timings.ts
+   * `START_STEPS`). Sent once the box reported its boot, at most a minute after the runtime answered, timestamped at the answer.
+   */
   | 'session_started'
   /** A person restarted a session. `provider`. */
   | 'session_restarted'
@@ -66,6 +70,12 @@ export type ProductEvent =
   | 'prompt_sent'
   /** An agent turn ended. `status`: ok | error | aborted, `end_reason`, `duration_ms`. */
   | 'turn_completed'
+  /**
+   * A prompt's reply started: the time from Enter to the first visible output, in steps (`client_send_ms` …
+   * `client_visible_ms`, projects/speed/session-timings.ts `PROMPT_STEPS`), plus `client`, `path`, `source`, `model`,
+   * `provider`. One per prompt of a person's session, timestamped when the prompt arrived; sent when the turn ends.
+   */
+  | 'reply_started'
   /** A composer dictation was transcribed. `seconds`, `latency_ms`, `bytes`, `surface`: web | desktop | mobile | other, `heard`: words came back. Never the text. */
   | 'dictation_transcribed'
   // Setup and adoption

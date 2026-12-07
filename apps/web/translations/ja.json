@@ -26461,8 +26461,8 @@
         "title": "{place} のメモリはまだありません",
         "titleDm": "{place} とのメモリはまだありません",
         "description": "エージェントは学んだことをここに保存し、毎回の返信の前に読みます。",
-        "titleCompany": "会社のメモリはまだありません",
-        "openCompany": "会社のメモリを開く · {count, plural, other {# ページ}}"
+        "titleCompany": "ワークスペースのメモリはまだありません",
+        "openCompany": "ワークスペースのメモリを開く · {count, plural, other {# ページ}}"
       },
       "source": {
         "thread": "スレッド「{label}」を開く",
@@ -26475,7 +26475,7 @@
       "used": {
         "label": "{places} のメモリを使用 · {count, plural, other {# ページ}}",
         "title": "このスレッドの開始時に読み込んだページ",
-        "company": "会社",
+        "company": "ワークスペース",
         "removed": "削除済み"
       },
       "searchError": "このメモリを検索できませんでした。",
@@ -26485,9 +26485,9 @@
       },
       "company": {
         "subtitle": "このワークスペースのすべてのエージェントが知っていること。",
-        "gateDescription": "会社のメモリはスペースの機能です。このワークスペースのすべてのエージェントは、チームがここに保存した内容を持ってスレッドを始めます。",
-        "title": "メモリ",
-        "place": "会社"
+        "title": "ワークスペースのメモリ",
+        "place": "ワークスペース",
+        "unavailable": "このワークスペースではまだ利用できません。"
       },
       "rememberThis": {
         "label": "これを覚える",
@@ -26504,8 +26504,8 @@
         "import": "ファイル"
       },
       "pageCount": "{count, plural, other {# ページ}}",
-      "companyLink": "会社のメモリ · {count, plural, other {# ページ}}",
-      "companyLinkHint": "ここのエージェントは会社のメモリも使います。",
+      "companyLink": "ワークスペースのメモリ · {count, plural, other {# ページ}}",
+      "companyLinkHint": "ここのエージェントはワークスペースのメモリも使います。",
       "group": {
         "other": "概要",
         "people": "メンバー",
@@ -28784,7 +28784,12 @@
     "askClarification": "説明を求める",
     "clarificationFailed": "説明の依頼を送信できませんでした。もう一度お試しください。",
     "discussionLabel": "回答せずに質問について話し合う",
-    "sendClarification": "説明の依頼を送信"
+    "sendClarification": "説明の依頼を送信",
+    "continue": "続ける",
+    "skip": "スキップ",
+    "needsInput": "入力が必要です",
+    "skipNote": "スキップした項目はエージェントが決めます。",
+    "selectAll": "当てはまるものをすべて選択"
   },
   "appCreate": {
     "title": "アプリを作成",

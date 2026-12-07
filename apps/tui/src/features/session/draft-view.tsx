@@ -9,20 +9,37 @@
  * are listed dimmed with the reason.
  *
  * It calls no session hook: there is no session. That is why it renders
- * `PromptInput` directly and not `Composer`.
+ * `PromptInput` directly and not `Composer`. The model, effort and agent
+ * pickers work here as in a session (`/model`, `/effort`, `/agent`, the same
+ * keys): they set what the first prompt starts the session with
+ * (`useDraftSelection`).
  */
 
-import type { BoxRenderable, MouseEvent } from '@opentui/core';
+import type { BoxRenderable, KeyEvent, MouseEvent } from '@opentui/core';
 import { type ReactNode, useCallback, useRef, useState } from 'react';
 
 import type { CommandContext, CommandName, MenuEntry } from '../../commands/registry.ts';
 import { theme } from '../../theme.ts';
 import { Panel, Splash, type SplashLine, Spinner } from '../../ui/index.ts';
 import { PICKER_RESERVE_ROWS } from './composer/composer.tsx';
+import { matchesComposerBinding } from './composer/keys.ts';
 import { PromptInput, type PromptInputMetrics } from './composer/prompt-input.tsx';
+import { AgentPicker } from './pickers/agent-picker.tsx';
+import { EffortPicker } from './pickers/effort-picker.tsx';
+import { ModelPicker } from './pickers/model-picker.tsx';
+import { type DraftPicks, useDraftSelection } from './pickers/use-draft-selection.ts';
 import { PICK_WORKSPACE_TEXT } from '../../lib/workspaces.ts';
 
+type DraftPicker = 'model' | 'effort' | 'agent' | null;
+
+const PICKER_COMMANDS = new Set(['model', 'effort', 'agent']);
+
 export interface DraftViewProps {
+  /** The workspace the first prompt creates the session in. */
+  projectId: string | null;
+  /** What the first prompt starts the session with. The host keeps them. */
+  picks: DraftPicks;
+  onPicks(update: (current: DraftPicks) => DraftPicks): void;
   width: number;
   height: number;
   focused: boolean;
@@ -48,6 +65,9 @@ export interface DraftViewProps {
 }
 
 export function DraftView({
+  projectId,
+  picks,
+  onPicks,
   width,
   height,
   focused,
@@ -66,6 +86,9 @@ export function DraftView({
   seed: hostSeed = null,
 }: DraftViewProps) {
   const [starting, setStarting] = useState(false);
+  const [picker, setPicker] = useState<DraftPicker>(null);
+  const selection = useDraftSelection(projectId ?? '', picks, onPicks);
+  const closePicker = useCallback(() => setPicker(null), []);
   const [restore, setRestore] = useState<{ text: string; seq: number } | null>(null);
 
   const start = useCallback(
@@ -90,12 +113,65 @@ export function DraftView({
     (entry: MenuEntry, args: string) => {
       // No session: the only runtime commands a project has run inside one.
       if (entry.source === 'runtime') return;
+      if (PICKER_COMMANDS.has(entry.name)) return setPicker(entry.name as DraftPicker);
       onCommand(entry.name as CommandName, args);
     },
     [onCommand],
   );
 
-  const hasPanel = panel !== null;
+  // The composer's keys open the same pickers here.
+  const onKey = useCallback((key: KeyEvent) => {
+    const opened: DraftPicker = matchesComposerBinding(key, 'composer.model')
+      ? 'model'
+      : matchesComposerBinding(key, 'composer.effort')
+        ? 'effort'
+        : matchesComposerBinding(key, 'composer.agent')
+          ? 'agent'
+          : null;
+    if (opened) setPicker(opened);
+    return opened !== null;
+  }, []);
+
+  const pickerWidth = Math.max(Math.min(width, 72), 24);
+  const pickerNode =
+    picker === 'model' ? (
+      <ModelPicker
+        groups={selection.groups}
+        models={selection.models}
+        selected={picks.model}
+        width={pickerWidth}
+        onClose={closePicker}
+        onUnavailable={(model) => onToast(`${model.modelName} is turned off for this workspace.`, 'error')}
+        onPick={(key) => {
+          selection.setModel(key);
+          closePicker();
+        }}
+      />
+    ) : picker === 'effort' ? (
+      <EffortPicker
+        variants={selection.variants}
+        selected={selection.variant}
+        width={pickerWidth}
+        onClose={closePicker}
+        onPick={(variant) => {
+          selection.setVariant(variant);
+          closePicker();
+        }}
+      />
+    ) : picker === 'agent' ? (
+      <AgentPicker
+        agents={selection.agents}
+        selected={selection.agent}
+        width={pickerWidth}
+        onClose={closePicker}
+        onPick={(name) => {
+          selection.setAgent(name);
+          closePicker();
+        }}
+      />
+    ) : null;
+
+  const hasPanel = panel !== null || pickerNode !== null;
   // What the input stack covers right now: its text rows and what opens above
   // it. A click above that is a click on the background (the symbol).
   const [covered, setCovered] = useState({ rows: 1, aboveRows: 0 });
@@ -138,7 +214,17 @@ export function DraftView({
         {trayLeft}
       </text>
       <text fg={theme.dim} wrapMode="none">
-        {starting ? 'starting a session…' : 'new session'}
+        {starting ? (
+          'starting a session…'
+        ) : (
+          <>
+            <span fg={selection.modelIsDefault ? theme.dim : theme.fg}>{selection.modelLabel}</span>
+            {selection.variant ? <span fg={theme.dim}>{`:${selection.variantLabel}`}</span> : null}
+            <span fg={theme.faint}>{' · '}</span>
+            <span fg={picks.agent ? theme.fg : theme.dim}>{selection.agentLabel}</span>
+            <span fg={theme.faint}>{' · new session'}</span>
+          </>
+        )}
       </text>
     </box>
   );
@@ -189,17 +275,18 @@ export function DraftView({
         ) : null}
 
         <box flexDirection="column" flexShrink={0} zIndex={1}>
-          {panel}
+          {pickerNode ?? panel}
         </box>
 
         <PromptInput
-          focused={focused && !(panel && panelTakesKeyboard) && !starting}
+          focused={focused && !pickerNode && !(panel && panelTakesKeyboard) && !starting}
           width={innerWidth}
           placeholder="What should Kortix do?"
           context={context}
           busy={false}
           onSubmit={start}
           onCommand={runEntry}
+          onKey={onKey}
           onToast={onToast}
           onMetrics={reportMetrics}
           seed={seed}

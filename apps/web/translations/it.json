@@ -26461,8 +26461,8 @@
         "title": "Ancora nessuna memoria in {place}",
         "titleDm": "Ancora nessuna memoria con {place}",
         "description": "Gli agenti salvano qui ciò che imparano e lo leggono prima di ogni risposta.",
-        "titleCompany": "Ancora nessuna memoria aziendale",
-        "openCompany": "Apri la memoria aziendale · {count, plural, one {# pagina} other {# pagine}}"
+        "titleCompany": "Ancora nessuna memoria del workspace",
+        "openCompany": "Apri la memoria del workspace · {count, plural, one {# pagina} other {# pagine}}"
       },
       "source": {
         "thread": "Apri il thread “{label}”",
@@ -26475,7 +26475,7 @@
       "used": {
         "label": "Ha usato la memoria di {places} · {count, plural, one {# pagina} other {# pagine}}",
         "title": "Pagine con cui è iniziato questo thread",
-        "company": "Azienda",
+        "company": "Workspace",
         "removed": "Rimossa"
       },
       "searchError": "Impossibile cercare in questa memoria.",
@@ -26485,9 +26485,9 @@
       },
       "company": {
         "subtitle": "Ciò che sa ogni agente di questo workspace.",
-        "gateDescription": "La memoria aziendale fa parte degli spazi: ogni agente di questo workspace inizia ogni thread con ciò che il team ha salvato qui.",
-        "title": "Memoria",
-        "place": "Azienda"
+        "title": "Memoria del workspace",
+        "place": "Workspace",
+        "unavailable": "Non ancora disponibile in questo workspace."
       },
       "rememberThis": {
         "label": "Ricorda questo",
@@ -26504,8 +26504,8 @@
         "import": "file"
       },
       "pageCount": "{count, plural, one {# pagina} other {# pagine}}",
-      "companyLink": "Memoria aziendale · {count, plural, one {# pagina} other {# pagine}}",
-      "companyLinkHint": "L’agente qui usa anche la memoria aziendale.",
+      "companyLink": "Memoria del workspace · {count, plural, one {# pagina} other {# pagine}}",
+      "companyLinkHint": "L’agente qui usa anche la memoria del workspace.",
       "group": {
         "other": "Informazioni",
         "people": "Persone",
@@ -28784,7 +28784,12 @@
     "askClarification": "Chiedi un chiarimento",
     "clarificationFailed": "Impossibile inviare la richiesta di chiarimento. Riprova.",
     "discussionLabel": "Discuti la domanda senza rispondere",
-    "sendClarification": "Invia chiarimento"
+    "sendClarification": "Invia chiarimento",
+    "continue": "Continua",
+    "skip": "Salta",
+    "needsInput": "Serve la tua risposta",
+    "skipNote": "L’agente decide ciò che salti.",
+    "selectAll": "Seleziona tutte le opzioni pertinenti"
   },
   "appCreate": {
     "title": "Crea un'app",

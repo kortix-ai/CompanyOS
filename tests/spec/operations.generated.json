@@ -749,6 +749,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/imessage/handles/:handle",
+    "typed": true,
+    "operation_id": "bots.imessage.handles.remove",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Unpair an iMessage number from a Bot",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/bots/:botId/members/:principalType/:principalId",
     "typed": true,
     "operation_id": "bots.members.remove",
@@ -4321,6 +4333,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "List a Bot's channels",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/imessage/handles",
+    "typed": true,
+    "operation_id": "bots.imessage.handles.list",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "List the caller's iMessage numbers paired with a Bot",
     "tags": [
       "workspaces"
     ]
@@ -10061,6 +10085,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/webhooks/imessage",
+    "typed": true,
+    "operation_id": "webhooks.imessage.receive",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Hosted iMessage provider webhook (HMAC verified)",
+    "tags": [
+      "channels"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/webhooks/phone/telnyx",
     "typed": true,
     "operation_id": "webhooks.phone.telnyx.receive",
@@ -10715,6 +10751,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Get or create the Bot's chat",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/imessage/pairing",
+    "typed": true,
+    "operation_id": "bots.imessage.pairing.create",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Issue an iMessage pairing code for a Bot",
     "tags": [
       "workspaces"
     ]
@@ -14191,6 +14239,18 @@
     "action": "project.session.read",
     "exposure": "human",
     "summary": "Pin or unpin a session in your list",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/plan",
+    "typed": true,
+    "operation_id": "bots.runs.plan.set",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Set a Bot task's plan",
     "tags": [
       "workspaces"
     ]

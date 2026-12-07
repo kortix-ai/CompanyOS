@@ -97,6 +97,8 @@ const SPACE_PERSON_STEP = {
   code: 'session_bound_caller',
 };
 const PERSON_DECIDES_MESSAGES = { error: "Only the session's person decides who may message it", code: 'person_only' };
+// projects/lib/bots/imessage.ts refuseSession
+const IMESSAGE_PAIRING_PERSON = { error: 'A pairing is made by a person, not by a session.', code: 'bot_forbidden' };
 const PEOPLE_ONLY_REFUSALS: Record<string, { error: string; code?: string }> = {
   'approvals.resolve': {
     error: "This approval waits for a person: the session's launcher or a project manager approves or denies it.",
@@ -112,6 +114,9 @@ const PEOPLE_ONLY_REFUSALS: Record<string, { error: string; code?: string }> = {
   'sessions.inbound.set': PERSON_DECIDES_MESSAGES,
   'sessions.peer_messages.approve': PERSON_DECIDES_MESSAGES,
   'sessions.peer_messages.deny': PERSON_DECIDES_MESSAGES,
+  'bots.imessage.pairing.create': IMESSAGE_PAIRING_PERSON,
+  'bots.imessage.handles.list': IMESSAGE_PAIRING_PERSON,
+  'bots.imessage.handles.remove': IMESSAGE_PAIRING_PERSON,
   // projects/routes/session-asks.ts
   'asks.answer': { error: 'This ask waits for a person: the person the session works for answers it.', code: 'ASK_REQUIRES_HUMAN' },
   // connectors/share.ts TURN_SHARE_AGENT_ERROR: the route answers it with no code.

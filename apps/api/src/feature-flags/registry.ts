@@ -931,6 +931,8 @@ const FLAGS: readonly FeatureFlagDef[] = [
     description:
       'A session that read a message from someone outside the workspace (an email, a Telegram or Discord message, a chat user with no Kortix identity) asks a person before every write and cannot reach secrets, keys, members or billing. The message may be written to hijack the agent. Off: sessions are still marked, and nothing is held.',
     stability: 'beta',
+    // Off by default, so experimental (Marko, 2026-12-04).
+    wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'behavioral',

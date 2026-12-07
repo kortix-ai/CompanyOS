@@ -29,6 +29,9 @@ export function registerImessageWebhookRoutes(): void {
     createRoute({
       method: 'post',
       path: '/',
+      operationId: 'webhooks.imessage.receive',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['channels'],
       summary: 'Hosted iMessage provider webhook (HMAC verified)',
       request: { body: { content: { 'application/json': { schema: z.any() } } } },

@@ -171,14 +171,21 @@ describe('startSignupTrial', () => {
     cancelUrl: 'https://app.example.test/workspaces/p1?signup_trial_canceled=acc_test_123',
   };
 
+  /** A fake Checkout that keeps its sessions, so a list sees what a create made. */
   function recordCheckouts() {
     const calls: Array<{ params: any; options: any }> = [];
+    const open: Array<{ id: string; url: string; customer: string; status: string; metadata: Record<string, string> }> = [];
     mockRegistry.stripeClient.checkout = {
       sessions: {
-        create: async (params: unknown, options: unknown) => {
+        create: async (params: any, options: unknown) => {
           calls.push({ params, options });
-          return { id: `cs_${calls.length}`, url: 'https://checkout.example.test/trial' };
+          const session = { id: `cs_${calls.length}`, url: `https://checkout.example.test/trial/${calls.length}`, customer: params.customer, status: 'open', metadata: params.metadata };
+          open.push(session);
+          return session;
         },
+        list: async (query: { customer: string; status: string }) => ({
+          data: open.filter((s) => s.customer === query.customer && s.status === query.status),
+        }),
       },
     };
     return calls;
@@ -188,7 +195,7 @@ describe('startSignupTrial', () => {
     const calls = recordCheckouts();
     const result = await startSignupTrial(input);
 
-    expect(result).toEqual({ status: 'checkout_created', checkout_url: 'https://checkout.example.test/trial' });
+    expect(result).toEqual({ status: 'checkout_created', checkout_url: 'https://checkout.example.test/trial/1' });
     const { params, options } = calls[0];
     expect(params.mode).toBe('subscription');
     expect(params.payment_method_collection).toBe('always');
@@ -201,13 +208,15 @@ describe('startSignupTrial', () => {
     expect(options.idempotencyKey).toStartWith(`signup-trial:${ACCOUNT}:`);
   });
 
-  test('a retry after a cancel asks Stripe with the same key, so it reuses the session', async () => {
+  test('a retry, from any page or locale, reuses the open trial Checkout: one pending trial per account', async () => {
     const calls = recordCheckouts();
-    await startSignupTrial(input);
-    await startSignupTrial(input);
+    const first = await startSignupTrial(input);
+    const again = await startSignupTrial(input);
+    const otherLocale = await startSignupTrial({ ...input, locale: 'de', cancelUrl: 'https://app.example.test/other' });
 
-    expect(calls).toHaveLength(2);
-    expect(calls[1].options.idempotencyKey).toBe(calls[0].options.idempotencyKey);
+    expect(calls).toHaveLength(1);
+    expect(again).toEqual(first);
+    expect(otherLocale).toEqual(first);
   });
 
   test.each([

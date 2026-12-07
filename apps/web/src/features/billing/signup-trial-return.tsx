@@ -13,9 +13,8 @@ import { fireConfetti } from '@/lib/confetti';
 import {
   SIGNUP_TRIAL_CANCELED_PARAM,
   SIGNUP_TRIAL_PARAM,
+  finishSignupTrialReturn,
   openSignupTrialCheckout,
-  startOnboardingChat,
-  waitForTrialStart,
 } from './signup-trial';
 
 /**
@@ -57,17 +56,18 @@ export function SignupTrialReturnWatcher() {
     }
 
     fireConfetti();
-    void (async () => {
-      if (!(await waitForTrialStart(accountId))) {
-        infoToast(t('pendingTitle'), { description: t('pendingDescription') });
-        return;
-      }
-      invalidateAccountState(queryClient, true, true, accountId);
-      void refreshModelAvailability(queryClient);
-      successToast(t('startedTitle'), { description: t('startedDescription') });
-      const sessionId = await startOnboardingChat(projectId, tFirstChat('kickoff'));
-      router.replace(uiRoutes().session(projectId, sessionId));
-    })().catch(() => errorToast(t('onboardingFailed')));
+    void finishSignupTrialReturn(projectId, accountId, tFirstChat('kickoff'))
+      .then((result) => {
+        if (result.status === 'pending') {
+          infoToast(t('pendingTitle'), { description: t('pendingDescription') });
+          return;
+        }
+        invalidateAccountState(queryClient, true, true, accountId);
+        void refreshModelAvailability(queryClient);
+        successToast(t('startedTitle'), { description: t('startedDescription') });
+        router.replace(uiRoutes().session(projectId, result.sessionId));
+      })
+      .catch(() => errorToast(t('onboardingFailed')));
   }, [params?.id, searchParams, queryClient, router, t, tFirstChat]);
 
   return null;

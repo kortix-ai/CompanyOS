@@ -95,3 +95,18 @@ export async function startOnboardingChat(projectId: string, kickoff: string): P
   }
   return sessionId;
 }
+
+/**
+ * The Checkout came back with the card confirmed: wait for the trial on the
+ * server, then start the onboarding chat once. `pending` (the trial never
+ * showed up in time) starts nothing; a later return runs this again.
+ */
+export async function finishSignupTrialReturn(
+  projectId: string,
+  accountId: string,
+  kickoff: string,
+  wait: Parameters<typeof waitForTrialStart>[1] = {},
+): Promise<{ status: 'pending' } | { status: 'started'; sessionId: string }> {
+  if (!(await waitForTrialStart(accountId, wait))) return { status: 'pending' };
+  return { status: 'started', sessionId: await startOnboardingChat(projectId, kickoff) };
+}

@@ -1,0 +1,130 @@
+import { beforeEach, describe, expect, mock, test } from 'bun:test';
+
+/**
+ * The signup trial's web side (KRTX-5516): the Checkout start, the return that
+ * starts the onboarding chat once, and the return that finds no trial. The SDK
+ * is the boundary: its calls are recorded, nothing reaches a network.
+ */
+const calls = {
+  trial: [] as Array<{ accountId: string; successUrl: string; cancelUrl: string }>,
+  sessions: [] as Array<{ projectId: string; input: { session_id?: string; initial_prompt?: string } }>,
+  onboarded: [] as string[],
+  assigned: [] as string[],
+};
+let trialResult: { status: 'checkout_created'; checkout_url: string } | { status: 'unavailable' } = { status: 'unavailable' };
+let subscriptionStatus = 'no_subscription';
+let sessionCreateError: { code?: string } | null = null;
+
+const sdk = await import('@kortix/sdk');
+mock.module('@kortix/sdk', () => ({
+  ...sdk,
+  startSignupTrial: async (params: (typeof calls.trial)[number]) => {
+    calls.trial.push(params);
+    return trialResult;
+  },
+  syncSubscription: async () => ({ success: true }),
+  getAccountState: async () => ({ subscription: { status: subscriptionStatus } }),
+  createWorkspaceSession: async (projectId: string, input: (typeof calls.sessions)[number]['input']) => {
+    calls.sessions.push({ projectId, input });
+    if (sessionCreateError) throw sessionCreateError;
+    return { session_id: input.session_id };
+  },
+  setWorkspaceOnboardingComplete: async (projectId: string) => {
+    calls.onboarded.push(projectId);
+  },
+}));
+
+const storage = new Map<string, string>();
+Object.assign(globalThis, {
+  window: {
+    location: { origin: 'https://app.example.test', assign: (url: string) => calls.assigned.push(url) },
+    localStorage: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => void storage.set(key, value),
+    },
+  },
+});
+
+const { finishSignupTrialReturn, onboardingSessionId, openSignupTrialCheckout } = await import('./signup-trial');
+
+const FAST = { attempts: 2, intervalMs: 0 };
+
+beforeEach(() => {
+  for (const list of Object.values(calls)) list.length = 0;
+  storage.clear();
+  trialResult = { status: 'unavailable' };
+  subscriptionStatus = 'no_subscription';
+  sessionCreateError = null;
+});
+
+describe('openSignupTrialCheckout', () => {
+  test('sends the person to the trial Checkout, returning to the workspace with the account named', async () => {
+    trialResult = { status: 'checkout_created', checkout_url: 'https://checkout.example.test/t' };
+    expect(await openSignupTrialCheckout('p1', 'acc-1')).toBe(true);
+
+    expect(calls.trial).toEqual([{
+      accountId: 'acc-1',
+      successUrl: 'https://app.example.test/workspaces/p1?signup_trial=acc-1',
+      cancelUrl: 'https://app.example.test/workspaces/p1?signup_trial_canceled=acc-1',
+    }]);
+    // Onboarded in its chat, so the home never shows the setup wizard, back from Checkout or not.
+    expect(calls.onboarded).toEqual(['p1']);
+    expect(calls.assigned).toEqual(['https://checkout.example.test/t']);
+  });
+
+  test('no trial for this workspace: false, no navigation, nothing marked', async () => {
+    expect(await openSignupTrialCheckout('p1', 'acc-1')).toBe(false);
+    expect(calls.assigned).toEqual([]);
+    expect(calls.onboarded).toEqual([]);
+  });
+});
+
+describe('finishSignupTrialReturn', () => {
+  test('the trial is live: one onboarding chat with the kickoff sent', async () => {
+    subscriptionStatus = 'trialing';
+    const result = await finishSignupTrialReturn('p1', 'acc-1', 'Onboard me', FAST);
+
+    const sessionId = await onboardingSessionId('p1');
+    expect(result).toEqual({ status: 'started', sessionId });
+    expect(calls.sessions).toEqual([{ projectId: 'p1', input: { session_id: sessionId, initial_prompt: 'Onboard me' } }]);
+  });
+
+  test('a replay of the return (refresh, second tab) opens the same chat and sends the kickoff once', async () => {
+    subscriptionStatus = 'trialing';
+    const first = await finishSignupTrialReturn('p1', 'acc-1', 'Onboard me', FAST);
+    const second = await finishSignupTrialReturn('p1', 'acc-1', 'Onboard me', FAST);
+
+    expect(second).toEqual(first);
+    expect(calls.sessions).toHaveLength(1);
+  });
+
+  test('another browser: the API already has the chat (409 session_already_exists), so it opens that one', async () => {
+    subscriptionStatus = 'trialing';
+    sessionCreateError = { code: 'session_already_exists' };
+    const result = await finishSignupTrialReturn('p1', 'acc-1', 'Onboard me', FAST);
+
+    expect(result).toEqual({ status: 'started', sessionId: await onboardingSessionId('p1') });
+  });
+
+  test('any other create failure is an error, and the next return tries again', async () => {
+    subscriptionStatus = 'trialing';
+    sessionCreateError = { code: 'deploy_in_progress' };
+    await expect(finishSignupTrialReturn('p1', 'acc-1', 'Onboard me', FAST)).rejects.toEqual({ code: 'deploy_in_progress' });
+
+    sessionCreateError = null;
+    expect((await finishSignupTrialReturn('p1', 'acc-1', 'Onboard me', FAST)).status).toBe('started');
+    expect(calls.sessions).toHaveLength(2);
+  });
+
+  test('no trial on the server (failed or abandoned Checkout): pending, and no onboarding chat starts', async () => {
+    expect(await finishSignupTrialReturn('p1', 'acc-1', 'Onboard me', FAST)).toEqual({ status: 'pending' });
+    expect(calls.sessions).toEqual([]);
+  });
+
+  test('the chat id is a stable v4 UUID per workspace', async () => {
+    const id = await onboardingSessionId('p1');
+    expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(await onboardingSessionId('p1')).toBe(id);
+    expect(await onboardingSessionId('p2')).not.toBe(id);
+  });
+});

@@ -275,9 +275,9 @@ async function signupTrialEligible(accountId: string, userId: string): Promise<b
  * `SIGNUP_TRIAL.days`-day trial. The card is required; nothing is charged
  * until the trial ends, then Stripe bills the plan monthly until it is
  * cancelled. The webhook grants the trial's own credits
- * (`grantSignupTrial`). A retry from the same page gets the same Checkout
- * session (Stripe's idempotency key, 24 h), so it cannot open a second
- * subscription. An ineligible account gets `unavailable`, never an error.
+ * (`grantSignupTrial`). A retry from any page or locale gets the account's
+ * open trial Checkout, so it cannot open a second subscription. An
+ * ineligible account gets `unavailable`, never an error.
  */
 export async function startSignupTrial(params: {
   accountId: string;
@@ -290,9 +290,18 @@ export async function startSignupTrial(params: {
   const { accountId, userId, email, successUrl, cancelUrl, locale } = params;
   if (!(await signupTrialEligible(accountId, userId))) return { status: 'unavailable' as const };
   const customerId = await getOrCreateStripeCustomer(accountId, email);
+  const stripe = getStripe();
+  // One pending trial per account: an open trial Checkout is reused, whatever
+  // page or locale asks. Stripe expires an open session after 24 h, and an
+  // expired one can no longer start a subscription.
+  const open = await stripe.checkout.sessions.list({ customer: customerId, status: 'open', limit: 100 });
+  const pending = open.data.find((s) => s.metadata?.signup_trial === 'true' && s.metadata?.account_id === accountId);
+  if (pending?.url) return { status: 'checkout_created' as const, checkout_url: pending.url };
   const metadata = { account_id: accountId, tier_key: 'credits', plan_key: 'credits', signup_trial: 'true' };
+  // ponytail: two first requests in the same instant can both miss the list;
+  // the key collapses identical ones, an account lock would close the rest.
   const request = createHash('sha256').update(JSON.stringify([successUrl, cancelUrl, locale ?? ''])).digest('hex').slice(0, 16);
-  const session = await createHostedCheckout(getStripe(), {
+  const session = await createHostedCheckout(stripe, {
     customer: customerId,
     mode: 'subscription',
     line_items: [{ price: resolveCreditsPriceId(), quantity: SIGNUP_TRIAL.monthlyUsd * 100 }],

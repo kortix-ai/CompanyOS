@@ -156,9 +156,9 @@ true; off, nothing below runs and new workspaces stay on Free.
   with `trial_period_days: 7` (`SIGNUP_TRIAL` in `tiers.ts`), the card
   required, subscription metadata `signup_trial: "true"`, and the terms on
   the pay button ("No charge today. After 7 days, $50 a month until you
-  cancel."). Stripe's idempotency key (account + return URLs, 24 h) returns
-  the same session to a retry, so a second tab or a retry after a cancel
-  never opens a second subscription.
+  cancel."). A retry from any page or locale reuses the account's open trial
+  Checkout (Stripe expires an open one after 24 h), so a second tab or a
+  retry after a cancel never opens a second subscription.
 - While it trials (`status: trialing`, the marker set): the plan is
   `credits` (managed models), and the activation grant is the trial's own
   500 credits, not the plan's (`allowanceForSubscription`). The grant is a

@@ -29450,6 +29450,7 @@
     "historyTitle": "Toutes les versions",
     "showMore": "Afficher plus",
     "current": "Actuelle",
+    "noMessage": "Aucun message",
     "loadingTitle": "Version",
     "detailErrorTitle": "Impossible de charger cette version",
     "detailErrorDescription": "La version elle-même est inchangée.",

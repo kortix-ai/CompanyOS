@@ -29450,6 +29450,7 @@
     "historyTitle": "すべてのバージョン",
     "showMore": "さらに表示",
     "current": "現在",
+    "noMessage": "メッセージなし",
     "loadingTitle": "バージョン",
     "detailErrorTitle": "このバージョンを読み込めませんでした",
     "detailErrorDescription": "バージョン自体は変更されていません。",

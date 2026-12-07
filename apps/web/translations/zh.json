@@ -29450,6 +29450,7 @@
     "historyTitle": "所有版本",
     "showMore": "显示更多",
     "current": "当前",
+    "noMessage": "无说明",
     "loadingTitle": "版本",
     "detailErrorTitle": "无法加载此版本",
     "detailErrorDescription": "该版本本身没有变化。",

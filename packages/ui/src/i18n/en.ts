@@ -12459,6 +12459,7 @@ const catalog = {
     "historyTitle": "All versions",
     "showMore": "Show more",
     "current": "Current",
+    "noMessage": "No message",
     "loadingTitle": "Version",
     "detailErrorTitle": "Could not load this version",
     "detailErrorDescription": "The version itself is unchanged.",

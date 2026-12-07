@@ -210,7 +210,11 @@ function VersionRow({
       className="hover:bg-hover focus-visible:ring-ring flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left transition-colors duration-fast outline-none focus-visible:ring-2"
     >
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-foreground truncate text-sm">{firstLine(version.message)}</span>
+        {firstLine(version.message) ? (
+          <span className="text-foreground truncate text-sm">{firstLine(version.message)}</span>
+        ) : (
+          <span className="text-muted-foreground truncate text-sm">{t('noMessage')}</span>
+        )}
         <span className="text-muted-foreground truncate text-xs">
           {version.author.label} · {time}
         </span>
@@ -283,7 +287,7 @@ function VersionModal({
       <Modal open onOpenChange={(open) => !open && !busy && onClose()}>
         <ModalContent className="flex max-h-[85vh] flex-col overflow-hidden lg:max-w-2xl">
           <ModalHeader className="shrink-0">
-            <ModalTitle>{version ? firstLine(version.message) : t('loadingTitle')}</ModalTitle>
+            <ModalTitle>{version ? firstLine(version.message) || t('noMessage') : t('loadingTitle')}</ModalTitle>
             <ModalDescription>
               {version
                 ? `${version.author.label} · ${new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(version.created_at))}`
@@ -310,8 +314,7 @@ function VersionModal({
             ) : (
               <>
                 <p className="text-muted-foreground text-xs">
-                  {t('filesChanged', { count: detail.data?.diff.length ?? 0 })}{' '}
-                  <span className="font-mono">{versionId}</span>
+                  {t('filesChanged', { count: detail.data?.diff.length ?? 0 })} · <span className="font-mono">{versionId}</span>
                 </p>
                 {(detail.data?.diff ?? []).map((file) => (
                   <DiffFile

@@ -109,8 +109,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
   });
   const busy = session.isBusy;
   // The Bot's runs: its tasks join the chat (`withTasks`) and the bar above the composer.
-  // The list re-reads every 5 s while a task runs (`useBotRuns`).
-  const runs = useBotRuns(session.projectId, bot.bot_id);
+  // The list re-reads every 5 s while the Bot's turn is busy (it may start a task) and while a
+  // task runs (`useBotRuns`), so a new task and each of its steps show within 5 s.
+  const runs = useBotRuns(session.projectId, bot.bot_id, { live: busy });
   const runList = runs.data;
   const items = useMemo(() => {
     const all = conversationItems(thread?.messages ?? []);

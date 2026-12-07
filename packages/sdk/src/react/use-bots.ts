@@ -174,18 +174,24 @@ function makePrefetchBot(queryClient: QueryClient, projectId: Id): PrefetchBot {
   };
 }
 
-/** One Bot's runs: the caller's own and channel runs, or all of them for a person who can configure it. */
-export function useBotRuns(projectId: Id, botId: Id, options?: ReadOptions) {
+/**
+ * One Bot's runs: the caller's own and channel runs, or all of them for a person who can configure it.
+ * `live`: the host knows the Bot is mid-turn and may start a task, so the list re-reads every 5 s
+ * even before one runs.
+ */
+export function useBotRuns(projectId: Id, botId: Id, options?: ReadOptions & { live?: boolean }) {
+  const live = options?.live === true;
   return useQuery({
     queryKey: qk.project.botRuns(projectId ?? '', botId ?? ''),
     queryFn: () => listBotRuns(projectId as string, botId as string),
     enabled: on(options, projectId, botId),
     ...inventory,
-    // While a task the Bot started runs (a run other than the chat), the list
-    // re-reads every 5 s, so its status and time move on screen; otherwise the
-    // inventory contract's error self-heal applies.
+    // While the Bot's turn is busy (`live`), or a task it started runs (a run
+    // other than the chat), the list re-reads every 5 s, so a new task, its
+    // steps, status and time move on screen; otherwise the inventory
+    // contract's error self-heal applies.
     refetchInterval: (query) =>
-      (query.state.data ?? []).some((run) => run.trigger !== 'chat' && run.status === 'running')
+      live || (query.state.data ?? []).some((run) => run.trigger !== 'chat' && run.status === 'running')
         ? BOT_RUNS_LIVE_MS
         : (inventory.refetchInterval as (q: typeof query) => number | false)(query),
   });

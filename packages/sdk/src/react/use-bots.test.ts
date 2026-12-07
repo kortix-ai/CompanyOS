@@ -353,6 +353,11 @@ describe('useBotRuns polls while background work runs', () => {
     expect(interval([run('chat', 'running'), run('child', 'done')])).not.toBe(5_000);
     expect(interval([])).not.toBe(5_000);
   });
+
+  test('live (the Bot turn is busy, so it may start a task): re-reads every 5 s with nothing running yet', () => {
+    const config = useBotRuns('p1', 'b1', { live: true }) as unknown as { refetchInterval: (query: unknown) => unknown };
+    expect(config.refetchInterval({ state: { data: [run('chat', 'running')], error: null, status: 'success', fetchFailureCount: 0 } })).toBe(5_000);
+  });
 });
 
 describe('bot iMessage', () => {

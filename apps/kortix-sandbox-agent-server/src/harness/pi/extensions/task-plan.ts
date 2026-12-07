@@ -8,6 +8,10 @@
  * | --- | --- |
  * | `update_plan` | `PUT /v1/workspaces/:id/sessions/:self/plan` (`BotRunPlanBody`) → `200 BotRun` |
  *
+ * The plan comes first: the system prompt says so every turn (`TASK_PLAN_SECTION`),
+ * and a task's first other tool call is refused with the reason until it has tried
+ * `update_plan` (at most `PLAN_FIRST_REFUSALS` times, so a task never stalls on it).
+ *
  * Every call sends the whole list and replaces the last one, so a lost or
  * repeated call never leaves a half-written plan. The API takes the call only
  * from this session's own token, and only while the session is a Bot's task.
@@ -39,11 +43,47 @@ const DESCRIPTION =
   'Call it again the moment a step is done: mark it completed and the next one in_progress. Keep exactly one step in_progress while you work. ' +
   'When the plan changes, send the new list: add, rename or drop steps. Send the whole list every time. Mark every step completed before you report back.'
 
+/** The system prompt section a Bot task reads every turn: the plan comes first. */
+export const TASK_PLAN_SECTION =
+  '## Your plan\n' +
+  'The people who asked for this task watch it as a checklist of steps. ' +
+  `Your first tool call is ${TASK_PLAN_TOOL} with the 2-7 steps you will take, the first one in_progress. ` +
+  `After each step, call ${TASK_PLAN_TOOL} again: that step completed, the next one in_progress. ` +
+  'Before your final report, every step is completed.'
+
+/** The most times the task is told to write its plan first before its other calls go through anyway. */
+export const PLAN_FIRST_REFUSALS = 2
+
+/**
+ * The plan-first rule, as state: an other tool call is refused (with the reason) until the
+ * task has called `update_plan` once, at most `PLAN_FIRST_REFUSALS` times. A plan the API
+ * refused still counts as tried, so a task never waits on a plan it cannot save. Pure.
+ */
+export function planFirstGate(): (toolName: string) => string | null {
+  let tried = false
+  let refused = 0
+  return (toolName) => {
+    if (toolName === TASK_PLAN_TOOL) {
+      tried = true
+      return null
+    }
+    if (tried || refused >= PLAN_FIRST_REFUSALS) return null
+    refused += 1
+    return `Write your plan first: call ${TASK_PLAN_TOOL} with the 2-7 steps you will take, the first one in_progress. Then make this call again.`
+  }
+}
+
 /** The extension, bound to the runtime that hosts it. */
 export function taskPlan(host: { controlPlane(): ControlPlane | null }): InlineExtension {
   return {
     name: 'kortix-task-plan',
     factory: (pi: ExtensionAPI) => {
+      const gate = planFirstGate()
+      pi.on('before_agent_start', (event) => ({ systemPrompt: `${event.systemPrompt}\n\n${TASK_PLAN_SECTION}` }))
+      pi.on('tool_call', (event) => {
+        const reason = gate(event.toolName)
+        return reason ? { block: true, reason } : undefined
+      })
       pi.on('session_start', () => {
         pi.registerTool({
           name: TASK_PLAN_TOOL,

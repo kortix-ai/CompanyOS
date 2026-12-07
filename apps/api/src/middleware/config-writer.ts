@@ -24,6 +24,8 @@ export function requestConfigWriter(c: Context, accountId: string): ConfigWriter
     sessionPrincipal: isProjectSessionPrincipal(c),
     agentGrant: getAgentGrant(c),
     sessionId: callerKortixSessionId(c),
+    // Unset stays undefined, as the agent checks of the trigger routes read it (`requestOnBehalfOf`).
+    onBehalfOfUserId: c.get('onBehalfOfUserId') as string | null | undefined,
     claimAnswer: () => claimRequestAnswer(c),
   });
 }

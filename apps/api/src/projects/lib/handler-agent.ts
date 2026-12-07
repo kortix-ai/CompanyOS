@@ -101,10 +101,22 @@ export interface TriggerAgentRefusal {
   agent: string | null;
 }
 
+/** What the trigger routes read from the request for the trigger checks. */
+export interface TriggerCheckCaller {
+  /** `callerKortixSessionId(c)`: the session a token is bound to; null for a person. A pinned session is read with it. */
+  binding: string | null;
+  /** `c.get('onBehalfOfUserId')`: the person an agent session acts for. Undefined: read from the credential. */
+  onBehalfOfUserId: string | null | undefined;
+}
+
+/** A person's request: no session binding, no on-behalf-of user. The merge of a held change (its route refuses a session principal). */
+export const PERSON_CALLER: TriggerCheckCaller = { binding: null, onBehalfOfUserId: null };
+
 /**
- * The agent and pinned-session checks POST and PATCH /triggers ask a person
- * who writes a trigger, asked of `actor` for a config change saved whole
- * (P4.4: a held change's merge), for each trigger `after` adds or changes
+ * The agent and pinned-session checks POST and PATCH /triggers ask the caller
+ * who writes a trigger, asked of `actor` for a config change saved whole (a
+ * config save, `config-trigger-check.ts`; a held change's merge), for each
+ * trigger `after` adds or changes
  * against `before`, in slug order, as the routes ask them:
  * - A pinned trigger's session must be one `actor` may read
  *   (`readableSession`: not deleted), on any change of the trigger, a new
@@ -119,15 +131,16 @@ export interface TriggerAgentRefusal {
  * A removed trigger, and one whose spec is the same (another declaring file
  * aside), ask nothing. The first refusal, or null.
  *
- * `actor` is a person: the merge route refuses a session principal, so the
- * session read takes no session binding and the agent checks no on-behalf-of
- * user.
+ * `caller` is what the trigger routes read from the request for these checks:
+ * an agent session's token reads a pinned session as its own binding reads it
+ * (`guardSession`), and the agent checks ask for the person it acts for.
  */
 export async function triggerAgentRefusal(
   actor: Actor,
   loaded: { row: ProjectRow; userId: string },
   before: ConfigTriggers,
   after: ConfigTriggers,
+  caller: TriggerCheckCaller,
 ): Promise<TriggerAgentRefusal | null> {
   const project = loaded.row;
   const was = new Map(before.specs.map((spec) => [spec.slug, spec]));
@@ -140,14 +153,14 @@ export async function triggerAgentRefusal(
     if (!starts && !(pinnedId && !sameTrigger(prev!, trigger))) continue;
     const action = prev ? PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE : PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE;
     if (pinnedId) {
-      const pinned = await readableSession({ ...loaded, actor }, pinnedId, null);
+      const pinned = await readableSession({ ...loaded, actor }, pinnedId, caller.binding);
       if (!pinned) return { trigger, action, refused: 'session', agent: null };
       const { agentName, spaceId } = pinned.row;
-      if (starts && !(await passes(() => resolveAndAuthorizeAgentAs(actor, null, loaded, project.projectId, null, agentName, action, spaceId)))) {
+      if (starts && !(await passes(() => resolveAndAuthorizeAgentAs(actor, caller.onBehalfOfUserId, loaded, project.projectId, null, agentName, action, spaceId)))) {
         return { trigger, action, refused: 'session_agent', agent: agentName };
       }
     } else if (!trigger.target) {
-      if (!(await passes(() => assertActorMayRunAgent(actor, null, project.projectId, agent, action)))) return { trigger, action, refused: 'agent', agent };
+      if (!(await passes(() => assertActorMayRunAgent(actor, caller.onBehalfOfUserId, project.projectId, agent, action)))) return { trigger, action, refused: 'agent', agent };
     }
   }
   return null;

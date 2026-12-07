@@ -308,6 +308,8 @@ export interface ConfigWriter {
   agentGrant: AgentGrant | null;
   /** `callerKortixSessionId(c)`: the session whose one open held change an agent's held change joins. */
   sessionId: string | null;
+  /** `c.get('onBehalfOfUserId')`: the person an agent session acts for, whom the trigger checks ask. Undefined: read from the credential. */
+  onBehalfOfUserId?: string | null;
   /** Whether the request may still answer a hold (`claimRequestAnswer`): asked last, before a hold commits. */
   claimAnswer?: () => boolean;
   /** `configHoldRule` of this writer: set for an agent session (My Kortix included), whose change may be held; undefined for a person. */
@@ -372,7 +374,7 @@ async function writeChange(writer: ConfigWriter, project: ProjectRow, change: Co
   // The agent and pinned-session checks of the triggers the change adds or changes, asked of the writer itself
   // (config-trigger-check.ts): a person's refused write answers 403; an agent's is held for a person, even when it
   // may automerge. A restore and a revert write through here too, so a trigger they bring back is asked as well.
-  const check = triggerSaveCheck(writer.actor, async () => project, new Set(change.files.map((f) => f.path)));
+  const check = triggerSaveCheck(writer.actor, { binding: writer.sessionId, onBehalfOfUserId: writer.onBehalfOfUserId }, async () => project, new Set(change.files.map((f) => f.path)));
   const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check };
   if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
   const joins = await heldChangeHolds(project.projectId, writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);

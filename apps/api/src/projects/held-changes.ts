@@ -116,7 +116,7 @@ import { normalizeTreePath } from './git/mirror';
 import type { GitCommitFile } from './git/types';
 import { boundConfigMessage } from './lib/config-commit-message';
 import type { ConfigWriterRef } from './lib/config-save';
-import { triggerAgentRefusal, type ConfigTriggers, type TriggerAgentRefusal } from './lib/handler-agent';
+import { PERSON_CALLER, triggerAgentRefusal, type ConfigTriggers, type TriggerAgentRefusal } from './lib/handler-agent';
 import { NO_TRIGGERS, refusalNamesTrigger, triggersOf } from './lib/config-trigger-check';
 import { declaredResourcesOf, type DeclaredResources } from './lib/resource-config-at';
 import { parsedManifestFromFile } from './manifest-io';
@@ -755,7 +755,7 @@ function triggerAgentCheck(input: HeldMergeInput, files: HeldFile[]) {
   return async (before: CompiledVersion, after: CompiledVersion): Promise<ConfigChangeRefused | null> => {
     const next = triggersOf(after);
     if (!next) return null;
-    const refusal = await triggerAgentRefusal(input.actor, { row: input.project, userId: input.mergedBy }, triggersOf(before) ?? NO_TRIGGERS, next);
+    const refusal = await triggerAgentRefusal(input.actor, { row: input.project, userId: input.mergedBy }, triggersOf(before) ?? NO_TRIGGERS, next, PERSON_CALLER);
     if (!refusal) return null;
     const named = refusalNamesTrigger(refusal, after, written);
     return { status: 'refused', http_status: 403, code: 'agent_not_accessible', error: triggerRefusalMessage(input.cr, refusal, named), action: refusal.action };

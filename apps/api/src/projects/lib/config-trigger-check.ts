@@ -19,7 +19,7 @@ import { extractAgents } from '../agents/parse';
 import type { CompiledVersion } from '../config-volume/record';
 import { parsedManifestFromFile, runtimeManifest } from '../manifest-io';
 import { extractTriggers } from '../trigger-entry';
-import { triggerAgentRefusal, type ConfigTriggers, type TriggerAgentRefusal } from './handler-agent';
+import { triggerAgentRefusal, type ConfigTriggers, type TriggerAgentRefusal, type TriggerCheckCaller } from './handler-agent';
 import type { ProjectRow } from './serializers';
 
 /** The triggers of a side that does not compile: none, so every trigger of the other side is new. */
@@ -64,17 +64,18 @@ function saveRefusalMessage(refusal: TriggerAgentRefusal, named: boolean): strin
 
 /**
  * `applyConfigChange`'s `check` for a save by `actor`: the trigger checks,
- * with the config of the version it saves on and the config it makes. A
- * config that does not compile asks nothing (check 6 refuses it). `row`
- * reads the workspace only when a trigger is asked.
+ * with the config of the version it saves on and the config it makes, asked
+ * as the trigger routes ask `caller` (an agent session's own binding and the
+ * person it acts for). A config that does not compile asks nothing (check 6
+ * refuses it). `row` reads the workspace only when a trigger is asked.
  */
-export function triggerSaveCheck(actor: Actor, row: () => Promise<ProjectRow | null>, written: ReadonlySet<string>) {
+export function triggerSaveCheck(actor: Actor, caller: TriggerCheckCaller, row: () => Promise<ProjectRow | null>, written: ReadonlySet<string>) {
   return async (before: CompiledVersion, after: CompiledVersion): Promise<ConfigChangeRefused | null> => {
     const next = triggersOf(after);
     if (!next) return null;
     const project = await row();
     if (!project) throw new Error('The workspace of a config save could not be read for its trigger checks');
-    const refusal = await triggerAgentRefusal(actor, { row: project, userId: actor.userId }, triggersOf(before) ?? NO_TRIGGERS, next);
+    const refusal = await triggerAgentRefusal(actor, { row: project, userId: actor.userId }, triggersOf(before) ?? NO_TRIGGERS, next, caller);
     if (!refusal) return null;
     const named = refusalNamesTrigger(refusal, after, written);
     return { status: 'refused', http_status: 403, code: 'agent_not_accessible', error: saveRefusalMessage(refusal, named), action: refusal.action };

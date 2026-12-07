@@ -162,6 +162,8 @@ const DURABLE_ACCESS_PATHS = [
   '/v1/projects/p1/config/changes',
   '/v1/projects/p1/config/restore',
   '/v1/projects/p1/config/versions/vc_x/revert',
+  // The file editor writes any file, kortix.yaml included: a commit, or a new config version.
+  '/v1/projects/p1/files/content',
   // Machine credentials minted per workspace or account.
   `${ACC_PREFIX}/iam/service-accounts`,
   '/v1/projects/p1/cli-token',
@@ -422,9 +424,11 @@ describe('decideImpersonation', () => {
       ['/v1/projects/p1', 'POST'],
       ['/v1/projects/p1/apps/a1/access-session', 'POST'],
       ['/v1/projects/p1/change-requests/cr1/close', 'POST'],
-      // Reading config versions creates nothing.
+      // Reading config versions and files creates nothing.
       ['/v1/projects/p1/config/versions', 'GET'],
       ['/v1/projects/p1/config/versions/vc_x', 'GET'],
+      ['/v1/projects/p1/files/content', 'GET'],
+      ['/v1/projects/p1/files', 'GET'],
       // The web app's permission probe: a read sent as POST. Refusing it 403s
       // every page the operator opens and toasts "Impersonation grant is not valid".
       ['/v1/accounts/a1/iam/members/u1/effective:batch', 'POST'],
@@ -727,18 +731,21 @@ describe('applyImpersonation', () => {
     await expectDenied({ header: GRANT, path: '/v1/projects/p1/cli-token', method: 'POST' });
   });
 
-  test('an impersonated request may not save a config version: 403 on each write, on both spellings, before the handler runs', async () => {
+  test('an impersonated request may not save a config version: 403 on each write, the file editor included, on both spellings, before the handler runs', async () => {
     for (const prefix of ['/v1/projects/p1', '/v1/workspaces/p1']) {
       for (const leaf of ['config/changes', 'config/restore', 'config/versions/vc_x/revert']) {
         await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'POST' });
       }
+      await expectDenied({ header: GRANT, path: `${prefix}/files/content`, method: 'PUT' });
     }
     // The handler is the only code that saves: it never ran.
     expect(state.handlerRan).toBe(0);
-    // Reading a version stays open.
+    // Reading a version and a file stays open.
     const read = await run({ header: GRANT, path: '/v1/workspaces/p1/config/versions/vc_x' });
     expect(read.ok).toBe(true);
-    expect(state.handlerRan).toBe(1);
+    const file = await run({ header: GRANT, path: '/v1/workspaces/p1/files/content' });
+    expect(file.ok).toBe(true);
+    expect(state.handlerRan).toBe(2);
   });
 
   test('an impersonated request gets 403 on every Browser account write, and its reads still run', async () => {

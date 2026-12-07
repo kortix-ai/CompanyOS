@@ -25,7 +25,7 @@ const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('config-save-trigger-check');
 const fx = heldChangeFixtures(fake, { prefix: 'kortix-cv-savet-' });
-const { mergePath, closeWide, merger, triggerAgentAtHead } = heldMergeTriggerFixtures(fx);
+const { mergePath, closeWide, merger, triggerAgentAtHead, sessionOf } = heldMergeTriggerFixtures(fx);
 const previousLocalDev = process.env.KORTIX_LOCAL_DEV;
 // The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
 const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
@@ -57,6 +57,14 @@ const blobSha = (content: string) => {
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 };
 const addWideTrigger = (w: Workspace, message: string) => ({ files: [{ path: 'kortix.yaml', content: WIDE_TRIGGER }], removes: [], base: fx.headOf(w), message });
+/** A change that adds trigger `side-pin`, pinned to session `sessionId`. */
+const addPinnedTrigger = (w: Workspace, sessionId: string, message: string) => ({
+  files: [{ path: 'kortix.yaml', content: `${ROSTER}triggers:\n${cronTrigger('side-pin', 'session_mode: pinned', `session_id: ${sessionId}`)}` }],
+  removes: [],
+  base: fx.headOf(w),
+  message,
+});
+const AGENT_GRANTS = ['project.read', 'project.file.read', 'project.file.write', 'project.gitops.read', 'project.trigger.create', 'project.config.automerge'];
 
 describe('a config save asks its writer the agent checks of the triggers it adds or changes', () => {
   test('a person who may not run wide adds a trigger that starts it: 403 agent_not_accessible, nothing saved; the owner, who may run wide, saves it', async () => {
@@ -93,14 +101,7 @@ describe('a config save asks its writer the agent checks of the triggers it adds
     const { w } = await fx.served({ automerge: true });
     await closeWide(w);
     const person = await merger(w);
-    const { bearer } = await fx.agentSession(w, person.userId, [
-      'project.read',
-      'project.file.read',
-      'project.file.write',
-      'project.gitops.read',
-      'project.trigger.create',
-      'project.config.automerge',
-    ]);
+    const { bearer } = await fx.agentSession(w, person.userId, AGENT_GRANTS);
     const base = fx.headOf(w);
 
     const cr = expectHeld(await call(bearer, 'POST', configPath(w, '/changes'), addWideTrigger(w, 'synthetic: an agent adds a trigger')));
@@ -112,5 +113,28 @@ describe('a config save asks its writer the agent checks of the triggers it adds
 
     expect((await call(w, 'POST', mergePath(w, cr.cr_id), {})).status).toBe(200);
     expect(triggerAgentAtHead(w, 'side-wide')).toBe('wide');
+  });
+
+  test("an agent that may automerge pins a trigger to a session its person may open but its own session's token may not (a sibling backend session): held for a person, nothing saved; the person saves it", async () => {
+    const { w } = await fx.served({ automerge: true });
+    const person = await merger(w);
+    // `project.session.read`: the session read route answers for this token, so its 404 below is the visibility rule.
+    const { bearer } = await fx.agentSession(w, person.userId, [...AGENT_GRANTS, 'project.session.read']);
+    // The person's own session of the agent's agent, started through the API for one end user: the
+    // session read refuses it to every other session's token, as the trigger routes read a pinned session.
+    const sibling = await sessionOf(w, 'worker', person.userId, 'project', false, 'backend');
+    expect((await call(person.bearer, 'GET', `/v1/projects/${w.projectId}/sessions/${sibling}`)).status).toBe(200);
+    expect((await call(bearer, 'GET', `/v1/projects/${w.projectId}/sessions/${sibling}`)).status).toBe(404);
+    const base = fx.headOf(w);
+
+    const cr = expectHeld(await call(bearer, 'POST', configPath(w, '/changes'), addPinnedTrigger(w, sibling, 'synthetic: an agent pins a trigger')));
+    expect(fx.headOf(w)).toBe(base);
+    const read = await call(w, 'GET', fx.changeRequestsPath(w, `/${cr.cr_id}`));
+    const record = (read.body.change_request as { metadata: { held_change: { reason: string; detail: string | null } } }).metadata.held_change;
+    expect(record.reason).toBe('agent_not_accessible');
+    expect(String(record.detail)).toContain('pinned to a session you may not open');
+
+    // The person reads the session and runs its agent: the same change saves.
+    expect((await call(person.bearer, 'POST', configPath(w, '/changes'), addPinnedTrigger(w, sibling, 'synthetic: the person pins it'))).status).toBe(200);
   });
 });

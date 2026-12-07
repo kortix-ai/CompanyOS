@@ -114,6 +114,8 @@ export type ConfigWriterContext = { actor: Actor } & (
       agentGrant?: AgentGrant | null;
       /** The Kortix session the request acts for (`callerKortixSessionId`): the one open held change of that session. */
       sessionId?: string | null;
+      /** `c.get('onBehalfOfUserId')`: the person an agent session acts for, whom the trigger checks ask. Undefined: read from the credential. */
+      onBehalfOfUserId?: string | null;
       /** Whether the request may still answer a hold (`claimRequestAnswer`): asked last, before a hold commits. Absent: always. */
       claimAnswer?: () => boolean;
       /** A route check the write path does not repeat refused this agent ({@link heldOnDenial}): its change is held with this reason. */
@@ -371,10 +373,16 @@ export async function saveConfigChange(
     // A system write never passes `allowSecrets`; no writer here does.
     const sent = { files: change.files, removes: change.removes, base: change.base, message };
     // Every writer but Kortix itself is asked the agent and pinned-session checks of the triggers its change adds or
-    // changes. A person's refused save answers 403; an agent's is held for a person, even when it may automerge.
+    // changes, as the trigger routes ask it. A person's refused save answers 403; an agent's is held for a person,
+    // even when it may automerge.
     const check = writer.system
       ? undefined
-      : triggerSaveCheck(writer.actor, async () => ('accountId' in project ? project : await loadProjectRow(project.projectId)), new Set(change.files.map((f) => f.path)));
+      : triggerSaveCheck(
+          writer.actor,
+          { binding: writer.sessionId ?? null, onBehalfOfUserId: writer.onBehalfOfUserId },
+          async () => ('accountId' in project ? project : await loadProjectRow(project.projectId)),
+          new Set(change.files.map((f) => f.path)),
+        );
     const options: ApplyConfigChangeOptions = writer.system ? { system: true } : { authType: writer.authType, sessionPrincipal: writer.sessionPrincipal, check };
     // A person's or a system write saves as before; only an agent session's change has a hold rule.
     const hold = await configHoldRule(writer, project);

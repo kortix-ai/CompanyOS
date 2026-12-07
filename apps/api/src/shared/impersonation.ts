@@ -227,14 +227,16 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // in the customer's project after the grant ends: a sandbox template is a
   // Dockerfile built into future sessions; a change-request merge lands
   // `kortix.yaml` (agent scope, triggers), and a config change, restore or
-  // revert saves it as a new version at once; a provider OAuth start binds a
-  // login; an App deploy serves operator code. Trigger and secret writes stay
-  // open on purpose (team decision recorded in unit-impersonation.test.ts).
-  // Reading config versions stays open.
+  // revert saves it as a new version at once; the file editor writes any
+  // file, `kortix.yaml` included, as a commit or a new config version; a
+  // provider OAuth start binds a login; an App deploy serves operator code.
+  // Trigger and secret writes stay open on purpose (team decision recorded in
+  // unit-impersonation.test.ts). Reading config versions and files stays open.
   { re: /^\/v1\/projects\/[^/]+\/sandbox-templates(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/change-requests\/[^/]+\/merge$/ },
   { re: /^\/v1\/projects\/[^/]+\/config\/(changes|restore)(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/config\/versions\/[^/]+\/revert(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/files\/content$/ },
   { re: /^\/v1\/projects\/[^/]+\/oauth(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/apps(?!\/[^/]+\/access-session$)(\/|$)/ },
   // Repository / provider replacement rides PATCH on the project itself, and

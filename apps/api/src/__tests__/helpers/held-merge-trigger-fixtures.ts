@@ -70,8 +70,12 @@ export function heldMergeTriggerFixtures(fx: ReturnType<typeof heldChangeFixture
     expect((await call(w, 'POST', configPath(w, '/changes'), changeOf(w, files, [], 'synthetic: a person saves'))).status).toBe(200);
   }
 
-  /** A session of `agent` on `w` started by `createdBy`, with `visibility`: a session a trigger can pin. `deleted`: a deleted session (its tombstone). */
-  async function sessionOf(w: Workspace, agent: string, createdBy: string, visibility: 'private' | 'project', deleted = false) {
+  /**
+   * A session of `agent` on `w` started by `createdBy`, with `visibility`: a session a trigger can pin. `deleted`: a deleted
+   * session (its tombstone). `origin` `backend`: a session started through the API for one end user, which a session-bound
+   * token reads only when it is its own (`isSessionTargetVisibleToCaller`).
+   */
+  async function sessionOf(w: Workspace, agent: string, createdBy: string, visibility: 'private' | 'project', deleted = false, origin: 'backend' | null = null) {
     const sessionId = crypto.randomUUID();
     await db.insert(projectSessions).values({
       sessionId,
@@ -82,6 +86,7 @@ export function heldMergeTriggerFixtures(fx: ReturnType<typeof heldChangeFixture
       createdBy,
       visibility,
       ...(deleted ? { metadata: { deletedAt: '2026-12-01T00:00:00.000Z' } } : {}),
+      ...(origin ? { origin } : {}),
     });
     return sessionId;
   }

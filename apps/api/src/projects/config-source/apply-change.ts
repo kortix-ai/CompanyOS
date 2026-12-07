@@ -992,20 +992,34 @@ function knownFolders(record: CompileRecord): Set<string> {
  * folder at one name, and on the volume one hides the other. `on.folder`
  * shares the one stat per changed path of the volume (at most
  * `CONFIG_CHANGE_MAX_PATHS`); a folder above a written file is stat'ed only
- * when the compile listed or read no file in it. Git's is a search of the
+ * when the compile listed or read no file in it, at most
+ * `CONFIG_CHANGE_MAX_PATHS` of them: a change that needs more is refused
+ * (400 `config_change_too_large`) before any read. Git's is a search of the
  * commit's file list.
  */
 async function folderRefusal(planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
   const written = planned.files.map((f) => f.path);
-  const parents = new Set(written.flatMap(foldersAbove));
-  const folders = await mapWithConcurrency(written, STAT_CONCURRENCY, (path) => (parents.has(path) ? Promise.resolve(true) : on.folder(path)));
-  // A folder the change writes into where `on` holds a file: the change neither removes that file nor writes it (above).
   const writtenSet = new Set(written);
   const removed = new Set(planned.removes);
   const known = knownFolders(on.record);
-  const asked = [...parents].filter((folder) => !writtenSet.has(folder) && !removed.has(folder) && !known.has(folder));
-  const isFile = await mapWithConcurrency(asked, STAT_CONCURRENCY, async (folder) => (await on.file(folder)) !== null);
-  const files = new Set(asked.filter((_, i) => isFile[i]));
+  // A written file with another written file under it: refused with no read.
+  const outer = new Set<string>();
+  // The folders above a written file that only a stat can tell apart from a file: the change neither writes nor removes them.
+  const asked = new Set<string>();
+  for (const path of written) {
+    for (const folder of foldersAbove(path)) {
+      if (writtenSet.has(folder)) outer.add(folder);
+      else if (!removed.has(folder) && !known.has(folder)) asked.add(folder);
+    }
+    if (asked.size > CONFIG_CHANGE_MAX_PATHS) {
+      return refused(400, 'config_change_too_large', `A change writes under at most ${CONFIG_CHANGE_MAX_PATHS} folders that Kortix checks one by one. Split it into smaller changes.`);
+    }
+  }
+  const folders = await mapWithConcurrency(written, STAT_CONCURRENCY, (path) => (outer.has(path) ? Promise.resolve(true) : on.folder(path)));
+  // A folder the change writes into where `on` holds a file.
+  const askedList = [...asked];
+  const isFile = await mapWithConcurrency(askedList, STAT_CONCURRENCY, async (folder) => (await on.file(folder)) !== null);
+  const files = new Set(askedList.filter((_, i) => isFile[i]));
   const bad = written.filter((path, i) => folders[i] || foldersAbove(path).some((folder) => files.has(folder)));
   if (!bad.length) return null;
   return refused(400, 'config_path_invalid', 'A change writes a file only where the config holds no folder, where no folder above it is a file, and where the change writes no file under it.', { paths: bad });

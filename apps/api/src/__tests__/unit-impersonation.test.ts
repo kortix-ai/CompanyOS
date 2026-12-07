@@ -155,6 +155,8 @@ const DURABLE_ACCESS_PATHS = [
   // login, App deploys.
   '/v1/projects/p1/sandbox-templates/t1/build',
   '/v1/projects/p1/change-requests/cr1/merge',
+  // A revert pushes a commit that rewrites the same files on the base branch, as a merge does.
+  '/v1/projects/p1/change-requests/cr1/revert',
   '/v1/projects/p1/oauth/codex/start',
   '/v1/projects/p1/apps',
   // Config versions: a change, a restore or a revert saves `kortix.yaml` and
@@ -747,7 +749,7 @@ describe('applyImpersonation', () => {
 
   test('an impersonated request may not save a config version: 403 on each write, the file editor included, on both spellings, before the handler runs', async () => {
     for (const prefix of ['/v1/projects/p1', '/v1/workspaces/p1']) {
-      for (const leaf of ['config/changes', 'config/restore', 'config/versions/vc_x/revert', 'skills', 'skills/remove', 'config/export/run', 'connectors/c1/move']) {
+      for (const leaf of ['config/changes', 'config/restore', 'config/versions/vc_x/revert', 'skills', 'skills/remove', 'config/export/run', 'connectors/c1/move', 'change-requests/cr1/revert']) {
         await expectDenied({ header: GRANT, path: `${prefix}/${leaf}`, method: 'POST' });
       }
       for (const leaf of ['files/content', 'agents/a1/config', 'default-agent', 'config/export']) {

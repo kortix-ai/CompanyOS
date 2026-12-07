@@ -234,6 +234,8 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // unit-impersonation.test.ts). Reading config versions and files stays open.
   { re: /^\/v1\/projects\/[^/]+\/sandbox-templates(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/change-requests\/[^/]+\/merge$/ },
+  // A revert pushes a commit that rewrites the same files on the base branch, as a merge does.
+  { re: /^\/v1\/projects\/[^/]+\/change-requests\/[^/]+\/revert$/ },
   { re: /^\/v1\/projects\/[^/]+\/config\/(changes|restore)(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/config\/versions\/[^/]+\/revert(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/files\/content$/ },

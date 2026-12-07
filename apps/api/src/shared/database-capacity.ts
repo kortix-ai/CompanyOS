@@ -69,3 +69,27 @@ export const PROD_WORKER_TASKS = 1;
 export const PROD_DB_ROLLING_CONNECTION_CEILING =
   PROD_API_MAX_TASKS * ROLLING_TASK_OVERLAP * WEB_TASK_CONNECTIONS +
   PROD_WORKER_TASKS * ROLLING_TASK_OVERLAP * LEASE_TASK_CONNECTIONS;
+
+/**
+ * Dev reaches its database through the Supabase pooler in SESSION mode, which
+ * admits at most 50 clients: every long-lived connection of every task holds
+ * one. 2026-12-07: dev had autoscaled to 6 API tasks (6 × 9 + the worker's 10 =
+ * 64), the newest tasks could not connect, and the migration job failed with
+ * `EMAXCONNSESSION max clients reached in session mode - max clients are
+ * limited to pool_size: 50`, which skipped every API deploy after it.
+ */
+export const DEV_POOLER_SESSION_CLIENTS = 50;
+/**
+ * dev-eu-central-1's API ceiling: 2 tasks, its floor, so dev never scales out.
+ * 3 does not fit: a roll of 3 tasks holds 3 × 2 × 9 + 10 = 64 clients.
+ */
+export const DEV_API_MAX_TASKS = 2;
+export const DEV_WORKER_TASKS = 1;
+/** Clients kept free for the migration job (it runs at steady state, before the roll), operators and scripts. */
+export const DEV_POOLER_NON_API_RESERVE = 4;
+/**
+ * Dev's peak: the API roll, every web task beside its replacement, and the
+ * worker: 2 × 2 × 9 + 10 = 46. A worker roll holds less (2 × 9 + 2 × 10 = 38).
+ */
+export const DEV_POOLER_ROLLING_CLIENT_CEILING =
+  DEV_API_MAX_TASKS * ROLLING_TASK_OVERLAP * WEB_TASK_CONNECTIONS + DEV_WORKER_TASKS * LEASE_TASK_CONNECTIONS;

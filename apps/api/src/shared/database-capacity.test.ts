@@ -11,6 +11,11 @@ import {
   PROD_DB_USABLE_CONNECTIONS,
   PROD_WORKER_TASKS,
   ROLLING_TASK_OVERLAP,
+  DEV_API_MAX_TASKS,
+  DEV_POOLER_NON_API_RESERVE,
+  DEV_POOLER_ROLLING_CLIENT_CEILING,
+  DEV_POOLER_SESSION_CLIENTS,
+  DEV_WORKER_TASKS,
 } from './database-capacity';
 
 describe('production database connection capacity', () => {
@@ -92,6 +97,39 @@ describe('production database connection capacity', () => {
     );
 
     expect(productionTerraform).toMatch(/module "api"[\s\S]*?max_capacity\s*=\s*10/);
+    // The live production root since the EU move.
+    const frankfurt = readFileSync(
+      new URL('../../../../infra/terraform/environments/prod-eu-central-1/main.tf', import.meta.url),
+      'utf8',
+    );
+    expect(frankfurt).toMatch(/module "api"[\s\S]*?max_capacity\s*=\s*10\b/);
     expect(ecsModule).toMatch(/deployment_maximum_percent\s*=\s*200/);
+  });
+});
+
+describe('dev database pooler capacity', () => {
+  test('a maximum dev roll fits the pooler\'s 50 session clients', () => {
+    expect(DEV_POOLER_SESSION_CLIENTS).toBe(50);
+    expect(DEV_API_MAX_TASKS).toBe(2);
+    expect(DEV_WORKER_TASKS).toBe(1);
+    const webTask = DEFAULT_DB_POOL_MAX + DEFAULT_AUDIT_POOL_MAX + PG_BROADCAST_POOL_MAX;
+    const workerTask = webTask + LEADER_ELECTION_POOL_MAX;
+    // Recomputed, not trusted: the API roll is the peak; a worker roll holds less.
+    const apiRoll = DEV_API_MAX_TASKS * ROLLING_TASK_OVERLAP * webTask + DEV_WORKER_TASKS * workerTask;
+    const workerRoll = DEV_API_MAX_TASKS * webTask + DEV_WORKER_TASKS * ROLLING_TASK_OVERLAP * workerTask;
+    expect(DEV_POOLER_ROLLING_CLIENT_CEILING).toBe(apiRoll);
+    expect(apiRoll).toBe(46);
+    expect(workerRoll).toBeLessThan(apiRoll);
+    expect(DEV_POOLER_ROLLING_CLIENT_CEILING).toBeLessThanOrEqual(DEV_POOLER_SESSION_CLIENTS - DEV_POOLER_NON_API_RESERVE);
+    // One more task does not fit: the reason the ceiling is the floor.
+    expect((DEV_API_MAX_TASKS + 1) * ROLLING_TASK_OVERLAP * webTask + DEV_WORKER_TASKS * workerTask).toBeGreaterThan(DEV_POOLER_SESSION_CLIENTS);
+  });
+
+  test("matches dev's ECS autoscaling ceiling", () => {
+    const devTerraform = readFileSync(
+      new URL('../../../../infra/terraform/environments/dev-eu-central-1/main.tf', import.meta.url),
+      'utf8',
+    );
+    expect(devTerraform).toMatch(new RegExp(`module "api"[\\s\\S]*?max_capacity\\s*=\\s*${DEV_API_MAX_TASKS}\\b`));
   });
 });

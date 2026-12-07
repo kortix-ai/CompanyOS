@@ -3,7 +3,11 @@
 // session-path warm included), not only for the schema, so the first sessions
 // on a new task find it warm, and for one logged-in read to have gone through,
 // so a task that booted but cannot serve one never takes traffic.
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
+import * as realPoolProbe from '../replica/pool-probe';
+
+let poolUp = true;
+mock.module('../replica/pool-probe', () => ({ ...realPoolProbe, poolAnswers: async () => poolUp }));
 
 const { app } = await import('../index');
 const { markSchemaReady, markServicesBooted, markServingPathProven } = await import('../bootstrap');
@@ -26,4 +30,16 @@ test('readiness answers 503 until boot finished, then 200', async () => {
   markServingPathProven();
   expect((await app.request(url('/health/ready'))).status).toBe(200);
   expect((await app.request(url('/v1/health/ready'))).status).toBe(200);
+});
+
+test('a ready task whose database pool stops answering reports 503 until it answers again', async () => {
+  markSchemaReady();
+  markServicesBooted();
+  markServingPathProven();
+  poolUp = false;
+  const down = await app.request(url('/health/ready'));
+  expect(down.status).toBe(503);
+  expect(await down.json()).toEqual({ status: 'unavailable', reason: 'the database pool did not answer' });
+  poolUp = true;
+  expect((await app.request(url('/health/ready'))).status).toBe(200);
 });

@@ -101,6 +101,12 @@ function issueLine(issue: ManifestIssue): string {
 /** How a session changes its config: `kortix config pull`, an edit, `kortix config push`, on every workspace. */
 const PULL = '`kortix config pull <dir>`'
 const PUSH = '`kortix config push <dir> -m "<what and why>"`'
+/**
+ * The merge of a change request the session opened wakes it (`cr-merged`), a
+ * held config change's included. A dev session asked to say when its change
+ * was "in place" set a 10-minute loop to watch the merge instead.
+ */
+const MERGE_WAKES = 'When a person merges that change request, Kortix wakes this session: report it then. Add no loop and no trigger for it.'
 
 /** `where` names the config the issues are in: `on the base branch`, or `at config version vc_…`. */
 function renderManifestIssues(issues: readonly ManifestIssue[], where: string): string[] {
@@ -159,10 +165,12 @@ export function renderConfigReleaseNotice(notice: ConfigReleaseNotice): string {
       ? [
           '  It saves them as a new config version, or, when a person must decide, prints',
           '  the change request that waits for a person. `kortix config status <dir>` lists the files you changed.',
+          `  ${MERGE_WAKES}`,
           '  Do not edit the compiled runtime config: it is generated and has no reverse mapping to kortix.yaml.',
         ]
       : [
           '  It commits, pushes your session branch and opens a change request against the base branch.',
+          `  ${MERGE_WAKES}`,
           '  Review the Git diff of those source files. Do not edit or commit the compiled',
           '  runtime config: it is generated and has no reverse mapping to kortix.yaml.',
         ]),

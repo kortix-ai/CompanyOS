@@ -11,3 +11,12 @@ export function terminalText(text: string): string {
     .replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))/g, '')
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g, '?');
 }
+
+/**
+ * A name someone else chose, printed inside a line of the CLI's own output:
+ * a file path, a branch. {@link terminalText}, and a tab or line break is '?'
+ * too, so a name can start no line that reads like the command's own.
+ */
+export function terminalName(text: string): string {
+  return terminalText(text).replace(/[\t\n]/g, '?');
+}

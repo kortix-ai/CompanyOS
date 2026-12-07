@@ -40,7 +40,7 @@ import {
 } from '../config-sync.ts';
 import { runGit } from '../git-run.ts';
 import { HeldChangeError } from '../held-change.ts';
-import { terminalText } from '../terminal-text.ts';
+import { terminalName, terminalText } from '../terminal-text.ts';
 import { C, help, status } from '../style.ts';
 
 const HELP = help`Usage: kortix config <subcommand> [options]
@@ -334,8 +334,8 @@ async function volumeStatus(dir: string): Promise<number> {
     process.stdout.write('No local changes.\n');
     return 0;
   }
-  for (const path of written) process.stdout.write(`  ${state.files[path] === undefined ? 'added   ' : 'changed '} ${shown(path)}\n`);
-  for (const path of removed) process.stdout.write(`  removed  ${shown(path)}\n`);
+  for (const path of written) process.stdout.write(`  ${state.files[path] === undefined ? 'added   ' : 'changed '} ${terminalName(path)}\n`);
+  for (const path of removed) process.stdout.write(`  removed  ${terminalName(path)}\n`);
   return 0;
 }
 
@@ -419,7 +419,7 @@ function gitStatus(dir: string): number {
     process.stdout.write('No local changes.\n');
     return 0;
   }
-  for (const entry of entries) process.stdout.write(`  ${gitChange(entry.slice(0, 2))} ${shown(entry.slice(3))}\n`);
+  for (const entry of entries) process.stdout.write(`  ${gitChange(entry.slice(0, 2))} ${terminalName(entry.slice(3))}\n`);
   return 0;
 }
 

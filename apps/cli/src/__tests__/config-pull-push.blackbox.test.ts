@@ -361,6 +361,15 @@ describe('kortix config on a config volume', () => {
     expect(Object.keys(state().files).sort()).toEqual(['agents/w.md', 'kortix.yaml', 'prompts/old.md']);
   });
 
+  test('status prints a new file whose name holds a line break on one line', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    writeFileSync(at('x\n  removed  kortix.yaml'), 'x\n');
+    const listed = await runCli(['config', 'status', 'cfg']);
+    expect(listed.code).toBe(0);
+    expect(listed.stdout.split('\n').filter((line) => line === '  removed  kortix.yaml')).toEqual([]);
+    expect(listed.stdout).toContain('x?  removed  kortix.yaml');
+  });
+
   test('status prints the pulled version terminal-safe, even from an edited state file', async () => {
     expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
     const edited = { ...state(), version: 'vc_\x1b]0;a title\x07evil' };
@@ -524,6 +533,12 @@ describe('kortix config on a workspace whose config is in git', () => {
       expect.arrayContaining(['Git clone on branch main.', '  changed  kortix.yaml', '  added    skills/hi/SKILL.md', '  removed  prompts/old.md']),
     );
     expect(listed.stdout).toContain('name.md');
+    // A name with a line break starts no line of its own.
+    rmSync(at('evil\x1b]0;a title\x07name.md'));
+    writeFileSync(at('x\n  removed  kortix.yaml'), 'x\n');
+    const forged = await runCli(['config', 'status', 'cfg'], tmp, offline);
+    expect(forged.stdout.split('\n').filter((line) => line === '  removed  kortix.yaml')).toEqual([]);
+    expect(forged.stdout).toContain('x?  removed  kortix.yaml');
   });
 
   test('push with nothing to commit pushes the commits the default branch lacks, titled by the newest; with none, it opens nothing', async () => {

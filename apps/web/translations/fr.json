@@ -1436,10 +1436,6 @@
           "name": "Kortix Bot",
           "description": "Une page Bots sous Accueil dans la barre latérale. Chaque personne discute en privé avec un bot. Le bot travaille en arrière-plan, demande quand il a besoin de vous et rapporte le résultat."
         },
-        "desktop_toolbar": {
-          "name": "Desktop toolbar",
-          "description": "Dans l'application de bureau, la barre de titre contient le bouton de la barre latérale avec Précédent et Suivant, le bas de la barre latérale affiche l'espace de travail, Rechercher et Aide sur une ligne, et les Paramètres affichent la même barre d'outils à la place de votre nom. Désactivée, l'application de bureau garde son ancienne barre de titre. L'application web ne change pas."
-        },
         "library": {
           "name": "Library",
           "description": "Une seule page Library pour tout ce que créent les agents : les Apps qu'ils déploient et les documents, présentations, feuilles et pages qu'ils publient partagent une grille, une recherche et un ensemble de dossiers, avec un onglet par type et Créer pour les présentations et les feuilles. Désactivée, Apps et Artifacts sont deux pages avec leurs propres lignes dans la barre latérale. En cours de développement."

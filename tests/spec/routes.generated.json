@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2028,
-  "aliases": 807,
+  "count": 2033,
+  "aliases": 809,
   "routes": [
     {
       "method": "GET",
@@ -1224,6 +1224,10 @@
     {
       "method": "PUT",
       "path": "/v1/admin/api/projects/:id/features"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/admin/api/projects/:id/project-folder/import"
     },
     {
       "method": "PUT",
@@ -4758,6 +4762,11 @@
     },
     {
       "method": "PUT",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/agent",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/agent"
+    },
+    {
+      "method": "PUT",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/archive",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/archive"
     },
@@ -5000,6 +5009,11 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/previews",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/previews"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/prompt-timings",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/prompt-timings"
     },
     {
       "method": "GET",
@@ -8256,6 +8270,10 @@
     },
     {
       "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/agent"
+    },
+    {
+      "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/archive"
     },
     {
@@ -8449,6 +8467,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/previews"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/prompt-timings"
     },
     {
       "method": "GET",

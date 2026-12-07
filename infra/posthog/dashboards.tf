@@ -30,6 +30,9 @@ locals {
   # screen_ready measured from the browser's navigation start (a full page load).
   screen_load = [{ key = "navigation", value = ["load"], operator = "exact", type = "event" }]
   tags        = ["kortix", "terraform"]
+  # The steps of reply_started and session_started, in the order they happen (apps/api/src/projects/speed/session-timings.ts).
+  prompt_steps = ["client_send_ms", "queue_ms", "sandbox_wait_ms", "handoff_ms", "box_queue_ms", "box_prep_ms", "gateway_prep_ms", "model_first_byte_ms", "box_model_wait_ms", "first_output_ms", "network_and_render_ms"]
+  boot_steps   = ["row_ms", "image_ms", "volume_open_ms", "platinum_ms", "platinum_vm_ms", "rows_ms", "box_until_daemon_ms", "box_daemon_start_ms", "box_config_ms", "box_runtime_start_ms", "box_ready_ms", "ready_seen_ms"]
   # A scroll story page, /stories/<slug>, with or without a locale prefix. Not the /stories index.
   story_page = [{ key = "$pathname", value = "^/([a-z]{2}/)?stories/[a-z0-9-]+/?$", operator = "regex", type = "event" }]
   # A button on a story or on the index: source story-<slug>-bar|end or stories-bar.
@@ -265,7 +268,7 @@ locals {
     setup = {
       name        = "Kortix · Setup"
       description = "Does the setup prompt (/setup.md) end in working loops, how fast, and where does it stop?"
-      intro       = "## Setup prompt\nA person copies the prompt (`setup_prompt_copied`, Loopmaxxing), their coding agent follows /setup.md, and the CLI reports each step: `kortix plan` (setup_started), `templates add` (setup_template_added), each `kortix onboard` (setup_onboard_run) and the first green doctor (setup_ready). One setup run = one `setup_id`; `agent` is the coding agent that ran it. The first real run is the first `trigger_fired`. Copies and setups are two separate numbers: a copy on loopmaxxing.sh is an anonymous visitor, and the setup reports as the signed-in person, so PostHog cannot join them."
+      intro       = "## Setup prompt\nA person copies the prompt (`setup_prompt_copied`, Loopmaxxing), their coding agent follows /setup.md, and the CLI reports each step: `kortix plan` (setup_started), `templates add` (setup_template_added), each `kortix onboard` (setup_onboard_run) and the first green doctor (setup_ready). One setup run = one `setup_id`; `agent` is the coding agent that ran it. The first real run is the first `trigger_fired`. Copies and setups are two separate numbers: a copy on loopmaxxing.sh is an anonymous visitor, and the setup reports as the signed-in person, so PostHog cannot join them.\nThe general-purpose prompt on kortix.com has its own two events: `agent_setup_cta_clicked` (the homepage's \"Set up with your coding agent\" opened) and `agent_setup_prompt_copied` (the prompt reached the clipboard), each with `source` (homepage, docs), `page_path` and `prompt_version`."
       insights = [
         {
           key         = "copies_7d"
@@ -398,6 +401,38 @@ locals {
               series             = [{ kind = "EventsNode", event = "setup_prompt_copied", name = "setup_prompt_copied", math = "total" }]
               breakdownFilter    = { breakdown = "template", breakdown_type = "event" }
               trendsFilter       = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "agent_setup_by_source"
+          name        = "Coding-agent setup: clicks and copies by source (30 days)"
+          description = "agent_setup_cta_clicked and agent_setup_prompt_copied on kortix.com (homepage, docs), production only: events and unique visitors. A visitor is a distinct id; without cookie consent it lasts one page view, so visitors is an upper bound. HogQL ignores the test-account filter: staff are counted."
+          query = {
+            kind = "DataTableNode"
+            source = {
+              kind  = "HogQLQuery"
+              query = "SELECT event, properties.source AS source, count() AS events, count(DISTINCT distinct_id) AS visitors FROM events WHERE event IN ('agent_setup_cta_clicked', 'agent_setup_prompt_copied') AND properties.environment = 'production' AND timestamp >= now() - INTERVAL 30 DAY GROUP BY event, source ORDER BY event, source"
+            }
+          }
+        },
+        {
+          key         = "agent_setup_per_day"
+          name        = "Coding-agent setup per day, by source"
+          description = "agent_setup_cta_clicked (homepage dialog opened) and agent_setup_prompt_copied (clipboard write succeeded) per day, by source."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [
+                { kind = "EventsNode", event = "agent_setup_cta_clicked", name = "agent_setup_cta_clicked", math = "total" },
+                { kind = "EventsNode", event = "agent_setup_prompt_copied", name = "agent_setup_prompt_copied", math = "total" },
+              ]
+              breakdownFilter = { breakdown = "source", breakdown_type = "event" }
+              trendsFilter    = { display = "ActionsBar" }
             }
           }
         },
@@ -889,6 +924,192 @@ locals {
               series             = [{ kind = "EventsNode", event = "session_stopped", name = "session_stopped", math = "total" }]
               breakdownFilter    = { breakdown = "reason", breakdown_type = "event" }
               trendsFilter       = { display = "ActionsBar" }
+            }
+          }
+        },
+      ]
+    }
+
+    session_speed = {
+      name        = "Kortix · Session speed"
+      description = "Where the wait goes: each prompt from Send to the reply's first output, and each boot, step by step."
+      intro       = "## Session speed\nEvery prompt and every boot has a speed record in Postgres (`kortix.session_timings`); PostHog gets one event per record, once it is complete. `reply_started` (one per prompt to a person's session): queue_ms → sandbox_wait_ms → handoff_ms → box_queue_ms → box_prep_ms → box_model_wait_ms (gateway_prep_ms + model_first_byte_ms at the gateway) → first_output_ms; server_first_output_ms is their sum. The web and desktop apps add client_send_ms, client_post_ms and client_visible_ms (Send → first content on screen); network_and_render_ms is what the other steps do not explain. `session_started` (one per boot a person opened): row_ms, image_ms, volume_open_ms, platinum_ms (platinum_vm_ms inside), rows_ms, box_until_daemon_ms, box_daemon_start_ms, box_config_ms, box_runtime_start_ms, box_ready_ms, ready_seen_ms. p75 is the number to move."
+      insights = [
+        {
+          key         = "visible"
+          name        = "Send → first content on screen, p75 / p90 (ms, web and desktop)"
+          description = "reply_started.client_visible_ms percentiles per day: the wait a person sees, measured in their browser."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [for pct in ["p75", "p90"] : {
+                kind = "EventsNode", event = "reply_started", name = "reply_started", custom_name = pct, math = pct, math_property = "client_visible_ms"
+              }]
+              trendsFilter = { display = "ActionsLineGraph" }
+            }
+          }
+        },
+        {
+          key         = "server"
+          name        = "Prompt arrived → first output, p75 / p90 by path (ms, every app)"
+          description = "reply_started.server_first_output_ms per day, by path: new (the prompt came with the session create, so it waits for the boot) or running."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [for pct in ["p75", "p90"] : {
+                kind = "EventsNode", event = "reply_started", name = "reply_started", custom_name = pct, math = pct, math_property = "server_first_output_ms"
+              }]
+              breakdownFilter = { breakdown = "path", breakdown_type = "event" }
+              trendsFilter    = { display = "ActionsLineGraph" }
+            }
+          }
+        },
+        {
+          key         = "prompt_steps_median"
+          name        = "Where a reply's wait goes, median per step (ms, 7 days)"
+          description = "Median of each reply_started step over 7 days. The gateway steps sit inside box_model_wait_ms."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_7d
+              interval           = "day"
+              series = [for step in local.prompt_steps : {
+                kind = "EventsNode", event = "reply_started", name = "reply_started", custom_name = step, math = "median", math_property = step
+              }]
+              trendsFilter = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "prompt_steps_p90"
+          name        = "Where a slow reply's wait goes, p90 per step (ms, 7 days)"
+          description = "p90 of each reply_started step over 7 days."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_7d
+              interval           = "day"
+              series = [for step in local.prompt_steps : {
+                kind = "EventsNode", event = "reply_started", name = "reply_started", custom_name = step, math = "p90", math_property = step
+              }]
+              trendsFilter = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "model_first_byte"
+          name        = "Model first byte, p75 by model (ms, 30 days)"
+          description = "reply_started.model_first_byte_ms: the gateway's request to the model provider until its response started, top 15 models."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series             = [{ kind = "EventsNode", event = "reply_started", name = "reply_started", math = "p75", math_property = "model_first_byte_ms" }]
+              breakdownFilter    = { breakdown = "model", breakdown_type = "event", breakdown_limit = 15 }
+              trendsFilter       = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "prompts_by_client"
+          name        = "Timed prompts by app"
+          description = "reply_started per day by client (web, desktop, cli, mobile, sdk)."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series             = [{ kind = "EventsNode", event = "reply_started", name = "reply_started", math = "total" }]
+              breakdownFilter    = { breakdown = "client", breakdown_type = "event" }
+              trendsFilter       = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "boot_steps_median"
+          name        = "Where a boot's time goes, median per step (ms, 7 days)"
+          description = "Median of each session_started step over 7 days. platinum_vm_ms sits inside platinum_ms."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_7d
+              interval           = "day"
+              series = [for step in local.boot_steps : {
+                kind = "EventsNode", event = "session_started", name = "session_started", custom_name = step, math = "median", math_property = step
+              }]
+              trendsFilter = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "boot_steps_p90"
+          name        = "Where a slow boot's time goes, p90 per step (ms, 7 days)"
+          description = "p90 of each session_started step over 7 days."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_7d
+              interval           = "day"
+              series = [for step in local.boot_steps : {
+                kind = "EventsNode", event = "session_started", name = "session_started", custom_name = step, math = "p90", math_property = step
+              }]
+              trendsFilter = { display = "ActionsBarValue" }
+            }
+          }
+        },
+        {
+          key         = "boot_by_path"
+          name        = "Boot time p75 by path (ms)"
+          description = "session_started.boot_ms p75 per day by path: new (a new box), wake (a stopped box restored), restart."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series             = [{ kind = "EventsNode", event = "session_started", name = "session_started", math = "p75", math_property = "boot_ms" }]
+              breakdownFilter    = { breakdown = "path", breakdown_type = "event" }
+              trendsFilter       = { display = "ActionsLineGraph" }
+            }
+          }
+        },
+        {
+          key         = "provider_create"
+          name        = "Sandbox create and volume open, p75 / p90 (ms)"
+          description = "session_started.platinum_ms (the provider's create call), platinum_vm_ms (its VM step) and volume_open_ms, per day."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = flatten([for step in ["platinum_ms", "platinum_vm_ms", "volume_open_ms"] : [for pct in ["p75", "p90"] : {
+                kind = "EventsNode", event = "session_started", name = "session_started", custom_name = "${step} ${pct}", math = pct, math_property = step
+              }]])
+              trendsFilter = { display = "ActionsLineGraph" }
             }
           }
         },

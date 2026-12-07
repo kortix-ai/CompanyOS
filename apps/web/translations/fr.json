@@ -26461,8 +26461,8 @@
         "title": "Pas encore de mémoire dans {place}",
         "titleDm": "Pas encore de mémoire avec {place}",
         "description": "Les agents enregistrent ici ce qu’ils apprennent et le lisent avant chaque réponse.",
-        "titleCompany": "Pas encore de mémoire d’entreprise",
-        "openCompany": "Ouvrir la mémoire d’entreprise · {count, plural, one {# page} other {# pages}}"
+        "titleCompany": "Pas encore de mémoire de l’espace de travail",
+        "openCompany": "Ouvrir la mémoire de l’espace de travail · {count, plural, one {# page} other {# pages}}"
       },
       "source": {
         "thread": "Ouvrir le fil « {label} »",
@@ -26475,7 +26475,7 @@
       "used": {
         "label": "A utilisé la mémoire de {places} · {count, plural, one {# page} other {# pages}}",
         "title": "Pages avec lesquelles ce fil a commencé",
-        "company": "Entreprise",
+        "company": "Espace de travail",
         "removed": "Supprimée"
       },
       "searchError": "Impossible de rechercher dans cette mémoire.",
@@ -26485,9 +26485,9 @@
       },
       "company": {
         "subtitle": "Ce que sait chaque agent de cet espace de travail.",
-        "gateDescription": "La mémoire de l’entreprise fait partie des espaces : chaque agent de cet espace de travail commence chaque fil avec ce que l’équipe a enregistré ici.",
-        "title": "Mémoire",
-        "place": "Entreprise"
+        "title": "Mémoire de l’espace de travail",
+        "place": "Espace de travail",
+        "unavailable": "Pas encore disponible dans cet espace de travail."
       },
       "rememberThis": {
         "label": "Mémoriser",
@@ -26504,8 +26504,8 @@
         "import": "fichier"
       },
       "pageCount": "{count, plural, one {# page} other {# pages}}",
-      "companyLink": "Mémoire de l’entreprise · {count, plural, one {# page} other {# pages}}",
-      "companyLinkHint": "L’agent d’ici utilise aussi la mémoire de l’entreprise.",
+      "companyLink": "Mémoire de l’espace de travail · {count, plural, one {# page} other {# pages}}",
+      "companyLinkHint": "L’agent d’ici utilise aussi la mémoire de l’espace de travail.",
       "group": {
         "other": "À propos",
         "people": "Personnes",

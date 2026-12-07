@@ -39,12 +39,7 @@ export interface UiText {
   has(text: string): boolean;
 }
 
-import {
-  POSTHOG_DEV_KEY,
-  POSTHOG_PRODUCTION_KEY,
-  posthogKeyAllowed,
-  type PostHogEnvironment,
-} from '@kortix/shared/posthog-projects';
+import { POSTHOG_PRODUCTION_KEY, type AnalyticsEnvironment } from '@kortix/shared/posthog-projects';
 
 import { locales } from '@/i18n/catalog.mjs';
 import { analyticsLocation, isAnalyticsExcludedPath } from '@/lib/analytics/url-policy';
@@ -55,60 +50,13 @@ export const POSTHOG_UI_HOST = 'https://eu.posthog.com';
 /** Same-origin reverse proxy (next.config.ts rewrites to eu.i.posthog.com). */
 export const POSTHOG_API_HOST = '/ingest';
 
-export type AnalyticsEnvironment = Exclude<PostHogEnvironment, 'preview'>;
-
-export interface PostHogProject {
-  key: string;
-  environment: AnalyticsEnvironment;
-  /** Session replay may run on this host (`shouldRecordSession`). */
-  replay: boolean;
-}
-
-const PRODUCTION: PostHogProject = { key: POSTHOG_PRODUCTION_KEY, environment: 'production', replay: true };
-
-/**
- * Hosts that report, with their project. The production key appears only on
- * production hosts; dev and staging share the dev project (decision 2026-12-07).
- */
-const HOST_PROJECTS: Record<string, PostHogProject> = {
-  'kortix.com': PRODUCTION,
-  'www.kortix.com': PRODUCTION,
-  // The developer landing (Loopmaxxing) on its own domain: the setup prompt is
-  // copied there. Not recorded yet: its CookieYes banner does not load there,
-  // so a visitor could not reject.
-  'loopmaxxing.sh': { ...PRODUCTION, replay: false },
-  'www.loopmaxxing.sh': { ...PRODUCTION, replay: false },
-  'dev.kortix.com': { key: POSTHOG_DEV_KEY, environment: 'dev', replay: true },
-  'staging.kortix.com': { key: POSTHOG_DEV_KEY, environment: 'staging', replay: true },
-};
-
-function isLocalHost(hostname: string): boolean {
-  return (
-    hostname === 'localhost' ||
-    hostname === '127.0.0.1' ||
-    hostname === '[::1]' ||
-    hostname.endsWith('.localhost')
-  );
-}
-
-/**
- * The project this page reports to, or null when it must not report at all.
- * `localKey` is NEXT_PUBLIC_POSTHOG_KEY: it enables a local run and nothing
- * else, so a self-host image built with the variable still sends nothing. The
- * production key never works as a local key.
- */
-export function posthogProjectForHost(
-  hostname: string,
-  localKey: string | undefined,
-): PostHogProject | null {
-  const host = hostname.toLowerCase();
-  const project = HOST_PROJECTS[host];
-  if (project) return project;
-  if (isLocalHost(host) && localKey?.startsWith('phc_') && posthogKeyAllowed('local', localKey)) {
-    return { key: localKey, environment: 'local', replay: true };
-  }
-  return null;
-}
+// Which host reports to which project lives in `@kortix/shared/posthog-projects`:
+// the docs site (`blume-components/SetupPrompt.astro`) picks its key the same way.
+export {
+  posthogProjectForHost,
+  type AnalyticsEnvironment,
+  type PostHogProject,
+} from '@kortix/shared/posthog-projects';
 
 export type AnalyticsConsent = 'granted' | 'denied' | 'unknown';
 

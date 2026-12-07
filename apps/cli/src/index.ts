@@ -282,6 +282,19 @@ async function main(rawArgv: string[]): Promise<number> {
     printVersion();
     return 0;
   }
+  // The dev channel updates itself (dev-update.ts): the hidden worker command,
+  // then, for every other command, a due check started in the background.
+  if (argv[0] === '__dev-update') {
+    const { runDevUpdate } = await import('./dev-update.ts');
+    const result = await runDevUpdate({ version: VERSION }).catch(() => null);
+    return result ? 0 : 1;
+  }
+  if (argv[0] !== 'update' && argv[0] !== 'uninstall') {
+    const { maybeStartDevUpdate, takeDevUpdateNotice } = await import('./dev-update.ts');
+    const notice = isMachineOutput(argv) || !process.stderr.isTTY ? null : takeDevUpdateNotice();
+    if (notice) process.stderr.write(`${C.dim}${notice}${C.reset}\n`);
+    maybeStartDevUpdate(VERSION);
+  }
   // Bare `kortix` and explicit help are the same landing screen. Only the bare
   // form offers to update: `kortix --help` is what people (and scripts) reach
   // for to READ something, and it must never block on a question. Bare

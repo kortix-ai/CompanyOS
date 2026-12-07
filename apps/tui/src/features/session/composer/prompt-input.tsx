@@ -45,6 +45,10 @@ export interface PromptInputMetrics {
   aboveRows: number;
   /** The slash menu is open: the app must leave Tab, Ctrl+P and Ctrl+N alone. */
   menuOpen: boolean;
+  /** No text in the input. */
+  empty?: boolean;
+  /** Rows drawn under the input box (the subagent list). */
+  belowRows?: number;
 }
 
 export interface PromptInputProps {
@@ -224,10 +228,11 @@ export function PromptInput({
   const textWidth = Math.max(width - 6, 10);
   const rows = composerRows(draft, textWidth);
   const aboveRows = menuOpen ? slashMenuHeight(entries.length) : argHint ? 1 : 0;
+  const empty = draft === '';
 
   useEffect(() => {
-    onMetrics?.({ rows, aboveRows, menuOpen });
-  }, [rows, aboveRows, menuOpen, onMetrics]);
+    onMetrics?.({ rows, aboveRows, menuOpen, empty });
+  }, [rows, aboveRows, menuOpen, empty, onMetrics]);
 
   const runEntry = useCallback(
     (entry: MenuEntry, args: string) => {

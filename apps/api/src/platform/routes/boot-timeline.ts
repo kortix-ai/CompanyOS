@@ -29,7 +29,7 @@ import { auth, errors, json, makeOpenApiApp } from '../../openapi';
 import type { AppEnv } from '../../types';
 import { recordBootTimeline } from '../services/boot-timeline-store';
 import { isSessionSandboxCredential } from '../../middleware/session-sandbox-credential';
-import { recoverUnadmittedBootClaim, releaseBootHold } from '../../projects/surface';
+import { recordBootRelayTiming, recoverUnadmittedBootClaim, releaseBootHold } from '../../projects/surface';
 import { logger } from '../../lib/logger';
 
 
@@ -54,6 +54,7 @@ bootTimelineRouter.openapi(
     },
   }),
   async (c) => {
+    const receivedAtMs = Date.now();
     // Sandbox-only: this is the daemon relaying its OWN boot, never a user
     // action, so unlike turn-stream there is no PAT/dashboard fallback.
     if (!isSessionSandboxCredential(c)) {
@@ -142,6 +143,8 @@ bootTimelineRouter.openapi(
       accountId,
       timeline: body.timeline,
     });
+    // The box's steps of this boot's speed record (projects/speed). Never throws.
+    void recordBootRelayTiming({ sandboxId, timeline: body.timeline, receivedAtMs });
 
     return c.json({ ok: true });
   },

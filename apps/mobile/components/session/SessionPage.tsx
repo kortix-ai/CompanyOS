@@ -12,6 +12,7 @@
  */
 
 import { HeldMessages } from './HeldMessages';
+import { SessionPendingApprovals } from './SessionPendingApprovals';
 import React, { useMemo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
 import {
   View,
@@ -2501,6 +2502,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
       {/* Bottom area — question prompt OR chat input, above the safe area. */}
         <View onLayout={handleBottomAreaLayout}>
+          {projectId && projectSessionId ? (
+            <SessionPendingApprovals
+              key={`approvals-${projectId}-${projectSessionId}`}
+              projectId={projectId}
+              sessionId={projectSessionId}
+            />
+          ) : null}
           <SessionChatInput
             // A new field per question: the draft typed before it waits (and
             // comes back after), and the keyboard stays as it was. A new field

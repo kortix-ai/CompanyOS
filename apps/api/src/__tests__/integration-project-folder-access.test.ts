@@ -54,6 +54,7 @@ import {
   OWNER,
   OWNER_OWN,
   plan,
+  PROJECT,
   projectMount,
   PUSHES,
   PUSHES_MAIN,
@@ -125,6 +126,40 @@ describe('a session mounts /Project at the level its credential has today', () =
     ['a governed agent that may push the default branch but does not hold every grant', GOVERNED_PUSHES_MAIN, MAINTAINER],
   ])('read-only: %s', async (_case, sessionId, launcher) => {
     expect(await level(sessionId, launcher)).toBe('read');
+  });
+
+  test('read-only: the agent rules hold or refuse the change request open or merge, whatever the grant and the role hold', async () => {
+    const { connectorProjectPolicies, projects, projectSessions } = await import('@kortix/db');
+    expect(await level(MERGES, WRITER)).toBe('write');
+    // A project rule that names `kortix.`, a person's or one kortix.yaml declares: Block the merge, or Ask before the open.
+    for (const [match, action] of [
+      ['kortix.change_requests.merge', 'block'],
+      ['kortix.change_requests.create', 'require_approval'],
+    ] as const) {
+      const [rule] = await db.insert(connectorProjectPolicies).values({ projectId: PROJECT, match, action }).returning();
+      expect(await level(MERGES, WRITER)).toBe('read');
+      await db.delete(connectorProjectPolicies).where(eq(connectorProjectPolicies.policyId, rule!.policyId));
+    }
+    // A rule about another operation leaves the level as it is.
+    const [other] = await db.insert(connectorProjectPolicies).values({ projectId: PROJECT, match: 'kortix.secrets.*', action: 'block' }).returning();
+    expect(await level(MERGES, WRITER)).toBe('write');
+    await db.delete(connectorProjectPolicies).where(eq(connectorProjectPolicies.policyId, other!.policyId));
+    // An untrusted session (flag untrusted_sessions on, and it read an outside message): the gate asks a person for its writes.
+    await db
+      .update(projects)
+      .set({ metadata: sql`jsonb_set(metadata, '{experimental,untrusted_sessions}', 'true'::jsonb)` })
+      .where(eq(projects.projectId, PROJECT));
+    await db
+      .update(projectSessions)
+      .set({ metadata: sql`coalesce(metadata, '{}'::jsonb) || '{"trust":"untrusted"}'::jsonb` })
+      .where(eq(projectSessions.sessionId, MERGES));
+    try {
+      expect(await level(MERGES, WRITER)).toBe('read');
+    } finally {
+      await db.update(projectSessions).set({ metadata: sql`metadata - 'trust'` }).where(eq(projectSessions.sessionId, MERGES));
+      await setProject({ configVolume: true, made: true });
+    }
+    expect(await level(MERGES, WRITER)).toBe('write');
   });
 
   test('not mounted: no repository access, an actor without project.file.read', async () => {

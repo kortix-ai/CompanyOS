@@ -224,25 +224,34 @@ async function sessionMayPushOwnBranch(branches: { branch: string } | null, acto
  * - Open (`POST /workspaces/:id/change-requests`): the request targets the
  *   session's base, which a session cannot retarget (`resolveChangeRequestBase`,
  *   `CR_BASE_NOT_SESSION_BASE`), so it lands on the default branch only from a
- *   session started there. The route asks the token's actor for
- *   `project.gitops.push`, and the agent grant apart (`assertAgentScope`):
- *   `authorize` gives a token that acts as a super-admin launcher every
- *   action, whatever its grant names.
- * - Merge (`POST …/change-requests/:crId/merge`): the route loads the project
- *   for `project.read`, asks the actor for `project.gitops.merge`, and refuses
- *   a session's own request unless its agent grant names that action
- *   (`refusesSelfMerge`, `CR_SELF_MERGE_REFUSED`).
+ *   session started there. The agent rule gate decides the request first
+ *   (iam/kortix-rules.ts: the agent's list or rule set, the project's
+ *   `kortix.` rules, the session's trust); then the route asks the token's
+ *   actor for `project.gitops.push`: `authorize` gives a token that acts as a
+ *   super-admin launcher every action, whatever its grant names.
+ * - Merge (`POST …/change-requests/:crId/merge`): the gate decides it the
+ *   same way; the route loads the project for `project.read`, asks the actor
+ *   for `project.gitops.merge`, and refuses a session's own request unless
+ *   its agent grant names that action (`refusesSelfMerge`,
+ *   `CR_SELF_MERGE_REFUSED`).
+ * A request the gate would hold for a person (Ask) or refuse (Block) does
+ * not land without a person, so either one keeps the folder read-only.
  */
 async function selfMergeLands(input: SessionRef, token: GrantedToken, actor: Actor, branches: SessionBranches): Promise<boolean> {
   // Loaded here: the projects surface must not load with the drive service.
   const { refusesSelfMerge, resolveChangeRequestBase } = await import('../projects/surface');
   const base = resolveChangeRequestBase({ requested: null, sessionBase: branches.baseRef, projectDefault: branches.defaultBranch, actorIsSession: true });
   if (!base.ok || base.baseRef !== branches.defaultBranch) return false;
-  if (!agentListAllows(token.agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH)) return false;
   if (!(await allowed(actor, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH, input.projectId))) return false;
   const hasExplicitMergeGrant = agentListAllows(token.agentGrant, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE);
   if (refusesSelfMerge({ actingSessionId: input.sessionId, originSessionId: input.sessionId, hasExplicitMergeGrant })) return false;
-  return (await allowed(actor, PROJECT_ACTIONS.PROJECT_READ, input.projectId)) && (await allowed(actor, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE, input.projectId));
+  if (!(await allowed(actor, PROJECT_ACTIONS.PROJECT_READ, input.projectId)) || !(await allowed(actor, PROJECT_ACTIONS.PROJECT_GITOPS_MERGE, input.projectId))) return false;
+  // Last: the rules read the project's rules and the session's trust from the database.
+  const { CHANGE_REQUEST_MERGE, CHANGE_REQUEST_OPEN, agentOperationRunsAhead } = await import('../iam/agent-rules-ahead');
+  for (const operation of [CHANGE_REQUEST_OPEN, CHANGE_REQUEST_MERGE]) {
+    if (!(await agentOperationRunsAhead({ projectId: input.projectId, sessionId: input.sessionId, grant: token.agentGrant, operation }))) return false;
+  }
+  return true;
 }
 
 /**

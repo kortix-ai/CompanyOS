@@ -9,9 +9,7 @@
 export const PUBLIC_OPERATIONS: ReadonlySet<string> = new Set([
   'get /v1/connectors/oauth2/client-metadata.json',
   'post /v1/qualiloop/chat', // External evaluation protocol; verifies X-Agent-Secret, not a bearer token.
-  'get /health',
-  'get /health/live',
-  'get /health/ready',
+  'get /health', // The unversioned /health/live and /health/ready are plain probes, outside the spec.
   'get /v1/health',
   'get /v1/health/live',
   'get /v1/health/ready',

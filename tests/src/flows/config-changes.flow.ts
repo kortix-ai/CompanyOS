@@ -869,10 +869,10 @@ flow(
         check(r.exitCode === 0, "pull exits 0 in a clone", r.all);
       });
 
-      await ctx.step("OWNER edits prompts/a.md and runs kortix config push g --branch <b> -m → exit 0: the branch is pushed and a change request from it is open", async () => {
+      await ctx.step("OWNER edits prompts/a.md and runs kortix config push g --branch <b> -m → exit 0 and \"Opened CR #N: <message>\" (kortix cr open's line): the branch is pushed and a change request from it is open", async () => {
         writeFileSync(join(cli.cwd, "g", "prompts", "a.md"), "A-git\n");
         const r = await cli.run(["config", "push", "g", "--branch", branch, "-m", "CLI edit in git", ...at]);
-        check(r.exitCode === 0 && r.stdout.includes("opened change request #"), "push opens a change request", r.all);
+        check(r.exitCode === 0 && /Opened CR #\d+: CLI edit in git/.test(r.stdout), "push opens a change request", r.all);
         const list = await ctx.client.as(ctx.P.OWNER).get(CHANGE_REQUESTS, { params: { projectId: project.id } });
         list.status(200);
         const crs = list.json<{ change_requests: Array<{ head_ref: string; title: string; status: string }> }>().change_requests;

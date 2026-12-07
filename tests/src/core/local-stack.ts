@@ -5,6 +5,8 @@ import { join } from "node:path";
 import {
   LOCAL_AUTH_EMAIL_HOOK_SECRET,
   LOCAL_GATEWAY_INTERNAL_TOKEN,
+  LOCAL_IMESSAGE_LINE_HANDLE,
+  LOCAL_IMESSAGE_WEBHOOK_SECRET,
   LOCAL_PLATFORM_ADMIN_EMAIL,
   LOCAL_STRIPE_WEBHOOK_SECRET,
   LOCAL_FLOW_API_KEY_SECRET,
@@ -715,6 +717,12 @@ export function localApiEnvironment(options: {
     SLACK_CLIENT_ID: "local-flow-runner-disabled",
     SLACK_CLIENT_SECRET: "local-flow-runner-disabled",
     SLACK_SIGNING_SECRET: "local-flow-runner-disabled",
+    // Bots over iMessage (BOT-2): the dev-only `local` provider. It verifies
+    // webhooks with this secret and records sends in memory; nothing leaves
+    // the process. The inbound job runs on KORTIX_JOB_WORKER_ENABLED above.
+    IMESSAGE_PROVIDER: "local",
+    IMESSAGE_WEBHOOK_SECRET: LOCAL_IMESSAGE_WEBHOOK_SECRET,
+    IMESSAGE_LINE_HANDLE: LOCAL_IMESSAGE_LINE_HANDLE,
     LLM_GATEWAY_BASE_URL: "",
     LLM_GATEWAY_PROXY_PORT: String(gatewayPort),
     GATEWAY_INTERNAL_TOKEN: LOCAL_GATEWAY_INTERNAL_TOKEN,

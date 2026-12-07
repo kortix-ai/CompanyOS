@@ -1053,6 +1053,22 @@ export async function ensureRangeTrees(repoPath: string, revArgs: readonly strin
   }
 }
 
+/**
+ * Where the partial project store at `repoPath` fetches what it lacks, and the
+ * credential for it, for a temporary repository over the store that fetches
+ * on its own: the push check's quarantine, whose `git index-pack --fix-thin`
+ * fetches a thin pack's missing bases from this upstream
+ * (push-manifest-check.ts). The credential is an environment (`GIT_CONFIG_*`
+ * extra headers, as every fetch of the store sends it), never a file. Null for
+ * a store that is not partial (it holds every object) or not a project store.
+ */
+export async function partialStoreUpstream(repoPath: string): Promise<{ url: string; env: Record<string, string> } | null> {
+  const project = storeOwners.get(repoPath);
+  if (!project || !(await isPartialStore(repoPath))) return null;
+  const access = await ensureMirrorAccess(project);
+  return { url: access.repoUrl, env: gitAuthEnv(access.token, hostFromRepoUrl(access.repoUrl), access.headers) };
+}
+
 /** Is `repoPath` a partial store (cloned with a filter)? */
 async function isPartialStore(repoPath: string): Promise<boolean> {
   const promisor = await runGitCapture(['config', '--get', 'remote.origin.promisor'], repoPath);

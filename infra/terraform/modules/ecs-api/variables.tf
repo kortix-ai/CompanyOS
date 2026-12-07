@@ -32,7 +32,7 @@ variable "assign_public_ip" {
 
 # ── Container ─────────────────────────────────────────────────────────────────
 variable "image" {
-  description = "Container image (e.g. ghcr.io/kortix-ai/kortix-api:TAG)."
+  description = "Container image (e.g. kortix/kortix-api:TAG on Docker Hub)."
   type        = string
 }
 

@@ -22529,7 +22529,8 @@
       "web_search": {
         "name": "网页搜索",
         "in_eu": "搜索在欧盟内的 Staan 上运行。Kortix 在欧盟内自行读取网页。图片搜索已关闭。",
-        "blocked": "在 2027 年 1 月 13 日之前，智能体无法搜索网页。从那天起，搜索在欧盟内的 Staan 上运行。Kortix 在欧盟内自行读取网页。图片搜索已关闭。",
+        "blocked": "在 {date} 之前，智能体无法搜索网页。从那天起，搜索在欧盟内的 Staan 上运行。Kortix 在欧盟内自行读取网页。图片搜索已关闭。",
+        "blocked_no_service": "智能体无法搜索网页：此部署未设置欧盟内的搜索服务。Kortix 在欧盟内自行读取网页。图片搜索已关闭。",
         "open": "由美国的 Tavily、Serper 和 Firecrawl 处理。"
       },
       "toolbox": {

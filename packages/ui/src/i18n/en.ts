@@ -7357,7 +7357,8 @@ const catalog = {
       "web_search": {
         "name": "Web search",
         "in_eu": "Searches run on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.",
-        "blocked": "Agents can't search the web until January 13, 2027. From then, searches run on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.",
+        "blocked": "Agents can't search the web until {date}. From then, searches run on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.",
+        "blocked_no_service": "Agents can't search the web: no search service in the EU is set up on this deployment. Kortix reads web pages itself, in the EU. Image search is off.",
         "open": "Tavily, Serper and Firecrawl run it, in the United States."
       },
       "toolbox": {

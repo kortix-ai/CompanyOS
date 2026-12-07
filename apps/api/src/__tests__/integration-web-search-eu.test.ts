@@ -290,18 +290,25 @@ test('an account without the boundary keeps Tavily', async () => {
 test('the status says where web search runs: in the EU when live, turned off before, open without the boundary', async () => {
   const part = async (seeded: SeededProject) =>
     (await dataBoundaryStatus(seeded.account_id)).parts.find((candidate) => candidate.id === 'web_search');
-  expect(await part(eu)).toMatchObject({
+  const live = await part(eu);
+  expect(live).toMatchObject({
     state: 'in_eu',
     detail: 'Searches run on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.',
   });
+  expect(live).not.toHaveProperty('available_from');
   expect(await part(plain)).toMatchObject({ state: 'open', detail: 'Tavily, Serper and Firecrawl run them, in the United States.' });
   config.STAAN_API_KEY = '';
-  expect(await part(eu)).toMatchObject({ state: 'blocked', detail: expect.stringMatching(/^Web search is off: no search service in the EU/) });
+  const noService = await part(eu);
+  expect(noService).toMatchObject({ state: 'blocked', detail: expect.stringMatching(/^Web search is off: no search service in the EU/) });
+  // No day is set: the web card shows its no-service text, not a date.
+  expect(noService).not.toHaveProperty('available_from');
   config.INTERNAL_KORTIX_ENV = 'prod';
+  config.STAAN_API_KEY = 'staan-test-key';
   if (euWebSearchState() === 'before_date') {
     expect(await part(eu)).toMatchObject({
       state: 'blocked',
       detail: 'Web search is off until January 13, 2027, then it runs on Staan, in the EU. Kortix reads web pages itself, in the EU. Image search is off.',
+      available_from: '2027-01-13',
     });
   }
 });

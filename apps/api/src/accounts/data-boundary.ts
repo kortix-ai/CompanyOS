@@ -91,6 +91,8 @@ export interface DataBoundaryPart {
    */
   state: DataBoundaryPartState;
   detail: string;
+  /** The day (`YYYY-MM-DD`) a `blocked` part starts to run in the EU, when one is set (web search before Staan's effective date). */
+  available_from?: string;
 }
 
 export interface DataBoundaryBlocker {
@@ -381,6 +383,7 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
               ? `Web search is off until ${formatSubprocessorDate(EU_WEB_SEARCH_FROM)}, then it runs on Staan, in the EU.`
               : 'Web search is off: no search service in the EU is set up.') +
           ' Kortix reads web pages itself, in the EU. Image search is off.',
+      ...(!off && webSearch === 'before_date' ? { available_from: EU_WEB_SEARCH_FROM } : {}),
     },
     {
       // Kortix Toolbox (connectors/kortix-agent/toolbox.ts): an agent calls a

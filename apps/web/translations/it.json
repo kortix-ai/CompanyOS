@@ -22529,7 +22529,8 @@
       "web_search": {
         "name": "Ricerca web",
         "in_eu": "Le ricerche passano da Staan, nell'UE. Kortix legge da sé le pagine web, nell'UE. La ricerca di immagini è disattivata.",
-        "blocked": "Gli agenti non possono cercare sul web fino al 13 gennaio 2027. Da allora, le ricerche passano da Staan, nell'UE. Kortix legge da sé le pagine web, nell'UE. La ricerca di immagini è disattivata.",
+        "blocked": "Gli agenti non possono cercare sul web fino al {date}. Da allora, le ricerche passano da Staan, nell'UE. Kortix legge da sé le pagine web, nell'UE. La ricerca di immagini è disattivata.",
+        "blocked_no_service": "Gli agenti non possono cercare sul web: su questa installazione non è configurato alcun servizio di ricerca nell'UE. Kortix legge da sé le pagine web, nell'UE. La ricerca di immagini è disattivata.",
         "open": "Se ne occupano Tavily, Serper e Firecrawl, negli Stati Uniti."
       },
       "toolbox": {

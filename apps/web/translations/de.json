@@ -22529,7 +22529,8 @@
       "web_search": {
         "name": "Websuche",
         "in_eu": "Suchen laufen über Staan, in der EU. Kortix liest Webseiten selbst, in der EU. Die Bildersuche ist ausgeschaltet.",
-        "blocked": "Agenten können bis zum 13. Januar 2027 nicht im Web suchen. Danach laufen Suchen über Staan, in der EU. Kortix liest Webseiten selbst, in der EU. Die Bildersuche ist ausgeschaltet.",
+        "blocked": "Agenten können bis zum {date} nicht im Web suchen. Danach laufen Suchen über Staan, in der EU. Kortix liest Webseiten selbst, in der EU. Die Bildersuche ist ausgeschaltet.",
+        "blocked_no_service": "Agenten können nicht im Web suchen: Auf diesem Deployment ist kein Suchdienst in der EU eingerichtet. Kortix liest Webseiten selbst, in der EU. Die Bildersuche ist ausgeschaltet.",
         "open": "Tavily, Serper und Firecrawl übernehmen das, in den USA."
       },
       "toolbox": {

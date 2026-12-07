@@ -120,17 +120,38 @@ export async function reloadSession(
 }
 
 /** `/new <prompt>` and the draft's first prompt. Titles are server-owned: none sent. */
+/** What a new session starts with. Each absent field is the workspace default. */
+export interface StartPicks {
+  /** The agent the session runs. A session never changes its agent. */
+  agent?: string | null;
+  model?: { providerID: string; modelID: string } | null;
+  /** The thinking effort: a variant id of that model. */
+  variant?: string | null;
+}
+
 export async function startSession(
   client: Client,
   projectId: string,
   prompt: string,
-  /** The agent the session runs. Default: the workspace's default agent. */
-  agentName?: string,
+  picks: StartPicks = {},
 ): Promise<string> {
   const text = prompt.trim();
+  const agent = picks.agent ?? null;
+  // The create schema takes exactly these two fields; a picked `ModelKey` may carry more.
+  const model = picks.model ? { providerID: picks.model.providerID, modelID: picks.model.modelID } : null;
+  const variant = picks.variant ?? null;
+  // A model or an effort rides on the first prompt as the web's new-session
+  // composer sends it: `pending_prompt` becomes the session's first inbox row
+  // with those overrides. Without one, `initial_prompt` is enough.
+  const first =
+    text && (model || variant)
+      ? { pending_prompt: { text, agent, model, variant } }
+      : text
+        ? { initial_prompt: text }
+        : {};
   const created = await client.projects.createSession(projectId, {
-    ...(text ? { initial_prompt: text } : {}),
-    ...(agentName ? { agent_name: agentName } : {}),
+    ...first,
+    ...(agent ? { agent_name: agent } : {}),
   });
   return created.session_id;
 }

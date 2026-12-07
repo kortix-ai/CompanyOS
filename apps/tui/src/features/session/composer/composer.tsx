@@ -42,6 +42,7 @@ import type {
   MenuEntry,
   RuntimeCommand,
 } from '../../../commands/registry.ts';
+import type { StartPicks } from '../../../commands/session-actions.ts';
 import { AgentsSegment, useAgentsSummary } from '../../agents/agents-segment.tsx';
 import { OutputsPicker } from '../../artifacts/outputs-picker.tsx';
 import { type SessionOutput, outputReference, outputsSummary } from '../../artifacts/session-outputs.ts';
@@ -57,6 +58,7 @@ import { ModelPicker } from '../pickers/model-picker.tsx';
 import { useComposerSelection } from '../pickers/use-composer-selection.ts';
 import { matchesComposerBinding } from './keys.ts';
 import { PromptInput, type PromptInputMetrics } from './prompt-input.tsx';
+import { AgentsStrip, stripHeight } from '../../agents/agents-strip.tsx';
 
 export type SessionState = UseSessionResult;
 
@@ -67,6 +69,8 @@ export interface ComposerProps {
   session: SessionState;
   projectId: string;
   sessionId: string;
+  /** The model and effort picked in the draft that created this session. */
+  initialPicks?: StartPicks | null;
   focused: boolean;
   width: number;
   context: CommandContext;
@@ -77,7 +81,8 @@ export interface ComposerProps {
    * runs only the agent it started with): open a new session with that agent
    * and the current draft.
    */
-  onNewSessionWithAgent?(agent: string, draft: string): void;
+  /** The agent picker chose another agent: switch this session to it, conversation kept. */
+  onSwitchAgent?(agent: string, draft: string): void;
   onToast?(message: string, kind?: 'info' | 'error'): void;
   onRequestFocus?(): void;
   /** Sizing for the transcript above (`session-view.tsx`). Memoize it. */
@@ -126,11 +131,12 @@ export function Composer({
   session,
   projectId,
   sessionId,
+  initialPicks = null,
   focused,
   width,
   context,
   onCommand,
-  onNewSessionWithAgent,
+  onSwitchAgent,
   onToast,
   onRequestFocus,
   onMetrics,
@@ -180,6 +186,9 @@ export function Composer({
   const onDraft = useCallback((text: string) => {
     draftRef.current = text;
   }, []);
+  // The subagent list under the input: `↓` on an empty prompt selects its first row.
+  const [stripIndex, setStripIndex] = useState<number | null>(null);
+  const [stripCount, setStripCount] = useState(0);
 
   // The host sizes the transcript from this: the input's own rows, plus a
   // fixed reserve while a picker or a host panel stands above it.
@@ -188,8 +197,24 @@ export function Composer({
       rows: inputMetrics.rows,
       aboveRows: covered ? PICKER_RESERVE_ROWS : inputMetrics.aboveRows,
       menuOpen: !covered && inputMetrics.menuOpen,
+      empty: inputMetrics.empty ?? true,
+      belowRows: stripHeight(stripCount),
     });
-  }, [inputMetrics, covered, onMetrics]);
+  }, [inputMetrics, covered, onMetrics, stripCount]);
+
+  // The draft's model and effort become this session's picks, so the prompts
+  // after the first use them too. One render late on purpose: `useSessionPicks`
+  // empties the picks in its own effect when the session id changes, and that
+  // effect runs after this (child) component's effects of the same commit.
+  const [seedFor, setSeedFor] = useState<string | null>(null);
+  const seeded = useRef<string | null>(null);
+  useEffect(() => setSeedFor(sessionId), [sessionId]);
+  useEffect(() => {
+    if (!initialPicks || seedFor !== sessionId || seeded.current === sessionId) return;
+    seeded.current = sessionId;
+    if (initialPicks.model) session.picks.setModel(initialPicks.model);
+    if (initialPicks.variant) session.picks.setVariant(initialPicks.variant);
+  }, [initialPicks, seedFor, sessionId, session.picks]);
 
   const closePicker = useCallback(() => {
     setPicker(null);
@@ -307,6 +332,18 @@ export function Composer({
   // Alt+M / Alt+E / Alt+G / Alt+O open the pickers from anywhere in the input.
   const onKey = useCallback(
     (key: KeyEvent) => {
+      if (
+        key.name === 'down' &&
+        !key.ctrl &&
+        !key.meta &&
+        !key.shift &&
+        stripCount > 0 &&
+        draftRef.current === '' &&
+        !inputMetrics.menuOpen
+      ) {
+        setStripIndex(0);
+        return true;
+      }
       const opened: Picker = matchesComposerBinding(key, 'composer.model')
         ? 'model'
         : matchesComposerBinding(key, 'composer.effort')
@@ -323,7 +360,7 @@ export function Composer({
       if (opened) setPicker(opened);
       return opened !== null;
     },
-    [outputs.length, onToast],
+    [outputs.length, onToast, stripCount, inputMetrics.menuOpen],
   );
 
   // ── outputs ───────────────────────────────────────────────────────────────
@@ -504,15 +541,13 @@ export function Composer({
         <AgentPicker
           agents={selection.agents}
           selected={selection.agent}
-          sessionAgent={sessionAgent}
           width={pickerWidth}
           onClose={closePicker}
           onPick={(name) => {
             closePicker();
-            if (sessionAgent && name !== sessionAgent && onNewSessionWithAgent) {
-              onNewSessionWithAgent(name, draftRef.current);
-              return;
-            }
+            // A started session runs one agent: another one is a switch of the
+            // whole session (`PUT …/agent`), never a per-prompt pick it would drop.
+            if (sessionAgent && name !== sessionAgent && onSwitchAgent) return onSwitchAgent(name, draftRef.current);
             selection.setAgent(name);
           }}
         />
@@ -539,7 +574,7 @@ export function Composer({
 
       <PromptInput
         onDraft={onDraft}
-        focused={focused && !blocked}
+        focused={focused && !blocked && stripIndex === null}
         width={width}
         placeholder={
           session.isBusy
@@ -560,6 +595,17 @@ export function Composer({
         insert={insert}
         footer={showTray ? tray : null}
       />
+
+      {projectId && sessionId ? (
+        <AgentsStrip
+          projectId={projectId}
+          sessionId={sessionId}
+          width={width}
+          selected={focused ? stripIndex : null}
+          onSelect={setStripIndex}
+          onRows={setStripCount}
+        />
+      ) : null}
     </box>
   );
 }

@@ -3763,11 +3763,11 @@ flow('SESS-66', {
 });
 
 /**
- * SESS-68 — the browser's steps of a prompt's speed record. The route adds
+ * SESS-69 — the browser's steps of a prompt's speed record. The route adds
  * only the client steps, only to a record the caller's own prompt started.
  */
 flow(
-  'SESS-68',
+  'SESS-69',
   {
     domain: 'sessions',
     requires: ['database'],

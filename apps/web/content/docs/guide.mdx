@@ -59,12 +59,64 @@ Around that loop:
 
 <video src="/media/guide/get-started.mp4" aria-label="Getting started in Kortix: open a workspace and start its first session" controls muted playsInline preload="metadata" style={{ width: '100%', borderRadius: '8px', border: '1px solid var(--border)' }} />
 
-Create a workspace, run a session, connect an app and invite your team. You do all of it in the web app.
+Create a workspace, run a session, connect an app and invite your team. You do all of it in the web app. If you already work with Claude Code or Codex, your coding agent can set up the workspace with you instead: see [Set up with your coding agent](#set-up-with-your-coding-agent).
 
 ### What you need
 
 - A Kortix account. Sign up at [kortix.com](https://kortix.com).
 - Nothing else. Kortix can host your workspace's repository, so you do not need a GitHub account.
+
+<a id="agent-led-setup" />
+<a id="easy-setup" />
+
+### Set up with your coding agent
+
+Paste one prompt into Claude Code, Codex or another coding agent with a shell, in your project's folder. Your agent sets up a general-purpose Kortix workspace for the project with you: it signs you in, recommends what the project needs, connects your apps and proves the setup with one real task. It needs no template and no software factory. It recommends a [template](/docs/developers#templates) only when your project fits one.
+
+<SetupPrompt />
+
+The homepage shows the same prompt under **Set up with your coding agent**. Your agent follows the guide at [kortix.com/setup.md](https://kortix.com/setup.md).
+
+**What you need**
+
+- Claude Code, Codex or another coding agent that can run shell commands, on macOS or Linux. On Windows, run it inside WSL.
+- A browser on the same computer, for the sign-ins.
+- A Kortix account, or none yet: a new person signs up on the sign-in page.
+
+**What happens**
+
+<Steps>
+<Step title="Your agent installs the CLI">
+It installs or updates the `kortix` CLI and reads the guide step by step.
+</Step>
+<Step title="You approve the sign-in">
+Your browser opens the Kortix sign-in. Click **Authorize**. Your agent waits for you.
+</Step>
+<Step title="Your agent looks first, then asks once">
+It reads the project and checks what exists already: a workspace, its connectors, the Kortix MCP server. Then it asks every question in one message, each with its recommended answer. Reply `go`, or `go` with your changes.
+</Step>
+<Step title="You finish the setup page">
+Your agent creates the workspace, or continues the one you have, and opens its setup page in your browser. Pick the model plan, sign in to each app and add Slack there. No password or key passes through your agent.
+</Step>
+<Step title="Your agent proves the setup">
+It runs one useful task in a Kortix session and shows you the result. Then it reports what is ready and what is blocked, with the step that unblocks each blocked item.
+</Step>
+</Steps>
+
+Your agent never signs in for you, and the setup does not finish while you are away: each sign-in waits for your click. Run the prompt again at any time: your agent continues the earlier setup and creates nothing twice.
+
+**Troubleshooting**
+
+| What you see | What to do |
+| --- | --- |
+| The browser does not open for the sign-in | Open the link `kortix login` prints. Over SSH, or on Linux with no display, `kortix login` prints a link and a code to confirm in any browser instead. |
+| `kortix: command not found` after the install | The installer put `kortix` in `~/.local/bin`, which is not on your `PATH`. Add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, open a new terminal and paste the prompt again. |
+| Your agent says an older `kortix` comes first on `PATH` | Remove the copy it names (`which -a kortix` lists them), then tell your agent to continue. |
+| Your agent asks to reuse a workspace you do not know | It is the CLI's default workspace, not this project's. Answer no, and your agent creates a new one. |
+| The setup page still lists a step | Finish that row. Your agent waits up to 30 minutes, then tells you what is left. Tell it to continue when the row is done. |
+| The report lists a blocked item | Do the step it names, for example a sign-in, then tell your agent to continue. |
+
+To run the same steps yourself, see [Set up an existing repository](/docs/developers#set-up-an-existing-repository).
 
 ### Create your first workspace
 

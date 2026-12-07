@@ -268,7 +268,7 @@ locals {
     setup = {
       name        = "Kortix · Setup"
       description = "Does the setup prompt (/setup.md) end in working loops, how fast, and where does it stop?"
-      intro       = "## Setup prompt\nA person copies the prompt (`setup_prompt_copied`, Loopmaxxing), their coding agent follows /setup.md, and the CLI reports each step: `kortix plan` (setup_started), `templates add` (setup_template_added), each `kortix onboard` (setup_onboard_run) and the first green doctor (setup_ready). One setup run = one `setup_id`; `agent` is the coding agent that ran it. The first real run is the first `trigger_fired`. Copies and setups are two separate numbers: a copy on loopmaxxing.sh is an anonymous visitor, and the setup reports as the signed-in person, so PostHog cannot join them."
+      intro       = "## Setup prompt\nA person copies the prompt (`setup_prompt_copied`, Loopmaxxing), their coding agent follows /setup.md, and the CLI reports each step: `kortix plan` (setup_started), `templates add` (setup_template_added), each `kortix onboard` (setup_onboard_run) and the first green doctor (setup_ready). One setup run = one `setup_id`; `agent` is the coding agent that ran it. The first real run is the first `trigger_fired`. Copies and setups are two separate numbers: a copy on loopmaxxing.sh is an anonymous visitor, and the setup reports as the signed-in person, so PostHog cannot join them.\nThe general-purpose prompt on kortix.com has its own two events: `agent_setup_cta_clicked` (the homepage's \"Set up with your coding agent\" opened) and `agent_setup_prompt_copied` (the prompt reached the clipboard), each with `source` (homepage, docs), `page_path` and `prompt_version`."
       insights = [
         {
           key         = "copies_7d"
@@ -401,6 +401,38 @@ locals {
               series             = [{ kind = "EventsNode", event = "setup_prompt_copied", name = "setup_prompt_copied", math = "total" }]
               breakdownFilter    = { breakdown = "template", breakdown_type = "event" }
               trendsFilter       = { display = "ActionsBar" }
+            }
+          }
+        },
+        {
+          key         = "agent_setup_by_source"
+          name        = "Coding-agent setup: clicks and copies by source (30 days)"
+          description = "agent_setup_cta_clicked and agent_setup_prompt_copied on kortix.com (homepage, docs), production only: events and unique visitors. A visitor is a distinct id; without cookie consent it lasts one page view, so visitors is an upper bound. HogQL ignores the test-account filter: staff are counted."
+          query = {
+            kind = "DataTableNode"
+            source = {
+              kind  = "HogQLQuery"
+              query = "SELECT event, properties.source AS source, count() AS events, count(DISTINCT distinct_id) AS visitors FROM events WHERE event IN ('agent_setup_cta_clicked', 'agent_setup_prompt_copied') AND properties.environment = 'production' AND timestamp >= now() - INTERVAL 30 DAY GROUP BY event, source ORDER BY event, source"
+            }
+          }
+        },
+        {
+          key         = "agent_setup_per_day"
+          name        = "Coding-agent setup per day, by source"
+          description = "agent_setup_cta_clicked (homepage dialog opened) and agent_setup_prompt_copied (clipboard write succeeded) per day, by source."
+          query = {
+            kind = "InsightVizNode"
+            source = {
+              kind               = "TrendsQuery"
+              filterTestAccounts = true
+              dateRange          = local.last_30d
+              interval           = "day"
+              series = [
+                { kind = "EventsNode", event = "agent_setup_cta_clicked", name = "agent_setup_cta_clicked", math = "total" },
+                { kind = "EventsNode", event = "agent_setup_prompt_copied", name = "agent_setup_prompt_copied", math = "total" },
+              ]
+              breakdownFilter = { breakdown = "source", breakdown_type = "event" }
+              trendsFilter    = { display = "ActionsBar" }
             }
           }
         },

@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2030,
-  "aliases": 808,
+  "count": 2032,
+  "aliases": 809,
   "routes": [
     {
       "method": "GET",
@@ -4758,6 +4758,11 @@
     },
     {
       "method": "PUT",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/agent",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/agent"
+    },
+    {
+      "method": "PUT",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/archive",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/archive"
     },
@@ -8258,6 +8263,10 @@
     {
       "method": "PATCH",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/agent"
     },
     {
       "method": "PUT",

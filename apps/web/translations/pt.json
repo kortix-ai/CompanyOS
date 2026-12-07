@@ -30,6 +30,8 @@
     "verifyAgain": "Verificar o GitHub novamente",
     "verify": "Verificar acesso ao GitHub",
     "noInstallation": "Não há uma instalação do app Kortix disponível para o proprietário deste repositório. Adicione o repositório à instalação do app no GitHub e verifique novamente.",
+    "enterRepositoryUrl": "Introduza o URL do repositório para escolher a instalação da app.",
+    "installApp": "Instalar a app Kortix no GitHub",
     "installation": "Instalação do app GitHub",
     "selectInstallation": "Selecionar instalação",
     "manifestRequirement": "O novo repositório precisa de {manifest} na branch padrão. Primeiro, pare as sessões ativas e feche as solicitações de alteração abertas.",
@@ -361,7 +363,7 @@
       "repositoryLabel": "Repositório",
       "loadingOptions": "A carregar opções de repositório…",
       "managedUnavailable": "Os repositórios geridos pelo Kortix não estão disponíveis nesta instância. Um administrador da plataforma configura isto na consola de administração.",
-      "githubAfterCreate": "Para usar o seu próprio GitHub nos próximos espaços de trabalho, ligue-o em Definições do espaço de trabalho › Git quando este existir.",
+      "githubAfterCreate": "Para usar o seu próprio GitHub, abra Definições do espaço de trabalho › Git › Migrar repositório quando este existir.",
       "installationUnreachable": "Esta ligação do GitHub já não funciona. Volte a ligá-la para listar repositórios.",
       "reconnect": "Voltar a ligar nas definições de Git",
       "managedImportLabel": "Importar um repositório gerido existente",
@@ -1100,10 +1102,6 @@
         "description": "Isto remove o modelo do espaço de trabalho. As sessões que já o usam não são alteradas.",
         "confirm": "Excluir"
       },
-      "provider": {
-        "legacy": "Legado",
-        "legacyNote": "O Daytona é um provedor alternativo legado. A remoção dele está programada. As sessões existentes do Daytona continuam funcionando por enquanto, mas o Daytona não recebe novos recursos nem garantia de suporte. Use o Platinum."
-      },
       "loadFailed": "Não foi possível carregar os modelos de sandbox:",
       "retry": "Tentar novamente",
       "descriptionStart": "Cada sessão começa com um modelo de sandbox, uma máquina preparada com seu repositório já disponível em",
@@ -1405,6 +1403,10 @@
         "change_request_automerge": {
           "name": "Mesclagem automática de solicitações de alteração",
           "description": "Uma solicitação de alteração de um agente com a permissão `project.config.automerge` é mesclada sozinha em vez de esperar uma revisão. A Kortix ativa, um espaço de trabalho por vez."
+        },
+        "untrusted_sessions": {
+          "name": "Sessões não confiáveis",
+          "description": "Uma sessão que leu uma mensagem de alguém fora do workspace (um e-mail, uma mensagem do Telegram ou do Discord, um utilizador de chat sem identidade Kortix) pergunta a uma pessoa antes de cada escrita e não chega a segredos, chaves, membros nem faturação. A mensagem pode tentar sequestrar o agente. Desligado: as sessões continuam marcadas e nada fica retido."
         },
         "change_request_lifecycle": {
           "name": "Ciclo de vida das solicitações de alteração",
@@ -11058,7 +11060,6 @@
       "text05cc7bb328c6": "git commit -am \"Describe your change\"",
       "text05da7af7e394": "Falha ao revogar o teste",
       "text05dcf5ae7043": "SHA-256 da saída",
-      "text888237b5222c": "As sessões nunca compartilham um sistema de arquivos, uma tabela de processos ou um namespace de rede. No Platinum, a computação própria da Kortix e o provedor de referência, o limite é uma microVM do Cloud Hypervisor. O Daytona continua como alternativa legada, e diremos em qual você está.",
       "text05e7bb1645cd": "A ida e volta",
       "text05fa2e3b0a10": "Número da página",
       "text05fb96e3f84d": "Página de configurações do aplicativo com a aba Sign On selecionada",
@@ -11689,7 +11690,6 @@
       "text192173c3beda": "cobrado nas suas próprias chaves de provedor",
       "text19229283a276": "gatilhos do kortix",
       "text1931491100e0": "Documento do Word",
-      "text9c282c968d5e": "A computação de sandbox roda no Platinum. O Daytona continua como alternativa legada, com remoção programada. Topologias totalmente isoladas são definidas conosco, não em autoatendimento.",
       "text19466f874498": "Veja como os triggers funcionam",
       "text194e9fe656a1": "Cabeçalhos",
       "text1955194aaa79": "Um usuário enviado aparece em Members (como um convite pendente até o primeiro login).",
@@ -15276,7 +15276,6 @@
       "text83536ce31c42": "gmail.send_email",
       "text8353713597b6": "Primeiro, o problema",
       "text83622a3d7d8e": "Como a conexão atua",
-      "text4752074ca727": "No Platinum, a computação própria da Kortix e o provedor de referência, um sandbox é uma microVM do Cloud Hypervisor. O Daytona continua como alternativa legada, com remoção programada. Diremos em qual você está, sem misturar os dois.",
       "text836cd8e8a791": "Instruções e scripts que este agente pode carregar em uma sessão. Clique em uma habilidade para lê-la.",
       "text837988d39c32": "Em qual sessão uma execução será feita.",
       "text838198290fbc": "Atribua o app: Users → abra um usuário → \"Applications\" → \"+\" → adicione \"Kortix\" (ou atribua o app a uma Role para provisionar todos nessa Role).",
@@ -20049,7 +20048,6 @@
       "text2f117e01e356": "Rotação anual de créditos executada",
       "text83ab3fb9b2a2": "Eventos de auditoria da sessão limitados por taxa",
       "text689b17c24936": "Assinatura reativada",
-      "text9cb53a5e9417": "Evento de ciclo de vida do sandbox Daytona recebido",
       "text16fc1646649f": "Evento de ciclo de vida do sandbox Platinum recebido",
       "text195566b17137": "Evento do Slack recebido",
       "text3d6839e05f1c": "Interação do Slack recebida",
@@ -22532,6 +22530,11 @@
         "depends": "Os agentes continuam buscando na web e lendo páginas, por meio do Tavily, do Serper e do Firecrawl nos Estados Unidos.",
         "open": "O Tavily, o Serper e o Firecrawl cuidam disso, nos Estados Unidos."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Os agentes continuam a usar as ferramentas de dados pagas do Toolbox, através da Treg e do fornecedor de cada ferramenta nos Estados Unidos.",
+        "open": "A Treg e o fornecedor de cada ferramenta executam as suas ferramentas de dados pagas, nos Estados Unidos."
+      },
       "push_notifications": {
         "name": "Notificações push",
         "depends": "Notificações do app móvel do Kortix. As notificações de qualquer app chegam ao iPhone pela Apple e aos celulares Android pelo Google. As nossas chegam lá pelo Expo, nos Estados Unidos. As notificações do navegador são criptografadas: só o seu navegador pode lê-las.",
@@ -22917,6 +22920,8 @@
     "toolsChanged": "Alterada",
     "statusNeedsAccount": "Precisa de conta",
     "toolsLockedByProject": "Uma regra do espaço de trabalho já decide esta ferramenta. Altere-a nas regras de aprovação.",
+    "toolsDecisionAlwaysAsks": "sempre pede",
+    "toolsAlwaysAsks": "Um agente sempre precisa da aprovação de uma pessoa para isso. Você pode bloquear, não permitir.",
     "toolsProjectLockedBody": "As regras do espaço de trabalho valem primeiro para todos os conectores, então estas ferramentas não podem ser alteradas aqui.",
     "toolsOpenRules": "Abrir Regras",
     "scopeConnectors": "Conectores",
@@ -23574,38 +23579,6 @@
       "description": "Suas sessões privadas agora podem abrir arquivos em {name}.",
       "tryIt": "Experimente em uma sessão privada",
       "pasteHint": "Cole um caminho de {name} em uma sessão privada. Ele abre como está."
-    },
-    "session": {
-      "title": "Seu computador",
-      "chipLinked": "{name} está vinculado a esta sessão",
-      "linkedAllows": "Vinculado a esta sessão. Permite {list}.",
-      "linkedNothing": "Vinculado a esta sessão. No momento não permite nada.",
-      "paths": "Caminhos como <example></example> funcionam aqui como estão.",
-      "mountFailed": "Não foi possível montar os arquivos dele nesta sessão.",
-      "idle": "O vínculo é feito quando esta sessão precisa: um caminho, a área de transferência ou um link.",
-      "linkFailed": "Não foi possível vincular seu computador. Tente novamente.",
-      "allows": {
-        "files": "arquivos",
-        "filesReadOnly": "arquivos (somente leitura)",
-        "clipboard": "a área de transferência",
-        "links": "links",
-        "notifications": "notificações"
-      },
-      "reason": {
-        "not_private": "Só suas sessões privadas alcançam seu computador. Esta sessão é compartilhada ou foi iniciada por um gatilho.",
-        "no_computer": "Conecte seu computador e esta sessão abre os arquivos dele nos próprios caminhos.",
-        "computer_offline": "Seu computador está offline. Desperte-o e tente novamente.",
-        "agent_outdated": "Atualize o app Kortix no seu computador para usá-lo em sessões.",
-        "access_off": "O acesso do seu computador está desativado, ou ele negou esta sessão.",
-        "no_file_access": "Arquivos está desativado no seu computador. Ative para abrir os arquivos dele aqui."
-      },
-      "fix": {
-        "connect": "Conectar seu computador",
-        "files": "Ativar Arquivos",
-        "access": "Alterar acesso",
-        "retry": "Tentar novamente",
-        "linkNow": "Vincular agora"
-      }
     }
   },
   "messageFrom": {
@@ -25940,7 +25913,8 @@
     "title": "Artefatos",
     "type": {
       "doc": "Documento",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "Arquivo"
     },
     "scope": {
       "all": "Todos",
@@ -25969,7 +25943,6 @@
     "actions": "Ações",
     "actionsFor": "Ações para {name}",
     "openNewTab": "Abrir em nova guia",
-    "downloadOriginal": "Baixar original",
     "downloadFailed": "Não foi possível baixar “{title}”. Tente novamente.",
     "pin": "Fixar",
     "unpin": "Desafixar",
@@ -26100,7 +26073,19 @@
     "linkCopyFailed": "Não foi possível copiar o link. Selecione-o no campo e copie.",
     "shareDropsPeople": "{count, plural, one {Ao salvar, a pessoa adicionada é removida. Somente Privado mantém uma lista de pessoas.} other {Ao salvar, as # pessoas adicionadas são removidas. Somente Privado mantém uma lista de pessoas.}}",
     "askAgentHistoryError": "Não foi possível carregar as conversas anteriores.",
-    "embedUnavailable": "Este link não tem prévia, então continua sendo um link."
+    "embedUnavailable": "Este link não tem prévia, então continua sendo um link.",
+    "download": "Baixar",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "Página HTML (.html)"
+    },
+    "downloadZip": "Todos os arquivos (.zip)",
+    "downloadPreparing": "Preparando o download…"
   },
   "emailConnect": {
     "homeTitle": "Onde a caixa fica",
@@ -27294,6 +27279,16 @@
     "captchaFailed": "O captcha precisa de você",
     "onPage": "Em {host}"
   },
+  "browserLive": {
+    "title": "Ao vivo",
+    "artifact": "Artefato",
+    "port": "Porta {port}",
+    "desktop": "Desktop do agente",
+    "notRunning": "Não está em execução",
+    "browserIdle": "Inicia quando o agente abre uma página",
+    "browserStopped": "Parado",
+    "watching": "Ao vivo"
+  },
   "browserRequest": {
     "waiting": "Sua vez",
     "finished": "Concluído: de volta ao Kortix",
@@ -27904,6 +27899,7 @@
         "general": "Geral",
         "branding": "Marca",
         "git": "Git",
+        "versions": "Versões",
         "sandbox": "Sandbox",
         "featureFlags": "Recursos experimentais",
         "apiKeys": "Chaves de API",
@@ -28835,32 +28831,32 @@
       "pitchDeck": {
         "title": "Pitch deck",
         "description": "O problema, o produto, a tração e o pedido, em dez slides",
-        "prompt": "Faça uma apresentação que apresente nossa empresa em dez slides: o problema, nosso produto, como funciona, a tração, o mercado, a equipe e o pedido. Use fatos reais de Files quando existirem. Publique como artefato."
+        "prompt": "Faça uma apresentação que apresente nossa empresa em dez slides: o problema, nosso produto, como funciona, a tração, o mercado, a equipe e o pedido. Use fatos reais de Files quando existirem. Entregue na Biblioteca como arquivo do PowerPoint com uma cópia em PDF."
       },
       "quarterlyReview": {
         "title": "Revisão trimestral",
         "description": "Resultados contra as metas, com gráficos e o plano do próximo trimestre",
-        "prompt": "Faça uma apresentação para nossa revisão trimestral: resultados por meta com um gráfico, o que deu certo, o que não deu e o plano do próximo trimestre. Use números reais de Files ou das nossas ferramentas conectadas. Publique como artefato."
+        "prompt": "Faça uma apresentação para nossa revisão trimestral: resultados por meta com um gráfico, o que deu certo, o que não deu e o plano do próximo trimestre. Use números reais de Files ou das nossas ferramentas conectadas. Entregue na Biblioteca como arquivo do PowerPoint com uma cópia em PDF."
       },
       "productLaunch": {
         "title": "Lançamento de produto",
         "description": "O que será lançado, para quem é e como vamos anunciar",
-        "prompt": "Faça uma apresentação para um lançamento de produto: o que será lançado, para quem é, o problema que resolve, um roteiro de demo, o preço e o plano de anúncio. Publique como artefato."
+        "prompt": "Faça uma apresentação para um lançamento de produto: o que será lançado, para quem é, o problema que resolve, um roteiro de demo, o preço e o plano de anúncio. Entregue na Biblioteca como arquivo do PowerPoint com uma cópia em PDF."
       },
       "budget": {
         "title": "Orçamento",
         "description": "Gasto previsto e real por categoria, com totais",
-        "prompt": "Faça uma planilha para nosso orçamento: uma linha por categoria com gasto previsto, gasto real e a diferença, colunas por mês e uma linha de totais. Publique como artefato."
+        "prompt": "Faça uma planilha para nosso orçamento: uma linha por categoria com gasto previsto, gasto real e a diferença, colunas por mês e uma linha de totais. Entregue na Biblioteca como arquivo do Excel."
       },
       "salesPipeline": {
         "title": "Funil de vendas",
         "description": "Negócios por etapa com valor, responsável e próximo passo",
-        "prompt": "Faça uma planilha para nosso funil de vendas: uma linha por negócio com empresa, etapa, valor, responsável, próximo passo e data de fechamento, ordenada por etapa. Use os negócios do nosso CRM conectado, se houver. Publique como artefato."
+        "prompt": "Faça uma planilha para nosso funil de vendas: uma linha por negócio com empresa, etapa, valor, responsável, próximo passo e data de fechamento, ordenada por etapa. Use os negócios do nosso CRM conectado, se houver. Entregue na Biblioteca como arquivo do Excel."
       },
       "contentCalendar": {
         "title": "Calendário de conteúdo",
         "description": "Posts por data, canal e responsável no mês",
-        "prompt": "Faça uma planilha para o calendário de conteúdo do próximo mês: uma linha por post com data, canal, tema, responsável e status. Publique como artefato."
+        "prompt": "Faça uma planilha para o calendário de conteúdo do próximo mês: uma linha por post com data, canal, tema, responsável e status. Entregue na Biblioteca como arquivo do Excel."
       },
       "projectBrief": {
         "title": "Resumo de projeto",
@@ -29385,6 +29381,99 @@
     "connectRowTitle": "Conectar um repositório existente",
     "connectRowDescription": "Aponte este workspace para um repositório do GitHub que você já tem. Ele precisa de um arquivo de manifesto na raiz.",
     "connectAction": "Conectar"
+  },
+  "configExport": {
+    "title": "Exportação para Git",
+    "description": "Cada versão salva da configuração se torna um commit neste repositório.",
+    "statusLabel": "Status",
+    "status": {
+      "upToDate": "Atualizado",
+      "queued": "Na fila",
+      "paused": "Pausado",
+      "retrying": "Tentando de novo",
+      "failed": "Falhou",
+      "noRepository": "Sem repositório",
+      "noVersions": "Sem versões",
+      "archived": "Arquivado"
+    },
+    "detail": {
+      "upToDate": "A versão mais recente é o commit <code>{commit}</code> em <code>{branch}</code>.",
+      "upToDateNoCommit": "Todas as versões salvas foram exportadas.",
+      "pathSkipped": "Caminhos que o git não consegue manter ficaram de fora.",
+      "queued": "A versão mais recente é exportada na próxima execução.",
+      "paused": "Novas versões são salvas, mas não exportadas.",
+      "retryingAt": "{reason} A próxima tentativa é às {time}.",
+      "retrying": "{reason} Uma nova tentativa ocorre na próxima execução.",
+      "noRepository": "Conecte um repositório para exportar versões.",
+      "noVersions": "Nada é exportado até a primeira alteração ser salva.",
+      "archived": "Um workspace arquivado não exporta nada."
+    },
+    "reason": {
+      "auth": "O repositório recusou as credenciais do Kortix.",
+      "rejected": "O repositório recusou o commit.",
+      "tooLarge": "A versão mais recente é grande demais para exportar.",
+      "other": "A exportação parou com um erro."
+    },
+    "runLabel": "Exportar a versão mais recente",
+    "runDescription": "Inicia a próxima execução agora.",
+    "runAction": "Exportar agora",
+    "runQueued": "Exportação na fila",
+    "runNothing": "Nada para exportar",
+    "runFailed": "Não foi possível iniciar a exportação",
+    "pauseLabel": "Exportar novas versões",
+    "pauseDescription": "Desativado, as versões continuam salvas e o repositório continua conectado.",
+    "pausedToast": "Exportação pausada",
+    "resumedToast": "Exportação retomada",
+    "pauseFailed": "Não foi possível pausar a exportação",
+    "resumeFailed": "Não foi possível retomar a exportação"
+  },
+  "configVersions": {
+    "title": "Versões",
+    "description": "Cada alteração na configuração: quem fez, por quê e quais arquivos mudaram.",
+    "gitTitle": "Nenhuma versão aqui",
+    "gitDescription": "Este workspace mantém a configuração no git. O histórico dela são os commits do repositório.",
+    "errorTitle": "Não foi possível carregar as versões",
+    "errorDescription": "Os agentes continuam lendo a configuração atual.",
+    "tryAgain": "Tentar de novo",
+    "heldTitle": "Aguardando uma pessoa",
+    "heldDescription": "Alterações de um agente que uma pessoa precisa aprovar.",
+    "heldReview": "Revisar",
+    "heldAutomerge": "O agente não pode aplicar alterações de configuração por conta própria.",
+    "historyTitle": "Todas as versões",
+    "showMore": "Mostrar mais",
+    "current": "Atual",
+    "noMessage": "Sem mensagem",
+    "loadingTitle": "Versão",
+    "detailErrorTitle": "Não foi possível carregar esta versão",
+    "detailErrorDescription": "A versão em si não mudou.",
+    "filesChanged": "{count, plural, one {# arquivo alterado} other {# arquivos alterados}}",
+    "status": {
+      "added": "Adicionado",
+      "removed": "Removido",
+      "changed": "Alterado"
+    },
+    "restoreFile": "Restaurar arquivo",
+    "restoreFileNamed": "Restaurar {path}",
+    "noPreviewBinary": "Sem prévia: um arquivo binário.",
+    "noPreviewLarge": "Sem prévia: a alteração é grande demais.",
+    "close": "Fechar",
+    "revertVersion": "Reverter versão",
+    "restoreVersion": "Restaurar versão",
+    "revertTitle": "Reverter esta versão?",
+    "revertDescription": "As alterações dela são desfeitas na configuração atual, como uma nova versão. Todas as versões continuam na lista.",
+    "revertConfirm": "Reverter",
+    "restoreFileTitle": "Restaurar este arquivo?",
+    "restoreFileDescription": "{path} volta para esta versão, como uma nova versão. Todas as versões continuam na lista.",
+    "restoreTitle": "Restaurar esta versão?",
+    "restoreDescription": "A configuração volta para esta versão, como uma nova versão. Todas as versões continuam na lista.",
+    "restoreConfirm": "Restaurar",
+    "heldToast": "Aguardando uma pessoa",
+    "noopToast": "Nada mudou",
+    "revertedToast": "Versão revertida",
+    "fileRestoredToast": "Arquivo restaurado",
+    "restoredToast": "Versão restaurada",
+    "revertFailed": "Não foi possível reverter a versão",
+    "restoreFailed": "Não foi possível restaurar a versão"
   },
   "connectorEvents": {
     "intro": "Os eventos que este conector emite. Um trigger pode executar um agente ou um app em qualquer um deles.",

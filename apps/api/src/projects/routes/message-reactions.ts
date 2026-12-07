@@ -23,6 +23,7 @@ import { loadProjectForUser, loadVisibleSession, loadVisibleSessionsForList, ses
 import { AnyObject, projectsApp } from '../lib/app';
 import { hiddenResourcesForRequest } from '../lib/project-resources';
 import { approvalCallerOf } from '../lib/http-approval-caller';
+import { assertMayRunSessionAgent } from '../lib/http-session-agent-gate';
 import {
   addReaction,
   AGENT_FEEDBACK_DAYS,
@@ -93,6 +94,9 @@ export function registerMessageReactionRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/reactions',
+      operationId: 'reactions.list',
+      'x-kortix-action': 'project.session.read',
+      'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'List reactions on threads',
       description:
@@ -120,6 +124,9 @@ export function registerMessageReactionRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/sessions/{sessionId}/reactions',
+      operationId: 'reactions.add',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'React to a thread message',
       description:
@@ -150,6 +157,8 @@ export function registerMessageReactionRoutes(): void {
         emoji: input.emoji,
         caller,
         confirm: body.confirm === true,
+        // A pick or a confirmation runs the session's agent (Strix CWE-863 on #13923).
+        mayRunAgent: (target) => assertMayRunSessionAgent(c, loaded, loaded.row.projectId, target),
       });
       return c.json({ ok: true, message_key: input.messageKey, emoji: input.emoji, answer: result.answer }, 200);
     },
@@ -159,6 +168,9 @@ export function registerMessageReactionRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/sessions/{sessionId}/reactions',
+      operationId: 'reactions.remove',
+      'x-kortix-action': 'project.session.start',
+      'x-kortix-exposure': 'human',
       tags: ['sessions'],
       summary: 'Remove a reaction from a thread message',
       description:
@@ -190,6 +202,9 @@ export function registerMessageReactionRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/agents/{agentName}/feedback',
+      operationId: 'agents.feedback.get',
+      'x-kortix-action': 'project.agent.read',
+      'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: "Count reactions on an agent's replies",
       description:

@@ -22,7 +22,7 @@ async function press(setup: Awaited<ReturnType<typeof testRender>>, raw: string)
 describe('ComputerOfferSheet', () => {
   test('draws the title, the one line and both actions', async () => {
     const setup = await testRender(
-      <ComputerOfferSheet width={96} onConnect={() => {}} onNotNow={() => {}} />,
+      <ComputerOfferSheet width={96} onConnect={() => {}} onNotNow={() => {}} onDismiss={() => {}} />,
       {
         width: 100,
         height: 6,
@@ -41,7 +41,7 @@ describe('ComputerOfferSheet', () => {
 
   test('wraps the line in a narrow window instead of cutting it', async () => {
     const setup = await testRender(
-      <ComputerOfferSheet width={40} onConnect={() => {}} onNotNow={() => {}} />,
+      <ComputerOfferSheet width={40} onConnect={() => {}} onNotNow={() => {}} onDismiss={() => {}} />,
       {
         width: 44,
         height: 8,
@@ -57,7 +57,7 @@ describe('ComputerOfferSheet', () => {
     const connect = mock(() => {});
     const notNow = mock(() => {});
     const setup = await testRender(
-      <ComputerOfferSheet width={96} onConnect={connect} onNotNow={notNow} />,
+      <ComputerOfferSheet width={96} onConnect={connect} onNotNow={notNow} onDismiss={() => {}} />,
       {
         width: 100,
         height: 6,
@@ -68,6 +68,21 @@ describe('ComputerOfferSheet', () => {
     expect(connect).not.toHaveBeenCalled();
     await press(setup, '\r');
     expect(connect).toHaveBeenCalledTimes(1);
+    setup.renderer.destroy();
+  });
+});
+
+describe('ComputerOfferSheet while typing', () => {
+  test('a typed character dismisses the offer for the prompt and never connects', async () => {
+    const connect = mock(() => {});
+    const dismiss = mock(() => {});
+    const setup = await testRender(
+      <ComputerOfferSheet width={96} onConnect={connect} onNotNow={() => {}} onDismiss={dismiss} />,
+      { width: 100, height: 6 },
+    );
+    await press(setup, 'h');
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    expect(connect).not.toHaveBeenCalled();
     setup.renderer.destroy();
   });
 });

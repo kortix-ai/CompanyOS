@@ -264,6 +264,8 @@ export { useSessionModelUsage } from './use-session-model-usage';
 export { useSessionUsage } from './use-session-usage';
 export { RUNNING_SESSIONS_LIMIT, useRunningSessions } from './use-running-sessions';
 export { useChangeRequests, changeRequestsKey } from './use-change-requests';
+export { useConfigVersion, useConfigVersions } from './use-config-versions';
+export { useConfigExport } from './use-config-export';
 export { useGatewayRoutingPolicy, gatewayRoutingPolicyKey } from './use-gateway-routing-policy';
 export {
   useWorkspaceApps, useProjectApps,

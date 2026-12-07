@@ -28,6 +28,7 @@ const COMMANDS = {
   logout: ['Sign out of the active host. Same as `kortix hosts logout`.', '[Hosts](#hosts)'],
   whoami: ['The host, the signed-in user and the active account.', '[Check who you are](#check-who-you-are)'],
   token: ['The token context: project, session, agent and grants.', '[Check who you are](#check-who-you-are)'],
+  ops: ['Find any Kortix API operation by words, read its parameters with `describe <id>`, and run it as `kortix <id>`.', '[REST API](#rest-api)'],
   'self-host': ['Set up, start, update and stop your own Kortix instance from Docker images.', '[Self-hosting](/docs/developers#self-hosting)'],
   members: ['Invite and remove people, and change their roles.', '[Teams](/docs/guide#teams)'],
   groups: ['Groups of people that share a role.', '[Teams](/docs/guide#teams)'],
@@ -49,6 +50,10 @@ const COMMANDS = {
   validate: ['Check `kortix.yaml` and the sandbox template Dockerfiles. One line per issue: `<file>:<line>:<col>  <severity>  <path>  <message>`.', '[Check and validate](#check-and-validate)'],
   doctor: ['Check the login and the project, then start a throwaway session and wait for an agent reply.', '[Check and validate](#check-and-validate)'],
   schema: ['Print the `kortix.yaml` JSON Schema.', '[Check and validate](#check-and-validate)'],
+  config: [
+    'The config (`kortix.yaml` and the files it names) as local files: `pull`, edit, `push`. On a config volume, `push` saves one version; in git, it pushes your session branch and opens a change request. Also `status`, `log`, `diff` and `restore`.',
+    '[Config versions](#config-versions)',
+  ],
   agents: ['The default agent, model pins, scope and the full agent config.', '[Agents](/docs/guide#agents)'],
   tools: ['List the tools sessions get; `eject` copies a Kortix tool into the project so you can change it.', '[Agents](/docs/guide#agents)'],
   models: ['The models the project offers, and its default model.', '[Models](/docs/guide#models)'],

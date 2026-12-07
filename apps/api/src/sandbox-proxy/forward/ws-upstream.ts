@@ -1,7 +1,8 @@
 import { sessionSharedThroughSpace } from '../../projects/surface';
 import { ingressTargetUrl } from '../../platform/providers/ingress-url';
 import { KORTIX_USER_CONTEXT_HEADER } from '../../shared/kortix-user-context';
-import { canAccessPreviewSandbox, canAccessSandboxSession } from '../../shared/preview-ownership';
+import { canAccessPreviewSandbox, canAccessSandboxSession, previewAdminMfaRequired } from '../../shared/preview-ownership';
+import { ADMIN_MFA_REQUIRED_CODE } from '../../shared/admin-mfa';
 import { sessionStreamAccessCheck } from '../../shared/space-access';
 import {
   buildSandboxUpstreamHeaders,
@@ -38,6 +39,10 @@ export async function resolvePreviewWsUpstream(opts: {
    *  first connect, or "Reconnect now". Automatic backoff retries never set it.
    *  See `shouldWakeStoppedSandboxForWsAttach`. */
   wakeRequested?: boolean;
+  /** The credential is a browser session at `aal2` (a WebSocket ticket's or
+   *  preview cookie's claim): the only one that may use the platform-admin
+   *  override. Absent = read from the current request. */
+  adminMfaVerified?: boolean;
   /** The credential is the sandbox's own (`isSandboxAuthored`). Only an explicit
    *  `false` lets terminal input extend the deadline: absent fails closed. */
   sandboxAuthored?: boolean;
@@ -71,13 +76,16 @@ export async function resolvePreviewWsUpstream(opts: {
   };
   const upstreamPort = routeSandboxIngress(record, ingressRequest).effectivePort;
 
-  if (!(await canAccessPreviewSandbox({ previewSandboxId: sandboxId, userId }))) {
+  if (!(await canAccessPreviewSandbox({ previewSandboxId: sandboxId, userId, adminMfaVerified: opts.adminMfaVerified }))) {
+    if (await previewAdminMfaRequired(userId, opts.adminMfaVerified)) {
+      return { ok: false, status: 403, message: ADMIN_MFA_REQUIRED_CODE };
+    }
     return { ok: false, status: 403, message: 'not authorized' };
   }
   // Both session-data ports carry the conversation — gate on session visibility,
-  // not just account membership (see forwardToSandbox). This resolver forces
-  // opencode WebSockets to :4096 on Daytona, so keying on 8000 alone left the
-  // PTY/opencode WS leg ungated there — the same hole this PR closes on the HTTP
+  // not just account membership (see forwardToSandbox). A provider whose
+  // ingress passes :4096 through (Daytona did) would leave the PTY/opencode WS
+  // leg ungated if this keyed on 8000 alone — the same hole closed on the HTTP
   // side, one function further down the file.
   const { projectId: spaceProjectId, sessionId: spaceSessionId } = record;
   if (
@@ -128,6 +136,7 @@ export async function resolvePreviewWsUpstream(opts: {
     userId,
     serviceKey: record.serviceKey,
     providerHeaders: ingress.headers,
+    adminMfaVerified: opts.adminMfaVerified,
   });
 
   const upstreamUrl = new URL(

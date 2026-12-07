@@ -11,7 +11,7 @@
 //      on a WebSocket, so it dials with a single-use `?ws_ticket=` minted by
 //      `POST /v1/p/ws-ticket` (ws-ticket.ts). A native client (the CLI) sends
 //      `Authorization: Bearer`. `?token=` is deprecated: see below.
-//   2. resolves the upstream WS URL + headers (Daytona preview link + service
+//   2. resolves the upstream WS URL + headers (provider preview link + service
 //      key + signed user-context), and
 //   3. pipes bytes both ways once Bun upgrades the client socket.
 //
@@ -235,6 +235,7 @@ export async function preparePreviewWsUpgrade(
       userId: session.userId,
       callerSessionId: session.callerSessionId,
       sandboxAuthored: session.sandboxAuthored,
+      adminMfaVerified: session.adminMfaVerified === true,
     });
   }
 
@@ -254,6 +255,7 @@ export async function preparePreviewWsUpgrade(
     userId: principal.userId,
     callerSessionId: principal.sessionId,
     sandboxAuthored: principal.sandboxAuthored,
+    adminMfaVerified: principal.adminMfaVerified,
   });
 }
 
@@ -314,6 +316,7 @@ export async function preparePreviewHostWsUpgrade(
     userId: session.userId,
     callerSessionId: session.callerSessionId,
     sandboxAuthored: session.sandboxAuthored,
+    adminMfaVerified: session.adminMfaVerified === true,
   });
 }
 
@@ -326,6 +329,8 @@ async function resolveUpgradeForPrincipal(input: {
   userId: string;
   callerSessionId: string | null;
   sandboxAuthored: boolean;
+  /** A browser session at aal2 (the ticket's or cookie's claim): the admin override. */
+  adminMfaVerified: boolean;
 }): Promise<
   | { ok: true; data: PreviewWsData }
   | { ok: false; status: number; message: string }
@@ -368,6 +373,7 @@ async function resolveUpgradeForPrincipal(input: {
       boundCredentialSessionId: callerSessionId,
       wakeRequested,
       sandboxAuthored: input.sandboxAuthored,
+      adminMfaVerified: input.adminMfaVerified,
     });
     if (!upstream.ok) {
       return { ok: false, status: upstream.status, message: upstream.message };
@@ -420,7 +426,7 @@ export const previewWsHandlers = {
     let upstream: WebSocket;
     try {
       // Bun extends the WebSocket constructor with a `headers` option so we can
-      // forward the Daytona preview token / service key / signed user-context.
+      // forward the provider preview token / service key / signed user-context.
       upstream = new WebSocket(state.url, { headers: state.headers } as any);
     } catch (err) {
       invalidateFailedHandshake();

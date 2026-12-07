@@ -23,6 +23,8 @@ const catalog = {
     "verifyAgain": "Verify GitHub again",
     "verify": "Verify GitHub access",
     "noInstallation": "No Kortix App installation is available for this repository owner. Add the repository to the App installation in GitHub, then verify again.",
+    "enterRepositoryUrl": "Enter the repository URL to choose its App installation.",
+    "installApp": "Install the Kortix App on GitHub",
     "installation": "GitHub App installation",
     "selectInstallation": "Select installation",
     "manifestRequirement": "The new repository needs {manifest} on its default branch. Stop active sessions and close open change requests first.",
@@ -310,7 +312,7 @@ const catalog = {
       "repositoryLabel": "Repository",
       "loadingOptions": "Loading repository options…",
       "managedUnavailable": "Kortix-managed repositories are not available on this instance. A platform admin sets this up in the admin console.",
-      "githubAfterCreate": "To use your own GitHub for later workspaces, connect it in Workspace settings › Git once this one exists.",
+      "githubAfterCreate": "To use your own GitHub, open Workspace settings › Git › Migrate repository once this workspace exists.",
       "installationUnreachable": "This GitHub connection no longer works. Reconnect it to list repositories.",
       "reconnect": "Reconnect in Git settings",
       "managedImportLabel": "Import an existing managed repository",
@@ -599,10 +601,6 @@ const catalog = {
         "title": "Delete sandbox template “{name}”?",
         "description": "This removes the template from the workspace. Sessions already using it are unaffected.",
         "confirm": "Delete"
-      },
-      "provider": {
-        "legacy": "Legacy",
-        "legacyNote": "Daytona is a legacy fallback provider. Its removal is scheduled. Existing Daytona sessions keep working for now, but Daytona gets no new features and no support guarantee. Use Platinum."
       },
       "loadFailed": "Failed to load sandbox templates:",
       "retry": "Retry",
@@ -905,6 +903,10 @@ const catalog = {
         "change_request_automerge": {
           "name": "Change request auto-merge",
           "description": "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Kortix turns it on, one workspace at a time."
+        },
+        "untrusted_sessions": {
+          "name": "Untrusted sessions",
+          "description": "A session that read a message from someone outside the workspace (an email, a Telegram or Discord message, a chat user with no Kortix identity) asks a person before every write and cannot reach secrets, keys, members or billing. The message may be written to hijack the agent. Off: sessions are still marked, and nothing is held."
         },
         "change_request_lifecycle": {
           "name": "Change request lifecycle",
@@ -7356,6 +7358,11 @@ const catalog = {
         "depends": "Agents still search the web and read pages, through Tavily, Serper and Firecrawl in the United States.",
         "open": "Tavily, Serper and Firecrawl run it, in the United States."
       },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "Agents still use Toolbox's paid data tools, through Treg and each tool's provider in the United States.",
+        "open": "Treg and each tool's provider run its paid data tools, in the United States."
+      },
       "push_notifications": {
         "name": "Push notifications",
         "depends": "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them.",
@@ -7669,6 +7676,8 @@ const catalog = {
     "toolsChanged": "Changed",
     "statusNeedsAccount": "Needs account",
     "toolsLockedByProject": "A workspace rule already decides this tool. Change it in Approval rules.",
+    "toolsDecisionAlwaysAsks": "always asks",
+    "toolsAlwaysAsks": "An agent always needs a person's approval for this. You can block it, not allow it.",
     "toolsProjectLockedBody": "Workspace rules apply to every connector first, so these tools cannot be changed here.",
     "toolsOpenRules": "Open Rules",
     "scopeConnectors": "Connectors",
@@ -8311,38 +8320,6 @@ const catalog = {
       "description": "Your private sessions can now open files on {name}.",
       "tryIt": "Try it in a private session",
       "pasteHint": "Paste a path from {name} into a private session. It opens as it is."
-    },
-    "session": {
-      "title": "Your computer",
-      "chipLinked": "{name} is linked to this session",
-      "linkedAllows": "Linked to this session. It allows {list}.",
-      "linkedNothing": "Linked to this session. It allows nothing right now.",
-      "paths": "Paths like <example></example> work here as they are.",
-      "mountFailed": "Its files could not be mounted in this session.",
-      "idle": "It links when this session needs it: a path, the clipboard or a link.",
-      "linkFailed": "Could not link your computer. Try again.",
-      "allows": {
-        "files": "files",
-        "filesReadOnly": "files (read only)",
-        "clipboard": "the clipboard",
-        "links": "links",
-        "notifications": "notifications"
-      },
-      "reason": {
-        "not_private": "Only your private sessions reach your computer. This session is shared, or a trigger started it.",
-        "no_computer": "Connect your computer, and this session opens its files at their own paths.",
-        "computer_offline": "Your computer is offline. Wake it, then try again.",
-        "agent_outdated": "Update the Kortix app on your computer to use it in sessions.",
-        "access_off": "Your computer's access is off, or it denied this session.",
-        "no_file_access": "Files is off on your computer. Turn it on to open its files here."
-      },
-      "fix": {
-        "connect": "Connect your computer",
-        "files": "Turn on Files",
-        "access": "Change access",
-        "retry": "Try again",
-        "linkNow": "Connect now"
-      }
     }
   },
   "messageFrom": {
@@ -9220,7 +9197,8 @@ const catalog = {
     "title": "Artifacts",
     "type": {
       "doc": "Doc",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "File"
     },
     "scope": {
       "all": "All",
@@ -9253,7 +9231,6 @@ const catalog = {
     "actions": "Actions",
     "actionsFor": "Actions for {name}",
     "openNewTab": "Open in new tab",
-    "downloadOriginal": "Download original",
     "downloadFailed": "Could not download “{title}”. Try again.",
     "pin": "Pin",
     "unpin": "Unpin",
@@ -9380,7 +9357,19 @@ const catalog = {
     "linkCopyFailed": "Could not copy the link. Select it in the field and copy it.",
     "shareDropsPeople": "{count, plural, one {Saving removes the person you added. Only Private keeps a list of people.} other {Saving removes the # people you added. Only Private keeps a list of people.}}",
     "askAgentHistoryError": "Could not load earlier chats.",
-    "embedUnavailable": "This link has no preview, so it stays a link."
+    "embedUnavailable": "This link has no preview, so it stays a link.",
+    "download": "Download",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "HTML page (.html)"
+    },
+    "downloadZip": "All files (.zip)",
+    "downloadPreparing": "Preparing the download…"
   },
   "emailConnect": {
     "homeTitle": "Where the inbox lives",
@@ -10497,6 +10486,16 @@ const catalog = {
     "captchaFailed": "Captcha needs you",
     "onPage": "On {host}"
   },
+  "browserLive": {
+    "title": "Live",
+    "artifact": "Artifact",
+    "port": "Port {port}",
+    "desktop": "Agent desktop",
+    "notRunning": "Not running",
+    "browserIdle": "Starts when the agent opens a page",
+    "browserStopped": "Stopped",
+    "watching": "Live"
+  },
   "browserRequest": {
     "waiting": "Your turn",
     "finished": "Done: back to Kortix",
@@ -11103,6 +11102,7 @@ const catalog = {
         "general": "General",
         "branding": "Branding",
         "git": "Git",
+        "versions": "Versions",
         "sandbox": "Sandbox",
         "featureFlags": "Feature flags",
         "apiKeys": "API keys",
@@ -12390,6 +12390,99 @@ const catalog = {
     "connectRowTitle": "Connect an existing repository",
     "connectRowDescription": "Point this workspace at a GitHub repository you already have. It needs a manifest file at its root.",
     "connectAction": "Connect"
+  },
+  "configExport": {
+    "title": "Git export",
+    "description": "Every saved version of the config becomes one commit in this repository.",
+    "statusLabel": "Status",
+    "status": {
+      "upToDate": "Up to date",
+      "queued": "Queued",
+      "paused": "Paused",
+      "retrying": "Retrying",
+      "failed": "Failed",
+      "noRepository": "No repository",
+      "noVersions": "No versions",
+      "archived": "Archived"
+    },
+    "detail": {
+      "upToDate": "The newest version is commit <code>{commit}</code> on <code>{branch}</code>.",
+      "upToDateNoCommit": "Every saved version is exported.",
+      "pathSkipped": "Paths that git cannot keep were left out.",
+      "queued": "The newest version is exported at the next run.",
+      "paused": "New versions are saved but not exported.",
+      "retryingAt": "{reason} The next try is at {time}.",
+      "retrying": "{reason} It tries again at the next run.",
+      "noRepository": "Connect a repository to export versions.",
+      "noVersions": "Nothing is exported until the first change is saved.",
+      "archived": "An archived workspace exports nothing."
+    },
+    "reason": {
+      "auth": "The repository refused the Kortix credentials.",
+      "rejected": "The repository refused the commit.",
+      "tooLarge": "The newest version is too large to export.",
+      "other": "The export stopped with an error."
+    },
+    "runLabel": "Export the newest version",
+    "runDescription": "Starts the next run now.",
+    "runAction": "Export now",
+    "runQueued": "Export queued",
+    "runNothing": "Nothing to export",
+    "runFailed": "Could not start the export",
+    "pauseLabel": "Export new versions",
+    "pauseDescription": "When off, versions are still saved and the repository stays connected.",
+    "pausedToast": "Export paused",
+    "resumedToast": "Export resumed",
+    "pauseFailed": "Could not pause the export",
+    "resumeFailed": "Could not resume the export"
+  },
+  "configVersions": {
+    "title": "Versions",
+    "description": "Every change to the config: who made it, why, and the files it changed.",
+    "gitTitle": "No versions here",
+    "gitDescription": "This workspace keeps its config in git. Its history is the repository's commits.",
+    "errorTitle": "Could not load versions",
+    "errorDescription": "Agents keep reading the current config.",
+    "tryAgain": "Try again",
+    "heldTitle": "Waiting for a person",
+    "heldDescription": "Changes an agent made that a person must approve.",
+    "heldReview": "Review",
+    "heldAutomerge": "The agent may not apply config changes on its own.",
+    "historyTitle": "All versions",
+    "showMore": "Show more",
+    "current": "Current",
+    "noMessage": "No message",
+    "loadingTitle": "Version",
+    "detailErrorTitle": "Could not load this version",
+    "detailErrorDescription": "The version itself is unchanged.",
+    "filesChanged": "{count, plural, one {# file changed} other {# files changed}}",
+    "status": {
+      "added": "Added",
+      "removed": "Removed",
+      "changed": "Changed"
+    },
+    "restoreFile": "Restore file",
+    "restoreFileNamed": "Restore {path}",
+    "noPreviewBinary": "No preview: a binary file.",
+    "noPreviewLarge": "No preview: the change is too large to show.",
+    "close": "Close",
+    "revertVersion": "Revert version",
+    "restoreVersion": "Restore version",
+    "revertTitle": "Revert this version?",
+    "revertDescription": "Its changes are undone on the current config, as one new version. Every version stays in the list.",
+    "revertConfirm": "Revert",
+    "restoreFileTitle": "Restore this file?",
+    "restoreFileDescription": "{path} goes back to this version, as one new version. Every version stays in the list.",
+    "restoreTitle": "Restore this version?",
+    "restoreDescription": "The config goes back to this version, as one new version. Every version stays in the list.",
+    "restoreConfirm": "Restore",
+    "heldToast": "Waiting for a person",
+    "noopToast": "Nothing changed",
+    "revertedToast": "Version reverted",
+    "fileRestoredToast": "File restored",
+    "restoredToast": "Version restored",
+    "revertFailed": "Could not revert the version",
+    "restoreFailed": "Could not restore the version"
   },
   "connectorEvents": {
     "intro": "The events this connector emits. A trigger can run an agent or an App on any of them.",

@@ -424,6 +424,32 @@ describe('<Transcript/> shell rows', () => {
     expect(frame).toMatch(/▸ [⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Shell · sleep 5/);
     renderer.destroy();
   });
+
+  test('a command wider than the row is cut, never its exit code or output size', async () => {
+    const command = `echo ${'x'.repeat(160)}`;
+    const long = fakeSession({
+      messages: [
+        message('m1', 'user', [textPart('p0', 'go')]),
+        message(
+          'm2',
+          'assistant',
+          [
+            toolPart('p1', 'bash', 'completed', { command }, shellOutput('a\nb\nc', 3)),
+            textPart('p2', 'again'),
+            toolPart('p3', 'bash', 'completed', { command }, shellOutput('a\nb')),
+            textPart('p4', 'done'),
+          ],
+          { agent: 'galileo', parentID: 'm1' },
+        ),
+      ],
+    });
+    const { captureCharFrame, flush, renderer } = await render(long);
+    await settleUntil(flush, captureCharFrame, 'done');
+    const frame = captureCharFrame();
+    expect(frame).toMatch(/✗ Shell · echo x+… · exit 3 · 3 lines/);
+    expect(frame).toMatch(/✓ Shell · echo x+… · 2 lines/);
+    renderer.destroy();
+  });
 });
 
 describe('<Transcript/> error banner', () => {

@@ -95,11 +95,13 @@ function ShellRow({
   const exit = failed && model.exitCode !== undefined ? ` · exit ${model.exitCode}` : '';
   const size =
     !expanded && outputLines > 0 ? ` · ${outputLines} line${outputLines === 1 ? '' : 's'}` : '';
-  const label = clip(
-    `${tool.title} · ${commandLines[0] ?? ''}${more}${exit}${size}`,
+  // Only the command is cut: the exit code and the output size always show.
+  const suffix = `${more}${exit}${size}`;
+  const label = `${clip(
+    `${tool.title} · ${commandLines[0] ?? ''}`,
     // The row spends 5 columns before the label: marker, arrow, space, glyph, space.
-    Math.max(width - 5, 4),
-  );
+    Math.max(width - 5 - suffix.length, 4),
+  )}${suffix}`;
   const state = failed ? 'error' : tool.status;
   const body = Math.max(width - 2, 8);
   return (

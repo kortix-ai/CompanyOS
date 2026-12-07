@@ -129,5 +129,14 @@ describe('freehand prompt', () => {
     expect(prompt).toContain('/opt/kortix/managed-skills/<name>/SKILL.md for kortix-system, kortix-goals; /state/freehand/skills/<name>/SKILL.md for kortix-my-kortix')
     expect(prompt).toContain('Tools: bash, monitor, agent.')
     expect(prompt).toContain('Your editable context is stored in /state/freehand/context.json.')
+    expect(prompt).not.toContain('cloud dev environment')
+  })
+
+  test('a dev-environment box says where the repo, its setup and the session branch are', () => {
+    const prompt = freehandSystemPrompt({ contextPath: '/c.json', skills: [], devEnv: { setupNotePath: '/tmp/kortix/workspace-setup.md', branch: 's-123' } })
+    expect(prompt).toContain("Your computer is also the person's cloud dev environment. /workspace is kept for this session")
+    expect(prompt).toContain('/tmp/kortix/workspace-setup.md lists them with their status and log.')
+    expect(prompt).toContain('commit and git push to the session branch s-123.')
+    expect(prompt).toContain('Secrets the person shared with this session are environment variables.')
   })
 })

@@ -39,7 +39,8 @@ export const freehandContextPath = (stateDir: string) => join(stateDir, 'freehan
  * command run with bash (the platform tools themselves wrap these commands: services/tools/platform).
  */
 export const TOOL_MAP = [
-  '> Your tools are bash, monitor and agent. This guide also names tools of another harness; with bash, each is a `kortix` command (add `--json` to read the result):',
+  '> Your tools are bash, monitor and agent, and your computer is a dev environment: you work on the workspace files yourself. Where this guide says your computer has no workspace files or that code goes to another agent, that does not apply to you.',
+  '> This guide also names tools of another harness; with bash, each is a `kortix` command (add `--json` to read the result):',
   '> kortix_agents → `kortix agents` · kortix_sessions → `kortix sessions` · kortix_schedules → `kortix loops`, `kortix triggers` · kortix_connectors → `kortix connectors`',
   '> kortix_people → `kortix members` · kortix_access → `kortix access` · kortix_usage → `kortix billing` · kortix_change_requests → `kortix cr` · kortix_memory → the memory skills',
   "> web_search, scrape_webpage → `kortix connectors call kortix_toolbox <action> '<json>'` · send_message, list_agents → `kortix sessions` · question → ask in your reply and end your turn · show → link the file or artifact in your reply",
@@ -90,6 +91,8 @@ export interface FreehandHost {
   /** The agent's own prompt (the API's compiled `prompt`), kept as a skill. */
   agentPrompt: () => string | undefined
   session?: { sessionId: string; projectId?: string; webLink?: string }
+  /** The box is a dev environment (a workspace volume): the prompt says where the repo and its setup are. */
+  devEnv?: { setupNotePath: string; branch?: string }
   /** The turn's per-turn context: the date, the API's `system` text, the ultracode line. */
   turnContext: () => string
   contextWindow: () => number | undefined
@@ -119,7 +122,7 @@ export function freehandExtension(host: FreehandHost): { extensions: InlineExten
     const skills = host.skills()
     const guide = host.agentPrompt()?.trim()
     if (guide) skills.push({ name: 'kortix-my-kortix', dir: writeGuideSkill(host.stateDir, guide) })
-    prompt = freehandSystemPrompt({ contextPath, skills, session: host.session })
+    prompt = freehandSystemPrompt({ contextPath, skills, session: host.session, devEnv: host.devEnv })
     return prompt
   }
   return { systemPrompt, extensions: [

@@ -2073,6 +2073,7 @@ export class PiRuntime {
       skills: () => this.skills.filter((skill) => this.skillVisible(this.policy, skill.name)).map((skill) => ({ name: skill.name, dir: skill.baseDir })),
       agentPrompt: () => this.compiledAgent()?.prompt,
       session: sessionId ? { sessionId, projectId, webLink: web && projectId ? `${web}/workspaces/${projectId}/sessions/${sessionId}` : undefined } : undefined,
+      devEnv: this.cfg.workspaceVolume ? { setupNotePath: WORKSPACE_SETUP_NOTE_PATH, branch: this.env.KORTIX_BRANCH_NAME?.trim() || undefined } : undefined,
       turnContext: () => [todayLine(this.now()), this.turnSystem, this.ultracodeLine()].filter(Boolean).join('\n\n'),
       contextWindow: () => this.selected?.contextWindow,
       deliver: (text, key) => this.postTaskNotice(text, key),

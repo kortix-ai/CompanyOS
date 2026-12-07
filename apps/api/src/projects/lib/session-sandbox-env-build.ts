@@ -174,6 +174,22 @@ async function resolveSessionAgentConfig(input: SessionSandboxEnvInput): Promise
   let manifestContext: 'record' | 'summary' | null = null;
   let workspaceSetup: SessionWorkspaceSetup | null = null;
   let requiredSecrets: string[] = [];
+  // My Kortix on the Freehand harness is a cloud dev environment: it reads the workspace's
+  // environment (`repos`, `setup`, `env.required`) from kortix.yaml, never its agents or release.
+  const myKortixDevEnv = input.platformMetaAgent && resolveFeatureFlag(input.projectMetadata, 'freehand_harness');
+  if (input.defaultBranch && myKortixDevEnv) {
+    const onManifest = (raw: Record<string, unknown>) => {
+      workspaceSetup = manifestWorkspaceSetup(raw, input.agentName);
+      const required = (raw.env as { required?: unknown } | undefined)?.required;
+      requiredSecrets = Array.isArray(required) ? required.filter((name): name is string => typeof name === 'string' && name.trim() !== '') : [];
+    };
+    await resolveSelectedAgentConfigForSession(
+      { projectId: input.projectId, repoUrl: input.repoUrl, defaultBranch: input.defaultBranch, manifestPath: input.manifestPath ?? 'kortix.yaml', gitAuthToken: null, ...(input.projectMetadata === undefined ? {} : { metadata: input.projectMetadata }) },
+      input.agentName,
+      input.configPin ?? input.baseRef,
+      { onManifest, forceRefresh: 'tip-proof' as const },
+    ).catch((err: unknown) => logger.warn('[session-env] My Kortix could not read the workspace environment', { projectId: input.projectId, error: err instanceof Error ? err.message : String(err) }));
+  }
   if (input.defaultBranch && !input.platformMetaAgent) {
     const gitProject = {
       projectId: input.projectId,

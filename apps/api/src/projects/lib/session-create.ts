@@ -2321,8 +2321,12 @@ export async function createProjectSession(rawInput: {
     sandboxSlug,
     filed: requestedSpace.filed,
     configVersion,
-    // Only a Platinum session box mounts it. An unrecorded open is deleted.
-    workspaceVolume: providerName === 'platinum' && !isMyKortixSandboxSlug(sandboxSlug) ? workspaceVolume : null,
+    // Only a Platinum session box mounts it. An unrecorded open is deleted. My Kortix's box has one only on the
+    // Freehand harness (`freehand_harness`), where it is the person's cloud dev environment.
+    workspaceVolume:
+      providerName === 'platinum' && (!isMyKortixSandboxSlug(sandboxSlug) || resolveFeatureFlag(project.metadata, 'freehand_harness'))
+        ? workspaceVolume
+        : null,
   });
 
   // The router (`chat_front`): server-side state alone makes this session a front, never the body.

@@ -13,6 +13,8 @@ export interface FreehandPromptInput {
   skills: ReadonlyArray<{ name: string; dir: string }>
   /** This session's id, workspace id and web link; absent on a local box. */
   session?: { sessionId: string; projectId?: string; webLink?: string }
+  /** The box is the person's dev environment: /workspace is a volume kept for the session, and the repo is cloned there. */
+  devEnv?: { setupNotePath: string; branch?: string }
 }
 
 /** The skills grouped by parent folder, so each folder is named once: `<root>/<name>/SKILL.md for a, b`. */
@@ -42,6 +44,15 @@ export function freehandSystemPrompt(input: FreehandPromptInput): string {
       skillLine(input.skills) +
       ' `kortix system-skills get kortix-system` is the complete reference.' +
       (session ? ` This session is ${session.sessionId}${session.projectId ? ` in workspace ${session.projectId}` : ''}${session.webLink ? ` (${session.webLink})` : ''}.` : ''),
+    ...(input.devEnv
+      ? [
+          'Your computer is also the person\'s cloud dev environment. /workspace is kept for this session; other paths can reset when the computer sleeps. ' +
+            'When the workspace\'s kortix.yaml declares repositories, they are cloned into /workspace in the background after start, and its setup steps run there; ' +
+            `${input.devEnv.setupNotePath} lists them with their status and log. The repositories' origin is the Kortix Git proxy, signed in as this session` +
+            (input.devEnv.branch ? `: commit and git push to the session branch ${input.devEnv.branch}.` : '.') +
+            ' Secrets the person shared with this session are environment variables.',
+        ]
+      : []),
     'The person reads your replies in the Kortix web app or a chat channel, rendered as Markdown. They see each bash call by its description, and they may not be technical.',
     `Your editable context is stored in ${input.contextPath}. The framework writes it before every model call. You can edit it to remove, shorten or reorganize anything; ` +
       'if the file changes, your version is what gets sent next. Good context management should reduce overhead and remove irrelevant information from the context so you can stay more focused and do better work. ' +

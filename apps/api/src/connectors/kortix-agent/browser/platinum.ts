@@ -153,16 +153,89 @@ export function setPlatinumBrowsersFetchForTests(fn: Fetch | null): void {
   fakeTransport = fn !== null;
 }
 
+// ── a browser's own region ───────────────────────────────────────────────────
+//
+// PLATINUM_API_URL is Platinum's global API. It forwards a call about a browser in another region to
+// that region's control plane: one more hop (from us-east, about 0.2 to 0.7 s a call). A browser's
+// calls (`/v1/browsers/<id>...`: its CDP URL, status, captcha, handoff, live link, files, delete) go
+// to `https://<region>.<global host>` instead, the same key, once an answer named its region. Creates
+// stay on the global API: one call per browser, and a create retried elsewhere could make two.
+
+/** The region of each browser an answer named, newest last. */
+// replica-local: a replica that has not seen a browser's answer sends its calls to the global API,
+// which forwards them: the same result, one hop slower.
+const browserRegions = new Map<string, string>();
+const BROWSER_REGIONS_MAX = 10_000;
+/** A region whose host did not answer: its browsers use the global API until then. */
+// replica-local: each replica finds an unreachable regional API on its own first call and falls back.
+const regionDownUntil = new Map<string, number>();
+const REGION_DOWN_MS = 10 * 60_000;
+const REGION_LABEL = /^[a-z]{2,10}(?:-[a-z0-9]{1,20}){1,3}$/;
+
+function rememberRegion(id: unknown, region: unknown): void {
+  if (typeof id !== 'string' || !id.startsWith('brw_') || typeof region !== 'string' || !REGION_LABEL.test(region)) return;
+  browserRegions.delete(id);
+  browserRegions.set(id, region);
+  if (browserRegions.size > BROWSER_REGIONS_MAX) browserRegions.delete(browserRegions.keys().next().value!);
+}
+
+/** A browser answer, or a list of them: remember each one's region. */
+function rememberRegions(parsed: unknown): void {
+  if (!parsed || typeof parsed !== 'object') return;
+  const record = parsed as { id?: unknown; region?: unknown; rows?: unknown };
+  rememberRegion(record.id, record.region);
+  if (Array.isArray(record.rows)) for (const row of record.rows) if (row && typeof row === 'object') rememberRegion((row as { id?: unknown }).id, (row as { region?: unknown }).region);
+}
+
+/** The regional API for a browser's calls, or null for the global one. */
+function regionalBase(global: string, path: string): { base: string; region: string; browserId: string } | null {
+  const browserId = /^\/v1\/browsers\/(brw_[A-Za-z0-9]+)/.exec(path)?.[1];
+  const region = browserId ? browserRegions.get(browserId) : undefined;
+  if (!browserId || !region || (regionDownUntil.get(region) ?? 0) > Date.now()) return null;
+  const url = new URL(global);
+  if (url.hostname.startsWith(`${region}.`)) return null;
+  return { base: `${url.protocol}//${region}.${url.host}${url.pathname.replace(/\/+$/, '')}`, region, browserId };
+}
+
+/** Tests start with no region remembered. */
+export function resetBrowserRegionsForTests(): void {
+  browserRegions.clear();
+  regionDownUntil.clear();
+}
+
 async function call<T>(
   method: string,
   path: string,
   body?: unknown,
   opts: { timeoutMs?: number; idempotencyKey?: string; okStatuses?: number[]; raw?: Uint8Array<ArrayBuffer>; bytes?: boolean } = {},
 ): Promise<{ status: number; body: T }> {
-  const base = (config.PLATINUM_API_URL || '').replace(/\/+$/, '');
+  const global = (config.PLATINUM_API_URL || '').replace(/\/+$/, '');
   const key = config.PLATINUM_API_KEY || '';
-  if (!base || !key) throw new BrowserPlatformError('Platinum is not configured', 503, 'browsers_not_configured');
+  if (!global || !key) throw new BrowserPlatformError('Platinum is not configured', 503, 'browsers_not_configured');
   await awaitPlatinumWriteSlot(method);
+  const regional = method === 'POST' && path === '/v1/browsers' ? null : regionalBase(global, path);
+  if (regional) {
+    try {
+      return await send<T>(regional.base, method, path, body, key, opts);
+    } catch (error) {
+      // Not reached at all (DNS, connect): the call never ran there, so the global API takes it.
+      if (error instanceof BrowserPlatformError && error.code === 'platinum_unreachable') regionDownUntil.set(regional.region, Date.now() + REGION_DOWN_MS);
+      // Not there: the region was wrong or the browser moved; the global API finds it.
+      else if (error instanceof BrowserPlatformError && error.status === 404) browserRegions.delete(regional.browserId);
+      else throw error;
+    }
+  }
+  return send<T>(global, method, path, body, key, opts);
+}
+
+async function send<T>(
+  base: string,
+  method: string,
+  path: string,
+  body: unknown,
+  key: string,
+  opts: { timeoutMs?: number; idempotencyKey?: string; okStatuses?: number[]; raw?: Uint8Array<ArrayBuffer>; bytes?: boolean },
+): Promise<{ status: number; body: T }> {
   const headers: Record<string, string> = { Authorization: `Bearer ${key}`, 'User-Agent': 'kortix-api/browser-connector' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (opts.raw) headers['Content-Type'] = 'application/octet-stream';
@@ -201,6 +274,7 @@ async function call<T>(
       ...(retryAfterS !== undefined ? { retryAfterS } : {}),
     });
   }
+  rememberRegions(parsed);
   return { status: res.status, body: parsed as T };
 }
 

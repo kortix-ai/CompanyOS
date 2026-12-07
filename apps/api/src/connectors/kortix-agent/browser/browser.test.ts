@@ -389,6 +389,43 @@ describe('the browser Kortix asks Platinum for', () => {
     }
   });
 
+  test('a browser\'s calls go to its own region\'s API once an answer named it; creates stay global; an unreachable region falls back', async () => {
+    platinum.resetBrowserRegionsForTests();
+    const hosts: string[] = [];
+    let usEast: 'up' | 'down' | 'gone' = 'up';
+    platinum.setPlatinumBrowsersFetchForTests(async (url, init) => {
+      const u = new URL(url);
+      hosts.push(`${init?.method ?? 'GET'} ${u.host}${u.pathname}`);
+      if (u.host.startsWith('us-east.') && usEast === 'down') throw new TypeError('fetch failed');
+      if (u.host.startsWith('us-east.') && usEast === 'gone') return Response.json({ error: 'no such browser', code: 'browser_not_found' }, { status: 404 });
+      if (u.pathname === '/v1/browsers') return Response.json({ id: 'brw_r1', status: 'running', region: 'us-east', sandbox_id: 'sbx_r1', cdp_url: 'wss://cdp.invalid/x' }, { status: 201 });
+      if (u.pathname.endsWith('/cdp-url')) return Response.json({ cdp_url: 'wss://cdp.invalid/fresh', expires_at: '2026-12-07T03:00:00Z' });
+      return Response.json({ id: 'brw_r1', status: 'running', region: 'us-east' });
+    });
+    try {
+      await platinum.createBrowser({ profileId: null, fields: {}, maxDurationMinutes: 30, metadata: {}, idempotencyKey: 'kortix-agent-r-1', waitMs: 5_000 });
+      await platinum.getBrowser('brw_r1');
+      await platinum.mintCdpUrl('brw_r1', 60);
+      await platinum.getBrowser('brw_other');
+      expect(hosts).toEqual(['POST platinum.invalid/v1/browsers', 'GET us-east.platinum.invalid/v1/browsers/brw_r1', 'POST us-east.platinum.invalid/v1/browsers/brw_r1/cdp-url', 'GET platinum.invalid/v1/browsers/brw_other']);
+      // The region's API cannot be reached: this call goes global, and so do the next ones for 10 minutes.
+      usEast = 'down';
+      hosts.length = 0;
+      await platinum.getBrowser('brw_r1');
+      await platinum.deleteBrowser('brw_r1');
+      expect(hosts).toEqual(['GET us-east.platinum.invalid/v1/browsers/brw_r1', 'GET platinum.invalid/v1/browsers/brw_r1', 'DELETE platinum.invalid/v1/browsers/brw_r1']);
+      // The region's API does not have the browser: the global API finds it, and the region is forgotten.
+      platinum.resetBrowserRegionsForTests();
+      await platinum.getBrowser('brw_r1');
+      usEast = 'gone';
+      hosts.length = 0;
+      await platinum.mintCdpUrl('brw_r1', 60);
+      expect(hosts).toEqual(['POST us-east.platinum.invalid/v1/browsers/brw_r1/cdp-url', 'POST platinum.invalid/v1/browsers/brw_r1/cdp-url']);
+    } finally {
+      platinum.resetBrowserRegionsForTests();
+    }
+  });
+
   test('a create still starting is not a failure: Platinum still on it, or this call stopped waiting', async () => {
     platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'still running', code: 'in_progress' }, { status: 409 }));
     const input = { profileId: 'bpf_1', fields: {}, maxDurationMinutes: 25, metadata: {}, idempotencyKey: 'kortix-connect-x-2', waitMs: 50 };

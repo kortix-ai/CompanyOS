@@ -25913,7 +25913,8 @@
     "title": "Artifacts",
     "type": {
       "doc": "Doc",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "File"
     },
     "scope": {
       "all": "All",
@@ -25946,7 +25947,6 @@
     "actions": "Actions",
     "actionsFor": "Actions for {name}",
     "openNewTab": "Open in new tab",
-    "downloadOriginal": "Download original",
     "downloadFailed": "Could not download “{title}”. Try again.",
     "pin": "Pin",
     "unpin": "Unpin",
@@ -26073,7 +26073,19 @@
     "linkCopyFailed": "Could not copy the link. Select it in the field and copy it.",
     "shareDropsPeople": "{count, plural, one {Saving removes the person you added. Only Private keeps a list of people.} other {Saving removes the # people you added. Only Private keeps a list of people.}}",
     "askAgentHistoryError": "Could not load earlier chats.",
-    "embedUnavailable": "This link has no preview, so it stays a link."
+    "embedUnavailable": "This link has no preview, so it stays a link.",
+    "download": "Download",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "HTML page (.html)"
+    },
+    "downloadZip": "All files (.zip)",
+    "downloadPreparing": "Preparing the download…"
   },
   "emailConnect": {
     "homeTitle": "Where the inbox lives",
@@ -28818,32 +28830,32 @@
       "pitchDeck": {
         "title": "Pitch deck",
         "description": "The problem, the product, traction and the ask, in ten slides",
-        "prompt": "Make a slide deck that pitches our company in ten slides: the problem, our product, how it works, traction, the market, the team and the ask. Use real facts from Files where they exist. Publish it as an artifact."
+        "prompt": "Make a slide deck that pitches our company in ten slides: the problem, our product, how it works, traction, the market, the team and the ask. Use real facts from Files where they exist. Deliver it to the Library as a PowerPoint file with a PDF copy."
       },
       "quarterlyReview": {
         "title": "Quarterly review",
         "description": "Results against goals, with charts and next quarter's plan",
-        "prompt": "Make a slide deck for our quarterly review: results against each goal with a chart, what went well, what did not, and the plan for next quarter. Use real numbers from Files or our connected tools. Publish it as an artifact."
+        "prompt": "Make a slide deck for our quarterly review: results against each goal with a chart, what went well, what did not, and the plan for next quarter. Use real numbers from Files or our connected tools. Deliver it to the Library as a PowerPoint file with a PDF copy."
       },
       "productLaunch": {
         "title": "Product launch",
         "description": "What ships, who it is for, and how we announce it",
-        "prompt": "Make a slide deck for a product launch: what ships, who it is for, the problem it solves, a demo outline, pricing and the announcement plan. Publish it as an artifact."
+        "prompt": "Make a slide deck for a product launch: what ships, who it is for, the problem it solves, a demo outline, pricing and the announcement plan. Deliver it to the Library as a PowerPoint file with a PDF copy."
       },
       "budget": {
         "title": "Budget",
         "description": "Planned and actual spend by category, with totals",
-        "prompt": "Make a sheet for our budget: one row per category with planned spend, actual spend and the difference, monthly columns, and a totals row. Publish it as an artifact."
+        "prompt": "Make a sheet for our budget: one row per category with planned spend, actual spend and the difference, monthly columns, and a totals row. Deliver it to the Library as an Excel file."
       },
       "salesPipeline": {
         "title": "Sales pipeline",
         "description": "Deals by stage with value, owner and next step",
-        "prompt": "Make a sheet for our sales pipeline: one row per deal with company, stage, value, owner, next step and close date, sorted by stage. Use deals from our connected CRM if there is one. Publish it as an artifact."
+        "prompt": "Make a sheet for our sales pipeline: one row per deal with company, stage, value, owner, next step and close date, sorted by stage. Use deals from our connected CRM if there is one. Deliver it to the Library as an Excel file."
       },
       "contentCalendar": {
         "title": "Content calendar",
         "description": "Posts by date, channel and owner for the month",
-        "prompt": "Make a sheet for next month's content calendar: one row per post with date, channel, topic, owner and status. Publish it as an artifact."
+        "prompt": "Make a sheet for next month's content calendar: one row per post with date, channel, topic, owner and status. Deliver it to the Library as an Excel file."
       },
       "projectBrief": {
         "title": "Work brief",

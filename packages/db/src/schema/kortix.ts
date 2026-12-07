@@ -10849,7 +10849,9 @@ export const cliDeviceGrants = kortixSchema.table('cli_device_grants', {
  * row only says that the path is shared, how, and with whom.
  *   entry       `index.md` / `index.html` in a folder `root`; a single file's
  *               name otherwise (then only that file is served)
- *   type        doc: the entry is Markdown; html: the entry is an HTML page
+ *   type        doc: the entry is Markdown; html: the entry is an HTML page;
+ *               file: the entry is a document Kortix opens in its file viewer
+ *               (.pptx, .xlsx, .csv, .pdf, .docx)
  *   visibility  private: the creator and `shared_with_user_ids`
  *               project: every member who may read the project
  *               public:  anyone with the link
@@ -10902,7 +10904,7 @@ export const artifacts = kortixSchema.table('artifacts', {
   index('idx_artifacts_gallery_folder').on(table.galleryFolderId).where(sql`${table.galleryFolderId} is not null`),
   index('idx_artifacts_project_updated').on(table.projectId, table.updatedAt),
   uniqueIndex('idx_artifacts_drive_path').on(table.driveId, table.root, table.entry),
-  check('artifacts_type_check', sql`${table.type} in ('doc', 'html')`),
+  check('artifacts_type_check', sql`${table.type} in ('doc', 'html', 'file')`),
   check('artifacts_kind_check', sql`${table.kind} is null or ${table.kind} in ('slides', 'sheet', 'doc', 'pdf', 'page')`),
   check('artifacts_visibility_check', sql`${table.visibility} in ('private', 'project', 'public')`),
 ]);

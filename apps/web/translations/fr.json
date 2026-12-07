@@ -25913,7 +25913,8 @@
     "title": "Artefacts",
     "type": {
       "doc": "Document",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "Fichier"
     },
     "scope": {
       "all": "Tous",
@@ -25942,7 +25943,6 @@
     "actions": "Actions",
     "actionsFor": "Actions pour {name}",
     "openNewTab": "Ouvrir dans un nouvel onglet",
-    "downloadOriginal": "Télécharger l’original",
     "downloadFailed": "Impossible de télécharger « {title} ». Réessayez.",
     "pin": "Épingler",
     "unpin": "Désépingler",
@@ -26073,7 +26073,19 @@
     "linkCopyFailed": "Impossible de copier le lien. Sélectionnez-le dans le champ et copiez-le.",
     "shareDropsPeople": "{count, plural, one {L’enregistrement retire la personne ajoutée. Seul Privé conserve une liste de personnes.} other {L’enregistrement retire les # personnes ajoutées. Seul Privé conserve une liste de personnes.}}",
     "askAgentHistoryError": "Impossible de charger les discussions précédentes.",
-    "embedUnavailable": "Ce lien n’a pas d’aperçu, il reste donc un lien."
+    "embedUnavailable": "Ce lien n’a pas d’aperçu, il reste donc un lien.",
+    "download": "Télécharger",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "Page HTML (.html)"
+    },
+    "downloadZip": "Tous les fichiers (.zip)",
+    "downloadPreparing": "Préparation du téléchargement…"
   },
   "emailConnect": {
     "homeTitle": "Où se trouve la boîte",
@@ -28818,32 +28830,32 @@
       "pitchDeck": {
         "title": "Pitch deck",
         "description": "Le problème, le produit, la traction et la demande, en dix diapositives",
-        "prompt": "Crée une présentation qui présente notre entreprise en dix diapositives : le problème, notre produit, son fonctionnement, la traction, le marché, l'équipe et la demande. Utilise des faits réels issus de Files quand ils existent. Publie-la comme artefact."
+        "prompt": "Crée une présentation qui présente notre entreprise en dix diapositives : le problème, notre produit, son fonctionnement, la traction, le marché, l'équipe et la demande. Utilise des faits réels issus de Files quand ils existent. Dépose-la dans la Bibliothèque en fichier PowerPoint avec une copie PDF."
       },
       "quarterlyReview": {
         "title": "Bilan trimestriel",
         "description": "Résultats par rapport aux objectifs, avec graphiques et plan du trimestre suivant",
-        "prompt": "Crée une présentation pour notre bilan trimestriel : les résultats par objectif avec un graphique, ce qui a marché, ce qui n'a pas marché et le plan du trimestre suivant. Utilise des chiffres réels issus de Files ou de nos outils connectés. Publie-la comme artefact."
+        "prompt": "Crée une présentation pour notre bilan trimestriel : les résultats par objectif avec un graphique, ce qui a marché, ce qui n'a pas marché et le plan du trimestre suivant. Utilise des chiffres réels issus de Files ou de nos outils connectés. Dépose-la dans la Bibliothèque en fichier PowerPoint avec une copie PDF."
       },
       "productLaunch": {
         "title": "Lancement produit",
         "description": "Ce qui sort, pour qui, et comment on l'annonce",
-        "prompt": "Crée une présentation pour un lancement produit : ce qui sort, pour qui, le problème résolu, un déroulé de démo, le prix et le plan d'annonce. Publie-la comme artefact."
+        "prompt": "Crée une présentation pour un lancement produit : ce qui sort, pour qui, le problème résolu, un déroulé de démo, le prix et le plan d'annonce. Dépose-la dans la Bibliothèque en fichier PowerPoint avec une copie PDF."
       },
       "budget": {
         "title": "Budget",
         "description": "Dépenses prévues et réelles par catégorie, avec totaux",
-        "prompt": "Crée une feuille pour notre budget : une ligne par catégorie avec la dépense prévue, la dépense réelle et l'écart, des colonnes mensuelles et une ligne de totaux. Publie-la comme artefact."
+        "prompt": "Crée une feuille pour notre budget : une ligne par catégorie avec la dépense prévue, la dépense réelle et l'écart, des colonnes mensuelles et une ligne de totaux. Dépose-la dans la Bibliothèque en fichier Excel."
       },
       "salesPipeline": {
         "title": "Pipeline commercial",
         "description": "Affaires par étape avec montant, responsable et prochaine étape",
-        "prompt": "Crée une feuille pour notre pipeline commercial : une ligne par affaire avec l'entreprise, l'étape, le montant, le responsable, la prochaine étape et la date de clôture, triée par étape. Utilise les affaires de notre CRM connecté s'il y en a un. Publie-la comme artefact."
+        "prompt": "Crée une feuille pour notre pipeline commercial : une ligne par affaire avec l'entreprise, l'étape, le montant, le responsable, la prochaine étape et la date de clôture, triée par étape. Utilise les affaires de notre CRM connecté s'il y en a un. Dépose-la dans la Bibliothèque en fichier Excel."
       },
       "contentCalendar": {
         "title": "Calendrier éditorial",
         "description": "Publications par date, canal et responsable pour le mois",
-        "prompt": "Crée une feuille pour le calendrier éditorial du mois prochain : une ligne par publication avec la date, le canal, le sujet, le responsable et le statut. Publie-la comme artefact."
+        "prompt": "Crée une feuille pour le calendrier éditorial du mois prochain : une ligne par publication avec la date, le canal, le sujet, le responsable et le statut. Dépose-la dans la Bibliothèque en fichier Excel."
       },
       "projectBrief": {
         "title": "Fiche projet",

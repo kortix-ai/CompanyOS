@@ -30,10 +30,17 @@ export interface CaptchaView {
   last: platinum.CaptchaReport['last'];
 }
 
-/** The browser's CAPTCHA state, read from Platinum. */
-export async function captchaViewOf(browser: Pick<platinum.PlatinumBrowser, 'id' | 'captcha'>): Promise<CaptchaView> {
+/**
+ * The browser's CAPTCHA state, read from Platinum. `reportCall`: the browser's captcha report, already asked
+ * for while the browser itself was read (a status reads both at once); it is used only when the browser
+ * has captcha auto.
+ */
+export async function captchaViewOf(
+  browser: Pick<platinum.PlatinumBrowser, 'id' | 'captcha'>,
+  reportCall?: Promise<platinum.CaptchaReport | null>,
+): Promise<CaptchaView> {
   if (browser.captcha?.solve !== 'auto') return { mode: 'off', solved: 0, last: null };
-  const report = await platinum.captchaReport(browser.id);
+  const report = await (reportCall ?? platinum.captchaReport(browser.id));
   return { mode: 'auto', solved: report?.solved ?? 0, last: report?.last ?? null };
 }
 

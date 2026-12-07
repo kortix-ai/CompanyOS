@@ -4350,26 +4350,6 @@ export function SessionChat({
           permissions={pendingPermissions}
           onReply={handlePermissionReply}
         />
-        {renderedQuestion ? (
-          <div
-            className={cn(
-              'w-full overflow-hidden transition-[max-height,opacity,transform] ease-in-out',
-              questionPromptVisible
-                ? 'duration-slow max-h-130 translate-y-0 opacity-100'
-                : 'duration-slow pointer-events-none max-h-0 -translate-y-1 opacity-0',
-            )}
-          >
-            <QuestionPrompt
-              key={`${renderedQuestion.id}:${questionRetries[renderedQuestion.id] ?? 0}`}
-              ref={questionPromptRef}
-              request={renderedQuestion}
-              onReply={handleQuestionReply}
-              onDiscuss={(text) => handleSend(text, undefined, undefined, undefined, { delivery: 'steer' })}
-              onReject={handleQuestionReject}
-              onActionChange={handleQuestionActionChange}
-            />
-          </div>
-        ) : null}
       </>
     ),
     [
@@ -4379,13 +4359,6 @@ export function SessionChat({
       sessionScopeAgentName,
       pendingPermissions,
       handlePermissionReply,
-      renderedQuestion,
-      questionRetries,
-      questionPromptVisible,
-      handleQuestionReply,
-      handleSend,
-      handleQuestionReject,
-      handleQuestionActionChange,
     ],
   );
 
@@ -5248,6 +5221,29 @@ export function SessionChat({
                             className={turns.length === 0 || transcriptRows ? '' : 'mt-12'}
                           />
                         )}
+                        {/* The agent's question: the last item of the transcript,
+                            where the reply it waits for would land. The chat input
+                            under the transcript stays plain and asks about it. */}
+                        {renderedQuestion ? (
+                          <div
+                            className={cn(
+                              'mt-6 w-full transition-[opacity,transform] ease-out',
+                              questionPromptVisible
+                                ? 'duration-normal translate-y-0 opacity-100'
+                                : 'duration-normal pointer-events-none translate-y-1 opacity-0',
+                            )}
+                          >
+                            <QuestionPrompt
+                              key={`${renderedQuestion.id}:${questionRetries[renderedQuestion.id] ?? 0}`}
+                              ref={questionPromptRef}
+                              request={renderedQuestion}
+                              onReply={handleQuestionReply}
+                              onDiscuss={(text) => handleSend(text, undefined, undefined, undefined, { delivery: 'steer' })}
+                              onReject={handleQuestionReject}
+                              onActionChange={handleQuestionActionChange}
+                            />
+                          </div>
+                        ) : null}
                       </ToolActivateContext.Provider>
                     </SessionOutcomesProvider>
 
@@ -5496,7 +5492,7 @@ export function SessionChat({
                 lockForApproval={runtimePermissionLocksComposer(livePermissions.length, isBusy)}
                 onCustomAnswer={handleCustomAnswer}
                 questionButtonLabel={renderedQuestion ? questionAction.label : null}
-                questionActive={!!renderedQuestion || approvalDocked || accessDocked}
+                questionActive={approvalDocked || accessDocked}
                 // A docked question's answers are given in its card; the
                 // composer asks the agent about it (`QuestionPrompt` `onDiscuss`).
                 questionPlaceholder={questionLock ? tQuestionPrompt('clarifyPlaceholder') : null}

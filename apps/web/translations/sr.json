@@ -28786,7 +28786,11 @@
     "askClarification": "Zatraži pojašnjenje",
     "clarificationFailed": "Pojašnjenje nije poslato. Pokušajte ponovo.",
     "discussionLabel": "Razgovarajte o pitanju bez odgovaranja",
-    "sendClarification": "Pošalji pojašnjenje"
+    "sendClarification": "Pošalji pojašnjenje",
+    "continue": "Nastavi",
+    "skip": "Preskoči",
+    "skipNote": "Agent odlučuje o svemu što preskočiš.",
+    "selectAll": "Izaberi sve što važi"
   },
   "appCreate": {
     "title": "Napravi aplikaciju",

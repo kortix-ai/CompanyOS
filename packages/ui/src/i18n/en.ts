@@ -11890,7 +11890,11 @@ const catalog = {
     "askClarification": "Ask for clarification",
     "clarificationFailed": "Could not send clarification. Try again.",
     "discussionLabel": "Discuss the question without answering it",
-    "sendClarification": "Send clarification"
+    "sendClarification": "Send clarification",
+    "continue": "Continue",
+    "skip": "Skip",
+    "skipNote": "The agent decides anything you skip.",
+    "selectAll": "Select all that apply"
   },
   "configureComposer": {
     "title": "New chat",

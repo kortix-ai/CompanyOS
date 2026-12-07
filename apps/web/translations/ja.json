@@ -28786,7 +28786,11 @@
     "askClarification": "説明を求める",
     "clarificationFailed": "説明の依頼を送信できませんでした。もう一度お試しください。",
     "discussionLabel": "回答せずに質問について話し合う",
-    "sendClarification": "説明の依頼を送信"
+    "sendClarification": "説明の依頼を送信",
+    "continue": "続ける",
+    "skip": "スキップ",
+    "skipNote": "スキップした項目はエージェントが決めます。",
+    "selectAll": "当てはまるものをすべて選択"
   },
   "appCreate": {
     "title": "アプリを作成",

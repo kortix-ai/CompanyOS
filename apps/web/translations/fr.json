@@ -28786,7 +28786,11 @@
     "askClarification": "Demander une précision",
     "clarificationFailed": "Impossible d’envoyer la demande de précision. Réessayez.",
     "discussionLabel": "Discuter de la question sans y répondre",
-    "sendClarification": "Envoyer la demande"
+    "sendClarification": "Envoyer la demande",
+    "continue": "Continuer",
+    "skip": "Passer",
+    "skipNote": "L’agent décide de tout ce que vous passez.",
+    "selectAll": "Sélectionnez toutes les réponses pertinentes"
   },
   "appCreate": {
     "title": "Créer une application",

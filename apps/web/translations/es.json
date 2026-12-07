@@ -28786,7 +28786,11 @@
     "askClarification": "Pedir aclaración",
     "clarificationFailed": "No se pudo enviar la aclaración. Inténtalo de nuevo.",
     "discussionLabel": "Hablar sobre la pregunta sin responderla",
-    "sendClarification": "Enviar aclaración"
+    "sendClarification": "Enviar aclaración",
+    "continue": "Continuar",
+    "skip": "Omitir",
+    "skipNote": "El agente decide lo que omitas.",
+    "selectAll": "Selecciona todas las que correspondan"
   },
   "appCreate": {
     "title": "Crear una aplicación",

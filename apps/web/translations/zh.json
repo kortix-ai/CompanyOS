@@ -28786,7 +28786,11 @@
     "askClarification": "请求说明",
     "clarificationFailed": "无法发送说明请求，请重试。",
     "discussionLabel": "讨论问题而不作答",
-    "sendClarification": "发送说明请求"
+    "sendClarification": "发送说明请求",
+    "continue": "继续",
+    "skip": "跳过",
+    "skipNote": "你跳过的问题由智能体决定。",
+    "selectAll": "选择所有适用项"
   },
   "appCreate": {
     "title": "创建应用",

@@ -160,6 +160,29 @@ describe('who a record belongs to, and what the box may write', () => {
     expect(await recordClientPromptSteps({ projectId: project.project_id, sessionId, messageId, personId: USER, steps })).toBe(true);
   });
 
+  test("a prompt that types the first prompt's marker into its client id fills its own record, not the first", async () => {
+    const sessionId = await seedSession(project, USER);
+    const firstKey = promptTimingKey(sessionId, FIRST_PROMPT_KEY);
+    await addTimingSteps({
+      kind: 'prompt', key: firstKey, projectId: project.project_id, sessionId, messageId: 'msg_real_first',
+      startedAt: new Date(), facts: { client: 'web', path: 'new', person: USER },
+    });
+    const ownKey = promptTimingKey(sessionId, 'msg_forged');
+    await addTimingSteps({
+      kind: 'prompt', key: ownKey, projectId: project.project_id, sessionId, messageId: 'msg_forged',
+      startedAt: new Date(), facts: { client: 'web', path: 'running', person: crypto.randomUUID() },
+    });
+    await recordPromptDelivery({
+      sessionId, projectId: project.project_id,
+      payload: { clientMessageId: `pending:${sessionId}`, wireMessageId: 'msg_forged' }, forwardedMessageId: 'msg_forged',
+      queuedAt: new Date(), queueWaitMs: 5,
+      timeline: { totalMs: 40, marks: [{ label: 'delivered', deltaMs: 40 }] },
+      source: 'ui',
+    });
+    expect((await row(firstKey)).steps).toEqual({});
+    expect((await row(ownKey)).steps).toMatchObject({ queue_ms: 5, handoff_ms: 40 });
+  });
+
   test("the box's turn report keeps only known first-output kinds and a well-formed message id", async () => {
     const sessionId = await seedSession(project, USER);
     const messageId = 'msg_box_report';

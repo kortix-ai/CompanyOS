@@ -575,14 +575,30 @@ export async function recordBootRelayTiming(input: {
   }
 }
 
-/** The row key of an inbox prompt: its arrival message id, or the session's first prompt. */
-export function inboxPromptTimingKey(
+/**
+ * The row key of an inbox prompt: the session's first prompt, or its arrival
+ * message id. The create marks its first prompt `pending:<session>`, but any
+ * member can type that client id into a prompt of their own: the first record
+ * counts only when it holds this prompt's wire id.
+ */
+async function inboxPromptTimingKey(
   sessionId: string,
   payload: { clientMessageId?: unknown; wireMessageId?: unknown },
   fallbackMessageId: string | undefined,
-): string | null {
-  if (payload.clientMessageId === `pending:${sessionId}`) return promptTimingKey(sessionId, FIRST_PROMPT_KEY);
-  const arrival = typeof payload.wireMessageId === 'string' ? payload.wireMessageId : fallbackMessageId;
+): Promise<string | null> {
+  const wireMessageId = typeof payload.wireMessageId === 'string' ? payload.wireMessageId : undefined;
+  if (payload.clientMessageId === `pending:${sessionId}` && wireMessageId) {
+    const firstKey = promptTimingKey(sessionId, FIRST_PROMPT_KEY);
+    // A failed read leaves the steps on the prompt's own record: callers never await a throw.
+    const [first] = await db
+      .select({ id: sessionTimings.id })
+      .from(sessionTimings)
+      .where(and(eq(sessionTimings.key, firstKey), eq(sessionTimings.messageId, wireMessageId)))
+      .limit(1)
+      .catch(() => []);
+    if (first) return firstKey;
+  }
+  const arrival = wireMessageId ?? fallbackMessageId;
   return arrival ? promptTimingKey(sessionId, arrival) : null;
 }
 
@@ -604,7 +620,7 @@ export async function recordPromptDelivery(input: {
   timeline: { totalMs: number; marks: Array<{ label: string; deltaMs: number }> };
   source: string;
 }): Promise<void> {
-  const key = inboxPromptTimingKey(input.sessionId, input.payload, input.forwardedMessageId);
+  const key = await inboxPromptTimingKey(input.sessionId, input.payload, input.forwardedMessageId);
   if (!key) return;
   const sandboxWait = input.timeline.marks
     .filter((mark) => SANDBOX_WAIT_MARKS.has(mark.label))
@@ -643,7 +659,7 @@ export async function recordPromptBootClaim(input: {
   claimHandledMs: number;
   source: string;
 }): Promise<void> {
-  const key = inboxPromptTimingKey(input.sessionId, input.payload, input.claimedMessageId);
+  const key = await inboxPromptTimingKey(input.sessionId, input.payload, input.claimedMessageId);
   if (!key) return;
   await addTimingSteps({
     kind: 'prompt',

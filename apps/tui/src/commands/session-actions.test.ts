@@ -38,4 +38,22 @@ describe('startSession: what the draft picked rides on the create', () => {
     await startSession(client, 'p1', 'hi');
     expect(bodies).toEqual([{ initial_prompt: 'hi' }]);
   });
+
+  test('a file from this computer: the first prompt carries its file part and name', async () => {
+    const { client, bodies } = recorder();
+    const file = { type: 'file' as const, attachment_id: 'att_1', filename: 'shot.png', mime: 'image/png' };
+    await startSession(client, 'p1', '/Users/ada/shot.png what is this?', {}, [file]);
+    expect(bodies).toEqual([
+      {
+        pending_prompt: {
+          text: '/Users/ada/shot.png what is this?',
+          agent: null,
+          model: null,
+          variant: null,
+          attachment_names: ['shot.png'],
+          parts: [{ type: 'text', text: '/Users/ada/shot.png what is this?' }, file],
+        },
+      },
+    ]);
+  });
 });

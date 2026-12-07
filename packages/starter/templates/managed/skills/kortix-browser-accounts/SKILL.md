@@ -151,7 +151,8 @@ The browser runs in the cloud, so it cannot reach this computer:
 - **Files.** The browser cannot read this computer, and what it downloads
   stays in the browser, so `agent-browser upload <path>` and `download` fail.
   A file that needs no sign-in: `curl` is fastest, both ways. Otherwise:
-  upload: `kortix connectors call kortix-browser upload_file '{"name":"report.csv"}' --attach /workspace/report.csv`,
+  upload (a file is attached from /workspace/artifacts):
+  `mkdir -p /workspace/artifacts && cp report.csv /workspace/artifacts/ && kortix connectors call kortix-browser upload_file '{"name":"report.csv"}' --attach /workspace/artifacts/report.csv`,
   then `agent-browser upload <file input> <path>` with the path it answers
   (up to 25 MB, or the browser's own limit if lower: its refusal names it). Download: click the link, then
   `kortix connectors call kortix-browser downloads '{"name":"<name>"}' --out /tmp/dl.json`

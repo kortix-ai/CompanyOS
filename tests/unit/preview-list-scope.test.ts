@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { PlatinumApi } from '../src/core/platinum-ci';
-import { allPlatinumPreviewSandboxes, runningPlatinumSandboxes } from '../src/core/preview-reaper-io';
+import { allPlatinumPreviewSandboxes, reconcileStates, runningPlatinumSandboxes } from '../src/core/preview-reaper-io';
 
 /**
  * The preview listings read the shared Platinum org (~18,000 live sandboxes,
@@ -43,5 +43,17 @@ describe('preview listings', () => {
       '/v1/sandboxes?limit=200&regions=local&offset=200',
     ]);
     expect(asked.some((path) => path.includes('paginated'))).toBe(false);
+  });
+
+  test('the hourly reconcile reads running and stopped boxes; every state only in the 03:00 UTC run', async () => {
+    expect(reconcileStates(new Date('2026-12-07T14:17:00Z'))).toEqual(['running', 'stopped']);
+    expect(reconcileStates(new Date('2026-12-07T03:17:00Z'))).toBeUndefined();
+    const { api, asked } = fakeApi({ running: 37, stopped: 120, archived: 17_800 });
+    const rows = await allPlatinumPreviewSandboxes(api, { states: reconcileStates(new Date('2026-12-07T14:17:00Z')) });
+    expect(rows).toHaveLength(157);
+    expect(asked).toEqual([
+      '/v1/sandboxes?limit=200&regions=local&offset=0&state=running',
+      '/v1/sandboxes?limit=200&regions=local&offset=0&state=stopped',
+    ]);
   });
 });

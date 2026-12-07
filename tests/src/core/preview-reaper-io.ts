@@ -199,15 +199,26 @@ export async function teardownPlatinumPreview(input: {
   return owned.length;
 }
 
+/**
+ * The states the hourly reconcile reads: running and stopped hosts and sessions (the org's home
+ * region holds a few dozen of each), and once a day, in the 03:00 UTC run, every state. A stale
+ * ARCHIVED host holds no RAM, and the archived set is the org's ~18,000 rows: an hourly walk of it
+ * paged past offset 8,000 at >5 s a page even with no total (2026-12-07).
+ */
+export function reconcileStates(now: Date): readonly string[] | undefined {
+  return now.getUTCHours() === 3 || process.env.PREVIEW_RECONCILE_ALL_STATES === '1' ? undefined : ['running', 'stopped'];
+}
+
 export async function reconcilePlatinumPreviews(input: {
   apiUrl: string;
   apiKey: string;
+  now?: Date;
   activePullRequests: ReadonlyMap<number, string>;
   liveBranchSandboxNames?: ReadonlySet<string>;
 }): Promise<number> {
   if (!input.apiKey) return 0;
   const api = new PlatinumApi(input.apiUrl, input.apiKey);
-  const sandboxes = await allPlatinumPreviewSandboxes(api);
+  const sandboxes = await allPlatinumPreviewSandboxes(api, { states: reconcileStates(input.now ?? new Date()) });
   const stale = selectStalePreviewSandboxIds(
     sandboxes,
     input.activePullRequests,

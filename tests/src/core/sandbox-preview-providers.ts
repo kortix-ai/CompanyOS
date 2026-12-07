@@ -234,10 +234,17 @@ async function provisionPreviewSandbox(
   sandboxId: string;
   sandboxOrigin: string;
 }> {
-  // A branch environment's host is reused in any state, archived included (rare: a persistent
-  // environment). A PR preview replaces its running host; a stopped or archived one holds no RAM and
-  // the hourly reconcile deletes it.
-  const listing = identity.reuseExisting ? await allPlatinumPreviewSandboxes(api) : await runningPlatinumSandboxes(api);
+  // A branch environment's host is reused in any state: running or stopped first (a few dozen boxes),
+  // the org's archived thousands only when it is in neither. A PR preview replaces its running host;
+  // a stopped or archived one holds no RAM and the reconcile deletes it.
+  const findHost = (rows: readonly ListedPlatinumSandbox[]) =>
+    rows.find((sandbox) => sandbox.name === identity.name && sandbox.metadata?.owner === identity.owner);
+  let listing = identity.reuseExisting
+    ? await allPlatinumPreviewSandboxes(api, { states: ['running', 'stopped'] })
+    : await runningPlatinumSandboxes(api);
+  if (identity.reuseExisting && !findHost(listing)) {
+    listing = [...listing, ...(await allPlatinumPreviewSandboxes(api, { states: ['archived'] }))];
+  }
   // A branch environment reuses its sandbox; only an ephemeral PR preview is
   // replaced, which is what rotates its URL on every push.
   const reusable = identity.reuseExisting

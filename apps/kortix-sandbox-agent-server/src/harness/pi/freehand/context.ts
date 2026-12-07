@@ -145,7 +145,10 @@ export function freehandContext(options: FreehandContextOptions): InlineExtensio
     hidden: true,
     factory: (pi) => {
       pi.on('context', (event) => {
-        const store = event.messages as unknown as ContextMessage[]
+        // The system prompt is the framework's: it stays at the head, outside the editable file.
+        const all = event.messages as unknown as ContextMessage[]
+        const head = all.filter((message) => message.role === 'system')
+        const store = all.filter((message) => message.role !== 'system')
         if (edit && edit.replaces > store.length) edit = null
         const note = adopt()
         const sent = edit ? [...edit.messages, ...store.slice(edit.replaces)] : store
@@ -155,7 +158,7 @@ export function freehandContext(options: FreehandContextOptions): InlineExtensio
         written = { sha: sha(raw), count: store.length }
         const figures = meterFigures(store)
         const line = meterLine({ ...figures, turn: figures.turn + 1, window: options.window(), elapsedMs: options.now() - started })
-        return { messages: withLine(sent, note ? `${note}\n${line}` : line) as never }
+        return { messages: [...head, ...withLine(sent, note ? `${note}\n${line}` : line)] as never }
       })
     },
   }

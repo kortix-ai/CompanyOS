@@ -2056,13 +2056,16 @@ export class PiRuntime {
     return this.subagentContext.depth === 0 && (this.compiledAgent()?.extensions ?? []).includes(name)
   }
 
+  /** A built-in extension's system prompt, which replaces the agent's own (`freehand/`). */
+  private promptOverride: (() => string) | null = null
+
   /** The built-in extensions the session agent lists (`freehand/`). */
   private builtinExtensions(): InlineExtension[] {
     if (!this.builtinExtension(FREEHAND_EXTENSION)) return []
     const web = this.env.KORTIX_FRONTEND_URL?.trim().replace(/\/+$/, '')
     const sessionId = this.env.KORTIX_SESSION_ID?.trim()
     const projectId = this.env.KORTIX_PROJECT_ID?.trim()
-    return freehandExtension({
+    const freehand = freehandExtension({
       workspace: this.workspace,
       stateDir: this.cfg.piStateDir,
       now: this.now,
@@ -2074,6 +2077,8 @@ export class PiRuntime {
       contextWindow: () => this.selected?.contextWindow,
       deliver: (text, key) => this.postTaskNotice(text, key),
     })
+    this.promptOverride = freehand.systemPrompt
+    return freehand.extensions
   }
 
   /** Post a platform notice into this session (monitor events): the API delivers it like a finished subagent's report. */
@@ -2973,6 +2978,7 @@ export class PiRuntime {
     child?: { base: string; tools: AgentTool<any, any>[]; policy: PermissionPolicy; interactive: false; codemode?: CodemodeMode },
   ): string {
     if (!child && this.subagentContext.watcher) return WATCHER_PROMPT
+    if (!child && this.promptOverride) return this.promptOverride()
     // A router's own prompt leads; its agent's instructions, skills and capabilities follow, since it now works too.
     const front = !child && this.subagentContext.front
     // An inline agent's instructions (`kortix.agent.instructions`) replace its agent's own prompt.

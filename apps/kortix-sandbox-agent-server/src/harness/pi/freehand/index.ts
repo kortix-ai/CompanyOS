@@ -107,7 +107,11 @@ function writeGuideSkill(stateDir: string, guide: string): string {
   return dir
 }
 
-export function freehandExtension(host: FreehandHost): InlineExtension[] {
+/**
+ * The extensions, and the system prompt the runtime records as the agent's own (runtime.ts
+ * `systemPrompt`), so the transcript, the session log and the request all carry the same prompt.
+ */
+export function freehandExtension(host: FreehandHost): { extensions: InlineExtension[]; systemPrompt: () => string } {
   const contextPath = freehandContextPath(host.stateDir)
   let prompt: string | null = null
   const systemPrompt = () => {
@@ -118,14 +122,14 @@ export function freehandExtension(host: FreehandHost): InlineExtension[] {
     prompt = freehandSystemPrompt({ contextPath, skills, session: host.session })
     return prompt
   }
-  return [
+  return { systemPrompt, extensions: [
     {
       name: FREEHAND_EXTENSION,
       hidden: true,
       factory: (pi) => {
         pi.registerTool(createFreehandBash(host.piBash) as never)
         pi.registerTool(createMonitorTool({ cwd: host.workspace, deliver: host.deliver }) as never)
-        // Runs after the runtime's own turn hook, so this prompt is the one sent.
+        // Runs after the runtime's own turn hook: the prompt stays the session's own, the turn's context is a message.
         pi.on('before_agent_start', () => ({
           systemPrompt: systemPrompt(),
           message: { customType: 'kortix-turn-context', content: host.turnContext(), display: false },
@@ -133,5 +137,5 @@ export function freehandExtension(host: FreehandHost): InlineExtension[] {
       },
     },
     freehandContext({ contextPath, now: host.now, window: host.contextWindow }),
-  ]
+  ] }
 }

@@ -19,7 +19,7 @@
  * The runtime reads the list for two harness settings only: no threshold
  * compaction and no follow-through reminders (runtime.ts `builtinExtension`).
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
@@ -99,15 +99,6 @@ export interface FreehandHost {
   deliver: DeliverNotice
 }
 
-/** A SKILL.md without its frontmatter, or undefined when it cannot be read. */
-export function readSkillBody(path: string): string | undefined {
-  try {
-    return readFileSync(path, 'utf8').replace(/^---\n[\s\S]*?\n---\n/, '').trim() || undefined
-  } catch {
-    return undefined
-  }
-}
-
 /** The agent's own prompt as a skill folder; returns the folder. */
 function writeGuideSkill(stateDir: string, guide: string): string {
   const dir = join(stateDir, 'freehand', 'skills', 'kortix-my-kortix')
@@ -131,10 +122,7 @@ export function freehandExtension(host: FreehandHost): { extensions: InlineExten
     const skills = host.skills()
     const guide = host.agentPrompt()?.trim()
     if (guide) skills.push({ name: 'kortix-my-kortix', dir: writeGuideSkill(host.stateDir, guide), description: 'How you work as My Kortix: voice, rights, asking before actions that affect others, hand-offs, follow-through, automations, goals and memory.' })
-    // The Kortix reference is always in context: read from the live managed skills at session start.
-    const system = skills.find((skill) => skill.name === 'kortix-system')
-    const kortixSystem = system ? readSkillBody(join(system.dir, 'SKILL.md')) : undefined
-    prompt = freehandSystemPrompt({ contextPath, skills, kortixSystem, session: host.session, devEnv: host.devEnv })
+    prompt = freehandSystemPrompt({ contextPath, skills, session: host.session, devEnv: host.devEnv })
     return prompt
   }
   return { systemPrompt, extensions: [

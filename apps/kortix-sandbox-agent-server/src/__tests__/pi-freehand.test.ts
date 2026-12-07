@@ -115,17 +115,17 @@ describe('monitor', () => {
 })
 
 describe('freehand prompt', () => {
-  test('is descriptive, always carries the Kortix reference, and lists each skill with what it is for', () => {
+  test('is descriptive and lists each skill with what it is for; skills are read on demand, never inlined', () => {
     const prompt = freehandSystemPrompt({
       contextPath: '/state/freehand/context.json',
       skills: [
         { name: 'kortix-system', dir: '/opt/kortix/managed-skills/kortix-system', description: 'Operate Kortix workspaces.' },
         { name: 'kortix-goals', dir: '/opt/kortix/managed-skills/kortix-goals', description: 'Goals that run until verified.' },
       ],
-      kortixSystem: '## The model\n- A workspace has a config, kortix.yaml.',
       session: { sessionId: 's1', projectId: 'p1' },
     })
-    expect(prompt).toContain('How Kortix works (the kortix-system skill, always loaded):\n\n## The model\n- A workspace has a config, kortix.yaml.')
+    expect(prompt).toContain('kortix-system is the complete Kortix reference.')
+    expect(prompt).not.toContain('## The model')
     expect(prompt).toContain('- kortix-goals (/opt/kortix/managed-skills/kortix-goals/SKILL.md): Goals that run until verified.')
     expect(prompt).toContain('Tools: bash, monitor, agent.')
     expect(prompt).toContain('Your editable context is stored in /state/freehand/context.json.')

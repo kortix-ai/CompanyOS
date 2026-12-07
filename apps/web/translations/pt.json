@@ -25913,7 +25913,8 @@
     "title": "Artefatos",
     "type": {
       "doc": "Documento",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "Arquivo"
     },
     "scope": {
       "all": "Todos",
@@ -25942,7 +25943,6 @@
     "actions": "Ações",
     "actionsFor": "Ações para {name}",
     "openNewTab": "Abrir em nova guia",
-    "downloadOriginal": "Baixar original",
     "downloadFailed": "Não foi possível baixar “{title}”. Tente novamente.",
     "pin": "Fixar",
     "unpin": "Desafixar",
@@ -26073,7 +26073,19 @@
     "linkCopyFailed": "Não foi possível copiar o link. Selecione-o no campo e copie.",
     "shareDropsPeople": "{count, plural, one {Ao salvar, a pessoa adicionada é removida. Somente Privado mantém uma lista de pessoas.} other {Ao salvar, as # pessoas adicionadas são removidas. Somente Privado mantém uma lista de pessoas.}}",
     "askAgentHistoryError": "Não foi possível carregar as conversas anteriores.",
-    "embedUnavailable": "Este link não tem prévia, então continua sendo um link."
+    "embedUnavailable": "Este link não tem prévia, então continua sendo um link.",
+    "download": "Baixar",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "Página HTML (.html)"
+    },
+    "downloadZip": "Todos os arquivos (.zip)",
+    "downloadPreparing": "Preparando o download…"
   },
   "emailConnect": {
     "homeTitle": "Onde a caixa fica",
@@ -28818,32 +28830,32 @@
       "pitchDeck": {
         "title": "Pitch deck",
         "description": "O problema, o produto, a tração e o pedido, em dez slides",
-        "prompt": "Faça uma apresentação que apresente nossa empresa em dez slides: o problema, nosso produto, como funciona, a tração, o mercado, a equipe e o pedido. Use fatos reais de Files quando existirem. Publique como artefato."
+        "prompt": "Faça uma apresentação que apresente nossa empresa em dez slides: o problema, nosso produto, como funciona, a tração, o mercado, a equipe e o pedido. Use fatos reais de Files quando existirem. Entregue na Biblioteca como arquivo do PowerPoint com uma cópia em PDF."
       },
       "quarterlyReview": {
         "title": "Revisão trimestral",
         "description": "Resultados contra as metas, com gráficos e o plano do próximo trimestre",
-        "prompt": "Faça uma apresentação para nossa revisão trimestral: resultados por meta com um gráfico, o que deu certo, o que não deu e o plano do próximo trimestre. Use números reais de Files ou das nossas ferramentas conectadas. Publique como artefato."
+        "prompt": "Faça uma apresentação para nossa revisão trimestral: resultados por meta com um gráfico, o que deu certo, o que não deu e o plano do próximo trimestre. Use números reais de Files ou das nossas ferramentas conectadas. Entregue na Biblioteca como arquivo do PowerPoint com uma cópia em PDF."
       },
       "productLaunch": {
         "title": "Lançamento de produto",
         "description": "O que será lançado, para quem é e como vamos anunciar",
-        "prompt": "Faça uma apresentação para um lançamento de produto: o que será lançado, para quem é, o problema que resolve, um roteiro de demo, o preço e o plano de anúncio. Publique como artefato."
+        "prompt": "Faça uma apresentação para um lançamento de produto: o que será lançado, para quem é, o problema que resolve, um roteiro de demo, o preço e o plano de anúncio. Entregue na Biblioteca como arquivo do PowerPoint com uma cópia em PDF."
       },
       "budget": {
         "title": "Orçamento",
         "description": "Gasto previsto e real por categoria, com totais",
-        "prompt": "Faça uma planilha para nosso orçamento: uma linha por categoria com gasto previsto, gasto real e a diferença, colunas por mês e uma linha de totais. Publique como artefato."
+        "prompt": "Faça uma planilha para nosso orçamento: uma linha por categoria com gasto previsto, gasto real e a diferença, colunas por mês e uma linha de totais. Entregue na Biblioteca como arquivo do Excel."
       },
       "salesPipeline": {
         "title": "Funil de vendas",
         "description": "Negócios por etapa com valor, responsável e próximo passo",
-        "prompt": "Faça uma planilha para nosso funil de vendas: uma linha por negócio com empresa, etapa, valor, responsável, próximo passo e data de fechamento, ordenada por etapa. Use os negócios do nosso CRM conectado, se houver. Publique como artefato."
+        "prompt": "Faça uma planilha para nosso funil de vendas: uma linha por negócio com empresa, etapa, valor, responsável, próximo passo e data de fechamento, ordenada por etapa. Use os negócios do nosso CRM conectado, se houver. Entregue na Biblioteca como arquivo do Excel."
       },
       "contentCalendar": {
         "title": "Calendário de conteúdo",
         "description": "Posts por data, canal e responsável no mês",
-        "prompt": "Faça uma planilha para o calendário de conteúdo do próximo mês: uma linha por post com data, canal, tema, responsável e status. Publique como artefato."
+        "prompt": "Faça uma planilha para o calendário de conteúdo do próximo mês: uma linha por post com data, canal, tema, responsável e status. Entregue na Biblioteca como arquivo do Excel."
       },
       "projectBrief": {
         "title": "Resumo de projeto",

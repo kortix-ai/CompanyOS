@@ -25913,7 +25913,8 @@
     "title": "Артефакти",
     "type": {
       "doc": "Документ",
-      "html": "HTML"
+      "html": "HTML",
+      "file": "Datoteka"
     },
     "scope": {
       "all": "Сви",
@@ -25942,7 +25943,6 @@
     "actions": "Радње",
     "actionsFor": "Радње за {name}",
     "openNewTab": "Отвори у новом језичку",
-    "downloadOriginal": "Преузми оригинал",
     "downloadFailed": "„{title}“ није могао да се преузме. Покушај поново.",
     "pin": "Закачи",
     "unpin": "Откачи",
@@ -26073,7 +26073,19 @@
     "linkCopyFailed": "Веза није могла да се копира. Изаберите је у пољу и копирајте.",
     "shareDropsPeople": "{count, plural, one {Чувањем се уклања # особа коју сте додали. Само Приватно чува листу особа.} few {Чувањем се уклањају # особе које сте додали. Само Приватно чува листу особа.} other {Чувањем се уклања # особа које сте додали. Само Приватно чува листу особа.}}",
     "askAgentHistoryError": "Ранији разговори нису могли да се учитају.",
-    "embedUnavailable": "Ова веза нема преглед, па остаје веза."
+    "embedUnavailable": "Ова веза нема преглед, па остаје веза.",
+    "download": "Preuzmi",
+    "downloadAs": {
+      "pptx": "PowerPoint (.pptx)",
+      "pdf": "PDF (.pdf)",
+      "xlsx": "Excel (.xlsx)",
+      "csv": "CSV (.csv)",
+      "docx": "Word (.docx)",
+      "md": "Markdown (.md)",
+      "html": "HTML stranica (.html)"
+    },
+    "downloadZip": "Sve datoteke (.zip)",
+    "downloadPreparing": "Priprema preuzimanja…"
   },
   "emailConnect": {
     "homeTitle": "Gde je sanduče",
@@ -28818,32 +28830,32 @@
       "pitchDeck": {
         "title": "Prezentacija za investitore",
         "description": "Problem, proizvod, rast i zahtev, u deset slajdova",
-        "prompt": "Napravi prezentaciju koja predstavlja našu kompaniju u deset slajdova: problem, naš proizvod, kako radi, rast, tržište, tim i zahtev. Koristi stvarne činjenice iz Files gde postoje. Objavi je kao artefakt."
+        "prompt": "Napravi prezentaciju koja predstavlja našu kompaniju u deset slajdova: problem, naš proizvod, kako radi, rast, tržište, tim i zahtev. Koristi stvarne činjenice iz Files gde postoje. Predaj je u Biblioteku kao PowerPoint datoteku sa PDF kopijom."
       },
       "quarterlyReview": {
         "title": "Kvartalni pregled",
         "description": "Rezultati u odnosu na ciljeve, sa grafikonima i planom za sledeći kvartal",
-        "prompt": "Napravi prezentaciju za naš kvartalni pregled: rezultate po svakom cilju sa grafikonom, šta je prošlo dobro, šta nije i plan za sledeći kvartal. Koristi stvarne brojeve iz Files ili naših povezanih alata. Objavi je kao artefakt."
+        "prompt": "Napravi prezentaciju za naš kvartalni pregled: rezultate po svakom cilju sa grafikonom, šta je prošlo dobro, šta nije i plan za sledeći kvartal. Koristi stvarne brojeve iz Files ili naših povezanih alata. Predaj je u Biblioteku kao PowerPoint datoteku sa PDF kopijom."
       },
       "productLaunch": {
         "title": "Lansiranje proizvoda",
         "description": "Šta izlazi, za koga je i kako to najavljujemo",
-        "prompt": "Napravi prezentaciju za lansiranje proizvoda: šta izlazi, za koga je, koji problem rešava, plan demonstracije, cenu i plan najave. Objavi je kao artefakt."
+        "prompt": "Napravi prezentaciju za lansiranje proizvoda: šta izlazi, za koga je, koji problem rešava, plan demonstracije, cenu i plan najave. Predaj je u Biblioteku kao PowerPoint datoteku sa PDF kopijom."
       },
       "budget": {
         "title": "Budžet",
         "description": "Planirani i stvarni troškovi po kategoriji, sa zbirovima",
-        "prompt": "Napravi tabelu za naš budžet: jedan red po kategoriji sa planiranim troškom, stvarnim troškom i razlikom, kolone po mesecima i red sa zbirovima. Objavi je kao artefakt."
+        "prompt": "Napravi tabelu za naš budžet: jedan red po kategoriji sa planiranim troškom, stvarnim troškom i razlikom, kolone po mesecima i red sa zbirovima. Predaj je u Biblioteku kao Excel datoteku."
       },
       "salesPipeline": {
         "title": "Prodajni levak",
         "description": "Poslovi po fazi sa vrednošću, nosiocem i sledećim korakom",
-        "prompt": "Napravi tabelu za naš prodajni levak: jedan red po poslu sa kompanijom, fazom, vrednošću, nosiocem, sledećim korakom i datumom zatvaranja, sortirano po fazi. Koristi poslove iz našeg povezanog CRM-a ako postoji. Objavi je kao artefakt."
+        "prompt": "Napravi tabelu za naš prodajni levak: jedan red po poslu sa kompanijom, fazom, vrednošću, nosiocem, sledećim korakom i datumom zatvaranja, sortirano po fazi. Koristi poslove iz našeg povezanog CRM-a ako postoji. Predaj je u Biblioteku kao Excel datoteku."
       },
       "contentCalendar": {
         "title": "Kalendar sadržaja",
         "description": "Objave po datumu, kanalu i nosiocu za mesec",
-        "prompt": "Napravi tabelu za kalendar sadržaja za sledeći mesec: jedan red po objavi sa datumom, kanalom, temom, nosiocem i statusom. Objavi je kao artefakt."
+        "prompt": "Napravi tabelu za kalendar sadržaja za sledeći mesec: jedan red po objavi sa datumom, kanalom, temom, nosiocem i statusom. Predaj je u Biblioteku kao Excel datoteku."
       },
       "projectBrief": {
         "title": "Opis projekta",

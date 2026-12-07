@@ -124,6 +124,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
 
   // "Remember this" on a reply: shared memory for people who configure the Bot, their own otherwise.
   const addNote = useAddBotMemoryNote(session.projectId, bot);
+  // The toast says who sees the note: shared memory reaches everyone who uses the Bot.
   const remember = useCallback(
     (text: string) =>
       addNote.mutate(
@@ -133,11 +134,12 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
           source_session_id: session.sessionId,
         },
         {
-          onSuccess: () => successToast(t('chat.remembered')),
+          onSuccess: () =>
+            successToast(bot.access.configure ? t('chat.rememberedShared', { name: bot.name }) : t('chat.rememberedMine')),
           onError: () => errorToast(t('chat.rememberFailed')),
         },
       ),
-    [addNote, bot.access.configure, session.sessionId, t],
+    [addNote, bot.access.configure, bot.name, session.sessionId, t],
   );
 
   // A message sent before the bot's computer is up waits here, drawn as sent, and goes out once it is.

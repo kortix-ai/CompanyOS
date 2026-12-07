@@ -12,7 +12,8 @@ import {
   SquaresFourIcon,
   UsersThreeIcon,
 } from '@phosphor-icons/react';
-import { type ComponentType, type KeyboardEvent, type ReactNode, useId, useRef, useState } from 'react';
+import { type ComponentType, type KeyboardEvent, type ReactNode, type Ref, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -345,14 +346,25 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
   const tDetails = useTranslations('botPage.details');
   const update = useUpdateBot(projectId);
   const [editing, setEditingState] = useState<'name' | 'description' | null>(null);
+  // A field closed from the keyboard hands focus back to its value. The value must be on
+  // the page and focused before the dialog sees focus fall to the page body: it then
+  // moves focus to the whole dialog and draws a ring around it.
+  const nameValue = useRef<HTMLButtonElement>(null);
+  const descriptionValue = useRef<HTMLButtonElement>(null);
   const archived = !!bot.archived_at;
   const setEditing = (next: 'name' | 'description' | null) => {
     setEditingState(next);
     onEditingChange(next !== null);
   };
 
-  const commit = (field: 'name' | 'description', value: string) => {
-    setEditing(null);
+  const close = (field: 'name' | 'description', byKey: boolean) => {
+    if (!byKey) return setEditing(null);
+    flushSync(() => setEditing(null));
+    (field === 'name' ? nameValue : descriptionValue).current?.focus();
+  };
+
+  const commit = (field: 'name' | 'description', value: string, byKey: boolean) => {
+    close(field, byKey);
     if (field === 'name' && !value.trim()) {
       errorToast(tDetails('nameRequired'));
       return;
@@ -375,13 +387,14 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
             maxLength={NAME_MAX}
             label={tDetails('nameLabel')}
             className="h-9 text-center text-xl font-medium"
-            onCommit={(value) => commit('name', value)}
-            onCancel={() => setEditing(null)}
+            onCommit={(value, byKey) => commit('name', value, byKey)}
+            onCancel={(byKey) => close('name', byKey)}
           />
         ) : (
           <InlineText
             label={t('editName')}
             disabled={archived}
+            ref={nameValue}
             className="text-foreground h-9 text-xl font-medium"
             onEdit={() => setEditing('name')}
           >
@@ -395,13 +408,14 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
             label={tDetails('descriptionLabel')}
             placeholder={tDetails('descriptionPlaceholder')}
             className="h-8 text-center text-sm"
-            onCommit={(value) => commit('description', value)}
-            onCancel={() => setEditing(null)}
+            onCommit={(value, byKey) => commit('description', value, byKey)}
+            onCancel={(byKey) => close('description', byKey)}
           />
         ) : (
           <InlineText
             label={t('editDescription')}
             disabled={archived}
+            ref={descriptionValue}
             className="text-muted-foreground h-8 text-sm"
             onEdit={() => setEditing('description')}
           >
@@ -415,12 +429,14 @@ function IdentityHero({ projectId, bot, onEditingChange }: { projectId: string; 
 
 /** A value that turns into a field on click: the text, then a pencil that says so. */
 function InlineText({
+  ref,
   label,
   disabled,
   className,
   onEdit,
   children,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   label: string;
   disabled?: boolean;
   className?: string;
@@ -433,6 +449,7 @@ function InlineText({
   return (
     <Hint label={label} side="bottom">
       <button
+        ref={ref}
         type="button"
         onClick={onEdit}
         className={cn(
@@ -463,17 +480,18 @@ function InlineField({
   label: string;
   placeholder?: string;
   className?: string;
-  onCommit: (value: string) => void;
-  onCancel: () => void;
+  /** `byKey`: closed with Enter or Escape, so focus goes back to the value. */
+  onCommit: (value: string, byKey: boolean) => void;
+  onCancel: (byKey: boolean) => void;
 }) {
   const [value, setValue] = useState(initial);
   // Escape cancels, and the blur that follows must not save.
   const done = useRef(false);
-  const finish = (save: boolean) => {
+  const finish = (save: boolean, byKey: boolean) => {
     if (done.current) return;
     done.current = true;
-    if (save) onCommit(value);
-    else onCancel();
+    if (save) onCommit(value, byKey);
+    else onCancel(byKey);
   };
   return (
     <Input
@@ -486,17 +504,17 @@ function InlineField({
       className={cn('w-full', className)}
       onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setValue(event.target.value)}
-      onBlur={() => finish(true)}
+      onBlur={() => finish(true, false)}
       onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
         if (event.nativeEvent.isComposing) return;
         if (event.key === 'Enter') {
           event.preventDefault();
-          finish(true);
+          finish(true, true);
         } else if (event.key === 'Escape') {
           // The field's Escape, not the dialog's.
           event.preventDefault();
           event.stopPropagation();
-          finish(false);
+          finish(false, true);
         }
       }}
     />

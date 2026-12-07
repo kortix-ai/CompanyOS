@@ -20,8 +20,9 @@
  *
  * A running sandbox a test registers (`platinum.sandboxes`) answers its
  * volume mounts (`GET /v1/sandboxes/:id`), a hot attach and detach
- * (`POST`/`DELETE /v1/sandboxes/:id/volumes/:mount_path`) and an exec (exit 0).
- * `onSandboxRequest` runs before each of those is answered. `unlistedMounts`
+ * (`POST`/`DELETE /v1/sandboxes/:id/volumes/:mount_path`) and an exec (exit 0;
+ * `execs` keeps each script, `refuseExec` answers a script it matches with
+ * exit 1). `onSandboxRequest` runs before each of those is answered. `unlistedMounts`
  * leaves guest paths out of the mount list while the sandbox still holds them,
  * and `refusedAttaches` answers a hot attach at a guest path with a refusal;
  * `reset()` clears both.
@@ -94,12 +95,18 @@ export const platinum = {
   unlistedMounts: new Set<string>(),
   /** Guest paths whose hot attach answers this refusal instead of mounting. */
   refusedAttaches: new Map<string, { status: number; code: string }>(),
+  /** The script of each exec, in order. */
+  execs: [] as string[],
+  /** When set, an exec whose script it matches exits 1. */
+  refuseExec: null as ((script: string) => boolean) | null,
   /** A Platinum that predates the P2.3 contract: the plan answer has no `base_id` echo (no base check) and no `removes` count. */
   legacy: { noBaseEcho: false, noRemovesCount: false },
   reset() {
     this.onSandboxRequest = null;
     this.unlistedMounts = new Set();
     this.refusedAttaches = new Map();
+    this.execs = [];
+    this.refuseExec = null;
     this.requests = [];
     this.plans = [];
     this.tamper = null;
@@ -276,7 +283,12 @@ function serveSandbox(method: string, url: URL, body: Uint8Array | string | unde
     }
     if (method === 'DELETE') return mounts.delete(mountPath) ? new Response(null, { status: 204 }) : refuse(404, 'mount_not_found');
   }
-  if (method === 'POST' && what === 'exec') return answer({ result: { exit_code: 0, stdout: '', stderr: '' } });
+  if (method === 'POST' && what === 'exec') {
+    const script = String((JSON.parse(String(body)) as { cmd?: string[] }).cmd?.at(-1) ?? '');
+    platinum.execs.push(script);
+    if (platinum.refuseExec?.(script)) return answer({ result: { exit_code: 1, stdout: '', stderr: 'umount: target is busy' } });
+    return answer({ result: { exit_code: 0, stdout: '', stderr: '' } });
+  }
   return refuse(400, 'unhandled');
 }
 

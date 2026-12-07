@@ -13,7 +13,9 @@
  *   prints its change request and exits 3.
  * - Config in git (409 `config_volume_off`): the folder is a git clone. `push`
  *   commits every change, pushes the session's branch (or `--branch`) and
- *   opens a change request; `log`, `diff` and `restore` run git.
+ *   opens a change request; with nothing to commit, it still pushes commits
+ *   the default branch lacks. `status` lists the changes push commits; `log`,
+ *   `diff` and `restore` run git.
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { fetchWorkspaceFileRaw } from '@kortix/sdk';
@@ -59,6 +61,7 @@ Subcommands:
        [--branch <name>]       ($KORTIX_BRANCH_NAME, or --branch) and open a
                                change request as kortix cr open does.
   status [<dir>]               The files you changed since the pull (no network).
+                               In git: the changes push commits.
   log [-n <count>]             The newest versions (default 20).
   diff [<version>] [<dir>]     A version's changes; without one, your local edits.
   restore <version> [<path>...] [-m <message>]
@@ -397,6 +400,29 @@ function gitShown(dir: string, args: string[]): number {
 /** Run git, print its output terminal-safe (branch and file names are anyone's words), and say whether it worked. */
 const gitOrFail = (dir: string, args: string[]): boolean => gitShown(dir, args) === 0;
 
+/** A `git status --porcelain` code as the word `kortix config status` prints, padded to one width. */
+function gitChange(code: string): string {
+  if (code.includes('U') || code === 'AA' || code === 'DD') return 'conflict';
+  if (code === '??' || code.includes('A')) return 'added   ';
+  return code.includes('D') ? 'removed ' : 'changed ';
+}
+
+/** A clone's uncommitted changes, the ones `kortix config push` commits, with no network. */
+function gitStatus(dir: string): number {
+  const ran = runGit(dir, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+  if (ran.error || !ran.ok) return fatal(`Could not run git status: ${ran.error?.message ?? ran.stderr.trim()}`);
+  const branch = runGit(dir, ['branch', '--show-current']).stdout.trim();
+  process.stdout.write(`Git clone${branch ? ` on branch ${shown(branch)}` : ''}.\n`);
+  // -z: each entry is `XY <path>` and a NUL; git quotes no name, so each is printed terminal-safe.
+  const entries = ran.stdout.split('\0').filter(Boolean);
+  if (!entries.length) {
+    process.stdout.write('No local changes.\n');
+    return 0;
+  }
+  for (const entry of entries) process.stdout.write(`  ${gitChange(entry.slice(0, 2))} ${shown(entry.slice(3))}\n`);
+  return 0;
+}
+
 /**
  * A clone: the remote's default branch (`origin HEAD`) merged into the branch
  * checked out, a session branch with no upstream included; a fast-forward when
@@ -421,12 +447,21 @@ async function gitPush(opts: CtxOpts, dir: string, message: string | undefined, 
   if (!branch) return fatal('This workspace keeps its config in git: push needs a branch. Run it in a session, or pass --branch <name>.');
   if (!gitOrFail(dir, ['checkout', '-B', branch])) return 1;
   if (!gitOrFail(dir, ['add', '-A'])) return 1;
+  let subject = message;
   if (runGit(dir, ['diff', '--cached', '--quiet']).ok) {
-    process.stdout.write('Nothing to push: no changes to commit.\n');
-    return 0;
+    // Nothing to commit, but commits the default branch lacks still go: one made by hand, or one whose
+    // push failed. A merged request's commits are on the default branch: a merge never squashes.
+    if (!gitOrFail(dir, ['fetch', '-q', 'origin', 'HEAD'])) return 1;
+    if (runGit(dir, ['merge-base', '--is-ancestor', 'HEAD', 'FETCH_HEAD']).ok) {
+      process.stdout.write('Nothing to push: no changes to commit.\n');
+      return 0;
+    }
+    subject ??= runGit(dir, ['log', '-1', '--format=%s']).stdout.trim() || 'Edit the config';
+    process.stdout.write('No changes to commit: pushing the commits the default branch lacks.\n');
+  } else {
+    subject ??= 'Edit the config';
+    if (!gitOrFail(dir, ['commit', '-m', subject])) return 1;
   }
-  const subject = message ?? 'Edit the config';
-  if (!gitOrFail(dir, ['commit', '-m', subject])) return 1;
   // The clone's own git auth: `kortix config pull` clones through the Kortix git proxy and sets a credential
   // helper for that one URL. The CLI never hands its token to the remote a local checkout names.
   if (!gitOrFail(dir, ['push', 'origin', `HEAD:refs/heads/${branch}`])) return 1;
@@ -475,7 +510,10 @@ export async function runConfig(argv: string[]): Promise<number> {
     process.stderr.write(`${status.err(sub ? `unknown subcommand "${shown(sub)}"` : 'Pass a subcommand.')}\n\n${HELP}`);
     return 2;
   }
-  if (sub === 'status') return volumeStatus(rest[0] ?? '.');
+  if (sub === 'status') {
+    const dir = rest[0] ?? '.';
+    return !readState(dir) && isGitClone(dir) ? gitStatus(dir) : volumeStatus(dir);
+  }
 
   const opts: CtxOpts = { projectArg: projectFlag, hostArg: hostFlag, onePrincipal: true };
   const resolved = await resolveProjectContext(opts);

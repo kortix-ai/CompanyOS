@@ -1,6 +1,7 @@
 // Generated from the user-visible labels and search terms in menu-registry.ts.
 export const MENU_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Bots': 'textf17c0acbd8e5',
+  'Library': 'textdc20b3d5d2cd',
   'bots bot assistant teammate chat point of contact': 'textb9956d5895ce',
   'Spaces': 'text077a293d1263',
   'Inbox': 'text94835ea2fcf7',
@@ -11,7 +12,7 @@ export const MENU_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Workspace · Audit log': 'texte5fd643538b9',
   'Workspace · Billing': 'text3b664be41417',
   'Workspace · Branding': 'textd54cae0781a0',
-  'Workspace · Legal': 'text56b85b1967c1',
+  'Workspace · DPA': 'text2b938243440a',
   'dpa data processing addendum agreement gdpr legal contract sign signature privacy':
     'text0d26fd7a76f6',
   'Workspace · Git': 'text2ab4735ae008',
@@ -106,7 +107,7 @@ export const MENU_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'capture recording screen devices install enrollment': 'textf12162aa6ac0',
   'channels channel slack teams discord email telegram inbox inbound messaging':
     'textbc0c928676d0',
-  'connectors connections pipedream mcp openapi postman collections connector': 'text40f61622c4a4',
+  'connectors connections mcp openapi postman collections connector': 'texte3b9f31f9549',
   'credits coins billing usage tokens cost explain explained': 'text5cc7f54069fc',
   'customize configure setup capabilities overview hub': 'textc6bd146b2125',
   'density conversation verbosity compact minimal normal quiet activity thinking text detail steps working burst':

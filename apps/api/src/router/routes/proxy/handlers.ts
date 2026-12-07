@@ -12,7 +12,6 @@ import {
   reserveToolProxyCredits,
   refundToolReservation,
   injectApiKey,
-  webSearchDataBoundaryRefusal,
 } from './helpers';
 import { boundFirecrawlRequest } from './firecrawl-budget';
 import { serveWebFallback } from './web-fallback';
@@ -32,15 +31,15 @@ import { serveWebFallback } from './web-fallback';
 
 // Firecrawl forwards a caller-supplied `url` body field to its own fetcher.
 // Reject loopback / link-local (cloud metadata) / private / non-http(s) targets
-// here, before the credit reservation and the upstream hop, so SSRF protection
-// never depends on the upstream service or on the caller's credit balance.
+// before the credit reservation and the upstream hop, so SSRF protection never
+// depends on the upstream service or on the caller's credit balance. Both
+// callers run it: the HTTP route and `callKortixProxy` (Kortix Toolbox).
 async function assertSafeFirecrawlTarget(
-  c: any,
   service: ProxyServiceConfig,
   method: string,
+  body: ArrayBuffer | string | undefined | null,
 ): Promise<void> {
   if (service.name !== 'firecrawl' || method.toUpperCase() !== 'POST') return;
-  const body = await getRequestBody(c, method);
   if (!body) return;
   let url: unknown;
   try {
@@ -71,14 +70,9 @@ export async function handleProxy(c: any, service: ProxyServiceConfig, prefix: s
   const queryString = new URL(c.req.url).search;
   const method = c.req.method;
 
-  await assertSafeFirecrawlTarget(c, service, method);
+  await assertSafeFirecrawlTarget(service, method, await getRequestBody(c, method));
 
   const auth = await tryAuthenticate(c);
-
-  // Every proxied search and fetch service runs in the United States: refused
-  // while the account keeps its data in the EU (accounts/data-boundary.ts).
-  const boundaryRefusal = auth.accountId ? await webSearchDataBoundaryRefusal(auth.accountId) : null;
-  if (boundaryRefusal) return Response.json(boundaryRefusal, { status: 403 });
 
   if (auth.isKortixUser && auth.accountId && !auth.isPassthrough) {
     // Mode 1: Kortix-owned key — inject our key, bill the tool price
@@ -248,6 +242,21 @@ async function handleKortixProxy(
   method: string,
   accountId: string,
 ) {
+  return callKortixProxy({ service, accountId, method, subPath, queryString, headers: buildForwardHeaders(c), body: await getRequestBody(c, method) });
+}
+
+/** A Kortix account's call with Kortix's key, billed to `accountId`: the route above, and Kortix Toolbox in-process. */
+export async function callKortixProxy(input: {
+  service: ProxyServiceConfig;
+  accountId: string;
+  method: string;
+  subPath: string;
+  queryString?: string;
+  headers?: Headers;
+  body: ArrayBuffer | string | undefined;
+}): Promise<Response> {
+  const { service, accountId, method, subPath } = input;
+  const queryString = input.queryString ?? '';
   const matchedRoute = matchAllowedRoute(method, subPath, service.allowedRoutes);
   if (!matchedRoute) {
     throw new HTTPException(403, {
@@ -255,7 +264,8 @@ async function handleKortixProxy(
     });
   }
 
-  const requestBody = await getRequestBody(c, method);
+  const requestBody = input.body;
+  await assertSafeFirecrawlTarget(service, method, requestBody);
   const kortixKey = service.getKortixApiKey();
   if (!kortixKey) {
     const fallback = await serveWebFallback(service, subPath, requestBody, 'no key');
@@ -266,7 +276,7 @@ async function handleKortixProxy(
   }
 
   const targetUrl = `${service.targetBaseUrl}${subPath}${queryString}`;
-  const headers = buildForwardHeaders(c);
+  const headers = new Headers(input.headers);
   // Strip Kortix-specific and auth headers — upstream gets injected key only
   headers.delete('x-kortix-token');
   headers.delete('x-api-key');

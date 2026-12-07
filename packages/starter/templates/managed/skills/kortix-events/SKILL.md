@@ -23,7 +23,9 @@ causes, its effects, its runs and the sessions it started.
 </model>
 
 <events>
-Kortix records these. Their domains are reserved (an emit of `email.message.received`
+`kortix events catalog` (`--json`; `GET /v1/workspaces/<id>/events/catalog`)
+lists every type this workspace can listen to, by source: Kortix, each connected channel, each App connector, each
+with its subject and data fields. Kortix records these. Their domains are reserved (an emit of `email.message.received`
 is refused), except `work.*`: anyone emits a claim.
 
 | Type | Recorded when | Subject; `event.data` |
@@ -77,7 +79,7 @@ Build a handler one of three ways:
 kortix triggers add "The export is done: {{ event.data.stdout }}" --on log --event build.export.finished
 kortix triggers add "Qualify {{ event.data.text }}" --on log --event "*.message.received" --agent sales
 kortix triggers add --on log --event "order.*" --run-app orders --path /placed
-kortix triggers add "CR merged: verify prod" --on cr-merged --cr 42          # = change_request.merged, subject cr:42
+kortix triggers add "CR merged: verify prod" --on cr-merged --cr 42          # = change_request.merged, subject cr:42; for a CR another session opened
 kortix triggers add "{{ event.name }}: {{ event.data }}" --on app --app status-watch --expect-event-within 1h   # = app.status-watch.*
 kortix triggers ls; kortix triggers info <id>; kortix triggers rm <id>
 ```
@@ -218,8 +220,11 @@ Turn anything into events, cheapest first:
    (`kortix-connectors`; workspace flag `event_triggers`).
 2. **A webhook**: the system can call a URL.
    `kortix triggers add "<text>" --on webhook --secret-env <NAME>` prints it.
-3. **A watcher App**: nothing pushes (a page, a price, a status, an API). Code
-   checks on a schedule and posts an App event only on a change. Recipe:
+3. **Your own connector**: an App that declares its event types and actions
+   (`kortix apps launch --template connector`), posts typed
+   `connector.<slug>.<type>` events, pushed or polled, and only the types a
+   trigger listens to. Recipe: `kortix-connectors` → `<build-your-own>`.
+   For a one-off check, a watcher App posts App events on a change:
    `kortix-system` → `references/scheduling.md` → Watch 24/7.
 4. **`kortix events emit`**: the fact appears in a session or a program.
 5. **`kortix events watch`**: a wait inside this session only; it stops

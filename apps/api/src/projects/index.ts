@@ -21,6 +21,7 @@ import { registerEventIngressRoutes } from './trigger-events/routes';
 import { registerProjectGitRoutes } from './routes/project-git';
 import { registerGithubInstallationsRoutes } from './routes/github-installations';
 import { registerGithubRepositoriesRoutes } from './routes/github-repositories';
+import { registerGitHostingRoutes } from './routes/git-hosting';
 import { registerGitBackendRoutes } from './routes/git-backend';
 import { registerProjectFromRepositoryRoutes } from './routes/project-from-repository';
 import { registerManifestValidationRoutes } from './routes/manifest-validation';
@@ -31,11 +32,14 @@ import { registerSecretsRoutes } from './routes/secrets';
 import { registerSecretDeliveryRoutes } from './routes/secret-delivery';
 import { registerProviderOauthRoutes } from './routes/provider-oauth';
 import { registerClaudeSubscriptionRoutes } from './routes/claude-subscription';
+import { registerGitMigrationRoutes } from './routes/git-migration';
 import { registerRepositoryReplacementRoutes } from './routes/repository-replacement';
 import { registerSecretBrokerRoutes } from './routes/secret-broker';
 import { registerSecretRelayRoutes } from './routes/secret-relay';
 import { registerSetupLinksRoutes } from './routes/setup-links';
 import { registerBrowserLoginsRoutes } from './routes/browser-logins';
+import { registerBrowserAccountsRoutes } from './routes/browser-accounts';
+import { registerSessionBrowserRoutes } from './routes/session-browser';
 import { registerConnectionsRoutes } from './routes/connections';
 import { registerConnectionActionsRoutes } from './routes/connection-actions';
 import { registerComputersRoutes } from './routes/computers';
@@ -102,7 +106,6 @@ import { registerSessionRemindersRoutes } from './routes/session-reminders';
 import { registerGoalRoutes } from './routes/goals';
 import { registerBotRoutes } from './routes/bots';
 import { registerEvalRoutes } from './routes/evals';
-import { registerCalendarRoutes } from './routes/calendar';
 import { registerRuntimeTriggersRoutes } from './routes/runtime-triggers';
 import { registerProjectSpacesRoutes } from './routes/project-spaces';
 import { registerProjectMemoryRoutes } from './routes/project-memory';
@@ -140,6 +143,7 @@ export function registerAllProjectRoutes(): void {
   registerGithubInstallationsRoutes();
   registerGithubRepositoriesRoutes();
   registerGitBackendRoutes();
+  registerGitHostingRoutes();
   registerProjectFromRepositoryRoutes();
   registerManifestValidationRoutes();
   registerSandboxesRoutes();
@@ -150,10 +154,13 @@ export function registerAllProjectRoutes(): void {
   registerProviderOauthRoutes();
   registerClaudeSubscriptionRoutes();
   registerRepositoryReplacementRoutes();
+  registerGitMigrationRoutes();
   registerSecretBrokerRoutes();
   registerSecretRelayRoutes();
   registerSetupLinksRoutes();
   registerBrowserLoginsRoutes();
+  registerBrowserAccountsRoutes();
+  registerSessionBrowserRoutes();
   registerConnectionsRoutes();
   registerConnectionActionsRoutes();
   registerComputersRoutes();
@@ -219,7 +226,6 @@ export function registerAllProjectRoutes(): void {
   registerGoalRoutes();
   registerBotRoutes();
   registerEvalRoutes();
-  registerCalendarRoutes();
   registerRuntimeTriggersRoutes();
   registerProjectSpacesRoutes();
   registerProjectMemoryRoutes();
@@ -244,7 +250,7 @@ export { projectsApp, projectWebhooksApp, sessionsApp };
 // `/v1/sessions` (one session by id). app.ts calls it right before mounting sessionsApp.
 export { registerSessionLookupRoutes };
 // The canonical workspace records (`workspaces/routes.ts` declares the routes).
-export { ProjectSchema } from './lib/app';
+export { DATA_BOUNDARY_FIELD, ProjectSchema, WORKSPACE_REGION_FIELD } from './lib/app';
 export { createWorkspace, listCallerWorkspaces, patchWorkspace, readWorkspace } from './routes/workspace-records';
 
 // The service surface (git-proxy, session, trigger and manifest helpers).

@@ -30,6 +30,8 @@
     "verifyAgain": "GitHub を再確認",
     "verify": "GitHub へのアクセスを確認",
     "noInstallation": "このリポジトリの所有者に利用できる Kortix App のインストールがありません。GitHub でリポジトリを App のインストールに追加し、再度確認してください。",
+    "enterRepositoryUrl": "App のインストールを選ぶには、リポジトリの URL を入力してください。",
+    "installApp": "GitHub に Kortix App をインストール",
     "installation": "GitHub App のインストール",
     "selectInstallation": "インストールを選択",
     "manifestRequirement": "新しいリポジトリのデフォルトブランチには {manifest} が必要です。先に実行中のセッションを停止し、開いている変更リクエストを閉じてください。",
@@ -274,6 +276,7 @@
   },
   "common": {
     "cancel": "キャンセル",
+    "clear": "クリア",
     "save": "保存",
     "saving": "保存中...",
     "success": "成功",
@@ -290,6 +293,7 @@
     "retry": "もう一度",
     "send": "送信",
     "back": "戻る",
+    "forward": "進む",
     "new": "新規",
     "create": "作成",
     "update": "更新",
@@ -359,7 +363,7 @@
       "repositoryLabel": "リポジトリ",
       "loadingOptions": "リポジトリの選択肢を読み込んでいます…",
       "managedUnavailable": "このインスタンスでは Kortix 管理リポジトリを利用できません。プラットフォーム管理者が管理コンソールで設定します。",
-      "githubAfterCreate": "今後のワークスペースで自分の GitHub を使うには、このワークスペースの作成後に「ワークスペース設定 › Git」で接続してください。",
+      "githubAfterCreate": "自分の GitHub を使うには、このワークスペースの作成後に「ワークスペース設定 › Git › リポジトリを移行」を開いてください。",
       "installationUnreachable": "この GitHub 接続は使えなくなりました。リポジトリを一覧表示するには接続し直してください。",
       "reconnect": "Git 設定で接続し直す",
       "managedImportLabel": "既存の管理リポジトリをインポート",
@@ -373,7 +377,8 @@
       "ownerTypeOrg": "組織",
       "createPersonalAuthorize": "個人アカウントにリポジトリを初めて作成するとき、Kortix は GitHub で認可を求めます。",
       "importHint": "Kortix はこのリポジトリの kortix.yaml からエージェントを読み込みます。ファイルがない場合、ワークスペースはコーディングエージェントにコピーするセットアッププロンプトを表示します。"
-    }
+    },
+    "advanced": "詳細設定"
   },
   "projectHome": {
     "welcome": {
@@ -578,6 +583,8 @@
     "rail": {
       "settings": "環境設定",
       "backToApp": "アプリに戻る",
+      "hideSidebar": "サイドバーを隠す",
+      "showSidebar": "サイドバーを表示",
       "close": "閉じる",
       "docs": "ドキュメント",
       "search": "設定を検索",
@@ -599,7 +606,7 @@
         },
         "feature-flags": {
           "label": "機能フラグ",
-          "description": "一般公開前に有効にできる機能。"
+          "description": "リリース前の機能を有効にします。"
         },
         "profile": {
           "label": "プロフィール",
@@ -626,15 +633,15 @@
         },
         "chrome": {
           "label": "Chrome の Kortix",
-          "description": "セッションがログイン状態のまま Chrome を使います。すべての操作が見えます。"
+          "description": "セッションはあなたのログイン状態の Chrome を使います。"
         },
         "tokens": {
           "label": "個人用アクセスキー",
-          "description": "あなたとして動作する API キー — CLI、スクリプト、CI ジョブ用。"
+          "description": "あなたとして動作する API キー。"
         },
         "credits": {
           "label": "クレジット",
-          "description": "このワークスペースの残高と、この期間に使用した金額。"
+          "description": "このワークスペースの残高と利用額。"
         },
         "plan": {
           "label": "プラン",
@@ -642,15 +649,15 @@
         },
         "mcp": {
           "label": "MCP",
-          "description": "Claude、Claude Code、Cursor、Codex、または任意の MCP クライアントから Kortix を使えます。サインインは一度だけ。インストールは不要です。"
+          "description": "任意の MCP クライアントから Kortix を使えます。"
         },
         "computer": {
           "label": "マイコンピューター",
-          "description": "Kortix のエージェントが、あなたのコンピューターのファイル、ターミナル、アプリを使えるようにします。"
+          "description": "エージェントがこのコンピューターのファイルとアプリを使えます。"
         },
         "personal-keys": {
           "label": "個人キー",
-          "description": "すべてのワークスペースであなたとして動作するキー: CLI ログインと以前のキー。"
+          "description": "すべてのワークスペースであなたとして動作するキー。"
         }
       }
     },
@@ -813,9 +820,9 @@
       "conversationDensity": "会話の表示密度",
       "conversationDensityDescription": "エージェントの作業中に会話へ表示する詳細の量を選択します。",
       "richAnswers": "リッチな回答",
-      "richAnswersDescription": "回答内の比較、表、グラフ、地図をビジュアルで表示します。オフにすると、同じ内容をテキストで表示します。",
+      "richAnswersDescription": "表・グラフ・地図をビジュアルで表示します。",
       "foldFinishedWork": "完了した作業を折りたたむ",
-      "foldFinishedWorkDescription": "返答が終わると、その手順は「作業時間」の1行にまとめて折りたたまれます。回答と作成したものは表示されたままです。",
+      "foldFinishedWorkDescription": "完了した返信の手順を 1 行に折りたたみます。",
       "wallpaper": "壁紙",
       "wallpaperDescription": "ワークスペースの背景です。",
       "defaultWallpaper": "デフォルト",
@@ -980,7 +987,7 @@
       "secretsCommand": "シークレット取得コマンド",
       "ownClientTitle": "任意の Git クライアントを使用",
       "ownClientDescription": "Kortix コマンドラインの代わりに通常の <code>git</code> でクローンします。",
-      "ownClientHelp": "任意の Git クライアントでこのアドレスからクローンします。git に求められたら、任意のユーザー名と、パスワードとして Kortix API キーを入力します。Kortix コマンドラインは認証情報ヘルパーでこれを自動で行いますが、通常の <code>git</code> は行いません。",
+      "ownClientHelp": "任意の Git クライアントでクローンし、パスワードに Kortix API キーを使います。",
       "cloneAddressDescription": "任意の Git クライアントでこのアドレスからクローンできます。Kortix がリクエストに署名するため、アクセストークンの作成や保存は不要です。",
       "cloneAddress": "クローンアドレス",
       "peopleTitle": "アクセスできるユーザー",
@@ -1094,10 +1101,6 @@
         "title": "サンドボックステンプレート「{name}」を削除しますか？",
         "description": "ワークスペースからテンプレートを削除します。すでに使用しているセッションには影響しません。",
         "confirm": "削除"
-      },
-      "provider": {
-        "legacy": "レガシー",
-        "legacyNote": "Daytona はレガシーのフォールバックプロバイダーです。削除が予定されています。既存の Daytona セッションは当面動作しますが、Daytona には新機能の追加もサポートの保証もありません。Platinum を使用してください。"
       },
       "loadFailed": "サンドボックステンプレートを読み込めませんでした:",
       "retry": "再試行",
@@ -1318,8 +1321,8 @@
           "description": "エージェントやユーザーがセッションのチェックインを1回または繰り返しで予定できます。実行のたびにそのセッションに再度呼びかけます。トリガー一覧へのループ、セッションのループ表示、`kortix loop` が追加されます。"
         },
         "us_region": {
-          "name": "米国リージョン",
-          "description": "このワークスペースの新しいセッションを米国東部リージョンで実行します。実行中のセッションは再起動するまで現在のリージョンのままです。"
+          "name": "米国のサンドボックス",
+          "description": "このワークスペースのサンドボックスとファイルをヨーロッパではなく米国で実行します。最初のセッションまたはファイルまで変更できます。その後の移動はサポートにお問い合わせください。Kortix のサーバーとデータベースは変わりません。"
         },
         "event_triggers": {
           "name": "Composio イベントトリガー",
@@ -1331,7 +1334,7 @@
         },
         "email_channel": {
           "name": "メールチャネル",
-          "description": "エージェントに Resend のメール受信箱を用意します。届いたメールでセッションを開始・継続し、エージェントはその受信箱で読み、返信し、送信します。自分の Resend API キーとドメインを使います。"
+          "description": "エージェントに Resend のメール受信箱を用意します。届いたメールでセッションを開始・継続し、エージェントはその受信箱で読み、返信し、送信します。ワンクリックで Kortix の受信箱を作成し、Resend の価格でクレジットから支払います。自分の Resend アカウントも使えます。"
         },
         "channels": {
           "name": "チャンネル",
@@ -1381,10 +1384,6 @@
           "name": "デスクトップのタブ",
           "description": "デスクトップアプリのタイトルバーにブラウザのようなタブを表示します。セッション、アーティファクト、ページはそれぞれ専用のタブで開き、⌘T、⌘W、⌘1〜9 はブラウザと同じように動作します。Web アプリは変わりません。"
         },
-        "calendar": {
-          "name": "カレンダー",
-          "description": "人とエージェントの共有カレンダー：日付・参加者・コメント付きの項目を、スケジュール済みのトリガーとループと並べて表示します。@ でメンションすると通知されます。エージェントは `kortix calendar` を使います。"
-        },
         "review_swipe": {
           "name": "レビューカード",
           "description": "レビューページの「対応待ち」をカードの山で表示します。1 枚に 1 件。右にスワイプで承認またはマージ、左にスワイプで変更点を添えてエージェントに差し戻します。"
@@ -1405,6 +1404,14 @@
           "name": "変更リクエストの自動マージ",
           "description": "権限 `project.config.automerge` を持つエージェントの変更リクエストは、レビューを待たずに自動でマージされます。Kortix がワークスペースごとにオンにします。"
         },
+        "untrusted_sessions": {
+          "name": "信頼されないセッション",
+          "description": "ワークスペース外の人からのメッセージ（メール、Telegram や Discord のメッセージ、Kortix ID のないチャットユーザー）を読んだセッションは、書き込みのたびに人に確認し、シークレット、キー、メンバー、課金には到達できません。メッセージがエージェントの乗っ取りを狙っている可能性があります。オフ：セッションは引き続きマークされ、何も保留されません。"
+        },
+        "change_request_lifecycle": {
+          "name": "変更リクエストのライフサイクル",
+          "description": "エージェントの変更リクエストは、kortix.yaml が有効でない場合、またはブランチがベースブランチと競合する場合に Kortix が拒否します。エージェントのセッションが開いておける変更リクエストは 1 件です。もう一度開くとそのリクエストが更新され、7 日間アクティビティがないと Kortix が閉じます。Kortix がワークスペースごとにオンにします。"
+        },
         "agent_rail": {
           "name": "エージェントレール",
           "description": "デスクトップでは、レールにワークスペース、My Kortix と主要エージェント、共有ページ（レビュー、すべてのセッション、Drive、アプリ、ゴール）、カスタマイズが並びます。エージェントを選ぶと専用のサイドバーが開きます：新しいセッション、そのすぐ下に設定（指示、トリガー、コネクター、スキル、その他）、そのセッション。"
@@ -1413,6 +1420,14 @@
           "name": "Kortix Vault",
           "description": "1Password のようなエージェント向けパスワードマネージャー。各エージェントがログイン、パスワード、二要素認証の鍵、リカバリーコード、セキュアノートを Kortix 内で暗号化した専用の保管庫に持ち、それを使ってサイトにサインインします。"
         },
+        "agent_payments": {
+          "name": "Kortix Agentic Payments",
+          "description": "エージェント用の支払いカード：同僚に送るように、人が購入してよいものを書いたメモを付けてエージェントにカードを渡し、エージェントはそのカードで決済します。開発中：カードはCVCを含めてそのまま保存されます。"
+        },
+        "platinum_browser": {
+          "name": "エージェントブラウザー",
+          "description": "エージェントは、ライブで見て操作を引き継げるエージェントブラウザーで閲覧し、パスワードを見ることなく保存済みのウェブサイトアカウントを使えます。"
+        },
         "phone_channel": {
           "name": "電話チャネル",
           "description": "エージェントが Telnyx の電話番号を持ち、SMS の送信、通話、ライブでの会話ができます。人は SMS または電話でエージェントに連絡できます。開発中です。"
@@ -1420,6 +1435,14 @@
         "kortix_bot": {
           "name": "Kortix Bot",
           "description": "サイドバーのレールでホームの下にあるボットのページ。各自がボットとプライベートにチャットします。ボットはバックグラウンドで動き、必要なときに質問し、結果を届けます。"
+        },
+        "desktop_toolbar": {
+          "name": "Desktop toolbar",
+          "description": "デスクトップアプリでは、タイトルバーにサイドバーの切り替えと「戻る」「進む」が入り、サイドバーの下部にワークスペース、検索、ヘルプが1行で並び、設定ではあなたの名前の代わりに同じツールバーが表示されます。オフにすると、デスクトップアプリは以前のタイトルバーのままです。Webアプリは変わりません。"
+        },
+        "library": {
+          "name": "Library",
+          "description": "エージェントが作るものすべてをまとめる1つの Library ページです。デプロイしたアプリと、公開したドキュメント、スライド、シート、ページが1つのグリッド、1つの検索、1組のフォルダーを共有し、種類ごとのタブと、スライドとシートの新規作成があります。オフにすると、アプリと Artifacts はサイドバーにそれぞれの行を持つ2つのページです。開発中です。"
         }
       },
       "channelsSwitch": {
@@ -1432,8 +1455,31 @@
         "offBody": "チャンネル、メモリ、ファイル、リンクは保存されたままです。全員にセッション一覧が戻ります。",
         "turnOff": "オフにする"
       },
-      "wip": "Work in progress",
-      "wipNote": "まだ推奨しません。変更されたり動作しなくなったりする可能性があります。"
+      "onCount": "{total} 件中 {on} 件がオン",
+      "showExperimental": "試験運用を表示",
+      "experimentalNote": "試験運用の機能フラグは、変更されたり動作しなくなったりする可能性があります。",
+      "experimentalHidden": "試験運用の機能フラグ {count, plural, other {#}} 件を非表示にしています。変更されたり動作しなくなったりする可能性があります。",
+      "groups": {
+        "experience": {
+          "title": "エクスペリエンス",
+          "description": "アプリの見た目と、その中での移動のしかた。"
+        },
+        "identity": {
+          "title": "エージェント ID",
+          "description": "エージェントが自分の名前で持つもの: 受信箱、電話番号、ログイン、カード。"
+        },
+        "automation": {
+          "title": "自動化",
+          "description": "自分で動き続けるエージェント: ループ、ゴール、チーム、イベント。"
+        },
+        "platform": {
+          "title": "プラットフォーム",
+          "description": "ストレージ、リージョン、セッションの準備、開発者向けツール。"
+        },
+        "other": {
+          "title": "その他"
+        }
+      }
     },
     "plan": {
       "managedByAdmin": "ワークスペース管理者が管理",
@@ -1567,7 +1613,7 @@
     },
     "mcp": {
       "serverTitle": "サーバー",
-      "serverDescription": "開けるすべてのワークスペースに使える 1 つの URL です。クライアントは最初の接続時に Kortix でサインインします。",
+      "serverDescription": "開けるすべてのワークスペース用の 1 つの URL。",
       "urlLabel": "サーバー URL",
       "clientsTitle": "クライアント",
       "clientsDescription": "使用しているクライアントに Kortix を追加します。"
@@ -1577,7 +1623,7 @@
       "desktopLabel": "デスクトップアプリ",
       "download": "ダウンロード",
       "cliLabel": "コマンドライン",
-      "otherComputerHint": "もう一台のコンピューターに Kortix デスクトップアプリをインストールしてサインインしてください。ワンクリックで接続します。"
+      "otherComputerHint": "そのコンピューターにデスクトップアプリを入れてサインインします。"
     }
   },
   "triggers": {
@@ -1729,6 +1775,7 @@
       "unpinTab": "タブを非表示",
       "appsEmpty": "まだアーティファクトはありません",
       "goalsEmpty": "まだ目標はありません",
+      "loadError": "このリストを読み込めませんでした",
       "searchGoals": "目標を検索",
       "noMatches": "一致するものはありません",
       "bot": "ボット"
@@ -2000,7 +2047,6 @@
       "more": "その他",
       "title": "チャンネル"
     },
-    "calendar": "カレンダー",
     "running": "実行中",
     "runningCount": "{count, plural, other {# 件のセッションが実行中}}",
     "runningTitle": "実行中",
@@ -2223,7 +2269,9 @@
     "addFavorite": "{model} をお気に入りに追加",
     "removeFavorite": "{model} をお気に入りから削除",
     "groups": "モデルグループ",
-    "thinking": "思考"
+    "thinking": "思考",
+    "loadFailed": "モデルを読み込めませんでした",
+    "retry": "もう一度"
   },
   "sessionScope": {
     "resetDefault": "デフォルトに戻す",
@@ -2361,6 +2409,7 @@
       "outputNew": "新規",
       "outputUpdated": "更新済み",
       "backgroundTasks": "バックグラウンドタスク",
+      "panelTitle": "セッション",
       "finished": "完了",
       "finishedCount": "{count} 件完了",
       "running": "実行中",
@@ -2388,7 +2437,19 @@
       "mergeInto": "{branch} にマージ",
       "readyToMerge": "マージ可能",
       "mergedInto": "{branch} にマージ済み",
-      "closedNote": "マージせずにクローズ"
+      "closedNote": "マージせずにクローズ",
+      "mergedAutomatically": "自動でマージ済み",
+      "reverted": "取り消し済み",
+      "checking": "確認中",
+      "held": "担当者のレビューとマージを待っています。",
+      "heldRetry": "まだマージされていません。次のプッシュで再確認されます。",
+      "heldFix": "マージされていません。修正してプッシュしてください。プッシュで再確認されます。",
+      "revertedIn": "コミット {sha} で取り消しました。",
+      "revert": "取り消す",
+      "revertTitle": "変更リクエスト #{number} を取り消しますか？",
+      "revertDescription": "{branch} に新しいコミットを追加し、この変更リクエストでマージした内容を取り消します。後のコミットは残ります。",
+      "revertedToast": "変更リクエスト #{number} を取り消しました",
+      "revertFailed": "変更リクエストを取り消せませんでした。"
     }
   },
   "agents": {
@@ -2595,6 +2656,13 @@
     "queuedDisconnected": "このセッションは Kortix への接続を失いました。続けるには新しいセッションを開始してください。"
   },
   "billing": {
+    "ledger": {
+      "offTitle": "請求はオフです",
+      "emptyTitle": "取引はまだありません",
+      "emptyDescription": "受け取ったクレジットと使ったクレジットがここに表示されます。",
+      "filterEmptyTitle": "一致する取引はありません",
+      "filterEmptyDescription": "別の種類を選んでください。"
+    },
     "plan": {
       "members": "メンバー",
       "unlimitedMembers": "メンバー数は無制限",
@@ -3018,7 +3086,7 @@
         },
         "dpa": {
           "question": "データ処理契約（DPA）に署名できますか？",
-          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「設定 → セキュリティ」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
+          "answer": "はい。すべてのプランで署名でき、署名は任意です。オーナーまたは管理者が「ワークスペースの設定 → 一般 → コンプライアンス」から開いて Documenso で署名すると、署名済みのコピーがメールで届きます。"
         },
         "computer": {
           "question": "クラウドコンピューターはいつクレジットを消費しますか？",
@@ -3141,7 +3209,10 @@
       "allWorkspaces": "すべてのワークスペース",
       "usageDescriptionWorkspace": "このワークスペースの Kortix 料金。クレジットはすべてのワークスペースで共通の残高です。",
       "usageDescriptionAll": "すべてのワークスペースの Kortix 料金とクレジット台帳。",
-      "planDescriptionAll": "すべてのワークスペースのプラン、クレジット、利用額。"
+      "planDescriptionAll": "すべてのワークスペースのプラン、クレジット、利用額。",
+      "breakdown": "内訳",
+      "chartView": "グラフ表示",
+      "unattributed": "未割り当て"
     }
   },
   "ssoRequired": {
@@ -3684,7 +3755,6 @@
       "automation_recovered": "復旧アラート",
       "capture_device_down": "Capture のコンピューターが停止",
       "capture_device_recovered": "Capture のコンピューターが復旧",
-      "mention": "メンション",
       "channel_failed": "チャネルの障害",
       "channel_recovered": "チャネルが復旧"
     },
@@ -3698,7 +3768,6 @@
       "automation_recovered": "失敗していたトリガーまたはループが再び動作します。",
       "capture_device_down": "Kortix Capture のコンピューターが記録していません。Capture の管理者に送られます。",
       "capture_device_recovered": "停止していた Kortix Capture のコンピューターが再び記録しています。",
-      "mention": "他の人があなたをメンションするか、カレンダーの項目にあなたを追加したとき。",
       "channel_failed": "メールの受信箱またはチャットアプリが、メッセージからセッションを開始できません。ワークスペースの管理者に送られます。",
       "channel_recovered": "障害のあったチャネルが再びセッションを開始します。"
     },
@@ -4040,10 +4109,9 @@
   "signup": {
     "home": "Kortix ホーム",
     "signIn": "サインイン",
-    "progress": "ステップ {current}/{total}",
     "continue": "続ける",
-    "back": "戻る",
-    "skip": "紹介をスキップ",
+    "progress": "ステップ {current}/{total}",
+    "skipIntro": "登録へスキップ",
     "team": {
       "title": "チームはどこで仕事をしていますか？",
       "description": "Kortix はオープンソースの CompanyOS です。ひとつ選んで、どう使えるかを見てみましょう。",
@@ -4057,7 +4125,8 @@
     },
     "together": {
       "title": "人とエージェントのワークスペース",
-      "description": "Kortixワークスペースで共同作業。ウェブ、Slack、CLIからエージェント、スキル、会社の記憶をチームで共有できます。"
+      "description": "Kortixワークスペースで共同作業。ウェブ、Slack、CLIからエージェント、スキル、会社の記憶をチームで共有できます。",
+      "channel": "チームは {channel} から直接エージェントに依頼できます。各スレッドは共有の Kortix ワークスペースのセッションになります。"
     },
     "memory": {
       "title": "基盤はフレームワーク。リポジトリはあなたのもの。",
@@ -4073,43 +4142,49 @@
       "description": "各セッションは専用の隔離されたクラウドコンピューターで動きます。セッションの作業は、人が承認するチェンジリクエストを通じて main に届きます。"
     },
     "finish": {
-      "title": "ワークスペースを作成",
-      "description": "Free プランで始めましょう。まずアカウント、次にあなた専用のワークスペースです。",
-      "cta": "アカウントを作成",
-      "signIn": "すでにアカウントをお持ちの方",
-      "pointOpen": "オープンソース。読んで、フォークして、監査できます。",
-      "pointModels": "自分のキーで任意のモデルプロバイダーを利用。または ChatGPT や Claude Pro/Max のサブスクリプション（プロバイダーの上限に従います）。",
-      "pointHost": "Kortix Cloudまたは自社インフラで運用できます。セルフホストでは、サーバーを管理し、計算資源とモデルの費用を負担します。"
+      "title": "無料アカウントを作成",
+      "description": "最初のワークスペースで毎月 500 クレジット。"
     },
     "art": {
       "workspace": "あなたのワークスペース",
-      "shared": "共有のエージェント、スキル、記憶",
+      "chat": "新しいチャット",
+      "pasted": "またパイプラインを貼ります",
+      "sessions": "セッション",
+      "agents": "エージェント",
+      "skills": "スキル",
+      "memory": "メモリ",
+      "launch": "ローンチ計画",
+      "slackAsk": "@Kortix 告知文の下書きをお願い",
+      "toolsTitle": "新規リード",
+      "toolsAsk": "今週の新規リードにフォローアップして",
+      "apps": "3,000 以上のアプリ",
       "changeTitle": "週次パイプラインレポート",
       "changeMeta": "エージェントが作成したチェンジリクエスト",
-      "review": "レビュー待ち"
+      "review": "レビュー待ち",
+      "approve": "承認",
+      "aloneReply": "わかりました。比較できるよう、先週の数字も貼り付けてください。",
+      "launchReply": "計画ができました：3つのフェーズ、担当者、日程。",
+      "toolGmail": "新しいリードを12件発見",
+      "toolHubspot": "12件の連絡先を更新",
+      "toolSlack": "#sales に要約を投稿",
+      "toolsDone": "各リードへのフォローアップを下書きしました。",
+      "working": "対応中…",
+      "openInKortix": "Kortix で開く",
+      "changeLeads": "新規リード12件へのフォローアップ",
+      "mailToAgent": "agent@acme.kortix.email 宛",
+      "teamsPosts": "投稿",
+      "teamsFiles": "ファイル"
     }
   },
   "workspaceOnboarding": {
-    "setup": {
-      "title": "選択したアプリを設定",
-      "description": "選択したアプリを接続します。戻って選択を変更するか、後で接続できます。"
-    },
     "progress": "ステップ {current}/{total}",
-    "back": "戻る",
     "continue": "続ける",
     "skip": "今はスキップ",
     "tryAgain": "再試行",
     "connected": "接続済み",
     "profile": {
-      "title": "チームについて Kortix に教えてください",
-      "description": "回答は最初のメッセージからエージェントの文脈になります。すべての項目は任意です。",
-      "useCase": "Kortix を何に使いますか？",
-      "useCaseNote": "ひとことで教えてください",
-      "size": "チームの規模",
-      "sizeOption": "{size} 人",
-      "domain": "会社のウェブサイト",
-      "saveFailed": "回答は保存されませんでした。{reason}",
-      "domainPlaceholder": "acme.com"
+      "title": "Kortix を何に使いますか？",
+      "saveFailed": "回答は保存されませんでした。{reason}"
     },
     "useCases": {
       "founder": "会社の経営",
@@ -4129,13 +4204,24 @@
       "addKey": "プロバイダーキーを追加",
       "readFailed": "モデル一覧を読み込めませんでした。"
     },
+    "chat": {
+      "title": "Kortix を {channel} に追加",
+      "description": "任意のチャンネルで Kortix をメンションしてタスクを任せます。",
+      "meta": "チャンネルでタスクと一緒に Kortix をメンション",
+      "add": "{channel} に追加",
+      "setUp": "{channel} を設定",
+      "teams": "Microsoft Teams"
+    },
     "apps": {
-      "title": "ツールを接続",
-      "description": "チームが使っているアプリを接続しましょう。コネクタの認証情報はサーバー側で仲介され、マシンには入りません。",
+      "title": "チームで使っているツールは？",
+      "description": "エージェントに使わせるアプリをすべて選んでください。次のステップで接続します。",
       "slackMeta": "チャンネルでタスクと一緒に Kortix をメンション",
       "addSlack": "Slack に追加",
       "connect": "接続",
       "connectName": "{name} を接続",
+      "search": "アプリを検索",
+      "noMatch": "「{query}」に一致するアプリはありません。",
+      "continueWith": "{count, plural, other {# 個のアプリで続ける}}",
       "meta": {
         "github": "リポジトリ、Issue、プルリクエスト",
         "gmail": "メールの閲覧と下書き",
@@ -4143,65 +4229,88 @@
         "notion": "ドキュメントと Wiki",
         "linear": "Issue とプロジェクト"
       },
-      "more": "3,000 以上のアプリをワンクリックで。",
-      "browse": "すべてのアプリを見る",
       "readFailed": "ワークスペースのアプリを読み込めませんでした。",
-      "search": "接続するアプリを検索",
-      "noResults": "一致するアプリがありません。別の名前で検索してください。",
       "loading": "アプリを読み込み中…",
-      "loadMore": "さらに表示"
+      "loadMore": "さらに表示",
+      "signInUnavailable": "{name} にはワンクリックのサインインがありません。後で設定から追加してください。",
+      "signInFailed": "{name} へのサインインが完了しませんでした。もう一度お試しください。"
+    },
+    "connect": {
+      "title": "ツールを接続",
+      "description": "各アプリにサインインしてください。エージェントが代わりに使います。"
+    },
+    "invite": {
+      "title": "チームを招待",
+      "description": "メンバーはこのワークスペースのエージェント、スキル、メモリを共有します。各メンバーに参加用のメールが届きます。",
+      "label": "メンバーのメールアドレス",
+      "placeholder": "メールアドレス（カンマ区切り）",
+      "send": "招待",
+      "sent": "招待済み",
+      "meta": "メンバーとして参加",
+      "invalid": "メールアドレスではありません: {value}",
+      "empty": "メールアドレスを1件以上入力してください。",
+      "already": "これらのメールアドレスは招待済みです。",
+      "failed": "{email}: {reason}"
     },
     "finish": {
-      "title": "確認してワークスペースを開く",
-      "description": "エージェントはこの状態から始めます。未接続のものは後から追加できます。",
       "cta": "ワークスペースを開く",
-      "failed": "セットアップを完了できませんでした。{reason}",
-      "profileSaved": "チームプロフィールを保存しました",
-      "profileSkipped": "チームプロフィールをスキップしました",
-      "modelMissing": "モデルが接続されていません",
-      "appsConnected": "{count, plural, other {# 個のアプリを接続済み}}",
-      "appsSkipped": "接続済みのアプリはありません",
-      "modelWarning": "モデルを接続するまでセッションは実行できません。最初のチャットで接続を案内します。"
-    },
-    "art": {
-      "workspace": "あなたのワークスペース",
-      "shared": "共有のエージェント、スキル、記憶",
-      "changeRequest": "変更リクエスト"
+      "failed": "セットアップを完了できませんでした。{reason}"
     }
   },
   "firstChat": {
     "title": "Kortix との最初のチャット",
     "greeting": "ようこそ、{name}さん。Kortix です。",
     "greetingNoName": "ようこそ。Kortix です。",
-    "intro": "タスクでも、ワークフローでも、まだ形になっていないアイデアでも、何でも聞かせてください。一緒に整理していきましょう。",
-    "canTitle": "Kortixでできること",
-    "can": {
-      "work": {
-        "title": "実際の仕事を任せる",
-        "body": "リサーチ、ドキュメント、スライド、スプレッドシート、サイト。セッションごとに専用の隔離されたマシンがあります。"
+    "intro": "最初のメッセージを選ぶか、取り組んでいることを聞かせてください。",
+    "startersLabel": "最初のメッセージ",
+    "setupHint": "プロフィール、会社、チーム、ツールのガイド付きセットアップ",
+    "starters": {
+      "founder": {
+        "first": "今週の投資家向けアップデートを下書きして",
+        "second": "主要な競合3社を調べて",
+        "third": "毎朝、受信トレイを要約して"
       },
-      "memory": {
-        "title": "覚えている",
-        "body": "あなた、チーム、会社について学んだことを、すべてのセッションに引き継ぎます。"
+      "engineering": {
+        "first": "オープン中のプルリクエストをレビューして",
+        "second": "今週の本番エラーをトリアージして",
+        "third": "最新リリースのリリースノートを書いて"
       },
-      "tools": {
-        "title": "いつものツールで動く",
-        "body": "3,000以上のアプリにワンクリックで接続。コネクタの認証情報がマシンに入ることはありません。"
+      "product_design": {
+        "first": "企画中の機能の仕様書を書いて",
+        "second": "最近のユーザーフィードバックを要約して",
+        "third": "アイデアを動くプロトタイプにして"
       },
-      "chat": {
-        "title": "チームのチャットに参加",
-        "body": "SlackやMicrosoft Teamsでメンションしてタスクを頼めます。"
+      "sales": {
+        "first": "今週会う取引先を調べて",
+        "second": "進行中の商談のフォローアップを下書きして",
+        "third": "共有できるパイプラインレポートを作って"
       },
-      "schedule": {
-        "title": "自動で動く",
-        "body": "トリガーがスケジュールやWebhookで作業を開始します。"
+      "marketing": {
+        "first": "次のリリースの告知記事を下書きして",
+        "second": "先月のキャンペーン結果をレポートにして",
+        "third": "来月のコンテンツカレンダーを計画して"
       },
-      "apps": {
-        "title": "アプリを作る",
-        "body": "社内ツールやダッシュボードを、サインイン付きでホストします。"
+      "support": {
+        "first": "未対応のサポートチケットへの返信を下書きして",
+        "second": "今週多かったサポートの問題を要約して",
+        "third": "解決済みチケットからヘルプ記事を書いて"
+      },
+      "finance_ops": {
+        "first": "月次の売上レポートを作って",
+        "second": "先月の入出金を照合して",
+        "third": "支払期限を過ぎた請求書を一覧にして、督促を下書きして"
+      },
+      "hr_recruiting": {
+        "first": "募集中のポジションの求人票を書いて",
+        "second": "募集中のポジションの応募書類を選考して",
+        "third": "新入社員のオンボーディング計画を下書きして"
+      },
+      "other": {
+        "first": "テーマを調べてレポートを書いて",
+        "second": "チーム向けの社内ツールを作って",
+        "third": "毎週やっている作業を自動化して"
       }
     },
-    "startHint": "下で取り組んでいることをKortixに伝えるか、「Kortixの使い方を案内して」と送るとガイド付きでセットアップできます。",
     "placeholder": "取り組んでいることを Kortix に伝えてください",
     "kickoff": "Kortixの使い方を案内して"
   },
@@ -5159,13 +5268,11 @@
       "storyOutcomesDescription": "Kortix is built for the operator work that usually bounces between people, tabs, and tools. The result is something your team can use, not another answer to copy somewhere else.",
       "storyUseCasesEyebrow": "Use cases",
       "storyUseCasesTitle": "すでに作業が待っているところから始めましょう。",
-      "storyUseCasesDescription": "Kortix は、各チームがすでに使用しているツールで支援できます。ワークフローを選択し、Pipedream を通じて適切なアプリを接続し、レビュー、送信、またはさらに作業を進められる完成結果を表示します。",
       "storyUseCasesTabGrowth": "Growth",
       "storyUseCasesTabPeopleLegal": "人事・法務",
       "storyUseCasesTabFinanceOps": "財務・オペレーション",
       "storyUseCasesTabSupportData": "サポート・データ",
       "storyUseCasesActiveLabel": "Active area",
-      "storyUseCasesPlatformLabel": "Pipedream を通じて接続",
       "storyUseCasesWorkflowLabel": "Workflow",
       "storyUseCasesStackLabel": "Connector stack",
       "storyUseCasesGrowthSummary": "営業およびマーケティングチーム向けに、Kortix は通常ミーティング、CRM の更新、スプレッドシート、Slack スレッドの間にある準備、整理、ルーティング、報告作業を処理します。",
@@ -5459,9 +5566,7 @@
       "line269JsxAttrDescBringYourOwnApiKeysOrSubscriptionOr": "独自のAPIキーやサブスクリプションを持ち込むことも、Kortixクラウドコンピュートを利用することもできます。",
       "line278JsxTextConnectEverything": "すべてをつなぐ",
       "line279JsxTextOneSecureLayerToYourWholeStack": "スタック全体につながる1つの安全なレイヤー。",
-      "line280JsxTextConnectOnceViaOauthMcpRestOrPipedream": "OAuth、MCP、REST、またはPipedreamで一度接続するだけ。エージェントは単一のスコープ付きレイヤーを通じてすべてのツールにアクセスします。認証情報は実行時に注入され、公開されることはなく、ユーザーごと・エージェントごとのポリシーで管理されます。",
       "line285JsxAttrTitleAnyProtocol": "あらゆるプロトコル",
-      "line285JsxAttrDescOauthMcpRestPipedreamCli3000Connectors": "OAuth、MCP、REST、Pipedream、CLI — 3,000以上のインテグレーションをすぐに利用できます。",
       "line286JsxAttrTitleScopedInjected": "スコープ設定済み・注入型",
       "line286JsxAttrDescOneTokenToTheSandboxCredentialsInjectedAt": "サンドボックスへのトークンは1つだけ。認証情報はネットワークレベルで注入され、公開されることはありません。",
       "line287JsxAttrDescAllowBlockOrRequireApprovalPerConnectorPer": "コネクタごと、ユーザーごと、エージェントごとに、許可・ブロック・承認必須を設定できます。",
@@ -9813,8 +9918,6 @@
     "autoAppAppAccountsIdPageJsxTextMemberNoImplicit64132e74": "メンバー - 暗黙的なワークスペースへのアクセスなし",
     "autoAppAppAccountsIdTokensTokenIdPageJsxAttrTitle403e73a7": "トークンのアクセス許可",
     "autoAppAppAccountsIdTokensTokenIdPageJsxTextTokens36bb9aad": "トークンは、リクエスト時に作成者のワークスペースロールとグループ メンバーシップを継承します。トークンが到達できる範囲を狭めるには、範囲を単一のトークンに限定します。",
-    "autoAppAppConnectorsPageJsxTextCloseWindowa183ed6a": "ウィンドウを閉じる",
-    "autoAppAppConnectorsPageJsxTextGoToProjectsfb39e5ad": "ワークスペースに移動",
     "autoAppAppProjectsIdSessionsSessionIdPageJsxAttrTitlebf9bba8c": "サブスクライブしてセッションを開始する",
     "autoAppAppProjectsIdSessionsSessionIdPageJsxAttrMessage93bc2779": "このワークスペースにはまだプランがありません。セッションを実行するには、月間クレジットの金額を選んでください。すべてのメンバーが 1 つのプールを共有します。",
     "autoAppAppProjectsIdSessionsSessionIdPageJsxTextSubscribe40f5b8e1": "プランを選択",
@@ -9873,7 +9976,6 @@
     "autoAppPublicMarketingDevelopersPageJsxAttrLabelOnlyAfa7b37b0": "スコープ付きトークンのみがボックスから出ます",
     "autoAppPublicMarketingDevelopersPageJsxTextKortixConnector80880ab2": "Kortix エグゼキューター",
     "autoAppPublicMarketingDevelopersPageJsxTextConnectProxyGateway799c9a68": "プロキシ・ゲートウェイを接続する",
-    "autoAppPublicMarketingDevelopersPageJsxText3000Moree9562262": "Pipedream 経由でさらに 3,000 件以上",
     "autoAppPublicMarketingDevelopersPageJsxTextTheRepoIsf35cb375": "リポジトリは製品です",
     "autoAppPublicMarketingDevelopersPageJsxTextDeclareItOnce7b7c95e7": "一度宣言してください",
     "autoAppPublicMarketingDevelopersPageJsxTextOneKortixToml1138e741": "1 つの kortix.yaml。1 つの git リポジトリ。",
@@ -10225,7 +10327,6 @@
     "autoComponentsHomeInteractiveDemoPagesChatPageJsxTextTry70dc3164": "別のものを試してください",
     "autoComponentsHomeInteractiveDemoPagesConnectorsPageJsxText36d607807": "3,000 以上のアプリ · 一度接続すれば、組織全体で安全に共有",
     "autoComponentsHomeInteractiveDemoPagesConnectorsPageJsxAttrPlaceholder6a77c4eb": "アプリを検索…",
-    "autoComponentsHomeInteractiveDemoPagesConnectorsPageJsxTextPipedreamf86d3760": "Pipedream、MCP、OpenAPI、GraphQL、生の HTTP — 1 つの Connector インターフェイス",
     "autoComponentsHomeInteractiveDemoPagesConnectorsPageJsxTextNob06fedb2": "一致する注目のアプリはありません",
     "autoComponentsHomeInteractiveDemoPagesModelsPageJsxAttrSubb32ed537": "任意のプロバイダーを導入 — セッションごとにルーティングされ、キーはシークレットに保持されます",
     "autoComponentsHomeInteractiveDemoPagesModelsPageJsxTextConnecting6d7cacee": "プロバイダーを接続すると、その API キーが Secrets に書き込まれます。セッションはサンドボックスの起動時にその API キーを取得します。",
@@ -10246,7 +10347,6 @@
     "autoComponentsHomeInteractiveDemoSectionJsxTextBuildOutYour4428d562": "ワークスペースを構築する",
     "autoComponentsHomeInteractiveDemoSectionJsxText3000Apps0dfb5b41": "3,000 以上のアプリ · 一度接続すれば、組織全体で安全に共有",
     "autoComponentsHomeInteractiveDemoSectionJsxAttrPlaceholderSearchApps86c6a76e": "アプリを検索…",
-    "autoComponentsHomeInteractiveDemoSectionJsxTextPipedreamMCPOpenAPI8368edb1": "Pipedream、MCP、OpenAPI、GraphQL、生の HTTP — 1 つの Connector インターフェイス",
     "autoComponentsHomeInteractiveDemoSectionJsxTextNoFeaturedAppe3ac15b4": "一致する注目のアプリはありません",
     "autoComponentsHomeInteractiveDemoSectionJsxTextConnectingAProvider652bae2b": "プロバイダーを接続すると、その API キーが Secrets に書き込まれます。セッションはサンドボックスの起動時にその API キーを取得します。",
     "autoComponentsHomeInteractiveDemoSectionJsxAttrSubRunThisb0deafba": "このワークスペースをチャットから実行します。Slack ワークスペースに接続すると、エージェントは招待したチャネルで応答します。",
@@ -10541,7 +10641,6 @@
     "autoComponentsSetupLinksConnectorIntakeJsxTextSignInIn5b6c05ee": "開いたウィンドウでサインインします。接続したら、これを閉じてエージェントに「完了」を伝えることができます。",
     "autoComponentsSetupLinksConnectorIntakeJsxTextReopenConnectWindowb7f822cd": "接続ウィンドウを再度開きます",
     "autoComponentsSetupLinksConnectorIntakeJsxText1ClickConnect9e029325": "1クリックで接続",
-    "autoComponentsSetupLinksConnectorIntakeJsxTextViaPipedreamNo5dadf477": "— キーがチャットに貼り付けられたり、リポジトリに保存されたりすることはありません。",
     "autoComponentsSetupLinksSecretIntakeFormJsxTextSavedSecurelyd63e94b1": "安全に保存されました",
     "autoComponentsSetupLinksSecretIntakeFormJsxTextYouCand69604da": "これを閉じることができます。エージェントがそれを受け取ります。続行するには「完了」と伝えます。",
     "autoComponentsTabsPreviewTabContentJsxAttrTitleEnterA2bdb9e26": "サンドボックスのポートを入力します。 3000",
@@ -10927,7 +11026,8 @@
       "text04a356d4f19f": "コンピューターを入手",
       "text04b204d5535c": "認識: {value0} キー",
       "text04b8dcba096f": "Nebula",
-      "text04d35c3117b5": "Kortixでユーザーをサインインさせるアプリ。Client IDとsecretを",
+      "text04d35c3117b5": "Kortixでユーザーをサインインさせるアプリ。",
+      "text6a0f3c2e91b4": "登録されたアプリはありません。",
       "text04dba7c76354": "条件はまだありません — すべての配信で実行が開始されます。",
       "text04dfac3671b4": "切断済み",
       "text04e2a9728af7": "ワークスペース",
@@ -10960,7 +11060,6 @@
       "text05cc7bb328c6": "git commit -am \"Describe your change\"",
       "text05da7af7e394": "トライアルを取り消すことができませんでした",
       "text05dcf5ae7043": "出力SHA-256",
-      "text888237b5222c": "セッション間でファイルシステム、プロセステーブル、ネットワーク名前空間を共有することはありません。Kortix 独自のコンピュートでありリファレンスプロバイダーである Platinum では、境界は Cloud Hypervisor microVM です。Daytona はレガシーのフォールバックとして残り、どちらを使用しているかをお知らせします。",
       "text05e7bb1645cd": "往復の流れ",
       "text05fa2e3b0a10": "ページ番号",
       "text05fb96e3f84d": "Sign Onタブを選択したアプリケーション設定ページ",
@@ -11591,7 +11690,6 @@
       "text192173c3beda": "ご自身のプロバイダーキーに請求",
       "text19229283a276": "kortix triggers",
       "text1931491100e0": "Wordドキュメント",
-      "text9c282c968d5e": "サンドボックスの計算環境は Platinum で動作します。Daytona はレガシーのフォールバックとして残り、削除が予定されています。完全分離された構成は、セルフサービスではなく私たちと相談して設計します。",
       "text19466f874498": "トリガーの仕組みを見る",
       "text194e9fe656a1": "ヘッダー",
       "text1955194aaa79": "プッシュされたユーザーはMembersに表示されます（初回サインインまでは保留中の招待）。",
@@ -11612,7 +11710,7 @@
       "text1996ba994792": "Import from URLオプションを表示したPingOne SAML Configuration",
       "text1999ea7700a7": "選択したチームメイト",
       "text19a4be984642": "このワークスペースによるトリガーの自動実行を停止します。手動での開始は可能です。別の環境で処理を実行する場合に便利です。",
-      "text19a79f3e7ac6": "カスタムサブセット — 正確な権限は「詳細設定」にあります。",
+      "text19a79f3e7ac6": "一部のみ許可。正確な権限は「詳細設定」にあります。",
       "text19af3c59fefa": "「11時までにNorthwindについて報告して」",
       "text19c9c39fa297": "入社・異動・退職",
       "text19e30fb401fa": "任意のディレクトリ、任意のマシン",
@@ -11828,7 +11926,7 @@
       "text1ff57a29d7c9": "次へ",
       "text1ff8ad6301d4": "すべてのワークスペース",
       "text1ffa9ae5b248": "デバイス認証URL",
-      "text2005290ddda9": "パスワードは6文字以上で入力してください",
+      "text2005290ddda9": "パスワードは8文字以上で入力してください",
       "text202141442ce8": "エージェントで",
       "text20432b11333f": "KortixシンボルをRauch風のハードピクセル粒子として描画。",
       "text204a5eb2cd28": "コスト",
@@ -12425,6 +12523,8 @@
       "text32017b8ca825": "agent、skill、会社の記憶、すべてのconnectorを1つのplatformに。任意のmodel、あなたのkey、self-hostedまたはmanaged cloud。",
       "text3206f60e481f": "Enterpriseの監査アクセスには、許可および拒否されたアクションの完全な履歴が含まれます。",
       "text320e00e73a7d": "パネル",
+      "openDetailPanel": "詳細パネルを開く",
+      "closeDetailPanel": "詳細パネルを閉じる",
       "text3213290df23e": "プロビジョニング、共有、アーカイブ。",
       "text3228c7f267a6": "- スラッグ: stripe プロバイダー: http",
       "text3236aeec43e5": "推論の強度",
@@ -12610,7 +12710,6 @@
       "text37e3f6c2697b": "グリッド — 2次元の近接判定",
       "text37fa6abce246": "ambient のローテーションに切り替わります。",
       "text380c0b05bcfc": "パターンルール",
-      "text380ded41df15": "認証を完了できませんでした。このタブを閉じて、ターミナルまたはダッシュボードから接続をやり直してください。",
       "text380efe8cc760": "フィルターを解除するか、より広い期間を選択してください。",
       "text381195b0a9b3": "3,000以上のアプリをワンクリックで、さらにMCP、OpenAPI、Postman、GraphQL、raw HTTP",
       "text3822b0412ed7": "フォールバックなし",
@@ -12859,7 +12958,6 @@
       "text3f2d97c61a7e": "カタログを読み込めませんでした",
       "text3f3af1ecebbd": "セッション",
       "text3f3d54f50e6f": "Enterprise 資格を更新できませんでした",
-      "text3f45cbce573b": "コネクターに接続しました",
       "text3f4bc921bd3a": "ヘルスチェックを待機中",
       "text3f4bffb0238c": "一括エクスポート — 仕様書の下書き",
       "text3f4f94c9ca11": "機密としてマークしました — 読み取り時に確認を求めます",
@@ -12932,7 +13030,7 @@
       "text40e5d3da0f35": "cta + isIconHidden + 長い本文",
       "text40e953f91129": "318,700",
       "text40f531d6cd85": "続行するにはもう一度サインインしてください。",
-      "text40f61622c4a4": "コネクター 接続 pipedream mcp openapi postman コレクション コネクター",
+      "texte3b9f31f9549": "コネクター 接続 mcp openapi postman コレクション コネクター",
       "text410083735735": "許可",
       "text41089bf34bc8": "同じコネクターでも、あるエージェントには見え、別のエージェントには見えません。",
       "text41112adcd22c": "Provision",
@@ -13139,7 +13237,6 @@
       "text46aee81d0b69": "Product / Engがプラットフォームを強化し、R&Dがその未来を押し広げます。",
       "text46c0ee68c43d": "エンタープライズアプリケーションを作成",
       "text46c307963f84": "このリンクを失効させられませんでした",
-      "text46c38eba6711": "Pipedream 経由で3,000以上のアプリをワンクリック接続。OAuth の処理もお任せください",
       "text46c541363b02": "実行中…",
       "text46c67c4b4a86": "人事・採用チーム向けKortix",
       "text46c6aec94116": "ソースから取得。変更するには「カスタムヘッダー」を選択してください。",
@@ -13652,7 +13749,6 @@
       "text5535245f3459": "検索機能",
       "text553d1ec7c9e6": "このファイルを読み取る権限がない可能性があります。",
       "text55412336c1c2": "CSV操作を開く",
-      "text554add02368e": "。Pipedreamは関与しません。",
       "text5557acb8176b": "ファイルを書き込む",
       "text555cd401b3c3": "ChatGPTサブスクリプションの接続を解除しました",
       "text5562d6d4c826": "閲覧者の識別情報",
@@ -13782,7 +13878,6 @@
       "text593e3823343a": "グループをアプリに割り当て",
       "text594bdd4c19b2": "毎回確認する",
       "text59611ccab0af": "そのシークレットをローテーションできませんでした",
-      "text596c52f1eb65": "接続に失敗しました",
       "text5970362b52d5": "フォールバック条件",
       "text59711e8b2cf8": "CLIクライアント",
       "text59845e809cc9": "分析リクエストに失敗しました。",
@@ -13939,7 +14034,6 @@
       "text5e2e76e79516": "スケジュールを更新しました",
       "text5e3de76869f3": "サンドボックスを起動しています…",
       "text5e4efd91b927": "すべて再開しました",
-      "text5e4f6c67b8fe": "3,000以上のアプリカタログ向けPipedream認証情報（任意、デフォルトではスキップ）と、毎晩の自動更新の有無。",
       "text5e5eba7f41ab": "ワークスペースを開く",
       "text5e74adcd4bfb": "App → Sign Onタブ → 「Identity Provider metadata」リンク",
       "text5e835fd4ee59": "すべての設定はCloudflareの1つの「Add an application」ウィザードで行います（Configuration / Authentication / Policies / Overviewタブは、後でアプリをEDITするときにのみ表示されます）。まず、Kortixのservice-provider値をCloudflareのフィールドに貼り付けます。",
@@ -14069,7 +14163,6 @@
       "text623d982415d0": "現在利用可能",
       "text6250d5725dda": "未保存",
       "text6251a79326de": "ドメインとapi.<domain>のAレコード",
-      "text6257cc52416f": "認証されました。このタブを閉じて、開始した場所に戻れます。エージェントはこの接続を使用できます。",
       "text625e6bf05289": "ワークスペースコストの読み込みに失敗しました",
       "text6261ccf529dc": "これらをIdPのSAML設定に貼り付けてください。",
       "text6264f3bfdd91": "クローンコマンド",
@@ -14564,7 +14657,7 @@
       "text70fc45d94c74": "サンドボックスにはハンドルが保持されます。Kortixは、承認済みホストへのリクエスト時のみ実際の値に置き換えます。",
       "text7102842054a4": "デスクトップアプリ",
       "text710942f28a0a": "エージェントを起動中",
-      "text710afdcc45d8": "このワークスペースの全員に表示するロゴ、アイコン、ファビコン、プロダクト名。",
+      "text710afdcc45d8": "ロゴ、アイコン、製品名。",
       "text710e0dbdd422": "Bearer",
       "text7110008d300a": "左側のナビゲーションで「Users and groups」を選択します。割り当てられたユーザーのみ、このアプリケーションからサインインできます。",
       "text7114f5d2fafa": "ワークスペースをコンピュータにコピーする",
@@ -14691,7 +14784,7 @@
       "text747e9e0e8e92": "セッションを準備しています",
       "text7482f09d1b13": "このモデルの最新バージョンを常に指します",
       "text7484ed6d3897": "ワークスペースやセッションからコネクター、チャネル、変更リクエストまで、Kortix の全体像を詳しく解説します。",
-      "text749f923c962d": "{value0} でできること — チェックされた機能が付与され、割り当てられたユーザーに対してその他の機能はすべて無効になります。",
+      "text749f923c962d": "{value0} ができること。チェックのない項目は、このロールを持つ全員に対してオフになります。",
       "text74a1a0f65906": "継承されたルート",
       "text74a3978d1004": "サイズ",
       "text74a883a037bc": "設定",
@@ -14945,7 +15038,7 @@
       "text7c1885c365d9": "期間内のゲートウェイトラフィック（1日あたり）",
       "text7c2771ec55be": "branch/36cd42b7",
       "text7c2e0b8b96cb": "「{value0}」を正常にアップロードしました",
-      "text7c30649a46d8": "このロールに付与する権限を選択してください。未選択の権限は、このロールを割り当てられたプリンシパルでは無効になります。",
+      "text7c30649a46d8": "このロールが表示・編集できる項目を選びます。それ以外は、このロールを持つ全員に対してオフになります。",
       "text7c425d3c0f37": "リポジトリにはコネクターも含まれます。Slack、ドキュメント、チケット、CRM、請求、コードを一度接続し、どのエージェントがどれに触れられるかを指定します。",
       "text7c4a3e7e2251": "この呼び出しの内容に関する記録がないため、ここでは確認できません — 拒否のみ可能です。",
       "text7c4e5224f9d4": "アドレスをコピー",
@@ -15183,7 +15276,6 @@
       "text83536ce31c42": "gmail.send_email",
       "text8353713597b6": "まず問題から",
       "text83622a3d7d8e": "接続が誰として動作するか",
-      "text4752074ca727": "Kortix 独自のコンピュートでありリファレンスプロバイダーである Platinum では、サンドボックスは Cloud Hypervisor microVM です。Daytona はレガシーのフォールバックとして残り、削除が予定されています。どちらを使っているかは、混同せずにお伝えします。",
       "text836cd8e8a791": "このエージェントがセッションにロードできる命令とスクリプト。スキルをクリックして読んでください。",
       "text837988d39c32": "実行を割り当てるセッション。",
       "text838198290fbc": "アプリを割り当て：Users → ユーザーを開く →「Applications」→「+」→「Kortix」を追加（またはRoleにアプリを割り当て、そのRoleの全員をプロビジョニング）。",
@@ -15318,7 +15410,6 @@
       "text878abd024f27": "ポートを入力（例：3000）",
       "text878fecea2993": "IdentifierとReply URLが入力されたBasic SAML Configurationパネル",
       "text8795b764ac98": "このAppにはOAuthクライアントが設定されていないため、メンバーは「Continue with GitHub」で既存のインストールをアカウントにリンクできません。ReconfigureからClient IDとsecretを追加するか、KORTIX_GITHUB_APP_CLIENT_ID/KORTIX_GITHUB_APP_CLIENT_SECRETを設定してください。",
-      "text87a46ec2620a": "Pipedream OAuth",
       "text87b42e40c2a2": "承認済み",
       "text87b8a3923fbb": "3 回再試行しましたが、スナップショットのビルドに失敗しました。",
       "text87bb59ba2f92": "ワークスペース",
@@ -15488,7 +15579,7 @@
       "text8cb650539ec8": "セッションを検索",
       "text8cb710cc3e6b": "#131",
       "text8cc3665e5926": "1つの部門から始め、既存のツールを接続し、ワークフローをクライアントが所有できる git ベースのワークスペースに変えましょう。",
-      "text8cc5134a8213": "アップロードした画像は、このワークスペースのすべてのメンバーに対してKortixのロゴに置き換わります。ダーク版は任意です — 用意しない場合は、両方のテーマでライト画像が使用されます。",
+      "text8cc5134a8213": "全メンバーの Kortix マークを置き換えます。ダークは任意です。",
       "text8cc5e95eab10": "SAMLアプリ統合を作成しました",
       "text8cceadd3fb48": "レビューセンター 受信トレイ 承認 保留 待機 対応が必要 出力 キュー",
       "text8cd003e6301b": "⌘S",
@@ -15943,7 +16034,7 @@
       "text992854f5b35e": "セッション記録を表示しました",
       "text9937c618d525": "このワークスペースにアクセスできるメンバー。",
       "text99452646e34b": "コンパクト",
-      "text9949095feb15": "すべてのワークスペースのアクセスをまとめて確認できます。ワークスペースを選択すると、参加者の確認とアクセス管理ができます。",
+      "text9949095feb15": "ワークスペースを選ぶと参加者を確認できます。",
       "text994cfce0cc98": "クレジットを引き落としますか？",
       "text99528001baf3": "ワークスペースの読み込みに失敗しました",
       "text9961fdd19fe8": "groups 属性を確認",
@@ -17518,7 +17609,6 @@
       "textc614ae8886f0": "フォルダーへのパス",
       "textc616e8ff6ba3": "セッション · {value0}",
       "textc618a193ffe9": "第三者",
-      "textc618c6bd416a": "Pipedream経由で認証します。",
       "textc61d3d5725a1": "ワークスペース · 設定",
       "textc6208e337ba1": "2つのファイルが会社を定義します。",
       "textc62da8a2d904": "フィルターを調整するか、検索条件をクリアしてください。",
@@ -18281,7 +18371,6 @@
       "textdb13bf0f0045": "スケジュールに従ってデータウェアハウスにクエリを実行し、先週の結果と比較してグラフを作成。あなたが眠っている間に、すべてをSlackへ投稿します。",
       "textdb16253b2304": "これらの {count} 人が参加するグループを選択してください。",
       "textdb1e359790c5": "アプリの名前は何ですか？",
-      "textdb21fb39e064": "    provider: pipedream",
       "textdb2994c1db34": "ACS URL",
       "textdb41b06d8460": "「{value0}」に一致する機能はありません",
       "textdb482d99cacb": "の値。",
@@ -19714,8 +19803,6 @@
       "text334e88b99fc4": "実効権限を一括確認しました",
       "text604c87003912": "レガシーサンドボックスランタイムをブートストラップしました",
       "textb3492f3eb868": "セッションを Slack スレッドにバインドしました",
-      "text49698c402950": "Pipedream アプリを閲覧しました",
-      "texteade65b9fe9a": "Pipedream カテゴリを閲覧しました",
       "text41a15aa3b9c6": "コネクタのディスカバリーカタログを閲覧しました",
       "text73337d837687": "ディスカバリーカタログのカテゴリを閲覧しました",
       "text6335c5f0e24b": "かんたん接続アプリを閲覧しました",
@@ -19961,8 +20048,6 @@
       "text2f117e01e356": "年間クレジットローテーションを実行しました",
       "text83ab3fb9b2a2": "セッションの監査イベントをレート制限しました",
       "text689b17c24936": "サブスクリプションを再有効化しました",
-      "text9cb53a5e9417": "Daytona サンドボックスのライフサイクルイベントを受信しました",
-      "text0d6af7d6f1f4": "Pipedream 接続 Webhook を受信しました",
       "text16fc1646649f": "Platinum サンドボックスのライフサイクルイベントを受信しました",
       "text195566b17137": "Slack イベントを受信しました",
       "text3d6839e05f1c": "Slack インタラクションを受信しました",
@@ -20326,7 +20411,7 @@
       "texte15f213fa506": "アプリの更新を公開",
       "textcafd830fcf85": "ワークスペースのエージェント ID を一覧表示しました",
       "text7f755292bf51": "添付ファイルをダウンロードできませんでした",
-      "textd8b78d762ad0": "90日より古いイベントはここには表示されません。エクスポートでは、最大365日前までのイベントをアーカイブから取得できます。",
+      "textd8b78d762ad0": "90 日分を表示します。エクスポートは 365 日前まで遡れます。",
       "text87f9f3ba9b60": "プライベートチャンネル",
       "textcd3e16057d09": "ダイレクトメッセージ",
       "textcbe7c5d45160": "グループDM",
@@ -21540,6 +21625,7 @@
       "texte608495c45ce": "{branch} にマージ",
       "text80ca527b0d55": "変更リクエストのトリガーを作成しました",
       "authEmailAlreadySent": "送信済みです。受信トレイと迷惑メールフォルダを確認してください。",
+      "authPasswordBreached": "このパスワードは既知のデータ漏えいに含まれています。別のパスワードを選んでください。",
       "textfe0dab79db43": "1つのチャットでKortixと会話できます。メッセージはすべてスレッドになり、Kortixの最新の返信がその下に表示されます。",
       "text2e914b62b832": "Markdownリンク",
       "text7bed093239f3": "認識されたリソースにはアプリアイコンと簡易ラベルが表示されます。ホバーすると元のURLを確認できます。",
@@ -21701,7 +21787,11 @@
       "text35576b2f227e": "イベントトリガーはまだありません",
       "text3eca5ea78f9c": "作成すると、このワークスペースでイベントが記録されたときにエージェントが実行されます。",
       "textPhoneChannel": "電話",
-      "triggerOnCall": "呼び出し時"
+      "triggerOnCall": "呼び出し時",
+      "triggerDueNow": "実行待ち",
+      "textdc20b3d5d2cd": "ライブラリ",
+      "text2b938243440a": "ワークスペース · DPA",
+      "connectorEventsTab": "イベント"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -22214,7 +22304,7 @@
     "postToPrivate": "非公開: トリガーはここに投稿できません",
     "appLabel": "アプリ",
     "appPlaceholder": "アプリを選択",
-    "eventsOff": "コネクタイベントはベータ版で、このワークスペースではオフです。ワークスペース管理の機能フラグでオンにしてください。",
+    "eventsOff": "Composio event triggers はベータ版で、このワークスペースではオフです。ワークスペース設定の Feature flags で「Composio event triggers」をオンにしてください。",
     "thenLabel": "実行時の動作",
     "thenAgent": "エージェントを実行",
     "thenApp": "アプリを呼び出す",
@@ -22240,9 +22330,9 @@
     "rowScheduleHint": "日時を入力 (例: every monday 9am)",
     "rowWebhook": "新しい Webhook URL",
     "rowConnect": "{app} を接続",
-    "rowConnectAny": "アプリを接続",
+    "rowConnectAny": "Composio アプリを接続",
     "rowConnectHint": "次にそのイベントを選択",
-    "rowConnectOff": "このワークスペースでは無効",
+    "rowConnectOff": "Feature flags で Composio event triggers をオンにする",
     "rowTyped": "一致するすべてのイベント",
     "rowNotSeen": "未検出",
     "rowWhenListened": "トリガーが待ち受けると記録されます",
@@ -22265,7 +22355,13 @@
     "healthLastMatch": "最後に一致したイベント {when}",
     "healthNoMatch": "一致するイベントなし",
     "healthOpenEvent": "イベントを開く",
-    "healthOpenEvents": "イベントを開く"
+    "healthOpenEvents": "イベントを開く",
+    "rowConnectAnyHint": "Gmail、Slack、GitHub、Stripe など",
+    "composioOffTitle": "Composio event triggers はオフです",
+    "webhookAddressLabel": "Web アドレス",
+    "webhookAddressHelp": "相手のアプリに渡してください。トリガーを作成すると動作します。",
+    "webhookKeyHelp": "双方がこのキーで各リクエストに署名するため、他の人はエージェントを起動できません。ワークスペースのシークレットとして保存します。",
+    "signingSecretLabel": "署名シークレット"
   },
   "gatewayAccess": {
     "heroTitle": "このワークスペースのモデルをどこでも使う",
@@ -22344,30 +22440,30 @@
     "loadErrorBody": "接続を確認して、もう一度お試しください。"
   },
   "sessionOversight": {
-    "label": "管理者はすべてのセッションとチャンネルを開ける",
-    "description": "ワークスペースのオーナーと管理者は、非公開のものも含め、このワークスペースのすべてのセッションとチャンネルを開けます。この方法で開いたセッションは監査ログに記録されます。",
-    "ownerOnlyDescription": "ワークスペースのオーナーと管理者は、非公開のものも含め、このワークスペースのすべてのセッションとチャンネルを開けます。変更できるのはワークスペースのオーナーだけです。",
-    "enableTitle": "管理者がすべてのセッションを開けるようにしますか？",
-    "enableDescription": "ワークスペースのオーナーと管理者は、メンバーが非公開にしたものも含め、このワークスペースのすべてのセッションとチャンネルを開けるようになります。メンバーには共有ダイアログに通知が表示されます。この方法で開いた各セッションは監査ログに記録されます。",
+    "label": "管理者はプライベートなセッション、チャネル、フォルダーを開ける",
+    "description": "ワークスペースのオーナーと管理者は、プライベートなものも含め、すべてのセッション、チャネル、ファイル内の各メンバー専用フォルダーを開けます。各メンバー自身の ChatGPT と Claude のログインも管理できます。開いた操作はすべて監査ログに記録されます。",
+    "ownerOnlyDescription": "ワークスペースのオーナーと管理者は、プライベートなものも含め、すべてのセッション、チャネル、ファイル内の各メンバー専用フォルダーを開けます。各メンバー自身の ChatGPT と Claude のログインも管理できます。この設定を変更できるのはワークスペースのオーナーだけです。",
+    "enableTitle": "管理者にプライベートな作業を開くことを許可しますか?",
+    "enableDescription": "ワークスペースのオーナーと管理者は、メンバーがプライベートにしたものも含め、すべてのセッション、チャネル、ファイル内の各メンバー専用フォルダーを開けるようになります。各メンバー自身の ChatGPT と Claude のログインも管理できます。メンバーには共有ダイアログにお知らせが表示されます。開いた操作はすべて監査ログに記録され、フォルダーの持ち主はどの管理者が開いたかを確認できます。",
     "enableConfirm": "オンにする",
-    "disableTitle": "管理者がすべてのセッションを開けないようにしますか？",
-    "disableDescription": "非公開のセッションとチャンネルは、所有者と共有された人だけのものに戻ります。管理者は自分と共有されたものにだけアクセスできます。",
+    "disableTitle": "管理者がプライベートな作業を開けないようにしますか?",
+    "disableDescription": "プライベートなセッション、チャネル、各メンバー専用フォルダーは、持ち主と共有相手だけのものに戻ります。各メンバー自身の ChatGPT と Claude のログインも同様です。管理者は自分に共有されたものにのみアクセスできます。",
     "disableConfirm": "オフにする",
-    "enabledToast": "管理者はすべてのセッションを開けるようになりました",
-    "disabledToast": "非公開セッションは再びオーナーのみになりました",
+    "enabledToast": "管理者がプライベートなセッション、チャネル、フォルダーを開けるようになりました",
+    "disabledToast": "プライベートな作業は再び持ち主だけのものになりました",
     "failedToast": "この設定を更新できませんでした",
     "shareDisclosure": "ここでの選択にかかわらず、ワークスペースのオーナーと管理者はこのワークスペースのすべてのセッションを開けます。"
   },
   "dataBoundary": {
     "label": "EUデータ境界",
-    "description": "このワークスペースのデータをEU内に保ちます。EU外にデータを送る機能はオフになります。 モデルは使えます。データの送信先はモデルの設定によって決まります。",
+    "description": "このワークスペースのデータを EU 内に保ちます。",
     "noPermissionDescription": "このワークスペースのデータをEU内に保ちます。変更できるのはワークスペースのオーナーと管理者だけです。",
     "modelsNoticeTitle": "EUデータ境界はオンです",
     "enableTitle": "EUデータ境界をオンにしますか？",
-    "enableDescription": "ComposioとPipedreamのコネクタ、チャンネル、ウェブ検索、音声入力、プッシュ通知が、このワークスペースの全員に対してオフになります。すべてのモデルとプロバイダーは引き続き使えます。データの送信先は設定によって決まります。",
+    "enableDescription": "サンドボックスとファイルはEU内に保たれ、このワークスペースの全員に対してEU外で動作するコネクタがオフになります。モデル、チャンネル、ウェブ検索、音声入力、モバイルアプリの通知は、EU外のサービスを経由して引き続き使えます。",
     "enableConfirm": "オンにする",
     "disableTitle": "EUデータ境界をオフにしますか？",
-    "disableDescription": "すべての機能が再び使えるようになり、このワークスペースの新しい作業がEU外にデータを送る可能性があります。",
+    "disableDescription": "すべてのコネクタが再び使えるようになり、新しいサンドボックスとファイルがEU外に作成される可能性があります。",
     "disableConfirm": "オフにする",
     "enabledToast": "EUデータ境界をオンにしました",
     "disabledToast": "EUデータ境界をオフにしました",
@@ -22385,6 +22481,7 @@
     "deletedToast": "{count, plural, other {#件のセッション}}を削除しました",
     "notDeletedToast": "{count, plural, other {#件のセッション}}は削除されませんでした。セッションを削除できるのは、その所有者またはワークスペースのマネージャーだけです。",
     "deleteFailed": "セッションを削除できませんでした",
+    "contactAction": "お問い合わせ",
     "states": {
       "in_eu": "EU内",
       "blocked": "オフ",
@@ -22400,12 +22497,13 @@
       "workspace_config": {
         "name": "ワークスペースの設定",
         "in_eu": "EU内に保存されています。",
-        "open": "米国のGitHubリポジトリに保存されています。"
+        "open": "Kortix管理のGitでホストされています。各ワークスペースを自分のGitリポジトリに移行してください。",
+        "depends": "自分のGitリポジトリに保存されています。保存場所はGitプロバイダーによって異なります。"
       },
       "sandboxes": {
         "name": "サンドボックスとファイル",
-        "in_eu": "すべてのサンドボックスがEU内で稼働します。",
-        "open": "サンドボックスは米国で稼働することがあります。"
+        "in_eu": "サンドボックスとファイルはEU内で稼働しています。",
+        "open": "一部のセッションまたはファイルがEU外にあるか、新しいセッションが米国で開始されます。"
       },
       "models": {
         "name": "AIモデル",
@@ -22414,28 +22512,38 @@
       },
       "dictation": {
         "name": "音声入力",
-        "blocked": "音声入力はオフです。音声サービスが米国で動作するためです。",
+        "depends": "音声入力は引き続き使えます。音声サービスは米国で稼働します。",
         "open": "米国の音声サービスで動作します。"
       },
       "connectors": {
-        "name": "ComposioとPipedreamのコネクタ",
-        "blocked": "Googleコネクタは引き続き使えます。",
-        "open": "米国で稼働します。"
+        "name": "Composioのコネクタ",
+        "blocked": "Googleなど、サービスを直接呼び出すコネクタは引き続き使えます。",
+        "open": "Composioは米国で稼働しています。"
       },
       "channels": {
         "name": "チャンネル",
-        "blocked": "Slack、Microsoft Teams、Telegram、Discord、メール。",
-        "open": "Slack、Microsoft Teams、Telegram、Discord、メールは米国で稼働します。"
+        "depends": "Slack、Microsoft Teams、Telegram、Discord、メール、電話は引き続き使えます。メッセージは接続したサービスを経由します。保存場所はそのサービスとご契約のプランによって異なります。Kortixのメール受信箱と電話番号は米国で稼働しています。",
+        "open": "メッセージは接続したサービスを経由します。保存場所はそのサービスとご契約のプランによって異なります。Kortixのメール受信箱と電話番号は米国で稼働しています。"
       },
       "web_search": {
         "name": "ウェブ検索",
-        "blocked": "エージェントは組み込みのウェブ検索とページ読み取りを使えません。",
-        "open": "米国のサービスを経由します。"
+        "depends": "エージェントは米国のTavily、Serper、Firecrawlを経由して、引き続きウェブ検索とページの読み取りができます。",
+        "open": "米国のTavily、Serper、Firecrawlが処理します。"
+      },
+      "toolbox": {
+        "name": "Kortix Toolbox",
+        "depends": "エージェントは引き続き Toolbox の有料データツールを使えます。Treg と各ツールの提供元（米国）を経由します。",
+        "open": "有料データツールは Treg と各ツールの提供元が米国で実行します。"
       },
       "push_notifications": {
         "name": "プッシュ通知",
-        "blocked": "メールとアプリ内の通知は引き続き届きます。",
-        "open": "米国のサービスを経由して送信されます。"
+        "depends": "Kortixモバイルアプリへの通知です。すべてのアプリの通知は、iPhoneにはApple、AndroidスマートフォンにはGoogleを経由して届きます。Kortixの通知は米国のExpoを経由して届きます。ブラウザの通知は暗号化されており、読めるのはお使いのブラウザだけです。",
+        "open": "Kortixモバイルアプリへの通知です。すべてのアプリの通知は、iPhoneにはApple、AndroidスマートフォンにはGoogleを経由して届きます。Kortixの通知は米国のExpoを経由して届きます。ブラウザの通知は暗号化されており、読めるのはお使いのブラウザだけです。"
+      },
+      "browser_accounts": {
+        "name": "エージェントブラウザー",
+        "in_eu": "ブラウザアカウントは EU 加盟国からのみサイトにアクセスします。その他の国は拒否されます。",
+        "open": "各ブラウザアカウントは、選んだ国からサイトにアクセスします。"
       }
     }
   },
@@ -22637,7 +22745,6 @@
     "statusNoTools": "ツールなし",
     "connectAccount": "接続",
     "notSignedIn": "未サインイン",
-    "perAgentVaults": "エージェントごとに専用の保管庫",
     "credentialRejected": "認証情報が拒否されました: 置き換えてください",
     "deliveryEmailFailed": "{count, plural, other {# 件のメールが失敗しました（最後は{time}）}}",
     "deliveryMessageFailed": "{count, plural, other {# 件のメッセージが失敗しました（最後は{time}）}}",
@@ -22660,18 +22767,12 @@
     "noticeReconnectBody": "認証済みのアカウントがありません。「アカウント」タブで再接続してください。",
     "noticeErrorTitle": "Kortix は {name} を読み込めませんでした",
     "noticeErrorBody": "ツールの読み取りに失敗しました。認証情報と接続設定を確認して、もう一度お試しください。",
-    "moveTitle": "{app} を {provider} から移行",
-    "moveBody": "Kortix は {provider} の提供を終了します。{app} に一度サインインすると、このコネクターは Kortix で動作します。エージェント、トリガー、kortix.yaml は引き続き {slug} を使います。",
-    "moveNoneTitle": "{name} は {provider} 経由で動作しています",
-    "moveNoneBody": "Kortix にはまだ {name} への直接接続がありません。引き続き {provider} 経由で動作します。",
     "moveAction": "Kortix に移行",
     "moveFinishAction": "移行を完了",
     "moveConfirmTitle": "{app} に移行しますか？",
     "moveConfirmBody": "{count, plural, other {このコネクターの他の # 件のアカウントは、移行後に再度サインインが必要です。}} サインインが完了するまで {provider} は引き続き動作します。",
     "moveNoSignIn": "このデプロイメントでは {app} のワンクリックサインインを利用できません。",
     "moveDone": "{name} は Kortix で動作するようになりました。",
-    "movesBannerTitle": "{count, plural, other {# 件のコネクターを Kortix に移行できます}}",
-    "movesBannerBody": "Kortix は Pipedream を終了します。各コネクターを開き「Kortix に移行」を選んでください：",
     "nameLabel": "名前",
     "toolsEmptyBody": "{name} はツールを報告していません。接続後にここに表示されます。",
     "stripStatus": "ステータス",
@@ -22695,10 +22796,7 @@
     "infoRunsThrough": "プロバイダー",
     "infoSignsInWith": "サインイン方法",
     "infoCategory": "カテゴリ",
-    "infoAppEvents": "イベント",
-    "infoAppEventsYes": "対応",
     "authOAuth": "OAuth サインイン",
-    "authApiKey": "API キー",
     "authNone": "サインイン不要",
     "providerInfoTitle": "誰が何を管理するか",
     "providerInfoLogin": "ログイン",
@@ -22822,6 +22920,8 @@
     "toolsChanged": "変更あり",
     "statusNeedsAccount": "アカウントが必要",
     "toolsLockedByProject": "ワークスペースルールがこのツールを決めています。承認ルールで変更してください。",
+    "toolsDecisionAlwaysAsks": "常に確認",
+    "toolsAlwaysAsks": "エージェントがこれを行うには、常に人の承認が必要です。ブロックはできますが、許可はできません。",
     "toolsProjectLockedBody": "ワークスペースルールはすべてのコネクタに先に適用されるため、これらのツールはここでは変更できません。",
     "toolsOpenRules": "ルールを開く",
     "scopeConnectors": "コネクタ",
@@ -22875,18 +22975,15 @@
     "typeFilterKortix": "Kortix",
     "scopeAll": "すべて",
     "scopeAdded": "追加済み",
-    "vaultTitle": "エージェントの保管庫",
-    "vaultDescription": "各エージェントは自分のログイン情報でサインインします。ここでエージェントにログインを渡すと、このページでパスワードが再表示されることはなく、エージェントはサインイン時にのみ読み取ります。人が渡したものは人が変更できます。エージェント自身のログインは削除のみ可能です。",
+    "vaultDescription": "ここにある各アカウントが 1 つの保管庫です。エージェント自身の保管庫はそのエージェントだけに共有されます。共有で他のエージェントや人にも渡せます。パスワードは二度と表示されません。",
     "vaultAddLogin": "ログインを追加",
-    "vaultNoAgents": "kortix.yaml にまだエージェントが宣言されていません。",
-    "vaultAgent": "エージェント",
-    "vaultEmpty": "{agent} にはまだログインがありません",
+    "vaultEmpty": "{vault} にはまだログイン情報がありません",
     "vaultHasPassword": "パスワード",
     "vaultHas2fa": "2FA",
     "vaultHasNote": "メモ",
     "vaultRecoveryCodes": "{count, plural, other {リカバリーコード #件}}",
     "vaultRemove": "削除",
-    "vaultAddTitle": "{agent} のログインを追加",
+    "vaultAddTitle": "{vault} にログインを追加",
     "vaultAddDescription": "エージェントがサインインに使うログイン情報：パスワード、二要素認証の鍵とリカバリーコード、メモやその他の秘密情報。",
     "vaultSite": "サイト",
     "vaultSitePlaceholder": "github.com",
@@ -22896,19 +22993,17 @@
     "vaultNote": "セキュアノート",
     "vaultCancel": "キャンセル",
     "vaultSave": "保管庫に保存",
-    "vaultSaved": "{agent} の保管庫に保存しました",
+    "vaultSaved": "{vault} に保存しました",
     "vaultRemoveTitle": "{label} を削除しますか？",
-    "vaultRemoveDescription": "{agent} はこの項目とその中のすべての秘密情報（パスワード、メモ、二要素認証の鍵、リカバリーコード）を失います。",
+    "vaultRemoveDescription": "この項目とその中のすべての秘密情報（パスワード、メモ、二要素認証の鍵、リカバリーコード）を削除します。",
     "vaultPendingApproval": "承認されると保存されます",
     "vaultPointer": "エージェントがウェブサイトへのサインインに使うログイン情報の保管先：",
     "vaultPointerLink": "Kortix Vault",
-    "vaultUpdated": "{agent} の保管庫で更新しました",
+    "vaultUpdated": "{vault} で更新しました",
     "vaultRemoved": "{label} を削除しました",
     "vaultRemovePendingApproval": "承認されると削除されます",
-    "vaultNeedsAdmin": "エージェントのログインを表示・受け渡しできるのは、コネクタを管理する人だけです。",
     "vaultLoadFailed": "保管庫を読み込めませんでした",
     "vaultRetry": "再試行",
-    "vaultAddedByPerson": "受け渡し済み",
     "vaultEdit": "{label} を編集",
     "vaultEditTitle": "{label} を編集",
     "vaultEditDescription": "空欄のままにすると保存済みの値を保持します。",
@@ -22960,9 +23055,119 @@
     "vaultSetupCodeExpires": "あと {seconds, plural, other {# 秒}}有効",
     "vaultSetupCodeExpired": "このコードは期限切れです。鍵を保存し直すと新しいコードが表示されます。エージェントに頼んで新しいコードを取得することもできます。",
     "vaultDone": "完了",
+    "paymentsTitle": "カード",
+    "paymentsDescription": "1 つのアカウントが 1 つのウォレットです。購入してよいものを書いたメモを付けてウォレットにカードを追加し、共有で、支払いに使ってよいエージェントにウォレットを渡します。ここでカード番号を再表示することは誰にもできません。",
+    "paymentsAddCard": "カードを追加",
+    "paymentsWipTitle": "開発中",
+    "paymentsWipNotice": "Kortix は入力されたとおりのカードを CVC も含めて、このワークスペースの鍵で暗号化して保存します。CVC の保存は PCI DSS に準拠しません。エージェントは支払うときにカード全体を読み取り、それはエージェントのセッションに表示されることがあります。Kortix は上限を適用しません。エージェントが使ってよい範囲はメモに書いてください。凍結できるカードを低い上限で使うか、銀行のバーチャルカードを使ってください。",
+    "paymentsNoWallet": "あなたと共有されているウォレットはありません",
+    "paymentsNoWalletHint": "アカウントを追加でウォレットを作成します（例：「Ops カード」）。次にここでそのカードを追加し、共有で、支払いに使ってよいエージェントにウォレットを渡します。",
+    "paymentsPickWallet": "ウォレット",
+    "paymentsLoadFailed": "カードを読み込めませんでした",
+    "paymentsEmpty": "{wallet} にはまだカードがありません",
+    "paymentsExpires": "有効期限：{date}",
+    "paymentsEdit": "{label} を変更",
+    "paymentsRemoveCard": "{label} を削除",
+    "paymentsRemoved": "{label} を削除しました",
+    "paymentsRemoveTitle": "{label} を削除しますか？",
+    "paymentsRemoveDescription": "{wallet} が共有されているエージェントは、このカードを読み取れなくなります。保存されたカード番号、有効期限、CVC は削除されます。",
+    "paymentsPendingApproval": "この変更は承認待ちです。",
+    "paymentsAddTitle": "{wallet} にカードを追加",
+    "paymentsAddDescription": "同僚にカードを送るのと同じです：エージェントはそのカードで支払い、あなたのメモに従います。",
+    "paymentsEditTitle": "{label} を変更",
+    "paymentsEditDescription": "入力した項目だけが変更されます。",
+    "paymentsLabel": "名前",
+    "paymentsLabelPlaceholder": "Ops Visa",
+    "paymentsNumber": "カード番号",
+    "paymentsKeepNumber": "•••• {last4}：空欄のままにすると保持します",
+    "paymentsExpiry": "有効期限",
+    "paymentsCvc": "CVC",
+    "paymentsCardholder": "カード名義",
+    "paymentsBilling": "請求先住所",
+    "paymentsLine1": "番地・通り",
+    "paymentsLine2": "建物名・部屋番号",
+    "paymentsCity": "市区町村",
+    "paymentsState": "州・地域",
+    "paymentsPostal": "郵便番号",
+    "paymentsCountry": "国（US）",
+    "paymentsKeepAddress": "請求先住所が保存されています。保持するには、これらを空欄のままにしてください。",
+    "paymentsNote": "エージェントへのメモ",
+    "paymentsNotePlaceholder": "ドメインと API クレジット専用。1回の購入は $50 まで。それを超える場合は私に確認してください。",
+    "paymentsNoteHint": "エージェントはカードと一緒にこのメモを読みます。Kortix はこれを強制しません。",
+    "paymentsCancel": "キャンセル",
+    "paymentsSave": "保存",
+    "paymentsSaved": "{label} を保存しました",
+    "paymentsAdded": "{wallet} にカードを追加しました",
     "vaultHas2faCounter": "2FA（カウンター）",
-    "vaultSavedByAgent": "{agent} が保存",
-    "vaultMyKortix": "My Kortix（あなた専用）"
+    "vaultTabsLabel": "項目の詳細",
+    "vaultNameHint": "サイトのないメモに必要です。エージェントはこの名前でメモを見つけます。",
+    "vaultItemsTitle": "ログイン情報とメモ",
+    "vaultNoUsableVault": "あなたに共有された保管庫はありません",
+    "vaultNoUsableVaultHint": "各エージェントの保管庫はそのエージェントだけに共有されています。保管庫の共有を開いて自分を追加するとログイン情報を確認・変更できます。新しい保管庫はアカウントを追加で作成します。",
+    "vaultPickVault": "保管庫",
+    "browserAccountsInUse": "エージェントが使用中",
+    "browserAccountsSigningIn": "サインイン中",
+    "browserAccountsNeedsSignIn": "サインインが必要",
+    "browserAccountsNotConnected": "未接続",
+    "browserAccountsUsage": "{minutes} 分 · プロキシ {megabytes} MB",
+    "browserAccountsAddTitle": "ブラウザアカウントを追加",
+    "browserAccountsAddDescription": "1 つのサイトにサインインしたままのエージェントブラウザーのプロファイルです。一度サインインすれば、エージェントがこのアカウントとしてサイトを使います。",
+    "browserAccountsSignInTitle": "{site} にサインイン",
+    "browserAccountsSignInDescription": "エージェントに使わせるアカウントで {site} にサインインしてください。サイトがコードを求めたら入力し、完了を押します。",
+    "browserAccountsSite": "サインインページ",
+    "browserAccountsSiteHint": "サイトのサインインページ、またはそのアドレス。",
+    "browserAccountsLabel": "アカウント名",
+    "browserAccountsLabelPlaceholder": "LinkedIn (alice@acme)",
+    "browserAccountsLabelHint": "エージェントはこの名前でアカウントを選びます。",
+    "browserAccountsOwner": "利用できる人",
+    "browserAccountsOwnerMe": "自分のみ",
+    "browserAccountsOwnerWorkspace": "ワークスペースの全員",
+    "browserAccountsCountry": "国",
+    "browserAccountsCountryHint": "ブラウザの場所です。言語とタイムゾーン、住宅用アドレスの場合はサイトへの接続元になります。",
+    "browserAccountsCancel": "キャンセル",
+    "browserAccountsOpening": "ブラウザを開いています…",
+    "browserAccountsStarting": "ブラウザを起動しています。コールドスタートには 1 分ほどかかることがあります。",
+    "browserAccountsPreparingRegion": "お使いのリージョンでブラウザを準備しています。初回は 1 分ほどかかることがあります。",
+    "browserAccountsContinue": "続ける",
+    "browserAccountsFrameTitle": "{site} のブラウザ",
+    "browserAccountsDisconnected": "ウィンドウの接続が切れました。閉じてからもう一度開いてください。",
+    "browserAccountsPrivacy": "Kortix が保存するのはサインイン状態で、パスワードではありません。エージェントは Cookie を読めないブラウザでこのアカウントを使います。",
+    "browserAccountsSaving": "保存中…",
+    "browserAccountsDone": "完了、サインインしました",
+    "browserAccountsConnected": "{label} を接続しました",
+    "browserAccountsReconnect": "再接続",
+    "browserAccountsRemoved": "ブラウザアカウントの接続を解除しました",
+    "browserAccountsRemoveDescription": "エージェントは使えなくなります。Kortix はブラウザプロファイルとその中のサインイン状態を削除します。",
+    "browserAccountsAdvanced": "詳細設定",
+    "browserAccountsNetwork": "ネットワーク",
+    "browserAccountsNetworkAuto": "自動（必要なサイトだけ住宅用アドレス）",
+    "browserAccountsNetworkManaged": "住宅用アドレス（常に同じ）",
+    "browserAccountsNetworkNone": "プロキシなし（クラウドのアドレス）",
+    "browserAccountsNetworkCustom": "独自のプロキシ",
+    "browserAccountsProxyServer": "プロキシサーバー",
+    "browserAccountsProxyUsername": "ユーザー名",
+    "browserAccountsProxyPassword": "パスワード",
+    "browserAccountsProxyStored": "このアカウントにプロキシが保存されています。保持するにはサーバーを空のままにしてください。",
+    "browserAccountsProxyHint": "このアカウントに暗号化して保存されます。読み取れるのはそのブラウザだけです。",
+    "browserAccountsDisplay": "表示",
+    "browserAccountsDisplayHeadful": "ウィンドウあり（headful）",
+    "browserAccountsDisplayHeadless": "ウィンドウなし（headless）",
+    "browserAccountsOs": "オペレーティングシステム",
+    "browserAccountsOsAuto": "自動",
+    "browserAccountsLocale": "言語",
+    "browserAccountsTimezone": "タイムゾーン",
+    "browserAccountsFollowCountry": "国に合わせる",
+    "browserAccountsRegion": "リージョン",
+    "browserAccountsRegionDefault": "デフォルトのリージョン",
+    "browserAccountsIdle": "アイドル時に一時停止（分）",
+    "browserAccountsMax": "エージェントの最長利用時間（分）",
+    "browserAccountsIdleHint": "アイドル状態のエージェントブラウザーは、この時間（0: しない）が過ぎると一時停止し、エージェントの次の操作で再開します。",
+    "browserAccountsSettings": "設定",
+    "browserAccountsSettingsTitle": "{label} の設定",
+    "browserAccountsSettingsDescription": "変更は、このアカウントのブラウザが次に開くときに適用されます。",
+    "browserAccountsIdentityWarning": "{site} から再度サインインを求められる場合があります。国、オペレーティングシステム、ネットワークを変えると、このアカウントのアドレスやマシンが変わります。",
+    "browserAccountsSave": "保存",
+    "browserAccountsSettingsSaved": "設定を保存しました。次にブラウザが開くときに適用されます。"
   },
   "connectMcp": {
     "title": "MCP で Kortix に接続",
@@ -23117,6 +23322,10 @@
     "promoLabel": "Chrome の Kortix",
     "dismissPromo": "閉じる",
     "steps": {
+      "open": {
+        "title": "Chrome で開く",
+        "description": "Chrome、Edge、Brave、Arc のいずれかを使います。リンクをコピーして、そこで開いてください。"
+      },
       "install": {
         "title": "拡張機能を追加",
         "description": "Chrome Web Store から追加します。",
@@ -23137,7 +23346,7 @@
     "connect": "接続",
     "connecting": "接続中…",
     "done": "完了",
-    "unsupported": "Chrome、Edge、Brave、Arc のいずれかで Kortix を開いて接続してください。リンクをコピーして開けます。",
+    "unsupported": "Chrome、Edge、Brave、Arc のいずれかで Kortix を開いて接続してください。",
     "connectFailed": "ブラウザーを接続できませんでした。もう一度お試しください。",
     "online": "オンライン",
     "offline": "オフライン",
@@ -23280,7 +23489,7 @@
     "needsReconnectHint": "このコンピューターは Kortix から切断されました。使うにはもう一度接続してください。",
     "actionFailed": "問題が発生しました。もう一度お試しください。",
     "alsoShareWith": "{project} とも共有する",
-    "approvedEverywhere": "コンピューターを接続しました。すべてのワークスペースの、あなたのプライベートセッションで使えます。このタブは閉じてかまいません。",
+    "approvedEverywhere": "コンピューターが接続されました。すべてのワークスペースのプライベートセッションから、このコンピューターのファイルを開けます。このタブは閉じてかまいません。",
     "approvedShared": "コンピューターを接続し、{project} と共有しました。このタブは閉じてかまいません。",
     "access": {
       "title": "アクセス",
@@ -23316,11 +23525,11 @@
     "capabilitiesHint": "いつでもオンまたはオフにできます。次のリクエストから反映されます。",
     "capability": {
       "filesystem": "ファイル",
-      "filesystemDescription": "ホームフォルダー",
+      "filesystemDescription": "このコンピューターのどのパスも、プライベートセッションでそのまま使えます。キーやログイン情報は対象外です。",
       "shell": "ターミナル",
       "shellDescription": "コマンドを実行",
       "desktop": "画面とキーボード",
-      "desktopDescription": "アプリを見て操作",
+      "desktopDescription": "アプリの表示と操作、さらにセッションのターミナルからのクリップボードとリンク。",
       "allowed": "許可",
       "notAllowed": "許可なし",
       "needsSetup": "設定が必要",
@@ -23364,7 +23573,13 @@
       "confirmTitle": "以前の接続をすべて削除しますか？",
       "confirmDescription": "Kortix はそれらとそのアカウントをすべてのワークスペースから削除します。まだ使用しているコンピューターは再接続できます。"
     },
-    "capabilitiesSaved": "アクセスを更新しました"
+    "capabilitiesSaved": "アクセスを更新しました",
+    "ready": {
+      "title": "{name} が接続されました",
+      "description": "プライベートセッションから {name} のファイルを開けるようになりました。",
+      "tryIt": "プライベートセッションで試す",
+      "pasteHint": "{name} のパスをプライベートセッションに貼り付けると、そのまま開きます。"
+    }
   },
   "messageFrom": {
     "from": "送信元",
@@ -23618,23 +23833,23 @@
     "addAccess": "エージェントを追加",
     "notGrantable": "このフォルダーはツリー全体をまとめているため共有できません。中のフォルダーを共有してください。",
     "viewOnlyAccess": "このフォルダーを受け取るエージェントを変更できるのはワークスペース管理者だけです。",
-    "noGrants": "まだ誰にもアクセス権がありません。ワークスペース管理者はすべてのフォルダーを開けます。",
+    "noGrants": "ここにはまだ誰にもアクセス権がありません。ワークスペースの管理者は、各メンバー専用フォルダー以外のすべてのフォルダーを開けます。",
     "myFolder": "マイフォルダー",
-    "myFolderHint": "あなたの個人フォルダー：開けるのはあなたとワークスペース管理者だけで、セッションではあなたのデスクトップになります",
+    "myFolderHint": "あなた専用のフォルダー: 開けるのはあなたと共有相手だけで、セッションではあなたのデスクトップになります",
     "sharedWithMeHint": "他のユーザーがあなたと共有したフォルダー",
     "sessionNoFolders": "このセッションにはフォルダーがマウントされていません。",
     "folderAccessDescription": "このフォルダーを受け取るエージェントを選びます。選んだエージェントのすべてのセッションがマウントし、そのエージェントを使えるすべての人が開けます。",
     "whoCanAccess": "アクセスできるユーザー",
     "whoCanAccessFolder": "{name} にアクセスできるユーザー",
     "accessPanelDescription": "アクセス権のあるエージェントは、このフォルダーとその中身すべてを受け取ります。それらを使えるすべての人も同様です。",
-    "accessPanelRoot": "フォルダーを開いて、受け取るエージェントを選びます。各自のフォルダーは本人とワークスペース管理者だけが開けます。",
+    "accessPanelRoot": "フォルダーを開いて、どのエージェントに渡すかを選びます。各メンバー専用フォルダーは本人だけが開けます。ワークスペースのオーナーが「ワークスペースの設定 → 一般」で管理者に許可した場合を除きます。",
     "audienceEveryoneDescription": "このワークスペースで作業する全員と、その中のすべてのセッション。",
     "audienceAdmins": "管理者のみ",
     "audienceAdminsShort": "ワークスペース管理者が開いて共有できます",
     "audienceAdminsDescription": "ワークスペース管理者が開けます。エージェントを追加するまで、どのエージェントも受け取りません。",
     "audienceOnlyYou": "自分のみ",
     "audienceOnlyOwner": "{name} のみ",
-    "audienceOwnerDescription": "個人フォルダーは本人とワークスペース管理者が開けます。管理者が開くたびに本人に表示されます。",
+    "audienceOwnerDescription": "メンバー専用フォルダーは本人だけが開けます。ワークスペースの管理者が開けるのは、ワークスペースのオーナーが「ワークスペースの設定 → 一般」で許可した場合だけで、持ち主は開かれるたびに確認できます。",
     "audienceSpecific": "特定のエージェント",
     "audienceSpecificDescription": "選んだエージェントのすべてのセッションがマウントします。いずれかを使えるすべての人とワークスペース管理者が開けます。",
     "inheritedEveryoneNote": "このワークスペースの全員が {path} を通じてすでにアクセスできます。範囲を絞るにはそちらで変更してください。",
@@ -25305,86 +25520,6 @@
     "search": "ゴールを検索",
     "noMatch": "一致するゴールはありません"
   },
-  "calendar": {
-    "title": "カレンダー",
-    "gateDescription": "人とエージェントの共有カレンダー：日付・参加者・コメント付きの項目を、スケジュール済みのトリガーとループと並べて表示します。",
-    "newItem": "新しい項目",
-    "today": "今日",
-    "previousWeek": "前の週",
-    "nextWeek": "次の週",
-    "previousMonth": "前の月",
-    "nextMonth": "次の月",
-    "week": "週",
-    "month": "月",
-    "view": "表示",
-    "triggers": "トリガー",
-    "filter": {
-      "everyone": "全員",
-      "me": "自分"
-    },
-    "people": "メンバー",
-    "agents": "エージェント",
-    "searchPeople": "メンバーとエージェントを検索",
-    "noDate": "日付なし",
-    "noDateHint": "日付のない項目はここに表示されます。",
-    "allDay": "終日",
-    "startTime": "開始時刻",
-    "endTime": "終了時刻",
-    "overdue": "期限切れ",
-    "status": {
-      "done": "完了"
-    },
-    "comments": "{count, plural, other {# 件のコメント}}",
-    "formerMember": "元メンバー",
-    "lastRun": "前回の実行",
-    "lastRunFailed": "前回の実行は失敗",
-    "loop": "ループ",
-    "trigger": "トリガー",
-    "addOn": "{day} に新しい項目",
-    "dayEntries": "{day}、{count, plural, other {# 件}}",
-    "showWeekOf": "{day} の週を表示",
-    "more": "ほか {count} 件",
-    "when": "日時",
-    "created": "作成",
-    "clearDate": "日付を削除",
-    "saveFailed": "変更は保存されませんでした。",
-    "close": "閉じる",
-    "goneTitle": "項目は削除されました",
-    "goneBody": "この項目はもう存在しません。",
-    "loadFailed": "カレンダーを読み込めませんでした。",
-    "itemLoadFailed": "この項目を読み込めませんでした。",
-    "tryAgain": "再試行",
-    "commentFailed": "コメントは追加されませんでした。",
-    "reopen": "再開",
-    "markDone": "完了にする",
-    "moreActions": "その他の操作",
-    "delete": "削除",
-    "deleteTitle": "この項目を削除しますか？",
-    "deleteBody": "「{title}」とそのコメントは全員に対して削除されます。",
-    "deleteFailed": "項目は削除されませんでした。",
-    "titleLabel": "タイトル",
-    "titlePlaceholder": "何をするか",
-    "openSession": "セッションを開く",
-    "notes": "メモ",
-    "notesPlaceholder": "詳細を追加。@ でメンションできます。",
-    "commentsTitle": "コメント",
-    "commentLabel": "コメント",
-    "commentPlaceholder": "コメントを書く。@ でメンションできます。",
-    "comment": "コメント",
-    "kind": "種類",
-    "target": "実行先",
-    "session": "セッション",
-    "schedule": "スケジュール",
-    "thisDay": "この日",
-    "nextRun": "次回の実行",
-    "failed": "失敗",
-    "succeeded": "成功",
-    "prompt": "プロンプト",
-    "openTriggers": "トリガーで開く",
-    "cancel": "キャンセル",
-    "create": "作成",
-    "runs": "{capped, select, yes {{count}+ 回実行} other {{count, plural, other {# 回実行}}}}"
-  },
   "agentEditor": {
     "manage": "管理",
     "overviewTitle": "概要",
@@ -25807,6 +25942,8 @@
     "actions": "アクション",
     "actionsFor": "{name} の操作",
     "openNewTab": "新しいタブで開く",
+    "downloadOriginal": "元のファイルをダウンロード",
+    "downloadFailed": "「{title}」をダウンロードできませんでした。もう一度お試しください。",
     "pin": "ピン留め",
     "unpin": "ピン留めを解除",
     "share": "共有",
@@ -25942,6 +26079,7 @@
     "homeTitle": "受信箱の場所",
     "homeManaged": "Kortix が管理",
     "homeManagedHint": "{domain} 上。設定は不要です。",
+    "managedPrice": "受信箱は月 {inbox}、送受信メール 1 通ごとに {email}。Resend の価格でクレジットから支払われます。",
     "homeOwn": "あなたの Resend アカウント",
     "homeOwnHint": "あなたのキー、あなたのドメイン。",
     "keyLabel": "Resend API キー",
@@ -25987,6 +26125,38 @@
     "linkApiKeys": "API キーを作成",
     "linkReceiving": "受信を有効にする",
     "linkInboxes": "Resend Inboxes について"
+  },
+  "appDomains": {
+    "title": "カスタムドメイン",
+    "description": "所有するドメインで {app} を公開します。",
+    "settingsLabel": "カスタムドメイン",
+    "settingsManage": "ドメインを管理",
+    "addLabel": "ドメイン",
+    "addPlaceholder": "app.example.com",
+    "add": "ドメインを追加",
+    "addError": "ドメインを追加できませんでした。もう一度お試しください。",
+    "price": "有効なドメインは 30 日ごとに {credits} クレジットです。1 つの App につき最大 {max} ドメインです。",
+    "unavailable": "この Kortix 環境ではカスタムドメインが設定されていません。",
+    "loadError": "ドメインを読み込めませんでした",
+    "loadErrorHint": "{app} は Kortix のアドレスで引き続き応答します。",
+    "retry": "再試行",
+    "status": {
+      "pending": "DNS レコードが必要",
+      "connecting": "接続中",
+      "active": "有効",
+      "failed": "失敗"
+    },
+    "nextCharge": "次回の請求 {date}",
+    "verify": "DNS を確認",
+    "removeLabel": "{hostname} を削除",
+    "remove": "削除",
+    "removeTitle": "{hostname} を削除しますか?",
+    "removeDescription": "{app} は {hostname} での応答をすぐに停止し、請求も止まります。再び使うには、ドメインをもう一度追加してください。",
+    "removed": "ドメインを削除しました",
+    "recordFound": "検出済み",
+    "recordMissing": "未設定",
+    "recordCopy": "{type} の値をコピー",
+    "rootHint": "ルートドメイン (example.com) には CNAME レコードを設定できません。ALIAS、ANAME、またはフラット化された CNAME レコードを使ってください。"
   },
   "emailInboxes": {
     "homeManaged": "Kortix 管理",
@@ -27070,6 +27240,61 @@
     "returnControl": "操作を戻す",
     "escape": "Esc"
   },
+  "sessionCloudBrowser": {
+    "title": "エージェントブラウザー",
+    "account": "アカウント: {name}",
+    "residential": "住宅用、{country}",
+    "customProxy": "カスタムプロキシ",
+    "userControl": "あなたが操作中",
+    "heldElsewhere": "ほかの人が操作中",
+    "agentControl": "Kortix が操作中",
+    "returnControl": "操作を戻す",
+    "takeOver": "操作を引き継ぐ",
+    "openTab": "新しいタブで開く",
+    "none": "エージェントブラウザーはまだありません。",
+    "noneHint": "エージェントがページを開くと起動します。",
+    "starting": "エージェントブラウザーを起動しています…",
+    "startingIn": "エージェントブラウザーを起動しています…（約 {seconds} 秒）",
+    "startingHint": "コールドスタートには最大 1 分かかることがあります。",
+    "stopped": "エージェントブラウザーは停止しました。",
+    "stoppedHint": "アイドル状態か、閉じられました。エージェントがページを開くと再び起動します。",
+    "requested": "あなたを待っています: {reason}",
+    "done": "完了",
+    "captchaAuto": "CAPTCHA: 自動 · {solved} 件解決",
+    "captchaAsk": "CAPTCHA: あなたに確認します",
+    "captchaSolving": "CAPTCHA を解いています…",
+    "captchaSolved": "CAPTCHA を解決しました",
+    "captchaFailed": "CAPTCHA にあなたの操作が必要です",
+    "onPage": "{host} を表示中"
+  },
+  "browserLive": {
+    "title": "ライブ",
+    "artifact": "アーティファクト",
+    "port": "ポート {port}",
+    "desktop": "エージェントのデスクトップ",
+    "notRunning": "停止中",
+    "browserIdle": "エージェントがページを開くと起動します",
+    "browserStopped": "停止しました",
+    "watching": "ライブ"
+  },
+  "browserRequest": {
+    "waiting": "あなたの番です",
+    "finished": "完了：Kortix に戻りました",
+    "fallbackReason": "あなたにしかできない手順",
+    "subtitleWaiting": "操作を引き継いでこの手順を行い、完了を押してください。",
+    "subtitleHolding": "あなたが操作中です。終わったらエージェントブラウザーのパネルで完了を押してください。",
+    "subtitleDone": "Kortix は同じページで続けます。",
+    "takeOver": "操作を引き継ぐ",
+    "preparing": "準備中…"
+  },
+  "browserDefaults": {
+    "title": "エージェントブラウザー",
+    "description": "各セッションのエージェントブラウザーの設定です: ネットワーク、表示、フィンガープリント、タイムアウト。ブラウザーアカウントを使うセッションは、そのアカウントの設定を使います。変更は保存後に起動するブラウザーに適用されます。",
+    "headlessHint": "誰も見ていないセッション（トリガー、スケジュール、チャンネル）は常にヘッドレスで動作します。サイズと料金は同じです。",
+    "save": "保存",
+    "saving": "保存中…",
+    "saved": "エージェントブラウザーの既定値を保存しました"
+  },
   "voiceCall": {
     "title": "音声通話",
     "call": "通話",
@@ -27457,10 +27682,38 @@
   },
   "accountDpa": {
     "rowLabel": "データ処理契約（DPA）",
-    "rowDescription": "任意です。Documenso が開きます。会社の情報をそこで入力すると、署名済みのコピーが Documenso からメールで届きます。",
+    "rowDescription": "任意。Documenso で署名してダウンロードします。",
     "sign": "DPA に署名",
     "emailDescription": "任意です。署名済みの DPA は legal@kortix.com にご依頼ください。",
     "email": "legal にメール"
+  },
+  "workspaceLegalDocuments": {
+    "title": "法的文書",
+    "open": "開く",
+    "terms": {
+      "label": "利用規約",
+      "description": "Kortix のご利用に適用される規約です。"
+    },
+    "privacy": {
+      "label": "プライバシーポリシー",
+      "description": "Kortix が個人データを収集、利用、保護する方法です。"
+    },
+    "subprocessors": {
+      "label": "サブプロセッサー",
+      "description": "顧客データを処理する第三者です。追加は30日前に通知します。"
+    },
+    "security": {
+      "label": "セキュリティ",
+      "description": "Kortix がセッションを分離し、認証情報を仲介し、承認を管理する方法です。"
+    },
+    "compliance": {
+      "label": "コンプライアンス",
+      "description": "シングルサインオン、ディレクトリ同期、ロール、監査ログ。SOC 2 Type I 検証済み。"
+    },
+    "imprint": {
+      "label": "運営者情報",
+      "description": "Kortix の運営会社と連絡先です。"
+    }
   },
   "contextReset": {
     "pill": "新しいコンテキスト · 履歴はすべて保持",
@@ -27611,13 +27864,18 @@
       "description": "ワークスペースは、会社が Kortix と働く場所です。メンバー、エージェント、そして彼らが作るすべてがここにあります。",
       "submit": "ワークスペースを作成",
       "restricted": "このサーバーでは招待された人だけがワークスペースを作成できます。管理者に {email} の招待を依頼してください。",
-      "freeCreditsRule": "毎月の無料クレジットが付与されるのは最初のワークスペースだけです。"
+      "freeCreditsRule": "毎月の無料クレジットが付与されるのは最初のワークスペースだけです。",
+      "euDataBoundary": "EU データ境界",
+      "euDataBoundaryHint": "このワークスペースのデータを EU 内に保ちます。あとでワークスペースの設定で変更できます。"
     },
     "settings": {
       "title": "ワークスペースの設定",
       "groups": {
         "workspace": "ワークスペース",
-        "library": "ライブラリ",
+        "agents": "エージェント",
+        "automation": "自動化",
+        "data": "データとアクセス",
+        "infrastructure": "インフラ",
         "evals": "評価",
         "people": "メンバー",
         "billing": "請求",
@@ -27650,12 +27908,12 @@
         "apps": "アプリ",
         "drives": "Drives",
         "capture": "Capture",
-        "security": "セキュリティ",
         "repo": "リポジトリ",
         "dangerZone": "危険な操作",
         "evalDatasets": "データセット",
         "evalTasks": "タスク",
-        "evalJobs": "ジョブ"
+        "evalJobs": "ジョブ",
+        "events": "イベント"
       },
       "accessTitle": "アクセス",
       "accessDescription": "このワークスペースを開ける人と、そのロール。",
@@ -27681,7 +27939,6 @@
       "keyPermissionsRetry": "再試行",
       "keyExpiryRenews": "使用するたびに更新",
       "personalKeysEmpty": "個人キーはありません。kortix login で作成されます。スクリプト用のキーはワークスペースの設定 › API キーで作成します。",
-      "securityDescription": "サインインのルール、誰が誰のセッションを開けるか、各 API キーのルール。",
       "rolesDescription": "組み込みロールとカスタムロール。メンバーから割り当てます。",
       "builtInRoles": "組み込みロール",
       "memberGroupsEnterprise": "グループは Enterprise の機能です。",
@@ -27767,6 +28024,7 @@
       "invitePeople": "メンバーを招待"
     },
     "roles": {
+      "count": "{count, plural, other {# 件のロール}}",
       "owner": {
         "label": "オーナー",
         "blurb": "すべての操作: 請求、メンバー、ワークスペースの削除。"
@@ -27792,6 +28050,7 @@
       "emailsHint": "アドレスはカンマかスペースで区切ります。",
       "invalidEmail": "メールアドレスではありません。",
       "removeEmail": "{email} を削除",
+      "remove": "削除",
       "roleLabel": "ロール",
       "ownerHint": "オーナーにするには、メンバーからオーナー権限を移譲します。",
       "expiresLabel": "アクセス終了日",
@@ -27875,7 +28134,12 @@
     "doneFailedDescription": "Kortix からもう一度サインインしてください。再び失敗する場合は、下のコードをサポートに送ってください。",
     "doneErrorCode": "エラーコード: {code}",
     "doneOpenKortix": "Kortix を開く",
-    "doneFallbackApp": "アプリ"
+    "doneFallbackApp": "アプリ",
+    "launchTitle": "サインインを開いています",
+    "launchForbiddenTitle": "このサインインは別のユーザーのものです",
+    "launchForbiddenDescription": "開始したユーザーとして Kortix にサインインするか、Kortix から新しくサインインを開始してください。",
+    "launchFailedTitle": "サインインを開始できませんでした",
+    "launchFailedDescription": "Kortix からもう一度サインインを開始してください。"
   },
   "evals": {
     "title": "Evals",
@@ -27956,7 +28220,7 @@
     "noFiles": "ファイルはまだありません。",
     "suiteError": "解決できません",
     "unsupported": "Kortix はこのタスクを実行できません",
-    "description": "タスクの一覧でエージェントを採点し、変更で良くなったか悪くなったかを確認します。",
+    "description": "タスクでエージェントを採点し、変更を比較します。",
     "titleInfo": "タスクは指示、サンドボックス、スコアを書き込むテストスクリプトで構成されます（Harbor 形式）。スイートは kortix.yaml の `evals:` に置きます。Kortix には組み込みデータセットもあります。",
     "runBuiltin": "組み込みデータセットを実行",
     "changeUp": "{points} ポイント上昇",
@@ -28038,7 +28302,7 @@
     "cost": "コスト",
     "datasetFilter": "ソース",
     "datasetNotFound": "このデータセットはここに存在しません。",
-    "datasetsDescription": "ジョブで実行できるすべてのデータセットです。自分のスイート、Kortix の組み込みデータセット、Harbor レジストリを含みます。",
+    "datasetsDescription": "ジョブで実行できるデータセット。",
     "datasetsInfo": "データセットはタスクの一覧です。自分のスイートは kortix.yaml の `evals:` に置きます。組み込みデータセットは Kortix に付属します。Harbor レジストリには Terminal-Bench などの公開ベンチマークがあります。",
     "datasetsTitle": "データセット",
     "defaultSandbox": "デフォルトのサンドボックス",
@@ -28053,7 +28317,7 @@
     "finishedOf": "{count} 件終了",
     "intervalHint": "採点済み {n} トライアルの 95% 区間です。区間が重なる 2 つのスコアは、明確な変化とは言えません。",
     "intervalLabel": "プラスマイナス {points} ポイント",
-    "jobsDescription": "このワークスペースのすべての評価ジョブを新しい順に表示します。2 つ以上選ぶと、タスクごとに比較できます。",
+    "jobsDescription": "評価ジョブ（新しい順）。2 つ選んで比較できます。",
     "jobsInfo": "ジョブはデータセットのタスクでエージェントを実行します。タスク × エージェント × 試行の 1 組が 1 トライアルで、それぞれ専用のサンドボックスで動きます。",
     "jobsTitle": "ジョブ",
     "linkCopied": "リンクをコピーしました",
@@ -28190,7 +28454,6 @@
     "settings": "設定",
     "pages": {
       "apps": "アプリ",
-      "calendar": "カレンダー",
       "chat": "チャット",
       "drive": "ドライブ",
       "files": "ファイル",
@@ -28199,7 +28462,8 @@
       "memory": "メモリ",
       "members": "メンバー",
       "review": "レビュー",
-      "setup": "セットアップを完了する"
+      "setup": "セットアップを完了する",
+      "bots": "ボット"
     },
     "sections": {
       "agents": "エージェント",
@@ -28509,6 +28773,7 @@
   "appCreate": {
     "title": "アプリを作成",
     "description": "内容を伝えると、エージェントが作成してアプリにデプロイします。スライド、シート、ドキュメントも作成できます。",
+    "descriptionAppsOnly": "内容を伝えると、エージェントが作成してアプリにデプロイします。",
     "placeholder": "チームが毎朝チェックインするページ",
     "templatesHeading": "テンプレートから始める",
     "kindsLabel": "テンプレートの種類",
@@ -28616,9 +28881,7 @@
     "notShown": "非表示"
   },
   "workspaceEvents": {
-    "tabTriggers": "トリガー",
     "tabEvents": "イベント",
-    "viewLabel": "トリガーまたはイベント",
     "stateAll": "すべて",
     "stateFailed": "失敗",
     "statePending": "保留中",
@@ -28648,6 +28911,7 @@
     "factSubject": "対象",
     "factSource": "送信元",
     "factActor": "実行者",
+    "customRange": "カスタム期間",
     "factTime": "日時",
     "factSession": "セッション",
     "factId": "イベント ID",
@@ -28687,7 +28951,14 @@
     "claimFailed": "対象を担当できませんでした",
     "releaseFailed": "対象を解放できませんでした",
     "startedBy": "<code>{type}</code> によって開始",
-    "startedByEvent": "イベントによって開始"
+    "startedByEvent": "イベントによって開始",
+    "pageTitle": "イベント",
+    "pageDescription": "このワークスペースで起きたことと、それに反応したもの。",
+    "setUpTrigger": "トリガーを設定",
+    "titleScheduleFired": "スケジュール実行",
+    "titleWebhookReceived": "Webhook を受信",
+    "titleFiredManually": "トリガーを手動実行",
+    "trigger": "トリガー"
   },
   "botPage": {
     "title": "ボット",
@@ -29036,7 +29307,7 @@
     "viewTemplates": "テンプレートを見る",
     "templates": {
       "title": "ボットのテンプレート",
-      "fact": "{count} 件のテンプレート。新しいボットの名前、説明、指示を入力します。",
+      "fact": "{count, plural, other {# 件のテンプレート}}。新しいボットの名前、説明、指示を入力します。",
       "categories": "カテゴリ",
       "all": "すべて",
       "featured": "おすすめ",
@@ -29056,5 +29327,53 @@
       "app": "ライブアプリ",
       "appPort": "ポート {port} で実行中"
     }
+  },
+  "gitHosting": {
+    "providerLabel": "Gitプロバイダー",
+    "setupUnavailable": "このKortixインスタンスでは{provider}が設定されていません。先にプラットフォーム管理者がOAuthアプリを追加します。",
+    "connectAfterCreate": "先にKortix管理でこのワークスペースを作成してください。その後、{provider}を接続し、ワークスペース設定 › Gitで移行してください。",
+    "connect": "{provider}を接続",
+    "connecting": "{provider}を待っています…",
+    "connectError": "{provider}のサインインを開けませんでした。ポップアップを許可して、もう一度お試しください。",
+    "connectedAs": "{account}として接続済み",
+    "loadProvidersError": "Gitプロバイダーを読み込めませんでした。",
+    "retry": "再試行",
+    "modeExisting": "既存のリポジトリ",
+    "modeNew": "新しいリポジトリ",
+    "repositoryLabel": "リポジトリ",
+    "loadRepositoriesError": "リポジトリを読み込めませんでした。もう一度お試しください。",
+    "newNameLabel": "リポジトリ名",
+    "newNameHint": "Kortixはこの名前で空のリポジトリを作成します。",
+    "newNameInvalid": "英字、数字、ドット、ハイフン、アンダースコアを使用してください。",
+    "managedTitle": "このワークスペースはKortix管理のGitを使用しています",
+    "managedDescription": "自分の{providers}リポジトリに移行します。すべてのブランチとコミットが一緒に移動します。",
+    "managedDescriptionAnyHost": "自分のGitリポジトリに移行します。すべてのブランチとコミットが一緒に移動します。",
+    "migrateAction": "リポジトリを移行",
+    "migrateTitle": "リポジトリを移行",
+    "migrateDescription": "Kortixはすべてのブランチとコミットをあなたのリポジトリにコピーします。以降の新しいセッションはそれを使用します。",
+    "migrateRequirement": "空のリポジトリを選んでください。先にアクティブなセッションを停止し、開いている変更リクエストを閉じてください。",
+    "migratedToast": "リポジトリを移行しました",
+    "migrateError": "リポジトリを移行できませんでした。もう一度お試しください。",
+    "cancel": "キャンセル",
+    "newNameHintGitHub": "Kortixはインストールの所有者の下に、この名前で空のリポジトリを作成します。",
+    "namespaceBitbucket": "Bitbucketワークスペース",
+    "namespaceBitbucketHint": "bitbucket.org/<workspace> のワークスペーススラッグです。",
+    "namespaceGitlab": "GitLabグループID",
+    "namespaceGitlabHint": "任意です。空のままにすると、自分のGitLabユーザーの下にリポジトリを作成します。",
+    "changeTitle": "リポジトリを変更",
+    "changeDescription": "このワークスペースを自分のリポジトリから実行します。",
+    "migrateRowTitle": "自分の Git ホストに移行",
+    "migrateRowDescription": "すべてのブランチとコミットを空の {providers} リポジトリにコピーし、そこから実行します。",
+    "migrateRowDescriptionAnyHost": "すべてのブランチとコミットを空の Git リポジトリにコピーし、そこから実行します。",
+    "connectRowTitle": "既存のリポジトリを接続",
+    "connectRowDescription": "このワークスペースを既存の GitHub リポジトリに接続します。ルートにマニフェストファイルが必要です。",
+    "connectAction": "接続"
+  },
+  "connectorEvents": {
+    "intro": "このコネクタが発行するイベントです。トリガーはそのどれでもエージェントやアプリを実行できます。",
+    "createTrigger": "トリガーを作成",
+    "createTriggerFor": "{event} のトリガーを作成",
+    "appConnector": "アプリコネクタ",
+    "appConnectorWith": "アプリコネクタ · {app}"
   }
 }

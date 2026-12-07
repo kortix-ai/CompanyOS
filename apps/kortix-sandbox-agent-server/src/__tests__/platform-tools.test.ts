@@ -236,6 +236,17 @@ describe('kortix_connectors', () => {
     ])
   })
 
+  // A dev session asking about one app read the whole list (about 50 KB) into its context.
+  test('list with slug: only that connector, in the card and the data; an unknown slug says to add it', async () => {
+    fakeKortix(`'connectors ls --json') echo '{"connectors":[{"state":"connected","slug":"kortix-browser","name":"Browser","provider":"mcp","status":"active","accounts":[{"id":"acc_1"}],"actions":[{"path":"open"}]},{"state":"connected","slug":"notion","name":"Notion","provider":"mcp","status":"active","accounts":[{"id":"acc_2"}]}]}' ;;`)
+    const one = await run('kortix_connectors', { action: 'list', slug: 'kortix-browser' })
+    expect(one.card.rows).toEqual([{ title: 'Browser', detail: 'kortix-browser', badge: 'connected' }])
+    expect(JSON.stringify(one.data)).not.toContain('notion')
+    expect((one.data as { connectors: Array<{ actions: unknown[] }> }).connectors[0]!.actions).toEqual([{ path: 'open' }])
+    const missing = await run('kortix_connectors', { action: 'list', slug: 'gmail' })
+    expect(missing.error?.kind).toBe('not_found')
+  })
+
   // QualiLoop on dev: connect before add answered "not a supported connect connector" (17 calls).
   test('connect on a connector the workspace has not added says to add it first', async () => {
     fakeKortix(`'connectors connect gmail --owner me --json') echo '{"kortix_error":{"kind":"failed","status":404,"message":"not a supported connect connector"}}' >&2; exit 1 ;;`)
@@ -779,6 +790,20 @@ describe('kortix_schedules follow-through', () => {
   })
 })
 
+describe('a call a workspace rule holds for a person', () => {
+  test('exit 3 with a pending_approval line → a needs-you card with the approval link; the model is told not to call again', async () => {
+    fakeKortix(`${ROSTER}
+  'access grant u_ada --role member') echo '{"kortix_error":{"kind":"pending_approval","status":202,"message":"Held","execution_id":"ex_1","approval_url":"https://kortix.example.test/approve/ksl_1"}}' >&2; exit 3 ;;`)
+    const result = await run('kortix_people', { action: 'set_role', who: 'ada@example.com', role: 'member' })
+    expect(result.ok).toBe(false)
+    expect(result.card.status).toBe('needs_you')
+    expect(result.card.title.startsWith('Waiting for approval')).toBe(true)
+    expect(result.card.links).toEqual([{ label: 'Review and approve', href: 'https://kortix.example.test/approve/ksl_1' }])
+    expect(result.data).toEqual({ status: 'pending_approval', execution_id: 'ex_1', approval_url: 'https://kortix.example.test/approve/ksl_1' })
+    expect(result.error?.message).toContain('do not call it again')
+  })
+})
+
 describe('kortix_people and kortix_access', () => {
   test('set_role resolves a person by email and shows the role change', async () => {
     fakeKortix(`${ROSTER}
@@ -872,6 +897,22 @@ describe('kortix_change_requests', () => {
       truncated: false,
       next_cursor: null,
     })
+  })
+
+  test('get and list carry merge_mode and auto_merge as the CLI prints them', async () => {
+    const autoMerge = '{"status":"held","code":"MANIFEST_INVALID","reason":"kortix.yaml is invalid.","agent":"worker","head_commit_sha":"abc","checked_at":"2026-10-30T09:01:00.000Z"}'
+    const held = CR.replace('"status":"open"', `"status":"open","auto_merge":${autoMerge}`)
+    const merged = CR.replace('"status":"open"', '"status":"merged","merge_mode":"auto"')
+    fakeKortix(`'cr ls --status=all --limit=50 --json') echo '{"change_requests":[${held},${merged}],"next_cursor":null}' ;;
+  'cr show 3 --json') echo '{"change_request":${held},"merge_preview":null}' ;;
+  'cr diff 3 --json') echo '{"patch":""}' ;;
+  ${ROSTER}`)
+    const listed = await run('kortix_change_requests', { action: 'list', status: 'all' })
+    const rows = (listed.data as { change_requests: Array<Record<string, unknown>> }).change_requests
+    expect(rows[0]!.auto_merge).toEqual(JSON.parse(autoMerge))
+    expect(rows[1]!.merge_mode).toBe('auto')
+    const got = await run('kortix_change_requests', { action: 'get', id: '3' })
+    expect((got.data as Record<string, unknown>).auto_merge).toEqual(JSON.parse(autoMerge))
   })
 
   /** A fake `kortix cr ls` over `total` merged change requests, newest first, as the real CLI pages them. */
@@ -982,7 +1023,27 @@ console.log(JSON.stringify({ change_requests: rowsOut, next_cursor: rest.length 
     expect(merged.data).toMatchObject({ number: 3, status: 'merged', also_merged: ['#4', '#5'] })
     const refused = await run('kortix_change_requests', { action: 'merge', id: '4' })
     expect(refused.error).toEqual({ kind: 'invalid', message: 'Change request #4 is closed: only an open one merges.' })
-    expect(argvs()).toEqual(['cr show 3 --json', 'cr merge 3 --message=- tidy up', 'cr show 4 --json'])
+    expect(argvs()).toEqual(['cr show 3 --json', 'cr merge 3 --message=- tidy up', 'cr show 3 --json', 'cr show 4 --json'])
+  })
+
+  test('merge and close return what the API answers for the merged or closed request, never an older auto_merge', async () => {
+    const heldBlock = '"auto_merge":{"status":"held","code":"MANIFEST_INVALID","reason":"kortix.yaml is invalid.","agent":"worker","head_commit_sha":"abc","checked_at":"2026-10-30T09:01:00.000Z"}'
+    const open = CR.replace('"status":"open"', `"status":"open",${heldBlock}`)
+    const mergedByApi = CR.replace('"status":"open"', '"status":"merged","merge_mode":"manual"')
+    const closedByApi = CR.replace('"status":"open"', '"status":"closed"')
+    // `cr show` answers the open request first (the read before the action), the settled one after it.
+    const flip = join(bin, 'flip')
+    fakeKortix(`'cr show 3 --json') if [ -f ${JSON.stringify(flip)} ]; then echo '{"change_request":${mergedByApi},"merge_preview":null}'; else echo '{"change_request":${open},"merge_preview":{"can_merge":true,"conflicts":[]}}'; fi ;;
+  'cr merge 3') touch ${JSON.stringify(flip)}; echo 'Merged CR #3 (fast-forward) abc1234' ;;
+  'cr show 5 --json') if [ -f ${JSON.stringify(flip)} ]; then echo '{"change_request":${closedByApi.replace('"number":3', '"number":5')},"merge_preview":null}'; else echo '{"change_request":${open.replace('"number":3', '"number":5')},"merge_preview":null}'; fi ;;
+  'cr close 5') touch ${JSON.stringify(flip)}; echo 'Closed CR #5' ;;`)
+    const merged = await run('kortix_change_requests', { action: 'merge', id: '3' })
+    expect(merged.data).toMatchObject({ status: 'merged', merge_mode: 'manual' })
+    expect((merged.data as Record<string, unknown>).auto_merge).toBeUndefined()
+    rmSync(flip, { force: true })
+    const closed = await run('kortix_change_requests', { action: 'close', id: '5' })
+    expect(closed.data).toMatchObject({ status: 'closed', closed: true })
+    expect((closed.data as Record<string, unknown>).auto_merge).toBeUndefined()
   })
 
   test('close: closes an open one; a refusal names who can grant it', async () => {
@@ -1544,4 +1605,49 @@ describe('kortix_schedules resume after run_now', () => {
       expect((await run('kortix_schedules', { action: 'resume', id: 'trigger.dddddddddddd' })).ok).toBe(ok)
     }
   })
+})
+
+
+describe('schedule run testing parity at the CLI boundary', () => {
+  beforeEach(() => setSystemTime(new Date('2026-11-27T13:00:00.000Z')))
+  afterEach(() => setSystemTime())
+  const cases = [
+    { label: 'queued', status: 'queued', outcome: 'still running', admission: 'still running' },
+    { label: 'running', status: 'running', outcome: 'still running', admission: 'still running' },
+    { label: 'succeeded', status: 'fired', run_status: 'succeeded', outcome: 'finished', admission: '' },
+    { label: 'failed', status: 'failed', error: 'synthetic failure', outcome: 'failed', admission: 'synthetic failure' },
+    { label: 'skipped', status: 'skipped', error: 'synthetic skip', outcome: 'skipped', admission: 'synthetic skip' },
+    { label: 'missing', status: 'missing', outcome: 'still running', admission: 'has not shown up yet' },
+    { label: 'unreadable', status: 'unreadable', outcome: 'still running', admission: 'Could not read the test run' },
+    ...['completed', 'idle', 'failed', 'stopped', 'working', 'unreadable'].map((board) => ({
+      label: `board ${board}`, status: 'fired', run_status: 'running', board,
+      outcome: ['completed', 'idle'].includes(board) ? 'finished' : ['failed', 'stopped'].includes(board) ? 'failed' : 'still running',
+      admission: ['completed', 'idle'].includes(board) ? '' : ['failed', 'stopped'].includes(board) ? `test run ${board}` : 'still running',
+    })),
+    // A persisted stopped status is displayed as failure, but admission historically allows it.
+    { label: 'persisted stopped', status: 'fired', run_status: 'stopped', outcome: 'failed', admission: '' },
+  ]
+  for (const sample of cases) {
+    for (const many of [false, true]) {
+      test(`${sample.label}: ${many ? 'many' : 'single'} run_now and resume`, async () => {
+        const id = 'trigger.abcabcabcabc'
+        const row = { ...sample, session_id: 'synthetic-session', started_at: '2026-11-27T12:58:00.000Z' }
+        const rows = sample.status === 'missing' ? [] : [row, { status: 'failed', started_at: '2026-11-27T12:57:59.999Z' }]
+        const read = sample.status === 'unreadable' ? 'exit 1' : `echo '${JSON.stringify({ runs: rows })}'`
+        const board = 'board' in sample ? sample.board : null
+        fakeKortix(`'triggers run ${id}') echo Fired ;;
+  'triggers runs ${id} --limit=5 --json') ${read} ;;
+  'sessions show synthetic-session --json') ${board === 'unreadable' ? 'exit 1' : `echo '${JSON.stringify({ board_state: board })}'`} ;;
+  'sessions log synthetic-session --limit 20 --json') echo '{"threads":[]}' ;;
+  'triggers resume ${id} --json') echo Resumed ;;`)
+        const result = await run('kortix_schedules', { action: 'run_now', ...(many ? { ids: [id] } : { id }) })
+        expect(result.ok).toBe(true)
+        expect(result.card.title).toBe(many ? `1 test runs: 1 ${sample.outcome}` : `The test run ${sample.outcome === 'finished' ? 'finished' : sample.outcome === 'failed' ? 'failed' : sample.outcome === 'skipped' ? 'was skipped' : 'is still running'}`)
+        const resumed = await run('kortix_schedules', { action: 'resume', id })
+        expect(resumed.ok).toBe(!sample.admission)
+        if (sample.admission) expect(resumed.error?.message).toContain(sample.admission)
+        expect(argvs().filter((a) => a.startsWith('triggers resume')).length).toBe(sample.admission ? 0 : 1)
+      })
+    }
+  }
 })

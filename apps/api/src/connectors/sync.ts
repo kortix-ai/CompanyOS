@@ -1,8 +1,14 @@
 import { customMcpIconForSync } from './connector-icons-live';
+import { APP_CONNECTOR_MANIFEST_PATH, parseAppConnectorManifest } from './app-connector';
+import type { ConnectorEventType } from './connector-events';
 import { hasPhoneNumbers } from '../channels/phone/numbers';
 import { createHash } from 'node:crypto';
 import { kortixAgentTools, toolListing } from './kortix-agent/catalog';
-import { kortixAgentServiceForUrl } from './kortix-agent/host';
+import { kortixAgentMcpUrl, kortixAgentServiceForUrl, TOOLBOX_CONNECTOR_SLUG } from './kortix-agent/host';
+import { kortixToolsReady } from './kortix-agent/kortix';
+import { invalidateRequestMemo } from '../lib/request-context';
+import { projectPoliciesMemoKey } from './project-policies';
+import { KORTIX_CONNECTOR_SLUG } from '../iam/kortix-rules';
 import { connectorConnections, connectorActions, connectorPolicies, connectorPolicySets, connectors, connectorProjectPolicies, connectorProjectSettings, connectorSyncFences, projectSessionConnectorBindings, tunnelConnections } from '@kortix/db';
 /**
  * Connector materialization sweep — read `connectors:` from kortix.yaml,
@@ -26,9 +32,9 @@ import {
   extractConnectors,
   manifestHashForConnector,
 } from '../projects/connectors';
-import { type GitBackedProject, isRepoFileNotFoundError, readRepoFile } from '../projects/git';
+import { type GitBackedProject, isRepoFileNotFoundError } from '../projects/git';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
-import { MANIFEST_PROJECT_NAME_KEY, metadataMerge, projectNameAction, renameAccountOfSoleProject, withProjectGitAuth } from '../projects/surface';
+import { MANIFEST_PROJECT_NAME_KEY, configReaderAt, configSourceFor, metadataMerge, projectNameAction, renameAccountOfSoleProject, withProjectGitAuth } from '../projects/surface';
 import { extractProjectPolicies } from '../projects/policies';
 import { hideSupersededSlack } from './channel-rules';
 import {
@@ -37,7 +43,7 @@ import {
   getProjectSecretValueForConsumer,
 } from '../projects/secrets';
 import { SecretUndecryptableError } from '../secrets/undecryptable';
-import { type GitTriggerSpec, extractTriggers, readManifest, runtimeManifest } from '../projects/triggers';
+import { type GitTriggerSpec, type ParsedManifest, extractTriggers, runtimeManifest } from '../projects/triggers';
 import { syncDeclaredApps } from '../apps/app-manifest';
 import { reconcileProjectTriggerRuntime } from '../projects/trigger-runtime-catalog';
 import { captureAccountProductEvent } from '../iam/account-analytics';
@@ -69,11 +75,9 @@ import {
   normalizeHttp,
   normalizeMcp,
   normalizeOpenApi,
-  normalizePipedream,
   normalizePostmanCollection,
 } from './normalize';
 import { composioCatalogTools, composioConfigured } from './composio';
-import { pipedreamAppIcon, pipedreamCatalog, pipedreamConfigured } from './pipedream';
 import type { PolicyAction } from './policy';
 import { mcpAppForUrl } from './mcp-apps';
 import { resolvePostmanSource, type PostmanSourceDocument } from './postman-source';
@@ -118,7 +122,8 @@ function builtCatalog(spec: ConnectorSpec): { actions: NormalizedAction[]; serve
   if (spec.provider === 'computer') return { actions: computerCatalog(), server: null };
   // Kortix's agent-identity servers run in this process (kortix-agent/catalog.ts).
   const agentService = spec.provider === 'mcp' && spec.url ? kortixAgentServiceForUrl(spec.url) : null;
-  if (agentService) return { actions: normalizeMcp(kortixAgentTools(agentService).map(toolListing) as any[]), server: spec.url! };
+  // `kortix` operation ids are dotted (`sessions.list`): normalized as written.
+  if (agentService) return { actions: normalizeMcp(kortixAgentTools(agentService).map(toolListing) as any[], { dotted: agentService === 'kortix' }), server: spec.url! };
   return null;
 }
 
@@ -293,7 +298,6 @@ export async function discoverConnectorAuthFromSource(
 ): Promise<ConnectorAuthDiscovery> {
   const provider = typeof draft.provider === 'string' ? draft.provider.toLowerCase() : '';
   if (
-    provider === 'pipedream' ||
     provider === 'composio' ||
     provider === 'channel' ||
     provider === 'computer'
@@ -507,6 +511,8 @@ interface ResolvedCatalog {
   /** OpenAPI server discovered from the doc (folded into config). */
   server: string | null;
   iconUrl?: string | null;
+  /** The events the connector declares (an App connector's manifest); stored on the row. */
+  events?: ConnectorEventType[];
   error?: string;
 }
 
@@ -542,7 +548,10 @@ async function syncProjectConnectorsFenced(
 ): Promise<SyncResult> {
   const projectId = row.projectId;
   const errors: SyncResult['errors'] = [];
-  let gitProject: GitBackedProject = row;
+  // No credential when it cannot be resolved: the git store then resolves it
+  // itself (`ensureMirrorAccess`). The null token keeps the config source from
+  // resolving it a second time.
+  let gitProject: GitBackedProject = { ...row, gitAuthToken: null };
   try {
     gitProject = await withTimeout(
       withProjectGitAuth(row),
@@ -556,10 +565,11 @@ async function syncProjectConnectorsFenced(
     });
   }
 
-  let manifest: Awaited<ReturnType<typeof readManifest>> = null;
+  let manifest: ParsedManifest | null = null;
   try {
     manifest = await withTimeout(
-      readManifest(gitProject, { reuseAtTip: opts.reuseManifestAtTip }),
+      // The config volume head of a workspace served from it, else git (`configSourceFor`).
+      configSourceFor(gitProject).readManifest({ reuseAtTip: opts.reuseManifestAtTip }),
       connectorManifestTimeoutMs(),
       `read manifest ${projectId}`,
     );
@@ -620,6 +630,8 @@ async function syncProjectConnectorsFenced(
   // (the parser rejects `provider="computer"`). Every existing one stays
   // materialized, which also keeps its native catalog current after a code change.
   const computerSpecs = await existingComputerConnectorSpecs(projectId, declaredSpecs);
+  // The Kortix API is a connector in every project (`kortix`), declared or not.
+  declaredSpecs = withPlatformConnectors(declaredSpecs);
   const specs = [...declaredSpecs, ...channelSpecs, ...computerSpecs];
   // The summary must agree with `connectors ls` (KRTX-2669): the list applies
   // two hiding predicates (`hideMachinelessComputers` and `hideSupersededSlack`,
@@ -668,13 +680,11 @@ async function syncProjectConnectorsFenced(
       .map((identifier) => confineSharedProjectSecretToConnector(projectId, identifier)),
   );
 
-  // No readable manifest AND nothing installed → bail WITHOUT deleting (a
-  // transient git error must never wipe a project's connectors).
+  // No readable manifest AND nothing installed: say so, and materialize only
+  // `kortix`. Deletions below need a readable manifest, so a transient git
+  // error never wipes a project's connectors.
   if (!manifest && channelSpecs.length === 0 && computerSpecs.length === 0) {
-    return {
-      synced: 0,
-      errors: [{ slug: '(manifest)', error: 'kortix.yaml not found or unreadable' }],
-    };
+    errors.push({ slug: '(manifest)', error: 'kortix.yaml not found or unreadable' });
   }
 
   const existing = await db
@@ -710,6 +720,7 @@ async function syncProjectConnectorsFenced(
   );
   await mapWithConcurrency(selected, SYNC_CONCURRENCY, async (sourceSpec) => {
     try {
+      if (sourceSpec.slug.startsWith('git-hosting-')) return;
       let spec = sourceSpec;
       if (sourceSpec.authAuto) {
         try {
@@ -737,6 +748,11 @@ async function syncProjectConnectorsFenced(
         }
       }
       const ex = existingBySlug.get(spec.slug);
+      // The `kortix` tool list is the route registry, which app.ts installs
+      // after mounting every route. Before that it is empty: never store an
+      // empty Kortix catalog over a whole one. The next pass syncs it.
+      const kortixNotReady = spec.provider === 'mcp' && !!spec.url && kortixAgentServiceForUrl(spec.url) === 'kortix' && !kortixToolsReady();
+      if (kortixNotReady && !ex) return;
       // Cheap reconcile: when the connector's catalog-affecting fields are
       // unchanged (hash match) and it last materialized cleanly, skip the
       // network catalog fetch. The DB row's cheap fields (name/enabled/
@@ -745,7 +761,7 @@ async function syncProjectConnectorsFenced(
       // catalog is built from our own code, and its stored hash covers that
       // catalog (`storedManifestHash`): a release that adds a Slack, Teams,
       // email or computer action re-materializes every such connector once.
-      const catalogUnchanged = shouldReuseConnectorCatalog({
+      const catalogUnchanged = kortixNotReady || shouldReuseConnectorCatalog({
         force: opts.force === true,
         hasExisting: !!ex,
         existingStatus: ex?.status ?? null,
@@ -808,6 +824,7 @@ async function syncProjectConnectorsFenced(
   const removed = existing.filter(
     (e) =>
       e.providerType !== 'computer' &&
+      !e.slug.startsWith('git-hosting-') &&
       !desiredSlugs.has(e.slug) &&
       (manifest || e.providerType === 'channel'),
   );
@@ -1094,6 +1111,8 @@ async function upsertConnector(
     // Actions only change when the catalog was re-resolved — leave them in place
     // on a cheap reconcile.
     if (catalog) {
+      // The events it declares travel with its actions.
+      await tx.update(connectors).set({ events: (catalog.events as unknown as Record<string, unknown>[] | undefined) ?? null }).where(eq(connectors.connectorId, rowId));
       await tx.delete(connectorActions).where(eq(connectorActions.connectorId, rowId));
       if (catalog.actions.length > 0) {
         const rows = catalog.actions.map((a) => ({
@@ -1181,15 +1200,23 @@ async function upsertConnector(
  * the project's own identity) and a server with no auth (a public MCP server
  * such as DeepWiki: the account is the whole connection).
  *
- * A Composio or Pipedream connector always parses with `auth.type: 'none'`
+ * A Composio connector always parses with `auth.type: 'none'`
  * (its connected account is the auth), so the no-auth rule must not reach it:
  * it seeded a shared account that no sign-in ever finished, beside the
  * member's own account a chat Connect card created.
  */
 export function skipsEmptyProjectAccount(spec: ConnectorSpec): boolean {
-  if (spec.provider === 'composio' || spec.provider === 'pipedream') return true;
-  // Kortix mints the account of its own agent-identity servers: it is never empty.
-  if (spec.provider === 'mcp' && spec.url && kortixAgentServiceForUrl(spec.url)) return false;
+  if (spec.provider === 'composio') return true;
+  // Kortix Vault, Kortix Agentic Payments and Browser: every vault, wallet and
+  // browser account is an account of its own (kortix-agent/provision.ts); none
+  // is shared with everyone, so a card never reaches every agent by default.
+  // The `kortix` connector and Kortix Toolbox keep no data per caller: Kortix
+  // mints their one shared account, so it is never empty.
+  if (spec.provider === 'mcp' && spec.url) {
+    const service = kortixAgentServiceForUrl(spec.url);
+    if (service === 'kortix' || service === 'toolbox') return false;
+    if (service) return true;
+  }
   return !(spec.provider === 'channel' || spec.auth?.type === 'none');
 }
 
@@ -1202,6 +1229,56 @@ const LEGACY_EMPTY_COMPUTER_PROFILE = {
   tunnel_ids: [],
   computer_accounts_backfilled: true,
 } as const;
+
+/**
+ * The platform connectors, in every project, declared or not: `kortix` (the
+ * Kortix API, kortix-agent/kortix.ts) and `kortix_toolbox` (Kortix Toolbox,
+ * kortix-agent/toolbox.ts: web search, page reading, images and paid data
+ * tools; the built-in web tools call it). A kortix.yaml entry with the same
+ * slug keeps its rules and policy sets; the server, provider and auth are
+ * always Kortix's own. A paid catalog call asks a person until a rule says
+ * otherwise.
+ */
+export const PLATFORM_CONNECTORS = [
+  { slug: KORTIX_CONNECTOR_SLUG, service: 'kortix', name: 'Kortix', defaultPolicies: [] as ConnectorSpec['policies'] },
+  {
+    slug: TOOLBOX_CONNECTOR_SLUG,
+    service: 'toolbox',
+    name: 'Kortix Toolbox',
+    defaultPolicies: [{ match: 'call_tool', action: 'require_approval' }] as ConnectorSpec['policies'],
+  },
+] as const;
+
+export function withPlatformConnectors(declared: ConnectorSpec[]): ConnectorSpec[] {
+  const platform = PLATFORM_CONNECTORS.map(({ slug, service, name, defaultPolicies }): ConnectorSpec => {
+    const own = declared.find((spec) => spec.slug === slug);
+    return {
+      slug,
+      path: own?.path ?? `platform: ${slug}`,
+      name,
+      enabled: true,
+      provider: 'mcp',
+      credentialMode: 'shared',
+      authorizationStrategy: 'project',
+      sensitive: false,
+      app: null,
+      account: null,
+      url: kortixAgentMcpUrl(service),
+      transport: 'http',
+      endpoint: null,
+      baseUrl: null,
+      platform: null,
+      spec: null,
+      // The account's minted credential (kortix-agent/state.ts), as every Kortix-built server takes it.
+      auth: { type: 'bearer', in: 'header', name: 'Authorization', prefix: 'Bearer', secret: null },
+      headers: {},
+      policies: own ? own.policies : [...defaultPolicies],
+      ...(own?.policySets ? { policySets: own.policySets } : {}),
+    };
+  });
+  const slugs = new Set<string>(PLATFORM_CONNECTORS.map((c) => c.slug));
+  return [...declared.filter((spec) => !slugs.has(spec.slug)), ...platform];
+}
 
 function computerConnectorSpec(input: {
   slug: string;
@@ -1525,21 +1602,6 @@ export async function resolveCatalog(
         const iconUrl = await icon;
         return { actions: normalizeMcp(tools as any[]), server: spec.url, ...(iconUrl ? { iconUrl } : {}) };
       }
-      case 'pipedream': {
-        if (!pipedreamConfigured() || !spec.app) return { actions: [], server: null };
-        // `pipedreamAppIcon` is the UNFILTERED lookup on purpose: this
-        // connector already exists, so its icon must resolve even for an app
-        // the catalogue would no longer offer (no actions, a utility slug).
-        const [raw, iconUrl] = await Promise.all([
-          pipedreamCatalog(spec.app),
-          pipedreamAppIcon(spec.app).catch(() => null),
-        ]);
-        return {
-          actions: normalizePipedream(raw, spec.app),
-          server: null,
-          iconUrl,
-        };
-      }
       case 'composio': {
         if (!composioConfigured() || !spec.app) return { actions: [], server: null };
         const tools = await (options.composioCatalogTools ?? composioCatalogTools)({
@@ -1552,6 +1614,19 @@ export async function resolveCatalog(
       case 'channel':
       case 'computer':
         return builtCatalog(spec)!;
+      case 'app': {
+        // A workspace App serving the connector contract: its manifest lists its actions and its events.
+        // Lazy: the App runtime stays out of every module graph that only loads the connector sync.
+        const { callAppTarget } = await import('../apps/app-call');
+        const answer = await callAppTarget({
+          projectId: project.projectId, app: spec.app!, method: 'GET', path: APP_CONNECTOR_MANIFEST_PATH,
+          payload: {}, headers: { 'x-kortix-connector': spec.slug }, readJson: true,
+        });
+        if (!answer.ok) return { actions: [], server: null, error: answer.error ?? `App "${spec.app}" did not answer ${APP_CONNECTOR_MANIFEST_PATH}` };
+        const manifest = parseAppConnectorManifest(answer.json, spec.slug);
+        if ('error' in manifest) return { actions: [], server: null, error: `App "${spec.app}" ${APP_CONNECTOR_MANIFEST_PATH}: ${manifest.error}` };
+        return { actions: manifest.actions, server: null, events: manifest.events };
+      }
       default:
         return { actions: [], server: null };
     }
@@ -1620,7 +1695,7 @@ async function loadSourceText(project: GitBackedProject, spec: string): Promise<
     // `resolveCatalog`/`discoverConnectorAuthFromSource` wrappers can surface a
     // clean message (Better Stack `a8d20288…`).
     try {
-      raw = await readRepoFile(project, spec, project.defaultBranch);
+      raw = await (await configReaderAt(project, project.defaultBranch, { gitAuth: 'none' })).readFile(spec);
     } catch (err) {
       if (isRepoFileNotFoundError(err)) {
         throw new Error(`connector spec not found in repository: ${spec}`);
@@ -1748,7 +1823,7 @@ async function loadHttpRoutes(
     // error surfaced as a clean message via the `resolveCatalog` best-effort
     // wrapper, not an unhandled 500 (Better Stack `a8d20288…`).
     try {
-      raw = await readRepoFile(project, spec, project.defaultBranch);
+      raw = await (await configReaderAt(project, project.defaultBranch, { gitAuth: 'none' })).readFile(spec);
     } catch (err) {
       if (isRepoFileNotFoundError(err)) {
         throw new Error(`http routes spec not found in repository: ${spec}`);
@@ -1789,6 +1864,8 @@ export async function reconcileProjectPolicies(
 ): Promise<void> {
   // One transaction: the gateway reads these rows on every call, so a delete
   // committed ahead of its insert served calls with no project `block` rule.
+  // A later read in this request (the PUT that wrote them answers with them) reads the new rows.
+  invalidateRequestMemo(projectPoliciesMemoKey(projectId));
   await withConnectorSyncWrite(fence, PROJECT_POLICY_SCOPE, async (tx) => {
     await tx
       .delete(connectorProjectPolicies)

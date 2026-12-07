@@ -5,6 +5,7 @@ import { logger } from '../../lib/logger';
 import { bindIntegrationPrincipal } from '../../shared/audit-scope';
 import { handlePhoneCallEvent, rejectIncomingCall } from './calls';
 import { isPhoneSenderAllowed, normalizeE164, type PhoneNumberAccount, resolveProjectForPhoneNumber } from './numbers';
+import { phoneMessageFailedEvent, recordPhoneEvent } from './events';
 import { phoneEventOwner, signingKey } from './owner';
 import { phoneChannelOnForProject, phoneEvent, PHONE_MESSAGE_EVENT } from './session';
 import { countInboundPhoneMessages, storePhoneMessage, updatePhoneMessage } from './store';
@@ -41,6 +42,9 @@ export function registerPhoneWebhookRoutes(): void {
     createRoute({
       method: 'post',
       path: '/telnyx',
+      operationId: 'webhooks.phone.telnyx.receive',
+      'x-kortix-action': 'none',
+      'x-kortix-exposure': 'internal',
       tags: ['channels'],
       summary: 'Telnyx message and call webhook (Ed25519 signature verified)',
       request: { body: { content: { 'application/json': { schema: z.any() } } } },
@@ -101,6 +105,12 @@ export function registerPhoneWebhookRoutes(): void {
             parts: m.parts,
             costUsd: m.cost?.amount ?? null,
           });
+          if (row && m.status && /failed|undeliverable/.test(m.status)) {
+            await recordPhoneEvent(
+              account.projectId,
+              phoneMessageFailedEvent({ number: account.phoneNumber, to: row.counterpart, providerMessageId: m.id, error: row.error ?? m.status, codes: m.errorCodes }),
+            );
+          }
           if (row && unregistered) {
             await recordChannelFailure({ projectId: account.projectId, platform: 'phone', workspaceId: account.phoneNumber, code: 'phone_texting_unregistered', message: UNREGISTERED_TEXT });
           }

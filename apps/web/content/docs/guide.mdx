@@ -443,6 +443,10 @@ A new App is always on. A static App has no server, so neither mode applies.
 
 Each deploy creates a new numbered release, and a release never changes. If a new release fails its checks, visitors keep the previous one. A rollback creates a new release from an older one. It changes the code and settings, never the App's stored data. Kortix also takes a daily snapshot of an App's stored data.
 
+#### App icons
+
+Each App can have its own icon, the image its browser tab shows. Kortix shows it beside the App's name in the sidebar, on the Apps page, in the App header and in the mobile app. An agent that builds an App gives it an icon that says what the App does. To change it, ask the agent: it updates the icon file and deploys again. See [App icon](/docs/developers#app-icon).
+
 ### Set it up
 
 <Steps>
@@ -470,7 +474,7 @@ Drive holds files that outlive a session. Every person has their own folder, **M
 
 ### Folders
 
-- **My files.** Your own folder. Only you see it. In a private session that you started, it opens as `/drives/me` and as `~/Desktop`, so the agent reads your context and saves its work where you look.
+- **My files.** Your own folder. Only you and the people you share it with see it. Workspace admins open it only when a workspace owner turns on **Admins can open private sessions, channels and folders** under **Workspace settings** → **General**. The folder lists each admin who opened it. In a private session that you started, it opens as `/drives/me` and as `~/Desktop`, so the agent reads your context and saves its work where you look.
 - **Shared Drives.** With shared Drives on, a workspace admin creates a Drive and adds agents to it. Every session of those agents opens the Drive, and everyone who may use one of those agents can open it in Drive. Admins also see **All files**, the whole folder tree. Shared Drives are experimental and off by default. Turn them on in **Workspace admin** → **Feature flags** → **Shared drives**.
 - **What a session opens.** A private session that you started opens **My files**. A session in a private channel's thread also opens that channel's folder. With shared Drives on, a session also opens the Drives of its agent. The file `/drives/README.md` in the session lists what is open.
 - **Search.** `kortix search <words>` finds files by name and by text in every folder you may open, including folders a session did not open. In a session, it searches the folders that session may use.
@@ -588,7 +592,11 @@ Open the connector's **Tools** tab. It shows each action and whether it runs, ne
 
 An app that is not in the catalog can still connect. Select **New** → **MCP server** and paste its address, or **New** → **Add a custom connector** for another kind of API. **New** → **Create in chat** lets an agent set it up and open a change request for you to review.
 
+For an MCP server, the address is enough when the server supports sign-in for new apps. Kortix registers itself with the server, or the server accepts Kortix by its public client document, as tldraw does. You select **Connect** and sign in. You enter no client ID or secret. A server that supports neither asks for a client ID from an OAuth app you create at the vendor, or for an API key.
+
 When an agent needs an app that nobody has connected yet, the session shows a **Connect** button. It opens the same sign-in and creates a private account by default.
+
+A sign-in finishes only in the browser that started it. Every sign-in opens a Kortix page first. The page checks that you are signed in to Kortix as the person who asked for the sign-in, or as a person who manages that connection, and then sends you to the app. A sign-in link from the CLI, an agent or the mobile app works in any browser where you are signed in to Kortix. If you forward the link to someone else, it does not work for them.
 
 Every member of the workspace can connect their own private account. Ask the agent in a session, for example "connect my Gmail", and select **Connect** on the card it shows. Sharing an account with the whole workspace needs a person who manages its connections: an owner, an admin or a manager.
 
@@ -606,7 +614,7 @@ Every action follows one of three rules:
 
 You can also mark a whole connector as sensitive. Then every action without its own rule needs approval, reads included. A workspace can also use a careful default: reads run, and writes or deletions wait for approval.
 
-The source of each action says whether it is a read: the HTTP method, the GraphQL operation, or the MCP server's own annotation. Composio and Pipedream apps say nothing, so Kortix counts an action as a read only when its name starts with a read verb (`list_`, `get_`, `fetch_`, `search_`) and neither its name nor its description names a change (send, create, update, delete, modify, move). Every other action counts as a write.
+The source of each action says whether it is a read: the HTTP method, the GraphQL operation, or the MCP server's own annotation. Composio apps say nothing, so Kortix counts an action as a read only when its name starts with a read verb (`list_`, `get_`, `fetch_`, `search_`) and neither its name nor its description names a change (send, create, update, delete, modify, move). Every other action counts as a write.
 
 #### Approving a held action
 
@@ -697,7 +705,7 @@ Choose **Create**, then select **Run now** to try it once.
 </Step>
 </Steps>
 
-A webhook also needs a signing secret, stored as a workspace secret. A trigger on `change_request.merged` fires on every merge; a filter narrows it to one branch. In `kortix.yaml` it reads:
+A webhook also needs a signing secret, stored as a workspace secret. A trigger on `change_request.merged` fires on every merge; a filter narrows it to one branch. Creating one, or changing what it listens to or where its runs send what they hear (the prompt, the agent, the target, the session settings, the filter), needs permission to read change requests, and a trigger whose pattern can match `handler.failed` needs permission to read triggers: a trigger never hears events its author may not read. This holds for `kortix.yaml` triggers, runtime triggers, and triggers that reach `kortix.yaml` through a change-request merge, where the person or agent who merges needs the same permission. Pausing a trigger, renaming it, or changing its time zone or run limits needs no extra permission. Turning a paused `kortix.yaml` trigger back on needs the same permission as creating it. In `kortix.yaml` it reads:
 
 ```yaml
 triggers:
@@ -837,52 +845,59 @@ A deleted session can be restored for 30 days. Open **Recently deleted** on the 
 
 ### Connect your own computer
 
-Some work needs your own computer: a file on your desktop, a program only you have installed, or an app on your screen. A connected computer is your real computer, and agents act on it as your user.
+Some work needs your own computer: a file on your desktop, a screenshot you just took, a program only you have installed. Connect your computer once, and your private sessions use it as if it were local.
 
-When you connect it, you choose up to three capabilities:
+#### Connect it
 
-| Capability | What agents can do |
+- **In the Kortix desktop app:** open **Settings** → **My computer** and select **Connect this computer**. Approve in the browser window that opens. On macOS, the **Your computer** dialog then asks for Desktop, Documents and Downloads, and for Accessibility and Screen Recording. Select **Allow all**.
+- **From a terminal on that computer:** run `kortix computer connect`. It shows a code and opens the approval page. Check that the codes match and approve.
+
+The computer stays connected in the background, also after you quit the app. `kortix computer status` shows its state.
+
+#### What your private sessions can do
+
+- **Open any path on your computer.** A path you paste in the chat, type in the session terminal or drag into it works as it is: `cat /Users/you/Desktop/notes.md`. Your computer also appears at `/computer` in the session. Reads and writes go to your real files.
+- **Use your clipboard, links and notifications** in your own terminal in the session (`kortix sessions shell`). Paste an image into Claude Code or Codex there, and `open <url>` opens the page on your computer.
+- **Use the computer connector:** run programs and use the apps on your screen, as the switches below allow.
+
+The link opens on its own when a session needs it. The session header shows your computer's name while it is linked. Only your private sessions reach it: never a shared session, and never a trigger or a channel.
+
+#### What is never reachable
+
+Your computer refuses keys, logins and production env files, for example `~/.ssh`, `~/.aws` and `.env` files, even when a session names the path. It never lets a session write a file that runs code. A refused path says so.
+
+#### Switches
+
+**Settings** → **My computer** lists your computers. Select one to change what Kortix can use:
+
+| Switch | What it allows |
 | --- | --- |
-| **Filesystem** | Read, write, list and delete files. |
-| **Shell** | Run programs. |
-| **Computer Use** | See the screen and use the apps. |
+| **Files** | Paths on your computer in your private sessions, and the file tools. |
+| **Terminal** | Running programs. |
+| **Screen & keyboard** | Seeing and using your apps, and the clipboard and links from your session terminal. |
 
-Your computer is private by default. Only you use it, from your private sessions, in every workspace you belong to.
-
-#### Set it up
-
-<Steps>
-<Step title="Start the connection">
-In the Kortix desktop app, select **Connect this computer** in the sidebar. A browser window opens the approval page.
-</Step>
-<Step title="Check the code and name the computer">
-Check that the code on the page matches the code on the computer. Give the computer a name, for example "Work laptop".
-</Step>
-<Step title="Choose who can use it">
-Keep **Only you**, or choose **Also share with** the current workspace.
-</Step>
-<Step title="Choose the capabilities and approve">
-Select **Filesystem**, **Shell**, **Computer Use**, or a mix. On macOS, select **Allow all** when asked, and give Kortix the permissions macOS requests.
-</Step>
-</Steps>
-
-The computer stays connected after you quit the app.
+Connecting turns on all three. Turn any of them off at any time: the next request follows it.
 
 <a id="access-is-set-on-the-machine" />
 
 #### Access is set on the computer
 
-The computer itself decides whether an agent may use it, whatever the workspace allows. Its **Access** setting has three modes:
+The computer itself decides whether Kortix may use it, whatever the workspace allows. Its **Access** setting has three modes:
 
-- **Ask each time.** The first call shows a prompt on your computer: **Allow for 1 hour**, **Allow for 24 hours** or **Deny**. This is the default when the desktop app runs.
-- **Always allowed.** Every call runs without a prompt.
-- **Off.** Every call is refused.
+- **Ask each time.** The first request shows a prompt on your computer: **Allow for 1 hour**, **Allow for 24 hours** or **Deny**. This is the default when the desktop app runs.
+- **Always.** Every request runs without a prompt.
+- **Off.** Every request is refused.
 
-Only you, at the computer, can widen access. Narrowing it works from anywhere and applies at once. You can also pause the connection, or turn on **Keep this computer awake** while it is plugged in.
+Only you, at the computer, can widen access. Narrowing it works from anywhere and applies at once. From a terminal: `kortix computer access ask`, `always` or `off`.
+
+#### Turn it off
+
+- To pause, turn off **Run in the background** in the **Your computer** dialog, or set **Access** to **Off**.
+- To remove the computer, select **Disconnect…** in its dialog, or run `kortix computer disconnect` on it.
 
 #### Share it with your team
 
-Open **Customize** → **Connectors** → **Computers** → **Accounts** and select **Share** on your computer's row. Pick people, groups or the whole workspace. A computer shared with the whole workspace also serves triggers that run with nobody present. Your **Access** setting still applies: in **Ask each time**, every approval is yours to give.
+Open **Customize** → **Connectors** → **Computers** → **Accounts** and select **Share** on your computer's row. Pick people, groups or the whole workspace. A computer shared with the whole workspace also serves the computer connector in triggers that run with nobody present. Paths, the clipboard and links stay in your own private sessions. Your **Access** setting still applies: in **Ask each time**, every approval is yours to give.
 
 ## Models
 
@@ -1291,7 +1306,7 @@ Open the number's **⋯** → **Number settings**. **First contact** is **Replie
 
 **The agent's phone actions** are the `kortix_phone` connector. Each one acts on the session's own number only: its texts, its calls, its recordings. `bridge_calls` connects two calls of that number, and `transfer` follows **First contact** like a text does. The actions: `send_message` (SMS, or MMS with `media_urls`), `get_conversation`, `list_conversations`, `wait_for_message` (it returns the one-time codes in a text), `place_call`, `say`, `play_audio`, `send_dtmf`, `transfer`, `bridge_calls`, `record`, `hangup`, `list_calls`, `get_call`, `list_voicemails` and `get_recording`. `place_call` takes a mode: `agent` (the agent's voice talks), `stream` (Kortix connects the call audio, PCM16 at 16 kHz, to a WebSocket server the agent runs in its sandbox), `socket` (the result has an `audio_url` that the agent, or any client it gives the URL to, connects to), or `plain` (the agent drives the call with commands). Connector rules apply to every action, for example `kortix connectors policy kortix_phone set send_message ask`.
 
-**The call's audio as a WebSocket URL.** A `socket` call, placed with `place_call` or answered by a number set to **Give the agent a WebSocket URL to the call's audio** (`kortix channels phone set <number> --inbound-calls socket`), has an `audio_url`: `wss://<Kortix API>/v1/phone/calls/<call_id>/audio?token=…`. `place_call` returns it, `get_call` returns a new one while the call lives, and an incoming call's message to the session carries it. The client speaks the same format as `stream`:
+**The call's audio as a WebSocket URL.** A `socket` call, placed with `place_call` or answered by a number set to **Give the agent a WebSocket URL to the call's audio** (`kortix channels phone set <number> --inbound-calls socket`), has an `audio_url`: `wss://<Kortix API>/v1/phone/calls/<call_id>/audio?token=…`. `place_call` returns it, `get_call` returns a new one while the call lives (each admits a client for 5 minutes), and an incoming call's message tells the agent to fetch it. The client sends a User-Agent header on the WebSocket handshake: the Kortix API refuses requests without one. The client speaks the same format as `stream`:
 
 - From Kortix: the text message `{"type":"start","call_id","direction","number","counterpart","rate":16000,"encoding":"pcm_s16le"}`, then the caller's audio as binary frames (PCM16 little-endian, mono, 16 kHz), `{"type":"dtmf","digit"}` when the caller presses a key, and `{"type":"stop"}` when the call ends.
 - To Kortix: binary frames in the same format are played to the caller. `{"type":"clear"}` drops audio not played yet, `{"type":"hangup"}` ends the call, `{"type":"dtmf","digits":"12#"}` presses keys, and `{"type":"transcript","who":"agent"|"caller","text"}` adds a line to the call's transcript.
@@ -1351,6 +1366,12 @@ curl -fsSL https://kortix.com/install | bash
 Then run `kortix login`. Your browser opens, and you approve the sign-in there. The [CLI reference](/docs/developers#cli) lists every command.
 
 `kortix tui` opens a full Kortix client inside your terminal. One session fills the screen, and you do everything from its input: type `/` to list every command, `/sessions` to open another session, `/new` to start one, and `/drive` or `/approvals` to open that screen. With no session open, the first prompt you type starts one. `/sidebar` shows your workspaces and sessions in a sidebar, and the TUI remembers that choice. The TUI is experimental, so its commands and keys can change between releases.
+
+`kortix sessions shell <session_id>` opens a shell in a session's sandbox, in your own terminal. It behaves like a local tab: completion, the mouse and full-screen programs work as they do locally. When the connection drops, the shell reconnects by itself and continues at the byte where the output stopped. Nothing shows twice and nothing is lost, and the window title shows the state while it reconnects. Typing in the shell keeps the sandbox awake. The command exits with the shell's exit code. `kortix sessions shell <session_id> -- <command>` runs one command and exits with that command's code.
+
+In the TUI, `/terminal full` or `Alt+K` gives the session's shell the whole window, and `Alt+J` returns to the chat. `kortixt --project <workspace-id> --new --terminal` starts a new session and opens its shell this way.
+
+When the computer you run the TUI on is not connected to Kortix, the TUI offers to connect it, so your private sessions open its files, its clipboard and its localhost. `/computer` shows its state and connects it later.
 
 ### Other AI tools (MCP)
 
@@ -1551,15 +1572,17 @@ Reading, exporting and streaming the log are Enterprise features.
 
 The DPA sets the terms under which Kortix processes personal data for your workspace. Signing it is optional, and it is available on every plan.
 
-1. An owner or admin opens **Workspace settings** → **Security**. The DPA is the last row.
+1. An owner or admin opens **Workspace settings** → **General**. The DPA is in **Compliance**, under **EU data boundary**.
 2. Select **Sign the DPA**. Documenso opens the DPA in a new tab.
 3. Enter the company's details, your name and your email address, then sign.
 
 Kortix has already signed the DPA, so your signature completes it. Documenso emails you the signed copy. If the row offers **Email legal** instead, email legal@kortix.com for a signed DPA. Self-hosted deployments do not show the row.
 
+Under the DPA, **Legal documents** links the Terms of Service, the Privacy Policy, the subprocessor list, the security and compliance pages and the imprint. Each opens in a new tab. Self-hosted deployments do not show them.
+
 ### Sign-in controls
 
-Owners and admins set the workspace's sign-in rules under **Workspace settings** → **Settings** → **Security**:
+Owners and admins set the workspace's sign-in rules under **Workspace settings** → **General**:
 
 - **Require two-factor authentication** for every member.
 - **Maximum session length** and **Idle timeout** sign people out after a set time.
@@ -1567,28 +1590,50 @@ Owners and admins set the workspace's sign-in rules under **Workspace settings**
 
 Each person can see and sign out their own devices under **Settings** → **Security**.
 
+### Admin access to private work
+
+Private sessions, private channels and each person's own folder in Drive are private to their owners, workspace admins included. So is a person's own ChatGPT or Claude login, unless they share it. By default an admin:
+
+- does not see a private channel they are not in, its name and its people included;
+- reads the spend of another person's private session in the gateway log, but not its title;
+- reads who did what in another person's private session in the audit log, but not the tool input and output;
+- does not see or change another person's own ChatGPT or Claude login.
+
+A workspace owner can turn on **Admins can open private sessions, channels and folders** under **Workspace settings** → **General**. Then workspace owners and admins can open all of them and manage people's own logins. It is off by default, and only an owner can change it. Each change and each open is in the audit log.
+
+### US sandboxes
+
+A workspace's sandboxes and Files run in Europe. Turn on the **US sandboxes** feature flag under **Workspace settings** → **Feature flags** to run them in the United States instead. The Kortix servers and database stay where they are. The CLI takes `kortix workspaces region us` (or `eu`), and `kortix workspaces create <name> --region us`.
+
+- The flag changes until the first session starts or the first file is saved to the Drive. Opening pages never fixes it. After that, turning it on or off is refused: email support@kortix.com and we move the Files for you.
+- With the EU data boundary on, the flag stays off.
+- When a deployment has no US region, the flag is not offered.
+
 ### EU data boundary
 
-The EU data boundary keeps a workspace's data inside the European Union. Owners and admins turn it on under **Workspace settings** → **Settings** → **Security** → **EU data boundary**. The CLI is `kortix accounts data-boundary on`. Add `--workspace <id>` to act on a workspace other than the active one.
+The EU data boundary keeps a workspace's sandboxes and files inside the European Union. Owners and admins turn it on under **Workspace settings** → **General** → **Compliance** → **EU data boundary**. The CLI is `kortix accounts data-boundary on`. Add `--workspace <id>` to act on a workspace other than the active one.
 
-While it is on, Kortix refuses every Kortix feature that would send the workspace's data outside the EU. A refused action says so and names the feature; nothing is changed or downgraded silently. AI models are the exception: every model and provider still works, because where their data goes depends on the provider you choose and how you set it up.
+A new workspace can start with it on. Open **Advanced** when you create the workspace and select **EU data boundary**; the box is not selected by default. The CLI is `kortix workspaces create "<name>" --eu-data-boundary`. The option applies to a workspace that Kortix hosts the configuration of; a workspace you connect to your own GitHub repository turns it on later in **Workspace settings** → **General**.
+
+While it is on, sandboxes and files stay in the EU, and Composio connectors are refused. A refused action says so and names the feature; nothing is changed or downgraded silently. Every other feature keeps working. Some of them send data through services outside the EU: the table says which.
 
 | Part | With the EU data boundary on |
 | --- | --- |
 | Sandboxes and Files | Run on Platinum in the EU. The US region and other sandbox providers are refused. |
+| Connectors | Composio connectors are refused. Connectors that call their service directly, such as Google, still work. |
 | AI models | Every model and provider still works, with a warning when you set one up. Kortix models and Claude and ChatGPT subscription logins run in the United States. Your own Amazon Bedrock key in an `eu-*` region keeps data in the EU with a bare or `eu.` model id. Any other provider keeps data where that provider and your setup put it. |
-| Dictation | Refused: it runs on a Kortix speech service in the United States. The microphone button is hidden. |
-| Connectors | Composio and Pipedream connectors are refused. Native Google connectors still work: they call Google directly. |
-| Chat channels | Slack, Microsoft Teams, Telegram, Discord and the email inbox are refused. |
-| Web search and page fetch | Refused. |
-| Push notifications | Not sent. Email and in-app notifications still arrive. |
+| Channels | Slack, Microsoft Teams, Telegram, Discord, email and phone still work. Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. Kortix email inboxes (Resend) and phone numbers (Telnyx) run in the United States. |
+| Web search and page fetch | Still work. Tavily, Serper and Firecrawl run them, in the United States. |
+| Dictation | Still works. It runs on a speech service in the United States. |
+| Push notifications | Notifications to the Kortix mobile app still work. Every app's notifications reach iPhones through Apple and Android phones through Google; ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them. |
 
 What to know:
 
-- The switch turns on only when nothing still keeps or sends data outside the EU on its own: Files stored in the US region, sessions whose sandbox runs outside the EU (on Daytona or in the US region), connected chat channels, and Composio or Pipedream connections. Until then the switch is disabled, and the settings page lists what to move, delete or disconnect first. A session's sandbox keeps its files until you delete the session.
-- **Delete sessions**, next to the sessions in that list, deletes every session whose sandbox runs outside the EU in one step. Running work in them stops. You can restore each one from **Recently deleted** for 30 days; a restored session starts on a new sandbox. A session is deleted only when you own it or manage its workspace; the others stay listed. The CLI is `kortix accounts data-boundary delete-sessions --yes`.
+- The switch turns on only when nothing keeps data outside the EU on its own: Files stored in the US region, sessions whose sandbox runs outside the EU (on Daytona or in the US region), and Composio connections. Until then the switch is disabled, and the settings page lists what to delete or disconnect first. A session's sandbox keeps its files until you delete the session. Connected chat channels do not block it.
+- Files stored in the US region cannot be moved from the product. Select **Contact us** next to them, or email support@kortix.com, and we move them to the EU for you.
+- **Delete sessions**, next to the sessions in that list, deletes every session whose sandbox runs outside the EU in one step. Running work in them stops. You can restore each one from **Recently deleted** for 30 days; a restored session starts on a new sandbox. A session whose files are stored in the US region restores only while the EU data boundary is off. A session is deleted only when you own it or manage its workspace; the others stay listed. The CLI is `kortix accounts data-boundary delete-sessions --yes`.
 - Only a person changes the switch: an owner or admin, signed in or with their own CLI key. Agents, bot keys, service accounts and connected apps cannot. Other members see the switch and its parts, but not the list of what blocks it.
-- The settings page shows each part of the workspace and whether it is in the EU. Parts Kortix has not moved to the EU yet, such as the workspace configuration repository on GitHub, are shown as **outside the EU** until they move.
+- The settings page shows each part of the workspace and where its data goes. With the switch off, **Sandboxes and files** shows where they are now: **In the EU**, unless a session or file is outside the EU or the workspace starts new sessions in the United States. Parts Kortix has not moved to the EU yet, such as the workspace configuration repository on GitHub, are shown as **outside the EU** until they move.
 - To keep model traffic in the EU, add your Amazon Bedrock key with an EU region: `kortix providers set bedrock <key> --region eu-central-1`, or **Models** → **Providers** in the web. A new session then uses the newest Bedrock model that stays in the EU, unless the workspace sets another default model. With an `eu-*` key, Kortix tries only `eu.` inference profiles, never `global.`.
 - Setting up a model provider while the switch is on shows a warning, in the web and in `kortix providers`. The provider still connects.
 - Turning the switch on takes effect at once.
@@ -1636,7 +1681,7 @@ The sign-in page uses the oldest branded workspace among the company workspaces 
 
 <Steps>
   <Step title="Turn on two-factor authentication">
-    Require two-factor authentication for the whole workspace under **Workspace settings** → **Settings** → **Security**.
+    Require two-factor authentication for the whole workspace under **Workspace settings** → **General**.
   </Step>
   <Step title="Limit each secret">
     On the workspace's **Secrets** page, give each secret the smallest audience that works.

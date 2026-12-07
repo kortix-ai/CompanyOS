@@ -6,7 +6,11 @@
  * HTTP 401 when the credential is missing or not this service's, so the
  * gateway marks it rejected; a tool error (`isError`) for a refused call,
  * and for every call while the workspace's flag for the service is off
- * (`agent_vault`): however the connector was added, no code is read.
+ * (`agent_vault`, `agent_payments`, `platinum_browser`): however the connector was added, nothing stored is read.
+ *
+ * Browser (`/browser`) keeps no state in its credential: its
+ * Bearer is the gateway's signed per-call token (./browser/call-token.ts),
+ * which names the account and the calling session.
  *
  * {@link dispatchKortixAgentMcp} is the in-process entry `../egress.ts` uses
  * for every request to `https://agent.mcp.kortix.com` (./host.ts).
@@ -17,8 +21,9 @@ import type { FeatureFlagKey } from '../../feature-flags/registry';
 import { bearerToken } from '../../shared/bearer-token';
 import { logger } from '../../lib/logger';
 import { kortixAgentTools, toolListing } from './catalog';
-import { callerRing, UnknownCaller } from './caller';
-import { KORTIX_CALLER_AGENT_HEADER, KORTIX_CALLER_SESSION_HEADER, KORTIX_CALLER_USER_HEADER, kortixAgentServiceForUrl, type KortixAgentService } from './host';
+import { KORTIX_CALLER_HEADER, verifyCaller } from '../../shared/in-process-caller';
+import { KORTIX_CALLER_SESSION_HEADER, kortixAgentServiceForUrl, type KortixAgentService } from './host';
+import { readBrowserCallToken } from './browser/call-token';
 import { type AccountState, decodeAccountState, InvalidAccountToken, updateAccountState } from './state';
 import { type AgentTool, ToolInputError } from './tool';
 
@@ -26,11 +31,19 @@ const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 
 const SERVICE_TITLES: Record<KortixAgentService, string> = {
   vault: 'Kortix Vault',
+  payments: 'Kortix Agentic Payments',
+  browser: 'Browser',
+  kortix: 'Kortix',
+  toolbox: 'Kortix Toolbox',
 };
 
-/** The workspace flag each service ships behind. */
-const SERVICE_FLAGS: Record<KortixAgentService, FeatureFlagKey> = {
+/** The workspace flag a service ships behind; null: it is in every workspace. */
+const SERVICE_FLAGS: Record<KortixAgentService, FeatureFlagKey | null> = {
   vault: 'agent_vault',
+  payments: 'agent_payments',
+  browser: 'platinum_browser',
+  kortix: null,
+  toolbox: null,
 };
 
 let flagEnabled: (projectId: string, key: FeatureFlagKey) => Promise<boolean> = projectFeatureFlagEnabled;
@@ -53,9 +66,16 @@ const UNAUTHORIZED = (description: string): Answer => ({
   headers: { 'WWW-Authenticate': `Bearer error="invalid_token", error_description="${description}"` },
 });
 
-function toolResult(output: unknown): Record<string, unknown> {
+/**
+ * The result in both MCP shapes. A file's bytes (`content_base64`, the Browser's `downloads`) go in
+ * `structuredContent` only: the text names where they are, so the answer carries them once under the
+ * gateway's answer cap.
+ */
+export function toolResult(output: unknown): Record<string, unknown> {
   const structured = output && typeof output === 'object' && !Array.isArray(output) ? (output as Record<string, unknown>) : { result: output };
-  return { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured };
+  const bytes = structured.content_base64;
+  const text = typeof bytes === 'string' ? { ...structured, content_base64: `${bytes.length} base64 characters in structuredContent.content_base64` } : structured;
+  return { content: [{ type: 'text', text: JSON.stringify(text) }], structuredContent: structured };
 }
 
 const toolError = (message: string) => ({ content: [{ type: 'text', text: message }], isError: true });
@@ -68,21 +88,16 @@ export function setKortixAgentClockForTests(fn: (() => number) | null, wait?: (m
   sleep = wait ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 }
 
-async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountState, caller: { sessionId: string | null; userId: string | null; agent: string | null }): Promise<Answer> {
+type Caller = { sessionId: string | null; userId: string | null; actingAs?: boolean };
+
+async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountState, caller: Caller | null, request: Request): Promise<Answer> {
   const name = rpc.params.name;
   if (typeof name !== 'string') return rpcError(rpc.id, -32602, 'Invalid params: name must be a tool name');
   const tool = kortixAgentTools(service).find((t) => t.name === name) as AgentTool<Record<string, unknown>> | undefined;
   if (!tool) return rpcError(rpc.id, -32602, `Unknown tool: ${name}. tools/list names the ${SERVICE_TITLES[service]} tools.`);
-  if (!(await flagEnabled(state.projectId, SERVICE_FLAGS[service]))) {
-    return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: toolError(featureDisabledBody(SERVICE_FLAGS[service]).error) } };
-  }
-  // Every call works in its caller's own ring (./caller.ts): one agent never sees another's keys.
-  let ring;
-  try {
-    ring = await callerRing({ projectId: state.projectId, ...caller });
-  } catch (error) {
-    if (error instanceof UnknownCaller) return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: toolError(error.message) } };
-    throw error;
+  const flag = SERVICE_FLAGS[service];
+  if (flag && !(await flagEnabled(state.projectId, flag))) {
+    return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: toolError(featureDisabledBody(flag).error) } };
   }
   const args = rpc.params.arguments && typeof rpc.params.arguments === 'object' ? (rpc.params.arguments as Record<string, unknown>) : {};
   let current = state;
@@ -94,7 +109,9 @@ async function callTool(service: KortixAgentService, rpc: Rpc, state: AccountSta
     },
     now: () => clock(),
     sleep: (ms: number) => sleep(ms),
-    ring,
+    caller,
+    sessionId: request.headers.get(KORTIX_CALLER_SESSION_HEADER) || null,
+    inProcessCaller: verifyCaller(request.headers.get(KORTIX_CALLER_HEADER)),
   };
   try {
     const output = await tool.run(args, ctx);
@@ -131,8 +148,17 @@ async function answer(service: KortixAgentService, request: Request): Promise<An
   const token = bearerToken(request.headers.get('authorization') ?? undefined);
   if (!token) return UNAUTHORIZED('A Kortix agent account credential is required');
   let state: AccountState;
+  let caller: Caller | null = null;
   try {
-    state = decodeAccountState(token, service);
+    if (service === 'browser') {
+      const claims = readBrowserCallToken(token);
+      if (!claims) throw new InvalidAccountToken('The Browser connector answers only the Kortix connector gateway');
+      // `create_account` runs before any account exists: its token names none.
+      state = { projectId: claims.projectId, connectorId: claims.connectorId, connectionId: claims.connectionId ?? '', service, data: {} };
+      caller = { sessionId: claims.sessionId, userId: claims.userId, actingAs: claims.actingAs };
+    } else {
+      state = decodeAccountState(token, service);
+    }
   } catch (error) {
     if (error instanceof InvalidAccountToken) return UNAUTHORIZED(error.message);
     throw error;
@@ -158,11 +184,7 @@ async function answer(service: KortixAgentService, request: Request): Promise<An
     case 'tools/list':
       return { status: 200, body: { jsonrpc: '2.0', id: rpc.id, result: { tools: kortixAgentTools(service).map(toolListing) } } };
     case 'tools/call':
-      return callTool(service, rpc, state, {
-        sessionId: request.headers.get(KORTIX_CALLER_SESSION_HEADER) || null,
-        userId: request.headers.get(KORTIX_CALLER_USER_HEADER) || null,
-        agent: request.headers.get(KORTIX_CALLER_AGENT_HEADER) || null,
-      });
+      return callTool(service, rpc, state, caller, request);
     default:
       return rpcError(rpc.id, -32601, `Method not found: ${rpc.method}`);
   }

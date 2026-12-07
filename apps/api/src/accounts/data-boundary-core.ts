@@ -18,8 +18,11 @@ export const DATA_BOUNDARY_CODE = 'data_boundary';
 
 /**
  * The features a data boundary refuses. Stable ids: clients branch on them.
- * Models are not refused: every model works, and where its data goes depends
- * on its provider (the `models` part of the status says so).
+ * Refused today: `connectors` and the sandbox placements. `dictation`,
+ * `channels`, `web_search` and `push_notifications` were refused until
+ * 2026-12-04 and now work through the United States (accounts/data-boundary.ts);
+ * their ids stay so an older client still reads them. Models were never
+ * refused: where their data goes depends on the provider.
  */
 export type DataBoundaryFeature =
   | 'dictation'
@@ -34,7 +37,7 @@ const FEATURE_NAMES: Record<DataBoundaryFeature, string> = {
   dictation: 'Dictation',
   sandbox_region: 'Sandboxes outside the EU',
   sandbox_provider: 'This sandbox provider',
-  connectors: 'Composio and Pipedream connectors',
+  connectors: 'Composio connectors',
   channels: 'Chat channels',
   web_search: 'Web search and page fetch',
   push_notifications: 'Push notifications',
@@ -52,7 +55,7 @@ export function dataBoundaryRefusal(feature: DataBoundaryFeature): DataBoundaryR
   return {
     error:
       `${FEATURE_NAMES[feature]} would send data outside the EU, and this account keeps its data in the EU ` +
-      '(EU data boundary). An account admin can change this in Workspace settings → Settings → Security.',
+      '(EU data boundary). An account admin can change this in Workspace settings → General → Compliance.',
     code: DATA_BOUNDARY_CODE,
     boundary: 'eu',
     feature,
@@ -73,9 +76,10 @@ export class DataBoundaryError extends Error {
 
 /**
  * The SQLSTATE the database write guard raises (migration
- * 20261202205151102_data_boundary_write_guard): a Composio or Pipedream
- * connection, a chat channel install, or Files outside the home region,
- * written while the switch is on. DETAIL names the refused feature.
+ * 20261202205151102_data_boundary_write_guard): a Composio
+ * connection, Files outside the home region, or a sandbox or session outside
+ * the EU, written while the switch is on. DETAIL names the refused feature.
+ * Chat channel installs pass since 20261203230619826_data_boundary_allow_channels.
  */
 export const DATA_BOUNDARY_SQLSTATE = 'KB001';
 

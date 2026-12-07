@@ -34,12 +34,12 @@ import { getRequestOnBehalfOf } from '../../middleware/on-behalf-of';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
 import type { AppEnv } from '../../types';
-import { getCrById } from '../change-requests';
 import { validateEventTrigger } from '../trigger-events/catalog';
 import { reconcileEventSubscriptionsFromCatalog } from '../trigger-events/subscriptions';
 import { initialTriggerScheduleSlot } from '../trigger-schedule';
 import type { GitTriggerSpec } from '../triggers';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
+import { triggerSourceProblem } from '../lib/trigger-source-access';
 import { resolveAndAuthorizeAgent } from '../lib/agent-access';
 import { projectsApp } from '../lib/app';
 import {
@@ -57,7 +57,6 @@ import {
 import { authorizeHandlerAgent, handlerAppProblem } from '../lib/handler-agent';
 import { setSessionReminderEnabled } from '../lib/session-reminders';
 import { loadTriggersForResponse } from '../lib/trigger-draft';
-import type { ProjectRow } from '../lib/serializers';
 import { deleteTriggerWatchers, triggerWatcherOf, upsertTriggerWatcher } from '../lib/trigger-watchers';
 import { validateWebhookSecretConfiguration } from '../lib/webhook-secret-policy';
 import {
@@ -90,7 +89,7 @@ async function holds(c: Context<AppEnv>, loaded: NonNullable<Awaited<ReturnType<
 }
 
 /** The source checks `POST /triggers` makes, for a runtime spec. Null when it may be stored. */
-async function sourceProblem(c: Context<AppEnv>, loaded: { row: ProjectRow; userId: string }, spec: GitTriggerSpec) {
+async function sourceProblem(c: Context<AppEnv>, loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>, spec: GitTriggerSpec) {
   const projectId = loaded.row.projectId;
   const metadata = loaded.row.metadata;
   if (spec.type === 'event') {
@@ -107,12 +106,8 @@ async function sourceProblem(c: Context<AppEnv>, loaded: { row: ProjectRow; user
     const problem = await validateWebhookSecretConfiguration({ projectId, secretEnv: spec.secretEnv });
     if (problem) return c.json(problem, 409);
   }
-  if (spec.type === 'change_request' && spec.changeRequest?.crId) {
-    const cr = await getCrById(spec.changeRequest.crId, projectId);
-    if (!cr) return c.json({ error: `Change request "${spec.changeRequest.crId}" was not found in this project.` }, 400);
-    // Store the canonical id: a `#12` or `12` the caller sent must match the merge's cr_id.
-    spec.changeRequest = { ...spec.changeRequest, crId: cr.crId };
-  }
+  const problem = await triggerSourceProblem(c, loaded, spec);
+  if (problem) return c.json({ error: problem.error }, problem.status);
   return null;
 }
 
@@ -147,6 +142,9 @@ export function registerRuntimeTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/triggers/all',
+      operationId: 'triggers.list_all',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_READ,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'List the kortix.yaml and runtime triggers of a project',
       description:
@@ -198,6 +196,9 @@ export function registerRuntimeTriggersRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/triggers/runtime',
+      operationId: 'triggers.runtime.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_CREATE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Create a runtime trigger',
       description:
@@ -289,6 +290,9 @@ export function registerRuntimeTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/triggers/scheduling-state',
+      operationId: 'triggers.scheduling_state.get',
+      'x-kortix-action': 'project.trigger.read',
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Whether triggers are paused, and what the caller may do',
       description:
@@ -313,6 +317,9 @@ export function registerRuntimeTriggersRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/triggers/runtime/{id}',
+      operationId: 'triggers.runtime.get',
+      'x-kortix-action': 'project.trigger.read',
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Read one runtime trigger',
       description: 'The runtime trigger, with `scheduling`. A session-target one takes the loop gates; an agent-target one project.trigger.read.',
@@ -342,6 +349,9 @@ export function registerRuntimeTriggersRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/triggers/runtime/{id}',
+      operationId: 'triggers.runtime.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Pause or resume a runtime trigger, or let it run while triggers are paused',
       description:
@@ -387,6 +397,9 @@ export function registerRuntimeTriggersRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/triggers/runtime/{id}',
+      operationId: 'triggers.runtime.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_DELETE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Delete a runtime trigger',
       ...auth,
@@ -417,6 +430,9 @@ export function registerRuntimeTriggersRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/triggers/runtime/{id}/run',
+      operationId: 'triggers.runtime.run',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE,
+      'x-kortix-exposure': 'agent',
       tags: ['triggers'],
       summary: 'Run a runtime trigger now',
       description: 'One fire with an empty payload. The schedule does not move.',

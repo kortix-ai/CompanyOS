@@ -1,48 +1,58 @@
 /**
  * EU data boundary: one switch per account (`accounts.data_boundary = 'eu'`).
  *
- * While it is on, every feature that would send the account's data to a
- * service outside the EU is refused with 403 `data_boundary` (the body of
- * {@link dataBoundaryRefusal}). Nothing is downgraded silently: the caller
- * learns which feature was refused and why.
+ * While it is on, the workspace's own data stays in the EU, and the one
+ * third party that holds the customer's accounts for it is refused with 403
+ * `data_boundary` (the body of {@link dataBoundaryRefusal}). Nothing is
+ * downgraded silently: the caller learns which feature was refused and why.
+ *
+ * Kept in the EU while on:
+ * - Sandboxes and Files: only the Platinum home region (EU). Other regions and
+ *   other sandbox providers are refused (platform/services/session-sandbox.ts).
  *
  * Refused while on:
- * - Dictation: it runs on a Kortix-managed speech service in the United
- *   States (projects/dictation/transcribe.ts), and the customer cannot
- *   choose where it runs.
- * - Sandboxes outside the Platinum home region (EU), and any sandbox provider
- *   other than Platinum (platform/services/session-sandbox.ts).
- * - Composio and Pipedream connectors, chat channels (Slack, Teams, Telegram,
- *   Discord, the email inbox), web search and page fetch, push notifications.
+ * - Composio connectors: they hold the customer's account tokens and run in
+ *   the United States (decision 2026-12-04). Native connectors that call
+ *   their service directly still work.
  *
- * AI models are not refused (decision 2026-12-03): every model and provider
- * works, and where its data goes depends on the provider and its setup. The
- * status reads `depends` for them with {@link DATA_BOUNDARY_MODELS_NOTICE},
- * which the web provider dialog and the CLI show at setup. The gateway keeps
- * one rule: a Bedrock key in an `eu-*` region never falls back to a
- * `global.` profile (packages/llm-gateway dispatch.ts bedrockProfilePrefixes),
- * and a new session prefers an EU Bedrock model when the workspace has one
- * (llm-gateway/resolution/default-model.ts).
+ * Still works while on, through services in the United States (decisions
+ * 2026-12-03 for models, 2026-12-04 for the rest): the customer chooses to
+ * use each one, and the status names it with state `depends` so nobody is
+ * surprised:
+ * - AI models: where their data goes depends on the provider and its setup
+ *   ({@link DATA_BOUNDARY_MODELS_NOTICE}, shown at provider setup on the web
+ *   and in the CLI). A Bedrock key in an `eu-*` region never falls back to a
+ *   `global.` profile (packages/llm-gateway dispatch.ts
+ *   bedrockProfilePrefixes), and a new session prefers an EU Bedrock model
+ *   when the workspace has one (llm-gateway/resolution/default-model.ts).
+ * - Channels (Slack, Teams, Telegram, Discord, the email inbox, phone
+ *   numbers), web search and page fetch, Kortix Toolbox's paid data tools
+ *   (Treg), dictation and push notifications to the mobile app.
  *
  * Two parts cannot be enforced per account; the status names them as open
  * until they move (`dataBoundaryStatus`):
  * - Kortix hosting (API servers, database, file storage): EU once the
  *   operator sets KORTIX_HOSTING_IN_EU.
- * - Workspace config (agents, skills, kortix.yaml): on GitHub until Config
- *   Volume replaces the repository.
+ * - Workspace config (agents, skills, kortix.yaml): use your own Git repository
+ *   instead of the Kortix-managed repository.
  *
  * Turning the switch on is refused while the account still uses a non-EU
  * part that a refusal at use time would not stop: Files in a non-EU region,
  * session sandboxes or /workspace volumes outside the EU (they hold workspace
- * data, and the session's next box starts there), connected chat channels
- * (their inbound messages arrive by webhook), and Composio or Pipedream
+ * data, and the session's next box starts there), and Composio
  * connections (their events arrive on their own).
+ *
+ * A new workspace can start with the switch on: `data_boundary: 'eu'` on its
+ * create (projects/provision-core.ts) turns it on before the workspace has any
+ * Files or sandbox, so nothing can block it.
  */
-import { chatInstalls, connectorConnections, connectors, drives, projectSessions, sessionSandboxes } from '@kortix/db';
-import { and, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { connectorConnections, connectors, drives, projectGitConnections, projectSessions, sessionSandboxes } from '@kortix/db';
+import { and, eq, isNotNull, ne, sql } from 'drizzle-orm';
 
 import { config } from '../config';
 import { db } from '../shared/db';
+import { isPlatinumConfigured } from '../shared/platinum';
+import { workspaceRegionChoice } from '../shared/workspace-region-choice';
 import { accountsView, projectsView, updateAccountRows } from '../workspaces/rows';
 import { accountDataBoundary, type DataBoundary } from './data-boundary-core';
 
@@ -66,19 +76,20 @@ export const DATA_BOUNDARY_MODELS_NOTICE =
 export type DataBoundaryPartState = 'in_eu' | 'blocked' | 'open' | 'depends';
 
 export interface DataBoundaryPart {
-  id: 'hosting' | 'workspace_config' | 'sandboxes' | 'models' | 'dictation' | 'connectors' | 'channels' | 'web_search' | 'push_notifications';
+  id: 'hosting' | 'workspace_config' | 'sandboxes' | 'models' | 'dictation' | 'connectors' | 'channels' | 'web_search' | 'toolbox' | 'push_notifications' | 'browser_accounts';
   name: string;
   /**
-   * in_eu: runs in the EU. blocked: refused while on. open: still outside the
-   * EU, not yet enforceable. depends: allowed while on; where the data goes
-   * depends on how the customer sets it up (AI models).
+   * in_eu: runs in the EU. blocked: refused while on. open: outside the EU
+   * (every part while off; hosting and config until they move). depends:
+   * allowed while on, outside the EU when the customer uses it (AI models,
+   * channels, web search, dictation, push notifications).
    */
   state: DataBoundaryPartState;
   detail: string;
 }
 
 export interface DataBoundaryBlocker {
-  id: 'files_region' | 'channel' | 'connector' | 'sandbox';
+  id: 'files_region' | 'connector' | 'sandbox';
   message: string;
   /** How many items the blocker covers: the sessions of the `sandbox` blocker. */
   count?: number;
@@ -99,6 +110,7 @@ export interface ForeignSessionSandbox {
  * load their import graphs.
  */
 const RETIRED_EXTERNAL_ID_KEY = 'ephemeralRetiredExternalId';
+const SUPPORT_EMAIL = 'support@kortix.com';
 const WORKSPACE_VOLUME_KEY = 'workspace_volume';
 
 /** True for a sandbox row outside the EU: the database guard's predicate (migration 20261202205151102). */
@@ -190,30 +202,19 @@ export interface DataBoundaryStatus {
   blockers: DataBoundaryBlocker[];
 }
 
-function isGithubRepo(repoUrl: string | null): boolean {
-  if (!repoUrl) return false;
-  try {
-    const host = new URL(repoUrl).hostname.toLowerCase();
-    return host === 'github.com' || host.endsWith('.github.com');
-  } catch {
-    return /(^|[@/.])github\.com[:/]/i.test(repoUrl);
-  }
-}
-
-async function accountProjects(accountId: string): Promise<Array<{ projectId: string; name: string; repoUrl: string | null }>> {
+async function accountProjects(accountId: string) {
   return db
-    .select({ projectId: projectsView.projectId, name: projectsView.name, repoUrl: projectsView.repoUrl })
+    .select({
+      projectId: projectsView.projectId,
+      name: projectsView.name,
+      repoUrl: projectsView.repoUrl,
+      managed: projectGitConnections.managed,
+      metadata: projectsView.metadata,
+    })
     .from(projectsView)
+    .leftJoin(projectGitConnections, eq(projectGitConnections.projectId, projectsView.projectId))
     .where(eq(projectsView.accountId, accountId));
 }
-
-const CHANNEL_NAMES: Record<string, string> = {
-  slack: 'Slack',
-  teams: 'Microsoft Teams',
-  telegram: 'Telegram',
-  discord: 'Discord',
-  email: 'Email inbox',
-};
 
 /**
  * What must go before the switch can turn on: parts that stay outside the EU
@@ -229,7 +230,9 @@ export async function dataBoundaryBlockers(accountId: string): Promise<DataBound
   for (const drive of foreignDrives) {
     blockers.push({
       id: 'files_region',
-      message: `The drive "${drive.name}" is stored in ${drive.region}, outside the EU. Move or delete it first.`,
+      // No product surface moves a drive to another region: support does
+      // (scripts/move-drives-region.ts). The web card adds "Contact us".
+      message: `The drive "${drive.name}" is stored in ${drive.region}, outside the EU. Contact us at ${SUPPORT_EMAIL} and we move it to the EU for you.`,
     });
   }
 
@@ -253,83 +256,53 @@ export async function dataBoundaryBlockers(accountId: string): Promise<DataBound
     });
   }
 
-  // Composio and Pipedream deliver connector events (triggers) on their own,
+  // Composio delivers connector events (triggers) on its own,
   // so a refusal at call time does not stop them: the connection must go.
   const thirdPartyConnections = await db
-    .select({ name: connectors.name, provider: connectors.providerType })
+    .select({ name: connectors.name })
     .from(connectorConnections)
     .innerJoin(connectors, eq(connectors.connectorId, connectorConnections.connectorId))
     .where(
       and(
         eq(connectors.accountId, accountId),
-        inArray(connectors.providerType, ['composio', 'pipedream']),
+        eq(connectors.providerType, 'composio'),
         ne(connectorConnections.status, 'revoked'),
       ),
     );
-  for (const connection of new Map(thirdPartyConnections.map((c) => [c.name, c])).values()) {
+  for (const name of new Set(thirdPartyConnections.map((c) => c.name))) {
     blockers.push({
       id: 'connector',
-      message: `The connector "${await connectorDisplayName(connection.name)}" is connected through ${connection.provider === 'composio' ? 'Composio' : 'Pipedream'}, which runs outside the EU. Disconnect it first.`,
+      message: `The connector "${await connectorDisplayName(name)}" is connected through Composio, which runs outside the EU. Disconnect it first.`,
     });
   }
 
-  const projects = await accountProjects(accountId);
-  if (!projects.length) return blockers;
-  // Loaded here, not at the top: the channel modules pull a large import graph
-  // into every importer of this file (and into partial mocks in unit tests).
-  const [{ loadSlackInstall }, { loadTeamsInstall }, { loadTelegramInstall }, { loadDiscordInstall }, { listEmailInboxAccounts }] =
-    await Promise.all([
-      import('../channels/slack/installs'),
-      import('../channels/teams/installs'),
-      import('../channels/telegram/installs'),
-      import('../channels/discord/installs'),
-      import('../channels/email/installs'),
-    ]);
-  // Every platform writes its chat_installs row before anything else, and the
-  // database write guard refuses that row while the switch is on. Reading
-  // the rows too is what makes the turn-on exact: an install still writing
-  // its secrets already has its row (enableAccountDataBoundary).
-  const installRows = await db
-    .select({ projectId: chatInstalls.projectId, platform: chatInstalls.platform })
-    .from(chatInstalls)
-    .where(inArray(chatInstalls.projectId, projects.map((project) => project.projectId)));
-  for (const project of projects) {
-    const [slack, teams, telegram, discord, inboxes] = await Promise.all([
-      loadSlackInstall(project.projectId),
-      loadTeamsInstall(project.projectId),
-      loadTelegramInstall(project.projectId),
-      loadDiscordInstall(project.projectId),
-      listEmailInboxAccounts(project.projectId),
-    ]);
-    const connected = [
-      slack ? 'Slack' : null,
-      teams ? 'Microsoft Teams' : null,
-      telegram ? 'Telegram' : null,
-      discord ? 'Discord' : null,
-      inboxes.length ? 'Email inbox' : null,
-    ].filter((name): name is string => name !== null);
-    for (const row of installRows) {
-      if (row.projectId !== project.projectId) continue;
-      const name = CHANNEL_NAMES[row.platform] ?? row.platform;
-      if (!connected.includes(name)) connected.push(name);
-    }
-    for (const channel of connected) {
-      blockers.push({
-        id: 'channel',
-        message: `"${project.name}" has the ${channel} channel connected, which sends messages outside the EU. Disconnect it first.`,
-      });
-    }
-  }
   return blockers;
 }
 
 export async function dataBoundaryStatus(accountId: string): Promise<DataBoundaryStatus> {
   const boundary = await accountDataBoundary(accountId);
   const projects = await accountProjects(accountId);
-  const configOnGithub = projects.some((p) => isGithubRepo(p.repoUrl));
+  const configOnManagedGit = projects.some((project) => {
+    if (project.managed !== null) return project.managed;
+    const metadata = project.metadata;
+    if (!metadata || typeof metadata !== 'object' || !('git' in metadata)) return false;
+    const git = metadata.git;
+    return typeof git === 'object' && git !== null && 'managed' in git && git.managed === true;
+  });
   const off = boundary === null;
-  // Off: a blockable part is described as what the switch would do.
-  const blockedState: DataBoundaryPartState = off ? 'open' : 'blocked';
+  // Allowed while on, through services outside the EU: the customer
+  // chooses to use each one (see the header). Off: plain `open`.
+  const usState: DataBoundaryPartState = off ? 'open' : 'depends';
+  const blockers = off ? await dataBoundaryBlockers(accountId) : [];
+  // Off, the sandboxes part says where they are, not what could happen: on an
+  // EU home region every sandbox and drive is in the EU unless a blocker lists
+  // one, or a project's region (`us`) starts new sessions in
+  // KORTIX_PLATINUM_US_REGION (shared/workspace-region-choice.ts; placement in
+  // platform/services/sandbox-region.ts imports this module). Without Platinum
+  // the provider decides, and the place is unknown.
+  const sandboxesAbroad = blockers.some((blocker) => blocker.id === 'sandbox' || blocker.id === 'files_region');
+  const newSessionsInUs = projects.some((project) => workspaceRegionChoice(project.metadata) === 'us');
+  const sandboxesState: DataBoundaryPartState = !off || (isPlatinumConfigured() && !sandboxesAbroad && !newSessionsInUs) ? 'in_eu' : 'open';
   const parts: DataBoundaryPart[] = [
     {
       id: 'hosting',
@@ -342,18 +315,24 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
     {
       id: 'workspace_config',
       name: 'Workspace config (agents, skills, kortix.yaml)',
-      state: configOnGithub ? 'open' : 'in_eu',
-      detail: configOnGithub
-        ? 'Stored in a GitHub repository (United States). It moves to EU storage with Config Volume.'
-        : 'Stored in the EU.',
+      state: configOnManagedGit ? 'open' : 'depends',
+      detail: configOnManagedGit
+        ? 'Connect your own Git repository instead of the Kortix-managed repository.'
+        : 'Connected to your own Git repository. You control its hosting.',
     },
     {
       id: 'sandboxes',
       name: 'Sandboxes and Files',
-      state: off ? 'open' : 'in_eu',
-      detail: off
-        ? 'Sandboxes may run in the US region or on a US provider.'
-        : 'Every sandbox runs on Platinum in the EU. Other regions and providers are refused.',
+      state: sandboxesState,
+      detail: !off
+        ? 'Every sandbox and file runs in the EU. Other regions and providers are refused.'
+        : sandboxesState === 'in_eu'
+          ? 'Sandboxes and files run in the EU.'
+          : sandboxesAbroad
+            ? 'Some sessions or files are outside the EU: see the blockers.'
+            : newSessionsInUs
+              ? 'New sessions start in the United States (the workspace region).'
+              : 'The sandbox provider of this deployment decides where sandboxes run.',
     },
     {
       id: 'models',
@@ -364,39 +343,66 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
     {
       id: 'dictation',
       name: 'Dictation',
-      state: blockedState,
-      detail: off ? 'Runs on a speech service in the United States.' : 'Off: its speech service runs in the United States.',
+      state: usState,
+      detail: off ? 'Runs on a speech service in the United States.' : 'Still works. Runs on a speech service in the United States.',
     },
     {
       id: 'connectors',
-      name: 'Composio and Pipedream connectors',
-      state: blockedState,
-      detail: off ? 'Run in the United States.' : 'Refused. Native Google connectors still work: they call Google directly.',
+      name: 'Composio connectors',
+      state: off ? 'open' : 'blocked',
+      detail: off
+        ? 'Composio runs in the United States.'
+        : 'Turned off. Connectors that call their service directly, such as Google, still work.',
     },
     {
       id: 'channels',
-      name: 'Chat channels (Slack, Teams, Telegram, Discord, email)',
-      state: blockedState,
-      detail: off ? 'Run in the United States.' : 'Refused.',
+      name: 'Channels (Slack, Teams, Telegram, Discord, email, phone)',
+      state: usState,
+      detail:
+        (off ? '' : 'Still work. ') +
+        'Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. ' +
+        'Kortix email inboxes (Resend) and phone numbers (Telnyx) run in the United States.',
     },
     {
       id: 'web_search',
       name: 'Web search and page fetch',
-      state: blockedState,
-      detail: off ? 'Run in the United States.' : 'Refused.',
+      state: usState,
+      detail: (off ? '' : 'Still work. ') + 'Tavily, Serper and Firecrawl run them, in the United States.',
+    },
+    {
+      // Kortix Toolbox (connectors/kortix-agent/toolbox.ts): an agent calls a
+      // paid data tool, and treg (treg.ts) runs it with the tool's provider.
+      id: 'toolbox',
+      name: 'Kortix Toolbox',
+      state: usState,
+      detail: (off ? '' : 'Still works. ') + 'Its paid data tools run through Treg and each tool\'s provider, in the United States.',
     },
     {
       id: 'push_notifications',
       name: 'Push notifications',
-      state: blockedState,
-      detail: off ? 'Sent through services in the United States.' : 'Not sent. Email and in-app notifications still arrive.',
+      state: usState,
+      detail:
+        "Notifications to the Kortix mobile app. Every app's notifications reach iPhones through Apple and Android phones through Google. " +
+        'Ours get there through Expo, in the United States. Browser notifications are encrypted: only your browser can read them.',
+    },
+    {
+      // The Browser connector (connectors/kortix-agent/browser): each account's
+      // browser runs on Platinum, like a sandbox, and reaches its site through
+      // a residential exit in the account's country. With the boundary on, a
+      // country outside the EU is refused when the account is added.
+      id: 'browser_accounts',
+      name: 'Agent browser',
+      state: off ? 'open' : isPlatinumConfigured() ? 'in_eu' : 'open',
+      detail: off
+        ? 'Each Browser account reaches its site from the country picked for it.'
+        : 'Browser accounts reach their sites from EU countries only. Other countries are refused.',
     },
   ];
   return {
     boundary,
     complete: !off && parts.every((p) => p.state !== 'open'),
     parts,
-    blockers: off ? await dataBoundaryBlockers(accountId) : [],
+    blockers,
   };
 }
 

@@ -21,7 +21,6 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import type { AppEnv } from '../../types';
 import { channelContext, channelNotConnected, registerChannelAccessRoutes } from './channel-access';
 import { workspaceIdParam } from '../../shared/route-params';
-import { accountDataBoundary, dataBoundaryRefusal } from '../../accounts/data-boundary';
 
 const UserIds = z.array(z.string().regex(DISCORD_USER_ID)).max(CHANNEL_MAX_ALLOWED_USERS);
 
@@ -37,6 +36,9 @@ export function registerChannelDiscordRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/discord/mode',
+      operationId: 'channels.discord.mode.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Whether Discord is available, and the Add to Discord link',
       ...auth,
@@ -63,6 +65,9 @@ export function registerChannelDiscordRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/discord/installation',
+      operationId: 'channels.discord.installation.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Get the Discord server installation',
       ...auth,
@@ -82,6 +87,9 @@ export function registerChannelDiscordRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/channels/discord/oauth/complete',
+      operationId: 'channels.discord.oauth.complete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'human',
       tags: ['channels'],
       summary: 'Complete the Add to Discord install',
       ...auth,
@@ -99,7 +107,6 @@ export function registerChannelDiscordRoutes(): void {
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
       await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE);
-      if (await accountDataBoundary(loaded.row.accountId)) return c.json(dataBoundaryRefusal('channels'), 403);
       const body = await readJsonObject(c);
       const text = (value: unknown) => (typeof value === 'string' ? value : '');
       const result = await completeDiscordOauthInstall({ projectId, userId: loaded.userId, code: text(body.code), state: text(body.state) });
@@ -112,6 +119,9 @@ export function registerChannelDiscordRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/channels/discord/allowed-users',
+      operationId: 'channels.discord.allowed_users.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Set the Discord users allowed to talk to the bot',
       ...auth,
@@ -137,6 +147,9 @@ export function registerChannelDiscordRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/channels/discord',
+      operationId: 'channels.discord.disconnect',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Disconnect the Discord server',
       ...auth,

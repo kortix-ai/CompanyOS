@@ -295,6 +295,15 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('marketplace');
   });
 
+  test('calendar withdrawn: the calendar was removed and a stored override is inert', () => {
+    // Dev workspaces stored `calendar: true` before 2026-12-04. It must not
+    // resurface as a key, a catalog row, or a gate.
+    expect(isFeatureFlagKey('calendar')).toBe(false);
+    const metadata = { experimental: { calendar: true } };
+    expect(Object.keys(resolveFeatureFlags(metadata))).not.toContain('calendar');
+    expect(buildFeatureFlagCatalog(metadata).map((flag) => flag.key)).not.toContain('calendar');
+  });
+
   test('teams graduated: every project can connect Teams and a stored override is inert', () => {
     // Projects that turned Teams on or off while it was a flag keep the value
     // in metadata. It must not resurface as a key, a catalog row, or a gate.
@@ -416,12 +425,12 @@ describe('buildFeatureFlagCatalog', () => {
  * break (d) and take the operator lever with it.
  */
 describe('catalogHidden', () => {
-  test('two flags are hidden today: hiding one is a dated, reviewed decision', () => {
+  test('three flags are hidden today: hiding one is a dated, reviewed decision', () => {
     // `apps` graduated (2026-10-14), `session_log` (2026-10-22), `session_log_restore` (2026-11-05),
     // `workspace_volume` (2026-11-23) and `meta_agent` was removed (2026-11-02): none is a flag.
-    // The Config Volume Plan adds `config_volume` and `change_request_automerge`: operator-only
-    // until the plan graduates them.
-    expect([...HIDDEN_KEYS].sort()).toEqual(['change_request_automerge', 'config_volume']);
+    // The Config Volume Plan adds `config_volume`, `change_request_automerge` and
+    // `change_request_lifecycle`: operator-only until the plan graduates them.
+    expect([...HIDDEN_KEYS].sort()).toEqual(['change_request_automerge', 'change_request_lifecycle', 'config_volume']);
   });
 
   for (const key of HIDDEN_KEYS) {
@@ -568,7 +577,7 @@ describe('config_volume and KORTIX_CONFIG_VOLUMES', () => {
 });
 
 describe('change_request_automerge', () => {
-  test('is a hidden, operator-only flag, default off, that no code reads yet', () => {
+  test('is a hidden, operator-only flag, default off (auto-merge reads it: change-request-automerge.ts)', () => {
     const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'change_request_automerge')!;
     expect(def.catalogHidden).toBe(true);
     expect(def.available()).toBe(true);
@@ -597,6 +606,41 @@ describe('change_request_automerge', () => {
     expect(
       buildFeatureFlagCatalog({ experimental: { change_request_automerge: true } }).find(
         (f) => f.key === 'change_request_automerge',
+      ),
+    ).toMatchObject({ enabled: true, overridden: true, operator_only: true, default_enabled: false });
+  });
+});
+
+describe('change_request_lifecycle', () => {
+  test('is a hidden, operator-only flag, default off', () => {
+    const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'change_request_lifecycle')!;
+    expect(def.catalogHidden).toBe(true);
+    expect(def.available()).toBe(true);
+    expect(def.platformDefault()).toBe(false);
+    expect(def.enforcement).toBe('behavioral');
+    expect(isOperatorOnlyFeatureFlag('change_request_lifecycle')).toBe(true);
+  });
+
+  test('off: the default, and an explicit false', () => {
+    expect(resolveFeatureFlag({}, 'change_request_lifecycle')).toBe(false);
+    expect(resolveFeatureFlag(null, 'change_request_lifecycle')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { change_request_lifecycle: false } }, 'change_request_lifecycle')).toBe(false);
+    expect(resolveFeatureFlags({}).change_request_lifecycle).toBe(false);
+  });
+
+  test('on: only a stored true turns it on', () => {
+    expect(resolveFeatureFlag({ experimental: { change_request_lifecycle: true } }, 'change_request_lifecycle')).toBe(true);
+    expect(resolveFeatureFlags({ experimental: { change_request_lifecycle: true } }).change_request_lifecycle).toBe(true);
+  });
+
+  test('absent from the catalog Settings reads while off; listed read-only (operator_only) while on', () => {
+    expect(buildFeatureFlagCatalog({}).map((f) => f.key)).not.toContain('change_request_lifecycle');
+    expect(
+      buildFeatureFlagCatalog({ experimental: { change_request_lifecycle: false } }).map((f) => f.key),
+    ).not.toContain('change_request_lifecycle');
+    expect(
+      buildFeatureFlagCatalog({ experimental: { change_request_lifecycle: true } }).find(
+        (f) => f.key === 'change_request_lifecycle',
       ),
     ).toMatchObject({ enabled: true, overridden: true, operator_only: true, default_enabled: false });
   });
@@ -638,4 +682,48 @@ test('agent_vault keeps the choice a workspace made under its earlier key, agent
   expect(resolveFeatureFlag({ experimental: { agent_authenticator: true } }, 'agent_vault')).toBe(true);
   expect(resolveFeatureFlag({ experimental: { agent_authenticator: true, agent_vault: false } }, 'agent_vault')).toBe(false);
   expect(resolveFeatureFlag({}, 'agent_vault')).toBe(false);
+});
+
+describe('platinum_browser: one switch for the Platinum browser (2026-12-05)', () => {
+  const settings = config as { PLATINUM_API_URL?: string; PLATINUM_API_KEY?: string };
+  const before = { url: settings.PLATINUM_API_URL, key: settings.PLATINUM_API_KEY };
+  beforeAll(() => {
+    settings.PLATINUM_API_URL = 'https://platinum.example.test';
+    settings.PLATINUM_API_KEY = 'test-key';
+  });
+  afterAll(() => {
+    settings.PLATINUM_API_URL = before.url;
+    settings.PLATINUM_API_KEY = before.key;
+  });
+
+  test('a workspace that had either earlier flag on has it on; its own choice wins; off by default', () => {
+    expect(resolveFeatureFlag({ experimental: { browser_accounts: true } }, 'platinum_browser')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { session_browser: true } }, 'platinum_browser')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { browser_accounts: false, session_browser: true } }, 'platinum_browser')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { browser_accounts: false, session_browser: false } }, 'platinum_browser')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { browser_accounts: true, platinum_browser: false } }, 'platinum_browser')).toBe(false);
+    expect(resolveFeatureFlag({}, 'platinum_browser')).toBe(false);
+  });
+
+  test('Settings lists one entry, Agent browser, and neither earlier key is a flag', () => {
+    const browsers = buildFeatureFlagCatalog({ experimental: { session_browser: true } }).filter((flag) => /browser/i.test(`${flag.key} ${flag.name}`));
+    expect(browsers).toEqual([expect.objectContaining({ key: 'platinum_browser', name: 'Agent browser', enabled: true, overridden: true, wip: true })]);
+    for (const key of ['browser_accounts', 'session_browser']) expect(isFeatureFlagKey(key)).toBe(false);
+  });
+});
+
+describe('experimental flags (Marko, 2026-12-04)', () => {
+  const listed = REGISTERED_FEATURE_FLAGS.filter((f) => !f.withdrawn && !f.catalogHidden);
+
+  test('a listed flag that is not experimental is on by default for every project', () => {
+    const notExperimental = listed.filter((f) => !f.wip);
+    expect(notExperimental.map((f) => f.key).sort()).toEqual(['reminders', 'shared_drives']);
+    for (const f of notExperimental) expect(f.platformDefault()).toBe(true);
+  });
+
+  test('the catalog carries the experimental mark', () => {
+    expect(findCatalogFlag('agent_rail').wip).toBe(true);
+    expect(findCatalogFlag('us_region').wip).toBe(true);
+    expect(findCatalogFlag('reminders').wip).toBe(false);
+  });
 });

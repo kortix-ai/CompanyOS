@@ -1,13 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  eventTitle,
+  shownSubject,
   claimOf,
   eventProducer,
   eventsFilter,
   readEventsSearch,
   writeEventsSearch,
 } from './events-logic';
-import { workspaceEventHref } from './events-href';
+import { legacyEventsRedirect, workspaceEventHref } from './events-href';
 
 const params = (qs: string) => new URLSearchParams(qs);
 
@@ -33,9 +35,16 @@ describe('the Events view URL', () => {
     expect(params(writeEventsSearch(qs, { event: null, type: '' })).has('event')).toBe(false);
   });
 
-  test('an event link opens the Triggers page on the Events tab at that event', () => {
-    expect(workspaceEventHref('ws-1', 'e1')).toBe('/workspaces/ws-1/admin/triggers?view=events&event=e1');
-    expect(workspaceEventHref('ws-1')).toBe('/workspaces/ws-1/admin/triggers?view=events');
+  test('an event link opens the Events page at that event', () => {
+    expect(workspaceEventHref('ws-1', 'e1')).toBe('/workspaces/ws-1/admin/events?event=e1');
+    expect(workspaceEventHref('ws-1')).toBe('/workspaces/ws-1/admin/events');
+  });
+
+  test('an old Triggers link with ?view=events lands on the Events page with its filters', () => {
+    expect(legacyEventsRedirect('ws-1', 'view=events&event=e1&types=lead.*&id=x')).toBe(
+      '/workspaces/ws-1/admin/events?event=e1&types=lead.*',
+    );
+    expect(legacyEventsRedirect('ws-1', 'type=cron')).toBeNull();
   });
 });
 
@@ -75,5 +84,27 @@ describe('the claim on a subject', () => {
     expect(claimOf([ev('work.claimed')])).toMatchObject({ claimed: true, source: 'person:u1' });
     expect(claimOf([ev('work.released'), ev('work.claimed')])).toEqual({ claimed: false });
     expect(claimOf([ev('lead.created'), ev('work.claimed', 'session:s1')])).toMatchObject({ claimed: true, source: 'session:s1' });
+  });
+});
+
+describe('an event row leads with a name a person reads', () => {
+  const emitter = (type: string) => `emitter:${type}`;
+
+  test('a declared type takes its title; an emitter its own; anything else shows its type alone', () => {
+    expect(eventTitle('connector.crm.item.created', { title: 'Item created' }, emitter)).toBe('Item created');
+    expect(eventTitle('trigger.fired_manually', null, emitter)).toBe('emitter:trigger.fired_manually');
+    expect(eventTitle('lead.created', null, emitter)).toBeNull();
+    // A title that only repeats the type says nothing new.
+    expect(eventTitle('handler.failed', { title: 'handler.failed' }, emitter)).toBeNull();
+  });
+
+  test("a trigger's own events do not repeat its id as the subject", () => {
+    expect(shownSubject({ source: 'trigger:trigger.a24', subject: 'trigger.a24' })).toBeNull();
+    expect(shownSubject({ source: 'connector:crm', subject: 'item:1' })).toBe('item:1');
+    expect(shownSubject({ source: 'kortix', subject: null })).toBeNull();
+  });
+
+  test('a connector names itself by its slug until the catalog titles it', () => {
+    expect(eventProducer({ source: 'connector:crm', actor: { type: 'agent', id: 'app:crm' } } as never, null)).toEqual({ kind: 'connector', label: 'crm' });
   });
 });

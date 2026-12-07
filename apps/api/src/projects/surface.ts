@@ -19,6 +19,12 @@ import './subagent-notice';
 export {
   ConfigPathInvalidError,
   ConfigVersionInvalidError,
+  // A config volume read a retry can outlast: every route answers it 503 (http-errors.ts).
+  ConfigVolumeUnavailableError,
+  configVolumeUnavailableBody,
+  rethrowConfigVolumeUnavailable,
+  volumeReadUnavailable,
+  configReaderAt,
   configSourceFor,
   configWriterFor,
   type ConfigGitRefresh,
@@ -26,6 +32,7 @@ export {
   type ConfigManifestFile,
   type ConfigManifestLegacy,
   type ConfigManifestReadOptions,
+  type ConfigRefReader,
   type ConfigSource,
   type ConfigStoreProject,
   type ConfigWrite,
@@ -46,11 +53,23 @@ export {
   type GitProxyAuth,
 } from './lib/git';
 
+// Auto-merge after a session's push, the tip a session's own accepted push
+// records, and the mark a push by anyone else to a session's branch leaves
+// (consumed by ../git-proxy).
+export { autoMergeAfterPush } from './change-request-automerge';
+export { markForeignSessionBranchPush, recordSessionBranchMove } from './lib/session-foreign-push';
+
+// The 7-day expiry of change requests agent sessions opened (consumed by worker/jobs/change-request-expiry).
+export { recordChangeRequestLifecycleOn, runChangeRequestExpiryTick } from './change-request-expiry';
+
 // A My Kortix session's grant, with the list a person allowed a colleague (consumed by platform/services/session-sandbox).
 export { myKortixSessionGrant } from './lib/colleague-access';
 
 // A session's repository access, decided again from the current kortix.yaml (consumed by config-releases/routes).
 export { refreshSessionRepositoryAccess } from './lib/session-repository-access';
+
+// The person whose own resources a session reaches (consumed by the Browser connector's create_account).
+export { resolveSessionPersonalOwner } from './lib/personal-resources';
 
 // Idle sessions off a fallback model (consumed by worker/jobs/session-model-fallback).
 export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert';
@@ -107,6 +126,7 @@ export {
   deleteSession,
   deliverThroughQueue,
   drainSessionLifecycleQueue,
+  enqueueContinueSessionCommand,
   resolveProjectAutomationActor,
 } from './session-lifecycle';
 export type { CreateSessionCommand } from './session-lifecycle';
@@ -114,9 +134,13 @@ export type { PromptPartWire } from './session-lifecycle/prompt-payload';
 export { promptWireModel } from './lib/effort-default';
 export { continuationOverrides } from './session-lifecycle/queued-continue-delivery';
 export { sessionIsTombstoned } from './lib/session-visibility';
+// The session metadata keys only the server writes (a connector's own key is checked against it at compile time).
+export { SERVER_MANAGED_SESSION_METADATA_KEYS } from './lib/session-metadata-keys';
 
 // The shutdown hand-back of lifecycle claims (consumed by bootstrap.ts).
 export { handBackClaims } from './session-lifecycle/claim-handover';
+// A box reported ready: a composer's first prompt it did not take goes to the drain now (boot-timeline route).
+export { recoverUnadmittedBootClaim, releaseBootHold } from './session-lifecycle/boot-claim';
 
 // Trigger + manifest helpers (consumed by channels and connectors).
 export {
@@ -155,8 +179,14 @@ export { mayResolveApproval } from './lib/approval-authority';
 export { approvalCallerOf } from './lib/http-approval-caller';
 export { approvalTargetSession, expireDueApprovals } from './lib/connector-approval-decision';
 export { projectsApp } from './lib/app';
-export { decryptProjectSecret, encryptProjectSecret } from './secrets/envelope';
-export { listProjectSecretNamesForConsumer, listResolvedProjectSecrets, resolveProjectSecretForConsumer } from './secrets';
+export { decryptProjectSecret, encryptProjectSecret, rewriteProjectSecretForCurrentKey } from './secrets/envelope';
+export {
+  confineSharedProjectSecretToConnector,
+  listProjectSecretNamesForConsumer,
+  listResolvedProjectSecrets,
+  resolveProjectSecretForConsumer,
+  writeSharedProjectSecret,
+} from './secrets';
 export { browserLoginSavedPrompt, saveBrowserLoginsFromLink } from './lib/browser-logins';
 // App events (`type: app` triggers): apps/event-routes.ts appends through these.
 export {
@@ -223,9 +253,28 @@ export const loadEventPoller = async (): Promise<void> => {
   await import('./trigger-events/mcp-poll');
 };
 
+// A person's Slack channel message as a `slack.message` connector event (consumed by
+// channels/slack/dispatch.ts). Lazy for the same cycle as above.
+export const deliverSlackMessage = async (...args: Parameters<typeof import('./trigger-events/channel-source').slackMessageDeliveries>): Promise<void> => {
+  const [{ CHANNEL_SOURCE_ID, slackMessageDeliveries }, { deliverEvents }] = await Promise.all([
+    import('./trigger-events/channel-source'),
+    import('./trigger-events/deliver'),
+  ]);
+  const deliveries = slackMessageDeliveries(...args);
+  if (deliveries.length) await deliverEvents(CHANNEL_SOURCE_ID, deliveries);
+};
+
 // Emit a workspace event, best effort, with the handler runs it matches (consumed by channels/core/channel-event.ts).
 export const produceWorkspaceEvent: typeof import('./events/producers').produce =
   async (...args) => (await import('./events/producers')).produce(...args);
+// Emit workspace events and their matched handler runs, throwing past the quota (consumed by connectors/app-connector-events.ts).
+export const emitWorkspaceEvents: typeof import('./events/emit').emit =
+  async (...args) => (await import('./events/emit')).emit(...args);
+// One segment of an event type (consumed by connectors/app-connector.ts).
+export { typeSegment } from './events/producers';
+// The enabled Event triggers of a workspace (consumed by connectors/app-connector-events.ts: which declared types anyone hears).
+export const loadEventTriggers: typeof import('./events/match').loadMatchedHandlers =
+  async (...args) => (await import('./events/match')).loadMatchedHandlers(...args);
 
 // Drive sync's last push before a synced box loses a writable folder (consumed by drives/service.ts).
 export { flushDriveSyncBeforeStop } from './reaping/stop-box';
@@ -287,7 +336,7 @@ export { turnOnChannels } from './lib/project-spaces';
 export { recordChannelsReenabled } from './lib/channels-onboarding';
 
 // Author names written into memory files (consumed by ../memory/layers.ts).
-export { resolveUserIdentities } from './lib/user-identity';
+export { resolveSessionOwnerIdentities, resolveUserIdentities } from './lib/user-identity';
 export { readPublicResponse } from './lib/public-response';
 // Shutdown: the Claude sign-ins this task runs (bootstrap.ts).
 export { drainClaudeLogins } from './claude-subscription/flows';
@@ -353,3 +402,7 @@ export { secretValueWriteRefusalFor } from './lib/secret-env-budget';
 export function loadConfigImport(): Promise<typeof import('./config-volume/import')> {
   return import('./config-volume/import');
 }
+
+export { withProjectGitWrite, GitMigrationBusyError } from './lib/git-migration-lock';
+// Other people's private work in the workspace-wide logs (consumed by ../accounts/audit).
+export { auditSearchOpenToSql, redactPrivateAuditRows } from './lib/private-work';

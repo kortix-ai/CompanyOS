@@ -3,6 +3,7 @@
 import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
+import Loading from '../../primitives/loading';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { Kbd, KbdGroup } from '../../primitives/kbd';
 import {
@@ -64,6 +65,8 @@ import { SidebarBalanceWarning } from './footer/project-balance-warning';
 import { SidebarUpgradeButton } from './footer/project-upgrade-button';
 import { SidebarGlyph as PanelLeft } from '../../icons/sidebar-toggle';
 import { Close } from '../../icons/close';
+import { DesktopWindowNav } from '../../internal/desktop/desktop-history-controls';
+import { useDesktopShell } from '../../internal/layout/sidebar-opener';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 const modSymbol = isMac ? '⌘' : 'Ctrl';
@@ -115,15 +118,22 @@ export function ProjectSidebar({
 }) {
   const t = useTranslations('sidebar');
   const tLibrary = useTranslations('appsList');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tCommon = useTranslations('common');
   const { state, setOpenMobile, toggleSidebar, peek } = useSidebar();
   const isExpanded = state === 'expanded';
   const isMobile = useIsMobile();
+  // The Electron desktop app: the header becomes the window's toolbar (see below).
+  const desktopShell = useDesktopShell();
+  // The desktop toolbar (title-bar toggle, Back, Forward; one-row foot) is behind `desktop_toolbar`.
+  const desktopToolbarFlag = useFeatureFlag(projectId, 'desktop_toolbar').enabled === true;
+  const desktopToolbar = !!desktopShell && desktopToolbarFlag;
   const pathname = useUiPathname();
   const sessionsGroupRef = useRef<HTMLDivElement>(null);
   // The icon rail (`sidebar_rail`), desktop only. Off, or on a phone, the
   // sidebar is the one without a rail: every `railed` branch below falls through.
   const railFlag = useFeatureFlag(projectId, 'sidebar_rail').enabled;
+  const libraryOn = useFeatureFlag(projectId, 'library').enabled === true;
   // The agent rail (`agent_rail`): the rail lists the primary agents, the shared
   // pages and Customize; the panel shows one agent or workspace settings. It
   // takes over `sidebar_rail`.
@@ -159,7 +169,9 @@ export function ProjectSidebar({
     showingPage === 'bots'
       ? t('iconRail.bot')
       : showingPage === 'apps'
-        ? tLibrary('library')
+        ? libraryOn
+          ? tLibrary('library')
+          : tI18nComplete.raw('text89dd748442c1')
         : showingPage === 'goals'
           ? t('goals')
           : '';
@@ -234,11 +246,11 @@ export function ProjectSidebar({
   const newSessionRowBody = (
     <>
         <span className="shrink-0">
-          <NavigationArrowIcon className="rotate-90" />
+          {creatingSession ? <Loading className="size-4" /> : <NavigationArrowIcon className="rotate-90" />}
         </span>
         <span>{t('newSession')}</span>
         {!isMobile && (
-          <KbdGroup className="absolute top-1/2 right-2 -translate-y-1/2 opacity-0 group-hover/menu-button:opacity-100">
+          <KbdGroup className="absolute top-1/2 right-2 -translate-y-1/2 opacity-0 group-hover/menu-button:opacity-100 group-focus-visible/menu-button:opacity-100">
             <Kbd>{modSymbol}</Kbd>
             <Kbd>J</Kbd>
           </KbdGroup>
@@ -302,8 +314,10 @@ export function ProjectSidebar({
   return (
     // The New agent modal mounts beside <Sidebar>, outside the mobile sheet.
     <NewAgentModalProvider projectId={projectId}>
-    {/* With the icon rail, the Customize list is drawn on any page (its hover): the sidebar fills it itself. */}
-    {railed && settingsHost ? <WorkspaceSettingsRailPublisher projectId={projectId} host={settingsHost} /> : null}
+    {/* The sidebar fills the Customize list itself, on every page and in every
+        sidebar mode, so opening Customize draws its rows at once instead of a
+        skeleton that only the settings page could end. */}
+    {settingsHost ? <WorkspaceSettingsRailPublisher projectId={projectId} host={settingsHost} /> : null}
     <Sidebar
       collapsible="offcanvas"
       variant="inset"
@@ -340,7 +354,8 @@ export function ProjectSidebar({
       {...(railed && isExpanded ? { onPointerEnter: preview.keep, onPointerLeave: preview.leave } : {})}
     >
       <SidebarHeader
-        className="kx-project-sidebar-header space-y-2"
+        // The desktop app's header is only the title-bar band: no bottom padding under it.
+        className={cn('kx-project-sidebar-header space-y-2 pr-3', desktopToolbar && !isMobile && !railed && 'pb-0')}
         data-peek={peek ? '' : undefined}
       >
         {/* Offcanvas everywhere: the whole panel slides, so the header keeps a
@@ -450,6 +465,30 @@ export function ProjectSidebar({
               <div ref={setSessionsFilterSlot} className="-mr-1.75 flex shrink-0 items-center" />
             )}
           </div>
+        ) : desktopToolbar && !isMobile ? (
+          // The desktop app: the title-bar band is the window's toolbar. The
+          // panel toggle, Back and Forward sit together at the panel's right
+          // edge; closed, the shell draws them right after the window
+          // controls. Search and Help sit at the foot, beside the workspace.
+          peek ? null : (
+            // `-mr-2.5` puts the Forward caret on the list's icon column: its
+            // right edge meets the `+` and the filter glyphs below.
+            <div className="kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar kx-project-sidebar-toolbar -mr-2.5 flex w-[calc(100%+0.625rem)] items-center justify-end">
+              <DesktopWindowNav
+                toggleLabel={t('collapse')}
+                toggleHint={
+                  <span className="flex items-center gap-1.5">
+                    {t('collapse')}
+                    <KbdGroup>
+                      <Kbd className="font-mono">{modSymbol}</Kbd>
+                      <Kbd className="font-mono">B</Kbd>
+                    </KbdGroup>
+                  </span>
+                }
+                onToggle={toggleSidebar}
+              />
+            </div>
+          )
         ) : (
         <div
           className={cn(
@@ -486,9 +525,9 @@ export function ProjectSidebar({
                 type="button"
                 aria-label={t('search')}
                 variant="ghost"
-                size="icon"
+                size="icon-base"
                 onClick={handleOpenSearch}
-                // The palette's only pointer-reachable entry: the ≈26px ghost
+                // The palette's only pointer-reachable entry: the ≈29px ghost
                 // box clears the 44px floor with the vertical-only extension —
                 // vertical-only because this titlebar row packs several
                 // controls side by side (KRTX-2004).
@@ -503,7 +542,7 @@ export function ProjectSidebar({
                 type="button"
                 aria-label={tCommon('close')}
                 variant="ghost"
-                size="icon"
+                size="icon-base"
                 onClick={() => setOpenMobile(false)}
                 className="shrink-0 hit-area-y-3"
               >
@@ -529,7 +568,7 @@ export function ProjectSidebar({
                   type="button"
                   aria-label={isExpanded ? t('collapse') : t('pin')}
                   variant="ghost"
-                  size="icon"
+                  size="icon-base"
                   onClick={toggleSidebar}
                   className="shrink-0"
                 >
@@ -546,9 +585,12 @@ export function ProjectSidebar({
           `px-3`, which put the nav and footer icons ~3.7px right of the
           session marks. `pl-2` here puts every icon at the same x, and its
           centre on the workspace avatar's centre in the header above
-          (header `p-2` + switcher `px-1` + half of the `size-6` tile). Left
-          side only: right padding still clears trailing badges. */}
-      <SidebarContent className="relative min-h-0 flex-1 [scrollbar-width:'none'] overflow-hidden [-ms-overflow-style:'none'] [&::-webkit-scrollbar]:hidden [&_[data-sidebar=menu-button]]:pl-2">
+          (header `p-2` + switcher `px-1` + half of the `size-6` tile).
+          `pr-2` does the same on the right: a nav row's count badge ends
+          on the session rows' `px-2` edge, where the Sessions header's
+          `+` and filter and every row's `⋯` end. The header's `pr-3`
+          centres the collapse toggle on that same column. */}
+      <SidebarContent className="relative min-h-0 flex-1 [scrollbar-width:'none'] overflow-hidden [-ms-overflow-style:'none'] [&::-webkit-scrollbar]:hidden [&_[data-sidebar=menu-button]]:pl-2 [&_[data-sidebar=menu-button]]:pr-2">
         <SidebarDrill
           projectId={projectId}
           onNavigate={handleDrilledNavigate}
@@ -655,6 +697,39 @@ export function ProjectSidebar({
         // With the rail, Help is on the rail and the workspace switcher sits at the panel's foot.
         // With the agent rail, the switcher is the rail's first item instead.
         menu && !agentRail ? <SidebarFooter className="pt-0">{menu}</SidebarFooter> : null
+      ) : desktopToolbar && !isMobile && (menu || help) ? (
+        // The desktop app: one row, the workspace on the left, Search and Help on the right.
+        <SidebarFooter className="flex-row items-center gap-1 pt-0">
+          {menu ? <div className="min-w-0">{menu}</div> : null}
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            {onOpenSearch ? (
+              <Hint
+                side="top"
+                label={
+                  <span className="flex items-center gap-1.5">
+                    {t('search')}
+                    <KbdGroup>
+                      <Kbd className="font-mono">{modSymbol}</Kbd>
+                      <Kbd className="font-mono">K</Kbd>
+                    </KbdGroup>
+                  </span>
+                }
+              >
+                <Button
+                  type="button"
+                  aria-label={t('search')}
+                  variant="ghost"
+                  size="icon"
+                  onClick={handleOpenSearch}
+                  className="text-muted-foreground hover:text-foreground shrink-0"
+                >
+                  <MagnifyingGlassIcon className="size-4" />
+                </Button>
+              </Hint>
+            ) : null}
+            {help}
+          </div>
+        </SidebarFooter>
       ) : help ? (
         <SidebarFooter className="flex-row pt-0 pl-2.5">{help}</SidebarFooter>
       ) : null}

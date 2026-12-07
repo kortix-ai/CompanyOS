@@ -13,7 +13,7 @@ import { DATA_BOUNDARY_DELETE_LIMIT, deleteDataBoundarySessions } from '../data-
 import { AccountIdParam, accountsRouter } from './app';
 
 const Part = z.object({
-  id: z.enum(['hosting', 'workspace_config', 'sandboxes', 'models', 'dictation', 'connectors', 'channels', 'web_search', 'push_notifications']),
+  id: z.enum(['hosting', 'workspace_config', 'sandboxes', 'models', 'dictation', 'connectors', 'channels', 'web_search', 'toolbox', 'push_notifications', 'browser_accounts']),
   name: z.string(),
   /** in_eu: runs in the EU. blocked: refused while the boundary is on. open: still outside the EU.
    *  depends: allowed while on; where the data goes depends on the customer's setup (AI models). */
@@ -71,6 +71,9 @@ export function registerDataBoundaryRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/data-boundary',
+      operationId: 'workspaces.data_boundary.get',
+      'x-kortix-action': 'account.read',
+      'x-kortix-exposure': 'agent',
       tags: ['accounts'],
       summary: "The account's EU data boundary and where each part of its data is",
       ...auth,
@@ -93,12 +96,15 @@ export function registerDataBoundaryRoutes(): void {
     createRoute({
       method: 'patch',
       path: '/{workspaceId}/data-boundary',
+      operationId: 'workspaces.data_boundary.set',
+      'x-kortix-action': 'account.write',
+      'x-kortix-exposure': 'human',
       tags: ['accounts'],
       summary: 'Turn the EU data boundary on or off',
       description:
         "boundary: 'eu' keeps the account's data in the EU: every feature that would send it outside the EU answers 403 " +
         "`data_boundary`. Turning it on answers 409 `data_boundary_blocked` with `blockers` while the account still has " +
-        'Files outside the EU, a session sandbox outside the EU, a connected chat channel, or a Composio or Pipedream connection. ' +
+        'Files outside the EU, a session sandbox outside the EU, a connected chat channel, or a Composio connection. ' +
         'boundary: null turns it off. Only a person changes it: an agent session, a bot or agent key, a service account and a connected app get 403 `person_only`.',
       ...auth,
       request: {
@@ -163,6 +169,9 @@ export function registerDataBoundaryRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/data-boundary/delete-sessions',
+      operationId: 'workspaces.data_boundary.sessions.delete',
+      'x-kortix-action': 'account.write',
+      'x-kortix-exposure': 'human',
       tags: ['accounts'],
       summary: 'Delete the sessions that keep a sandbox outside the EU',
       description:

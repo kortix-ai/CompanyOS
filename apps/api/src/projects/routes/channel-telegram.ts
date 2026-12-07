@@ -27,7 +27,6 @@ import { auth, errors, json } from '../../openapi';
 import { AnyObject, projectsApp } from '../lib/app';
 import type { AppEnv } from '../../types';
 import { channelContext, channelNotConnected, registerChannelAccessRoutes } from './channel-access';
-import { dataBoundaryRefusal, projectDataBoundary } from '../../accounts/data-boundary';
 
 const UserIds = z.array(z.string().regex(TELEGRAM_USER_ID)).max(CHANNEL_MAX_ALLOWED_USERS);
 
@@ -44,6 +43,9 @@ export function registerChannelTelegramRoutes(): void {
     createRoute({
       method: 'get',
       path: '/{workspaceId}/channels/telegram/installation',
+      operationId: 'channels.telegram.installation.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Get the Telegram bot installation',
       ...auth,
@@ -63,6 +65,9 @@ export function registerChannelTelegramRoutes(): void {
     createRoute({
       method: 'post',
       path: '/{workspaceId}/channels/telegram/connect',
+      operationId: 'channels.telegram.connect',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Connect a Telegram bot',
       ...auth,
@@ -76,7 +81,6 @@ export function registerChannelTelegramRoutes(): void {
     async (c: Context<AppEnv>) => {
       const ctx = await channelContext(c, PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE);
       if (ctx.response) return ctx.response;
-      if (await projectDataBoundary(ctx.projectId)) return c.json(dataBoundaryRefusal('channels'), 403);
       const body = (await c.req.json().catch(() => null)) as { bot_token?: unknown; allowed_user_ids?: unknown } | null;
       const token = typeof body?.bot_token === 'string' ? body.bot_token.trim() : '';
       if (!TELEGRAM_TOKEN_PATTERN.test(token)) {
@@ -131,6 +135,9 @@ export function registerChannelTelegramRoutes(): void {
     createRoute({
       method: 'put',
       path: '/{workspaceId}/channels/telegram/allowed-users',
+      operationId: 'channels.telegram.allowed_users.set',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Set the Telegram users allowed to talk to the bot',
       ...auth,
@@ -158,6 +165,9 @@ export function registerChannelTelegramRoutes(): void {
     createRoute({
       method: 'delete',
       path: '/{workspaceId}/channels/telegram',
+      operationId: 'channels.telegram.disconnect',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_CONNECTOR_WRITE,
+      'x-kortix-exposure': 'agent',
       tags: ['channels'],
       summary: 'Disconnect the Telegram bot',
       ...auth,

@@ -117,7 +117,7 @@ describe('<Transcript/> turns', () => {
     });
     const { captureCharFrame, flush, renderer } = await render(session);
     try {
-      await settle(flush);
+      await settleUntil(flush, captureCharFrame, 'visible user request');
       const frame = captureCharFrame();
       expect(frame).toContain('visible user request');
       expect(frame).not.toContain('hidden synthetic instruction');
@@ -614,6 +614,31 @@ describe('<Transcript/> scroll follow', () => {
     });
     await settle(flush);
     expect(isAtBottom(box())).toBe(true);
+    renderer.destroy();
+  }, 15_000);
+});
+
+describe('<Transcript/> scroll follow, one line up', () => {
+  test('a reader one line above the bottom is not pulled back down by the next delta', async () => {
+    const thread = () =>
+      Array.from({ length: 12 }, (_, index) =>
+        message(`m${index}`, index % 2 ? 'assistant' : 'user', [textPart(`p${index}`, `line ${index}`)]),
+      );
+    const session = fakeSession({ messages: thread(), isBusy: true });
+    const { flush, renderer } = await render(session);
+    await settle(flush);
+    const box = () => findScrollBox(renderer.root);
+    await act(async () => box().scrollBy(-1));
+    await flush();
+    const reading = box().scrollTop;
+    await act(async () => {
+      useSessionStateStore.getState().hydrate('s1', [
+        ...thread(),
+        message('m12', 'assistant', [textPart('p12', 'a streamed\nreply')]),
+      ] as unknown as MessageWithParts[]);
+    });
+    await settle(flush);
+    expect(box().scrollTop).toBe(reading);
     renderer.destroy();
   }, 15_000);
 });

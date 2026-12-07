@@ -1,9 +1,9 @@
 'use client';
 
 import type { ArtifactVersion } from '@kortix/sdk';
-import { useArtifact, useArtifactMutations, useArtifactVersions, useArtifacts } from '@kortix/sdk/react';
+import { useArtifact, useArtifactMutations, useArtifactVersions, useArtifacts, useFeatureFlag } from '@kortix/sdk/react';
 import { cn } from '@kortix/ui';
-import { pruneFrames, reloadFrame, requestFrameFullscreen } from '@kortix/ui/apps';
+import { pruneFrames, reloadFrame, requestFrameFullscreen, SESSION_BAR_CLASS } from '@kortix/ui/apps';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -44,6 +44,7 @@ import {
   ClockCounterClockwiseIcon,
   CornersOutIcon,
   DotsThreeIcon,
+  DownloadSimpleIcon,
   FilePdfIcon,
   FolderOpenIcon,
   PencilSimpleIcon,
@@ -64,6 +65,7 @@ import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { ArtifactFolderPath } from './artifact-folder-tree';
 import { ArtifactFrame, artifactFrameKey, printArtifact } from '@kortix/ui/artifacts';
 import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
+import { downloadArtifactOriginal } from './artifact-download';
 import { AskAgentSheet } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { ShareArtifactDialog } from './share-artifact-dialog';
@@ -133,6 +135,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const embedded = !!onClose;
   const t = useTranslations('artifacts');
   const tApps = useTranslations('appsList');
+  const libraryOn = useFeatureFlag(projectId, 'library').enabled === true;
   const locale = useLocale();
   const router = useRouter();
   const [version, setVersion] = useState<string | undefined>(undefined);
@@ -274,7 +277,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
       <div className={embedded ? 'flex h-full min-h-0 flex-col' : 'mx-auto w-full max-w-3xl p-8'}>
         {/* Embedded in the session panel: its own Close, as the loaded header has. */}
         {embedded ? (
-          <div className="flex h-10 shrink-0 items-center justify-end border-b px-1">
+          <div className={cn(SESSION_BAR_CLASS, 'justify-end px-1')}>
             <Hint label={t('close')} side="bottom">
               <Button size="icon-sm" variant="ghost" aria-label={t('close')} onClick={onClose}>
                 <XIcon className="size-3.5" />
@@ -338,7 +341,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
         ref={header}
         className={
           embedded
-            ? 'flex h-10 shrink-0 items-center gap-1 border-b px-1'
+            ? // The session bar beside it: one height, so the two bottom rules meet as one line.
+              cn(SESSION_BAR_CLASS, 'gap-1 px-1')
             : PROJECT_PAGE_HEADER_CLASS
         }
         data-sidebar-collapsed={embedded ? undefined : sidebar?.state === 'collapsed' || undefined}
@@ -347,7 +351,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
         <Breadcrumb
           className={cn(
             !embedded && 'kx-titlebar-tabs',
-            embedded ? 'flex h-10 min-w-0 flex-1 items-center px-3' : 'flex h-full min-w-0 flex-1 items-center',
+            embedded ? 'flex h-full min-w-0 flex-1 items-center px-3' : 'flex h-full min-w-0 flex-1 items-center',
           )}
         >
           <BreadcrumbList className="min-w-0 flex-nowrap gap-1.5 sm:gap-1.5">
@@ -355,7 +359,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
               <>
                 <BreadcrumbItem className="shrink-0">
                   <BreadcrumbLink asChild>
-                    <Link href={libraryHref(projectId)}>{tApps('library')}</Link>
+                    <Link href={libraryHref(projectId)}>{libraryOn ? tApps('library') : t('title')}</Link>
                   </BreadcrumbLink>
                 </BreadcrumbItem>
                 <BreadcrumbSeparator>
@@ -587,6 +591,17 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   >
                     <ArrowSquareOutIcon /> {t('openNewTab')}
                   </DropdownMenuItem>
+                  {isDoc ? null : (
+                    <DropdownMenuItem
+                      onSelect={() =>
+                        void downloadArtifactOriginal(projectId, artifact).catch(() =>
+                          errorToast(t('downloadFailed', { title: artifact.title })),
+                        )
+                      }
+                    >
+                      <DownloadSimpleIcon /> {t('downloadOriginal')}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuItem asChild>
                     <Link
                       href={`/workspaces/${projectId}/drive?path=${encodeURIComponent(drivePathToParam(folder, null))}`}

@@ -14,6 +14,7 @@
  * sets `source` from the credential: a person, an agent session, or an App.
  */
 
+import { abortableDelay } from '../../http/abort';
 import { backendApi } from '../../http/api-client';
 import { querySuffix } from '../../http/url';
 import { unwrap } from './shared';
@@ -163,6 +164,11 @@ export const KORTIX_EVENT_CATALOG: readonly KortixEventCatalogEntry[] = [
   { type: 'email.message.received', origin: 'kortix', recorded: 'always', description: 'An email to the workspace inbox the bot admitted.' },
   { type: 'telegram.message.received', origin: 'kortix', recorded: 'always', description: 'A Telegram message the bot admitted.' },
   { type: 'discord.message.received', origin: 'kortix', recorded: 'always', description: 'A Discord message the bot admitted.' },
+  { type: 'phone.message.received', origin: 'kortix', recorded: 'always', description: 'A text to a workspace phone number from a sender the number admits.' },
+  { type: 'phone.message.failed', origin: 'kortix', recorded: 'always', description: 'A text a workspace phone number sent that the carrier did not deliver, with the reason.' },
+  { type: 'phone.call.incoming', origin: 'kortix', recorded: 'always', description: "A call to a workspace phone number, answered as the number's call setting says." },
+  { type: 'phone.call.ended', origin: 'kortix', recorded: 'always', description: 'A call of a workspace phone number ended, with its length, transcript and recordings.' },
+  { type: 'phone.voicemail.received', origin: 'kortix', recorded: 'always', description: 'A voicemail left on a workspace phone number, with its transcript.' },
   { type: 'session.message.received', origin: 'kortix', recorded: 'when_listened', description: 'A person or an agent sent a session a message.' },
   { type: 'session.created', origin: 'kortix', recorded: 'when_listened', description: 'A session started.' },
   { type: 'goal.unblocked', origin: 'kortix', recorded: 'always', description: 'A blocked goal can continue.' },
@@ -221,6 +227,37 @@ export async function emitWorkspaceEvents(
 }
 
 /** The types recorded in the last `days` days (default 30, at most 90), most frequent first. */
+/** One event type a workspace can listen to, as its source declares it. */
+export interface WorkspaceEventTypeSpec {
+  /** The full type in the log: 'phone.call.incoming', 'connector.crm.deal.won'. */
+  type: string;
+  title: string;
+  description: string;
+  /** The subject pattern: 'deal:<id>'. */
+  subject: string;
+  /** Top-level data fields a trigger prompt reads as {{ event.data.<field> }}. */
+  data: Record<string, { type: string; description: string }>;
+  /** `when_listened`: recorded only while a trigger names the type. */
+  recorded?: 'always' | 'when_listened';
+}
+
+/** What emits a group of event types: Kortix itself, a connected channel, or an App connector. */
+export interface WorkspaceEventSource {
+  kind: 'kortix' | 'channel' | 'app';
+  /** The connector's slug; null for Kortix's own. */
+  connector: string | null;
+  title: string;
+  events: WorkspaceEventTypeSpec[];
+}
+
+/** Every event type the workspace can listen to, grouped by what emits it. */
+export async function listWorkspaceEventCatalog(projectId: string): Promise<WorkspaceEventSource[]> {
+  return unwrap(
+    await backendApi.get<{ sources: WorkspaceEventSource[] }>(`${eventsPath(projectId)}/catalog`),
+    'Event catalog request failed',
+  ).sources;
+}
+
 export async function listWorkspaceEventTypes(
   projectId: string,
   options: { days?: number; prefix?: string } = {},
@@ -252,13 +289,12 @@ export async function* tailWorkspaceEvents(
       cursor = event.cursor;
       yield event;
     }
+    if (signal?.aborted) return;
     if (page.events.length === 200) continue;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, intervalMs);
-      signal?.addEventListener('abort', () => {
-        clearTimeout(timer);
-        resolve();
-      }, { once: true });
-    });
+    try {
+      await abortableDelay(intervalMs, signal);
+    } catch (error) {
+      if (!signal?.aborted) throw error;
+    }
   }
 }

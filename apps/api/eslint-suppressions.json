@@ -114,14 +114,6 @@
       "count": 1
     }
   },
-  "src/apps/agent-grants.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    },
-    "kortix-api/projects-surface": {
-      "count": 2
-    }
-  },
   "src/apps/deployment-audit.ts": {
     "no-console": {
       "count": 1
@@ -484,11 +476,8 @@
     }
   },
   "src/channels/slack/selection.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    },
     "kortix-api/projects-surface": {
-      "count": 2
+      "count": 1
     },
     "no-console": {
       "count": 4
@@ -542,9 +531,6 @@
   "src/channels/teams-oauth.ts": {
     "no-console": {
       "count": 6
-    },
-    "no-restricted-syntax": {
-      "count": 1
     }
   },
   "src/channels/teams-webhook.ts": {
@@ -665,11 +651,8 @@
     }
   },
   "src/config-releases/agent-roster.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    },
     "kortix-api/projects-surface": {
-      "count": 4
+      "count": 3
     }
   },
   "src/config-releases/builder.ts": {
@@ -861,11 +844,6 @@
       "count": 1
     }
   },
-  "src/connectors/pipedream-index.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
   "src/connectors/router-contract.ts": {
     "kortix-api/projects-surface": {
       "count": 1
@@ -878,18 +856,15 @@
   },
   "src/connectors/routes/catalogues.ts": {
     "no-restricted-syntax": {
-      "count": 8
+      "count": 6
     }
   },
   "src/connectors/routes/connect.ts": {
     "kortix-api/projects-surface": {
       "count": 1
     },
-    "no-console": {
-      "count": 1
-    },
     "no-restricted-syntax": {
-      "count": 4
+      "count": 3
     }
   },
   "src/connectors/routes/gateway.ts": {
@@ -909,9 +884,6 @@
     }
   },
   "src/connectors/sync.ts": {
-    "kortix-api/git-config-read": {
-      "count": 3
-    },
     "kortix-api/projects-surface": {
       "count": 7
     },
@@ -946,9 +918,6 @@
     },
     "no-console": {
       "count": 7
-    },
-    "no-restricted-syntax": {
-      "count": 6
     }
   },
   "src/git-proxy/parse.ts": {
@@ -1171,11 +1140,6 @@
       "count": 3
     }
   },
-  "src/mcp/cli.ts": {
-    "no-restricted-properties": {
-      "count": 1
-    }
-  },
   "src/mcp/connectors.ts": {
     "kortix-api/layers": {
       "count": 1
@@ -1183,7 +1147,7 @@
   },
   "src/mcp/index.ts": {
     "no-restricted-properties": {
-      "count": 2
+      "count": 1
     }
   },
   "src/middleware/auth-actor.ts": {
@@ -1292,28 +1256,6 @@
       "count": 1
     }
   },
-  "src/platform/providers/daytona-state.ts": {
-    "kortix-api/replica-local": {
-      "count": 1
-    },
-    "no-console": {
-      "count": 1
-    }
-  },
-  "src/platform/providers/daytona.ts": {
-    "kortix-api/projects-surface": {
-      "count": 1
-    },
-    "kortix-api/replica-local": {
-      "count": 1
-    },
-    "no-console": {
-      "count": 3
-    },
-    "no-restricted-properties": {
-      "count": 1
-    }
-  },
   "src/platform/providers/index.ts": {
     "kortix-api/replica-local": {
       "count": 1
@@ -1402,7 +1344,7 @@
   },
   "src/platform/webhooks/routes.ts": {
     "no-restricted-syntax": {
-      "count": 2
+      "count": 1
     }
   },
   "src/platform/webhooks/sandbox-webhooks.ts": {
@@ -1420,24 +1362,9 @@
       "count": 2
     }
   },
-  "src/projects/config-summary/service.ts": {
+  "src/projects/change-request-merge.ts": {
     "kortix-api/git-config-read": {
       "count": 1
-    }
-  },
-  "src/projects/disk-quota-guard.ts": {
-    "no-console": {
-      "count": 3
-    }
-  },
-  "src/projects/evals/config.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    }
-  },
-  "src/projects/evals/task-source.ts": {
-    "kortix-api/git-config-read": {
-      "count": 3
     }
   },
   "src/projects/git-backends/code-storage.ts": {
@@ -1461,11 +1388,6 @@
   "src/projects/git/branch-list-cache.ts": {
     "kortix-api/replica-local": {
       "count": 1
-    }
-  },
-  "src/projects/git/config.ts": {
-    "kortix-api/git-config-read": {
-      "count": 9
     }
   },
   "src/projects/git/files.ts": {
@@ -1528,11 +1450,6 @@
       "count": 1
     }
   },
-  "src/projects/lib/compile-agent-config.ts": {
-    "kortix-api/git-config-read": {
-      "count": 3
-    }
-  },
   "src/projects/lib/connector-approval-decision.ts": {
     "no-console": {
       "count": 2
@@ -1568,22 +1485,11 @@
     }
   },
   "src/projects/lib/project-detail-config.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    },
     "no-console": {
       "count": 1
     }
   },
   "src/projects/lib/project-registration.ts": {
-    "no-console": {
-      "count": 1
-    }
-  },
-  "src/projects/lib/project-resources.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    },
     "no-console": {
       "count": 1
     }
@@ -1666,15 +1572,7 @@
       "count": 3
     }
   },
-  "src/projects/lib/trigger-draft.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    }
-  },
   "src/projects/lib/trigger-manifest.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    },
     "no-restricted-properties": {
       "count": 1
     }
@@ -1696,7 +1594,7 @@
   },
   "src/projects/maintenance.ts": {
     "no-console": {
-      "count": 25
+      "count": 12
     },
     "no-restricted-properties": {
       "count": 3
@@ -1819,15 +1717,7 @@
       "count": 2
     }
   },
-  "src/projects/routes/agent-capabilities.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    }
-  },
   "src/projects/routes/agent-config.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    },
     "no-restricted-imports": {
       "count": 1
     }
@@ -1845,17 +1735,9 @@
       "count": 2
     }
   },
-  "src/projects/routes/change-request-actions.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
-    },
-    "no-console": {
-      "count": 3
-    }
-  },
   "src/projects/routes/change-requests.ts": {
     "no-console": {
-      "count": 3
+      "count": 1
     },
     "no-restricted-imports": {
       "count": 2
@@ -1882,11 +1764,6 @@
   "src/projects/routes/connections.ts": {
     "no-restricted-imports": {
       "count": 2
-    }
-  },
-  "src/projects/routes/environments.ts": {
-    "kortix-api/git-config-read": {
-      "count": 1
     }
   },
   "src/projects/routes/gateway-logs.ts": {
@@ -2320,7 +2197,7 @@
       "count": 5
     },
     "no-restricted-syntax": {
-      "count": 5
+      "count": 4
     }
   },
   "src/router/routes/proxy/helpers.ts": {
@@ -2426,7 +2303,7 @@
   },
   "src/sandbox-proxy/forward/retry.ts": {
     "no-console": {
-      "count": 6
+      "count": 4
     }
   },
   "src/sandbox-proxy/forward/turn-start.ts": {
@@ -2785,14 +2662,6 @@
       "count": 1
     }
   },
-  "src/snapshots/providers/daytona.ts": {
-    "kortix-api/replica-local": {
-      "count": 1
-    },
-    "no-console": {
-      "count": 3
-    }
-  },
   "src/snapshots/providers/index.ts": {
     "kortix-api/replica-local": {
       "count": 1
@@ -2846,11 +2715,8 @@
     }
   },
   "src/snapshots/templates.ts": {
-    "kortix-api/git-config-read": {
-      "count": 2
-    },
     "kortix-api/projects-surface": {
-      "count": 2
+      "count": 1
     },
     "no-console": {
       "count": 3

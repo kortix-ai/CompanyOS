@@ -2,10 +2,11 @@
  * Integration test (real Postgres): the EU data boundary cannot be bypassed by
  * a write.
  *
- * - The write guard (migration 20261202205151102) refuses a Composio or
- *   Pipedream connection, a connector that turns into one, a chat channel
- *   install, Files outside the home region, and a session sandbox outside the
- *   EU while the switch is on, whatever route writes the row.
+ * - The write guard (migration 20261202205151102) refuses a Composio
+ *   connection, a connector that turns into one, Files outside the
+ *   home region, and a session sandbox outside the EU while the switch is on,
+ *   whatever route writes the row. A chat channel install passes (migration
+ *   20261203230619826): channels work through the United States.
  * - The turn-on (`enableAccountDataBoundary`) and a guarded write racing it
  *   are ordered by the account row lock: the write lands before the blocker
  *   read and the switch stays off, or it waits and is refused.
@@ -15,8 +16,9 @@
  * lock on either side no waiter appears, and the test fails.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import { accountMembers, chatInstalls, connectorConnections, connectors, drives, projectSessions, sessionSandboxes } from '@kortix/db';
+import { accountMembers, chatInstalls, connectorConnections, connectors, drives, projects, projectSessions, sessionSandboxes } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
+import { config } from '../config';
 import { db } from '../shared/db';
 import { insertIntoView } from '../__tests__/helpers/compat-views';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from '../__tests__/helpers/integration-fixtures';
@@ -25,14 +27,13 @@ import { isRetiredSandboxRow } from '../platform/services/retired-sandbox-row';
 import { restoreSession } from '../projects/session-lifecycle/restore-session';
 import {
   finalizeComposioConnect,
-  finalizePipedreamConnect,
   startComposioConnect,
-  startPipedreamConnect,
 } from '../projects/lib/connection-hosted-connect';
 import {
   accountDataBoundary,
   DataBoundaryError,
   dataBoundaryFeatureOfDatabaseError,
+  dataBoundaryStatus,
   enableAccountDataBoundary,
   setAccountDataBoundary,
 } from './data-boundary';
@@ -118,6 +119,7 @@ afterAll(async () => {
   await removeSeeded([team]);
 });
 
+/** A `daytona` row models a box from before Daytona's removal: the enum still holds the value. */
 const sandbox = (provider: 'platinum' | 'daytona', status: 'active' | 'stopped' | 'archived', metadata: Record<string, unknown> = {}) => {
   const sandboxId = crypto.randomUUID();
   return db
@@ -145,9 +147,9 @@ describe('the write guard', () => {
     ).toBeNull();
   });
 
-  test('with the switch on, a channel install, a Composio connection and US Files are refused', async () => {
+  test('with the switch on, a channel install passes; a Composio connection and US Files are refused', async () => {
     await setAccountDataBoundary(team.account_id, 'eu');
-    expect(await refusalOf(install('T-on'))).toBe('channels');
+    expect(await refusalOf(install('T-on'))).toBeNull();
     expect(await refusalOf(db.insert(connectorConnections).values(connection(composioConnector, 'on', 'active')))).toBe('connectors');
     expect(
       await refusalOf(
@@ -155,7 +157,7 @@ describe('the write guard', () => {
       ),
     ).toBe('sandbox_region');
     const left = await db.select().from(chatInstalls).where(eq(chatInstalls.projectId, team.project_id));
-    expect(left).toHaveLength(0);
+    expect(left).toHaveLength(1);
   });
 
   test('with the switch on, a revoked Composio account stays revoked: reactivating it is refused, revoking and renaming pass', async () => {
@@ -253,14 +255,14 @@ describe('the turn-on', () => {
     expect(await accountDataBoundary(team.account_id)).toBe('eu');
   });
 
-  test('an existing channel install blocks it, and the switch stays off', async () => {
+  test('a connected channel does not block it: channels work through the United States', async () => {
     await install('T-existing');
     const result = await enableAccountDataBoundary(team.account_id);
-    expect(result.blockers.map((blocker) => blocker.id)).toEqual(['channel']);
-    expect(await accountDataBoundary(team.account_id)).toBeNull();
+    expect(result.blockers).toEqual([]);
+    expect(await accountDataBoundary(team.account_id)).toBe('eu');
   });
 
-  test('an install that starts while the turn-on holds the lock waits, then is refused', async () => {
+  test('a Composio connection that starts while the turn-on holds the lock waits, then is refused', async () => {
     const release = deferred();
     const locked = deferred();
     // The turn-on's shape: lock the row, read, write, commit.
@@ -271,11 +273,11 @@ describe('the turn-on', () => {
       await tx.execute(sql`update kortix.accounts set data_boundary = 'eu' where account_id = ${team.account_id}`);
     });
     await locked.promise;
-    const racing = refusalOf(install('T-racing'));
+    const racing = refusalOf(db.insert(connectorConnections).values(connection(composioConnector, 'racing', 'active')));
     await lockWaiterAppears();
     release.resolve();
     await turnOn;
-    expect(await racing).toBe('channels');
+    expect(await racing).toBe('connectors');
     expect(await accountDataBoundary(team.account_id)).toBe('eu');
   });
 
@@ -298,11 +300,11 @@ describe('the turn-on', () => {
     expect(await accountDataBoundary(team.account_id)).toBe('eu');
   });
 
-  test('a turn-on that starts while an install is uncommitted waits, then sees it and stays off', async () => {
+  test('a turn-on that starts while a Composio connection is uncommitted waits, then sees it and stays off', async () => {
     const release = deferred();
     const inserted = deferred();
     const installing = db.transaction(async (tx) => {
-      await tx.insert(chatInstalls).values({ platform: 'slack', platformTeamId: 'T-first', projectId: team.project_id });
+      await tx.insert(connectorConnections).values(connection(composioConnector, 'first', 'active'));
       inserted.resolve();
       await release.promise;
     });
@@ -312,7 +314,7 @@ describe('the turn-on', () => {
     release.resolve();
     await installing;
     const result = await turnOn;
-    expect(result.blockers.map((blocker) => blocker.id)).toEqual(['channel']);
+    expect(result.blockers.map((blocker) => blocker.id)).toEqual(['connector']);
     expect(await accountDataBoundary(team.account_id)).toBeNull();
   });
 
@@ -323,8 +325,51 @@ describe('the turn-on', () => {
   });
 });
 
+describe('the status with the switch off', () => {
+  test('Sandboxes and files reads "in the EU" until a sandbox sits outside it or the workspace region (us) starts new sessions in the US', async () => {
+    const original = { key: config.PLATINUM_API_KEY, region: process.env.KORTIX_PLATINUM_US_REGION };
+    (config as { PLATINUM_API_KEY?: string }).PLATINUM_API_KEY = 'test-key';
+    process.env.KORTIX_PLATINUM_US_REGION = 'us-east';
+    const part = async () => (await dataBoundaryStatus(team.account_id)).parts.find((p) => p.id === 'sandboxes');
+    const [seeded] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, team.project_id));
+    const seededMetadata = (seeded?.metadata ?? {}) as Record<string, unknown>;
+    const usRegionFlag = (on: boolean) =>
+      db
+        .update(projects)
+        .set({ metadata: on ? { ...seededMetadata, experimental: { us_region: true } } : seededMetadata })
+        .where(eq(projects.projectId, team.project_id));
+    try {
+      await sandbox('platinum', 'active', { platinumRegion: 'eu-west' });
+      expect(await part()).toMatchObject({ state: 'in_eu', detail: 'Sandboxes and files run in the EU.' });
+
+      await usRegionFlag(true);
+      expect(await part()).toMatchObject({ state: 'open', detail: 'New sessions start in the United States (the workspace region).' });
+      await usRegionFlag(false);
+
+      await sandbox('daytona', 'stopped');
+      expect(await part()).toMatchObject({ state: 'open', detail: 'Some sessions or files are outside the EU: see the blockers.' });
+
+      // Without Platinum the provider decides: the place is unknown.
+      await db.delete(sessionSandboxes).where(eq(sessionSandboxes.accountId, team.account_id));
+      (config as { PLATINUM_API_KEY?: string }).PLATINUM_API_KEY = '';
+      expect(await part()).toMatchObject({ state: 'open' });
+
+      // On, every sandbox is in the EU whatever the flag says: the switch overrides it.
+      (config as { PLATINUM_API_KEY?: string }).PLATINUM_API_KEY = 'test-key';
+      await usRegionFlag(true);
+      expect((await enableAccountDataBoundary(team.account_id)).blockers).toEqual([]);
+      expect(await part()).toMatchObject({ state: 'in_eu' });
+    } finally {
+      await usRegionFlag(false);
+      (config as { PLATINUM_API_KEY?: string }).PLATINUM_API_KEY = original.key;
+      if (original.region === undefined) delete process.env.KORTIX_PLATINUM_US_REGION;
+      else process.env.KORTIX_PLATINUM_US_REGION = original.region;
+    }
+  });
+});
+
 describe('the hosted-connect services', () => {
-  test('refuse an account inside the boundary before any call to Composio or Pipedream', async () => {
+  test('refuse an account inside the boundary before any call to Composio', async () => {
     await setAccountDataBoundary(team.account_id, 'eu');
     const row = {
       connectorAlias: 'eudb-composio',
@@ -334,8 +379,6 @@ describe('the hosted-connect services', () => {
     const calls: Array<() => Promise<unknown>> = [
       () => startComposioConnect(team.project_id, crypto.randomUUID(), row, 'gmail', {}),
       () => finalizeComposioConnect(team.project_id, crypto.randomUUID(), row, 'gmail'),
-      () => startPipedreamConnect(team.project_id, crypto.randomUUID(), row, 'gmail', {}),
-      () => finalizePipedreamConnect(team.project_id, crypto.randomUUID(), row, 'gmail', crypto.randomUUID()),
     ];
     for (const call of calls) {
       const error = await call().then(() => null, (err: unknown) => err);
@@ -497,15 +540,15 @@ describe('Delete sessions: the sessions that keep a sandbox outside the EU', () 
 });
 
 describe('the blocker names a connector as people know it', () => {
-  test('a Pipedream connection stored as "google_drive" reads "Google Drive"', async () => {
+  test('a Composio connection stored as "google_drive" reads "Google Drive"', async () => {
     const [drive] = await db
       .insert(connectors)
-      .values({ accountId: team.account_id, projectId: team.project_id, slug: 'eudb-gdrive', name: 'google_drive', providerType: 'pipedream' })
+      .values({ accountId: team.account_id, projectId: team.project_id, slug: 'eudb-gdrive', name: 'google_drive', providerType: 'composio' })
       .returning({ connectorId: connectors.connectorId });
     await db.insert(connectorConnections).values(connection(drive!.connectorId, 'gdrive', 'active'));
     const { blockers } = await enableAccountDataBoundary(team.account_id);
     expect(blockers.map((blocker) => blocker.message)).toContain(
-      'The connector "Google Drive" is connected through Pipedream, which runs outside the EU. Disconnect it first.',
+      'The connector "Google Drive" is connected through Composio, which runs outside the EU. Disconnect it first.',
     );
   });
 });

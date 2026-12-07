@@ -1,4 +1,8 @@
 import { logger } from '../lib/logger';
+import { config } from '../config';
+import type { AgentGrant } from '@kortix/db';
+import { KORTIX_CONNECTOR_SLUG, decideKortixOperation, decideListOnly } from '../iam/kortix-rules';
+import { operationById } from '../shared/operation-registry';
 import { APPROVAL_RERUN_RULE, heldCallRepeatInstructions, heldRunRule } from './approval-expiry';
 import {
   APPROVAL_ENRICHERS,
@@ -36,11 +40,12 @@ import {
   paramHintsFromSchema,
   missingPathArg,
 } from './call';
-import { shapeSlackPostArgs, withoutSlackBlocks } from '../channels/slack/outgoing';
+import { shapeSlackPostArgs, withSlackFooter, withoutSlackBlocks } from '../channels/slack/outgoing';
+import type { SlackBlock } from '../channels/slack/answer-blocks';
 import { isSlackBlockRejection } from '../channels/slack/agent-blocks';
 import { configuredTimeoutMs, withTimeout } from '../shared/with-timeout';
 import { invalidArgsReason, undeclaredArgReason } from './args-validate';
-import { kortixAgentServiceForUrl } from './kortix-agent/host';
+import { mayRunAccountless, runsAccountless, kortixAgentServiceForUrl } from './kortix-agent/host';
 /**
  * Connector gateway — the chokepoint every tool call goes through. Resolves the
  * connector + action, resolves the credential SERVER-SIDE, runs the call,
@@ -59,7 +64,7 @@ import { kortixAgentServiceForUrl } from './kortix-agent/host';
  * (router.ts) wires real DB/secret deps. `enforcePolicies` exists for back-compat
  * with the original allow-all engine; production sets it true.
  */
-import { type DefaultMode, type Policy, resolveEffectiveAction } from './policy';
+import { type DefaultMode, type Policy, type PolicyAction, resolveEffectiveAction, resolveEffectiveRule } from './policy';
 import { connectorRequestDigest } from './request-digest';
 import type { ShareSubject } from './share';
 import type { ActionBinding, Risk } from './types';
@@ -84,7 +89,6 @@ export interface GatewayConnector {
   connectionOwnerType?: ConnectionOwnerType | null;
   slug: string;
   provider:
-    | 'pipedream'
     | 'composio'
     | 'mcp'
     | 'openapi'
@@ -92,7 +96,11 @@ export interface GatewayConnector {
     | 'graphql'
     | 'http'
     | 'channel'
-    | 'computer';
+    | 'computer'
+    /** A workspace App serving the connector contract: its actions are POST /kortix/actions/<name> on the App. */
+    | 'app';
+  /** An `app` connector's App slug; absent on every other kind. */
+  app?: string | null;
   platform?: string | null;
   /** Computer connectors: the paired machine of the resolved account. Null
    *  when the machine was unpaired. */
@@ -168,6 +176,18 @@ export interface EmailConnectorContext {
 export interface GatewayDeps {
   loadConnectorBySlug(projectId: string, slug: string): Promise<GatewayConnector | null>;
   /**
+   * An `app` connector's action: POST /kortix/actions/<action> on the App with
+   * `{ input, account: { label, credential } }`. The App answers the result as
+   * JSON. Optional: absent = an app connector cannot run actions here.
+   */
+  callAppAction?(input: {
+    projectId: string;
+    app: string;
+    action: string;
+    args: Record<string, unknown>;
+    account: { label: string | null; credential: string | null };
+  }): Promise<ExecResult>;
+  /**
    * Spec 2026-09-22 §2.5: the `X-Kortix-App-Authorization` value for a call
    * whose base URL is a Kortix App of THIS deployment in the caller's OWN
    * project — a ≤ 60 s signed assertion naming the calling session token.
@@ -201,8 +221,8 @@ export interface GatewayDeps {
   >;
   /**
    * The EU data boundary (accounts/data-boundary.ts): the refusal sentence
-   * when the account keeps its data in the EU, else null. Composio and
-   * Pipedream run in the United States, so their calls are denied. Optional:
+   * when the account keeps its data in the EU, else null. Composio runs in
+   * the United States, so its calls are denied. Optional:
    * absent = no boundary.
    */
   connectorDataBoundaryRefusal?(accountId: string): Promise<string | null>;
@@ -259,6 +279,17 @@ export interface GatewayDeps {
     threadTs: string;
   }): Promise<Record<string, unknown>>;
   /**
+   * A session's reply landed in a Slack thread. When it is the thread of the
+   * session's open Slack turn, the reply is that turn's answer: the turn
+   * closes, and its end posts nothing more.
+   */
+  slackReplyPosted?(input: { sessionId: string; channel: string; threadTs: string; postedTs?: string | null }): Promise<unknown>;
+  /**
+   * The buttons a session's Slack reply carries when it goes into the thread
+   * of the session's open Slack turn (it is that turn's answer); null otherwise.
+   */
+  slackTurnFooter?(input: { sessionId: string; channel: string; threadTs: string }): Promise<unknown[] | null>;
+  /**
    * Display names for the authors of a Slack history or thread read, keyed by
    * Slack user id. The agent reads `user_name` beside each `user` id. Best
    * effort: absent, failing, or slow, the read is returned unchanged.
@@ -298,6 +329,27 @@ export interface GatewayDeps {
    * calling session, signed (channels/phone/actions.ts). Null: no number.
    */
   phoneActionToken?(projectId: string, connectionId: string | null, sessionId: string | null): Promise<string | null>;
+  /**
+   * The Browser connector: the signed per-call Bearer that names the account the
+   * gateway resolved, the calling session and the person
+   * (kortix-agent/browser/call-token.ts). The in-process server reads the
+   * account and the lease holder only from it.
+   */
+  browserCallToken?(input: {
+    projectId: string;
+    connectorId: string;
+    connectionId: string | null;
+    sessionId: string | null;
+    userId: string | null;
+  }): string | null;
+  /**
+   * The connector with no account resolved, for a Kortix agent-identity
+   * connector's action that runs as no account (kortix-agent/host.ts
+   * `runsAccountless`). Null: no such connector.
+   */
+  loadAccountlessConnector?(projectId: string, slug: string): Promise<GatewayConnector | null>;
+  /** The account the call named (`--account`: a label or a connection id), when it named one. */
+  requestedAccount?: string | null;
   /** Private attachment staging/claim lifecycle for native email actions. */
   attachmentStore?: ConnectorAttachmentStore;
   /** Connector-scoped policies (relative patterns over the connector's tool paths). */
@@ -310,6 +362,8 @@ export interface GatewayDeps {
   loadProjectPolicies?(projectId: string): Promise<Policy[]>;
   /** Project's policy.default_mode setting (risk | allow_all). Defaults to allow_all. */
   loadDefaultMode?(projectId: string): Promise<DefaultMode>;
+  /** The calling session's trust (shared/session-trust.ts). Absent: every caller is a principal. */
+  sessionTrust?(sessionId: string): Promise<'principal' | 'untrusted'>;
   /** Records the audit row; returns the new execution id used in the approval URL. */
   recordExecution(rec: ExecutionRecord): Promise<string | null>;
   /** Set (`true`) or clear (`false`) `metadata.credential_rejected_at` on a
@@ -395,27 +449,6 @@ export interface GatewayDeps {
     approvalUrl: string | null;
   }): Promise<{ posted: boolean }>;
   fetchImpl: FetchImpl;
-  /** Pipedream execution (Connect actions/run) — required for pipedream connectors. */
-  executePipedream?(input: {
-    projectId: string;
-    connectorSlug: string;
-    app: string;
-    actionKey: string;
-    args: Record<string, unknown>;
-    accountId: string;
-    /** Effective user for the Pipedream external_user_id (null = shared). */
-    userId: string | null;
-  }): Promise<ExecResult>;
-  /** Pipedream Connect-Proxy execution (the generic `request` tool). */
-  executePipedreamProxy?(input: {
-    projectId: string;
-    connectorSlug: string;
-    app: string;
-    /** { method, url, body?, headers? }. */
-    args: Record<string, unknown>;
-    accountId: string;
-    userId: string | null;
-  }): Promise<ExecResult>;
   /** Composio execution through server-side sessions. */
   executeComposio?(input: {
     projectId: string;
@@ -501,6 +534,10 @@ export interface CallInput {
   /** The approved held run (connectors/held-call-run.ts) only. The route
    *  builds `CallInput` field by field and never sets it. */
   heldApproval?: { executionId: string; approvedBy: string | null } | null;
+  /** The calling agent's grant, from its principal: the `kortix` connector
+   *  decides an operation with it exactly as the agent rule gate does for a
+   *  direct call. Absent/null for a person and for callers with no agent. */
+  agentGrant?: AgentGrant | null;
 }
 
 export type HeldApprovalVerdict =
@@ -523,7 +560,7 @@ export interface CallResultAccount {
   owner_type: string;
 }
 
-/** The kind of binding that ran a call: `openapi`, `http`, `mcp`, `graphql`, `composio`, `pipedream`, … */
+/** The kind of binding that ran a call: `openapi`, `http`, `mcp`, `graphql`, `composio`, … */
 export type CallBinding = ActionBinding['kind'];
 
 export type CallResult =
@@ -727,6 +764,9 @@ async function postCardWithin(ms: number, post: () => Promise<{ posted: boolean 
     if (timer) clearTimeout(timer);
   }
 }
+/** A held call in a session: the card in the session is where a person decides. */
+const IN_SESSION_APPROVAL =
+  'A person approves or denies it on the approval card in this session. Do not post a link or ask them to open one. Stop this turn.';
 const CONTEXT_HINT =
   ' Next time pass approval_context (CLI: --reason) describing the effect, so the approver can judge it.';
 
@@ -740,7 +780,7 @@ async function resolveConnectorForCall(
 ): Promise<{ slug: string; connector: GatewayConnector | null }> {
   // Back-compat for sandboxes baked before the reserved channel slug existed:
   // old `slack` CLI shims call connector="slack" with the fixed channel action
-  // names. A project may also have a user-defined Pipedream connector named
+  // names. A project may also have a user-defined connector named
   // `slack`; prefer the platform-owned channel connector for those native Slack
   // CLI actions so the user connector cannot shadow thread/history/search reads.
   if (input.connectorSlug === 'slack' && SLACK_CHANNEL_ACTIONS.has(input.actionPath)) {
@@ -947,6 +987,36 @@ async function resolvePhoneExecutionContext(
   return { args, secretOverride: await deps.phoneActionToken(input.projectId, connectionId, input.sessionId ?? null) };
 }
 
+/**
+ * A `kortix_browser` call acts on one Browser account: the one this call resolved
+ * (`--account`, the session's binding, the only one), or on none (`create_account`;
+ * `open` and `close` with no `--account`: the session's own browser). Its Bearer
+ * is minted per call and names that account, the session and the person.
+ */
+function resolveBrowserExecutionContext(
+  deps: GatewayDeps,
+  input: CallInput,
+  connector: GatewayConnector,
+): { args: Record<string, unknown>; secretOverride: string | null } {
+  const args = { ...(input.args ?? {}) };
+  if (!deps.browserCallToken || (!connector.connectionId && !runsAccountless(connector.baseUrl, input.actionPath, !!deps.requestedAccount))) {
+    return { args, secretOverride: null };
+  }
+  return {
+    args,
+    secretOverride: deps.browserCallToken({
+      projectId: input.projectId,
+      connectorId: connector.connectorId,
+      connectionId: connector.connectionId ?? null,
+      sessionId: input.sessionId ?? null,
+      userId: input.subject.userId ?? null,
+    }),
+  };
+}
+
+const isBrowserAccountsConnector = (connector: GatewayConnector): boolean =>
+  connector.provider === 'mcp' && !!connector.baseUrl && kortixAgentServiceForUrl(connector.baseUrl) === 'browser';
+
 /** Run one connector call through the full gateway path. */
 /**
  * The App gate credential for this call, or null. Only an agent session (a
@@ -1001,8 +1071,16 @@ export class CredentialNotSharedError extends Error {
   }
 }
 
+/** A call that runs as no account (kortix-agent/host.ts `runsAccountless`): `create_account`, or the Browser's `open` and `close` with no `--account`. */
+async function accountlessTarget(deps: GatewayDeps, input: CallInput): Promise<{ slug: string; connector: GatewayConnector } | null> {
+  if (!deps.loadAccountlessConnector || !mayRunAccountless(input.actionPath)) return null;
+  const connector = await deps.loadAccountlessConnector(input.projectId, input.connectorSlug);
+  return connector && runsAccountless(connector.baseUrl, input.actionPath, !!deps.requestedAccount) ? { slug: input.connectorSlug, connector } : null;
+}
+
 export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<CallResult> {
-  const resolved = await resolveConnectorForCall(deps, input);
+  const accountless = await accountlessTarget(deps, input);
+  const resolved = accountless ?? (await resolveConnectorForCall(deps, input));
   const fullPath = `${resolved.slug}.${input.actionPath}`;
 
   const selection = await selectComputerAccountForCall(deps, input, resolved.slug, resolved.connector);
@@ -1019,7 +1097,9 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
     return { status: 'denied', reason };
   }
 
-  const action = await deps.loadAction(connector.connectorId, input.actionPath, connector.provider);
+  const loadedAction = await deps.loadAction(connector.connectorId, input.actionPath, connector.provider);
+  // A call that runs as no account reaches no person's identity: a read, so a workspace that asks before writes does not ask.
+  const action = loadedAction && accountless ? { ...loadedAction, risk: 'read' as const } : loadedAction;
   if (!action) {
     const suggestions = deps.suggestActions
       ? await deps.suggestActions(connector.connectorId, input.actionPath, connector.provider).catch(() => [])
@@ -1029,6 +1109,18 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
       ...(suggestions.length > 0 ? { suggestions } : {}),
     });
     return { status: 'denied', reason: 'action_not_found', ...(suggestions.length > 0 ? { suggestions } : {}) };
+  }
+
+  // Browser account tools write durable state on the account (`open` creates and binds a browser,
+  // `close` saves the sealed profile, `report_signed_out` flips the account's state). A platform
+  // operator acting as a customer may only read the account's status.
+  if (isBrowserAccountsConnector(connector) && input.actionPath !== 'status') {
+    const { getImpersonationContext } = await import('../shared/impersonation');
+    if (getImpersonationContext()) {
+      const message = 'Browser accounts cannot be changed while acting as a customer. Only status is available.';
+      await audit(deps, input, connector, 'denied', null, { reason: 'impersonation_forbidden' });
+      return { status: 'denied', reason: 'impersonation_forbidden', message };
+    }
   }
 
   // A channel call carries only the arguments its action declares: the gates
@@ -1098,7 +1190,7 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
   }
 
   const boundaryRefusal =
-    connector.provider === 'composio' || connector.provider === 'pipedream'
+    connector.provider === 'composio'
       ? await deps.connectorDataBoundaryRefusal?.(input.accountId)
       : null;
   if (boundaryRefusal) {
@@ -1109,7 +1201,9 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
   const emailExecution =
     connector.provider === 'channel' && connector.platform === 'phone'
       ? await resolvePhoneExecutionContext(deps, input, connector)
-      : await resolveEmailExecutionContext(deps, input, connector, resolved.slug);
+      : isBrowserAccountsConnector(connector)
+        ? resolveBrowserExecutionContext(deps, input, connector)
+        : await resolveEmailExecutionContext(deps, input, connector, resolved.slug);
   let usable: Awaited<ReturnType<typeof connectorUsable>>;
   try {
     usable = await connectorUsable(deps, connector, input, emailExecution.secretOverride);
@@ -1220,6 +1314,17 @@ async function selectComputerAccountForCall(
 }
 
 /**
+ * A `kortix` call's arguments as a rule reads them: the JSON body's own keys,
+ * then the parameters, which win: a body key never stands in for the
+ * parameter the request runs with. The agent rule gate builds the same view
+ * (middleware/agent-operation-gate.ts `requestArgs`).
+ */
+function kortixRuleArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const { body, ...params } = args;
+  return body && typeof body === 'object' && !Array.isArray(body) ? { ...(body as Record<string, unknown>), ...params } : params;
+}
+
+/**
  * Layered enforcement: project → connection → risk default. Returns the
  * result to answer with when policy blocks the call or holds it for approval,
  * or null when the call may run.
@@ -1246,6 +1351,15 @@ async function enforceCallPolicies(
       : Promise.resolve(undefined),
   ]);
   const setMissing = policySet !== null && setPolicies === null;
+  // `kortix` is the Kortix API: only project rules that name it apply, and it
+  // defaults to allow (the caller's IAM role decides in the handler), exactly
+  // as the agent rule gate decides a direct API call (iam/kortix-rules.ts).
+  // Identified by what it reaches, not only by its slug: no other connector
+  // reaches the Kortix API outside these rules (kortix-agent/host.ts refuses
+  // one, and a row that predates that check is still decided here).
+  const isKortix =
+    input.connectorSlug === KORTIX_CONNECTOR_SLUG ||
+    (connector.provider === 'mcp' && !!connector.baseUrl && kortixAgentServiceForUrl(connector.baseUrl) === 'kortix');
   // Built once per gated call: the redacted preview goes in the audit row and
   // the one-liner rides alongside the link, so an out-of-band relay ("approve
   // this: <url>") is still specific about what is being approved.
@@ -1258,8 +1372,13 @@ async function enforceCallPolicies(
   // no information shouldn't change it.
   // `held`: the gate stored the input, so Kortix runs the call after
   // approval. Otherwise the caller repeats it (APPROVAL_RERUN_RULE).
+  // In a session the approval card is the one place a person decides (the
+  // session's pending approvals carry their own link, a chat card gets
+  // `cardUrl`): the agent gets no bearer link to repost. A caller outside a
+  // session gets the link to share.
   const approvalExtras = async (executionId: string | null | undefined, held: boolean) => {
-    const url =
+    const inSession = Boolean(input.sessionId);
+    const minted =
       executionId && deps.mintApprovalLink
         ? await deps.mintApprovalLink({
             projectId: input.projectId,
@@ -1267,40 +1386,74 @@ async function enforceCallPolicies(
             sessionId: input.sessionId ?? null,
           })
         : null;
+    const url = inSession ? null : minted;
     const summary = summarizeArgsPreview(argsPreview);
+    const hint = approvalContext ? '' : CONTEXT_HINT;
+    const rule = held && executionId ? heldRunRule({ projectId: input.projectId, executionId, sessionId: input.sessionId ?? null }) : APPROVAL_RERUN_RULE;
+    const approvalInstructions = inSession && executionId
+      ? `${IN_SESSION_APPROVAL}${held ? '' : ' Kortix resumes the session after approve or deny.'} ${rule}${hint}`
+      : url
+        ? `Share approval_url with a human. ${rule}${hint}`
+        : null;
     return {
-      ...(url ? { approvalUrl: url } : {}),
-      ...(summary ? { approvalSummary: summary } : {}),
-      ...(url
-        ? {
-            approvalInstructions:
-              held && executionId
-                ? `Share approval_url with a human${input.sessionId ? ', then stop this turn' : ''}. ${heldRunRule({ projectId: input.projectId, executionId, sessionId: input.sessionId ?? null })}${approvalContext ? '' : CONTEXT_HINT}`
-                : input.sessionId
-                  ? `Share approval_url with a human, then stop this turn. Kortix resumes the session after approve or deny. ${APPROVAL_RERUN_RULE}${approvalContext ? '' : CONTEXT_HINT}`
-                  : `Share approval_url with a human. ${APPROVAL_RERUN_RULE}${approvalContext ? '' : CONTEXT_HINT}`,
-          }
-        : {}),
+      cardUrl: minted,
+      forCaller: {
+        ...(url ? { approvalUrl: url } : {}),
+        ...(summary ? { approvalSummary: summary } : {}),
+        ...(approvalInstructions ? { approvalInstructions } : {}),
+      },
     };
   };
 
-  const decision = resolveEffectiveAction({
-    fullPath,
-    relPath: input.actionPath,
-    projectPolicies,
-    connectorPolicies,
-    setPolicies: setPolicies ?? undefined,
-    setMissing,
-    risk: action.risk,
-    defaultMode,
-    sensitive: connector.sensitive,
-    // Rules may also condition on the ARGUMENTS ("only to these addresses"),
-    // so the engine needs the real payload. This is the post-context-injection
-    // form — the same args the call will actually execute with — so a rule
-    // can't be dodged by a field the gateway fills in later.
-    args: executionArgs,
-    argsAvailable: true,
-  });
+  // An untrusted session (shared/session-trust.ts) gets the untrusted rules first.
+  const trust = input.sessionId && deps.sessionTrust ? await deps.sessionTrust(input.sessionId) : 'principal';
+  let decision: { action: PolicyAction; source: string; rule?: Policy };
+  if (isKortix) {
+    // `kortix` is the Kortix API: the one decision the agent rule gate makes
+    // for a direct call (iam/kortix-rules.ts), with the caller's own grant, so
+    // both paths agree. The in-process request skips the gate, so this is the
+    // decision its operation gets.
+    const op = operationById(input.actionPath);
+    decision = !op
+      ? { action: 'block', source: 'exposure' }
+      : config.KORTIX_AGENT_RULES === false
+        ? // The kill switch (config.ts): people-only stays refused; the in-process call checks the list.
+          decideListOnly(op.operation, input.agentGrant ?? null)
+        : decideKortixOperation({
+          operation: op.operation,
+          grant: input.agentGrant ?? null,
+          projectPolicies,
+          setPolicies: policySet ? (setPolicies ?? null) : undefined,
+          connectorPolicies,
+          trust,
+          // A rule names the request's fields: parameters, and the body's own keys.
+          args: kortixRuleArgs(executionArgs),
+          argsAvailable: true,
+        });
+  } else {
+    decision = resolveEffectiveRule({
+      fullPath,
+      relPath: input.actionPath,
+      projectPolicies,
+      connectorPolicies,
+      setPolicies: setPolicies ?? undefined,
+      setMissing,
+      risk: action.risk,
+      defaultMode,
+      sensitive: connector.sensitive,
+      // Rules may also condition on the ARGUMENTS ("only to these addresses"),
+      // so the engine needs the real payload. This is the post-context-injection
+      // form — the same args the call will actually execute with — so a rule
+      // can't be dodged by a field the gateway fills in later.
+      args: executionArgs,
+      argsAvailable: true,
+    });
+    // On any other connector an untrusted session's write asks, except a reply
+    // through a channel connector (the thread the session answers).
+    if (trust === 'untrusted' && decision.action !== 'block' && action.risk !== 'read' && connector.provider !== 'channel') {
+      decision = { action: 'require_approval', source: 'untrusted' };
+    }
+  }
   // Audit keys naming the set that decided: the agent, the set, the manifest
   // commit the grant came from. Omitted when a project rule, a base rule,
   // `sensitive` or `default_mode` decided, so no surface credits the set.
@@ -1316,7 +1469,7 @@ async function enforceCallPolicies(
       'denied',
       action.risk,
       {
-        reason: setMissing ? 'policy_set_missing' : 'policy_block',
+        reason: setMissing ? 'policy_set_missing' : decision.source === 'untrusted' ? 'untrusted_session' : 'policy_block',
         policy_source: decision.source,
         ...setDetails,
         args_preview_complete: argsPreviewDetails.complete,
@@ -1326,6 +1479,13 @@ async function enforceCallPolicies(
       },
       requestDigest,
     );
+    if (decision.source === 'untrusted') {
+      return {
+        status: 'denied',
+        reason: 'untrusted_session',
+        message: `This session read a message from someone outside the workspace, so it may not run ${input.connectorSlug}.${input.actionPath}. A person in the workspace can do it.`,
+      };
+    }
     if (!policySet || decision.source !== 'policy_set') return { status: 'denied', reason: 'policy_block' };
     return {
       status: 'denied',
@@ -1434,7 +1594,7 @@ async function enforceCallPolicies(
           reason,
           executionId: openHeld,
           retryable: false,
-          ...(await approvalExtras(openHeld, true)),
+          ...(await approvalExtras(openHeld, true)).forCaller,
           approvalInstructions: heldCallRepeatInstructions({
             projectId: input.projectId,
             executionId: openHeld,
@@ -1484,7 +1644,7 @@ async function enforceCallPolicies(
       // The held insert is best-effort (db-deps-gateway.ts holdCallInput): ask
       // whether THIS gate holds its input, so the instructions match it.
       const held = !!executionId && (await findOpenHeld()) === executionId;
-      const extras = await approvalExtras(executionId, held);
+      const { cardUrl, forCaller: extras } = await approvalExtras(executionId, held);
       const cardPosted =
         !reuseExisting && executionId && input.sessionId && deps.postApprovalCard
           ? await postCardWithin(CARD_POST_BUDGET_MS, () =>
@@ -1503,7 +1663,7 @@ async function enforceCallPolicies(
                   ...(approvalContext ? { approval_context: approvalContext } : {}),
                   ...resolved,
                 },
-                approvalUrl: extras.approvalUrl ?? null,
+                approvalUrl: cardUrl ?? null,
               }),
             )
           : false;
@@ -1555,9 +1715,7 @@ async function runConnectorAction(
     attachmentRefs = findAttachmentRefs(executionArgs);
     if (
       attachmentRefs.length > 0 &&
-      (connector.provider === 'pipedream' ||
-        connector.provider === 'composio' ||
-        connector.provider === 'computer')
+      (connector.provider === 'composio' || connector.provider === 'computer')
     ) {
       // These runners take provider-native file inputs. Forwarding the
       // reference would deliver the message without its file.
@@ -1579,10 +1737,16 @@ async function runConnectorAction(
     const signal = AbortSignal.timeout(deadline);
     const withDeadline = <T>(work: Promise<T>) => withTimeout(work, deadline, UPSTREAM_TIMEOUT);
     let result: ExecResult;
-    if (connector.provider === 'pipedream') {
-      result = await withDeadline(
-        runPipedreamAction(deps, input, connector, action.binding, executionSecret, executionArgs),
-      );
+    if (connector.provider === 'app') {
+      // A workspace App connector: the App runs the action; the account's credential travels with this one call.
+      if (!deps.callAppAction || !connector.app || action.binding.kind !== 'app') throw new Error('connector_app_unavailable: this App connector cannot run actions here');
+      result = await withDeadline(deps.callAppAction({
+        projectId: input.projectId,
+        app: connector.app,
+        action: action.binding.action,
+        args: executionArgs,
+        account: { label: connector.connectionLabel ?? null, credential: executionSecret },
+      }));
     } else if (connector.provider === 'composio') {
       result = await withDeadline(runComposioAction(deps, input, connector, action.binding, executionArgs, action.inputSchema, signal));
     } else {
@@ -1608,6 +1772,24 @@ async function runConnectorAction(
           .slackAuthor({ projectId: input.projectId, sessionId: input.sessionId, token: executionSecret })
           .catch(() => null);
         if (author) providerArgs = { ...providerArgs, ...author };
+      }
+      // A reply into the session's open Slack turn thread is that turn's
+      // answer: it carries the turn's buttons (closeTurnAnsweredInThread).
+      const replyThreadTs = typeof unshapedArgs.thread_ts === 'string' ? unshapedArgs.thread_ts : '';
+      const replyChannel = typeof unshapedArgs.channel === 'string' ? unshapedArgs.channel : '';
+      if (
+        connector.provider === 'channel' &&
+        connector.platform === 'slack' &&
+        input.actionPath === 'send_message' &&
+        input.sessionId &&
+        replyThreadTs &&
+        replyChannel &&
+        deps.slackTurnFooter
+      ) {
+        const footer = await deps
+          .slackTurnFooter({ sessionId: input.sessionId, channel: replyChannel, threadTs: replyThreadTs })
+          .catch(() => null);
+        if (footer) providerArgs = withSlackFooter(providerArgs, unshapedArgs, footer as SlackBlock[]);
       }
       const scope = {
         accountId: input.accountId,
@@ -1809,8 +1991,7 @@ async function runConnectorAction(
     const reason =
       credentialRejected +
       teamsReadConsentHint(connector, result) +
-      (attachmentRefs.length > 0 ? redactInlineBytes(upstream) : upstream) +
-      fallbackHint(connector, action.binding);
+      (attachmentRefs.length > 0 ? redactInlineBytes(upstream) : upstream);
     await audit(deps, input, connector, 'error', action.risk, {
       http_status: result.status,
       ...(credentialRejected ? { error_code: CREDENTIAL_REJECTED } : {}),
@@ -1854,7 +2035,7 @@ async function runConnectorAction(
     const reason = isTimeout(e)
       ? `${UPSTREAM_TIMEOUT}: ${fullPath} did not answer within ${callTimeoutMs(deps) / 1000} s. ` +
         'The call may still have run upstream: check its effect before you repeat a write.'
-      : (e as Error).message + fallbackHint(connector, action.binding);
+      : (e as Error).message;
     await audit(deps, input, connector, 'error', action.risk, {
       reason: reason.slice(0, 500),
     });
@@ -1914,51 +2095,6 @@ async function runComputerCall(
   }
   logger.warn(`[connector] ${fullPath} computer call failed: ${outcome.message.slice(0, 500)}`);
   return { status: 'error', reason: outcome.message, binding: 'tunnel' };
-}
-
-/** A Pipedream action or proxy call on the connected account `secret`. */
-async function runPipedreamAction(
-  deps: GatewayDeps,
-  input: CallInput,
-  connector: GatewayConnector,
-  b: ActionBinding,
-  secret: string | null,
-  executionArgs: Record<string, unknown>,
-): Promise<ExecResult> {
-  if (!secret) {
-    throw new Error(
-      'pipedream connector has no connected account (run `kortix connectors connect`)',
-    );
-  }
-  // A session-selected connection gets its own stable Pipedream external-user
-  // identity. The legacy/default connection preserves the existing shared
-  // `${projectId}:${slug}` identity for backwards compatibility.
-  const userId =
-    connector.connectionId && !connector.connectionIsDefault ? connector.connectionId : null;
-  if (b.kind === 'pipedream') {
-    if (!deps.executePipedream) throw new Error('pipedream action runner not wired');
-    return await deps.executePipedream({
-      projectId: input.projectId,
-      connectorSlug: input.connectorSlug,
-      app: b.app,
-      actionKey: b.actionKey,
-      args: executionArgs,
-      accountId: secret, // the resolved binding = Pipedream account id
-      userId,
-    });
-  } else if (b.kind === 'pipedream_proxy') {
-    if (!deps.executePipedreamProxy) throw new Error('pipedream proxy runner not wired');
-    return await deps.executePipedreamProxy({
-      projectId: input.projectId,
-      connectorSlug: input.connectorSlug,
-      app: b.app,
-      args: executionArgs,
-      accountId: secret,
-      userId,
-    });
-  } else {
-    throw new Error(`pipedream connector has unexpected binding kind "${b.kind}"`);
-  }
 }
 
 /** A Composio tool call on the connection's server-owned account and session. */
@@ -2046,6 +2182,14 @@ async function withSlackThreadBinding(
       });
       return { bound: false, thread_ts: threadTs, reason: 'bind_failed' };
     });
+  if (typeof args.thread_ts === 'string' && args.thread_ts && deps.slackReplyPosted) {
+    const postedTs = typeof posted.ts === 'string' ? posted.ts : null;
+    await deps.slackReplyPosted({ sessionId: input.sessionId, channel, threadTs, postedTs }).catch((error) => {
+      logger.warn('[connector] slack turn not closed after its reply', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    });
+  }
   return { ...data, thread_binding: threadBinding };
 }
 
@@ -2124,7 +2268,7 @@ function mapChannelEnvelope(result: ExecResult): ExecResult {
 
 /**
  * Surface the real upstream cause to the agent: string bodies verbatim (e.g. a
- * Pipedream component error message), structured bodies as a status-prefixed
+ * Composio tool error message), structured bodies as a status-prefixed
  * JSON excerpt — never a bare opaque status code.
  */
 function upstreamReason(result: ExecResult): string {
@@ -2173,8 +2317,6 @@ async function rejectedCredentialAccount(
   } else if (kind?.startsWith('oauth2_')) {
     // OAuth refreshes the token before expiry, so its 401 means the grant was revoked.
     fix = `A project member signs in to account "${label}" again in Connectors.`;
-  } else if (connector.provider === 'pipedream') {
-    fix = `A project member reconnects it: \`kortix connectors connect ${connector.slug}\`.`;
   } else {
     fix = 'A project member replaces or reconnects it in Connectors.';
   }
@@ -2205,18 +2347,6 @@ function teamsReadConsentHint(connector: GatewayConnector, result: ExecResult): 
     'If no update is offered, a Teams admin first publishes the latest app from the Kortix workspace ' +
     '(Connectors → Channels → Microsoft Teams). '
   );
-}
-
-/**
- * Pipedream component runs can fail inside Pipedream's runtime even when the
- * connection is healthy (e.g. components that read $auth fields Connect never
- * hydrates). Every pipedream connector also exposes the proxy-backed `request`
- * tool, which talks straight to the app's API — point the agent at it so one
- * broken component doesn't dead-end the whole connector.
- */
-function fallbackHint(connector: GatewayConnector, binding: ActionBinding): string {
-  if (connector.provider !== 'pipedream' || binding.kind !== 'pipedream') return '';
-  return ` — fallback: the \`${connector.slug}.request\` tool calls the app's API directly and is unaffected by component failures`;
 }
 
 async function audit(

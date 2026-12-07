@@ -334,7 +334,6 @@ describe('useFeatureFlags', () => {
     'program_agents',
     'evals',
     'desktop_tabs',
-    'calendar',
     'review_swipe',
     'platinum_cache',
     'sidebar_rail',
@@ -342,13 +341,19 @@ describe('useFeatureFlags', () => {
     'agent_rail',
     'config_volume',
     'change_request_automerge',
+    'change_request_lifecycle',
     'agent_vault',
+    'agent_payments',
+    'platinum_browser',
+    'library',
+    'desktop_toolbar',
     'volumes',
     'drives',
     'artifacts',
     'workspace_volume',
     'chrome',
     'session_log',
+    'untrusted_sessions',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

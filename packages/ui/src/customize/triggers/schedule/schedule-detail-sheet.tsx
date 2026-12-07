@@ -104,6 +104,7 @@ import { useEventAppConnect } from './use-event-app-connect';
 import { WhenEvent } from './when-event';
 import { WhenEventSummary } from './when-event-summary';
 import { WhenField } from './when-field';
+import { useDeclaredDataFields } from './use-event-catalog';
 import type { WhenRowKind } from './when-field-logic';
 import { WhenLogFilters, useLogPreview } from './when-log';
 import { WhenSchedule } from './when-schedule';
@@ -618,6 +619,8 @@ function SheetForm({
 
   const name = draft.nameOverride ?? '';
   const logPreview = useLogPreview(projectId, draft);
+  // The fields the picked event's source declares: chips before any such event happened.
+  const declaredFields = useDeclaredDataFields(projectId, draft);
   const problems = validate(draft, { name, configFields, app, edit: true, programAgent: resolveProgramAgent(agents, draft.agent) }, t);
   const shown = showProblems ? problems : [];
   const blockError = (block: ComposerBlock) =>
@@ -702,6 +705,7 @@ function SheetForm({
               connectorApps={apps}
               kortixApps={projectApps.data}
               kinds={whenKinds}
+              saved
               // A schedule and a webhook edit in place; an event and a connector event pick again.
               changeable={base.kind === 'log' || (base.kind === 'event' && editableEvent)}
               error={blockError('when')}
@@ -745,6 +749,7 @@ function SheetForm({
               patch={patch}
               payloadSchema={draft.eventType?.payload_schema}
               logSample={logPreview.events[0] ?? null}
+              declaredFields={declaredFields}
               error={blockError('then')}
             />
           </section>

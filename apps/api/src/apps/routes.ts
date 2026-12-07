@@ -42,7 +42,7 @@ import {
 } from './limits';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { projectsApp } from '../projects/lib/app';
-import { clearAppCrashAlerts, dropRetiredAppTriggers, projectCapabilityAllowed, runtimeTriggersNamingApp } from '../projects/surface';
+import { clearAppCrashAlerts, dropRetiredAppTriggers, projectCapabilityAllowed, rethrowConfigVolumeUnavailable, runtimeTriggersNamingApp } from '../projects/surface';
 import { PROJECT_ACTIONS } from '../iam';
 import { logger } from '../lib/logger';
 import { readAgentsGrantingApp } from './agent-grants';
@@ -57,17 +57,13 @@ import { secretMappingRefusal, authorizedProject, capabilityRefusal, visibleApp 
 import { AppObject, appJson, appsJson } from './serialize';
 import { accessibleApps } from './space-apps';
 import { commitAppFields, commitAppRemoval, manifestFieldsOf } from './app-manifest';
-import { probeFrameable } from './external';
+import { probeExternalSite } from './external';
 import { lockGalleryFolder } from '../artifacts/folders';
 import { UnknownLinkedAppError, resolveAppLinks, writeAppLinks } from './links';
 import { registerAppCapabilityRoutes } from './capability-routes';
 import { registerAppEventLogRoutes } from './event-log-routes';
+import { registerAppDomainRoutes } from './domain-routes';
 import { registerAppFleetRoutes } from './fleet-routes';
-import {
-  DEPRECATED_PROVIDER_CODE,
-  DEPRECATED_PROVIDER_ERROR,
-  isDeprecatedProvider,
-} from '../platform/providers/deprecated';
 import { captureProductEvent } from '../shared/product-analytics';
 import { analyticsSource } from '../middleware/analytics-source';
 import { workspaceIdParam } from '../shared/route-params';
@@ -308,11 +304,15 @@ async function linkOrRefuse(c: Context<AppEnv>, app: typeof apps.$inferSelect, u
 
 export function registerAppsRoutes(): void {
   registerAppCapabilityRoutes();
+  registerAppDomainRoutes();
   registerAppEventLogRoutes();
   registerAppFleetRoutes();
   projectsApp.openapi(
     createRoute({
       method: 'get', path: '/{workspaceId}/apps', tags: ['apps'], summary: 'List Apps', ...auth,
+      operationId: 'apps.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_READ,
+      'x-kortix-exposure': 'agent',
       description: 'Only the Apps the caller may open under each App\'s access policy (a project manager: every App). ' +
         'An App left out answers 404 on GET, the same as a missing one.',
       request: { params: z.object({ workspaceId: z.string().uuid() }) },
@@ -335,6 +335,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get', path: '/{workspaceId}/apps/{appId}/access', tags: ['apps'], summary: 'Get App access policy', ...auth,
+      operationId: 'apps.access.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
       request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: { 200: json(AppAccessSchema, 'App access policy'), ...errors(403, 404) },
     }),
@@ -350,6 +353,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'patch', path: '/{workspaceId}/apps/{appId}/access', tags: ['apps'], summary: 'Update App access policy', ...auth,
+      operationId: 'apps.access.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
       request: {
         params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.object({
@@ -410,6 +416,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get', path: '/{workspaceId}/apps/{appId}/agents', tags: ['apps'], summary: 'List the agents granted this App in kortix.yaml', ...auth,
+      operationId: 'apps.agents.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_READ,
+      'x-kortix-exposure': 'agent',
       request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: {
         200: json(z.object({ agents: z.array(z.object({
@@ -435,10 +444,14 @@ export function registerAppsRoutes(): void {
           defaultBranch: project.defaultBranch,
           manifestPath: project.manifestPath ?? 'kortix.yaml',
           gitAuthToken: null,
+          // The `config_volume` flag without a query (`configVolumeFlag`).
+          metadata: project.metadata,
         }, row.slug);
         return c.json({ agents });
       } catch (error) {
         rethrowDatabaseError(error);
+        // A config volume outage: the one 503 every config read answers (http-errors.ts).
+        rethrowConfigVolumeUnavailable(error);
         return c.json({ error: `kortix.yaml could not be read: ${(error as Error).message}` }, 503);
       }
     },
@@ -447,6 +460,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post', path: '/{workspaceId}/apps/{appId}/access-session', tags: ['apps'], summary: 'Create an App browser access session', ...auth,
+      operationId: 'apps.access_sessions.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_READ,
+      'x-kortix-exposure': 'agent',
       request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: { 200: json(z.object({ url: z.string().url(), expires_at: z.string() }), 'App access session'), ...errors(403, 404) },
     }),
@@ -493,6 +509,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post', path: '/{workspaceId}/apps', tags: ['apps'], summary: 'Create an App', ...auth,
+      operationId: 'apps.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
       description: 'Account credits pay for App compute: there is no per-App budget. `external_url` (https) creates an ' +
         'external App: Kortix lists and frames that site and never deploys it. It runs no compute and does not count ' +
         'toward the App limit. A site that refuses framing (X-Frame-Options, CSP frame-ancestors) gets ' +
@@ -531,7 +550,8 @@ export function registerAppsRoutes(): void {
           throw error;
         }
       }
-      const externalFrameable = externalUrl ? await probeFrameable(externalUrl, config.FRONTEND_URL) : false;
+      const externalSite = externalUrl ? await probeExternalSite(externalUrl, config.FRONTEND_URL) : null;
+      const externalFrameable = externalSite?.frameable ?? false;
       // kortix.yaml owns the declarable fields: what the request sets explicitly
       // is committed to apps.<slug> before the row exists. An external App is
       // declared listed, so the file says it is on the Apps page.
@@ -567,6 +587,7 @@ export function registerAppsRoutes(): void {
           alwaysOn,
           externalUrl,
           externalFrameable,
+          externalIconUrl: externalSite?.iconUrl ?? null,
           // An external App exists to be shown: it is on the Apps page from the start.
           ...(externalUrl ? { display: { listed: true } } : {}),
         }).returning()) as [typeof apps.$inferSelect];
@@ -593,6 +614,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post', path: '/{workspaceId}/apps/artifacts', tags: ['apps'], summary: 'Register an App artifact', ...auth,
+      operationId: 'apps.artifacts.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       request: {
         params: z.object({ workspaceId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.discriminatedUnion('kind', [
@@ -644,6 +668,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post', path: '/{workspaceId}/apps/artifacts/{artifactId}/finalize', tags: ['apps'], summary: 'Finalize an uploaded artifact', ...auth,
+      operationId: 'apps.artifacts.finalize',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       request: {
         params: z.object({ workspaceId: z.string().uuid(), artifactId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), size_bytes: z.number().int().positive().max(MAX_ARCHIVE_BYTES) }) } } },
@@ -669,6 +696,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get', path: '/{workspaceId}/apps/{appId}', tags: ['apps'], summary: 'Get an App', ...auth,
+      operationId: 'apps.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_READ,
+      'x-kortix-exposure': 'agent',
       request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: { 200: json(AppObject, 'App'), ...errors(403, 404) },
     }),
@@ -684,6 +714,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'patch', path: '/{workspaceId}/apps/{appId}', tags: ['apps'], summary: 'Update an App', ...auth,
+      operationId: 'apps.update',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
       description:
         '`external_url` moves an external App to another https URL (409 for an App Kortix runs). `folder_id` files the App in a gallery folder (`GET /artifacts/folders`; null: the root; 404 `folder_not_found` for a folder of another workspace); grouping only, it is not in kortix.yaml and does not change `updated_at`. `display` replaces where Kortix shows the App (`listed`, `preview`: live | none, `parent`: the App whose detail shows it as a tab, `space` and `agent`: where it is grouped); presentation only, never a grant. `uses` replaces the Apps (by slug) this App uses; each must be a live App of the project the caller can see (400 `app_not_found` otherwise, the same for a missing App and a hidden one). A refused PATCH changes nothing. ',
       request: {
@@ -713,9 +746,10 @@ export function registerAppsRoutes(): void {
       if (body.external_url !== undefined && !current.externalUrl) {
         return c.json({ error: 'Only an external App has an external_url. Create a new App with external_url instead.', code: 'app_not_external' }, 409);
       }
-      const externalFrameable = body.external_url !== undefined
-        ? await probeFrameable(body.external_url, config.FRONTEND_URL)
+      const externalSite = body.external_url !== undefined
+        ? await probeExternalSite(body.external_url, config.FRONTEND_URL)
         : undefined;
+      const externalFrameable = externalSite?.frameable;
       const nextMachine = {
         cpuCores: body.cpu ?? current.cpuCores,
         memoryGb: body.memory_gb ?? current.memoryGb,
@@ -759,7 +793,7 @@ export function registerAppsRoutes(): void {
           ...(body.always_on !== undefined ? { alwaysOn: body.always_on } : {}),
           ...(body.labels !== undefined ? { labels: [...new Set(body.labels as string[])] } : {}),
           ...(body.display !== undefined ? { display: body.display } : {}),
-          ...(body.external_url !== undefined ? { externalUrl: body.external_url, externalFrameable } : {}),
+          ...(body.external_url !== undefined ? { externalUrl: body.external_url, externalFrameable, externalIconUrl: externalSite?.iconUrl ?? null } : {}),
           ...(body.folder_id !== undefined ? { galleryFolderId: body.folder_id } : {}),
           ...(touched ? { updatedAt: new Date() } : {}),
         }).where(and(eq(apps.appId, appId), eq(apps.projectId, projectId), isNull(apps.deletedAt))).returning();
@@ -774,6 +808,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'delete', path: '/{workspaceId}/apps/{appId}', tags: ['apps'], summary: 'Delete an App', ...auth,
+      operationId: 'apps.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_ADMIN,
+      'x-kortix-exposure': 'agent',
       description:
         'The App stops serving at once; its machines and images go. An App with volumes needs `project.app.admin`: ' +
         'each volume keeps a final snapshot for 7 days, then Kortix purges it. The project triggers that name the App ' +
@@ -867,6 +904,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post', path: '/{workspaceId}/apps/{appId}/deployments', tags: ['apps'], summary: 'Deploy an App', ...auth,
+      operationId: 'apps.deployments.create',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       description:
         'Queue a release of an uploaded artifact (`artifact_id` + `source`); answers 202. `config` is the release ' +
         'config (processes, http_service, services, mounts, vm, deploy; the shorthands port, ' +
@@ -882,7 +922,7 @@ export function registerAppsRoutes(): void {
           source_commit: z.string().regex(/^[0-9a-f]{40}$|^[0-9a-f]{64}$/).optional(),
           source_ref: z.string().min(1).max(1024).regex(/^[^\p{Cc}\p{Cf}]+$/u).nullable().optional(),
           source_force: z.boolean().optional(),
-          provider: z.enum(['platinum', 'daytona']).optional(),
+          provider: z.enum(['platinum']).optional(),
           environment: EnvironmentSchema.optional(),
           secrets: SecretMappingsSchema.optional(),
           config: ReleaseConfigSchema.optional(),
@@ -902,9 +942,6 @@ export function registerAppsRoutes(): void {
       const refusal = capabilityRefusal(c, 'deployments', null, app);
       if (refusal) return refusal;
       const body = c.req.valid('json');
-      if (isDeprecatedProvider(body.provider)) {
-        return c.json({ error: DEPRECATED_PROVIDER_ERROR, code: DEPRECATED_PROVIDER_CODE }, 400);
-      }
       if (!body.artifact_id) return c.json({ error: 'artifact_id is required' }, 400);
       const secretRefusal = await secretMappingRefusal(c, loaded, projectId, body.secrets);
       if (secretRefusal) return secretRefusal;
@@ -989,6 +1026,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get', path: '/{workspaceId}/apps/{appId}/deployments', tags: ['apps'], summary: 'List App deployments', ...auth,
+      operationId: 'apps.deployments.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
       responses: { 200: json(z.object({ deployments: z.array(DeploymentObject) }), 'Deployments'), ...errors(403, 404) },
     }),
@@ -1009,6 +1049,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get', path: '/{workspaceId}/apps/{appId}/deployments/{deploymentId}', tags: ['apps'], summary: 'Get App deployment', ...auth,
+      operationId: 'apps.deployments.get',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid(), deploymentId: z.string().uuid() }) },
       responses: { 200: json(z.object({ deployment: DeploymentObject, events: z.array(z.object({}).passthrough()) }), 'Deployment'), ...errors(403, 404) },
     }),
@@ -1036,6 +1079,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'get', path: '/{workspaceId}/apps/{appId}/deployments/{deploymentId}/logs', tags: ['apps'], summary: 'Get App runtime logs', ...auth,
+      operationId: 'apps.deployments.logs.list',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid(), deploymentId: z.string().uuid() }), query: z.object({ after: z.string().optional(), limit: z.string().optional() }) },
       responses: { 200: json(z.object({}).passthrough(), 'Logs'), ...errors(403, 404, 409, 503) },
     }),
@@ -1086,6 +1132,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'delete', path: '/{workspaceId}/apps/{appId}/deployments/{deploymentId}', tags: ['apps'], summary: 'Delete an App deployment', ...auth,
+      operationId: 'apps.deployments.delete',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_WRITE,
+      'x-kortix-exposure': 'agent',
       request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid(), deploymentId: z.string().uuid() }) },
       responses: {
         200: json(z.object({
@@ -1178,6 +1227,9 @@ export function registerAppsRoutes(): void {
     projectsApp.openapi(
       createRoute({
         method: 'post', path: `/{workspaceId}/apps/{appId}/${action}`, tags: ['apps'], summary: `${action} an App`, ...auth,
+        operationId: `apps.${action}`,
+        'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+        'x-kortix-exposure': 'agent',
         request: { params: z.object({ workspaceId: z.string().uuid(), appId: z.string().uuid() }) },
         responses: { 200: json(AppObject, 'App'), ...errors(402, 403, 404, 409, 429, 503) },
       }),
@@ -1248,6 +1300,9 @@ export function registerAppsRoutes(): void {
   projectsApp.openapi(
     createRoute({
       method: 'post', path: '/{workspaceId}/apps/{appId}/rollback', tags: ['apps'], summary: 'Roll back an App', ...auth,
+      operationId: 'apps.rollback',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_APP_DEPLOY,
+      'x-kortix-exposure': 'agent',
       description:
         'Roll back to an earlier release: a NEW release (the next version) from that release\'s artifact and ' +
         'config, rolled out on its strategy like any deploy. Volumes keep their data. Answers 202 ' +

@@ -16,6 +16,10 @@
 import { SUBAGENT_NOTIFY_PARENT_KEY } from '@kortix/api-contract/runtime-relay';
 
 export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
+  // Session trust (shared/session-trust.ts): the agent rule gate judges a
+  // session by it, so only the server marks it, and the mark never reverts.
+  'trust',
+  'trust_reason',
   // The router (`chat_front`): only session-create.ts marks a front (front-thread.ts).
   'kortix_front',
   // Thread files: the thread's folder name and message numbering (memory/thread-files.ts).
@@ -116,6 +120,18 @@ export const SERVER_MANAGED_SESSION_METADATA_KEYS = [
   // the config volume version its box compiles at. A client value would pick
   // the governance the box runs under.
   'config_version',
+  // The session's branch moved outside its own pushes through Kortix
+  // (`SESSION_FOREIGN_PUSH_KEY`, session-foreign-push.ts): its requests no
+  // longer merge by themselves. A client that could remove it would turn
+  // auto-merge back on.
+  'auto_merge_foreign_push',
+  // The commit the session's own latest push through Kortix left on its branch
+  // (`SESSION_PUSHED_TIP_KEY`, session-foreign-push.ts): auto-merge merges only
+  // that head. A client value would vouch for a commit someone else wrote.
+  'auto_merge_pushed_tip',
+  // The agent's open request for its person (`request_human`, connectors/kortix-agent/browser/handoff.ts):
+  // Done clears it and tells the agent with its reason, so a client value would put words in the agent's prompt.
+  'browser_request',
 ] as const;
 
 /**

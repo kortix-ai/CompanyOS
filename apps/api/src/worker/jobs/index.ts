@@ -31,6 +31,7 @@ import { startBillingRotation, stopBillingRotation } from './billing-rotation';
 import { startBotRunsJob, stopBotRunsJob } from './bot-runs';
 import { startCaptureWorkers, stopCaptureWorkers } from './capture';
 import { startCaptureHealthWorker, stopCaptureHealthWorker } from './capture-health';
+import { startChangeRequestExpirySweeper, stopChangeRequestExpirySweeper } from './change-request-expiry';
 import { startDiscordGateway, stopDiscordGateway } from './discord-gateway';
 import { startDriveWorkers, stopDriveWorkers } from './drive';
 import { startGatewaySpendBackfillWorker, stopGatewaySpendBackfillWorker } from './gateway-spend-backfill';
@@ -42,6 +43,9 @@ import { startProjectMaintenance, stopProjectMaintenance } from './project-maint
 import { startProjectSnapshotWorker, stopProjectSnapshotWorker } from './project-snapshot';
 import { startProviderTransitionWorker, stopProviderTransitionWorker } from './provider-transition';
 import { startPhoneUsageWorker, stopPhoneUsageWorker } from './phone-usage';
+import { startEmailBillingWorker, stopEmailBillingWorker } from './email-billing';
+import { startAppDomainsWorker, stopAppDomainsWorker } from './app-domains';
+import { startBrowserAccountsWorker, stopBrowserAccountsWorker } from './browser-accounts';
 import { startProductUsageWorker, stopProductUsageWorker } from './product-usage';
 import { startResidentialProxyBillingWorker, stopResidentialProxyBillingWorker } from './residential-proxy-billing';
 import { startRetentionErasureWorker, stopRetentionErasureWorker } from './retention-erasure';
@@ -113,6 +117,9 @@ export const JOBS: readonly Job[] = [
   { ticks: { 'iam-grant-expiry': 10 * MIN }, start: startGrantExpirySweeper, stop: stopGrantExpirySweeper },
   // Connector approvals past expires_at. Never resumes a session.
   { ticks: { 'approval-expiry': 10 * MIN }, start: startApprovalExpirySweeper, stop: stopApprovalExpirySweeper },
+  // Change requests agent sessions opened, 7 days without activity (flag `change_request_lifecycle`): closed, 100 per tick.
+  // Stale limit: 10 min between ticks + up to 100 closes with their notices, with margin.
+  { ticks: { 'change-request-expiry': 30 * MIN }, start: startChangeRequestExpirySweeper, stop: stopChangeRequestExpirySweeper },
   { ticks: { 'oauth-sweep': 3 * HOUR }, start: startOAuthSweeper, stop: stopOAuthSweeper },
   // Expired shared Idempotency-Key model answers (KRTX-4612) leave the table.
   { ticks: { 'gateway-replay-sweep': 30 * MIN }, start: startReplaySweeper, stop: stopReplaySweeper },
@@ -164,6 +171,11 @@ export const JOBS: readonly Job[] = [
   },
   // Phone usage the webhooks could not charge, and each number's monthly rent, 1:1.
   { ticks: { 'phone-usage': 45 * MIN, 'phone-texting-campaign': 45 * MIN }, start: startPhoneUsageWorker, stop: stopPhoneUsageWorker },
+  // Managed email inboxes: each inbox's 30-day rent at Resend's price (each email is charged by its webhook).
+  { ticks: { 'email-billing': 45 * MIN }, start: startEmailBillingWorker, stop: stopEmailBillingWorker },
+  // App custom domains: DNS checks, the edge, and each active domain's 30-day charge.
+  { ticks: { 'app-domains': 10 * MIN }, start: startAppDomainsWorker, stop: stopAppDomainsWorker },
+  { ticks: { 'browser-accounts': 10 * MIN, 'session-browsers': 10 * MIN }, start: startBrowserAccountsWorker, stop: stopBrowserAccountsWorker },
   // Per-workspace daily usage of triggers, connectors, apps and artifacts to PostHog. Hourly; only where POSTHOG_PROJECT_KEY is set.
   { ticks: { 'product-usage-daily': 90 * MIN }, start: startProductUsageWorker, stop: stopProductUsageWorker },
   // Volume storage Platinum metered, charged once per (volume, UTC day, charge).

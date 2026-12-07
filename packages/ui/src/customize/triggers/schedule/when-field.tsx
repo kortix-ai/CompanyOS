@@ -25,7 +25,7 @@ import {
   WebhooksLogoIcon,
 } from '@phosphor-icons/react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslations } from '../../../i18n';
 import { cn } from '../../../internal/lib/utils';
@@ -58,6 +58,8 @@ import {
   withWhenCleared,
   withWhenPicked,
 } from './when-field-logic';
+import type { EventCatalogIndex } from './event-catalog';
+import { useEventCatalogIndex } from './use-event-catalog';
 
 const ORIGIN_KEY = {
   app: 'originApp',
@@ -120,6 +122,8 @@ export interface WhenFieldProps {
   kinds?: readonly WhenRowKind[];
   /** Change is offered (an edit of a schedule or a webhook edits in place instead). */
   changeable?: boolean;
+  /** Editing a saved trigger: a webhook reads "Webhook", not "New webhook URL". */
+  saved?: boolean;
   /** Opens with the field searching. Default: open until something is picked. */
   initialOpen?: boolean;
   /** The When block's problem: under the field, or under an event's picked row. */
@@ -137,6 +141,7 @@ export function WhenField({
   kortixApps,
   kinds,
   changeable = true,
+  saved = false,
   initialOpen,
   error,
   children,
@@ -150,9 +155,11 @@ export function WhenField({
   const apps = connectorApps.data?.apps;
   const originLabel = useOriginLabel(apps);
   const seen = useWorkspaceEventTypes(projectId);
+  // Every type a source declares (Kortix, each channel, each App connector): offered before it ever happened.
+  const catalog = useEventCatalogIndex(projectId);
   const known = useMemo(
-    () => knownEventTypes(eventSendingApps(kortixApps).map((app) => app.slug)),
-    [kortixApps],
+    () => knownEventTypes(eventSendingApps(kortixApps).map((app) => app.slug), catalog),
+    [kortixApps, catalog],
   );
   const rows = useMemo(
     () =>
@@ -169,7 +176,17 @@ export function WhenField({
   const [active, setActive] = useState('');
   const activeKey = rows.some((row) => row.key.toLowerCase() === active) ? active : (rows[0]?.key.toLowerCase() ?? '');
 
+  // A pick unmounts the search input: focus moves to the picked row's Change, so the keyboard stays in the When block.
+  const focusPicked = useRef(false);
+  const changeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!focusPicked.current || open) return;
+    focusPicked.current = false;
+    changeRef.current?.focus();
+  }, [open]);
+
   const pick = (row: WhenRow) => {
+    focusPicked.current = true;
     setDraft((current) => withWhenPicked(current, row, generateSigningKey));
     setPrevious(null);
     setOpen(false);
@@ -197,7 +214,15 @@ export function WhenField({
   if (!open && picked) {
     return (
       <div className="space-y-4">
-        <PickedWhen draft={draft} apps={apps} originLabel={originLabel} onChange={changeable ? change : undefined} />
+        <PickedWhen
+          draft={draft}
+          apps={apps}
+          originLabel={originLabel}
+          catalog={catalog}
+          saved={saved}
+          changeRef={changeRef}
+          onChange={changeable ? change : undefined}
+        />
         {/* A schedule, a webhook and a connector event show their problem at their own field. */}
         <InlineError message={draft.kind === 'log' ? error : undefined} />
         {children}
@@ -234,7 +259,14 @@ export function WhenField({
         <CommandList className="max-h-72 p-1">
           <CommandEmpty className="text-muted-foreground px-3 py-6 text-center text-xs">{t('whenEmpty')}</CommandEmpty>
           {rows.map((row) => (
-            <WhenRowItem key={row.key} row={row} originLabel={originLabel} eventsOn={eventsOn} onPick={() => pick(row)} />
+            <WhenRowItem
+              key={row.key}
+              row={row}
+              catalog={catalog}
+              originLabel={originLabel}
+              eventsOn={eventsOn}
+              onPick={() => pick(row)}
+            />
           ))}
         </CommandList>
       </Command>
@@ -245,11 +277,13 @@ export function WhenField({
 
 function WhenRowItem({
   row,
+  catalog,
   originLabel,
   eventsOn,
   onPick,
 }: {
   row: WhenRow;
+  catalog: EventCatalogIndex;
   originLabel: (origin: EventOrigin, slug: string | null) => string;
   eventsOn: boolean;
   onPick: () => void;
@@ -270,19 +304,28 @@ function WhenRowItem({
     origin = originLabel('webhook', null);
   } else if (row.kind === 'connector') {
     title = row.app ? t('rowConnect', { app: row.app.name }) : t('rowConnectAny');
-    hint = eventsOn ? t('rowConnectHint') : t('rowConnectOff');
+    // Composio apps, said plainly: examples on the general row, the beta flag's name while it is off.
+    hint = !eventsOn ? t('rowConnectOff') : row.app ? t('rowConnectHint') : t('rowConnectAnyHint');
     origin = originLabel('connector', null);
   } else {
-    const of = row.typed ? typesOrigin(row.type.split(',').map((part) => part.trim())) : eventOrigin(row.type);
+    const of = row.typed
+      ? typesOrigin(row.type.split(',').map((part) => part.trim()), catalog)
+      : eventOrigin(row.type, catalog);
+    const declared = row.typed ? undefined : catalog.get(row.type);
+    // The source's own words, when it declares one beyond the bare type.
+    const declaredTitle = declared && declared.spec.title !== declared.spec.type ? declared.spec.title : null;
     title = <span className="font-mono text-xs">{row.type}</span>;
-    // A typed glob names every event it matches; a typed or known type not in the log is not seen yet.
-    // A session's own lifecycle is recorded only while a trigger listens: say so, not "not seen".
-    hint = row.typed && row.type.includes('*')
-      ? t('rowTyped')
-      : row.count === null
-        ? recordedWhenListened(row.type) ? t('rowWhenListened') : t('rowNotSeen')
-        : null;
-    origin = originLabel(of.origin, of.slug);
+    // A typed glob names every event it matches. A type recorded only while a trigger listens (a session's own
+    // lifecycle) says so, not "not seen"; a declared one names itself; any other unseen type is not seen yet.
+    hint =
+      row.typed && row.type.includes('*')
+        ? t('rowTyped')
+        : row.count === null && recordedWhenListened(row.type, catalog)
+          ? t('rowWhenListened')
+          : (declaredTitle ?? (row.count === null ? t('rowNotSeen') : null));
+    // A channel or an App connector is named by its source's title ("Phone", "CRM"); Kortix's own reads "Kortix".
+    origin =
+      declared && declared.source.kind !== 'kortix' ? declared.source.title : originLabel(of.origin, of.slug);
     count = row.count;
   }
   return (
@@ -302,17 +345,24 @@ function WhenRowItem({
 function PickedWhen({
   draft,
   apps,
+  catalog,
   originLabel,
+  saved,
+  changeRef,
   onChange,
 }: {
   draft: ComposerDraft;
+  catalog: EventCatalogIndex;
   apps: EventApp[] | undefined;
   originLabel: (origin: EventOrigin, slug: string | null) => string;
+  saved: boolean;
+  changeRef: React.Ref<HTMLButtonElement>;
   onChange?: () => void;
 }) {
   const t = useTranslations('triggerComposer');
   const app = draft.kind === 'event' ? findDraftApp(apps ?? [], draft) : null;
-  const of = draft.kind === 'log' ? typesOrigin(logTypeGlobs(draft)) : null;
+  const of = draft.kind === 'log' ? typesOrigin(logTypeGlobs(draft), catalog) : null;
+  const declared = draft.kind === 'log' ? catalog.get(logTypeGlobs(draft).join(', ')) : undefined;
   const origin: EventOrigin =
     draft.kind === 'cron' ? 'clock' : draft.kind === 'webhook' ? 'webhook' : draft.kind === 'event' ? 'connector' : of!.origin;
   const branch = legacyBranch(draft.legacy);
@@ -320,7 +370,7 @@ function PickedWhen({
     draft.kind === 'cron' ? (
       describeDraftSchedule(draft)
     ) : draft.kind === 'webhook' ? (
-      t('rowWebhook')
+      saved ? t('originWebhook') : t('rowWebhook')
     ) : draft.kind === 'event' ? (
       draft.eventType ? (
         `${app?.name ?? draft.appSlug ?? ''} → ${defaultEventName(draft.eventType)}`
@@ -335,7 +385,9 @@ function PickedWhen({
   const label =
     draft.kind === 'event'
       ? (app?.name ?? (draft.appSlug ? originLabel('connector', draft.appSlug) : originLabel('connector', null)))
-      : originLabel(origin, of?.slug ?? null);
+      : declared && declared.source.kind !== 'kortix'
+        ? declared.source.title
+        : originLabel(origin, of?.slug ?? null);
   return (
     <div className="space-y-1.5">
       <div
@@ -348,7 +400,7 @@ function PickedWhen({
         <span className="text-foreground min-w-0 flex-1 truncate text-sm">{title}</span>
         <OriginLabel>{label}</OriginLabel>
         {onChange ? (
-          <Button type="button" variant="ghost" size="sm" onClick={onChange}>
+          <Button ref={changeRef} type="button" variant="ghost" size="sm" onClick={onChange}>
             {t('change')}
           </Button>
         ) : null}

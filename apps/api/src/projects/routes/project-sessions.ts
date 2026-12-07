@@ -66,7 +66,7 @@ import {
   SERVER_MANAGED_SESSION_METADATA_KEYS,
 } from '../lib/session-metadata-keys';
 import { mayPromptSessions } from '../../notifications/access';
-import { markSessionReachedByTurn } from '../lib/on-behalf-of';
+import { SESSION_INBOUND_KEY } from '@kortix/api-contract/multi-agent';
 import { loadSessionUserStates } from '../lib/session-user-state';
 import { personUserId } from './session-watch';
 import { collectMessageLinksInBackground } from '../lib/project-space-links';
@@ -1000,7 +1000,7 @@ export function registerProjectSessionsRoutes(): void {
           body: { content: { 'application/json': { schema: lenientBody({
               name: z.string().optional().openapi({ description: 'New display name. Empty string or null clears the rename.' }),
               labels: z.array(z.string()).optional().openapi({ description: 'Replaces the session labels. Each is trimmed, 1..64 characters; at most 20; duplicates drop. [] clears them.' }),
-              metadata: z.record(z.string(), z.any()).optional().openapi({ description: 'Keys merged into the session metadata; a null value removes that key. Server-managed keys are rejected. `initial_prompt` needs the right to prompt the session (403 `session_prompt_forbidden`) and a session that has not started (409 `session_started`). At most 16,384 characters of JSON.' }),
+              metadata: z.record(z.string(), z.any()).optional().openapi({ description: 'Keys merged into the session metadata; a null value removes that key. Server-managed keys are rejected. `initial_prompt` is set by the creator of the session only (403 `session_owner_only`), with the right to prompt it (403 `session_prompt_forbidden`), on a session that has not started (409 `session_started`). `inbound` is the decision of a person: a session credential gets 403 `person_only`. At most 16,384 characters of JSON.' }),
             }) } } },
         },
       responses: {
@@ -1085,29 +1085,31 @@ export function registerProjectSessionsRoutes(): void {
       return c.json({ error: `metadata key ${ownerKey} can be set only by the session's owner or the session itself` }, 403);
     }
 
+    // Only the session's person decides who may message it: its own route
+    // (`PUT …/inbound`) answers `person_only` to a session credential, and so
+    // does this one, for the session's own token too.
+    if (metadata && hasOwn(metadata, SESSION_INBOUND_KEY) && callerKortixSessionId(c) !== null) {
+      return c.json({ error: "Only the session's person decides who may message it", code: 'person_only' }, 403);
+    }
+
     // `initial_prompt` is the session's first user turn: its first box claims
-    // it at boot (session-open-provision.ts). Writing it is prompting the
-    // session, so it needs the right to prompt (`mayPromptSessions`: start
-    // rights and the session visible without oversight). A session whose
-    // runtime exists ran its first turn; the key would only rewrite what the
-    // transcript shows as that turn (sent-prompts.ts), so it is refused. The
-    // text runs for this caller: the reach mark applies before the write, and a
-    // folder of the creator that does not leave a box refuses it.
+    // it at boot (session-open-provision.ts) and runs it under the credential
+    // of whoever opens that box, not of the key's writer. So only the session's
+    // creator writes it, as only the creator sets the owner-managed keys, and
+    // with the right to prompt (`mayPromptSessions`); another member prompts
+    // the session once it runs. A session whose runtime exists ran its first
+    // turn; the key would only rewrite what the transcript shows as that turn
+    // (sent-prompts.ts), so it is refused.
     if (metadata && hasOwn(metadata, 'initial_prompt')) {
+      if (loaded.userId !== visible.row.createdBy) {
+        return c.json({ error: "Only the session's creator sets its first prompt; prompt it once it runs", code: 'session_owner_only' }, 403);
+      }
       const mayPrompt = (await mayPromptSessions(loaded.userId, loaded.row.accountId, [sessionId])).has(sessionId);
       if (!mayPrompt) {
         return c.json({ error: "Only a person who may prompt this session can set its first prompt", code: 'session_prompt_forbidden' }, 403);
       }
       if (visible.row.runtimeSessionId !== null) {
         return c.json({ error: 'This session has started: its first prompt is fixed', code: 'session_started' }, 409);
-      }
-      try {
-        await markSessionReachedByTurn({ sessionId, author: loaded.userId });
-      } catch (err) {
-        if (err instanceof Error && err.name === 'PersonalFoldersStayed') {
-          return c.json({ error: "the personal folders of the session's creator are leaving its box; retry", code: 'personal_folders_leaving' }, 502);
-        }
-        throw err;
       }
     }
 

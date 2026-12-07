@@ -8,13 +8,16 @@
  *   `project.session.start`): 403, nothing written. The route's floor
  *   refuses it; the route also asks `mayPromptSessions`, the prompt routes'
  *   own rule, before it writes the key.
- * - A member who may prompt it: 200. Their text is the session's first turn,
- *   so the session carries the reach mark and its first box mounts none of
- *   the creator's personal folders.
+ * - A member who may prompt it: 403 `session_owner_only`, nothing written.
+ *   The first box runs the key under the credential of whoever opens it, not
+ *   of its writer, so only the creator writes it; a member prompts the
+ *   session once it runs.
  * - The creator: 200, no mark.
  * - A session that has started (its runtime exists): 409 `session_started`,
  *   nothing written. Its first turn ran already; the key would only rewrite
  *   what the transcript shows as that turn (sent-prompts.ts).
+ * - `inbound` (who may message the session) is a person's decision: the
+ *   session's own credential gets 403 `person_only`, as on `PUT …/inbound`.
  */
 import { describe, expect, test } from 'bun:test';
 
@@ -22,6 +25,7 @@ const { projectSessions } = await import('@kortix/db');
 const { eq } = await import('drizzle-orm');
 const { db } = await import('../shared/db');
 const { app } = await import('../index');
+const { createAccountToken } = await import('../repositories/account-tokens');
 const { bindRole, customRole, installFollowSuite, person, startSession, world } = await import('./helpers/project-folder-follow');
 
 installFollowSuite('session-initial-prompt-patch');
@@ -76,11 +80,12 @@ describe("metadata.initial_prompt needs the right to prompt the session", () => 
     expect(await row(sessionId)).toEqual({ initialPrompt: undefined, marked: false });
   });
 
-  test("a member who may prompt it: 200, the text is written, and the session carries the reach mark", async () => {
+  test("a member who may prompt it: 403 session_owner_only, nothing written: the first box would run it as its opener", async () => {
     const { w, member, sessionId } = await setup('initial-prompt-member');
     const res = await patch(w, sessionId, member.key, { metadata: { initial_prompt: 'from a member' } });
-    expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(await row(sessionId)).toEqual({ initialPrompt: 'from a member', marked: true });
+    expect(res.status, JSON.stringify(res.body)).toBe(403);
+    expect(res.body).toMatchObject({ code: 'session_owner_only' });
+    expect(await row(sessionId)).toEqual({ initialPrompt: undefined, marked: false });
   });
 
   test('the creator: 200, no mark', async () => {
@@ -92,11 +97,32 @@ describe("metadata.initial_prompt needs the right to prompt the session", () => 
   test('a session that has started: 409 session_started, nothing written, for the creator too', async () => {
     const { w, creator, member, sessionId } = await setup('initial-prompt-started');
     await db.update(projectSessions).set({ runtimeSessionId: 'ses_started' }).where(eq(projectSessions.sessionId, sessionId));
-    for (const who of [member, creator]) {
-      const res = await patch(w, sessionId, who.key, { metadata: { initial_prompt: 'too late' } });
-      expect(res.status, JSON.stringify(res.body)).toBe(409);
-      expect(res.body).toMatchObject({ code: 'session_started' });
-    }
+    const started = await patch(w, sessionId, creator.key, { metadata: { initial_prompt: 'too late' } });
+    expect(started.status, JSON.stringify(started.body)).toBe(409);
+    expect(started.body).toMatchObject({ code: 'session_started' });
+    expect((await patch(w, sessionId, member.key, { metadata: { initial_prompt: 'too late' } })).status).toBe(403);
     expect(await row(sessionId)).toEqual({ initialPrompt: undefined, marked: false });
   });
 });
+
+describe('metadata.inbound is the session person\'s decision', () => {
+  test("the session's own credential: 403 person_only, nothing written; the creator: 200", async () => {
+    const { w, creator, sessionId } = await setup('inbound-person-only');
+    // A session credential lives while its session has an active box.
+    const { sessionSandboxes } = await import('@kortix/db');
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, provider: 'platinum', externalId: `sbx-inbound-${sessionId.slice(0, 8)}`, status: 'active' });
+    const own = await createAccountToken({ accountId: w.accountId, userId: creator.userId, projectId: w.projectId, sessionId, name: `Session ${sessionId.slice(0, 8)}`, agentGrant: null, onBehalfOfUserId: creator.userId });
+    const refused = await patch(w, sessionId, own.secretKey, { metadata: { inbound: 'accept' } });
+    expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+    expect(refused.body).toMatchObject({ code: 'person_only' });
+    expect(await inboundOf(sessionId)).toBeUndefined();
+    const allowed = await patch(w, sessionId, creator.key, { metadata: { inbound: 'hold' } });
+    expect(allowed.status, JSON.stringify(allowed.body)).toBe(200);
+    expect(await inboundOf(sessionId)).toBe('hold');
+  });
+});
+
+async function inboundOf(sessionId: string) {
+  const [r] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
+  return ((r?.metadata ?? {}) as Record<string, unknown>).inbound;
+}

@@ -20,6 +20,7 @@ import {
 import { currentInstanceId, sandboxBelongsToThisInstance, sandboxInstanceId } from '../instance-scope';
 import { loadSandboxMetadataForSessions } from '../session-lifecycle/instance-release';
 import { normalizeString } from '../lib/serializers';
+import { addTimingSteps, promptTimingKey } from '../speed/session-timings';
 import { isUuid } from '../../shared/validate';
 import { readJsonObject } from '../../shared/http-body';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -64,6 +65,7 @@ import {
 } from '../lib/session-prompt-view';
 import { SessionPromptDeliverySchema } from '@kortix/api-contract';
 import { WIRE_MESSAGE_ID, isWireIdAheadOf, mintWireMessageId } from '../wire-message-id';
+import { analyticsSource } from '../../middleware/analytics-source';
 import { capturePersonEvent } from './product-events';
 import { produce, sessionAudience, sessionMessageEvent } from '../events/producers';
 import { workspaceIdParam } from '../../shared/route-params';
@@ -485,6 +487,17 @@ export function registerSessionPromptsRoutes(): void {
         observed_at: new Date().toISOString(),
       };
       if (enqueued.deduped) return c.json(response, 200);
+
+      // The prompt's speed record starts at its arrival (projects/speed). Not awaited.
+      void addTimingSteps({
+        kind: 'prompt',
+        key: promptTimingKey(sessionId, response.message_id),
+        projectId,
+        sessionId,
+        messageId: response.message_id,
+        startedAt: new Date(receivedAtMs),
+        facts: { client: analyticsSource(c), path: 'running' },
+      });
 
       // A person's prompt; an agent's session token or an API key is not a person.
       capturePersonEvent(

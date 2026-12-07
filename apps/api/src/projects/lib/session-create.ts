@@ -60,6 +60,7 @@ import {
   sandboxFromLoadedAgents,
   networkFromLoadedAgents,
 } from '../agents';
+import { addTimingSteps, FIRST_PROMPT_KEY, promptTimingKey } from '../speed/session-timings';
 import { BOOT_CLAIM_WINDOW_MS, bootClaimHoldEligible, convertPendingPromptToInboxRow } from '../session-lifecycle/pending-prompt';
 
 import { listResolvedProjectSecrets, parseSessionSecretsAllowlist, secretKeyCollisionInAllowlist } from '../secrets';
@@ -2064,6 +2065,7 @@ export async function createProjectSession(rawInput: {
 }> {
   // Only the platform names a Bot chat (`kortix_bot`): a caller's `bot_id` and `source: bot` are dropped
   // here, before any step reads the metadata or the body.
+  const receivedAtMs = Date.now();
   const marks = botSessionCreateMarks(rawInput);
   let input = { ...rawInput, body: marks.body, metadata: marks.metadata };
   const { project, userId, body } = input;
@@ -2478,6 +2480,21 @@ export async function createProjectSession(rawInput: {
         },
       });
     }
+  }
+
+  // The first prompt's speed record (projects/speed): every session, not only
+  // a person's. Its key is fixed: the drain re-mints this prompt's message id.
+  if (pendingPromptConversion?.rowValues || initialPrompt) {
+    const pendingPayload = pendingPromptConversion?.rowValues?.payload as { wireMessageId?: string } | undefined;
+    void addTimingSteps({
+      kind: 'prompt',
+      key: promptTimingKey(sessionId, FIRST_PROMPT_KEY),
+      projectId,
+      sessionId,
+      messageId: pendingPayload?.wireMessageId ?? null,
+      startedAt: new Date(receivedAtMs),
+      facts: { client: input.analyticsSource ?? null, path: 'new' },
+    });
   }
 
   // A prompt supplied at create is claimed by the session daemon. This is the

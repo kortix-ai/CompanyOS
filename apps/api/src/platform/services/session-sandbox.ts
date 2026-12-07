@@ -75,7 +75,7 @@ import { RuntimeIdentityConflictError } from '../../projects/runtime-identity-er
 import { instanceStampMetadata } from '../../projects/instance-scope';
 import { withTimeout, configuredTimeoutMs } from '../../shared/with-timeout';
 import { classifySandboxProvisioningFailure } from './sandbox-provisioning-error';
-import { myKortixSessionGrant } from '../../projects/surface';
+import { myKortixSessionGrant, recordProvisionTiming } from '../../projects/surface';
 import { devTunnelStamp } from '../dev-tunnel-stamp';
 import { resolveSessionOnBehalfOf } from '../../projects/lib/on-behalf-of';
 import { agentPrincipalModeFor } from '../../iam/agent-principal';
@@ -1345,6 +1345,15 @@ async function activateProvisionedSandbox(
     provider: providerName, kind: 'provision', outcome: 'ok',
     totalMs: okTl.totalMs, marks: okTl.marks, attempts,
     sessionId: sandbox.sandboxId, accountId,
+  });
+  void recordProvisionTiming({
+    sandboxId: sandbox.sandboxId,
+    projectId: opts.projectId,
+    initSucceededAt: finishMetadata.initSucceededAt,
+    timeline: okTl,
+    providerTiming: result.timing,
+    provider: providerName,
+    attempts,
   });
   // The agent's map of its drives (/drives/README.md). Detached, best effort.
   if (boot.mountedDrives.length || boot.droppedFolders) {

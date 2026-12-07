@@ -39,6 +39,7 @@ import { effortVariantForPrompt } from '../lib/effort-default';
 import { inboxPromptPersonId, promptAuthorName } from '../lib/prompt-author';
 import { DEFAULT_AGENT_SENTINEL } from '../../sandbox-proxy/prompt-body';
 import { recordSessionActivity } from '../session-activity';
+import { recordPromptBootClaim } from '../speed/session-timings';
 import { initialSandboxTurnMetadata } from '../session-turn-ledger';
 import { abandonSandboxTurn } from '../sandbox-turn-lifecycle';
 import { requeueAbandonedPrompt } from './redelivery';
@@ -95,6 +96,7 @@ export async function claimBootPrompt(input: {
       actorUserId: commands.actorUserId,
       payload: commands.payload,
       result: commands.result,
+      createdAt: commands.createdAt,
     })
     .from(commands)
     .where(
@@ -202,6 +204,15 @@ export async function claimBootPrompt(input: {
   if (!taken) return null;
   // The sidebar's "last activity", as the proxy stamps it for a prompt it forwards.
   void recordSessionActivity({ sessionId: input.sessionId, projectId: input.projectId });
+  void recordPromptBootClaim({
+    sessionId: input.sessionId,
+    projectId: input.projectId,
+    payload,
+    claimedMessageId: messageId,
+    queuedAt: row.createdAt,
+    claimHandledMs: Date.now() - startedMs,
+    source: row.source,
+  });
   return { prompt: payload.text, turnToken, messageId, body };
 }
 

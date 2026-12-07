@@ -30,6 +30,7 @@ import { startAuditWebhookWorker, stopAuditWebhookWorker } from './audit-webhook
 import { startBillingRotation, stopBillingRotation } from './billing-rotation';
 import { startBotRunsJob, stopBotRunsJob } from './bot-runs';
 import { startBotImessageCleanup, stopBotImessageCleanup } from './bot-imessage-cleanup';
+import { startSessionTimings, stopSessionTimings } from './session-timings';
 import { startCaptureWorkers, stopCaptureWorkers } from './capture';
 import { startCaptureHealthWorker, stopCaptureHealthWorker } from './capture-health';
 import { startChangeRequestExpirySweeper, stopChangeRequestExpirySweeper } from './change-request-expiry';
@@ -158,6 +159,8 @@ export const JOBS: readonly Job[] = [
   { ticks: { 'bot-runs': 30 * MIN }, start: startBotRunsJob, stop: stopBotRunsJob },
   // Bots over iMessage (flag `kortix_bot`, with a configured provider): answers failed prompts every minute; spent pairing codes and throttle rows hourly, 1000 per table.
   { ticks: { 'bot-imessage-cleanup': 10 * MIN }, start: startBotImessageCleanup, stop: stopBotImessageCleanup },
+  // Session speed records: sends the records that waited a minute for a missing step, every minute; deletes records past 90 days hourly, 5000 per tick.
+  { ticks: { 'session-timings': 10 * MIN }, start: startSessionTimings, stop: stopSessionTimings },
   // Goals (flag `goals`): finishes partial creates, repairs heartbeats, flags lost owners and stalled verifications.
   { ticks: { 'goal-reconciler': 10 * MIN }, start: startGoalReconciler, stop: stopGoalReconciler },
   { ticks: { 'eval-runner': 10 * MIN }, start: startEvalRunner, stop: stopEvalRunner },

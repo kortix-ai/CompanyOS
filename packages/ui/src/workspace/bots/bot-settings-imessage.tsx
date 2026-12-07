@@ -2,7 +2,7 @@
 
 import { ApiError, type Bot, type BotImessageHandle } from '@kortix/sdk';
 import { useBotImessageHandles, useCreateBotImessagePairing, useRemoveBotImessageHandle } from '@kortix/sdk/react';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { qrPath } from '../../internal/components/mobile-store-qr';
@@ -69,11 +69,13 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
   // One code per opening. The ref keeps StrictMode's second effect run from issuing a second code.
   const issued = useRef(false);
   const { mutate } = pair;
+  // A new code restarts the clock: a `now` from before it was issued reads one minute too many.
+  const issue = useCallback(() => mutate(undefined, { onSuccess: () => setNow(Date.now()) }), [mutate]);
   useEffect(() => {
     if (issued.current) return;
     issued.current = true;
-    mutate();
-  }, [mutate]);
+    issue();
+  }, [issue]);
 
   const pairing = pair.data;
   // Idle is the first render, before the effect issues the code: a spinner, not the failure line.
@@ -95,8 +97,8 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
   useEffect(() => {
     if (!expired || !pairing || pair.isPending || renewedFor.current === pairing.code) return;
     renewedFor.current = pairing.code;
-    mutate();
-  }, [expired, pairing, pair.isPending, mutate]);
+    issue();
+  }, [expired, pairing, pair.isPending, issue]);
 
   // A number that appears while the pane is open has used the code: say so, and issue a fresh one.
   // A refused disconnect puts its number back: that return is not a new connection.
@@ -111,8 +113,8 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
     const added = list.filter((entry) => !before.has(entry.handle) && !disconnecting.current.delete(entry.handle));
     if (added.length === 0) return;
     for (const entry of added) successToast(t('imessageConnected', { handle: entry.handle, name: bot.name }));
-    mutate();
-  }, [handles.data, bot.name, t, mutate]);
+    issue();
+  }, [handles.data, bot.name, t, issue]);
 
   const day = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(iso));
 
@@ -150,7 +152,7 @@ export function BotSettingsImessage({ projectId, bot }: { projectId: string; bot
           {pair.isError && !issuing ? (
             <div className={BOT_SETTINGS_CARD}>
               <BotSettingsRow label={t('imessagePairFailed')}>
-                <Button variant="secondary" size="sm" onClick={() => mutate()}>
+                <Button variant="secondary" size="sm" onClick={issue}>
                   {t('imessageNewCode')}
                 </Button>
               </BotSettingsRow>

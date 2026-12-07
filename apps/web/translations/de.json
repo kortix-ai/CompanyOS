@@ -2698,7 +2698,8 @@
       "graceUntil": "SSO bleibt bis {date} aktiv",
       "scheduledFrom": "→ {amount}/Monat ab {date}",
       "compedUntil": "Kostenlos bis {date}, danach Free",
-      "compedNote": "Dieser Workspace behält bis {date} kostenlos den Plan des Workspace, aus dem er abgetrennt wurde. Danach wechselt er zu Free mit monatlichen kostenlosen Credits."
+      "compedNote": "Dieser Workspace behält bis {date} kostenlos den Plan des Workspace, aus dem er abgetrennt wurde. Danach wechselt er zu Free mit monatlichen kostenlosen Credits.",
+      "trialEnds": "Kostenlose Testphase · erste Abbuchung {date}"
     },
     "topup": {
       "minimum": "Der Mindestbetrag beträgt {amount}.",
@@ -4143,8 +4144,8 @@
       "description": "Jede Session läuft auf ihrem eigenen isolierten Cloud-Computer. Session-Arbeit erreicht main über einen Change Request, den eine Person freigibt."
     },
     "finish": {
-      "title": "Erstellen Sie Ihr kostenloses Konto",
-      "description": "500 Credits pro Monat in Ihrem ersten Workspace."
+      "title": "Erstellen Sie Ihr Konto",
+      "description": "Starten Sie mit 500 Credits in Ihrem ersten Workspace."
     },
     "art": {
       "workspace": "Ihr Workspace",
@@ -29522,5 +29523,15 @@
     "createTriggerFor": "Trigger für {event} erstellen",
     "appConnector": "App-Connector",
     "appConnectorWith": "App-Connector · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "Ihre kostenlose Testphase hat begonnen",
+    "startedDescription": "Ihr erster Chat mit Kortix wird geöffnet.",
+    "pendingTitle": "Ihre Testphase wird noch eingerichtet",
+    "pendingDescription": "Sie startet gleich. Ihr erster Chat öffnet sich dann von hier aus.",
+    "canceledTitle": "Ihre Testphase hat nicht begonnen",
+    "canceledDescription": "Es wurde nichts abgebucht. Starten Sie die 7-tägige kostenlose Testphase, wann immer Sie bereit sind.",
+    "startAction": "Kostenlos testen",
+    "onboardingFailed": "Ihr erster Chat konnte nicht geöffnet werden. Starten Sie einen über die Seitenleiste."
   }
 }

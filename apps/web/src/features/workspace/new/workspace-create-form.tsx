@@ -6,7 +6,7 @@ import { useTranslations } from '@/i18n/use-translations';
 import { AnimatePresence, m } from 'motion/react';
 import { useReducedMotion } from '@kortix/ui/internal/hooks/use-reduced-motion';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@kortix/ui/button';
 import { Checkbox } from '@kortix/ui/checkbox';
@@ -35,7 +35,8 @@ import { canCreateWorkspace, ownGitSourceWorkspaceId } from '@kortix/ui/workspac
 import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { sanitizeAuthReturnUrl } from '@/lib/auth/return-url';
-import { cn } from '@kortix/ui';
+import { cn, uiRoutes } from '@kortix/ui';
+import { openSignupTrialCheckout } from '@/features/billing/signup-trial';
 
 /**
  * The form <-> `WorkspaceHandoff` swap's ONLY transition — a plain opacity
@@ -105,12 +106,22 @@ const ICON_WIDTH = '2.8rem';
  * Self-host with account creation restricted (`KORTIX_RESTRICT_ACCOUNT_CREATION`)
  * lets only a platform admin create; the form says to ask an admin for an
  * invite.
+ *
+ * `firstWorkspace` (the chooser of a person with no workspace and no invite,
+ * on a deployment with billing): the form creates the workspace by itself,
+ * with its suggested name and no click (KRTX-5516), the same single create
+ * with the same `idempotency_key`. The workspace then opens on the signup
+ * trial's Checkout when the API offers one (`openSignupTrialCheckout`), else
+ * as usual. A failed create shows the form, its error and Try again.
  */
 export function WorkspaceCreateForm({
   connectComputer: connectComputerProp = false,
+  firstWorkspace = false,
   footer,
   onSubmittingChange,
 }: {
+  /** Create at once and offer the signup trial: see above. */
+  firstWorkspace?: boolean;
   /** Open the created workspace on its Computer settings (`?connect=computer` does the same). */
   connectComputer?: boolean;
   /** Under the form, hidden with it while the create runs. */
@@ -129,6 +140,9 @@ export function WorkspaceCreateForm({
   // (`sanitizeAuthReturnUrl`); anything else falls back to the workspace.
   const rawReturnUrl = searchParams?.get('returnUrl');
   const returnUrl = rawReturnUrl ? sanitizeAuthReturnUrl(rawReturnUrl, '') : '';
+  // A return URL or the Computer settings name their own destination: those
+  // creates keep the click and open where they were asked to.
+  const autoCreate = firstWorkspace && isBillingEnabled() && !returnUrl && !connectComputer;
 
   // `?source=` is how the picked repository source survives the real
   // navigation to `/github/setup` and back (`readSourceParam`). Read into the
@@ -169,7 +183,14 @@ export function WorkspaceCreateForm({
       ? () => router.replace(returnUrl)
       : connectComputer
         ? (projectId) => router.replace(`/workspaces/${encodeURIComponent(projectId)}/settings/computer`)
-        : undefined,
+        : autoCreate
+          ? (projectId, project) =>
+              void openSignupTrialCheckout(projectId, project.account_id)
+                .catch(() => false)
+                .then((opened) => {
+                  if (!opened) router.replace(uiRoutes().project(encodeURIComponent(projectId)));
+                })
+          : undefined,
   });
   const submitting = status === 'creating';
   useEffect(() => {
@@ -218,6 +239,15 @@ export function WorkspaceCreateForm({
     !directory.loading &&
     !submitting &&
     !restrictedOut;
+
+  // The one automatic create: once, when the suggested name and the directory
+  // are in. A failure leaves the form up; Try again or Create retries it.
+  const autoCreated = useRef(false);
+  useEffect(() => {
+    if (!autoCreate || autoCreated.current || !canSubmit) return;
+    autoCreated.current = true;
+    void create(effectiveState);
+  }, [autoCreate, canSubmit, create, effectiveState]);
 
   return (
     // TWO states, one swap — see the `SWAP_IN`/`SWAP_OUT` doc comment above.

@@ -4,7 +4,7 @@ import { wallet } from '../wallet';
 import { applyStripeSync, isClosedBillingAccount } from './account-write-owner';
 import { getCreditAccount } from '../repositories/credit-accounts';
 import { upsertCustomer } from '../repositories/customers';
-import { getTier, paidMonthlyUsd, planCreditsUsd } from './tiers';
+import { getTier, paidMonthlyUsd, planCreditsUsd, SIGNUP_TRIAL } from './tiers';
 import { cancelFreeSubscriptionForUpgrade } from './subscriptions';
 import { calculateNextCreditGrant } from './credit-grant-schedule';
 import { AUTO_TOPUP_DEFAULT_AMOUNT, AUTO_TOPUP_DEFAULT_THRESHOLD } from '@kortix/shared';
@@ -17,17 +17,67 @@ export function planKeyFromMetadata(
 }
 
 /**
- * The monthly credits (USD) a plan grants from this subscription: on a paid
- * plan, the subscription's own amount plus its volume bonus (`planCreditsUsd`;
- * a comped $0 subscription keeps the row's amount); the plan's fixed grant
- * otherwise (free = $5).
+ * A signup-trial subscription (`startSignupTrial`) still in its trial: it has
+ * paid nothing yet. Stripe ends the trial by billing the plan; the first paid
+ * renewal then grants the plan's credits.
+ */
+export function isSignupTrial(subscription: Stripe.Subscription): boolean {
+  return subscription.status === 'trialing' && subscription.metadata?.signup_trial === 'true';
+}
+
+/**
+ * The monthly credits (USD) a plan grants from this subscription: a signup
+ * trial's own credits while it trials; on a paid plan, the subscription's own
+ * amount plus its volume bonus (`planCreditsUsd`; a comped $0 subscription
+ * keeps the row's amount); the plan's fixed grant otherwise (free = $5).
  */
 export function allowanceForSubscription(
   tierKey: string,
   subscription: Stripe.Subscription,
   row?: Parameters<typeof paidMonthlyUsd>[1],
 ): number {
+  if (isSignupTrial(subscription)) return SIGNUP_TRIAL.creditsUsd;
   return tierKey === 'free' ? getTier('free').monthlyCredits : planCreditsUsd(paidMonthlyUsd(subscription, row));
+}
+
+/** The model a signup trial starts on. Explicit-only, so the platform never picks it by itself. */
+export const SIGNUP_TRIAL_DEFAULT_MODEL = 'ergo-1.0';
+
+/**
+ * A signup trial starts on `SIGNUP_TRIAL_DEFAULT_MODEL` as the account
+ * default, when Platinum serves it. Never replaces a default the account set.
+ */
+export async function seedSignupTrialDefaultModel(accountId: string): Promise<void> {
+  // Loaded here, not at the top: every Stripe webhook imports this module,
+  // and only a trial activation needs the model layer.
+  const [{ getRuntimeManagedModel }, { upsertAccountModelPreference }, { invalidateAccountModelDefaults }] = await Promise.all([
+    import('../../llm-gateway/models/managed-models'),
+    import('../../repositories/model-preferences'),
+    import('../../llm-gateway/resolution/default-model'),
+  ]);
+  if (!getRuntimeManagedModel(SIGNUP_TRIAL_DEFAULT_MODEL)) return;
+  await upsertAccountModelPreference({
+    accountId,
+    scope: 'account',
+    model: SIGNUP_TRIAL_DEFAULT_MODEL,
+    onlyIfAbsent: true,
+  });
+  invalidateAccountModelDefaults(accountId);
+}
+
+/**
+ * A signup trial's credits: the expiring bucket becomes exactly the trial's
+ * allowance (the Free welcome credits do not stack on it), keyed like every
+ * activation grant so each path that sees the subscription first grants once.
+ */
+export async function grantSignupTrial(accountId: string, subscriptionId: string): Promise<void> {
+  await wallet.reset({
+    accountId,
+    amount: SIGNUP_TRIAL.creditsUsd,
+    description: `${SIGNUP_TRIAL.days}-day trial: ${Math.round(SIGNUP_TRIAL.creditsUsd * 100)} credits`,
+    key: { event: `subscription_activation:${subscriptionId}` },
+  });
+  await seedSignupTrialDefaultModel(accountId);
 }
 
 /**
@@ -119,7 +169,9 @@ export async function activateSubscriptionForAccount(params: {
   // Checkout and the first paid invoice both activate. The keyed grant is the
   // one place that knows which arrived first.
   let firstActivation = true;
-  if (credits > 0) {
+  if (isSignupTrial(subscription)) {
+    await grantSignupTrial(accountId, subscriptionId);
+  } else if (credits > 0) {
     const granted = await wallet.grant({
       accountId,
       amount: credits,
@@ -159,6 +211,7 @@ export async function activateSubscriptionForAccount(params: {
         amount_usd: monthlyUsd,
         billing_period: isYearly ? 'yearly' : 'monthly',
         previous_tier: existingAccount?.tier ?? null,
+        signup_trial: isSignupTrial(subscription),
       },
     });
   }

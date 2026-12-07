@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2033,
+  "count": 2034,
   "aliases": 809,
   "routes": [
     {
@@ -1532,6 +1532,10 @@
     {
       "method": "GET",
       "path": "/v1/billing/transactions/summary"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/billing/trial"
     },
     {
       "method": "GET",

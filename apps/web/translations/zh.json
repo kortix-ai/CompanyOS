@@ -2698,7 +2698,8 @@
       "graceUntil": "SSO 保持开启至 {date}",
       "scheduledFrom": "→ 自 {date} 起 {amount}/月",
       "compedUntil": "{date} 前不收费，之后转为免费版",
-      "compedNote": "此工作区在 {date} 前免费沿用其拆分来源工作区的套餐，之后转为含每月免费积分的免费版。"
+      "compedNote": "此工作区在 {date} 前免费沿用其拆分来源工作区的套餐，之后转为含每月免费积分的免费版。",
+      "trialEnds": "免费试用 · 首次扣款 {date}"
     },
     "topup": {
       "minimum": "最低充值金额为 {amount}。",
@@ -4143,8 +4144,8 @@
       "description": "每个会话都运行在自己独立隔离的云端计算机上。会话产出通过一个由人审批的变更请求进入 main。"
     },
     "finish": {
-      "title": "创建免费账户",
-      "description": "你的第一个工作区每月 500 积分。"
+      "title": "创建账户",
+      "description": "在你的第一个工作区从 500 积分开始。"
     },
     "art": {
       "workspace": "你的工作区",
@@ -29522,5 +29523,15 @@
     "createTriggerFor": "为 {event} 创建触发器",
     "appConnector": "应用连接器",
     "appConnectorWith": "应用连接器 · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "你的免费试用已开始",
+    "startedDescription": "正在打开你与 Kortix 的第一次对话。",
+    "pendingTitle": "你的试用仍在设置中",
+    "pendingDescription": "马上就会开始。开始后会从这里打开你的第一次对话。",
+    "canceledTitle": "你的试用尚未开始",
+    "canceledDescription": "未产生任何扣款。准备好后随时开始 7 天免费试用。",
+    "startAction": "开始免费试用",
+    "onboardingFailed": "无法打开你的第一次对话。请从侧边栏开始一个。"
   }
 }

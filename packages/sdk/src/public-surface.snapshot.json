@@ -1791,6 +1791,7 @@
     "startProjectSessionOrThrow",
     "startReplyTiming",
     "startSessionWithToken",
+    "startSignupTrial",
     "startTask",
     "startWorkspaceEvalJob",
     "startWorkspaceProviderOAuth",

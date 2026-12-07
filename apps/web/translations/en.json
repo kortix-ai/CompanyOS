@@ -2698,7 +2698,8 @@
       "graceUntil": "SSO stays on until {date}",
       "scheduledFrom": "→ {amount}/mo from {date}",
       "compedUntil": "No charge until {date}, then Free",
-      "compedNote": "This workspace keeps the plan of the workspace it was split from, at no charge, until {date}. Then it moves to Free with monthly free credits."
+      "compedNote": "This workspace keeps the plan of the workspace it was split from, at no charge, until {date}. Then it moves to Free with monthly free credits.",
+      "trialEnds": "Free trial · first charge {date}"
     },
     "topup": {
       "minimum": "Minimum top-up is {amount}.",
@@ -4188,8 +4189,8 @@
       "description": "Each session runs on its own isolated cloud computer. Session work reaches main through a change request a person approves."
     },
     "finish": {
-      "title": "Create your free account",
-      "description": "500 credits per month on your first workspace."
+      "title": "Create your account",
+      "description": "Start with 500 credits on your first workspace."
     },
     "art": {
       "workspace": "Your workspace",
@@ -29522,5 +29523,15 @@
     "createTriggerFor": "Create a trigger on {event}",
     "appConnector": "App connector",
     "appConnectorWith": "App connector · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "Your free trial has started",
+    "startedDescription": "Opening your first chat with Kortix.",
+    "pendingTitle": "Your trial is still being set up",
+    "pendingDescription": "It starts in a moment. Your first chat opens from here once it does.",
+    "canceledTitle": "Your trial has not started",
+    "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
+    "startAction": "Start free trial",
+    "onboardingFailed": "Could not open your first chat. Start one from the sidebar."
   }
 }

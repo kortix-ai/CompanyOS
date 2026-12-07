@@ -2698,7 +2698,8 @@
       "graceUntil": "SSO resta attivo fino al {date}",
       "scheduledFrom": "→ {amount}/mese dal {date}",
       "compedUntil": "Gratuito fino al {date}, poi Free",
-      "compedNote": "Questo workspace mantiene gratuitamente il piano del workspace da cui è stato separato fino al {date}. Poi passa a Free con crediti gratuiti mensili."
+      "compedNote": "Questo workspace mantiene gratuitamente il piano del workspace da cui è stato separato fino al {date}. Poi passa a Free con crediti gratuiti mensili.",
+      "trialEnds": "Prova gratuita · primo addebito il {date}"
     },
     "topup": {
       "minimum": "La ricarica minima è {amount}.",
@@ -4143,8 +4144,8 @@
       "description": "Ogni sessione gira sul proprio computer cloud isolato. Il lavoro della sessione arriva su main tramite una change request che una persona approva."
     },
     "finish": {
-      "title": "Crea il tuo account gratuito",
-      "description": "500 crediti al mese sul tuo primo workspace."
+      "title": "Crea il tuo account",
+      "description": "Inizia con 500 crediti sul tuo primo workspace."
     },
     "art": {
       "workspace": "Il tuo workspace",
@@ -29522,5 +29523,15 @@
     "createTriggerFor": "Crea un trigger su {event}",
     "appConnector": "Connettore app",
     "appConnectorWith": "Connettore app · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "La tua prova gratuita è iniziata",
+    "startedDescription": "Apertura della tua prima chat con Kortix.",
+    "pendingTitle": "La tua prova è ancora in configurazione",
+    "pendingDescription": "Inizia tra un attimo. La tua prima chat si aprirà da qui.",
+    "canceledTitle": "La tua prova non è iniziata",
+    "canceledDescription": "Non è stato addebitato nulla. Avvia la prova gratuita di 7 giorni quando vuoi.",
+    "startAction": "Inizia la prova gratuita",
+    "onboardingFailed": "Impossibile aprire la tua prima chat. Avviane una dalla barra laterale."
   }
 }

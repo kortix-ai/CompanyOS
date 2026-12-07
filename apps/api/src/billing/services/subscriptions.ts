@@ -9,12 +9,16 @@ import {
   monthlyUsdForSubscription,
   planForSubscription,
   resolveCreditsPriceId,
+  SIGNUP_TRIAL,
 } from './tiers';
 import { isDeadSubscriptionStatus } from './billing-state';
 import { applyStripeSync } from './account-write-owner';
 import { grantForPaidProrationInvoice } from './proration-grants';
 import { withAccountLock } from './webhook-concurrency';
 import Stripe from 'stripe';
+import { createHash } from 'node:crypto';
+import { config } from '../../config';
+import { freeCreditClaimAccount } from './free-credit-claims';
 
 /**
  * True for Stripe's "No such <object>" (resource_missing): the id does not
@@ -254,6 +258,59 @@ export async function setPlan(params: {
  * priced from Stripe's own proration preview, so coupons and the exact period
  * length count; `credits_now` sums the same proration lines the grant sums.
  */
+/**
+ * Whether `accountId` may start the signup trial: the trial is on, it is the
+ * workspace that holds `userId`'s free credits (`free_credit_claims`, so once
+ * per person), and it is on Free with no subscription ever (a cancelled trial
+ * leaves its subscription id, so it never trials twice).
+ */
+async function signupTrialEligible(accountId: string, userId: string): Promise<boolean> {
+  if (!config.KORTIX_SIGNUP_TRIAL_ENABLED) return false;
+  const [account, claimed] = await Promise.all([getCreditAccount(accountId), freeCreditClaimAccount(userId)]);
+  return claimed === accountId && account?.tier === 'free' && !account.stripeSubscriptionId;
+}
+
+/**
+ * THE signup trial: hosted Checkout for the smallest plan with a
+ * `SIGNUP_TRIAL.days`-day trial. The card is required; nothing is charged
+ * until the trial ends, then Stripe bills the plan monthly until it is
+ * cancelled. The webhook grants the trial's own credits
+ * (`grantSignupTrial`). A retry from the same page gets the same Checkout
+ * session (Stripe's idempotency key, 24 h), so it cannot open a second
+ * subscription. An ineligible account gets `unavailable`, never an error.
+ */
+export async function startSignupTrial(params: {
+  accountId: string;
+  userId: string;
+  email: string;
+  successUrl: string;
+  cancelUrl: string;
+  locale?: string;
+}) {
+  const { accountId, userId, email, successUrl, cancelUrl, locale } = params;
+  if (!(await signupTrialEligible(accountId, userId))) return { status: 'unavailable' as const };
+  const customerId = await getOrCreateStripeCustomer(accountId, email);
+  const metadata = { account_id: accountId, tier_key: 'credits', plan_key: 'credits', signup_trial: 'true' };
+  const request = createHash('sha256').update(JSON.stringify([successUrl, cancelUrl, locale ?? ''])).digest('hex').slice(0, 16);
+  const session = await createHostedCheckout(getStripe(), {
+    customer: customerId,
+    mode: 'subscription',
+    line_items: [{ price: resolveCreditsPriceId(), quantity: SIGNUP_TRIAL.monthlyUsd * 100 }],
+    success_url: successUrl,
+    cancel_url: cancelUrl,
+    payment_method_collection: 'always',
+    subscription_data: { trial_period_days: SIGNUP_TRIAL.days, metadata },
+    metadata,
+    custom_text: {
+      submit: {
+        message: `No charge today. After ${SIGNUP_TRIAL.days} days, $${SIGNUP_TRIAL.monthlyUsd} a month until you cancel. Cancel anytime in Billing.`,
+      },
+    },
+    ...(locale ? { locale: locale as Stripe.Checkout.SessionCreateParams.Locale } : {}),
+  }, { returnToBilling: false, idempotencyKey: `signup-trial:${accountId}:${request}` });
+  return { status: 'checkout_created' as const, checkout_url: session.url };
+}
+
 export async function previewPlan(params: { accountId: string; monthlyUsd: number }) {
   const { accountId, monthlyUsd } = params;
   const priceId = resolveCreditsPriceId();

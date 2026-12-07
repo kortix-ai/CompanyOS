@@ -2698,7 +2698,8 @@
       "graceUntil": "SSO reste actif jusqu'au {date}",
       "scheduledFrom": "→ {amount}/mois à partir du {date}",
       "compedUntil": "Gratuit jusqu’au {date}, puis Free",
-      "compedNote": "Cet espace de travail garde gratuitement le forfait de l’espace de travail dont il a été séparé jusqu’au {date}. Il passe ensuite à Free avec des crédits gratuits mensuels."
+      "compedNote": "Cet espace de travail garde gratuitement le forfait de l’espace de travail dont il a été séparé jusqu’au {date}. Il passe ensuite à Free avec des crédits gratuits mensuels.",
+      "trialEnds": "Essai gratuit · premier prélèvement le {date}"
     },
     "topup": {
       "minimum": "Le rechargement minimum est de {amount}.",
@@ -4143,8 +4144,8 @@
       "description": "Chaque session tourne sur son propre ordinateur cloud isolé. Le travail d'une session atteint main par une change request qu'une personne approuve."
     },
     "finish": {
-      "title": "Créez votre compte gratuit",
-      "description": "500 crédits par mois sur votre premier workspace."
+      "title": "Créez votre compte",
+      "description": "Commencez avec 500 crédits sur votre premier workspace."
     },
     "art": {
       "workspace": "Votre workspace",
@@ -29522,5 +29523,15 @@
     "createTriggerFor": "Créer un déclencheur sur {event}",
     "appConnector": "Connecteur d'app",
     "appConnectorWith": "Connecteur d'app · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "Votre essai gratuit a commencé",
+    "startedDescription": "Ouverture de votre premier chat avec Kortix.",
+    "pendingTitle": "Votre essai est encore en cours de configuration",
+    "pendingDescription": "Il démarre dans un instant. Votre premier chat s’ouvrira ici ensuite.",
+    "canceledTitle": "Votre essai n’a pas commencé",
+    "canceledDescription": "Rien n’a été prélevé. Lancez l’essai gratuit de 7 jours quand vous voulez.",
+    "startAction": "Commencer l’essai gratuit",
+    "onboardingFailed": "Impossible d’ouvrir votre premier chat. Lancez-en un depuis la barre latérale."
   }
 }

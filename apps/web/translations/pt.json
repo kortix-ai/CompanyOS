@@ -2698,7 +2698,8 @@
       "graceUntil": "O SSO continua ativo até {date}",
       "scheduledFrom": "→ {amount}/mês a partir de {date}",
       "compedUntil": "Sem custo até {date}, depois Free",
-      "compedNote": "Este espaço de trabalho mantém sem custo o plano do espaço de trabalho do qual foi separado até {date}. Depois, passa para o Free com créditos gratuitos mensais."
+      "compedNote": "Este espaço de trabalho mantém sem custo o plano do espaço de trabalho do qual foi separado até {date}. Depois, passa para o Free com créditos gratuitos mensais.",
+      "trialEnds": "Teste grátis · primeira cobrança em {date}"
     },
     "topup": {
       "minimum": "A recarga mínima é de {amount}.",
@@ -4143,8 +4144,8 @@
       "description": "Cada sessão roda em seu próprio computador na nuvem isolado. O trabalho da sessão chega à main por um change request que uma pessoa aprova."
     },
     "finish": {
-      "title": "Crie sua conta gratuita",
-      "description": "500 créditos por mês no seu primeiro workspace."
+      "title": "Crie sua conta",
+      "description": "Comece com 500 créditos no seu primeiro workspace."
     },
     "art": {
       "workspace": "Seu workspace",
@@ -29522,5 +29523,15 @@
     "createTriggerFor": "Criar um trigger para {event}",
     "appConnector": "Conector de app",
     "appConnectorWith": "Conector de app · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "Seu teste grátis começou",
+    "startedDescription": "Abrindo seu primeiro chat com o Kortix.",
+    "pendingTitle": "Seu teste ainda está sendo configurado",
+    "pendingDescription": "Ele começa em instantes. Seu primeiro chat abre daqui quando começar.",
+    "canceledTitle": "Seu teste não começou",
+    "canceledDescription": "Nada foi cobrado. Comece o teste grátis de 7 dias quando quiser.",
+    "startAction": "Começar teste grátis",
+    "onboardingFailed": "Não foi possível abrir seu primeiro chat. Comece um pela barra lateral."
   }
 }

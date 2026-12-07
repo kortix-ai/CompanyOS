@@ -2698,7 +2698,8 @@
       "graceUntil": "SSO は {date} まで有効のままです",
       "scheduledFrom": "→ {date} から {amount}/月",
       "compedUntil": "{date} まで無料、その後は Free",
-      "compedNote": "このワークスペースは、分割元のワークスペースのプランを {date} まで無料で引き継ぎます。その後、毎月の無料クレジット付きの Free に移ります。"
+      "compedNote": "このワークスペースは、分割元のワークスペースのプランを {date} まで無料で引き継ぎます。その後、毎月の無料クレジット付きの Free に移ります。",
+      "trialEnds": "無料トライアル · 初回請求 {date}"
     },
     "topup": {
       "minimum": "最低チャージ額は {amount} です。",
@@ -4143,8 +4144,8 @@
       "description": "各セッションは専用の隔離されたクラウドコンピューターで動きます。セッションの作業は、人が承認するチェンジリクエストを通じて main に届きます。"
     },
     "finish": {
-      "title": "無料アカウントを作成",
-      "description": "最初のワークスペースで毎月 500 クレジット。"
+      "title": "アカウントを作成",
+      "description": "最初のワークスペースで 500 クレジットから始めましょう。"
     },
     "art": {
       "workspace": "あなたのワークスペース",
@@ -29522,5 +29523,15 @@
     "createTriggerFor": "{event} のトリガーを作成",
     "appConnector": "アプリコネクタ",
     "appConnectorWith": "アプリコネクタ · {app}"
+  },
+  "signupTrial": {
+    "startedTitle": "無料トライアルが始まりました",
+    "startedDescription": "Kortix との最初のチャットを開いています。",
+    "pendingTitle": "トライアルを準備しています",
+    "pendingDescription": "まもなく始まります。始まると、ここから最初のチャットが開きます。",
+    "canceledTitle": "トライアルは開始されていません",
+    "canceledDescription": "請求は発生していません。準備ができたら 7 日間の無料トライアルを開始してください。",
+    "startAction": "無料トライアルを開始",
+    "onboardingFailed": "最初のチャットを開けませんでした。サイドバーから開始してください。"
   }
 }

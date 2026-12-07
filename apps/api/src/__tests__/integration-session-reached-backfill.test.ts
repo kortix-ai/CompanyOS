@@ -107,10 +107,11 @@ describe('session_reached_by_others_backfill', () => {
     const othersPrivate = (await startSession(w, other)).sessionId;
     const ownShared = (await startSession(w, launcher)).sessionId;
     const ownPrivate = (await startSession(w, launcher)).sessionId;
-    const forkOfOthers = (await startSession(w, launcher)).sessionId;
+    // The walk goes in session_id order: the fork of a fork sorts before its source, so the walk that marks the
+    // source has passed it already, and only the next walk marks it.
+    const [forkOfFork, forkOfOthers] = [(await startSession(w, launcher)).sessionId, (await startSession(w, launcher)).sessionId].sort();
     const forkOfShared = (await startSession(w, launcher)).sessionId;
     const forkOfOwn = (await startSession(w, launcher)).sessionId;
-    const forkOfFork = (await startSession(w, launcher)).sessionId;
     const fromEmail = (await startSession(w, launcher)).sessionId;
     await db.update(projectSessions).set({ visibility: 'project' }).where(eq(projectSessions.sessionId, ownShared));
     const forkOf = (source: string) => sql`coalesce(metadata, '{}'::jsonb) || jsonb_build_object('forkedFromSessionId', ${source}::text)`;

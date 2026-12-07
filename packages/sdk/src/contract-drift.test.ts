@@ -21,6 +21,8 @@ import type * as SL from '../../api-contract/src/session-log';
 import type * as MA from '../../api-contract/src/multi-agent';
 import type * as TC from '../../api-contract/src/kortix-tool-card';
 import type * as RR from '../../api-contract/src/runtime-relay';
+import type * as CL from '../../api-contract/src/computer-link';
+import type { SessionComputerStatus, SessionComputerUnavailableReason } from './core/session/computer-status';
 import type { RuntimeCapability, RuntimeThreadStatus } from './index';
 import type { SessionWorkingVerdict } from './core/session/working-server';
 import type {
@@ -38,6 +40,18 @@ import type { SessionLogPage } from './core/session-log/source';
 import type { AccountInviteDescribeRedacted, KortixAccount } from './core/rest/projects-client/accounts';
 import type { RoleAssignment } from './core/rest/projects-client/assignments';
 import type { ChangeRequest } from './core/rest/projects-client/change-requests';
+import type { ConfigExportRunResult, ConfigExportState } from './core/rest/projects-client/config-export';
+import type {
+  ConfigChangeInput,
+  ConfigChangeApplied,
+  ConfigChangeHeld,
+  ConfigChangeResult,
+  ConfigRefusal,
+  ConfigRestoreInput,
+  ConfigRevertInput,
+  ConfigVersionDetail,
+  ConfigVersionList,
+} from './core/rest/projects-client/config-versions';
 import type { ConnectorSyncResult, setConnectorSecretBinding } from './core/rest/projects-client/connectors';
 import type { getRolePermissions, updateRolePermissions } from './core/rest/projects-client/iam-roles';
 import type { archiveWorkspace, KortixProject } from './core/rest/projects-client/projects';
@@ -131,6 +145,12 @@ export function contractDrift(): void {
   fits<RuntimeThreadStatus>(wire<RR.RuntimeThreadStatus>());
   // The turn verdict `kortix.control.turn` carries.
   fits<SessionWorkingVerdict>(wire<C.SessionWorking>());
+  // `GET /kortix/computer` (the daemon's `ComputerLinkStatus`): both directions, so the copy stays equal.
+  fits<SessionComputerStatus>(wire<CL.ComputerLinkStatus>());
+  fits<CL.ComputerLinkStatus>(wire<SessionComputerStatus>());
+  noPhantom<NoPhantom<SessionComputerStatus, CL.ComputerLinkStatus>>();
+  fits<SessionComputerUnavailableReason>(wire<CL.ComputerLinkUnavailable>());
+  fits<CL.ComputerLinkUnavailable>(wire<SessionComputerUnavailableReason>());
   noPhantom<NoPhantom<SessionWorkingVerdict, C.SessionWorking>>();
 
   fits<ProjectSession>(wire<C.ProjectSession>());
@@ -298,6 +318,34 @@ export function contractDrift(): void {
 
   fits<ChangeRequest>(wire<C.ChangeRequest>());
   noPhantom<NoPhantom<ChangeRequest, C.ChangeRequest>>();
+
+  // Config versions (P4.3 routes, P4.6 SDK). What the SDK sends fits the request schemas;
+  // what the server answers fits the SDK types.
+  fits<C.ConfigChangeRequest>(wire<ConfigChangeInput>());
+  noPhantom<NoPhantom<ConfigChangeInput, C.ConfigChangeRequest>>();
+  fits<C.ConfigRestoreRequest>(wire<ConfigRestoreInput>());
+  noPhantom<NoPhantom<ConfigRestoreInput, C.ConfigRestoreRequest>>();
+  fits<C.ConfigRevertRequest>(wire<ConfigRevertInput>());
+  noPhantom<NoPhantom<ConfigRevertInput, C.ConfigRevertRequest>>();
+  fits<ConfigVersionList>(wire<C.ConfigVersionList>());
+  noPhantom<NoPhantom<ConfigVersionList, C.ConfigVersionList>>();
+  noPhantom<NoPhantom<ConfigVersionList['versions'][number], C.ConfigVersionEntry>>();
+  fits<ConfigVersionDetail>(wire<C.ConfigVersionDetail>());
+  noPhantom<NoPhantom<ConfigVersionDetail, C.ConfigVersionDetail>>();
+  noPhantom<NoPhantom<ConfigVersionDetail['files'][number], C.ConfigVersionFile>>();
+  noPhantom<NoPhantom<ConfigVersionDetail['diff'][number], C.ConfigVersionDiffFile>>();
+  // The two answers of a write: 200 applied, 202 held (P4.4).
+  fits<ConfigChangeApplied>(wire<C.ConfigChangeResult>());
+  noPhantom<NoPhantom<ConfigChangeApplied, C.ConfigChangeResult>>();
+  fits<ConfigChangeHeld>(wire<C.ConfigChangeHeldResult>());
+  noPhantom<NoPhantom<ConfigChangeHeld, C.ConfigChangeHeldResult>>();
+  fits<ConfigChangeResult>(wire<C.ConfigChangeResult | C.ConfigChangeHeldResult>());
+  fits<ConfigRefusal>(wire<C.ConfigRouteRefused>());
+  noPhantom<NoPhantom<ConfigRefusal, C.ConfigRouteRefused>>();
+  fits<ConfigExportState>(wire<C.ConfigExportState>());
+  noPhantom<NoPhantom<ConfigExportState, C.ConfigExportState>>();
+  fits<ConfigExportRunResult>(wire<C.ConfigExportRunResult>());
+  noPhantom<NoPhantom<ConfigExportRunResult, C.ConfigExportRunResult>>();
 
   fits<KortixAccount>(wire<C.AccountSummary>());
   noPhantom<NoPhantom<KortixAccount, C.AccountSummary>>();

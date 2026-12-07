@@ -4,7 +4,7 @@
  * lease, the per-call token that names the account and the session, and the
  * browser Kortix asks Platinum for.
  */
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 
 process.env.API_KEY_SECRET ||= 'browser-accounts-test-secret-0123456789abcdef';
 // Config is read once, at import: name a Platinum org before anything loads it.
@@ -17,6 +17,7 @@ const settingsModule = await import('./settings');
 const { DEFAULT_BROWSER_SETTINGS, browserCreateFields, identityChanges, parseBrowserSettings, parseCustomProxy, readCustomProxySecret, settingsFromStored, settingsToStored } = settingsModule;
 const { mintBrowserCallToken, readBrowserCallToken } = await import('./call-token');
 const platinum = await import('./platinum');
+const { captchaForAgent } = await import('./captcha');
 const { asAccountError } = await import('./accounts');
 
 describe('the sign-in page of an account', () => {
@@ -190,6 +191,12 @@ describe('browser settings', () => {
     expect(identityChanges(a, { ...a, locale: 'en-GB', display: 'headless', idle_minutes: 0, max_minutes: 5 })).toEqual([]);
   });
 
+  test('network auto: refused for a Browser account (one address for its sign-in), taken for the session-browser defaults', () => {
+    const ctx = { current: DEFAULT_BROWSER_SETTINGS, regions: ['eu-west', 'us-east'], euBoundary: false };
+    expect(parseBrowserSettings({ proxy: 'auto' }, ctx)).toMatchObject({ ok: false, field: 'proxy' });
+    expect(parseBrowserSettings({ proxy: 'auto' }, { ...ctx, sessionDefaults: true })).toMatchObject({ ok: true, settings: { proxy: 'auto' } });
+  });
+
   test('create fields: managed exit and fingerprint in the country, headless for an agent, headful for a sign-in, idle timeout only for an agent', () => {
     expect(browserCreateFields(DEFAULT_BROWSER_SETTINGS, { purpose: 'connect', customProxy: null })).toMatchObject({ headful: true });
     expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, display: 'headful' }, { purpose: 'agent', customProxy: null })).toMatchObject({ headful: true });
@@ -198,9 +205,21 @@ describe('browser settings', () => {
       fingerprint: { country: 'US' },
       proxy: { type: 'managed', country: 'US' },
     });
+    // Network auto reaches Platinum as mode "auto" only for a browser without a profile (a session's own);
+    // an account's browser (a profile) gets its one managed address.
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'auto' }, { purpose: 'agent', customProxy: null, profile: false })).toEqual({
+      headful: false,
+      fingerprint: { country: 'US' },
+      mode: 'auto',
+    });
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'auto' }, { purpose: 'agent', customProxy: null })).toEqual({
+      headful: false,
+      fingerprint: { country: 'US' },
+      proxy: { type: 'managed', country: 'US' },
+    });
     expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, idle_minutes: 10 }, { purpose: 'agent', customProxy: null })).toMatchObject({ idle_timeout_minutes: 10 });
     expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, idle_minutes: 10 }, { purpose: 'connect', customProxy: null })).not.toHaveProperty('idle_timeout_minutes');
-    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE', display: 'headless', os: 'windows', locale: 'de-AT', timezone: 'Europe/Vienna', region: 'eu-west' }, { purpose: 'connect', customProxy: null })).toEqual({
+    expect(browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'managed', country: 'DE', display: 'headless', os: 'windows', locale: 'de-AT', timezone: 'Europe/Vienna', region: 'eu-west' }, { purpose: 'connect', customProxy: null })).toEqual({
       headful: true,
       fingerprint: { country: 'DE', platform: 'windows', locale: 'de-AT', timezone: 'Europe/Vienna' },
       proxy: { type: 'managed', country: 'DE' },
@@ -265,7 +284,7 @@ describe('the browser Kortix asks Platinum for', () => {
       return Response.json({ id: 'brw_1', status: 'running', sandbox_id: 'sbx_1', cdp_url: 'wss://cdp.invalid/x' }, { status: 201 });
     });
     expect(platinum.browsersConfigured()).toBe(true);
-    const fields = browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE', display: 'headless', idle_minutes: 10 }, { purpose: 'agent', customProxy: null });
+    const fields = browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, proxy: 'managed', country: 'DE', display: 'headless', idle_minutes: 10 }, { purpose: 'agent', customProxy: null });
     const browser = await platinum.createBrowser({ profileId: 'bpf_1', fields, maxDurationMinutes: 70, metadata: { kortix_project: 'p' }, idempotencyKey: 'kortix-agent-x-1', waitMs: 5_000 });
     expect(browser).toMatchObject({ id: 'brw_1', sandbox_id: 'sbx_1' });
     expect(seen[0]!.url).toBe('https://platinum.invalid/v1/browsers');
@@ -281,6 +300,138 @@ describe('the browser Kortix asks Platinum for', () => {
       on_expire: 'delete',
       metadata: { kortix_project: 'p' },
     });
+  });
+
+  test('mode auto (a session browser): sent as is; a Platinum that refuses it (not granted, or older) opens on the datacenter network, remembered for a while', async () => {
+    platinum.resetCreateRefusalsForTests();
+    const seen: Record<string, unknown>[] = [];
+    let answer: 'ok' | 'not_granted' | 'unknown_field' = 'ok';
+    platinum.setPlatinumBrowsersFetchForTests(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      seen.push(body);
+      if (body.mode === 'auto' && answer === 'not_granted') return Response.json({ error: 'mode "auto" is not enabled for this organization', code: 'auto_mode_not_enabled' }, { status: 403 });
+      if (body.mode === 'auto' && answer === 'unknown_field') return Response.json({ error: 'body: Unrecognized key: "mode"', code: 'bad_request' }, { status: 400 });
+      return Response.json({ id: 'brw_1', status: 'running', sandbox_id: 'sbx_1', cdp_url: 'wss://cdp.invalid/x' }, { status: 201 });
+    });
+    const fields = browserCreateFields({ ...DEFAULT_BROWSER_SETTINGS, country: 'DE', proxy: 'auto' }, { purpose: 'agent', customProxy: null, profile: false });
+    const input = { profileId: null, fields, maxDurationMinutes: 70, metadata: {}, idempotencyKey: 'kortix-agent-x-3', waitMs: 5_000 };
+    await platinum.createBrowser(input);
+    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined]]);
+    answer = 'not_granted';
+    seen.length = 0;
+    expect(await platinum.createBrowser(input)).toMatchObject({ id: 'brw_1' });
+    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined], [undefined, undefined]]);
+    // Remembered: the next open goes direct at once.
+    seen.length = 0;
+    await platinum.createBrowser(input);
+    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([[undefined, undefined]]);
+    platinum.resetCreateRefusalsForTests();
+    answer = 'unknown_field';
+    seen.length = 0;
+    await platinum.createBrowser(input);
+    expect(seen.map((b) => [b.mode, b.proxy])).toEqual([['auto', undefined], [undefined, undefined]]);
+    // Any other refusal is the caller's, never retried.
+    platinum.resetCreateRefusalsForTests();
+    platinum.setPlatinumBrowsersFetchForTests(async () => Response.json({ error: 'body: Unrecognized key: "extra"', code: 'bad_request' }, { status: 400 }));
+    expect(await platinum.createBrowser(input).catch((e) => (e as { code?: string }).code)).toBe('bad_request');
+    platinum.resetCreateRefusalsForTests();
+  });
+
+  test('captcha: a not-granted refusal is remembered at most a minute, a passing one not at all, and a grant is asked for again', async () => {
+    platinum.resetCreateRefusalsForTests();
+    const seen: Array<unknown> = [];
+    let answer: 'not_granted' | 'granted' | 'no_solver' = 'not_granted';
+    let defaultCaptcha: unknown = null;
+    platinum.setPlatinumBrowsersFetchForTests(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+      seen.push(body.captcha);
+      if (body.captcha && answer === 'not_granted') return Response.json({ error: 'captcha solving is not enabled for this organization', code: 'captcha_solving_not_enabled' }, { status: 403 });
+      if (body.captcha && answer === 'no_solver') return Response.json({ error: 'no solver right now', code: 'captcha_solving_unavailable' }, { status: 503 });
+      return Response.json({ id: 'brw_1', status: 'running', sandbox_id: 'sbx_1', cdp_url: 'wss://cdp.invalid/x', captcha: body.captcha ?? defaultCaptcha }, { status: 201 });
+    });
+    const input = { profileId: null, fields: { captcha: { solve: 'auto', max_solves: 25 } }, maxDurationMinutes: 70, metadata: {}, idempotencyKey: 'kortix-agent-x-9', waitMs: 5_000 };
+    const t0 = Date.parse('2026-12-07T01:00:00Z');
+    try {
+      setSystemTime(new Date(t0));
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }, undefined]);
+      // Remembered: within the minute, creates go without asking.
+      seen.length = 0;
+      setSystemTime(new Date(t0 + 30_000));
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([undefined]);
+      // The org is granted; the first create after the minute asks again and gets it.
+      answer = 'granted';
+      seen.length = 0;
+      setSystemTime(new Date(t0 + platinum.CAPTCHA_REFUSAL_MEMO_MS + 1_000));
+      expect(await platinum.createBrowser(input)).toMatchObject({ captcha: { solve: 'auto' } });
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }]);
+      // A passing refusal (no solver this instant): this create goes without, the next one asks again.
+      answer = 'no_solver';
+      seen.length = 0;
+      await platinum.createBrowser(input);
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }, undefined, { solve: 'auto', max_solves: 25 }, undefined]);
+      // A create answer that shows captcha auto forgets a remembered refusal at once.
+      answer = 'not_granted';
+      seen.length = 0;
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }, undefined]);
+      defaultCaptcha = { solve: 'auto' };
+      await platinum.createBrowser({ ...input, fields: {} });
+      answer = 'granted';
+      seen.length = 0;
+      await platinum.createBrowser(input);
+      expect(seen).toEqual([{ solve: 'auto', max_solves: 25 }]);
+    } finally {
+      setSystemTime();
+      platinum.resetCreateRefusalsForTests();
+    }
+  });
+
+  test('a browser\'s calls go to its own region\'s API once an answer named it; creates stay global; an unreachable region falls back', async () => {
+    platinum.resetBrowserRegionsForTests();
+    const hosts: string[] = [];
+    let usEast: 'up' | 'down' | 'gone' = 'up';
+    let region = 'us-east';
+    platinum.setPlatinumBrowsersFetchForTests(async (url, init) => {
+      const u = new URL(url);
+      hosts.push(`${init?.method ?? 'GET'} ${u.host}${u.pathname}`);
+      if (u.host.startsWith('us-east.') && usEast === 'down') throw new TypeError('fetch failed');
+      if (u.host.startsWith('us-east.') && usEast === 'gone') return Response.json({ error: 'no such browser', code: 'browser_not_found' }, { status: 404 });
+      if (u.pathname === '/v1/browsers') return Response.json({ id: 'brw_r1', status: 'running', region: 'us-east', sandbox_id: 'sbx_r1', cdp_url: 'wss://cdp.invalid/x' }, { status: 201 });
+      if (u.pathname.endsWith('/cdp-url')) return Response.json({ cdp_url: 'wss://cdp.invalid/fresh', expires_at: '2026-12-07T03:00:00Z' });
+      return Response.json({ id: 'brw_r1', status: 'running', region });
+    });
+    try {
+      await platinum.createBrowser({ profileId: null, fields: {}, maxDurationMinutes: 30, metadata: {}, idempotencyKey: 'kortix-agent-r-1', waitMs: 5_000 });
+      await platinum.getBrowser('brw_r1');
+      await platinum.mintCdpUrl('brw_r1', 60);
+      await platinum.getBrowser('brw_other');
+      expect(hosts).toEqual(['POST platinum.invalid/v1/browsers', 'GET us-east.platinum.invalid/v1/browsers/brw_r1', 'POST us-east.platinum.invalid/v1/browsers/brw_r1/cdp-url', 'GET platinum.invalid/v1/browsers/brw_other']);
+      // The region's API cannot be reached: this call goes global, and so do the next ones for 10 minutes.
+      usEast = 'down';
+      hosts.length = 0;
+      await platinum.getBrowser('brw_r1');
+      await platinum.deleteBrowser('brw_r1');
+      expect(hosts).toEqual(['GET us-east.platinum.invalid/v1/browsers/brw_r1', 'GET platinum.invalid/v1/browsers/brw_r1', 'DELETE platinum.invalid/v1/browsers/brw_r1']);
+      // The region's API does not have the browser: the global API finds it, and the region is forgotten.
+      platinum.resetBrowserRegionsForTests();
+      await platinum.getBrowser('brw_r1');
+      usEast = 'gone';
+      hosts.length = 0;
+      await platinum.mintCdpUrl('brw_r1', 60);
+      expect(hosts).toEqual(['POST us-east.platinum.invalid/v1/browsers/brw_r1/cdp-url', 'POST platinum.invalid/v1/browsers/brw_r1/cdp-url']);
+      // A region with no API host of its own (eu-west is the global API's): its browser's calls stay global, never <region>.<host>.
+      usEast = 'up';
+      region = 'eu-west';
+      hosts.length = 0;
+      await platinum.getBrowser('brw_r1');
+      await platinum.mintCdpUrl('brw_r1', 60);
+      expect(hosts).toEqual(['GET platinum.invalid/v1/browsers/brw_r1', 'POST platinum.invalid/v1/browsers/brw_r1/cdp-url']);
+    } finally {
+      platinum.resetBrowserRegionsForTests();
+    }
   });
 
   test('a create still starting is not a failure: Platinum still on it, or this call stopped waiting', async () => {
@@ -322,5 +473,22 @@ describe('the browser Kortix asks Platinum for', () => {
     const failed = asAccountError(await platinum.saveProfile('brw_01abc', 'bpf_01def').catch((e) => e));
     expect(failed).toMatchObject({ status: 502, code: 'browser_account_platform_error' });
     expect(failed.message).not.toContain('brw_01abc');
+  });
+});
+
+describe('what the agent reads about captcha auto', () => {
+  const note = (last: Parameters<typeof captchaForAgent>[0] extends infer V ? (V extends { last: infer L } ? L : never) : never) =>
+    String(captchaForAgent({ mode: 'auto', solved: 0, last })?.captcha_note);
+  const challenge = (status: string, code: string | null = null) => ({ type: 'recaptcha_v2', status, code, host: 'www.google.com', at: '2026-12-07T00:49:31Z' });
+
+  test('never click it and carry on: a solved captcha can still look unticked, and waiting for it to go away waits forever', () => {
+    for (const last of [null, challenge('pending'), challenge('solved'), challenge('failed', 'timeout')]) {
+      expect(note(last)).toContain('Never click a captcha, its box or its pictures: carry on with the task (submit the form, press its button)');
+      expect(note(last)).not.toContain('stays up');
+    }
+    expect(note(challenge('pending'))).toContain('run status again in 15 s, then carry on');
+    expect(note(challenge('solved'))).toContain('The latest one is solved: carry on now.');
+    expect(note(challenge('failed', 'timeout'))).toContain('The latest one failed (timeout): call request_human.');
+    expect(note(null)).toContain('pending, wait 15 s and try again; failed, call request_human');
   });
 });

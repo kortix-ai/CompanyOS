@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2000,
-  "aliases": 794,
+  "count": 2019,
+  "aliases": 803,
   "routes": [
     {
       "method": "GET",
@@ -1659,6 +1659,10 @@
     },
     {
       "method": "POST",
+      "path": "/v1/computer/link"
+    },
+    {
+      "method": "POST",
       "path": "/v1/connectors/attachments"
     },
     {
@@ -2375,6 +2379,10 @@
     {
       "method": "POST",
       "path": "/v1/p/ticket"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/p/ws-ticket"
     },
     {
       "method": "GET",
@@ -3650,6 +3658,46 @@
     },
     {
       "method": "POST",
+      "path": "/v1/projects/:workspaceId/config/changes",
+      "aliasOf": "/v1/workspaces/:workspaceId/config/changes"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/config/export",
+      "aliasOf": "/v1/workspaces/:workspaceId/config/export"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/config/export",
+      "aliasOf": "/v1/workspaces/:workspaceId/config/export"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/config/export/run",
+      "aliasOf": "/v1/workspaces/:workspaceId/config/export/run"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/config/restore",
+      "aliasOf": "/v1/workspaces/:workspaceId/config/restore"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/config/versions",
+      "aliasOf": "/v1/workspaces/:workspaceId/config/versions"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/config/versions/:versionId",
+      "aliasOf": "/v1/workspaces/:workspaceId/config/versions/:versionId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/config/versions/:versionId/revert",
+      "aliasOf": "/v1/workspaces/:workspaceId/config/versions/:versionId/revert"
+    },
+    {
+      "method": "POST",
       "path": "/v1/projects/:workspaceId/connect-requests",
       "aliasOf": "/v1/workspaces/:workspaceId/connect-requests"
     },
@@ -3732,6 +3780,11 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/connections/:connectionId/oauth2/discover-resource",
       "aliasOf": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/discover-resource"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/connections/:connectionId/oauth2/launch",
+      "aliasOf": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/launch"
     },
     {
       "method": "POST",
@@ -5819,10 +5872,6 @@
     },
     {
       "method": "POST",
-      "path": "/v1/webhooks/sandbox/daytona"
-    },
-    {
-      "method": "POST",
       "path": "/v1/webhooks/slack"
     },
     {
@@ -6931,6 +6980,38 @@
     },
     {
       "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/config/changes"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/config/export"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/config/export"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/config/export/run"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/config/restore"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/config/versions"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/config/versions/:versionId"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/config/versions/:versionId/revert"
+    },
+    {
+      "method": "POST",
       "path": "/v1/workspaces/:workspaceId/connect-requests"
     },
     {
@@ -6996,6 +7077,10 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/discover-resource"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/connections/:connectionId/oauth2/launch"
     },
     {
       "method": "POST",

@@ -357,7 +357,7 @@ function deriveThread(input: {
       const m = message(threadId, id, msg.role === 'system' ? 'system' : 'user', isoOf(msg.timestamp || input.createdAt))
       if (msg.role === 'system') m.kind = 'context'
       if (msg.role === 'custom') m.origin = 'automation'
-      // An extension's hidden note (`display: false`: Freehand's turn context and meter, the reply and
+      // An extension's hidden note (`display: false`: the reply and
       // goal guards' notes) is model context, never a bubble from the person: its text is synthetic.
       const hiddenNote = msg.role === 'custom' && msg.display === false
       if (input.child && msg.role === 'user' && !out.some((x) => x.message.role === 'user')) m.origin = 'subagent'

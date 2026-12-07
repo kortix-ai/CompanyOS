@@ -66,27 +66,26 @@ describe('My Kortix agent', () => {
     expect(config.default_agent).toBe('mykortix');
   });
 
-  test('defines My Kortix as an agent like any other: the platform prompt, the Kortix tools, no platform tools', () => {
+  test('defines My Kortix as an agent like any other: the platform prompt, the Kortix tools, and only the memory platform tool', () => {
     const config = JSON.parse(buildMyKortixConfig());
     expect(config.agent).toEqual({
       mykortix: { description: MY_KORTIX_DESCRIPTION, mode: 'primary', prompt: MY_KORTIX_PROMPT },
     });
-    // The platform is the `kortix` CLI through bash, as for every agent.
-    expect(config.kortix_tools).toEqual([...KORTIX_TOOL_NAMES]);
-    for (const name of KORTIX_PLATFORM_TOOL_NAMES) expect(config.kortix_tools).not.toContain(name);
+    // The platform is the `kortix` CLI through bash, as for every agent; memory has no CLI command.
+    expect(config.kortix_tools).toEqual([...KORTIX_TOOL_NAMES, 'kortix_memory']);
+    for (const name of KORTIX_PLATFORM_TOOL_NAMES.filter((tool) => tool !== 'kortix_memory')) expect(config.kortix_tools).not.toContain(name);
     expect(config.kortix_tools).not.toContain('memory');
     // The guide ships as a managed skill the short prompt names.
     expect(MY_KORTIX_PROMPT).toContain('`kortix-my-kortix` skill');
   });
 
-  test('the prompt reuses the same colleague for a follow-up, starts teams only with team: true, and merges through the change request tool', () => {
+  test('the prompt reuses the same colleague for a follow-up, starts teams only with team: true, and merges a change request with kortix cr', () => {
     expect(MY_KORTIX_GUIDE).toContain('A follow-up on the same work goes to the same colleague.');
     expect(MY_KORTIX_GUIDE).toContain('Start a new colleague only for separate work that runs at the same time.');
     expect(MY_KORTIX_GUIDE).toContain('`agent({ name, team: true })`; a name alone is a plain hand-off');
     expect(MY_KORTIX_GUIDE).toContain('tell the person it is a role for this session only');
-    expect(MY_KORTIX_GUIDE).toContain('`kortix_change_requests`');
-    // One harness (2026-12-07): platform tools are `kortix` commands, so the guide's header maps
-    // kortix_change_requests to `kortix cr`; the old 'never the CLI' rule no longer applies.
+    // One harness (2026-12-07): the platform is the `kortix` CLI, so a change request is `kortix cr`.
+    expect(MY_KORTIX_GUIDE).toContain('`kortix cr show <cr>` (`kortix cr merge <cr>` merges it)');
     expect(MY_KORTIX_DESCRIPTION).toBe(
       'The one agent you talk to. It routes each task to the agent made for it and runs it, with your permissions.',
     );
@@ -101,13 +100,19 @@ describe('My Kortix agent', () => {
 
   // The follow-through rule names the kortixd `kortix_schedules` actions: a renamed action
   // there leaves My Kortix calling one that does not exist.
-  test('the prompt sets a check-in after every wait, with the kortix_schedules actions', () => {
+  test('the guide maps each schedule word to its kortix command', () => {
+    for (const command of ['`kortix loops add "<text>" --in 3h --every 3h`', '`kortix triggers add "<text>" --on <source>`', '`kortix triggers add <slug> … --disabled --apply`', '`kortix triggers fire <slug> --dry-run`', '`kortix triggers enable <slug> --apply`']) {
+      expect(MY_KORTIX_GUIDE).toContain(command);
+    }
+  });
+
+  test('the prompt sets a check-in after every wait, with the loop and trigger commands', () => {
     const section = MY_KORTIX_GUIDE.slice(
       MY_KORTIX_GUIDE.indexOf('## Follow through: never wait blind'),
       MY_KORTIX_GUIDE.indexOf('## What you remember about this person'),
     );
     expect(section.length).toBeGreaterThan(0);
-    for (const name of ['`kortix_schedules`', '`follow_up`', '`wake_on`', '`cr_merged`', '`connector_event`', '`webhook`', '`app_event`', '`events`', '`create`']) {
+    for (const name of ['`follow_up`', '`wake_on`', '`cr_merged`', '`connector_event`', '`webhook`', '`app_event`', '`events`', '`create`']) {
       expect(section).toContain(name);
     }
     expect(section).toContain('set up the check-in before you end the turn');
@@ -142,12 +147,12 @@ describe('My Kortix agent', () => {
   });
 
   // The section names the kortixd `agent` inline spec, the workflow `agent()` options and the
-  // kortix_agents `models` action: a rename there leaves My Kortix calling what does not exist.
+  // `kortix models` command: a rename there leaves My Kortix calling what does not exist.
   test('the prompt shapes colleagues on the fly: inline spec, workflow options, models, narrow tools, new tools through a change request', () => {
     const start = MY_KORTIX_GUIDE.indexOf('## Custom colleagues on the fly');
     expect(start).toBeGreaterThan(MY_KORTIX_GUIDE.indexOf('## How you work'));
     const section = MY_KORTIX_GUIDE.slice(start, MY_KORTIX_GUIDE.indexOf('## Follow through: never wait blind'));
-    for (const name of ['`subagent_type`', '`agent: { instructions, model, tools, description }`', '`agent(prompt, { agent, instructions, model, tools, schema })`', 'kortix_agents `models`', '`edit`', '`write`']) {
+    for (const name of ['`subagent_type`', '`agent: { instructions, model, tools, description }`', '`agent(prompt, { agent, instructions, model, tools, schema })`', '`kortix models`', '`edit`', '`write`']) {
       expect(section).toContain(name);
     }
     expect(section).toContain('A colleague never gets a tool or an extension you lack.');

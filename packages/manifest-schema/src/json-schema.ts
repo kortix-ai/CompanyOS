@@ -1307,9 +1307,9 @@ function agentBlockV3Schema(): JsonSchemaFragment {
       codemode: {
         type: 'string',
         enum: [...CODEMODE_VALUES],
-        default: 'off',
+        default: 'on',
         description:
-          "`off` (default): no `codemode`; the model calls its tools directly. `on`: the model gets every tool plus `codemode`, which runs one JavaScript script that calls the other tools. `only`: `codemode` alone. A script's calls follow the agent's `permission`.",
+          "`on`: the model gets every tool plus `codemode`, which runs one JavaScript script that calls the other tools. `only`: `codemode` alone. `off`: no `codemode`. A script's calls follow the agent's `permission`.",
       },
       context: {
         type: 'string',

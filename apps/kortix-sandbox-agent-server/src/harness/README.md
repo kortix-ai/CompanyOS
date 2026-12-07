@@ -1068,7 +1068,7 @@ session. Every rule below holds for the working tree and for a config release.
   config root. Extensions load once per runtime start, so an agent switch
   later in the session keeps them.
 - **codemode.** `KORTIX_PI_CODEMODE`, else the session agent's compiled
-  `codemode`, else `off`. It is fixed at start, like the extensions. A subagent
+  `codemode`, else `on`. It is fixed at start, like the extensions. A subagent
   gets codemode only from its own compiled `codemode` (`on` or `only`).
 - **kortix.yaml issues.** A set that carries `manifest_issues` (apps/api: the
   file's errors first, at most 50, each `{ path, message, severity, line?,
@@ -1235,27 +1235,28 @@ the hidden `kortix-turn`, which adds a prompt's `system` field for that turn (an
 `ultracode` line),
 the hidden `kortix-nested-calls` gate and `codemode`.
 
-### The harness (`pi/freehand/`)
+### The harness (`pi/kortix-harness/`)
 
-Every session's agent runs on one harness: Claude Code's tool set with the short prompt of the
-Freehand paper (microsoft/FreeHand, arXiv 2612.02442). Only a space's watcher and a router keep
-their own prompts (`freehandHarness`).
+Every session's agent runs on one harness, shaped like Claude Code and cloud-first. Only a
+space's watcher and a router keep their own prompts (`kortixHarness`).
 
-- **Prompt** (`freehand/prompt.ts`): how the runtime works, the `kortix` CLI, the dev-environment
-  note when /workspace is a volume, one line per skill the agent may read (`name (dir/SKILL.md):
-  description`; skills are read on demand, never inlined), then the agent's own kortix.yaml
-  prompt. The session sections (ids, temporary computer, who writes) and the turn's date and
-  `system` text follow as before; the old behavior sections (runtime capabilities, how you write,
-  act before you ask) are not sent.
-- **Tools:** every tool the agent's grant allows. `bash` keeps pi's schema plus an optional
-  plain-language `description`, which is the call's title in every client, and a 120 s default
-  timeout (`createFreehandBash`, sequential like pi's). `monitor` runs a background command and
-  posts its lines into the session as platform notices (`freehand/monitor.ts`, the API's
-  `/task-notices` route). The platform is the `kortix` CLI through bash: the API lists no
-  `kortix_*` platform tools.
+- **Prompt** (`kortix-harness/prompt.ts`): Claude Code's structure — identity, `# Harness`,
+  `# Your computer` (the cloud sandbox, bash and monitor, the `kortix` CLI, agents and workflows,
+  the dev-environment note when /workspace is a volume), outward-facing actions and faithful
+  reporting, privacy, `# Skills` (one line per skill the agent may read, `name (dir/SKILL.md):
+  description`; read on demand, never inlined), `# Memory` (only the memory skills the agent has),
+  `# Context management` — then the agent's own kortix.yaml prompt. The session sections (ids,
+  temporary computer, who writes) and the turn's date and `system` text follow as before; the old
+  behavior sections (runtime capabilities, how you write, act before you ask) are not sent.
+- **Tools:** every tool the agent's grant allows, codemode beside them by default. `bash` keeps
+  pi's schema plus an optional plain-language `description`, which is the call's title in every
+  client, and a 120 s default timeout (`createHarnessBash`, sequential like pi's). `monitor` runs a
+  background command and posts its lines into the session as platform notices
+  (`kortix-harness/monitor.ts`, the API's `/task-notices` route). The platform is the `kortix` CLI
+  through bash: the API lists no `kortix_*` platform tool except My Kortix's `kortix_memory`, which
+  has no CLI command.
 - **Effort and context:** `high` reasoning effort when the model offers it and neither the agent
-  nor the prompt picks a variant; codemode off unless the agent turns it on; threshold
-  compaction.
+  nor the prompt picks a variant; threshold compaction.
 
 My Kortix is one agent on this harness like any other: its prompt is `MY_KORTIX_PROMPT`
 (apps/api), and its long guide is the managed skill `kortix-my-kortix`.
@@ -1266,9 +1267,9 @@ pi-coding-agent's `createCodemodeExtension()` (`pi/codemode.ts`): one tool, `cod
 input is a JavaScript script that calls the other tools as `await tools.<name>(args)` in a
 QuickJS VM (no Node, file system, network or timers; 256 MB). Only the script's output
 returns to the model. The agent's kortix.yaml `codemode` (`KORTIX_PI_CODEMODE`, sent by the
-API at session start; without the variable the session agent's compiled `codemode`) picks `off` (the
-default: the extension is not loaded), `on` (the other tools stay declared) or `only`
-(requests declare codemode alone). `models` stays off: it would call providers past the LLM gateway.
+API at session start; without the variable the session agent's compiled `codemode`) picks `on` (the
+default: the other tools stay declared), `only` (requests declare codemode alone) or `off`
+(the extension is not loaded). `models` stays off: it would call providers past the LLM gateway.
 
 - **Policy.** A script's calls are nested calls (`ctx.executeTool`, id `<call>/<n>`, events with
   `parentToolCallId`). pi runs them through the extension `tool_call` handlers only, never

@@ -252,7 +252,6 @@ const TEST_CATALOG = { [MODEL_ID]: { name: 'Test Model', limit: { context: 64_00
 /** The test model, with `fields` over the default sizing. */
 const testModel = (fields: Record<string, unknown>) => ({ [MODEL_ID]: { ...TEST_CATALOG[MODEL_ID], ...fields } })
 
-const bootRig = boot
 async function boot(input: {
   script: Step[]
   env?: Record<string, string>
@@ -715,7 +714,7 @@ describe('pi harness', () => {
     }
     expect(await r.user('/command').then((res) => res.json())).toEqual([])
     const tools = toolIds(r)
-    expect([...tools]).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow'])
+    expect([...tools]).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     expect((await r.user('/session/status').then((res) => res.json()))).toEqual({})
     expect((await r.user('/no/such/route')).status).toBe(404)
   })
@@ -732,8 +731,8 @@ describe('pi harness', () => {
     await waitFor(() => !r.service.runtime()!.busy())
     // Step 2 of 2 is the last: the model may not call another tool.
     expect(gateway.sampling.slice(before)).toEqual([
-      { temperature: 0.3, top_p: 0.8, tool_choice: undefined, tools: 16, toolNames: expect.arrayContaining(['bash', 'monitor']) },
-      { temperature: 0.3, top_p: 0.8, tool_choice: 'none', tools: 16, toolNames: expect.arrayContaining(['bash', 'monitor']) },
+      { temperature: 0.3, top_p: 0.8, tool_choice: undefined, tools: 17, toolNames: expect.arrayContaining(['bash', 'codemode', 'monitor']) },
+      { temperature: 0.3, top_p: 0.8, tool_choice: 'none', tools: 17, toolNames: expect.arrayContaining(['bash', 'codemode', 'monitor']) },
     ])
   })
 
@@ -771,12 +770,11 @@ describe('pi harness', () => {
     expect((await prompt(r, root, { parts: [{ type: 'text', text: 'go' }] })).status).toBe(204)
     await waitFor(() => !r.service.runtime()!.busy())
     const calls = gateway.sampling.slice(before)
-    // Claude Code's set: the file tools, bash and monitor, delegation, question and show; no codemode unless the agent asks.
-    expect(calls[0]!.toolNames).toEqual(expect.arrayContaining(['bash', 'read', 'edit', 'write', 'glob', 'grep', 'monitor', 'agent', 'workflow', 'question', 'show']))
-    expect(calls[0]!.toolNames).not.toContain('codemode')
+    // Claude Code's set: the file tools, bash and monitor, delegation, question and show; codemode beside them.
+    expect(calls[0]!.toolNames).toEqual(expect.arrayContaining(['bash', 'read', 'edit', 'write', 'glob', 'grep', 'monitor', 'agent', 'workflow', 'question', 'show', 'codemode']))
     expect(calls.map((c) => c.reasoning_effort)).toEqual(['high', 'high'])
     const system = systemSent(gateway.sent.at(-1)!)
-    expect(system).toStartWith('You are an agent in a Kortix workspace, working for the person who started this session')
+    expect(system).toStartWith('You are a Kortix agent, running in the cloud on Kortix.')
     expect(system).toContain('\n\nCODER-RULES: cite the ticket.')
     expect(system).toContain("Today's date")
     // The person sees the bash call by its description.
@@ -1733,7 +1731,7 @@ describe('project tools on pi', () => {
       env: { KORTIX_COMPILED_AGENT_CONFIG: compiled({ lookup_order: 'integrations/orders/lookup.ts' }) },
       prepare: (workspace) => write(workspace, 'integrations/orders/lookup.ts', LOOKUP),
     })
-    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'lookup_order', 'question', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'lookup_order', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     await promptAndSettle(r, 'look up order 42')
     const part = toolParts(await page(r), 'lookup_order')[0]!
     expect(part.state.status).toBe('completed')
@@ -1762,7 +1760,7 @@ describe('project tools on pi', () => {
       script: [{ tool: 'show', args: { action: 'show', type: 'text', content: 'hi' } }, { tool: 'memory', args: { command: 'view', path: 'memory' } }, { text: 'done' }],
       env: { KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { build: {} }, kortix_tools: ['web_search', 'image_search', 'scrape_webpage', 'memory'] }) },
     })
-    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'scrape_webpage', 'question', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids(r)).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'scrape_webpage', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     await promptAndSettle(r, 'show hi, then view memory')
     const show = toolParts(await page(r), 'show')[0]!
     expect(show.state.status).toBe('error')
@@ -3225,14 +3223,14 @@ describe('pi subagents extension', () => {
     const compiled = (tools?: Record<string, boolean>) => JSON.stringify({ agent: { build: { tools } } })
     const r = await boot({ script: [{ text: 'ok' }], env: { KORTIX_COMPILED_AGENT_CONFIG: compiled({ bash: false }) } })
     const ids = async () => toolIds(r)
-    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     const runtime = r.service.runtime()! as unknown as { env: NodeJS.ProcessEnv; reconfigure: () => Promise<unknown> }
     runtime.env.KORTIX_COMPILED_AGENT_CONFIG = compiled()
     await runtime.reconfigure()
-    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'grep', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
     runtime.env.KORTIX_COMPILED_AGENT_CONFIG = compiled({ grep: false })
     await runtime.reconfigure()
-    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'monitor', 'agent', 'task', 'workflow'])
+    expect(await ids()).toEqual(['bash', 'read', 'write', 'edit', 'glob', 'web_search', 'image_search', 'image_gen', 'scrape_webpage', 'show', 'question', 'codemode', 'monitor', 'agent', 'task', 'workflow'])
   })
 
   test('several task calls in one message run their subagents concurrently', async () => {
@@ -5128,7 +5126,7 @@ describe('pi session-log export (P2.5)', () => {
       'user:turn', 'assistant:turn', 'assistant:turn',
       'user:turn', 'assistant:turn',
     ])
-    expect((thread!.messages[0]!.blocks[0] as { text: string }).text).toContain('You are an agent in a Kortix workspace')
+    expect((thread!.messages[0]!.blocks[0] as { text: string }).text).toContain('You are a Kortix agent, running in the cloud on Kortix.')
     const image = thread!.messages.find((m) => m.message_id === imageId)!
     expect(image.blocks.map((b) => b.type)).toEqual(['text', 'attachment'])
     expect(image.blocks[1]).toMatchObject({ mime: 'image/png', name: 'shot.png', ref: expect.stringMatching(/^blob:[0-9a-f]{64}$/) })
@@ -5608,8 +5606,6 @@ describe('pi session log on the v2 stream (P4.3)', () => {
 })
 
 describe('pi codemode', () => {
-  // Codemode is opt-in (an agent's `codemode`, or KORTIX_PI_CODEMODE): these tests turn it on.
-  const boot: typeof bootRig = (input) => bootRig({ ...input, env: { KORTIX_PI_CODEMODE: 'on', ...input.env } })
   const script = (code: string) => ({ tool: 'codemode', args: { code } })
   type Part = Record<string, any>
   /** Run one prompt, then the root's tool parts. */
@@ -5694,7 +5690,7 @@ describe('pi codemode', () => {
     ])
   })
 
-  test('on: one script runs two tools, and the model sees only its output', async () => {
+  test('on by default: one script runs two tools, and the model sees only its output', async () => {
     const r = await boot({
       script: [
         // Kortix's bash declares no output schema: a script gets its text.

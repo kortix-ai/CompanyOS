@@ -74,8 +74,8 @@ export function toolOutputText(result: unknown): string {
 
 /** A tool call's arguments as the part's `input` object. */
 /**
- * A tool part's title: the call's own plain-language `description` when it has one (Freehand's bash and
- * monitor require it, `agent` takes one), else the tool's name. Clients show the title on the card, so
+ * A tool part's title: the call's own plain-language `description` when it has one (bash and
+ * monitor take one, `agent` too), else the tool's name. Clients show the title on the card, so
  * the person reads what a command does instead of the command.
  */
 export function toolTitle(name: string, args: unknown): string {

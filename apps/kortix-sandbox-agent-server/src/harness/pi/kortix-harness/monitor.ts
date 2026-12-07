@@ -1,9 +1,8 @@
 /**
- * `monitor`: the one tool My Kortix adds to Freehand's `bash`. A command runs
- * in the background; each line it prints reaches the session as a platform
- * notice, also after the turn ended (Claude Code's Monitor). Freehand's
- * detached `nohup` job covers "check it later in this turn"; only a notice can
- * wake the agent once the turn is over.
+ * `monitor`: Claude Code's Monitor. A command runs in the background; each line
+ * it prints reaches the session as a platform notice, also after the turn
+ * ended. A detached `nohup` job covers "check it later in this turn"; only a
+ * notice can wake the agent once the turn is over.
  *
  * Lines are batched: the first line opens a window of `BATCH_MS`, and one
  * notice carries every line of that window (at most `BATCH_MAX_LINES`). The

@@ -431,10 +431,12 @@ interface InlineAgent {
 function describe(types: Map<string, SubagentType>, anyProjectAgent = false, top = false, teams = false): string {
   return [
     'Launch a subagent to handle a complex, multi-step task on its own, with a fresh context. The subagent returns one final report.',
+    'When to use: independent work to run in parallel, a long job that should keep running after your turn, or work that needs an agent with access or a computer you lack. ' +
+      'Do the work yourself when it is a handful of tool calls, a file you can read or edit, or a command you can run: a subagent knows only what you put in the prompt, and you see only its summary. When in doubt, do not spawn.',
     anyProjectAgent || types.size > 0 ? 'Pick a named agent type below, or define an inline ephemeral agent in the call.' : 'Define an inline ephemeral agent in the call.',
     '',
     ...(anyProjectAgent
-      ? ["Agent types: any agent of this project, by its name (kortix_agents `list` shows them). It runs in its own new session as that agent, with that agent's instructions and access."]
+      ? ["Agent types: any agent of this project, by its name (`kortix agents ls` shows them). It runs in its own new session as that agent, with that agent's instructions and access."]
       : types.size > 0
         ? ['Available agent types:', ...[...types].map(([name, type]) => `- ${name}: ${type.description}`)]
         : [NO_SUBAGENT_TYPES]),
@@ -465,7 +467,7 @@ function describe(types: Map<string, SubagentType>, anyProjectAgent = false, top
     '',
     'Names and forks:',
     '- name (for example "auditor") makes the subagent addressable by send_message and task_stop. Give one to every subagent you may want to talk to later. Calling agent again with the name of a finished subagent continues it; a name that still works is refused.',
-    '- fork: true starts the subagent from a copy of this conversation, so it knows everything you know; a short prompt is enough. It also gets a copy of your /workspace files as they are now (not on My Kortix, whose files are in Drive), so its edits never touch yours. A fork runs as your own agent.',
+    '- fork: true starts the subagent from a copy of this conversation, so it knows everything you know; a short prompt is enough. It also gets a copy of your /workspace files as they are now, so its edits never touch yours. A fork runs as your own agent.',
     ...(teams
       ? [
           '',

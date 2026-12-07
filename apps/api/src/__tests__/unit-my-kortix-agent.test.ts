@@ -87,7 +87,7 @@ describe('My Kortix agent', () => {
     // One harness (2026-12-07): the platform is the `kortix` CLI, so a change request is `kortix cr`.
     expect(MY_KORTIX_GUIDE).toContain('`kortix cr show <cr>` (`kortix cr merge <cr>` merges it)');
     expect(MY_KORTIX_DESCRIPTION).toBe(
-      'The one agent you talk to. It routes each task to the agent made for it and runs it, with your permissions.',
+      'The one agent you talk to. It does the work itself, with your permissions, and brings in other agents for work that runs in parallel.',
     );
   });
 

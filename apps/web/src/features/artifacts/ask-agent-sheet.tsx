@@ -420,7 +420,8 @@ function AskAgentEmpty({ artifact, disabled, onPick }: { artifact: ArtifactDetai
     // Left-aligned on the composer's text edge; the picks hang out by their padding so their words share it.
     <div className="my-auto flex w-full flex-col items-start gap-5 px-5 py-8">
       <div className="flex flex-col items-start gap-3">
-        <Glyph className="size-9" />
+        {/* The sheet starts 2.5 of its 16 units in: pull it back so its edge, not its box, meets the text edge. */}
+        <Glyph className="size-9 -translate-x-[15.625%]" />
         <h2 className="text-foreground text-base font-medium text-balance">{t('title')}</h2>
       </div>
       <ul className="-mx-3 flex w-[calc(100%+1.5rem)] max-w-md flex-col gap-1" aria-label={t('suggestions')}>
@@ -450,13 +451,38 @@ function ArtifactTab({ artifact }: { artifact: ArtifactDetail }) {
   const Glyph = KIND_GLYPH[artifactKind(artifact)];
   return (
     // `z-20` and 1px down: the tab covers the card's top rule, so the two read as one shape.
-    // It sits on the card's left edge (the card squares that corner), and its foot curves out
-    // into the card's top rule: `after` covers the tab's last 11px of right rule and draws the curve.
+    // It sits on the card's left edge (the card squares that corner through `data-composer-tab`).
     <div data-composer-tab className="relative z-20 -mb-2 flex translate-y-px not-first:mt-2">
-      <span className="bg-background text-foreground after:bg-background relative flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs after:absolute after:-right-3 after:bottom-px after:h-3 after:w-[calc(var(--spacing)*3_+_0.8px)] after:rounded-bl-full after:border-border after:border-b after:border-l">
+      <span className="bg-background text-foreground relative flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs">
         <Glyph className="text-ring size-3.5" />
         <span className="truncate">{artifact.title}</span>
+        <TabFoot />
       </span>
     </div>
+  );
+}
+
+/**
+ * The tab's right foot: a quarter circle from the tab's right rule into the
+ * card's top rule (an outside corner). Drawn, not a bordered box: a rounded
+ * 0.8px border corner renders a bump at 2x. The fill hides the tab's rule and
+ * the card's rule under the curve; the stroke is the one line, and it ends
+ * tangent to the card's rule with no tail (a tail beside the rule doubles it).
+ * `left-full` is the tab's padding edge, where its 1px right rule starts: x 0.5 is the rule's centre; y 9.1
+ * is the card rule's centre (the tab sits 1px down, and the rule snaps to a
+ * whole device pixel). The stroke is 1px: the width a hairline renders at.
+ */
+function TabFoot() {
+  return (
+    <svg
+      aria-hidden
+      width="11"
+      height="10"
+      viewBox="0 0 11 10"
+      className="text-border pointer-events-none absolute bottom-0 left-full"
+    >
+      <path d="M0 0H0.5A9.1 9.1 0 0 0 9.6 9.1V10H0Z" className="fill-background" />
+      <path d="M0.5 0A9.1 9.1 0 0 0 9.6 9.1" fill="none" stroke="currentColor" strokeWidth="1" />
+    </svg>
   );
 }

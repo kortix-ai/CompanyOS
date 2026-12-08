@@ -7,8 +7,8 @@
  * UI face, so a new deck makes no request to a font host.
  */
 
-import { newId } from './deck-ids';
 import { LAYOUT_CSS, layoutById } from './deck-layouts';
+import { addSlide, renameSlide, setThumbnail } from './deck-model';
 
 const FONT_STACK = '"Inter", ui-sans-serif, system-ui, sans-serif';
 
@@ -40,12 +40,8 @@ function escapeHtml(text: string): string {
  */
 export function BLANK_DECK(title: string): string {
   const name = escapeHtml(title.trim() || 'Untitled deck');
-  const slideId = newId();
-  const cover = layoutById('title')!
-    .html()
-    .replace('<section class="slide l-title">', `<section class="slide l-title" data-slide="${slideId}" data-name="Cover">`);
-  return `<!doctype html>
-<html data-kortix-deck="1" lang="en" data-thumbnail="${slideId}"><head>
+  const shell = `<!doctype html>
+<html data-kortix-deck="1" lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=1920">
 <title>${name}</title>
 <style id="deck-theme">
@@ -53,8 +49,10 @@ ${DECK_THEME_CSS}
 </style>
 </head>
 <body>
-${cover}
 </body></html>`;
+  const added = addSlide(shell, null, layoutById('title')!.html());
+  const slideId = added.slides[0];
+  return setThumbnail(renameSlide(added.html, slideId, 'Cover').html, slideId).html;
 }
 
 /**

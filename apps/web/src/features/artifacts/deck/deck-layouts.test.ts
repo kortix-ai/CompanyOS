@@ -102,7 +102,7 @@ describe('LAYOUTS', () => {
   });
 
   test('bodies use only .ts-* classes and the skill structural classes', () => {
-    const structural = new Set(['cols', 'col', 'media', 'overlay', 'list', 'data', 'steps', 'step', 'is-now', 'num', 'is-total']);
+    const structural = new Set(['cols', 'col', 'media', 'overlay', 'list', 'data', 'steps', 'step', 'is-now', 'is-pick', 'num', 'is-total']);
     for (const l of LAYOUTS) {
       for (const el of fragment(l.html()).querySelectorAll('[class]')) {
         for (const c of el.classList) expect(c.startsWith('ts-') || structural.has(c)).toBe(true);
@@ -178,6 +178,12 @@ describe('LAYOUTS', () => {
         expect(box.y + box.h).toBeLessThanOrEqual(1080);
       }
     }
+  });
+
+  test('comparison marks the second column as the pick, as the skill does', () => {
+    const cols = [...fragment(layoutById('comparison')!.html()).querySelectorAll('.cols > .col')];
+    expect(cols.map((c) => c.classList.contains('is-pick'))).toEqual([false, true]);
+    expect(cols[1].querySelector('.ts-eyebrow')!.textContent).toBe('Option B · recommended');
   });
 
   test('placeholder copy is plain English', () => {

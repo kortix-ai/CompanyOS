@@ -125,8 +125,11 @@ export const LAYOUTS: readonly SlideLayout[] = [
     lines(
       `<h2 class="ts-heading" data-el="${id()}">Title</h2>`,
       `<div class="cols" data-el="${id()}">`,
-      ...['Option A', 'Option B'].flatMap((name) => [
-        `  <div class="col" data-el="${id()}">`,
+      ...[
+        ['col', 'Option A'],
+        ['col is-pick', 'Option B · recommended'],
+      ].flatMap(([cls, name]) => [
+        `  <div class="${cls}" data-el="${id()}">`,
         `    <p class="ts-eyebrow" data-el="${id()}">${name}</p>`,
         `    <h3 class="ts-subtitle" data-el="${id()}">Name the option</h3>`,
         `    <p class="ts-body" data-el="${id()}">Add your point</p>`,

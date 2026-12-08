@@ -175,6 +175,8 @@ function idElement(el: Element, taken: Set<string>): void {
   const tag = el.localName.toLowerCase();
   const kind = el.getAttribute('data-kind');
   if (LEAF_TAGS.has(tag) || (kind && kind !== 'group') || hasLooseText(el)) return;
+  // An image frame (only child an img) is one image element, as `elementKind` says.
+  if (elementKind(el) === 'image') return;
   for (const child of el.children) {
     const childTag = child.localName.toLowerCase();
     if (ELEMENT_LIKE.has(childTag) || child.hasAttribute('data-kind')) idElement(child, taken);

@@ -44,6 +44,12 @@ describe('BLANK_DECK', () => {
     expect(parseDeck(BLANK_DECK('  ')).title).toBe('Untitled deck');
   });
 
+  test('the cover slide carries only the expected attributes', () => {
+    const slide = parseDeck(BLANK_DECK('T')).slideElements()[0];
+    expect(slide.getAttributeNames().sort()).toEqual(['class', 'data-name', 'data-slide']);
+    expect(slide.className).toBe('slide l-title');
+  });
+
   test('each call has fresh ids', () => {
     expect(parseDeck(BLANK_DECK('A')).slides()[0].id).not.toBe(parseDeck(BLANK_DECK('A')).slides()[0].id);
   });

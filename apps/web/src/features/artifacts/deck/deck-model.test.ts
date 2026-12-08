@@ -161,6 +161,17 @@ describe('parse and serialize', () => {
 });
 
 describe('ensureIds', () => {
+  test('an image wrapper without data-kind gets one id; its img gets none', () => {
+    const doc = new DOMParser().parseFromString(
+      '<html><body><section class="slide" data-slide="s1a2b3c"><div class="media" data-el="m1aaaaa"><img src="x.png" alt=""></div><div class="media"><img src="y.png" alt=""></div></section></body></html>',
+      'text/html',
+    );
+    ensureIds(doc);
+    const [a, b] = [...doc.querySelectorAll('.media')];
+    expect(a.getAttribute('data-el')).toBe('m1aaaaa');
+    expect(b.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+    expect(doc.querySelectorAll('img[data-el]')).toHaveLength(0);
+  });
   test('ids slides and element-like nodes, but not inline children or notes', () => {
     const doc = parseDeck(FREEFORM).doc;
     const slides = [...doc.querySelectorAll('section.slide')];

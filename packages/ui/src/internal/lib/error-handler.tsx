@@ -234,8 +234,8 @@ export const handleApiError = (
   // deploy downtime. The toast tells the user to retry; nothing to report.
   const isDeployInProgress503 = status === 503 && error?.code === 'deploy_in_progress';
   // The API answers `503 database_unavailable` when the database refused a new
-  // connection, and reports it once itself. Every polling page reporting it
-  // again is one error per request (KRTX-5538).
+  // connection, and reports it in its own error tracker. Every polling page
+  // reporting it again adds one frontend error per request (KRTX-5538).
   const isDatabaseUnavailable503 = status === 503 && error?.code === 'database_unavailable';
   const reportsServerError =
     status >= 500

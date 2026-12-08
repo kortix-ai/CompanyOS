@@ -33,8 +33,8 @@ test('a deploy-in-progress 503 toasts the user and is not captured', () => {
 });
 
 // KRTX-5538: the API answers `503 database_unavailable` when the database
-// refused a new connection. The API reports it once; every page that polls
-// must not report it again.
+// refused a new connection. The API reports it in its own error tracker; the
+// web client must not report it again.
 test('a database-unavailable 503 toasts the user and is not captured', () => {
   const BRIEFLY = 'Kortix is briefly unavailable. Try again in a moment.';
   handleApiError(new ApiError(BRIEFLY, { status: 503, code: 'database_unavailable' }), undefined, t);

@@ -3,7 +3,7 @@
  * the pooler's authentication circuit breaker, a database that is starting),
  * no statement ran. The API answers a typed, retryable 503 instead of an
  * opaque 500, so the web client can retry and does not report every request.
- * The API keeps its own capture: the outage stays visible once, server-side.
+ * The API still captures the error: the outage stays visible server-side.
  */
 import { expect, mock, test } from 'bun:test';
 import { OpenAPIHono } from '@hono/zod-openapi';

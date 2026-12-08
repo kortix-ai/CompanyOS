@@ -32,6 +32,18 @@ test('a deploy-in-progress 503 toasts the user and is not captured', () => {
   expect(errorToast.mock.calls[0]?.[1]?.description).toBeUndefined();
 });
 
+// KRTX-5538: the API answers `503 database_unavailable` when the database
+// refused a new connection. The API reports it once; every page that polls
+// must not report it again.
+test('a database-unavailable 503 toasts the user and is not captured', () => {
+  const BRIEFLY = 'Kortix is briefly unavailable. Try again in a moment.';
+  handleApiError(new ApiError(BRIEFLY, { status: 503, code: 'database_unavailable' }), undefined, t);
+  expect(captureException).not.toHaveBeenCalled();
+  expect(errorToast).toHaveBeenCalledTimes(1);
+  expect(errorToast.mock.calls[0]?.[0]).toBe(BRIEFLY);
+  expect(errorToast.mock.calls[0]?.[1]?.description).toBeUndefined();
+});
+
 test('a 500 session-create failure is still captured', () => {
   handleApiError(
     new ApiError('Failed to create session', { status: 500, code: 'SESSION_CREATE_FAILED' }),

@@ -233,8 +233,16 @@ export const handleApiError = (
   // migration they predate rolls out (`resolveSessionInsertFailure`): accepted
   // deploy downtime. The toast tells the user to retry; nothing to report.
   const isDeployInProgress503 = status === 503 && error?.code === 'deploy_in_progress';
+  // The API answers `503 database_unavailable` when the database refused a new
+  // connection, and reports it once itself. Every polling page reporting it
+  // again is one error per request (KRTX-5538).
+  const isDatabaseUnavailable503 = status === 503 && error?.code === 'database_unavailable';
   const reportsServerError =
-    status >= 500 && !isServerDeadline503 && !isGitMirrorUnavailable503 && !isDeployInProgress503;
+    status >= 500
+    && !isServerDeadline503
+    && !isGitMirrorUnavailable503
+    && !isDeployInProgress503
+    && !isDatabaseUnavailable503;
   if (reportsServerError || error?.code === 'NETWORK_ERROR') {
     captureException(
       error instanceof Error ? error : new Error(error?.message || String(error)),

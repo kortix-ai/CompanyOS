@@ -65,6 +65,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { artifactKind } from '../apps/apps-library';
+import { useKindFavicon } from './use-kind-favicon';
+
 import { drivePathToParam } from '@kortix/ui/files';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
@@ -273,6 +276,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const viewingOld = !!artifact?.version.id;
   const canEdit = !!artifact?.can_edit && !viewingOld;
   const isDoc = artifact?.type === 'doc';
+  // A page of its own (not a panel in a session): the tab shows the artifact's kind.
+  useKindFavicon(artifact && !embedded ? artifactKind(artifact) : null);
   // A real document (.pptx, .xlsx, .csv, .pdf, .docx): the Files viewer opens it.
   const fileItem = artifact ?? (listed?.type === 'file' ? listed : undefined);
   const isFile = fileItem?.type === 'file';

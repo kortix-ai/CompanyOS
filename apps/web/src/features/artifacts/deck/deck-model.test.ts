@@ -161,6 +161,21 @@ describe('parse and serialize', () => {
 });
 
 describe('ensureIds', () => {
+  test('a nested image frame without data-kind gets one id; its img gets none', () => {
+    const doc = new DOMParser().parseFromString(
+      '<html><body><section class="slide" data-slide="s1a2b3c">' +
+        '<div class="cols"><div class="media" data-el="m1aaaaa"><img src="a.png" alt=""></div><div class="media"><img src="b.png" alt=""></div></div>' +
+        '<div class="cols" data-el="c1aaaaa"><div class="col"><div class="media"><img src="c.png" alt=""></div></div></div>' +
+        '</section></body></html>',
+      'text/html',
+    );
+    ensureIds(doc);
+    const frames = [...doc.querySelectorAll('.media')];
+    expect(frames).toHaveLength(3);
+    expect(frames[0].getAttribute('data-el')).toBe('m1aaaaa');
+    for (const f of frames) expect(f.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+    expect(doc.querySelectorAll('img[data-el]')).toHaveLength(0);
+  });
   test('an image wrapper without data-kind gets one id; its img gets none', () => {
     const doc = new DOMParser().parseFromString(
       '<html><body><section class="slide" data-slide="s1a2b3c"><div class="media" data-el="m1aaaaa"><img src="x.png" alt=""></div><div class="media"><img src="y.png" alt=""></div></section></body></html>',

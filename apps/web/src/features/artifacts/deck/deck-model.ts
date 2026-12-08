@@ -178,17 +178,21 @@ function idElement(el: Element, taken: Set<string>): void {
   // An image frame (only child an img) is one image element, as `elementKind` says.
   if (elementKind(el) === 'image') return;
   for (const child of el.children) {
-    const childTag = child.localName.toLowerCase();
-    if (ELEMENT_LIKE.has(childTag) || child.hasAttribute('data-kind')) idElement(child, taken);
-    else if (!NON_CONTENT.has(childTag)) idDescendants(child, taken);
+    if (isElementLike(child)) idElement(child, taken);
+    else if (!NON_CONTENT.has(child.localName.toLowerCase())) idDescendants(child, taken);
   }
+}
+
+/** A node that gets its own `data-el`: an element tag, a `data-kind`, or an image frame. */
+function isElementLike(el: Element): boolean {
+  return ELEMENT_LIKE.has(el.localName.toLowerCase()) || el.hasAttribute('data-kind') || elementKind(el) === 'image';
 }
 
 /** Walk through an un-id'd wrapper (a plain layout div) to the elements inside it. */
 function idDescendants(el: Element, taken: Set<string>): void {
   if (LEAF_TAGS.has(el.localName.toLowerCase()) || hasLooseText(el)) return;
   for (const child of el.children) {
-    if (ELEMENT_LIKE.has(child.localName.toLowerCase()) || child.hasAttribute('data-kind')) idElement(child, taken);
+    if (isElementLike(child)) idElement(child, taken);
     else idDescendants(child, taken);
   }
 }

@@ -2566,6 +2566,9 @@
   "threads": {
     "title": "Hilos",
     "scrollToBottom": "Desplazarse hasta abajo",
+    "scrollToLatestAnswer": "{count, plural, =1 {Responder pregunta} other {Responder # preguntas}}",
+    "scrollToLatestReview": "Revisar solicitud",
+    "scrollToLatestWorking": "Ir a lo más reciente. El agente está trabajando",
     "newThread": "Nuevo Hilo",
     "sendMessage": "Enviar mensaje",
     "placeholder": "Escribe tu mensaje...",

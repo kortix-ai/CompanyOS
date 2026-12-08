@@ -2566,6 +2566,9 @@
   "threads": {
     "title": "スレッド",
     "scrollToBottom": "一番下へスクロール",
+    "scrollToLatestAnswer": "{count, plural, =1 {質問に回答} other {質問に回答 (#)}}",
+    "scrollToLatestReview": "リクエストを確認",
+    "scrollToLatestWorking": "最新へスクロール。エージェントが作業中です",
     "newThread": "新しいスレッド",
     "sendMessage": "メッセージを送信",
     "placeholder": "メッセージを入力...",

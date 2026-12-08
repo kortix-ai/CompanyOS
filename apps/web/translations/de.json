@@ -2566,6 +2566,9 @@
   "threads": {
     "title": "Konversationen",
     "scrollToBottom": "Nach unten scrollen",
+    "scrollToLatestAnswer": "{count, plural, =1 {Frage beantworten} other {# Fragen beantworten}}",
+    "scrollToLatestReview": "Anfrage prüfen",
+    "scrollToLatestWorking": "Zum Neuesten scrollen. Der Agent arbeitet",
     "newThread": "Neuer Thread",
     "sendMessage": "Nachricht senden",
     "placeholder": "Gib deine Nachricht ein...",

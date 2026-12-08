@@ -11,6 +11,7 @@ import { SessionConnectRequestsProvider } from '../prompts/session-connect-card'
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
 import { NeedsInputStatus } from '../prompts/needs-input-status';
+import { ScrollToLatestButton, type ScrollToLatestStatus } from './scroll-to-latest-button';
 import { useSessionWallpaperLayer } from '../panel/session-wallpaper-layer';
 import { useTranslations } from '../../i18n';
 import { errorMessageOf, isDeliveredButDisconnected } from '../../internal/lib/delivered-but-disconnected';
@@ -47,7 +48,6 @@ import {
 } from '@kortix/sdk/react';
 import {
   ArrowBendUpLeftIcon,
-  CaretDownIcon,
   StackIcon as Layers,
 } from '@phosphor-icons/react';
 import { m } from 'motion/react';
@@ -2136,6 +2136,25 @@ export function SessionChat({
     // The raw SSE slot: any status but idle (busy, retry).
     rawSlotBusy: !!sessionStatus && sessionStatus.type !== 'idle',
   });
+  // What the scroll-to-latest button says while the reader is scrolled up.
+  // A live ask (the run is blocked on it) outranks the work streaming below;
+  // a parked question only shows once nothing else is going on.
+  const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
+  const scrollToLatestStatus: ScrollToLatestStatus = liveQuestions.length
+    ? 'question'
+    : livePermissions.length
+      ? 'decision'
+      : lastTurnWorking
+        ? 'working'
+        : scrollToLatestQuestion
+          ? 'question'
+          : decisionShown
+            ? 'decision'
+            : 'idle';
+  // Every live ask counts toward "Answer # questions", not only the first.
+  const scrollToLatestQuestionCount = liveQuestions.length
+    ? Math.max(1, liveQuestions.reduce((total, ask) => total + ask.questions.length, 0))
+    : (scrollToLatestQuestion?.questions.length ?? 1);
   /**
    * The prompts the server still holds in its inbox, in queue order: their
    * turns render after the transcript and the agent is provably not on them
@@ -5376,29 +5395,14 @@ export function SessionChat({
                 />
               )}
 
-              <div
-                className={cn(
-                  'absolute inset-x-0 bottom-4 z-20 flex justify-center',
-                  !showScrollButton && 'pointer-events-none',
-                )}
-              >
-                <Button
-                  variant="outline"
-                  size="icon-md"
-                  aria-label={tQueue('scrollToBottom')}
-                  aria-hidden={!showScrollButton}
-                  tabIndex={showScrollButton ? undefined : -1}
-                  className={cn(
-                    'hit-area-2 bg-background hover:bg-muted rounded-full',
-                    'transition-[opacity,scale] ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
-                    showScrollButton
-                      ? 'duration-normal scale-100 opacity-100'
-                      : 'duration-fast scale-[0.97] opacity-0',
-                  )}
+              <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+                <ScrollToLatestButton
+                  visible={showScrollButton}
+                  status={scrollToLatestStatus}
+                  questionCount={scrollToLatestQuestionCount}
+                  sessionId={sessionId}
                   onClick={smoothScrollToAbsoluteBottom}
-                >
-                  <CaretDownIcon className="size-4" />
-                </Button>
+                />
               </div>
             </div>
           )}

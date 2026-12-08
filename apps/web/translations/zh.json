@@ -2566,6 +2566,9 @@
   "threads": {
     "title": "线程",
     "scrollToBottom": "滚动到底部",
+    "scrollToLatestAnswer": "{count, plural, =1 {回答问题} other {回答问题 (#)}}",
+    "scrollToLatestReview": "查看请求",
+    "scrollToLatestWorking": "滚动到最新内容。智能体正在工作",
     "newThread": "新线程",
     "sendMessage": "发送消息",
     "placeholder": "输入你的消息...",

@@ -2566,6 +2566,9 @@
   "threads": {
     "title": "Тхреадс",
     "scrollToBottom": "Скролуј до дна",
+    "scrollToLatestAnswer": "{count, plural, =1 {Одговори на питање} one {Одговори на # питање} few {Одговори на # питања} other {Одговори на # питања}}",
+    "scrollToLatestReview": "Прегледај захтев",
+    "scrollToLatestWorking": "Иди на најновије. Агент ради",
     "newThread": "Нова тема",
     "sendMessage": "Пошаљи поруку",
     "placeholder": "Упишите своју поруку...",

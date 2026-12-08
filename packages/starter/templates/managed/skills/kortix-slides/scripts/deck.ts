@@ -13,7 +13,7 @@
  *
  * The deck page loads with JavaScript off. The tool reads the page; it never runs the deck's code.
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -60,41 +60,102 @@ function flag(args: string[], name: string): string | undefined {
 
 type Chromium = { launch: (o: Record<string, unknown>) => Promise<any> };
 
+/** An image-baked copy, checked first. */
+const BAKED_PLAYWRIGHT = '/opt/kortix/playwright-core';
+const INSTALL_TIMEOUT_MS = 90_000;
+const STALE_LOCK_MS = 120_000;
+
+function fail2(msg: string): never {
+  process.stderr.write(msg.endsWith('\n') ? msg : `${msg}\n`);
+  process.exit(2);
+}
+
+/** The playwright-core version installed under `root/node_modules`, or null. */
+function versionAt(root: string): string | null {
+  try {
+    return JSON.parse(readFileSync(join(root, 'node_modules', 'playwright-core', 'package.json'), 'utf8')).version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** mkdir is atomic: the first caller owns the lock. A lock older than STALE_LOCK_MS is taken over. */
+async function withLock<T>(lock: string, fn: () => Promise<T> | T): Promise<T> {
+  const deadline = Date.now() + INSTALL_TIMEOUT_MS + STALE_LOCK_MS;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      break;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > STALE_LOCK_MS) {
+          rmSync(lock, { recursive: true, force: true });
+          continue;
+        }
+      } catch {
+        continue;
+      }
+      if (Date.now() > deadline) fail2(`Timed out waiting for another install of playwright-core (lock ${lock}). Delete the lock folder and try again.`);
+      await sleep(250);
+    }
+  }
+  try {
+    return await fn();
+  } finally {
+    rmSync(lock, { recursive: true, force: true });
+  }
+}
+
 /**
- * playwright-core at exactly PLAYWRIGHT_VERSION, installed once into ~/.cache/kortix-slides.
- * A bare `import('playwright-core')` outside a node_modules tree makes Bun auto-install the latest
- * release, and Bun 1.4 rejects a versioned specifier (`playwright-core@1.60.0`), so the pin is an
- * explicit `bun add` into a private folder. Offline, fall back to whatever `import` resolves.
+ * playwright-core at exactly PLAYWRIGHT_VERSION. Order: the image-baked copy, the private cache
+ * (~/.cache/kortix-slides, or KORTIX_SLIDES_CACHE), else install it there once. Bun 1.4 rejects a
+ * versioned specifier and a bare import auto-installs the latest release, so the tool never falls
+ * back to an unpinned import.
  */
 async function loadChromium(): Promise<Chromium> {
-  const cache = join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'kortix-slides');
-  const pkg = join(cache, 'node_modules', 'playwright-core', 'package.json');
-  const installed = () => {
-    try {
-      return JSON.parse(readFileSync(pkg, 'utf8')).version as string;
-    } catch {
+  const cache = process.env.KORTIX_SLIDES_CACHE || join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'kortix-slides');
+  let root = [BAKED_PLAYWRIGHT, cache].find((r) => versionAt(r) === PLAYWRIGHT_VERSION);
+  if (!root) {
+    mkdirSync(dirname(cache), { recursive: true });
+    // The install returns an error text instead of exiting, so the lock is always released.
+    const failure = await withLock(`${cache}.lock`, (): string | null => {
+      if (versionAt(cache) === PLAYWRIGHT_VERSION) return null; // another run installed it while we waited
+      const tmp = `${cache}.tmp-${process.pid}-${Date.now()}`;
+      mkdirSync(tmp, { recursive: true });
+      writeFileSync(join(tmp, 'package.json'), '{"private":true}');
+      process.stderr.write(`installing playwright-core@${PLAYWRIGHT_VERSION} into ${cache} (once)\n`);
+      const r = spawnSync(process.execPath, ['add', '--exact', `playwright-core@${PLAYWRIGHT_VERSION}`], {
+        cwd: tmp,
+        stdio: ['ignore', 'ignore', 'pipe'],
+        timeout: INSTALL_TIMEOUT_MS,
+      });
+      if (r.status !== 0 || versionAt(tmp) !== PLAYWRIGHT_VERSION) {
+        rmSync(tmp, { recursive: true, force: true });
+        const why = r.error ? r.error.message : (r.stderr?.toString().trim().split('\n').pop() ?? `exit ${r.status}`);
+        return (
+          `deck.ts needs network once to install playwright-core ${PLAYWRIGHT_VERSION} (${why}).\n` +
+            `Connect to the network and run the command again, or install it by hand:\n` +
+            `  mkdir -p ${cache} && cd ${cache} && bun add --exact playwright-core@${PLAYWRIGHT_VERSION}`
+        );
+      }
+      rmSync(cache, { recursive: true, force: true });
+      renameSync(tmp, cache); // atomic: a reader sees no copy or a whole one
       return null;
-    }
-  };
-  if (installed() !== PLAYWRIGHT_VERSION) {
-    mkdirSync(cache, { recursive: true });
-    if (!existsSync(join(cache, 'package.json'))) writeFileSync(join(cache, 'package.json'), '{"private":true}');
-    process.stderr.write(`installing playwright-core@${PLAYWRIGHT_VERSION} into ${cache}\n`);
-    spawnSync('bun', ['add', '--exact', `playwright-core@${PLAYWRIGHT_VERSION}`], { cwd: cache, stdio: ['ignore', 'ignore', 'inherit'] });
+    });
+    if (failure) fail2(failure);
+    root = cache;
   }
-  if (installed() === PLAYWRIGHT_VERSION) {
-    const mod = await import(join(cache, 'node_modules', 'playwright-core', 'index.js'));
-    return mod.chromium ?? mod.default.chromium;
+  try {
+    const mod = await import(join(root, 'node_modules', 'playwright-core', 'index.js'));
+    const chromium = mod.chromium ?? mod.default?.chromium;
+    if (!chromium) throw new Error('no chromium export');
+    return chromium;
+  } catch (err) {
+    fail2(`Cannot load playwright-core from ${root}: ${(err as Error).message.split('\n')[0]}. Delete ${root} and run the command again.`);
   }
-  for (const name of ['playwright-core', 'playwright']) {
-    try {
-      const mod = await import(name);
-      const c = mod.chromium ?? mod.default?.chromium;
-      if (c) return c;
-    } catch {}
-  }
-  process.stderr.write(`Cannot load playwright-core@${PLAYWRIGHT_VERSION}. Run \`bun add playwright-core@${PLAYWRIGHT_VERSION}\` in ${cache} and try again.\n`);
-  process.exit(2);
 }
 
 /** A Chromium the box already has (the sandbox image links one), else Playwright's own download. */
@@ -404,7 +465,7 @@ async function render(file: string, outDir: string, scale: number, only?: string
     process.stderr.write(`No slide "${only}": give a data-slide id or a slide number\n`);
     return 2;
   }
-  const mine = only ? new RegExp(`^${String(target + 1).padStart(2, '0')}-${ids[target]!.replace(/[^a-z0-9-]/gi, '\\$&')}(-skipped)?\\.png$`) : /\.png$/i;
+  const mine = only ? new RegExp(`^${String(target + 1).padStart(2, '0')}-${ids[target]!.replace(/[^a-z0-9-]/gi, '\\$&')}(-skipped)?\\.png$`) : /^\d{2,}-[a-z0-9-]+(-skipped)?\.png$/;
   for (const f of readdirSync(outDir)) if (mine.test(f)) unlinkSync(join(outDir, f));
   const written: string[] = [];
   for (const [i, el] of slides.entries()) {

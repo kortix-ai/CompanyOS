@@ -179,9 +179,11 @@ The bar: a deck a good designer would present without changes.
 | `kortix artifacts pull <id> <folder>` | get the current deck to edit |
 
 The tool loads `index.html` in headless Chromium with JavaScript off. It
-uses the box's Chromium and installs `playwright-core` into
-`~/.cache/kortix-slides` the first time it needs it. Set
-`KORTIX_SLIDES_CHROMIUM` to use another Chromium binary.
+uses the box's Chromium and `playwright-core` 1.60.0: the copy baked into
+the image (`/opt/kortix/playwright-core`), else a private copy in
+`~/.cache/kortix-slides` that it installs once (this needs network; offline
+it exits 2 and says what to do). Set `KORTIX_SLIDES_CHROMIUM` to use another
+Chromium binary and `KORTIX_SLIDES_CACHE` to move the private copy.
 </commands>
 
 </skill>

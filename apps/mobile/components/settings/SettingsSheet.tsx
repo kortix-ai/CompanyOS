@@ -26,7 +26,9 @@ import * as React from 'react';
 import { Platform } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useNavigation } from 'expo-router/react-navigation';
+import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { useColorScheme } from 'nativewind';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SettingsHeader } from '@/components/kortix/settings-list';
@@ -81,35 +83,55 @@ export function SettingsSheetLayout() {
   return (
     <SettingsSheetContext.Provider value={value}>
       <SafeAreaInsetsContext.Provider value={sheetInsets}>
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            gestureEnabled: true,
-            contentStyle: { backgroundColor },
-          }}>
-          <Stack.Screen name="index" />
-          <Stack.Screen name="page" />
-          <Stack.Screen name="billing" />
-          <Stack.Screen
-            name="sounds"
-            options={{ headerShown: true, header: () => <SettingsHeader title={t('account.sounds', 'Sounds')} /> }}
-          />
-          <Stack.Screen
-            name="notifications"
-            options={{
-              headerShown: true,
-              header: () => <SettingsHeader title={t('notifications.title', 'Notifications')} />,
-            }}
-          />
-          <Stack.Screen
-            name="language"
-            options={{ headerShown: true, header: () => <SettingsHeader title={t('language.title')} /> }}
-          />
-          <Stack.Screen
-            name="account-deletion"
-            options={{ headerShown: true, header: () => <SettingsHeader title={t('accountDeletion.title')} /> }}
-          />
-        </Stack>
+        {/* The sheet is a native modal: it draws above the app root, where the
+            root BottomSheetModalProvider portals its sheets. Its own provider
+            puts every sheet opened from a Settings page (Edit profile, a
+            trigger, a secret, a connector) inside the modal, above the page.
+            The gesture root makes their pans work in the modal's own view. */}
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <BottomSheetModalProvider>
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                gestureEnabled: true,
+                contentStyle: { backgroundColor },
+              }}>
+              <Stack.Screen name="index" />
+              <Stack.Screen name="page" />
+              <Stack.Screen name="billing" />
+              <Stack.Screen
+                name="sounds"
+                options={{
+                  headerShown: true,
+                  header: () => <SettingsHeader title={t('account.sounds', 'Sounds')} />,
+                }}
+              />
+              <Stack.Screen
+                name="notifications"
+                options={{
+                  headerShown: true,
+                  header: () => (
+                    <SettingsHeader title={t('notifications.title', 'Notifications')} />
+                  ),
+                }}
+              />
+              <Stack.Screen
+                name="language"
+                options={{
+                  headerShown: true,
+                  header: () => <SettingsHeader title={t('language.title')} />,
+                }}
+              />
+              <Stack.Screen
+                name="account-deletion"
+                options={{
+                  headerShown: true,
+                  header: () => <SettingsHeader title={t('accountDeletion.title')} />,
+                }}
+              />
+            </Stack>
+          </BottomSheetModalProvider>
+        </GestureHandlerRootView>
       </SafeAreaInsetsContext.Provider>
     </SettingsSheetContext.Provider>
   );
@@ -121,7 +143,10 @@ export function SettingsSheetHome() {
   const push = useSettingsSheetPush();
   const { data: project } = useProject(sheet?.projectId ?? null);
 
-  const openProjectSettings = React.useCallback(() => push?.('page', { pageId: 'page:settings' }), [push]);
+  const openProjectSettings = React.useCallback(
+    () => push?.('page', { pageId: 'page:settings' }),
+    [push]
+  );
   const openPage = React.useCallback((page: AccountSettingsPage) => push?.(page), [push]);
 
   return (
@@ -156,7 +181,8 @@ export function SettingsSheetSubPage() {
       const state = navigation.getState();
       const last = state?.routes[state.routes.length - 1];
       const lastPageId = (last?.params as { pageId?: string } | undefined)?.pageId ?? null;
-      if (subPageOpenMove(last ? { name: last.name, pageId: lastPageId } : null, next) === 'none') return;
+      if (subPageOpenMove(last ? { name: last.name, pageId: lastPageId } : null, next) === 'none')
+        return;
       push?.('page', { pageId: next });
     },
     [navigation, push]

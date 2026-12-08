@@ -35,8 +35,8 @@ type ScrollToLatestButtonProps = {
 };
 
 // One round glyph for every state that has one: a ring of dots that orbits.
-// At 12px a square matrix reads as a grid; the ring reads as "busy".
-const GLYPH_PX = 12;
+// At this size a square matrix reads as a grid; the ring reads as "busy".
+const GLYPH_PX = 14;
 
 function CircleMatrix() {
   return <DotmCircular2 size={GLYPH_PX} dotSize={fiveByFiveDotSizeFor(GLYPH_PX)} />;
@@ -101,11 +101,11 @@ export function ScrollToLatestButton({
       className={cn(
         // The outline icon button, fully round. Width follows the label, up
         // to the column it sits in; a longer label ends in an ellipsis.
-        'hit-area-2.5 bg-background relative h-7 w-auto max-w-full min-w-7 gap-0 rounded-full',
+        'hit-area-2 bg-background relative h-8 w-auto max-w-full min-w-8 gap-0 rounded-full',
         'transition-[opacity,scale,border-color,padding] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
         EASE,
         // The pill keeps its own amber hover (the wash below); grey would muddy it.
-        needsYou ? 'border-kortix-orange/40 hover:bg-background px-2.5' : 'hover:bg-muted px-0',
+        needsYou ? 'border-kortix-orange/40 hover:bg-background px-3' : 'hover:bg-muted px-0',
         // While the agent works, the border takes the ring's blue too.
         status === 'working' && !showCaret && 'border-ring/50',
         visible
@@ -124,10 +124,10 @@ export function ScrollToLatestButton({
         )}
       />
 
-      {/* Glyph slot: the three glyphs share one 14px box and cross-fade, so the pill's left edge never jumps. */}
-      <span aria-hidden="true" className="relative grid size-3.5 shrink-0 place-items-center">
+      {/* Glyph slot: the three glyphs share one 16px box and cross-fade, so the pill's left edge never jumps. */}
+      <span aria-hidden="true" className="relative grid size-4 shrink-0 place-items-center">
         <Glyph shown={visible && showCaret}>
-          <CaretDownIcon className="size-3.5" />
+          <CaretDownIcon className="size-4" />
         </Glyph>
         <Glyph shown={visible && !showCaret && status === 'working'} lazy className="text-ring">
           <CircleMatrix />

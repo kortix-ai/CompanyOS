@@ -14,9 +14,10 @@ export const SurfaceContext = React.createContext<Surface>('page');
 
 /**
  * Row fill of a `SettingsGroup` on a sheet (or a dialog, the same `popover`
- * colour). The page default, `bg-card`, IS the sheet colour in dark mode
- * (both 7.8%), so rows vanished there. Light: `secondary` 92.6% on the white
- * sheet. Dark: `background` 4.3% under the 7.8% sheet, a darker well.
+ * colour). The page default, `bg-surface`, IS the sheet colour (`popover`,
+ * both #fcfcfc light / #1b1b1b dark), so page rows would vanish there. Light:
+ * `secondary` #e3e3e3 on the #fcfcfc sheet. Dark: `background` #121212 under
+ * the #1b1b1b sheet, a darker well.
  */
 export const SHEET_ROW_SURFACE = 'bg-secondary dark:bg-background';
 
@@ -30,10 +31,18 @@ export const SHEET_ROW_SURFACE = 'bg-secondary dark:bg-background';
  */
 export const GLASS_ROW_SURFACE = 'bg-foreground/[0.06] dark:bg-foreground/10';
 
+/**
+ * Row fill of a `SettingsGroup` on a page: `surface`, raised above the page
+ * `background` in both themes (Jellybeans Light #fcfcfc on #f4f4f4, Jellybeans
+ * #1b1b1b on #121212). `card` (#ececec light) sits below the light page, so
+ * rows on it read as sunken, not raised.
+ */
+export const PAGE_ROW_SURFACE = 'bg-surface';
+
 /** The row fill of a `SettingsGroup` on `surface`. */
 export function rowSurface(surface: Surface): string {
   if (surface === 'glass') return GLASS_ROW_SURFACE;
-  return surface === 'sheet' ? SHEET_ROW_SURFACE : 'bg-card';
+  return surface === 'sheet' ? SHEET_ROW_SURFACE : PAGE_ROW_SURFACE;
 }
 
 /**

@@ -65,6 +65,47 @@
     --radius: 0.625rem;
     --border-width: 1.5px;
     /* @generated kortix-brand:end */
+
+    /* Jellybeans Light — the mobile light palette. Transcribes the
+     * "Jellybeans Light" interface theme of apps/web/src/app/kortix-themes.generated.css.
+     * It sits after the generated block, so each declaration here wins over the
+     * generated one and generate-tokens.ts never rewrites it.
+     * Pinned by lib/utils/theme.test.ts. */
+    --background: 0 0% 95.7%; /* #f4f4f4 */
+    --foreground: 0 0% 14.9%; /* #262626 */
+    --pane: 0 0% 95.7%; /* #f4f4f4 */
+    --surface: 0 0% 98.8%; /* #fcfcfc */
+    --card: 0 0% 92.5%; /* #ececec */
+    --card-foreground: 0 0% 14.9%; /* #262626 */
+    --popover: 0 0% 98.8%; /* #fcfcfc */
+    --popover-foreground: 0 0% 14.9%; /* #262626 */
+    --primary: 0 0% 14.9%; /* #262626 */
+    --primary-foreground: 0 0% 95.7%; /* #f4f4f4 */
+    --secondary: 0 0% 89%; /* #e3e3e3 */
+    --secondary-foreground: 0 0% 14.9%; /* #262626 */
+    --muted: 0 0% 89%; /* #e3e3e3 */
+    --muted-foreground: 0 0% 36.1%; /* #5c5c5c */
+    --accent: 0 0% 91%; /* #e8e8e8 */
+    --accent-foreground: 0 0% 14.9%; /* #262626 */
+    --destructive: 357.6 49.6% 51%; /* #c04449 */
+    --destructive-foreground: 0 0% 98.4%; /* #fbfbfb */
+    --border: 0 0% 84.7%; /* #d8d8d8 */
+    --input: 0 0% 89%; /* #e3e3e3 */
+    --ring: 204.2 51.2% 41.8%; /* #3475a1 */
+    --hover: 0 0% 14.9% / 0.045; /* rgba(38, 38, 38, 0.045) */
+    --active: 0 0% 14.9% / 0.075; /* rgba(38, 38, 38, 0.075) */
+    --sidebar: 0 0% 95.7%; /* #f4f4f4 */
+    --sidebar-foreground: 0 0% 14.9%; /* #262626 */
+    --sidebar-primary-foreground: 0 0% 100%; /* #ffffff */
+    --sidebar-accent: 0 0% 89%; /* #e3e3e3 */
+    --sidebar-accent-foreground: 0 0% 14.9%; /* #262626 */
+    --sidebar-border: 0 0% 84.7%; /* #d8d8d8 */
+    --kortix-green: 92.9 40.3% 35.5%; /* #577f36 */
+    --kortix-red: 357.6 49.6% 51%; /* #c04449 */
+    --kortix-orange: 30.1 100% 41%; /* #d16900 */
+    --kortix-yellow: 34.6 96.9% 38.2%; /* #c07003 */
+    --kortix-blue: 204.2 51.2% 41.8%; /* #3475a1 */
+    --kortix-purple: 276 31.7% 49.4%; /* #8656a6 */
   }
 
   /* Dark mode — aligned with apps/web/src/app/globals.css .dark */
@@ -125,6 +166,45 @@
     --radius: 0.625rem;
     --border-width: 1.5px;
     /* @generated kortix-brand:end */
+
+    /* Jellybeans — the mobile dark palette. Transcribes the "Jellybeans"
+     * interface theme of apps/web/src/app/kortix-themes.generated.css. Same
+     * placement rule as the light block above. Pinned by lib/utils/theme.test.ts. */
+    --background: 0 0% 7.1%; /* #121212 */
+    --foreground: 0 0% 87.1%; /* #dedede */
+    --pane: 0 0% 7.1%; /* #121212 */
+    --surface: 0 0% 10.6%; /* #1b1b1b */
+    --card: 0 0% 9.4%; /* #181818 */
+    --card-foreground: 0 0% 87.1%; /* #dedede */
+    --popover: 0 0% 10.6%; /* #1b1b1b */
+    --popover-foreground: 0 0% 87.1%; /* #dedede */
+    --primary: 0 0% 87.1%; /* #dedede */
+    --primary-foreground: 0 0% 7.1%; /* #121212 */
+    --secondary: 0 0% 14.1%; /* #242424 */
+    --secondary-foreground: 0 0% 87.1%; /* #dedede */
+    --muted: 0 0% 14.1%; /* #242424 */
+    --muted-foreground: 0 0% 58.4%; /* #959595 */
+    --accent: 0 0% 12.9%; /* #212121 */
+    --accent-foreground: 0 0% 87.1%; /* #dedede */
+    --destructive: 0 65.7% 66.9%; /* #e27373 */
+    --destructive-foreground: 0 0% 7.1%; /* #121212 */
+    --border: 0 0% 16.9%; /* #2b2b2b */
+    --input: 0 0% 14.1%; /* #242424 */
+    --ring: 206.1 49.6% 72.7%; /* #97bedc */
+    --hover: 0 0% 87.1% / 0.06; /* rgba(222, 222, 222, 0.06) */
+    --active: 0 0% 87.1% / 0.1; /* rgba(222, 222, 222, 0.1) */
+    --sidebar: 0 0% 7.1%; /* #121212 */
+    --sidebar-foreground: 0 0% 87.1%; /* #dedede */
+    --sidebar-primary-foreground: 0 0% 7.1%; /* #121212 */
+    --sidebar-accent: 0 0% 14.1%; /* #242424 */
+    --sidebar-accent-foreground: 0 0% 87.1%; /* #dedede */
+    --sidebar-border: 0 0% 16.9%; /* #2b2b2b */
+    --kortix-green: 94.7 31.4% 60%; /* #94b979 */
+    --kortix-red: 0 65.7% 66.9%; /* #e27373 */
+    --kortix-orange: 26 100% 68.8%; /* #ffa560 */
+    --kortix-yellow: 28.6 100% 74.1%; /* #ffba7b */
+    --kortix-blue: 206.1 49.6% 72.7%; /* #97bedc */
+    --kortix-purple: 274.1 85.3% 86.7%; /* #e1c0fa */
   }
 }
 

@@ -1,78 +1,106 @@
 /**
- * ProjectHeaderActions — the right end of the floating header on project home,
- * in a thread, and on a connecting session: the agent pill (`children`), and
- * optionally a `···` button after it.
+ * ProjectHeaderActions — the right end of the thread's floating header: the
+ * participant stack and the sub-agent chip (`children`), then ONE button
+ * group with compose (New session) and `···` (owner, 2026-12-08).
  *
- * The `···` button opened the project sheet (`CustomizeSheet`), which is
- * deleted (COR-123/COR-160 Task 3). Project home and the connecting state
- * pass no `onOpenMore`, so it never renders there. The thread's is back
- * (COR-140 Task 5): `ProjectScreen` passes `onOpenMore` for the open thread's
- * project session, opening `SessionActionsSheet`.
+ * The group mirrors the hamburger across the row (`MenuButton`): the same
+ * 44pt height (`HEADER_BUTTON_SIZE`), 20pt glyphs. On iOS 26+ it is one
+ * shared Liquid Glass capsule (`GlassButtons shared`); elsewhere one
+ * `bg-secondary` pill, as `PageHeader`'s nav group. Either way it sits on the
+ * page's 16pt padding edge, so there is no `-mr-2.5` pull.
  *
- * Share has no header button (Jay, 2026-09-27): it is a row in that sheet.
+ * Compose (`onNewSession`) starts a new session the way the drawer's New
+ * session does (`ProjectScreen` `startNewSession`: project home with the
+ * keyboard up). A light haptic on press.
  *
- * `-mr-2.5` mirrors `MenuButton`'s `-ml-2.5`: the last control's right edge
- * sits on the page's 16pt padding edge. When the `···` button is absent, the
- * pill itself must hold that edge — callers pass `edge={false}` on the pill
- * only when `onOpenMore` is also passed.
- *
- * On iOS 26+ the `···` button sits on a Liquid Glass circle, like the
- * hamburger across the row (`MenuButton glass`; Jay, 2026-10-20), and drops the
- * `-mr-2.5` pull so the visible circle sits on the padding edge. Android and
- * older iOS keep the plain ghost button.
- *
- * iOS with the native menu module (owner, 2026-12-08): the `···` is a system pull-down menu (`NativeMenuButton`) on the same
- * glass circle, not the sheet. Its items are the session menu
+ * `···` (`onOpenMore`): on iOS with the native menu module it is a system
+ * pull-down menu (`NativeMenuButton`). Its items are the session menu
  * (`sessionMenuSections`: Pin · Rename · Share · Archive, the thread's work,
  * Restart · Stop, then Delete alone in red), read from ProjectScreen's
  * `SessionActionsProvider` for the open thread's row. Outside that provider,
- * on Android, and on a binary without `ExpoUI`, `onOpenMore` opens the sheet.
+ * on Android, and on a binary without `ExpoUI`, `onOpenMore` opens
+ * `SessionActionsSheet`. Omit `onOpenMore` while the thread's project session
+ * has not loaded: the group then holds compose alone (a circle).
+ *
+ * Share has no header button (Jay, 2026-09-27): it is a row in that menu.
  */
 import * as React from 'react';
 import { Keyboard, View } from 'react-native';
 
-import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
+import { HEADER_BUTTON_SIZE } from '@/components/kortix/header-button';
 import { GlassButtons, LIQUID_GLASS_AVAILABLE } from '@/components/kortix/liquid-glass';
 import { NATIVE_MENU_AVAILABLE, NativeMenuButton, type NativeMenuItem, type SFSymbol } from '@/components/kortix/native-menu-button';
 import { useSessionActionsContext, useSessionMenuSnapshot } from '@/components/session/use-session-actions';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { DotsThreeIcon } from '@/lib/icons';
+import { haptics } from '@/lib/haptics';
+import { DotsThreeIcon, NotePencilIcon } from '@/lib/icons';
+
+/** The glyph inside each button of the group. */
+const GROUP_ICON_SIZE = 20;
+const HIT_SLOP = { top: 10, bottom: 10 };
 
 interface ProjectHeaderActionsProps {
   /** Omit to hide the `···` button. */
   onOpenMore?: () => void;
-  /** Controls before the `···` (the thread's `SubAgentHeaderChip`). */
+  /** Omit to hide the compose button. */
+  onNewSession?: () => void;
+  /** Controls before the group (the participant stack, `SubAgentHeaderChip`). */
   children?: React.ReactNode;
 }
 
-export function ProjectHeaderActions({ onOpenMore, children }: ProjectHeaderActionsProps) {
+export function ProjectHeaderActions({ onOpenMore, onNewSession, children }: ProjectHeaderActionsProps) {
   const nativeItems = useNativeSessionMenu(!!onOpenMore);
+
+  const compose = onNewSession ? (
+    <Button
+      variant="ghost"
+      size={HEADER_BUTTON_SIZE}
+      className="rounded-full"
+      onPress={() => {
+        haptics.tap();
+        Keyboard.dismiss();
+        onNewSession();
+      }}
+      accessibilityLabel="New session"
+      hitSlop={HIT_SLOP}>
+      <Icon as={NotePencilIcon} size={GROUP_ICON_SIZE} className="text-foreground" />
+    </Button>
+  ) : null;
+
+  const more = nativeItems ? (
+    <NativeMenuButton systemImage="ellipsis" accessibilityLabel="Session actions" items={nativeItems} />
+  ) : onOpenMore ? (
+    <Button
+      variant="ghost"
+      size={HEADER_BUTTON_SIZE}
+      className="rounded-full"
+      onPress={() => {
+        Keyboard.dismiss();
+        onOpenMore();
+      }}
+      accessibilityLabel="Session actions"
+      hitSlop={{ ...HIT_SLOP, right: 10 }}>
+      <Icon as={DotsThreeIcon} size={GROUP_ICON_SIZE} className="text-foreground" />
+    </Button>
+  ) : null;
+
+  const buttons = compose || more ? (
+    <>
+      {compose}
+      {more}
+    </>
+  ) : null;
+
   return (
     <View className="shrink flex-row items-center">
       {children}
-      {nativeItems ? (
-        // One glass capsule around the 44pt menu glyph: a circle.
-        <View className={LIQUID_GLASS_AVAILABLE ? undefined : '-mr-2.5'}>
-          <GlassButtons shared>
-            <NativeMenuButton systemImage="ellipsis" accessibilityLabel="Session actions" items={nativeItems} />
-          </GlassButtons>
-        </View>
-      ) : onOpenMore ? (
-        <GlassButtons>
-          <Button
-            variant="ghost"
-            size={HEADER_BUTTON_SIZE}
-            className={LIQUID_GLASS_AVAILABLE ? 'rounded-full' : '-mr-2.5 rounded-full bg-background'}
-            onPress={() => {
-              Keyboard.dismiss();
-              onOpenMore();
-            }}
-            accessibilityLabel="Session actions"
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
-            <Icon as={DotsThreeIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
-          </Button>
-        </GlassButtons>
+      {buttons ? (
+        LIQUID_GLASS_AVAILABLE ? (
+          <GlassButtons shared>{buttons}</GlassButtons>
+        ) : (
+          <View className="flex-row items-center rounded-full bg-secondary">{buttons}</View>
+        )
       ) : null}
     </View>
   );

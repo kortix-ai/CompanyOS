@@ -395,9 +395,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const sectionOpen = (id: DrawerSectionId) =>
     choices[sectionKey(projectId, id)] ?? (id === 'sessions' || id === 'pinned');
   const sharedOpen = sectionOpen('shared');
-  // Needs you is the list header, not a list section: its own key, open by default.
+  // Needs you is the list header, not a list section: its own key, collapsed by default.
   const needsYouKey = `${projectId}:section:needs-you`;
-  const needsYouOpen = choices[needsYouKey] ?? true;
+  const needsYouOpen = choices[needsYouKey] ?? false;
   const toggleNeedsYou = useCallback(() => {
     haptics.selection();
     setChoice(needsYouKey, !needsYouOpen);

@@ -70,7 +70,9 @@ export function toHexColor(hslColor: string, alpha?: number): string {
 
 
 /**
- * Every value here is a transcription of the matching token in global.css.
+ * Every value here is a transcription of the matching token in global.css:
+ * the effective value, which is the Jellybeans Light / Jellybeans block after
+ * the generated one wherever that block declares the token.
  * global.css is the single source of color.
  * Do not introduce a value that has no token. Do not write a hex literal.
  * Verified against global.css by lib/utils/theme.test.ts, which reads
@@ -78,83 +80,83 @@ export function toHexColor(hslColor: string, alpha?: number): string {
  */
 export const THEME = {
   light: {
-    background: 'hsl(0 0% 100%)', // --background
-    foreground: 'hsl(0 0% 12.2%)', // --foreground
-    card: 'hsl(0 0% 95.7%)', // --card
-    cardForeground: 'hsl(0 0% 12.2%)', // --card-foreground
-    popover: 'hsl(0 0% 100%)', // --popover
-    popoverForeground: 'hsl(0 0% 12.2%)', // --popover-foreground
-    primary: 'hsl(0 0% 12.2%)', // --primary
-    primaryForeground: 'hsl(0 0% 100%)', // --primary-foreground
-    secondary: 'hsl(0 0% 92.9%)', // --secondary
-    secondaryForeground: 'hsl(0 0% 12.2%)', // --secondary-foreground
-    muted: 'hsl(0 0% 92.9%)', // --muted
-    mutedForeground: 'hsl(0 0% 40%)', // --muted-foreground
-    accent: 'hsl(0 0% 95.7%)', // --accent
-    accentForeground: 'hsl(0 0% 12.2%)', // --accent-foreground
-    destructive: 'hsl(357.2 100% 45.3%)', // --destructive
-    destructiveForeground: 'hsl(60 0% 98%)', // --destructive-foreground
-    border: 'hsl(0 0% 86.4%)', // --border
-    input: 'hsl(0 0% 92.9%)', // --input
-    ring: 'hsl(204 100% 50%)', // --ring
-    pane: 'hsl(0 0% 100%)', // --pane
+    background: 'hsl(0 0% 95.7%)', // --background
+    foreground: 'hsl(0 0% 14.9%)', // --foreground
+    card: 'hsl(0 0% 92.5%)', // --card
+    cardForeground: 'hsl(0 0% 14.9%)', // --card-foreground
+    popover: 'hsl(0 0% 98.8%)', // --popover
+    popoverForeground: 'hsl(0 0% 14.9%)', // --popover-foreground
+    primary: 'hsl(0 0% 14.9%)', // --primary
+    primaryForeground: 'hsl(0 0% 95.7%)', // --primary-foreground
+    secondary: 'hsl(0 0% 89%)', // --secondary
+    secondaryForeground: 'hsl(0 0% 14.9%)', // --secondary-foreground
+    muted: 'hsl(0 0% 89%)', // --muted
+    mutedForeground: 'hsl(0 0% 36.1%)', // --muted-foreground
+    accent: 'hsl(0 0% 91%)', // --accent
+    accentForeground: 'hsl(0 0% 14.9%)', // --accent-foreground
+    destructive: 'hsl(357.6 49.6% 51%)', // --destructive
+    destructiveForeground: 'hsl(0 0% 98.4%)', // --destructive-foreground
+    border: 'hsl(0 0% 84.7%)', // --border
+    input: 'hsl(0 0% 89%)', // --input
+    ring: 'hsl(204.2 51.2% 41.8%)', // --ring
+    pane: 'hsl(0 0% 95.7%)', // --pane
     surface: 'hsl(0 0% 98.8%)', // --surface
-    hover: 'hsla(0, 0%, 0%, 0.045)', // --hover
-    active: 'hsla(0, 0%, 0%, 0.075)', // --active
-    focusRing: 'hsl(204 100% 50%)', // --focus-ring (= var(--ring))
+    hover: 'hsla(0, 0%, 14.9%, 0.045)', // --hover
+    active: 'hsla(0, 0%, 14.9%, 0.075)', // --active
+    focusRing: 'hsl(204.2 51.2% 41.8%)', // --focus-ring (= var(--ring))
     chromeBackground: 'hsl(0 0% 95.7%)', // --chrome-background (= var(--sidebar))
-    foregroundStrong: 'hsl(0 0% 12.2%)', // --foreground-strong (= var(--foreground))
-    foregroundWeak: 'hsl(0 0% 40%)', // --foreground-weak (= var(--muted-foreground))
+    foregroundStrong: 'hsl(0 0% 14.9%)', // --foreground-strong (= var(--foreground))
+    foregroundWeak: 'hsl(0 0% 36.1%)', // --foreground-weak (= var(--muted-foreground))
     sidebar: 'hsl(0 0% 95.7%)', // --sidebar
-    sidebarForeground: 'hsl(0 0% 12.2%)', // --sidebar-foreground
-    sidebarPrimary: 'hsl(204 100% 50%)', // --sidebar-primary
+    sidebarForeground: 'hsl(0 0% 14.9%)', // --sidebar-foreground
+    sidebarPrimary: 'hsl(204.2 51.2% 41.8%)', // --sidebar-primary
     sidebarPrimaryForeground: 'hsl(0 0% 100%)', // --sidebar-primary-foreground
-    sidebarAccent: 'hsl(0 0% 92.9%)', // --sidebar-accent
-    sidebarAccentForeground: 'hsl(0 0% 12.2%)', // --sidebar-accent-foreground
-    sidebarBorder: 'hsl(0 0% 88.6%)', // --sidebar-border
-    sidebarRing: 'hsl(204 100% 50%)', // --sidebar-ring
-    success: 'hsl(138.6 95.3% 22.8%)', // --success
-    warning: 'hsl(38.2 92% 36.8%)', // --warning
+    sidebarAccent: 'hsl(0 0% 89%)', // --sidebar-accent
+    sidebarAccentForeground: 'hsl(0 0% 14.9%)', // --sidebar-accent-foreground
+    sidebarBorder: 'hsl(0 0% 84.7%)', // --sidebar-border
+    sidebarRing: 'hsl(204.2 51.2% 41.8%)', // --sidebar-ring
+    success: 'hsl(92.9 40.3% 35.5%)', // --success
+    warning: 'hsl(30.1 100% 41%)', // --warning
     radius: '0.625rem', // --radius
   },
   dark: {
-    background: 'hsl(0 0% 4.3%)', // --background
-    foreground: 'hsl(0 0% 100%)', // --foreground
-    card: 'hsl(0 0% 7.8%)', // --card
-    cardForeground: 'hsl(0 0% 100%)', // --card-foreground
-    popover: 'hsl(0 0% 7.8%)', // --popover
-    popoverForeground: 'hsl(0 0% 100%)', // --popover-foreground
-    primary: 'hsl(0 0% 100%)', // --primary
-    primaryForeground: 'hsl(0 0% 3.5%)', // --primary-foreground
-    secondary: 'hsl(0 0% 11%)', // --secondary
-    secondaryForeground: 'hsl(0 0% 100%)', // --secondary-foreground
-    muted: 'hsl(0 0% 11%)', // --muted
-    mutedForeground: 'hsl(0 0% 60%)', // --muted-foreground
-    accent: 'hsl(0 0% 7.8%)', // --accent
-    accentForeground: 'hsl(0 0% 100%)', // --accent-foreground
-    destructive: 'hsl(358.8 100% 69.6%)', // --destructive
-    destructiveForeground: 'hsl(60 0% 98%)', // --destructive-foreground
-    border: 'hsl(0 0% 17.2%)', // --border
-    input: 'hsl(0 0% 11%)', // --input
-    ring: 'hsl(204 100% 50%)', // --ring
-    pane: 'hsl(0 0% 4.7%)', // --pane
-    surface: 'hsl(0 0% 7.8%)', // --surface
-    hover: 'hsla(0, 0%, 100%, 0.06)', // --hover
-    active: 'hsla(0, 0%, 100%, 0.1)', // --active
-    focusRing: 'hsl(204 100% 50%)', // --focus-ring (= var(--ring))
-    chromeBackground: 'hsl(0 0% 7.8%)', // --chrome-background (= var(--sidebar))
-    foregroundStrong: 'hsl(0 0% 100%)', // --foreground-strong (= var(--foreground))
-    foregroundWeak: 'hsl(0 0% 60%)', // --foreground-weak (= var(--muted-foreground))
-    sidebar: 'hsl(0 0% 7.8%)', // --sidebar
-    sidebarForeground: 'hsl(0 0% 100%)', // --sidebar-foreground
-    sidebarPrimary: 'hsl(204 100% 50%)', // --sidebar-primary
-    sidebarPrimaryForeground: 'hsl(0 0% 100%)', // --sidebar-primary-foreground
-    sidebarAccent: 'hsl(0 0% 11%)', // --sidebar-accent
-    sidebarAccentForeground: 'hsl(0 0% 100%)', // --sidebar-accent-foreground
-    sidebarBorder: 'hsl(0 0% 10.2%)', // --sidebar-border
-    sidebarRing: 'hsl(204 100% 50%)', // --sidebar-ring
-    success: 'hsl(135 70.5% 33.8%)', // --success
-    warning: 'hsl(37.1 78.7% 45.9%)', // --warning
+    background: 'hsl(0 0% 7.1%)', // --background
+    foreground: 'hsl(0 0% 87.1%)', // --foreground
+    card: 'hsl(0 0% 9.4%)', // --card
+    cardForeground: 'hsl(0 0% 87.1%)', // --card-foreground
+    popover: 'hsl(0 0% 10.6%)', // --popover
+    popoverForeground: 'hsl(0 0% 87.1%)', // --popover-foreground
+    primary: 'hsl(0 0% 87.1%)', // --primary
+    primaryForeground: 'hsl(0 0% 7.1%)', // --primary-foreground
+    secondary: 'hsl(0 0% 14.1%)', // --secondary
+    secondaryForeground: 'hsl(0 0% 87.1%)', // --secondary-foreground
+    muted: 'hsl(0 0% 14.1%)', // --muted
+    mutedForeground: 'hsl(0 0% 58.4%)', // --muted-foreground
+    accent: 'hsl(0 0% 12.9%)', // --accent
+    accentForeground: 'hsl(0 0% 87.1%)', // --accent-foreground
+    destructive: 'hsl(0 65.7% 66.9%)', // --destructive
+    destructiveForeground: 'hsl(0 0% 7.1%)', // --destructive-foreground
+    border: 'hsl(0 0% 16.9%)', // --border
+    input: 'hsl(0 0% 14.1%)', // --input
+    ring: 'hsl(206.1 49.6% 72.7%)', // --ring
+    pane: 'hsl(0 0% 7.1%)', // --pane
+    surface: 'hsl(0 0% 10.6%)', // --surface
+    hover: 'hsla(0, 0%, 87.1%, 0.06)', // --hover
+    active: 'hsla(0, 0%, 87.1%, 0.1)', // --active
+    focusRing: 'hsl(206.1 49.6% 72.7%)', // --focus-ring (= var(--ring))
+    chromeBackground: 'hsl(0 0% 7.1%)', // --chrome-background (= var(--sidebar))
+    foregroundStrong: 'hsl(0 0% 87.1%)', // --foreground-strong (= var(--foreground))
+    foregroundWeak: 'hsl(0 0% 58.4%)', // --foreground-weak (= var(--muted-foreground))
+    sidebar: 'hsl(0 0% 7.1%)', // --sidebar
+    sidebarForeground: 'hsl(0 0% 87.1%)', // --sidebar-foreground
+    sidebarPrimary: 'hsl(206.1 49.6% 72.7%)', // --sidebar-primary
+    sidebarPrimaryForeground: 'hsl(0 0% 7.1%)', // --sidebar-primary-foreground
+    sidebarAccent: 'hsl(0 0% 14.1%)', // --sidebar-accent
+    sidebarAccentForeground: 'hsl(0 0% 87.1%)', // --sidebar-accent-foreground
+    sidebarBorder: 'hsl(0 0% 16.9%)', // --sidebar-border
+    sidebarRing: 'hsl(206.1 49.6% 72.7%)', // --sidebar-ring
+    success: 'hsl(94.7 31.4% 60%)', // --success
+    warning: 'hsl(26 100% 68.8%)', // --warning
     radius: '0.625rem', // --radius
   },
   /**
@@ -165,20 +167,20 @@ export const THEME = {
    */
   accent: {
     light: {
-      blue: 'hsl(208.9 82.5% 50.1%)', // --kortix-blue
-      yellow: 'hsl(47.7 97.5% 31.6%)', // --kortix-yellow
-      orange: 'hsl(38.2 92% 36.8%)', // --kortix-orange
-      green: 'hsl(138.6 95.3% 22.8%)', // --kortix-green
-      purple: 'hsl(270.3 42% 60.5%)', // --kortix-purple
-      red: 'hsl(354.1 81.7% 42%)', // --kortix-red
+      blue: 'hsl(204.2 51.2% 41.8%)', // --kortix-blue
+      yellow: 'hsl(34.6 96.9% 38.2%)', // --kortix-yellow
+      orange: 'hsl(30.1 100% 41%)', // --kortix-orange
+      green: 'hsl(92.9 40.3% 35.5%)', // --kortix-green
+      purple: 'hsl(276 31.7% 49.4%)', // --kortix-purple
+      red: 'hsl(357.6 49.6% 51%)', // --kortix-red
     },
     dark: {
-      blue: 'hsl(210 93% 56.9%)', // --kortix-blue
-      yellow: 'hsl(48 100% 40%)', // --kortix-yellow
-      orange: 'hsl(37.1 78.7% 45.9%)', // --kortix-orange
-      green: 'hsl(135 70.5% 33.8%)', // --kortix-green
-      purple: 'hsl(270 51.3% 67.1%)', // --kortix-purple
-      red: 'hsl(360 85.3% 62%)', // --kortix-red
+      blue: 'hsl(206.1 49.6% 72.7%)', // --kortix-blue
+      yellow: 'hsl(28.6 100% 74.1%)', // --kortix-yellow
+      orange: 'hsl(26 100% 68.8%)', // --kortix-orange
+      green: 'hsl(94.7 31.4% 60%)', // --kortix-green
+      purple: 'hsl(274.1 85.3% 86.7%)', // --kortix-purple
+      red: 'hsl(0 65.7% 66.9%)', // --kortix-red
     },
   },
   /**

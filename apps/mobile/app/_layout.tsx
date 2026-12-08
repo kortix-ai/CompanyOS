@@ -183,10 +183,10 @@ export default function RootLayout() {
   useEffect(() => {
     if (Platform.OS === 'ios') {
       const activeScheme = colorScheme ?? 'light';
-      // Nearest THEME tokens to the old literals (light: --muted L=96.1% is an
-      // exact match for F5F5F5; the dark surface token (L=7.8%) is the closest achromatic
-      // match to 121215's ~18,18,21 — see the (settings) layout for the same pair).
-      const backgroundColor = activeScheme === 'dark' ? THEME.dark.surface : THEME.light.muted;
+      // The root window is the page colour (`--background`), so a screen
+      // transition, a rotation or a keyboard resize never shows a second
+      // colour behind the page.
+      const backgroundColor = activeScheme === 'dark' ? THEME.dark.background : THEME.light.background;
       SystemUI.setBackgroundColorAsync(backgroundColor);
     }
   }, [colorScheme]);

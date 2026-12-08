@@ -75,8 +75,8 @@ Register a new `(settings)` screen in `_layout.tsx` with
 | Property | Value |
 | --- | --- |
 | Title | `Text variant="muted"`, `mb-2 px-4`, **sentence case** ("Sound pack", not "SOUND PACK"). Never uppercase, never letter-spaced eyebrows |
-| Surface | **Each row is its own tile** (Jay, 2026-09-22): `bg-card`, **no border**, `overflow-hidden` (it clips the row's pressed fill). The group's outer corners are `rounded-2xl` (16pt: first row top, last row bottom); the corners between two rows are `rounded-md`. A one-row group is one fully `rounded-2xl` tile. `SettingsGroup`'s `className` overrides the tile surface (`bg-secondary` inside a sheet) |
-| Dividers | No hairline. A 2pt gap between tiles (`ROW_GAP` in `settings-list.tsx`), set by `SettingsGroup`: what is behind the group shows through it — `bg-background` on a page, the sheet colour in a sheet. Rows never draw their own divider |
+| Surface | **One card per group** (Jay, 2026-12-08; replaces the 2026-09-22 per-row tiles): the surface for where it sits (`rowSurface`: the raised surface on a page, the sheet's row surface in a sheet), **no border, no shadow**, corner radius 24pt with `borderCurve: 'continuous'`, `overflow-hidden` (it clips the row's pressed fill). Groups sit 24pt apart (`SettingsPage`). A caller's own `rounded-*` class keeps its radius. `SettingsGroupItem` (virtualised lists) draws the same card: top corners on the first item, bottom corners on the last |
+| Dividers | A hairline (`StyleSheet.hairlineWidth`, `bg-border`) between rows, **inset**: it starts at the label's text edge (not under the icon) and ends 20pt before the card's right edge; none after the last row. Each row after the first draws its own; a non-row child gets one from the group, 22pt in. A component that wraps a row sets `ownsRowSeparator = true` |
 | Empty group | renders nothing — conditional rows (`{cond && <SettingsRow/>}`) are safe |
 
 ### Row
@@ -85,8 +85,8 @@ A row is **icon · label · trailing**. Nothing else.
 
 | Property | Value |
 | --- | --- |
-| Padding | `px-4 py-3` (py one step below px — see §2 Spacing) |
-| Icon | Phosphor from `@/lib/icons` at the app weight (no `weight` prop), `size={18}`, `text-foreground/80`, centred in a leading slot at least 20pt wide (`min-w-5`) so every label aligns. A row with no `icon` and no `leading` drops the slot and its `mr-3` gap, so its label starts at the card padding. A loading row keeps the slot with a `<Skeleton>` so its label does not shift |
+| Padding | 22pt left, 20pt right, at least 53pt tall. Transcript rows (`dense`) keep 16pt and a 12pt icon gap |
+| Icon | Phosphor from `@/lib/icons` at the app weight (no `weight` prop), `size={20}`, `text-foreground`, in a 20pt leading slot with a 19pt gap, so every label starts 61pt into the card. Label and value 17pt on a 22pt line; the chevron 14pt, muted, 10pt after the value. A destructive row: red icon and label, no chevron. A row with no `icon` and no `leading` drops the slot and its `mr-3` gap, so its label starts at the card padding. A loading row keeps the slot with a `<Skeleton>` so its label does not shift |
 | Custom leading | `leading` prop instead of `icon` — flag emoji (`Text variant="large"`) on Language, `Avatar chalk size={28}` on the workspace switcher's rows |
 | Label | `Text` default variant, one line, sentence case ("Edit profile", "Delete account") |
 | Long label | `multiline` prop wraps the label instead of truncating it. Only for list content that is the label itself: plan features on Plans and the upgrade sheet (`Check` icon · feature). Never a way to add a description |

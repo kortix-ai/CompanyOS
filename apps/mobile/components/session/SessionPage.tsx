@@ -246,6 +246,8 @@ interface SessionPageProps {
   onOpenDrawer?: () => void;
   /** Opens the session actions sheet (floating chrome's `···`). */
   onOpenRightDrawer?: () => void;
+  /** The header's compose button: a new session, as the drawer's New session. */
+  onNewSession?: () => void;
   /**
    * Opens the same sheet, straight to its Rename view (COR-140) — what the
    * header's title tap uses, so there is exactly one rename implementation.
@@ -367,7 +369,7 @@ function readSavedScrollOffset(sessionId: string): number {
   return typeof saved?.scrollOffset === 'number' ? saved.scrollOffset : 0;
 }
 
-function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpenDrawer, onOpenRightDrawer, onRenamePress, onAddPeople, sessionTitle, subAgentRelation: subAgentRelationValue, subAgents, onOpenProjectSession, onCreateAgent, boundAgentName, projectSession }: SessionPageProps) {
+function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpenDrawer, onOpenRightDrawer, onNewSession, onRenamePress, onAddPeople, sessionTitle, subAgentRelation: subAgentRelationValue, subAgents, onOpenProjectSession, onCreateAgent, boundAgentName, projectSession }: SessionPageProps) {
   const router = useRouter();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -2388,18 +2390,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         }
       >
         {/* The agent is picked in the model sheet's Agent tab (Jay,
-            2026-09-23), not here. The `···` button opens the session actions
-            sheet (COR-140 Task 5) for the open thread's session. A thread
-            whose project session has not loaded yet has no `···`, so the
-            relation chip (or nothing) holds the edge there. */}
-        {onOpenRightDrawer ? (
-          <ProjectHeaderActions onOpenMore={onOpenRightDrawer}>
+            2026-09-23), not here. One button group: compose (a new session)
+            and `···` (the session actions, COR-140 Task 5). A thread whose
+            project session has not loaded yet has no `···` and no
+            participant stack: compose alone holds the edge there. */}
+        <ProjectHeaderActions onOpenMore={onOpenRightDrawer} onNewSession={onNewSession}>
+          {onOpenRightDrawer ? (
             <SessionParticipantStack participants={participants} onPress={openParticipantsSheet} />
-            <SubAgentHeaderChip relation={headerRelation} onPress={handleSubAgentRelationPress} />
-          </ProjectHeaderActions>
-        ) : (
+          ) : null}
           <SubAgentHeaderChip relation={headerRelation} onPress={handleSubAgentRelationPress} />
-        )}
+        </ProjectHeaderActions>
       </FloatingMenuButton>
       <SubAgentListSheet ref={subAgentListSheetRef} subAgents={subAgents ?? EMPTY_PROJECT_SESSIONS} onSelect={handleSubAgentSelect} />
       <SessionParticipantsSheet

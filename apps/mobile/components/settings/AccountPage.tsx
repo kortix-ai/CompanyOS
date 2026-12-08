@@ -280,11 +280,11 @@ export function AccountPage({
 }
 
 /**
- * The profile tile (Paper board 04, "Profile"): 48pt photo, the display name
- * (16pt semibold, one line) over the email (14pt muted, one line), and the
- * row chevron. The one settings row with a second line (design.md §1 Row).
- * It sits in a `SettingsGroup`, so it has the same `bg-card` surface and
- * `rounded-2xl` corners as every other row, and the row's `px-4 py-3`.
+ * The profile tile: 46pt photo, the display name (18pt, one line) over the
+ * email (15pt muted, one line), and the row chevron (14pt). The one settings
+ * row with a second line (design.md §1 Row). It is alone in its
+ * `SettingsGroup`, so it is its own card (76pt tall), with the rows' 22pt
+ * leading and 20pt trailing insets.
  */
 function ProfileTile({
   avatarUrl,
@@ -306,22 +306,22 @@ function ProfileTile({
       accessibilityLabel={email ? `${name}, ${email}` : name}
       accessibilityHint={hint}
       className="active:bg-accent">
-      <View className="flex-row items-center px-4 py-3">
-        <View className="mr-3">
-          <ProfilePicture imageUrl={avatarUrl} size={12} fallbackText={name} email={email} />
+      <View className="flex-row items-center py-3" style={{ minHeight: 76, paddingLeft: 22, paddingRight: 20 }}>
+        <View className="mr-4">
+          <ProfilePicture imageUrl={avatarUrl} size={11.5} fallbackText={name} email={email} />
         </View>
         <View className="min-w-0 flex-1">
-          <Text className="font-roobert-semibold" numberOfLines={1}>
+          <Text className="text-[18px] leading-6" numberOfLines={1}>
             {name}
           </Text>
           {email ? (
-            <Text variant="muted" numberOfLines={1}>
+            <Text variant="muted" className="text-[15px] leading-5" numberOfLines={1}>
               {email}
             </Text>
           ) : null}
         </View>
-        <View className="ml-3">
-          <Icon as={ChevronRight} size={16} className="text-muted-foreground/70" />
+        <View className="ml-2.5">
+          <Icon as={ChevronRight} size={14} className="text-muted-foreground/70" />
         </View>
       </View>
     </Pressable>

@@ -10,16 +10,27 @@
  *     </SettingsGroup>
  *   </SettingsPage>
  *
- * A group is a sentence-case title above a borderless, rounded card. A row is
- * leading (icon, flag, avatar) · label · trailing (chevron, external arrow,
- * value, check mark, or an inline control). A pick-one setting is a
- * `SettingsSelectRow`: its trailing value opens the platform's own dropdown. The group inserts full-width
- * separators between rows, so rows never manage dividers.
+ * A group is a sentence-case title above one borderless card (24pt
+ * continuous corners). A row is leading (icon, flag, avatar) · label ·
+ * trailing (chevron, external arrow, value, check mark, or an inline
+ * control). A pick-one setting is a `SettingsSelectRow`: its trailing value
+ * opens the platform's own dropdown. Rows in one card are split by a
+ * hairline that starts at the label's text edge; the group tells each row
+ * whether it draws one, so callers never place dividers.
  * Rules and exact values: apps/mobile/design.md.
  */
 
 import * as React from 'react';
-import { Pressable, ScrollView, View, useWindowDimensions, type ScrollViewProps } from 'react-native';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+  type ScrollViewProps,
+  type ViewStyle,
+} from 'react-native';
 import { GUTTER_CLASS, type Gutter } from '@/lib/ui/gutter';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -101,7 +112,7 @@ export function SettingsHeader({
   );
 }
 
-/** Scrollable screen body: 16pt side margins (`gutter="project"`, the default — every settings-style screen matches the project's Account page; Jay, 2026-09-22), 18pt between groups. */
+/** Scrollable screen body: 16pt side margins (`gutter="project"`, the default — every settings-style screen matches the project's Account page; Jay, 2026-09-22), 24pt between groups. */
 export function SettingsPage({
   children,
   header,
@@ -146,7 +157,7 @@ export function SettingsPage({
           GUTTER_CLASS[gutter],
           hero && '-mt-6 flex-1 rounded-t-3xl bg-background pt-6'
         )}
-        style={{ gap: 18 }}>
+        style={{ gap: GROUP_GAP }}>
         {header}
         {children}
       </View>
@@ -154,17 +165,69 @@ export function SettingsPage({
   );
 }
 
-/**
- * Sentence-case title above a group of rows; renders nothing when empty.
- *
- * Each row is its own rounded tile (Jay, 2026-09-22). The divider between two
- * rows is a 2pt gap, not a hairline: whatever is behind the group shows through
- * it (`bg-background` on a page, the sheet colour in a sheet), so the rows read
- * as separate tiles of one group. The group's outer corners are `rounded-2xl`;
- * the corners between two rows are `rounded-md`.
- */
-const ROW_GAP = 2;
+/** Space between two groups on a page. */
+const GROUP_GAP = 24;
+/** The card's corner radius (continuous curve on iOS). */
+const CARD_RADIUS = 24;
+/** Row insets inside the card: the leading edge, the trailing edge (the separator ends here too). */
+const ROW_PAD_START = 22;
+const ROW_PAD_END = 20;
+/** Leading slot width and the gap after it: an icon row's label starts 61pt into the card. */
+const LEADING_SLOT = 20;
+const LEADING_GAP = 19;
+const ROW_MIN_HEIGHT = 53;
+/** A `dense` row (the transcript) keeps the tighter 16pt insets and 12pt leading gap. */
+const DENSE_PAD = 16;
+const DENSE_LEADING_GAP = 12;
 
+/**
+ * The row draws a hairline above itself (a row after the first in its card).
+ * `SettingsGroup` and `SettingsGroupItem` set it; a `SettingsRow` reads it and
+ * starts the line at its own label edge.
+ */
+const RowSeparatorContext = React.createContext(false);
+
+/**
+ * Components that render a `SettingsRow` (and so draw their own separator at
+ * the label edge). Any other child gets a separator from the group, inset to
+ * the row padding. A wrapper elsewhere opts in with a static
+ * `ownsRowSeparator = true`.
+ */
+function ownsSeparator(type: unknown): boolean {
+  return (
+    type === SettingsRow ||
+    type === SettingsSelectRow ||
+    type === AppearanceRow ||
+    (typeof type === 'function' && (type as { ownsRowSeparator?: boolean }).ownsRowSeparator === true)
+  );
+}
+
+/** A hairline in the border colour, from `left` to the card's trailing padding. */
+function RowSeparator({ left, right = ROW_PAD_END }: { left: number; right?: number }) {
+  return (
+    <View
+      pointerEvents="none"
+      className="bg-border"
+      style={{ position: 'absolute', top: 0, left, right, height: StyleSheet.hairlineWidth }}
+    />
+  );
+}
+
+function cardStyle(parentClassName?: string): ViewStyle | undefined {
+  // A caller's own `rounded-*` (a transcript card) keeps its radius.
+  if (parentClassName && /\brounded/.test(parentClassName)) return undefined;
+  return { borderRadius: CARD_RADIUS, borderCurve: 'continuous' };
+}
+
+/**
+ * Sentence-case title above one card of rows; renders nothing when empty.
+ *
+ * The card is the surface colour for where it sits (`bg-card` on a page, the
+ * sheet's row fill in a sheet), no border, no shadow, 24pt continuous
+ * corners. Rows after the first get a hairline that starts at their label's
+ * text edge and ends at the card's trailing padding; the last row has none.
+ * `overflow-hidden` clips a pressed row's fill to the corners.
+ */
 export function SettingsGroup({
   title,
   className,
@@ -173,8 +236,8 @@ export function SettingsGroup({
 }: {
   title?: string;
   /**
-   * Row surface override. Rarely needed: inside `KortixBottomSheetModal` the
-   * rows take `SHEET_ROW_SURFACE` on their own (`GLASS_ROW_SURFACE` on the iOS 26 glass sheet), elsewhere `bg-card`.
+   * Card surface override. Rarely needed: inside `KortixBottomSheetModal` the
+   * card takes `SHEET_ROW_SURFACE` on its own (`GLASS_ROW_SURFACE` on the iOS 26 glass sheet), elsewhere `PAGE_ROW_SURFACE` (`bg-surface`, raised above the page).
    */
   className?: string;
   children: React.ReactNode;
@@ -192,26 +255,24 @@ export function SettingsGroup({
           {title}
         </Text>
       ) : null}
-      <View style={{ gap: ROW_GAP }} className={cn('rounded-2xl overflow-hidden', parentClassName)}>
-        {rows.map((row, i) =>
-          // A select row that lists its choices draws one tile per choice itself.
-          row.type === SettingsSelectRow && listsChoices(row.props as { disabled?: boolean }) ? (
-            <React.Fragment key={row.key ?? i}>{row}</React.Fragment>
-          ) : (
-            // `overflow-hidden` clips the row's pressed fill to the tile's corners.
-            <View
-              key={row.key ?? i}
-              className={cn(
-                'overflow-hidden rounded-sm',
-                rowSurface(surface),
-                // i === 0 && 'rounded-t-2xl',
-                // i === rows.length - 1 && 'rounded-b-2xl',
-                className
-              )}>
-              {row}
-            </View>
-          )
-        )}
+      <View
+        className={cn('overflow-hidden', rowSurface(surface), className, parentClassName)}
+        style={cardStyle(parentClassName)}>
+        {rows.map((row, i) => {
+          const own = ownsSeparator(row.type);
+          return (
+            <RowSeparatorContext.Provider key={row.key ?? i} value={own && i > 0}>
+              {own || i === 0 ? (
+                row
+              ) : (
+                <View>
+                  {row}
+                  <RowSeparator left={ROW_PAD_START} />
+                </View>
+              )}
+            </RowSeparatorContext.Provider>
+          );
+        })}
       </View>
     </View>
   );
@@ -220,9 +281,9 @@ export function SettingsGroup({
 /**
  * One row of a `SettingsGroup`, drawn on its own — for a virtualised list
  * (`FlatList`, `PageList` `data`), where the rows cannot share one group
- * `View`. `index` / `count` place it in its group: the first row takes the
- * group's top corners, the last its bottom corners, and every row after the
- * first sits `ROW_GAP` below the one before. It reads the same as the row
+ * `View`. `index` / `count` place it in its card: the first row takes the
+ * card's top corners, the last its bottom corners, and every row after the
+ * first draws the inset hairline above it. It reads the same as the row
  * inside a `SettingsGroup` (COR-155).
  */
 export function SettingsGroupItem({
@@ -238,23 +299,25 @@ export function SettingsGroupItem({
   children: React.ReactNode;
 }) {
   const surface = React.useContext(SurfaceContext);
+  const first = index === 0;
+  const last = index === count - 1;
   return (
     <View
-      style={index > 0 ? { marginTop: ROW_GAP } : undefined}
-      className={cn(
-        'overflow-hidden rounded-sm',
-        rowSurface(surface),
-        index === 0 && 'rounded-t-2xl',
-        index === count - 1 && 'rounded-b-2xl',
-        className
-      )}>
-      {children}
+      className={cn('overflow-hidden', rowSurface(surface), className)}
+      style={{
+        borderCurve: 'continuous',
+        borderTopLeftRadius: first ? CARD_RADIUS : 0,
+        borderTopRightRadius: first ? CARD_RADIUS : 0,
+        borderBottomLeftRadius: last ? CARD_RADIUS : 0,
+        borderBottomRightRadius: last ? CARD_RADIUS : 0,
+      }}>
+      <RowSeparatorContext.Provider value={!first}>{children}</RowSeparatorContext.Provider>
     </View>
   );
 }
 
 export interface SettingsRowProps {
-  /** Icon (from `@/lib/icons`) in the 20pt leading slot. */
+  /** Icon (from `@/lib/icons`), 20pt, in the 20pt leading slot. */
   icon?: AppIcon;
   /** Custom leading content instead of `icon` (flag emoji, avatar). */
   leading?: React.ReactNode;
@@ -326,7 +389,10 @@ export interface SettingsRowProps {
   dense?: boolean;
 }
 
-const TRAILING_ICON_SIZE = 16;
+/** Label and value type in a settings row: 17pt on a 22pt line. */
+const ROW_TEXT = 'text-[17px] leading-[22px]';
+const TRAILING_ICON_SIZE = 14;
+const ROW_ICON_SIZE = 20;
 
 export function SettingsRow({
   icon,
@@ -357,7 +423,7 @@ export function SettingsRow({
   const trailing =
     right !== undefined ? (
       right
-    ) : onPress ? (
+    ) : onPress && !destructive ? (
       <Icon
         as={external ? ArrowUpRight : ChevronRight}
         className="text-muted-foreground/70"
@@ -370,10 +436,20 @@ export function SettingsRow({
     (icon ? (
       <Icon
         as={icon}
-        size={18}
-        className={destructive ? 'text-destructive' : 'text-foreground/80'}
+        size={ROW_ICON_SIZE}
+        className={destructive ? 'text-destructive' : 'text-foreground'}
       />
     ) : null);
+
+  // The hairline above the row starts at the label's text edge: measured, so
+  // a wide leading (a 28pt avatar) moves it too. The first frame guesses.
+  const separated = React.useContext(RowSeparatorContext);
+  const [labelX, setLabelX] = React.useState<number | null>(null);
+  const onLabelLayout = React.useCallback((e: LayoutChangeEvent) => setLabelX(e.nativeEvent.layout.x), []);
+  const padStart = dense ? DENSE_PAD : ROW_PAD_START;
+  const padEnd = dense ? DENSE_PAD : ROW_PAD_END;
+  const leadingGap = dense ? DENSE_LEADING_GAP : LEADING_GAP;
+  const separatorLeft = labelX ?? (leadingContent ? padStart + LEADING_SLOT + leadingGap : padStart);
 
   // Rows inside a card highlight on press (iOS list behaviour) instead of
   // scaling, which would pull them away from the card edges.
@@ -413,18 +489,24 @@ export function SettingsRow({
           : undefined
       }
       className="active:bg-accent">
-      <View className={cn('flex-row items-center px-4', dense ? 'py-2' : 'py-3', disabled && 'opacity-50')}>
+      {separated ? <RowSeparator left={separatorLeft} right={padEnd} /> : null}
+      <View
+        className={cn('flex-row items-center', dense ? 'py-2' : 'py-3', disabled && 'opacity-50')}
+        style={{ paddingLeft: padStart, paddingRight: padEnd, minHeight: dense ? undefined : ROW_MIN_HEIGHT }}>
         {/* Leading slot is at least 20pt wide so icon rows share one label line.
             A row without leading content drops the slot and its gap entirely. */}
         {leadingContent ? (
-          <View className="mr-3 min-w-5 items-center">{leadingContent}</View>
+          <View className="items-center" style={{ minWidth: LEADING_SLOT, marginRight: leadingGap }}>
+            {leadingContent}
+          </View>
         ) : null}
 
-        <View className="flex-1">
+        <View className="flex-1" onLayout={onLabelLayout}>
           <View className="flex-row items-center">
             <Text
               className={cn(
                 destructive ? 'text-destructive' : 'text-foreground',
+                !dense && ROW_TEXT,
                 multiline && 'flex-1',
                 labelAccessory != null && 'shrink',
                 labelClassName,
@@ -449,7 +531,7 @@ export function SettingsRow({
         {value ? (
           <Text
             variant="muted"
-            className={valueDestructive ? 'ml-3 max-w-[60%] text-destructive' : 'ml-3 max-w-[60%]'}
+            className={cn('ml-3 max-w-[60%]', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
             numberOfLines={1}>
             {value}
           </Text>
@@ -459,18 +541,18 @@ export function SettingsRow({
             <Icon as={Check} className="text-primary" size={TRAILING_ICON_SIZE} />
           </View>
         ) : null}
-        {trailing ? <View className="ml-3">{trailing}</View> : null}
+        {trailing ? <View className="ml-2.5">{trailing}</View> : null}
       </View>
     </Pressable>
   );
 }
 
 /**
- * The text line a row's trailing content sits on (`text-base` Roobert). The
- * select's 44pt trigger overflows it by half the difference on each side, into
- * the row's `py-3` padding, so a select row is as tall as any other row.
+ * The text line a row's trailing content sits on (`ROW_TEXT`). The select's
+ * 44pt trigger overflows it by half the difference on each side, into the
+ * row's `py-3` padding, so a select row is as tall as any other row.
  */
-const ROW_LINE_HEIGHT = 20;
+const ROW_LINE_HEIGHT = 22;
 const VALUE_TRIGGER_OVERFLOW = (VALUE_TRIGGER_HEIGHT - ROW_LINE_HEIGHT) / 2;
 
 /**
@@ -510,23 +592,18 @@ export function SettingsSelectRow<T extends string>({
   onChange: (value: T) => void;
   disabled?: boolean;
 }) {
-  const surface = React.useContext(SurfaceContext);
   const chosen = options.find((option) => option.value === value)?.label ?? '';
   if (disabled) {
     return <SettingsRow icon={icon} leading={leading} label={label} value={chosen} />;
   }
   if (listsChoices({ disabled })) {
-    // Each row is its own tile with the group's 2pt gap between them
-    // (`SettingsGroup` draws no tile around this row), so the choices read
-    // as separate rows, not one block.
-    const tile = cn('overflow-hidden rounded-sm', rowSurface(surface));
+    // The label row, then one row per choice, in the group's card: each
+    // choice draws the inset hairline above it.
     return (
-      <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ gap: ROW_GAP }}>
-        <View className={tile}>
-          <SettingsRow icon={icon} leading={leading} label={label} />
-        </View>
+      <View accessibilityRole="radiogroup" accessibilityLabel={label}>
+        <SettingsRow icon={icon} leading={leading} label={label} />
         {options.map((option) => (
-          <View key={option.value} className={tile}>
+          <RowSeparatorContext.Provider key={option.value} value>
             <SettingsRow
               label={option.label}
               radio
@@ -538,7 +615,7 @@ export function SettingsSelectRow<T extends string>({
                 onChange(option.value);
               }}
             />
-          </View>
+          </RowSeparatorContext.Provider>
         ))}
       </View>
     );
@@ -570,7 +647,7 @@ export function SettingsSelectRow<T extends string>({
                 accessibilityLabel={`${label}, ${chosen}`}
                 className="flex-row items-center gap-1 active:opacity-70"
                 style={{ minHeight: VALUE_TRIGGER_HEIGHT }}>
-                <Text variant="muted" numberOfLines={1}>
+                <Text variant="muted" className={ROW_TEXT} numberOfLines={1}>
                   {chosen}
                 </Text>
                 <Icon as={CaretUpDown} size={TRAILING_ICON_SIZE} className="text-muted-foreground/70" />

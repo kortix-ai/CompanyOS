@@ -14,8 +14,8 @@ const composite = (under: number, over: number, alpha: number) => under * (1 - a
 
 // `DARK_BACKGROUND` / `DARK_POPOVER` (= global.css `--background`
 // / `--popover` in `.dark:root`, pinned by lib/utils/theme.test.ts).
-const DARK_BACKGROUND = 'hsl(0 0% 4.3%)';
-const DARK_POPOVER = 'hsl(0 0% 7.8%)';
+const DARK_BACKGROUND = 'hsl(0 0% 7.1%)';
+const DARK_POPOVER = 'hsl(0 0% 10.6%)';
 
 describe('sheetScrimColor', () => {
   test('light mode keeps gorhom’s black scrim', () => {
@@ -27,16 +27,16 @@ describe('sheetScrimColor', () => {
     expect(() => greyLevel(sheetScrimColor(true, DARK_BACKGROUND)!)).not.toThrow();
   });
 
-  test('dark page under the 50% scrim stays at its own level; black would sink it to ~5', () => {
-    const page = greyLevel(DARK_BACKGROUND); // ≈ 11
+  test('dark page under the 50% scrim stays at its own level; black would sink it to ~9', () => {
+    const page = greyLevel(DARK_BACKGROUND); // ≈ 18 (#121212)
     const scrim = greyLevel(sheetScrimColor(true, DARK_BACKGROUND)!);
     expect(Math.round(composite(page, scrim, 0.5))).toBe(Math.round(page));
-    expect(Math.round(composite(page, 0, 0.5))).toBe(5);
+    expect(Math.round(composite(page, 0, 0.5))).toBe(9);
   });
 
   test('white content still dims by about half, and the sheet stays above the dimmed page', () => {
     const scrim = greyLevel(sheetScrimColor(true, DARK_BACKGROUND)!);
-    expect(Math.round(composite(255, scrim, 0.5))).toBe(133);
+    expect(Math.round(composite(255, scrim, 0.5))).toBe(137);
     expect(greyLevel(DARK_POPOVER)).toBeGreaterThan(greyLevel(DARK_BACKGROUND));
   });
 });

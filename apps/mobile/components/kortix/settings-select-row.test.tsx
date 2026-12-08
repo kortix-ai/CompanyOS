@@ -15,7 +15,13 @@ const host =
     React.createElement(name, props, children);
 
 await mockGraph(['@/components/kortix/settings-list'], [], {
-  'react-native': { View: host('view'), Pressable: host('pressable'), ScrollView: host('scroll'), useWindowDimensions: () => ({ width: 400 }) },
+  'react-native': {
+    View: host('view'),
+    Pressable: host('pressable'),
+    ScrollView: host('scroll'),
+    StyleSheet: { hairlineWidth: 0.5 },
+    useWindowDimensions: () => ({ width: 400 }),
+  },
   'components/kortix/native-select': { NATIVE_SELECT_AVAILABLE: false, NativeSelect: host('native-select'), VALUE_TRIGGER_HEIGHT: 44 },
   'components/ui/text': { Text: host('text') },
   'components/ui/icon': { Icon: host('icon') },
@@ -76,7 +82,7 @@ test('disabled shows the chosen value only, with no choice rows', () => {
   expect(rows[0].props.onPress).toBeUndefined();
 });
 
-test('in a group, the label and each choice are separate tiles (the group gap between them)', () => {
+test('in a group, the label and each choice are rows of one card, split by inset hairlines', () => {
   act(() => {
     tree = create(
       <SettingsGroup>
@@ -84,9 +90,13 @@ test('in a group, the label and each choice are separate tiles (the group gap be
       </SettingsGroup>
     );
   });
-  const group = tree!.root.find((n: any) => n.type === 'view' && n.props.accessibilityRole === 'radiogroup');
-  expect(group.props.style).toEqual({ gap: 2 });
-  // Three tiles: no outer tile around the whole select.
-  const tiles = tree!.root.findAll((n: any) => n.type === 'view' && /rounded-sm/.test(n.props.className ?? ''));
-  expect(tiles).toHaveLength(3);
+  // One card: no tile per row.
+  const cards = tree!.root.findAll((n: any) => n.type === 'view' && /bg-card/.test(n.props.className ?? ''));
+  expect(cards).toHaveLength(1);
+  const isHairline = (n: any) => n.type === 'view' && n.props.style?.height === 0.5;
+  const rows = tree!.root.findAll((n: any) => n.type === 'pressable');
+  // The first row of the card has no line above it; each choice has one.
+  expect(rows.map((row: any) => row.findAll(isHairline).length)).toEqual([0, 1, 1]);
+  // A choice row has no leading icon: its line starts at the row's 22pt inset.
+  expect(rows[1].find(isHairline).props.style.left).toBe(22);
 });

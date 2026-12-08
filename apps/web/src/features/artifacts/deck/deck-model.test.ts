@@ -1,0 +1,477 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+
+import { newId } from './deck-ids';
+import {
+  addSlide,
+  deleteElements,
+  deleteSlides,
+  duplicateElements,
+  duplicateSlide,
+  elementKind,
+  ensureIds,
+  group,
+  inlineBox,
+  insertElement,
+  moveSlide,
+  parseDeck,
+  pasteSlides,
+  renameSlide,
+  reorder,
+  sanitize,
+  serializeDeck,
+  setBox,
+  setElementClass,
+  setElementHtml,
+  setElementStyle,
+  setNotes,
+  setSkip,
+  setTheme,
+  setThumbnail,
+  ungroup,
+} from './deck-model';
+
+beforeAll(() => {
+  const win = new Window({ url: 'http://localhost' });
+  Object.defineProperty(globalThis, 'DOMParser', { value: win.DOMParser, configurable: true, writable: true });
+});
+
+const THEME = `<style id="deck-theme">
+:root{--bg:#fff;--ink:#14161f;--muted:#5b6070;--accent:#3b5bfd;--font-display:"Inter",sans-serif;--font-body:"Inter",sans-serif}
+.slide{position:relative;width:1920px;height:1080px;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--font-body);box-sizing:border-box;padding:120px 140px;display:flex;flex-direction:column;gap:32px}
+.ts-eyebrow{font:500 24px/1.2 var(--font-body);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.ts-title{font:600 96px/1.05 var(--font-display);letter-spacing:-.02em}
+.ts-big-number{font:600 160px/1 var(--font-display)}
+.l-title{justify-content:center}
+.l-two-col{display:grid}
+</style>`;
+
+const MINIMAL = `<!doctype html>
+<html data-kortix-deck="1" lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=1920">
+<title>Minimal</title>
+${THEME}
+</head>
+<body>
+<section class="slide l-title" data-slide="s1a2b3c" data-name="Cover">
+  <p class="ts-eyebrow" data-el="e1aaaaa">Q3 review</p>
+  <h1 class="ts-title" data-el="e2aaaaa">Title</h1>
+  <aside class="notes">Speaker notes.
+Second line.</aside>
+</section>
+<section class="slide" data-slide="s2b3c4d" data-skip="">
+  <p data-el="e3aaaaa">Body</p>
+</section>
+<section class="slide l-two-col" data-slide="s3c4d5e">
+  <p data-el="e4aaaaa">Third</p>
+</section>
+</body></html>`;
+
+const RICH = `<!doctype html>
+<html data-kortix-deck="1" lang="en" data-thumbnail="r2b3c4d"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=1920">
+<title>Rich &amp; full</title>
+${THEME}
+</head>
+<body>
+<section class="slide" data-slide="r1a2b3c">
+  <svg data-el="ch1aaaa" data-kind="chart" viewBox="0 0 100 50"><rect x="0" y="10" width="20" height="40"></rect></svg>
+  <svg data-el="sv1aaaa" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"></circle></svg>
+  <div data-el="sh1aaaa" data-kind="shape" data-shape="ellipse" style="position:absolute;left:100px;top:200px;width:300px;height:150px;transform:rotate(15deg);background:var(--accent)"></div>
+  <table data-el="tb1aaaa"><tbody><tr><td>1</td><td>2</td></tr></tbody></table>
+  <img data-el="im1aaaa" src="assets/photo.png" alt="Photo" style="position:absolute;left:10px;top:20px;width:400px;height:300px">
+  <div class="bg-flourish" data-el="bg1aaaa"></div>
+</section>
+<section class="slide" data-slide="r2b3c4d">
+  <div data-el="gr1aaaa"><p data-el="gp1aaaa">One</p><p data-el="gp2aaaa">Two</p></div>
+  <video data-el="vd1aaaa" src="assets/clip.mp4"></video>
+  <ul data-el="ul1aaaa"><li>a</li><li>b</li></ul>
+  <span data-el="sp1aaaa">inline</span>
+  <div data-el="dv1aaaa">Some <b>bold</b> text</div>
+</section>
+</body></html>`;
+
+const FREEFORM = `<!doctype html>
+<html lang="en"><head><title>Agent deck</title></head>
+<body>
+<section class="slide">
+  <h1>Hello</h1>
+  <div class="cols"><p>Left</p><img src="assets/x.png"><span>inline <em>here</em></span></div>
+  <aside class="notes">n</aside>
+</section>
+<section class="slide"><p>Two</p><table><tbody><tr><td>x</td></tr></tbody></table></section>
+</body></html>`;
+
+const el = (html: string, id: string) => parseDeck(html).doc.querySelector(`[data-el="${id}"]`);
+const slideEl = (html: string, id: string) => parseDeck(html).doc.querySelector(`[data-slide="${id}"]`);
+const slideIds = (html: string) => parseDeck(html).slides().map((s) => s.id);
+
+describe('newId', () => {
+  test('returns 7 base36 chars and does not repeat', () => {
+    const ids = new Set(Array.from({ length: 500 }, () => newId()));
+    expect(ids.size).toBe(500);
+    for (const id of ids) expect(id).toMatch(/^[a-z0-9]{7}$/);
+  });
+});
+
+describe('parse and serialize', () => {
+  test('a minimal deck with all ids round-trips byte for byte', () => {
+    expect(serializeDeck(parseDeck(MINIMAL))).toBe(MINIMAL);
+  });
+
+  test('a rich deck (svg, table, img, absolute elements) round-trips byte for byte', () => {
+    expect(serializeDeck(parseDeck(RICH))).toBe(RICH);
+  });
+
+  test('a free-form deck gains ids once, then round-trips stably', () => {
+    const first = serializeDeck(parseDeck(FREEFORM));
+    expect(first).not.toBe(FREEFORM);
+    expect(serializeDeck(parseDeck(first))).toBe(first);
+  });
+
+  test('the doctype is normalized to lower case', () => {
+    expect(serializeDeck(parseDeck(MINIMAL.replace('<!doctype html>', '<!DOCTYPE HTML>')))).toBe(MINIMAL);
+  });
+
+  test('slides() reports id, name, skip, notes, index and layout', () => {
+    expect(parseDeck(MINIMAL).slides()).toEqual([
+      { id: 's1a2b3c', name: 'Cover', skip: false, notes: 'Speaker notes.\nSecond line.', index: 0, layout: 'title' },
+      { id: 's2b3c4d', name: null, skip: true, notes: '', index: 1, layout: null },
+      { id: 's3c4d5e', name: null, skip: false, notes: '', index: 2, layout: 'two-col' },
+    ]);
+  });
+
+  test('theme() lists text styles, layouts and root vars', () => {
+    const theme = parseDeck(MINIMAL).theme();
+    expect(theme.textStyles).toEqual([
+      { name: 'eyebrow', label: 'Eyebrow', css: 'font:500 24px/1.2 var(--font-body);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)' },
+      { name: 'title', label: 'Title', css: 'font:600 96px/1.05 var(--font-display);letter-spacing:-.02em' },
+      { name: 'big-number', label: 'Big Number', css: 'font:600 160px/1 var(--font-display)' },
+    ]);
+    expect(theme.layouts).toEqual(['title', 'two-col']);
+    expect(theme.vars['--accent']).toBe('#3b5bfd');
+    expect(theme.vars['--font-display']).toBe('"Inter",sans-serif');
+  });
+
+  test('title and thumbnailId come from <title> and data-thumbnail', () => {
+    const deck = parseDeck(RICH);
+    expect(deck.title).toBe('Rich & full');
+    expect(deck.thumbnailId).toBe('r2b3c4d');
+    expect(parseDeck(MINIMAL).thumbnailId).toBeNull();
+  });
+});
+
+describe('ensureIds', () => {
+  test('ids slides and element-like nodes, but not inline children or notes', () => {
+    const doc = parseDeck(FREEFORM).doc;
+    const slides = [...doc.querySelectorAll('section.slide')];
+    for (const s of slides) expect(s.getAttribute('data-slide')).toMatch(/^[a-z0-9]{7}$/);
+    for (const sel of ['h1', 'div.cols', 'div.cols > p', 'div.cols > img', 'div.cols > span', 'table']) {
+      expect(doc.querySelector(sel)?.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+    }
+    expect(doc.querySelector('em')?.hasAttribute('data-el')).toBe(false);
+    expect(doc.querySelector('td')?.hasAttribute('data-el')).toBe(false);
+    expect(doc.querySelector('aside.notes')?.hasAttribute('data-el')).toBe(false);
+  });
+
+  test('never rewrites an existing id', () => {
+    const doc = parseDeck(MINIMAL).doc;
+    ensureIds(doc);
+    expect(doc.querySelector('h1')?.getAttribute('data-el')).toBe('e2aaaaa');
+    expect(doc.querySelector('section')?.getAttribute('data-slide')).toBe('s1a2b3c');
+  });
+});
+
+describe('sanitize', () => {
+  const dirty = `<!doctype html>
+<html><head><title>x</title><base href="http://evil.test/"><meta http-equiv="refresh" content="0;url=http://evil.test"><meta charset="utf-8"><script>evil()</script></head>
+<body onload="evil()">
+<section class="slide" data-slide="d1a2b3c">
+  <p data-el="d1aaaaa" onclick="evil()" onMouseOver="evil()" class="keep">Hi</p>
+  <a data-el="d2aaaaa" href="javascript:evil()">a</a>
+  <a data-el="d3aaaaa" href=" JaVa&#x09;Script:evil()">b</a>
+  <img data-el="d4aaaaa" src="data:text/html;base64,PHNjcmlwdD4=" onerror="evil()">
+  <img data-el="d5aaaaa" src="data:image/png;base64,iVBORw0=">
+  <svg data-el="d6aaaaa"><a xlink:href="javascript:evil()"><text>t</text></a></svg>
+  <iframe src="https://evil.test"></iframe>
+  <object data="x.swf"></object>
+  <embed src="x.swf">
+  <a data-el="d7aaaaa" href="https://kortix.com">ok</a>
+</section>
+<script>evil()</script>
+</body></html>`;
+
+  test('parse strips every listed vector and keeps safe content', () => {
+    const doc = parseDeck(dirty).doc;
+    for (const tag of ['script', 'iframe', 'object', 'embed', 'base', 'meta[http-equiv]']) {
+      expect(doc.querySelectorAll(tag).length).toBe(0);
+    }
+    expect(doc.querySelector('meta[charset]')).not.toBeNull();
+    expect(doc.body.hasAttribute('onload')).toBe(false);
+    const p = doc.querySelector('[data-el="d1aaaaa"]')!;
+    expect(p.hasAttribute('onclick')).toBe(false);
+    expect(p.getAttributeNames().some((n) => n.toLowerCase().startsWith('on'))).toBe(false);
+    expect(p.getAttribute('class')).toBe('keep');
+    expect(doc.querySelector('[data-el="d2aaaaa"]')!.hasAttribute('href')).toBe(false);
+    expect(doc.querySelector('[data-el="d3aaaaa"]')!.hasAttribute('href')).toBe(false);
+    const badImg = doc.querySelector('[data-el="d4aaaaa"]')!;
+    expect(badImg.hasAttribute('src')).toBe(false);
+    expect(badImg.hasAttribute('onerror')).toBe(false);
+    expect(doc.querySelector('[data-el="d5aaaaa"]')!.getAttribute('src')).toBe('data:image/png;base64,iVBORw0=');
+    expect(doc.querySelector('svg a')!.hasAttribute('xlink:href')).toBe(false);
+    expect(doc.querySelector('[data-el="d7aaaaa"]')!.getAttribute('href')).toBe('https://kortix.com');
+  });
+
+  test('sanitize is callable on its own and is idempotent', () => {
+    const doc = new DOMParser().parseFromString('<p onclick="x()">a</p><script>1</script>', 'text/html');
+    sanitize(doc);
+    sanitize(doc);
+    expect(doc.body.innerHTML).toBe('<p>a</p>');
+  });
+
+  test('ops sanitize inserted html', () => {
+    const r = setElementHtml(MINIMAL, 'e1aaaaa', 'new <img src=x onerror="evil()"><script>evil()</script>');
+    expect(el(r.html, 'e1aaaaa')!.innerHTML).toBe('new <img src="x">');
+    const r2 = insertElement(MINIMAL, 's1a2b3c', '<p onclick="evil()">x</p><script>evil()</script>');
+    expect(r2.html).not.toContain('evil');
+  });
+});
+
+describe('elementKind', () => {
+  const kind = (id: string) => elementKind(el(RICH, id)!);
+  test('infers each kind', () => {
+    expect(kind('ch1aaaa')).toBe('chart');
+    expect(kind('sv1aaaa')).toBe('shape');
+    expect(kind('sh1aaaa')).toBe('shape');
+    expect(kind('tb1aaaa')).toBe('table');
+    expect(kind('im1aaaa')).toBe('image');
+    expect(kind('gr1aaaa')).toBe('group');
+    expect(kind('vd1aaaa')).toBe('video');
+    expect(kind('ul1aaaa')).toBe('text');
+    expect(kind('sp1aaaa')).toBe('text');
+    expect(kind('dv1aaaa')).toBe('text');
+    expect(kind('gp1aaaa')).toBe('text');
+  });
+  test('an explicit data-kind wins', () => {
+    const doc = parseDeck('<p data-kind="image">x</p>').doc;
+    expect(elementKind(doc.querySelector('p')!)).toBe('image');
+  });
+});
+
+describe('slide ops', () => {
+  test('addSlide inserts after a slide with fresh ids', () => {
+    const r = addSlide(MINIMAL, 's1a2b3c', '<section class="slide l-title" data-slide="tmplate"><h1 class="ts-title" data-el="tmpl001">Title</h1></section>');
+    expect(r.slides).toHaveLength(1);
+    const id = r.slides[0];
+    expect(slideIds(r.html)).toEqual(['s1a2b3c', id, 's2b3c4d', 's3c4d5e']);
+    expect(id).not.toBe('tmplate');
+    const h1 = slideEl(r.html, id)!.querySelector('h1')!;
+    expect(h1.getAttribute('data-el')).not.toBe('tmpl001');
+    expect(h1.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+  });
+
+  test('addSlide accepts a body without a section, and null appends at the end', () => {
+    const r = addSlide(MINIMAL, null, '<p class="ts-body">Text</p>');
+    const ids = slideIds(r.html);
+    expect(ids.at(-1)).toBe(r.slides[0]);
+    const s = slideEl(r.html, r.slides[0])!;
+    expect(s.className).toBe('slide');
+    expect(s.querySelector('p')!.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+  });
+
+  test('duplicateSlide copies content with new slide and element ids', () => {
+    const r = duplicateSlide(MINIMAL, 's1a2b3c');
+    const id = r.slides[0];
+    expect(slideIds(r.html)).toEqual(['s1a2b3c', id, 's2b3c4d', 's3c4d5e']);
+    const copy = slideEl(r.html, id)!;
+    expect(copy.getAttribute('data-name')).toBe('Cover');
+    expect(copy.querySelector('h1')!.textContent).toBe('Title');
+    expect(copy.querySelector('h1')!.getAttribute('data-el')).not.toBe('e2aaaaa');
+    expect(copy.querySelector('aside.notes')!.textContent).toBe('Speaker notes.\nSecond line.');
+  });
+
+  test('moveSlide moves to the final index and clamps', () => {
+    expect(slideIds(moveSlide(MINIMAL, 's1a2b3c', 2).html)).toEqual(['s2b3c4d', 's3c4d5e', 's1a2b3c']);
+    expect(slideIds(moveSlide(MINIMAL, 's3c4d5e', 0).html)).toEqual(['s3c4d5e', 's1a2b3c', 's2b3c4d']);
+    expect(slideIds(moveSlide(MINIMAL, 's1a2b3c', 99).html)).toEqual(['s2b3c4d', 's3c4d5e', 's1a2b3c']);
+    expect(moveSlide(MINIMAL, 's1a2b3c', 1).slides).toEqual(['s1a2b3c']);
+  });
+
+  test('deleteSlides removes slides and clears a deleted thumbnail', () => {
+    const r = deleteSlides(RICH, ['r2b3c4d']);
+    expect(slideIds(r.html)).toEqual(['r1a2b3c']);
+    expect(r.slides).toEqual(['r2b3c4d']);
+    expect(parseDeck(r.html).thumbnailId).toBeNull();
+  });
+
+  test('setSkip, renameSlide and setThumbnail', () => {
+    expect(parseDeck(setSkip(MINIMAL, 's1a2b3c', true).html).slides()[0].skip).toBe(true);
+    expect(parseDeck(setSkip(MINIMAL, 's2b3c4d', false).html).slides()[1].skip).toBe(false);
+    expect(parseDeck(renameSlide(MINIMAL, 's2b3c4d', 'Agenda').html).slides()[1].name).toBe('Agenda');
+    expect(parseDeck(renameSlide(MINIMAL, 's1a2b3c', '').html).slides()[0].name).toBeNull();
+    expect(parseDeck(setThumbnail(MINIMAL, 's3c4d5e').html).thumbnailId).toBe('s3c4d5e');
+    expect(parseDeck(setThumbnail(RICH, null).html).thumbnailId).toBeNull();
+  });
+
+  test('setNotes writes plain text, creates the aside, and removes it when empty', () => {
+    const r = setNotes(MINIMAL, 's2b3c4d', 'Say <this>\nthen that');
+    expect(parseDeck(r.html).slides()[1].notes).toBe('Say <this>\nthen that');
+    expect(slideEl(r.html, 's2b3c4d')!.lastElementChild!.matches('aside.notes')).toBe(true);
+    const cleared = setNotes(MINIMAL, 's1a2b3c', '');
+    expect(slideEl(cleared.html, 's1a2b3c')!.querySelector('aside.notes')).toBeNull();
+  });
+
+  test('pasteSlides inserts copies and re-ids only on collision', () => {
+    const own = slideEl(MINIMAL, 's2b3c4d')!.outerHTML;
+    const foreign = '<section class="slide" data-slide="fz9y8x7"><p data-el="fp1aaaa">Pasted</p></section>';
+    const r = pasteSlides(MINIMAL, [own, foreign], 's1a2b3c');
+    const ids = slideIds(r.html);
+    expect(ids).toHaveLength(5);
+    expect(ids.slice(0, 1)).toEqual(['s1a2b3c']);
+    expect(ids[2]).toBe('fz9y8x7');
+    expect(ids[1]).not.toBe('s2b3c4d');
+    expect(r.slides).toEqual([ids[1], 'fz9y8x7']);
+    expect(el(r.html, 'fp1aaaa')).not.toBeNull();
+    const copy = slideEl(r.html, ids[1])!;
+    expect(copy.querySelector('p')!.getAttribute('data-el')).not.toBe('e3aaaaa');
+  });
+
+  test('ops on an unknown id leave the deck unchanged', () => {
+    const r = duplicateSlide(MINIMAL, 'nothere');
+    expect(r.slides).toEqual([]);
+    expect(r.html).toBe(MINIMAL);
+  });
+
+  test('ops accept a Deck and do not mutate it', () => {
+    const deck = parseDeck(MINIMAL);
+    const r = deleteSlides(deck, ['s1a2b3c']);
+    expect(slideIds(r.html)).toEqual(['s2b3c4d', 's3c4d5e']);
+    expect(serializeDeck(deck)).toBe(MINIMAL);
+  });
+});
+
+describe('element ops', () => {
+  test('setElementHtml replaces inner html and reports the slide', () => {
+    const r = setElementHtml(MINIMAL, 'e2aaaaa', 'New <b>title</b>');
+    expect(el(r.html, 'e2aaaaa')!.innerHTML).toBe('New <b>title</b>');
+    expect(r.slides).toEqual(['s1a2b3c']);
+  });
+
+  test('setElementStyle patches and removes properties and keeps the rest', () => {
+    const r = setElementStyle(RICH, 'sh1aaaa', { background: 'red', 'border-radius': '8px', transform: null });
+    expect(el(r.html, 'sh1aaaa')!.getAttribute('style')).toBe('position:absolute;left:100px;top:200px;width:300px;height:150px;background:red;border-radius:8px');
+    const r2 = setElementStyle(MINIMAL, 'e1aaaaa', { color: 'var(--accent)' });
+    expect(el(r2.html, 'e1aaaaa')!.getAttribute('style')).toBe('color:var(--accent)');
+    const r3 = setElementStyle(r2.html, 'e1aaaaa', { color: null });
+    expect(el(r3.html, 'e1aaaaa')!.hasAttribute('style')).toBe(false);
+  });
+
+  test('setElementStyle keeps semicolons inside quotes and url()', () => {
+    const html = setElementStyle(MINIMAL, 'e1aaaaa', { 'background-image': 'url("a;b.png")', 'font-family': '"A;B",serif' }).html;
+    const r = setElementStyle(html, 'e1aaaaa', { color: 'red' });
+    expect(el(r.html, 'e1aaaaa')!.getAttribute('style')).toBe('background-image:url("a;b.png");font-family:"A;B",serif;color:red');
+  });
+
+  test('setElementClass adds and removes classes', () => {
+    const r = setElementClass(MINIMAL, 'e1aaaaa', ['ts-title', 'big'], ['ts-eyebrow']);
+    expect(el(r.html, 'e1aaaaa')!.className).toBe('ts-title big');
+  });
+
+  test('setBox detaches an in-flow element to absolute', () => {
+    const r = setBox(MINIMAL, 'e2aaaaa', { x: 140, y: 300.456, w: 800, h: 120, rotate: 0 });
+    expect(el(r.html, 'e2aaaaa')!.getAttribute('style')).toBe('position:absolute;left:140px;top:300.46px;width:800px;height:120px');
+    expect(r.slides).toEqual(['s1a2b3c']);
+  });
+
+  test('setBox keeps other inline styles and writes or drops rotation', () => {
+    const r = setBox(RICH, 'sh1aaaa', { x: 1, y: 2, w: 3, h: 4, rotate: -30 });
+    expect(el(r.html, 'sh1aaaa')!.getAttribute('style')).toBe('position:absolute;left:1px;top:2px;width:3px;height:4px;transform:rotate(-30deg);background:var(--accent)');
+    const r2 = setBox(r.html, 'sh1aaaa', { x: 1, y: 2, w: 3, h: 4, rotate: 0 });
+    expect(el(r2.html, 'sh1aaaa')!.getAttribute('style')).toBe('position:absolute;left:1px;top:2px;width:3px;height:4px;background:var(--accent)');
+  });
+
+  test('inlineBox reads the box back', () => {
+    expect(inlineBox(el(RICH, 'sh1aaaa')!)).toEqual({ x: 100, y: 200, w: 300, h: 150, rotate: 15 });
+    expect(inlineBox(el(MINIMAL, 'e1aaaaa')!)).toBeNull();
+  });
+
+  test('insertElement appends before the notes with fresh ids', () => {
+    const r = insertElement(MINIMAL, 's1a2b3c', '<div data-kind="shape" data-shape="rect"></div><p>Caption</p>');
+    expect(r.slides).toEqual(['s1a2b3c']);
+    expect(r.elements).toHaveLength(2);
+    const slide = slideEl(r.html, 's1a2b3c')!;
+    const kids = [...slide.children].map((c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase());
+    expect(kids).toEqual(['e1aaaaa', 'e2aaaaa', ...r.elements!, 'aside']);
+  });
+
+  test('insertElement re-ids a pasted element whose id already exists', () => {
+    const r = insertElement(MINIMAL, 's2b3c4d', '<p data-el="e1aaaaa">dup</p>');
+    expect(r.elements![0]).not.toBe('e1aaaaa');
+    expect(el(r.html, 'e1aaaaa')!.textContent).toBe('Q3 review');
+  });
+
+  test('deleteElements removes elements across slides', () => {
+    const r = deleteElements(MINIMAL, ['e1aaaaa', 'e3aaaaa']);
+    expect(el(r.html, 'e1aaaaa')).toBeNull();
+    expect(el(r.html, 'e3aaaaa')).toBeNull();
+    expect(r.slides.sort()).toEqual(['s1a2b3c', 's2b3c4d']);
+  });
+
+  test('duplicateElements offsets absolute copies and inserts in-flow copies after the source', () => {
+    const r = duplicateElements(RICH, ['sh1aaaa', 'tb1aaaa'], 20);
+    expect(r.elements).toHaveLength(2);
+    const [shapeCopy, tableCopy] = r.elements!.map((id) => el(r.html, id)!);
+    expect(inlineBox(shapeCopy)).toEqual({ x: 120, y: 220, w: 300, h: 150, rotate: 15 });
+    expect(tableCopy.previousElementSibling!.getAttribute('data-el')).toBe('tb1aaaa');
+    expect(tableCopy.textContent).toBe('12');
+  });
+
+  test('reorder moves an element in stacking order and keeps notes last', () => {
+    const order = (html: string, slide: string) =>
+      [...slideEl(html, slide)!.children].map((c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase());
+    expect(order(reorder(RICH, 'ch1aaaa', 'forward').html, 'r1a2b3c').slice(0, 2)).toEqual(['sv1aaaa', 'ch1aaaa']);
+    expect(order(reorder(RICH, 'sv1aaaa', 'backward').html, 'r1a2b3c').slice(0, 2)).toEqual(['sv1aaaa', 'ch1aaaa']);
+    expect(order(reorder(RICH, 'tb1aaaa', 'back').html, 'r1a2b3c')[0]).toBe('tb1aaaa');
+    expect(order(reorder(MINIMAL, 'e1aaaaa', 'front').html, 's1a2b3c')).toEqual(['e2aaaaa', 'e1aaaaa', 'aside']);
+    expect(order(reorder(MINIMAL, 'e2aaaaa', 'forward').html, 's1a2b3c')).toEqual(['e1aaaaa', 'e2aaaaa', 'aside']);
+  });
+
+  test('group wraps siblings in a group element; ungroup unwraps it', () => {
+    const r = group(MINIMAL, ['e2aaaaa', 'e1aaaaa']);
+    expect(r.elements).toHaveLength(1);
+    const g = el(r.html, r.elements![0])!;
+    expect(g.getAttribute('data-kind')).toBe('group');
+    expect([...g.children].map((c) => c.getAttribute('data-el'))).toEqual(['e1aaaaa', 'e2aaaaa']);
+    expect(elementKind(g)).toBe('group');
+    const u = ungroup(r.html, r.elements![0]);
+    expect(u.elements).toEqual(['e1aaaaa', 'e2aaaaa']);
+    const kids = [...slideEl(u.html, 's1a2b3c')!.children].map((c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase());
+    expect(kids).toEqual(['e1aaaaa', 'e2aaaaa', 'aside']);
+  });
+
+  test('group refuses elements with different parents', () => {
+    const r = group(MINIMAL, ['e1aaaaa', 'e3aaaaa']);
+    expect(r.slides).toEqual([]);
+    expect(r.html).toBe(MINIMAL);
+  });
+});
+
+describe('setTheme', () => {
+  test('patches root vars and reports every slide', () => {
+    const r = setTheme(MINIMAL, { '--accent': '#ff0000', bg: '#000', '--muted': null, '--new': '1px' });
+    const vars = parseDeck(r.html).theme().vars;
+    expect(vars['--accent']).toBe('#ff0000');
+    expect(vars['--bg']).toBe('#000');
+    expect(vars['--muted']).toBeUndefined();
+    expect(vars['--new']).toBe('1px');
+    expect(r.slides).toEqual(['s1a2b3c', 's2b3c4d', 's3c4d5e']);
+    expect(parseDeck(r.html).theme().textStyles).toHaveLength(3);
+  });
+
+  test('creates the theme style when the deck has none', () => {
+    const r = setTheme(FREEFORM, { '--accent': '#123456' });
+    const deck = parseDeck(r.html);
+    expect(deck.doc.querySelector('head > style#deck-theme')).not.toBeNull();
+    expect(deck.theme().vars).toEqual({ '--accent': '#123456' });
+  });
+});

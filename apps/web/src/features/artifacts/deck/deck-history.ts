@@ -1,0 +1,84 @@
+/** Undo history for a deck as serialized HTML snapshots. Framework-free. */
+
+export interface HistoryOptions {
+  /** Maximum number of entries kept, the current one included. Default 200. */
+  limit?: number;
+  /** Clock in ms. Inject a fake clock in tests. */
+  now?: () => number;
+}
+
+export interface PushOptions {
+  /** Pushes with the same key less than 800 ms apart are one undo step (a drag, a typing run). */
+  coalesce?: string;
+}
+
+export interface DeckHistory {
+  current(): string;
+  /** Label of the current entry: `external` for an agent or remote reload, else null. */
+  label(): string | null;
+  push(html: string, options?: PushOptions): void;
+  /** Push a reload from outside the editor as one undoable step labeled `external`. */
+  markExternal(html: string): void;
+  undo(): string | null;
+  redo(): string | null;
+  canUndo(): boolean;
+  canRedo(): boolean;
+}
+
+export const COALESCE_MS = 800;
+
+interface Entry {
+  html: string;
+  label: string | null;
+}
+
+export function createHistory(initial: string, { limit = 200, now = Date.now }: HistoryOptions = {}): DeckHistory {
+  const max = Math.max(1, limit);
+  let entries: Entry[] = [{ html: initial, label: null }];
+  let index = 0;
+  // The key and time of the last coalescable push. Cleared by any other move.
+  let lastKey: string | null = null;
+  let lastAt = 0;
+
+  const append = (entry: Entry) => {
+    entries = entries.slice(0, index + 1);
+    entries.push(entry);
+    if (entries.length > max) entries = entries.slice(entries.length - max);
+    index = entries.length - 1;
+  };
+
+  return {
+    current: () => entries[index].html,
+    label: () => entries[index].label,
+    push(html, { coalesce } = {}) {
+      if (html === entries[index].html) return;
+      const at = now();
+      if (coalesce && coalesce === lastKey && at - lastAt < COALESCE_MS && index === entries.length - 1) {
+        entries[index] = { html, label: null };
+      } else {
+        append({ html, label: null });
+      }
+      lastKey = coalesce ?? null;
+      lastAt = at;
+    },
+    markExternal(html) {
+      lastKey = null;
+      if (html === entries[index].html) return;
+      append({ html, label: 'external' });
+    },
+    undo() {
+      lastKey = null;
+      if (index === 0) return null;
+      index -= 1;
+      return entries[index].html;
+    },
+    redo() {
+      lastKey = null;
+      if (index >= entries.length - 1) return null;
+      index += 1;
+      return entries[index].html;
+    },
+    canUndo: () => index > 0,
+    canRedo: () => index < entries.length - 1,
+  };
+}

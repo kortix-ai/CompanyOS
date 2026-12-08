@@ -104,6 +104,31 @@ describe('settleSignupTrialWorkspace', () => {
     expect(calls.onboarded).toEqual([]);
   });
 
+  const PENDING = { git: { seed: { seeded: false, expected: true, reason: 'pending' } } };
+  const SEEDED = { git: { seed: { seeded: true, expected: true, reason: 'seeded' } } };
+
+  test('a workspace still seeding (row inserted, no manifest yet) is waited for, then stamped once seeded', async () => {
+    workspaceLists = [
+      [{ account_id: 'acc-1', project_id: 'p1', metadata: PENDING }],
+      [{ account_id: 'acc-1', project_id: 'p1', metadata: SEEDED }],
+    ];
+    expect(await settleSignupTrialWorkspace('acc-1', { attempts: 3, intervalMs: 0 })).toBe('p1');
+    expect(listCalls).toBe(2);
+    expect(calls.onboarded).toEqual(['p1']);
+  });
+
+  test('a seed that fails deletes the row: never returned or stamped, null when nothing replaces it', async () => {
+    workspaceLists = [[{ account_id: 'acc-1', project_id: 'p1', metadata: PENDING }], []];
+    expect(await settleSignupTrialWorkspace('acc-1', { attempts: 3, intervalMs: 0 })).toBeNull();
+    expect(calls.onboarded).toEqual([]);
+  });
+
+  test('a workspace never leaving its seed in time: null, nothing stamped', async () => {
+    workspaceLists = [[{ account_id: 'acc-1', project_id: 'p1', metadata: PENDING }]];
+    expect(await settleSignupTrialWorkspace('acc-1', FAST)).toBeNull();
+    expect(calls.onboarded).toEqual([]);
+  });
+
   test('no workspace in time (the provision failed): null, nothing stamped', async () => {
     expect(await settleSignupTrialWorkspace('acc-1', FAST)).toBeNull();
     expect(listCalls).toBe(2);

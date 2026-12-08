@@ -26,7 +26,7 @@ import { formatWorkspaceDate } from '@kortix/ui/workspace/project-selector/proje
 import { errorStatus, prefetchSessionOpen, prefetchWorkspaceShell, useAdminImpersonate, useRestoreWorkspace, useWorkspaceAccess, type WorkspaceAccess } from '@kortix/sdk/react';
 import { prefetchSessionRouteReads } from '@kortix/ui/session/status/session-route-prefetch';
 import { useHomeTypingBuffer } from '@/components/projects/use-home-typing-buffer';
-import { SIGNUP_TRIAL_CANCELED_PARAM, SIGNUP_TRIAL_PARAM } from '@/features/billing/signup-trial';
+import { SIGNUP_TRIAL_CANCELED_PARAM, SIGNUP_TRIAL_PARAM, workspaceSeedPending } from '@/features/billing/signup-trial';
 
 /** Matches the server's own ceiling (apps/api projects access-requests route). */
 const MESSAGE_MAX_LENGTH = 2_000;
@@ -168,18 +168,22 @@ export function resolveGateState(
 
 /**
  * Back from the signup trial's Checkout (KRTX-5522), the workspace may still
- * be provisioning (404) or not stamped onboarded yet: the Checkout opened
- * before it existed. Either holds the pending frame, so the person sees
- * neither "not found" nor the setup wizard, until `SignupTrialReturnWatcher`
- * settles the workspace and refetches this read, or drops the URL marker.
+ * be provisioning (404 before its row, `workspaceSeedPending` before its
+ * manifest) or not stamped onboarded yet: the Checkout opened before it was
+ * ready. Each holds the pending frame, so the person sees neither "not found",
+ * a workspace with no config, nor the setup wizard, until
+ * `SignupTrialReturnWatcher` settles the workspace and refetches this read,
+ * or drops the URL marker.
  */
 export function signupTrialSettling(input: {
   trialReturn: boolean;
   errorState: AccessGateState | null;
-  /** Null while there is no readable workspace. */
-  onboarded: boolean | null;
+  /** The workspace's metadata; null while there is no readable workspace. */
+  metadata: Record<string, unknown> | null;
 }): boolean {
-  return input.trialReturn && (input.errorState === 'notFound' || input.onboarded === false);
+  if (!input.trialReturn) return false;
+  if (input.errorState === 'notFound') return true;
+  return input.metadata !== null && (workspaceSeedPending(input.metadata) || !input.metadata.onboarding_completed_at);
 }
 
 /** What the boundary renders: the pending frame, the project, a deleting workspace, or a gate screen. */
@@ -262,7 +266,7 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
   const settling = signupTrialSettling({
     trialReturn: Boolean(searchParams?.has(SIGNUP_TRIAL_PARAM) || searchParams?.has(SIGNUP_TRIAL_CANCELED_PARAM)),
     errorState,
-    onboarded: query.data ? Boolean(query.data.metadata?.onboarding_completed_at) : null,
+    metadata: query.data ? query.data.metadata ?? {} : null,
   });
 
   const forbidden = errorState === 'request';

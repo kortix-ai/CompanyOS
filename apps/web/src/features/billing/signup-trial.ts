@@ -41,14 +41,28 @@ export async function openSignupTrialCheckout(projectId: string, accountId: stri
 }
 
 /**
- * The return's first step (KRTX-5522): the account's workspace, onboarded.
- * The Checkout opens while the workspace still provisions, so the person can
- * be back before it exists; this polls up to `attempts` times, `intervalMs`
- * apart. By account, not by the return URL's id: a reload during the create
- * can hold the account's one workspace under another id. The stamp is the
- * one `openSignupTrialCheckout` could not write on a workspace that did not
- * exist yet. Null when no workspace appears: the create failed, and the
- * account (with any trial it started) waits in the workspace list for Set up.
+ * The create is still between its row insert and its seed (the repository
+ * or config-volume starter): `metadata.git.seed.reason` is `pending`. The
+ * workspace has no manifest yet, and a failed seed deletes the row.
+ */
+export function workspaceSeedPending(metadata: Record<string, unknown> | null | undefined): boolean {
+  const git = metadata?.git;
+  if (!git || typeof git !== 'object' || !('seed' in git)) return false;
+  const seed = git.seed;
+  return Boolean(seed && typeof seed === 'object' && 'reason' in seed && seed.reason === 'pending');
+}
+
+/**
+ * The return's first step (KRTX-5522): the account's workspace, ready and
+ * onboarded. The Checkout opens while the workspace still provisions, so the
+ * person can be back before it exists or while it seeds; this polls up to
+ * `attempts` times, `intervalMs` apart, until the row is there and its seed
+ * is done (`workspaceSeedPending`). By account, not by the return URL's id: a
+ * reload during the create can hold the account's one workspace under another
+ * id. The stamp is the one `openSignupTrialCheckout` could not write on a
+ * workspace that did not exist yet. Null when no ready workspace appears: the
+ * create failed (a failed seed deletes its row), and the account (with any
+ * trial it started) waits in the workspace list for Set up.
  */
 export async function settleSignupTrialWorkspace(
   accountId: string,
@@ -57,7 +71,7 @@ export async function settleSignupTrialWorkspace(
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, intervalMs));
     const workspace = (await listWorkspaces().catch(() => [])).find((row) => row.account_id === accountId);
-    if (!workspace) continue;
+    if (!workspace || workspaceSeedPending(workspace.metadata)) continue;
     if (!workspace.metadata?.onboarding_completed_at) await setWorkspaceOnboardingComplete(workspace.project_id, true);
     return workspace.project_id;
   }

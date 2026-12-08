@@ -168,18 +168,23 @@ export function DocTabMenu({
       <Hint label={t('tabs')} side="bottom">
         <PopoverTrigger asChild>
           <Button
-            size={many ? 'xs' : 'icon-sm'}
+            size="xs"
             variant="ghost"
             aria-label={t('tabs')}
-            className="bg-background aria-expanded:bg-accent"
+            data-many={many || undefined}
+            className="group/tabs bg-background aria-expanded:bg-accent gap-0"
           >
             <TextAlignLeftIcon aria-hidden />
-            {many ? (
-              <>
+            {/* One tab: the name slides open on hover, focus or while the menu is open. Several tabs: it stays open. */}
+            <span
+              aria-hidden
+              className="grid grid-cols-[0fr] opacity-0 blur-[2px] transition-[grid-template-columns,opacity,filter] duration-moderate ease-out group-hover/tabs:grid-cols-[1fr] group-hover/tabs:opacity-100 group-hover/tabs:blur-none group-focus-visible/tabs:grid-cols-[1fr] group-focus-visible/tabs:opacity-100 group-focus-visible/tabs:blur-none group-aria-expanded/tabs:grid-cols-[1fr] group-aria-expanded/tabs:opacity-100 group-aria-expanded/tabs:blur-none group-data-many/tabs:grid-cols-[1fr] group-data-many/tabs:opacity-100 group-data-many/tabs:blur-none motion-reduce:blur-none"
+            >
+              <span className="flex min-w-0 items-center gap-1 overflow-hidden pl-1.5">
                 <span className="max-w-28 truncate @md/doc:max-w-40">{tabs[active]?.name}</span>
-                <CaretDownIcon aria-hidden className="text-muted-foreground" />
-              </>
-            ) : null}
+                <CaretDownIcon aria-hidden className="text-muted-foreground shrink-0" />
+              </span>
+            </span>
           </Button>
         </PopoverTrigger>
       </Hint>

@@ -40,9 +40,10 @@ export interface SlideLayout {
 }
 
 /**
- * Image placeholders are an `<img>` with a data: SVG inside `div.media`, the skill's image
- * markup. The element is kind `image` from the start, so "Replace image" only swaps `src`, and
- * the frame and `object-fit:cover` stay. The square SVG covers any frame.
+ * Image placeholders are an `<img>` with a data: SVG inside `div.media[data-kind=image]`, the
+ * skill's image markup. The wrapper is the selectable image element (the img has no id of its
+ * own), so "Replace image" swaps the inner `src` and the frame and `object-fit:cover` stay.
+ * The square SVG covers any frame.
  */
 function placeholderSvg(fill: string, glyph: string): string {
   const svg =
@@ -153,7 +154,7 @@ export const LAYOUTS: readonly SlideLayout[] = [
 
   layout('image-left', 'Image left', (id) =>
     lines(
-      `<div class="media" data-el="${id()}"><img data-el="${id()}" src="${LIGHT_PLACEHOLDER}" alt=""></div>`,
+      `<div class="media" data-kind="image" data-el="${id()}"><img src="${LIGHT_PLACEHOLDER}" alt=""></div>`,
       `<div class="col" data-el="${id()}">`,
       `  <p class="ts-eyebrow" data-el="${id()}">Eyebrow</p>`,
       `  <h2 class="ts-heading" data-el="${id()}">Title</h2>`,
@@ -164,7 +165,7 @@ export const LAYOUTS: readonly SlideLayout[] = [
 
   layout('image-full', 'Full-bleed image', (id) =>
     lines(
-      `<div class="media" data-el="${id()}"><img data-el="${id()}" src="${DARK_PLACEHOLDER}" alt=""></div>`,
+      `<div class="media" data-kind="image" data-el="${id()}"><img src="${DARK_PLACEHOLDER}" alt=""></div>`,
       `<div class="overlay" data-el="${id()}">`,
       `  <p class="ts-eyebrow" data-el="${id()}">Eyebrow</p>`,
       `  <h2 class="ts-title" data-el="${id()}">Title</h2>`,

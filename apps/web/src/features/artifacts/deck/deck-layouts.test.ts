@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { Window } from 'happy-dom';
 
 import { LAYOUT_CSS, LAYOUTS, layoutById } from './deck-layouts';
-import { addSlide, inlineBox, parseDeck } from './deck-model';
+import { addSlide, elementKind, inlineBox, parseDeck } from './deck-model';
 import { BLANK_DECK } from './deck-template';
 
 beforeAll(() => {
@@ -138,9 +138,13 @@ describe('LAYOUTS', () => {
 
   test('image layouts use an <img> with a data: SVG placeholder', () => {
     for (const id of ['image-left', 'image-full']) {
-      const img = fragment(layoutById(id)!.html()).querySelector('.media > img')!;
+      const media = fragment(layoutById(id)!.html()).querySelector('.media')!;
+      expect(media.getAttribute('data-kind')).toBe('image');
+      expect(media.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+      expect(elementKind(media)).toBe('image');
+      const img = media.querySelector(':scope > img')!;
       expect(img.getAttribute('src')!.startsWith('data:image/svg+xml')).toBe(true);
-      expect(img.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+      expect(img.hasAttribute('data-el')).toBe(false);
     }
   });
 
@@ -157,6 +161,7 @@ describe('LAYOUTS', () => {
     }
     const deck = parseDeck(html);
     expect(deck.slides()).toHaveLength(LAYOUTS.length + 1);
+    for (const img of deck.doc.querySelectorAll('.media > img')) expect(img.hasAttribute('data-el')).toBe(false);
     const all = [...deck.doc.querySelectorAll('[data-el]')].map((e) => e.getAttribute('data-el'));
     expect(new Set(all).size).toBe(all.length);
   });

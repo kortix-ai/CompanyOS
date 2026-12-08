@@ -201,6 +201,8 @@ export function elementKind(el: Element): ElementKind {
   if (tag === 'table') return 'table';
   if (tag === 'svg') return 'shape';
   if (TEXT_TAGS.has(tag)) return 'text';
+  // A frame around one picture (the skill's `div.media`) is the image, not a group.
+  if (el.children.length === 1 && el.children[0].localName.toLowerCase() === 'img' && !hasLooseText(el)) return 'image';
   if ([...el.children].some((c) => c.hasAttribute('data-el'))) return 'group';
   if (el.children.length === 0 && !(el.textContent ?? '').trim()) return 'shape';
   return 'text';

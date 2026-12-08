@@ -209,6 +209,15 @@ describe('elementKind', () => {
     const doc = parseDeck('<p data-kind="image">x</p>').doc;
     expect(elementKind(doc.querySelector('p')!)).toBe('image');
   });
+  test('a wrapper whose only element child is an img is an image', () => {
+    const doc = new DOMParser().parseFromString(
+      '<body><div id="a" class="media"> <img src="x.png" alt=""> </div><div id="b"><img src="x.png" alt=""><p>c</p></div><div id="c" data-kind="image"></div></body>',
+      'text/html',
+    );
+    expect(elementKind(doc.getElementById('a')!)).toBe('image');
+    expect(elementKind(doc.getElementById('b')!)).not.toBe('image');
+    expect(elementKind(doc.getElementById('c')!)).toBe('image');
+  });
 });
 
 describe('slide ops', () => {

@@ -69,6 +69,7 @@ import {
   type FolderPreviewItem,
 } from '@/features/artifacts/artifact-folders';
 import { artifactHref } from '@/features/artifacts/artifact-meta';
+import { BLANK_DECK } from '@/features/artifacts/deck/deck-template';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { BackgroundApps, useBackgroundOpen } from './app-background-list';
@@ -323,6 +324,24 @@ export function LibraryView({
       errorToast(t('sheetCreateFailed'));
     }
   };
+  /** A blank deck, opened at once in the deck editor. `replace`: the sidebar's `?create=deck` asked. */
+  const newDeck = async (replace = false) => {
+    if (tab !== 'all' && tab !== 'slides') setTab('all');
+    try {
+      const title = t('untitledDeck');
+      const a = await create.mutateAsync({
+        folder_id: folderId,
+        title,
+        kind: 'slides',
+        entry: 'index.html',
+        files: { 'index.html': { content: BLANK_DECK(title) } },
+      });
+      if (replace) router.replace(artifactHref(projectId, a.artifact_id));
+      else router.push(artifactHref(projectId, a.artifact_id));
+    } catch {
+      errorToast(t('deckCreateFailed'));
+    }
+  };
   // Filing is grouping only: it changes neither the App nor its `updated_at`.
   const moveApp = canWrite && mode === 'library'
     ? (app: App, target: string | null) => {
@@ -384,6 +403,17 @@ export function LibraryView({
   // A blank doc or sheet opens in its editor: Create makes them only while the editors are on.
   const onDoc = canFile && editorsOn ? newDoc : undefined;
   const onSheet = canFile && editorsOn ? newSheet : undefined;
+  const onDeck = canFile && editorsOn ? () => void newDeck() : undefined;
+  // The sidebar's Create → Deck lands here as `?create=deck`: make the deck once, in its place.
+  const createParam = searchParams.get('create');
+  const createdFromParam = useRef(false);
+  const canDeck = canFile && editorsOn;
+  useEffect(() => {
+    if (createParam !== 'deck' || !canDeck || createdFromParam.current) return;
+    createdFromParam.current = true;
+    void newDeck(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createParam, canDeck]);
   // Slides are an artifact kind: an agent makes them only while the editors are on.
   const sessionKinds = (
     mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : ARTIFACT_SESSION_KINDS
@@ -393,6 +423,7 @@ export function LibraryView({
     pending: create.isPending,
     onDoc,
     onSheet,
+    onDeck,
     onFolder: canFile ? () => setCreatingFolder(true) : undefined,
     sessionHref,
     sessionKinds,
@@ -774,6 +805,7 @@ function CreateMenu({
   pending,
   onDoc,
   onSheet,
+  onDeck,
   onFolder,
   sessionHref,
   sessionKinds,
@@ -781,6 +813,7 @@ function CreateMenu({
   pending: boolean;
   onDoc?: () => void;
   onSheet?: () => void;
+  onDeck?: () => void;
   onFolder?: () => void;
   sessionHref?: string;
   /** What a session may make here: Slides only where artifacts list. */
@@ -791,6 +824,7 @@ function CreateMenu({
   if (!onDoc && !onFolder && !sessionHref) return null;
   const DocGlyph = KIND_GLYPH.doc;
   const SheetGlyph = KIND_GLYPH.sheet;
+  const DeckGlyph = KIND_GLYPH.slides;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -808,6 +842,11 @@ function CreateMenu({
         {onSheet ? (
           <DropdownMenuItem onSelect={onSheet} disabled={pending}>
             <SheetGlyph /> {tApps('kind.sheet')}
+          </DropdownMenuItem>
+        ) : null}
+        {onDeck ? (
+          <DropdownMenuItem onSelect={onDeck} disabled={pending}>
+            <DeckGlyph /> {tApps('kind.deck')}
           </DropdownMenuItem>
         ) : null}
         {sessionHref

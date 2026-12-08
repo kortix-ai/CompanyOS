@@ -115,8 +115,8 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
 const AGENT_KINDS = ['slides'] as const;
 
 /**
- * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc and a
- * sheet open at once, empty; slides open the composer on their kind. Rows the person cannot use are
+ * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc, a
+ * sheet and a deck open at once, empty; slides open the composer on their kind. Rows the person cannot use are
  * left out, and with none left there is no "+". The last row opens the Artifacts page.
  */
 function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: string }) {
@@ -161,6 +161,7 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
   };
   const DocGlyph = KIND_GLYPH.doc;
   const SheetGlyph = KIND_GLYPH.sheet;
+  const DeckGlyph = KIND_GLYPH.slides;
   const label = tApps('createMenu');
   return (
     <DropdownMenu>
@@ -187,6 +188,12 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
         {canDoc ? (
           <DropdownMenuItem onSelect={() => void newSheet()} disabled={create.isPending}>
             <SheetGlyph /> {tApps('kind.sheet')}
+          </DropdownMenuItem>
+        ) : null}
+        {canDoc ? (
+          // The deck's blank file is the web app's: its Artifacts page makes it (`?create=deck`) and opens it.
+          <DropdownMenuItem onSelect={() => go(`${href}?create=deck`)} disabled={create.isPending}>
+            <DeckGlyph /> {tApps('kind.deck')}
           </DropdownMenuItem>
         ) : null}
         {canAgent

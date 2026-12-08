@@ -3,7 +3,7 @@
 import { useTranslations } from '@/i18n/use-translations';
 import { suggestSpaceIcon } from '@kortix/shared';
 import type { ArtifactFolder } from '@kortix/sdk';
-import { useArtifactFolderMutations, useArtifactMutations, useWorkspaceApps } from '@kortix/sdk/react';
+import { useArtifactFolderMutations, useArtifactFolders, useArtifactMutations, useWorkspaceApps } from '@kortix/sdk/react';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import {
@@ -17,14 +17,13 @@ import {
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@kortix/ui/input-group';
+import { Input } from '@kortix/ui/input';
 import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
 import {
   Modal,
   ModalBody,
   ModalContent,
-  ModalDescription,
   ModalFooter,
   ModalHeader,
   ModalTitle,
@@ -34,7 +33,7 @@ import {
   ProjectIconField,
   type ProjectIconValue,
 } from '@kortix/ui/workspace/projects/modal/project-icon-field';
-import { CaretLeftIcon, DotsThreeIcon, FolderIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
+import { CaretDownIcon, CaretLeftIcon, DotsThreeIcon, FolderIcon, FolderSimpleDashedIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import type { LibraryKind } from '@/features/apps/apps-library';
 import { cn } from '@kortix/ui';
@@ -134,6 +133,8 @@ export function ArtifactFolderEditor({
   );
   const displayedIcon = icon ?? (name.trim() ? suggestSpaceIcon(name) : { glyph: { name: 'Folder', color: 'grey' } });
   const pending = mutations.create.isPending || mutations.update.isPending;
+  // A new folder lands in the open folder; the footer's picker moves it anywhere before it exists.
+  const [parentId, setParentId] = useState<string | null>(parent?.folder_id ?? null);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const input = {
@@ -143,7 +144,7 @@ export function ArtifactFolderEditor({
     };
     try {
       if (folder) await mutations.update.mutateAsync({ folderId: folder.folder_id, ...input });
-      else await mutations.create.mutateAsync({ ...input, parent_folder_id: parent?.folder_id ?? null });
+      else await mutations.create.mutateAsync({ ...input, parent_folder_id: parentId });
       successToast(t(folder ? 'folderSaved' : 'folderCreated'));
       onClose();
     } catch {
@@ -160,31 +161,22 @@ export function ArtifactFolderEditor({
       <ModalContent className="lg:max-w-sm">
         <ModalHeader>
           <ModalTitle>{t(folder ? 'editFolder' : 'newFolder')}</ModalTitle>
-          {/* A subfolder says where it lands: the open folder, with its own icon. */}
-          {!folder && parent ? (
-            <ModalDescription className="flex min-w-0 items-center gap-1.5">
-              <span className="shrink-0">{t('folderCreateIn')}</span>
-              <FolderMenuIcon folder={parent} />
-              <span className="text-foreground truncate font-medium" title={parent.name}>{parent.name}</span>
-            </ModalDescription>
-          ) : null}
         </ModalHeader>
         <form onSubmit={submit}>
           <ModalBody>
-            <Label htmlFor="artifact-folder-name" className="sr-only">{t('folderName')}</Label>
-            <InputGroup className="h-12">
-              <InputGroupAddon className="pl-1.5 has-[>button]:ml-0">
-                <ProjectIconField
-                  ariaLabel={t('folderIcon')}
-                  value={displayedIcon}
-                  onChange={(emoji) => setIcon({ emoji })}
-                  onGlyphChange={(glyph) => setIcon({ glyph })}
-                  onClear={icon ? () => setIcon(null) : undefined}
-                  disabled={pending}
-                  triggerClassName="size-9 border-0 shadow-none"
-                />
-              </InputGroupAddon>
-              <InputGroupInput
+            {/* The icon is its own control beside the name, both one height (33px). */}
+            <div className="flex items-center gap-2">
+              <ProjectIconField
+                ariaLabel={t('folderIcon')}
+                value={displayedIcon}
+                onChange={(emoji) => setIcon({ emoji })}
+                onGlyphChange={(glyph) => setIcon({ glyph })}
+                onClear={icon ? () => setIcon(null) : undefined}
+                disabled={pending}
+                triggerClassName="size-9 shrink-0"
+              />
+              <Label htmlFor="artifact-folder-name" className="sr-only">{t('folderName')}</Label>
+              <Input
                 id="artifact-folder-name"
                 autoFocus
                 required
@@ -193,13 +185,13 @@ export function ArtifactFolderEditor({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={pending}
+                className="min-w-0 flex-1"
               />
-            </InputGroup>
+            </div>
           </ModalBody>
-          <ModalFooter>
-            <Button type="button" variant="outline-ghost" onClick={onClose} disabled={pending}>
-              {t('cancel')}
-            </Button>
+          {/* No Cancel: the × closes. Where it lands sits at the left, the one action at the right. */}
+          <ModalFooter className="sm:justify-between"> {/* audit:allow the user asked for no Cancel and the location picker at the footer left */}
+            {folder ? <span /> : <FolderParentPicker projectId={projectId} value={parentId} onChange={setParentId} disabled={pending} />}
             <Button type="submit" disabled={pending || !name.trim()} aria-busy={pending}>
               {pending ? <Loading className="size-4" /> : null}
               {t(folder ? 'saveFolder' : 'createFolder')}
@@ -208,6 +200,37 @@ export function ArtifactFolderEditor({
         </form>
       </ModalContent>
     </Modal>
+  );
+}
+
+/** The footer's "where it lands": the chosen folder (or the top level) with its icon; the menu is the folder tree. */
+function FolderParentPicker({
+  projectId,
+  value,
+  onChange,
+  disabled,
+}: {
+  projectId: string;
+  value: string | null;
+  onChange: (folderId: string | null) => void;
+  disabled?: boolean;
+}) {
+  const t = useTranslations('artifacts');
+  const folders = useArtifactFolders(projectId).data ?? [];
+  const current = value ? folders.find((f) => f.folder_id === value) : undefined;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="ghost" disabled={disabled} aria-label={t('folderCreateIn')} className="-ms-2 min-w-0 max-w-56">
+          {current ? <FolderMenuIcon folder={current} /> : <FolderSimpleDashedIcon className="text-muted-foreground" />}
+          <span className="truncate">{current?.name ?? t('folderRoot')}</span>
+          <CaretDownIcon className="text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-64 overflow-y-auto">
+        <FolderTreeRadioItems folders={folders} value={value ?? ROOT_FOLDER} onValueChange={onChange} />
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

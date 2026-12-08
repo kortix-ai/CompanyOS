@@ -105,6 +105,7 @@ export const ARTIFACT_DOC_CSS = `
 .kx-doc .selectedCell::after{content:"";position:absolute;inset:0;background:var(--kortix-blue);opacity:.12;pointer-events:none}
 @media (max-width:640px){.kx-doc{padding-top:calc(var(--s)*10)}}
 @media print{@page{margin:18mm 16mm}
+  /* A table and its box break across pages: the lines are the cells' own, so no page ends on an empty box. */
   body>:not(main){display:none!important}
   .kx-doc{max-width:none;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .kx-doc a{color:inherit;text-decoration-color:currentColor}
@@ -112,8 +113,15 @@ export const ARTIFACT_DOC_CSS = `
   .kx-doc :where(p,li){orphans:3;widows:3}
   .kx-doc :where(img,video,blockquote,.kx-diagram,.kx-embed,tr,.kx-code>figcaption){break-inside:avoid}
   .kx-doc pre{max-height:none;overflow:visible;white-space:pre-wrap;overflow-wrap:anywhere}
-  .kx-doc :where(.tableWrapper,.kx-table){overflow:visible}
+  .kx-doc :where(.tableWrapper,.kx-table){overflow:visible;border:0;border-radius:0}
+  .kx-doc table{border-collapse:separate;border-spacing:0;box-sizing:border-box}
+  .kx-doc :where(th,td){min-width:0;box-sizing:border-box}
+  .kx-doc :where(th,td):first-child{border-left:var(--border-width,.8px) solid var(--border)}
+  .kx-doc :where(th,td):last-child{border-right:var(--border-width,.8px) solid var(--border)}
+  .kx-doc tr:first-child>:where(th,td){border-top:var(--border-width,.8px) solid var(--border)}
+  .kx-doc tr:last-child>td{border-bottom:var(--border-width,.8px) solid var(--border)}
   .kx-doc thead{display:table-header-group}
+  .kx-doc ol{padding-left:calc(var(--s)*6.5 + 1.5ch)}
   .kx-doc :where(img,video){max-height:240mm;object-fit:contain}
   .kx-doc .kx-code>figcaption button{display:none}}
 `;

@@ -266,7 +266,7 @@ export function SettingsGroup({
   title?: string;
   /**
    * Card surface override. Rarely needed: inside `KortixBottomSheetModal` the
-   * card takes `SHEET_ROW_SURFACE` on its own (`GLASS_ROW_SURFACE` on the iOS 26 glass sheet), elsewhere `PAGE_ROW_SURFACE` (`bg-surface`, raised above the page).
+   * card takes `SHEET_ROW_SURFACE` on its own (`GLASS_ROW_SURFACE` on the iOS 26 glass sheet), elsewhere `bg-card`.
    */
   className?: string;
   children: React.ReactNode;

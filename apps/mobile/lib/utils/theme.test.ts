@@ -137,19 +137,14 @@ function extractBlock(selector: ':root' | '.dark:root'): string {
 }
 
 /**
- * Read the effective declared value of `--name` in `scope`, up to the
- * terminating `;` (comments live after the `;`, so this is safe to include
- * slash-alpha values like `0 0% 0% / 0.045`, which a `[^;/]+` capture would
- * truncate at the `/`).
- *
- * Each block declares a token up to twice: once in the generated region and
- * once in the Jellybeans region after it. The LAST declaration wins, in CSS
- * and in NativeWind's compiled variables, so this reads the last one.
+ * Read the raw declared value of `--name` in `scope`, up to the terminating
+ * `;` (comments live after the `;`, so this is safe to include slash-alpha
+ * values like `0 0% 0% / 0.045`, which a `[^;/]+` capture would truncate at
+ * the `/`).
  */
 function rawTokenValue(scope: ':root' | '.dark:root', name: string): string {
   const block = extractBlock(scope);
-  const matches = [...block.matchAll(new RegExp(`(?:^|[\\s;])--${name}:\\s*([^;]+);`, 'g'))];
-  const m = matches.at(-1);
+  const m = block.match(new RegExp(`--${name}:\\s*([^;]+);`));
   if (!m) throw new Error(`token --${name} not found in ${scope}`);
   return m[1].trim();
 }
@@ -189,22 +184,17 @@ describe('extractBlock parses distinct light/dark blocks', () => {
 
   it('light block does not include .dark:root declarations', () => {
     const lightBlock = extractBlock(':root');
-    // --sidebar-border differs between Jellybeans Light (0 0% 84.7%) and
-    // Jellybeans (0 0% 16.9%); if the parser bled into the dark block the
-    // light block would contain the dark value instead of its own.
-    expect(lightBlock).toContain('--sidebar-border: 0 0% 84.7%');
-    expect(lightBlock).not.toContain('--sidebar-border: 0 0% 16.9%');
+    // --sidebar-border differs between light (0 0% 88.6%) and dark
+    // (0 0% 10.2%); if the parser bled into the dark block the light
+    // block would contain the dark value instead of its own.
+    expect(lightBlock).toContain('--sidebar-border: 0 0% 88.6%');
+    expect(lightBlock).not.toContain('--sidebar-border: 0 0% 10.2%');
   });
 
   it('dark block does not include :root (light) declarations', () => {
     const darkBlock = extractBlock('.dark:root');
-    expect(darkBlock).toContain('--sidebar-border: 0 0% 16.9%');
-    expect(darkBlock).not.toContain('--sidebar-border: 0 0% 84.7%');
-  });
-
-  it('the Jellybeans declaration wins over the generated one', () => {
-    expect(rawTokenValue(':root', 'background')).toBe('0 0% 95.7%');
-    expect(rawTokenValue('.dark:root', 'background')).toBe('0 0% 7.1%');
+    expect(darkBlock).toContain('--sidebar-border: 0 0% 10.2%');
+    expect(darkBlock).not.toContain('--sidebar-border: 0 0% 88.6%');
   });
 });
 
@@ -327,16 +317,16 @@ describe('THEME carries the Task 7 (M2) tokens Task 8 missed', () => {
     expect(THEME.light.hover as string).not.toBe(THEME.dark.hover as string);
     // Alpha is load-bearing: catches a truncated-at-'/' capture regression.
     // Spelled hsla() because React Native rejects the slash form outright.
-    expect(THEME.light.hover as string).toBe('hsla(0, 0%, 14.9%, 0.045)');
-    expect(THEME.dark.hover as string).toBe('hsla(0, 0%, 87.1%, 0.06)');
+    expect(THEME.light.hover as string).toBe('hsla(0, 0%, 0%, 0.045)');
+    expect(THEME.dark.hover as string).toBe('hsla(0, 0%, 100%, 0.06)');
   });
 
   it('active: light and dark match their global.css slash-alpha tokens and differ from each other', () => {
     sameColor(THEME.light.active as string, token(':root', 'active'));
     sameColor(THEME.dark.active as string, token('.dark:root', 'active'));
     expect(THEME.light.active as string).not.toBe(THEME.dark.active as string);
-    expect(THEME.light.active as string).toBe('hsla(0, 0%, 14.9%, 0.075)');
-    expect(THEME.dark.active as string).toBe('hsla(0, 0%, 87.1%, 0.1)');
+    expect(THEME.light.active as string).toBe('hsla(0, 0%, 0%, 0.075)');
+    expect(THEME.dark.active as string).toBe('hsla(0, 0%, 100%, 0.1)');
   });
 
   it('focusRing: resolves var(--ring) to the concrete --ring value in each scope', () => {
@@ -637,32 +627,6 @@ const webRoot = webDeclarations(':root');
 const webDark = new Map([...webRoot, ...webDeclarations('.dark')]);
 
 /**
- * Mobile ships web's "Jellybeans Light" (light) and "Jellybeans" (dark)
- * interface themes, not web's default palette. Each theme is one block in
- * kortix-themes.generated.css, headed by a `/* <name> *\/` comment. A theme
- * block declares only colours; every other token (chart, terminal, radius)
- * keeps web's default value, so the theme is layered over the default scope.
- */
-const WEB_THEMES_PATH = join(__dirname, '../../../web/src/app/kortix-themes.generated.css');
-const webThemesCss = readFileSync(WEB_THEMES_PATH, 'utf8');
-
-function webThemeDeclarations(name: string): Map<string, string> {
-  const header = webThemesCss.indexOf(`/* ${name} */\n`);
-  if (header === -1) throw new Error(`web theme not found: ${name}`);
-  const open = webThemesCss.indexOf('{', header);
-  const close = webThemesCss.indexOf('}', open);
-  const out = new Map<string, string>();
-  for (const d of webThemesCss.slice(open + 1, close).matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/g)) {
-    out.set(d[1], d[2].trim());
-  }
-  if (out.size === 0) throw new Error(`web theme has no declarations: ${name}`);
-  return out;
-}
-
-const jellybeansLight = new Map([...webRoot, ...webThemeDeclarations('Jellybeans Light')]);
-const jellybeansDark = new Map([...webDark, ...webThemeDeclarations('Jellybeans')]);
-
-/**
  * Resolve `var(--x)` chains. `var(--color-x)` is a Tailwind `@theme inline`
  * alias (`--color-ring: var(--ring)`); follow the alias declared in web's
  * globals.css.
@@ -732,8 +696,6 @@ function parseWebColor(value: string): Hsla {
   if (m) return srgbToHsla(...(m.slice(1, 4).map((x) => parseInt(x, 16) / 255) as [number, number, number]), 1);
   m = value.match(/^rgb\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*(?:\/\s*([\d.]+))?\s*\)$/);
   if (m) return srgbToHsla(Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255, m[4] ? Number(m[4]) : 1);
-  m = value.match(/^rgba\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*\)$/);
-  if (m) return srgbToHsla(Number(m[1]) / 255, Number(m[2]) / 255, Number(m[3]) / 255, Number(m[4]));
   m = value.match(/^hsl\(\s*([\d.]+)\s+([\d.]+)%\s+([\d.]+)%\s*\)$/);
   if (m) return { h: Number(m[1]), s: Number(m[2]), l: Number(m[3]), a: 1 };
   throw new Error(`unparseable web color: ${value}`);
@@ -850,37 +812,14 @@ describe('color conversion helpers are correct', () => {
   });
 });
 
-describe('global.css matches web Jellybeans Light / Jellybeans', () => {
-  it('reads the theme blocks, not the default palette', () => {
-    expect(jellybeansLight.get('background')).toBe('#f4f4f4');
-    expect(jellybeansLight.get('surface')).toBe('#fcfcfc');
-    expect(jellybeansDark.get('background')).toBe('#121212');
-    expect(jellybeansDark.get('surface')).toBe('#1b1b1b');
-  });
-
-  // Jellybeans covers the neutrals only. The accents keep the Kortix palette
-  // (owner, 2026-12-08), so they are compared with web's default palette below.
-  const KORTIX_ACCENT_TOKENS = new Set([
-    'destructive',
-    'destructive-foreground',
-    'ring',
-    'focus-ring',
-    'sidebar-primary',
-    'sidebar-primary-foreground',
-    'sidebar-ring',
-    'success',
-    'warning',
-    'kortix-base',
-  ]);
-
+describe('global.css matches apps/web globals.css', () => {
   for (const [scope, mobileScope, web] of [
-    ['light', ':root', jellybeansLight],
-    ['dark', '.dark:root', jellybeansDark],
+    ['light', ':root', webRoot],
+    ['dark', '.dark:root', webDark],
   ] as const) {
     it(`every shared ${scope} token matches web within ±${HSL_TOLERANCE}`, () => {
       const drift: string[] = [];
       for (const [mobileName, webName] of Object.entries(WEB_PARITY_TOKENS)) {
-        if (KORTIX_ACCENT_TOKENS.has(mobileName) || mobileName.startsWith('kortix-')) continue;
         const mobileValue = resolveTokenValue(mobileScope, mobileName);
         const webValue = resolveWeb(web, webName);
         const expected = hslaDrift(parseMobileColor(mobileValue), parseWebColor(webValue));

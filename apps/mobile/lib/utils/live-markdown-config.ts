@@ -256,13 +256,13 @@ export const lightMarkdownStyle: MarkdownStyle = {
     fontFamily: FONT_FAMILY_MONOSPACE,
     fontSize: 14,
     color: '#dc2626', // red-600
-    backgroundColor: '#e3e3e3', // Jellybeans Light secondary: reads on the #f4f4f4 page and #fcfcfc cards
+    backgroundColor: '#f4f4f5', // zinc-100
   },
   pre: {
     fontFamily: FONT_FAMILY_MONOSPACE,
     fontSize: 14,
     color: '#18181b', // zinc-900
-    backgroundColor: '#e3e3e3', // Jellybeans Light secondary: reads on the #f4f4f4 page and #fcfcfc cards
+    backgroundColor: '#f4f4f5', // zinc-100
   },
 };
 

@@ -16,6 +16,7 @@ import { SessionThread, getSessionDisplayTitle, sessionLastActivityAt } from '@k
 import { buildFileRef } from '@kortix/ui/internal/lib/project-preamble';
 import { markSessionOnScreen } from '@kortix/ui/internal/lib/web-notifications';
 import { ComposerChatInput } from '@kortix/ui/session/composer/composer-chat-input';
+import { SessionActionsMenu, SessionRenameField } from '@kortix/ui/session/actions/session-actions-menu';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { SplitSheetBody, SplitSheetClose, SplitSheetContent, SplitSheetHeader, SplitSheetTitle } from '@kortix/ui/split-sheet';
 import { errorToast } from '@kortix/ui/toast';
@@ -146,7 +147,9 @@ export function AskAgentSheet({
   const sessionId = picked === NEW_CHAT || pickGone ? null : (picked ?? madeIn.session?.session_id ?? null);
   /** The prompt of the session this sheet just started: shown while its computer boots. */
   const [firstPrompt, setFirstPrompt] = useState<{ sessionId: string; text: string } | null>(null);
+  const [renaming, setRenaming] = useState(false);
   const pick = (id: string | null) => {
+    setRenaming(false);
     writePick(artifact.artifact_id, id ?? NEW_CHAT);
     setPicked(id ?? NEW_CHAT);
   };
@@ -163,10 +166,17 @@ export function AskAgentSheet({
         <div className="flex min-w-0 items-center gap-1">
           {leading}
           {/* The chat's own name: the session's title once it runs. The artifact's name stays over the artifact. */}
-          <SplitSheetTitle className="min-w-0 flex-1 truncate">
-            {sessionId ? <ChatTitle projectId={projectId} sessionId={sessionId} /> : t('askAgent')}
-          </SplitSheetTitle>
-          {/* One group, one weight, as the page header's actions. */}
+          {/* The chat's own name: the session's title once it runs; Rename edits it in place. */}
+          {sessionId && renaming ? (
+            <div className="min-w-0 flex-1">
+              <SessionRenameField projectId={projectId} sessionId={sessionId} onDone={() => setRenaming(false)} />
+            </div>
+          ) : (
+            <SplitSheetTitle className="min-w-0 flex-1 truncate">
+              {sessionId ? <ChatTitle projectId={projectId} sessionId={sessionId} /> : t('askAgent')}
+            </SplitSheetTitle>
+          )}
+          {/* History, the session's menu and Close: one group, one weight. */}
           <ButtonGroup className="shrink-0">
             <AskAgentHistory
               projectId={projectId}
@@ -176,20 +186,27 @@ export function AskAgentSheet({
               onPick={pick}
             />
             {sessionId ? (
-              <>
-                <Hint label={t('openSession')} side="bottom">
-                  <Button size="icon-sm" variant="secondary" aria-label={t('openSession')} asChild>
-                    <Link href={`/workspaces/${projectId}/sessions/${sessionId}`}>
-                      <ArrowSquareOutIcon className="size-3.5" />
-                    </Link>
-                  </Button>
-                </Hint>
-                <Hint label={t('newChat')} side="bottom">
-                  <Button size="icon-sm" variant="secondary" aria-label={t('newChat')} onClick={() => pick(null)}>
-                    <NotePencilIcon className="size-3.5" />
-                  </Button>
-                </Hint>
-              </>
+              <SessionActionsMenu
+                projectId={projectId}
+                sessionId={sessionId}
+                label={t('actions')}
+                onRename={() => setRenaming(true)}
+                onDeleted={() => pick(null)}
+                leading={
+                  <>
+                    <DropdownMenuItem asChild>
+                      <Link href={`/workspaces/${projectId}/sessions/${sessionId}`}>
+                        <ArrowSquareOutIcon />
+                        {t('openSession')}
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => pick(null)}>
+                      <NotePencilIcon />
+                      {t('newChat')}
+                    </DropdownMenuItem>
+                  </>
+                }
+              />
             ) : null}
             {/* Close joins the group, as in every panel toolbar: one radius, one weight. */}
             <Hint label={t('close')} side="bottom">

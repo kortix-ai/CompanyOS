@@ -447,6 +447,7 @@
     "./session-panel": "./src/session/panel/index.ts",
     "./session/actions/project-session-list-helpers": "./src/session/actions/project-session-list-helpers.ts",
     "./session/actions/session-label": "./src/session/actions/session-label.ts",
+    "./session/actions/session-actions-menu": "./src/session/actions/session-actions-menu.tsx",
     "./session/composer/attachment-tiles": "./src/session/composer/attachment-tiles.tsx",
     "./session/composer/composer-agent-access": "./src/session/composer/composer-agent-access.ts",
     "./session/composer/composer-chat-input": "./src/session/composer/composer-chat-input.tsx",

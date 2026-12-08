@@ -306,182 +306,187 @@ export function SheetToolbar({
     <div
       role="toolbar"
       aria-label={t('toolbar')}
-      className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border p-1 shadow-xs"
+      className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 rounded-lg border p-1 shadow-xs"
     >
-      <ToolButton
-        icon={TextBIcon}
-        label={t('bold')}
-        active={!!font?.bold}
-        onClick={() => styleSelection(controller, { font: { bold: !font?.bold } })}
-      />
-      <ToolButton
-        icon={TextItalicIcon}
-        label={t('italic')}
-        active={!!font?.italic}
-        onClick={() => styleSelection(controller, { font: { italic: !font?.italic } })}
-      />
-      <ToolButton
-        icon={TextUnderlineIcon}
-        label={t('underline')}
-        active={!!font?.underline && font.underline !== 'none'}
-        onClick={() =>
-          styleSelection(controller, {
-            font: { underline: font?.underline && font.underline !== 'none' ? 'none' : 'single' },
-          })
-        }
-      />
-      <ToolButton
-        icon={TextStrikethroughIcon}
-        label={t('strikethrough')}
-        active={!!font?.strikethrough}
-        onClick={() =>
-          styleSelection(controller, { font: { strikethrough: !font?.strikethrough } })
-        }
-      />
-      <Divider />
-      <ToolMenu icon={AlignGlyph} label={t('align')}>
-        <DropdownMenuRadioGroup
-          value={align ?? 'general'}
-          onValueChange={(value) =>
-            styleSelection(controller, { alignment: { horizontal: value as 'left' } })
+      {/* On a narrow screen the format tools scroll; Ask stays in view at the end. */}
+      <div className="scrollbar-hide flex min-w-0 items-center gap-0.5 overflow-x-auto">
+        <ToolButton
+          icon={TextBIcon}
+          label={t('bold')}
+          active={!!font?.bold}
+          onClick={() => styleSelection(controller, { font: { bold: !font?.bold } })}
+        />
+        <ToolButton
+          icon={TextItalicIcon}
+          label={t('italic')}
+          active={!!font?.italic}
+          onClick={() => styleSelection(controller, { font: { italic: !font?.italic } })}
+        />
+        <ToolButton
+          icon={TextUnderlineIcon}
+          label={t('underline')}
+          active={!!font?.underline && font.underline !== 'none'}
+          onClick={() =>
+            styleSelection(controller, {
+              font: { underline: font?.underline && font.underline !== 'none' ? 'none' : 'single' },
+            })
           }
-        >
-          {ALIGNS.map(({ id, icon: Glyph, labelKey }) => (
-            <DropdownMenuRadioItem key={id} value={id}>
-              <Glyph aria-hidden /> {t(labelKey)}
-            </DropdownMenuRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuCheckboxItem
-          checked={!!style?.alignment?.wrapText}
-          onCheckedChange={(checked) =>
-            styleSelection(controller, { alignment: { wrapText: checked === true } })
+        />
+        <ToolButton
+          icon={TextStrikethroughIcon}
+          label={t('strikethrough')}
+          active={!!font?.strikethrough}
+          onClick={() =>
+            styleSelection(controller, { font: { strikethrough: !font?.strikethrough } })
           }
-        >
-          {t('wrapText')}
-        </DropdownMenuCheckboxItem>
-      </ToolMenu>
-      <ColorTool
-        icon={TextAUnderlineIcon}
-        label={t('textColor')}
-        value={hexOf(font?.color)}
-        presets={TEXT_COLORS}
-        resetLabel={t('colorAutomatic')}
-        onPick={(hex) => styleSelection(controller, { font: { color: rgb(hex) } })}
-        onReset={() => styleSelection(controller, { font: { color: { colorType: 'auto' } } })}
-      />
-      <ColorTool
-        icon={PaintBucketIcon}
-        label={t('fillColor')}
-        value={style?.fill?.fillType === 'solid' ? hexOf(style.fill.color) : null}
-        presets={FILL_COLORS}
-        resetLabel={t('noFill')}
-        onPick={(hex) =>
-          styleSelection(controller, { fill: { fillType: 'solid', color: rgb(hex) } })
-        }
-        onReset={() => styleSelection(controller, { fill: { fillType: 'none' } })}
-      />
-      <Divider />
-      <ToolMenu icon={GridNineIcon} label={t('borders')}>
-        <DropdownMenuItem onSelect={() => borders('all')}>{t('bordersAll')}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => borders('outer')}>{t('bordersOuter')}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => borders('bottom')}>{t('bordersBottom')}</DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => borders('none')}>{t('bordersNone')}</DropdownMenuItem>
-      </ToolMenu>
-      <ToolButton
-        icon={ArrowsMergeIcon}
-        label={t(merged ? 'unmerge' : 'merge')}
-        active={merged}
-        disabled={!merged && !multi}
-        onClick={() =>
-          merged ? controller.unmergeSelection() : controller.mergeSelection('cells')
-        }
-      />
-      <DropdownMenu modal={false}>
-        <Hint label={t('numberFormat')} side="top">
-          <DropdownMenuTrigger asChild>
-            <Button
-              size="xs"
-              variant="ghost"
-              aria-label={t('numberFormat')}
-              className="tabular-nums"
-            >
-              123
-              <CaretDownIcon aria-hidden className="text-muted-foreground" />
-            </Button>
-          </DropdownMenuTrigger>
-        </Hint>
-        <DropdownMenuContent side="top" align="center">
+        />
+        <Divider />
+        <ToolMenu icon={AlignGlyph} label={t('align')}>
           <DropdownMenuRadioGroup
-            value={formatId}
-            onValueChange={(id) => {
-              const pick = NUMBER_FORMATS.find((f) => f.id === id);
-              if (!pick) return;
-              styleSelection(controller, {
-                numberFormat: pick.format
-                  ? { formatType: 'custom', formatString: pick.format }
-                  : { formatType: 'general' },
-              });
-            }}
+            value={align ?? 'general'}
+            onValueChange={(value) =>
+              styleSelection(controller, { alignment: { horizontal: value as 'left' } })
+            }
           >
-            {NUMBER_FORMATS.map((f) => (
-              <DropdownMenuRadioItem key={f.id} value={f.id}>
-                {t(f.labelKey)}
-                {f.sample ? (
-                  <DropdownMenuShortcut className="tabular-nums">{f.sample}</DropdownMenuShortcut>
-                ) : null}
+            {ALIGNS.map(({ id, icon: Glyph, labelKey }) => (
+              <DropdownMenuRadioItem key={id} value={id}>
+                <Glyph aria-hidden /> {t(labelKey)}
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <ToolMenu icon={DotsThreeIcon} label={t('more')}>
-        <DropdownMenuItem
-          disabled={!controller.canFreezePanes}
-          onSelect={() => controller.freezePanes({ row: 1, col: 0 })}
-        >
-          <SnowflakeIcon aria-hidden /> {t('freezeRow')}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={!controller.canFreezePanes}
-          onSelect={() => controller.freezePanes({ row: 0, col: 1 })}
-        >
-          <SnowflakeIcon aria-hidden /> {t('freezeColumn')}
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          disabled={!controller.canFreezePanes || !cell || (cell.row === 0 && cell.col === 0)}
-          onSelect={() => cell && controller.freezePanes(cell)}
-        >
-          <SnowflakeIcon aria-hidden />{' '}
-          {t('freezeHere', { cell: controller.activeCellAddress ?? '' })}
-        </DropdownMenuItem>
-        {controller.frozenPanes ? (
-          <DropdownMenuItem onSelect={() => controller.unfreezePanes()}>
-            <SnowflakeIcon aria-hidden /> {t('unfreeze')}
-          </DropdownMenuItem>
-        ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          onSelect={() =>
-            styleSelection(controller, {
-              font: {
-                bold: false,
-                italic: false,
-                underline: 'none',
-                strikethrough: false,
-                color: { colorType: 'auto' },
-              },
-              fill: { fillType: 'none' },
-              border: { top: NO_LINE, bottom: NO_LINE, left: NO_LINE, right: NO_LINE },
-              alignment: { horizontal: 'general', wrapText: false },
-              numberFormat: { formatType: 'general' },
-            })
+          <DropdownMenuSeparator />
+          <DropdownMenuCheckboxItem
+            checked={!!style?.alignment?.wrapText}
+            onCheckedChange={(checked) =>
+              styleSelection(controller, { alignment: { wrapText: checked === true } })
+            }
+          >
+            {t('wrapText')}
+          </DropdownMenuCheckboxItem>
+        </ToolMenu>
+        <ColorTool
+          icon={TextAUnderlineIcon}
+          label={t('textColor')}
+          value={hexOf(font?.color)}
+          presets={TEXT_COLORS}
+          resetLabel={t('colorAutomatic')}
+          onPick={(hex) => styleSelection(controller, { font: { color: rgb(hex) } })}
+          onReset={() => styleSelection(controller, { font: { color: { colorType: 'auto' } } })}
+        />
+        <ColorTool
+          icon={PaintBucketIcon}
+          label={t('fillColor')}
+          value={style?.fill?.fillType === 'solid' ? hexOf(style.fill.color) : null}
+          presets={FILL_COLORS}
+          resetLabel={t('noFill')}
+          onPick={(hex) =>
+            styleSelection(controller, { fill: { fillType: 'solid', color: rgb(hex) } })
           }
-        >
-          <EraserIcon aria-hidden /> {t('clearFormatting')}
-        </DropdownMenuItem>
-      </ToolMenu>
+          onReset={() => styleSelection(controller, { fill: { fillType: 'none' } })}
+        />
+        <Divider />
+        <ToolMenu icon={GridNineIcon} label={t('borders')}>
+          <DropdownMenuItem onSelect={() => borders('all')}>{t('bordersAll')}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => borders('outer')}>{t('bordersOuter')}</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => borders('bottom')}>
+            {t('bordersBottom')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => borders('none')}>{t('bordersNone')}</DropdownMenuItem>
+        </ToolMenu>
+        <ToolButton
+          icon={ArrowsMergeIcon}
+          label={t(merged ? 'unmerge' : 'merge')}
+          active={merged}
+          disabled={!merged && !multi}
+          onClick={() =>
+            merged ? controller.unmergeSelection() : controller.mergeSelection('cells')
+          }
+        />
+        <DropdownMenu modal={false}>
+          <Hint label={t('numberFormat')} side="top">
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-label={t('numberFormat')}
+                className="tabular-nums"
+              >
+                123
+                <CaretDownIcon aria-hidden className="text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+          </Hint>
+          <DropdownMenuContent side="top" align="center">
+            <DropdownMenuRadioGroup
+              value={formatId}
+              onValueChange={(id) => {
+                const pick = NUMBER_FORMATS.find((f) => f.id === id);
+                if (!pick) return;
+                styleSelection(controller, {
+                  numberFormat: pick.format
+                    ? { formatType: 'custom', formatString: pick.format }
+                    : { formatType: 'general' },
+                });
+              }}
+            >
+              {NUMBER_FORMATS.map((f) => (
+                <DropdownMenuRadioItem key={f.id} value={f.id}>
+                  {t(f.labelKey)}
+                  {f.sample ? (
+                    <DropdownMenuShortcut className="tabular-nums">{f.sample}</DropdownMenuShortcut>
+                  ) : null}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <ToolMenu icon={DotsThreeIcon} label={t('more')}>
+          <DropdownMenuItem
+            disabled={!controller.canFreezePanes}
+            onSelect={() => controller.freezePanes({ row: 1, col: 0 })}
+          >
+            <SnowflakeIcon aria-hidden /> {t('freezeRow')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!controller.canFreezePanes}
+            onSelect={() => controller.freezePanes({ row: 0, col: 1 })}
+          >
+            <SnowflakeIcon aria-hidden /> {t('freezeColumn')}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!controller.canFreezePanes || !cell || (cell.row === 0 && cell.col === 0)}
+            onSelect={() => cell && controller.freezePanes(cell)}
+          >
+            <SnowflakeIcon aria-hidden />{' '}
+            {t('freezeHere', { cell: controller.activeCellAddress ?? '' })}
+          </DropdownMenuItem>
+          {controller.frozenPanes ? (
+            <DropdownMenuItem onSelect={() => controller.unfreezePanes()}>
+              <SnowflakeIcon aria-hidden /> {t('unfreeze')}
+            </DropdownMenuItem>
+          ) : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() =>
+              styleSelection(controller, {
+                font: {
+                  bold: false,
+                  italic: false,
+                  underline: 'none',
+                  strikethrough: false,
+                  color: { colorType: 'auto' },
+                },
+                fill: { fillType: 'none' },
+                border: { top: NO_LINE, bottom: NO_LINE, left: NO_LINE, right: NO_LINE },
+                alignment: { horizontal: 'general', wrapText: false },
+                numberFormat: { formatType: 'general' },
+              })
+            }
+          >
+            <EraserIcon aria-hidden /> {t('clearFormatting')}
+          </DropdownMenuItem>
+        </ToolMenu>
+      </div>
       <Divider />
       {ask}
     </div>

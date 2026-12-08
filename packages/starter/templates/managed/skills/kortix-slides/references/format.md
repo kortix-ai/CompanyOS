@@ -69,13 +69,13 @@ it. Write exactly this shape.
   plus `transform:rotate(8deg)` when rotated. Use absolute only for overlap,
   a logo in a corner, or a free composition on a `blank` slide. When a person
   moves an in-flow element, the editor makes it absolute.
-- Kinds. The editor infers the kind from the tag. Set `data-kind` only for a
-  shape or a chart:
+- Kinds. The editor infers the kind from the tag. Set `data-kind` for a
+  shape, a chart and an image wrapper:
 
 | Kind | Markup |
 |---|---|
 | text | `p`, `h1`–`h6`, `ul`/`ol`, `blockquote`, `span`, a `div` with only inline content |
-| image | `<img src="assets/…" alt="…">`, alone or in a `div.media` |
+| image | `<img src="assets/…" alt="…">` alone, or `<div class="media" data-kind="image">` holding one `<img>` (the `data-el` goes on the wrapper) |
 | video | `<video src="assets/…" controls>` |
 | shape | `<div data-kind="shape" data-shape="rect">` (`rect`, `ellipse`, `line`, `arrow`, `triangle`, `star`), or an inline `svg` |
 | table | `<table class="data">` |

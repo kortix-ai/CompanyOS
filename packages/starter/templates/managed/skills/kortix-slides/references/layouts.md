@@ -9,6 +9,8 @@ Rules for every layout:
   `data-el` in the deck is unique. Make each id 7 random characters of
   `a-z0-9` (`q7m2x9c`). The ids below are examples only.
 - Keep the class names. The layout CSS and the editor read them.
+- An image wrapper is `<div class="media" data-kind="image" data-el="…">`
+  with one `<img>` inside. The `data-el` goes on the wrapper, not the `img`.
 - Delete an element you do not need. Do not leave placeholder text.
 - Every slide ends with `<aside class="notes">`.
 - Vary the layouts. Do not use one layout three times in a row.
@@ -221,7 +223,7 @@ A full-height picture on the left, the point on the right.
 
 ```html
 <section class="slide l-image-left" data-slide="i4p9c7k" data-name="Setup">
-  <div class="media" data-el="i4p9e01"><img src="assets/setup.jpg" alt="A team setting up a shared workspace"></div>
+  <div class="media" data-kind="image" data-el="i4p9e01"><img src="assets/setup.jpg" alt="A team setting up a shared workspace"></div>
   <div class="col" data-el="i4p9g01">
     <p class="ts-eyebrow" data-el="i4p9e02">What works</p>
     <h2 class="ts-heading" data-el="i4p9e03">Teams that invite a second user in week one stay</h2>
@@ -238,7 +240,7 @@ per deck at most.
 
 ```html
 <section class="slide l-image-full" data-slide="f8g5n1m" data-name="Moment">
-  <div class="media" data-el="f8g5e01"><img src="assets/team.jpg" alt="A small team at work"></div>
+  <div class="media" data-kind="image" data-el="f8g5e01"><img src="assets/team.jpg" alt="A small team at work"></div>
   <div class="overlay" data-el="f8g5g01">
     <p class="ts-eyebrow" data-el="f8g5e02">The customer we lose</p>
     <h2 class="ts-title" data-el="f8g5e03">Small teams that never got started</h2>

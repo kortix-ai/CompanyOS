@@ -13,7 +13,7 @@
  *
  * The deck page loads with JavaScript off. The tool reads the page; it never runs the deck's code.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -60,8 +60,32 @@ function flag(args: string[], name: string): string | undefined {
 
 type Chromium = { launch: (o: Record<string, unknown>) => Promise<any> };
 
-/** playwright-core from the nearest node_modules, else a private copy in ~/.cache/kortix-slides. */
+/**
+ * playwright-core at exactly PLAYWRIGHT_VERSION, installed once into ~/.cache/kortix-slides.
+ * A bare `import('playwright-core')` outside a node_modules tree makes Bun auto-install the latest
+ * release, and Bun 1.4 rejects a versioned specifier (`playwright-core@1.60.0`), so the pin is an
+ * explicit `bun add` into a private folder. Offline, fall back to whatever `import` resolves.
+ */
 async function loadChromium(): Promise<Chromium> {
+  const cache = join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'kortix-slides');
+  const pkg = join(cache, 'node_modules', 'playwright-core', 'package.json');
+  const installed = () => {
+    try {
+      return JSON.parse(readFileSync(pkg, 'utf8')).version as string;
+    } catch {
+      return null;
+    }
+  };
+  if (installed() !== PLAYWRIGHT_VERSION) {
+    mkdirSync(cache, { recursive: true });
+    if (!existsSync(join(cache, 'package.json'))) writeFileSync(join(cache, 'package.json'), '{"private":true}');
+    process.stderr.write(`installing playwright-core@${PLAYWRIGHT_VERSION} into ${cache}\n`);
+    spawnSync('bun', ['add', '--exact', `playwright-core@${PLAYWRIGHT_VERSION}`], { cwd: cache, stdio: ['ignore', 'ignore', 'inherit'] });
+  }
+  if (installed() === PLAYWRIGHT_VERSION) {
+    const mod = await import(join(cache, 'node_modules', 'playwright-core', 'index.js'));
+    return mod.chromium ?? mod.default.chromium;
+  }
   for (const name of ['playwright-core', 'playwright']) {
     try {
       const mod = await import(name);
@@ -69,20 +93,8 @@ async function loadChromium(): Promise<Chromium> {
       if (c) return c;
     } catch {}
   }
-  const cache = join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'kortix-slides');
-  const entry = join(cache, 'node_modules', 'playwright-core', 'index.js');
-  if (!existsSync(entry)) {
-    mkdirSync(cache, { recursive: true });
-    if (!existsSync(join(cache, 'package.json'))) writeFileSync(join(cache, 'package.json'), '{"private":true}');
-    process.stderr.write(`installing playwright-core@${PLAYWRIGHT_VERSION} into ${cache}\n`);
-    const r = spawnSync('bun', ['add', `playwright-core@${PLAYWRIGHT_VERSION}`], { cwd: cache, stdio: 'inherit' });
-    if (r.status !== 0 || !existsSync(entry)) {
-      process.stderr.write('Cannot load playwright-core. Run `bun add playwright-core` in the deck folder and try again.\n');
-      process.exit(2);
-    }
-  }
-  const mod = await import(entry);
-  return mod.chromium ?? mod.default.chromium;
+  process.stderr.write(`Cannot load playwright-core@${PLAYWRIGHT_VERSION}. Run \`bun add playwright-core@${PLAYWRIGHT_VERSION}\` in ${cache} and try again.\n`);
+  process.exit(2);
 }
 
 /** A Chromium the box already has (the sandbox image links one), else Playwright's own download. */
@@ -146,7 +158,7 @@ function inspectDeck(): Issue[] {
 
   // Document
   const root = document.documentElement;
-  if (root.getAttribute('data-kortix-deck') !== '1') add('warn', null, 'marker', 'add data-kortix-deck="1" to <html>');
+  if (root.getAttribute('data-kortix-deck') !== '1') add('error', null, 'marker', 'add data-kortix-deck="1" to <html>');
   if (!document.getElementById('deck-theme')) add('error', null, 'theme', 'no <style id="deck-theme">: put the theme there');
   if (!document.title.trim()) add('error', null, 'title', 'no <title>: it names the deck and its exported files');
   document.querySelectorAll('script').forEach((s) => add('error', s, 'script', 'remove <script>: a deck runs no code'));
@@ -383,12 +395,21 @@ async function render(file: string, outDir: string, scale: number, only?: string
   const { browser, page } = await openDeck(file, scale);
   await addStyle(page, `${HIDE_NOTES} html,body{margin:0;padding:0}`);
   const slides = await page.$$('body > section.slide');
-  rmSync(outDir, { recursive: true, force: true });
   mkdirSync(outDir, { recursive: true });
+  // Remove only PNGs: all of them for a full render, the one slide's for --slide. Never the folder.
+  const ids = await Promise.all(slides.map(async (el: any, i: number) => (await el.getAttribute('data-slide')) ?? `slide${i + 1}`));
+  const target = only ? ids.findIndex((id: string, i: number) => only === id || only === String(i + 1)) : -1;
+  if (only && target === -1) {
+    await browser.close();
+    process.stderr.write(`No slide "${only}": give a data-slide id or a slide number\n`);
+    return 2;
+  }
+  const mine = only ? new RegExp(`^${String(target + 1).padStart(2, '0')}-${ids[target]!.replace(/[^a-z0-9-]/gi, '\\$&')}(-skipped)?\\.png$`) : /\.png$/i;
+  for (const f of readdirSync(outDir)) if (mine.test(f)) unlinkSync(join(outDir, f));
   const written: string[] = [];
   for (const [i, el] of slides.entries()) {
-    const id = (await el.getAttribute('data-slide')) ?? `slide${i + 1}`;
-    if (only && only !== id && only !== String(i + 1)) continue;
+    const id = ids[i]!;
+    if (only && i !== target) continue;
     const skip = (await el.getAttribute('data-skip')) !== null;
     const path = join(outDir, `${String(i + 1).padStart(2, '0')}-${id}${skip ? '-skipped' : ''}.png`);
     await el.scrollIntoViewIfNeeded();
@@ -448,7 +469,7 @@ async function main() {
     process.stderr.write(`No such file: ${input}\n`);
     process.exit(2);
   }
-  if (!/<section[^>]*class="[^"]*\bslide\b/.test(readFileSync(file, 'utf8'))) {
+  if (!/<section\b[^>]*\bclass\s*=\s*(["']?)[^"'>]*\bslide\b/i.test(readFileSync(file, 'utf8'))) {
     process.stderr.write(`${input} has no <section class="slide">: it is not a kortix-deck file\n`);
     process.exit(2);
   }

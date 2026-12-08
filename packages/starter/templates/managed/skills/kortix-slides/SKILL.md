@@ -79,7 +79,8 @@ and `assets/`. Follow `references/format.md` exactly:
 - Speaker notes on every slide: what to say, 2–4 sentences, plus the
   source of each number.
 - Charts as inline SVG (`layouts.md`, "Charts"), drawn from the real data.
-- Images in `assets/`, with `alt` text. No remote images.
+- Images in `assets/`, with `alt` text, in a
+  `<div class="media" data-kind="image">` wrapper. No remote images.
 - No scripts.
 
 **5. Validate.**
@@ -132,6 +133,14 @@ command on the same folder: it saves into the same artifact and the link
 stays. If it refuses with `version_conflict`, a person saved since: run
 `kortix artifacts pull <id> decks/<slug>`, apply your change to the pulled
 `index.html`, and publish with `--id <id> --base-version <entry_version>`.
+
+When the `<title>` changes, the export files get a new name. Before you
+export, delete the old `<Old title>.pdf` and `<Old title>.pptx` from
+`decks/<slug>/`. A publish only adds and overwrites files: it does not remove
+the old ones from the artifact. Run `kortix artifacts info <id>` to get the
+artifact's path in Files; in a session that folder is under `/drives`
+(usually `/drives/me/Artifacts/...`). Delete the two old files there too,
+then publish. The artifact must hold one `.pdf` and at most one `.pptx`.
 </workflow>
 
 <design>
@@ -139,7 +148,8 @@ The bar: a deck a good designer would present without changes.
 
 - **Type does the work.** Big, clear hierarchy: title, then one supporting
   line, then the evidence. Use the theme's `.ts-*` styles only. Body text
-  32px or more on a content slide; never under 18px anywhere.
+  uses the theme's `.ts-body`; never under 28px. Captions and labels are
+  never under 18px.
 - **Space.** Keep the theme's padding. Leave at least a third of a content
   slide empty. Cut words before you shrink type. Over 40 words of body text
   on a slide means it is two slides or a note.

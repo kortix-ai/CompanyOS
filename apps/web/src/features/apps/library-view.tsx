@@ -73,7 +73,7 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { BackgroundApps, useBackgroundOpen } from './app-background-list';
 import { APP_GRID_COLUMN_OPTIONS, APP_GRID_CONTAINER, useAppGridColumns } from './app-density';
-import { KIND_GLYPH } from './kind-glyphs';
+import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import {
   KIND_ICON,
   LIBRARY_TABS,
@@ -100,13 +100,14 @@ const ARTIFACT_PAGE = 200;
 /** What Create offers besides a doc and a folder: each starts a session on `/apps/new`, set to that kind. */
 const SESSION_KINDS = ['slides', 'sheet', 'app'] as const;
 const APP_ONLY = ['app'] as const;
-const NO_SESSION_KINDS = [] as const;
+/** The Artifacts page (`library` off): the agent-made artifacts. */
+const ARTIFACT_SESSION_KINDS = ['slides', 'sheet'] as const;
 /** The Artifacts page (`library` off): every kind but Apps. */
 const ARTIFACT_TABS: readonly LibraryTab[] = LIBRARY_TABS.filter((tab) => tab !== 'app');
 /**
  * Which page this is. `library` (flag on): Apps and artifacts together at `/apps`. With the flag
  * off, `apps` (`/apps`, the project's Apps) and `artifacts` (`/artifacts`, with their folders) are
- * two pages, and Create offers no slides or sheets.
+ * two pages; the Artifacts page's Create offers a doc, slides and a sheet.
  */
 export type LibrarySection = 'library' | 'apps' | 'artifacts';
 
@@ -363,8 +364,8 @@ export function LibraryView({
   }, [hidden]);
 
   const onDoc = canFile ? newDoc : undefined;
-  const sessionHref = canCreate && showsApps ? newHref : undefined;
-  const sessionKinds = mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : NO_SESSION_KINDS;
+  const sessionKinds = mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : ARTIFACT_SESSION_KINDS;
+  const sessionHref = canCreate && (showsApps || artifactsOn) ? newHref : undefined;
   const createProps = {
     pending: create.isPending,
     onDoc,

@@ -52,7 +52,7 @@ import {
 } from '@kortix/ui/artifacts';
 
 import { KIND_ICON, type LibraryKind } from '@/features/apps/apps-library';
-import { KIND_GLYPH } from '@/features/apps/kind-glyphs';
+import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
 import { VISIBILITY_ICON, artifactHref, relativeTime } from './artifact-meta';

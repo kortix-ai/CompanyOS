@@ -1,5 +1,9 @@
-import { cn } from '@kortix/ui';
-import type { LibraryKind } from './apps-library';
+import type { ArtifactKind } from '@kortix/sdk';
+
+import { cn } from '../lib/utils';
+
+/** What the library lists: the artifact kinds and the App. */
+export type LibraryKind = ArtifactKind | 'app';
 
 /**
  * The full-colour glyph of each library kind: a sheet in the kind's Kortix accent with white

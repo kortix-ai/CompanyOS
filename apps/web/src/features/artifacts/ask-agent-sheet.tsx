@@ -27,7 +27,7 @@ import type { ReactNode } from 'react';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
 import { artifactKind } from '../apps/apps-library';
-import { KIND_GLYPH } from '../apps/kind-glyphs';
+import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import { relativeTime } from './artifact-meta';
 
 /**

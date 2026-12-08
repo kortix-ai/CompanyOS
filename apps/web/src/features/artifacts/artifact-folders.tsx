@@ -35,7 +35,7 @@ import {
   type ProjectIconValue,
 } from '@kortix/ui/workspace/projects/modal/project-icon-field';
 import { CaretLeftIcon, DotsThreeIcon, FolderIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
-import { KIND_GLYPH } from '@/features/apps/kind-glyphs';
+import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import type { LibraryKind } from '@/features/apps/apps-library';
 import { cn } from '@kortix/ui';
 import { useRef, useState } from 'react';

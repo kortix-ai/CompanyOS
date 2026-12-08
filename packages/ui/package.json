@@ -385,6 +385,7 @@
     "./internal/tunnel/tunnel-connect-command": "./src/internal/tunnel/tunnel-connect-command.ts",
     "./item": "./src/primitives/item.tsx",
     "./kbd": "./src/primitives/kbd.tsx",
+    "./kind-glyphs": "./src/primitives/kind-glyphs.tsx",
     "./kortix-asterisk": "./src/primitives/kortix-asterisk.tsx",
     "./kortix-glyphs": "./src/primitives/kortix-glyphs.tsx",
     "./kortix-icons": "./src/primitives/kortix-icons.ts",
@@ -2030,6 +2031,10 @@
       "./kbd": {
         "types": "./dist/primitives/kbd.d.ts",
         "import": "./dist/primitives/kbd.js"
+      },
+      "./kind-glyphs": {
+        "types": "./dist/primitives/kind-glyphs.d.ts",
+        "import": "./dist/primitives/kind-glyphs.js"
       },
       "./kortix-asterisk": {
         "types": "./dist/primitives/kortix-asterisk.d.ts",

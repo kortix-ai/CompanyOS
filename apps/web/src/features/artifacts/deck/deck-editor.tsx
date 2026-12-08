@@ -1,0 +1,363 @@
+'use client';
+
+/**
+ * An HTML deck (`kortix-deck` v1) opened as an editable presentation.
+ *
+ * The entry file is the only source of truth. The editor reads it once, keeps it in a
+ * per-editor zustand store (`deck-store.ts`) and writes every edit back through the doc
+ * autosave (`doc-autosave.ts`): one save at a time, each naming the version it edited
+ * (`base_version`). An agent's write while nothing is unsaved loads in place as one undo step;
+ * a write that meets unsaved edits asks Reload or Keep mine.
+ */
+
+import { getArtifact, readArtifactFile, type ArtifactDetail } from '@kortix/sdk';
+import { useArtifactMutations } from '@kortix/sdk/react';
+import { Alert, AlertActions, AlertDescription, AlertMedia, AlertTitle } from '@kortix/ui/alert';
+import { Button } from '@kortix/ui/button';
+import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
+import { ErrorState } from '@kortix/ui/error-state';
+import Loading from '@kortix/ui/loading';
+import { SparkleIcon, WarningIcon } from '@phosphor-icons/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+import { useTranslations } from '@/i18n/use-translations';
+
+import {
+  createDocSaver,
+  pendingSave,
+  type DocSaver,
+  type DocSaveStatus,
+  type Known,
+} from '../doc-autosave';
+import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
+import { DeckStoreProvider, useDeck } from './deck-context';
+import { DeckGrid, DeckRail } from './deck-rail';
+import { DeckStage } from './deck-stage';
+import { createDeckStore, normalizeDeck, type DeckStore } from './deck-store';
+import { DeckBaseContext, DeckFonts } from './deck-thumb';
+import { parseSlideHash, slideHash } from './deck-view';
+import { useDeckKeys } from './use-deck-keys';
+
+const isConflict = (err: unknown) =>
+  (err as { status?: number }).status === 409 &&
+  (err as { code?: string }).code === 'version_conflict';
+
+export interface DeckEditorProps {
+  projectId: string;
+  artifact: ArtifactDetail;
+  editable: boolean;
+  onStatus: (status: DocSaveStatus) => void;
+  /** Open the deck again at its current version (the conflict's Reload). */
+  onReload: () => void;
+  /** Ask Kortix: with text, the chat opens and sends it; null opens the chat. */
+  onAsk: (text: string | null) => void;
+  /** The chat is open beside the deck. */
+  chatOpen: boolean;
+  /** The artifact header's slot for the deck's own controls (View, Add slide, Present). */
+  headerSlot: HTMLElement | null;
+  /** Keep `#slide-<id>` in the address bar (the full page; not the session panel). */
+  deepLink?: boolean;
+}
+
+export function DeckEditor({
+  projectId,
+  artifact,
+  editable,
+  onStatus,
+  onReload,
+  onAsk,
+  chatOpen,
+  headerSlot,
+  deepLink = false,
+}: DeckEditorProps) {
+  const t = useTranslations('artifacts.deck');
+  const { save: saveMutation } = useArtifactMutations(projectId);
+  const latest = useRef({ save: saveMutation, onStatus, artifact });
+  useEffect(() => {
+    latest.current = { save: saveMutation, onStatus, artifact };
+  });
+
+  // The same file text always gives the same ids: a deck written without ids gets them once.
+  const normalized = useRef(new Map<string, string>());
+  const normalize = useCallback((raw: string) => {
+    const map = normalized.current;
+    let html = map.get(raw);
+    if (html === undefined) {
+      html = normalizeDeck(raw);
+      map.set(raw, html);
+      while (map.size > 8) map.delete(map.keys().next().value!);
+    }
+    return html;
+  }, []);
+
+  const oldVersion = artifact.version.id ?? undefined;
+  const readNow = useCallback(async (): Promise<Known> => {
+    const { artifact: current } = latest.current;
+    const [detail, blob] = await Promise.all([
+      getArtifact(projectId, current.artifact_id),
+      readArtifactFile(projectId, current.artifact_id, oldVersion ? { version: oldVersion } : {}),
+    ]);
+    return { version: detail.entry_version, text: normalize(await blob.text()) };
+  }, [projectId, oldVersion, normalize]);
+
+  // ── Load ─────────────────────────────────────────────────────────────────
+  const saver = useRef<DocSaver | null>(null);
+  const [store, setStore] = useState<DeckStore | null>(null);
+  const [start, setStart] = useState<Known | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      try {
+        await pendingSave(artifact.artifact_id);
+        const known = await readNow();
+        if (!live) return;
+        const deckStore = createDeckStore({
+          html: known.text,
+          editable,
+          slideId: deepLink ? parseSlideHash(window.location.hash) : null,
+          onChange: () => saver.current?.edited(),
+        });
+        setStore(deckStore);
+        setStart(known);
+      } catch {
+        if (live) setLoadError(true);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // The editor opens once per artifact; a new version reaches it through `refresh` below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artifact.artifact_id, attempt]);
+
+  // ── Save ─────────────────────────────────────────────────────────────────
+  const [conflict, setConflict] = useState(false);
+  const [confirmReload, setConfirmReload] = useState(false);
+  useEffect(() => {
+    if (!editable || !start || !store) return;
+    const { artifact: current } = latest.current;
+    const deckSaver = createDocSaver(start, {
+      artifactId: current.artifact_id,
+      write: async (html, base) => {
+        const next = await latest.current.save.mutateAsync({
+          artifactId: current.artifact_id,
+          ...(base ? { base_version: base } : {}),
+          files: { [current.entry]: { content: html } },
+        });
+        return next.entry_version;
+      },
+      read: readNow,
+      text: () => store.getState().html,
+      onStatus: (status) => latest.current.onStatus(status),
+      onConflict: () => setConflict(true),
+      isConflict,
+    });
+    saver.current = deckSaver;
+    const onLeave = (e: BeforeUnloadEvent) => {
+      if (deckSaver.busy()) e.preventDefault();
+    };
+    window.addEventListener('beforeunload', onLeave);
+    return () => {
+      window.removeEventListener('beforeunload', onLeave);
+      setConflict(false);
+      deckSaver.close();
+      if (saver.current === deckSaver) saver.current = null;
+    };
+  }, [editable, start, store, readNow]);
+
+  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.
+  const fileVersion = artifact.entry_version;
+  useEffect(() => {
+    const deckSaver = saver.current;
+    if (!deckSaver || !store) return;
+    let live = true;
+    void deckSaver.refresh(fileVersion).then((now) => {
+      if (live && now) store.getState().loadExternal(now.text);
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fileVersion]);
+
+  // ⌘S saves now.
+  useEffect(() => {
+    if (!editable) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 's' || !(e.metaKey || e.ctrlKey)) return;
+      e.preventDefault();
+      saver.current?.flush();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editable]);
+
+  // `#slide-<id>` follows the slide on screen.
+  useEffect(() => {
+    if (!deepLink || !store) return;
+    const write = (id: string | null) => {
+      const hash = id ? slideHash(id) : '';
+      if (window.location.hash === hash) return;
+      const url = `${window.location.pathname}${window.location.search}${hash}`;
+      window.history.replaceState(window.history.state, '', url);
+    };
+    write(store.getState().currentSlideId);
+    // A link to another slide of this deck, followed on this page.
+    const onHash = () => {
+      const id = parseSlideHash(window.location.hash);
+      if (id) store.getState().goTo(id);
+    };
+    window.addEventListener('hashchange', onHash);
+    const stop = store.subscribe((s, prev) => {
+      if (s.currentSlideId !== prev.currentSlideId) write(s.currentSlideId);
+    });
+    return () => {
+      window.removeEventListener('hashchange', onHash);
+      stop();
+    };
+  }, [deepLink, store]);
+
+  const root = useRef<HTMLDivElement>(null);
+  useDeckKeys(root, store);
+  // The keyboard starts in the deck, so the arrow keys move through it at once.
+  useEffect(() => {
+    if (store && !document.activeElement?.closest('input, textarea, [contenteditable="true"]'))
+      root.current?.focus({ preventScroll: true });
+  }, [store]);
+
+  const keepMine = () => {
+    setConflict(false);
+    saver.current?.keepMine();
+  };
+
+  // ── Render ───────────────────────────────────────────────────────────────
+  if (loadError) {
+    return (
+      <div className="grid flex-1 place-items-center p-6">
+        <ErrorState
+          size="sm"
+          title={t('loadError')}
+          action={
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setLoadError(false);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              {t('retry')}
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+  if (!store) {
+    return (
+      <div className="bg-muted grid flex-1 place-items-center">
+        <Loading className="size-4" />
+      </div>
+    );
+  }
+  return (
+    <DeckStoreProvider value={store}>
+      <DeckBaseContext.Provider value={artifact.version.view_url}>
+        <DeckFonts />
+        <div
+          ref={root}
+          tabIndex={-1}
+          className="bg-background flex min-h-0 min-w-0 flex-1 flex-col outline-none"
+          data-testid="deck-editor"
+        >
+          {editable && conflict ? (
+            <div className="border-b px-3 py-2">
+              <Alert variant="warning">
+                <AlertMedia>
+                  <WarningIcon />
+                </AlertMedia>
+                <AlertTitle>{t('conflictTitle')}</AlertTitle>
+                <AlertDescription>{t('conflict')}</AlertDescription>
+                <AlertActions>
+                  <Button size="xs" variant="outline" onClick={keepMine}>
+                    {t('conflictKeepMine')}
+                  </Button>
+                  <Button size="xs" variant="outline" onClick={() => setConfirmReload(true)}>
+                    {t('conflictReload')}
+                  </Button>
+                </AlertActions>
+              </Alert>
+            </div>
+          ) : null}
+          <DeckBody title={artifact.title} onAsk={chatOpen ? undefined : () => onAsk(null)} />
+          {headerSlot ? createPortal(<DeckHeader />, headerSlot) : null}
+        </div>
+        <ConfirmDialog
+          open={confirmReload && conflict}
+          onOpenChange={setConfirmReload}
+          title={t('conflictReloadTitle')}
+          description={t('conflictReloadHint')}
+          confirmLabel={t('conflictReload')}
+          onConfirm={() => {
+            setConfirmReload(false);
+            onReload();
+          }}
+        />
+      </DeckBaseContext.Provider>
+    </DeckStoreProvider>
+  );
+}
+
+/** The header's deck controls. They render through a portal: the store's context still reaches them. */
+function DeckHeader() {
+  const hasSlides = useDeck((s) => s.slides.length > 0);
+  return <DeckHeaderControls hasSlides={hasSlides} />;
+}
+
+function DeckBody({ title, onAsk }: { title: string; onAsk?: () => void }) {
+  const t = useTranslations('artifacts.deck');
+  const view = useDeck((s) => s.view);
+  const railOpen = useDeck((s) => s.railOpen);
+  const notesOpen = useDeck((s) => s.notesOpen);
+  const editable = useDeck((s) => s.editable);
+  const empty = useDeck((s) => s.slides.length === 0);
+  const addSlide = useDeck((s) => s.addSlide);
+
+  if (view === 'grid' && !empty) return <DeckGrid />;
+  return (
+    <div className="flex min-h-0 flex-1">
+      {railOpen && !empty ? <DeckRail /> : null}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="bg-muted @container relative min-h-0 flex-1">
+          {empty ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+              <p className="text-muted-foreground text-sm">{t('empty')}</p>
+              {editable ? (
+                <div className="flex items-center gap-2">
+                  <Button size="xs" variant="outline" onClick={() => addSlide('title', null)}>
+                    {t('addSlide')}
+                  </Button>
+                  {onAsk ? (
+                    <Button size="xs" variant="secondary" onClick={onAsk}>
+                      <SparkleIcon weight="fill" aria-hidden />
+                      {t('askKortix')}
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <>
+              <DeckStage title={title} />
+              <DeckBottomBar onAsk={onAsk} />
+            </>
+          )}
+        </div>
+        {notesOpen && !empty ? <DeckNotes /> : null}
+      </div>
+    </div>
+  );
+}

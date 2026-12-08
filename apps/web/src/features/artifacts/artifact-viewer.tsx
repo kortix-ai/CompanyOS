@@ -1,6 +1,6 @@
 'use client';
 
-import type { ArtifactVersion } from '@kortix/sdk';
+import { readArtifactFile, type ArtifactVersion } from '@kortix/sdk';
 import { useArtifact, useArtifactMutations, useArtifactVersions, useArtifacts, useFeatureFlag } from '@kortix/sdk/react';
 import { cn, useIsMobile } from '@kortix/ui';
 import { pruneFrames, reloadFrame, requestFrameFullscreen, SESSION_BAR_CLASS } from '@kortix/ui/apps';
@@ -92,6 +92,8 @@ import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
 import { AskAgentSheet } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
+import { DeckEditor } from './deck/deck-editor';
+import { isKortixDeck } from './deck/deck-template';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
 import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
@@ -321,8 +323,33 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const isFile = fileItem?.type === 'file';
   // A workbook (.xlsx, .csv, .tsv) opens in the sheet editor, laid out like a doc's page.
   const isSheet = editorsOn && isFile && !!fileItem && SHEET_ENTRY.test(fileItem.entry);
-  /** A doc or a sheet: its own page, with the title header, Share and the chat beside it. */
-  const isPage = isDoc || isSheet;
+  // An HTML deck opens in the deck editor: kind `slides`, or an HTML entry that parses as a deck
+  // (`deckProbe`, read once per artifact).
+  const htmlEntry = editorsOn && artifact?.type === 'html' && artifact.kind !== 'slides' && /\.html?$/i.test(artifact.entry);
+  const [deckProbe, setDeckProbe] = useState<Record<string, boolean>>({});
+  const probeId = htmlEntry ? artifact.artifact_id : null;
+  const probeVersion = artifact?.version.id ?? undefined;
+  useEffect(() => {
+    if (!probeId) return;
+    let live = true;
+    readArtifactFile(projectId, probeId, probeVersion ? { version: probeVersion } : {})
+      .then((blob) => blob.text())
+      .then((text) => isKortixDeck(text))
+      .catch(() => false)
+      .then((deck) => {
+        if (live) setDeckProbe((seen) => (probeId in seen ? seen : { ...seen, [probeId]: deck }));
+      });
+    return () => {
+      live = false;
+    };
+  }, [projectId, probeId, probeVersion]);
+  const probing = !!probeId && !(probeId in deckProbe);
+  const isDeckEditor =
+    editorsOn && artifact?.type === 'html' && (artifact.kind === 'slides' || deckProbe[artifact.artifact_id] === true);
+  // The deck editor's header controls render into this slot.
+  const [deckSlot, setDeckSlot] = useState<HTMLDivElement | null>(null);
+  /** A doc, a sheet or a deck: its own page, with the title header, Share and the chat beside it. */
+  const isPage = isDoc || isSheet || isDeckEditor;
   const fileViewUrl = artifact ? artifact.version.view_url : listed?.view_url;
   // An HTML deck is laid out for 1920 × 1080: it shows scaled to fit, never clipped.
   const isDeck = (artifact ?? preview)?.type === 'html' && (artifact ?? preview)?.kind === 'slides';
@@ -573,7 +600,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
             <CornersOutIcon /> {t('fullScreen')}
           </DropdownMenuItem>
         )}
-        {!isDoc && !isFile && viewUrl && frameKey ? (
+        {!isPage && !isFile && viewUrl && frameKey ? (
           <DropdownMenuItem onSelect={() => reloadFrame(frameKey, viewUrl)}>
             <ArrowClockwiseIcon /> {t('refresh')}
           </DropdownMenuItem>
@@ -757,6 +784,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
         ) : null}
         {artifact && isPage ? (
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            {isDeckEditor ? <div ref={setDeckSlot} className="flex items-center" /> : null}
             {people ? (
               <SessionParticipantStack
                 participants={people}
@@ -1012,10 +1040,23 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
           ) : null}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* Until the flag is read, neither the editor nor the read-only view flashes. */}
-            {(!artifact && !preview && !isFile) || editorsFlag.isLoading ? (
+            {(!artifact && !preview && !isFile) || editorsFlag.isLoading || probing ? (
               <div className="grid flex-1 place-items-center">
                 <Loading className="size-4" />
               </div>
+            ) : isDeckEditor && artifact ? (
+              <DeckEditor
+                key={docKey}
+                projectId={projectId}
+                artifact={artifact}
+                editable={canEdit}
+                onStatus={setDocStatus}
+                onReload={reloadDoc}
+                onAsk={(text) => (text ? askKortix(text) : setAsking(true))}
+                chatOpen={asking}
+                headerSlot={deckSlot}
+                deepLink={!embedded}
+              />
             ) : isSheet ? (
               artifact ? (
                 <SheetEditor

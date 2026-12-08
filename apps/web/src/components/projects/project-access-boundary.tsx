@@ -266,7 +266,7 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
   const settling = signupTrialSettling({
     trialReturn: Boolean(searchParams?.has(SIGNUP_TRIAL_PARAM) || searchParams?.has(SIGNUP_TRIAL_CANCELED_PARAM)),
     errorState,
-    metadata: query.data ? query.data.metadata ?? {} : null,
+    metadata: query.data ? query.data.metadata : null,
   });
 
   const forbidden = errorState === 'request';

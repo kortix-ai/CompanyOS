@@ -57,13 +57,15 @@
  *   lifts into the system context menu instead (`DrawerSessionRows`,
  *   `useSessionContextMenu`), the same items.
  * - Pinned bottom bar (`PinnedBar`, a fade of the drawer surface): the user's
- *   profile photo in its plan's gradient ring (`PlanRingAvatar`; → the Account
- *   page at /projects/[id]/account) · New session (large pill). On iOS 26 both
+ *   profile photo in its plan's gradient ring (`PlanRingAvatar`; → the
+ *   Settings sheet at /projects/[id]/account) · New session (large pill). On iOS 26 both
  *   sit on native Liquid Glass (`GlassButtons`: the button inside the glass);
  *   elsewhere the avatar is bare and New session the primary pill.
  *
  * Every action closes the drawer first, except the switcher row: it opens a
- * sheet over the drawer, and only a pick inside that sheet closes the drawer.
+ * sheet over the drawer, and only a pick inside that sheet closes the drawer;
+ * and, on iOS, the avatar: the Settings sheet presents over the open drawer,
+ * which is still open when the sheet closes.
  * The navigation runs one frame after the close (`closeThen`): the close
  * then animates on the UI thread while the new page renders, instead of
  * waiting for that render. Search, Files, Artifacts and Account go through
@@ -79,7 +81,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, RefreshControl, StyleSheet, View, type FlatList, type LayoutChangeEvent, type ListViewToken } from 'react-native';
+import { Platform, Pressable, RefreshControl, StyleSheet, View, type FlatList, type LayoutChangeEvent, type ListViewToken } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useIsFocused } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -1178,12 +1180,19 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     navigateOnce(onNewSession);
   }, [navigateOnce, onNewSession]);
 
-  // The app's one settings page (AccountPage), inside the project stack, so
-  // its hamburger opens this drawer.
-  const goToAccount = useCallback(
-    () => navigateOnce(() => onNavigateRoute(PROJECT_ACCOUNT_ROUTE)),
-    [navigateOnce, onNavigateRoute]
-  );
+  // Settings: a page sheet (SettingsSheet). On iOS it presents over the open
+  // drawer, which stays open under it: closing the sheet returns to the
+  // sidebar. A second tap finds the sheet on top and does nothing
+  // (`drawerRouteMove` → `none`). On Android the sheet renders inside the
+  // page card, which the open drawer pushes aside, so the drawer closes first.
+  const goToAccount = useCallback(() => {
+    if (Platform.OS === 'android') {
+      navigateOnce(() => onNavigateRoute(PROJECT_ACCOUNT_ROUTE));
+      return;
+    }
+    haptics.tap();
+    onNavigateRoute(PROJECT_ACCOUNT_ROUTE);
+  }, [navigateOnce, onNavigateRoute]);
 
   const showPageLoader = mineLoadingMore && open;
   const listFooter = useMemo(

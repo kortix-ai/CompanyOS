@@ -51,7 +51,8 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { MenuButton } from '@/components/kortix/menu-button';
-import { BackButton } from '@/components/kortix/back-button';
+import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
+import { BackButton, CloseButton } from '@/components/kortix/back-button';
 import {
   NATIVE_SELECT_AVAILABLE,
   NativeSelect,
@@ -67,10 +68,14 @@ import { useThemeStore, type ThemePreference } from '@/stores/theme-store';
  * Screen header: Go back (native SwiftUI button on iOS, secondary pill on
  * Android), the title, and an optional trailing action. A project page passes
  * `onOpenMenu`: the hamburger that opens the project drawer replaces Go back.
+ * A page sheet's root page passes `onClose`: the × circle at the left, the
+ * title centred (17pt semibold), and the same 44pt box on the right so the
+ * title stays centred.
  */
 export function SettingsHeader({
   title,
   onOpenMenu,
+  onClose,
   right,
 }: {
   title: string;
@@ -79,6 +84,8 @@ export function SettingsHeader({
    * place of Go back. It opens the project drawer.
    */
   onOpenMenu?: () => void;
+  /** Show the × close circle in place of Go back, and centre the title (a page sheet). */
+  onClose?: () => void;
   /** Trailing action, e.g. a `PlatformButton` "New". */
   right?: React.ReactNode;
 }) {
@@ -92,6 +99,27 @@ export function SettingsHeader({
     if (router.canGoBack()) router.back();
     else router.replace('/'); // the last project (app/index.tsx), never the list
   };
+
+  if (onClose) {
+    return (
+      <View
+        className="flex-row items-center gap-3 bg-background px-4 pb-3"
+        style={{ paddingTop: topPadding, minHeight: 56, zIndex: 1 }}>
+        <View style={{ width: HEADER_BUTTON_PT }}>
+          <CloseButton onPress={onClose} />
+        </View>
+        <Text
+          accessibilityRole="header"
+          className="flex-1 text-center text-[17px] leading-[22px] font-roobert-semibold text-foreground"
+          numberOfLines={1}>
+          {title}
+        </Text>
+        <View className="items-end" style={{ width: HEADER_BUTTON_PT }}>
+          {right ?? null}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View
@@ -189,17 +217,18 @@ const RowSeparatorContext = React.createContext(false);
 
 /**
  * Components that render a `SettingsRow` (and so draw their own separator at
- * the label edge). Any other child gets a separator from the group, inset to
- * the row padding. A wrapper elsewhere opts in with a static
- * `ownsRowSeparator = true`.
+ * the label edge) carry a static `ownsRowSeparator = true`: `SettingsRow`,
+ * `SettingsSelectRow`, `AppearanceRow`, and any wrapper that opts in. Any
+ * other child gets a separator from the group, inset to the row padding.
+ *
+ * A static, not `type === SettingsRow`: a Fast Refresh update of this module
+ * gives it a new `SettingsRow` while a screen that imported the old exports
+ * keeps creating elements of the old function. An identity check then failed
+ * for every row, and every hairline fell back to the group's 22pt line,
+ * under the icon instead of at the label. Both functions carry the static.
  */
 function ownsSeparator(type: unknown): boolean {
-  return (
-    type === SettingsRow ||
-    type === SettingsSelectRow ||
-    type === AppearanceRow ||
-    (typeof type === 'function' && (type as { ownsRowSeparator?: boolean }).ownsRowSeparator === true)
-  );
+  return typeof type === 'function' && (type as { ownsRowSeparator?: boolean }).ownsRowSeparator === true;
 }
 
 /** A hairline in the border colour, from `left` to the card's trailing padding. */
@@ -441,15 +470,19 @@ export function SettingsRow({
       />
     ) : null);
 
-  // The hairline above the row starts at the label's text edge: measured, so
-  // a wide leading (a 28pt avatar) moves it too. The first frame guesses.
+  // The hairline above the row starts at the label's text edge. An icon row
+  // (or a row with no leading) knows that edge: the 20pt slot and its gap.
+  // A custom `leading` (a 28pt avatar) can be wider, so its row measures it.
   const separated = React.useContext(RowSeparatorContext);
   const [labelX, setLabelX] = React.useState<number | null>(null);
   const onLabelLayout = React.useCallback((e: LayoutChangeEvent) => setLabelX(e.nativeEvent.layout.x), []);
   const padStart = dense ? DENSE_PAD : ROW_PAD_START;
   const padEnd = dense ? DENSE_PAD : ROW_PAD_END;
   const leadingGap = dense ? DENSE_LEADING_GAP : LEADING_GAP;
-  const separatorLeft = labelX ?? (leadingContent ? padStart + LEADING_SLOT + leadingGap : padStart);
+  const measuresLabel = leading != null;
+  const separatorLeft = leadingContent
+    ? (measuresLabel ? labelX : null) ?? padStart + LEADING_SLOT + leadingGap
+    : padStart;
 
   // Rows inside a card highlight on press (iOS list behaviour) instead of
   // scaling, which would pull them away from the card edges.
@@ -501,7 +534,7 @@ export function SettingsRow({
           </View>
         ) : null}
 
-        <View className="flex-1" onLayout={onLabelLayout}>
+        <View className="flex-1" onLayout={separated && measuresLabel ? onLabelLayout : undefined}>
           <View className="flex-row items-center">
             <Text
               className={cn(
@@ -760,3 +793,8 @@ function AppearanceDialogRow({
     </>
   );
 }
+
+// The rows that draw their own hairline at the label edge (`ownsSeparator`).
+SettingsRow.ownsRowSeparator = true;
+SettingsSelectRow.ownsRowSeparator = true;
+AppearanceRow.ownsRowSeparator = true;

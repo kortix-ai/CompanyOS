@@ -2,14 +2,14 @@
  * Account page — the app's one settings page (COR-120: "less is more").
  *
  * One entry point: the project sidebar's avatar (`presentation="project"`,
- * route `/projects/[id]/account`): a header with the hamburger that opens the
- * project drawer. No Go back. (The Account tab that also rendered it is gone
- * with the tab bar, COR-161.)
+ * route `/projects/[id]/account`), the first page of the Settings sheet
+ * (SettingsSheet): a × close circle at the left and the title centred. No
+ * hamburger, no Go back.
  *
- * Top to bottom: profile tile (photo; name over email, the one two-line row;
- * opens EditProfileSheet),
- * one Workspace settings entry, Personal preferences, Help, Sign out (a red
- * row in its own group), the version footer, and a quiet "Delete account" link.
+ * Top to bottom, untitled cards: profile tile (photo; name over email, the
+ * one two-line row; opens EditProfileSheet), Workspace settings (the
+ * workspace name as its value), preferences, help, Sign out (a red row in its
+ * own card), the version footer, and a quiet "Delete account" link.
  * Appearance and Language are `SettingsSelectRow`s: the value opens the
  * platform's own dropdown, not a dialog or a page. Layout rules:
  * apps/mobile/design.md → Account page and account screens.
@@ -21,6 +21,7 @@ import { useRouter } from 'expo-router';
 import {
   BellIcon as Bell,
   BookOpenIcon as BookOpen,
+  BuildingsIcon as Buildings,
   CaretRightIcon as ChevronRight,
   GlobeIcon as Globe,
   LifebuoyIcon as LifeBuoy,
@@ -35,7 +36,6 @@ import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/kortix/switch';
 import { PendingConfirmDialog } from '@/components/kortix/pending-confirm-dialog';
 import { Text } from '@/components/ui/text';
-import { Avatar } from '@/components/kortix/avatar';
 import { KortixLogo } from '@/components/kortix/KortixLogo';
 import {
   AppearanceRow,
@@ -57,14 +57,20 @@ import { haptics } from '@/lib/haptics';
 import { openLink } from '@/lib/utils/open-link';
 import { LANGUAGE_PICKER_ENABLED } from '@/lib/utils/locale-config';
 import { useGenuiStore } from '@/stores/genui-store';
+import type { AccountSettingsPage } from '@/components/settings/settings-sheet-context';
 
 export interface AccountPageProps {
-  /** `project`: a route in the project stack, with the hamburger header. */
+  /** `project`: the first page of the project's Settings sheet. */
   presentation: 'project';
-  /** `project` only: open the project drawer (the header hamburger). */
-  onOpenMenu?: () => void;
-  /** `project` only: the open project's name, for the "current context" row. */
+  /** Close the Settings sheet (the header's × circle). */
+  onClose?: () => void;
+  /** The open project's name: the Workspace settings row's value. */
   projectName?: string;
+  /**
+   * Open one of Settings' own pages inside the sheet. Without it the root
+   * `/(settings)/<page>` route opens.
+   */
+  onOpenPage?: (page: AccountSettingsPage) => void;
   /**
    * `project` only: open the project Settings page (`page:settings`) — the
    * same navigation the project drawer's gear button uses
@@ -75,8 +81,9 @@ export interface AccountPageProps {
 
 export function AccountPage({
   presentation,
-  onOpenMenu,
+  onClose,
   projectName,
+  onOpenPage,
   onOpenProjectSettings,
 }: AccountPageProps) {
   const isProject = presentation === 'project';
@@ -99,11 +106,12 @@ export function AccountPage({
   const title = t('account.title', 'Settings');
 
   const go = React.useCallback(
-    (path: string) => {
+    (page: AccountSettingsPage) => {
       haptics.tap();
-      router.push(path as any);
+      if (onOpenPage) onOpenPage(page);
+      else router.push(`/(settings)/${page}`);
     },
-    [router]
+    [router, onOpenPage]
   );
 
   // Docs and Support open kortix.com in the in-app browser (`openLink`).
@@ -123,7 +131,7 @@ export function AccountPage({
   }, [onOpenProjectSettings]);
 
   const openDeleteAccount = React.useCallback(
-    () => go('/(settings)/account-deletion'),
+    () => go('account-deletion'),
     [go]
   );
 
@@ -156,7 +164,7 @@ export function AccountPage({
 
   return (
     <View className="flex-1 bg-background">
-      <SettingsHeader title={title} onOpenMenu={onOpenMenu} />
+      <SettingsHeader title={title} onClose={onClose} />
       <SettingsPage>
         {/* Profile tile: photo, name over email — opens EditProfileSheet. */}
         <SettingsGroup>
@@ -170,18 +178,21 @@ export function AccountPage({
         </SettingsGroup>
 
         {isProject && projectName ? (
-          <SettingsGroup title={projectName}>
+          <SettingsGroup>
             <SettingsRow
-              leading={<Avatar chalk size={28} fallbackText={projectName} />}
+              icon={Buildings}
               label={t('workspace.settings', 'Workspace settings')}
+              value={projectName}
               onPress={openProjectSettings}
             />
           </SettingsGroup>
         ) : null}
 
-        <SettingsGroup title={t('account.personalPreferences', 'Personal preferences')}>
+        {/* No group titles (Jay, 2026-12-08): the cards and the gaps between
+            them are the grouping. */}
+        <SettingsGroup>
           <AppearanceRow />
-          <SettingsRow icon={Volume2} label={t('account.sounds', 'Sounds')} onPress={() => go('/(settings)/sounds')} />
+          <SettingsRow icon={Volume2} label={t('account.sounds', 'Sounds')} onPress={() => go('sounds')} />
           <SettingsRow
             icon={SquaresFour}
             label={t('account.richAnswers', 'Rich answers')}
@@ -196,7 +207,7 @@ export function AccountPage({
           <SettingsRow
             icon={Bell}
             label={t('notifications.title', 'Notifications')}
-            onPress={() => go('/(settings)/notifications')}
+            onPress={() => go('notifications')}
           />
           {LANGUAGE_PICKER_ENABLED && NATIVE_SELECT_AVAILABLE && availableLanguages.length > 0 ? (
             <SettingsSelectRow
@@ -212,12 +223,12 @@ export function AccountPage({
               icon={Globe}
               label={t('settings.language', 'Language')}
               value={languageName}
-              onPress={() => go('/(settings)/language')}
+              onPress={() => go('language')}
             />
           ) : null}
         </SettingsGroup>
 
-        <SettingsGroup title={t('account.help', 'Help')}>
+        <SettingsGroup>
           <SettingsRow icon={BookOpen} label={t('account.docs', 'Docs')} external onPress={() => openWebPage('/docs')} />
           <SettingsRow
             icon={LifeBuoy}

@@ -33,7 +33,7 @@ await mockGraph(['@/components/kortix/settings-list'], [], {
     SHEET_ROW_SURFACE: 'bg-secondary',
   },
 });
-const { SettingsGroup, SettingsSelectRow } = await import('./settings-list');
+const { SettingsGroup, SettingsRow, SettingsSelectRow } = await import('./settings-list');
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 let tree: ReactTestRenderer | undefined;
@@ -99,4 +99,20 @@ test('in a group, the label and each choice are rows of one card, split by inset
   expect(rows.map((row: any) => row.findAll(isHairline).length)).toEqual([0, 1, 1]);
   // A choice row has no leading icon: its line starts at the row's 22pt inset.
   expect(rows[1].find(isHairline).props.style.left).toBe(22);
+});
+
+test('an icon row draws its hairline at the label edge (61pt), never the group fallback under the icon', () => {
+  const Icon = () => null;
+  act(() => {
+    tree = create(
+      <SettingsGroup>
+        <SettingsRow icon={Icon as any} label="Docs" onPress={() => {}} external />
+        <SettingsRow icon={Icon as any} label="Support" onPress={() => {}} external />
+      </SettingsGroup>
+    );
+  });
+  const isHairline = (n: any) => n.type === 'view' && n.props.style?.height === 0.5;
+  const lines = tree!.root.findAll(isHairline);
+  expect(lines).toHaveLength(1);
+  expect(lines[0].props.style.left).toBe(61);
 });

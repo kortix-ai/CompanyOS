@@ -205,6 +205,9 @@ type StackScreenListeners = Extract<
   (...args: never[]) => unknown
 >;
 
+/** The Settings sheet's options (`account`): a native page sheet, swipe down to close. */
+const SETTINGS_SHEET_OPTIONS = { presentation: 'modal', gestureEnabled: true } as const;
+
 /** The project stack's screen options. Module-level: the memoized stack element keeps one object. */
 const PROJECT_STACK_SCREEN_OPTIONS = {
   headerShown: false,
@@ -923,13 +926,13 @@ export function ProjectScreen() {
   // hamburger, and no drawer. Project Settings opens its Customize rows as
   // further sub-pages.
   const renderSubPage = useCallback(
-    (pageId: SubPageId, onBack: () => void) => {
+    (pageId: SubPageId, onBack: () => void, onOpenPage: (pageId: SubPageId) => void = openSubPage) => {
       const page = PAGE_TABS[pageId];
       if (!page) return null;
       switch (pageId) {
         case 'page:settings':
           return (
-            <Pages.SettingsNavPage page={page} projectId={projectId} onBack={onBack} onOpenPage={openSubPage} />
+            <Pages.SettingsNavPage page={page} projectId={projectId} onBack={onBack} onOpenPage={onOpenPage} />
           );
         case 'page:schedules':
           return <Pages.SchedulesPage page={page} projectId={projectId} onBack={onBack} />;
@@ -1101,7 +1104,10 @@ export function ProjectScreen() {
           <Stack.Screen name={PROJECT_SESSIONS_ROUTE} options={coveringRouteOptions} />
           <Stack.Screen name={PROJECT_FILES_ROUTE} options={coveringRouteOptions} />
           <Stack.Screen name={PROJECT_ARTIFACTS_ROUTE} options={coveringRouteOptions} />
-          <Stack.Screen name={PROJECT_ACCOUNT_ROUTE} options={coveringRouteOptions} />
+          {/* Settings: a page sheet over whatever is on top (iOS pageSheet:
+              rounded top, the page behind scales down; Android slides it up).
+              It has its own stack inside, so its pages push in the sheet. */}
+          <Stack.Screen name={PROJECT_ACCOUNT_ROUTE} options={SETTINGS_SHEET_OPTIONS} />
           <Stack.Screen name={PROJECT_INBOX_ROUTE} options={coveringRouteOptions} />
           <Stack.Screen name={PROJECT_PAGE_ROUTE} options={{ gestureEnabled: true }} />
         </Stack>

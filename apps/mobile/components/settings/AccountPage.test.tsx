@@ -29,19 +29,10 @@ mock.module('@/lib/icons', () => ({
   SpeakerHighIcon: none,
   SquaresFourIcon: none,
 }));
-mock.module('@/components/ui/alert-dialog', () => ({
-  AlertDialog: none,
-  AlertDialogCancel: none,
-  AlertDialogContent: none,
-  AlertDialogDescription: none,
-  AlertDialogFooter: none,
-  AlertDialogHeader: none,
-  AlertDialogTitle: none,
-}));
-mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/components/kortix/switch', () => ({ Switch: host('switch') }));
+mock.module('@/components/kortix/pending-confirm-dialog', () => ({ PendingConfirmDialog: none }));
 mock.module('@/components/kortix/avatar', () => ({ Avatar: none }));
 mock.module('@/components/kortix/KortixLogo', () => ({ KortixLogo: none }));
 mock.module('@/components/kortix/settings-list', () => ({
@@ -50,7 +41,9 @@ mock.module('@/components/kortix/settings-list', () => ({
   SettingsHeader: none,
   SettingsPage: host('settings-page'),
   SettingsRow: host('settings-row'),
+  SettingsSelectRow: host('settings-select-row'),
 }));
+mock.module('@/components/kortix/native-select', () => ({ NATIVE_SELECT_AVAILABLE: false }));
 mock.module('@/components/billing/PricingTierBadge', () => ({ PricingTierBadge: none }));
 mock.module('@/components/settings/EditProfileSheet', () => ({ EditProfileSheet: none }));
 mock.module('@/components/settings/ProfilePicture', () => ({ ProfilePicture: none }));

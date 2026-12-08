@@ -8,8 +8,10 @@
  *
  * Top to bottom: profile tile (photo; name over email, the one two-line row;
  * opens EditProfileSheet),
- * one Workspace settings entry, Personal preferences, Help, Log out, the version footer, and a
- * quiet "Delete account" link. Layout rules:
+ * one Workspace settings entry, Personal preferences, Help, Sign out (a red
+ * row in its own group), the version footer, and a quiet "Delete account" link.
+ * Appearance and Language are `SettingsSelectRow`s: the value opens the
+ * platform's own dropdown, not a dialog or a page. Layout rules:
  * apps/mobile/design.md → Account page and account screens.
  */
 
@@ -27,20 +29,11 @@ import {
   SquaresFourIcon as SquaresFour,
 } from '@/lib/icons';
 
-import {
-  AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import Constants from 'expo-constants';
 import { useColorScheme } from 'nativewind';
-import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Switch } from '@/components/kortix/switch';
+import { PendingConfirmDialog } from '@/components/kortix/pending-confirm-dialog';
 import { Text } from '@/components/ui/text';
 import { Avatar } from '@/components/kortix/avatar';
 import { KortixLogo } from '@/components/kortix/KortixLogo';
@@ -50,7 +43,9 @@ import {
   SettingsHeader,
   SettingsPage,
   SettingsRow,
+  SettingsSelectRow,
 } from '@/components/kortix/settings-list';
+import { NATIVE_SELECT_AVAILABLE } from '@/components/kortix/native-select';
 import type { SheetRef } from '@/components/kortix/sheet';
 import { EditProfileSheet } from '@/components/settings/EditProfileSheet';
 import { ProfilePicture } from '@/components/settings/ProfilePicture';
@@ -86,7 +81,7 @@ export function AccountPage({
 }: AccountPageProps) {
   const isProject = presentation === 'project';
   const { user, signOut, isSigningOut } = useAuthContext();
-  const { t, currentLanguage, availableLanguages } = useLanguage();
+  const { t, currentLanguage, availableLanguages, setLanguage } = useLanguage();
   const router = useRouter();
 
   const profile = useProfileEditor();
@@ -132,8 +127,9 @@ export function AccountPage({
     [go]
   );
 
-  // Sign out confirms in an AlertDialog. The dialog stays open while signing
-  // out, so a failure is shown in place instead of in a second alert.
+  // Sign out confirms in `PendingConfirmDialog`: the native alert on iOS, an
+  // AlertDialog on Android that stays open while signing out. A failure shows
+  // the confirm again with the error, instead of a second alert.
   const [signOutOpen, setSignOutOpen] = React.useState(false);
   const [signOutFailed, setSignOutFailed] = React.useState(false);
 
@@ -189,21 +185,36 @@ export function AccountPage({
           <SettingsRow
             icon={SquaresFour}
             label={t('account.richAnswers', 'Rich answers')}
-            right={<Switch checked={genuiEnabled} onCheckedChange={setGenuiEnabled} />}
+            right={
+              <Switch
+                checked={genuiEnabled}
+                onCheckedChange={setGenuiEnabled}
+                accessibilityLabel={t('account.richAnswers', 'Rich answers')}
+              />
+            }
           />
           <SettingsRow
             icon={Bell}
             label={t('notifications.title', 'Notifications')}
             onPress={() => go('/(settings)/notifications')}
           />
-          {LANGUAGE_PICKER_ENABLED && (
+          {LANGUAGE_PICKER_ENABLED && NATIVE_SELECT_AVAILABLE && availableLanguages.length > 0 ? (
+            <SettingsSelectRow
+              icon={Globe}
+              label={t('settings.language', 'Language')}
+              value={currentLanguage}
+              options={availableLanguages.map((l) => ({ value: l.code, label: l.nativeName }))}
+              onChange={(code) => void setLanguage(code)}
+            />
+          ) : LANGUAGE_PICKER_ENABLED ? (
+            // No `ExpoUI` in this binary: the Language page lists them.
             <SettingsRow
               icon={Globe}
               label={t('settings.language', 'Language')}
               value={languageName}
               onPress={() => go('/(settings)/language')}
             />
-          )}
+          ) : null}
         </SettingsGroup>
 
         <SettingsGroup title={t('account.help', 'Help')}>
@@ -220,7 +231,9 @@ export function AccountPage({
           <SettingsGroup>
             <SettingsRow
               icon={LogOut}
-              label={t('account.logOut', 'Log out')}
+              label={t('auth.signOut', 'Sign out')}
+              destructive
+              right={null}
               onPress={isSigningOut ? undefined : openSignOut}
             />
           </SettingsGroup>
@@ -246,40 +259,22 @@ export function AccountPage({
         onChangePhoto={profile.changePhoto}
       />
 
-      <AlertDialog
+      <PendingConfirmDialog
         open={signOutOpen}
-        onOpenChange={(open) => {
-          // Keep the dialog up until an in-flight sign out settles.
-          if (!isSigningOut) setSignOutOpen(open);
-        }}>
-        <AlertDialogContent className="rounded-3xl">
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('account.logOut', 'Log out')}</AlertDialogTitle>
-            <AlertDialogDescription className={signOutFailed ? 'text-destructive' : undefined}>
-              {signOutFailed
-                ? t('auth.signOutFailed', 'Unable to sign out. Check your connection and try again.')
-                : t('auth.signOutConfirm')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel asChild disabled={isSigningOut}>
-              <Button variant="secondary" size="lg" className="rounded-full">
-                <Text>{t('common.cancel')}</Text>
-              </Button>
-            </AlertDialogCancel>
-            <Button
-              variant="destructive"
-              size="lg"
-              className="rounded-full"
-              disabled={isSigningOut}
-              onPress={confirmSignOut}>
-              <Text>
-                {isSigningOut ? t('auth.signingOut', 'Signing out…') : t('account.logOut', 'Log out')}
-              </Text>
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onOpenChange={setSignOutOpen}
+        pending={isSigningOut}
+        title={t('auth.signOutConfirm')}
+        description={
+          signOutFailed
+            ? t('auth.signOutFailed', 'Unable to sign out. Check your connection and try again.')
+            : undefined
+        }
+        descriptionError={signOutFailed}
+        confirmLabel={t('auth.signOut', 'Sign out')}
+        cancelLabel={t('common.cancel')}
+        confirmVariant="destructive"
+        onConfirm={() => void confirmSignOut()}
+      />
     </View>
   );
 }

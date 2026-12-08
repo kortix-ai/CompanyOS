@@ -24,6 +24,10 @@ let sendCalls: Array<{ itemId: string; verdict: string }> = [];
 // two buttons, captured so a test can drive the dialog like the real one.
 let alertOpen: boolean | null = null;
 let alertOnOpenChange: ((open: boolean) => void) | null = null;
+// iOS confirms through the native alert (`showNativeConfirm`): the requests it
+// got, and whether this render is iOS.
+let nativeConfirm = false;
+let nativeRequests: Array<{ title: string; confirmLabel: string; destructive?: boolean; onConfirm: () => void; onCancel?: () => void }> = [];
 let rows: string[] = [];
 let body: any;
 let previewData: { is_up_to_date: boolean; can_merge: boolean; conflicts: string[] } | undefined;
@@ -100,6 +104,10 @@ const fakes: Record<string, Record<string, unknown>> = {
     AlertDialogCancel: ({ children }: any) =>
       React.createElement('alert-cancel', null, React.cloneElement(children, { onPress: () => alertOnOpenChange?.(false) })),
   },
+  '@/components/kortix/confirm-dialog': {
+    usesNativeConfirm: () => nativeConfirm,
+    showNativeConfirm: (request: (typeof nativeRequests)[number]) => nativeRequests.push(request),
+  },
   '@/lib/utils/open-link': { openLink: async () => {} },
   '@/stores/session-prompt-request-store': {
     useSessionPromptRequestStore: { getState: () => ({ requestSend() {} }) },
@@ -162,6 +170,8 @@ function renderAs(item: unknown, next: Record<string, Can>, requireLiveApproval 
 afterEach(() => {
   act(() => tree?.unmount());
   tree = undefined;
+  nativeConfirm = false;
+  nativeRequests = [];
   probes.length = 0;
   previewData = undefined;
 });
@@ -368,7 +378,7 @@ describe('review sheet verdicts', () => {
     expect(alertOpen).toBe(true);
     const dialog = tree.root.findByType('alert-dialog');
     const title = dialog.findByType('alert-title').props.children;
-    expect(String(title)).toBe('Merge');
+    expect(String(title)).toBe('Merge “Refresh the pricing page”?');
     const confirm = dialog.findAllByType('Button').find((b: any) =>
       b.findAllByType('Text').some((t: any) => String(t.props.children) === 'Merge'));
     act(() => confirm.props.onPress());
@@ -385,5 +395,33 @@ describe('review sheet verdicts', () => {
     act(() => cancel.props.onPress());
     expect(sendCalls).toEqual([]);
     expect(alertOpen).toBe(false);
+  });
+  test('iOS: Merge confirms in the native alert, naming the change', () => {
+    nativeConfirm = true;
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    expect(sendCalls).toEqual([]);
+    expect(nativeRequests).toHaveLength(1);
+    expect(nativeRequests[0]).toMatchObject({
+      title: 'Merge “Refresh the pricing page”?',
+      confirmLabel: 'Merge',
+      // Merge is the approve verdict: the default style, as on Android.
+      destructive: false,
+    });
+    expect(tree.root.findAllByType('alert-dialog')).toHaveLength(0);
+    act(() => nativeRequests[0].onConfirm());
+    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', kind: 'change', number: 7 });
+  });
+
+  test('iOS: Cancel in the native alert sends nothing', () => {
+    nativeConfirm = true;
+    renderAs(CHANGE, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    act(() => nativeRequests[0].onCancel?.());
+    expect(sendCalls).toEqual([]);
+    expect(nativeRequests).toHaveLength(1);
   });
 });

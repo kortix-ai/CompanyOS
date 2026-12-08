@@ -248,3 +248,120 @@ export function sessionListChange(action: SessionListAction): SessionListChange 
   if (action === 'pin' || action === 'unpin') return { pinned: action === 'pin' };
   return { archived: action === 'archive' };
 }
+
+// ─── Native menus (iOS) ──────────────────────────────────────────────────────
+
+/** One action of the session menu. `pin` … `unarchive` are `SessionListAction`s. */
+export type SessionMenuActionId =
+  | SessionListAction
+  | 'rename'
+  | 'share'
+  | 'view-changes'
+  | 'open-cr'
+  | 'files'
+  | 'compact'
+  | 'restart'
+  | 'stop'
+  | 'delete';
+
+export interface SessionMenuItem {
+  id: SessionMenuActionId;
+  /** Verb first, one verb per action. */
+  title: string;
+  /** An SF Symbol name. */
+  systemImage: string;
+  /** The second line under the title (UIKit only): a count, or why the row is disabled. */
+  subtitle?: string;
+  disabled?: boolean;
+  /** Red: Delete only. */
+  destructive?: boolean;
+}
+
+export interface SessionMenuInput {
+  rows: SessionActionRows;
+  /** `sessionListActions(session)`: `null` hides Pin and Archive. */
+  listActions: ReturnType<typeof sessionListActions>;
+  /** `can_manage_lifecycle !== false`: Restart sandbox, Stop and Delete. */
+  canManageLifecycle: boolean;
+  /** `sessionDisplayStatus(session) === 'running'`: Stop. */
+  running: boolean;
+  /** Titles from i18n (the Pin and Archive rows' `sessions.<action>`). */
+  titles?: Partial<Record<SessionMenuActionId, string>>;
+}
+
+const MENU_TITLES: Record<SessionMenuActionId, string> = {
+  pin: 'Pin',
+  unpin: 'Unpin',
+  archive: 'Archive',
+  unarchive: 'Unarchive',
+  rename: 'Rename',
+  share: 'Share',
+  'view-changes': 'View changes',
+  'open-cr': 'Open change request',
+  files: 'Open files',
+  compact: 'Compact',
+  restart: 'Restart sandbox',
+  stop: 'Stop',
+  delete: 'Delete',
+};
+
+const MENU_SYMBOLS: Record<SessionMenuActionId, string> = {
+  pin: 'pin',
+  unpin: 'pin.slash',
+  archive: 'archivebox',
+  unarchive: 'archivebox',
+  rename: 'pencil',
+  share: 'square.and.arrow.up',
+  'view-changes': 'plus.forwardslash.minus',
+  'open-cr': 'arrow.triangle.pull',
+  files: 'folder',
+  compact: 'rectangle.compress.vertical',
+  restart: 'arrow.counterclockwise',
+  stop: 'stop',
+  delete: 'trash',
+};
+
+/**
+ * The iOS session menu (the thread header's `···` pull-down and the drawer
+ * and Sessions page rows' context menu), as inline sections — a divider
+ * between each:
+ *   1. Pin or Unpin · Rename · Share · Archive or Unarchive (the session itself)
+ *   2. View changes · Open change request · Open files · Compact (its work,
+ *      the open thread only: `sessionActionRows`)
+ *   3. Restart sandbox · Stop (lifecycle permission; Stop while running)
+ *   4. Delete, red, alone (lifecycle permission)
+ * The same rules as the sheet's rows, so both show the same actions. A
+ * disabled row keeps its reason as the subtitle. Empty sections are dropped.
+ */
+export function sessionMenuSections(input: SessionMenuInput): SessionMenuItem[][] {
+  const item = (id: SessionMenuActionId, extra?: Partial<SessionMenuItem>): SessionMenuItem => ({
+    id,
+    title: input.titles?.[id] ?? MENU_TITLES[id],
+    systemImage: MENU_SYMBOLS[id],
+    ...extra,
+  });
+  const fromRow = (id: SessionMenuActionId, row: ActionRowState): SessionMenuItem[] =>
+    row.visible ? [item(id, { disabled: !row.enabled || undefined, subtitle: row.value })] : [];
+
+  const session: SessionMenuItem[] = [];
+  if (input.listActions) session.push(item(input.listActions.pin));
+  session.push(item('rename'), item('share'));
+  if (input.listActions) session.push(item(input.listActions.archive));
+
+  const work = [
+    ...fromRow('view-changes', input.rows.viewChanges),
+    ...fromRow('open-cr', input.rows.openChangeRequest),
+    ...fromRow('files', input.rows.files),
+    ...fromRow('compact', input.rows.compact),
+  ];
+
+  const lifecycle: SessionMenuItem[] = [];
+  if (input.canManageLifecycle) {
+    lifecycle.push(item('restart'));
+    if (input.running) lifecycle.push(item('stop'));
+  }
+
+  const danger = input.canManageLifecycle ? [item('delete', { destructive: true })] : [];
+
+  return [session, work, lifecycle, danger].filter((section) => section.length > 0);
+}

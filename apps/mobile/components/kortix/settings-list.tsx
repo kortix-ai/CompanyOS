@@ -12,7 +12,8 @@
  *
  * A group is a sentence-case title above a borderless, rounded card. A row is
  * leading (icon, flag, avatar) · label · trailing (chevron, external arrow,
- * value, check mark, or an inline control). The group inserts full-width
+ * value, check mark, or an inline control). A pick-one setting is a
+ * `SettingsSelectRow`: its trailing value opens the platform's own dropdown. The group inserts full-width
  * separators between rows, so rows never manage dividers.
  * Rules and exact values: apps/mobile/design.md.
  */
@@ -27,6 +28,7 @@ import {
   ArrowUpRightIcon as ArrowUpRight,
   CheckIcon as Check,
   CaretRightIcon as ChevronRight,
+  CaretUpDownIcon as CaretUpDown,
   MonitorIcon as Monitor,
   MoonIcon as Moon,
   PaletteIcon as Palette,
@@ -39,6 +41,12 @@ import { Text } from '@/components/ui/text';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { MenuButton } from '@/components/kortix/menu-button';
 import { BackButton } from '@/components/kortix/back-button';
+import {
+  NATIVE_SELECT_AVAILABLE,
+  NativeSelect,
+  VALUE_TRIGGER_HEIGHT,
+  type NativeSelectOption,
+} from '@/components/kortix/native-select';
 import { haptics } from '@/lib/haptics';
 import { cn } from '@/lib/utils/index';
 import { SHEET_ROW_SURFACE, SurfaceContext, rowSurface } from '@/components/kortix/surface-context';
@@ -185,20 +193,25 @@ export function SettingsGroup({
         </Text>
       ) : null}
       <View style={{ gap: ROW_GAP }} className={cn('rounded-2xl overflow-hidden', parentClassName)}>
-        {rows.map((row, i) => (
-          // `overflow-hidden` clips the row's pressed fill to the tile's corners.
-          <View
-            key={row.key ?? i}
-            className={cn(
-              'overflow-hidden rounded-sm',
-              rowSurface(surface),
-              // i === 0 && 'rounded-t-2xl',
-              // i === rows.length - 1 && 'rounded-b-2xl',
-              className
-            )}>
-            {row}
-          </View>
-        ))}
+        {rows.map((row, i) =>
+          // A select row that lists its choices draws one tile per choice itself.
+          row.type === SettingsSelectRow && listsChoices(row.props as { disabled?: boolean }) ? (
+            <React.Fragment key={row.key ?? i}>{row}</React.Fragment>
+          ) : (
+            // `overflow-hidden` clips the row's pressed fill to the tile's corners.
+            <View
+              key={row.key ?? i}
+              className={cn(
+                'overflow-hidden rounded-sm',
+                rowSurface(surface),
+                // i === 0 && 'rounded-t-2xl',
+                // i === rows.length - 1 && 'rounded-b-2xl',
+                className
+              )}>
+              {row}
+            </View>
+          )
+        )}
       </View>
     </View>
   );
@@ -261,12 +274,22 @@ export interface SettingsRowProps {
   valueDestructive?: boolean;
   /** Shows a check mark — the selected option in a picker list. */
   checked?: boolean;
+  /** One choice of a `radiogroup`: role `radio`, with `checked` as its state. */
+  radio?: boolean;
   /** Omit for a row whose control lives in `right`. */
   onPress?: () => void;
   /** A second action on a long press (a session row's actions sheet). */
   onLongPress?: () => void;
   /** Spoken name of the long-press action. Needs `onLongPress`. */
   longPressLabel?: string;
+  /**
+   * More named screen-reader actions (VoiceOver's Actions rotor), verb-first
+   * labels: what a context menu around the row offers by a long press, which
+   * a screen reader cannot do (a session row's Rename, Share, Delete).
+   * `onNamedAction` receives the `name`.
+   */
+  namedActions?: ReadonlyArray<{ name: string; label: string }>;
+  onNamedAction?: (name: string) => void;
   /** Spoken label when the visible label alone is not enough ("{title}, {status}, {time}"). */
   accessibilityLabel?: string;
   accessibilityHint?: string;
@@ -313,9 +336,12 @@ export function SettingsRow({
   description,
   value,
   checked = false,
+  radio = false,
   onPress,
   onLongPress,
   longPressLabel,
+  namedActions,
+  onNamedAction,
   accessibilityLabel,
   accessibilityHint,
   right,
@@ -356,19 +382,34 @@ export function SettingsRow({
       onPress={onPress}
       onLongPress={onLongPress}
       disabled={disabled || !onPress}
-      accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityState={disabled ? { disabled: true } : undefined}
+      // A row with no action of its own but an interactive `right` (a select
+      // or a switch) must not group its children: VoiceOver would focus the
+      // row and skip the control.
+      accessible={onPress || onLongPress || namedActions?.length || !right ? undefined : false}
+      accessibilityRole={radio ? 'radio' : onPress ? 'button' : undefined}
+      accessibilityState={
+        radio ? { disabled, checked } : disabled || checked ? { disabled, selected: checked } : undefined
+      }
       accessibilityLabel={accessibilityLabel}
       accessibilityHint={accessibilityHint}
       // A screen reader cannot long-press: the second action is a named one.
       accessibilityActions={
-        onLongPress
-          ? [{ name: 'activate' }, { name: 'longpress', label: longPressLabel }]
+        onLongPress || namedActions?.length
+          ? [
+              { name: 'activate' },
+              ...(onLongPress ? [{ name: 'longpress', label: longPressLabel }] : []),
+              ...(namedActions ?? []),
+            ]
           : undefined
       }
       onAccessibilityAction={
-        onLongPress
-          ? (event) => (event.nativeEvent.actionName === 'longpress' ? onLongPress() : onPress?.())
+        onLongPress || namedActions?.length
+          ? (event) => {
+              const name = event.nativeEvent.actionName;
+              if (name === 'activate') onPress?.();
+              else if (name === 'longpress' && onLongPress) onLongPress();
+              else onNamedAction?.(name);
+            }
           : undefined
       }
       className="active:bg-accent">
@@ -424,27 +465,177 @@ export function SettingsRow({
   );
 }
 
+/**
+ * The text line a row's trailing content sits on (`text-base` Roobert). The
+ * select's 44pt trigger overflows it by half the difference on each side, into
+ * the row's `py-3` padding, so a select row is as tall as any other row.
+ */
+const ROW_LINE_HEIGHT = 20;
+const VALUE_TRIGGER_OVERFLOW = (VALUE_TRIGGER_HEIGHT - ROW_LINE_HEIGHT) / 2;
+
+/**
+ * A pick-one setting: icon · label · the chosen value with an up/down caret
+ * ("Theme  Light ⌃⌄", the iOS Settings pattern; Jay, 2026-12-08). A tap on
+ * the value opens the platform's own dropdown anchored on it, the current
+ * choice checked: the iOS system pull-down menu (SwiftUI `Menu`), a Material 3
+ * dropdown on Android (`NativeSelect`). Never a bottom sheet or a dialog for a
+ * short, fixed list. A long or searchable list keeps its sheet or page.
+ *
+ * `disabled` shows the value as plain text, with no caret and no menu.
+ *
+ * A binary without `ExpoUI` (`NATIVE_SELECT_AVAILABLE` false) has no dropdown:
+ * the row lists every choice as its own row, the chosen one checked. Never
+ * a trigger that steps to the next value: one tap on a role must not grant
+ * Manager.
+ */
+/** `SettingsSelectRow` lists its choices as rows: no native dropdown, and not disabled. */
+function listsChoices({ disabled }: { disabled?: boolean }): boolean {
+  return !NATIVE_SELECT_AVAILABLE && !disabled;
+}
+
+export function SettingsSelectRow<T extends string>({
+  icon,
+  leading,
+  label,
+  value,
+  options,
+  onChange,
+  disabled = false,
+}: {
+  icon?: AppIcon;
+  leading?: React.ReactNode;
+  label: string;
+  value: T;
+  options: readonly NativeSelectOption<T>[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+}) {
+  const surface = React.useContext(SurfaceContext);
+  const chosen = options.find((option) => option.value === value)?.label ?? '';
+  if (disabled) {
+    return <SettingsRow icon={icon} leading={leading} label={label} value={chosen} />;
+  }
+  if (listsChoices({ disabled })) {
+    // Each row is its own tile with the group's 2pt gap between them
+    // (`SettingsGroup` draws no tile around this row), so the choices read
+    // as separate rows, not one block.
+    const tile = cn('overflow-hidden rounded-sm', rowSurface(surface));
+    return (
+      <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ gap: ROW_GAP }}>
+        <View className={tile}>
+          <SettingsRow icon={icon} leading={leading} label={label} />
+        </View>
+        {options.map((option) => (
+          <View key={option.value} className={tile}>
+            <SettingsRow
+              label={option.label}
+              radio
+              checked={option.value === value}
+              right={null}
+              onPress={() => {
+                if (option.value === value) return;
+                haptics.selection();
+                onChange(option.value);
+              }}
+            />
+          </View>
+        ))}
+      </View>
+    );
+  }
+  return (
+    <SettingsRow
+      icon={icon}
+      leading={leading}
+      label={label}
+      right={
+        <View style={{ marginVertical: -VALUE_TRIGGER_OVERFLOW }}>
+          <NativeSelect
+            value={value}
+            options={options}
+            accessibilityLabel={label}
+            ios={{ kind: 'value' }}
+            onChange={(next) => {
+              if (next === value) return;
+              haptics.selection();
+              onChange(next);
+            }}
+            renderTrigger={(open) => (
+              <Pressable
+                onPress={() => {
+                  haptics.tap();
+                  open();
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`${label}, ${chosen}`}
+                className="flex-row items-center gap-1 active:opacity-70"
+                style={{ minHeight: VALUE_TRIGGER_HEIGHT }}>
+                <Text variant="muted" numberOfLines={1}>
+                  {chosen}
+                </Text>
+                <Icon as={CaretUpDown} size={TRAILING_ICON_SIZE} className="text-muted-foreground/70" />
+              </Pressable>
+            )}
+          />
+        </View>
+      }
+    />
+  );
+}
+
 const APPEARANCE_OPTIONS: {
   value: ThemePreference;
   icon: AppIcon;
+  systemImage: NonNullable<NativeSelectOption<ThemePreference>['systemImage']>;
   labelKey: string;
   fallback: string;
 }[] = [
-  { value: 'system', icon: Monitor, labelKey: 'theme.system', fallback: 'System' },
-  { value: 'light', icon: Sun, labelKey: 'theme.light', fallback: 'Light' },
-  { value: 'dark', icon: Moon, labelKey: 'theme.dark', fallback: 'Dark' },
+  { value: 'system', icon: Monitor, systemImage: 'iphone', labelKey: 'theme.system', fallback: 'System' },
+  { value: 'light', icon: Sun, systemImage: 'sun.max', labelKey: 'theme.light', fallback: 'Light' },
+  { value: 'dark', icon: Moon, systemImage: 'moon', labelKey: 'theme.dark', fallback: 'Dark' },
 ];
 
 /**
- * The Appearance row: shows the current mode as its value and opens a dialog
- * listing System, Light and Dark (icon · label · check on the active one).
- * Choosing an option applies it and closes the dialog. Drop it into a
- * `SettingsGroup` like any row.
+ * The Appearance row: System, Light, Dark. Where the binary has `ExpoUI` it is
+ * a `SettingsSelectRow` (the native dropdown on the value). Without it the row
+ * shows the current mode as its value and opens a dialog listing the three
+ * modes (icon · label · check on the active one). Choosing applies at once.
  */
 export function AppearanceRow() {
   const { t } = useTranslation();
   const preference = useThemeStore((s) => s.preference);
   const setPreference = useThemeStore((s) => s.setPreference);
+  const title = t('theme.title', 'Appearance');
+
+  if (NATIVE_SELECT_AVAILABLE) {
+    return (
+      <SettingsSelectRow
+        icon={Palette}
+        label={title}
+        value={preference}
+        options={APPEARANCE_OPTIONS.map((option) => ({
+          value: option.value,
+          label: t(option.labelKey, option.fallback),
+          systemImage: option.systemImage,
+        }))}
+        onChange={(next) => void setPreference(next)}
+      />
+    );
+  }
+  return <AppearanceDialogRow title={title} preference={preference} setPreference={setPreference} />;
+}
+
+/** The Appearance row on a binary without `ExpoUI`: a dialog of the three modes. */
+function AppearanceDialogRow({
+  title,
+  preference,
+  setPreference,
+}: {
+  title: string;
+  preference: ThemePreference;
+  setPreference: (preference: ThemePreference) => unknown;
+}) {
+  const { t } = useTranslation();
   const [open, setOpen] = React.useState(false);
   // DialogContent's `w-full` resolves against the overlay's shrink-wrapped
   // animated wrappers on native, so the dialog collapsed to its content.
@@ -453,7 +644,6 @@ export function AppearanceRow() {
   const dialogWidth = Math.min(windowWidth - 32, 420);
 
   const current = APPEARANCE_OPTIONS.find((o) => o.value === preference) ?? APPEARANCE_OPTIONS[0];
-  const title = t('theme.title', 'Appearance');
 
   return (
     <>

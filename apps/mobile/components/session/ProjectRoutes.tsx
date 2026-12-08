@@ -123,8 +123,6 @@ export interface ProjectRouteValue {
   openProjectSession: (session: ProjectSession, focusRuntimeId?: string) => void;
   /** Open the project drawer. Stable. Every project page's hamburger calls it. */
   openDrawer: () => void;
-  /** The project drawer is open: pages pause their loaders behind it. */
-  isDrawerOpen: boolean;
   /**
    * True once when the store change being rendered came from a drawer row
    * (Review, Apps, a session): the view then swaps in with no push slide
@@ -161,6 +159,21 @@ export function useProjectRoute(): ProjectRouteValue {
   const value = React.useContext(ProjectRouteContext);
   if (!value) throw new Error('Project routes render only inside ProjectScreen.');
   return value;
+}
+
+/**
+ * The project drawer is open. Its own context, not a `ProjectRouteValue`
+ * field: a drawer open or close then re-renders only the few pages that pause
+ * their loaders behind the drawer (`useProjectDrawerOpen`), not every route
+ * that reads the project route value.
+ */
+const ProjectDrawerOpenContext = React.createContext(false);
+
+export const ProjectDrawerOpenProvider = ProjectDrawerOpenContext.Provider;
+
+/** The project drawer is open: a page pauses its loaders behind it. False outside ProjectScreen. */
+export function useProjectDrawerOpen(): boolean {
+  return React.useContext(ProjectDrawerOpenContext);
 }
 
 // The native stack emits `transitionEnd` from onAppear/onDisappear on both platforms.

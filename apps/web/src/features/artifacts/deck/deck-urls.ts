@@ -1,0 +1,47 @@
+/**
+ * Relative asset URLs of a deck (`assets/photo.jpg`) made absolute against the artifact's view
+ * URL, for the copies the editor draws. The app's CSP (`base-uri 'self'`) reaches a `srcdoc`
+ * frame too, so a `<base href>` there is ignored. Framework-free. The saved HTML keeps its
+ * relative paths: only the stage and the thumbnails are rewritten.
+ */
+
+const KEEP = /^(data:|blob:|#|[a-z][a-z0-9+.-]*:)/i;
+const URL_ATTRS = ['src', 'href', 'poster'] as const;
+
+export function absoluteUrl(value: string, base: string): string {
+  if (!base || KEEP.test(value.trim())) return value;
+  try {
+    return new URL(value, base).href;
+  } catch {
+    return value;
+  }
+}
+
+/** Every `url(x)` in CSS text, made absolute against `base`. */
+export function absoluteCssUrls(css: string, base: string): string {
+  if (!base || !css.includes('url(')) return css;
+  return css.replace(
+    /url\(\s*(['"]?)([^'")]+)\1\s*\)/g,
+    (_, q: string, url: string) => `url(${q}${absoluteUrl(url, base)}${q})`,
+  );
+}
+
+/** `src`, `href`, `poster`, inline `style` and `<style>` text under `root`, made absolute. */
+export function absolutizeTree(root: Document | DocumentFragment | Element, base: string): void {
+  if (!base) return;
+  const all = [...root.querySelectorAll('*')];
+  if (root.nodeType === 1) all.unshift(root as Element);
+  for (const el of all) {
+    for (const attr of URL_ATTRS) {
+      const value = el.getAttribute(attr);
+      if (value) {
+        const next = absoluteUrl(value, base);
+        if (next !== value) el.setAttribute(attr, next);
+      }
+    }
+    const style = el.getAttribute('style');
+    if (style?.includes('url(')) el.setAttribute('style', absoluteCssUrls(style, base));
+    if (el.localName === 'style' && el.textContent?.includes('url('))
+      el.textContent = absoluteCssUrls(el.textContent, base);
+  }
+}

@@ -1,0 +1,284 @@
+/**
+ * The deck editor's state: one zustand store per editor instance. Framework-free (vanilla
+ * zustand, no React): the editor reads it through `useDeck` in `deck-context.tsx`.
+ *
+ * The deck HTML is the one source of truth. Every edit is a `deck-model` op result handed to
+ * `apply`, which pushes the undo history, re-derives the parsed deck and calls `onChange` (the
+ * editor's autosave). A reload from outside (an agent's write) goes through `loadExternal`: one
+ * undoable step, no save.
+ */
+import { createStore, type StoreApi } from 'zustand/vanilla';
+
+import { createHistory, type DeckHistory } from './deck-history';
+import { layoutById } from './deck-layouts';
+import {
+  addSlide as addSlideOp,
+  deleteSlides as deleteSlidesOp,
+  duplicateSlide as duplicateSlideOp,
+  parseDeck,
+  serializeDeck,
+  setNotes as setNotesOp,
+  setSkip as setSkipOp,
+  type Deck,
+  type DeckOpResult,
+  type SlideInfo,
+} from './deck-model';
+import { clampZoom, zoomIn, zoomOut, type Zoom } from './deck-view';
+
+export type DeckView = 'slide' | 'grid';
+
+export const NOTES_MIN = 80;
+export const NOTES_MAX = 320;
+export const NOTES_DEFAULT = 120;
+
+/** What the parsed deck gives the views. Recomputed only when the HTML changes. */
+export interface DeckDerived {
+  deck: Deck;
+  slides: SlideInfo[];
+  /** `outerHTML` of each slide by id: a thumbnail re-renders only when its string changes. */
+  slideHtml: Record<string, string>;
+  /** The text of every `<style>` in the head, `#deck-theme` included, in order. */
+  headCss: string;
+  /** `href` of every `<link rel=stylesheet>` in the head (web fonts). */
+  fontLinks: string[];
+}
+
+export interface DeckState extends DeckDerived {
+  html: string;
+  editable: boolean;
+  currentSlideId: string | null;
+  selection: { slides: string[]; elements: string[] };
+  view: DeckView;
+  railOpen: boolean;
+  notesOpen: boolean;
+  notesHeight: number;
+  zoom: Zoom;
+  /** The fit scale the stage measured; ⌘+ and ⌘− step from the scale on screen. */
+  fitScale: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  /** Bumped by `requestPresent`; present mode (a later task) watches it. */
+  present: { count: number; withNotes: boolean };
+}
+
+export interface ApplyOptions {
+  /** Edits with one key less than 800 ms apart are one undo step (typing in the notes). */
+  coalesce?: string;
+  /** The slide to show after the edit. Default: the first slide the op created or touched. */
+  select?: string | null;
+}
+
+export interface DeckActions {
+  /** An op result: push history, update the deck and save. A no-op result changes nothing. */
+  apply(result: DeckOpResult, options?: ApplyOptions): boolean;
+  /** The file changed outside the editor: show it as one undoable `external` step, no save. */
+  loadExternal(html: string): void;
+  undo(): void;
+  redo(): void;
+  goTo(id: string | null): void;
+  step(delta: number): void;
+  goToIndex(index: number): void;
+  selectSlides(ids: string[]): void;
+  setView(view: DeckView): void;
+  setRailOpen(open: boolean): void;
+  setNotesOpen(open: boolean): void;
+  setNotesHeight(px: number): void;
+  setZoom(zoom: Zoom): void;
+  zoomIn(): void;
+  zoomOut(): void;
+  setFitScale(scale: number): void;
+  /** Add a slide of `layout` after `afterId` (default: the current slide). */
+  addSlide(layout?: string, afterId?: string | null): void;
+  duplicateSlide(id?: string): void;
+  /** Delete slides. Refused when it would leave the deck empty of slides. */
+  deleteSlides(ids: string[]): boolean;
+  setSkip(id: string, skip: boolean): void;
+  setNotes(id: string, text: string): void;
+  requestPresent(withNotes?: boolean): void;
+}
+
+export type DeckStore = StoreApi<DeckState & DeckActions>;
+
+export interface DeckStoreOptions {
+  html: string;
+  editable?: boolean;
+  /** The first slide to show (a deep link). Unknown ids fall back to the first slide. */
+  slideId?: string | null;
+  /** The HTML changed by an edit (not by `loadExternal`): the editor saves it. */
+  onChange?: (html: string) => void;
+  history?: DeckHistory;
+  now?: () => number;
+}
+
+/** Parse and serialize once, so every id the editor shows is in the HTML it saves. */
+export function normalizeDeck(html: string): string {
+  return serializeDeck(parseDeck(html));
+}
+
+export function deriveDeck(html: string): DeckDerived {
+  const deck = parseDeck(html);
+  const slideHtml: Record<string, string> = {};
+  for (const el of deck.slideElements()) {
+    const id = el.getAttribute('data-slide');
+    if (id) slideHtml[id] = el.outerHTML;
+  }
+  const head = deck.doc.head;
+  return {
+    deck,
+    slides: deck.slides(),
+    slideHtml,
+    headCss: [...head.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n'),
+    fontLinks: [...head.querySelectorAll('link[rel~="stylesheet"][href]')].map((l) =>
+      l.getAttribute('href')!,
+    ),
+  };
+}
+
+/** The slide to show once `slides` replaced the deck: the same one, else the one at its old place. */
+function keepCurrent(prev: SlideInfo[], next: SlideInfo[], current: string | null): string | null {
+  if (current && next.some((s) => s.id === current)) return current;
+  const at = prev.findIndex((s) => s.id === current);
+  if (next.length === 0) return null;
+  return next[Math.min(Math.max(at, 0), next.length - 1)].id;
+}
+
+export function createDeckStore({
+  html,
+  editable = true,
+  slideId = null,
+  onChange,
+  history,
+  now,
+}: DeckStoreOptions): DeckStore {
+  const hist = history ?? createHistory(html, { now });
+  const first = deriveDeck(html);
+  const initial = first.slides.find((s) => s.id === slideId)?.id ?? first.slides[0]?.id ?? null;
+
+  return createStore<DeckState & DeckActions>()((set, get) => {
+    /** Replace the HTML (an edit, undo, redo or reload) and keep the view on a slide that exists. */
+    const show = (next: string, select?: string | null) => {
+      const prev = get();
+      const derived = deriveDeck(next);
+      const moved = !!select && derived.slides.some((s) => s.id === select);
+      const current = keepCurrent(
+        prev.slides,
+        derived.slides,
+        moved ? select : prev.currentSlideId,
+      );
+      const ids = new Set(derived.slides.map((s) => s.id));
+      set({
+        html: next,
+        ...derived,
+        currentSlideId: current,
+        // An edit that moves the view to another slide (a new or duplicated one) drops the old
+        // selection: the next Delete acts on the slide on screen.
+        selection:
+          moved && select !== prev.currentSlideId
+            ? { slides: [], elements: [] }
+            : {
+                slides: prev.selection.slides.filter((id) => ids.has(id)),
+                elements: prev.selection.elements.filter((id) => !!derived.deck.element(id)),
+              },
+        canUndo: hist.canUndo(),
+        canRedo: hist.canRedo(),
+      });
+    };
+
+    const fromHistory = (next: string | null) => {
+      if (next === null) return;
+      show(next);
+      onChange?.(next);
+    };
+
+    return {
+      html,
+      ...first,
+      editable,
+      currentSlideId: initial,
+      selection: { slides: [], elements: [] },
+      view: 'slide',
+      railOpen: true,
+      notesOpen: false,
+      notesHeight: NOTES_DEFAULT,
+      zoom: 'fit',
+      fitScale: 1,
+      canUndo: hist.canUndo(),
+      canRedo: hist.canRedo(),
+      present: { count: 0, withNotes: false },
+
+      apply(result, options = {}) {
+        if (!get().editable) return false;
+        if (result.slides.length === 0 || result.html === get().html) return false;
+        hist.push(result.html, { coalesce: options.coalesce });
+        const select = options.select === undefined ? result.slides[0] : options.select;
+        show(result.html, select);
+        onChange?.(result.html);
+        return true;
+      },
+      loadExternal(next) {
+        if (next === get().html) return;
+        hist.markExternal(next);
+        show(next);
+      },
+      undo: () => get().editable && fromHistory(hist.undo()),
+      redo: () => get().editable && fromHistory(hist.redo()),
+
+      goTo(id) {
+        const { slides, currentSlideId } = get();
+        if (id === currentSlideId || (id !== null && !slides.some((s) => s.id === id))) return;
+        set({ currentSlideId: id, selection: { slides: [], elements: [] } });
+      },
+      step(delta) {
+        const { slides, currentSlideId } = get();
+        const at = slides.findIndex((s) => s.id === currentSlideId);
+        get().goToIndex((at < 0 ? 0 : at) + delta);
+      },
+      goToIndex(index) {
+        const { slides } = get();
+        if (!slides.length) return;
+        get().goTo(slides[Math.min(Math.max(index, 0), slides.length - 1)].id);
+      },
+      selectSlides(ids) {
+        const known = new Set(get().slides.map((s) => s.id));
+        set({ selection: { slides: ids.filter((id) => known.has(id)), elements: [] } });
+      },
+      setView: (view) => set({ view }),
+      setRailOpen: (railOpen) => set({ railOpen }),
+      setNotesOpen: (notesOpen) => set({ notesOpen }),
+      setNotesHeight: (px) =>
+        set({ notesHeight: Math.round(Math.min(NOTES_MAX, Math.max(NOTES_MIN, px))) }),
+      setZoom: (zoom) => set({ zoom: zoom === 'fit' ? 'fit' : clampZoom(zoom) }),
+      zoomIn: () => set({ zoom: zoomIn(get().zoom, get().fitScale) }),
+      zoomOut: () => set({ zoom: zoomOut(get().zoom, get().fitScale) }),
+      setFitScale: (fitScale) => {
+        if (Math.abs(fitScale - get().fitScale) > 1e-4) set({ fitScale });
+      },
+
+      addSlide(layout = 'title-body', afterId) {
+        const { deck, currentSlideId } = get();
+        const source = layoutById(layout) ?? layoutById('title-body')!;
+        const anchor = afterId === undefined ? currentSlideId : afterId;
+        get().apply(addSlideOp(deck, anchor, source.html()));
+      },
+      duplicateSlide(id) {
+        const target = id ?? get().currentSlideId;
+        if (target) get().apply(duplicateSlideOp(get().deck, target));
+      },
+      deleteSlides(ids) {
+        const { slides } = get();
+        const gone = new Set(ids);
+        if (!slides.some((s) => !gone.has(s.id))) return false;
+        return get().apply(deleteSlidesOp(get().deck, ids), { select: null });
+      },
+      setSkip(id, skip) {
+        get().apply(setSkipOp(get().deck, id, skip), { select: null });
+      },
+      setNotes(id, text) {
+        get().apply(setNotesOp(get().deck, id, text), { coalesce: `notes:${id}`, select: id });
+      },
+      requestPresent(withNotes = false) {
+        set({ present: { count: get().present.count + 1, withNotes } });
+      },
+    };
+  });
+}

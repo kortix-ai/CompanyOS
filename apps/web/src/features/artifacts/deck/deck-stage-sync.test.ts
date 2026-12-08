@@ -1,0 +1,96 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+
+import { addSlide, moveSlide, setNotes, setTheme } from './deck-model';
+import { showStageSlide, stageSrcdoc, syncStage } from './deck-stage-sync';
+import { deriveDeck, normalizeDeck } from './deck-store';
+
+let win: Window;
+beforeAll(() => {
+  win = new Window({ url: 'http://localhost' });
+  Object.defineProperty(globalThis, 'DOMParser', {
+    value: win.DOMParser,
+    configurable: true,
+    writable: true,
+  });
+  DECK = normalizeDeck(RAW);
+});
+
+const BASE = 'https://view.test/a/index.html';
+let DECK = '';
+const RAW = `<!doctype html><html data-kortix-deck="1"><head><style id="deck-theme">:root{--bg:#fff}</style></head><body>
+<section class="slide" data-slide="aaaaaaa"><h1 data-el="e000001">A</h1></section>
+<section class="slide" data-slide="bbbbbbb"><h1 data-el="e000002">B</h1></section>
+</body></html>`;
+
+function stageFor(html: string, current: string | null) {
+  const d = deriveDeck(html);
+  const doc = new win.DOMParser().parseFromString(
+    stageSrcdoc(d.deck, BASE, current),
+    'text/html',
+  ) as unknown as Document;
+  syncStage(doc, d.deck, d.slideHtml, BASE);
+  return doc;
+}
+
+const ids = (doc: Document) =>
+  [...doc.querySelectorAll('body > section.slide')].map((s) => s.getAttribute('data-slide'));
+
+describe('stage document', () => {
+  test('srcdoc carries <base href> and shows only the current slide', () => {
+    const doc = stageFor(DECK, 'bbbbbbb');
+    expect(doc.querySelector('base')?.getAttribute('href')).toBe('https://view.test/a/index.html');
+    expect(doc.getElementById('kx-stage')?.textContent).toContain(
+      'section.slide:not([data-slide="bbbbbbb"])',
+    );
+    showStageSlide(doc, 'aaaaaaa');
+    expect(doc.getElementById('kx-stage')?.textContent).toContain('[data-slide="aaaaaaa"]');
+  });
+
+  test('an edit replaces only the changed slide and keeps the others', () => {
+    const doc = stageFor(DECK, 'aaaaaaa');
+    const keep = doc.querySelector('[data-slide="aaaaaaa"]');
+    const next = deriveDeck(setNotes(DECK, 'bbbbbbb', 'hello').html);
+    expect(syncStage(doc, next.deck, next.slideHtml)).toEqual(['bbbbbbb']);
+    expect(doc.querySelector('[data-slide="aaaaaaa"]')).toBe(keep);
+    expect(doc.querySelector('[data-slide="bbbbbbb"] aside.notes')?.textContent).toBe('hello');
+  });
+
+  test('added, moved and removed slides follow deck order', () => {
+    const doc = stageFor(DECK, 'aaaaaaa');
+    const added = addSlide(DECK, 'aaaaaaa', '<section class="slide"><p>new</p></section>');
+    let d = deriveDeck(added.html);
+    syncStage(doc, d.deck, d.slideHtml);
+    expect(ids(doc)).toEqual(['aaaaaaa', added.slides[0], 'bbbbbbb']);
+    d = deriveDeck(moveSlide(added.html, 'aaaaaaa', 2).html);
+    syncStage(doc, d.deck, d.slideHtml);
+    expect(ids(doc)).toEqual([added.slides[0], 'bbbbbbb', 'aaaaaaa']);
+    d = deriveDeck(DECK);
+    syncStage(doc, d.deck, d.slideHtml);
+    expect(ids(doc)).toEqual(['aaaaaaa', 'bbbbbbb']);
+  });
+
+  test('a theme change rewrites the head styles and keeps the stage CSS last', () => {
+    const doc = stageFor(DECK, 'aaaaaaa');
+    const d = deriveDeck(setTheme(DECK, { bg: '#000' }).html);
+    syncStage(doc, d.deck, d.slideHtml);
+    const styles = [...doc.head.querySelectorAll('style')];
+    expect(styles).toHaveLength(2);
+    expect(styles[0].textContent).toContain('--bg:#000');
+    expect(styles[1].id).toBe('kx-stage');
+  });
+
+  test('relative asset URLs resolve against the view URL; the saved HTML keeps them relative', () => {
+    const html = addSlide(
+      DECK,
+      null,
+      '<section class="slide"><img src="assets/a.png"><div style="background:url(assets/b.png)"></div></section>',
+    ).html;
+    const doc = stageFor(html, 'aaaaaaa');
+    expect(doc.querySelector('img')?.getAttribute('src')).toBe('https://view.test/a/assets/a.png');
+    expect(doc.querySelector('div[style]')?.getAttribute('style')).toContain(
+      'url(https://view.test/a/assets/b.png)',
+    );
+    expect(html).toContain('src="assets/a.png"');
+  });
+});

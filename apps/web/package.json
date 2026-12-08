@@ -44,7 +44,7 @@
     "@embedpdf/plugin-viewport": "^2.14.4",
     "@embedpdf/plugin-zoom": "^2.14.4",
     "@extend-ai/react-docx": "^0.7.5",
-    "@extend-ai/react-xlsx": "0.13.4",
+    "@extend-ai/react-xlsx": "0.24.4",
     "@glideapps/glide-data-grid": "6.0.4-alpha24",
     "@kortix/llm-catalog": "workspace:*",
     "@kortix/sdk": "workspace:*",

@@ -73,6 +73,7 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { BackgroundApps, useBackgroundOpen } from './app-background-list';
 import { APP_GRID_COLUMN_OPTIONS, APP_GRID_CONTAINER, useAppGridColumns } from './app-density';
+import { BLANK_WORKBOOK_FILE, blankWorkbookBase64 } from '@kortix/ui/blank-workbook';
 import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import {
   KIND_ICON,
@@ -97,11 +98,11 @@ const LAYOUTS: LibraryLayout[] = ['grid', 'list'];
 const APP_TABS: readonly LibraryTab[] = ['all', 'app'];
 /** The artifact list route's maximum page. A full page means older artifacts exist: then the server filters. */
 const ARTIFACT_PAGE = 200;
-/** What Create offers besides a doc and a folder: each starts a session on `/apps/new`, set to that kind. */
-const SESSION_KINDS = ['slides', 'sheet', 'app'] as const;
+/** What Create offers besides a doc, a sheet and a folder: each starts a session on `/apps/new`, set to that kind. */
+const SESSION_KINDS = ['slides', 'app'] as const;
 const APP_ONLY = ['app'] as const;
 /** The Artifacts page (`library` off): the agent-made artifacts. */
-const ARTIFACT_SESSION_KINDS = ['slides', 'sheet'] as const;
+const ARTIFACT_SESSION_KINDS = ['slides'] as const;
 /** The Artifacts page (`library` off): every kind but Apps. */
 const ARTIFACT_TABS: readonly LibraryTab[] = LIBRARY_TABS.filter((tab) => tab !== 'app');
 /**
@@ -306,6 +307,20 @@ export function LibraryView({
       errorToast(t('docCreateFailed'));
     }
   };
+  const newSheet = async () => {
+    if (tab !== 'all' && tab !== 'sheet') setTab('all');
+    try {
+      // An empty workbook, opened at once: its page offers Ask Kortix and the imports.
+      const a = await create.mutateAsync({
+        folder_id: folderId,
+        title: t('untitledSheet'),
+        files: { [BLANK_WORKBOOK_FILE]: { content_base64: await blankWorkbookBase64() } },
+      });
+      router.push(artifactHref(projectId, a.artifact_id));
+    } catch {
+      errorToast(t('sheetCreateFailed'));
+    }
+  };
   // Filing is grouping only: it changes neither the App nor its `updated_at`.
   const moveApp = canWrite && mode === 'library'
     ? (app: App, target: string | null) => {
@@ -364,11 +379,13 @@ export function LibraryView({
   }, [hidden]);
 
   const onDoc = canFile ? newDoc : undefined;
+  const onSheet = canFile ? newSheet : undefined;
   const sessionKinds = mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : ARTIFACT_SESSION_KINDS;
   const sessionHref = canCreate && (showsApps || artifactsOn) ? newHref : undefined;
   const createProps = {
     pending: create.isPending,
     onDoc,
+    onSheet,
     onFolder: canFile ? () => setCreatingFolder(true) : undefined,
     sessionHref,
     sessionKinds,
@@ -723,28 +740,31 @@ const PAGE = 'mx-auto w-full max-w-5xl px-4 md:px-10';
 const SCOPE_TABS: ArtifactListScope[] = ['all', 'mine', 'shared'];
 
 /**
- * Create: a blank doc where you are, slides, a sheet or an App (each starts a session on
+ * Create: a blank doc or sheet where you are, slides or an App (each starts a session on
  * `/apps/new`), or a folder where you are. Only what the viewer may make is listed; with
  * nothing, there is no button.
  */
 function CreateMenu({
   pending,
   onDoc,
+  onSheet,
   onFolder,
   sessionHref,
   sessionKinds,
 }: {
   pending: boolean;
   onDoc?: () => void;
+  onSheet?: () => void;
   onFolder?: () => void;
   sessionHref?: string;
-  /** What a session may make here: Slides and Sheet only where artifacts list. */
+  /** What a session may make here: Slides only where artifacts list. */
   sessionKinds: readonly (typeof SESSION_KINDS)[number][];
 }) {
   const tApps = useTranslations('appsList');
   const router = useRouter();
   if (!onDoc && !onFolder && !sessionHref) return null;
   const DocGlyph = KIND_GLYPH.doc;
+  const SheetGlyph = KIND_GLYPH.sheet;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -757,6 +777,11 @@ function CreateMenu({
         {onDoc ? (
           <DropdownMenuItem onSelect={onDoc} disabled={pending}>
             <DocGlyph /> {tApps('kind.doc')}
+          </DropdownMenuItem>
+        ) : null}
+        {onSheet ? (
+          <DropdownMenuItem onSelect={onSheet} disabled={pending}>
+            <SheetGlyph /> {tApps('kind.sheet')}
           </DropdownMenuItem>
         ) : null}
         {sessionHref

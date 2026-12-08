@@ -58,7 +58,7 @@ const isComposing = (e: ReactKeyboardEvent) => e.nativeEvent.isComposing || e.na
 const percent = (value: number) => `${Math.round(value * 100)}%`;
 
 /** ⌘ on a Mac, Ctrl elsewhere: the label beside a shortcut. */
-function useModKey() {
+export function useModKey() {
   // Read on the first render: the label shows only inside a menu, which never renders on the server.
   const [mod] = useState(() =>
     typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+',
@@ -419,11 +419,11 @@ export function DocToolbar({
   );
 }
 
-function Divider() {
+export function Divider() {
   return <span aria-hidden className="bg-border mx-1 h-4 w-px shrink-0" />;
 }
 
-function ToolButton({
+export function ToolButton({
   icon: Glyph,
   label,
   active,

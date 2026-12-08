@@ -114,6 +114,9 @@ patchedDependencies:
   '@electron/asar@3.4.1':
     hash: h2muxfr6aq4tgswzcpaxi476gy
     path: patches/@electron__asar@3.4.1.patch
+  '@extend-ai/react-xlsx@0.24.4':
+    hash: psdjo7qrugyst6wbgxjygbcoia
+    path: patches/@extend-ai__react-xlsx@0.24.4.patch
   blume@1.5.3:
     hash: it2pabpg2lgtvij6y2zaubcyqq
     path: patches/blume@1.5.3.patch
@@ -1066,8 +1069,8 @@ importers:
         specifier: ^0.7.5
         version: 0.7.6(react-dom@19.3.0)(react@19.3.0)
       '@extend-ai/react-xlsx':
-        specifier: 0.13.4
-        version: 0.13.4(react-dom@19.3.0)(react@19.3.0)
+        specifier: 0.24.4
+        version: 0.24.4(patch_hash=psdjo7qrugyst6wbgxjygbcoia)(react-dom@19.3.0)(react@19.3.0)
       '@glideapps/glide-data-grid':
         specifier: 6.0.4-alpha24
         version: 6.0.4-alpha24(lodash@4.18.1)(marked@15.0.12)(react-dom@19.3.0)(react-responsive-carousel@3.2.23)(react@19.3.0)
@@ -1987,8 +1990,8 @@ importers:
         specifier: ^0.7.5
         version: 0.7.6(react-dom@19.3.0)(react@19.3.0)
       '@extend-ai/react-xlsx':
-        specifier: 0.13.4
-        version: 0.13.4(react-dom@19.3.0)(react@19.3.0)
+        specifier: 0.24.4
+        version: 0.24.4(patch_hash=psdjo7qrugyst6wbgxjygbcoia)(react-dom@19.3.0)(react@19.3.0)
       '@glideapps/glide-data-grid':
         specifier: 6.0.4-alpha24
         version: 6.0.4-alpha24(lodash@4.18.1)(marked@16.4.2)(react-dom@19.3.0)(react-responsive-carousel@3.2.23)(react@19.3.0)
@@ -5386,10 +5389,6 @@ packages:
     resolution: {integrity: sha512-z33Il7l5dKjUgGULTqBsQBQwckHh5AbIuxhdsIxDDiZAzBOrZO6q9ogcWC65kU382AfynTfgNumVcNIjuIua6w==}
     dev: false
 
-  /@dukelib/sheets-wasm@0.1.17:
-    resolution: {integrity: sha512-zBWLsaqStLwa8fQn5TTKh0/D69Ghto4zpteGcF8ZQ45FRuWxdJkAvK1//TTAhEDH3bJ46cO525TpKIDu01ejng==}
-    dev: false
-
   /@e2e-dev/web@0.11.2(e2e@0.16.0)(playwright@1.63.0):
     resolution: {integrity: sha512-2JzH42fklbKFxmg1Pp8EnZJC/Y+6lDNnYm2+d71CTaHjx6NGTWi6SjpPVW8zAyRsj1hLFliQcURI+pBJMXNFoA==}
     engines: {node: '>=22.12.0'}
@@ -7274,26 +7273,23 @@ packages:
       utif: 3.1.0
     dev: false
 
-  /@extend-ai/react-xlsx@0.13.4(react-dom@19.3.0)(react@19.3.0):
-    resolution: {integrity: sha512-9cFuSyeFQ2HneAF+qIs9I2la0N50e1tyd+AYC9c1A4/K/4m6gwEAIyI27BWAtKqOvYm0JL/Sh0nt9iLSmsMGPA==}
+  /@extend-ai/react-xlsx@0.24.4(patch_hash=psdjo7qrugyst6wbgxjygbcoia)(react-dom@19.3.0)(react@19.3.0):
+    resolution: {integrity: sha512-KgKt+nbLVMFh2ba8W4PUhnAQ4EpgN59/+SHVgzd2kAWyF6TFDB+o9wliQjF+a6vJrZHaYsYmp8e4pL9oXNsC1A==}
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
+    peerDependenciesMeta:
+      react:
+        optional: true
+      react-dom:
+        optional: true
     dependencies:
-      '@dukelib/sheets-wasm': 0.1.17
-      '@tanstack/react-virtual': 3.14.13(react-dom@19.3.0)(react@19.3.0)
-      d3-geo: 3.1.1
-      d3-hierarchy: 3.1.2
-      d3-scale: 4.0.2
-      d3-shape: 3.2.0
+      csstype: 3.2.3
       fflate: 0.8.3
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
-      regl: 2.1.1
-      topojson-client: 3.1.0
-      us-atlas: 3.0.1
-      world-atlas: 2.0.2
     dev: false
+    patched: true
 
   /@floating-ui/core@1.8.0:
     resolution: {integrity: sha512-0CIZ5itps/8x7BG8dEIhs53BvCUH2PCoogtakwRTut+Arm58sJooJ0AuZhLw2HJYIR5cMLNPBSS728sPho2khQ==}
@@ -27735,10 +27731,6 @@ packages:
     dependencies:
       jsesc: 3.1.0
 
-  /regl@2.1.1:
-    resolution: {integrity: sha512-+IOGrxl3FZ8ZM9ixCWQZzFRiRn7Rzn9bu3iFHwg/yz4tlOUQgbO4PHLgG+1ZT60zcIV8tief6Qrmyl8qcoJP0g==}
-    dev: false
-
   /rehype-harden@1.1.8:
     resolution: {integrity: sha512-Qn7vR1xrf6fZCrkm9TDWi/AB4ylrHy+jqsNm1EHOAmbARYA6gsnVJBq/sdBh6kmT4NEZxH5vgIjrscefJAOXcw==}
     dependencies:
@@ -29712,13 +29704,6 @@ packages:
     resolution: {integrity: sha512-o5sSPKEkg/DIQNmH43V0/uerLrpzVedkUh8tGNvaeXpfpuwjKenlSox/2O/BTlZUtEe+JG7s5YhEz608PlAHRA==}
     engines: {node: '>=0.6'}
 
-  /topojson-client@3.1.0:
-    resolution: {integrity: sha512-605uxS6bcYxGXw9qi62XyrV6Q3xwbndjachmNxu8HWTtVPxZfEJN9fd/SZS1Q54Sn2y0TMyMxFj/cJINqGHrKw==}
-    hasBin: true
-    dependencies:
-      commander: 2.20.3
-    dev: false
-
   /toqr@0.1.1:
     resolution: {integrity: sha512-FWAPzCIHZHnrE/5/w9MPk0kK25hSQSH2IKhYh9PyjS3SG/+IEMvlwIHbhz+oF7xl54I+ueZlVnMjyzdSwLmAwA==}
 
@@ -30398,10 +30383,6 @@ packages:
 
   /urijs@1.19.11:
     resolution: {integrity: sha512-HXgFDgDommxn5/bIv0cnQZsPhHDA90NPHD6+c/v21U5+Sx5hoP8+dP9IZXBU1gIfvdRfhG8cel9QNPeionfcCQ==}
-    dev: false
-
-  /us-atlas@3.0.1:
-    resolution: {integrity: sha512-wEIZCq0ImPvGblTd8gZMqNNCPkQshugMUG/8nkSWXb02+XqNFREg9atHOKP9w6prLZTpqcLhSvdBW81MkV3/0Q==}
     dev: false
 
   /use-callback-ref@1.3.3(@types/react@19.2.18)(react@19.3.0):
@@ -31248,10 +31229,6 @@ packages:
   /word-wrap@1.2.5:
     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
     engines: {node: '>=0.10.0'}
-
-  /world-atlas@2.0.2:
-    resolution: {integrity: sha512-IXfV0qwlKXpckz1FhwXVwKRjiIhOnWttOskm5CtxMsjgE/MXAYRHWJqgXOpM8IkcPBoXnyTU5lFHcYa5ChG0LQ==}
-    dev: false
 
   /wrap-ansi@7.0.0:
     resolution: {integrity: sha512-YVGIj2kamLSTxw6NsZjoBxfSwsn0ycdesmc4p+Q21c5zPuZ1pl+NfxVdxPtdHvmNVOQ6XSYG4AUtyt/Fi7D16Q==}

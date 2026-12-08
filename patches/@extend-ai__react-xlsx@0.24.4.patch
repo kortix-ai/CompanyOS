@@ -1,0 +1,60 @@
+diff --git a/dist/chunk-6TAWBCPV.cjs b/dist/chunk-6TAWBCPV.cjs
+index cbf08d8fc6358bae17a73d5261146cbe2537b5c7..eab4e90a46e6695b2c4705722407922f0046702d 100644
+--- a/dist/chunk-6TAWBCPV.cjs
++++ b/dist/chunk-6TAWBCPV.cjs
+@@ -11945,7 +11945,9 @@ function resolveReadableTextColor(requestedColor, backgroundColor, palette) {
+     return _nullishCoalesce(requestedColor, () => ( "#000000"));
+   }
+   if (!requestedColor) {
+-    return palette.text;
++    // Automatic text on a light fill reads in black, as it does in a light sheet.
++    const autoContrast = contrastRatio(palette.text, backgroundColor);
++    return autoContrast !== null && autoContrast < 4.5 ? "#000000" : palette.text;
+   }
+   const requestedContrast = contrastRatio(requestedColor, backgroundColor);
+   const paletteContrast = contrastRatio(palette.text, backgroundColor);
+diff --git a/dist/chunk-TVUCGYTJ.js b/dist/chunk-TVUCGYTJ.js
+index ddfb0aabab790e1bd4aec7f40a7b25252dc4198d..a41cadcdd9d2a4cbf8d3442076d7097dfa56d62f 100644
+--- a/dist/chunk-TVUCGYTJ.js
++++ b/dist/chunk-TVUCGYTJ.js
+@@ -11942,7 +11942,9 @@ function resolveReadableTextColor(requestedColor, backgroundColor, palette) {
+     return requestedColor ?? "#000000";
+   }
+   if (!requestedColor) {
+-    return palette.text;
++    // Automatic text on a light fill reads in black, as it does in a light sheet.
++    const autoContrast = contrastRatio(palette.text, backgroundColor);
++    return autoContrast !== null && autoContrast < 4.5 ? "#000000" : palette.text;
+   }
+   const requestedContrast = contrastRatio(requestedColor, backgroundColor);
+   const paletteContrast = contrastRatio(palette.text, backgroundColor);
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 338fe4ef28e855a41994558ee63cdda2ceb6af9d..b2c8de44832ef7818cfd682d8177aa069c924906 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -8283,7 +8283,9 @@ function resolveReadableTextColor(requestedColor, backgroundColor, palette) {
+     return _nullishCoalesce(requestedColor, () => ( "#000000"));
+   }
+   if (!requestedColor) {
+-    return palette.text;
++    // Automatic text on a light fill reads in black, as it does in a light sheet.
++    const autoContrast = contrastRatio(palette.text, backgroundColor);
++    return autoContrast !== null && autoContrast < 4.5 ? "#000000" : palette.text;
+   }
+   const requestedContrast = contrastRatio(requestedColor, backgroundColor);
+   const paletteContrast = contrastRatio(palette.text, backgroundColor);
+diff --git a/dist/index.js b/dist/index.js
+index 6c2c79ded1fc3374e099c1bdd133bc49fd5ce300..f7f58287a5b2583ae16fae54367d9189c0b0e01f 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -8280,7 +8280,9 @@ function resolveReadableTextColor(requestedColor, backgroundColor, palette) {
+     return requestedColor ?? "#000000";
+   }
+   if (!requestedColor) {
+-    return palette.text;
++    // Automatic text on a light fill reads in black, as it does in a light sheet.
++    const autoContrast = contrastRatio(palette.text, backgroundColor);
++    return autoContrast !== null && autoContrast < 4.5 ? "#000000" : palette.text;
+   }
+   const requestedContrast = contrastRatio(requestedColor, backgroundColor);
+   const paletteContrast = contrastRatio(palette.text, backgroundColor);

@@ -46,6 +46,7 @@
     "./avatar": "./src/primitives/avatar.tsx",
     "./back-pill": "./src/primitives/back-pill.tsx",
     "./badge": "./src/primitives/badge.tsx",
+    "./blank-workbook": "./src/files/blank-workbook.ts",
     "./breadcrumb": "./src/primitives/breadcrumb.tsx",
     "./browser": "./src/browser/index.ts",
     "./bubble": "./src/primitives/bubble.tsx",
@@ -684,6 +685,10 @@
       "./badge": {
         "types": "./dist/primitives/badge.d.ts",
         "import": "./dist/primitives/badge.js"
+      },
+      "./blank-workbook": {
+        "types": "./dist/files/blank-workbook.d.ts",
+        "import": "./dist/files/blank-workbook.js"
       },
       "./breadcrumb": {
         "types": "./dist/primitives/breadcrumb.d.ts",
@@ -2872,7 +2877,7 @@
     "@embedpdf/plugin-viewport": "^2.14.4",
     "@embedpdf/plugin-zoom": "^2.14.4",
     "@extend-ai/react-docx": "^0.7.5",
-    "@extend-ai/react-xlsx": "0.13.4",
+    "@extend-ai/react-xlsx": "0.24.4",
     "@glideapps/glide-data-grid": "6.0.4-alpha24",
     "@kortix/llm-catalog": "workspace:*",
     "@lezer/highlight": "1.2.3",

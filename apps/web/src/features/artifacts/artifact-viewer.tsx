@@ -87,6 +87,7 @@ import {
 import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
 import { AskAgentSheet } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
+import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
 import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
@@ -296,6 +297,10 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   // A real document (.pptx, .xlsx, .csv, .pdf, .docx): the Files viewer opens it.
   const fileItem = artifact ?? (listed?.type === 'file' ? listed : undefined);
   const isFile = fileItem?.type === 'file';
+  // A workbook (.xlsx, .csv, .tsv) opens in the sheet editor, laid out like a doc's page.
+  const isSheet = isFile && !!fileItem && SHEET_ENTRY.test(fileItem.entry);
+  /** A doc or a sheet: its own page, with the title header, Share and the chat beside it. */
+  const isPage = isDoc || isSheet;
   const fileViewUrl = artifact ? artifact.version.view_url : listed?.view_url;
   // An HTML deck is laid out for 1920 × 1080: it shows scaled to fit, never clipped.
   const isDeck = (artifact ?? preview)?.type === 'html' && (artifact ?? preview)?.kind === 'slides';
@@ -369,6 +374,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const docPage = {
     titleFocus,
   };
+  /** A sheet's Ask: the words, then the selection they are about. */
+  const askAboutSheet = ({ text, range }: SheetAskRequest) =>
+    askKortix(range ? t('sheet.askSelection', { text, range }) : text);
   // A failed read with nothing to show. Only 403 and 404 mean the artifact is gone for this
   // viewer; anything else (a 5xx, the network) is worth another try.
   if (query.isError && !artifact) {
@@ -414,9 +422,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   }
 
   const VisIcon = artifact ? VISIBILITY_ICON[artifact.visibility] : null;
-  const statusText = isDoc && canEdit && docStatus !== 'saved' ? t(`docStatus.${docStatus}`) : null;
+  const statusText = isPage && canEdit && docStatus !== 'saved' ? t(`docStatus.${docStatus}`) : null;
   // A doc this viewer may read but not change looks editable unless the header says so.
-  const viewOnly = isDoc && !!artifact && !artifact.can_edit && !viewingOld;
+  const viewOnly = isPage && !!artifact && !artifact.can_edit && !viewingOld;
   const folder = artifact
     ? artifact.path.endsWith(`/${artifact.entry}`)
       ? artifact.path.slice(0, -artifact.entry.length - 1)
@@ -480,13 +488,13 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const moreMenu = artifact ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size={embedded ? 'icon-sm' : 'icon-base'} variant={isDoc ? 'ghost' : 'secondary'} aria-label={t('actions')}>
+        <Button size={embedded ? 'icon-sm' : 'icon-base'} variant={isPage ? 'ghost' : 'secondary'} aria-label={t('actions')}>
           <DotsThreeIcon className="size-4" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
         // A doc's menu sits right of its title: it opens under the title, not back over it.
-        align={isDoc ? 'start' : 'end'}
+        align={isPage ? 'start' : 'end'}
         onCloseAutoFocus={(e) => {
           if (!renameFromMenu.current) return;
           renameFromMenu.current = false;
@@ -494,7 +502,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
           focusRename();
         }}
       >
-        {isDoc ? (
+        {isPage ? (
           <>
             <DropdownMenuSub onOpenChange={(open) => open && setHistoryOpen(true)}>
               <DropdownMenuSubTrigger>
@@ -531,7 +539,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
             <SparkleIcon weight="fill" /> {t('askAgent')}
           </DropdownMenuItem>
         ) : null}
-        {isDoc ? null : (
+        {isPage ? null : (
           <DropdownMenuItem
             onSelect={() => {
               if (isFile) void fileBox.current?.requestFullscreen?.();
@@ -597,7 +605,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   ) : null;
 
   // A doc on the full page: its header sits over the doc column, beside the chat.
-  const docColumn = isDoc && !embedded;
+  const docColumn = isPage && !embedded;
   // The chat is open beside the doc: the doc's name and menu move to the chat's header.
   const chatBeside = docColumn && asking && !!artifact;
   const crumbs = (
@@ -608,7 +616,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
           )}
         >
           <BreadcrumbList className="min-w-0 flex-nowrap gap-1.5 sm:gap-1.5">
-            {embedded || isDoc ? null : (
+            {embedded || isPage ? null : (
               <>
                 <BreadcrumbItem className="shrink-0">
                   <BreadcrumbLink asChild>
@@ -621,9 +629,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                 <ArtifactFolderPath projectId={projectId} folderId={artifact?.folder_id} />
               </>
             )}
-            <BreadcrumbItem className={cn('min-w-0 gap-2', isDoc ? 'shrink' : 'flex-1')}>
+            <BreadcrumbItem className={cn('min-w-0 gap-2', isPage ? 'shrink' : 'flex-1')}>
               {/* A doc leads with who can see it (a lock when private): one mark, not a file glyph and a mark. */}
-              {isDoc && VisIcon && artifact ? (
+              {isPage && VisIcon && artifact ? (
                 <Hint label={t(`visibility.${artifact.visibility}`)} side="bottom">
                   <span
                     role="img"
@@ -634,7 +642,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                     <VisIcon weight="fill" className="size-4" aria-hidden />
                   </span>
                 </Hint>
-              ) : isDoc ? (
+              ) : isPage ? (
                 <FileTextIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
               ) : null}
               {artifact ? (
@@ -674,7 +682,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   </h1>
                 )
               ) : null}
-              {artifact && VisIcon && !isDoc ? (
+              {artifact && VisIcon && !isPage ? (
                 <Hint label={t(`visibility.${artifact.visibility}`)} side="bottom">
                   {/* Focusable, so the keyboard reaches the hint too. */}
                   <span
@@ -694,7 +702,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   </span>
                 </Hint>
               ) : null}
-              {isDoc && artifact ? (
+              {isPage && artifact ? (
                 <span className="flex shrink-0 items-center">{moreMenu}</span>
               ) : null}
             </BreadcrumbItem>
@@ -736,7 +744,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
             {t('viewOnly')}
           </span>
         ) : null}
-        {artifact && isDoc ? (
+        {artifact && isPage ? (
           <div className="ml-auto flex shrink-0 items-center gap-2">
             {people ? (
               <SessionParticipantStack
@@ -955,7 +963,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
         open={asking && !!artifact}
         onOpenChange={setAsking}
         size="lg"
-        side={isDoc ? 'start' : 'end'}
+        side={isPage ? 'start' : 'end'}
         className="h-auto min-h-0 flex-1"
       >
         <SplitSheetMain className={docColumn ? 'flex flex-col' : 'flex'}>
@@ -971,6 +979,22 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
               <div className="grid flex-1 place-items-center">
                 <Loading className="size-4" />
               </div>
+            ) : isSheet ? (
+              artifact ? (
+                <SheetEditor
+                  key={docKey}
+                  projectId={projectId}
+                  artifact={artifact}
+                  editable={canEdit}
+                  onStatus={setDocStatus}
+                  onReload={reloadDoc}
+                  onAsk={askAboutSheet}
+                />
+              ) : (
+                <div className="grid flex-1 place-items-center">
+                  <Loading className="size-4" />
+                </div>
+              )
             ) : isFile && fileViewUrl && fileItem ? (
               // `fileBox` is the full screen target: the viewer and its slide controls, together.
               <div ref={fileBox} className="bg-background relative min-w-0 flex-1">
@@ -1026,8 +1050,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
           <AskAgentSheet
             projectId={projectId}
             artifact={artifact}
-            request={isDoc ? askRequest : null}
-            onAsk={isDoc ? askKortix : undefined}
+            request={isPage ? askRequest : null}
+            onAsk={isPage ? askKortix : undefined}
             heading={
               chatBeside ? (
                 <div className="flex min-w-0 flex-1 items-center gap-1">

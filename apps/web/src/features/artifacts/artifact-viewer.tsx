@@ -28,6 +28,7 @@ import {
 } from '@kortix/ui/dropdown-menu';
 import { ErrorState } from '@kortix/ui/error-state';
 import Hint from '@kortix/ui/hint';
+import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import Loading from '@kortix/ui/loading';
 import {
   SessionParticipantStack,
@@ -606,8 +607,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
 
   // A doc on the full page: its header sits over the doc column, beside the chat.
   const docColumn = isPage && !embedded;
-  // The chat is open beside the doc: the doc's name and menu move to the chat's header.
+  // The chat is open beside the doc: it is the page's first column, so it holds the sidebar toggle.
   const chatBeside = docColumn && asking && !!artifact;
+  const KindGlyph = artifact ? KIND_GLYPH[artifactKind(artifact)] : null;
   const crumbs = (
         <Breadcrumb
           className={cn(
@@ -630,18 +632,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
               </>
             )}
             <BreadcrumbItem className={cn('min-w-0 gap-2', isPage ? 'shrink' : 'flex-1')}>
-              {/* A doc leads with who can see it (a lock when private): one mark, not a file glyph and a mark. */}
-              {isPage && VisIcon && artifact ? (
-                <Hint label={t(`visibility.${artifact.visibility}`)} side="bottom">
-                  <span
-                    role="img"
-                    tabIndex={0}
-                    aria-label={t(`visibility.${artifact.visibility}`)}
-                    className="text-muted-foreground flex shrink-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <VisIcon weight="fill" className="size-4" aria-hidden />
-                  </span>
-                </Hint>
+              {/* A doc or a sheet leads with its kind, as the library lists it. Who can see it is on Share. */}
+              {isPage && KindGlyph ? (
+                <KindGlyph />
               ) : isPage ? (
                 <FileTextIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
               ) : null}
@@ -724,7 +717,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
         data-sidebar-collapsed={embedded ? undefined : sidebar?.state === 'collapsed' || undefined}
       >
         {embedded || chatBeside ? null : <SidebarToggle />}
-        {chatBeside ? null : crumbs}
+        {crumbs}
 
         {/* The doc's save state, or that it is view only. It gives way before the actions: it
             truncates, and the actions never leave the header. A conflict's choice is above the doc. */}
@@ -757,10 +750,13 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
             <div className="flex items-center gap-1">
               {artifact.can_manage ? (
                 // A doc's two header actions keep their labels at every width; the title truncates.
-                <Button size={embedded ? 'xs' : 'sm'} variant="ghost" onClick={() => setSharing(true)}>
-                  <ShareNetworkIcon aria-hidden />
-                  {t('share')}
-                </Button>
+                // Its glyph says who can see the doc now: a lock while it is private.
+                <Hint label={t(`visibility.${artifact.visibility}`)} side="bottom">
+                  <Button size={embedded ? 'xs' : 'sm'} variant="ghost" onClick={() => setSharing(true)}>
+                    {VisIcon ? <VisIcon aria-hidden /> : <ShareNetworkIcon aria-hidden />}
+                    {t('share')}
+                  </Button>
+                </Hint>
               ) : null}
               {canEdit ? (
                 // One toggle: pressed while the chat is open beside the doc.
@@ -1052,14 +1048,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
             artifact={artifact}
             request={isPage ? askRequest : null}
             onAsk={isPage ? askKortix : undefined}
-            heading={
-              chatBeside ? (
-                <div className="flex min-w-0 flex-1 items-center gap-1">
-                  <SidebarToggle />
-                  {crumbs}
-                </div>
-              ) : undefined
-            }
+            leading={chatBeside ? <SidebarToggle /> : undefined}
             onAgentWork={() => void query.refetch()}
           />
         ) : null}

@@ -423,7 +423,13 @@ export function LibraryView({
             ) : undefined
           }
         />
-      ) : null}
+      ) : (
+        // No header bar at the root: the page title is the heading, and the sidebar opener floats
+        // in the page's top-left corner (shown only while the sidebar is hidden).
+        <div className="absolute start-3 top-2 z-20">
+          <SidebarToggle />
+        </div>
+      )}
 
       <div
         className="min-h-0 flex-1 overflow-y-auto"
@@ -437,14 +443,17 @@ export function LibraryView({
 
         <div
           data-stuck={stuck || undefined}
-          className="bg-background data-[stuck]:border-border sticky top-0 z-10 border-b border-transparent transition-colors duration-(--duration-fast)"
+          className="group/bar bg-background data-[stuck]:border-border sticky top-0 z-10 border-b border-transparent transition-colors duration-(--duration-fast)"
         >
           {/* One 44px row when it fits. A phone wraps the tools under the tabs, so no label is cut. */}
-          <div className={cn(PAGE, 'flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 py-2')}>
-            {/* No header bar at the root: the sidebar opener (only while the sidebar is hidden) leads
-                the sticky bar, so it stays in reach on scroll and never covers a tab. A folder's header has its own. */}
-            {/* `-ms-1.5`: the glyph, not the hover box, sits on the title's text edge. */}
-            {folderId ? null : <SidebarToggle className="-ms-1.5" />}
+          {/* Narrow and stuck, the bar slides under the floating sidebar opener: it starts after it. */}
+          <div
+            className={cn(
+              PAGE,
+              'flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 py-2',
+              !folderId && 'max-md:group-data-[stuck]/bar:ps-12',
+            )}
+          >
             {artifactsOn ? (
               <Tabs
                 value={scope}

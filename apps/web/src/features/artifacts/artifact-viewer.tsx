@@ -2,7 +2,7 @@
 
 import type { ArtifactVersion } from '@kortix/sdk';
 import { useArtifact, useArtifactMutations, useArtifactVersions, useArtifacts, useFeatureFlag } from '@kortix/sdk/react';
-import { cn } from '@kortix/ui';
+import { cn, useIsMobile } from '@kortix/ui';
 import { pruneFrames, reloadFrame, requestFrameFullscreen, SESSION_BAR_CLASS } from '@kortix/ui/apps';
 import {
   Breadcrumb,
@@ -42,7 +42,9 @@ import { PROJECT_PAGE_HEADER_CLASS, SidebarToggle } from '@kortix/ui/workspace';
 import {
   ArrowClockwiseIcon,
   ArrowCounterClockwiseIcon,
+  AppWindowIcon,
   ArrowSquareOutIcon,
+  ArrowsInSimpleIcon,
   ArrowsOutSimpleIcon,
   CaretRightIcon,
   ChatCircleIcon,
@@ -51,7 +53,6 @@ import {
   DotsThreeIcon,
   DownloadSimpleIcon,
   FilePdfIcon,
-  FileTextIcon,
   FileZipIcon,
   FolderOpenIcon,
   PencilSimpleIcon,
@@ -62,6 +63,8 @@ import {
   XCircleIcon,
   XIcon,
 } from '@phosphor-icons/react';
+import { DetailSidebarToggle } from '@kortix/ui/file-viewer';
+import { useKortixComputerStore } from '@kortix/ui/internal/stores/kortix-computer-store';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -155,14 +158,24 @@ type ArtifactViewerProps = {
   artifactId: string;
   /** Embedded (the session panel): fill the panel, close instead of the sidebar toggle, and a way to the full page. */
   onClose?: () => void;
+  /** The session whose panel shows it. In the session that made it, the chat is already beside it: no Chat here. */
+  sessionId?: string;
+  /** The panel can fill the window (desktop): expand does that, and the full page moves into ⋯. */
+  expandable?: boolean;
 };
 
 export function ArtifactViewer(props: ArtifactViewerProps) {
   return <ArtifactViewerContent key={`${props.projectId}:${props.artifactId}`} {...props} />;
 }
 
-function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewerProps) {
+function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expandable = false }: ArtifactViewerProps) {
   const embedded = !!onClose;
+  // The session panel's full screen: the chat column folds away and the artifact fills the window.
+  const panelExpanded = useKortixComputerStore((s) => s.isExpanded);
+  const togglePanelExpanded = useKortixComputerStore((s) => s.toggleExpanded);
+  // A phone opens the panel's detail as a modal: there is no wider layout to expand into.
+  const isMobile = useIsMobile();
+  const canExpand = embedded && expandable && !isMobile;
   const t = useTranslations('artifacts');
   const tApps = useTranslations('appsList');
   const libraryOn = useFeatureFlag(projectId, 'library').enabled === true;
@@ -293,6 +306,10 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const viewingOld = !!artifact?.version.id;
   const canEdit = !!artifact?.can_edit && !viewingOld;
   const isDoc = artifact?.type === 'doc';
+  // In the session that made it, that session's chat sits beside the panel: a Chat or Ask agent
+  // here would open a second chat for the same work. Anywhere else it opens that session (AskAgentSheet).
+  const inMakingSession = embedded && !!sessionId && artifact?.created_by_session_id === sessionId;
+  const canAsk = canEdit && !inMakingSession;
   // A page of its own (not a panel in a session): the tab shows the artifact's kind.
   useKindFavicon(artifact && !embedded ? artifactKind(artifact) : null);
   // A real document (.pptx, .xlsx, .csv, .pdf, .docx): the Files viewer opens it.
@@ -422,6 +439,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
     );
   }
 
+  const KindGlyph = artifact ? KIND_GLYPH[artifactKind(artifact)] : null;
+  // Share's glyph: who can see the doc or sheet now (a lock while it is private).
   const VisIcon = artifact ? VISIBILITY_ICON[artifact.visibility] : null;
   const statusText = isPage && canEdit && docStatus !== 'saved' ? t(`docStatus.${docStatus}`) : null;
   // A doc this viewer may read but not change looks editable unless the header says so.
@@ -535,7 +554,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
             <DropdownMenuSeparator />
           </>
         ) : null}
-        {canEdit && compact ? (
+        {canAsk && compact ? (
           <DropdownMenuItem onSelect={() => setAsking(true)}>
             <SparkleIcon weight="fill" /> {t('askAgent')}
           </DropdownMenuItem>
@@ -553,6 +572,15 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
         {!isDoc && !isFile && viewUrl && frameKey ? (
           <DropdownMenuItem onSelect={() => reloadFrame(frameKey, viewUrl)}>
             <ArrowClockwiseIcon /> {t('refresh')}
+          </DropdownMenuItem>
+        ) : null}
+        {canExpand ? (
+          // The header's expand fills the window; the Artifacts page stays one step away here.
+          // `data-no-panel`: the session's link interceptor would reopen it in this panel.
+          <DropdownMenuItem asChild>
+            <Link href={`/workspaces/${projectId}/artifacts/${artifactId}`} data-no-panel>
+              <AppWindowIcon /> {t('openFullPage')}
+            </Link>
           </DropdownMenuItem>
         ) : null}
         {isFile ? null : (
@@ -609,7 +637,6 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const docColumn = isPage && !embedded;
   // The chat is open beside the doc: it is the page's first column, so it holds the sidebar toggle.
   const chatBeside = docColumn && asking && !!artifact;
-  const KindGlyph = artifact ? KIND_GLYPH[artifactKind(artifact)] : null;
   const crumbs = (
         <Breadcrumb
           className={cn(
@@ -632,12 +659,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
               </>
             )}
             <BreadcrumbItem className={cn('min-w-0 gap-2', isPage ? 'shrink' : 'flex-1')}>
-              {/* A doc or a sheet leads with its kind, as the library lists it. Who can see it is on Share. */}
-              {isPage && KindGlyph ? (
-                <KindGlyph />
-              ) : isPage ? (
-                <FileTextIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
-              ) : null}
+              {/* Every artifact leads with its kind (doc, sheet, slides, page, pdf), as in the library. */}
+              {KindGlyph ? <KindGlyph /> : null}
               {artifact ? (
                 renaming ? (
                   <input
@@ -675,19 +698,6 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   </h1>
                 )
               ) : null}
-              {artifact && VisIcon && !isPage ? (
-                <Hint label={t(`visibility.${artifact.visibility}`)} side="bottom">
-                  {/* Focusable, so the keyboard reaches the hint too. */}
-                  <span
-                    role="img"
-                    tabIndex={0}
-                    className={HEADER_MARK}
-                    aria-label={t(`visibility.${artifact.visibility}`)}
-                  >
-                    <VisIcon weight="fill" className="size-3.5" aria-hidden />
-                  </span>
-                </Hint>
-              ) : null}
               {artifact?.pinned ? (
                 <Hint label={t('pinned')} side="bottom">
                   <span role="img" tabIndex={0} className={HEADER_MARK} aria-label={t('pinned')}>
@@ -711,12 +721,16 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
         className={
           embedded
             ? // The session bar beside it: one height, so the two bottom rules meet as one line.
-              cn(SESSION_BAR_CLASS, 'gap-1 px-1')
+              // The close glyph ends as far from the right edge as the kind glyph starts from the left.
+              cn(SESSION_BAR_CLASS, 'gap-1 pr-2.25 pl-1')
             : PROJECT_PAGE_HEADER_CLASS
         }
         data-sidebar-collapsed={embedded ? undefined : sidebar?.state === 'collapsed' || undefined}
       >
         {embedded || chatBeside ? null : <SidebarToggle />}
+        {/* Full screen paints over the shell's floating sidebar toggle: this one takes its place,
+            at the same spot (12.9px in), while the sidebar is collapsed. It renders nothing otherwise. */}
+        {canExpand ? <DetailSidebarToggle className="ml-2.5 size-7" /> : null}
         {crumbs}
 
         {/* The doc's save state, or that it is view only. It gives way before the actions: it
@@ -758,7 +772,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   </Button>
                 </Hint>
               ) : null}
-              {canEdit ? (
+              {canAsk ? (
                 // One toggle: pressed while the chat is open beside the doc.
                 <Button
                   size={embedded ? 'xs' : 'sm'}
@@ -799,7 +813,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                 </DropdownMenuContent>
               </DropdownMenu>
               {/* A narrow header (a small window, the session panel) moves Ask AI into ⋯. */}
-              {canEdit && !compact ? (
+              {canAsk && !compact ? (
                 <Button
                   size={embedded ? 'xs' : 'sm'}
                   variant="secondary"
@@ -879,21 +893,43 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
           </div>
         ) : null}
         {embedded ? (
-          <ButtonGroup className="shrink-0 items-center">
-            {/* `data-no-panel`: the session's link interceptor would reopen it in this panel. */}
-            <Hint label={t('openFullPage')} side="bottom">
-              <Button size={embedded ? 'icon-sm' : 'icon-base'} variant="ghost" aria-label={t('openFullPage')} asChild>
-                <Link href={`/workspaces/${projectId}/artifacts/${artifactId}`} data-no-panel>
-                  <ArrowsOutSimpleIcon className="size-3.5" />
-                </Link>
-              </Button>
-            </Hint>
+          // Two separate ghost controls, not a group: full screen (or the full page) and close.
+          <div className="flex shrink-0 items-center gap-0.5">
+            {canExpand ? (
+              // Full screen in place: the session stays open behind it, and Escape or this button
+              // brings the chat back. The Artifacts page is in ⋯.
+              <Hint label={panelExpanded ? t('exitFullScreen') : t('fullScreen')} side="bottom">
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={panelExpanded ? t('exitFullScreen') : t('fullScreen')}
+                  aria-pressed={panelExpanded}
+                  onClick={togglePanelExpanded}
+                >
+                  {panelExpanded ? (
+                    <ArrowsInSimpleIcon className="size-3.5" />
+                  ) : (
+                    <ArrowsOutSimpleIcon className="size-3.5" />
+                  )}
+                </Button>
+              </Hint>
+            ) : (
+              // A panel that cannot grow (the phone's drawer): the bigger view is the Artifacts page.
+              // `data-no-panel`: the session's link interceptor would reopen it in this panel.
+              <Hint label={t('openFullPage')} side="bottom">
+                <Button size="icon-sm" variant="ghost" aria-label={t('openFullPage')} asChild>
+                  <Link href={`/workspaces/${projectId}/artifacts/${artifactId}`} data-no-panel>
+                    <ArrowsOutSimpleIcon className="size-3.5" />
+                  </Link>
+                </Button>
+              </Hint>
+            )}
             <Hint label={t('close')} side="bottom">
               <Button size={embedded ? 'icon-sm' : 'icon-base'} variant="ghost" aria-label={t('close')} onClick={onClose}>
                 <XIcon className="size-3.5" />
               </Button>
             </Hint>
-          </ButtonGroup>
+          </div>
         ) : null}
       </header>
     </>

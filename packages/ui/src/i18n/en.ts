@@ -9269,6 +9269,7 @@ const catalog = {
     "link": "Link",
     "linkPrompt": "Link URL",
     "fullScreen": "Full screen",
+    "exitFullScreen": "Exit full screen",
     "askAgent": "Ask Kortix",
     "askAgentPlaceholder": "What should change?",
     "notFoundTitle": "This artifact is not available",
@@ -11143,6 +11144,9 @@ const catalog = {
     "issue": "Issue #{number}",
     "artifactDocument": "Document",
     "artifactPage": "Page",
+    "artifactSheet": "Sheet",
+    "artifactSlides": "Slides",
+    "artifactPdf": "PDF",
     "artifactUpdated": "Updated {date}"
   },
   "subscriptionUsage": {

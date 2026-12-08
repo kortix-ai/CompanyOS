@@ -1,7 +1,7 @@
 'use client';
 
-import { createProjectSession, type ArtifactDetail, type ModelKey } from '@kortix/sdk';
-import { modelKeyToWire, useProjectSession, useProjectSessions, useSession } from '@kortix/sdk/react';
+import { createProjectSession, type ArtifactDetail, type ModelKey, type ProjectSession } from '@kortix/sdk';
+import { modelKeyToWire, useProjectSessions, useSession, useWorkspaceSession } from '@kortix/sdk/react';
 import { Button } from '@kortix/ui/button';
 import { ButtonGroup } from '@kortix/ui/button-group';
 import {
@@ -56,8 +56,14 @@ const artifactLabel = (artifactId: string) => `artifact:${artifactId}`;
 
 const storageKey = (artifactId: string) => `kortix:artifact-ask:${artifactId}`;
 
-/** The session this artifact's sheet last opened, kept for the tab (a reload shows the same chat). */
-function readSessionId(artifactId: string): string | null {
+/** Stored when the person asked for a new chat: the sheet stays on the composer, not on the session that made the artifact. */
+const NEW_CHAT = 'new';
+
+/**
+ * The chat this artifact's sheet last showed in this tab (a reload shows the same chat): a session id,
+ * `NEW_CHAT`, or null when the person never picked one.
+ */
+function readPick(artifactId: string): string | null {
   try {
     return sessionStorage.getItem(storageKey(artifactId));
   } catch {
@@ -65,13 +71,26 @@ function readSessionId(artifactId: string): string | null {
   }
 }
 
-function writeSessionId(artifactId: string, sessionId: string | null) {
+function writePick(artifactId: string, pick: string) {
   try {
-    if (sessionId) sessionStorage.setItem(storageKey(artifactId), sessionId);
-    else sessionStorage.removeItem(storageKey(artifactId));
+    sessionStorage.setItem(storageKey(artifactId), pick);
   } catch {
     // Storage blocked: the chat lasts until the page closes.
   }
+}
+
+/** The session that made the artifact, when this viewer can still open it: the sheet's first chat. */
+function useMadeInSession(projectId: string, artifact: ArtifactDetail, enabled: boolean) {
+  const id = artifact.created_by_session_id ?? undefined;
+  const row = useWorkspaceSession(projectId, id, { enabled: enabled && !!id });
+  // A 403 or 404 means the session is gone for this viewer, even when an earlier visit's row is
+  // still cached (the session row is persisted). Any other failure keeps the row it has.
+  const status = (row.error as { status?: number } | null)?.status;
+  const gone = status === 403 || status === 404;
+  const session: ProjectSession | null =
+    row.data && !gone && row.data.can_access !== false && !row.data.deleted_at ? row.data : null;
+  // A missing, deleted or private session falls back to a new chat; only the read itself waits.
+  return { session, loading: enabled && !!id && row.isLoading };
 }
 
 /**
@@ -118,12 +137,18 @@ export function AskAgentSheet({
   onAgentWork: () => void;
 }) {
   const t = useTranslations('artifacts');
-  const [sessionId, setSessionId] = useState<string | null>(() => readSessionId(artifact.artifact_id));
+  const [picked, setPicked] = useState<string | null>(() => readPick(artifact.artifact_id));
+  // Until the person picks a chat, the sheet opens the session that made the artifact: its chat
+  // already holds the work, so asking for a change there keeps one conversation per artifact.
+  const madeIn = useMadeInSession(projectId, artifact, true);
+  // A pick of the making session that has since gone (deleted, access removed) opens a new chat.
+  const pickGone = picked === artifact.created_by_session_id && !madeIn.loading && !madeIn.session;
+  const sessionId = picked === NEW_CHAT || pickGone ? null : (picked ?? madeIn.session?.session_id ?? null);
   /** The prompt of the session this sheet just started: shown while its computer boots. */
   const [firstPrompt, setFirstPrompt] = useState<{ sessionId: string; text: string } | null>(null);
   const pick = (id: string | null) => {
-    writeSessionId(artifact.artifact_id, id);
-    setSessionId(id);
+    writePick(artifact.artifact_id, id ?? NEW_CHAT);
+    setPicked(id ?? NEW_CHAT);
   };
 
   return (
@@ -143,7 +168,13 @@ export function AskAgentSheet({
           </SplitSheetTitle>
           {/* One group, one weight, as the page header's actions. */}
           <ButtonGroup className="shrink-0">
-            <AskAgentHistory projectId={projectId} artifactId={artifact.artifact_id} current={sessionId} onPick={pick} />
+            <AskAgentHistory
+              projectId={projectId}
+              artifactId={artifact.artifact_id}
+              madeIn={madeIn.session}
+              current={sessionId}
+              onPick={pick}
+            />
             {sessionId ? (
               <>
                 <Hint label={t('openSession')} side="bottom">
@@ -171,7 +202,10 @@ export function AskAgentSheet({
           </ButtonGroup>
         </div>
       </SplitSheetHeader>
-      {sessionId ? (
+      {(!picked || picked === artifact.created_by_session_id) && madeIn.loading ? (
+        // One short read (the session row): neither the composer nor a thread flashes before it lands.
+        <div className="min-h-0 flex-1" aria-busy />
+      ) : sessionId ? (
         <AskAgentThread
           key={sessionId}
           projectId={projectId}
@@ -199,7 +233,7 @@ export function AskAgentSheet({
 
 /** The open chat's name, as the session list shows it (a placeholder until its title lands). */
 function ChatTitle({ projectId, sessionId }: { projectId: string; sessionId: string }) {
-  const { data: session } = useProjectSession(projectId, sessionId);
+  const { data: session } = useWorkspaceSession(projectId, sessionId);
   return session ? getSessionDisplayTitle(session) : null;
 }
 
@@ -262,11 +296,14 @@ function AskAgentThread({
 function AskAgentHistory({
   projectId,
   artifactId,
+  madeIn,
   current,
   onPick,
 }: {
   projectId: string;
   artifactId: string;
+  /** The session that made the artifact: always the first chat, so "New chat" never loses the way back. */
+  madeIn: ProjectSession | null;
   current: string | null;
   onPick: (sessionId: string) => void;
 }) {
@@ -274,6 +311,9 @@ function AskAgentHistory({
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const history = useProjectSessions(projectId, { labels: [artifactLabel(artifactId)], limit: 20, enabled: open });
+  const sessions = madeIn
+    ? [madeIn, ...history.sessions.filter((session) => session.session_id !== madeIn.session_id)]
+    : history.sessions;
   return (
     <DropdownMenu
       open={open}
@@ -297,7 +337,7 @@ function AskAgentHistory({
             <Skeleton className="h-7 w-full" />
             <Skeleton className="h-7 w-full" />
           </div>
-        ) : history.isError && history.sessions.length === 0 ? (
+        ) : history.isError && sessions.length === 0 ? (
           // A failed read is not an empty history: say so, and offer the read again.
           <div className="flex items-center justify-between gap-2 px-2 py-2">
             <p role="alert" className="text-muted-foreground text-xs">
@@ -307,10 +347,10 @@ function AskAgentHistory({
               {t('retry')}
             </Button>
           </div>
-        ) : history.sessions.length === 0 ? (
+        ) : sessions.length === 0 ? (
           <p className="text-muted-foreground px-2 py-3 text-xs">{t('askAgentHistoryEmpty')}</p>
         ) : (
-          history.sessions.map((session) => (
+          sessions.map((session) => (
             <DropdownMenuItem key={session.session_id} onSelect={() => onPick(session.session_id)} aria-current={session.session_id === current || undefined}>
               <span className="min-w-0 flex-1 truncate">{getSessionDisplayTitle(session)}</span>
               <span className={`shrink-0 text-xs tabular-nums ${session.session_id === current ? 'text-foreground' : 'text-muted-foreground'}`}>

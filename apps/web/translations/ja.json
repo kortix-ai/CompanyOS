@@ -25982,6 +25982,7 @@
     "link": "リンク",
     "linkPrompt": "リンクURL",
     "fullScreen": "全画面",
+    "exitFullScreen": "全画面を終了",
     "askAgent": "Kortix に聞く",
     "askAgentPlaceholder": "何を変更しますか？",
     "notFoundTitle": "このアーティファクトは利用できません",
@@ -27932,6 +27933,9 @@
     "issue": "課題 #{number}",
     "artifactDocument": "ドキュメント",
     "artifactPage": "ページ",
+    "artifactSheet": "スプレッドシート",
+    "artifactSlides": "スライド",
+    "artifactPdf": "PDF",
     "artifactUpdated": "更新日: {date}"
   },
   "subscriptionUsage": {

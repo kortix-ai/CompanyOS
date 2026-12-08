@@ -25982,6 +25982,7 @@
     "link": "链接",
     "linkPrompt": "链接地址",
     "fullScreen": "全屏",
+    "exitFullScreen": "退出全屏",
     "askAgent": "询问 Kortix",
     "askAgentPlaceholder": "需要修改什么？",
     "notFoundTitle": "此工件不可用",
@@ -27932,6 +27933,9 @@
     "issue": "议题 #{number}",
     "artifactDocument": "文档",
     "artifactPage": "页面",
+    "artifactSheet": "表格",
+    "artifactSlides": "幻灯片",
+    "artifactPdf": "PDF",
     "artifactUpdated": "更新于 {date}"
   },
   "subscriptionUsage": {

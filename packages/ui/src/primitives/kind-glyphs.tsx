@@ -5,6 +5,19 @@ import { cn } from '../lib/utils';
 /** What the library lists: the artifact kinds and the App. */
 export type LibraryKind = ArtifactKind | 'app';
 
+const ARTIFACT_KINDS: readonly ArtifactKind[] = ['slides', 'sheet', 'doc', 'pdf', 'page'];
+
+/**
+ * The artifact's kind. A current server sends `kind` (set on publish, else derived); an older
+ * one omits it, so the same derivation runs here: a doc is a Doc, a `.pdf` entry is a PDF, any
+ * other page is a Page.
+ */
+export function artifactKindOf(artifact: { kind?: ArtifactKind | null; type: string; entry?: string | null }): ArtifactKind {
+  if (artifact.kind && ARTIFACT_KINDS.includes(artifact.kind)) return artifact.kind;
+  if (artifact.type === 'doc') return 'doc';
+  return artifact.entry?.toLowerCase().endsWith('.pdf') ? 'pdf' : 'page';
+}
+
 /**
  * The full-colour glyph of each library kind: a sheet in the kind's Kortix accent with white
  * marks (lines, grid, slide, window), so the kind reads at 16px in menus, rows and cards.

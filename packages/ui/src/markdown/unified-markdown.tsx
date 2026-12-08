@@ -173,7 +173,11 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
   const { variant } = useContext(MarkdownRenderContext);
   if (variant !== 'document' && href && isArtifactLink(href)) {
     return <ArtifactLink href={href} raw={bareLinkText(children) === href}>
-      {(label) => <PlainMarkdownLink href={href}>{label ?? children}</PlainMarkdownLink>}
+      {(label, lead) => (
+        <PlainMarkdownLink href={href} lead={lead}>
+          {label ?? children}
+        </PlainMarkdownLink>
+      )}
     </ArtifactLink>;
   }
   return <PlainMarkdownLink href={href}>{children}</PlainMarkdownLink>;
@@ -182,10 +186,13 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
 function PlainMarkdownLink({
   href,
   children,
+  lead,
   ...anchorProps
 }: {
   href?: string;
   children?: React.ReactNode;
+  /** A Kortix mark before the label (an artifact's kind glyph): an app link's shape. `null` keeps its slot empty. */
+  lead?: React.ReactNode;
 } & React.ComponentPropsWithRef<'a'>) {
   const tAppLink = useTranslations('markdownAppLinks');
   const Link = useUiLink();
@@ -275,7 +282,21 @@ function PlainMarkdownLink({
   const split = plainText === href && !isTitle
     ? [label, null] as const
     : splitLeadingChar(label);
-  const linkContent = presentation && Mark ? (
+  const leadSplit = lead !== undefined && !(presentation && Mark) ? splitLeadingChar(children) : null;
+  const linkContent = lead !== undefined && !(presentation && Mark) ? (
+    // The mark is glued to the label's first character. A kind glyph's sheet is 14 of its 16
+    // units: at 0.9em it is a touch taller than Roobert's 0.7em capitals, and at -0.1em its
+    // centre sits on the capitals' centre, so it overhangs them by the same 0.04em at both ends.
+    <>
+      <span className="whitespace-nowrap">
+        <span aria-hidden="true" className="pointer-events-none mr-[0.3em] inline-block size-[0.9em] align-[-0.1em]">
+          {lead}
+        </span>
+        {leadSplit ? leadSplit[0] : null}
+      </span>
+      {leadSplit ? leadSplit[1] : children}
+    </>
+  ) : presentation && Mark ? (
     <>
       <span className="whitespace-nowrap">
         <span aria-hidden="true" className="pointer-events-none mr-1 inline-block size-[1em] align-[-0.15em] text-muted-foreground">
@@ -287,7 +308,7 @@ function PlainMarkdownLink({
       {split ? split[1] : label}
     </>
   ) : children;
-  const anchorClass = presentation && Mark ? APP_LINK_CLASS : LINK_CLASS;
+  const anchorClass = (presentation && Mark) || lead !== undefined ? APP_LINK_CLASS : LINK_CLASS;
   const isHash = resolvedHref.startsWith('#');
   const isExternal = !isInternalUrl(resolvedHref);
   // A sandbox address under a host preview resolver: the proxied href would

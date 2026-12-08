@@ -22,6 +22,38 @@ interface Scenario {
   text: (origin: string) => string;
 }
 
+/**
+ * Synthetic artifacts for the "Artifact links" scenario, one per kind. They are seeded into this
+ * page's query cache under the key `ArtifactLink` reads (`packages/ui/src/markdown/artifact-link.tsx`),
+ * so each link shows its kind glyph with no backend. The last id is never seeded: it is the link
+ * the viewer cannot open, which stays a plain link.
+ */
+const DEBUG_PROJECT = '00000000-0000-4000-8000-000000000000';
+const DEBUG_ARTIFACTS = [
+  { id: '00000000-0000-4000-8000-0000000000d1', title: 'Launch plan', type: 'doc', kind: 'doc', entry: 'launch-plan.md' },
+  { id: '00000000-0000-4000-8000-0000000000d2', title: 'Monthly budget', type: 'html', kind: 'sheet', entry: 'index.html' },
+  { id: '00000000-0000-4000-8000-0000000000d3', title: 'Product launch deck', type: 'html', kind: 'slides', entry: 'index.html' },
+  { id: '00000000-0000-4000-8000-0000000000d4', title: 'Portfolio', type: 'html', kind: 'page', entry: 'index.html' },
+  { id: '00000000-0000-4000-8000-0000000000d5', title: 'Signed contract', type: 'file', kind: 'pdf', entry: 'contract.pdf' },
+] as const;
+const DEBUG_MISSING_ARTIFACT = '00000000-0000-4000-8000-0000000000d6';
+const debugArtifactHref = (id: string) => `/workspaces/${DEBUG_PROJECT}/artifacts/${id}`;
+
+function seedDebugArtifacts(client: QueryClient) {
+  for (const a of DEBUG_ARTIFACTS) {
+    client.setQueryData(['artifact-link-project', DEBUG_PROJECT, a.id], {
+      artifact_id: a.id,
+      project_id: DEBUG_PROJECT,
+      title: a.title,
+      description: null,
+      type: a.type,
+      kind: a.kind,
+      entry: a.entry,
+      updated_at: '2026-12-01T10:00:00.000Z',
+    });
+  }
+}
+
 const SCENARIOS: Scenario[] = [
   {
     id: 'setup-link',
@@ -102,6 +134,23 @@ const SCENARIOS: Scenario[] = [
       ].join('\n'),
   },
   {
+    // A link to an artifact shows its kind glyph before the label: one per kind, a bare URL
+    // (the title replaces it), a bold label, and one the viewer cannot open (a plain link).
+    id: 'artifact-links',
+    label: 'Artifact links',
+    text: (origin) => {
+      const [doc, sheet, slides, page, pdf] = DEBUG_ARTIFACTS.map((a) => debugArtifactHref(a.id));
+      return [
+        `Created **[Launch plan](${doc})** in your Library.`,
+        '',
+        `- The numbers are in [Monthly budget](${sheet}), the story in [Product launch deck](${slides}).`,
+        `- The site: [Portfolio](${page}). The contract: [Signed contract](${pdf}).`,
+        `- A bare link: ${origin}${doc}`,
+        `- [A doc you cannot open](${debugArtifactHref(DEBUG_MISSING_ARTIFACT)}) stays a plain link.`,
+      ].join('\n');
+    },
+  },
+  {
     // GFM task list: the read-only checkbox beside body text.
     id: 'task-list',
     label: 'Task list',
@@ -174,9 +223,11 @@ function replayFromUrl() {
 }
 
 export function DebugStreamHarness() {
-  const [queryClient] = useState(
-    () => new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } }),
-  );
+  const [queryClient] = useState(() => {
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
+    seedDebugArtifacts(client);
+    return client;
+  });
   const [initial] = useState(replayFromUrl);
   const [scenarioId, setScenarioId] = useState(initial.scenarioId);
   const [at, setAt] = useState(initial.at);

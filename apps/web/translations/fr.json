@@ -25982,6 +25982,7 @@
     "link": "Lien",
     "linkPrompt": "URL du lien",
     "fullScreen": "Plein écran",
+    "exitFullScreen": "Quitter le plein écran",
     "askAgent": "Demander à Kortix",
     "askAgentPlaceholder": "Que faut-il changer ?",
     "notFoundTitle": "Cet artefact n’est pas disponible",
@@ -27932,6 +27933,9 @@
     "issue": "Ticket #{number}",
     "artifactDocument": "Document",
     "artifactPage": "Page",
+    "artifactSheet": "Feuille de calcul",
+    "artifactSlides": "Diapositives",
+    "artifactPdf": "PDF",
     "artifactUpdated": "Mis à jour le {date}"
   },
   "subscriptionUsage": {

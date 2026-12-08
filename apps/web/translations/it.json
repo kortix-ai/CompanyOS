@@ -1408,6 +1408,10 @@
           "name": "Sessioni non attendibili",
           "description": "Una sessione che ha letto un messaggio di qualcuno esterno al workspace (un'email, un messaggio Telegram o Discord, un utente di chat senza identità Kortix) chiede a una persona prima di ogni scrittura e non raggiunge segreti, chiavi, membri o fatturazione. Il messaggio potrebbe voler dirottare l'agente. Disattivato: le sessioni restano contrassegnate e nulla viene trattenuto."
         },
+        "artifact_feature_flag": {
+          "name": "Editor di artefatti",
+          "description": "Documenti, fogli e slide si aprono come editor, con una chat accanto, e Crea aggiunge un documento o un foglio vuoto. Disattivato, si aprono in sola lettura."
+        },
         "change_request_lifecycle": {
           "name": "Ciclo di vita delle richieste di modifica",
           "description": "Kortix rifiuta una richiesta di modifica di un agente quando il suo kortix.yaml non è valido o il suo branch è in conflitto con il branch di base. Una sessione dell'agente mantiene una sola richiesta di modifica aperta: aprirla di nuovo la aggiorna, e Kortix la chiude dopo 7 giorni senza attività. Kortix la attiva, uno spazio di lavoro alla volta."

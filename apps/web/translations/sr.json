@@ -1408,6 +1408,10 @@
           "name": "Неповерљиве сесије",
           "description": "Сесија која је прочитала поруку некога ван радног простора (имејл, Telegram или Discord поруку, корисника ћаскања без Kortix идентитета) пита особу пре сваког уписа и не досеже тајне, кључеве, чланове ни наплату. Порука може покушати да отме агента. Искључено: сесије се и даље означавају, ништа се не задржава."
         },
+        "artifact_feature_flag": {
+          "name": "Uređivači artefakata",
+          "description": "Dokumenti, tabele i slajdovi otvaraju se kao uređivači, sa četom pored, a Napravi pravi prazan dokument ili tabelu. Isključeno, otvaraju se samo za čitanje."
+        },
         "change_request_lifecycle": {
           "name": "Životni ciklus zahteva za izmenu",
           "description": "Kortix odbija zahtev za izmenu agenta kada njegov kortix.yaml nije ispravan ili je njegova grana u konfliktu sa osnovnom granom. Sesija agenta zadržava jedan otvoren zahtev za izmenu: ponovno otvaranje ga ažurira, a Kortix ga zatvara posle 7 dana bez aktivnosti. Kortix ga uključuje, jedan radni prostor po jedan."

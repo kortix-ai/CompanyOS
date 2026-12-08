@@ -178,6 +178,8 @@ export type FeatureFlagKey =
   | 'desktop_toolbar'
   /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
   | 'untrusted_sessions'
+  /** Artifact editors: docs, sheets and slides open as editors in the app, and Create makes them. Off, they open read-only. Client-only, off by default. */
+  | 'artifact_feature_flag'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -258,6 +260,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'platinum_browser',
   'library',
   'untrusted_sessions',
+  'artifact_feature_flag',
 ] as const;
 
 /**

@@ -305,7 +305,11 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const versions = useArtifactVersions(projectId, artifactId, historyOpen || !!version);
   const viewingOld = !!artifact?.version.id;
   const canEdit = !!artifact?.can_edit && !viewingOld;
-  const isDoc = artifact?.type === 'doc';
+  // Docs and sheets open as editors only while `artifact_feature_flag` is on. Off, a doc opens as its
+  // rendered page and a sheet in the Files viewer, both read-only.
+  const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
+  const editorsOn = editorsFlag.enabled === true;
+  const isDoc = editorsOn && artifact?.type === 'doc';
   // In the session that made it, that session's chat sits beside the panel: a Chat or Ask agent
   // here would open a second chat for the same work. Anywhere else it opens that session (AskAgentSheet).
   const inMakingSession = embedded && !!sessionId && artifact?.created_by_session_id === sessionId;
@@ -316,7 +320,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const fileItem = artifact ?? (listed?.type === 'file' ? listed : undefined);
   const isFile = fileItem?.type === 'file';
   // A workbook (.xlsx, .csv, .tsv) opens in the sheet editor, laid out like a doc's page.
-  const isSheet = isFile && !!fileItem && SHEET_ENTRY.test(fileItem.entry);
+  const isSheet = editorsOn && isFile && !!fileItem && SHEET_ENTRY.test(fileItem.entry);
   /** A doc or a sheet: its own page, with the title header, Share and the chat beside it. */
   const isPage = isDoc || isSheet;
   const fileViewUrl = artifact ? artifact.version.view_url : listed?.view_url;
@@ -1007,7 +1011,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
             </>
           ) : null}
           <div className="flex min-h-0 min-w-0 flex-1">
-            {!artifact && !preview && !isFile ? (
+            {/* Until the flag is read, neither the editor nor the read-only view flashes. */}
+            {(!artifact && !preview && !isFile) || editorsFlag.isLoading ? (
               <div className="grid flex-1 place-items-center">
                 <Loading className="size-4" />
               </div>

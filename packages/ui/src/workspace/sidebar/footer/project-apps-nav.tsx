@@ -126,8 +126,13 @@ function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: stri
   const isMobile = useIsMobile();
   const { setOpenMobile } = useSidebar();
   const { create } = useArtifactMutations(projectId);
-  const canDoc = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE).allowed === true;
-  const canAgent = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SESSION_START).allowed === true;
+  // A blank doc or sheet opens in its editor: the menu makes them only while the editors are on.
+  const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
+  const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE).allowed === true;
+  const canDoc = editorsOn && canWrite;
+  // Slides are an artifact kind too: an agent makes them only while the editors are on.
+  const canStart = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SESSION_START).allowed === true;
+  const canAgent = editorsOn && canStart;
   if (!canDoc && !canAgent) return null;
   const go = (to: string) => {
     if (isMobile) setOpenMobile(false);

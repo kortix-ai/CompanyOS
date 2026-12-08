@@ -364,6 +364,7 @@ describe('useFeatureFlags', () => {
     'chrome',
     'session_log',
     'untrusted_sessions',
+    'artifact_feature_flag',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

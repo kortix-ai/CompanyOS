@@ -186,6 +186,7 @@ export function LibraryView({
   // project has no artifacts (no Files storage, or no artifact read) the API answers 403, and the
   // library is the project's Apps: no folder, no kind tab but Apps.
   const libraryFlag = useFeatureFlag(projectId, 'library');
+  const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
   const mode: LibrarySection = libraryFlag.enabled === true ? 'library' : section;
   const showsApps = mode !== 'artifacts';
   const showsArtifacts = mode !== 'apps';
@@ -380,10 +381,14 @@ export function LibraryView({
     return () => window.removeEventListener('keydown', onKey);
   }, [hidden]);
 
-  const onDoc = canFile ? newDoc : undefined;
-  const onSheet = canFile ? newSheet : undefined;
-  const sessionKinds = mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : ARTIFACT_SESSION_KINDS;
-  const sessionHref = canCreate && (showsApps || artifactsOn) ? newHref : undefined;
+  // A blank doc or sheet opens in its editor: Create makes them only while the editors are on.
+  const onDoc = canFile && editorsOn ? newDoc : undefined;
+  const onSheet = canFile && editorsOn ? newSheet : undefined;
+  // Slides are an artifact kind: an agent makes them only while the editors are on.
+  const sessionKinds = (
+    mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : ARTIFACT_SESSION_KINDS
+  ).filter((kind) => kind !== 'slides' || editorsOn);
+  const sessionHref = canCreate && (showsApps || artifactsOn) && sessionKinds.length > 0 ? newHref : undefined;
   const createProps = {
     pending: create.isPending,
     onDoc,

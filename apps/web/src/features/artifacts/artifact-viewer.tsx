@@ -211,9 +211,25 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const [exporting, setExporting] = useState(false);
   const exportUrl = artifact?.version.view_url;
   const exportToast = `artifact-export-${artifactId}`;
+  // From the click until the print dialog opens (the page loads, then waits for fonts and
+  // diagrams), a progress toast says the PDF is on its way; a page that never loads says so.
+  const exportTitle = artifact?.title ?? '';
+  const printPdf = useCallback(
+    (url: string) => {
+      progressToast(t('downloadPreparing'), { id: exportToast });
+      printArtifact(url, {
+        onOpening: () => dismissToast(exportToast),
+        onFailed: () => {
+          dismissToast(exportToast);
+          errorToast(t('downloadFailed', { title: exportTitle }));
+        },
+      });
+    },
+    [t, exportToast, exportTitle],
+  );
   const exportPdf = () => {
     if (!exportUrl) return;
-    if (docStatus === 'saved') return printArtifact(exportUrl);
+    if (docStatus === 'saved') return printPdf(exportUrl);
     if (docStatus === 'error' || docStatus === 'conflict') return errorToast(t('exportBlocked'));
     setExporting(true);
     progressToast(t('exportWaiting'), { id: exportToast });
@@ -228,9 +244,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
     }
     if (!exportUrl || docStatus !== 'saved') return;
     setExporting(false);
-    dismissToast(exportToast);
-    printArtifact(exportUrl);
-  }, [exporting, exportUrl, docStatus, exportToast, t]);
+    printPdf(exportUrl);
+  }, [exporting, exportUrl, docStatus, exportToast, t, printPdf]);
   const [sharing, setSharing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [asking, setAsking] = useState(false);

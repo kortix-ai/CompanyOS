@@ -2,7 +2,9 @@
 
 import { uiRoutes } from '@kortix/ui';
 import { invalidateAccountState } from '@kortix/ui/internal/billing/index';
+import { PROJECT_LANDING_PATH } from '@kortix/ui/internal/lib/onboarding/landing-destination';
 import { errorToast, infoToast, successToast } from '@kortix/ui/toast';
+import { qk } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef } from 'react';
@@ -15,10 +17,20 @@ import {
   SIGNUP_TRIAL_PARAM,
   finishSignupTrialReturn,
   openSignupTrialCheckout,
+  settleSignupTrialWorkspace,
 } from './signup-trial';
 
 /**
  * Back from the signup trial's Checkout, on `/workspaces/<id>` (KRTX-5516).
+ *
+ * First the workspace (KRTX-5522): the Checkout opened while it still
+ * provisioned, so this waits for the account's workspace and stamps it
+ * onboarded (`settleSignupTrialWorkspace`). `ProjectAccessBoundary` holds
+ * its pending frame meanwhile, while either marker is in the URL; the
+ * settled workspace's read is refreshed here, and a reload's second create
+ * that holds it under another id is opened instead. No workspace in time
+ * (the create failed): the landing door, whose list offers Set up for an
+ * account the trial started on, or the create again in the same account.
  *
  * `?signup_trial=<account>`: confetti at once, then, once the server has the
  * trial, straight into the onboarding chat with the kickoff sent (one chat
@@ -40,26 +52,16 @@ export function SignupTrialReturnWatcher() {
   const handled = useRef<string | null>(null);
 
   useEffect(() => {
-    const projectId = params?.id;
+    const routeId = params?.id;
     const started = searchParams.get(SIGNUP_TRIAL_PARAM);
     const canceled = searchParams.get(SIGNUP_TRIAL_CANCELED_PARAM);
     const accountId = started ?? canceled;
-    if (!projectId || !accountId || handled.current === accountId) return;
+    if (!routeId || !accountId || handled.current === accountId) return;
     handled.current = accountId;
+    if (started) fireConfetti();
 
-    if (!started) {
-      stripParam(SIGNUP_TRIAL_CANCELED_PARAM);
-      infoToast(t('canceledTitle'), {
-        description: t('canceledDescription'),
-        duration: Infinity,
-        actions: [{ label: t('startAction'), onClick: () => void openSignupTrialCheckout(projectId, accountId) }],
-      });
-      return;
-    }
-
-    fireConfetti();
-    const retry = [{ label: t('retryAction'), onClick: () => finish() }];
-    const finish = () =>
+    const finish = (projectId: string) => {
+      const retry = [{ label: t('retryAction'), onClick: () => finish(projectId) }];
       void finishSignupTrialReturn(projectId, accountId, tFirstChat('kickoff'))
         .then((result) => {
           if (result.status === 'pending') {
@@ -72,7 +74,35 @@ export function SignupTrialReturnWatcher() {
           router.replace(uiRoutes().session(projectId, result.sessionId));
         })
         .catch(() => errorToast(t('onboardingFailed'), { duration: Infinity, actions: retry }));
-    finish();
+    };
+
+    const settle = () =>
+      void settleSignupTrialWorkspace(accountId)
+        .then((projectId) => {
+          if (!projectId) {
+            router.replace(PROJECT_LANDING_PATH);
+            return;
+          }
+          void queryClient.invalidateQueries({ queryKey: qk.project.summary(projectId) });
+          if (projectId !== routeId) {
+            const marker = started ? `?${new URLSearchParams({ [SIGNUP_TRIAL_PARAM]: accountId })}` : '';
+            router.replace(`${uiRoutes().project(encodeURIComponent(projectId))}${marker}`);
+          }
+          if (started) {
+            finish(projectId);
+            return;
+          }
+          stripParam(SIGNUP_TRIAL_CANCELED_PARAM);
+          infoToast(t('canceledTitle'), {
+            description: t('canceledDescription'),
+            duration: Infinity,
+            actions: [{ label: t('startAction'), onClick: () => void openSignupTrialCheckout(projectId, accountId) }],
+          });
+        })
+        .catch(() =>
+          errorToast(t('onboardingFailed'), { duration: Infinity, actions: [{ label: t('retryAction'), onClick: settle }] }),
+        );
+    settle();
   }, [params?.id, searchParams, queryClient, router, t, tFirstChat]);
 
   return null;

@@ -110,9 +110,12 @@ const ICON_WIDTH = '2.8rem';
  * `firstWorkspace` (the chooser of a person with no workspace and no invite,
  * on a deployment with billing): the form creates the workspace by itself,
  * with its suggested name and no click (KRTX-5516), the same single create
- * with the same `idempotency_key`. The workspace then opens on the signup
- * trial's Checkout when the API offers one (`openSignupTrialCheckout`), else
- * as usual. A failed create shows the form, its error and Try again.
+ * with the same `idempotency_key`. The signup trial's Checkout opens when the
+ * API offers one (`openSignupTrialCheckout`), as soon as the create is
+ * accepted and before its repository exists (KRTX-5522); the Checkout's
+ * return waits for the workspace (`SignupTrialReturnWatcher`). Without a
+ * trial the workspace opens as usual. A failed create shows the form, its
+ * error and Try again.
  */
 export function WorkspaceCreateForm({
   connectComputer: connectComputerProp = false,
@@ -171,6 +174,14 @@ export function WorkspaceCreateForm({
   // One source for "is the icon column open" — the animation, the a11y
   // attributes and the inert gate all read the same value.
   const showIcon = state.name.trim().length > 0;
+  // The trial Checkout opens as soon as the create is accepted, while the
+  // repository is still being made (KRTX-5522); the create ends on the server
+  // after the page has left. The end of the create opens the workspace only
+  // when no Checkout opened, and asks for one itself on an API that reports
+  // no acceptance.
+  const trialCheckout = useRef<Promise<boolean> | null>(null);
+  const openTrial = (projectId: string, accountId: string) =>
+    openSignupTrialCheckout(projectId, accountId).catch(() => false);
   const {
     create,
     status,
@@ -179,17 +190,20 @@ export function WorkspaceCreateForm({
     canRetry,
     phase,
   } = useCreateWorkspace({
+    onAccepted: autoCreate
+      ? ({ account_id: accountId, project_id: projectId }) => {
+          trialCheckout.current = openTrial(projectId, accountId);
+        }
+      : undefined,
     enterProject: returnUrl
       ? () => router.replace(returnUrl)
       : connectComputer
         ? (projectId) => router.replace(`/workspaces/${encodeURIComponent(projectId)}/settings/computer`)
         : autoCreate
           ? (projectId, project) =>
-              void openSignupTrialCheckout(projectId, project.account_id)
-                .catch(() => false)
-                .then((opened) => {
-                  if (!opened) router.replace(uiRoutes().project(encodeURIComponent(projectId)));
-                })
+              void (trialCheckout.current ?? openTrial(projectId, project.account_id)).then((opened) => {
+                if (!opened) router.replace(uiRoutes().project(encodeURIComponent(projectId)));
+              })
           : undefined,
   });
   const submitting = status === 'creating';

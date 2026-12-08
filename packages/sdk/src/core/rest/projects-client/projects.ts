@@ -1082,7 +1082,18 @@ export const PROVISION_STREAM_UNTERMINATED_CODE = 'provision_stream_unterminated
  * transport, even though it can on the plain `provisionProject` path.
  */
 export type ProvisionStreamEvent =
-  | { type: 'phase'; phase: ProvisionPhase }
+  | {
+      type: 'phase';
+      phase: ProvisionPhase;
+      /**
+       * Set on every phase after the create passed its replay and one-project
+       * checks: the account and the project id it creates, known before the
+       * repository exists. The create finishes even when the client stops
+       * reading then. Absent on `validating`, on a replay and on an older API.
+       */
+      account_id?: string;
+      project_id?: string;
+    }
   | { type: 'done'; project: KortixProject }
   | { type: 'error'; error: string; code?: string; status?: number };
 

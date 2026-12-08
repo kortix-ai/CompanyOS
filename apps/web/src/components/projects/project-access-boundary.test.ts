@@ -15,6 +15,7 @@ import {
   isForbiddenState,
   projectGateQuery,
   resolveBoundaryView,
+  signupTrialSettling,
   resolveGateState,
   routeSessionIdFromParams,
   shouldPollForApproval,
@@ -186,6 +187,21 @@ describe('resolveGateState', () => {
 
   test('falls back to the error screen rather than a form it cannot justify', () => {
     expect(resolveGateState(null, null)).toBe('unavailable');
+  });
+});
+
+describe('signupTrialSettling (KRTX-5522)', () => {
+  test('back from the trial Checkout: holds while the workspace is missing or not onboarded yet', () => {
+    expect(signupTrialSettling({ trialReturn: true, errorState: 'notFound', onboarded: null })).toBe(true);
+    expect(signupTrialSettling({ trialReturn: true, errorState: null, onboarded: false })).toBe(true);
+    expect(signupTrialSettling({ trialReturn: true, errorState: null, onboarded: true })).toBe(false);
+    // A private workspace is a real answer, never something to wait out.
+    expect(signupTrialSettling({ trialReturn: true, errorState: 'request', onboarded: null })).toBe(false);
+  });
+
+  test('without the return marker nothing holds: a 404 is the gate, an unstamped workspace its wizard', () => {
+    expect(signupTrialSettling({ trialReturn: false, errorState: 'notFound', onboarded: null })).toBe(false);
+    expect(signupTrialSettling({ trialReturn: false, errorState: null, onboarded: false })).toBe(false);
   });
 });
 

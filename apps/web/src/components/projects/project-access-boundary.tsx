@@ -4,7 +4,7 @@ import { ShieldWarningIcon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { Button } from '@kortix/ui/button';
@@ -26,6 +26,7 @@ import { formatWorkspaceDate } from '@kortix/ui/workspace/project-selector/proje
 import { errorStatus, prefetchSessionOpen, prefetchWorkspaceShell, useAdminImpersonate, useRestoreWorkspace, useWorkspaceAccess, type WorkspaceAccess } from '@kortix/sdk/react';
 import { prefetchSessionRouteReads } from '@kortix/ui/session/status/session-route-prefetch';
 import { useHomeTypingBuffer } from '@/components/projects/use-home-typing-buffer';
+import { SIGNUP_TRIAL_CANCELED_PARAM, SIGNUP_TRIAL_PARAM } from '@/features/billing/signup-trial';
 
 /** Matches the server's own ceiling (apps/api projects access-requests route). */
 const MESSAGE_MAX_LENGTH = 2_000;
@@ -165,6 +166,22 @@ export function resolveGateState(
   return waiting ?? errorState ?? 'unavailable';
 }
 
+/**
+ * Back from the signup trial's Checkout (KRTX-5522), the workspace may still
+ * be provisioning (404) or not stamped onboarded yet: the Checkout opened
+ * before it existed. Either holds the pending frame, so the person sees
+ * neither "not found" nor the setup wizard, until `SignupTrialReturnWatcher`
+ * settles the workspace and refetches this read, or drops the URL marker.
+ */
+export function signupTrialSettling(input: {
+  trialReturn: boolean;
+  errorState: AccessGateState | null;
+  /** Null while there is no readable workspace. */
+  onboarded: boolean | null;
+}): boolean {
+  return input.trialReturn && (input.errorState === 'notFound' || input.onboarded === false);
+}
+
 /** What the boundary renders: the pending frame, the project, a deleting workspace, or a gate screen. */
 export type BoundaryView = 'pending' | 'project' | 'deleting' | 'gate';
 
@@ -241,6 +258,13 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
   const errorState = query.isError ? gateStateForError(query.error) : null;
   const state = resolveGateState(access.waiting ? gateStateForRequestResult(access.waiting) : null, errorState);
 
+  const searchParams = useSearchParams();
+  const settling = signupTrialSettling({
+    trialReturn: Boolean(searchParams?.has(SIGNUP_TRIAL_PARAM) || searchParams?.has(SIGNUP_TRIAL_CANCELED_PARAM)),
+    errorState,
+    onboarded: query.data ? Boolean(query.data.metadata?.onboarding_completed_at) : null,
+  });
+
   const forbidden = errorState === 'request';
   // The two TERMINAL unrenderable verdicts. `unavailable` is deliberately not
   // here: a transient 500/tunnel drop must not forget a project that will read
@@ -283,7 +307,7 @@ function ProjectAccessForUser({ projectId, children }: ProjectAccessBoundaryProp
     workspaceState: query.data?.state,
     errorState,
   });
-  if (view === 'pending') return <ProjectPendingScreen />;
+  if (view === 'pending' || settling) return <ProjectPendingScreen />;
 
   if (view === 'deleting') {
     return (

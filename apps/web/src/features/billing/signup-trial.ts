@@ -1,6 +1,7 @@
 import {
   createWorkspaceSession,
   getAccountState,
+  listWorkspaces,
   setWorkspaceOnboardingComplete,
   startSignupTrial,
   syncSubscription,
@@ -37,6 +38,30 @@ export async function openSignupTrialCheckout(projectId: string, accountId: stri
   await setWorkspaceOnboardingComplete(projectId, true).catch(() => undefined);
   window.location.assign(result.checkout_url);
   return true;
+}
+
+/**
+ * The return's first step (KRTX-5522): the account's workspace, onboarded.
+ * The Checkout opens while the workspace still provisions, so the person can
+ * be back before it exists; this polls up to `attempts` times, `intervalMs`
+ * apart. By account, not by the return URL's id: a reload during the create
+ * can hold the account's one workspace under another id. The stamp is the
+ * one `openSignupTrialCheckout` could not write on a workspace that did not
+ * exist yet. Null when no workspace appears: the create failed, and the
+ * account (with any trial it started) waits in the workspace list for Set up.
+ */
+export async function settleSignupTrialWorkspace(
+  accountId: string,
+  { attempts = 40, intervalMs = 1500 }: { attempts?: number; intervalMs?: number } = {},
+): Promise<string | null> {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    const workspace = (await listWorkspaces().catch(() => [])).find((row) => row.account_id === accountId);
+    if (!workspace) continue;
+    if (!workspace.metadata?.onboarding_completed_at) await setWorkspaceOnboardingComplete(workspace.project_id, true);
+    return workspace.project_id;
+  }
+  return null;
 }
 
 /** Live trial or paid plan: what the Checkout return waits for before it starts the onboarding chat. */

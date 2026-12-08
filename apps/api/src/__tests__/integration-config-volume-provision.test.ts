@@ -56,10 +56,14 @@ import type { StarterTemplateId } from '@kortix/starter';
 const actualBackends = await import('../projects/git-backends');
 let backendConfigured = false;
 let nextRepo = '';
+/** Set: `createRepo` waits for it, as a slow upstream would. */
+let repoGate: Promise<void> | null = null;
 const stubBackend = {
   id: 'github',
   isConfigured: async () => backendConfigured,
-  createRepo: async (input: { slug: string; defaultBranch: string }) => ({
+  createRepo: async (input: { slug: string; defaultBranch: string }) => {
+    await repoGate;
+    return {
     provider: 'github',
     upstreamUrl: nextRepo,
     externalRepoId: 'synthetic-repo-1',
@@ -69,7 +73,8 @@ const stubBackend = {
     credentialRef: null,
     defaultBranch: input.defaultBranch,
     initialToken: 'synthetic-push-token',
-  }),
+    };
+  },
   deleteRepo: async () => {},
   buildUpstream: (ref: { upstreamUrl: string }) => ({ url: ref.upstreamUrl, headers: {} }),
 };
@@ -131,6 +136,7 @@ afterAll(() => {
 });
 beforeEach(() => {
   backendConfigured = false;
+  repoGate = null;
   config.KORTIX_CONFIG_VOLUMES = 'on';
 });
 
@@ -599,5 +605,57 @@ describe('a configured managed git backend', () => {
     expect(execFileSync('git', ['ls-remote', '--heads', nextRepo]).toString()).toContain('refs/heads/main');
     expect(await volumeOf(projectId)).toBeNull();
     expect(fake.volumes.size).toBe(volumesBefore);
+  });
+
+  test('the stream names the reserved workspace before the repository exists; the create ends after the client left (KRTX-5522)', async () => {
+    backendConfigured = true;
+    const bare = join(root, `repo-${++seq}.git`);
+    execFileSync('git', ['init', '-q', '--bare', '--initial-branch=main', bare]);
+    nextRepo = `file://${bare}`;
+    const o = await owner();
+    let releaseRepo = () => {};
+    repoGate = new Promise((resolve) => (releaseRepo = resolve));
+    const body = { name: 'Delayed repo', starter_template: 'minimal', idempotency_key: 'delayed-repo-1' };
+    const stream = await app.request('/v1/projects/provision-stream', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${o.secret}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    expect(stream.status).toBe(200);
+    const reader = stream.body!.getReader();
+    const frames: Array<{ type: string; phase?: string; account_id?: string; project_id?: string }> = [];
+    let buffered = '';
+    // The `creating_repository` phase is sent before `createRepo`, which waits on the gate.
+    while (!frames.some((f) => f.phase === 'creating_repository' || f.type === 'done' || f.type === 'error')) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffered += new TextDecoder().decode(value);
+      const parts = buffered.split('\n\n');
+      buffered = parts.pop() ?? '';
+      frames.push(...parts.map((frame) => JSON.parse(frame.replace(/^data: /, ''))));
+    }
+
+    // The repository is still being created: the account and the project id are known, the row is not.
+    const accepted = frames.find((f) => f.phase === 'creating_repository');
+    expect(accepted).toEqual({ type: 'phase', phase: 'creating_repository', account_id: o.accountId, project_id: expect.any(String) });
+    expect(frames[0]).toEqual({ type: 'phase', phase: 'validating' });
+    expect(frames.some((f) => f.type === 'done')).toBe(false);
+    expect(await projectsOf(o.accountId)).toEqual([]);
+
+    // The browser leaves for the Checkout; the create runs to its end.
+    await reader.cancel();
+    releaseRepo();
+    const seeded = await eventually(async () => {
+      const [row] = await db.select().from(projectsView).where(eq(projectsView.accountId, o.accountId));
+      return (row?.metadata as { git?: { seed?: { seeded?: boolean } } } | undefined)?.git?.seed?.seeded ? row : null;
+    });
+    expect(seeded?.projectId).toBe(accepted?.project_id);
+    expect(execFileSync('git', ['ls-remote', '--heads', nextRepo]).toString()).toContain('refs/heads/main');
+
+    // A retry or reload of the same create answers that workspace and makes no second one.
+    const replayed = await provision(o.secret, body);
+    expect(replayed.status).toBe(201);
+    expect(replayed.body.project_id).toBe(accepted?.project_id);
+    expect(await projectsOf(o.accountId)).toHaveLength(1);
   });
 });

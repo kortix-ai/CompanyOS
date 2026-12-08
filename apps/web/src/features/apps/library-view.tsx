@@ -422,12 +422,7 @@ export function LibraryView({
             ) : undefined
           }
         />
-      ) : (
-        // No header bar at the root: the page title is the heading, and the sidebar opener floats.
-        <div className="absolute start-3 top-2 z-20">
-          <SidebarToggle />
-        </div>
-      )}
+      ) : null}
 
       <div
         className="min-h-0 flex-1 overflow-y-auto"
@@ -443,14 +438,19 @@ export function LibraryView({
           data-stuck={stuck || undefined}
           className="bg-background data-[stuck]:border-border sticky top-0 z-10 border-b border-transparent transition-colors duration-(--duration-fast)"
         >
-          <div className={cn(PAGE, 'flex h-12 items-center gap-3')}>
+          {/* One 44px row when it fits. A phone wraps the tools under the tabs, so no label is cut. */}
+          <div className={cn(PAGE, 'flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 py-2')}>
+            {/* No header bar at the root: the sidebar opener (only while the sidebar is hidden) leads
+                the sticky bar, so it stays in reach on scroll and never covers a tab. A folder's header has its own. */}
+            {/* `-ms-1.5`: the glyph, not the hover box, sits on the title's text edge. */}
+            {folderId ? null : <SidebarToggle className="-ms-1.5" />}
             {artifactsOn ? (
               <Tabs
                 value={scope}
                 onValueChange={(next) => setScope(next as ArtifactListScope)}
                 className={cn('min-w-0', showSearch && 'max-sm:hidden')}
               >
-                {/* On a phone the tabs scroll sideways under the icons instead of running into them. */}
+                {/* Narrower than the three tabs (under ~300px): they scroll sideways instead of clipping. */}
                 <div className="[scrollbar-width:none] overflow-x-auto">
                   <TabsList type="secondary" size="sm" aria-label={tApps('showSection')} className="w-max">
                     {SCOPE_TABS.map((value) => (
@@ -462,7 +462,8 @@ export function LibraryView({
                 </div>
               </Tabs>
             ) : null}
-            <div className="ms-auto flex min-w-0 items-center gap-1">
+            {/* An open search on a phone hides the tabs: the tools take the row, the field on the text edge. */}
+            <div className={cn('ms-auto flex min-w-0 items-center gap-1', showSearch && 'max-sm:w-full')}>
               {showSearch ? (
                 <InputGroupSearch className="w-full min-w-0 sm:w-56">
                   <InputGroupSearchIcon>

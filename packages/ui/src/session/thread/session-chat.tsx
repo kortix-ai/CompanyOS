@@ -439,7 +439,7 @@ interface SessionChatProps {
   readOnly?: boolean;
   /** The composer's placeholder (a channel thread says "Reply…"). Default: the composer's own. */
   composerPlaceholder?: string;
-  /** Drawn on the composer's top edge, joined to it, under the queued messages. */
+  /** Drawn on the composer card's top edge, joined to it (`cardTab`). */
   composerTop?: React.ReactNode;
   /**
    * Drawn in the composer's slot, in flow, when `readOnly`: a terminal
@@ -4355,11 +4355,9 @@ export function SessionChat({
           onCancelEdit={queueEdit.cancel}
         />
         )}
-        {composerTop}
       </>
     ),
     [
-      composerTop,
       rowsContext?.messagesOnly,
       calmRest,
       heldCommands,
@@ -5525,6 +5523,7 @@ export function SessionChat({
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
+                cardTab={composerTop}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}
                 // The shell can now render on a cached transcript alone, i.e. before

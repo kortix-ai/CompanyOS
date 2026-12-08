@@ -96,6 +96,14 @@ const DOC_PAGE_CSS = `
 .kx-doc-page .kx-doc .ProseMirror:focus{outline:none}
 /* The tab menu and the view controls float over the page's top edge: the title starts under them at every width. */
 .kx-doc-page>.kx-doc{padding-top:max(calc(var(--s)*16),4rem)}
+/* The page reads at the app's text size (14px, as the sidebar and the composer), each heading one step above the next.
+   The published page and the exports keep the document scale in ARTIFACT_DOC_CSS. */
+.kx-doc-page>.kx-doc{font-size:var(--text-sm,.875rem)}
+.kx-doc-page .kx-doc h1{font-size:var(--text-xl,1.25rem)}
+.kx-doc-page .kx-doc :where(.ProseMirror,main)>h1:first-child{font-size:var(--text-2xl,1.5rem)}
+.kx-doc-page .kx-doc h2{font-size:var(--text-lg,1.125rem)}
+.kx-doc-page .kx-doc h3{font-size:var(--text-base,1rem)}
+.kx-doc-page .kx-doc :where(h4,h5,h6){font-size:var(--text-sm,.875rem)}
 .kx-doc .kx-find{background:color-mix(in oklab,var(--kortix-yellow) 30%,transparent);border-radius:2px}
 .kx-doc .kx-find-current{background:color-mix(in oklab,var(--kortix-orange) 45%,transparent)}
 `;

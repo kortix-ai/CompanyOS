@@ -394,7 +394,7 @@ function AskAgentStart({
           autoFocus
           placeholder={t('askAgentPlaceholder')}
           prefill={prefill}
-          aboveSlot={<ArtifactTab artifact={artifact} />}
+          cardTab={<ArtifactTab artifact={artifact} />}
           underbarPlacement="below"
           slashMenuPlacement="above"
         />
@@ -417,8 +417,9 @@ function AskAgentEmpty({ artifact, disabled, onPick }: { artifact: ArtifactDetai
   const Glyph = KIND_GLYPH[kind];
   const set: SuggestionSet = kind === 'doc' || kind === 'sheet' || kind === 'slides' ? kind : 'other';
   return (
-    // Left-aligned on the composer's text edge; the picks hang out by their padding so their words share it.
-    <div className="my-auto flex w-full flex-col items-start gap-5 px-5 py-8">
+    // Left-aligned on the composer's text edge (`px-4`: within 1px of it); the picks hang out by
+    // their padding so their words share it.
+    <div className="my-auto flex w-full flex-col items-start gap-5 px-4 py-8">
       <div className="flex flex-col items-start gap-3">
         {/* The sheet starts 2.5 of its 16 units in: pull it back so its edge, not its box, meets the text edge. */}
         <Glyph className="size-9 -translate-x-[15.625%]" />
@@ -446,14 +447,23 @@ function AskAgentEmpty({ artifact, disabled, onPick }: { artifact: ArtifactDetai
   );
 }
 
-/** The artifact this chat edits, as a tab joined to the composer's top edge. */
+/**
+ * The artifact this chat edits, as a tab joined to the composer card's top edge (`cardTab`).
+ *
+ * Every line is a border of the same token, and every join is a box edge, so each line snaps to
+ * the same device pixels in every engine and zoom. The tab is in flow directly above the card:
+ * its bottom edge is the card's top edge. Its `::after` is one border-width of background on the
+ * card's top border, between the tab's sides. Hidden while a grey layer (a queued message, the
+ * waking notice) sits between it and the card.
+ */
 function ArtifactTab({ artifact }: { artifact: ArtifactDetail }) {
   const Glyph = KIND_GLYPH[artifactKind(artifact)];
   return (
-    // `z-20` and 1px down: the tab covers the card's top rule, so the two read as one shape.
-    // It sits on the card's left edge (the card squares that corner through `data-composer-tab`).
-    <div data-composer-tab className="relative z-20 -mb-2 flex translate-y-px not-first:mt-2">
-      <span className="bg-background text-foreground relative flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs">
+    <div
+      data-composer-tab
+      className="relative z-20 flex [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:hidden"
+    >
+      <span className="bg-background text-foreground after:border-t-background relative flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs after:absolute after:inset-x-0 after:top-full after:box-content after:h-0 after:border-t">
         <Glyph className="text-ring size-3.5" />
         <span className="truncate">{artifact.title}</span>
         <TabFoot />
@@ -463,26 +473,17 @@ function ArtifactTab({ artifact }: { artifact: ArtifactDetail }) {
 }
 
 /**
- * The tab's right foot: a quarter circle from the tab's right rule into the
- * card's top rule (an outside corner). Drawn, not a bordered box: a rounded
- * 0.8px border corner renders a bump at 2x. The fill hides the tab's rule and
- * the card's rule under the curve; the stroke is the one line, and it ends
- * tangent to the card's rule with no tail (a tail beside the rule doubles it).
- * `left-full` is the tab's padding edge, where its 1px right rule starts: x 0.5 is the rule's centre; y 9.1
- * is the card rule's centre (the tab sits 1px down, and the rule snaps to a
- * whole device pixel). The stroke is 1px: the width a hairline renders at.
+ * The tab's foot: a concave quarter circle from the tab's right border into the card's top border.
+ *
+ * The arc is the bottom-left border of a `rounded-bl-full` square. `left-full` puts the square's
+ * left border on the tab's right border; its bottom border lands on the card's top border (the
+ * square ends one border-width below the tab). So the arc starts and ends exactly on both lines.
+ * The background square under it erases the two borders inside the curve.
  */
 function TabFoot() {
   return (
-    <svg
-      aria-hidden
-      width="11"
-      height="10"
-      viewBox="0 0 11 10"
-      className="text-border pointer-events-none absolute bottom-0 left-full"
-    >
-      <path d="M0 0H0.5A9.1 9.1 0 0 0 9.6 9.1V10H0Z" className="fill-background" />
-      <path d="M0.5 0A9.1 9.1 0 0 0 9.6 9.1" fill="none" stroke="currentColor" strokeWidth="1" />
-    </svg>
+    <span aria-hidden className="bg-background pointer-events-none absolute top-full left-full -mt-2.5">
+      <span className="border-border box-content block size-2.5 rounded-bl-full border-b border-l" />
+    </span>
   );
 }

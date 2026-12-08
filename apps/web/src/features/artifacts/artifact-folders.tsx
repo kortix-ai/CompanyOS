@@ -40,7 +40,7 @@ import type { LibraryKind } from '@/features/apps/apps-library';
 import { cn } from '@kortix/ui';
 import { useRef, useState } from 'react';
 
-import { CARD, CARD_ACTIONS, CARD_FOOTER, CARD_PREVIEW, LIBRARY_ROW, isLibraryDrag, readLibraryDrag } from './artifact-card';
+import { CARD, CARD_ACTIONS, CARD_ACTIONS_VARIANT, CARD_FOOTER, CARD_PREVIEW, LIBRARY_ROW, isLibraryDrag, readLibraryDrag } from './artifact-card';
 import { FolderMenuIcon, FolderTreeRadioItems, ROOT_FOLDER, folderSubtree } from './artifact-folder-tree';
 
 /** The drag type of a folder tile. Its id rides in `draggedFolder`: a dragover cannot read the payload. */
@@ -288,7 +288,7 @@ export function ArtifactFolderTile({
         })}
         {drop.pending ? <Loading className="text-muted-foreground absolute inset-0 m-auto size-4" /> : null}
         <span className={cn('z-10 flex rounded-md', CARD_ACTIONS)}>
-          <ArtifactFolderActions folder={folder} folders={folders} projectId={projectId} />
+          <ArtifactFolderActions folder={folder} folders={folders} projectId={projectId} variant={CARD_ACTIONS_VARIANT} />
         </span>
       </div>
       <div className={cn(CARD_FOOTER, 'items-center gap-3')}>
@@ -396,10 +396,13 @@ export function ArtifactFolderActions({
   folder,
   folders,
   projectId,
+  variant = 'ghost',
 }: {
   folder: ArtifactFolder;
   folders: ArtifactFolder[];
   projectId: string;
+  /** `secondary-outline` on a folder card's preview; `ghost` in a row or a header. */
+  variant?: 'ghost' | typeof CARD_ACTIONS_VARIANT;
 }) {
   const t = useTranslations('artifacts');
   const mutations = useArtifactFolderMutations(projectId);
@@ -411,7 +414,7 @@ export function ArtifactFolderActions({
           <DropdownMenuTrigger asChild>
             <Button
               size="icon-sm"
-              variant="ghost"
+              variant={variant}
               aria-label={t('folderActions', { name: folder.name })}
             >
               <DotsThreeIcon className="size-4" />

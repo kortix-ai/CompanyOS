@@ -116,7 +116,9 @@ const CARD_SHEET = 'bg-background absolute inset-x-[11%] top-[9%] bottom-0 overf
 export const CARD_FOOTER = 'flex items-start gap-2 px-1';
 /** A card's ⋯: on the well's top corner, revealed by hover or focus where there is a pointer. */
 export const CARD_ACTIONS =
-  'bg-background/90 hover:bg-background absolute end-2 top-2 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 data-[state=open]:opacity-100';
+  'absolute end-2 top-2 pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100 data-[state=open]:opacity-100';
+/** A card's ⋯ sits on its preview: a secondary button with an outline, so it reads on any preview. */
+export const CARD_ACTIONS_VARIANT = 'secondary-outline';
 /** The name: a link or button whose ::after covers the whole card or row; the actions sit above it. */
 const COVER =
   'truncate text-start outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring';
@@ -219,6 +221,7 @@ export function ArtifactMenu({
   current,
   spaces,
   className,
+  variant = 'ghost',
 }: {
   projectId: string;
   artifact: Artifact;
@@ -228,6 +231,8 @@ export function ArtifactMenu({
   /** Where "Move to space" can bind it. Empty (spaces off, or none): no submenu. */
   spaces: ManifestSpace[];
   className?: string;
+  /** `secondary-outline` on a card's preview; `ghost` in a row. */
+  variant?: 'ghost' | typeof CARD_ACTIONS_VARIANT;
 }) {
   const t = useTranslations('artifacts');
   const mutations = useArtifactMutations(projectId);
@@ -254,7 +259,7 @@ export function ArtifactMenu({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label={t('actionsFor', { name: artifact.title })} className={cn('text-muted-foreground relative z-10 shrink-0', className)}>
+          <Button size="icon-sm" variant={variant} aria-label={t('actionsFor', { name: artifact.title })} className={cn(variant === 'ghost' && 'text-muted-foreground', 'relative z-10 shrink-0', className)}>
             <DotsThreeIcon className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -349,6 +354,7 @@ export function AppMenu({
   folders,
   onMoveToFolder,
   className,
+  variant = 'ghost',
 }: {
   projectId: string;
   app: App;
@@ -356,6 +362,8 @@ export function AppMenu({
   /** Files the App (null: the root). Absent: the viewer may not edit Apps. */
   onMoveToFolder?: (folderId: string | null) => void;
   className?: string;
+  /** `secondary-outline` on a card's preview; `ghost` in a row. */
+  variant?: 'ghost' | typeof CARD_ACTIONS_VARIANT;
 }) {
   const t = useTranslations('artifacts');
   const openable = app.viewer_can_access !== false && appCan(app, 'preview');
@@ -364,7 +372,7 @@ export function AppMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size="icon-sm" variant="ghost" aria-label={t('actionsFor', { name: app.name })} className={cn('text-muted-foreground relative z-10 shrink-0', className)}>
+        <Button size="icon-sm" variant={variant} aria-label={t('actionsFor', { name: app.name })} className={cn(variant === 'ghost' && 'text-muted-foreground', 'relative z-10 shrink-0', className)}>
           <DotsThreeIcon className="size-4" />
         </Button>
       </DropdownMenuTrigger>
@@ -443,7 +451,7 @@ export const ArtifactCard = memo(function ArtifactCard({
           />
         )}
         </div>
-        <ArtifactMenu projectId={projectId} artifact={artifact} folders={folders} current={current} spaces={spaces} className={CARD_ACTIONS} />
+        <ArtifactMenu projectId={projectId} artifact={artifact} folders={folders} current={current} spaces={spaces} className={CARD_ACTIONS} variant={CARD_ACTIONS_VARIANT} />
       </div>
       <div className={CARD_FOOTER}>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -530,6 +538,7 @@ export const AppArtifactCard = memo(function AppArtifactCard({
           folders={folders}
           onMoveToFolder={onMoveToFolder ? (folderId) => onMoveToFolder(app, folderId) : undefined}
           className={CARD_ACTIONS}
+          variant={CARD_ACTIONS_VARIANT}
         />
       </div>
       <div className={CARD_FOOTER}>

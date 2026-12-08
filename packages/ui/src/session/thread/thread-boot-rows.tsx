@@ -165,7 +165,6 @@ export function ThreadBootRows({
           sessionWorking={!!submitted}
           stopDisabled={!!submitted}
           aboveSlot={
-            <>
             <QueuedPromptList
               rows={queue.rows}
               heldCount={queue.heldCount}
@@ -173,9 +172,8 @@ export function ThreadBootRows({
               onRemove={(id) => void promptInbox.remove(id).catch((error) => errorToast(error.message))}
               onRetry={(id) => void promptInbox.retry(id).catch((error) => errorToast(error.message))}
             />
-            {composerTop}
-            </>
           }
+          cardTab={composerTop}
           underbarPlacement="inline"
           // The panel's rows run `px-5`, as `SessionChat`'s composer in the panel.
           parentClassName="max-w-none px-5 pb-4"

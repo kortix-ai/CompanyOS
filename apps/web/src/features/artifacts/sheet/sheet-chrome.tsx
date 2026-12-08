@@ -163,6 +163,7 @@ function NameBox({ controller, disabled }: { controller: Controller; disabled: b
   return (
     <Input
       ref={field}
+      size="xs"
       aria-label={t('nameBox')}
       value={draft ?? address}
       disabled={disabled}
@@ -247,6 +248,7 @@ function FormulaField({
   };
   return (
     <Input
+      size="xs"
       variant="transparent"
       aria-label={t('formula')}
       value={text}
@@ -299,7 +301,7 @@ export function SheetViewMenu({
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button
-          size="xs"
+          size="sm"
           variant="secondary"
           aria-label={t('zoomLabel')}
           className="shrink-0 tabular-nums"

@@ -5,6 +5,9 @@
  * apply (an unknown id, an invalid group) returns the input HTML unchanged and `slides: []`.
  */
 import { uniqueId } from './deck-ids';
+import { sanitize } from './deck-sanitize';
+
+export { isScriptUrl, sanitize } from './deck-sanitize';
 
 export type ElementKind = 'text' | 'image' | 'video' | 'shape' | 'table' | 'group' | 'chart';
 
@@ -63,8 +66,6 @@ const ELEMENT_LIKE = new Set([...TEXT_TAGS, 'img', 'video', 'svg', 'table']);
 const LEAF_TAGS = new Set([...TEXT_TAGS, 'img', 'video', 'svg', 'table']);
 /** Direct slide children that are not content. */
 const NON_CONTENT = new Set(['style', 'link', 'meta', 'template', 'script', 'noscript', 'br', 'wbr']);
-const BLOCKED_TAGS = 'script, iframe, frame, frameset, object, embed, applet, base, meta[http-equiv]';
-const URL_ATTRS = new Set(['href', 'src', 'xlink:href', 'action', 'formaction', 'poster', 'background']);
 const BOX_PROPS = ['position', 'left', 'top', 'right', 'bottom', 'inset', 'width', 'height', 'transform'];
 
 // ---------------------------------------------------------------------------
@@ -141,37 +142,6 @@ export function serializeDeck(deck: Deck | Document): string {
 }
 
 // ---------------------------------------------------------------------------
-// Sanitize
-
-/**
- * Remove everything that can run code: script-like elements, `<base>`, `meta[http-equiv]`,
- * every `on*` attribute, and `javascript:` / `vbscript:` / `data:text/html` URLs.
- */
-export function sanitize(root: Document | DocumentFragment | Element): void {
-  for (const el of [...root.querySelectorAll(BLOCKED_TAGS)]) el.remove();
-  const all = [...root.querySelectorAll('*')];
-  if (root.nodeType === 1) all.unshift(root as Element);
-  for (const el of all) {
-    // SVG animation can rewrite an href to a script URL after load.
-    const tag = el.localName.toLowerCase();
-    if ((tag === 'animate' || tag === 'set') && /href$/i.test(el.getAttribute('attributeName') ?? '')) {
-      el.remove();
-      continue;
-    }
-    for (const name of [...el.attributes].map((a) => a.name)) {
-      const lower = name.toLowerCase();
-      if (lower.startsWith('on')) el.removeAttribute(name);
-      else if (URL_ATTRS.has(lower) && isScriptUrl(el.getAttribute(name) ?? '')) el.removeAttribute(name);
-    }
-  }
-}
-
-function isScriptUrl(value: string): boolean {
-  const v = value.replace(/[\u0000- ]/g, '').toLowerCase();
-  return v.startsWith('javascript:') || v.startsWith('vbscript:') || v.startsWith('data:text/html');
-}
-
-// ---------------------------------------------------------------------------
 // Ids and kinds
 
 /**
@@ -181,6 +151,16 @@ function isScriptUrl(value: string): boolean {
  */
 export function ensureIds(doc: Document): void {
   const taken = collectIds(doc);
+  // A repeated id: the first holder in document order keeps it, later ones get a new id.
+  const seen = new Set<string>();
+  for (const el of doc.querySelectorAll('[data-slide],[data-el]')) {
+    for (const attr of ['data-slide', 'data-el']) {
+      const id = el.getAttribute(attr);
+      if (!id) continue;
+      if (seen.has(id)) el.setAttribute(attr, uniqueId(taken));
+      else seen.add(id);
+    }
+  }
   for (const slide of slideElements(doc)) {
     if (!slide.getAttribute('data-slide')) slide.setAttribute('data-slide', uniqueId(taken));
     for (const child of slide.children) {
@@ -451,9 +431,12 @@ export function pasteSlides(src: DeckSource, htmls: string[], afterId: string | 
 // Element ops
 
 export function setElementHtml(src: DeckSource, elId: string, innerHtml: string): DeckOpResult {
-  return elementEdit(src, elId, (el) => {
+  return elementEdit(src, elId, (el, doc) => {
+    el.innerHTML = '';
+    const taken = collectIds(doc);
     el.innerHTML = innerHtml;
     sanitize(el);
+    for (const child of [...el.children]) reId(child, taken, false);
   });
 }
 
@@ -464,8 +447,8 @@ export function setElementStyle(src: DeckSource, elId: string, patch: StylePatch
 
 export function setElementClass(src: DeckSource, elId: string, add: string[], remove: string[]): DeckOpResult {
   return elementEdit(src, elId, (el) => {
-    for (const c of remove) el.classList.remove(c);
-    for (const c of add) el.classList.add(c);
+    for (const c of classTokens(remove)) el.classList.remove(c);
+    for (const c of classTokens(add)) el.classList.add(c);
     if (el.classList.length === 0) el.removeAttribute('class');
   });
 }
@@ -617,11 +600,13 @@ export function setTheme(src: DeckSource, vars: Record<string, string | null>): 
     const decls = parseDecls(match ? match[1] : '');
     for (const [raw, value] of Object.entries(vars)) {
       const key = raw.startsWith('--') ? raw : `--${raw}`;
+      // A value or key that could close the rule or the <style> element is refused.
+      if (!/^--[\w-]+$/.test(key) || (value !== null && /[<{};]/.test(value))) return null;
       if (value === null || value === '') decls.delete(key);
       else decls.set(key, value);
     }
     const rule = `:root{${writeDecls(decls)}}`;
-    style.textContent = match ? css.replace(match[0], rule) : `\n${rule}${css}`;
+    style.textContent = match ? css.replace(match[0], () => rule) : `\n${rule}${css}`;
     return { slides: slideElements(doc).map((s) => s.getAttribute('data-slide') ?? '').filter(Boolean) };
   });
 }
@@ -647,11 +632,11 @@ function slideEdit(src: DeckSource, id: string, fn: (slide: Element, doc: Docume
   });
 }
 
-function elementEdit(src: DeckSource, id: string, fn: (el: Element) => void): DeckOpResult {
+function elementEdit(src: DeckSource, id: string, fn: (el: Element, doc: Document) => void): DeckOpResult {
   return edit(src, (doc) => {
     const el = findElement(doc, id);
     if (!el) return null;
-    fn(el);
+    fn(el, doc);
     return { slides: [slideIdOf(el)].filter((s): s is string => !!s) };
   });
 }
@@ -687,6 +672,11 @@ function themeStyle(doc: Document): Element | null {
 
 function hasLooseText(el: Element): boolean {
   return [...el.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim() !== '');
+}
+
+/** Class names from user input: split on whitespace, blanks dropped (classList throws on them). */
+function classTokens(list: string[]): string[] {
+  return list.flatMap((c) => c.split(/\s+/)).filter(Boolean);
 }
 
 function titleCase(name: string): string {

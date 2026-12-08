@@ -18,7 +18,6 @@ import {
   pasteSlides,
   renameSlide,
   reorder,
-  sanitize,
   serializeDeck,
   setBox,
   setElementClass,
@@ -182,53 +181,7 @@ describe('ensureIds', () => {
   });
 });
 
-describe('sanitize', () => {
-  const dirty = `<!doctype html>
-<html><head><title>x</title><base href="http://evil.test/"><meta http-equiv="refresh" content="0;url=http://evil.test"><meta charset="utf-8"><script>evil()</script></head>
-<body onload="evil()">
-<section class="slide" data-slide="d1a2b3c">
-  <p data-el="d1aaaaa" onclick="evil()" onMouseOver="evil()" class="keep">Hi</p>
-  <a data-el="d2aaaaa" href="javascript:evil()">a</a>
-  <a data-el="d3aaaaa" href=" JaVa&#x09;Script:evil()">b</a>
-  <img data-el="d4aaaaa" src="data:text/html;base64,PHNjcmlwdD4=" onerror="evil()">
-  <img data-el="d5aaaaa" src="data:image/png;base64,iVBORw0=">
-  <svg data-el="d6aaaaa"><a xlink:href="javascript:evil()"><text>t</text></a></svg>
-  <iframe src="https://evil.test"></iframe>
-  <object data="x.swf"></object>
-  <embed src="x.swf">
-  <a data-el="d7aaaaa" href="https://kortix.com">ok</a>
-</section>
-<script>evil()</script>
-</body></html>`;
-
-  test('parse strips every listed vector and keeps safe content', () => {
-    const doc = parseDeck(dirty).doc;
-    for (const tag of ['script', 'iframe', 'object', 'embed', 'base', 'meta[http-equiv]']) {
-      expect(doc.querySelectorAll(tag).length).toBe(0);
-    }
-    expect(doc.querySelector('meta[charset]')).not.toBeNull();
-    expect(doc.body.hasAttribute('onload')).toBe(false);
-    const p = doc.querySelector('[data-el="d1aaaaa"]')!;
-    expect(p.hasAttribute('onclick')).toBe(false);
-    expect(p.getAttributeNames().some((n) => n.toLowerCase().startsWith('on'))).toBe(false);
-    expect(p.getAttribute('class')).toBe('keep');
-    expect(doc.querySelector('[data-el="d2aaaaa"]')!.hasAttribute('href')).toBe(false);
-    expect(doc.querySelector('[data-el="d3aaaaa"]')!.hasAttribute('href')).toBe(false);
-    const badImg = doc.querySelector('[data-el="d4aaaaa"]')!;
-    expect(badImg.hasAttribute('src')).toBe(false);
-    expect(badImg.hasAttribute('onerror')).toBe(false);
-    expect(doc.querySelector('[data-el="d5aaaaa"]')!.getAttribute('src')).toBe('data:image/png;base64,iVBORw0=');
-    expect(doc.querySelector('svg a')!.hasAttribute('xlink:href')).toBe(false);
-    expect(doc.querySelector('[data-el="d7aaaaa"]')!.getAttribute('href')).toBe('https://kortix.com');
-  });
-
-  test('sanitize is callable on its own and is idempotent', () => {
-    const doc = new DOMParser().parseFromString('<p onclick="x()">a</p><script>1</script>', 'text/html');
-    sanitize(doc);
-    sanitize(doc);
-    expect(doc.body.innerHTML).toBe('<p>a</p>');
-  });
-
+describe('ops sanitize', () => {
   test('ops sanitize inserted html', () => {
     const r = setElementHtml(MINIMAL, 'e1aaaaa', 'new <img src=x onerror="evil()"><script>evil()</script>');
     expect(el(r.html, 'e1aaaaa')!.innerHTML).toBe('new <img src="x">');
@@ -453,6 +406,46 @@ describe('element ops', () => {
     const r = group(MINIMAL, ['e1aaaaa', 'e3aaaaa']);
     expect(r.slides).toEqual([]);
     expect(r.html).toBe(MINIMAL);
+  });
+});
+
+describe('fix round 1', () => {
+  test('M1 setTheme rejects values that could break out of the rule', () => {
+    for (const bad of ['red;} body{display:none', '</style><script>x()</script>', 'a{b', 'x}']) {
+      const r = setTheme(MINIMAL, { '--accent': bad });
+      expect(r.html).toBe(MINIMAL);
+      expect(r.slides).toEqual([]);
+    }
+  });
+
+  test('M1 setTheme writes values with $ patterns literally', () => {
+    const r = setTheme(MINIMAL, { '--font-display': "'$&$1'" });
+    expect(parseDeck(r.html).theme().vars['--font-display']).toBe("'$&$1'");
+  });
+
+  test('M3 setElementHtml re-ids inserted children that collide', () => {
+    const r = setElementHtml(MINIMAL, 'e1aaaaa', '<span data-el="e2aaaaa">a</span><span data-el="e2aaaaa">b</span><span data-el="fresh01">c</span>');
+    const doc = parseDeck(r.html).doc;
+    const ids = [...doc.querySelectorAll('[data-el]')].map((e) => e.getAttribute('data-el'));
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(el(r.html, 'e2aaaaa')!.textContent).toBe('Title');
+    expect(el(r.html, 'fresh01')!.textContent).toBe('c');
+  });
+
+  test('M4 ensureIds gives later duplicates a new id and keeps the first', () => {
+    const html = MINIMAL.replace('data-el="e3aaaaa"', 'data-el="e1aaaaa"').replace('data-slide="s3c4d5e"', 'data-slide="s1a2b3c"');
+    const deck = parseDeck(html);
+    const slides = deck.slides().map((s) => s.id);
+    expect(slides[0]).toBe('s1a2b3c');
+    expect(new Set(slides).size).toBe(3);
+    const holders = [...deck.doc.querySelectorAll('[data-el]')];
+    expect(holders.filter((h) => h.getAttribute('data-el') === 'e1aaaaa').map((h) => h.textContent)).toEqual(['Q3 review']);
+    expect(deck.doc.querySelector('[data-slide="' + slides[1] + '"] p')!.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+  });
+
+  test('M5 setElementClass ignores blank tokens and splits spaced ones', () => {
+    const r = setElementClass(MINIMAL, 'e1aaaaa', ['', '  ', 'a b'], [' ', '']);
+    expect(el(r.html, 'e1aaaaa')!.className).toBe('ts-eyebrow a b');
   });
 });
 

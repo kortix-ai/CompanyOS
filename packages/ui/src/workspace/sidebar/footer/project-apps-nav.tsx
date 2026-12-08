@@ -14,6 +14,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../../primitives/dropdown-menu';
 import Hint from '../../../primitives/hint';
@@ -99,7 +100,7 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
       label={label}
       href={href}
       prefetch
-      action={<ArtifactCreateMenu projectId={projectId} />}
+      action={<ArtifactCreateMenu projectId={projectId} href={href} />}
     >
       <span className="shrink-0">
         <CardsThreeIcon />
@@ -115,9 +116,9 @@ const AGENT_KINDS = ['slides', 'sheet'] as const;
 /**
  * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc opens at
  * once, empty; slides and a sheet open the composer on their kind. Rows the person cannot use are
- * left out, and with none left there is no "+".
+ * left out, and with none left there is no "+". The last row opens the Artifacts page.
  */
-function ArtifactCreateMenu({ projectId }: { projectId: string }) {
+function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: string }) {
   const tApps = useTranslations('appsList');
   const tArtifacts = useTranslations('artifacts');
   const router = useUiRouter();
@@ -174,6 +175,10 @@ function ArtifactCreateMenu({ projectId }: { projectId: string }) {
               );
             })
           : null}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => go(href)}>
+          <CardsThreeIcon /> {tArtifacts('title')}
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

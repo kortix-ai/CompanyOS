@@ -40,7 +40,7 @@ export function SortMenu<T extends string>({
 }) {
   return (
     <DropdownMenu>
-      <Hint label={label}>
+      <Hint label={label} side="bottom">
         <DropdownMenuTrigger asChild>
           <Button variant={variant} size="icon-sm" aria-label={label} className="text-muted-foreground hover:text-foreground shrink-0">
             <ArrowsDownUpIcon className="size-4" />

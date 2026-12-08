@@ -243,7 +243,7 @@ export function GoalsPage({ projectId }: { projectId: string }) {
                     ) : null}
                   </InputGroupSearch>
                 ) : (
-                  <Hint label={t('search')}>
+                  <Hint label={t('search')} side="bottom">
                     <Button
                       variant="ghost"
                       size="icon-sm"

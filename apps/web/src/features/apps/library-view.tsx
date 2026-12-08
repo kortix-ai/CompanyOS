@@ -540,7 +540,7 @@ export function LibraryView({
                   {q ? <InputGroupSearchClear className="size-7" aria-label={tCommon('clear')} onClick={() => setQ('')} /> : null}
                 </InputGroupSearch>
               ) : (
-                <Hint label={mode === 'apps' ? tApps('search') : t('search')}>
+                <Hint label={mode === 'apps' ? tApps('search') : t('search')} side="bottom">
                   <Button
                     variant="ghost"
                     size="icon-sm"
@@ -864,7 +864,7 @@ function FilterMenu({
   const value = (text: string) => <span className="text-muted-foreground ms-auto ps-6 text-xs">{text}</span>;
   return (
     <DropdownMenu>
-      <Hint label={tApps('filterLabel')}>
+      <Hint label={tApps('filterLabel')} side="bottom">
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
@@ -924,7 +924,7 @@ function LayoutToggle({ value, onChange }: { value: LibraryLayout; onChange: (ne
   const label = next === 'grid' ? tApps('viewGrid') : tApps('viewList');
   const Glyph = next === 'grid' ? SquaresFourIcon : ListBulletsIcon;
   return (
-    <Hint label={label}>
+    <Hint label={label} side="bottom">
       <Button variant="ghost" size="icon-sm" aria-label={label} onClick={() => onChange(next)} data-testid={`apps-view-${next}`}>
         <Glyph />
       </Button>

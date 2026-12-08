@@ -96,6 +96,7 @@ import { useSessionRuntime } from '@/components/session/SessionRuntime';
 import {
   NO_SESSION_ACTIONS_LIVE,
   SESSION_DELETE_MESSAGE,
+  CRITICAL_CONFIRM,
   useSessionActionsContext,
   useSessionMenuSnapshot,
   type SessionActions,
@@ -128,7 +129,7 @@ const PARENT_VIEW: Record<Exclude<SheetView, 'options'>, SheetView> = {
   'change-file': 'changes',
 };
 /** What runs once the sheet has closed: a follow-up overlay, never two at once. */
-type AfterClose = 'delete' | 'open-cr' | 'compact' | 'files' | null;
+type AfterClose = 'delete' | 'open-cr' | 'compact' | 'files' | 'archive' | 'restart' | 'stop' | null;
 
 /** A view `present` can open straight to, skipping the options. */
 export type SessionActionsInitialView = 'rename' | 'share' | 'changes';
@@ -287,6 +288,17 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
       } else if (next === 'files') {
         // Pushed only now, so the page animates over the thread, not under the sheet.
         onOpenFiles?.();
+      } else if (next === 'archive' || next === 'restart' || next === 'stop') {
+        // Asks first (owner, 2026-12-08): the native alert on iOS, AlertDialog on Android.
+        const copy = CRITICAL_CONFIRM[next];
+        confirm({
+          title: copy.title(sessionDisplayTitle(session)),
+          description: copy.message,
+          confirmLabel: copy.button,
+          destructive: true,
+          onConfirm: () =>
+            next === 'archive' ? actions.runListAction(session, 'archive') : actions.runLifecycle(session, next),
+        });
       } else if (next === 'compact') {
         confirm({
           title: 'Compact session',
@@ -331,25 +343,28 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
     );
     const closeSheet = React.useCallback(() => actionSheetRef.current?.dismiss(), []);
 
-    // Restart, Stop, Pin and Archive open no overlay: close the sheet and run at once.
+    // Restart, Stop and Archive close the sheet, then ask (`closeThen` → the
+    // after-close confirm). Pin, Unpin and Unarchive run at once.
     const handleRestart = React.useCallback(() => {
       if (!menuSession) return;
       haptics.tap();
-      actionSheetRef.current?.dismiss();
-      actions.runLifecycle(menuSession, 'restart');
-    }, [menuSession, actions]);
+      closeThen('restart');
+    }, [menuSession, closeThen]);
 
     const handleStop = React.useCallback(() => {
       if (!menuSession) return;
       haptics.tap();
-      actionSheetRef.current?.dismiss();
-      actions.runLifecycle(menuSession, 'stop');
-    }, [menuSession, actions]);
+      closeThen('stop');
+    }, [menuSession, closeThen]);
 
     // KRTX-2418: the viewer's own list only.
     const runListAction = (action: SessionListAction) => {
       if (!menuSession) return;
       haptics.tap();
+      if (action === 'archive') {
+        closeThen('archive');
+        return;
+      }
       actionSheetRef.current?.dismiss();
       actions.runListAction(menuSession, action);
     };

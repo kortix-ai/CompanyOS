@@ -858,6 +858,21 @@ describe('global.css matches web Jellybeans Light / Jellybeans', () => {
     expect(jellybeansDark.get('surface')).toBe('#1b1b1b');
   });
 
+  // Jellybeans covers the neutrals only. The accents keep the Kortix palette
+  // (owner, 2026-12-08), so they are compared with web's default palette below.
+  const KORTIX_ACCENT_TOKENS = new Set([
+    'destructive',
+    'destructive-foreground',
+    'ring',
+    'focus-ring',
+    'sidebar-primary',
+    'sidebar-primary-foreground',
+    'sidebar-ring',
+    'success',
+    'warning',
+    'kortix-base',
+  ]);
+
   for (const [scope, mobileScope, web] of [
     ['light', ':root', jellybeansLight],
     ['dark', '.dark:root', jellybeansDark],
@@ -865,6 +880,7 @@ describe('global.css matches web Jellybeans Light / Jellybeans', () => {
     it(`every shared ${scope} token matches web within ±${HSL_TOLERANCE}`, () => {
       const drift: string[] = [];
       for (const [mobileName, webName] of Object.entries(WEB_PARITY_TOKENS)) {
+        if (KORTIX_ACCENT_TOKENS.has(mobileName) || mobileName.startsWith('kortix-')) continue;
         const mobileValue = resolveTokenValue(mobileScope, mobileName);
         const webValue = resolveWeb(web, webName);
         const expected = hslaDrift(parseMobileColor(mobileValue), parseWebColor(webValue));

@@ -94,29 +94,29 @@ export const THEME = {
     mutedForeground: 'hsl(0 0% 36.1%)', // --muted-foreground
     accent: 'hsl(0 0% 91%)', // --accent
     accentForeground: 'hsl(0 0% 14.9%)', // --accent-foreground
-    destructive: 'hsl(357.6 49.6% 51%)', // --destructive
-    destructiveForeground: 'hsl(0 0% 98.4%)', // --destructive-foreground
+    destructive: 'hsl(357.2 100% 45.3%)', // --destructive
+    destructiveForeground: 'hsl(60 0% 98%)', // --destructive-foreground
     border: 'hsl(0 0% 84.7%)', // --border
     input: 'hsl(0 0% 89%)', // --input
-    ring: 'hsl(204.2 51.2% 41.8%)', // --ring
+    ring: 'hsl(204 100% 50%)', // --ring
     pane: 'hsl(0 0% 95.7%)', // --pane
     surface: 'hsl(0 0% 98.8%)', // --surface
     hover: 'hsla(0, 0%, 14.9%, 0.045)', // --hover
     active: 'hsla(0, 0%, 14.9%, 0.075)', // --active
-    focusRing: 'hsl(204.2 51.2% 41.8%)', // --focus-ring (= var(--ring))
+    focusRing: 'hsl(204 100% 50%)', // --focus-ring (= var(--ring))
     chromeBackground: 'hsl(0 0% 95.7%)', // --chrome-background (= var(--sidebar))
     foregroundStrong: 'hsl(0 0% 14.9%)', // --foreground-strong (= var(--foreground))
     foregroundWeak: 'hsl(0 0% 36.1%)', // --foreground-weak (= var(--muted-foreground))
     sidebar: 'hsl(0 0% 95.7%)', // --sidebar
     sidebarForeground: 'hsl(0 0% 14.9%)', // --sidebar-foreground
-    sidebarPrimary: 'hsl(204.2 51.2% 41.8%)', // --sidebar-primary
+    sidebarPrimary: 'hsl(204 100% 50%)', // --sidebar-primary
     sidebarPrimaryForeground: 'hsl(0 0% 100%)', // --sidebar-primary-foreground
     sidebarAccent: 'hsl(0 0% 89%)', // --sidebar-accent
     sidebarAccentForeground: 'hsl(0 0% 14.9%)', // --sidebar-accent-foreground
     sidebarBorder: 'hsl(0 0% 84.7%)', // --sidebar-border
-    sidebarRing: 'hsl(204.2 51.2% 41.8%)', // --sidebar-ring
-    success: 'hsl(92.9 40.3% 35.5%)', // --success
-    warning: 'hsl(30.1 100% 41%)', // --warning
+    sidebarRing: 'hsl(204 100% 50%)', // --sidebar-ring
+    success: 'hsl(138.6 95.3% 22.8%)', // --success
+    warning: 'hsl(38.2 92% 36.8%)', // --warning
     radius: '0.625rem', // --radius
   },
   dark: {
@@ -134,29 +134,29 @@ export const THEME = {
     mutedForeground: 'hsl(0 0% 58.4%)', // --muted-foreground
     accent: 'hsl(0 0% 12.9%)', // --accent
     accentForeground: 'hsl(0 0% 87.1%)', // --accent-foreground
-    destructive: 'hsl(0 65.7% 66.9%)', // --destructive
-    destructiveForeground: 'hsl(0 0% 7.1%)', // --destructive-foreground
+    destructive: 'hsl(358.8 100% 69.6%)', // --destructive
+    destructiveForeground: 'hsl(60 0% 98%)', // --destructive-foreground
     border: 'hsl(0 0% 16.9%)', // --border
     input: 'hsl(0 0% 14.1%)', // --input
-    ring: 'hsl(206.1 49.6% 72.7%)', // --ring
+    ring: 'hsl(204 100% 50%)', // --ring
     pane: 'hsl(0 0% 7.1%)', // --pane
     surface: 'hsl(0 0% 10.6%)', // --surface
     hover: 'hsla(0, 0%, 87.1%, 0.06)', // --hover
     active: 'hsla(0, 0%, 87.1%, 0.1)', // --active
-    focusRing: 'hsl(206.1 49.6% 72.7%)', // --focus-ring (= var(--ring))
+    focusRing: 'hsl(204 100% 50%)', // --focus-ring (= var(--ring))
     chromeBackground: 'hsl(0 0% 7.1%)', // --chrome-background (= var(--sidebar))
     foregroundStrong: 'hsl(0 0% 87.1%)', // --foreground-strong (= var(--foreground))
     foregroundWeak: 'hsl(0 0% 58.4%)', // --foreground-weak (= var(--muted-foreground))
     sidebar: 'hsl(0 0% 7.1%)', // --sidebar
     sidebarForeground: 'hsl(0 0% 87.1%)', // --sidebar-foreground
-    sidebarPrimary: 'hsl(206.1 49.6% 72.7%)', // --sidebar-primary
-    sidebarPrimaryForeground: 'hsl(0 0% 7.1%)', // --sidebar-primary-foreground
+    sidebarPrimary: 'hsl(204 100% 50%)', // --sidebar-primary
+    sidebarPrimaryForeground: 'hsl(0 0% 100%)', // --sidebar-primary-foreground
     sidebarAccent: 'hsl(0 0% 14.1%)', // --sidebar-accent
     sidebarAccentForeground: 'hsl(0 0% 87.1%)', // --sidebar-accent-foreground
     sidebarBorder: 'hsl(0 0% 16.9%)', // --sidebar-border
-    sidebarRing: 'hsl(206.1 49.6% 72.7%)', // --sidebar-ring
-    success: 'hsl(94.7 31.4% 60%)', // --success
-    warning: 'hsl(26 100% 68.8%)', // --warning
+    sidebarRing: 'hsl(204 100% 50%)', // --sidebar-ring
+    success: 'hsl(135 70.5% 33.8%)', // --success
+    warning: 'hsl(37.1 78.7% 45.9%)', // --warning
     radius: '0.625rem', // --radius
   },
   /**
@@ -167,20 +167,20 @@ export const THEME = {
    */
   accent: {
     light: {
-      blue: 'hsl(204.2 51.2% 41.8%)', // --kortix-blue
-      yellow: 'hsl(34.6 96.9% 38.2%)', // --kortix-yellow
-      orange: 'hsl(30.1 100% 41%)', // --kortix-orange
-      green: 'hsl(92.9 40.3% 35.5%)', // --kortix-green
-      purple: 'hsl(276 31.7% 49.4%)', // --kortix-purple
-      red: 'hsl(357.6 49.6% 51%)', // --kortix-red
+      blue: 'hsl(208.9 82.5% 50.1%)', // --kortix-blue
+      yellow: 'hsl(47.7 97.5% 31.6%)', // --kortix-yellow
+      orange: 'hsl(38.2 92% 36.8%)', // --kortix-orange
+      green: 'hsl(138.6 95.3% 22.8%)', // --kortix-green
+      purple: 'hsl(270.3 42% 60.5%)', // --kortix-purple
+      red: 'hsl(354.1 81.7% 42%)', // --kortix-red
     },
     dark: {
-      blue: 'hsl(206.1 49.6% 72.7%)', // --kortix-blue
-      yellow: 'hsl(28.6 100% 74.1%)', // --kortix-yellow
-      orange: 'hsl(26 100% 68.8%)', // --kortix-orange
-      green: 'hsl(94.7 31.4% 60%)', // --kortix-green
-      purple: 'hsl(274.1 85.3% 86.7%)', // --kortix-purple
-      red: 'hsl(0 65.7% 66.9%)', // --kortix-red
+      blue: 'hsl(210 93% 56.9%)', // --kortix-blue
+      yellow: 'hsl(48 100% 40%)', // --kortix-yellow
+      orange: 'hsl(37.1 78.7% 45.9%)', // --kortix-orange
+      green: 'hsl(135 70.5% 33.8%)', // --kortix-green
+      purple: 'hsl(270 51.3% 67.1%)', // --kortix-purple
+      red: 'hsl(360 85.3% 62%)', // --kortix-red
     },
   },
   /**

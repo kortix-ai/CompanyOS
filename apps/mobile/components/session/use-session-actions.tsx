@@ -18,7 +18,8 @@
  * From a native menu (`run`), every follow-up is native too:
  *   - Pin, Archive, Restart, Stop, Open change request run at once and toast.
  *   - Rename is `Alert.prompt`, seeded with the current title.
- *   - Delete and Compact confirm in `Alert.alert` (Delete's button is red).
+ *   - Delete, Compact, Archive, Restart and Stop confirm in `Alert.alert`
+ *     (`confirmCriticalSessionAction`; the destructive buttons are red).
  *   - Share and View changes open the sheet straight on that page
  *     (`openSheet`); Open files pushes the Files page (`onOpenFiles`).
  *
@@ -90,6 +91,40 @@ const MAX_NAME_LENGTH = 120;
 
 /** The delete confirm's message, on every platform: a delete keeps the session restorable for 30 days. */
 export const SESSION_DELETE_MESSAGE = 'Its sandbox is removed. You can restore the session for 30 days.';
+
+/** The session actions that ask first (owner, 2026-12-08): each changes the sandbox or the list. */
+export type CriticalSessionAction = 'archive' | 'restart' | 'stop';
+
+export const CRITICAL_CONFIRM: Record<CriticalSessionAction, { title: (name: string) => string; message: string; button: string }> = {
+  archive: {
+    title: (name) => `Archive “${name}”?`,
+    message: 'It leaves your session list. You can unarchive it later.',
+    button: 'Archive',
+  },
+  restart: {
+    title: () => 'Restart the sandbox?',
+    message: 'The sandbox stops and starts again. A reply in progress stops.',
+    button: 'Restart',
+  },
+  stop: {
+    title: () => 'Stop the sandbox?',
+    message: 'A reply in progress stops. Your messages stay.',
+    button: 'Stop',
+  },
+};
+
+/** Asks with the system alert, then runs `onConfirm`. Cancel does nothing. */
+export function confirmCriticalSessionAction(
+  session: ProjectSession,
+  action: CriticalSessionAction,
+  onConfirm: () => void
+): void {
+  const copy = CRITICAL_CONFIRM[action];
+  Alert.alert(copy.title(sessionDisplayTitle(session)), copy.message, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: copy.button, style: 'destructive', onPress: onConfirm },
+  ]);
+}
 
 /** A sheet page a native menu opens straight to. */
 export type SessionActionsPage = 'rename' | 'share' | 'changes';
@@ -468,9 +503,11 @@ export function useSessionActions(projectId: string, options: UseSessionActionsO
       switch (id) {
         case 'pin':
         case 'unpin':
-        case 'archive':
         case 'unarchive':
           runListAction(session, id);
+          return;
+        case 'archive':
+          confirmCriticalSessionAction(session, 'archive', () => runListAction(session, 'archive'));
           return;
         case 'rename':
           promptRename(session);
@@ -502,7 +539,7 @@ export function useSessionActions(projectId: string, options: UseSessionActionsO
         }
         case 'restart':
         case 'stop':
-          runLifecycle(session, id);
+          confirmCriticalSessionAction(session, id, () => runLifecycle(session, id));
           return;
         case 'delete':
           Alert.alert(`Delete “${sessionDisplayTitle(session)}”?`, SESSION_DELETE_MESSAGE, [

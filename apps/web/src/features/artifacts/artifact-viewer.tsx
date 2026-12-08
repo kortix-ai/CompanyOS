@@ -21,6 +21,9 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import { ErrorState } from '@kortix/ui/error-state';
@@ -41,11 +44,13 @@ import {
   ArrowSquareOutIcon,
   ArrowsOutSimpleIcon,
   CaretRightIcon,
+  ChatCircleIcon,
   ClockCounterClockwiseIcon,
   CornersOutIcon,
   DotsThreeIcon,
   DownloadSimpleIcon,
   FilePdfIcon,
+  FileTextIcon,
   FileZipIcon,
   FolderOpenIcon,
   PencilSimpleIcon,
@@ -82,6 +87,17 @@ import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
 import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
+
+/** An icon-only button (a narrow header) names itself in a hint; a labelled one needs none. */
+function IconWhen({ compact, label, children }: { compact: boolean; label: string; children: React.ReactElement }) {
+  return compact ? (
+    <Hint label={label} side="bottom">
+      {children}
+    </Hint>
+  ) : (
+    children
+  );
+}
 
 /** A small status mark beside the title (visibility, pinned): focusable for its hint. */
 const HEADER_MARK =
@@ -190,6 +206,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const rem = headerWidth === null ? 16 : rootRem();
   // Below `sm` (40rem) the header has room for its essentials only: Ask AI moves into ⋯ and Share is an icon.
   const compact = headerWidth !== null && headerWidth < 40 * rem;
+  // A doc's two header actions keep their labels down to a phone-wide header.
+  const docCompact = headerWidth !== null && headerWidth < 28 * rem;
   const [docStatus, setDocStatus] = useState<DocSaveStatus>('saved');
   // Bumped by a conflict's Reload: the editor opens again on the version now in Files.
   const [reloads, setReloads] = useState(0);
@@ -326,6 +344,23 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const frameKey = artifact ? artifactFrameKey(artifact, artifact.version.id) : preview ? artifactFrameKey(preview) : null;
   const openVersion = (next: string | undefined) => setVersion(next);
 
+  // ── A doc's page: title line, tabs, toolbar and chat ──
+  const [titleFocus, setTitleFocus] = useState(0);
+  /** The title line is the doc's name: the header's title goes there. */
+  const focusDocTitle = () => {
+    docScroller.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    setTitleFocus((n) => n + 1);
+  };
+  /** "Describe a change" from the toolbar: the chat opens and sends it. */
+  const [askRequest, setAskRequest] = useState<{ id: number; text: string } | null>(null);
+  const askKortix = (text: string) => {
+    setAsking(true);
+    // Unique across mounts: ask-agent-sheet remembers sent ids for the page's life.
+    setAskRequest({ id: Date.now() + Math.random(), text });
+  };
+  const docPage = {
+    titleFocus,
+  };
   // A failed read with nothing to show. Only 403 and 404 mean the artifact is gone for this
   // viewer; anything else (a 5xx, the network) is worth another try.
   if (query.isError && !artifact) {
@@ -385,27 +420,179 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
     : undefined;
   const people = artifact?.participants;
 
-  return (
-    <div
-      className={
-        embedded
-          ? 'flex h-full min-h-0 flex-col overflow-hidden'
-          : 'flex h-svh flex-col overflow-hidden'
-      }
-    >
-      {/* The project page header (`PROJECT_PAGE_HEADER_CLASS`): a breadcrumb, then quiet actions.
-          Embedded in the session panel: the panel's own plain header row. */}
-      <header
-        ref={header}
-        className={
-          embedded
-            ? // The session bar beside it: one height, so the two bottom rules meet as one line.
-              cn(SESSION_BAR_CLASS, 'gap-1 px-1')
-            : PROJECT_PAGE_HEADER_CLASS
-        }
-        data-sidebar-collapsed={embedded ? undefined : sidebar?.state === 'collapsed' || undefined}
+  const historyList = artifact ? (
+    <>
+      {versions.isLoading ? (
+        <div className="flex flex-col gap-1 p-1">
+          <Skeleton className="h-7 w-full" />
+          <Skeleton className="h-7 w-full" />
+        </div>
+      ) : rows.length === 0 ? (
+        <p className="text-muted-foreground px-2 py-3 text-xs">{t('historyEmpty')}</p>
+      ) : (
+        historyDays(rows, locale).map(({ day, rows: dayRows }, d) => (
+          <DropdownMenuGroup key={day}>
+            {d > 0 ? <DropdownMenuSeparator /> : null}
+            <DropdownMenuLabel>{day}</DropdownMenuLabel>
+            {dayRows.map((v) => {
+              const current = v.id === rows[0]?.id;
+              const viewing = current ? !version : version === v.id;
+              return (
+                <DropdownMenuItem
+                  key={v.id}
+                  onSelect={() => openVersion(current ? undefined : v.id)}
+                  aria-current={viewing || undefined}
+                >
+                  <span className="tabular-nums">
+                    {new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(
+                      new Date(v.created_at),
+                    )}
+                  </span>
+                  {v.saves > 1 ? (
+                    <span className="text-muted-foreground text-xs tabular-nums">
+                      {t('saves', { count: v.saves })}
+                    </span>
+                  ) : null}
+                  {current || viewing ? (
+                    <span
+                      className={`ml-auto text-xs ${viewing && !current ? 'text-foreground' : 'text-muted-foreground'}`}
+                    >
+                      {current ? t('current') : t('viewing')}
+                    </span>
+                  ) : null}
+                </DropdownMenuItem>
+              );
+            })}
+          </DropdownMenuGroup>
+        ))
+      )}
+    </>
+  ) : null;
+
+  const moreMenu = artifact ? (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size={embedded ? 'icon-sm' : 'icon-base'} variant={isDoc ? 'ghost' : 'secondary'} aria-label={t('actions')}>
+          <DotsThreeIcon className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        // A doc's menu sits right of its title: it opens under the title, not back over it.
+        align={isDoc ? 'start' : 'end'}
+        onCloseAutoFocus={(e) => {
+          if (!renameFromMenu.current) return;
+          renameFromMenu.current = false;
+          e.preventDefault();
+          focusRename();
+        }}
       >
-        {embedded ? null : <SidebarToggle />}
+        {isDoc ? (
+          <>
+            <DropdownMenuSub onOpenChange={(open) => open && setHistoryOpen(true)}>
+              <DropdownMenuSubTrigger>
+                <ClockCounterClockwiseIcon /> {t('history')}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent className="max-h-96 w-64 overflow-y-auto">{historyList}</DropdownMenuSubContent>
+            </DropdownMenuSub>
+            {downloads.length ? (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger>
+                  <DownloadSimpleIcon /> {t('download')}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {downloads.map((choice) => {
+                    const Glyph = DownloadGlyph(choice);
+                    return (
+                      <DropdownMenuItem
+                        key={choice.kind === 'file' ? choice.path : choice.kind}
+                        disabled={choice.kind === 'zip' && zipping}
+                        onSelect={() => runDownload(choice)}
+                      >
+                        <Glyph /> {downloadLabel(choice)}
+                      </DropdownMenuItem>
+                    );
+                  })}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : null}
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+        {canEdit && compact ? (
+          <DropdownMenuItem onSelect={() => setAsking(true)}>
+            <SparkleIcon weight="fill" /> {t('askAgent')}
+          </DropdownMenuItem>
+        ) : null}
+        {isDoc ? null : (
+          <DropdownMenuItem
+            onSelect={() => {
+              if (isFile) void fileBox.current?.requestFullscreen?.();
+              else if (frame.current) void requestFrameFullscreen(frame.current);
+            }}
+          >
+            <CornersOutIcon /> {t('fullScreen')}
+          </DropdownMenuItem>
+        )}
+        {!isDoc && !isFile && viewUrl && frameKey ? (
+          <DropdownMenuItem onSelect={() => reloadFrame(frameKey, viewUrl)}>
+            <ArrowClockwiseIcon /> {t('refresh')}
+          </DropdownMenuItem>
+        ) : null}
+        {isFile ? null : (
+          <DropdownMenuItem
+            onSelect={() => window.open(artifact.version.view_url, '_blank', 'noopener')}
+          >
+            <ArrowSquareOutIcon /> {t('openNewTab')}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem asChild>
+          <Link
+            href={`/workspaces/${projectId}/drive?path=${encodeURIComponent(drivePathToParam(folder, null))}`}
+          >
+            <FolderOpenIcon /> {t('openInFiles')}
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() =>
+            mutations.pin.mutate({
+              artifactId: artifact.artifact_id,
+              pinned: !artifact.pinned,
+            })
+          }
+        >
+          {artifact.pinned ? <PushPinSlashIcon /> : <PushPinIcon />}{' '}
+          {artifact.pinned ? t('unpin') : t('pin')}
+        </DropdownMenuItem>
+        {artifact.can_manage ? (
+          <>
+            <DropdownMenuItem
+              onSelect={() => {
+                // A doc's name is its title line: rename there, or the next save would undo it.
+                if (isDoc && canEdit) {
+                  focusDocTitle();
+                  return;
+                }
+                renameFromMenu.current = true;
+                startRename();
+              }}
+            >
+              <PencilSimpleIcon /> {t('rename')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
+              <XCircleIcon /> {t('remove')}
+            </DropdownMenuItem>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  ) : null;
+
+  // A doc on the full page: its header sits over the doc column, beside the chat.
+  const docColumn = isDoc && !embedded;
+  // The chat is open beside the doc: the doc's name and menu move to the chat's header.
+  const chatBeside = docColumn && asking && !!artifact;
+  const crumbs = (
         <Breadcrumb
           className={cn(
             !embedded && 'kx-titlebar-tabs',
@@ -413,7 +600,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
           )}
         >
           <BreadcrumbList className="min-w-0 flex-nowrap gap-1.5 sm:gap-1.5">
-            {embedded ? null : (
+            {embedded || isDoc ? null : (
               <>
                 <BreadcrumbItem className="shrink-0">
                   <BreadcrumbLink asChild>
@@ -426,7 +613,22 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                 <ArtifactFolderPath projectId={projectId} folderId={artifact?.folder_id} />
               </>
             )}
-            <BreadcrumbItem className="min-w-0 flex-1 gap-2">
+            <BreadcrumbItem className={cn('min-w-0 gap-2', isDoc ? 'shrink' : 'flex-1')}>
+              {/* A doc leads with who can see it (a lock when private): one mark, not a file glyph and a mark. */}
+              {isDoc && VisIcon && artifact ? (
+                <Hint label={t(`visibility.${artifact.visibility}`)} side="bottom">
+                  <span
+                    role="img"
+                    tabIndex={0}
+                    aria-label={t(`visibility.${artifact.visibility}`)}
+                    className="text-muted-foreground flex shrink-0 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <VisIcon weight="fill" className="size-4" aria-hidden />
+                  </span>
+                </Hint>
+              ) : isDoc ? (
+                <FileTextIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
+              ) : null}
               {artifact ? (
                 renaming ? (
                   <input
@@ -447,13 +649,13 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   />
                 ) : (
                   <h1 className="text-foreground min-w-0 truncate font-medium">
-                    {artifact.can_manage ? (
-                      <Hint label={t('rename')} side="bottom">
+                    {artifact.can_manage || (isDoc && canEdit) ? (
+                      <Hint label={isDoc && canEdit ? t('docPage.editTitle') : t('rename')} side="bottom">
                         <button
                           ref={titleButton}
                           type="button"
                           className="max-w-full truncate"
-                          onClick={startRename}
+                          onClick={isDoc && canEdit ? focusDocTitle : startRename}
                         >
                           {artifact.title}
                         </button>
@@ -464,7 +666,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   </h1>
                 )
               ) : null}
-              {artifact && VisIcon ? (
+              {artifact && VisIcon && !isDoc ? (
                 <Hint label={t(`visibility.${artifact.visibility}`)} side="bottom">
                   {/* Focusable, so the keyboard reaches the hint too. */}
                   <span
@@ -484,9 +686,29 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   </span>
                 </Hint>
               ) : null}
+              {isDoc && artifact ? (
+                <span className="flex shrink-0 items-center">{moreMenu}</span>
+              ) : null}
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
+  );
+  const headerEl = (
+    <>
+      {/* The project page header (`PROJECT_PAGE_HEADER_CLASS`): a breadcrumb, then quiet actions.
+          Embedded in the session panel: the panel's own plain header row. */}
+      <header
+        ref={header}
+        className={
+          embedded
+            ? // The session bar beside it: one height, so the two bottom rules meet as one line.
+              cn(SESSION_BAR_CLASS, 'gap-1 px-1')
+            : PROJECT_PAGE_HEADER_CLASS
+        }
+        data-sidebar-collapsed={embedded ? undefined : sidebar?.state === 'collapsed' || undefined}
+      >
+        {embedded || chatBeside ? null : <SidebarToggle />}
+        {chatBeside ? null : crumbs}
 
         {/* The doc's save state, or that it is view only. It gives way before the actions: it
             truncates, and the actions never leave the header. A conflict's choice is above the doc. */}
@@ -506,7 +728,49 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
             {t('viewOnly')}
           </span>
         ) : null}
-        {artifact ? (
+        {artifact && isDoc ? (
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            {people ? (
+              <SessionParticipantStack
+                participants={people}
+                label={t('peopleWithAccess', {
+                  names: people.participants.map(participantLabel).filter(Boolean).join(', '),
+                })}
+              />
+            ) : null}
+            <div className="flex items-center gap-1">
+              {artifact.can_manage ? (
+                <IconWhen compact={docCompact} label={t('share')}>
+                  <Button
+                    size={docCompact ? (embedded ? 'icon-sm' : 'icon-base') : embedded ? 'xs' : 'sm'}
+                    variant="ghost"
+                    aria-label={docCompact ? t('share') : undefined}
+                    onClick={() => setSharing(true)}
+                  >
+                    <ShareNetworkIcon aria-hidden />
+                    {docCompact ? null : t('share')}
+                  </Button>
+                </IconWhen>
+              ) : null}
+              {canEdit ? (
+                <IconWhen compact={docCompact} label={t('docPage.chat')}>
+                  {/* One toggle: pressed while the chat is open beside the doc. */}
+                  <Button
+                    size={docCompact ? (embedded ? 'icon-sm' : 'icon-base') : embedded ? 'xs' : 'sm'}
+                    variant="ghost"
+                    aria-label={docCompact ? t('docPage.chat') : undefined}
+                    aria-pressed={asking}
+                    onClick={() => setAsking((open) => !open)}
+                    className="aria-pressed:bg-accent"
+                  >
+                    <ChatCircleIcon aria-hidden />
+                    {docCompact ? null : t('docPage.chat')}
+                  </Button>
+                </IconWhen>
+              ) : null}
+            </div>
+          </div>
+        ) : artifact ? (
           <div className="flex shrink-0 items-center gap-2">
             {/* Who can open it, for every viewer, as the session header shows its people. */}
             {people ? (
@@ -528,50 +792,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   </DropdownMenuTrigger>
                 </Hint>
                 <DropdownMenuContent align="end" className="max-h-96 w-64 overflow-y-auto">
-                  {versions.isLoading ? (
-                    <div className="flex flex-col gap-1 p-1">
-                      <Skeleton className="h-7 w-full" />
-                      <Skeleton className="h-7 w-full" />
-                    </div>
-                  ) : rows.length === 0 ? (
-                    <p className="text-muted-foreground px-2 py-3 text-xs">{t('historyEmpty')}</p>
-                  ) : (
-                    historyDays(rows, locale).map(({ day, rows: dayRows }, d) => (
-                      <DropdownMenuGroup key={day}>
-                        {d > 0 ? <DropdownMenuSeparator /> : null}
-                        <DropdownMenuLabel>{day}</DropdownMenuLabel>
-                        {dayRows.map((v) => {
-                          const current = v.id === rows[0]?.id;
-                          const viewing = current ? !version : version === v.id;
-                          return (
-                            <DropdownMenuItem
-                              key={v.id}
-                              onSelect={() => openVersion(current ? undefined : v.id)}
-                              aria-current={viewing || undefined}
-                            >
-                              <span className="tabular-nums">
-                                {new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(
-                                  new Date(v.created_at),
-                                )}
-                              </span>
-                              {v.saves > 1 ? (
-                                <span className="text-muted-foreground text-xs tabular-nums">
-                                  {t('saves', { count: v.saves })}
-                                </span>
-                              ) : null}
-                              {current || viewing ? (
-                                <span
-                                  className={`ml-auto text-xs ${viewing && !current ? 'text-foreground' : 'text-muted-foreground'}`}
-                                >
-                                  {current ? t('current') : t('viewing')}
-                                </span>
-                              ) : null}
-                            </DropdownMenuItem>
-                          );
-                        })}
-                      </DropdownMenuGroup>
-                    ))
-                  )}
+                  {historyList}
                 </DropdownMenuContent>
               </DropdownMenu>
               {/* A narrow header (a small window, the session panel) moves Ask AI into ⋯. */}
@@ -650,84 +871,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   </Button>
                 )
               ) : null}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button size={embedded ? 'icon-sm' : 'icon-base'} variant="secondary" aria-label={t('actions')}>
-                    <DotsThreeIcon className="size-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent
-                  align="end"
-                  onCloseAutoFocus={(e) => {
-                    if (!renameFromMenu.current) return;
-                    renameFromMenu.current = false;
-                    e.preventDefault();
-                    focusRename();
-                  }}
-                >
-                  {canEdit && compact ? (
-                    <DropdownMenuItem onSelect={() => setAsking(true)}>
-                      <SparkleIcon weight="fill" /> {t('askAgent')}
-                    </DropdownMenuItem>
-                  ) : null}
-                  {isDoc ? null : (
-                    <DropdownMenuItem
-                      onSelect={() => {
-                        if (isFile) void fileBox.current?.requestFullscreen?.();
-                        else if (frame.current) void requestFrameFullscreen(frame.current);
-                      }}
-                    >
-                      <CornersOutIcon /> {t('fullScreen')}
-                    </DropdownMenuItem>
-                  )}
-                  {!isDoc && !isFile && viewUrl && frameKey ? (
-                    <DropdownMenuItem onSelect={() => reloadFrame(frameKey, viewUrl)}>
-                      <ArrowClockwiseIcon /> {t('refresh')}
-                    </DropdownMenuItem>
-                  ) : null}
-                  {isFile ? null : (
-                    <DropdownMenuItem
-                      onSelect={() => window.open(artifact.version.view_url, '_blank', 'noopener')}
-                    >
-                      <ArrowSquareOutIcon /> {t('openNewTab')}
-                    </DropdownMenuItem>
-                  )}
-                  <DropdownMenuItem asChild>
-                    <Link
-                      href={`/workspaces/${projectId}/drive?path=${encodeURIComponent(drivePathToParam(folder, null))}`}
-                    >
-                      <FolderOpenIcon /> {t('openInFiles')}
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() =>
-                      mutations.pin.mutate({
-                        artifactId: artifact.artifact_id,
-                        pinned: !artifact.pinned,
-                      })
-                    }
-                  >
-                    {artifact.pinned ? <PushPinSlashIcon /> : <PushPinIcon />}{' '}
-                    {artifact.pinned ? t('unpin') : t('pin')}
-                  </DropdownMenuItem>
-                  {artifact.can_manage ? (
-                    <>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          renameFromMenu.current = true;
-                          startRename();
-                        }}
-                      >
-                        <PencilSimpleIcon /> {t('rename')}
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
-                        <XCircleIcon /> {t('remove')}
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {moreMenu}
             </ButtonGroup>
           </div>
         ) : null}
@@ -749,7 +893,10 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
           </ButtonGroup>
         ) : null}
       </header>
-
+    </>
+  );
+  const banners = (
+    <>
       {artifact && viewingOld ? (
         <div className="bg-muted flex shrink-0 items-center justify-between gap-3 border-b px-4 py-2 text-xs">
           <span className="min-w-0 truncate">
@@ -789,15 +936,37 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
           </span>
         </div>
       ) : null}
+    </>
+  );
+
+  return (
+    <div
+      className={
+        embedded
+          ? 'flex h-full min-h-0 flex-col overflow-hidden'
+          : 'flex h-svh flex-col overflow-hidden'
+      }
+    >
+      {docColumn ? null : headerEl}
+
+      {docColumn ? null : banners}
 
       {/* Ask agent: a column beside the artifact with one session's chat (covers it when narrow). */}
       <SplitSheet
         open={asking && !!artifact}
         onOpenChange={setAsking}
         size="lg"
+        side={isDoc ? 'start' : 'end'}
         className="h-auto min-h-0 flex-1"
       >
-        <SplitSheetMain className="flex">
+        <SplitSheetMain className={docColumn ? 'flex flex-col' : 'flex'}>
+          {/* A doc's header and notices sit over the doc only: the chat beside it runs the full height. */}
+          {docColumn ? (
+            <>
+              {headerEl}
+              {banners}
+            </>
+          ) : null}
           <div className="flex min-h-0 min-w-0 flex-1">
             {!artifact && !preview && !isFile ? (
               <div className="grid flex-1 place-items-center">
@@ -831,6 +1000,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
                   onStatus={setDocStatus}
                   onReload={reloadDoc}
                   onReady={restoreDocScroll}
+                  page={docPage}
                 />
               </div>
             ) : (
@@ -857,6 +1027,16 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
           <AskAgentSheet
             projectId={projectId}
             artifact={artifact}
+            request={isDoc ? askRequest : null}
+            onAsk={isDoc ? askKortix : undefined}
+            heading={
+              chatBeside ? (
+                <div className="flex min-w-0 flex-1 items-center gap-1">
+                  <SidebarToggle />
+                  {crumbs}
+                </div>
+              ) : undefined
+            }
             onAgentWork={() => void query.refetch()}
           />
         ) : null}

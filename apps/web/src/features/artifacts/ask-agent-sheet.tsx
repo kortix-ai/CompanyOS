@@ -23,6 +23,7 @@ import { errorToast } from '@kortix/ui/toast';
 import { ArrowSquareOutIcon, ClockCounterClockwiseIcon, NotePencilIcon, SparkleIcon, XIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
@@ -75,13 +76,36 @@ function writeSessionId(artifactId: string, sessionId: string | null) {
 /** While the agent works, the artifact is read this often, so its edits show as they land. */
 const AGENT_WORK_POLL_MS = 4_000;
 
+/** A message for the chat from outside it. A new `id` sends again. */
+export type AskRequest = { id: number; text: string };
+
+/** The requests this tab already sent, so a remount never sends one twice. */
+const sentRequests = new Set<string>();
+/** True the first time this request is seen for this artifact. */
+function claimRequest(artifactId: string, request: AskRequest | null | undefined): request is AskRequest {
+  if (!request) return false;
+  const key = `${artifactId}:${request.id}`;
+  if (sentRequests.has(key)) return false;
+  sentRequests.add(key);
+  return true;
+}
+
 export function AskAgentSheet({
   projectId,
   artifact,
+  request,
+  onAsk,
+  heading,
   onAgentWork,
 }: {
   projectId: string;
   artifact: ArtifactDetail;
+  /** Drawn in the header in place of "Ask Kortix": a doc's name and menu while the chat sits beside it. */
+  heading?: ReactNode;
+  /** A change asked from the page ("Describe a change"): sent once per `id`. */
+  request?: AskRequest | null;
+  /** Ask again with the same words (a failed start's Try again): a fresh request to whichever chat is open. */
+  onAsk?: (text: string) => void;
   /** Read the artifact again: the agent may have written it. */
   onAgentWork: () => void;
 }) {
@@ -97,9 +121,20 @@ export function AskAgentSheet({
   return (
     // The page background, not the sheet's `bg-surface`: the column reads as part of the artifact page.
     <SplitSheetContent aria-label={t('askAgent')} className="bg-background">
-      <SplitSheetHeader showCloseButton={false} className="items-center py-2">
+      <SplitSheetHeader
+        showCloseButton={false}
+        // With a heading it is the page's header row: the doc header's height, so the two rules meet.
+        className={heading ? 'h-12 items-center py-0 ps-3 pe-2' : 'items-center py-2'}
+      >
         <div className="flex min-w-0 items-center gap-1">
-          <SplitSheetTitle className="min-w-0 flex-1 truncate">{t('askAgent')}</SplitSheetTitle>
+          {heading ? (
+            <>
+              <SplitSheetTitle className="sr-only">{t('askAgent')}</SplitSheetTitle>
+              {heading}
+            </>
+          ) : (
+            <SplitSheetTitle className="min-w-0 flex-1 truncate">{t('askAgent')}</SplitSheetTitle>
+          )}
           {/* One group, one weight, as the page header's actions. */}
           <ButtonGroup className="shrink-0">
             <AskAgentHistory projectId={projectId} artifactId={artifact.artifact_id} current={sessionId} onPick={pick} />
@@ -136,12 +171,16 @@ export function AskAgentSheet({
           projectId={projectId}
           sessionId={sessionId}
           firstPrompt={firstPrompt?.sessionId === sessionId ? firstPrompt.text : undefined}
+          request={request}
+          artifactId={artifact.artifact_id}
           onAgentWork={onAgentWork}
         />
       ) : (
         <AskAgentStart
           projectId={projectId}
           artifact={artifact}
+          request={request}
+          onAsk={onAsk}
           onStarted={(id, text) => {
             setFirstPrompt({ sessionId: id, text });
             pick(id);
@@ -156,15 +195,27 @@ function AskAgentThread({
   projectId,
   sessionId,
   firstPrompt,
+  request,
+  artifactId,
   onAgentWork,
 }: {
   projectId: string;
   sessionId: string;
   firstPrompt?: string;
+  request?: AskRequest | null;
+  artifactId: string;
   onAgentWork: () => void;
 }) {
   const t = useTranslations('artifacts');
   const session = useSession(projectId, sessionId);
+  // A change asked from the page goes into this chat as the next message.
+  const send = useRef(session.send);
+  useEffect(() => {
+    send.current = session.send;
+  });
+  useEffect(() => {
+    if (claimRequest(artifactId, request)) send.current(request.text);
+  }, [artifactId, request]);
   // The route names the artifact, not this session.
   useEffect(() => markSessionOnScreen(sessionId), [sessionId]);
   // The artifact is read every few seconds while the agent works, and once when its turn ends.
@@ -268,17 +319,23 @@ function AskAgentHistory({
 function AskAgentStart({
   projectId,
   artifact,
+  request,
+  onAsk,
   onStarted,
 }: {
   projectId: string;
   artifact: ArtifactDetail;
+  request?: AskRequest | null;
+  onAsk?: (text: string) => void;
   onStarted: (sessionId: string, prompt: string) => void;
 }) {
   const t = useTranslations('artifacts');
   const [starting, setStarting] = useState(false);
   const send = async (text: string, files: unknown[] | undefined, options: { agent?: string; model?: ModelKey }) => {
     const prompt = text.trim();
-    if (!prompt || starting) return;
+    if (!prompt) return;
+    // One start at a time: a second ask waits for the first chat, then goes to it (Try again).
+    if (starting) throw new Error('chat starting');
     // A first prompt is text: the create carries no file parts. Files go in the thread once it runs.
     if (files?.length) {
       errorToast(t('askAgentNoFiles'));
@@ -297,6 +354,24 @@ function AskAgentStart({
       setStarting(false);
     }
   };
+  // A change asked from the page starts the chat with it.
+  const start = useRef(send);
+  const tRef = useRef(t);
+  const onAskRef = useRef(onAsk);
+  useEffect(() => {
+    start.current = send;
+    tRef.current = t;
+    onAskRef.current = onAsk;
+  });
+  useEffect(() => {
+    if (!request || !claimRequest(artifact.artifact_id, request)) return;
+    // A failed start keeps the words: Try again asks once more, to whichever chat is open then.
+    const text = request.text;
+    const again = onAskRef.current;
+    void start.current(text, undefined, {}).catch(() =>
+      errorToast(tRef.current('askAgentStartFailed'), again ? { actions: [{ label: tRef.current('retry'), onClick: () => again(text) }] } : undefined),
+    );
+  }, [artifact.artifact_id, request]);
   return (
     <>
       <SplitSheetBody className="flex">

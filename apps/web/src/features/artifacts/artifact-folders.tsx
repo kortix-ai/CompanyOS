@@ -35,10 +35,12 @@ import {
   type ProjectIconValue,
 } from '@kortix/ui/workspace/projects/modal/project-icon-field';
 import { CaretLeftIcon, DotsThreeIcon, FolderIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
+import { KIND_GLYPH } from '@/features/apps/kind-glyphs';
+import type { LibraryKind } from '@/features/apps/apps-library';
 import { cn } from '@kortix/ui';
 import { useRef, useState } from 'react';
 
-import { LIBRARY_ROW, ROW_ACTIONS, isLibraryDrag, readLibraryDrag } from './artifact-card';
+import { CARD, CARD_ACTIONS, CARD_FOOTER, CARD_PREVIEW, LIBRARY_ROW, isLibraryDrag, readLibraryDrag } from './artifact-card';
 import { FolderMenuIcon, FolderTreeRadioItems, ROOT_FOLDER, folderSubtree } from './artifact-folder-tree';
 
 /** The drag type of a folder tile. Its id rides in `draggedFolder`: a dragover cannot read the payload. */
@@ -234,18 +236,25 @@ function useFolderDrag(folder: ArtifactFolder, folders: ArtifactFolder[]) {
   };
 }
 
+/** One thing a folder holds, as its card previews it. */
+export type FolderPreviewItem = { key: string; name: string; kind: LibraryKind | 'folder' };
+
 export function ArtifactFolderTile({
   folder,
+  contents = [],
   folders,
   projectId,
   onOpen,
 }: {
   folder: ArtifactFolder;
+  /** Its first level: up to four fill the well, the rest are counted. */
+  contents?: FolderPreviewItem[];
   /** Every folder: what a drag of this one may not land in. */
   folders: ArtifactFolder[];
   projectId: string;
   onOpen: () => void;
 }) {
+  const tApps = useTranslations('appsList');
   const drop = useArtifactDropTarget(projectId, folder.folder_id, folder.name);
   const { dragging, props: dragProps } = useFolderDrag(folder, folders);
   return (
@@ -254,26 +263,48 @@ export function ArtifactFolderTile({
       {...dragProps}
       data-drop-over={drop.over || undefined}
       aria-busy={drop.pending || undefined}
-      className={`bg-secondary/50 data-[drop-over]:bg-secondary data-[drop-over]:ring-ring flex min-w-0 items-center gap-2 rounded-md px-3 py-2 transition-[background-color,opacity] data-[drop-over]:ring-2 ${dragging ? 'opacity-40' : ''}`}
+      data-kind="folder"
+      className={cn(CARD, 'transition-opacity', dragging && 'opacity-40')}
     >
-      <button
-        type="button"
-        className="focus-visible:outline-ring flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-md text-start focus-visible:outline-2"
-        onClick={onOpen}
-      >
-        <EntityAvatar
-          emoji={folder.icon}
-          glyph={folder.icon_glyph}
-          icon={FolderIcon}
-          label={folder.name}
-          size="md"
-        />
-        <span className="truncate text-sm font-medium" title={folder.name}>
-          {folder.name}
+      {/* The folder's well: what it holds at its first level, one slot each, empty slots dashed. */}
+      <div className={cn(CARD_PREVIEW, 'group-data-[drop-over]:ring-ring grid grid-cols-2 grid-rows-2 gap-2 p-3 group-data-[drop-over]:ring-2')}>
+        {[0, 1, 2, 3].map((slot) => {
+          const item = contents[slot];
+          if (!item) return <span key={slot} aria-hidden className="border-border rounded-md border border-dashed" />;
+          const more = slot === 3 && contents.length > 4 ? contents.length - 3 : 0;
+          const Glyph = item.kind === 'folder' ? null : KIND_GLYPH[item.kind];
+          return (
+            <span key={item.key} aria-hidden className="bg-background flex min-w-0 items-center gap-2 rounded-md px-2.5 text-xs">
+              {more ? (
+                <span className="text-muted-foreground">{tApps('folderMore', { count: more })}</span>
+              ) : (
+                <>
+                  {Glyph ? <Glyph /> : <FolderIcon weight="fill" className="text-muted-foreground size-4 shrink-0" />}
+                  <span className="truncate">{item.name}</span>
+                </>
+              )}
+            </span>
+          );
+        })}
+        {drop.pending ? <Loading className="text-muted-foreground absolute inset-0 m-auto size-4" /> : null}
+        <span className={cn('z-10 flex rounded-md', CARD_ACTIONS)}>
+          <ArtifactFolderActions folder={folder} folders={folders} projectId={projectId} />
         </span>
-        {drop.pending ? <Loading className="text-muted-foreground ms-auto size-3.5 shrink-0" /> : null}
-      </button>
-      <ArtifactFolderActions folder={folder} folders={folders} projectId={projectId} />
+      </div>
+      <div className={cn(CARD_FOOTER, 'items-center gap-3')}>
+        <EntityAvatar emoji={folder.icon} glyph={folder.icon_glyph} icon={FolderIcon} label={folder.name} size="md" />
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <button
+            type="button"
+            onClick={onOpen}
+            title={folder.name}
+            className="focus-visible:after:ring-ring truncate text-start text-sm outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2"
+          >
+            {folder.name}
+          </button>
+          <span className="text-muted-foreground text-xs">{tApps('kind.folder')}</span>
+        </span>
+      </div>
     </div>
   );
 }
@@ -302,25 +333,23 @@ export function ArtifactFolderRow({
       data-kind="folder"
       className={cn(LIBRARY_ROW, 'data-[drop-over]:bg-secondary data-[drop-over]:ring-ring data-[drop-over]:ring-2 data-[drop-over]:ring-inset', dragging && 'opacity-40')}
     >
-      <span className="flex w-5 shrink-0 justify-center">
+      <span className="flex size-8 shrink-0 items-center justify-center">
         {drop.pending ? (
           <Loading className="text-muted-foreground size-3.5" />
         ) : (
-          <EntityAvatar emoji={folder.icon} glyph={folder.icon_glyph} icon={FolderIcon} label={folder.name} size="xs" />
+          <EntityAvatar emoji={folder.icon} glyph={folder.icon_glyph} icon={FolderIcon} label={folder.name} size="sm" />
         )}
       </span>
       <button
         type="button"
         onClick={onOpen}
-        className="focus-visible:after:ring-ring min-w-0 flex-1 truncate text-start text-sm font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2"
+        className="focus-visible:after:ring-ring min-w-0 flex-1 truncate text-start text-sm outline-none after:absolute after:inset-0 after:rounded-md focus-visible:after:ring-2"
         title={folder.name}
       >
         {folder.name}
       </button>
-      <span className="text-muted-foreground w-20 shrink-0 text-xs">{tApps('kind.folder')}</span>
-      <span className="hidden w-28 shrink-0 sm:block" />
-      <span className="hidden w-32 shrink-0 md:block" />
-      <span className={cn('relative z-10 flex w-7 shrink-0 justify-end has-[[data-state=open]]:opacity-100', ROW_ACTIONS)}>
+      <span className="text-muted-foreground hidden shrink-0 text-xs sm:inline">{tApps('kind.folder')}</span>
+      <span className="relative z-10 flex shrink-0">
         <ArtifactFolderActions folder={folder} folders={folders} projectId={projectId} />
       </span>
     </li>

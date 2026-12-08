@@ -103,6 +103,10 @@ slide HTML, scratch files or metadata).
 blocks, tables, ` ```mermaid ` diagrams, images and videos (files in `media/` next to
 `index.md`, referenced relatively), `---`. No HTML layout, CSS or scripts.
 Need charts or layout? Make an html artifact.
+A doc can have tabs: each starts with a line `<!-- kortix:tab "Name" -->`
+(a first line `<!-- kortix:tabs show -->` shows them on the page). Keep
+every marker line as it is when you edit; write the `# Title` in the first
+tab.
 
 **html**: a complete page, served exactly as written: write the `<!doctype>`,
 the viewport meta and the `<title>` yourself. It runs sandboxed (no cookies;

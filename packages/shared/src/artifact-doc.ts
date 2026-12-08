@@ -17,6 +17,7 @@ export const ARTIFACT_DOC_CSS = `
 .kx-doc :where(.ProseMirror,main)>:first-child,.kx-doc>:first-child{margin-top:0}
 .kx-doc :where(h1,h2,h3,h4,h5,h6){color:var(--foreground);font-weight:600;text-wrap:balance}
 .kx-doc h1{font-size:var(--text-2xl,1.5rem);line-height:var(--leading-tight,1.25);letter-spacing:var(--tracking-tight,-.025em);margin:calc(var(--s)*12) 0 calc(var(--s)*3)}
+.kx-doc :where(.ProseMirror,main)>h1:first-child,.kx-doc>h1:first-child{font-size:var(--text-3xl,1.875rem);font-weight:500;line-height:1.2;margin:0 0 calc(var(--s)*5)}
 .kx-doc h2{font-size:var(--text-xl,1.25rem);line-height:var(--leading-snug,1.375);margin:calc(var(--s)*10) 0 calc(var(--s)*2)}
 .kx-doc h3{font-size:var(--text-lg,1.125rem);line-height:var(--leading-snug,1.375);margin:calc(var(--s)*7) 0 calc(var(--s)*1.5)}
 .kx-doc :where(h4,h5,h6){font-size:var(--text-base,1rem);margin:calc(var(--s)*6) 0 var(--s)}

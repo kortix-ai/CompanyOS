@@ -89,16 +89,6 @@ import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
 
 /** An icon-only button (a narrow header) names itself in a hint; a labelled one needs none. */
-function IconWhen({ compact, label, children }: { compact: boolean; label: string; children: React.ReactElement }) {
-  return compact ? (
-    <Hint label={label} side="bottom">
-      {children}
-    </Hint>
-  ) : (
-    children
-  );
-}
-
 /** A small status mark beside the title (visibility, pinned): focusable for its hint. */
 const HEADER_MARK =
   'text-muted-foreground focus-visible:ring-ring flex shrink-0 rounded-sm outline-none focus-visible:ring-2';
@@ -206,8 +196,6 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
   const rem = headerWidth === null ? 16 : rootRem();
   // Below `sm` (40rem) the header has room for its essentials only: Ask AI moves into ⋯ and Share is an icon.
   const compact = headerWidth !== null && headerWidth < 40 * rem;
-  // A doc's two header actions keep their labels down to a phone-wide header.
-  const docCompact = headerWidth !== null && headerWidth < 28 * rem;
   const [docStatus, setDocStatus] = useState<DocSaveStatus>('saved');
   // Bumped by a conflict's Reload: the editor opens again on the version now in Files.
   const [reloads, setReloads] = useState(0);
@@ -740,33 +728,24 @@ function ArtifactViewerContent({ projectId, artifactId, onClose }: ArtifactViewe
             ) : null}
             <div className="flex items-center gap-1">
               {artifact.can_manage ? (
-                <IconWhen compact={docCompact} label={t('share')}>
-                  <Button
-                    size={docCompact ? (embedded ? 'icon-sm' : 'icon-base') : embedded ? 'xs' : 'sm'}
-                    variant="ghost"
-                    aria-label={docCompact ? t('share') : undefined}
-                    onClick={() => setSharing(true)}
-                  >
-                    <ShareNetworkIcon aria-hidden />
-                    {docCompact ? null : t('share')}
-                  </Button>
-                </IconWhen>
+                // A doc's two header actions keep their labels at every width; the title truncates.
+                <Button size={embedded ? 'xs' : 'sm'} variant="ghost" onClick={() => setSharing(true)}>
+                  <ShareNetworkIcon aria-hidden />
+                  {t('share')}
+                </Button>
               ) : null}
               {canEdit ? (
-                <IconWhen compact={docCompact} label={t('docPage.chat')}>
-                  {/* One toggle: pressed while the chat is open beside the doc. */}
-                  <Button
-                    size={docCompact ? (embedded ? 'icon-sm' : 'icon-base') : embedded ? 'xs' : 'sm'}
-                    variant="ghost"
-                    aria-label={docCompact ? t('docPage.chat') : undefined}
-                    aria-pressed={asking}
-                    onClick={() => setAsking((open) => !open)}
-                    className="aria-pressed:bg-accent"
-                  >
-                    <ChatCircleIcon aria-hidden />
-                    {docCompact ? null : t('docPage.chat')}
-                  </Button>
-                </IconWhen>
+                // One toggle: pressed while the chat is open beside the doc.
+                <Button
+                  size={embedded ? 'xs' : 'sm'}
+                  variant="ghost"
+                  aria-pressed={asking}
+                  onClick={() => setAsking((open) => !open)}
+                  className="aria-pressed:bg-accent"
+                >
+                  <ChatCircleIcon aria-hidden />
+                  {t('docPage.chat')}
+                </Button>
               ) : null}
             </div>
           </div>

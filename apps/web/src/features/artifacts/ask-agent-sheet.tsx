@@ -13,7 +13,7 @@ import {
 } from '@kortix/ui/dropdown-menu';
 import { Hint } from '@kortix/ui/hint';
 import { SessionThread, getSessionDisplayTitle, sessionLastActivityAt } from '@kortix/ui/session';
-import { buildFileRefsBlock } from '@kortix/ui/internal/lib/project-preamble';
+import { buildFileRef } from '@kortix/ui/internal/lib/project-preamble';
 import { markSessionOnScreen } from '@kortix/ui/internal/lib/web-notifications';
 import { ComposerChatInput } from '@kortix/ui/session/composer/composer-chat-input';
 import { Skeleton } from '@kortix/ui/skeleton';
@@ -31,14 +31,21 @@ import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import { relativeTime } from './artifact-meta';
 
 /**
- * The first prompt: the person's words, then the artifact's file as a
- * `Referenced files` block. The transcript strips the block and shows a file
- * chip, so the bubble reads as what they typed; the agent reads the file at
- * its path in Files. (`initial_context` is not used: pi delivers it inside the
+ * The first prompt: the person's words, then the artifact as a `Referenced files` block whose
+ * header tells the agent this is the artifact open beside the chat, that the conversation is
+ * about it, and how to read it and save a change into it (the `kortix-artifacts` skill). The
+ * transcript strips the block (any header text without a `)`) and shows a file chip, so the
+ * bubble reads as what they typed. (`initial_context` is not used: pi delivers it inside the
  * visible prompt text.)
  */
 function artifactPrompt(a: ArtifactDetail, text: string): string {
-  return `${text}\n\n${buildFileRefsBlock([{ path: a.path, name: a.title }])}`;
+  const id = a.artifact_id;
+  const header =
+    `Referenced files (the user is chatting from the artifact "${a.title.replace(/[()]/g, '')}", open beside this chat; ` +
+    `every message here is about it unless they say otherwise. Read it before you answer: ` +
+    `\`kortix artifacts pull ${id} ./artifact\`. To change it, edit the pulled file and save it into the same artifact with ` +
+    `\`kortix artifacts publish ./artifact/<file> --id ${id} --base-version <entry_version>\`, never a new artifact):`;
+  return `${text}\n\n${header}\n${buildFileRef({ path: a.path, name: a.title })}`;
 }
 
 /**

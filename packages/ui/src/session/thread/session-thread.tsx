@@ -113,22 +113,26 @@ export function SessionThread({
               composerTop={composerTop}
               readOnly={readOnly}
             />
-          ) : bootPrompt ? (
-            <>
-              <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
-                <div className={SESSION_TRANSCRIPT_CLASS}>
-                  <OptimisticTurn text={bootPrompt} deferPreview sessionId={sessionId} />
-                </div>
-              </div>
-              {/* A wake that needs attention (a retry note, a stuck restart) speaks under the prompt. */}
-              <div className="shrink-0">
-                <SessionStartingLoader projectId={projectId} sessionId={sessionId} />
-              </div>
-            </>
           ) : (
-            <SessionStartingLoader
+            // The prompt (or the start loader) while the computer comes up, with a working
+            // composer from the first frame: a send joins the prompt inbox.
+            <ThreadBootRows
               projectId={projectId}
               sessionId={sessionId}
+              composerPlaceholder={composerPlaceholder}
+              composerTop={composerTop}
+              readOnly={readOnly}
+              transcript={
+                bootPrompt ? (
+                  <div className={SESSION_TRANSCRIPT_CLASS}>
+                    <OptimisticTurn text={bootPrompt} deferPreview sessionId={sessionId} />
+                  </div>
+                ) : (
+                  <SessionStartingLoader projectId={projectId} sessionId={sessionId} />
+                )
+              }
+              // A wake that needs attention (a retry note, a stuck restart) speaks under the prompt.
+              notice={bootPrompt ? <SessionStartingLoader projectId={projectId} sessionId={sessionId} /> : null}
             />
           )}
           <SessionPanelFallback

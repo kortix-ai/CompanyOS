@@ -2143,14 +2143,16 @@ export function SessionChat({
   const scrollToLatestStatus: ScrollToLatestStatus = liveQuestions.length
     ? 'question'
     : livePermissions.length
-      ? 'decision'
+      ? 'permission'
       : lastTurnWorking
         ? 'working'
         : scrollToLatestQuestion
           ? 'question'
-          : decisionShown
-            ? 'decision'
-            : 'idle';
+          : pendingPermissions.length || approvalShown
+            ? 'permission'
+            : accessShown
+              ? 'access'
+              : 'idle';
   // Every live ask counts toward "Answer # questions", not only the first.
   const scrollToLatestQuestionCount = liveQuestions.length
     ? Math.max(1, liveQuestions.reduce((total, ask) => total + ask.questions.length, 0))
@@ -5400,7 +5402,6 @@ export function SessionChat({
                   visible={showScrollButton}
                   status={scrollToLatestStatus}
                   questionCount={scrollToLatestQuestionCount}
-                  sessionId={sessionId}
                   onClick={smoothScrollToAbsoluteBottom}
                 />
               </div>

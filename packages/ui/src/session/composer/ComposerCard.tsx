@@ -442,6 +442,8 @@ export function ComposerCard({
         !questionActive && notice && 'rounded-t-none',
         !questionActive &&
           '[[data-composer-stack]:has(>[data-composer-strip]:not(:empty))+&]:rounded-t-none',
+        // A host tab on the top edge (`data-composer-tab`, an artifact's name) sits on this corner.
+        '[:has([data-composer-tab])+*_&]:rounded-tl-none',
         // Docked ask: the card sits inset on the muted tray
         // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
         questionActive && 'rounded-lg',

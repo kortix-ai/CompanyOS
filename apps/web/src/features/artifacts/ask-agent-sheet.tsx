@@ -417,12 +417,13 @@ function AskAgentEmpty({ artifact, disabled, onPick }: { artifact: ArtifactDetai
   const Glyph = KIND_GLYPH[kind];
   const set: SuggestionSet = kind === 'doc' || kind === 'sheet' || kind === 'slides' ? kind : 'other';
   return (
-    <div className="m-auto flex w-full max-w-sm flex-col items-center gap-5 px-5 py-8">
-      <div className="flex flex-col items-center gap-3 text-center">
+    // Left-aligned on the composer's text edge; the picks hang out by their padding so their words share it.
+    <div className="my-auto flex w-full flex-col items-start gap-5 px-5 py-8">
+      <div className="flex flex-col items-start gap-3">
         <Glyph className="size-9" />
         <h2 className="text-foreground text-base font-medium text-balance">{t('title')}</h2>
       </div>
-      <ul className="flex w-full flex-col gap-1" aria-label={t('suggestions')}>
+      <ul className="-mx-3 flex w-[calc(100%+1.5rem)] max-w-md flex-col gap-1" aria-label={t('suggestions')}>
         {SUGGESTIONS.map((n) => {
           const text = t(`${set}${n}`);
           return (
@@ -449,8 +450,10 @@ function ArtifactTab({ artifact }: { artifact: ArtifactDetail }) {
   const Glyph = KIND_GLYPH[artifactKind(artifact)];
   return (
     // `z-20` and 1px down: the tab covers the card's top rule, so the two read as one shape.
-    <div className="relative z-20 -mb-2 flex translate-y-px not-first:mt-2">
-      <span className="bg-background text-foreground ms-3 flex max-w-[calc(100%-1.5rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs">
+    // It sits on the card's left edge (the card squares that corner), and its foot curves out
+    // into the card's top rule: `after` covers the tab's last 11px of right rule and draws the curve.
+    <div data-composer-tab className="relative z-20 -mb-2 flex translate-y-px not-first:mt-2">
+      <span className="bg-background text-foreground after:bg-background relative flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs after:absolute after:-right-3 after:bottom-px after:h-3 after:w-[calc(var(--spacing)*3_+_0.8px)] after:rounded-bl-[calc(var(--spacing)*3)] after:border-border after:border-b after:border-l">
         <Glyph className="text-ring size-3.5" />
         <span className="truncate">{artifact.title}</span>
       </span>

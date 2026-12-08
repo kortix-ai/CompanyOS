@@ -35,7 +35,7 @@ const TEXT_XS = { fontSize: 13, lineHeight: 16 } as const;
 /** Opens at 40% of the screen like the Activity sheet; drag up for the full height. */
 const SNAP_POINTS = ['40%'];
 /** The Activity sheet's lengths (`activity-sheet.tsx` `SHEET`). */
-const SHEET = { padX: 18, padTop: 12, padBottom: 24, marker: 24, markerLine: 24, markerGap: 12, rowGap: 20 } as const;
+const SHEET = { padX: 18, padTop: 12, padBottom: 24, marker: 24, markerGap: 12, rowGap: 20 } as const;
 
 export function TurnSources({ sources }: { sources: readonly TurnSource[] }) {
   const { t } = useTranslation();
@@ -119,14 +119,15 @@ function SourceRow({ source }: { source: TurnSource }) {
       accessibilityLabel={source.title}
       onPress={() => openExternalLink(source.url)}
       className="active:opacity-60">
-      <View style={{ flexDirection: 'row', gap: SHEET.markerGap }}>
-        {/* The bare 24pt favicon (owner, 2026-12-08): no bordered tile, level
-            with the title's first line (24pt line height). */}
-        <View style={{ width: SHEET.marker, height: SHEET.markerLine, alignItems: 'center', justifyContent: 'center' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: SHEET.markerGap }}>
+        {/* The bare 24pt favicon (owner, 2026-12-08): no bordered tile. It
+            centres on the text block (title + domain), so icon and text read
+            as one line pair whatever Roobert's line-box offset. */}
+        <View style={{ width: SHEET.marker, height: SHEET.marker, alignItems: 'center', justifyContent: 'center' }}>
           <FaviconAvatar value={source.url} size={SHEET.marker} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text numberOfLines={2} style={[TURN_TYPE.sheetEntry, { fontFamily: FONT_MEDIUM, color: palette.foreground }]}>
+          <Text numberOfLines={1} style={[TURN_TYPE.sheetEntry, { fontFamily: FONT_MEDIUM, color: palette.foreground }]}>
             {source.title}
           </Text>
           <Text numberOfLines={1} style={[TEXT_XS, { color: palette.mutedForeground }]}>

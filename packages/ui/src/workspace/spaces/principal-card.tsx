@@ -338,7 +338,7 @@ function AgentSummary({ projectId, name, onOpenProfile }: { projectId: string; n
           <Hint label={linkLabel} side="top">
             <Button
               variant="outline"
-              size="icon-base"
+              size="icon-sm"
               aria-label={linkLabel}
               onClick={() => void copy(new URL(chatHref, window.location.origin).toString())}
             >
@@ -415,7 +415,7 @@ export function ProfilePanel({ projectId, principal, onClose }: { projectId: str
           <h2 className="text-sm font-medium">{t('heading')}</h2>
         </div>
         <Hint label={t('close')} side="bottom">
-          <Button variant="ghost" size="icon-base" aria-label={t('close')} onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" aria-label={t('close')} onClick={onClose}>
             <Close />
           </Button>
         </Hint>

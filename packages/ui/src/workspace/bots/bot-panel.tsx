@@ -68,13 +68,13 @@ export function BotPanel({
         </div>
         {tools.map((tool) => (
           <Hint key={tool.key} label={tool.label} side="bottom">
-            <Button variant="ghost" size="icon-base" aria-label={tool.label} onClick={tool.open}>
+            <Button variant="ghost" size="icon-sm" aria-label={tool.label} onClick={tool.open}>
               {tool.icon}
             </Button>
           </Hint>
         ))}
         <Hint label={t('close')} side="bottom">
-          <Button variant="ghost" size="icon-base" aria-label={t('close')} onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" aria-label={t('close')} onClick={onClose}>
             <Close />
           </Button>
         </Hint>

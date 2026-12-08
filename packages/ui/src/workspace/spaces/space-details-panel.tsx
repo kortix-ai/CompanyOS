@@ -102,13 +102,13 @@ export function SpaceDetailsPanel({
         <div className="flex items-center gap-px">
           {onOpenSettings ? (
             <Hint label={t('allSettings')} side="bottom">
-              <Button variant="ghost" size="icon-base" aria-label={t('allSettings')} onClick={onOpenSettings}>
+              <Button variant="ghost" size="icon-sm" aria-label={t('allSettings')} onClick={onOpenSettings}>
                 <GearSixIcon />
               </Button>
             </Hint>
           ) : null}
           <Hint label={t('close')} side="bottom">
-            <Button variant="ghost" size="icon-base" aria-label={t('close')} onClick={onClose}>
+            <Button variant="ghost" size="icon-sm" aria-label={t('close')} onClick={onClose}>
               <Close />
             </Button>
           </Hint>

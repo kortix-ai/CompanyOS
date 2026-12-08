@@ -508,7 +508,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const moreMenu = artifact ? (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size={embedded ? 'icon-sm' : 'icon-base'} variant={isPage ? 'ghost' : 'secondary'} aria-label={t('actions')}>
+        <Button size="icon-sm" variant={isPage ? 'ghost' : 'secondary'} aria-label={t('actions')}>
           <DotsThreeIcon className="size-4" />
         </Button>
       </DropdownMenuTrigger>
@@ -803,7 +803,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               <DropdownMenu open={historyOpen} onOpenChange={setHistoryOpen}>
                 <Hint label={`${t('history')} · ${t('editedAgo', { time: relativeTime(artifact.updated_at, locale) })}`} side="bottom">
                   <DropdownMenuTrigger asChild>
-                    <Button size={embedded ? 'icon-sm' : 'icon-base'} variant="secondary" aria-label={t('history')}>
+                    <Button size={embedded ? 'icon-sm' : 'icon-sm'} variant="secondary" aria-label={t('history')}>
                       <ClockCounterClockwiseIcon className="size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -829,7 +829,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               {downloads.length === 1 ? (
                 <Hint label={downloadLabel(downloads[0]!)} side="bottom">
                   <Button
-                    size={compact ? (embedded ? 'icon-sm' : 'icon-base') : embedded ? 'xs' : 'sm'}
+                    size={compact ? (embedded ? 'icon-sm' : 'icon-sm') : embedded ? 'xs' : 'sm'}
                     variant="secondary"
                     aria-label={compact ? t('download') : undefined}
                     onClick={() => runDownload(downloads[0]!)}
@@ -842,7 +842,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
-                      size={compact ? (embedded ? 'icon-sm' : 'icon-base') : embedded ? 'xs' : 'sm'}
+                      size={compact ? (embedded ? 'icon-sm' : 'icon-sm') : embedded ? 'xs' : 'sm'}
                       variant="secondary"
                       aria-label={compact ? t('download') : undefined}
                     >
@@ -870,7 +870,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 compact ? (
                   <Hint label={t('share')} side="bottom">
                     <Button
-                      size={embedded ? 'icon-sm' : 'icon-base'}
+                      size={embedded ? 'icon-sm' : 'icon-sm'}
                       variant="secondary"
                       aria-label={t('share')}
                       onClick={() => setSharing(true)}
@@ -925,7 +925,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               </Hint>
             )}
             <Hint label={t('close')} side="bottom">
-              <Button size={embedded ? 'icon-sm' : 'icon-base'} variant="ghost" aria-label={t('close')} onClick={onClose}>
+              <Button size={embedded ? 'icon-sm' : 'icon-sm'} variant="ghost" aria-label={t('close')} onClick={onClose}>
                 <XIcon className="size-3.5" />
               </Button>
             </Hint>

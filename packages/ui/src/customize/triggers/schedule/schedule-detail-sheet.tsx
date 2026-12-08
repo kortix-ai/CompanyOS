@@ -327,7 +327,7 @@ function SheetPanel({
               <SplitSheetClose asChild>
                 <Button
                   variant="ghost"
-                  size="icon-base"
+                  size="icon-sm"
                   aria-label={t.raw('text7d9eb7acb13e')}
                   className="text-muted-foreground -mr-1.5 shrink-0"
                 >

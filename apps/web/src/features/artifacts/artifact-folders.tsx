@@ -293,7 +293,7 @@ export function ArtifactFolderTile({
       <div className={cn(CARD_PREVIEW, 'group-data-[drop-over]:ring-ring grid grid-cols-2 grid-rows-2 gap-2 p-3 group-data-[drop-over]:ring-2')}>
         {[0, 1, 2, 3].map((slot) => {
           const item = contents[slot];
-          if (!item) return <span key={slot} aria-hidden className="border-border rounded-md border border-dashed" />;
+          if (!item) return <span key={slot} aria-hidden className="border-foreground/40 rounded-md border border-dashed" />;
           const more = slot === 3 && contents.length > 4 ? contents.length - 3 : 0;
           const Glyph = item.kind === 'folder' ? null : KIND_GLYPH[item.kind];
           return (

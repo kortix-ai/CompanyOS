@@ -206,7 +206,7 @@ export function AppGridColumnsControl({
             <Button
               type="button"
               variant="outline"
-              size="icon-base"
+              size="icon-sm"
               aria-pressed={active}
               aria-label={option.label}
               onClick={() => onChange(key)}

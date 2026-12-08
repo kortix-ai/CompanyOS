@@ -416,7 +416,7 @@ function SplitSheetHeader({
           <SplitSheetClose asChild>
             <Button
               variant="ghost"
-              size="icon-base"
+              size="icon-sm"
               aria-label={closeLabel}
               className="-mr-1.5 shrink-0 pointer-coarse:size-11"
             >

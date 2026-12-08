@@ -342,7 +342,7 @@ function TemplateCard({
                 <>
                   <Hint label={t('actions.edit')} side="top">
                     <Button
-                      size="icon-base"
+                      size="icon-sm"
                       variant="ghost"
                       className="transition-transform active:scale-[0.96]"
                       onClick={() => onEdit(template)}
@@ -353,7 +353,7 @@ function TemplateCard({
                   </Hint>
                   <Hint label={t('actions.delete')} side="top">
                     <Button
-                      size="icon-base"
+                      size="icon-sm"
                       variant="ghost"
                       className="text-destructive hover:text-destructive transition-transform active:scale-[0.96]"
                       disabled={deleteMut.isPending}

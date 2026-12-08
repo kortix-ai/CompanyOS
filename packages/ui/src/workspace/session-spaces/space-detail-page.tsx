@@ -252,7 +252,7 @@ function SpaceView({ projectId, space, renderFolder, renderFile }: { projectId: 
             <Hint label={t('settings.open')}>
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon-sm"
                 className="shrink-0"
                 aria-label={t('settings.open')}
                 onClick={() => setSettingsPane('general')}
@@ -337,7 +337,7 @@ export function SpaceSettingsMenu({
         <Hint label={t('options')}>
           <DropdownMenuTrigger asChild>
             {trigger ?? (
-              <Button variant="secondary" size="icon-base" className="shrink-0" aria-label={t('options')}>
+              <Button variant="secondary" size="icon-sm" className="shrink-0" aria-label={t('options')}>
                 <GearSixIcon className="size-4" />
               </Button>
             )}
@@ -676,7 +676,7 @@ function SpaceHistory({ projectId, space }: { projectId: string; space: ProjectS
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="ghost"
-                  size="icon-base"
+                  size="icon-sm"
                   aria-label={tFilter('filters')}
                   className="text-muted-foreground hover:text-foreground relative shrink-0"
                 >

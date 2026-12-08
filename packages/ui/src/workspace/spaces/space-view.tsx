@@ -1024,17 +1024,17 @@ function ThreadFindBar({ scope, onClose }: { scope: RefObject<HTMLElement | null
         ) : null}
       </InputGroup>
       <Hint label={t('findPrevious')} side="bottom">
-        <Button variant="ghost" size="icon-base" aria-label={t('findPrevious')} disabled={count === 0} onClick={() => step(-1)}>
+        <Button variant="ghost" size="icon-sm" aria-label={t('findPrevious')} disabled={count === 0} onClick={() => step(-1)}>
           <ArrowUpIcon className="size-4" />
         </Button>
       </Hint>
       <Hint label={t('findNext')} side="bottom">
-        <Button variant="ghost" size="icon-base" aria-label={t('findNext')} disabled={count === 0} onClick={() => step(1)}>
+        <Button variant="ghost" size="icon-sm" aria-label={t('findNext')} disabled={count === 0} onClick={() => step(1)}>
           <ArrowDownIcon className="size-4" />
         </Button>
       </Hint>
       <Hint label={t('closeFind')} side="bottom">
-        <Button variant="ghost" size="icon-base" aria-label={t('closeFind')} onClick={onClose}>
+        <Button variant="ghost" size="icon-sm" aria-label={t('closeFind')} onClick={onClose}>
           <Close />
         </Button>
       </Hint>
@@ -1077,7 +1077,7 @@ function ThreadMoreMenu({
     <DropdownMenu>
       <Hint label={t('moreActions')} side="bottom">
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon-base" aria-label={t('moreActions')} className="text-muted-foreground hover:text-foreground">
+          <Button variant="ghost" size="icon-sm" aria-label={t('moreActions')} className="text-muted-foreground hover:text-foreground">
             <DotsThreeIcon weight="bold" className="size-4" />
           </Button>
         </DropdownMenuTrigger>
@@ -1126,7 +1126,7 @@ function ThreadLinkButton({ sessionId }: { sessionId: string }) {
     <Hint label={label} side="bottom">
       <Button
         variant="ghost"
-        size="icon-base"
+        size="icon-sm"
         aria-label={label}
         className="text-muted-foreground hover:text-foreground"
         onClick={() => {
@@ -1280,7 +1280,7 @@ function ThreadPanel({
           <Hint label={<span>{t('findInThread')} · {isMac ? '⌘' : 'Ctrl'}F</span>} side="bottom">
             <Button
               variant="ghost"
-              size="icon-base"
+              size="icon-sm"
               aria-label={t('findInThread')}
               aria-pressed={findOpen}
               onClick={() => setFindOpen((open) => !open)}
@@ -1301,7 +1301,7 @@ function ThreadPanel({
           />
           <ThreadLinkButton sessionId={sessionId} />
         <Hint label={t('closeThread')} side="bottom">
-          <Button variant="ghost" size="icon-base" aria-label={t('closeThread')} onClick={onClose}>
+          <Button variant="ghost" size="icon-sm" aria-label={t('closeThread')} onClick={onClose}>
             <Close />
           </Button>
         </Hint>

@@ -53,32 +53,32 @@ export const ARTIFACT_DOC_CSS = `
 .kx-doc blockquote{margin:calc(var(--s)*4) 0;padding-left:calc(var(--s)*4);border-left:2px solid var(--border);color:var(--muted-foreground)}
 .kx-doc blockquote p{margin:calc(var(--s)*2) 0}
 .kx-doc :not(pre)>code{font-family:var(--font-mono);font-size:.8rem;font-weight:500;letter-spacing:var(--tracking-tight,-.025em);color:var(--foreground);
-  background:var(--card);border:1px solid var(--border);border-radius:var(--radius-sm,.25rem);padding:.08rem calc(var(--s)*1.5)}
+  background:var(--card);border:var(--border-width,.8px) solid var(--border);border-radius:var(--radius-sm,.25rem);padding:.08rem calc(var(--s)*1.5)}
 .kx-doc :where(h1,h2,h3,h4,h5,h6) code{font-size:.9em}
-.kx-doc .kx-code{margin:calc(var(--s)*5) 0;border:1px solid var(--border);border-radius:var(--radius-md,.375rem);background:var(--card);overflow:hidden}
+.kx-doc .kx-code{margin:calc(var(--s)*5) 0;border:var(--border-width,.8px) solid var(--border);border-radius:var(--radius-md,.375rem);background:var(--card);overflow:hidden}
 .kx-doc .kx-code>figcaption{display:flex;align-items:center;justify-content:space-between;gap:calc(var(--s)*2);min-height:calc(var(--s)*8);
   padding:0 calc(var(--s)*2);font:500 var(--text-xs,.8125rem)/1 var(--font-mono);color:var(--muted-foreground);text-transform:lowercase;user-select:none}
-.kx-doc pre{margin:calc(var(--s)*5) 0;overflow:auto;max-height:32rem;background:var(--popover);border:1px solid var(--border);border-radius:var(--radius-md,.375rem);
+.kx-doc pre{margin:calc(var(--s)*5) 0;overflow:auto;max-height:32rem;background:var(--popover);border:var(--border-width,.8px) solid var(--border);border-radius:var(--radius-md,.375rem);
   padding:calc(var(--s)*2.5) calc(var(--s)*4);font:var(--text-xs,.8125rem)/1.65 var(--font-mono);letter-spacing:var(--tracking-tight,-.025em);white-space:pre;color:var(--foreground)}
 .kx-doc .kx-code pre{margin:0;border:0;border-radius:0}
 .kx-doc .kx-code>figcaption input{all:unset;font:inherit;color:inherit;width:16ch}
 .kx-doc .kx-code[hidden]{display:none}
 .kx-doc pre code{font:inherit;background:none;border:0;padding:0}
-.kx-doc hr{border:0;border-top:1px solid var(--border);height:0;margin:calc(var(--s)*6) 0}
+.kx-doc hr{border:0;border-top:var(--border-width,.8px) solid var(--border);height:0;margin:calc(var(--s)*6) 0}
 .kx-doc :where(img,video){display:block;max-width:100%;height:auto;margin:calc(var(--s)*5) 0;border-radius:var(--radius-lg,.625rem);
   outline:1px solid color-mix(in oklab,var(--foreground) 10%,transparent);outline-offset:-1px}
 .kx-doc video{width:100%;background:var(--foreground)}
-.kx-doc :where(.tableWrapper,.kx-table){margin:calc(var(--s)*5) 0;overflow-x:auto;border:1px solid var(--border);border-radius:var(--radius-md,.375rem)}
+.kx-doc :where(.tableWrapper,.kx-table){margin:calc(var(--s)*5) 0;overflow-x:auto;border:var(--border-width,.8px) solid var(--border);border-radius:var(--radius-md,.375rem)}
 .kx-doc table{width:100%;margin:0;border-collapse:collapse;font-size:var(--text-sm,.875rem);line-height:1.5}
-.kx-doc :where(th,td){padding:calc(var(--s)*2) calc(var(--s)*4);text-align:left;vertical-align:top;border-bottom:1px solid var(--border);position:relative;min-width:6rem}
-.kx-doc :where(th,td):not(:last-child){border-right:1px solid var(--border)}
+.kx-doc :where(th,td){padding:calc(var(--s)*2) calc(var(--s)*4);text-align:left;vertical-align:top;border-bottom:var(--border-width,.8px) solid var(--border);position:relative;min-width:6rem}
+.kx-doc :where(th,td):not(:last-child){border-right:var(--border-width,.8px) solid var(--border)}
 .kx-doc tr:last-child>td{border-bottom:0}
 .kx-doc th{background:var(--muted);font-weight:500}
 .kx-doc :where(th,td)>p{margin:0}
 .kx-doc pre.mermaid,.kx-doc .kx-diagram{background:none;border:0;text-align:center;padding:calc(var(--s)*2) 0;margin:calc(var(--s)*5) 0;max-height:none;white-space:normal}
 .kx-doc .kx-diagram svg{max-width:100%;height:auto}
 .kx-doc .kx-embed{margin:calc(var(--s)*4) 0}
-.kx-doc .kx-embed>a{display:flex;align-items:stretch;overflow:hidden;border:1px solid var(--border);border-radius:var(--radius-lg,.625rem);
+.kx-doc .kx-embed>a{display:flex;align-items:stretch;overflow:hidden;border:var(--border-width,.8px) solid var(--border);border-radius:var(--radius-lg,.625rem);
   background:var(--card);color:var(--foreground);font-weight:400;text-decoration:none;box-shadow:0 1px 2px color-mix(in oklab,var(--foreground) 6%,transparent)}
 .kx-doc .kx-embed-text{display:flex;flex:1;flex-direction:column;justify-content:center;gap:var(--s);min-width:0;padding:calc(var(--s)*3.5) calc(var(--s)*5)}
 .kx-doc .kx-embed-title{font-size:var(--text-sm,.875rem);font-weight:500;line-height:var(--leading-snug,1.375);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -88,7 +88,7 @@ export const ARTIFACT_DOC_CSS = `
 .kx-doc .kx-embed-favicon{flex:none;display:block;width:1rem;height:1rem;margin:0;border-radius:var(--radius-xs,.25rem);outline:0}
 /* The doc's image rule (block, margins, rounded outline) is for pictures in the text: not for the favicon on a card's address line. */
 .kx-doc .kx-embed-url img:not(.kx-embed-favicon){margin:0;max-width:none;width:100%;height:100%;border-radius:inherit;outline:0}
-.kx-doc .kx-embed-image{flex:none;width:calc(var(--s)*68);aspect-ratio:2/1;height:auto;margin:0;object-fit:cover;align-self:center;border-radius:0;outline:0;border-left:1px solid var(--border)}
+.kx-doc .kx-embed-image{flex:none;width:calc(var(--s)*68);aspect-ratio:2/1;height:auto;margin:0;object-fit:cover;align-self:center;border-radius:0;outline:0;border-left:var(--border-width,.8px) solid var(--border)}
 @media (max-width:640px){.kx-doc .kx-embed-image{display:none}}
 .kx-doc .kx-embed>a{transition:border-color 150ms ease-out,box-shadow 150ms ease-out}
 .kx-doc .kx-embed>a:is(:hover,:focus-visible){outline:none;border-color:var(--ring);box-shadow:0 0 0 2px color-mix(in oklab,var(--ring) 15%,transparent)}

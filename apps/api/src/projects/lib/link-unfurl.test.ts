@@ -60,8 +60,9 @@ describe('parseLinkMeta', () => {
         '<meta property="og:site_name" content="North&#x200F;wind&#0;\u0000">',
       BASE,
     );
-    expect(meta.title).toBe('alert(1) Acme Evil!');
-    expect(meta.siteName).toBe('Northwind&#0;');
+    // `&#xD800;` and `&#0;` name no character: HTML decodes them to U+FFFD, never to a lone surrogate or NUL.
+    expect(meta.title).toBe('alert(1) Acme Evil\uFFFD!');
+    expect(meta.siteName).toBe('Northwind\uFFFD');
     expect(parseLinkMeta('<title>Acme pricing &lt;2026&gt; &amp; 1 &lt; 2</title>', BASE).title).toBe('Acme pricing <2026> & 1 < 2');
   });
 
@@ -72,6 +73,19 @@ describe('parseLinkMeta', () => {
     const nested = parseLinkMeta(`<title>${'&lt;a'.repeat(20)}${'&gt;'.repeat(20)}Acme</title>`, BASE).title;
     expect(nested).not.toMatch(/[<>]/);
     expect(nested).toEndWith('Acme');
+  });
+
+  test('every named entity is decoded, not only the common six', () => {
+    expect(parseLinkMeta('<title>Northwind&rsquo;s plan &mdash; Q4&hellip; &copy; 2026</title>', BASE).title).toBe(
+      'Northwind’s plan — Q4… © 2026',
+    );
+  });
+
+  test('a tag with more than 1,024 characters of attributes is read', () => {
+    const long = 'Original paintings and prints. '.repeat(40).trim();
+    const meta = parseLinkMeta(`<meta property="og:title" content="Northwind" data-extra="${'x'.repeat(1100)}"><meta name="description" content="${long}">`, BASE);
+    expect(meta.title).toBe('Northwind');
+    expect(meta.description).toBe(long.slice(0, 300));
   });
 
   test('tags after the head are not read', () => {
@@ -197,6 +211,24 @@ describe('fetchLinkMeta', () => {
     expect(await fetchLinkMeta('http://93.184.216.34/a.pdf')).toEqual({ title: null, siteName: null, iconUrl: null, description: null, imageUrl: null });
     globalThis.fetch = (async () => new Response('<title>Gone</title>', { status: 404, headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch;
     await expect(fetchLinkMeta('http://93.184.216.34/gone')).rejects.toThrow('status 404');
+  });
+
+  // 北風ギャラリー in Shift_JIS and 北风画廊 in GBK: the bytes are not UTF-8.
+  const SHIFT_JIS_TITLE = [0x96, 0x6b, 0x95, 0x97, 0x83, 0x4d, 0x83, 0x83, 0x83, 0x89, 0x83, 0x8a, 0x81, 0x5b];
+  const GBK_TITLE = [0xb1, 0xb1, 0xb7, 0xe7, 0xbb, 0xad, 0xc0, 0xc8];
+  const page = (head: string, title: number[]) => {
+    const ascii = (text: string) => [...new TextEncoder().encode(text)];
+    return new Uint8Array([...ascii(`<html><head>${head}<title>`), ...title, ...ascii('</title></head>')]);
+  };
+
+  test.each([
+    ['the Content-Type header', 'text/html; charset=Shift_JIS', page('', SHIFT_JIS_TITLE), '北風ギャラリー'],
+    ['<meta charset>', 'text/html', page('<meta charset="shift_jis">', SHIFT_JIS_TITLE), '北風ギャラリー'],
+    ['<meta http-equiv>', 'text/html', page('<meta http-equiv="Content-Type" content="text/html; charset=gbk">', GBK_TITLE), '北风画廊'],
+    ['<meta charset> after an unknown header label', 'text/html; charset=bogus', page('<meta charset="gbk">', GBK_TITLE), '北风画廊'],
+  ])('decodes the page in the charset that %s names', async (_where, contentType, body, title) => {
+    globalThis.fetch = (async () => new Response(body, { headers: { 'content-type': contentType } })) as unknown as typeof fetch;
+    expect((await fetchLinkMeta('https://93.184.216.34/jp')).title).toBe(title);
   });
 
   test('reads at most 256 KB of the body', async () => {

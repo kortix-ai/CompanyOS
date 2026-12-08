@@ -217,6 +217,7 @@ export function LibraryView({
   const [q, setQ] = useState('');
   // The search: "/" jumps to it.
   const searchRef = useRef<HTMLInputElement>(null);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
   const [sort, setSort] = useStoredSort<LibrarySort>('kortix:apps-sort', SORTS, 'activity');
   const [layout, setLayout] = useStoredSort<LibraryLayout>('kortix:apps-view', LAYOUTS, 'grid');
   const [gridColumns] = useAppGridColumns();
@@ -345,6 +346,7 @@ export function LibraryView({
 
   // The toolbar sticks under the scrolled-away title; its hairline shows only once it sticks.
   const [stuck, setStuck] = useState(false);
+  const titleInBar = !folderId && mode === 'apps';
   const titleRef = useRef<HTMLDivElement>(null);
   // Search folds into its icon; "/" opens it from anywhere on the page.
   const [searchOpen, setSearchOpen] = useState(false);
@@ -435,11 +437,19 @@ export function LibraryView({
         className="min-h-0 flex-1 overflow-y-auto"
         onScroll={(event) => setStuck(event.currentTarget.scrollTop > (titleRef.current?.offsetHeight ?? 0))}
       >
-        {!folderId ? (
+        {/* Apps has no tabs: its title leads the toolbar row, so the page is one line and the
+            title stays in view once the bar sticks. Keyed to the section, not to a loaded flag,
+            so the title never jumps between the two places. */}
+        {titleInBar ? (
+          <div ref={titleRef} className="pt-12" />
+        ) : !folderId ? (
           <div ref={titleRef} className={cn(PAGE, 'pt-14 pb-1')}>
             <h1 className="text-foreground text-2xl font-medium tracking-tight">{pageTitle}</h1>
           </div>
-        ) : null}
+        ) : (
+          // A folder has its breadcrumb bar above: room under its rule before the toolbar.
+          <div ref={titleRef} className="pt-4" />
+        )}
 
         <div
           data-stuck={stuck || undefined}
@@ -450,15 +460,20 @@ export function LibraryView({
           <div
             className={cn(
               PAGE,
-              'flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 py-2',
+              'flex min-h-12 items-center max-sm:flex-wrap gap-x-3 gap-y-1.5 py-2',
               !folderId && 'max-md:group-data-[stuck]/bar:ps-12',
             )}
           >
+            {titleInBar ? (
+              <h1 className={cn('text-foreground min-w-0 truncate text-2xl font-medium tracking-tight', showSearch && 'max-sm:sr-only')}>
+                {pageTitle}
+              </h1>
+            ) : null}
             {artifactsOn ? (
               <Tabs
                 value={scope}
                 onValueChange={(next) => setScope(next as ArtifactListScope)}
-                className={cn('min-w-0', showSearch && 'max-sm:hidden')}
+                className={cn('min-w-0 shrink-[4]', showSearch && 'max-sm:hidden')}
               >
                 {/* Narrower than the three tabs (under ~300px): they scroll sideways instead of clipping. */}
                 <div className="[scrollbar-width:none] overflow-x-auto">
@@ -473,9 +488,10 @@ export function LibraryView({
               </Tabs>
             ) : null}
             {/* An open search on a phone hides the tabs: the tools take the row, the field on the text edge. */}
+            {/* From `sm` up the row never wraps: the tabs give way first (and scroll), then the field, down to its floor. */}
             <div className={cn('ms-auto flex min-w-0 items-center gap-1', showSearch && 'max-sm:w-full')}>
               {showSearch ? (
-                <InputGroupSearch className="w-full min-w-0 sm:w-56">
+                <InputGroupSearch className="w-full min-w-28 sm:w-56">
                   <InputGroupSearchIcon>
                     <MagnifyingGlassIcon />
                   </InputGroupSearchIcon>
@@ -491,9 +507,13 @@ export function LibraryView({
                       if (e.key !== 'Escape') return;
                       setQ('');
                       setSearchOpen(false);
+                      // The field unmounts: focus returns to the button that opened it.
+                      requestAnimationFrame(() => searchButtonRef.current?.focus());
                     }}
                     variant="popover"
-                    size="sm"
+                    // 29px, the height of the tabs and buttons beside it; the text stays their 14px.
+                    size="xs"
+                    className="text-sm"
                   />
                   {q ? <InputGroupSearchClear className="size-7" aria-label={tCommon('clear')} onClick={() => setQ('')} /> : null}
                 </InputGroupSearch>
@@ -501,10 +521,11 @@ export function LibraryView({
                 <Hint label={mode === 'apps' ? tApps('search') : t('search')}>
                   <Button
                     variant="ghost"
-                    size="icon-base"
+                    size="icon-sm"
                     aria-label={mode === 'apps' ? tApps('search') : t('search')}
                     onClick={() => setSearchOpen(true)}
                     data-testid="library-search"
+                    ref={searchButtonRef}
                   >
                     <MagnifyingGlassIcon />
                   </Button>
@@ -817,7 +838,7 @@ function FilterMenu({
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-base"
+            size="icon-sm"
             aria-label={tApps('filterLabel')}
             data-active={active || undefined}
             data-testid="library-view-menu"
@@ -874,7 +895,7 @@ function LayoutToggle({ value, onChange }: { value: LibraryLayout; onChange: (ne
   const Glyph = next === 'grid' ? SquaresFourIcon : ListBulletsIcon;
   return (
     <Hint label={label}>
-      <Button variant="ghost" size="icon-base" aria-label={label} onClick={() => onChange(next)} data-testid={`apps-view-${next}`}>
+      <Button variant="ghost" size="icon-sm" aria-label={label} onClick={() => onChange(next)} data-testid={`apps-view-${next}`}>
         <Glyph />
       </Button>
     </Hint>

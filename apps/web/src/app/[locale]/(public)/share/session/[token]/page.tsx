@@ -234,7 +234,7 @@ export default function PublicSessionSharePage() {
           <Hint label={tI18nHardcoded.raw('i18nComplete.textdc5229faa653')} side="left">
             <Button
               variant="secondary"
-              size="icon-base"
+              size="icon-sm"
               aria-label={tI18nHardcoded.raw('i18nComplete.text897e0cf78b80')}
               className="fixed top-2 right-3 z-50 shadow-md"
               onClick={() => setFullscreen(false)}
@@ -253,7 +253,7 @@ export default function PublicSessionSharePage() {
                   <Hint label={openAppLabel} side="bottom">
                     <Button
                       variant="secondary"
-                      size="icon-base"
+                      size="icon-sm"
                       aria-label={openAppLabel}
                       onClick={() => window.open(iframeSrc, '_blank', 'noopener,noreferrer')}
                     >
@@ -267,7 +267,7 @@ export default function PublicSessionSharePage() {
                   <Hint label={tI18nHardcoded.raw('i18nComplete.text674fe2acd0d5')} side="bottom">
                     <Button
                       variant="secondary"
-                      size="icon-base"
+                      size="icon-sm"
                       aria-label={tI18nHardcoded.raw('i18nComplete.text674fe2acd0d5')}
                       onClick={() => setFullscreen(true)}
                     >

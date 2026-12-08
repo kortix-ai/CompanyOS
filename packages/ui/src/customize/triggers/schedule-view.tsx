@@ -182,7 +182,7 @@ export function TriggerToolbarMenu({
       <DropdownMenuTrigger asChild>
         <Button
           variant="secondary"
-          size="icon-base"
+          size="icon-sm"
           // `size-9`: the New trigger button and the search input beside it are `h-9`.
           className="size-9"
           disabled={isPending}

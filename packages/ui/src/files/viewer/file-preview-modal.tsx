@@ -420,7 +420,7 @@ export function FilePreviewModal({
             >
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon-sm"
                 disabled={!hasPrev}
                 aria-label={tI18nHardcoded.raw(
                   "autoFeaturesFileViewerFilePreviewModalJsxAttrAriaLabel03ab3a76",
@@ -439,7 +439,7 @@ export function FilePreviewModal({
             >
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon-sm"
                 disabled={!hasNext}
                 aria-label={tI18nHardcoded.raw(
                   "autoFeaturesFileViewerFilePreviewModalJsxAttrAriaLabelda6ea7e4",
@@ -456,7 +456,7 @@ export function FilePreviewModal({
           <Hint label={historyLabel} side="bottom">
             <Button
               variant="secondary"
-              size="icon-base"
+              size="icon-sm"
               aria-label={historyLabel}
               aria-pressed={!!historyPath}
               className={cn("active:scale-[0.96]", historyPath && "bg-accent")}
@@ -529,7 +529,7 @@ export function FilePreviewModal({
           >
             <Button
               variant="secondary"
-              size="icon-base"
+              size="icon-sm"
               aria-label={tI18nHardcoded.raw(
                 "autoFeaturesFileViewerFilePreviewModalJsxAttrTitleClosea40d0510",
               )}

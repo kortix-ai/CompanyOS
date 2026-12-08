@@ -398,7 +398,7 @@ export function Composer({ text }: { text: string }) {
             </div>
             <Button
               type="button"
-              size="icon-base"
+              size="icon-sm"
               aria-label="Send message"
               disabled={!text}
               className="duration-slow shrink-0 rounded-full p-0 transition-[color,background-color,opacity,scale] ease-out active:scale-[0.96]"
@@ -413,7 +413,7 @@ export function Composer({ text }: { text: string }) {
           <Button
             type="button"
             variant="ghost"
-            size="icon-base"
+            size="icon-sm"
             aria-label="Attach files"
             className="text-muted-foreground rounded-lg"
           >

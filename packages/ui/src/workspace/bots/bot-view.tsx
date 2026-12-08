@@ -468,7 +468,7 @@ function BotHeader({
     >
       <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center gap-2 px-1">
         {botsHref ? (
-          <Button asChild variant="ghost" size="icon-base" className="md:hidden">
+          <Button asChild variant="ghost" size="icon-sm" className="md:hidden">
             <Link href={botsHref} aria-label={t('backToBots')}>
               <CaretLeftIcon />
             </Link>
@@ -498,7 +498,7 @@ function BotHeader({
           <Hint side="bottom" label={phoneOnly ? t('header.textFromPhone') : t('header.settings')}>
             <Button
               variant="ghost"
-              size="icon-base"
+              size="icon-sm"
               aria-label={phoneOnly ? t('header.textFromPhone') : t('header.settings')}
               aria-haspopup="dialog"
               onClick={onOpenSettings}
@@ -523,7 +523,7 @@ function BotHeader({
         >
           <Button
             variant="ghost"
-            size="icon-base"
+            size="icon-sm"
             aria-label={t('chatHeader.details')}
             aria-pressed={detailsOpen}
             aria-keyshortcuts="Meta+I Control+I"

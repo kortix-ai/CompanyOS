@@ -217,7 +217,7 @@ function ProfileMenu({ accountId }: { accountId: string }) {
         <DropdownMenuTrigger asChild>
           <Button
             variant="ghost"
-            size="icon-base"
+            size="icon-sm"
             className="rounded-full"
             aria-label={t('signedInAs', { email })}
           >

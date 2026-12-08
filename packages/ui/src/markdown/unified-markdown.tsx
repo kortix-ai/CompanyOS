@@ -583,7 +583,7 @@ const MARKDOWN_COMPONENTS = {
       checked={!!checked}
       tabIndex={-1}
       aria-readonly
-      className="pointer-events-none relative -top-px mr-2 inline-flex align-middle"
+      className="pointer-events-none relative -top-px mr-1.5 inline-flex size-[14px] rounded-[4px] align-middle [&_svg]:size-[10px]"
     />
   ),
 

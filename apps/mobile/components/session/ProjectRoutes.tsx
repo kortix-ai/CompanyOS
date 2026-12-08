@@ -8,7 +8,9 @@
  *                                      session that is still connecting
  *   /projects/[id]/sessions sessions — every session of the project (drawer)
  *   /projects/[id]/files    files    — the project's files (drawer)
- *   /projects/[id]/account  account  — the Account page (drawer avatar)
+ *   /projects/[id]/account  account  — the Settings sheet (drawer avatar): a
+ *                                      page sheet with its own stack inside
+ *                                      (app/projects/[id]/account/_layout.tsx)
  *   /projects/[id]/inbox    inbox    — the caller's notifications across
  *                                      every project (drawer, KRTX-1742)
  *   /projects/[id]/page     page     — a sub-page (`?pageId=`), pushed over
@@ -17,8 +19,9 @@
  *                                      Secrets from project Settings, Files
  *                                      from the thread's ··· sheet
  *
- * The stack is `[index]`, `[index, X]`, or `[index, X, page, …]`. The
- * drawer never deepens it: it pushes `sessions`, `files`, `account`, or `inbox` over
+ * The stack is `[index]`, `[index, X]`, or `[index, X, page, …]`, with the
+ * Settings sheet (`account`) pushed on top of any of these. The drawer never
+ * deepens it otherwise: it pushes `sessions`, `files`, or `inbox` over
  * home, replaces a covering route with them, and drops any sub-pages
  * (lib/session/project-stack, ProjectScreen). A covering route replaces
  * itself with the view when a session opens (useCoveringRoute). Every
@@ -36,7 +39,7 @@
  * through ProjectRouteProvider. The tab store still decides WHICH page or
  * thread shows. The routes mirror only whether the project is on its home:
  *   - home route: the store leaves the home state → push `view`
- *   - covering route (sessions, files, artifacts, account, inbox): the store leaves the home
+ *   - covering route (sessions, files, artifacts, inbox): the store leaves the home
  *     state → replace this route with `view`
  *   - a move the drawer started (its routes, Review, Apps, a session row)
  *     swaps the screen in place: no push slide (`DRAWER_SWAP_PARAM`)
@@ -123,8 +126,6 @@ export interface ProjectRouteValue {
   openProjectSession: (session: ProjectSession, focusRuntimeId?: string) => void;
   /** Open the project drawer. Stable. Every project page's hamburger calls it. */
   openDrawer: () => void;
-  /** The project drawer is open: pages pause their loaders behind it. */
-  isDrawerOpen: boolean;
   /**
    * True once when the store change being rendered came from a drawer row
    * (Review, Apps, a session): the view then swaps in with no push slide
@@ -148,8 +149,13 @@ export interface ProjectRouteValue {
    * changes after it was pushed (ProjectSubPageRoute).
    */
   openSubPage: (pageId: SubPageId) => void;
-  /** The content of a sub-page. `onBack` pops the sub-page. */
-  renderSubPage: (pageId: SubPageId, onBack: () => void) => React.ReactNode;
+  /**
+   * The content of a sub-page. `onBack` pops the sub-page. `onOpenPage`
+   * opens a further sub-page from it (project Settings → Schedules); it
+   * defaults to `openSubPage`. The Settings sheet passes its own, so the
+   * page pushes inside the sheet.
+   */
+  renderSubPage: (pageId: SubPageId, onBack: () => void, onOpenPage?: (pageId: SubPageId) => void) => React.ReactNode;
 }
 
 const ProjectRouteContext = React.createContext<ProjectRouteValue | null>(null);
@@ -161,6 +167,21 @@ export function useProjectRoute(): ProjectRouteValue {
   const value = React.useContext(ProjectRouteContext);
   if (!value) throw new Error('Project routes render only inside ProjectScreen.');
   return value;
+}
+
+/**
+ * The project drawer is open. Its own context, not a `ProjectRouteValue`
+ * field: a drawer open or close then re-renders only the few pages that pause
+ * their loaders behind the drawer (`useProjectDrawerOpen`), not every route
+ * that reads the project route value.
+ */
+const ProjectDrawerOpenContext = React.createContext(false);
+
+export const ProjectDrawerOpenProvider = ProjectDrawerOpenContext.Provider;
+
+/** The project drawer is open: a page pauses its loaders behind it. False outside ProjectScreen. */
+export function useProjectDrawerOpen(): boolean {
+  return React.useContext(ProjectDrawerOpenContext);
 }
 
 // The native stack emits `transitionEnd` from onAppear/onDisappear on both platforms.
@@ -231,7 +252,7 @@ export function ProjectViewRoute() {
 }
 
 /**
- * A route that covers project home: `sessions`, `files`, `account`, or `inbox`. Call it
+ * A route that covers project home: `sessions`, `files`, `artifacts`, or `inbox`. Call it
  * once in the component the route renders: `useNavigation()` there is the
  * project stack.
  *
@@ -302,6 +323,25 @@ export function backFromSubPage(navigation: {
   const stack = navigation.getState().routes.map((route) => route.name);
   if (subPageBackMove(stack) === 'pop') navigation.goBack();
   else navigation.dispatch(StackActions.replace(PROJECT_HOME_ROUTE));
+}
+
+/**
+ * Back inside the Settings sheet (Android back). `navigation` is the
+ * project-stack screen of the sheet (`account`). Its own stack pops one level;
+ * from the sheet's first page the sheet closes.
+ */
+export function backInSettingsSheet(navigation: {
+  getState: () => { routes: { name: string; state?: { key?: string; index?: number } }[] };
+  goBack: () => void;
+  dispatch: (action: ReturnType<typeof StackActions.pop> & { target?: string }) => void;
+}) {
+  const routes = navigation.getState().routes;
+  const inner = routes[routes.length - 1]?.state;
+  if (inner?.key && (inner.index ?? 0) > 0) {
+    navigation.dispatch({ ...StackActions.pop(), target: inner.key });
+    return;
+  }
+  navigation.goBack();
 }
 
 /**

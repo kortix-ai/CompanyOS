@@ -102,6 +102,19 @@ const SCENARIOS: Scenario[] = [
       ].join('\n'),
   },
   {
+    // GFM task list: the read-only checkbox beside body text.
+    id: 'task-list',
+    label: 'Task list',
+    text: () =>
+      [
+        'Cleanup done:',
+        '',
+        '- [x] Redis client removed',
+        '- [x] Queue workers moved to the job table',
+        '- [ ] Old cache keys deleted after the next deploy',
+      ].join('\n'),
+  },
+  {
     // The app has no `/drives` route: each drive link opens the file preview.
     id: 'drive-file-links',
     label: 'Drive file links',

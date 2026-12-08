@@ -146,8 +146,8 @@ export function VersionsPage({ page, projectId, onBack, onOpenDrawer }: Versions
     confirm({
       title: restore ? t('versions.restoreTitle', 'Restore this version?') : t('versions.revertTitle', 'Revert this version?'),
       description: restore
-        ? t('versions.restoreDescription', 'The config goes back to this version, as one new version. Every version stays in the list.')
-        : t('versions.revertDescription', 'Its changes are undone on the current config, as one new version. Every version stays in the list.'),
+        ? t('versions.restoreDescription', 'The config goes back to this version, as one new version.')
+        : t('versions.revertDescription', 'Its changes are undone on the current config, as one new version.'),
       confirmLabel: restore ? t('versions.restoreConfirm', 'Restore') : t('versions.revertConfirm', 'Revert'),
       onConfirm: () => run(next.action, next.versionId),
     });

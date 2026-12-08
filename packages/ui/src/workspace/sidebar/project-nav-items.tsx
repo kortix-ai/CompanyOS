@@ -171,7 +171,8 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
         </>
       );
     case 'files':
-      return <ProjectFilesNavItem projectId={projectId} showCount={counts} />;
+      // Only Review shows a count in the sidebar.
+      return <ProjectFilesNavItem projectId={projectId} showCount={false} />;
     case 'goals':
       return <ProjectGoalsNavItem projectId={projectId} />;
     case 'memory':

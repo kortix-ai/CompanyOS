@@ -7,7 +7,7 @@
  * Mirrors apps/web `session/turn/turn-sources.tsx`. The pages come from the
  * SDK's `deriveTurnSources`, the same list web shows. Mobile shows them in the
  * app's bottom sheet (`KortixBottomSheetModal`: the iOS native sheet, gorhom
- * on Android), laid out like the Activity sheet: the bare 16pt favicon, then
+ * on Android), laid out like the Activity sheet: the bare 24pt favicon, then
  * the text (Jay, 2026-11-28: a sheet like the Activity sheet, not a popover).
  */
 
@@ -35,7 +35,7 @@ const TEXT_XS = { fontSize: 13, lineHeight: 16 } as const;
 /** Opens at 40% of the screen like the Activity sheet; drag up for the full height. */
 const SNAP_POINTS = ['40%'];
 /** The Activity sheet's lengths (`activity-sheet.tsx` `SHEET`). */
-const SHEET = { padX: 18, padTop: 12, padBottom: 24, marker: 16, markerLine: 24, markerGap: 12, rowGap: 20 } as const;
+const SHEET = { padX: 18, padTop: 12, padBottom: 24, marker: 24, markerLine: 24, markerGap: 12, rowGap: 20 } as const;
 
 export function TurnSources({ sources }: { sources: readonly TurnSource[] }) {
   const { t } = useTranslation();
@@ -120,10 +120,10 @@ function SourceRow({ source }: { source: TurnSource }) {
       onPress={() => openExternalLink(source.url)}
       className="active:opacity-60">
       <View style={{ flexDirection: 'row', gap: SHEET.markerGap }}>
-        {/* The bare 16pt favicon (owner, 2026-12-08): no bordered tile. Its
-            24pt box is the title's first line, so the icon centres on it. */}
+        {/* The bare 24pt favicon (owner, 2026-12-08): no bordered tile, level
+            with the title's first line (24pt line height). */}
         <View style={{ width: SHEET.marker, height: SHEET.markerLine, alignItems: 'center', justifyContent: 'center' }}>
-          <FaviconAvatar value={source.url} />
+          <FaviconAvatar value={source.url} size={SHEET.marker} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={2} style={[TURN_TYPE.sheetEntry, { fontFamily: FONT_MEDIUM, color: palette.foreground }]}>

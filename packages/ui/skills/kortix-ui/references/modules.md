@@ -137,7 +137,7 @@ Names: `saveDriveFile`, `useDismissDriveConflict`, `useDriveAvailability`, `useD
 
 ## `@kortix/ui/blank-workbook`
 
-`blankWorkbookBase64` returns an empty XLSX workbook encoded as base64. `BLANK_WORKBOOK_FILE` provides its default filename.
+`blankWorkbookBase64` resolves to an empty XLSX workbook encoded as base64. `BLANK_WORKBOOK_FILE` provides its default filename.
 
 ## `@kortix/ui/file-viewer`
 

@@ -3,7 +3,6 @@
 import { createProjectSession, type ArtifactDetail, type ModelKey, type ProjectSession } from '@kortix/sdk';
 import { modelKeyToWire, useProjectSessions, useSession, useWorkspaceSession } from '@kortix/sdk/react';
 import { Button } from '@kortix/ui/button';
-import { ButtonGroup } from '@kortix/ui/button-group';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -176,8 +175,8 @@ export function AskAgentSheet({
               {sessionId ? <ChatTitle projectId={projectId} sessionId={sessionId} /> : t('askAgent')}
             </SplitSheetTitle>
           )}
-          {/* History, the session's menu and Close: one group, one weight. */}
-          <ButtonGroup className="shrink-0">
+          {/* History, the session's menu and Close: plain icon buttons, as the artifact header's. */}
+          <div className="flex shrink-0 items-center gap-0.5">
             <AskAgentHistory
               projectId={projectId}
               artifactId={artifact.artifact_id}
@@ -208,15 +207,14 @@ export function AskAgentSheet({
                 }
               />
             ) : null}
-            {/* Close joins the group, as in every panel toolbar: one radius, one weight. */}
             <Hint label={t('close')} side="bottom">
               <SplitSheetClose asChild>
-                <Button size="icon-sm" variant="secondary" aria-label={t('close')}>
+                <Button size="icon-sm" variant="ghost" aria-label={t('close')}>
                   <XIcon className="size-3.5" />
                 </Button>
               </SplitSheetClose>
             </Hint>
-          </ButtonGroup>
+          </div>
         </div>
       </SplitSheetHeader>
       {(!picked || picked === artifact.created_by_session_id) && madeIn.loading ? (
@@ -342,7 +340,7 @@ function AskAgentHistory({
     >
       <Hint label={t('askAgentHistory')} side="bottom">
         <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="secondary" aria-label={t('askAgentHistory')}>
+          <Button size="icon-sm" variant="ghost" aria-label={t('askAgentHistory')}>
             <ClockCounterClockwiseIcon className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>

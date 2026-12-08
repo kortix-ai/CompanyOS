@@ -94,7 +94,7 @@ export function SessionActionsMenu({
       <DropdownMenu modal={false}>
         <Hint label={label} side="bottom">
           <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" variant="secondary" aria-label={label}>
+            <Button size="icon-sm" variant="ghost" aria-label={label}>
               <DotsThreeIcon weight="bold" />
             </Button>
           </DropdownMenuTrigger>

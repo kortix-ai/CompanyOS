@@ -108,6 +108,8 @@ export interface NativeSheetProps extends BottomSheetModalProps {
   header: React.ReactNode;
   /** `false`: the sheet stops at its highest snap point (`resolveNativeDetents`). */
   nativeFullDetent?: boolean;
+  /** Hide the system grabber: the title row's close button is the only handle. */
+  hideGrabber?: boolean;
 }
 
 export const NativeSheet = React.forwardRef<BottomSheetModal, NativeSheetProps>(function NativeSheet(
@@ -125,6 +127,7 @@ export const NativeSheet = React.forwardRef<BottomSheetModal, NativeSheetProps>(
     onChange,
     onDismiss,
     nativeFullDetent = true,
+    hideGrabber = false,
   },
   ref
 ) {
@@ -334,7 +337,7 @@ export const NativeSheet = React.forwardRef<BottomSheetModal, NativeSheetProps>(
       isOpen={phase === 'open' && !measuring}
       detents={fit ? [contentDetent(contentHeight ?? maxHeight, maxHeight)] : detents}
       initialDetentIndex={fit ? 0 : Math.min(initialIndex, (detents as number[]).length - 1)}
-      prefersGrabberVisible
+      prefersGrabberVisible={!hideGrabber}
       preferredCornerRadius="systemDefault"
       preventNativeDismiss={enablePanDownToClose === false}
       prefersScrollingExpandsWhenScrolledToEdge={enableContentPanningGesture !== false}

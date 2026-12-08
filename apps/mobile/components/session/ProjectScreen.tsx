@@ -844,7 +844,6 @@ export function ProjectScreen() {
             onBack={handleBack}
             onOpenDrawer={openDrawer}
             onOpenRightDrawer={canOpenSessionActions ? openActiveSessionActions : undefined}
-            onNewSession={startNewSession}
             onRenamePress={canRenameSession ? renameActiveSession : undefined}
             onAddPeople={canShareSession ? shareActiveSession : undefined}
             sessionTitle={threadTitle}
@@ -898,7 +897,6 @@ export function ProjectScreen() {
     openDrawer,
     canOpenSessionActions,
     openActiveSessionActions,
-    startNewSession,
     canRenameSession,
     renameActiveSession,
     canShareSession,

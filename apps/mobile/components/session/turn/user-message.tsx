@@ -840,7 +840,7 @@ export function MessageBody({
 // ─── Bubble ──────────────────────────────────────────────────────────────────
 
 /**
- * `bg-sidebar dark:bg-muted`, 12pt padding, 20pt corners, hugging its text. A
+ * `bg-secondary dark:bg-muted` (#e3e3e3 on the #f4f4f4 page in light), 12pt padding, 20pt corners, hugging its text. A
  * message over 300 characters that is taller than 200px clamps under a 36.8px
  * fade in the bubble colour, with a
  * "Show more" label (a label, not a control) at the bottom left. A tap on a
@@ -868,7 +868,7 @@ export function UserMessageBubble({
   fullText?: string;
 }) {
   const palette = paletteFor(isDark);
-  const surface = isDark ? palette.muted : palette.sidebar;
+  const surface = isDark ? palette.muted : palette.secondary;
   const [contentHeight, setContentHeight] = useState(0);
   // Only a long message clamps: a short one with many lines shows whole.
   const long = (fullText?.length ?? 0) > SHOW_MORE_MIN_CHARS;
@@ -1038,7 +1038,7 @@ export function UserMessageEditor({
       style={{
         width: '100%',
         gap: webSpace(2),
-        backgroundColor: isDark ? palette.muted : palette.sidebar,
+        backgroundColor: isDark ? palette.muted : palette.secondary,
         borderRadius: BUBBLE_RADIUS,
         paddingHorizontal: BUBBLE_PADDING_X,
         paddingVertical: webSpace(3),

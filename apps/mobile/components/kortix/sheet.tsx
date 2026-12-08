@@ -366,6 +366,8 @@ interface KortixBottomSheetModalProps extends BottomSheetModalProps {
   title?: string;
   /** A titled sheet without the close button. */
   hideClose?: boolean;
+  /** Hide the grabber above the title row (the native grabber, or gorhom's indicator). */
+  hideGrabber?: boolean;
   /**
    * Replaces the close button at the far left of the title row (a Back
    * chevron while a pushed view shows). Needs `title`.
@@ -448,7 +450,7 @@ const GorhomSheetModal = React.forwardRef<
   BottomSheetModal,
   KortixBottomSheetModalProps
 >(({ title, hideClose = false, backgroundStyle, handleComponent, snapPoints, topInset, children, ...rest }, ref) => {
-  const { titleLeading, titleTrailing, titleTrailingGlass = true, titleCenter, nativeFullDetent: _native, onChange, onDismiss, ...props } = rest;
+  const { titleLeading, titleTrailing, titleTrailingGlass = true, titleCenter, nativeFullDetent: _native, hideGrabber, onChange, onDismiss, ...props } = rest;
   // gorhom sizes the content box to the HIGHEST detent, which is now always
   // 100%. A fixed-detent sheet shown at 92% would lay its content out
   // full-screen tall and push a bottom Save row off-screen, so its body is
@@ -503,7 +505,10 @@ const GorhomSheetModal = React.forwardRef<
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const background = getSheetBg(isDark);
-  const indicatorStyle = React.useMemo(() => sheetHandleIndicatorStyle(isDark), [isDark]);
+  const indicatorStyle = React.useMemo(
+    () => (hideGrabber ? { ...sheetHandleIndicatorStyle(isDark), opacity: 0 } : sheetHandleIndicatorStyle(isDark)),
+    [isDark, hideGrabber]
+  );
 
   const titleStore = useTitleSlotStore({
     title,

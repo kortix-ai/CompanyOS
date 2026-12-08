@@ -145,7 +145,7 @@ describe('NativeSheet', () => {
     expect(sheet().props.isOpen).toBe(true);
     expect(sheet().props.detents).toEqual([0.4, 1]);
     expect(sheet().props.initialDetentIndex).toBe(1);
-    expect(sheet().props.prefersGrabberVisible).toBe(true);
+    expect(sheet().props.prefersGrabberVisible).toBe(false);
     expect(sheet().props.preventNativeDismiss).toBe(false);
   });
 

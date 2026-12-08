@@ -395,8 +395,6 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
             defaults). Rename and Share push in place of the options
             (`sheet-push`). */}
         <KortixBottomSheetModal
-          // No grabber (owner, 2026-12-08): the title row's × closes it.
-          hideGrabber
           ref={actionSheetRef}
           // The shared title row in the handle area, like every titled sheet:
           // the X, and no second handle gap above an in-content title.

@@ -1,0 +1,182 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { Window } from 'happy-dom';
+
+import { LAYOUT_CSS, LAYOUTS, layoutById } from './deck-layouts';
+import { addSlide, inlineBox, parseDeck } from './deck-model';
+import { BLANK_DECK } from './deck-template';
+
+beforeAll(() => {
+  const win = new Window({ url: 'http://localhost' });
+  Object.defineProperty(globalThis, 'DOMParser', { value: win.DOMParser, configurable: true, writable: true });
+});
+
+const SKILL_LAYOUTS = join(
+  import.meta.dir,
+  '../../../../../../packages/starter/templates/managed/skills/kortix-slides/references/layouts.md',
+);
+
+const IDS = [
+  'blank',
+  'title',
+  'section',
+  'title-body',
+  'bullets',
+  'two-columns',
+  'comparison',
+  'big-number',
+  'quote',
+  'image-left',
+  'image-full',
+  'summary-table',
+  'timeline',
+  'closing',
+];
+
+const LABELS = [
+  'Blank',
+  'Title',
+  'Section',
+  'Title + body',
+  'Bullets',
+  'Two columns',
+  'Comparison',
+  'Big number',
+  'Quote',
+  'Image left',
+  'Full-bleed image',
+  'Summary table',
+  'Timeline',
+  'Closing',
+];
+
+function fragment(html: string): Element {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  return doc.body.firstElementChild!;
+}
+
+describe('LAYOUTS', () => {
+  test('lists the 14 built-in layouts in order with their labels', () => {
+    expect(LAYOUTS.map((l): string => l.id)).toEqual(IDS);
+    expect(LAYOUTS.map((l) => l.label)).toEqual(LABELS);
+    for (const l of LAYOUTS) expect(l.className).toBe(`l-${l.id}`);
+  });
+
+  test('layoutById finds a layout and returns undefined for an unknown id', () => {
+    expect(layoutById('quote')?.label).toBe('Quote');
+    expect(layoutById('nope')).toBeUndefined();
+  });
+
+  test('html() is one section.slide with the layout class', () => {
+    for (const l of LAYOUTS) {
+      const section = fragment(l.html());
+      expect(section.localName).toBe('section');
+      expect(section.classList.contains('slide')).toBe(true);
+      expect(section.classList.contains(l.className)).toBe(true);
+    }
+  });
+
+  test('every element carries a 7-char data-el, unique within the slide', () => {
+    for (const l of LAYOUTS) {
+      const section = fragment(l.html());
+      const ids = [...section.querySelectorAll('[data-el]')].map((e) => e.getAttribute('data-el')!);
+      if (l.id !== 'blank') expect(ids.length).toBeGreaterThan(0);
+      for (const id of ids) expect(id).toMatch(/^[a-z0-9]{7}$/);
+      expect(new Set(ids).size).toBe(ids.length);
+      // Every direct child is an element (or speaker notes), never loose background content.
+      for (const child of section.children) {
+        if (child.classList.contains('notes')) continue;
+        expect(child.hasAttribute('data-el')).toBe(true);
+      }
+    }
+  });
+
+  test('ids are fresh per call, never shared constants', () => {
+    for (const l of LAYOUTS.filter((x) => x.id !== 'blank')) {
+      const a = [...fragment(l.html()).querySelectorAll('[data-el]')].map((e) => e.getAttribute('data-el'));
+      const b = [...fragment(l.html()).querySelectorAll('[data-el]')].map((e) => e.getAttribute('data-el'));
+      expect(a.some((id, i) => id === b[i])).toBe(false);
+    }
+  });
+
+  test('bodies use only .ts-* classes and the skill structural classes', () => {
+    const structural = new Set(['cols', 'col', 'media', 'overlay', 'list', 'data', 'steps', 'step', 'is-now', 'num', 'is-total']);
+    for (const l of LAYOUTS) {
+      for (const el of fragment(l.html()).querySelectorAll('[class]')) {
+        for (const c of el.classList) expect(c.startsWith('ts-') || structural.has(c)).toBe(true);
+      }
+    }
+  });
+
+  test('LAYOUT_CSS is the Layout CSS block of the kortix-slides skill, byte for byte', () => {
+    const md = readFileSync(SKILL_LAYOUTS, 'utf8');
+    const block = md.match(/## Layout CSS[\s\S]*?```css\n([\s\S]*?)```/)![1].trim();
+    expect(LAYOUT_CSS).toBe(block);
+  });
+
+  test('every layout id is documented in the skill', () => {
+    const md = readFileSync(SKILL_LAYOUTS, 'utf8');
+    const documented = [...md.matchAll(/^### `([a-z-]+)`$/gm)].map((m) => m[1]);
+    expect(documented).toEqual(IDS);
+  });
+
+  test('every .ts-* class a layout uses exists in the blank deck theme', () => {
+    const styles = new Set(parseDeck(BLANK_DECK('T')).theme().textStyles.map((s) => s.name));
+    for (const l of LAYOUTS) {
+      for (const el of fragment(l.html()).querySelectorAll('[class]')) {
+        for (const c of el.classList) if (c.startsWith('ts-')) expect(styles.has(c.slice(3))).toBe(true);
+      }
+    }
+  });
+
+  test('every layout class in the blank deck theme is a built-in layout', () => {
+    const ids = new Set(LAYOUTS.map((l) => l.id));
+    for (const id of parseDeck(BLANK_DECK('T')).theme().layouts) expect(ids.has(id as never)).toBe(true);
+  });
+
+  test('image layouts use an <img> with a data: SVG placeholder', () => {
+    for (const id of ['image-left', 'image-full']) {
+      const img = fragment(layoutById(id)!.html()).querySelector('.media > img')!;
+      expect(img.getAttribute('src')!.startsWith('data:image/svg+xml')).toBe(true);
+      expect(img.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+    }
+  });
+
+  test('each layout parses through addSlide into a deck, keeping its class and text', () => {
+    let html = BLANK_DECK('Layouts');
+    for (const l of LAYOUTS) {
+      const r = addSlide(html, null, l.html());
+      html = r.html;
+      const deck = parseDeck(html);
+      const slide = deck.slide(r.slides[0])!;
+      expect(slide.classList.contains(l.className)).toBe(true);
+      expect(deck.slides().at(-1)!.layout).toBe(l.id);
+      expect(slide.textContent).toBe(fragment(l.html()).textContent);
+    }
+    const deck = parseDeck(html);
+    expect(deck.slides()).toHaveLength(LAYOUTS.length + 1);
+    const all = [...deck.doc.querySelectorAll('[data-el]')].map((e) => e.getAttribute('data-el'));
+    expect(new Set(all).size).toBe(all.length);
+  });
+
+  test('no element has an inline box outside 1920x1080', () => {
+    for (const l of LAYOUTS) {
+      const deck = parseDeck(addSlide(BLANK_DECK('T'), null, l.html()).html);
+      for (const el of deck.doc.querySelectorAll('[data-el]')) {
+        const box = inlineBox(el);
+        if (!box) continue;
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.w).toBeLessThanOrEqual(1920);
+        expect(box.y + box.h).toBeLessThanOrEqual(1080);
+      }
+    }
+  });
+
+  test('placeholder copy is plain English', () => {
+    expect(fragment(layoutById('title')!.html()).textContent).toContain('Title');
+    expect(fragment(layoutById('bullets')!.html()).textContent).toContain('Add your point');
+  });
+});

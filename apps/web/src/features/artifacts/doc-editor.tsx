@@ -39,6 +39,7 @@ import {
 } from './doc-chrome';
 import { DocFind } from './doc-find';
 import { DocPageLines } from './doc-page-lines';
+import { pasteAsMarkdown } from './doc-paste';
 import { cleanTabName, composeDocTabs, docHeadingTitle, parseDocTabs, type DocTabs } from './doc-tabs';
 import { fileBase64, isMedia, mediaPath, mediaUrls, tooLarge } from './doc-media';
 import { SlashCommand, SlashMenu, type SlashState } from './doc-slash-menu';
@@ -339,9 +340,15 @@ export function DocEditor({
             void uploadRef.current(ed, files);
             return true;
           }
-          // A lone link on an empty selection: paste it as a link, then offer the card.
-          const href = event.clipboardData?.getData('text/plain').trim() ?? '';
           const { selection } = view.state;
+          // Markdown text (a note, a chat reply, a README) pastes as blocks, not as `## …` text.
+          const text = event.clipboardData?.getData('text/plain') ?? '';
+          if (!selection.$from.parent.type.spec.code && pasteAsMarkdown(text, event.clipboardData?.getData('text/html') ?? '')) {
+            ed.chain().focus().insertContent(markdownToHtml(text)).run();
+            return true;
+          }
+          // A lone link on an empty selection: paste it as a link, then offer the card.
+          const href = text.trim();
           if (
             !canEmbed(href) ||
             /\s/.test(href) ||

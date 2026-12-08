@@ -14,7 +14,8 @@ export function pageLineDecorations(doc: PMNode, title: string, body: string): D
   if (!first || first.type.name !== 'heading' || first.attrs.level !== 1) return [];
   const out: Decoration[] = [];
   if (!first.content.size) out.push(Decoration.node(0, first.nodeSize, { class: 'is-empty', 'data-placeholder': title }));
-  const second = doc.childCount > 1 ? doc.child(1) : null;
+  // "Start typing" only while the title is all there is: an empty line above written text is just a gap.
+  const second = doc.childCount === 2 ? doc.child(1) : null;
   if (second && second.type.name === 'paragraph' && !second.content.size) {
     const from = first.nodeSize;
     out.push(Decoration.node(from, from + second.nodeSize, { class: 'is-empty', 'data-placeholder': body }));

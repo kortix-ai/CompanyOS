@@ -26,5 +26,6 @@ describe('pageLineDecorations', () => {
   test('written lines, and a doc that does not open with a title, get nothing', () => {
     expect(names(doc(h1('Plan'), p('Body')))).toEqual([]);
     expect(names(doc(p(), p()))).toEqual([]);
+    expect(names(doc(h1('Plan'), p(), p('Body')))).toEqual([]);
   });
 });

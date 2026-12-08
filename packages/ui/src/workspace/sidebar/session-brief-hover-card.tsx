@@ -1,7 +1,7 @@
 'use client';
 
-import type { ChangeRequest, ChangeRequestStatus } from '@kortix/sdk';
-import { useFeatureFlag, useSessionGoal, useWorkspaceEvent } from '@kortix/sdk/react';
+import type { Artifact, ChangeRequest, ChangeRequestStatus } from '@kortix/sdk';
+import { useArtifact, useArtifacts, useFeatureFlag, useSessionGoal, useWorkspaceEvent } from '@kortix/sdk/react';
 import { ArrowsSplitIcon, BroadcastIcon, GitDiffIcon, RobotIcon, TargetIcon } from '@phosphor-icons/react';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { Slot } from '../../lib/base-ui-compat';
@@ -16,7 +16,9 @@ import {
   useSessionHoverStore,
 } from '../../internal/stores/session-hover-store';
 import { usePortalContainer } from '../../lib/portal-container';
+import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
+import { artifactKindOf, KIND_GLYPH } from '../../primitives/kind-glyphs';
 import { floatingZ, useDialogDepth } from '../../lib/z-stack';
 import { LocalTime } from '../../primitives/local-time';
 import { FLOATING_PANEL_SURFACE, menuRow } from '../../primitives/menu-recipe';
@@ -189,8 +191,61 @@ function ChangeRequestRow({
   );
 }
 
+/** The label that ties a session to the artifact it was opened beside (its Ask chat). */
+const ARTIFACT_LABEL = 'artifact:';
+
+/** One artifact as a row in the panel's list: its kind glyph and name, a link to its page. */
+function ArtifactRow({ artifact, href, onDismiss }: { artifact: Artifact; href: string; onDismiss: () => void }) {
+  const Glyph = KIND_GLYPH[artifactKindOf(artifact)];
+  return (
+    <li>
+      <HoverPrefetchLink
+        href={`${href}/${artifact.artifact_id}`}
+        onClick={onDismiss}
+        className={menuRow('sm', 'default', 'cursor-pointer py-1.5 text-left')}
+      >
+        <Glyph />
+        <span className="min-w-0 flex-1 truncate">{artifact.title}</span>
+      </HoverPrefetchLink>
+    </li>
+  );
+}
+
+/** The artifact a session was opened beside, read by id; nothing while it loads or when it is gone. */
+function LabelledArtifactRow({ projectId, artifactId, href, onDismiss }: { projectId: string; artifactId: string; href: string; onDismiss: () => void }) {
+  const { data } = useArtifact(projectId, artifactId);
+  return data ? <ArtifactRow artifact={data} href={href} onDismiss={onDismiss} /> : null;
+}
+
 /**
- * The panel: an identity block, then the changes this session proposed.
+ * The artifacts of a session: the ones it published, then the one it was opened beside (an
+ * artifact's Ask chat edits an artifact it did not create). Each opens the artifact's page.
+ * Read when the card opens; a host without an artifacts page lists none.
+ */
+function SessionArtifactRows({ projectId, sessionId, labels, onDismiss }: { projectId: string; sessionId?: string; labels?: readonly string[]; onDismiss: () => void }) {
+  const href = uiRoutes().artifacts(projectId);
+  const made = useArtifacts(href && sessionId ? projectId : null, { session_id: sessionId, limit: 20 }).data ?? [];
+  if (!href) return null;
+  const madeIds = new Set(made.map((artifact) => artifact.artifact_id));
+  const opened = (labels ?? [])
+    .filter((label) => label.startsWith(ARTIFACT_LABEL))
+    .map((label) => label.slice(ARTIFACT_LABEL.length))
+    .filter((id, index, ids) => id && !madeIds.has(id) && ids.indexOf(id) === index);
+  return (
+    <>
+      {made.map((artifact) => (
+        <ArtifactRow key={artifact.artifact_id} artifact={artifact} href={href} onDismiss={onDismiss} />
+      ))}
+      {opened.map((id) => (
+        <LabelledArtifactRow key={id} projectId={projectId} artifactId={id} href={href} onDismiss={onDismiss} />
+      ))}
+    </>
+  );
+}
+
+/**
+ * The panel: an identity block, then the artifacts this session made or worked on and the
+ * changes it proposed.
  *
  * The two halves are separated by a hairline because only the lower one is
  * clickable. Without the seam a hover highlight appears on the third line and
@@ -310,19 +365,15 @@ export function SessionBriefContent({
         ) : null}
       </div>
 
-      {changeRequests.length > 0 ? (
-        <ul className="border-border max-h-64 overflow-y-auto overscroll-contain border-t p-1">
-          {changeRequests.map((changeRequest) => (
-            <li key={changeRequest.cr_id}>
-              <ChangeRequestRow
-                changeRequest={changeRequest}
-                projectId={projectId}
-                onDismiss={onDismiss}
-              />
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {/* Empty while nothing is listed: the seam only appears above rows. */}
+      <ul className="border-border max-h-64 overflow-y-auto overscroll-contain border-t p-1 empty:hidden">
+        <SessionArtifactRows projectId={projectId} sessionId={sessionId} labels={labels} onDismiss={onDismiss} />
+        {changeRequests.map((changeRequest) => (
+          <li key={changeRequest.cr_id}>
+            <ChangeRequestRow changeRequest={changeRequest} projectId={projectId} onDismiss={onDismiss} />
+          </li>
+        ))}
+      </ul>
     </>
   );
 }

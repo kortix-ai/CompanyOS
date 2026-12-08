@@ -14,8 +14,8 @@ import { STATUS_BG } from '../../primitives/status';
  * What is waiting below the fold when the reader has scrolled up.
  *
  * - `idle`: nothing new; the button is the plain caret.
- * - `working`: the agent is still writing below. The caret becomes the
- *   session's own dot matrix, the same glyph as the transcript's busy row.
+ * - `working`: the agent is still writing below. The caret becomes a ring
+ *   dot matrix in the brand blue (`ring`).
  * - `question`, `permission`, `access`: the run stopped for the person. The
  *   button opens into an amber pill whose verb names what to do: answer the
  *   agent's question, approve the action it asked to run (a tool permission
@@ -127,7 +127,7 @@ export function ScrollToLatestButton({
         <Glyph shown={visible && showCaret}>
           <CaretDownIcon className="size-3.5" />
         </Glyph>
-        <Glyph shown={visible && !showCaret && status === 'working'} lazy>
+        <Glyph shown={visible && !showCaret && status === 'working'} lazy className="text-ring">
           <CircleMatrix />
         </Glyph>
         <Glyph shown={visible && !showCaret && needsYou} lazy className="text-kortix-orange">

@@ -1021,6 +1021,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                   onStatus={setDocStatus}
                   onReload={reloadDoc}
                   onAsk={askAboutSheet}
+                  chatOpen={asking}
                 />
               ) : (
                 <div className="grid flex-1 place-items-center">

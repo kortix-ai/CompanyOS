@@ -186,7 +186,8 @@ export function SheetBlankActions({
   engine: SheetEngine | null;
   format: SheetFormat;
   onReplace: ReplaceFile;
-  onAskOpen: () => void;
+  /** Null while the chat is open beside the sheet: requests go there. */
+  onAskOpen: (() => void) | null;
   onGoogle: () => void;
 }) {
   const t = useTranslations('artifacts.sheet');
@@ -198,7 +199,7 @@ export function SheetBlankActions({
   });
   if (!empty) return confirm;
   const chips: { icon: Icon; label: string; run: () => void }[] = [
-    { icon: SparkleIcon, label: t('askKortix'), run: onAskOpen },
+    ...(onAskOpen ? [{ icon: SparkleIcon, label: t('askKortix'), run: onAskOpen }] : []),
     { icon: FileCsvIcon, label: t('importCsv'), run: () => void importCsv() },
     ...(format === 'xlsx'
       ? [

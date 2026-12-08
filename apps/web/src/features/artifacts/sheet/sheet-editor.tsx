@@ -56,7 +56,7 @@ import { GoogleSheetImportDialog, SheetShortcutsDialog } from './sheet-dialogs';
 import { loadSheetEngine } from './sheet-engine';
 import { SheetFind } from './sheet-find';
 import { SheetBlankActions, SheetTabsBar } from './sheet-tabs';
-import { SheetToolbar } from './sheet-toolbar';
+import { SheetAskBar, SheetToolbar } from './sheet-toolbar';
 import { delimitedToXlsx, fingerprint, xlsxToDelimited, type SheetEngine } from './sheet-workbook';
 
 const isConflict = (err: unknown) =>
@@ -112,6 +112,7 @@ export function SheetEditor({
   onStatus,
   onReload,
   onAsk,
+  chatOpen,
 }: {
   projectId: string;
   artifact: ArtifactDetail;
@@ -121,6 +122,8 @@ export function SheetEditor({
   onReload: () => void;
   /** Ask Kortix about the sheet: the chat opens beside it and sends the request. */
   onAsk: (request: SheetAskRequest) => void;
+  /** The chat is open beside the sheet: requests go there, so the sheet shows no Ask of its own. */
+  chatOpen: boolean;
 }) {
   const t = useTranslations('artifacts.sheet');
   const { resolvedTheme } = useTheme();
@@ -571,16 +574,22 @@ export function SheetEditor({
               engine={loadedEngine}
               format={format}
               onReplace={replaceFile}
-              onAskOpen={() => setAskOpen(true)}
+              onAskOpen={chatOpen ? null : () => setAskOpen(true)}
               onGoogle={() => setGoogle(true)}
             />
-            <SheetToolbar
-              controller={controller}
-              format={format}
-              askOpen={askOpen}
-              onAskOpen={setAskOpen}
-              onAsk={onAsk}
-            />
+            {/* The prompt bar takes the toolbar's width: the column is as wide as its widest row. */}
+            <div className="flex max-w-full flex-col items-stretch gap-2">
+              {askOpen && !chatOpen ? (
+                <SheetAskBar controller={controller} onAsk={onAsk} onClose={() => setAskOpen(false)} />
+              ) : null}
+              <SheetToolbar
+                controller={controller}
+                format={format}
+                askOpen={askOpen && !chatOpen}
+                onAskOpen={setAskOpen}
+                chatOpen={chatOpen}
+              />
+            </div>
           </div>
         ) : null}
       </div>

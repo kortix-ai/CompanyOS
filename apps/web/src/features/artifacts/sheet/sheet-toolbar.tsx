@@ -21,9 +21,9 @@ import {
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import Hint from '@kortix/ui/hint';
-import { Input } from '@kortix/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
 import {
+  ArrowElbowDownLeftIcon,
   ArrowsMergeIcon,
   CaretDownIcon,
   DotsThreeIcon,
@@ -221,20 +221,20 @@ export function SheetToolbar({
   format,
   askOpen,
   onAskOpen,
-  onAsk,
+  chatOpen,
 }: {
   controller: Controller;
   format: SheetFormat;
   askOpen: boolean;
   onAskOpen: (open: boolean) => void;
-  onAsk: (request: SheetAskRequest) => void;
+  /** The chat is open beside the sheet: it takes the requests, so the toolbar has no Ask. */
+  chatOpen: boolean;
 }) {
   const t = useTranslations('artifacts.sheet');
   const style = useActiveStyle(controller);
-  const ask = (
-    <SheetAsk controller={controller} open={askOpen} onOpenChange={onAskOpen} onAsk={onAsk} />
-  );
+  const ask = chatOpen ? null : <SheetAskButton open={askOpen} onOpenChange={onAskOpen} />;
   if (format !== 'xlsx') {
+    if (!ask) return null;
     return (
       <div
         role="toolbar"
@@ -487,23 +487,39 @@ export function SheetToolbar({
           </DropdownMenuItem>
         </ToolMenu>
       </div>
-      <Divider />
-      {ask}
+      {ask ? (
+        <>
+          <Divider />
+          {ask}
+        </>
+      ) : null}
     </div>
   );
 }
 
-/** "Ask": a one-line prompt about the selection; sending it opens the chat beside the sheet. */
-function SheetAsk({
+/** The toolbar's Ask: opens the prompt bar above the toolbar, or closes it. */
+function SheetAskButton({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const t = useTranslations('artifacts.sheet');
+  return (
+    <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => onOpenChange(!open)}>
+      <SparkleIcon weight="fill" aria-hidden />
+      {t('ask')}
+    </Button>
+  );
+}
+
+/**
+ * Ask's prompt bar: one line about the selection, as wide as the toolbar under it. Enter sends it
+ * (the chat opens beside the sheet); Escape, or leaving it empty, closes it.
+ */
+export function SheetAskBar({
   controller,
-  open,
-  onOpenChange,
   onAsk,
+  onClose,
 }: {
   controller: Controller;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
   onAsk: (request: SheetAskRequest) => void;
+  onClose: () => void;
 }) {
   const t = useTranslations('artifacts.sheet');
   const [text, setText] = useState('');
@@ -514,28 +530,31 @@ function SheetAsk({
     if (!words) return;
     onAsk({ text: words, range });
     setText('');
-    onOpenChange(false);
+    onClose();
   };
   return (
-    <Popover open={open} onOpenChange={onOpenChange} modal={false}>
-      <PopoverTrigger asChild>
-        <Button size="xs" variant="ghost">
-          <SparkleIcon weight="fill" aria-hidden />
-          {t('ask')}
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-80 p-1.5" aria-label={t('ask')}>
-        <form onSubmit={submit}>
-          <Input
-            autoFocus
-            variant="transparent"
-            aria-label={t('ask')}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={range ? t('askAboutRange', { range }) : t('askAboutSheet')}
-          />
-        </form>
-      </PopoverContent>
-    </Popover>
+    <form
+      onSubmit={submit}
+      aria-label={t('ask')}
+      className="bg-popover motion-safe:animate-in motion-safe:fade-in-0 focus-within:border-ring/50 pointer-events-auto flex w-full min-w-72 items-center gap-2 rounded-xl border py-2.5 ps-4 pe-3 shadow-xs transition-colors"
+    >
+      <input
+        autoFocus
+        aria-label={t('ask')}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          onClose();
+        }}
+        onBlur={() => {
+          if (!text.trim()) onClose();
+        }}
+        placeholder={range ? t('askAboutRange', { range }) : t('askAboutSheet')}
+        className="placeholder:text-muted-foreground w-0 min-w-0 flex-1 bg-transparent text-sm outline-none max-sm:text-base"
+      />
+      <ArrowElbowDownLeftIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
+    </form>
   );
 }

@@ -193,7 +193,7 @@ export default function SessionFixturePage() {
                 />
                 </div>
                 <div>
-                  <NeedsInputStatus />
+                  <NeedsInputStatus ask="access" />
                   <div className="bg-background w-full overflow-hidden rounded-lg border">
                   <SessionAccessNotice
                     asks={[FIXTURE_ACCESS_ASK]}

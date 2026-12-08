@@ -11,15 +11,28 @@ import { StatusBadge } from '../../primitives/status';
  * the session's dot matrix in the warning hue, set beside the badge, not
  * inside it; the badge is a full pill.
  */
-export function NeedsInputStatus() {
+/**
+ * What the card asks for. A question keeps "Needs your input"; the others
+ * name the action, with the same verbs as the scroll-to-latest button.
+ */
+export type NeedsInputAsk = 'question' | 'permission' | 'approval' | 'access';
+
+export function NeedsInputStatus({ ask = 'question' }: { ask?: NeedsInputAsk } = {}) {
   const t = useTranslations('questionPrompt');
+  const tThreads = useTranslations('threads');
+  const label =
+    ask === 'access'
+      ? tThreads('scrollToLatestAccess')
+      : ask === 'permission' || ask === 'approval'
+        ? tThreads('scrollToLatestPermission')
+        : t('needsInput');
   return (
     <div role="status" className="mb-2 flex items-center gap-1.5">
       <span aria-hidden="true" className="text-kortix-orange inline-flex shrink-0">
         <SessionDotMatrix size={12} />
       </span>
       <StatusBadge tone="warning" className="rounded-full">
-        {t('needsInput')}
+        {label}
       </StatusBadge>
     </div>
   );

@@ -5262,7 +5262,7 @@ export function SessionChat({
                         {/* The approval card stays mounted to report when it has an
                             ask; its status line and frame show only then. */}
                         <div className={cn('w-full', approvalShown ? 'mt-6' : 'hidden')}>
-                          {approvalShown ? <NeedsInputStatus /> : null}
+                          {approvalShown ? <NeedsInputStatus ask="approval" /> : null}
                           <div className={cn(approvalShown && 'bg-background rounded-lg border')}>
                             <SessionApprovalPrompt onDockedChange={setApprovalShown} />
                           </div>

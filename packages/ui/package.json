@@ -476,6 +476,7 @@
     "./session/status/session-terminal-state": "./src/session/status/session-terminal-state.ts",
     "./session/thread/message-parsing": "./src/session/thread/message-parsing.tsx",
     "./session/thread/pinned-root-session": "./src/session/thread/pinned-root-session.ts",
+    "./session/thread/scroll-to-latest-button": "./src/session/thread/scroll-to-latest-button.tsx",
     "./session/thread/session-body": "./src/session/thread/session-body.tsx",
     "./session/thread/session-chat": "./src/session/thread/session-chat.tsx",
     "./session/thread/transcript": "./src/session/thread/transcript.tsx",
@@ -2388,6 +2389,10 @@
       "./session/thread/pinned-root-session": {
         "types": "./dist/session/thread/pinned-root-session.d.ts",
         "import": "./dist/session/thread/pinned-root-session.js"
+      },
+      "./session/thread/scroll-to-latest-button": {
+        "types": "./dist/session/thread/scroll-to-latest-button.d.ts",
+        "import": "./dist/session/thread/scroll-to-latest-button.js"
       },
       "./session/thread/session-body": {
         "types": "./dist/session/thread/session-body.d.ts",

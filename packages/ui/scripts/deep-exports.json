@@ -284,6 +284,7 @@
     "./session/status/session-terminal-state",
     "./session/thread/message-parsing",
     "./session/thread/pinned-root-session",
+    "./session/thread/scroll-to-latest-button",
     "./session/thread/session-body",
     "./session/thread/session-chat",
     "./session/thread/transcript",

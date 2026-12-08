@@ -106,6 +106,8 @@ export function ScrollToLatestButton({
         EASE,
         // The pill keeps its own amber hover (the wash below); grey would muddy it.
         needsYou ? 'border-kortix-orange/40 hover:bg-background px-2.5' : 'hover:bg-muted px-0',
+        // While the agent works, the border takes the ring's blue too.
+        status === 'working' && !showCaret && 'border-ring/50',
         visible
           ? 'duration-normal pointer-events-auto scale-100 opacity-100'
           : 'duration-fast pointer-events-none scale-[0.97] opacity-0',

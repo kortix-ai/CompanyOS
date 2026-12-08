@@ -8,6 +8,6 @@ incident_date: 2026-12-05
 
 **Trigger surface:** Changing the global error handler (`apps/api/src/http-errors.ts`), the database error classifiers, or `handleApiError` (`packages/ui/src/internal/lib/error-handler.tsx`).
 
-**Incident:** 2026-12-05, the in-place prod database password rotation (entry `2026-12-06T203926Z`). For about 3 minutes every API request answered `500 Internal server error`, and each open web page reported every failed request: dozens of frontend error patterns, and a "Our team has been notified" toast on a planned outage. KRTX-5538.
+**Incident:** 2026-12-05, a database credential change (entry `2026-12-06T203926Z`). While the database refused new connections, every API request answered an opaque `500 Internal server error`, each open web page reported every failed request to the frontend error tracker, and the toast said the team had been notified. KRTX-5538.
 
 **Enforcement:** `apps/api/src/__tests__/unit-database-unavailable.test.ts` (each refusal answers the typed 503; mid-statement and data errors stay 500) and `packages/ui/src/internal/lib/error-handler-deploy.test.ts` (a `database_unavailable` 503 toasts and is not captured).

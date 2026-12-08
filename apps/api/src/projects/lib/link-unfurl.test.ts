@@ -88,6 +88,11 @@ describe('parseLinkMeta', () => {
     expect(meta.description).toBe(long.slice(0, 300));
   });
 
+  test('an https og:image wins over an http one listed first', () => {
+    const meta = parseLinkMeta('<meta property="og:image" content="http://northwind.example/a.png"><meta property="og:image" content="https://northwind.example/b.png">', BASE);
+    expect(meta.imageUrl).toBe('https://northwind.example/b.png');
+  });
+
   test('tags after the head are not read', () => {
     expect(parseLinkMeta('<head></head><body><meta property="og:title" content="x"></body>', BASE).title).toBeNull();
   });
@@ -226,9 +231,20 @@ describe('fetchLinkMeta', () => {
     ['<meta charset>', 'text/html', page('<meta charset="shift_jis">', SHIFT_JIS_TITLE), '北風ギャラリー'],
     ['<meta http-equiv>', 'text/html', page('<meta http-equiv="Content-Type" content="text/html; charset=gbk">', GBK_TITLE), '北风画廊'],
     ['<meta charset> after an unknown header label', 'text/html; charset=bogus', page('<meta charset="gbk">', GBK_TITLE), '北风画廊'],
+    ['<meta charset> after one with an unknown label', 'text/html', page('<meta name="description" content="charset=bogus"><meta charset="gbk">', GBK_TITLE), '北风画廊'],
   ])('decodes the page in the charset that %s names', async (_where, contentType, body, title) => {
     globalThis.fetch = (async () => new Response(body, { headers: { 'content-type': contentType } })) as unknown as typeof fetch;
     expect((await fetchLinkMeta('https://93.184.216.34/jp')).title).toBe(title);
+  });
+
+  test.each([
+    ['inside another attribute', '<meta name="description" content="Fix charset=shift_jis issues"><meta charset="utf-8">', 'text/html'],
+    ['in a comment', '<!-- <meta charset="shift_jis"> --><meta charset="utf-8">', 'text/html'],
+    ['in another header parameter', '', 'text/html; x-charset=shift_jis'],
+  ])('a charset label %s does not change the encoding', async (_where, head, contentType) => {
+    const body = new TextEncoder().encode(`<html><head>${head}<title>Northwind — Guide</title></head>`);
+    globalThis.fetch = (async () => new Response(body, { headers: { 'content-type': contentType } })) as unknown as typeof fetch;
+    expect((await fetchLinkMeta('https://93.184.216.34/guide')).title).toBe('Northwind — Guide');
   });
 
   test('reads at most 256 KB of the body', async () => {

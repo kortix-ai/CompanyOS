@@ -52,7 +52,7 @@
     "ignore": "^7.0.5",
     "jose": "^5.9.6",
     "jsqr": "1.4.0",
-    "linkpeek": "3.6.4",
+    "linkpeek": "3.6.5",
     "marked": "^15.0.7",
     "nodemailer": "^10.2.1",
     "oauth4webapi": "^3.8.7",

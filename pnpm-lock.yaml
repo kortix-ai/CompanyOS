@@ -337,8 +337,8 @@ importers:
         specifier: 1.4.0
         version: 1.4.0
       linkpeek:
-        specifier: 3.6.4
-        version: 3.6.4
+        specifier: 3.6.5
+        version: 3.6.5
       marked:
         specifier: ^15.0.7
         version: 15.0.12
@@ -23529,8 +23529,8 @@ packages:
     resolution: {integrity: sha512-InTexvtbai+2c+dEVGcc6O6P2DMVIiwD9a/i4zFroazOIYLOS6FSVmAJ7kFeumnCMx6/gQqNAkbUvgMubV4+MA==}
     dev: false
 
-  /linkpeek@3.6.4:
-    resolution: {integrity: sha512-G6ZxEAmpE4+GiGeWlHE+9z7Nz1ajBrjwpb64Y6fhxJSiUP76ALN4K218XKGFpCQ3s5sByDVFXL7/ENa9xs/D6A==}
+  /linkpeek@3.6.5:
+    resolution: {integrity: sha512-hr43RX5BEiWk8IWhRqASG+GkNzfAYWVNVO9IgsNEH30uRkOcZl0z0M9AXtCTjf4cNxTx573G6T+V1Atlgnoahw==}
     engines: {node: '>=22.12.0'}
     hasBin: true
     dependencies:

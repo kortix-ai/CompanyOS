@@ -110,11 +110,17 @@ function iconUrl(html: string, baseUrl: string): string | null {
   return icon ?? touchIcon;
 }
 
+/** The `charset` parameter of a Content-Type value, unquoted and trimmed. */
+function charsetParam(contentType: string): string | undefined {
+  const m = /(?:^|;)\s*charset\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;]+))/i.exec(contentType);
+  return (m?.[1] ?? m?.[2] ?? m?.[3])?.trim();
+}
+
 /** The encoding a charset label names, or null when the runtime does not know it. */
 function encodingOf(label: string | undefined): string | null {
-  if (!label) return null;
+  if (!label?.trim()) return null;
   try {
-    return new TextDecoder(label).encoding;
+    return new TextDecoder(label.trim()).encoding;
   } catch {
     return null;
   }
@@ -135,12 +141,20 @@ export function decodeHtml(bytes: Uint8Array, contentType: string): string {
         : bytes[0] === 0xff && bytes[1] === 0xfe
           ? 'utf-16le'
           : null;
-  const header = () => encodingOf(/charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType)?.[1]);
+  const header = () => encodingOf(charsetParam(contentType));
   const meta = () => {
-    const prescan = new TextDecoder('windows-1252').decode(bytes.subarray(0, 1024));
-    const encoding = encodingOf(/<meta\b[^>]*?charset\s*=\s*["']?([\w.:-]+)/i.exec(prescan)?.[1]);
-    // A page that claims UTF-16 in ASCII-compatible bytes is UTF-8.
-    return encoding?.startsWith('utf-16') ? 'utf-8' : encoding;
+    // The first 1,024 bytes without comments; each <meta> is read by its attributes, and an unknown label moves on to the next one.
+    const prescan = new TextDecoder('windows-1252').decode(bytes.subarray(0, 1024)).replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+    for (const m of prescan.matchAll(/<meta\b([^<>]*)>/gi)) {
+      const attrs = attributes(m[1]!);
+      const httpEquiv = attrs.get('http-equiv')?.toLowerCase() === 'content-type';
+      const encoding = encodingOf(attrs.get('charset') ?? (httpEquiv ? charsetParam(attrs.get('content') ?? '') : undefined));
+      if (!encoding) continue;
+      // A page that claims UTF-16 in ASCII-compatible bytes is UTF-8; x-user-defined means windows-1252 here.
+      if (encoding.startsWith('utf-16')) return 'utf-8';
+      return encoding === 'x-user-defined' ? 'windows-1252' : encoding;
+    }
+    return null;
   };
   return new TextDecoder(bom ?? header() ?? meta() ?? 'utf-8').decode(bytes);
 }

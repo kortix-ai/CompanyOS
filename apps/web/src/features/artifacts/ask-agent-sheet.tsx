@@ -453,7 +453,7 @@ function ArtifactTab({ artifact }: { artifact: ArtifactDetail }) {
     // It sits on the card's left edge (the card squares that corner), and its foot curves out
     // into the card's top rule: `after` covers the tab's last 11px of right rule and draws the curve.
     <div data-composer-tab className="relative z-20 -mb-2 flex translate-y-px not-first:mt-2">
-      <span className="bg-background text-foreground after:bg-background relative flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs after:absolute after:-right-3 after:bottom-px after:h-3 after:w-[calc(var(--spacing)*3_+_0.8px)] after:rounded-bl-[calc(var(--spacing)*3)] after:border-border after:border-b after:border-l">
+      <span className="bg-background text-foreground after:bg-background relative flex max-w-[calc(100%-1rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs after:absolute after:-right-3 after:bottom-px after:h-3 after:w-[calc(var(--spacing)*3_+_0.8px)] after:rounded-bl-full after:border-border after:border-b after:border-l">
         <Glyph className="text-ring size-3.5" />
         <span className="truncate">{artifact.title}</span>
       </span>

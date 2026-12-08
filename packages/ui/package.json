@@ -283,7 +283,6 @@
     "./internal/hooks/use-debounced-value": "./src/internal/hooks/use-debounced-value.ts",
     "./internal/hooks/use-reduced-motion": "./src/internal/hooks/use-reduced-motion.ts",
     "./internal/hooks/use-review-session-summary": "./src/internal/hooks/use-review-session-summary.ts",
-    "./internal/hooks/use-slash-focus": "./src/internal/hooks/use-slash-focus.ts",
     "./internal/icons/claude": "./src/internal/icons/claude.tsx",
     "./internal/icons/codex": "./src/internal/icons/codex.tsx",
     "./internal/icons/cursor": "./src/internal/icons/cursor.tsx",
@@ -446,8 +445,8 @@
     "./session": "./src/session/index.ts",
     "./session-panel": "./src/session/panel/index.ts",
     "./session/actions/project-session-list-helpers": "./src/session/actions/project-session-list-helpers.ts",
-    "./session/actions/session-label": "./src/session/actions/session-label.ts",
     "./session/actions/session-actions-menu": "./src/session/actions/session-actions-menu.tsx",
+    "./session/actions/session-label": "./src/session/actions/session-label.ts",
     "./session/composer/attachment-tiles": "./src/session/composer/attachment-tiles.tsx",
     "./session/composer/composer-agent-access": "./src/session/composer/composer-agent-access.ts",
     "./session/composer/composer-chat-input": "./src/session/composer/composer-chat-input.tsx",
@@ -1626,10 +1625,6 @@
         "types": "./dist/internal/hooks/use-review-session-summary.d.ts",
         "import": "./dist/internal/hooks/use-review-session-summary.js"
       },
-      "./internal/hooks/use-slash-focus": {
-        "types": "./dist/internal/hooks/use-slash-focus.d.ts",
-        "import": "./dist/internal/hooks/use-slash-focus.js"
-      },
       "./internal/icons/claude": {
         "types": "./dist/internal/icons/claude.d.ts",
         "import": "./dist/internal/icons/claude.js"
@@ -2271,6 +2266,10 @@
       "./session/actions/project-session-list-helpers": {
         "types": "./dist/session/actions/project-session-list-helpers.d.ts",
         "import": "./dist/session/actions/project-session-list-helpers.js"
+      },
+      "./session/actions/session-actions-menu": {
+        "types": "./dist/session/actions/session-actions-menu.d.ts",
+        "import": "./dist/session/actions/session-actions-menu.js"
       },
       "./session/actions/session-label": {
         "types": "./dist/session/actions/session-label.d.ts",

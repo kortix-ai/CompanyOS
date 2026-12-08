@@ -40,13 +40,14 @@ import { useSessionListActions } from './use-session-list-actions';
 /**
  * A session's ⋯ menu for a surface that shows the chat outside its own page (the chat beside an
  * artifact): rename, copy its link and id, pin, archive, stop and delete, with the session
- * header's copy, hooks and delete dialog. `leading` puts the host's own rows first (open the
- * session, a new chat). Rename asks the host to show `SessionRenameField` in place of the name.
+ * header's copy, hooks and delete dialog. `top` is the host's first row, above a separator
+ * (a new chat); `leading` adds the host's rows after Rename (open the session). Rename asks the host to show `SessionRenameField` in place of the name.
  */
 export function SessionActionsMenu({
   projectId,
   sessionId,
   label,
+  top,
   leading,
   onRename,
   onDeleted,
@@ -55,6 +56,8 @@ export function SessionActionsMenu({
   sessionId: string;
   /** The trigger's accessible name and hint, in the host's words. */
   label: string;
+  /** The host's first row (a new chat), above a separator. */
+  top?: ReactNode;
   leading?: ReactNode;
   onRename: () => void;
   onDeleted?: () => void;
@@ -100,6 +103,12 @@ export function SessionActionsMenu({
           </DropdownMenuTrigger>
         </Hint>
         <DropdownMenuContent align="end">
+          {top ? (
+            <>
+              {top}
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
           {session ? (
             <DropdownMenuItem className="cursor-pointer" onSelect={onRename}>
               <PencilSimpleIcon />

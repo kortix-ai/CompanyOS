@@ -770,7 +770,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 // A doc's two header actions keep their labels at every width; the title truncates.
                 // Its glyph says who can see the doc now: a lock while it is private.
                 <Hint label={t(`visibility.${artifact.visibility}`)} side="bottom">
-                  <Button size={embedded ? 'xs' : 'sm'} variant="ghost" onClick={() => setSharing(true)}>
+                  <Button size="xs" variant="ghost" onClick={() => setSharing(true)}>
                     {VisIcon ? <VisIcon aria-hidden /> : <ShareNetworkIcon aria-hidden />}
                     {t('share')}
                   </Button>
@@ -779,7 +779,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               {canAsk ? (
                 // One toggle: pressed while the chat is open beside the doc.
                 <Button
-                  size={embedded ? 'xs' : 'sm'}
+                  size="xs"
                   variant="ghost"
                   aria-pressed={asking}
                   onClick={() => setAsking((open) => !open)}
@@ -807,7 +807,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               <DropdownMenu open={historyOpen} onOpenChange={setHistoryOpen}>
                 <Hint label={`${t('history')} · ${t('editedAgo', { time: relativeTime(artifact.updated_at, locale) })}`} side="bottom">
                   <DropdownMenuTrigger asChild>
-                    <Button size={embedded ? 'icon-sm' : 'icon-sm'} variant="secondary" aria-label={t('history')}>
+                    <Button size="icon-sm" variant="secondary" aria-label={t('history')}>
                       <ClockCounterClockwiseIcon className="size-3.5" />
                     </Button>
                   </DropdownMenuTrigger>
@@ -819,7 +819,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               {/* A narrow header (a small window, the session panel) moves Ask AI into ⋯. */}
               {canAsk && !compact ? (
                 <Button
-                  size={embedded ? 'xs' : 'sm'}
+                  size="xs"
                   variant="secondary"
                   onClick={() => setAsking((open) => !open)}
                   aria-expanded={asking}
@@ -833,7 +833,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               {downloads.length === 1 ? (
                 <Hint label={downloadLabel(downloads[0]!)} side="bottom">
                   <Button
-                    size={compact ? (embedded ? 'icon-sm' : 'icon-sm') : embedded ? 'xs' : 'sm'}
+                    size={compact ? 'icon-sm' : 'xs'}
                     variant="secondary"
                     aria-label={compact ? t('download') : undefined}
                     onClick={() => runDownload(downloads[0]!)}
@@ -846,7 +846,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button
-                      size={compact ? (embedded ? 'icon-sm' : 'icon-sm') : embedded ? 'xs' : 'sm'}
+                      size={compact ? 'icon-sm' : 'xs'}
                       variant="secondary"
                       aria-label={compact ? t('download') : undefined}
                     >
@@ -874,7 +874,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 compact ? (
                   <Hint label={t('share')} side="bottom">
                     <Button
-                      size={embedded ? 'icon-sm' : 'icon-sm'}
+                      size="icon-sm"
                       variant="secondary"
                       aria-label={t('share')}
                       onClick={() => setSharing(true)}
@@ -884,7 +884,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                   </Hint>
                 ) : (
                   <Button
-                    size={embedded ? 'xs' : 'sm'}
+                    size="xs"
                     variant="secondary"
                     onClick={() => setSharing(true)}
                   >
@@ -929,7 +929,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               </Hint>
             )}
             <Hint label={t('close')} side="bottom">
-              <Button size={embedded ? 'icon-sm' : 'icon-sm'} variant="ghost" aria-label={t('close')} onClick={onClose}>
+              <Button size="icon-sm" variant="ghost" aria-label={t('close')} onClick={onClose}>
                 <XIcon className="size-3.5" />
               </Button>
             </Hint>

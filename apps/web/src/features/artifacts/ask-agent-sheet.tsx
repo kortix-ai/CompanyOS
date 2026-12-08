@@ -191,19 +191,19 @@ export function AskAgentSheet({
                 label={t('actions')}
                 onRename={() => setRenaming(true)}
                 onDeleted={() => pick(null)}
+                top={
+                  <DropdownMenuItem onSelect={() => pick(null)}>
+                    <NotePencilIcon />
+                    {t('newChat')}
+                  </DropdownMenuItem>
+                }
                 leading={
-                  <>
-                    <DropdownMenuItem asChild>
-                      <Link href={`/workspaces/${projectId}/sessions/${sessionId}`}>
-                        <ArrowSquareOutIcon />
-                        {t('openSession')}
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={() => pick(null)}>
-                      <NotePencilIcon />
-                      {t('newChat')}
-                    </DropdownMenuItem>
-                  </>
+                  <DropdownMenuItem asChild>
+                    <Link href={`/workspaces/${projectId}/sessions/${sessionId}`}>
+                      <ArrowSquareOutIcon />
+                      {t('openSession')}
+                    </Link>
+                  </DropdownMenuItem>
                 }
               />
             ) : null}

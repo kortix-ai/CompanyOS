@@ -436,6 +436,7 @@ export function SheetEditor({
     setTheme(next);
     window.localStorage.setItem(THEME_KEY, next);
   };
+  const root = useRef<HTMLDivElement>(null);
   const [findKey, setFindKey] = useState<number | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
   const [google, setGoogle] = useState(false);
@@ -443,6 +444,9 @@ export function SheetEditor({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      // Only while the keyboard is in the sheet (or nowhere): ⌘F in the chat beside it is the browser's own find.
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && !root.current?.contains(focused)) return;
       if (e.key.toLowerCase() === 'f') {
         e.preventDefault();
         setFindKey((n) => (n ?? 0) + 1);
@@ -482,6 +486,7 @@ export function SheetEditor({
   const isDark = theme === 'system' ? resolvedTheme === 'dark' : theme === 'dark';
   return (
     <div
+      ref={root}
       className="bg-background flex min-h-0 min-w-0 flex-1 flex-col"
       data-testid="sheet-editor"
       data-sheet-root

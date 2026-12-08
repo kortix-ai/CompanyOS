@@ -11,7 +11,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
-import { EmptyState } from '@kortix/ui/empty-state';
 import { Hint } from '@kortix/ui/hint';
 import { SessionThread, getSessionDisplayTitle, sessionLastActivityAt } from '@kortix/ui/session';
 import { buildFileRefsBlock } from '@kortix/ui/internal/lib/project-preamble';
@@ -20,13 +19,15 @@ import { ComposerChatInput } from '@kortix/ui/session/composer/composer-chat-inp
 import { Skeleton } from '@kortix/ui/skeleton';
 import { SplitSheetBody, SplitSheetClose, SplitSheetContent, SplitSheetHeader, SplitSheetTitle } from '@kortix/ui/split-sheet';
 import { errorToast } from '@kortix/ui/toast';
-import { ArrowSquareOutIcon, ClockCounterClockwiseIcon, NotePencilIcon, SparkleIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, ArrowUpIcon, ClockCounterClockwiseIcon, NotePencilIcon, XIcon } from '@phosphor-icons/react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
+import { artifactKind } from '../apps/apps-library';
+import { KIND_GLYPH } from '../apps/kind-glyphs';
 import { relativeTime } from './artifact-meta';
 
 /**
@@ -120,7 +121,8 @@ export function AskAgentSheet({
 
   return (
     // The page background, not the sheet's `bg-surface`: the column reads as part of the artifact page.
-    <SplitSheetContent aria-label={t('askAgent')} className="bg-background">
+    // No open animation: the chat is a column of the page, not a sheet sliding over it.
+    <SplitSheetContent aria-label={t('askAgent')} className="bg-background transition-none">
       <SplitSheetHeader
         showCloseButton={false}
         // With a heading it is the page's header row: the doc header's height, so the two rules meet.
@@ -172,7 +174,7 @@ export function AskAgentSheet({
           sessionId={sessionId}
           firstPrompt={firstPrompt?.sessionId === sessionId ? firstPrompt.text : undefined}
           request={request}
-          artifactId={artifact.artifact_id}
+          artifact={artifact}
           onAgentWork={onAgentWork}
         />
       ) : (
@@ -196,18 +198,19 @@ function AskAgentThread({
   sessionId,
   firstPrompt,
   request,
-  artifactId,
+  artifact,
   onAgentWork,
 }: {
   projectId: string;
   sessionId: string;
   firstPrompt?: string;
   request?: AskRequest | null;
-  artifactId: string;
+  artifact: ArtifactDetail;
   onAgentWork: () => void;
 }) {
   const t = useTranslations('artifacts');
   const session = useSession(projectId, sessionId);
+  const artifactId = artifact.artifact_id;
   // A change asked from the page goes into this chat as the next message.
   const send = useRef(session.send);
   useEffect(() => {
@@ -239,6 +242,7 @@ function AskAgentThread({
       firstPrompt={firstPrompt}
       density="compact"
       composerPlaceholder={t('askAgentReply')}
+      composerTop={<ArtifactTab artifact={artifact} />}
       className="min-h-0 flex-1"
     />
   );
@@ -331,6 +335,8 @@ function AskAgentStart({
 }) {
   const t = useTranslations('artifacts');
   const [starting, setStarting] = useState(false);
+  /** A suggestion picked from the empty state: it fills the composer, the person sends it. */
+  const [prefill, setPrefill] = useState<{ text: string; id: number; mode: 'replace' } | undefined>();
   const send = async (text: string, files: unknown[] | undefined, options: { agent?: string; model?: ModelKey }) => {
     const prompt = text.trim();
     if (!prompt) return;
@@ -375,7 +381,7 @@ function AskAgentStart({
   return (
     <>
       <SplitSheetBody className="flex">
-        <EmptyState size="sm" icon={SparkleIcon} title={t('askAgentTitle')} description={t('askAgentHint', { title: artifact.title })} />
+        <AskAgentEmpty artifact={artifact} disabled={starting} onPick={(text) => setPrefill({ text, id: Date.now(), mode: 'replace' })} />
       </SplitSheetBody>
       <div className="shrink-0">
         <ComposerChatInput
@@ -387,10 +393,67 @@ function AskAgentStart({
           clearOnSend={false}
           autoFocus
           placeholder={t('askAgentPlaceholder')}
+          prefill={prefill}
+          aboveSlot={<ArtifactTab artifact={artifact} />}
           underbarPlacement="below"
           slashMenuPlacement="above"
         />
       </div>
     </>
+  );
+}
+
+type SuggestionSet = 'doc' | 'sheet' | 'slides' | 'other';
+const SUGGESTIONS = ['1', '2', '3'] as const;
+
+/**
+ * Before the first message: the artifact's own glyph, one line that says what
+ * the chat does, and three changes that fit its kind. A pick fills the
+ * composer; nothing starts until the person sends.
+ */
+function AskAgentEmpty({ artifact, disabled, onPick }: { artifact: ArtifactDetail; disabled: boolean; onPick: (text: string) => void }) {
+  const t = useTranslations('artifacts.askStart');
+  const kind = artifactKind(artifact);
+  const Glyph = KIND_GLYPH[kind];
+  const set: SuggestionSet = kind === 'doc' || kind === 'sheet' || kind === 'slides' ? kind : 'other';
+  return (
+    <div className="m-auto flex w-full max-w-sm flex-col items-center gap-5 px-5 py-8">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <Glyph className="size-9" />
+        <h2 className="text-foreground text-base font-medium text-balance">{t('title')}</h2>
+      </div>
+      <ul className="flex w-full flex-col gap-1" aria-label={t('suggestions')}>
+        {SUGGESTIONS.map((n) => {
+          const text = t(`${set}${n}`);
+          return (
+            <li key={n}>
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onPick(text)}
+                className="group/pick text-muted-foreground hover:text-foreground hover:bg-accent/60 focus-visible:ring-ring/50 flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-50"
+              >
+                <span className="min-w-0 flex-1">{text}</span>
+                <ArrowUpIcon aria-hidden className="size-3.5 shrink-0 opacity-0 transition-opacity group-hover/pick:opacity-100 group-focus-visible/pick:opacity-100" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** The artifact this chat edits, as a tab joined to the composer's top edge. */
+function ArtifactTab({ artifact }: { artifact: ArtifactDetail }) {
+  const Glyph = KIND_GLYPH[artifactKind(artifact)];
+  return (
+    // `z-20` and 1px down: the tab covers the card's top rule, so the two read as one shape.
+    <div className="relative z-20 -mb-2 flex translate-y-px not-first:mt-2">
+      <span className="bg-background text-foreground ms-3 flex max-w-[calc(100%-1.5rem)] min-w-0 items-center gap-1.5 rounded-t-lg border border-b-0 px-2.5 py-1 text-xs">
+        <Glyph className="text-ring size-3.5" />
+        <span className="truncate">{artifact.title}</span>
+      </span>
+    </div>
   );
 }

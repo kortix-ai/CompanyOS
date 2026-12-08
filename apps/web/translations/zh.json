@@ -25982,8 +25982,6 @@
     "linkPrompt": "链接地址",
     "fullScreen": "全屏",
     "askAgent": "询问 Kortix",
-    "askAgentTitle": "请智能体修改此工件",
-    "askAgentHint": "启动一个会话，在文件中编辑“{title}”并回复其链接。",
     "askAgentPlaceholder": "需要修改什么？",
     "notFoundTitle": "此工件不可用",
     "notFoundHint": "它已被删除，或所有者已停止分享。",
@@ -26140,6 +26138,22 @@
       "undo": "撤销",
       "editTitle": "编辑标题",
       "chat": "聊天"
+    },
+    "askStart": {
+      "title": "让智能体来编辑",
+      "suggestions": "建议",
+      "doc1": "让文字更精炼",
+      "doc2": "在开头添加简短摘要",
+      "doc3": "修正拼写和语法",
+      "sheet1": "添加合计行",
+      "sheet2": "按第一列排序",
+      "sheet3": "找出有缺失值的行",
+      "slides1": "缩短每张幻灯片的标题",
+      "slides2": "添加结尾幻灯片",
+      "slides3": "修正拼写和语法",
+      "other1": "总结主要内容",
+      "other2": "修正拼写和语法",
+      "other3": "提出三条改进建议"
     }
   },
   "emailConnect": {

@@ -25982,8 +25982,6 @@
     "linkPrompt": "URL del link",
     "fullScreen": "Schermo intero",
     "askAgent": "Chiedi a Kortix",
-    "askAgentTitle": "Chiedi a un agente di modificare questo artefatto",
-    "askAgentHint": "Avvia una sessione che modifica “{title}” in File e risponde con il suo link.",
     "askAgentPlaceholder": "Cosa va cambiato?",
     "notFoundTitle": "Questo artefatto non è disponibile",
     "notFoundHint": "È stato eliminato oppure il proprietario ha smesso di condividerlo.",
@@ -26140,6 +26138,22 @@
       "undo": "Annulla",
       "editTitle": "Modifica titolo",
       "chat": "Chat"
+    },
+    "askStart": {
+      "title": "Modificalo con un agente",
+      "suggestions": "Suggerimenti",
+      "doc1": "Rendere il testo più conciso",
+      "doc2": "Aggiungere un breve riepilogo in alto",
+      "doc3": "Correggere ortografia e grammatica",
+      "sheet1": "Aggiungere una riga dei totali",
+      "sheet2": "Ordinare le righe per la prima colonna",
+      "sheet3": "Trovare le righe con valori mancanti",
+      "slides1": "Accorciare i titoli delle slide",
+      "slides2": "Aggiungere una slide di chiusura",
+      "slides3": "Correggere ortografia e grammatica",
+      "other1": "Riassumere di cosa tratta",
+      "other2": "Correggere ortografia e grammatica",
+      "other3": "Suggerire tre miglioramenti"
     }
   },
   "emailConnect": {

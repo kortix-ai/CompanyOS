@@ -439,6 +439,8 @@ interface SessionChatProps {
   readOnly?: boolean;
   /** The composer's placeholder (a channel thread says "Reply…"). Default: the composer's own. */
   composerPlaceholder?: string;
+  /** Drawn on the composer's top edge, joined to it, under the queued messages. */
+  composerTop?: React.ReactNode;
   /**
    * Drawn in the composer's slot, in flow, when `readOnly`: a terminal
    * session state (stopped with no computer, lost computer, failed start)
@@ -524,6 +526,7 @@ export function SessionChat({
   transparent = false,
   readOnly,
   composerPlaceholder,
+  composerTop,
   inputReplacement,
   initialScrollTop,
   savedHistoryScope,
@@ -4352,9 +4355,11 @@ export function SessionChat({
           onCancelEdit={queueEdit.cancel}
         />
         )}
+        {composerTop}
       </>
     ),
     [
+      composerTop,
       rowsContext?.messagesOnly,
       calmRest,
       heldCommands,

@@ -25982,8 +25982,6 @@
     "linkPrompt": "URL линка",
     "fullScreen": "Цео екран",
     "askAgent": "Pitaj Kortix",
-    "askAgentTitle": "Затражи од агента да измени овај артефакт",
-    "askAgentHint": "Pokreće sesiju koja menja „{title}“ u Fajlovima i odgovara linkom.",
     "askAgentPlaceholder": "Шта треба променити?",
     "notFoundTitle": "Овај артефакт није доступан",
     "notFoundHint": "Обрисан је или је власник престао да га дели.",
@@ -26140,6 +26138,22 @@
       "undo": "Opozovi",
       "editTitle": "Uredi naslov",
       "chat": "Čat"
+    },
+    "askStart": {
+      "title": "Izmeni uz agenta",
+      "suggestions": "Predlozi",
+      "doc1": "Skrati i zategni tekst",
+      "doc2": "Dodaj kratak rezime na vrhu",
+      "doc3": "Ispravi pravopis i gramatiku",
+      "sheet1": "Dodaj red sa zbirovima",
+      "sheet2": "Sortiraj redove po prvoj koloni",
+      "sheet3": "Pronađi redove sa praznim vrednostima",
+      "slides1": "Skrati naslove svih slajdova",
+      "slides2": "Dodaj završni slajd",
+      "slides3": "Ispravi pravopis i gramatiku",
+      "other1": "Sažmi sadržaj",
+      "other2": "Ispravi pravopis i gramatiku",
+      "other3": "Predloži tri poboljšanja"
     }
   },
   "emailConnect": {

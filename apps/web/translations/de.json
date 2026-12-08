@@ -25982,8 +25982,6 @@
     "linkPrompt": "Link-URL",
     "fullScreen": "Vollbild",
     "askAgent": "Kortix fragen",
-    "askAgentTitle": "Einen Agenten bitten, dieses Artefakt zu ändern",
-    "askAgentHint": "Startet eine Sitzung, die „{title}“ in Dateien bearbeitet und mit dem Link antwortet.",
     "askAgentPlaceholder": "Was soll sich ändern?",
     "notFoundTitle": "Dieses Artefakt ist nicht verfügbar",
     "notFoundHint": "Es wurde gelöscht, oder der Inhaber teilt es nicht mehr.",
@@ -26140,6 +26138,22 @@
       "undo": "Rückgängig",
       "editTitle": "Titel bearbeiten",
       "chat": "Chat"
+    },
+    "askStart": {
+      "title": "Mit einem Agenten bearbeiten",
+      "suggestions": "Vorschläge",
+      "doc1": "Den Text straffen",
+      "doc2": "Oben eine kurze Zusammenfassung ergänzen",
+      "doc3": "Rechtschreibung und Grammatik korrigieren",
+      "sheet1": "Eine Summenzeile ergänzen",
+      "sheet2": "Zeilen nach der ersten Spalte sortieren",
+      "sheet3": "Zeilen mit fehlenden Werten finden",
+      "slides1": "Alle Folientitel kürzen",
+      "slides2": "Eine Abschlussfolie ergänzen",
+      "slides3": "Rechtschreibung und Grammatik korrigieren",
+      "other1": "Zusammenfassen, worum es geht",
+      "other2": "Rechtschreibung und Grammatik korrigieren",
+      "other3": "Drei Verbesserungen vorschlagen"
     }
   },
   "emailConnect": {

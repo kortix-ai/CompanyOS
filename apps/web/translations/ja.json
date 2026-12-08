@@ -25982,8 +25982,6 @@
     "linkPrompt": "リンクURL",
     "fullScreen": "全画面",
     "askAgent": "Kortix に聞く",
-    "askAgentTitle": "エージェントにこのアーティファクトの変更を依頼",
-    "askAgentHint": "「{title}」をファイルで編集し、リンクを返すセッションを開始します。",
     "askAgentPlaceholder": "何を変更しますか？",
     "notFoundTitle": "このアーティファクトは利用できません",
     "notFoundHint": "削除されたか、所有者が共有を停止しました。",
@@ -26140,6 +26138,22 @@
       "undo": "元に戻す",
       "editTitle": "タイトルを編集",
       "chat": "チャット"
+    },
+    "askStart": {
+      "title": "エージェントで編集する",
+      "suggestions": "候補",
+      "doc1": "文章を簡潔にする",
+      "doc2": "冒頭に短い要約を追加する",
+      "doc3": "誤字と文法を直す",
+      "sheet1": "合計行を追加する",
+      "sheet2": "最初の列で行を並べ替える",
+      "sheet3": "値が空の行を見つける",
+      "slides1": "すべてのスライドタイトルを短くする",
+      "slides2": "締めくくりのスライドを追加する",
+      "slides3": "誤字と文法を直す",
+      "other1": "内容を要約する",
+      "other2": "誤字と文法を直す",
+      "other3": "改善案を3つ提案する"
     }
   },
   "emailConnect": {

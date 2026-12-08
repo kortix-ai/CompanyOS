@@ -1,7 +1,7 @@
 'use client';
 
 import { useProjectSession, useSessionPrompts } from '@kortix/sdk/react';
-import { useContext, useMemo } from 'react';
+import { useContext, useMemo, type ReactNode } from 'react';
 
 import { AgentMark } from '../../internal/components/agent-mark';
 import { cn } from '../../lib/utils';
@@ -108,11 +108,13 @@ export function ThreadBootRows({
   projectId,
   sessionId,
   composerPlaceholder,
+  composerTop,
   readOnly = false,
 }: {
   projectId: string;
   sessionId: string;
   composerPlaceholder?: string;
+  composerTop?: ReactNode;
   readOnly?: boolean;
 }) {
   const rows = useContext(TranscriptRowsContext);
@@ -163,6 +165,7 @@ export function ThreadBootRows({
           sessionWorking={!!submitted}
           stopDisabled={!!submitted}
           aboveSlot={
+            <>
             <QueuedPromptList
               rows={queue.rows}
               heldCount={queue.heldCount}
@@ -170,6 +173,8 @@ export function ThreadBootRows({
               onRemove={(id) => void promptInbox.remove(id).catch((error) => errorToast(error.message))}
               onRetry={(id) => void promptInbox.retry(id).catch((error) => errorToast(error.message))}
             />
+            {composerTop}
+            </>
           }
           underbarPlacement="inline"
           // The panel's rows run `px-5`, as `SessionChat`'s composer in the panel.

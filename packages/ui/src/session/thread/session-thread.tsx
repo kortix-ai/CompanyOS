@@ -19,7 +19,7 @@
  */
 
 import type { UseSessionResult } from '@kortix/sdk/react';
-import { useContext, useEffect } from 'react';
+import { useContext, useEffect, type ReactNode } from 'react';
 
 import { cn } from '../../lib/utils';
 import { ProjectScope } from '../../internal/project-scope';
@@ -43,6 +43,8 @@ export interface SessionThreadProps {
   readOnly?: boolean;
   /** The reply composer's placeholder. Default: the composer's own. */
   composerPlaceholder?: string;
+  /** Drawn on the composer's top edge, joined to it: what the chat is about (an artifact's tab). */
+  composerTop?: ReactNode;
   /**
    * A quote the host adds to the composer's reply quotes (the card above the
    * input), as a transcript selection's "Reply" does. Each new `id` adds its
@@ -66,6 +68,7 @@ export function SessionThread({
   hideHeader = false,
   readOnly = false,
   composerPlaceholder,
+  composerTop,
   quote,
   firstPrompt,
   density = 'default',
@@ -97,6 +100,7 @@ export function SessionThread({
               hideHeader={hideHeader}
               readOnly={readOnly}
               composerPlaceholder={composerPlaceholder}
+              composerTop={composerTop}
               hostQuote={quote}
             />
           ) : rows ? (
@@ -106,6 +110,7 @@ export function SessionThread({
               projectId={projectId}
               sessionId={sessionId}
               composerPlaceholder={composerPlaceholder}
+              composerTop={composerTop}
               readOnly={readOnly}
             />
           ) : bootPrompt ? (

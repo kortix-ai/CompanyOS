@@ -9269,8 +9269,6 @@ const catalog = {
     "linkPrompt": "Link URL",
     "fullScreen": "Full screen",
     "askAgent": "Ask Kortix",
-    "askAgentTitle": "Ask an agent to change this artifact",
-    "askAgentHint": "Starts a session that edits “{title}” in Files and replies with its link.",
     "askAgentPlaceholder": "What should change?",
     "notFoundTitle": "This artifact is not available",
     "notFoundHint": "It was deleted, or its owner stopped sharing it.",
@@ -9423,6 +9421,22 @@ const catalog = {
       "undo": "Undo",
       "editTitle": "Edit title",
       "chat": "Chat"
+    },
+    "askStart": {
+      "title": "Edit it with an agent",
+      "suggestions": "Suggestions",
+      "doc1": "Tighten the writing",
+      "doc2": "Add a short summary at the top",
+      "doc3": "Fix spelling and grammar",
+      "sheet1": "Add a totals row",
+      "sheet2": "Sort the rows by the first column",
+      "sheet3": "Find rows with missing values",
+      "slides1": "Shorten every slide title",
+      "slides2": "Add a closing slide",
+      "slides3": "Fix spelling and grammar",
+      "other1": "Summarize what this covers",
+      "other2": "Fix spelling and grammar",
+      "other3": "Suggest three improvements"
     }
   },
   "emailConnect": {

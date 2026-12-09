@@ -1,5 +1,5 @@
 import { browserSession } from './helpers/browser-session';
-import { describe, expect, test, beforeAll, afterAll } from 'bun:test';
+import { describe, expect, test, beforeAll, afterAll, spyOn } from 'bun:test';
 import { eq, sql } from 'drizzle-orm';
 import { accountMembers, accounts, platformUserRoles, projectMembers, projects } from '@kortix/db';
 import { db } from '../shared/db';
@@ -305,14 +305,21 @@ describe('PATCH /v1/projects/:projectId/features', () => {
 describe('operator-only flags: config_volume, change_request_automerge and change_request_lifecycle', () => {
   // `config_volume` is available only with a Platinum key and without the kill
   // switch: pin both so a developer's apps/api/.env.local does not change the result.
+  // Turning it on imports the git config first; this project's repository is a
+  // placeholder no git can read, so the import is stubbed here
+  // (integration-config-import-http.test.ts runs it through the same route).
   const saved = { platinumKey: config.PLATINUM_API_KEY, configVolumes: config.KORTIX_CONFIG_VOLUMES };
-  beforeAll(() => {
+  let switchImport: { mockRestore(): void } | undefined;
+  beforeAll(async () => {
     config.PLATINUM_API_KEY = 'pt_synthetic_feature_flag_toggle';
     config.KORTIX_CONFIG_VOLUMES = '';
+    const configImport = await import('../projects/config-volume/import');
+    switchImport = spyOn(configImport, 'importConfigForSwitch').mockResolvedValue(null);
   });
   afterAll(() => {
     config.PLATINUM_API_KEY = saved.platinumKey;
     config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+    switchImport?.mockRestore();
   });
 
   function put(body: unknown) {

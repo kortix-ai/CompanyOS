@@ -126,6 +126,19 @@ export async function flushConfigExportBeforeOff(projectId: string): Promise<boo
   const { flushConfigExportBeforeOff: flush } = await import('./config-git-export/export');
   return flush(projectId);
 }
+// On, the switch imports git's tip first, and again while it moved during the switch.
+export async function importConfigForSwitch(
+  ...args: Parameters<typeof import('./config-volume/import').importConfigForSwitch>
+): Promise<{ gitSha: string } | null> {
+  const { importConfigForSwitch: importFirst } = await import('./config-volume/import');
+  return importFirst(...args);
+}
+export async function settleConfigImportAfterSwitch(
+  ...args: Parameters<typeof import('./config-volume/import').settleConfigImportAfterSwitch>
+): Promise<void> {
+  const { settleConfigImportAfterSwitch: settle } = await import('./config-volume/import');
+  return settle(...args);
+}
 
 // A person's pins and archive (consumed by account erasure and offboarding).
 export { deleteMemberSessionStates, deleteUserSessionStates } from './lib/session-user-state';

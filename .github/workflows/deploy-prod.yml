@@ -276,9 +276,21 @@ jobs:
             echo "::error::RELEASE_SOURCE_SHA is empty — refusing to retag from any non-commit-pinned tag. This release PR was not stamped with a source commit (see promote.yml); re-cut it."
             exit 1
           fi
+          # Docker Hub can answer 429 to a logged-in runner (2026-12-09 on
+          # Deploy Staging's image check). Every registry call here is a read
+          # or an idempotent re-tag by digest: retry it 4 times, 30/60/120 s apart.
+          hub() {
+            local pause
+            for pause in 30 60 120 0; do
+              "$@" && return 0
+              [ "$pause" -gt 0 ] || return 1
+              echo "::warning::$* failed; retrying in ${pause} s" >&2
+              sleep "$pause"
+            done
+          }
           for IMAGE in kortix/kortix-api kortix/kortix-gateway kortix/kortix-frontend; do
             STAGING_TAG="staging-${SOURCE_SHA:0:8}"
-            if docker buildx imagetools inspect "$IMAGE:$STAGING_TAG" >/dev/null 2>&1; then
+            if hub docker buildx imagetools inspect "$IMAGE:$STAGING_TAG" >/dev/null; then
               SRC_TAG="$STAGING_TAG"
             else
               echo "::error::$IMAGE: no image tagged for the exact release commit ${SOURCE_SHA} (looked for :$STAGING_TAG). Refusing to fall back to :dev-latest or any other tag — that has shipped a stale/unrelated image before. Build+push the staging image for this commit, then re-run this job."
@@ -293,17 +305,17 @@ jobs:
             # CURATED, not automatic: a human promotes a proven version to
             # :stable via the "Promote Self-Host Stable" workflow (promote-self-host-stable.yml).
             # Released != auto-shipped to every self-hosted customer overnight.
-            SRC_DIGEST="$(docker buildx imagetools inspect "$IMAGE:$SRC_TAG" --format '{{json .Manifest}}' | jq -r '.digest // empty')"
+            SRC_DIGEST="$(hub docker buildx imagetools inspect "$IMAGE:$SRC_TAG" --format '{{json .Manifest}}' | jq -r '.digest // empty')"
             [ -n "$SRC_DIGEST" ] || { echo "::error::$IMAGE:$SRC_TAG has no resolvable manifest digest."; exit 1; }
             echo "Re-tagging $IMAGE:$SRC_TAG (digest $SRC_DIGEST) → $IMAGE:${VERSION}"
-            docker buildx imagetools create \
+            hub docker buildx imagetools create \
               --tag "$IMAGE:${VERSION}" \
               "$IMAGE:$SRC_TAG"
             # Integrity check: the freshly-created :VERSION tag must be
             # byte-identical (same digest) to the exact-commit source tag we
             # just resolved — proves the retag copied what we intended, not a
             # stale cached/mismatched manifest.
-            NEW_DIGEST="$(docker buildx imagetools inspect "$IMAGE:${VERSION}" --format '{{json .Manifest}}' | jq -r '.digest // empty')"
+            NEW_DIGEST="$(hub docker buildx imagetools inspect "$IMAGE:${VERSION}" --format '{{json .Manifest}}' | jq -r '.digest // empty')"
             if [ "$NEW_DIGEST" != "$SRC_DIGEST" ]; then
               echo "::error::$IMAGE:${VERSION} digest ($NEW_DIGEST) does not match source $IMAGE:$SRC_TAG digest ($SRC_DIGEST) — retag did not copy the expected image. Aborting."
               exit 1

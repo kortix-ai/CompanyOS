@@ -97,9 +97,21 @@ jobs:
           SHA8: ${{ steps.ref.outputs.sha8 }}
         run: |
           set -euo pipefail
+          # Docker Hub can answer 429 to a logged-in runner (2026-12-09: twice
+          # in a row on this step, the images existed). Retry each read
+          # 4 times, 30/60/120 s apart.
           for image in kortix/kortix-api kortix/kortix-gateway kortix/kortix-frontend; do
-            docker buildx imagetools inspect "${image}:staging-${SHA8}" >/dev/null
-            echo "found ${image}:staging-${SHA8}"
+            for pause in 30 60 120 0; do
+              if docker buildx imagetools inspect "${image}:staging-${SHA8}" >/dev/null; then
+                echo "found ${image}:staging-${SHA8}"
+                continue 2
+              fi
+              [ "$pause" -gt 0 ] || break
+              echo "::warning::read of ${image}:staging-${SHA8} failed; retrying in ${pause} s"
+              sleep "$pause"
+            done
+            echo "::error::${image}:staging-${SHA8} not readable after 4 tries"
+            exit 1
           done
 
   # ── Apply staging Terraform before any image rolls ──────────────────────────

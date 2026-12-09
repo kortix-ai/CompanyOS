@@ -10,6 +10,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDeck, useDeckStore } from './deck-context';
+import { DeckOverlay } from './deck-overlay';
 import { showStageSlide, stageSrcdoc, syncStage } from './deck-stage-sync';
 import { DeckBaseContext } from './deck-thumb';
 import { effectiveScale, FIT_MARGIN, fitScale, SLIDE_H, SLIDE_W } from './deck-view';
@@ -27,7 +28,10 @@ export function DeckStage({ title }: { title: string }) {
   const fit = useDeck((s) => s.fitScale);
   const scale = effectiveScale(zoom, fit);
 
+  const editable = useDeck((s) => s.editable);
   const scroller = useRef<HTMLDivElement>(null);
+  // The overlay's paint: called once the stage document matches the deck.
+  const paint = useRef<(() => void) | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   // Written once: later changes reach the frame through `syncStage`, not a new srcdoc.
@@ -60,12 +64,14 @@ export function DeckStage({ title }: { title: string }) {
     const doc = frame.current?.contentDocument;
     if (!loaded || !doc) return;
     syncStage(doc, deck, slideHtml, base);
+    paint.current?.();
   }, [loaded, deck, slideHtml, base]);
 
   useEffect(() => {
     const doc = frame.current?.contentDocument;
     if (!loaded || !doc) return;
     showStageSlide(doc, current);
+    paint.current?.();
   }, [loaded, current]);
 
   const w = Math.round(SLIDE_W * scale);
@@ -77,6 +83,13 @@ export function DeckStage({ title }: { title: string }) {
         zoom === 'fit' ? 'absolute inset-0 overflow-hidden' : 'absolute inset-0 overflow-auto'
       }
       data-testid="deck-stage"
+      onPointerDown={(e) => {
+        // A press on the canvas around the slide clears the element selection.
+        // React bubbles portal events (the stage's context menu) here too: DOM targets only.
+        const target = e.target as Element;
+        if (!e.currentTarget.contains(target) || target.closest('[data-deck-stage]')) return;
+        store.getState().selectElements([]);
+      }}
     >
       <div
         className="flex min-h-full min-w-full items-center justify-center"
@@ -88,19 +101,24 @@ export function DeckStage({ title }: { title: string }) {
         }}
       >
         <div
-          className="relative shrink-0 overflow-hidden shadow-md"
+          className="relative shrink-0"
           style={{ width: w, height: h, visibility: loaded ? 'visible' : 'hidden' }}
         >
-          <iframe
-            ref={frame}
-            title={title}
-            sandbox="allow-same-origin"
-            srcDoc={srcdoc}
-            tabIndex={-1}
-            onLoad={() => setLoaded(true)}
-            className="pointer-events-none absolute top-0 left-0 origin-top-left border-0"
-            style={{ width: SLIDE_W, height: SLIDE_H, transform: `scale(${scale})` }}
-          />
+          <div className="absolute inset-0 overflow-hidden shadow-md">
+            <iframe
+              ref={frame}
+              title={title}
+              sandbox="allow-same-origin"
+              srcDoc={srcdoc}
+              tabIndex={-1}
+              onLoad={() => setLoaded(true)}
+              className="pointer-events-none absolute top-0 left-0 origin-top-left border-0"
+              style={{ width: SLIDE_W, height: SLIDE_H, transform: `scale(${scale})` }}
+            />
+          </div>
+          {editable ? (
+            <DeckOverlay frame={frame} scale={scale} loaded={loaded} paintRef={paint} />
+          ) : null}
         </div>
       </div>
     </div>

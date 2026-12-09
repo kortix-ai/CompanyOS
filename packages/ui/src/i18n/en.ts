@@ -9658,7 +9658,28 @@ const catalog = {
       "presenterFontUp": "Larger text",
       "presenterPause": "Pause timer",
       "presenterResume": "Resume timer",
-      "presenterReset": "Reset timer"
+      "presenterReset": "Reset timer",
+      "cut": "Cut",
+      "paste": "Paste",
+      "pasteEmpty": "Nothing to paste",
+      "bringToFront": "Bring to front",
+      "bringForward": "Bring forward",
+      "sendBackward": "Send backward",
+      "sendToBack": "Send to back",
+      "group": "Group",
+      "ungroup": "Ungroup",
+      "askAbout": "Ask Kortix about this",
+      "stageLabel": "Slide canvas",
+      "elementsSelected": "{n} elements",
+      "elementKind": {
+        "text": "Text",
+        "image": "Image",
+        "video": "Video",
+        "shape": "Shape",
+        "table": "Table",
+        "group": "Group",
+        "chart": "Chart"
+      }
     }
   },
   "emailConnect": {

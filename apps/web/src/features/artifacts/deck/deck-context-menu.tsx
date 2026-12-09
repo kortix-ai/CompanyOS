@@ -1,0 +1,129 @@
+'use client';
+
+/**
+ * Right-click on the stage: the selected elements' actions. The overlay selects the element
+ * under the pointer first (when it is not selected already), so the menu always acts on what
+ * the outline shows.
+ */
+
+import {
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+} from '@kortix/ui/context-menu';
+import {
+  ArrowDownIcon,
+  ArrowLineDownIcon,
+  ArrowLineUpIcon,
+  ArrowUpIcon,
+  ClipboardTextIcon,
+  CopyIcon,
+  CopySimpleIcon,
+  ScissorsIcon,
+  SelectionAllIcon,
+  SelectionSlashIcon,
+  SparkleIcon,
+  TrashIcon,
+} from '@phosphor-icons/react';
+
+import { useTranslations } from '@/i18n/use-translations';
+
+import { useModKey } from '../doc-chrome';
+import type { ReorderDirection } from './deck-model';
+
+export interface ElementActions {
+  cut(): void;
+  copy(): void;
+  paste(inPlace: boolean): void;
+  duplicate(): void;
+  remove(): void;
+  reorder(direction: ReorderDirection): void;
+  group(): void;
+  ungroup(): void;
+  ask(): void;
+}
+
+export interface ElementMenuState {
+  /** Elements are selected. */
+  any: boolean;
+  /** Two or more siblings are selected. */
+  canGroup: boolean;
+  /** A group is selected. */
+  canUngroup: boolean;
+  editable: boolean;
+}
+
+export function ElementContextMenu({
+  actions,
+  state,
+  onCloseAutoFocus,
+}: {
+  actions: ElementActions;
+  state: ElementMenuState;
+  onCloseAutoFocus?: (e: Event) => void;
+}) {
+  const t = useTranslations('artifacts.deck');
+  const mod = useModKey();
+  const mac = mod === '⌘';
+  const k = (key: string, alt = false, shift = false) =>
+    mac
+      ? `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${key}`
+      : `Ctrl+${shift ? 'Shift+' : ''}${alt ? 'Alt+' : ''}${key}`;
+  const { any, canGroup, canUngroup, editable } = state;
+  const edit = editable && any;
+  return (
+    <ContextMenuContent className="min-w-56" onCloseAutoFocus={onCloseAutoFocus}>
+      <ContextMenuItem disabled={!edit} onClick={actions.cut}>
+        <ScissorsIcon /> {t('cut')}
+        <ContextMenuShortcut>{k('X')}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!any} onClick={actions.copy}>
+        <CopyIcon /> {t('copy')}
+        <ContextMenuShortcut>{k('C')}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!editable} onClick={() => actions.paste(false)}>
+        <ClipboardTextIcon /> {t('paste')}
+        <ContextMenuShortcut>{k('V')}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!edit} onClick={actions.duplicate}>
+        <CopySimpleIcon /> {t('duplicate')}
+        <ContextMenuShortcut>{k('D')}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem variant="destructive" disabled={!edit} onClick={actions.remove}>
+        <TrashIcon /> {t('delete')}
+        <ContextMenuShortcut>{mac ? '⌫' : 'Del'}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem disabled={!edit} onClick={() => actions.reorder('front')}>
+        <ArrowLineUpIcon /> {t('bringToFront')}
+        <ContextMenuShortcut>{k(']', true)}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!edit} onClick={() => actions.reorder('forward')}>
+        <ArrowUpIcon /> {t('bringForward')}
+        <ContextMenuShortcut>{k(']')}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!edit} onClick={() => actions.reorder('backward')}>
+        <ArrowDownIcon /> {t('sendBackward')}
+        <ContextMenuShortcut>{k('[')}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!edit} onClick={() => actions.reorder('back')}>
+        <ArrowLineDownIcon /> {t('sendToBack')}
+        <ContextMenuShortcut>{k('[', true)}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem disabled={!editable || !canGroup} onClick={actions.group}>
+        <SelectionAllIcon /> {t('group')}
+        <ContextMenuShortcut>{k('G')}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuItem disabled={!editable || !canUngroup} onClick={actions.ungroup}>
+        <SelectionSlashIcon /> {t('ungroup')}
+        <ContextMenuShortcut>{k('G', false, true)}</ContextMenuShortcut>
+      </ContextMenuItem>
+      <ContextMenuSeparator />
+      <ContextMenuItem disabled={!any} onClick={actions.ask}>
+        <SparkleIcon weight="fill" /> {t('askAbout')}
+      </ContextMenuItem>
+    </ContextMenuContent>
+  );
+}

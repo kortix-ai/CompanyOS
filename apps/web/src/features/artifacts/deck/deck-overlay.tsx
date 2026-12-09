@@ -91,6 +91,7 @@ import {
   topLevelElements,
   type Frame,
 } from './deck-stage-dom';
+import { overflows } from './deck-text-edit';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
 /** Screen px a press must travel before it becomes a drag. */
@@ -201,6 +202,7 @@ export function DeckOverlay({
   const guidesRef = useRef<HTMLDivElement>(null);
   const marqueeRef = useRef<HTMLDivElement>(null);
   const chipRef = useRef<HTMLDivElement>(null);
+  const overflowRef = useRef<HTMLDivElement>(null);
 
   const scaleRef = useRef(scale);
   const drag = useRef<Drag | null>(null);
@@ -343,6 +345,49 @@ export function DeckOverlay({
     // Marquee.
     placeBox(marqueeRef.current, L?.marquee ? { ...L.marquee, rotate: 0 } : null);
 
+    // Editing text: the element's box is a hole in the overlay and the frame takes the pointer
+    // there (caret, drag-select, double-click a word). A press anywhere else ends the edit.
+    const editingEl = s.editingId && slide ? stageElement(slide, s.editingId) : null;
+    const rootEl = root.current;
+    if (rootEl) {
+      if (editingEl && slide) {
+        const b = measureBox(editingEl, slide);
+        const W = rootEl.clientWidth;
+        const H = rootEl.clientHeight;
+        const rad = (b.rotate * Math.PI) / 180;
+        const cx = (b.x + b.w / 2) * k;
+        const cy = (b.y + b.h / 2) * k;
+        const corners = [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ].map(([sx, sy]) => {
+          const dx = (sx * b.w * k) / 2;
+          const dy = (sy * b.h * k) / 2;
+          const x = cx + dx * Math.cos(rad) - dy * Math.sin(rad);
+          const y = cy + dx * Math.sin(rad) + dy * Math.cos(rad);
+          return `${x.toFixed(1)}px ${y.toFixed(1)}px`;
+        });
+        rootEl.style.clipPath = `polygon(evenodd, 0 0, ${W}px 0, ${W}px ${H}px, 0 ${H}px, 0 0, ${corners.join(', ')}, ${corners[0]})`;
+      } else if (rootEl.style.clipPath) rootEl.style.clipPath = '';
+    }
+    const iframe = frame.current;
+    if (iframe) iframe.style.pointerEvents = editingEl ? 'auto' : '';
+
+    // A text element whose content is larger than its box: a warning dot at its corner.
+    const dot = overflowRef.current;
+    if (dot) {
+      const one = !L && ids.length === 1 && frameBox && slide ? stageElement(slide, ids[0]) : null;
+      const model = one ? s.deck.element(ids[0]) : null;
+      if (one && frameBox && model && elementKind(model) === 'text' && overflows(one)) {
+        const r = aabb(frameBox);
+        dot.style.display = 'block';
+        dot.style.left = `${Math.round((r.x + r.w) * k) + 6}px`;
+        dot.style.top = `${Math.round((r.y + r.h) * k) + 6}px`;
+      } else dot.style.display = 'none';
+    }
+
     // Guides, equal-spacing marks and distances.
     const g = guidesRef.current;
     if (g) {
@@ -384,7 +429,7 @@ export function DeckOverlay({
       }
       for (const m of L?.measures ?? []) segment(m.axis, m.from, m.to, m.at, String(m.value));
     }
-  }, [store, slideOf]);
+  }, [store, slideOf, frame]);
 
   const schedule = useCallback(() => {
     if (!raf.current) raf.current = requestAnimationFrame(paint);
@@ -945,10 +990,9 @@ export function DeckOverlay({
     const id = pick(slide, slidePoint(e), true);
     if (!id) return;
     const el = s.deck.element(id);
-    if (el && elementKind(el) === 'text') {
-      s.selectElements([id]);
-      s.startTextEdit(id);
-    } else s.selectElements([id]);
+    // The caret goes where the double-click was.
+    if (el && elementKind(el) === 'text') s.startTextEdit(id, slidePoint(e));
+    else s.selectElements([id]);
   };
 
   // ── Actions ──────────────────────────────────────────────────────────────
@@ -1277,6 +1321,12 @@ export function DeckOverlay({
             data-testid="deck-chip"
             aria-hidden
             className="bg-ring pointer-events-none absolute hidden -translate-x-1/2 rounded-sm px-1.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap text-white tabular-nums"
+          />
+          <div
+            ref={overflowRef}
+            data-testid="deck-overflow"
+            aria-hidden
+            className="bg-kortix-orange ring-background pointer-events-none absolute hidden size-2 rounded-full ring-2"
           />
           <div ref={liveRef} aria-live="polite" data-testid="deck-live" className="sr-only" />
           <div id={hintId} hidden>

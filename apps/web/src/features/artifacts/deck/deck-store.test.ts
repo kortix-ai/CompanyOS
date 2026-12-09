@@ -313,6 +313,20 @@ describe('element selection and element actions', () => {
     expect(s().editingId).toBeNull();
   });
 
+  test('startTextEdit records where the caret goes and selects the element', () => {
+    const { store } = setup();
+    const s = () => store.getState();
+    s().startTextEdit('el0aaaa', { x: 10, y: 20 });
+    expect(s().editingId).toBe('el0aaaa');
+    expect(s().editCaret).toEqual({ x: 10, y: 20 });
+    expect(s().selection.elements).toEqual(['el0aaaa']);
+    s().stopTextEdit();
+    s().startTextEdit('el0aaaa');
+    expect(s().editCaret).toBe('end');
+    s().startTextEdit('nope000');
+    expect(s().editingId).toBe('el0aaaa');
+  });
+
   test('requestAsk records the slide and elements and keeps the selection', () => {
     const { store } = setup();
     store.getState().selectElements(['el0aaaa']);

@@ -11,12 +11,23 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { useDeck, useDeckStore } from './deck-context';
 import { DeckOverlay } from './deck-overlay';
+import { stageElement, stageSlide } from './deck-stage-dom';
 import { showStageSlide, stageSrcdoc, syncStage } from './deck-stage-sync';
+import { fitAll } from './deck-text-edit';
+import { DeckTextTools } from './deck-text-toolbar';
 import { DeckBaseContext } from './deck-thumb';
 import { effectiveScale, FIT_MARGIN, fitScale, SLIDE_H, SLIDE_W } from './deck-view';
 
 /** Room under the slide for the floating bottom bar, besides the fit margin. */
 const BAR_ROOM = 20;
+
+/** Shrink to fit on the slide on screen; the element being edited fits itself as it changes. */
+function fitSlide(doc: Document, slideId: string | null, editingId: string | null) {
+  const slide = stageSlide(doc, slideId);
+  if (!slide) return;
+  const editing = editingId ? stageElement(slide, editingId) : null;
+  fitAll(slide, editing);
+}
 
 export function DeckStage({ title }: { title: string }) {
   const store = useDeckStore();
@@ -29,7 +40,9 @@ export function DeckStage({ title }: { title: string }) {
   const scale = effectiveScale(zoom, fit);
 
   const editable = useDeck((s) => s.editable);
+  const editingId = useDeck((s) => s.editingId);
   const scroller = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null);
   // The overlay's paint: called once the stage document matches the deck.
   const paint = useRef<(() => void) | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
@@ -63,16 +76,19 @@ export function DeckStage({ title }: { title: string }) {
   useEffect(() => {
     const doc = frame.current?.contentDocument;
     if (!loaded || !doc) return;
-    syncStage(doc, deck, slideHtml, base);
+    // The element being edited keeps its live nodes (caret, typed text) until the edit ends.
+    syncStage(doc, deck, slideHtml, base, editingId);
+    fitSlide(doc, store.getState().currentSlideId, editingId);
     paint.current?.();
-  }, [loaded, deck, slideHtml, base]);
+  }, [loaded, deck, slideHtml, base, editingId, store]);
 
   useEffect(() => {
     const doc = frame.current?.contentDocument;
     if (!loaded || !doc) return;
     showStageSlide(doc, current);
+    fitSlide(doc, current, store.getState().editingId);
     paint.current?.();
-  }, [loaded, current]);
+  }, [loaded, current, store]);
 
   const w = Math.round(SLIDE_W * scale);
   const h = Math.round(SLIDE_H * scale);
@@ -87,7 +103,12 @@ export function DeckStage({ title }: { title: string }) {
         // A press on the canvas around the slide clears the element selection.
         // React bubbles portal events (the stage's context menu) here too: DOM targets only.
         const target = e.target as Element;
-        if (!e.currentTarget.contains(target) || target.closest('[data-deck-stage]')) return;
+        if (
+          !e.currentTarget.contains(target) ||
+          target.closest('[data-deck-stage]') ||
+          target.closest('[data-deck-text-ui]')
+        )
+          return;
         store.getState().selectElements([]);
       }}
     >
@@ -101,6 +122,7 @@ export function DeckStage({ title }: { title: string }) {
         }}
       >
         <div
+          ref={box}
           className="relative shrink-0"
           style={{ width: w, height: h, visibility: loaded ? 'visible' : 'hidden' }}
         >
@@ -118,6 +140,15 @@ export function DeckStage({ title }: { title: string }) {
           </div>
           {editable ? (
             <DeckOverlay frame={frame} scale={scale} loaded={loaded} paintRef={paint} />
+          ) : null}
+          {editable && loaded ? (
+            <DeckTextTools
+              frame={frame}
+              scale={scale}
+              paintRef={paint}
+              scroller={scroller}
+              container={box}
+            />
           ) : null}
         </div>
       </div>

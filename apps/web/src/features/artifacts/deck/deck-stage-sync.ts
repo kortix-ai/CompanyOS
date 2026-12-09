@@ -138,6 +138,11 @@ export function syncStage(
   deck: Deck,
   slideHtml: Record<string, string>,
   baseUrl = '',
+  /**
+   * The element being edited in place: its slide keeps its live nodes (the caret and the typed
+   * text). The editor saves from those nodes, so the deck already matches them.
+   */
+  keepId: string | null = null,
 ): string[] {
   const head = doc.head;
   const wantHead = headKey(deck.doc.head);
@@ -181,7 +186,8 @@ export function syncStage(
     const html = slideHtml[id];
     if (html === undefined) continue;
     let el = current.get(id) ?? null;
-    if (!el || (written.get(el) ?? el.outerHTML) !== html) {
+    const kept = !!el && !!keepId && !!el.querySelector(`[data-el="${escapeAttr(keepId)}"]`);
+    if (!el || (!kept && (written.get(el) ?? el.outerHTML) !== html)) {
       const template = doc.createElement('template');
       template.innerHTML = html;
       const next = template.content.firstElementChild;

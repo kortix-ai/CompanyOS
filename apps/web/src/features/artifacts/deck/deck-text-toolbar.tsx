@@ -1,0 +1,722 @@
+'use client';
+
+/**
+ * The floating text toolbar: over the selected text element (under it when there is no room
+ * above), 32px tall, in the editor's DOM beside the stage overlay. It reads and edits the element
+ * through `TextSession` (`deck-text-session.ts`), which also runs in-place editing. Its menus are
+ * marked `data-deck-text-ui`: a press there does not end the edit, and focus goes back into the
+ * text when they close.
+ */
+
+import { Button } from '@kortix/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@kortix/ui/dropdown-menu';
+import Hint from '@kortix/ui/hint';
+import { Input } from '@kortix/ui/input';
+import { Kbd } from '@kortix/ui/kbd';
+import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
+import {
+  AlignBottomIcon,
+  AlignCenterVerticalIcon,
+  AlignTopIcon,
+  CaretDownIcon,
+  DotsThreeIcon,
+  LinkSimpleIcon,
+  ListBulletsIcon,
+  ListNumbersIcon,
+  ParagraphIcon,
+  SparkleIcon,
+  TextAlignCenterIcon,
+  TextAlignJustifyIcon,
+  TextAlignLeftIcon,
+  TextAlignRightIcon,
+  TextAUnderlineIcon,
+  TextBIcon,
+  TextItalicIcon,
+  TextUnderlineIcon,
+  type Icon,
+} from '@phosphor-icons/react';
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MutableRefObject,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+
+import { useTranslations } from '@/i18n/use-translations';
+
+import { Divider } from '../doc-chrome';
+import { useDeck, useDeckStore } from './deck-context';
+import { aabb } from './deck-geometry';
+import type { DeckStore } from './deck-store';
+import { isSafeColor } from './deck-text-edit';
+import {
+  TextSession,
+  type HAlign,
+  type TextStylePreview,
+  type TextToolState,
+  type ThemeColor,
+  type VAlign,
+} from './deck-text-session';
+import { DeckBaseContext } from './deck-thumb';
+
+const BAR_H = 32;
+const GAP = 8;
+const EDGE = 4;
+const UI = { 'data-deck-text-ui': '' };
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = IS_MAC ? '⌘' : 'Ctrl+';
+
+/** Recent colors, per deck editor, for this page's life. */
+const recentColors = new WeakMap<DeckStore, string[]>();
+
+const HALIGN: { id: HAlign; icon: Icon; key: string }[] = [
+  { id: 'left', icon: TextAlignLeftIcon, key: 'alignLeft' },
+  { id: 'center', icon: TextAlignCenterIcon, key: 'alignCenter' },
+  { id: 'right', icon: TextAlignRightIcon, key: 'alignRight' },
+  { id: 'justify', icon: TextAlignJustifyIcon, key: 'alignJustify' },
+];
+const VALIGN: { id: VAlign; icon: Icon; key: string }[] = [
+  { id: 'top', icon: AlignTopIcon, key: 'alignTop' },
+  { id: 'middle', icon: AlignCenterVerticalIcon, key: 'alignMiddle' },
+  { id: 'bottom', icon: AlignBottomIcon, key: 'alignBottom' },
+];
+
+const titleCase = (name: string) =>
+  name
+    .split('-')
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(' ');
+
+/** Mounted by the stage: runs text editing and draws the toolbar for the selected text element. */
+export function DeckTextTools({
+  frame,
+  scale,
+  paintRef,
+  scroller,
+  container,
+}: {
+  frame: RefObject<HTMLIFrameElement | null>;
+  scale: number;
+  paintRef: MutableRefObject<(() => void) | null>;
+  scroller: RefObject<HTMLDivElement | null>;
+  container: RefObject<HTMLDivElement | null>;
+}) {
+  const store = useDeckStore();
+  const base = useContext(DeckBaseContext);
+  const baseRef = useRef(base);
+  const scaleRef = useRef(scale);
+  useLayoutEffect(() => {
+    baseRef.current = base;
+    scaleRef.current = scale;
+  });
+  const bar = useRef<HTMLDivElement>(null);
+  const [session, setSession] = useState<TextSession | null>(null);
+  const [state, setState] = useState<TextToolState | null>(null);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const gesture = useDeck((s) => s.gesture);
+
+  useEffect(() => {
+    const s = new TextSession({
+      store,
+      frame: () => frame.current,
+      base: () => baseRef.current,
+      repaint: () => paintRef.current?.(),
+      focusStage: () =>
+        container.current
+          ?.querySelector<HTMLElement>('[data-deck-stage]')
+          ?.focus({ preventScroll: true }),
+      openLink: () => setLinkOpen(true),
+    });
+    setSession(s);
+    return () => s.dispose();
+  }, [store, frame, paintRef, container]);
+
+  /** Above the element; below it when the stage has no room above; never over the caret's line. */
+  const place = useRef(() => {});
+  useLayoutEffect(() => {
+    place.current = () => {
+      const node = bar.current;
+      const anchor = session?.anchor();
+      const view = scroller.current?.getBoundingClientRect();
+      const box = container.current?.getBoundingClientRect();
+      if (!node || !anchor || !view || !box) return;
+      const k = scaleRef.current;
+      const r = aabb(anchor.box);
+      const visTop = view.top - box.top + EDGE;
+      const visBottom = view.bottom - box.top - EDGE;
+      const visLeft = view.left - box.left + EDGE;
+      const visRight = view.right - box.left - EDGE;
+      const above = r.y * k - GAP - BAR_H;
+      const below = (r.y + r.h) * k + GAP;
+      let top = above;
+      if (above < visTop) {
+        if (below + BAR_H <= visBottom) top = below;
+        else {
+          // Taller than the view: pin to an edge, the one away from the caret's line.
+          top = visTop;
+          const c = anchor.caret;
+          if (c && c.bottom * k > top && c.top * k < top + BAR_H) top = visBottom - BAR_H;
+        }
+      }
+      const left = Math.max(visLeft, Math.min(r.x * k, visRight - node.offsetWidth));
+      node.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    };
+    place.current();
+  });
+
+  useEffect(() => {
+    if (!session) return;
+    const read = () => {
+      setState(session.state());
+      place.current();
+    };
+    read();
+    return session.subscribe(read);
+  }, [session]);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const run = () => place.current();
+    el.addEventListener('scroll', run, { passive: true });
+    window.addEventListener('resize', run);
+    return () => {
+      el.removeEventListener('scroll', run);
+      window.removeEventListener('resize', run);
+    };
+  }, [scroller]);
+
+  if (!session || !state || gesture) return null;
+  return (
+    <TextToolbar
+      ref={bar}
+      session={session}
+      state={state}
+      store={store}
+      linkOpen={linkOpen}
+      onLinkOpen={setLinkOpen}
+    />
+  );
+}
+
+function TextToolbar({
+  ref,
+  session,
+  state,
+  store,
+  linkOpen,
+  onLinkOpen,
+}: {
+  ref: RefObject<HTMLDivElement | null>;
+  session: TextSession;
+  state: TextToolState;
+  store: DeckStore;
+  linkOpen: boolean;
+  onLinkOpen: (open: boolean) => void;
+}) {
+  const t = useTranslations('artifacts.deck');
+  const inline = state.inline;
+  const AlignGlyph = HALIGN.find((a) => a.id === state.align)?.icon ?? TextAlignLeftIcon;
+  const ListGlyph = state.list === 'ol' ? ListNumbersIcon : ListBulletsIcon;
+  /** Menus give the caret back to the text when they close. */
+  const back = (e: Event) => {
+    e.preventDefault();
+    session.refocus();
+  };
+  return (
+    <div
+      ref={ref}
+      {...UI}
+      role="toolbar"
+      aria-label={t('text.toolbar')}
+      data-testid="deck-text-toolbar"
+      className="bg-popover absolute top-0 left-0 z-10 flex h-8 items-center gap-0.5 rounded-lg border px-0.5 shadow-xs"
+      // Plain buttons must not take the focus from the text being edited.
+      onMouseDown={(e) => {
+        if (!(e.target as Element).closest('input')) e.preventDefault();
+      }}
+      onPointerDown={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <TextStyleMenu session={session} current={state.textStyle} onClose={back} />
+      <ColorMenu session={session} store={store} current={inline.color} onClose={back} />
+      <Divider />
+      <Tool
+        icon={TextBIcon}
+        label={t('text.bold')}
+        keys={`${MOD}B`}
+        active={inline.bold}
+        onClick={() => session.format('b')}
+      />
+      <Tool
+        icon={TextItalicIcon}
+        label={t('text.italic')}
+        keys={`${MOD}I`}
+        active={inline.italic}
+        onClick={() => session.format('i')}
+      />
+      <Tool
+        icon={TextUnderlineIcon}
+        label={t('text.underline')}
+        keys={`${MOD}U`}
+        active={inline.underline}
+        onClick={() => session.format('u')}
+      />
+      <LinkTool
+        session={session}
+        href={inline.link}
+        open={linkOpen}
+        onOpenChange={onLinkOpen}
+        onClose={back}
+      />
+      <Divider />
+      <ToolMenu icon={ListGlyph} label={t('text.list')} active={!!state.list} onClose={back}>
+        <DropdownMenuRadioGroup
+          value={state.list ?? 'none'}
+          onValueChange={(v) => session.setList(v === 'none' ? null : (v as 'ul' | 'ol'))}
+        >
+          <DropdownMenuRadioItem value="ul">
+            <ListBulletsIcon aria-hidden />
+            {t('text.listBulleted')}
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="ol">
+            <ListNumbersIcon aria-hidden />
+            {t('text.listNumbered')}
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="none">
+            <ParagraphIcon aria-hidden />
+            {t('text.listNone')}
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </ToolMenu>
+      <ToolMenu icon={AlignGlyph} label={t('text.align')} onClose={back}>
+        <DropdownMenuRadioGroup value={state.align} onValueChange={(v) => session.setAlign(v as HAlign)}>
+          {HALIGN.map(({ id, icon: Glyph, key }) => (
+            <DropdownMenuRadioItem key={id} value={id}>
+              <Glyph aria-hidden />
+              {t(`text.${key}`)}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuRadioGroup value={state.valign} onValueChange={(v) => session.setVAlign(v as VAlign)}>
+          {VALIGN.map(({ id, icon: Glyph, key }) => (
+            <DropdownMenuRadioItem key={id} value={id}>
+              <Glyph aria-hidden />
+              {t(`text.${key}`)}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </ToolMenu>
+      <Divider />
+      <Button size="xs" variant="ghost" onClick={() => session.ask()} data-testid="deck-text-ask">
+        <SparkleIcon aria-hidden />
+        {t('text.askKortix')}
+      </Button>
+      <ToolMenu icon={DotsThreeIcon} label={t('text.more')} align="end" onClose={back}>
+        <DropdownMenuCheckboxItem checked={inline.strike} onCheckedChange={() => session.format('s')}>
+          {t('text.strikethrough')}
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuItem inset onSelect={() => session.clearFormatting()}>
+          {t('text.clearFormatting')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem checked={state.fit} onCheckedChange={(on) => session.setFit(on === true)}>
+          {t('text.shrinkToFit')}
+        </DropdownMenuCheckboxItem>
+      </ToolMenu>
+    </div>
+  );
+}
+
+function Tool({
+  icon: Glyph,
+  label,
+  keys,
+  active,
+  onClick,
+}: {
+  icon: Icon;
+  label: string;
+  keys?: string;
+  active?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Hint
+      side="bottom"
+      label={
+        keys ? (
+          <span className="flex items-center gap-1.5">
+            {label}
+            <Kbd>{keys}</Kbd>
+          </span>
+        ) : (
+          label
+        )
+      }
+    >
+      <Button
+        size="icon-sm"
+        variant="ghost"
+        aria-label={label}
+        aria-pressed={active}
+        onClick={onClick}
+        className="aria-pressed:bg-accent"
+      >
+        <Glyph aria-hidden />
+      </Button>
+    </Hint>
+  );
+}
+
+function ToolMenu({
+  icon: Glyph,
+  label,
+  active,
+  align = 'start',
+  onClose,
+  children,
+}: {
+  icon: Icon;
+  label: string;
+  active?: boolean;
+  align?: 'start' | 'center' | 'end';
+  onClose: (e: Event) => void;
+  children: ReactNode;
+}) {
+  return (
+    <DropdownMenu modal={false}>
+      <Hint label={label} side="bottom">
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={label}
+            aria-pressed={active}
+            className="aria-pressed:bg-accent"
+          >
+            <Glyph aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+      </Hint>
+      <DropdownMenuContent {...UI} align={align} onCloseAutoFocus={onClose}>
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function TextStyleMenu({
+  session,
+  current,
+  onClose,
+}: {
+  session: TextSession;
+  current: string | null;
+  onClose: (e: Event) => void;
+}) {
+  const t = useTranslations('artifacts.deck');
+  const deck = useDeck((s) => s.deck);
+  const [previews, setPreviews] = useState<TextStylePreview[]>([]);
+  const names = deck.theme().textStyles.map((s) => s.name);
+  return (
+    <DropdownMenu
+      modal={false}
+      onOpenChange={(open) => {
+        if (open) setPreviews(session.textStyles(names));
+      }}
+    >
+      <DropdownMenuTrigger asChild>
+        <Button size="xs" variant="ghost" aria-label={t('text.textStyle')} data-testid="deck-text-style">
+          {current ? titleCase(current) : t('text.textStyle')}
+          <CaretDownIcon aria-hidden className="text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent {...UI} align="start" className="max-h-96 min-w-60 overflow-y-auto" onCloseAutoFocus={onClose}>
+        <DropdownMenuRadioGroup
+          value={current ?? ''}
+          onValueChange={(v) => session.setTextStyle(v || null)}
+        >
+          {previews.map((p) => (
+            <DropdownMenuRadioItem key={p.name} value={p.name} className="items-start py-1.5">
+              <span className="flex min-w-0 flex-col">
+                <span
+                  className="truncate leading-tight"
+                  style={{
+                    ...(p.style as React.CSSProperties),
+                    fontSize: `${Math.max(13, Math.min(22, Math.round(p.size * 0.3)))}px`,
+                  }}
+                >
+                  {titleCase(p.name)}
+                </span>
+                {p.family ? (
+                  <span className="text-muted-foreground text-xs font-normal">
+                    {t('text.styleMeta', { family: p.family, size: p.size })}
+                  </span>
+                ) : null}
+              </span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function ColorMenu({
+  session,
+  store,
+  current,
+  onClose,
+}: {
+  session: TextSession;
+  store: DeckStore;
+  current: string | null;
+  onClose: (e: Event) => void;
+}) {
+  const t = useTranslations('artifacts.deck');
+  const deck = useDeck((s) => s.deck);
+  const [open, setOpen] = useState(false);
+  const [theme, setTheme] = useState<ThemeColor[]>([]);
+  const [recent, setRecent] = useState<string[]>([]);
+  const [hex, setHex] = useState('');
+  const pick = (value: string | null) => {
+    session.setColor(value);
+    if (value) {
+      const list = [value, ...(recentColors.get(store) ?? []).filter((c) => c !== value)].slice(0, 8);
+      recentColors.set(store, list);
+      setRecent(list);
+    }
+  };
+  const shown = (value: string) => theme.find((c) => `var(${c.name})` === value)?.display ?? value;
+  const hexValue = `#${hex.replace(/^#/, '')}`;
+  const hexOk = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hexValue) && isSafeColor(hexValue);
+  return (
+    <Popover
+      modal={false}
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) {
+          setTheme(session.themeColors(deck.theme().vars));
+          setRecent(recentColors.get(store) ?? []);
+        }
+      }}
+    >
+      <Hint label={t('text.color')} side="bottom">
+        <PopoverTrigger asChild>
+          <Button size="icon-sm" variant="ghost" aria-label={t('text.color')} className="relative" data-testid="deck-text-color">
+            <TextAUnderlineIcon aria-hidden />
+            <span
+              aria-hidden
+              className="absolute inset-x-1.5 bottom-1 h-0.5 rounded-full"
+              style={{ background: current ? shown(current) : 'currentColor' }}
+            />
+          </Button>
+        </PopoverTrigger>
+      </Hint>
+      <PopoverContent
+        {...UI}
+        align="start"
+        className="w-64"
+        aria-label={t('text.color')}
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        onCloseAutoFocus={onClose}
+      >
+        <div className="flex flex-col gap-3">
+          {theme.length ? (
+            <Swatches
+              label={t('text.colorTheme')}
+              colors={theme.map((c) => ({ value: `var(${c.name})`, display: c.display, name: c.name.slice(2) }))}
+              current={current}
+              onPick={pick}
+            />
+          ) : null}
+          {recent.length ? (
+            <Swatches
+              label={t('text.colorRecent')}
+              colors={recent.map((c) => ({ value: c, display: shown(c), name: c }))}
+              current={current}
+              onPick={pick}
+            />
+          ) : null}
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (hexOk) pick(hexValue.toLowerCase());
+            }}
+          >
+            <span
+              aria-hidden
+              className="size-5 shrink-0 rounded-full border"
+              style={{ background: hexOk ? hexValue : 'transparent' }}
+            />
+            <Input
+              size="sm"
+              value={hex}
+              onChange={(e) => setHex(e.target.value.replace(/[^#0-9a-f]/gi, '').slice(0, 7))}
+              placeholder="#RRGGBB"
+              aria-label={t('text.colorCustom')}
+              aria-invalid={hex !== '' && !hexOk}
+              spellCheck={false}
+              className="font-mono"
+              data-testid="deck-text-hex"
+            />
+          </form>
+          <Button size="xs" variant="ghost" className="justify-start" onClick={() => pick(null)}>
+            {t('text.colorDefault')}
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Swatches({
+  label,
+  colors,
+  current,
+  onPick,
+}: {
+  label: string;
+  colors: { value: string; display: string; name: string }[];
+  current: string | null;
+  onPick: (value: string) => void;
+}) {
+  const t = useTranslations('artifacts.deck');
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-muted-foreground text-xs">{label}</span>
+      <div className="flex flex-wrap gap-1.5">
+        {colors.map((c) => (
+          <Hint key={c.value} label={c.name} side="bottom">
+            <button
+              type="button"
+              aria-label={t('text.colorNamed', { color: c.name })}
+              aria-pressed={current === c.value}
+              onClick={() => onPick(c.value)}
+              className="ring-offset-popover size-6 rounded-full border aria-pressed:ring-2 aria-pressed:ring-ring aria-pressed:ring-offset-2"
+              style={{ background: c.display }}
+            />
+          </Hint>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function LinkTool({
+  session,
+  href,
+  open,
+  onOpenChange,
+  onClose,
+}: {
+  session: TextSession;
+  href: string | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onClose: (e: Event) => void;
+}) {
+  const t = useTranslations('artifacts.deck');
+  const label = t('text.link');
+  return (
+    <Popover modal={false} open={open} onOpenChange={onOpenChange}>
+      <Hint
+        side="bottom"
+        label={
+          <span className="flex items-center gap-1.5">
+            {label}
+            <Kbd>{`${MOD}K`}</Kbd>
+          </span>
+        }
+      >
+        <PopoverTrigger asChild>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={label}
+            aria-pressed={!!href}
+            className="aria-pressed:bg-accent"
+            data-testid="deck-text-link"
+          >
+            <LinkSimpleIcon aria-hidden />
+          </Button>
+        </PopoverTrigger>
+      </Hint>
+      <PopoverContent {...UI} align="start" className="w-80" aria-label={label} onCloseAutoFocus={onClose}>
+        <LinkForm
+          href={href}
+          onApply={(value) => {
+            session.setLink(value.trim() ? value : null);
+            onOpenChange(false);
+          }}
+          onRemove={() => {
+            session.setLink(null);
+            onOpenChange(false);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** The link field: mounted on each open, so it starts from the link under the caret. */
+function LinkForm({
+  href,
+  onApply,
+  onRemove,
+}: {
+  href: string | null;
+  onApply: (value: string) => void;
+  onRemove: () => void;
+}) {
+  const t = useTranslations('artifacts.deck');
+  const [value, setValue] = useState(href ?? '');
+  return (
+    <>
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onApply(value);
+        }}
+      >
+        <Input
+          size="sm"
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          placeholder={t('text.linkPlaceholder')}
+          aria-label={t('text.linkUrl')}
+          spellCheck={false}
+          data-testid="deck-text-link-url"
+        />
+        <Button size="xs" variant="ghost" type="submit">
+          {t('text.linkApply')}
+        </Button>
+      </form>
+      {href ? (
+        <Button size="xs" variant="ghost" className="mt-2 justify-start" onClick={onRemove}>
+          {t('text.linkRemove')}
+        </Button>
+      ) : null}
+    </>
+  );
+}

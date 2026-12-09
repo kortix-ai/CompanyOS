@@ -85,11 +85,15 @@ export interface DeckState extends DeckDerived {
   hoverId: string | null;
   /** The text element being edited in place, or null. */
   editingId: string | null;
+  /** Where the caret goes when editing starts: a slide point (a double-click), or the end. */
+  editCaret: EditCaret;
   /** A move, resize or rotate is in progress on the stage: undo and redo wait for it. */
   gesture: boolean;
   /** Bumped by `requestAsk`: the chat opens about these elements of this slide. */
   ask: AskTarget & { count: number };
 }
+
+export type EditCaret = { x: number; y: number } | 'end';
 
 export interface AskTarget {
   slideId: string | null;
@@ -149,8 +153,8 @@ export interface DeckActions {
   setHover(id: string | null): void;
   /** Mark a stage gesture as started or ended. */
   setGesture(active: boolean): void;
-  /** Start editing a text element in place. */
-  startTextEdit(id: string): void;
+  /** Start editing a text element in place (and select it); the caret goes to `caret`. */
+  startTextEdit(id: string, caret?: EditCaret): void;
   stopTextEdit(): void;
   /** "Ask Kortix about this": the chat reads `ask`. The selection stays. */
   requestAsk(target: AskTarget): void;
@@ -293,6 +297,7 @@ export function createDeckStore({
       layoutDialog: null,
       hoverId: null,
       editingId: null,
+      editCaret: 'end',
       gesture: false,
       ask: { count: 0, slideId: null, elementIds: [] },
 
@@ -430,8 +435,10 @@ export function createDeckStore({
       setHover(id) {
         if (get().hoverId !== id) set({ hoverId: id });
       },
-      startTextEdit(id) {
-        if (get().editable && get().deck.element(id)) set({ editingId: id });
+      startTextEdit(id, caret = 'end') {
+        if (!get().editable || !get().deck.element(id)) return;
+        get().selectElements([id]);
+        set({ editingId: id, editCaret: caret });
       },
       stopTextEdit() {
         if (get().editingId !== null) set({ editingId: null });

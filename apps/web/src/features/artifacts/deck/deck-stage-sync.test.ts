@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
-import { addSlide, moveSlide, setNotes, setSkip, setTheme } from './deck-model';
+import { addSlide, moveSlide, setElementHtml, setNotes, setSkip, setTheme } from './deck-model';
 import {
   presentCss,
   quietMedia,
@@ -62,6 +62,20 @@ describe('stage document', () => {
     expect(syncStage(doc, next.deck, next.slideHtml)).toEqual(['bbbbbbb']);
     expect(doc.querySelector('[data-slide="aaaaaaa"]')).toBe(keep);
     expect(doc.querySelector('[data-slide="bbbbbbb"]')?.hasAttribute('data-skip')).toBe(true);
+  });
+
+  test('the slide of the element being edited keeps its live nodes until the edit ends', () => {
+    const doc = stageFor(DECK, 'aaaaaaa');
+    const live = doc.querySelector('[data-el="e000001"]')!;
+    live.setAttribute('contenteditable', 'true');
+    live.textContent = 'typed';
+    const next = deriveDeck(setElementHtml(DECK, 'e000001', 'typed').html);
+    expect(syncStage(doc, next.deck, next.slideHtml, BASE, 'e000001')).toEqual([]);
+    expect(doc.querySelector('[data-el="e000001"]')).toBe(live);
+    // Done editing: the slide is written from the deck again.
+    expect(syncStage(doc, next.deck, next.slideHtml, BASE)).toEqual(['aaaaaaa']);
+    expect(doc.querySelector('[data-el="e000001"]')).not.toBe(live);
+    expect(doc.querySelector('[data-el="e000001"]')?.textContent).toBe('typed');
   });
 
   test('a notes edit writes no slide: notes never show on the stage', () => {

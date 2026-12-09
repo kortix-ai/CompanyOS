@@ -1596,6 +1596,19 @@ describe('native OAuth2 lifecycle schemas', () => {
       scopes: ['read'],
     });
   });
+
+  // A failed .url() check does not stop the refine after it. The refine must
+  // report an issue, not throw: a throw is a 500 on the authorize route.
+  test.each(['//attacker.example', 'not a url', 'https//x'])(
+    'a malformed redirect URI %p is a validation issue, not a throw',
+    (value) => {
+      for (const field of ['success_redirect_uri', 'error_redirect_uri'] as const) {
+        const result = OAuth2AuthorizationStartInputSchema.safeParse({ [field]: value });
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map((issue) => issue.path.join('.'))).toContain(field);
+      }
+    },
+  );
 });
 
 describe('removed usage-attribution fields', () => {

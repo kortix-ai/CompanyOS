@@ -792,17 +792,22 @@ const OAuth2HttpsUrlSchema = z
   .refine((value) => value.startsWith('https://'), 'OAuth2 endpoints must use https');
 
 /** A sign-in's return page: https, http on loopback, or the Kortix app's
- *  `kortix:` scheme (mobile and desktop). The API also checks the origin. */
+ *  `kortix:` scheme (mobile and desktop). The API also checks the origin.
+ *  The refine runs after a failed `.url()` check too, so it must not throw. */
 const OAuth2RedirectUrlSchema = z
   .string()
   .url()
   .refine((value) => {
-    const url = new URL(value);
-    return (
-      url.protocol === 'https:' ||
-      url.protocol === 'kortix:' ||
-      (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1'))
-    );
+    try {
+      const url = new URL(value);
+      return (
+        url.protocol === 'https:' ||
+        url.protocol === 'kortix:' ||
+        (url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1'))
+      );
+    } catch {
+      return false;
+    }
   }, 'redirect URI must use https (or kortix:) except on loopback');
 
 export const OAuth2TokenEndpointAuthMethodSchema = z.enum([

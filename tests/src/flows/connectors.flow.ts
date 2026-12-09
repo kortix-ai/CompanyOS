@@ -2451,7 +2451,7 @@ flow(
         .headerEquals('location', /\/connect\/done\?oauth2=error&oauth2_error=token_exchange_failed/);
     });
 
-    await ctx.step('a return page outside Kortix is refused on the OAuth2 start and the connector connect start; kortix: is carried to the callback', async () => {
+    await ctx.step('a return page outside Kortix or no absolute URL is refused with 400 on the OAuth2 start and the connector connect start; kortix: is carried to the callback', async () => {
       const connect = (body: Record<string, unknown>) =>
         ctx.client.as(ctx.P.OWNER).post('/v1/connectors/projects/:projectId/connectors/:slug/connect', body, { params: { projectId: p.id, slug } });
       for (const body of [
@@ -2462,6 +2462,11 @@ flow(
         (await connect(body)).status(400).body().matches('$.message', /redirect URI origin is not allowed/);
       }
       (await connect({ error_redirect_uri: 'javascript:alert(1)' })).status(400).body().matches('$.message', /redirect URI origin is not allowed/);
+      // A value that is no absolute URL is a 400, never a 500.
+      for (const body of [{ error_redirect_uri: '//attacker.example' }, { success_redirect_uri: 'not a url' }]) {
+        (await authorize(body)).status(400).body().has('$.error', 'invalid authorization input');
+        (await connect(body)).status(400).body().has('$.message', 'redirect URI is invalid');
+      }
       const app = await authorize({ success_redirect_uri: 'kortix://connectors/success', error_redirect_uri: 'kortix://connectors/error' });
       app.status(200);
       const raw = await launchInBrowser(ticketOf(app.json<{ authorization_url: string }>().authorization_url));

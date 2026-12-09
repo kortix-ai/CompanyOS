@@ -21,9 +21,9 @@ import {
   pasteSlides,
   placedMarkup,
   removeElements,
-  reorderElements,
   renameSlide,
   reorder,
+  reorderElements,
   serializeDeck,
   setBox,
   setBoxes,
@@ -40,7 +40,11 @@ import {
 
 beforeAll(() => {
   const win = new Window({ url: 'http://localhost' });
-  Object.defineProperty(globalThis, 'DOMParser', { value: win.DOMParser, configurable: true, writable: true });
+  Object.defineProperty(globalThis, 'DOMParser', {
+    value: win.DOMParser,
+    configurable: true,
+    writable: true,
+  });
 });
 
 const THEME = `<style id="deck-theme">
@@ -110,8 +114,12 @@ const FREEFORM = `<!doctype html>
 </body></html>`;
 
 const el = (html: string, id: string) => parseDeck(html).doc.querySelector(`[data-el="${id}"]`);
-const slideEl = (html: string, id: string) => parseDeck(html).doc.querySelector(`[data-slide="${id}"]`);
-const slideIds = (html: string) => parseDeck(html).slides().map((s) => s.id);
+const slideEl = (html: string, id: string) =>
+  parseDeck(html).doc.querySelector(`[data-slide="${id}"]`);
+const slideIds = (html: string) =>
+  parseDeck(html)
+    .slides()
+    .map((s) => s.id);
 
 describe('newId', () => {
   test('returns 7 base36 chars and does not repeat', () => {
@@ -137,12 +145,21 @@ describe('parse and serialize', () => {
   });
 
   test('the doctype is normalized to lower case', () => {
-    expect(serializeDeck(parseDeck(MINIMAL.replace('<!doctype html>', '<!DOCTYPE HTML>')))).toBe(MINIMAL);
+    expect(serializeDeck(parseDeck(MINIMAL.replace('<!doctype html>', '<!DOCTYPE HTML>')))).toBe(
+      MINIMAL,
+    );
   });
 
   test('slides() reports id, name, skip, notes, index and layout', () => {
     expect(parseDeck(MINIMAL).slides()).toEqual([
-      { id: 's1a2b3c', name: 'Cover', skip: false, notes: 'Speaker notes.\nSecond line.', index: 0, layout: 'title' },
+      {
+        id: 's1a2b3c',
+        name: 'Cover',
+        skip: false,
+        notes: 'Speaker notes.\nSecond line.',
+        index: 0,
+        layout: 'title',
+      },
       { id: 's2b3c4d', name: null, skip: true, notes: '', index: 1, layout: null },
       { id: 's3c4d5e', name: null, skip: false, notes: '', index: 2, layout: 'two-col' },
     ]);
@@ -151,8 +168,16 @@ describe('parse and serialize', () => {
   test('theme() lists text styles, layouts and root vars', () => {
     const theme = parseDeck(MINIMAL).theme();
     expect(theme.textStyles).toEqual([
-      { name: 'eyebrow', label: 'Eyebrow', css: 'font:500 24px/1.2 var(--font-body);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)' },
-      { name: 'title', label: 'Title', css: 'font:600 96px/1.05 var(--font-display);letter-spacing:-.02em' },
+      {
+        name: 'eyebrow',
+        label: 'Eyebrow',
+        css: 'font:500 24px/1.2 var(--font-body);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)',
+      },
+      {
+        name: 'title',
+        label: 'Title',
+        css: 'font:600 96px/1.05 var(--font-display);letter-spacing:-.02em',
+      },
       { name: 'big-number', label: 'Big Number', css: 'font:600 160px/1 var(--font-display)' },
     ]);
     expect(theme.layouts).toEqual(['title', 'two-col']);
@@ -199,7 +224,14 @@ describe('ensureIds', () => {
     const doc = parseDeck(FREEFORM).doc;
     const slides = [...doc.querySelectorAll('section.slide')];
     for (const s of slides) expect(s.getAttribute('data-slide')).toMatch(/^[a-z0-9]{7}$/);
-    for (const sel of ['h1', 'div.cols', 'div.cols > p', 'div.cols > img', 'div.cols > span', 'table']) {
+    for (const sel of [
+      'h1',
+      'div.cols',
+      'div.cols > p',
+      'div.cols > img',
+      'div.cols > span',
+      'table',
+    ]) {
       expect(doc.querySelector(sel)?.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
     }
     expect(doc.querySelector('em')?.hasAttribute('data-el')).toBe(false);
@@ -217,9 +249,17 @@ describe('ensureIds', () => {
 
 describe('ops sanitize', () => {
   test('ops sanitize inserted html', () => {
-    const r = setElementHtml(MINIMAL, 'e1aaaaa', 'new <img src=x onerror="evil()"><script>evil()</script>');
+    const r = setElementHtml(
+      MINIMAL,
+      'e1aaaaa',
+      'new <img src=x onerror="evil()"><script>evil()</script>',
+    );
     expect(el(r.html, 'e1aaaaa')!.innerHTML).toBe('new <img src="x">');
-    const r2 = insertElement(MINIMAL, 's1a2b3c', '<p onclick="evil()">x</p><script>evil()</script>');
+    const r2 = insertElement(
+      MINIMAL,
+      's1a2b3c',
+      '<p onclick="evil()">x</p><script>evil()</script>',
+    );
     expect(r2.html).not.toContain('evil');
   });
 });
@@ -256,7 +296,11 @@ describe('elementKind', () => {
 
 describe('slide ops', () => {
   test('addSlide inserts after a slide with fresh ids', () => {
-    const r = addSlide(MINIMAL, 's1a2b3c', '<section class="slide l-title" data-slide="tmplate"><h1 class="ts-title" data-el="tmpl001">Title</h1></section>');
+    const r = addSlide(
+      MINIMAL,
+      's1a2b3c',
+      '<section class="slide l-title" data-slide="tmplate"><h1 class="ts-title" data-el="tmpl001">Title</h1></section>',
+    );
     expect(r.slides).toHaveLength(1);
     const id = r.slides[0];
     expect(slideIds(r.html)).toEqual(['s1a2b3c', id, 's2b3c4d', 's3c4d5e']);
@@ -287,9 +331,21 @@ describe('slide ops', () => {
   });
 
   test('moveSlide moves to the final index and clamps', () => {
-    expect(slideIds(moveSlide(MINIMAL, 's1a2b3c', 2).html)).toEqual(['s2b3c4d', 's3c4d5e', 's1a2b3c']);
-    expect(slideIds(moveSlide(MINIMAL, 's3c4d5e', 0).html)).toEqual(['s3c4d5e', 's1a2b3c', 's2b3c4d']);
-    expect(slideIds(moveSlide(MINIMAL, 's1a2b3c', 99).html)).toEqual(['s2b3c4d', 's3c4d5e', 's1a2b3c']);
+    expect(slideIds(moveSlide(MINIMAL, 's1a2b3c', 2).html)).toEqual([
+      's2b3c4d',
+      's3c4d5e',
+      's1a2b3c',
+    ]);
+    expect(slideIds(moveSlide(MINIMAL, 's3c4d5e', 0).html)).toEqual([
+      's3c4d5e',
+      's1a2b3c',
+      's2b3c4d',
+    ]);
+    expect(slideIds(moveSlide(MINIMAL, 's1a2b3c', 99).html)).toEqual([
+      's2b3c4d',
+      's3c4d5e',
+      's1a2b3c',
+    ]);
     expect(moveSlide(MINIMAL, 's1a2b3c', 1).slides).toEqual(['s1a2b3c']);
   });
 
@@ -298,7 +354,11 @@ describe('slide ops', () => {
     expect(slideIds(r.html)).toEqual(['s3c4d5e', 's1a2b3c', 's2b3c4d']);
     expect(r.slides).toEqual(['s3c4d5e', 's1a2b3c', 's2b3c4d']);
     // Slides the order leaves out keep their place after the listed ones; unknown ids are ignored.
-    expect(slideIds(orderSlides(MINIMAL, ['s2b3c4d', 'nope123']).html)).toEqual(['s2b3c4d', 's1a2b3c', 's3c4d5e']);
+    expect(slideIds(orderSlides(MINIMAL, ['s2b3c4d', 'nope123']).html)).toEqual([
+      's2b3c4d',
+      's1a2b3c',
+      's3c4d5e',
+    ]);
     // The same order changes nothing.
     expect(orderSlides(MINIMAL, ['s1a2b3c', 's2b3c4d', 's3c4d5e']).slides).toEqual([]);
     // Notes and content stay with their slide.
@@ -315,7 +375,9 @@ describe('slide ops', () => {
   test('setSkip, renameSlide and setThumbnail', () => {
     expect(parseDeck(setSkip(MINIMAL, 's1a2b3c', true).html).slides()[0].skip).toBe(true);
     expect(parseDeck(setSkip(MINIMAL, 's2b3c4d', false).html).slides()[1].skip).toBe(false);
-    expect(parseDeck(renameSlide(MINIMAL, 's2b3c4d', 'Agenda').html).slides()[1].name).toBe('Agenda');
+    expect(parseDeck(renameSlide(MINIMAL, 's2b3c4d', 'Agenda').html).slides()[1].name).toBe(
+      'Agenda',
+    );
     expect(parseDeck(renameSlide(MINIMAL, 's1a2b3c', '').html).slides()[0].name).toBeNull();
     expect(parseDeck(setThumbnail(MINIMAL, 's3c4d5e').html).thumbnailId).toBe('s3c4d5e');
     expect(parseDeck(setThumbnail(RICH, null).html).thumbnailId).toBeNull();
@@ -331,7 +393,8 @@ describe('slide ops', () => {
 
   test('pasteSlides inserts copies and re-ids only on collision', () => {
     const own = slideEl(MINIMAL, 's2b3c4d')!.outerHTML;
-    const foreign = '<section class="slide" data-slide="fz9y8x7"><p data-el="fp1aaaa">Pasted</p></section>';
+    const foreign =
+      '<section class="slide" data-slide="fz9y8x7"><p data-el="fp1aaaa">Pasted</p></section>';
     const r = pasteSlides(MINIMAL, [own, foreign], 's1a2b3c');
     const ids = slideIds(r.html);
     expect(ids).toHaveLength(5);
@@ -366,8 +429,14 @@ describe('element ops', () => {
   });
 
   test('setElementStyle patches and removes properties and keeps the rest', () => {
-    const r = setElementStyle(RICH, 'sh1aaaa', { background: 'red', 'border-radius': '8px', transform: null });
-    expect(el(r.html, 'sh1aaaa')!.getAttribute('style')).toBe('position:absolute;left:100px;top:200px;width:300px;height:150px;background:red;border-radius:8px');
+    const r = setElementStyle(RICH, 'sh1aaaa', {
+      background: 'red',
+      'border-radius': '8px',
+      transform: null,
+    });
+    expect(el(r.html, 'sh1aaaa')!.getAttribute('style')).toBe(
+      'position:absolute;left:100px;top:200px;width:300px;height:150px;background:red;border-radius:8px',
+    );
     const r2 = setElementStyle(MINIMAL, 'e1aaaaa', { color: 'var(--accent)' });
     expect(el(r2.html, 'e1aaaaa')!.getAttribute('style')).toBe('color:var(--accent)');
     const r3 = setElementStyle(r2.html, 'e1aaaaa', { color: null });
@@ -375,9 +444,14 @@ describe('element ops', () => {
   });
 
   test('setElementStyle keeps semicolons inside quotes and url()', () => {
-    const html = setElementStyle(MINIMAL, 'e1aaaaa', { 'background-image': 'url("a;b.png")', 'font-family': '"A;B",serif' }).html;
+    const html = setElementStyle(MINIMAL, 'e1aaaaa', {
+      'background-image': 'url("a;b.png")',
+      'font-family': '"A;B",serif',
+    }).html;
     const r = setElementStyle(html, 'e1aaaaa', { color: 'red' });
-    expect(el(r.html, 'e1aaaaa')!.getAttribute('style')).toBe('background-image:url("a;b.png");font-family:"A;B",serif;color:red');
+    expect(el(r.html, 'e1aaaaa')!.getAttribute('style')).toBe(
+      'background-image:url("a;b.png");font-family:"A;B",serif;color:red',
+    );
   });
 
   test('setElementClass adds and removes classes', () => {
@@ -387,15 +461,21 @@ describe('element ops', () => {
 
   test('setBox detaches an in-flow element to absolute', () => {
     const r = setBox(MINIMAL, 'e2aaaaa', { x: 140, y: 300.456, w: 800, h: 120, rotate: 0 });
-    expect(el(r.html, 'e2aaaaa')!.getAttribute('style')).toBe('position:absolute;left:140px;top:300.46px;width:800px;height:120px');
+    expect(el(r.html, 'e2aaaaa')!.getAttribute('style')).toBe(
+      'position:absolute;left:140px;top:300.46px;width:800px;height:120px',
+    );
     expect(r.slides).toEqual(['s1a2b3c']);
   });
 
   test('setBox keeps other inline styles and writes or drops rotation', () => {
     const r = setBox(RICH, 'sh1aaaa', { x: 1, y: 2, w: 3, h: 4, rotate: -30 });
-    expect(el(r.html, 'sh1aaaa')!.getAttribute('style')).toBe('position:absolute;left:1px;top:2px;width:3px;height:4px;transform:rotate(-30deg);background:var(--accent)');
+    expect(el(r.html, 'sh1aaaa')!.getAttribute('style')).toBe(
+      'position:absolute;left:1px;top:2px;width:3px;height:4px;transform:rotate(-30deg);background:var(--accent)',
+    );
     const r2 = setBox(r.html, 'sh1aaaa', { x: 1, y: 2, w: 3, h: 4, rotate: 0 });
-    expect(el(r2.html, 'sh1aaaa')!.getAttribute('style')).toBe('position:absolute;left:1px;top:2px;width:3px;height:4px;background:var(--accent)');
+    expect(el(r2.html, 'sh1aaaa')!.getAttribute('style')).toBe(
+      'position:absolute;left:1px;top:2px;width:3px;height:4px;background:var(--accent)',
+    );
   });
 
   test('inlineBox reads the box back', () => {
@@ -404,11 +484,17 @@ describe('element ops', () => {
   });
 
   test('insertElement appends before the notes with fresh ids', () => {
-    const r = insertElement(MINIMAL, 's1a2b3c', '<div data-kind="shape" data-shape="rect"></div><p>Caption</p>');
+    const r = insertElement(
+      MINIMAL,
+      's1a2b3c',
+      '<div data-kind="shape" data-shape="rect"></div><p>Caption</p>',
+    );
     expect(r.slides).toEqual(['s1a2b3c']);
     expect(r.elements).toHaveLength(2);
     const slide = slideEl(r.html, 's1a2b3c')!;
-    const kids = [...slide.children].map((c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase());
+    const kids = [...slide.children].map(
+      (c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase(),
+    );
     expect(kids).toEqual(['e1aaaaa', 'e2aaaaa', ...r.elements!, 'aside']);
   });
 
@@ -436,12 +522,28 @@ describe('element ops', () => {
 
   test('reorder moves an element in stacking order and keeps notes last', () => {
     const order = (html: string, slide: string) =>
-      [...slideEl(html, slide)!.children].map((c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase());
-    expect(order(reorder(RICH, 'ch1aaaa', 'forward').html, 'r1a2b3c').slice(0, 2)).toEqual(['sv1aaaa', 'ch1aaaa']);
-    expect(order(reorder(RICH, 'sv1aaaa', 'backward').html, 'r1a2b3c').slice(0, 2)).toEqual(['sv1aaaa', 'ch1aaaa']);
+      [...slideEl(html, slide)!.children].map(
+        (c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase(),
+      );
+    expect(order(reorder(RICH, 'ch1aaaa', 'forward').html, 'r1a2b3c').slice(0, 2)).toEqual([
+      'sv1aaaa',
+      'ch1aaaa',
+    ]);
+    expect(order(reorder(RICH, 'sv1aaaa', 'backward').html, 'r1a2b3c').slice(0, 2)).toEqual([
+      'sv1aaaa',
+      'ch1aaaa',
+    ]);
     expect(order(reorder(RICH, 'tb1aaaa', 'back').html, 'r1a2b3c')[0]).toBe('tb1aaaa');
-    expect(order(reorder(MINIMAL, 'e1aaaaa', 'front').html, 's1a2b3c')).toEqual(['e2aaaaa', 'e1aaaaa', 'aside']);
-    expect(order(reorder(MINIMAL, 'e2aaaaa', 'forward').html, 's1a2b3c')).toEqual(['e1aaaaa', 'e2aaaaa', 'aside']);
+    expect(order(reorder(MINIMAL, 'e1aaaaa', 'front').html, 's1a2b3c')).toEqual([
+      'e2aaaaa',
+      'e1aaaaa',
+      'aside',
+    ]);
+    expect(order(reorder(MINIMAL, 'e2aaaaa', 'forward').html, 's1a2b3c')).toEqual([
+      'e1aaaaa',
+      'e2aaaaa',
+      'aside',
+    ]);
   });
 
   test('group wraps siblings in a group element; ungroup unwraps it', () => {
@@ -453,7 +555,9 @@ describe('element ops', () => {
     expect(elementKind(g)).toBe('group');
     const u = ungroup(r.html, r.elements![0]);
     expect(u.elements).toEqual(['e1aaaaa', 'e2aaaaa']);
-    const kids = [...slideEl(u.html, 's1a2b3c')!.children].map((c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase());
+    const kids = [...slideEl(u.html, 's1a2b3c')!.children].map(
+      (c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase(),
+    );
     expect(kids).toEqual(['e1aaaaa', 'e2aaaaa', 'aside']);
   });
 
@@ -479,7 +583,11 @@ describe('fix round 1', () => {
   });
 
   test('M3 setElementHtml re-ids inserted children that collide', () => {
-    const r = setElementHtml(MINIMAL, 'e1aaaaa', '<span data-el="e2aaaaa">a</span><span data-el="e2aaaaa">b</span><span data-el="fresh01">c</span>');
+    const r = setElementHtml(
+      MINIMAL,
+      'e1aaaaa',
+      '<span data-el="e2aaaaa">a</span><span data-el="e2aaaaa">b</span><span data-el="fresh01">c</span>',
+    );
     const doc = parseDeck(r.html).doc;
     const ids = [...doc.querySelectorAll('[data-el]')].map((e) => e.getAttribute('data-el'));
     expect(new Set(ids).size).toBe(ids.length);
@@ -488,14 +596,21 @@ describe('fix round 1', () => {
   });
 
   test('M4 ensureIds gives later duplicates a new id and keeps the first', () => {
-    const html = MINIMAL.replace('data-el="e3aaaaa"', 'data-el="e1aaaaa"').replace('data-slide="s3c4d5e"', 'data-slide="s1a2b3c"');
+    const html = MINIMAL.replace('data-el="e3aaaaa"', 'data-el="e1aaaaa"').replace(
+      'data-slide="s3c4d5e"',
+      'data-slide="s1a2b3c"',
+    );
     const deck = parseDeck(html);
     const slides = deck.slides().map((s) => s.id);
     expect(slides[0]).toBe('s1a2b3c');
     expect(new Set(slides).size).toBe(3);
     const holders = [...deck.doc.querySelectorAll('[data-el]')];
-    expect(holders.filter((h) => h.getAttribute('data-el') === 'e1aaaaa').map((h) => h.textContent)).toEqual(['Q3 review']);
-    expect(deck.doc.querySelector('[data-slide="' + slides[1] + '"] p')!.getAttribute('data-el')).toMatch(/^[a-z0-9]{7}$/);
+    expect(
+      holders.filter((h) => h.getAttribute('data-el') === 'e1aaaaa').map((h) => h.textContent),
+    ).toEqual(['Q3 review']);
+    expect(
+      deck.doc.querySelector('[data-slide="' + slides[1] + '"] p')!.getAttribute('data-el'),
+    ).toMatch(/^[a-z0-9]{7}$/);
   });
 
   test('M5 setElementClass ignores blank tokens and splits spaced ones', () => {
@@ -506,7 +621,12 @@ describe('fix round 1', () => {
 
 describe('setTheme', () => {
   test('patches root vars and reports every slide', () => {
-    const r = setTheme(MINIMAL, { '--accent': '#ff0000', bg: '#000', '--muted': null, '--new': '1px' });
+    const r = setTheme(MINIMAL, {
+      '--accent': '#ff0000',
+      bg: '#000',
+      '--muted': null,
+      '--new': '1px',
+    });
     const vars = parseDeck(r.html).theme().vars;
     expect(vars['--accent']).toBe('#ff0000');
     expect(vars['--bg']).toBe('#000');
@@ -540,7 +660,9 @@ describe('selection ops', () => {
 </section>
 </body></html>`;
   const order = (html: string, slide: string) =>
-    [...slideEl(html, slide)!.children].map((c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase());
+    [...slideEl(html, slide)!.children].map(
+      (c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase(),
+    );
 
   test('setBoxes writes several boxes in one op and applies the extra style', () => {
     const r = setBoxes(ABS, [
@@ -591,24 +713,95 @@ describe('selection ops', () => {
     expect(r.slides).toEqual([]);
   });
 
-  test('reorderElements moves a selection to the front and back, keeping its order', () => {
-    expect(order(reorderElements(ABS, ['x1aaaaa', 'x2aaaaa'], 'front').html, 'a1aaaaa')).toEqual([
-      'x3aaaaa', 'x4aaaaa', 'x1aaaaa', 'x2aaaaa', 'aside',
-    ]);
-    expect(order(reorderElements(ABS, ['x4aaaaa', 'x3aaaaa'], 'back').html, 'a1aaaaa')).toEqual([
-      'x3aaaaa', 'x4aaaaa', 'x1aaaaa', 'x2aaaaa', 'aside',
-    ]);
+  /** Stacking order of the slide's elements: by inline z-index, then document order. */
+  const stack = (html: string, slide: string) => {
+    const kids = [...slideEl(html, slide)!.children].filter((c) => c.hasAttribute('data-el'));
+    const z = (c: Element) =>
+      Number((c.getAttribute('style') ?? '').match(/z-index:(-?\d+)/)?.[1] ?? 0);
+    return kids
+      .map((c, i) => ({ id: c.getAttribute('data-el')!, z: z(c), i }))
+      .sort((a, b) => a.z - b.z || a.i - b.i)
+      .map((x) => x.id);
+  };
+
+  test('reorderElements writes z-index and never moves elements in the document', () => {
+    const r = reorderElements(ABS, ['x1aaaaa', 'x2aaaaa'], 'front');
+    expect(order(r.html, 'a1aaaaa')).toEqual(order(ABS, 'a1aaaaa'));
+    // Siblings without data-el (notes, plain markup) stay where they were too.
+    const tags = (html: string) =>
+      [...slideEl(html, 'a1aaaaa')!.children].map((c) => c.outerHTML.slice(0, 40));
+    expect(tags(r.html).filter((t) => !t.includes('data-el'))).toEqual(
+      tags(ABS).filter((t) => !t.includes('data-el')),
+    );
+    expect(slideEl(r.html, 'a1aaaaa')!.children.length).toBe(
+      slideEl(ABS, 'a1aaaaa')!.children.length,
+    );
+    expect(stack(r.html, 'a1aaaaa')).toEqual(['x3aaaaa', 'x4aaaaa', 'x1aaaaa', 'x2aaaaa']);
+    // An in-flow element that gets a z-index is positioned relative, so it does not move.
+    const flow = el(r.html, 'x3aaaaa')!.getAttribute('style')!;
+    expect(flow).toContain('position:relative');
+    expect(flow).toContain('margin:12px');
+    expect(el(r.html, 'x1aaaaa')!.getAttribute('style')).toContain('position:absolute');
+    expect(el(r.html, 'x1aaaaa')!.getAttribute('style')).not.toContain('relative');
   });
 
-  test('reorderElements forward and backward step one place past the next unselected sibling', () => {
-    expect(order(reorderElements(ABS, ['x1aaaaa', 'x2aaaaa'], 'forward').html, 'a1aaaaa')).toEqual([
-      'x3aaaaa', 'x1aaaaa', 'x2aaaaa', 'x4aaaaa', 'aside',
+  test('reorderElements sends an absolute shape behind in-flow text', () => {
+    const r = reorderElements(ABS, ['x2aaaaa'], 'back');
+    expect(stack(r.html, 'a1aaaaa')).toEqual(['x2aaaaa', 'x1aaaaa', 'x3aaaaa', 'x4aaaaa']);
+  });
+
+  test('reorderElements forward and backward step past the next unselected sibling', () => {
+    expect(stack(reorderElements(ABS, ['x1aaaaa', 'x2aaaaa'], 'forward').html, 'a1aaaaa')).toEqual([
+      'x3aaaaa',
+      'x1aaaaa',
+      'x2aaaaa',
+      'x4aaaaa',
     ]);
-    expect(order(reorderElements(ABS, ['x3aaaaa', 'x4aaaaa'], 'backward').html, 'a1aaaaa')).toEqual([
-      'x1aaaaa', 'x3aaaaa', 'x4aaaaa', 'x2aaaaa', 'aside',
-    ]);
-    const front = reorderElements(ABS, ['x4aaaaa'], 'forward');
-    expect(front.slides).toEqual([]);
+    const back = reorderElements(ABS, ['x3aaaaa', 'x4aaaaa'], 'backward').html;
+    expect(stack(back, 'a1aaaaa')).toEqual(['x1aaaaa', 'x3aaaaa', 'x4aaaaa', 'x2aaaaa']);
+    // A second step reads the z-indexes the first one wrote.
+    expect(
+      stack(reorderElements(back, ['x3aaaaa', 'x4aaaaa'], 'backward').html, 'a1aaaaa'),
+    ).toEqual(['x3aaaaa', 'x4aaaaa', 'x1aaaaa', 'x2aaaaa']);
+    expect(reorderElements(ABS, ['x4aaaaa'], 'forward').slides).toEqual([]);
+  });
+
+  test('reorderElements leaves a class-positioned element without an inline position alone when told it is placed', () => {
+    const r = reorderElements(ABS, ['x4aaaaa'], 'back', ['x4aaaaa']);
+    expect(el(r.html, 'x4aaaaa')!.getAttribute('style')).toBe('z-index:1');
+  });
+
+  test('ungroupElements turns the children of a rotated group with it', () => {
+    const rotated = setBoxes(groupElements(ABS, ['x1aaaaa', 'x2aaaaa']).html, []).html;
+    const g = groupElements(rotated, ['x1aaaaa', 'x2aaaaa']);
+    const gid = g.elements![0];
+    // Group box 100,100 250×200 (center 225,200), turned 90deg.
+    const turned = setBoxes(g.html, [
+      { id: gid, box: { x: 100, y: 100, w: 250, h: 200, rotate: 90 } },
+    ]).html;
+    const u = ungroupElements(turned, [gid]);
+    // x1 local 0,0 100×50 → slide center (150,125) turned 90deg about (225,200) → (300,125).
+    expect(inlineBox(el(u.html, 'x1aaaaa')!)).toEqual({
+      x: 250,
+      y: 100,
+      w: 100,
+      h: 50,
+      rotate: 90,
+    });
+  });
+
+  test('pasteElements gives pasted HTML ids new values and rewrites references to them', () => {
+    const svg =
+      '<svg data-el="sv9aaaa" viewBox="0 0 10 10"><defs><linearGradient id="g1"></linearGradient></defs><rect fill="url(#g1)" width="10" height="10"></rect><use href="#g1"></use></svg>';
+    const r = pasteElements(ABS, 'a2aaaaa', [svg, svg], 0);
+    const [a, b] = r.elements!.map((id) => el(r.html, id)!);
+    const ida = a.querySelector('linearGradient')!.id;
+    const idb = b.querySelector('linearGradient')!.id;
+    expect(ida).not.toBe('g1');
+    expect(ida).not.toBe(idb);
+    expect(a.querySelector('rect')!.getAttribute('fill')).toBe(`url(#${ida})`);
+    expect(a.querySelector('use')!.getAttribute('href')).toBe(`#${ida}`);
+    expect(b.querySelector('rect')!.getAttribute('fill')).toBe(`url(#${idb})`);
   });
 
   test('removeElements deletes elements and reports their slides', () => {
@@ -619,7 +812,12 @@ describe('selection ops', () => {
 
   test('pasteElements inserts sanitized copies with fresh ids, offset when absolute', () => {
     const src = el(ABS, 'x1aaaaa')!.outerHTML;
-    const r = pasteElements(ABS, 'a2aaaaa', [src, '<p data-el="x3aaaaa" onclick="x()">Hi<script>bad()</script></p>'], 16);
+    const r = pasteElements(
+      ABS,
+      'a2aaaaa',
+      [src, '<p data-el="x3aaaaa" onclick="x()">Hi<script>bad()</script></p>'],
+      16,
+    );
     expect(r.slides).toEqual(['a2aaaaa']);
     expect(r.elements).toHaveLength(2);
     expect(r.elements).not.toContain('x1aaaaa');

@@ -28,11 +28,21 @@ const expectBox = (got: Record<string, number>, want: Record<string, number>, ep
 
 describe('rects', () => {
   test('aabb of an unrotated box is the box', () => {
-    expect(aabb({ x: 10, y: 20, w: 100, h: 50, rotate: 0 })).toEqual({ x: 10, y: 20, w: 100, h: 50 });
+    expect(aabb({ x: 10, y: 20, w: 100, h: 50, rotate: 0 })).toEqual({
+      x: 10,
+      y: 20,
+      w: 100,
+      h: 50,
+    });
   });
 
   test('aabb of a box rotated 90deg swaps width and height around the center', () => {
-    expectBox(aabb({ x: 0, y: 0, w: 100, h: 50, rotate: 90 }) as never, { x: 25, y: -25, w: 50, h: 100 });
+    expectBox(aabb({ x: 0, y: 0, w: 100, h: 50, rotate: 90 }) as never, {
+      x: 25,
+      y: -25,
+      w: 50,
+      h: 100,
+    });
   });
 
   test('aabb of a square rotated 45deg grows by sqrt 2', () => {
@@ -58,7 +68,12 @@ describe('rects', () => {
   });
 
   test('rectFromPoints normalizes a marquee dragged in any direction', () => {
-    expect(rectFromPoints({ x: 50, y: 40 }, { x: 10, y: 60 })).toEqual({ x: 10, y: 40, w: 40, h: 20 });
+    expect(rectFromPoints({ x: 50, y: 40 }, { x: 10, y: 60 })).toEqual({
+      x: 10,
+      y: 40,
+      w: 40,
+      h: 20,
+    });
   });
 });
 
@@ -95,15 +110,33 @@ describe('resizeBox', () => {
   });
 
   test('aspect keeps the ratio on a corner (larger change wins)', () => {
-    expect(resizeBox(box, 'se', 100, 0, { aspect: true })).toEqual({ x: 100, y: 100, w: 300, h: 150, rotate: 0 });
+    expect(resizeBox(box, 'se', 100, 0, { aspect: true })).toEqual({
+      x: 100,
+      y: 100,
+      w: 300,
+      h: 150,
+      rotate: 0,
+    });
   });
 
   test('aspect on an edge handle grows the other axis around the middle', () => {
-    expect(resizeBox(box, 'e', 100, 0, { aspect: true })).toEqual({ x: 100, y: 75, w: 300, h: 150, rotate: 0 });
+    expect(resizeBox(box, 'e', 100, 0, { aspect: true })).toEqual({
+      x: 100,
+      y: 75,
+      w: 300,
+      h: 150,
+      rotate: 0,
+    });
   });
 
   test('center resizes symmetrically', () => {
-    expect(resizeBox(box, 'e', 10, 0, { center: true })).toEqual({ x: 90, y: 100, w: 220, h: 100, rotate: 0 });
+    expect(resizeBox(box, 'e', 10, 0, { center: true })).toEqual({
+      x: 90,
+      y: 100,
+      w: 220,
+      h: 100,
+      rotate: 0,
+    });
   });
 
   test('never smaller than the minimum size', () => {
@@ -129,9 +162,26 @@ describe('resizeBoxes', () => {
       { x: 0, y: 0, w: 100, h: 100, rotate: 0 },
       { x: 100, y: 100, w: 100, h: 100, rotate: 30 },
     ];
-    const out = resizeBoxes(boxes, { x: 0, y: 0, w: 200, h: 200 }, { x: 10, y: 10, w: 400, h: 100 });
+    const out = resizeBoxes(
+      boxes,
+      { x: 0, y: 0, w: 200, h: 200 },
+      { x: 10, y: 10, w: 400, h: 100 },
+    );
     expect(out[0]).toEqual({ x: 10, y: 10, w: 200, h: 50, rotate: 0 });
-    expect(out[1]).toEqual({ x: 210, y: 60, w: 200, h: 50, rotate: 30 });
+    // Rotated: uniform factor sqrt(2 × 0.5) = 1, center (150,150) → (310,85).
+    expect(out[1]).toEqual({ x: 260, y: 35, w: 100, h: 100, rotate: 30 });
+  });
+});
+
+describe('resizeBoxes with rotated members', () => {
+  test('a rotated member keeps its shape: uniform scale, center mapped', () => {
+    const out = resizeBoxes(
+      [{ x: 50, y: 50, w: 100, h: 50, rotate: 30 }],
+      { x: 0, y: 0, w: 200, h: 200 },
+      { x: 0, y: 0, w: 400, h: 100 },
+    );
+    // sx 2, sy 0.5: uniform factor sqrt(2 × 0.5) = 1; center (100,75) → (200,37.5).
+    expect(out[0]).toEqual({ x: 150, y: 12.5, w: 100, h: 50, rotate: 30 });
   });
 });
 

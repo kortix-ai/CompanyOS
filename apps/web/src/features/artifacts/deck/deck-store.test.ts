@@ -175,7 +175,8 @@ describe('createDeckStore', () => {
 });
 
 describe('slide management', () => {
-  const ids = (store: ReturnType<typeof setup>['store']) => store.getState().slides.map((s) => s.id);
+  const ids = (store: ReturnType<typeof setup>['store']) =>
+    store.getState().slides.map((s) => s.id);
 
   test('moveSlides drops a block at a gap as one undo step and one save, keeping the view', () => {
     const { store, saved } = setup(5);
@@ -268,6 +269,19 @@ describe('slide management', () => {
 });
 
 describe('element selection and element actions', () => {
+  test('undo and redo do nothing while a stage gesture is active', () => {
+    const { store } = setup();
+    const s = () => store.getState();
+    s().removeElements(['el0aaaa']);
+    const after = s().html;
+    s().setGesture(true);
+    s().undo();
+    expect(s().html).toBe(after);
+    s().setGesture(false);
+    s().undo();
+    expect(s().html).not.toBe(after);
+  });
+
   test('selectElements, setHover and startTextEdit keep their state; goTo clears them', () => {
     const { store } = setup();
     const s = () => store.getState();
@@ -297,9 +311,15 @@ describe('element selection and element actions', () => {
     const s = () => store.getState();
     s().goTo('slide1aa');
     s().selectElements(['el1aaaa']);
-    s().setElementBoxes([{ id: 'el1aaaa', box: { x: 1, y: 2, w: 3, h: 4, rotate: 0 } }], 'box:el1aaaa');
+    s().setElementBoxes(
+      [{ id: 'el1aaaa', box: { x: 1, y: 2, w: 3, h: 4, rotate: 0 } }],
+      'box:el1aaaa',
+    );
     tick(100);
-    s().setElementBoxes([{ id: 'el1aaaa', box: { x: 5, y: 2, w: 3, h: 4, rotate: 0 } }], 'box:el1aaaa');
+    s().setElementBoxes(
+      [{ id: 'el1aaaa', box: { x: 5, y: 2, w: 3, h: 4, rotate: 0 } }],
+      'box:el1aaaa',
+    );
     expect(saved).toHaveLength(2);
     expect(s().currentSlideId).toBe('slide1aa');
     expect(s().selection.elements).toEqual(['el1aaaa']);

@@ -169,6 +169,12 @@ interface OverlayActions extends ElementActions {
 }
 
 /** Elements copied in this tab: the paste fallback when the async clipboard is refused. */
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** Deep select: ⌘ on macOS (Ctrl-click is the context menu there), Ctrl elsewhere. */
+const deepKey = (e: { metaKey: boolean; ctrlKey: boolean }) =>
+  IS_MAC ? e.metaKey : e.ctrlKey || e.metaKey;
+
 let memoryClip: { slide: string | null; elements: string[] } | null = null;
 
 export function DeckOverlay({
@@ -197,6 +203,7 @@ export function DeckOverlay({
 
   const scaleRef = useRef(scale);
   const drag = useRef<Drag | null>(null);
+  const liveRef = useRef<HTMLDivElement>(null);
   const live = useRef<Live | null>(null);
   const mods = useRef<Mods>({ shift: false, alt: false, meta: false });
   const lastPointer = useRef<Point | null>(null);
@@ -313,6 +320,14 @@ export function DeckOverlay({
         const el = s.deck.element(ids[0]);
         text = el ? labels.current.kind(elementKind(el)) : null;
       } else if (text === null && ids.length > 1) text = labels.current.many(ids.length);
+      // Screen readers hear the selection, not the live numbers of a drag.
+      const said = L
+        ? (liveRef.current?.textContent ?? '')
+        : frameBox && !s.editingId
+          ? (text ?? '')
+          : '';
+      if (liveRef.current && liveRef.current.textContent !== said)
+        liveRef.current.textContent = said;
       if (!frameBox || !text || s.editingId) chip.style.display = 'none';
       else {
         const r = aabb(frameBox);
@@ -666,6 +681,7 @@ export function DeckOverlay({
     drag.current = null;
     live.current = null;
     lastPointer.current = null;
+    store.getState().setGesture(false);
     window.removeEventListener('keydown', onModKey, true);
     window.removeEventListener('keyup', onModKey, true);
     schedule();
@@ -695,7 +711,7 @@ export function DeckOverlay({
       cancelDrag();
       return;
     }
-    mods.current = { shift: e.shiftKey, alt: e.altKey, meta: e.metaKey || e.ctrlKey };
+    mods.current = { shift: e.shiftKey, alt: e.altKey, meta: deepKey(e) };
     if (drag.current && lastPointer.current) scheduleDrag();
   }
 
@@ -746,7 +762,7 @@ export function DeckOverlay({
         copies,
       );
     } else {
-      s.setElementBoxes(entriesFor(d.targets, L.boxes), `box:${d.ids.join(',')}`);
+      s.setElementBoxes(entriesFor(d.targets, L.boxes));
     }
     if (store.getState().html === before) restoreAll(d);
   };
@@ -794,6 +810,7 @@ export function DeckOverlay({
     };
     window.addEventListener('keydown', onModKey, true);
     window.addEventListener('keyup', onModKey, true);
+    s.setGesture(true);
     return true;
   };
 
@@ -801,13 +818,13 @@ export function DeckOverlay({
     const el = root.current;
     const slide = slideOf();
     if (!el || !slide || e.pointerType === 'touch' || !own(e)) return;
-    mods.current = { shift: e.shiftKey, alt: e.altKey, meta: e.metaKey || e.ctrlKey };
+    mods.current = { shift: e.shiftKey, alt: e.altKey, meta: deepKey(e) };
     el.focus({ preventScroll: true });
     const s = store.getState();
     const p = slidePoint(e);
     if (e.button === 2) {
       // Right-click: the menu acts on the element under the pointer.
-      const id = pick(slide, p, e.metaKey || e.ctrlKey);
+      const id = pick(slide, p, deepKey(e));
       if (!id) s.selectElements([]);
       else if (!s.selection.elements.includes(id)) s.selectElements([id]);
       return;
@@ -831,7 +848,7 @@ export function DeckOverlay({
       }
       return;
     }
-    const id = pick(slide, p, e.metaKey || e.ctrlKey);
+    const id = pick(slide, p, deepKey(e));
     const selected = s.selection.elements;
     el.setPointerCapture(e.pointerId);
     if (id) {
@@ -865,7 +882,7 @@ export function DeckOverlay({
     if (!d) {
       // Hover, one hit test per frame.
       if (e.buttons) return;
-      const deep = e.metaKey || e.ctrlKey;
+      const deep = deepKey(e);
       cancelAnimationFrame(hoverRaf.current);
       hoverRaf.current = requestAnimationFrame(() => {
         const slide = slideOf();
@@ -874,7 +891,7 @@ export function DeckOverlay({
       return;
     }
     if (e.pointerId !== d.pointerId) return;
-    mods.current = { shift: e.shiftKey, alt: e.altKey, meta: e.metaKey || e.ctrlKey };
+    mods.current = { shift: e.shiftKey, alt: e.altKey, meta: deepKey(e) };
     const k = scaleRef.current;
     const far = Math.hypot(p.x - d.start.x, p.y - d.start.y) * k >= DRAG_THRESHOLD;
     if (d.kind === 'press') {
@@ -964,17 +981,19 @@ export function DeckOverlay({
       }
     };
     const readClip = async () => {
+      let items: ClipboardItems;
       try {
-        const items = await navigator.clipboard.read();
-        for (const item of items) {
-          if (!item.types.includes('text/html')) continue;
-          const decoded = decodeElements(await (await item.getType('text/html')).text());
-          if (decoded) return decoded;
-        }
+        items = await navigator.clipboard.read();
       } catch {
-        // Refused: fall back to this tab's last copy.
+        // The clipboard cannot be read (refused or unsupported): use this tab's last copy.
+        return memoryClip;
       }
-      return memoryClip;
+      for (const item of items) {
+        if (!item.types.includes('text/html')) continue;
+        const decoded = decodeElements(await (await item.getType('text/html')).text());
+        if (decoded) return decoded;
+      }
+      return null;
     };
     const pasteData = (
       data: { slide: string | null; elements: string[] } | null,
@@ -995,15 +1014,25 @@ export function DeckOverlay({
       const parent = els[0]?.parentElement;
       if (els.length < 2 || els.some((x) => x.parentElement !== parent)) return null;
       const flow = els.filter(needsDetach);
-      // All in flow: a plain wrapper. Mixed: the in-flow ones are placed first, so the group is placed.
-      const detach =
-        flow.length && flow.length < els.length
-          ? flow.map((el) => ({
-              id: el.getAttribute('data-el')!,
-              box: toLocal(measureBox(el, slide), frameOf(containingBlock(el, slide), slide)),
-              style: detachStyle(el),
-            }))
-          : [];
+      // In-flow members are placed at their boxes first, so the group is placed. The in-flow
+      // siblings after the first of them are pinned too: they would reflow into the freed space.
+      const first = flow[0];
+      const pinned = first
+        ? ([...parent!.children] as HTMLElement[]).filter(
+            (c) =>
+              // The stage is another window: no `instanceof HTMLElement` across it.
+              c.hasAttribute('data-el') &&
+              !els.includes(c) &&
+              needsDetach(c) &&
+              !!(first.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING),
+          )
+        : [];
+      // Measure everything before any of it changes.
+      const detach = [...flow, ...pinned].map((el) => ({
+        id: el.getAttribute('data-el')!,
+        box: toLocal(measureBox(el, slide), frameOf(containingBlock(el, slide), slide)),
+        style: detachStyle(el),
+      }));
       return { ids: sel, detach };
     };
     return {
@@ -1025,7 +1054,21 @@ export function DeckOverlay({
       },
       duplicate: () => store.getState().duplicateElements(ids(), NUDGE_OFFSET),
       remove: () => store.getState().removeElements(ids()),
-      reorder: (direction: ReorderDirection) => store.getState().reorderElements(ids(), direction),
+      reorder(direction: ReorderDirection) {
+        // Siblings positioned by a class keep their position; static ones get position:relative.
+        const slide = slideOf();
+        const sel = ids();
+        const placed: string[] = [];
+        for (const id of sel) {
+          const parent = slide ? stageElement(slide, id)?.parentElement : null;
+          for (const sib of parent ? parent.children : []) {
+            const sid = sib.getAttribute('data-el');
+            if (!sid || (sib as HTMLElement).style.position) continue;
+            if (getComputedStyle(sib).position !== 'static') placed.push(sid);
+          }
+        }
+        store.getState().reorderElements(sel, direction, placed);
+      },
       group() {
         const plan = groupPlan();
         if (plan) store.getState().groupElements(plan.ids, plan.detach);
@@ -1060,7 +1103,9 @@ export function DeckOverlay({
     };
     const onPaste = (e: ClipboardEvent) => {
       if (e.defaultPrevented || !owns() || !store.getState().editable) return;
-      const decoded = decodeElements(e.clipboardData?.getData('text/html') ?? '') ?? memoryClip;
+      const decoded = e.clipboardData
+        ? decodeElements(e.clipboardData.getData('text/html'))
+        : memoryClip;
       if (!decoded) return;
       e.preventDefault();
       actions.pasteData(decoded, false);
@@ -1099,13 +1144,12 @@ export function DeckOverlay({
     if (e.key === 'Tab' && !mod && !e.altKey) {
       const slide = slideOf();
       if (!slide) return;
+      // No selection, or the end of the cycle: Tab leaves the stage like any other control.
       const first = sel.length ? stageElement(slide, sel[sel.length - 1]) : null;
-      const level = levelElements(slide, first ? parentElId(first, slide) : null);
-      if (!level.length) return;
-      const at = first ? level.indexOf(first) : -1;
-      const step = e.shiftKey ? -1 : 1;
-      const next =
-        at < 0 ? (e.shiftKey ? level.length - 1 : 0) : (at + step + level.length) % level.length;
+      if (!first) return;
+      const level = levelElements(slide, parentElId(first, slide));
+      const next = level.indexOf(first) + (e.shiftKey ? -1 : 1);
+      if (next < 0 || next >= level.length) return s.selectElements([]);
       return run(() => s.selectElements([level[next].getAttribute('data-el')!]));
     }
     if (mod && e.shiftKey && e.code === 'KeyV' && !e.altKey) return run(() => actions.paste(true));
@@ -1165,7 +1209,7 @@ export function DeckOverlay({
           aria-label={t('stageLabel')}
           data-deck-stage=""
           data-testid="deck-overlay"
-          className="absolute inset-0 touch-none outline-none select-none"
+          className="focus-visible:outline-ring absolute inset-0 touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -1219,8 +1263,10 @@ export function DeckOverlay({
           <div
             ref={chipRef}
             data-testid="deck-chip"
+            aria-hidden
             className="bg-ring pointer-events-none absolute hidden -translate-x-1/2 rounded-sm px-1.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap text-white tabular-nums"
           />
+          <div ref={liveRef} aria-live="polite" data-testid="deck-live" className="sr-only" />
         </div>
       </ContextMenuTrigger>
       <ElementContextMenu actions={actions} state={menuState} />

@@ -156,14 +156,20 @@ export function resizeBox(
   return { x: nc.x - w / 2, y: nc.y - h / 2, w, h, rotate: start.rotate };
 }
 
-/** Map every box from the `from` bounds into the `to` bounds (a multi-selection resize). */
+/**
+ * Map every box from the `from` bounds into the `to` bounds (a multi-selection resize): centers
+ * scale with the bounds; an unrotated box scales per axis, a rotated one uniformly (its shape kept).
+ */
 export function resizeBoxes(starts: readonly ElementBox[], from: Rect, to: Rect): ElementBox[] {
   const sx = from.w > 0 ? to.w / from.w : 1;
   const sy = from.h > 0 ? to.h / from.h : 1;
+  // A rotated member cannot stretch along the slide axes without shearing: it scales uniformly.
+  const uniform = Math.sqrt(sx * sy);
   return starts.map((b) => {
     const c = boxCenter(b);
-    const w = Math.max(MIN_SIZE, b.w * sx);
-    const h = Math.max(MIN_SIZE, b.h * sy);
+    const turned = b.rotate % 180 !== 0;
+    const w = Math.max(MIN_SIZE, b.w * (turned ? uniform : sx));
+    const h = Math.max(MIN_SIZE, b.h * (turned ? uniform : sy));
     const nx = to.x + (c.x - from.x) * sx;
     const ny = to.y + (c.y - from.y) * sy;
     return { x: nx - w / 2, y: ny - h / 2, w, h, rotate: b.rotate };
@@ -171,7 +177,13 @@ export function resizeBoxes(starts: readonly ElementBox[], from: Rect, to: Rect)
 }
 
 /** Resize a plain rect (a multi-selection's bounds) by a handle: `resizeBox` at 0deg. */
-export function resizeRect(start: Rect, handle: Handle, dx: number, dy: number, options?: ResizeOptions): Rect {
+export function resizeRect(
+  start: Rect,
+  handle: Handle,
+  dx: number,
+  dy: number,
+  options?: ResizeOptions,
+): Rect {
   const b = resizeBox({ ...start, rotate: 0 }, handle, dx, dy, options);
   return { x: b.x, y: b.y, w: b.w, h: b.h };
 }
@@ -188,13 +200,20 @@ export function normalizeDeg(deg: number): number {
   return d === 0 ? 0 : d;
 }
 
-export const snapAngle = (deg: number, step = 15) => normalizeDeg(Math.round(deg / step) * step) || 0;
+export const snapAngle = (deg: number, step = 15) =>
+  normalizeDeg(Math.round(deg / step) * step) || 0;
 
 /** Turn every box `delta` degrees about `c`: each center moves on the circle, each box turns. */
 export function rotateBoxes(starts: readonly ElementBox[], c: Point, delta: number): ElementBox[] {
   return starts.map((b) => {
     const nc = rotatePoint(boxCenter(b), c, delta);
-    return { x: nc.x - b.w / 2, y: nc.y - b.h / 2, w: b.w, h: b.h, rotate: normalizeDeg(b.rotate + delta) };
+    return {
+      x: nc.x - b.w / 2,
+      y: nc.y - b.h / 2,
+      w: b.w,
+      h: b.h,
+      rotate: normalizeDeg(b.rotate + delta),
+    };
   });
 }
 
@@ -210,7 +229,16 @@ export function rotationOfMatrix(transform: string): number {
 
 /** The CSS cursor of a handle on a box rotated `deg`: the nearest of the four resize cursors. */
 export function handleCursor(handle: Handle, deg: number): string {
-  const base: Record<Handle, number> = { n: 0, ne: 45, e: 90, se: 135, s: 180, sw: 225, w: 270, nw: 315 };
+  const base: Record<Handle, number> = {
+    n: 0,
+    ne: 45,
+    e: 90,
+    se: 135,
+    s: 180,
+    sw: 225,
+    w: 270,
+    nw: 315,
+  };
   const a = (((base[handle] + deg) % 180) + 180) % 180;
   const step = Math.round(a / 45) % 4;
   return ['ns-resize', 'nesw-resize', 'ew-resize', 'nwse-resize'][step];

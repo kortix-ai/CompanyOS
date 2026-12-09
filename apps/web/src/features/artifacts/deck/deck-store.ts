@@ -82,6 +82,8 @@ export interface DeckState extends DeckDerived {
   hoverId: string | null;
   /** The text element being edited in place, or null. */
   editingId: string | null;
+  /** A move, resize or rotate is in progress on the stage: undo and redo wait for it. */
+  gesture: boolean;
   /** Bumped by `requestAsk`: the chat opens about these elements of this slide. */
   ask: AskTarget & { count: number };
 }
@@ -142,6 +144,8 @@ export interface DeckActions {
   /** Select elements on the current slide (unknown ids are dropped). Clears the slide selection. */
   selectElements(ids: string[]): void;
   setHover(id: string | null): void;
+  /** Mark a stage gesture as started or ended. */
+  setGesture(active: boolean): void;
   /** Start editing a text element in place. */
   startTextEdit(id: string): void;
   stopTextEdit(): void;
@@ -155,7 +159,8 @@ export interface DeckActions {
   /** Group siblings; `detach` first places in-flow elements at measured boxes (same step). */
   groupElements(ids: string[], detach?: BoxEntry[]): void;
   ungroupElements(ids: string[]): void;
-  reorderElements(ids: string[], direction: ReorderDirection): void;
+  /** `placed`: elements positioned by a class (no inline `position`), so they need none added. */
+  reorderElements(ids: string[], direction: ReorderDirection, placed?: string[]): void;
   /** Paste copied elements on the current slide, selected. */
   pasteElements(htmls: string[], offset?: number): void;
   /** Apply an element op result and select `select` (default: the elements it created). */
@@ -281,6 +286,7 @@ export function createDeckStore({
       layoutDialog: null,
       hoverId: null,
       editingId: null,
+      gesture: false,
       ask: { count: 0, slideId: null, elementIds: [] },
 
       apply(result, options = {}) {
@@ -297,8 +303,8 @@ export function createDeckStore({
         hist.markExternal(next);
         show(next);
       },
-      undo: () => get().editable && fromHistory(hist.undo()),
-      redo: () => get().editable && fromHistory(hist.redo()),
+      undo: () => get().editable && !get().gesture && fromHistory(hist.undo()),
+      redo: () => get().editable && !get().gesture && fromHistory(hist.redo()),
 
       goTo(id) {
         const { slides, currentSlideId } = get();
@@ -411,6 +417,9 @@ export function createDeckStore({
         if (same && !selection.slides.length) return;
         set({ selection: { slides: [], elements: known } });
       },
+      setGesture(active) {
+        if (get().gesture !== active) set({ gesture: active });
+      },
       setHover(id) {
         if (get().hoverId !== id) set({ hoverId: id });
       },
@@ -450,8 +459,11 @@ export function createDeckStore({
       ungroupElements(ids) {
         get().applyElements(ungroupElementsOp(get().deck, ids));
       },
-      reorderElements(ids, direction) {
-        get().applyElements(reorderElementsOp(get().deck, ids, direction), get().selection.elements);
+      reorderElements(ids, direction, placed = []) {
+        get().applyElements(
+          reorderElementsOp(get().deck, ids, direction, placed),
+          get().selection.elements,
+        );
       },
       pasteElements(htmls, offset = 0) {
         const slide = get().currentSlideId;

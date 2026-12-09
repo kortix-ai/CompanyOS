@@ -4,8 +4,8 @@
  * fresh copy and returns the new HTML plus the ids of the slides it touched. An op that cannot
  * apply (an unknown id, an invalid group) returns the input HTML unchanged and `slides: []`.
  */
-import { aabb, unionRects } from './deck-geometry';
-import { uniqueId } from './deck-ids';
+import { aabb, boxCenter, rotateBoxes, unionRects } from './deck-geometry';
+import { newId, uniqueId } from './deck-ids';
 import { sanitize } from './deck-sanitize';
 
 export { isScriptUrl, sanitize } from './deck-sanitize';
@@ -59,15 +59,54 @@ export type DeckSource = string | Deck;
 export type StylePatch = Record<string, string | null>;
 export type ReorderDirection = 'front' | 'back' | 'forward' | 'backward';
 
-const KINDS: readonly ElementKind[] = ['text', 'image', 'video', 'shape', 'table', 'group', 'chart'];
-const TEXT_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'blockquote', 'span']);
+const KINDS: readonly ElementKind[] = [
+  'text',
+  'image',
+  'video',
+  'shape',
+  'table',
+  'group',
+  'chart',
+];
+const TEXT_TAGS = new Set([
+  'p',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'ul',
+  'ol',
+  'blockquote',
+  'span',
+]);
 /** Tags that get a `data-el` below the top level of a slide. */
 const ELEMENT_LIKE = new Set([...TEXT_TAGS, 'img', 'video', 'svg', 'table']);
 /** Element-like tags whose children are never ids of their own. */
 const LEAF_TAGS = new Set([...TEXT_TAGS, 'img', 'video', 'svg', 'table']);
 /** Direct slide children that are not content. */
-const NON_CONTENT = new Set(['style', 'link', 'meta', 'template', 'script', 'noscript', 'br', 'wbr']);
-const BOX_PROPS = ['position', 'left', 'top', 'right', 'bottom', 'inset', 'width', 'height', 'transform'];
+const NON_CONTENT = new Set([
+  'style',
+  'link',
+  'meta',
+  'template',
+  'script',
+  'noscript',
+  'br',
+  'wbr',
+]);
+const BOX_PROPS = [
+  'position',
+  'left',
+  'top',
+  'right',
+  'bottom',
+  'inset',
+  'width',
+  'height',
+  'transform',
+];
 
 // ---------------------------------------------------------------------------
 // Deck
@@ -115,7 +154,8 @@ export class Deck {
     const css = themeStyle(this.doc)?.textContent ?? '';
     const selectorsOnly = css.replace(/\{[^}]*\}/g, '{}');
     const styles = new Map<string, string>();
-    for (const m of css.matchAll(/(?:^|[}\s;])\.ts-([\w-]+)\s*\{([^}]*)\}/g)) styles.set(m[1], m[2].trim());
+    for (const m of css.matchAll(/(?:^|[}\s;])\.ts-([\w-]+)\s*\{([^}]*)\}/g))
+      styles.set(m[1], m[2].trim());
     const layouts = new Set<string>();
     for (const m of selectorsOnly.matchAll(/\.l-([\w-]+)/g)) layouts.add(m[1]);
     const vars: Record<string, string> = {};
@@ -186,7 +226,11 @@ function idElement(el: Element, taken: Set<string>): void {
 
 /** A node that gets its own `data-el`: an element tag, a `data-kind`, or an image frame. */
 function isElementLike(el: Element): boolean {
-  return ELEMENT_LIKE.has(el.localName.toLowerCase()) || el.hasAttribute('data-kind') || elementKind(el) === 'image';
+  return (
+    ELEMENT_LIKE.has(el.localName.toLowerCase()) ||
+    el.hasAttribute('data-kind') ||
+    elementKind(el) === 'image'
+  );
 }
 
 /** Walk through an un-id'd wrapper (a plain layout div) to the elements inside it. */
@@ -209,7 +253,12 @@ export function elementKind(el: Element): ElementKind {
   if (tag === 'svg') return 'shape';
   if (TEXT_TAGS.has(tag)) return 'text';
   // A frame around one picture (the skill's `div.media`) is the image, not a group.
-  if (el.children.length === 1 && el.children[0].localName.toLowerCase() === 'img' && !hasLooseText(el)) return 'image';
+  if (
+    el.children.length === 1 &&
+    el.children[0].localName.toLowerCase() === 'img' &&
+    !hasLooseText(el)
+  )
+    return 'image';
   if ([...el.children].some((c) => c.hasAttribute('data-el'))) return 'group';
   if (el.children.length === 0 && !(el.textContent ?? '').trim()) return 'shape';
   return 'text';
@@ -310,7 +359,11 @@ function writeBox(el: Element, box: ElementBox): void {
 // Slide ops
 
 /** Add a slide after `afterId` (null or unknown: at the end). `layoutHtml` is a `section.slide` or its body. */
-export function addSlide(src: DeckSource, afterId: string | null, layoutHtml: string): DeckOpResult {
+export function addSlide(
+  src: DeckSource,
+  afterId: string | null,
+  layoutHtml: string,
+): DeckOpResult {
   return edit(src, (doc) => {
     const taken = collectIds(doc);
     const slide = slideFromHtml(doc, layoutHtml);
@@ -360,7 +413,10 @@ export function orderSlides(src: DeckSource, order: string[]): DeckOpResult {
     const byId = new Map(slides.map((s) => [s.getAttribute('data-slide') ?? '', s]));
     const listed = order.filter((id, i) => byId.has(id) && order.indexOf(id) === i);
     const seen = new Set(listed);
-    const next = [...listed.map((id) => byId.get(id)!), ...slides.filter((s) => !seen.has(s.getAttribute('data-slide') ?? ''))];
+    const next = [
+      ...listed.map((id) => byId.get(id)!),
+      ...slides.filter((s) => !seen.has(s.getAttribute('data-slide') ?? '')),
+    ];
     if (next.every((s, i) => s === slides[i])) return null;
     const moved = next.filter((s, i) => s !== slides[i]).map((s) => s.getAttribute('data-slide')!);
     // Each slide goes before the one now at its place: the indent and non-slide nodes stay put.
@@ -439,7 +495,11 @@ export function renameSlide(src: DeckSource, id: string, name: string): DeckOpRe
 }
 
 /** Insert copied slides after `afterId` (null or unknown: at the end). Ids that collide are replaced. */
-export function pasteSlides(src: DeckSource, htmls: string[], afterId: string | null): DeckOpResult {
+export function pasteSlides(
+  src: DeckSource,
+  htmls: string[],
+  afterId: string | null,
+): DeckOpResult {
   return edit(src, (doc) => {
     const taken = collectIds(doc);
     let anchor = afterId ? findSlide(doc, afterId) : null;
@@ -448,7 +508,8 @@ export function pasteSlides(src: DeckSource, htmls: string[], afterId: string | 
     for (const html of htmls) {
       const slide = slideFromHtml(doc, html);
       const own = slide.getAttribute('data-slide');
-      if (!own || !/^[a-z0-9]{7,}$/.test(own) || taken.has(own)) slide.setAttribute('data-slide', uniqueId(taken));
+      if (!own || !/^[a-z0-9]{7,}$/.test(own) || taken.has(own))
+        slide.setAttribute('data-slide', uniqueId(taken));
       else taken.add(own);
       reId(slide, taken, false);
       idSlide(slide, taken);
@@ -478,7 +539,12 @@ export function setElementStyle(src: DeckSource, elId: string, patch: StylePatch
   return elementEdit(src, elId, (el) => patchStyle(el, patch));
 }
 
-export function setElementClass(src: DeckSource, elId: string, add: string[], remove: string[]): DeckOpResult {
+export function setElementClass(
+  src: DeckSource,
+  elId: string,
+  add: string[],
+  remove: string[],
+): DeckOpResult {
   return elementEdit(src, elId, (el) => {
     for (const c of classTokens(remove)) el.classList.remove(c);
     for (const c of classTokens(add)) el.classList.add(c);
@@ -527,7 +593,11 @@ export function deleteElements(src: DeckSource, ids: string[]): DeckOpResult {
 }
 
 /** Copy elements next to their source. Absolute copies shift by `offset` px. */
-export function duplicateElements(src: DeckSource, ids: string[], offset: number | { x: number; y: number } = 0): DeckOpResult {
+export function duplicateElements(
+  src: DeckSource,
+  ids: string[],
+  offset: number | { x: number; y: number } = 0,
+): DeckOpResult {
   const dx = typeof offset === 'number' ? offset : offset.x;
   const dy = typeof offset === 'number' ? offset : offset.y;
   return edit(src, (doc) => {
@@ -559,10 +629,13 @@ export function reorder(src: DeckSource, elId: string, direction: ReorderDirecti
     const siblings = [...parent.children].filter((c) => c.hasAttribute('data-el'));
     const i = siblings.indexOf(el);
     const target =
-      direction === 'front' ? siblings.at(-1)
-      : direction === 'back' ? siblings[0]
-      : direction === 'forward' ? siblings[i + 1]
-      : siblings[i - 1];
+      direction === 'front'
+        ? siblings.at(-1)
+        : direction === 'back'
+          ? siblings[0]
+          : direction === 'forward'
+            ? siblings[i + 1]
+            : siblings[i - 1];
     if (!target || target === el) return null;
     detach(el);
     if (direction === 'front' || direction === 'forward') placeAfter(target, el);
@@ -587,7 +660,10 @@ export function group(src: DeckSource, ids: string[]): DeckOpResult {
       detach(el);
       wrapper.appendChild(el);
     }
-    return { slides: [slideIdOf(wrapper)].filter((s): s is string => !!s), elements: [wrapper.getAttribute('data-el')!] };
+    return {
+      slides: [slideIdOf(wrapper)].filter((s): s is string => !!s),
+      elements: [wrapper.getAttribute('data-el')!],
+    };
   });
 }
 
@@ -603,7 +679,21 @@ export function ungroup(src: DeckSource, id: string): DeckOpResult {
       if (node.nodeType === 1) {
         const child = node as Element;
         const box = offset && inlineBox(child);
-        if (box && offset) writeBox(child, { ...box, x: box.x + offset.x, y: box.y + offset.y });
+        if (box && offset) {
+          // Back to slide coordinates: shift by the group's origin, then turn with the group.
+          const placed = { ...box, x: box.x + offset.x, y: box.y + offset.y };
+          const [turned] = offset.rotate
+            ? rotateBoxes([placed], boxCenter(offset), offset.rotate)
+            : [placed];
+          const r = (v: number) => Math.round(v * 100) / 100;
+          writeBox(child, {
+            x: r(turned.x),
+            y: r(turned.y),
+            w: r(turned.w),
+            h: r(turned.h),
+            rotate: r(turned.rotate),
+          });
+        }
         const childId = child.getAttribute('data-el');
         if (childId) released.push(childId);
       }
@@ -694,10 +784,18 @@ export function ungroupElements(src: DeckSource, ids: string[]): DeckOpResult {
 }
 
 /**
- * Change the stacking order of a selection among its siblings, keeping the selection's own order.
- * `front`/`back` move it past every sibling; `forward`/`backward` past the next unselected one.
+ * Change the stacking order of a selection among its sibling elements, keeping the selection's
+ * own order. The document order never changes (an in-flow element would move): the new order is
+ * written as `z-index` 1..n on every sibling element. A sibling without an inline `position`
+ * gets `position:relative` (no visual move), unless `placed` lists it (it is positioned by a class).
+ * `front`/`back` move past every sibling; `forward`/`backward` past the next unselected one.
  */
-export function reorderElements(src: DeckSource, ids: string[], direction: ReorderDirection): DeckOpResult {
+export function reorderElements(
+  src: DeckSource,
+  ids: string[],
+  direction: ReorderDirection,
+  placed: readonly string[] = [],
+): DeckOpResult {
   return edit(src, (doc) => {
     const els = ids.map((id) => findElement(doc, id)).filter((e): e is Element => !!e);
     const byParent = new Map<Element, Element[]>();
@@ -708,45 +806,46 @@ export function reorderElements(src: DeckSource, ids: string[], direction: Reord
     }
     const slides = new Set<string>();
     for (const [parent, picked] of byParent) {
-      const siblings = () => [...parent.children].filter((c) => c.hasAttribute('data-el'));
+      const siblings = [...parent.children].filter((c) => c.hasAttribute('data-el'));
+      const zOf = (c: Element) => {
+        const z = Number.parseInt(
+          parseDecls(c.getAttribute('style') ?? '').get('z-index') ?? '',
+          10,
+        );
+        return Number.isFinite(z) ? z : 0;
+      };
+      // The stacking order now: z-index, then document order.
+      const before = siblings
+        .map((c, i) => ({ c, z: zOf(c), i }))
+        .sort((a, b) => a.z - b.z || a.i - b.i)
+        .map((x) => x.c);
       const set = new Set(picked);
-      const before = siblings();
-      const next = before.filter((c) => !set.has(c));
+      const rest = before.filter((c) => !set.has(c));
       const chosen = before.filter((c) => set.has(c));
       let order: Element[];
-      if (direction === 'front') order = [...next, ...chosen];
-      else if (direction === 'back') order = [...chosen, ...next];
+      if (direction === 'front') order = [...rest, ...chosen];
+      else if (direction === 'back') order = [...chosen, ...rest];
       else {
         order = [...before];
         const step = direction === 'forward' ? 1 : -1;
-        const walk = direction === 'forward' ? [...chosen].reverse() : chosen;
-        for (const el of walk) {
+        for (const el of direction === 'forward' ? [...chosen].reverse() : chosen) {
           const i = order.indexOf(el);
           let j = i + step;
           while (j >= 0 && j < order.length && set.has(order[j])) j += step;
           if (j < 0 || j >= order.length) continue;
-          // Move past one unselected sibling: the selected run between keeps its order.
           order.splice(i, 1);
           order.splice(j, 0, el);
         }
       }
       if (order.every((c, i) => c === before[i])) continue;
-      // Rebuild the order in place: each sibling goes after the one before it.
-      const anchor = before[0];
-      const marker = doc.createComment('');
-      parent.insertBefore(marker, anchor);
-      let prev: Node = marker;
-      for (const el of order) {
-        detach(el);
-        const indent = leadingSpace(marker);
-        const node = indent ? indent.cloneNode() : null;
-        const after = prev.nextSibling;
-        if (node && prev !== marker) parent.insertBefore(node, after);
-        parent.insertBefore(el, prev === marker ? after : node ? node.nextSibling : after);
-        prev = el;
-      }
-      marker.remove();
-      const slide = slideIdOf(parent.hasAttribute('data-slide') ? parent : picked[0]);
+      order.forEach((c, i) => {
+        const decls = parseDecls(c.getAttribute('style') ?? '');
+        const patch: StylePatch = { 'z-index': String(i + 1) };
+        if (!decls.has('position') && !placed.includes(c.getAttribute('data-el') ?? ''))
+          patch.position = 'relative';
+        patchStyle(c, patch);
+      });
+      const slide = slideIdOf(picked[0]);
       if (slide) slides.add(slide);
     }
     return slides.size ? { slides: [...slides] } : null;
@@ -757,7 +856,12 @@ export function reorderElements(src: DeckSource, ids: string[], direction: Reord
  * Paste copied elements onto a slide (before its notes). Every id is new, the markup is
  * sanitized, and absolutely placed copies shift by `offset` px.
  */
-export function pasteElements(src: DeckSource, slideId: string, htmls: readonly string[], offset = 0): DeckOpResult {
+export function pasteElements(
+  src: DeckSource,
+  slideId: string,
+  htmls: readonly string[],
+  offset = 0,
+): DeckOpResult {
   return edit(src, (doc) => {
     const slide = findSlide(doc, slideId);
     if (!slide) return null;
@@ -769,6 +873,7 @@ export function pasteElements(src: DeckSource, slideId: string, htmls: readonly 
         if (el.localName.toLowerCase() === 'section') continue;
         reId(el, taken, true);
         if (!el.getAttribute('data-el')) el.setAttribute('data-el', uniqueId(taken));
+        freshHtmlIds(el, doc);
         idElement(el, taken);
         const box = inlineBox(el);
         if (box && offset) writeBox(el, { ...box, x: box.x + offset, y: box.y + offset });
@@ -805,7 +910,11 @@ export function setTheme(src: DeckSource, vars: Record<string, string | null>): 
     }
     const rule = `:root{${writeDecls(decls)}}`;
     style.textContent = match ? css.replace(match[0], () => rule) : `\n${rule}${css}`;
-    return { slides: slideElements(doc).map((s) => s.getAttribute('data-slide') ?? '').filter(Boolean) };
+    return {
+      slides: slideElements(doc)
+        .map((s) => s.getAttribute('data-slide') ?? '')
+        .filter(Boolean),
+    };
   });
 }
 
@@ -821,7 +930,11 @@ function edit(src: DeckSource, fn: EditFn): DeckOpResult {
   return { html: serializeDeck(doc), ...result };
 }
 
-function slideEdit(src: DeckSource, id: string, fn: (slide: Element, doc: Document) => void): DeckOpResult {
+function slideEdit(
+  src: DeckSource,
+  id: string,
+  fn: (slide: Element, doc: Document) => void,
+): DeckOpResult {
   return edit(src, (doc) => {
     const slide = findSlide(doc, id);
     if (!slide) return null;
@@ -830,7 +943,11 @@ function slideEdit(src: DeckSource, id: string, fn: (slide: Element, doc: Docume
   });
 }
 
-function elementEdit(src: DeckSource, id: string, fn: (el: Element, doc: Document) => void): DeckOpResult {
+function elementEdit(
+  src: DeckSource,
+  id: string,
+  fn: (el: Element, doc: Document) => void,
+): DeckOpResult {
   return edit(src, (doc) => {
     const el = findElement(doc, id);
     if (!el) return null;
@@ -840,7 +957,9 @@ function elementEdit(src: DeckSource, id: string, fn: (el: Element, doc: Documen
 }
 
 function slideElements(doc: Document): Element[] {
-  return [...doc.body.children].filter((c) => c.localName.toLowerCase() === 'section' && c.classList.contains('slide'));
+  return [...doc.body.children].filter(
+    (c) => c.localName.toLowerCase() === 'section' && c.classList.contains('slide'),
+  );
 }
 
 function findSlide(doc: Document, id: string): Element | null {
@@ -848,7 +967,8 @@ function findSlide(doc: Document, id: string): Element | null {
 }
 
 function findElement(doc: Document, id: string): Element | null {
-  for (const el of doc.querySelectorAll('[data-el]')) if (el.getAttribute('data-el') === id) return el;
+  for (const el of doc.querySelectorAll('[data-el]'))
+    if (el.getAttribute('data-el') === id) return el;
   return null;
 }
 
@@ -907,6 +1027,50 @@ function reId(root: Element, taken: Set<string>, force: boolean): void {
   }
 }
 
+const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * New values for every HTML `id` under (and on) `root` that the document uses already or that a
+ * paste repeats, and every `url(#id)` / `href="#id"` reference inside `root` rewritten to match.
+ */
+function freshHtmlIds(root: Element, doc: Document): void {
+  const els = [...root.querySelectorAll('[id]')];
+  if (root.hasAttribute('id')) els.unshift(root);
+  if (!els.length) return;
+  const used = new Set([...doc.querySelectorAll('[id]')].map((e) => e.id));
+  const renamed = new Map<string, string>();
+  for (const el of els) {
+    const old = el.id;
+    if (!old) continue;
+    let next = `${old}-${newId()}`;
+    while (used.has(next)) next = `${old}-${newId()}`;
+    used.add(next);
+    renamed.set(old, next);
+    el.id = next;
+  }
+  const all = [root, ...root.querySelectorAll('*')];
+  for (const el of all) {
+    for (const attr of [...el.attributes]) {
+      let value = attr.value;
+      for (const [old, next] of renamed) {
+        const o = escapeRe(old);
+        value = value.replace(
+          new RegExp(`url\\(\\s*(['"]?)#${o}\\1\\s*\\)`, 'g'),
+          `url($1#${next}$1)`,
+        );
+        if (/^(href|xlink:href)$/i.test(attr.name) && value === `#${old}`) value = `#${next}`;
+      }
+      if (value !== attr.value) el.setAttribute(attr.name, value);
+    }
+    if (el.localName === 'style' && el.textContent) {
+      let css = el.textContent;
+      for (const [old, next] of renamed)
+        css = css.replace(new RegExp(`#${escapeRe(old)}\\b`, 'g'), `#${next}`);
+      el.textContent = css;
+    }
+  }
+}
+
 function idSlide(slide: Element, taken: Set<string>): void {
   for (const child of slide.children) {
     if (isNotes(child) || NON_CONTENT.has(child.localName.toLowerCase())) continue;
@@ -924,7 +1088,8 @@ function fragmentElements(doc: Document, html: string): Element[] {
 function slideFromHtml(doc: Document, html: string): Element {
   const els = fragmentElements(doc, html);
   const first = els[0];
-  if (first && first.localName.toLowerCase() === 'section' && first.classList.contains('slide')) return first;
+  if (first && first.localName.toLowerCase() === 'section' && first.classList.contains('slide'))
+    return first;
   const slide = doc.createElement('section');
   slide.className = 'slide';
   for (const el of els) {

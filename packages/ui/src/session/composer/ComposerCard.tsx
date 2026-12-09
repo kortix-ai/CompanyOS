@@ -197,6 +197,7 @@ export function ComposerCard({
   lockForApproval = false,
   questionButtonLabel = null,
   questionActive = false,
+  cardTab,
   submitLabel = null,
   questionCanAct = true,
   escCount = 0,
@@ -413,6 +414,7 @@ export function ComposerCard({
         underbar stays outside it. Always this one wrapper, so docking never
         remounts the card (and its editor); without an ask it is `display: contents`. */}
     <div className={questionActive ? COMPOSER_DOCK_TRAY_BOTTOM_CLASS : 'contents'}>
+    {questionActive ? null : cardTab}
     <div
       ref={cardRef}
       // `inline` only: the card is one row (attach, text, send). A host styles the
@@ -442,6 +444,8 @@ export function ComposerCard({
         !questionActive && notice && 'rounded-t-none',
         !questionActive &&
           '[[data-composer-stack]:has(>[data-composer-strip]:not(:empty))+&]:rounded-t-none',
+        // A host tab on the top edge (`cardTab`, `data-composer-tab`) sits on this corner.
+        '[[data-composer-tab]+&]:rounded-tl-none',
         // Docked ask: the card sits inset on the muted tray
         // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
         questionActive && 'rounded-lg',

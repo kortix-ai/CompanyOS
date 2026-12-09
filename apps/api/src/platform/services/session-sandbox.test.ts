@@ -1336,54 +1336,26 @@ describe("provisionSessionSandbox — a new box's row records only what its sess
   });
 });
 
-// Drive sync (drives/sync.ts): a box off Platinum copies the folders its row
-// records. Nothing confirms that copy leaves the box, so the row records no
-// person's folder (drives/service.ts `syncedBoxMayHold`): not their own
-// (`role: me`), not one shared with them (`viaPerson`).
-describe("provisionSessionSandbox — a synced box records no person's folder", () => {
-  const folder = (subdir: string, mountPath: string, extra: Record<string, unknown> = {}) => ({
-    driveId: 'drive-synthetic',
-    kind: 'project' as const,
-    mountPath,
-    readOnly: false,
-    subdir,
-    ...extra,
-  });
-  const plan = (mounts: ReturnType<typeof folder>[]) => ({ volumes: {}, mounts, slots: 8, skipped: [], region: null });
-  const own = folder('/Users/synthetic', '/drives/me', { role: 'me' });
-  const sharedWithPerson = folder('/Shared', '/drives/shared', { role: 'drive', viaPerson: true });
-  const project = folder('/Project', '/drives/project', { role: 'drive' });
-  const activation = () => updateCalls.find((c) => c.table === sessionSandboxes && 'externalId' in c.updates && 'config' in c.updates);
-  const syncSwitch = { PLATINUM_API_KEY: 'synthetic-platinum-key', KORTIX_DRIVES_SYNC: 'on' };
-
-  beforeEach(() => Object.assign(testConfig, syncSwitch));
-  afterEach(() => {
-    for (const key of Object.keys(syncSwitch)) delete (testConfig as Record<string, unknown>)[key];
-  });
-
-  async function bootSynced(): Promise<void> {
-    const opened = waitFor((resolve) => {
-      onComputeOpened = resolve;
-    });
+// Native Platinum mounts replace the retired provider's unconfirmed sync copy.
+describe('provisionSessionSandbox — native drive records do not enable sync', () => {
+  test.each([true, false])('personal and project folders present: %s', async (withFolders) => {
+    const mounts = withFolders ? [
+      { driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/me', readOnly: false, subdir: '/Users/synthetic', role: 'me' as const },
+      { driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/shared', readOnly: false, subdir: '/Shared', role: 'drive' as const, viaPerson: true },
+      { driveId: 'drive-synthetic', kind: 'project' as const, mountPath: '/drives/project', readOnly: false, subdir: '/Project', role: 'drive' as const },
+    ] : [];
+    drivePlanForTest = {
+      volumes: Object.fromEntries(mounts.map((mount) => [mount.mountPath, { volume: 'kd-synthetic', read_only: mount.readOnly, subdir: mount.subdir, share: 'node' as const }])),
+      mounts, slots: 8, skipped: [], region: null,
+    };
+    const opened = waitFor((resolve) => { onComputeOpened = resolve; });
     await provisionSessionSandbox(baseOpts());
     await opened;
-  }
-
-  test("the row records the project folder only, the box is marked synced, and its env turns sync on", async () => {
-    drivePlanForTest = plan([own, sharedWithPerson, project]);
-    await bootSynced();
-    expect(providerNamesRequested).toEqual(['daytona']);
-    expect(mergedMetadata(activation()?.updates)).toMatchObject({ driveMounts: [project], driveSync: true });
-    expect(bootRecords).toMatchObject([{ subdirs: ['/Project'] }]);
-    expect((providerCreateOpts[0]?.envVars as Record<string, string>).KORTIX_DRIVE_SYNC).toBe('1');
-  });
-
-  test("negative control: a plan of a person's folders only records none, does not mark the box synced, and leaves sync off", async () => {
-    drivePlanForTest = plan([own, sharedWithPerson]);
-    await bootSynced();
-    const metadata = mergedMetadata(activation()?.updates);
-    expect(metadata).toMatchObject({ driveMounts: [] });
-    expect(metadata).not.toHaveProperty('driveSync');
-    expect(providerCreateOpts[0]?.envVars as Record<string, string>).not.toHaveProperty('KORTIX_DRIVE_SYNC');
+    expect(providerNamesRequested).toEqual(['platinum']);
+    const activation = updateCalls.find((call) => call.table === sessionSandboxes && 'externalId' in call.updates && 'config' in call.updates);
+    expect(mergedMetadata(activation?.updates)).toMatchObject({ driveMounts: mounts });
+    expect(mergedMetadata(activation?.updates)).not.toHaveProperty('driveSync');
+    expect(providerCreateOpts[0]?.envVars).not.toHaveProperty('KORTIX_DRIVE_SYNC');
+    expect(bootRecords).toMatchObject([{ subdirs: mounts.map((mount) => mount.subdir) }]);
   });
 });

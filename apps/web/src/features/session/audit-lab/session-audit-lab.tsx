@@ -189,6 +189,30 @@ const PAGES: { value: LabPage; label: string }[] = [
   { value: 'notice-failed', label: 'Start failed' },
 ];
 
+/**
+ * Real states for the scroll-to-latest button. Each preset forces the turn and
+ * the asks the button reads (a working turn, a question card, a permission, a
+ * colleague access ask), and the chat decides the button from them, as it
+ * does live. A connector approval looks the same as a permission; its card
+ * reads the session audit, which the lab does not write, so it has no preset. The button still shows only when the
+ * transcript is scrolled up, and hides at the end.
+ */
+const NO_ASKS = { question: false, permission: false, approval: false, access: false } as const;
+const SCROLL_PRESETS: { value: string; label: string; patch: Partial<LabConfig> }[] = [
+  { value: 'idle', label: 'Idle', patch: { turn: 'idle', streaming: false, ...NO_ASKS } },
+  { value: 'working', label: 'Working', patch: { turn: 'working', streaming: true, ...NO_ASKS } },
+  { value: 'question', label: 'Question', patch: { turn: 'idle', streaming: false, ...NO_ASKS, question: true } },
+  { value: 'permission', label: 'Permission', patch: { turn: 'idle', streaming: false, ...NO_ASKS, permission: true } },
+  { value: 'access', label: 'Colleague access', patch: { turn: 'idle', streaming: false, ...NO_ASKS, access: true } },
+];
+
+function activeScrollPreset(config: LabConfig): string {
+  const match = SCROLL_PRESETS.find((preset) =>
+    Object.entries(preset.patch).every(([key, value]) => config[key as keyof LabConfig] === value),
+  );
+  return match?.value ?? 'none';
+}
+
 export function SessionAuditLab({ projectId, sessionId }: { projectId: string; sessionId: string }) {
   const { open, config, setOpen, set, reset } = useAuditLabStore();
   const queryClient = useQueryClient();
@@ -385,6 +409,15 @@ export function SessionAuditLab({ projectId, sessionId }: { projectId: string; s
           options={[{ value: 'none', label: 'No' }, ...LAB_ERRORS.map((e) => ({ value: e.key, label: e.label }))]}
           onChange={(v) => set({ failure: v === 'none' ? null : v })}
         />
+      </Row>
+
+      <Row label="Scroll button">
+        <Segmented
+          value={activeScrollPreset(config)}
+          options={SCROLL_PRESETS}
+          onChange={(value) => set(SCROLL_PRESETS.find((preset) => preset.value === value)?.patch ?? {})}
+        />
+        <span className="text-muted-foreground text-xs">Scroll up to see it. It hides at the end.</span>
       </Row>
 
       <Row label="Page state">

@@ -392,6 +392,12 @@ export interface SessionChatInputProps {
   onCompactClick?: () => void;
   /** Its own full-width card above the composer stack — the queued messages. */
   aboveSlot?: React.ReactNode;
+  /**
+   * A tab on the card's top edge, joined to it (an artifact's name): rendered directly before
+   * the card, so its bottom edge is the card's top edge in every engine. The card squares its
+   * top-left corner under it. Not rendered while a question tray wraps the card.
+   */
+  cardTab?: React.ReactNode;
   inputSlot?: React.ReactNode;
 
   toolbarSlot?: React.ReactNode;

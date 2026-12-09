@@ -349,7 +349,8 @@ function segmentRendersSomething(segment: TurnSegment): boolean {
  * so the "Worked for" row never opens onto nothing and an invisible segment
  * never stands between the final text and the end of the turn. `null` =
  * render as today (working, or no work to fold). Interim text is work: the
- * opened row shows it inline, between the bursts it narrates.
+ * row's activity sheet lists it between the steps it narrates
+ * (`workSheetSteps`); the transcript never opens the work inline.
  */
 export function turnWorkSplit(
   segments: ReadonlyArray<TurnSegment>,

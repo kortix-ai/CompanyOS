@@ -95,6 +95,8 @@ export const FeatureFlagMapSchema = z.object({
   library: z.boolean(),
   /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
   untrusted_sessions: z.boolean(),
+  /** Artifact editors: docs, sheets and slides open as editors, and Create makes them. Off: they open read-only. Off by default. */
+  artifact_feature_flag: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 

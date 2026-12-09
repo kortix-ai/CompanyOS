@@ -59,7 +59,7 @@ const buttonVariants = cva(
       //
       //   units   6         7          8           9          10        12
       //   text              xs         sm          default    lg        xl
-      //   icon    icon-xs   icon-sm    icon-base   icon-md    icon-lg
+      //   icon    icon-xs   icon-sm                icon-md    icon-lg
       //   py                0.75       1.25        1.75       2.25      3.25
       //
       // A text size takes its height from the label's line plus `py-*`, never a fixed `h-*`. The
@@ -78,7 +78,6 @@ const buttonVariants = cva(
         'icon-sm': 'size-7',
         /** @deprecated The same as `icon-sm`: write `icon-sm`. */
         icon: 'size-7',
-        'icon-base': 'size-8',
         'icon-md': 'size-9',
         'icon-lg': 'size-10',
         'magic-sm': 'px-4 py-1.75 has-[>svg]:px-3 sm:gap-1.5 sm:px-3 sm:py-1.25 sm:has-[>svg]:px-2.5',

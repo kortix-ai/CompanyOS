@@ -1114,7 +1114,7 @@ function SessionListSection({
       <DisclosureTrigger>
         <div
           className={cn(
-            'group/section-header text-muted-foreground flex items-center gap-1 px-2 text-sm font-medium',
+            'group/section-header text-muted-foreground hover:bg-sidebar-row hover:text-sidebar-foreground flex cursor-pointer items-center gap-1 rounded-md px-2 text-sm font-medium transition-colors',
             SESSION_ROW_HEIGHT_CLASS,
           )}
         >
@@ -1288,7 +1288,7 @@ function StarterSection({
       <DisclosureTrigger>
         <div
           className={cn(
-            'group/section-header text-muted-foreground flex items-center gap-1 px-2 text-sm font-medium',
+            'group/section-header text-muted-foreground hover:bg-sidebar-row hover:text-sidebar-foreground flex cursor-pointer items-center gap-1 rounded-md px-2 text-sm font-medium transition-colors',
             SESSION_ROW_HEIGHT_CLASS,
           )}
         >

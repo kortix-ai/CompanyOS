@@ -287,6 +287,7 @@ describe('KORTIX_MANAGED_SKILL_NAMES', () => {
       'kortix-goals',
       'kortix-harness-refinement',
       'kortix-memory',
+      'kortix-my-kortix',
       'kortix-onboarding',
       'kortix-payments',
       'kortix-program-agents',

@@ -90,7 +90,7 @@ export function MobileToolDrawer({
               projectSessionId={projectSessionId}
             />
           )}
-          {artifactUrl && <ArtifactPanelPreview key={artifactUrl} url={artifactUrl} onClose={closeMobileTool} />}
+          {artifactUrl && <ArtifactPanelPreview key={artifactUrl} url={artifactUrl} onClose={closeMobileTool} sessionId={projectSessionId} />}
           {!booting && view === 'browser' && !artifactUrl && (
             <BrowserPanel
               tabId={sessionPreviewTabId(sessionId)}

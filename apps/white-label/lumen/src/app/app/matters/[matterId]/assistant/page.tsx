@@ -68,7 +68,7 @@ export default function NewQuestion() {
           className="scrollbar-thin border-0 bg-transparent px-4 pt-3.5 leading-relaxed focus:ring-0"
         />
         <div className="flex justify-end px-3 pb-3">
-          <Button size="icon-base" className="rounded-full" disabled={!prompt.trim() || pending || !ready} onClick={() => submit()} aria-label="Send">
+          <Button size="icon-sm" className="rounded-full" disabled={!prompt.trim() || pending || !ready} onClick={() => submit()} aria-label="Send">
             {pending ? <Loading className="size-4" /> : <ArrowUpIcon className="size-4" />}
           </Button>
         </div>

@@ -1,13 +1,14 @@
 'use client';
 
-import { getPublicArtifact, type ArtifactDetail } from '@kortix/sdk';
+import { getPublicArtifact, type ArtifactDetail, type ArtifactKind } from '@kortix/sdk';
 import { useArtifact } from '@kortix/sdk/react';
-import { ArrowSquareOutIcon, BrowserIcon, FileIcon, FileTextIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowSquareOutIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import { useLocalizedUiCatalog } from '../i18n/ui-catalog/use-localized-ui-catalog';
 import { Button } from '../primitives/button';
 import Hint from '../primitives/hint';
+import { KIND_GLYPH, artifactKindOf } from '../primitives/kind-glyphs';
 import { Skeleton } from '../primitives/skeleton';
 import { useUiComponents, useUiRouter } from '../providers/ui-provider';
 import { ArtifactFileThumbnail, ArtifactFileView } from './artifact-file-view';
@@ -20,14 +21,12 @@ const COPY = {
   unavailable: 'This artifact is not available to you.',
 } as const;
 
-const TYPE_ICON = { doc: FileTextIcon, html: BrowserIcon, file: FileIcon } as const;
-
 /** What a session needs to show an artifact: its title, type and a page to frame (or a file to open). */
 interface ShownArtifact {
   title: string;
   type: 'doc' | 'html' | 'file';
   /** `slides` lays an HTML deck out at 1920 × 1080. */
-  kind?: string;
+  kind?: ArtifactKind;
   /** The file a `file` artifact opens, under `src`. */
   entry?: string;
   /** The artifact's `updated_at`: a save shows the new bytes. */
@@ -125,11 +124,32 @@ export function ShowArtifactCard({ url, fallback }: { url: string; fallback: Rea
  * An artifact in the session panel: the page itself (a doc read as its page),
  * with its title, a way to the full viewer (where a doc is edited) and close.
  */
-export function ArtifactPanelPreview({ url, onClose }: { url: string; onClose: () => void }) {
+export function ArtifactPanelPreview({
+  url,
+  onClose,
+  sessionId,
+  expandable = false,
+}: {
+  url: string;
+  onClose: () => void;
+  /** The session whose panel this is. */
+  sessionId?: string;
+  /** The panel can fill the window (desktop only). */
+  expandable?: boolean;
+}) {
   // The host's full viewer (apps/web: the Artifacts viewer) for a project artifact.
   const { ArtifactViewer } = useUiComponents();
   const ref = parseArtifactUrl(url);
-  if (ArtifactViewer && ref?.projectId) return <ArtifactViewer projectId={ref.projectId} artifactId={ref.artifactId} onClose={onClose} />;
+  if (ArtifactViewer && ref?.projectId)
+    return (
+      <ArtifactViewer
+        projectId={ref.projectId}
+        artifactId={ref.artifactId}
+        onClose={onClose}
+        sessionId={sessionId}
+        expandable={expandable}
+      />
+    );
   return <ArtifactPagePreview url={url} onClose={onClose} />;
 }
 
@@ -138,11 +158,11 @@ function ArtifactPagePreview({ url, onClose }: { url: string; onClose: () => voi
   const copy = useLocalizedUiCatalog(COPY);
   const router = useUiRouter();
   const { artifact, failed } = useShownArtifact(url);
-  const Icon = artifact ? TYPE_ICON[artifact.type] : FileTextIcon;
+  const Glyph = KIND_GLYPH[artifact ? artifactKindOf(artifact) : 'doc'];
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-10 shrink-0 items-center gap-2 border-b pr-1 pl-3">
-        <Icon className="text-muted-foreground size-4 shrink-0" aria-hidden />
+        <Glyph />
         <span className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{artifact?.title ?? ''}</span>
         {artifact?.href ? (
           <Hint label={copy.openArtifact} side="bottom">

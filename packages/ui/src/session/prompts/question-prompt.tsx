@@ -373,8 +373,10 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
       >
         {/* The header band: the pager and close, then the question itself. */}
         <div className="bg-muted/50 border-border border-b">
-        <div className="flex items-center gap-2 pt-1.5 pr-1.5 pl-4">
+          {/* With one question there is nothing to page through: the close
+              control sits on the question's own line, not on an empty row. */}
           {total > 1 ? (
+          <div className="flex items-center gap-2 pt-1.5 pr-1.5 pl-4">
             <div className="text-muted-foreground -ml-1.5 flex items-center text-xs tabular-nums">
               <button
                 type="button"
@@ -398,26 +400,39 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                 <CaretRightIcon className="size-3.5" />
               </button>
             </div>
+            <button
+              type="button"
+              onClick={reject}
+              disabled={locked}
+              aria-label={tI18nComplete.raw('text31d11513a187')}
+              className={cn(ICON_BUTTON, 'ml-auto')}
+            >
+              <Close className="size-3.5" />
+            </button>
+          </div>
           ) : null}
-          <button
-            type="button"
-            onClick={reject}
-            disabled={locked}
-            aria-label={tI18nComplete.raw('text31d11513a187')}
-            className={cn(ICON_BUTTON, 'ml-auto')}
-          >
-            <Close className="size-3.5" />
-          </button>
-        </div>
 
-        <div className="text-foreground max-h-40 overflow-y-auto px-4 pt-0.5 pb-3 text-sm leading-5 font-medium">
-          <QuestionMarkdown className="[&_p]:my-0 [&_p+p]:mt-1" content={currentQuestion.question} />
-          {isMulti && (
-            <p className="text-muted-foreground mt-0.5 text-xs font-normal">
-              {tQuestion('selectAll')}
-            </p>
-          )}
-        </div>
+          <div className={cn('flex items-start gap-2 pr-1.5 pl-4', total > 1 ? 'pt-0.5' : 'pt-1.5')}>
+            <div className={cn('text-foreground max-h-40 min-w-0 flex-1 overflow-y-auto pb-3 text-sm leading-5 font-medium', total > 1 ? 'pr-2.5' : 'pt-1')}>
+              <QuestionMarkdown className="[&_p]:my-0 [&_p+p]:mt-1" content={currentQuestion.question} />
+              {isMulti && (
+                <p className="text-muted-foreground mt-0.5 text-xs font-normal">
+                  {tQuestion('selectAll')}
+                </p>
+              )}
+            </div>
+            {total > 1 ? null : (
+              <button
+                type="button"
+                onClick={reject}
+                disabled={locked}
+                aria-label={tI18nComplete.raw('text31d11513a187')}
+                className={cn(ICON_BUTTON, 'shrink-0')}
+              >
+                <Close className="size-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         {error && (

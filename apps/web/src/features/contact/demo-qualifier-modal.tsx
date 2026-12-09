@@ -126,7 +126,7 @@ function DemoHeader({ step }: { step?: 0 | 1 }) {
           {t('meetingTitle')}
         </span>
         <ModalClose asChild>
-          <Button variant="ghost" size="icon-base" className="-mr-2 shrink-0">
+          <Button variant="ghost" size="icon-sm" className="-mr-2 shrink-0">
             <Close className="size-4 stroke-1" />
             <span className="sr-only">{t('close')}</span>
           </Button>
@@ -354,7 +354,7 @@ export function DemoQualifierModal({
                 </ModalTitle>
               </div>
               <ModalClose asChild>
-                <Button variant="ghost" size="icon-base">
+                <Button variant="ghost" size="icon-sm">
                   <Close className="size-4 stroke-1" />
                   <span className="sr-only">{t('close')}</span>
                 </Button>

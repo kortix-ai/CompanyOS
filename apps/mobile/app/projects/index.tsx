@@ -155,8 +155,8 @@ export default function ProjectsPage() {
     [router],
   );
 
-  // Row ⋯ menu: a bottom sheet of actions (Open, Archive) with an
-  // AlertDialog confirm for Archive. See components/projects/ProjectActions.
+  // Row ⋯ menu: a bottom sheet of actions (Open, Archive) with a
+  // confirm for Archive (the native alert on iOS). See components/projects/ProjectActions.
   const [menuProject, setMenuProject] = React.useState<KortixProject | null>(null);
   const onRowMenu = React.useCallback((p: KortixProject) => {
     haptics.selection();

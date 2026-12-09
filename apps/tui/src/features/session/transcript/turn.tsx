@@ -13,12 +13,12 @@
 
 import {
   type ClassifiedPart,
-  type NoticeBatchItem,
+  type NoticeItem,
   type PeerMessagePromptInfo,
   type SessionLogMessage,
   type SubagentNotice,
   classifySessionLogMessage,
-  parseNoticeBatch,
+  parseNotices,
   parsePeerMessagePrompt,
   parseSubagentNotice,
   sessionLogMessageDelivery,
@@ -55,6 +55,8 @@ export interface TurnProps {
   expanded: ReadonlySet<string>;
   /** The row the cursor is on, or null. Only drawn when the transcript has focus. */
   cursorKey: string | null;
+  /** The reader clicked the header of the row with this key. */
+  onToggle?(key: string): void;
   /** True when this is the last message of a turn that is still running. */
   streaming: boolean;
 }
@@ -64,25 +66,43 @@ function PartRow({
   width,
   expanded,
   cursor,
+  onToggle,
   streaming,
 }: {
   part: ClassifiedPart;
   width: number;
   expanded: boolean;
   cursor: boolean;
+  onToggle?(): void;
   streaming: boolean;
 }) {
   switch (part.kind) {
     case 'text':
       return <TextPart text={part.text} streaming={streaming} width={width} />;
     case 'reasoning':
-      return <ReasoningPart text={part.text} expanded={expanded} cursor={cursor} width={width} />;
+      return (
+        <ReasoningPart
+          text={part.text}
+          expanded={expanded}
+          cursor={cursor}
+          onToggle={onToggle}
+          width={width}
+        />
+      );
     // A lone tool call is its own card, never a one-row group. `collapseToolRuns`
     // already refuses to fold a run of one; wrapping it here put the
     // "▾ Completed 1 step" header back on top of a single card — verified in a
     // live run before this line existed.
     case 'tool':
-      return <ToolCard tool={part.tool} width={width} />;
+      return (
+        <ToolCard
+          tool={part.tool}
+          width={width}
+          expanded={expanded}
+          cursor={cursor}
+          onToggle={onToggle}
+        />
+      );
     case 'file':
       return <FilePart part={part} width={width} />;
     case 'subtask':
@@ -141,7 +161,7 @@ function Header({
   );
 }
 
-export function Turn({ message, width, expanded, cursorKey, streaming }: TurnProps) {
+export function Turn({ message, width, expanded, cursorKey, onToggle, streaming }: TurnProps) {
   const classified = useMemo(() => classifySessionLogMessage(message), [message]);
   // A compaction is one line: its summary is the context the model continues from (with
   // the path of the full record it may read), written for the model, not for the reader.
@@ -165,10 +185,10 @@ export function Turn({ message, width, expanded, cursorKey, streaming }: TurnPro
     const text = classified.parts.map((part) => (part.kind === 'text' ? part.text : '')).join('');
     const peer = parsePeerMessagePrompt(text);
     if (peer) return { peer } as const;
-    const batch = parseNoticeBatch(text);
+    const batch = parseNotices(text);
     if (batch?.length) return { notices: batch } as const;
     const notice = parseSubagentNotice(text);
-    if (notice) return { notices: [{ kind: notice.kind, notice }] as NoticeBatchItem[] } as const;
+    if (notice) return { notices: [{ kind: notice.kind, notice }] as NoticeItem[] } as const;
     return null;
   }, [classified.parts, message.role]);
   if (platform && 'peer' in platform && platform.peer)
@@ -177,6 +197,15 @@ export function Turn({ message, width, expanded, cursorKey, streaming }: TurnPro
     );
   if (platform && 'notices' in platform)
     return <NoticeRows items={platform.notices} width={width} />;
+  // Harness context the person never wrote (a hidden note an extension adds) is
+  // synthetic text only: there is nothing of the reader's to draw, not even an empty frame.
+  if (
+    isUser &&
+    rows.length === 0 &&
+    !classified.error &&
+    classified.parts.some((part) => part.kind === 'text' && part.synthetic)
+  )
+    return null;
 
   const body = (
     <box flexDirection="column" width={inner}>
@@ -188,6 +217,10 @@ export function Turn({ message, width, expanded, cursorKey, streaming }: TurnPro
             tools={row.tools}
             expanded={expanded.has(row.key)}
             cursor={cursorKey === row.key}
+            openKeys={expanded}
+            cursorKey={cursorKey}
+            rowKey={row.key}
+            onToggle={onToggle}
             width={inner}
           />
         ) : (
@@ -197,6 +230,7 @@ export function Turn({ message, width, expanded, cursorKey, streaming }: TurnPro
             width={inner}
             expanded={expanded.has(row.key)}
             cursor={cursorKey === row.key}
+            onToggle={onToggle && (() => onToggle(row.key))}
             streaming={streaming && row.key === lastRowKey}
           />
         ),
@@ -269,7 +303,7 @@ function PeerMessageRow({
 }
 
 /** `◇ reviewer finished · All 3 tests pass.`, one line per notice of the batch. */
-function NoticeRows({ items, width }: { items: readonly NoticeBatchItem[]; width: number }) {
+function NoticeRows({ items, width }: { items: readonly NoticeItem[]; width: number }) {
   const nav = useAgentNav();
   const inner = Math.max(width - 4, 8);
   return (
@@ -280,6 +314,18 @@ function NoticeRows({ items, width }: { items: readonly NoticeBatchItem[]; width
             // biome-ignore lint/suspicious/noArrayIndexKey: notices have no id
             <text key={index} wrapMode="none" fg={theme.dim}>
               {`◇ @${printable(item.info.from)} is idle${item.info.summary ? ` · ${clip(printable(item.info.summary), inner - 20)}` : ''}`}
+            </text>
+          );
+        }
+        if (item.kind === 'task') {
+          // A background task's event (a Monitor's lines, or its end): what it watches, then its first line.
+          const what = printable(item.task.description || item.task.taskId);
+          return (
+            // biome-ignore lint/suspicious/noArrayIndexKey: notices have no id
+            <text key={index} wrapMode="none">
+              <span fg={theme.brand}>{'◇ '}</span>
+              <span fg={theme.fg}>{what}</span>
+              <span fg={theme.faint}>{item.task.excerpt ? ` · ${clip(printable(item.task.excerpt), Math.max(inner - what.length - 6, 8))}` : ''}</span>
             </text>
           );
         }

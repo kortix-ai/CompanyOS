@@ -76,7 +76,7 @@ export function TurnSourcesButton({ turnId, sources }: { turnId: string; sources
   );
 }
 
-const BUTTON = 'text-muted-foreground hover:text-foreground gap-1.5 text-xs font-normal';
+const BUTTON = 'text-muted-foreground hover:text-foreground gap-1.5 px-1.5 text-xs font-normal';
 
 function SourcesFace({ sources, label }: { sources: TurnSource[]; label: string }) {
   // One favicon per site: three results from one domain show its mark once.

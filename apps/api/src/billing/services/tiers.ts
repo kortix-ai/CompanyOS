@@ -87,6 +87,13 @@ export const PLAN_MIN_MONTHLY_USD = 50;
 export const PLAN_MAX_MONTHLY_USD = 10_000;
 
 /**
+ * The signup trial (plans-and-access.md, "Signup trial"): a card-backed
+ * trial of the smallest plan. It grants its own credits, not the plan's, and
+ * the first paid renewal after it grants the plan's.
+ */
+export const SIGNUP_TRIAL = { days: 7, monthlyUsd: PLAN_MIN_MONTHLY_USD, creditsUsd: 5 } as const;
+
+/**
  * The tier ladder the product offers: named monthly amounts of the one credits
  * plan. `popular` marks the most common paid amount. The API accepts any whole
  * amount in range; the ladder is what the UI sells.

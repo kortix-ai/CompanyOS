@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2033,
-  "aliases": 809,
+  "count": 2036,
+  "aliases": 810,
   "routes": [
     {
       "method": "GET",
@@ -1536,6 +1536,10 @@
     {
       "method": "GET",
       "path": "/v1/billing/usage-history"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/billing/trial"
     },
     {
       "method": "POST",
@@ -5186,6 +5190,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/stop"
     },
     {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/task-notices",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/task-notices"
+    },
+    {
       "method": "GET",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/tasks",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/tasks"
@@ -8607,6 +8616,10 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/stop"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/task-notices"
     },
     {
       "method": "GET",

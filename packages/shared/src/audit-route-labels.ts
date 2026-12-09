@@ -392,6 +392,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'GET /v1/billing/tier-configurations': { action: 'billing.tier_configuration.list', title: 'Viewed tier configurations' },
   'GET /v1/billing/transactions': { action: 'billing.transaction.list', title: 'Listed credit transactions' },
   'GET /v1/billing/transactions/summary': { action: 'billing.transaction.summary.read', title: 'Viewed transaction summary' },
+  'POST /v1/billing/trial': { action: 'billing.trial.start', title: 'Started signup trial checkout' },
   'GET /v1/billing/usage-history': { action: 'billing.usage_history.read', title: 'Viewed credit usage history' },
   'POST /v1/billing/webhook/revenuecat': 'POST /v1/billing/webhooks/revenuecat',
   'POST /v1/billing/webhook/stripe': 'POST /v1/billing/webhooks/stripe',

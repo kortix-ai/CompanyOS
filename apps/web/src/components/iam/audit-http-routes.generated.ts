@@ -343,6 +343,7 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "GET|v1|billing|tier-configurations",
   "GET|v1|billing|transactions",
   "GET|v1|billing|transactions|summary",
+  "POST|v1|billing|trial",
   "GET|v1|billing|usage-history",
   "POST|v1|billing|webhook|revenuecat",
   "POST|v1|billing|webhook|stripe",

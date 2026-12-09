@@ -74,7 +74,20 @@ async function storedPromptAgent(args: Args, project: () => Promise<ProjectRow |
     .where(and(eq(sessionLifecycleCommands.sessionId, args.sessionId), eq(sessionLifecycleCommands.commandId, args.promptId)))
     .limit(1);
   const overrides = (prompt?.payload as Args | null | undefined)?.overrides as Args | null | undefined;
-  return typeof overrides?.agent === 'string' && overrides.agent.trim() ? triggerAgent(overrides.agent, project) : sessionAgent(args.sessionId, project);
+  return deliveredAgent(args.sessionId, overrides ?? null, project);
+}
+
+/**
+ * The agent a prompt is delivered as: its overrides as delivery completes
+ * them (`continuationOverrides`: a prompt with no model takes the newest
+ * model pick's, its agent included), else the session's agent.
+ */
+async function deliveredAgent(sessionId: unknown, own: Args | null, project: () => Promise<ProjectRow | null>): Promise<string[]> {
+  if (typeof sessionId !== 'string') return ['*'];
+  const { continuationOverrides } = await import('../session-lifecycle/queued-continue-delivery');
+  const delivered = await continuationOverrides(sessionId, (own ?? undefined) as Parameters<typeof continuationOverrides>[1]);
+  const agent = delivered?.agent;
+  return typeof agent === 'string' && agent.trim() ? triggerAgent(agent, project) : sessionAgent(sessionId, project);
 }
 
 /**
@@ -97,11 +110,16 @@ async function peerRecipientAgents(args: Args, project: () => Promise<ProjectRow
     .limit(1);
   if (!sender) return ['*'];
   const projectId = typeof args.project_id === 'string' ? args.project_id : sender.projectId;
-  if (projectId !== row.projectId) return ['*'];
-  const found = await resolveRecipient(sender, args.to, projectId);
+  const found = await resolveRecipient(sender, args.to, projectId).catch(() => ({ kind: 'none' as const }));
   if (found.kind === 'none') return ['*'];
   const rows = found.kind === 'one' ? [found.row] : found.rows;
-  const agents = await Promise.all(rows.map((recipient) => triggerAgent(recipient.agentName, project)));
+  // In another workspace a session with no agent set runs that workspace's
+  // default, which this one cannot name: any agent.
+  const agents = await Promise.all(
+    rows.map((recipient) =>
+      projectId === row.projectId ? triggerAgent(recipient.agentName, project) : Promise.resolve(recipient.agentName?.trim() ? [recipient.agentName.trim()] : ['*']),
+    ),
+  );
   return [...new Set(agents.flat())];
 }
 
@@ -277,7 +295,8 @@ const idOf = (value: unknown): string | null => (typeof value === 'string' && va
  */
 async function channelAgents(current: string | null | undefined, next: unknown, project: () => Promise<ProjectRow | null>): Promise<string[]> {
   if (current === undefined) return ['*'];
-  const moved = typeof next === 'string' && next.trim() ? await triggerAgent(next, project) : [];
+  // Present but null or empty moves it to the default agent, as the route stores it.
+  const moved = next === undefined ? [] : await triggerAgent(next, project);
   return [...(await triggerAgent(current ?? undefined, project)), ...moved];
 }
 
@@ -288,6 +307,14 @@ async function phoneNumberAgents(args: Args, project: () => Promise<ProjectRow |
   const { loadPhoneNumberAccount } = await import('../../channels/phone/numbers');
   const account = await loadPhoneNumberAccount(row.projectId, id);
   return channelAgents(account ? account.agentName : undefined, args.agent_name, project);
+}
+
+async function defaultInboxAgents(_args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
+  const row = await project();
+  if (!row) return ['*'];
+  const { loadDefaultEmailInboxAccount } = await import('../../channels/email/installs');
+  const account = await loadDefaultEmailInboxAccount(row.projectId);
+  return account ? triggerAgent(account.agentName ?? undefined, project) : [];
 }
 
 async function emailInboxAgents(args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
@@ -372,6 +399,9 @@ const RESOLVERS: Record<string, Resolver> = {
   // Both read the agent as the route does (`agent_name ?? agentName`).
   'channels.email.inboxes.create': async (args, project) => triggerAgent(args.agent_name ?? args.agentName, project),
   'channels.email.connect': async (args, project) => triggerAgent(args.agent_name ?? args.agentName, project),
+  // The default inbox: its sender policy, or removing it.
+  'channels.email.installation.update': defaultInboxAgents,
+  'channels.email.disconnect': defaultInboxAgents,
   'channels.email.inboxes.update': emailInboxAgents,
   'channels.email.inboxes.delete': emailInboxAgents,
   'channels.bindings.update': bindingAgents,
@@ -394,6 +424,13 @@ const RESOLVERS: Record<string, Resolver> = {
  * default agent. A session in a space may run that space's agent: any agent.
  */
 async function newSessionAgent(args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
+  const pending = args.pending_prompt && typeof args.pending_prompt === 'object' ? (args.pending_prompt as Args) : null;
+  // The first turn runs the first prompt's agent pick, when it names one.
+  const first = typeof pending?.agent === 'string' && pending.agent.trim() ? await triggerAgent(pending.agent, project) : [];
+  return [...new Set([...first, ...(await declaredSessionAgent(args, project))])];
+}
+
+async function declaredSessionAgent(args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
   if (args.space_id !== undefined) return ['*'];
   const named = args.agent_name ?? args.agentName;
   if (named !== undefined) return typeof named === 'string' && named.trim() ? triggerAgent(named, project) : ['*'];
@@ -416,10 +453,8 @@ const CALL_RESOLVERS: Record<string, Resolver> = {
   'sessions.reload_stream': pathSession,
   'sessions.restore': pathSession,
   // `overrides.agent` switches the turn to that agent.
-  'sessions.prompts.send': async (args, project) => {
-    const overrides = args.overrides && typeof args.overrides === 'object' ? (args.overrides as Args) : null;
-    return typeof overrides?.agent === 'string' && overrides.agent.trim() ? triggerAgent(overrides.agent, project) : pathSession(args, project);
-  },
+  'sessions.prompts.send': async (args, project) =>
+    deliveredAgent(args.sessionId, args.overrides && typeof args.overrides === 'object' ? (args.overrides as Args) : null, project),
   'sessions.prompts.hold': pathSession,
   // A retry re-sends the stored prompt, its `overrides.agent` included.
   'sessions.prompts.retry': storedPromptAgent,

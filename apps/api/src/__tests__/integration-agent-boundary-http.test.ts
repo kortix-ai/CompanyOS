@@ -135,3 +135,21 @@ test('with no person behind the session, `to: parent` and a prompt override that
     await db.update(projectSessions).set({ parentSessionId: null }).where(eq(projectSessions.sessionId, sessionId));
   }
 });
+
+test('with no person behind the session, a new session whose first prompt picks another agent is a call → 403 agent_boundary', async () => {
+  const start = await call('POST', '/sessions', { pending_prompt: { text: 'synthetic', agent: 'sales' } });
+  expect([start.status, start.body?.code]).toEqual([403, 'agent_boundary']);
+});
+
+test("the sandbox proxy: the box's own token starting another agent's turn is a call; its own session's turn is not", async () => {
+  const { agentCallRefusal } = await import('../sandbox-proxy/forward/access');
+  const access = { kind: 'principal' as const, userId, callerSessionId: sessionId, boundCredentialSessionId: sessionId, sandboxAuthored: true };
+  const other = await agentCallRefusal(access, { projectId, sessionId: salesSessionId, agentName: 'sales' }, null);
+  expect(other?.status).toBe(403);
+  expect(((await other?.json()) as { code?: string } | undefined)?.code).toBe('agent_boundary');
+  const switched = await agentCallRefusal(access, { projectId, sessionId, agentName: 'worker' }, 'sales');
+  expect(switched?.status).toBe(403);
+  expect(await agentCallRefusal(access, { projectId, sessionId, agentName: 'worker' }, null)).toBeNull();
+  // A person's turn is not an agent's call.
+  expect(await agentCallRefusal({ ...access, sandboxAuthored: false }, { projectId, sessionId: salesSessionId, agentName: 'sales' }, null)).toBeNull();
+});

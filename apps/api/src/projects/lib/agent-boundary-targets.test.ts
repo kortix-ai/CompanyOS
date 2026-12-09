@@ -62,7 +62,7 @@ test('every write to the resources one agent owns names that agent, whatever its
   // The resources one agent owns: its channels, its session's loops, the folders it mounts, the automations that run it.
   const AGENT_RESOURCES = [
     /\/channels\/phone\/numbers(\/|$)/,
-    /\/channels\/email\/inboxes(\/|$)/,
+    /\/channels\/email\/(inboxes|installation|connect)(\/|$)/,
     /\/channels\/bindings\//,
     /\/sessions\/:sessionId\/reminders(\/|$)/,
     /\/drives\/:driveId\/access(\/|$)/,
@@ -119,9 +119,8 @@ test('a secret write names the handle the route stores, and grants match it in a
   expect(secretGrantHolds(['OTHER'], 'STRIPE_KEY', true)).toBe(false);
 });
 
-test('a target is read from the body the route reads: a prompt override, the camelCase agent, a provider key', async () => {
+test('a target is read from the body the route reads: the camelCase agent, a provider key', async () => {
   const project = '00000000-0000-4000-8000-000000000000';
-  expect(await agentBoundaryTargets('sessions.prompts.send', { sessionId: 's', overrides: { agent: 'sales' } }, project)).toEqual({ kind: 'call', targets: ['sales'] });
   expect(await agentBoundaryTargets('channels.email.connect', { agentName: 'sales' }, project)).toEqual({ kind: 'configure', targets: ['sales'] });
   expect(await agentBoundaryTargets('channels.email.inboxes.create', { agentName: 'sales' }, project)).toEqual({ kind: 'configure', targets: ['sales'] });
   // A provider key serves every agent's model calls; an unknown scope fails closed.

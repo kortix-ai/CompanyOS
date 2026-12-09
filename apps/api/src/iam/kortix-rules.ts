@@ -29,6 +29,7 @@ import type { AgentGrant } from '@kortix/db';
 import { type Policy, type PolicyAction, resolveEffectiveRule } from '../connectors/policy';
 import type { Operation } from '../shared/operation-registry';
 import { isHumanOnlyAction, toLegacyAction } from '@kortix/shared/workspace-actions';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { agentListAllows } from './agent-scope';
 
 export { agentListAllows };
@@ -172,6 +173,10 @@ export function decideAgentBoundary(input: {
 }): KortixRuleDecision | null {
   const boundary = input.boundary;
   if (boundary.targets.length === 0) return null;
+  // My Kortix acts as the person who starts each of its sessions, inside that
+  // person's own access: the boundary governs the workspace's agents, not a
+  // person's assistant (it also repairs a kortix.yaml no other agent can read).
+  if (isMyKortixAgentName(boundary.caller)) return null;
   const kind = BOUNDARY_KEYS[boundary.kind ?? 'configure'];
   const othersDefault: PolicyAction = boundary.kind === 'call' && boundary.unattended ? 'block' : kind.othersDefault;
   // The agent's rule set, else the connector's base rules, decide (`@agents`,
@@ -179,7 +184,19 @@ export function decideAgentBoundary(input: {
   // agents can edit kortix.yaml, so its Allow is ignored, as for an operation.
   const lists: readonly (readonly Policy[])[] = [input.setPolicies ?? [], input.connectorPolicies ?? []];
   let worst: PolicyAction = 'always_run';
-  for (const target of new Set(boundary.targets)) {
+  // `*` (any agent: a target the resolver could not place) is each agent a
+  // rule names as well as every other: a per-agent Block still holds.
+  const targets = new Set(boundary.targets);
+  if (targets.has('*')) {
+    const prefix = `${kind.others}.`;
+    const workspacePrefix = `${KORTIX_CONNECTOR_SLUG}.${prefix}`;
+    for (const policy of [...lists.flat(), ...input.projectPolicies]) {
+      const match = policy.match.toLowerCase();
+      const name = match.startsWith(prefix) ? match.slice(prefix.length) : match.startsWith(workspacePrefix) ? match.slice(workspacePrefix.length) : null;
+      if (name && name !== '*' && name !== boundary.caller.toLowerCase()) targets.add(name);
+    }
+  }
+  for (const target of targets) {
     const own = target === boundary.caller;
     // Calling itself is no boundary: a session of the same agent runs under the same rules.
     if (own && kind.self === null) continue;

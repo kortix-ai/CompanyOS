@@ -9,7 +9,7 @@
 
 import type { AgentGrantMap } from '../iam/agent-grant-map';
 import { grantsOfManifestText } from './agents/grants';
-import { agentsChangedByConfig, requiredManifestActions } from './change-request-policy';
+import { agentsChangedByConfig, manifestAgentNames, requiredManifestActions } from './change-request-policy';
 import { validateRef } from './git-ref';
 import { blobIdsOfChanges, DIFF_BLOB_FETCH_MAX_BYTES, parseRawDiff, type RawChange } from './git/commits';
 import { readManifestFromRepo } from './git/files';
@@ -164,7 +164,26 @@ async function agentsChangedWithClosure(
     const { agentReleaseClosure } = await import('../config-releases/builder');
     const closure = new Set<string>();
     for (const commit of new Set(commits)) for (const path of await agentReleaseClosure(project, repoPath, commit)) closure.add(path);
-    return agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, closure);
+    const named = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, closure);
+    if (named === null || named.includes('*')) return named;
+    // A file one agent's registry entry owns can ship in another agent's
+    // release too (a skill that links into it): each agent whose own release
+    // lists a changed file is configured by the merge.
+    const changed = new Set(named);
+    // kortix.yaml ships in every release; its changes are read entry by entry above.
+    const manifestFile = (project.manifestPath ?? 'kortix.yaml').replace(/^\.?\//, '');
+    const wanted = new Set(changedPaths.map((path) => path.replace(/^\.?\//, '')).filter((path) => path !== manifestFile));
+    if (wanted.size === 0) return named;
+    for (const agent of manifestAgentNames(baseText, headText)) {
+      if (changed.has(agent)) continue;
+      for (const commit of new Set(commits)) {
+        if ((await agentReleaseClosure(project, repoPath, commit, agent)).some((path) => wanted.has(path))) {
+          changed.add(agent);
+          break;
+        }
+      }
+    }
+    return [...changed].sort();
   } catch {
     return null;
   }

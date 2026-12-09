@@ -242,6 +242,21 @@ export function requiredManifestActions(baseText: string | null, headText: strin
  * agent (`*`).
  * `null` when a side does not parse: the caller fails closed.
  */
+/** The agents either side of a manifest declares; an unreadable side declares none. */
+export function manifestAgentNames(baseText: string | null, headText: string | null): string[] {
+  const names = new Set<string>();
+  for (const text of [baseText, headText]) {
+    if (!text?.trim()) continue;
+    try {
+      const agents = parseManifestText(text).agents;
+      if (agents && typeof agents === 'object' && !Array.isArray(agents)) for (const name of Object.keys(agents)) names.add(name);
+    } catch {
+      // agentsChangedByConfig already answered null for an unreadable side.
+    }
+  }
+  return [...names];
+}
+
 export function agentsChangedByConfig(
   baseText: string | null,
   headText: string | null,

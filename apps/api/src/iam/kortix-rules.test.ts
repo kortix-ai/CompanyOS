@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { AgentGrant } from '@kortix/db';
 import type { Policy } from '../connectors/policy';
 import type { Operation } from '../shared/operation-registry';
-import { agentListAllows, decideKortixOperation, decideListOnly } from './kortix-rules';
+import { agentListAllows, decideAgentBoundary, decideKortixOperation, decideListOnly } from './kortix-rules';
 
 const op = (id: string, action: string, exposure: Operation['exposure'] = 'agent', method = 'POST'): Operation => ({
   id,
@@ -368,4 +368,20 @@ describe('the Kortix API setting is the ceiling a rule set works inside', () => 
     expect(decideKortixOperation({ operation: setConfig, grant: grant('all'), projectPolicies: [], setPolicies: [{ match: 'agents.config.set', action: 'block' }] }).action).toBe('block');
     expect(decideKortixOperation({ operation: setConfig, grant: grant('all'), projectPolicies: [], setPolicies: [] }).action).toBe('always_run');
   });
+});
+
+describe('a target the boundary cannot place is any agent', () => {
+  test('a per-agent Block holds for it, in the rule set and in kortix.yaml', () => {
+    const call = { caller: 'worker', targets: ['*'], kind: 'call' as const };
+    expect(decideAgentBoundary({ projectPolicies: [], setPolicies: [{ match: '@call.sales', action: 'block' }], boundary: call })?.action).toBe('block');
+    expect(decideAgentBoundary({ projectPolicies: [{ match: 'kortix.@call.sales', action: 'block' }], boundary: call })?.action).toBe('block');
+    expect(decideAgentBoundary({ projectPolicies: [], setPolicies: [], boundary: call })?.action).toBe('always_run');
+    // A rule about the caller itself is not another agent.
+    expect(decideAgentBoundary({ projectPolicies: [], setPolicies: [{ match: '@call.worker', action: 'block' }], boundary: call })?.action).toBe('always_run');
+  });
+});
+
+test('My Kortix acts as its person: the agent boundary does not decide for it', () => {
+  expect(decideAgentBoundary({ projectPolicies: [], boundary: { caller: 'mykortix', targets: ['*'] } })).toBeNull();
+  expect(decideAgentBoundary({ projectPolicies: [], boundary: { caller: 'worker', targets: ['*'] } })?.action).toBe('block');
 });

@@ -957,6 +957,9 @@ export function App({
           return setPanel({ kind: 'workflows' });
         case 'tasks':
           return setPanel({ kind: 'tasks' });
+        case 'editor':
+          // The input runs it (`prompt-input.tsx`): it owns the draft.
+          return;
         default: {
           // Every command has a case: a new one fails the typecheck until it gets one.
           const unreachable: never = command;
@@ -1011,6 +1014,13 @@ export function App({
       case 'arm-quit':
         setQuitArmed(true);
         return pushToast('Press Ctrl+C again to quit.');
+      case 'suspend':
+        // Give the terminal back, stop the process group (kortix and its TUI),
+        // and take the screen again when the shell's `fg` continues us.
+        renderer.suspend();
+        process.once('SIGCONT', () => renderer.resume());
+        process.kill(0, 'SIGTSTP');
+        return;
       case 'focus':
         return setFocus((current) => nextFocus(current, order, action.step));
       case 'toggle-terminal':

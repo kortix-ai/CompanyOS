@@ -87,6 +87,12 @@ export const COMPOSER_KEYMAP: readonly Binding[] = [
     description: 'Complete the selected command in the menu.',
   },
   {
+    id: 'composer.editor',
+    scope: 'composer',
+    chords: [chord('g', { ctrl: true })],
+    description: 'Write the prompt in your editor ($VISUAL or $EDITOR), as in Claude Code. /editor does the same.',
+  },
+  {
     id: 'composer.pasteImage',
     scope: 'composer',
     chords: [chord('v', { ctrl: true })],

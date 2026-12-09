@@ -167,6 +167,13 @@ export const COMMANDS = [
     needs: 'session',
   },
   {
+    name: 'editor',
+    aliases: ['edit'],
+    description: 'Write the prompt in your editor ($VISUAL or $EDITOR).',
+    group: 'session',
+    binding: 'composer.editor',
+  },
+  {
     name: 'copy',
     description: 'Copy the last reply to the clipboard.',
     group: 'session',

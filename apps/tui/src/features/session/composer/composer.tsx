@@ -71,6 +71,14 @@ import { AgentsStrip, stripHeight } from '../../agents/agents-strip.tsx';
 
 export type SessionState = UseSessionResult;
 
+/** Each session's unsent draft, for this run: `sessionId` → text. */
+const SESSION_DRAFTS = new Map<string, string>();
+
+/** Forget every saved draft (a sign-out, a test). */
+export function forgetSessionDrafts(): void {
+  SESSION_DRAFTS.clear();
+}
+
 /** Rows an open picker or host panel takes above the input (an upper bound). */
 export const PICKER_RESERVE_ROWS = 12;
 
@@ -163,7 +171,12 @@ export function Composer({
 }: ComposerProps) {
   const [picker, setPicker] = useState<Picker>(null);
   const [queueError, setQueueError] = useState<string | null>(null);
-  const [restore, setRestore] = useState<{ text: string; seq: number } | null>(null);
+  // Seeded from the session's saved draft on the first render: the input's own
+  // first effect reports an empty draft before any effect here could read it.
+  const [restore, setRestore] = useState<{ text: string; seq: number } | null>(() => {
+    const saved = SESSION_DRAFTS.get(sessionId);
+    return saved ? { text: saved, seq: 1 } : null;
+  });
   const [insert, setInsert] = useState<{ text: string; seq: number } | null>(null);
   const [inputMetrics, setInputMetrics] = useState<PromptInputMetrics>({
     rows: 1,
@@ -232,7 +245,19 @@ export function Composer({
   const draftRef = useRef('');
   const onDraft = useCallback((text: string) => {
     draftRef.current = text;
-  }, []);
+    // Each session keeps its unsent draft for this run (OpenCode keeps one per tab).
+    if (text) SESSION_DRAFTS.set(sessionId, text);
+    else SESSION_DRAFTS.delete(sessionId);
+  }, [sessionId]);
+  // Back in a session: its own draft returns. A switch never carries one
+  // session's text into another.
+  const draftSession = useRef(sessionId);
+  useEffect(() => {
+    if (draftSession.current === sessionId) return;
+    draftSession.current = sessionId;
+    const saved = SESSION_DRAFTS.get(sessionId);
+    setRestore((current) => ({ text: saved ?? '', seq: (current?.seq ?? 0) + 1 }));
+  }, [sessionId]);
   // The subagent list under the input: `↓` on an empty prompt selects its first row.
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripCount, setStripCount] = useState(0);

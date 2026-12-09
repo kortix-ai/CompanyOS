@@ -537,6 +537,7 @@ is `/feedback`.
 | `/archive` |  | Session: Archive this session, or bring it back. |
 | `/share <team\|private>` |  | Session: Let the whole workspace open this session, or only you. |
 | `/reload` |  | Session: Reload kortix.yaml, agents and skills into this session. |
+| `/editor` | `/edit` `Ctrl+g` | Session: Write the prompt in your editor ($VISUAL or $EDITOR). |
 | `/copy` |  | Session: Copy the last reply to the clipboard. |
 | `/link` | `/id` | Session: Copy the session web link. |
 | `/shown` | `Alt+o` | Session: What this session showed you: open, reference or copy an artifact, page or file. |
@@ -589,6 +590,7 @@ _61 commands._
 
 | Keys | Action |
 | --- | --- |
+| `Ctrl+z` | Suspend to the shell, as any terminal program does; `fg` brings it back. Inside the terminal panel Ctrl+Z belongs to the shell. |
 | `Ctrl+c / Ctrl+q` | Quit. Ctrl+C asks once, then quits on the second press. Inside the terminal panel Ctrl+C belongs to the shell and only Ctrl+Q quits. |
 | `?` | Show this help. Not while a text input or the terminal has focus. |
 | `Tab` | Focus the next region: sidebar → transcript → composer → terminal. With the sidebar hidden, Tab stays in the input (or moves to an open terminal). Inside the terminal panel Tab belongs to the shell; Alt+J leaves the panel. |
@@ -668,6 +670,7 @@ _61 commands._
 | `/` | Type / at the start of the input to list every command. Keep typing to filter; /name args runs one. |
 | `↑ / ↓ / Ctrl+p / Ctrl+n` | Move the selection in the command menu. |
 | `Tab` | Complete the selected command in the menu. |
+| `Ctrl+g` | Write the prompt in your editor ($VISUAL or $EDITOR), as in Claude Code. /editor does the same. |
 | `Ctrl+v` | Attach the image on the clipboard (a screenshot) as [Image #n]. |
 | `Alt+m` | Pick the model. |
 | `Alt+e` | Pick the thinking effort. |

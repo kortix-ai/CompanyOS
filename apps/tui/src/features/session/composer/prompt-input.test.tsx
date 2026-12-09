@@ -291,3 +291,34 @@ test('@ lists the session files that match; Tab inserts @path; Esc closes the li
     setup.renderer.destroy();
   }
 });
+
+test('Ctrl+G opens the draft in $EDITOR and the edited file becomes the draft', async () => {
+  const { mkdtempSync, writeFileSync, chmodSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  const dir = mkdtempSync(join(tmpdir(), 'kortix-editor-'));
+  const script = join(dir, 'edit.sh');
+  writeFileSync(script, '#!/bin/sh\nprintf "%s, expanded in the editor\\n" "$(cat "$1")" > "$1"\n');
+  chmodSync(script, 0o755);
+  const saved = { VISUAL: process.env.VISUAL, EDITOR: process.env.EDITOR };
+  delete process.env.VISUAL;
+  process.env.EDITOR = script;
+  const sent: string[] = [];
+  const setup = await testRender(
+    <PromptInput focused width={60} placeholder="p" context={CONTEXT} busy={false} onSubmit={(text) => sent.push(text)} onCommand={() => {}} />,
+    SIZE,
+  );
+  try {
+    await setup.flush();
+    await act(async () => setup.mockInput.typeText('short idea'));
+    await act(async () => setup.mockInput.pressKey('g', { ctrl: true }));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 400))));
+    await setup.flush();
+    await act(async () => setup.mockInput.pressEnter());
+    expect(sent).toEqual(['short idea, expanded in the editor']);
+  } finally {
+    setup.renderer.destroy();
+    process.env.EDITOR = saved.EDITOR;
+    if (saved.VISUAL !== undefined) process.env.VISUAL = saved.VISUAL;
+  }
+});

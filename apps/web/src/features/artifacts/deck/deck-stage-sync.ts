@@ -54,6 +54,49 @@ export function showStageSlide(doc: Document, slideId: string | null): void {
   if (style.textContent !== css) style.textContent = css;
 }
 
+/** The crossfade between slides in present mode. */
+export const PRESENT_FADE_MS = 200;
+const EASE = 'cubic-bezier(0.23,1,0.32,1)';
+
+/**
+ * The CSS of a present-mode document: every slide stacked at the top left, only `slideId`
+ * shown. With `fade`, the new slide fades in over `prevId`, which stays shown under it; without
+ * it the switch is instant. Scripts never run in the frame: the fade is CSS only.
+ */
+export function presentCss(slideId: string | null, prevId: string | null, fade: boolean): string {
+  const at = (id: string) => `body>section.slide[data-slide="${escapeAttr(id)}"]`;
+  const rules = [
+    'html,body{margin:0!important;padding:0!important;width:1920px!important;height:1080px!important;overflow:hidden!important;background:transparent!important;display:block!important;position:relative!important}',
+    'body>:not(section.slide){display:none!important}',
+    'body>section.slide{position:absolute!important;left:0!important;top:0!important;margin:0!important;opacity:0!important;visibility:hidden!important;transition:none!important}',
+    'section.slide>aside.notes{display:none!important}',
+  ];
+  if (slideId !== null) {
+    const ease = fade ? `;transition:opacity ${PRESENT_FADE_MS}ms ${EASE}!important` : '';
+    rules.push(`${at(slideId)}{opacity:1!important;visibility:visible!important;z-index:2${ease}}`);
+    if (fade && prevId && prevId !== slideId)
+      rules.push(`${at(prevId)}{opacity:1!important;visibility:visible!important;z-index:1}`);
+  }
+  return rules.join('\n');
+}
+
+/** Show `slideId` in a present-mode frame (a stage document). */
+export function showPresentSlide(
+  doc: Document,
+  slideId: string | null,
+  prevId: string | null,
+  fade: boolean,
+): void {
+  let style = doc.getElementById(STAGE_STYLE_ID);
+  if (!style) {
+    style = doc.createElement('style');
+    style.id = STAGE_STYLE_ID;
+    doc.head.appendChild(style);
+  }
+  const css = presentCss(slideId, prevId, fade);
+  if (style.textContent !== css) style.textContent = css;
+}
+
 // The HTML each stage node was last written from: a slide is replaced only when it changed.
 const written = new WeakMap<Node, string>();
 

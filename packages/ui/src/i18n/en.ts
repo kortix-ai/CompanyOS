@@ -9642,7 +9642,23 @@ const catalog = {
         "summary-table": "Summary table",
         "timeline": "Timeline",
         "closing": "Closing"
-      }
+      },
+      "presentPosition": "{current} of {total}",
+      "presentFullscreen": "Full screen",
+      "presentExit": "Exit",
+      "presentAllSkipped": "Every slide is skipped. Show a slide to present.",
+      "popupBlocked": "Allow pop-ups to open the presenter view",
+      "presenterTitle": "Presenter — {title}",
+      "presenterNext": "Next",
+      "presenterEndOfDeck": "End of deck",
+      "presenterEnd": "End",
+      "presenterBlack": "Black screen",
+      "presenterWhite": "White screen",
+      "presenterFontDown": "Smaller text",
+      "presenterFontUp": "Larger text",
+      "presenterPause": "Pause timer",
+      "presenterResume": "Resume timer",
+      "presenterReset": "Reset timer"
     }
   },
   "emailConnect": {

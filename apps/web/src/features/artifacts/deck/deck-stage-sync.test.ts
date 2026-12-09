@@ -2,7 +2,14 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
 import { addSlide, moveSlide, setNotes, setSkip, setTheme } from './deck-model';
-import { showStageSlide, stageSrcdoc, syncStage } from './deck-stage-sync';
+import {
+  presentCss,
+  showPresentSlide,
+  showStageSlide,
+  STAGE_STYLE_ID,
+  stageSrcdoc,
+  syncStage,
+} from './deck-stage-sync';
 import { deriveDeck, normalizeDeck } from './deck-store';
 
 let win: Window;
@@ -100,5 +107,27 @@ describe('stage document', () => {
       'url(https://view.test/a/assets/b.png)',
     );
     expect(html).toContain('src="assets/a.png"');
+  });
+});
+
+describe('present document', () => {
+  test('stacks every slide and shows the current one on top, with a 200 ms fade in', () => {
+    const css = presentCss('bbbbbbb', 'aaaaaaa', true);
+    expect(css).toContain('body>section.slide{position:absolute!important');
+    expect(css).toContain('[data-slide="bbbbbbb"]{opacity:1!important;visibility:visible!important;z-index:2');
+    expect(css).toContain('transition:opacity 200ms');
+    // The slide it leaves stays under the new one until the fade ends.
+    expect(css).toContain('[data-slide="aaaaaaa"]{opacity:1!important;visibility:visible!important;z-index:1');
+  });
+  test('no fade: no transition, and the old slide is not kept', () => {
+    const css = presentCss('bbbbbbb', 'aaaaaaa', false);
+    expect(css).not.toContain('transition:opacity');
+    expect(css).not.toContain('aaaaaaa');
+  });
+  test('showPresentSlide writes the stage style of a stage document', () => {
+    const doc = stageFor(DECK, null);
+    showPresentSlide(doc, 'aaaaaaa', null, false);
+    expect(doc.getElementById(STAGE_STYLE_ID)?.textContent).toBe(presentCss('aaaaaaa', null, false));
+    expect(ids(doc)).toEqual(['aaaaaaa', 'bbbbbbb']);
   });
 });

@@ -34,6 +34,7 @@ import {
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
 import { DeckStoreProvider, useDeck } from './deck-context';
 import { DeckGrid, DeckRail } from './deck-rail';
+import { DeckPresent } from './deck-present';
 import { DeckStage } from './deck-stage';
 import { createDeckStore, normalizeDeck, type DeckStore } from './deck-store';
 import { hasActiveContent } from './deck-sanitize';
@@ -261,6 +262,7 @@ export function DeckEditor({
     [t],
   );
   useDeckKeys(root, store, headerSlot, onCopyLink);
+  const onPresentEnd = useCallback(() => root.current?.focus({ preventScroll: true }), []);
   const untitled = useCallback((n: number) => t('slideNumber', { n }), [t]);
   const onCutAll = useCallback(() => infoToast(t('deleteLastHint')), [t]);
   useDeckClipboard(root, store, untitled, onCutAll);
@@ -370,6 +372,7 @@ export function DeckEditor({
           {headerSlot ? createPortal(<DeckHeader />, headerSlot) : null}
         </div>
         <DeckLayoutDialog />
+        <DeckPresent artifactId={artifact.artifact_id} title={artifact.title} onEnd={onPresentEnd} />
         <ConfirmDialog
           open={confirmReload && conflict}
           onOpenChange={setConfirmReload}

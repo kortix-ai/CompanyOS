@@ -177,7 +177,7 @@ function refusal(operation: Operation, decision: KortixRuleDecision, boundary?: 
             ? `This agent may not call that agent ("${operation.id}")${boundary.unattended ? ': it runs with no person behind it' : ''}. A person can allow it under "Call other agents" on the agent's Kortix page.`
             : `This agent may not configure that agent ("${operation.id}"). A person can allow it under "Configure other agents" on the agent's Kortix page.`
         : decision.source === 'agent_permissions'
-        ? `This agent may not run "${operation.id}" (action "${operation.action}"). Add the action to its kortix_permissions, or give it a policy set on the kortix connector, in kortix.yaml.`
+        ? `This agent may not run "${operation.id}" (action "${operation.action}"): its Kortix API access does not include it. A person turns it on, or adds the action to its kortix_permissions, on the agent's Kortix API page.`
         : `A rule blocks "${operation.id}" for agents${decision.rule ? ` (match "${decision.rule.match}")` : ''}.`;
   return json403(
     { error: true, status: 403, code, operation: operation.id, action: operation.action, source: decision.source, message },

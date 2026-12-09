@@ -270,6 +270,12 @@ function workspaceRules(input: KortixRuleInput): KortixRuleDecision {
   } else {
     own = baseRule ?? { action: asksByDefault(operation) ? 'require_approval' : 'always_run', source: 'default' };
   }
+  // The agent's Kortix API access (`kortix_permissions`: Off, a list, or every
+  // action) is the ceiling: a rule set or a base rule never runs an action it
+  // leaves out. Without this, assigning a rule set switched an Off agent on.
+  if (input.grant && input.grant.permissions !== 'all' && !agentListAllows(input.grant, operation.action)) {
+    own = { action: 'block', source: 'agent_permissions' };
+  }
   // kortix.yaml `policies:` only tighten.
   const project = scoped({ project: input.projectPolicies.filter(isKortixPolicy) });
   if (project.source === 'project' && project.action !== 'always_run') return stricter(own, decided(project, 'project'));

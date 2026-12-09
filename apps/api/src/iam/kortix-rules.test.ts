@@ -84,15 +84,16 @@ describe('decideKortixOperation', () => {
     expect(decide(null, false)).toBe('block');
   });
 
-  test("the agent's policy set on kortix replaces its list; a missing set blocks", () => {
-    const g = grant([]);
+  test("the agent's policy set on kortix decides inside its Kortix API access; a missing set blocks", () => {
     const set: Policy[] = [{ match: 'secrets.*', action: 'always_run' }];
-    expect(decideKortixOperation({ operation: secretsSet, grant: g, projectPolicies: [], setPolicies: set })).toEqual({
+    expect(decideKortixOperation({ operation: secretsSet, grant: grant('all'), projectPolicies: [], setPolicies: set })).toEqual({
       action: 'always_run',
       source: 'policy_set',
       rule: set[0],
     });
-    expect(decideKortixOperation({ operation: secretsSet, grant: g, projectPolicies: [], setPolicies: null }).action).toBe('block');
+    // Kortix API off: the set does not turn it on.
+    expect(decideKortixOperation({ operation: secretsSet, grant: grant([]), projectPolicies: [], setPolicies: set }).action).toBe('block');
+    expect(decideKortixOperation({ operation: secretsSet, grant: grant('all'), projectPolicies: [], setPolicies: null }).action).toBe('block');
   });
 
   test("the connector's base rules decide when nothing above did", () => {
@@ -346,5 +347,25 @@ describe('the call boundary: which agents an agent may start, prompt or wake', (
     const adminWrite = op('agents.update', 'project.write', 'agent', 'PATCH');
     const decided = decideKortixOperation({ operation: adminWrite, grant: grant('all'), projectPolicies: [], boundary: { caller: 'worker', kind: 'call', targets: ['sales'] } });
     expect(decided.action).toBe('require_approval');
+  });
+});
+
+describe('the Kortix API setting is the ceiling a rule set works inside', () => {
+  const setConfig = op('agents.config.set', 'project.agent.write', 'agent', 'PUT');
+  test('Off (an empty list): a rule set that allows the action does not turn it on', () => {
+    const decided = decideKortixOperation({ operation: setConfig, grant: grant([]), projectPolicies: [], setPolicies: [{ match: 'agents.config.set', action: 'always_run' }] });
+    expect(decided).toEqual({ action: 'block', source: 'agent_permissions' });
+  });
+
+  test('a list: the set decides inside it, and never runs what the list leaves out', () => {
+    const listed = grant(['project.agent.write']);
+    expect(decideKortixOperation({ operation: setConfig, grant: listed, projectPolicies: [], setPolicies: [{ match: 'agents.config.set', action: 'require_approval' }] }).action).toBe('require_approval');
+    const create = op('sessions.create', 'project.session.start');
+    expect(decideKortixOperation({ operation: create, grant: listed, projectPolicies: [], setPolicies: [{ match: 'sessions.create', action: 'always_run' }] }).action).toBe('block');
+  });
+
+  test('On (every action): the set decides', () => {
+    expect(decideKortixOperation({ operation: setConfig, grant: grant('all'), projectPolicies: [], setPolicies: [{ match: 'agents.config.set', action: 'block' }] }).action).toBe('block');
+    expect(decideKortixOperation({ operation: setConfig, grant: grant('all'), projectPolicies: [], setPolicies: [] }).action).toBe('always_run');
   });
 });

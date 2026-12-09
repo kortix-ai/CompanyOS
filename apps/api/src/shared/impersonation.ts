@@ -211,6 +211,8 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/projects\/[^/]+\/connectors\/[^/]+\/oauth2\/connection(\/|$)/ },
   { re: /^\/v1\/connectors\/projects\/[^/]+\/connectors(\/|$)/ },
   { re: /^\/v1\/connectors\/projects\/[^/]+\/policies(\/|$)/ },
+  // Which accounts and rule set each agent uses on a connector.
+  { re: /^\/v1\/connectors\/projects\/[^/]+\/agents\/[^/]+\/access(\/|$)/ },
   // Channels are connections too: email/slack/teams connect binds an external
   // workspace or address that keeps reaching the account after the hour.
   { re: /^\/v1\/projects\/[^/]+\/channels\/[^/]+\/connect(\/|$)/ },

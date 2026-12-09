@@ -113,13 +113,25 @@ async function sessionAgentMayUseAccount(projectId: string, sessionId: string, c
     .from(projectSessions)
     .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
     .limit(1);
-  if (!session?.agentName) return true;
+  if (!session) return false;
+  // The agent the runtime runs: no name or `default` is the workspace's default
+  // agent, `meta` is My Kortix. One it cannot name keeps no account.
+  const agentName = await runtimeAgentName(projectId, session.agentName);
+  if (!agentName) return false;
   const rows = await db
     .select({ connectionId: agentConnectorAccess.connectionId })
     .from(agentConnectorAccess)
     .innerJoin(connectors, eq(connectors.connectorId, agentConnectorAccess.connectorId))
-    .where(and(eq(agentConnectorAccess.projectId, projectId), eq(agentConnectorAccess.agentName, session.agentName), inArray(connectors.slug, ['kortix-browser', 'kortix_browser'])));
+    .where(and(eq(agentConnectorAccess.projectId, projectId), eq(agentConnectorAccess.agentName, agentName), inArray(connectors.slug, ['kortix-browser', 'kortix_browser'])));
   return rows.length === 0 || rows.some((row) => row.connectionId === connectionId);
+}
+
+async function runtimeAgentName(projectId: string, stored: string | null): Promise<string | null> {
+  const [{ canonicalAgentName }, { loadProjectRow, resolveHandlerAgent }] = await Promise.all([import('@kortix/shared'), import('../../../projects/surface')]);
+  const named = canonicalAgentName(stored?.trim() || 'default');
+  if (named !== 'default') return named;
+  const row = await loadProjectRow(projectId);
+  return row ? ((await resolveHandlerAgent(row as never, 'default').catch(() => null)) ?? null) : null;
 }
 
 export function asSessionBrowserError(error: unknown): Error {

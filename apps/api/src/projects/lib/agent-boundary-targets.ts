@@ -28,7 +28,9 @@ const named = (value: unknown): string[] => (typeof value === 'string' && value.
 
 /** `agent` as a trigger names it; absent or `default` is the workspace's default agent. */
 async function triggerAgent(value: unknown, project: () => Promise<ProjectRow | null>): Promise<string[]> {
-  const agent = typeof value === 'string' && value.trim() ? value.trim() : 'default';
+  const { canonicalAgentName } = await import('@kortix/shared');
+  // The name the session handlers run (`meta` is My Kortix's legacy name).
+  const agent = canonicalAgentName(typeof value === 'string' && value.trim() ? value.trim() : 'default');
   if (agent !== 'default') return [agent];
   const row = await project();
   if (!row) return [];
@@ -225,43 +227,28 @@ async function draftAgent(args: Args): Promise<unknown> {
 
 /**
  * The agents a write to one project secret reaches: those whose `secrets`
- * grant holds it. A secret that does not exist yet reaches only the agents
- * that name it; one that exists also reaches every agent granted all secrets.
- * Every agent when the manifest or the secret cannot be read.
+ * grant holds it. Delivery resolves a grant to every identifier it covers, a
+ * new one included (`grant-policy.ts`), so a secret written now reaches every
+ * agent whose grant holds it, whether or not it existed before. Every agent
+ * when the manifest cannot be read.
  */
 async function secretHolders(id: unknown, project: () => Promise<ProjectRow | null>): Promise<string[]> {
   const handle = idOf(id);
-  const row = await project();
-  if (!handle || !row) return ['*'];
+  if (!handle || !(await project())) return ['*'];
   const manifest = await servedManifest(project);
   if (manifest === UNREADABLE) return ['*'];
-  let exists: boolean;
-  try {
-    const [{ db }, { projectSecrets }, { and, eq, or, sql }] = await Promise.all([import('../../shared/db'), import('@kortix/db'), import('drizzle-orm')]);
-    const [found] = await db
-      .select({ id: projectSecrets.secretId })
-      .from(projectSecrets)
-      .where(and(eq(projectSecrets.projectId, row.projectId), or(sql`upper(${projectSecrets.identifier}) = ${handle.toUpperCase()}`, eq(projectSecrets.name, handle.toUpperCase()))))
-      .limit(1);
-    exists = Boolean(found);
-  } catch {
-    return ['*'];
-  }
   return agentBlocks(manifest?.raw)
-    .filter(([, block]) => secretGrantHolds(block.secrets, handle, exists))
+    .filter(([, block]) => secretGrantHolds(block.secrets, handle))
     .map(([name]) => name);
 }
 
 /**
  * Does a `secrets:` grant hold the secret `handle`? Names match in any case
- * (iam/agent-scope.ts `agentMayUseEnv`). A secret that exists is held by every
- * name, `"*"` and `{ exclude }` too; one that does not exist yet only by a
- * list that names it.
+ * (iam/agent-scope.ts `agentMayUseEnv`); `"*"` and `{ exclude }` hold every
+ * name they do not exclude.
  */
-export function secretGrantHolds(grant: unknown, handle: string, exists: boolean): boolean {
-  const target = handle.trim().toUpperCase();
-  if (exists) return holdsSkill(upperGrant(grant), target);
-  return Array.isArray(grant) && grant.some((item) => typeof item === 'string' && item.trim().toUpperCase() === target);
+export function secretGrantHolds(grant: unknown, handle: string): boolean {
+  return holdsSkill(upperGrant(grant), handle.trim().toUpperCase());
 }
 
 /** A grant with its names upper-cased, for a case-insensitive `holdsSkill`. */
@@ -281,6 +268,19 @@ export function secretHandle(args: Args): string | null {
 
 /** A pause or resume configures no agent (an agent may only pause; the handler refuses its resume); any other body is every agent. */
 const pauseOrEveryAgent: Resolver = async (args) => (typeof args.paused === 'boolean' ? [] : ['*']);
+
+/** Does the session a create forks sit in a space? Unreadable: yes. */
+async function forkInSpace(sessionId: unknown, project: () => Promise<ProjectRow | null>): Promise<boolean> {
+  const row = await project();
+  if (!row || typeof sessionId !== 'string') return true;
+  const [{ db }, { projectSessions }, { and, eq }] = await Promise.all([import('../../shared/db'), import('@kortix/db'), import('drizzle-orm')]);
+  const [session] = await db
+    .select({ spaceId: projectSessions.spaceId })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, row.projectId)))
+    .limit(1);
+  return !session || session.spaceId !== null;
+}
 
 /** A session's agent, from the path's `sessionId`. */
 const pathSession: Resolver = async (args, project) => sessionAgent(args.sessionId, project);
@@ -436,6 +436,9 @@ async function newSessionAgent(args: Args, project: () => Promise<ProjectRow | n
 
 async function declaredSessionAgent(args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
   if (args.space_id !== undefined) return ['*'];
+  // A fork of a thread in a space can run that space's agent (a DM answers as
+  // its agent, whatever the body names): every agent.
+  if (args.fork_from_session_id !== undefined && (await forkInSpace(args.fork_from_session_id, project))) return ['*'];
   const named = args.agent_name ?? args.agentName;
   if (named !== undefined) return typeof named === 'string' && named.trim() ? triggerAgent(named, project) : ['*'];
   if (args.fork_from_session_id !== undefined) return sessionAgent(args.fork_from_session_id, project);

@@ -190,6 +190,9 @@ const DURABLE_ACCESS_PATHS = [
   '/v1/projects/p1/git-token',
   '/v1/projects/p1/gateway/keys',
   '/v1/connectors/projects/p1/policies',
+  // Which accounts and rule set an agent uses on a connector, both spellings.
+  '/v1/connectors/projects/p1/agents/worker/access/slack',
+  '/v1/connectors/workspaces/p1/agents/worker/access/slack',
   // Workspace-keyed PAT mint and revoke.
   `${ACC_PREFIX}/tokens`,
   `${ACC_PREFIX}/tokens/t1`,

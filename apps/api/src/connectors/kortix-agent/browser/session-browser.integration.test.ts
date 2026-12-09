@@ -625,6 +625,13 @@ test('a session that holds a Browser account browses in that account’s browser
   await db.update(agentConnectorAccess).set({ connectionId: otherConnection }).where(eq(agentConnectorAccess.agentName, 'shopper'));
   expect((await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON }))?.kind ?? null).not.toBe('account');
   await db.update(connectors).set({ slug: 'kortix-browser' }).where(eq(connectors.connectorId, connectorId));
+  // A session on the `default` placeholder runs the workspace's default agent: that agent's rows decide.
+  const { loadProjectRow, resolveHandlerAgent } = await import('../../../projects/surface');
+  const defaultAgent = await resolveHandlerAgent((await loadProjectRow(project.project_id)) as never, 'default');
+  await db.insert(agentConnectorAccess).values({ projectId: project.project_id, agentName: defaultAgent, connectorId, connectionId: otherConnection, isDefault: true });
+  await db.update(projectSessions).set({ agentName: 'default' }).where(eq(projectSessions.sessionId, attended));
+  expect((await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON }))?.kind ?? null).not.toBe('account');
+  await db.delete(agentConnectorAccess).where(eq(agentConnectorAccess.agentName, defaultAgent));
   await db.delete(agentConnectorAccess).where(eq(agentConnectorAccess.agentName, 'shopper'));
 });
 

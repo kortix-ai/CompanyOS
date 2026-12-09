@@ -110,13 +110,12 @@ test('a secret write names the handle the route stores, and grants match it in a
   // The route upper-cases `name` and stores `identifier ?? name`.
   expect(secretHandle({ name: 'stripe_key' })).toBe('STRIPE_KEY');
   expect(secretHandle({ name: 'stripe_key', identifier: 'stripe-live' })).toBe('stripe-live');
-  expect(secretGrantHolds(['STRIPE_KEY'], 'stripe_key', false)).toBe(true);
-  expect(secretGrantHolds(['stripe-LIVE'], 'STRIPE-live', true)).toBe(true);
-  // A new secret reaches only the agents that name it; an existing one also every agent granted all.
-  expect(secretGrantHolds('*', 'STRIPE_KEY', false)).toBe(false);
-  expect(secretGrantHolds('*', 'STRIPE_KEY', true)).toBe(true);
-  expect(secretGrantHolds({ exclude: ['stripe_key'] }, 'STRIPE_KEY', true)).toBe(false);
-  expect(secretGrantHolds(['OTHER'], 'STRIPE_KEY', true)).toBe(false);
+  expect(secretGrantHolds(['STRIPE_KEY'], 'stripe_key')).toBe(true);
+  expect(secretGrantHolds(['stripe-LIVE'], 'STRIPE-live')).toBe(true);
+  // A grant of every secret holds a new one too: delivery gives it every identifier.
+  expect(secretGrantHolds('*', 'STRIPE_KEY')).toBe(true);
+  expect(secretGrantHolds({ exclude: ['stripe_key'] }, 'STRIPE_KEY')).toBe(false);
+  expect(secretGrantHolds(['OTHER'], 'STRIPE_KEY')).toBe(false);
 });
 
 test('a target is read from the body the route reads: the camelCase agent, a provider key', async () => {
@@ -135,4 +134,9 @@ test('pausing or resuming every automation crosses no boundary (the handler refu
     expect(await agentBoundaryTargets(id, { paused: false }, project)).toEqual({ kind: 'configure', targets: [] });
     expect(await agentBoundaryTargets(id, {}, project)).toEqual({ kind: 'configure', targets: ['*'] });
   }
+});
+
+test("an agent's name is the one the session handlers run: `meta` is My Kortix", async () => {
+  const project = '00000000-0000-4000-8000-000000000000';
+  expect(await agentBoundaryTargets('sessions.agent.set', { agent_name: 'meta' }, project)).toEqual({ kind: 'call', targets: ['mykortix'] });
 });

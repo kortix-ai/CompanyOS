@@ -199,3 +199,13 @@ test("an agent running a person's loop on its own session runs it as the agent's
   expect(row).toBeDefined();
   expect((row!.payload as { bindTurnIdentity?: boolean }).bindTurnIdentity ?? false).toBe(false);
 });
+
+test('with no person behind the session, forking a thread in a DM runs that DM\'s agent, whatever the body names → 403 agent_boundary', async () => {
+  const { projectSpaces } = await import('@kortix/db');
+  const spaceId = crypto.randomUUID();
+  const threadId = crypto.randomUUID();
+  await db.insert(projectSpaces).values({ spaceId, accountId, projectId, kind: 'dm', name: 'sales', dmUserId: userId, dmAgentName: 'sales' });
+  await db.insert(projectSessions).values({ sessionId: threadId, projectId, accountId, branchName: threadId, createdBy: userId, visibility: 'project', status: 'running', origin: 'backend', agentName: 'sales', spaceId });
+  const forked = await call('POST', '/sessions', { agent_name: 'worker', fork_from_session_id: threadId });
+  expect([forked.status, forked.body?.code]).toEqual([403, 'agent_boundary']);
+});

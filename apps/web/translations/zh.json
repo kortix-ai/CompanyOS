@@ -26321,7 +26321,11 @@
       "conflictKeepMine": "Keep mine",
       "conflictReload": "Reload theirs",
       "conflictReloadTitle": "Reload the newer version?",
-      "conflictReloadHint": "Your edits since the last save are discarded. This cannot be undone."
+      "conflictReloadHint": "Your edits since the last save are discarded. This cannot be undone.",
+      "scriptsTitle": "Editing removes scripts from this deck",
+      "scriptsHint": "This deck runs scripts. Saving your edit removes them for good. Cancel puts the deck back and keeps it read-only.",
+      "scriptsContinue": "Continue",
+      "scriptsCancel": "Cancel"
     }
   },
   "emailConnect": {
@@ -28963,8 +28967,7 @@
       "doc": "文档",
       "pdf": "PDF",
       "page": "页面",
-      "folder": "文件夹",
-      "deck": "Deck"
+      "folder": "文件夹"
     },
     "empty": {
       "doc": {

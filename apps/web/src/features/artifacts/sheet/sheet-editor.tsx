@@ -181,6 +181,12 @@ export function SheetEditor({
     keep(key, format === 'xlsx' ? { bytes } : { text });
     return { version: detail.entry_version, text: key };
   }, [format, keyOf, projectId, oldVersion]);
+  // The saver reads through this ref: a new `readNow` (a new version after each save) must not
+  // rebuild the saver from the version it opened with.
+  const readNowRef = useRef(readNow);
+  useEffect(() => {
+    readNowRef.current = readNow;
+  }, [readNow]);
 
   // ── Load ─────────────────────────────────────────────────────────────────
   const [file, setFile] = useState<ArrayBuffer | null>(null);
@@ -290,7 +296,7 @@ export function SheetEditor({
         });
         return next.entry_version;
       },
-      read: readNow,
+      read: () => readNowRef.current(),
       text: () => latestKey.current ?? start.text,
       onStatus: (status) => latest.current.onStatus(status),
       onConflict: () => setConflict(true),
@@ -307,7 +313,7 @@ export function SheetEditor({
       sheetSaver.close();
       if (saver.current === sheetSaver) saver.current = null;
     };
-  }, [editable, start, format, readNow]);
+  }, [editable, start, format]);
 
   /** Read the grid's file now and hand it to the saver. */
   const captureNow = useCallback(async () => {

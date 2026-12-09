@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
-import { isScriptUrl, sanitize } from './deck-sanitize';
+import { hasActiveContent, isScriptUrl, sanitize } from './deck-sanitize';
 
 let parse: (html: string) => Document;
 
@@ -136,5 +136,23 @@ describe('isScriptUrl', () => {
     for (const v of ['https://kortix.com', 'assets/a.png', 'data:image/png;base64,AA', '#slide-2']) {
       expect(isScriptUrl(v)).toBe(false);
     }
+  });
+});
+
+describe('hasActiveContent', () => {
+  test('finds scripts, on* handlers and script URLs', () => {
+    expect(hasActiveContent('<html><body><section class="slide"><script>x()</script></section></body></html>')).toBe(true);
+    expect(hasActiveContent('<html><head><script src="a.js"></script></head><body></body></html>')).toBe(true);
+    expect(hasActiveContent('<html><body onload="x()"></body></html>')).toBe(true);
+    expect(hasActiveContent('<section class="slide"><img src="a.png" onerror="x()"></section>')).toBe(true);
+    expect(hasActiveContent('<section class="slide"><a href=" javascript:x()">a</a></section>')).toBe(true);
+  });
+
+  test('a plain deck has none', () => {
+    expect(
+      hasActiveContent(
+        '<!doctype html><html data-kortix-deck="1"><head><style>.slide{color:red}</style></head><body><section class="slide" data-slide="a1b2c3d"><p data-el="e1" data-online="1">online</p><a href="https://x.test">x</a></section></body></html>',
+      ),
+    ).toBe(false);
   });
 });

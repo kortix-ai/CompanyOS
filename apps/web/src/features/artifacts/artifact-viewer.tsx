@@ -93,6 +93,7 @@ import { AskAgentSheet } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
 import { DeckEditor } from './deck/deck-editor';
+import { hasActiveContent } from './deck/deck-sanitize';
 import { isKortixDeck } from './deck/deck-template';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
 import { ShareArtifactDialog } from './share-artifact-dialog';
@@ -324,7 +325,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   // A workbook (.xlsx, .csv, .tsv) opens in the sheet editor, laid out like a doc's page.
   const isSheet = editorsOn && isFile && !!fileItem && SHEET_ENTRY.test(fileItem.entry);
   // An HTML deck opens in the deck editor: kind `slides`, or an HTML entry that parses as a deck
-  // (`deckProbe`, read once per artifact).
+  // and runs nothing (`deckProbe`, read once per artifact). A page with scripts or `on*` handlers
+  // keeps its read-only view: a save would strip them. A `slides` deck with scripts still opens,
+  // and the editor asks before its first save.
   const htmlEntry = editorsOn && artifact?.type === 'html' && artifact.kind !== 'slides' && /\.html?$/i.test(artifact.entry);
   const [deckProbe, setDeckProbe] = useState<Record<string, boolean>>({});
   const probeId = htmlEntry ? artifact.artifact_id : null;
@@ -334,7 +337,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
     let live = true;
     readArtifactFile(projectId, probeId, probeVersion ? { version: probeVersion } : {})
       .then((blob) => blob.text())
-      .then((text) => isKortixDeck(text))
+      .then((text) => isKortixDeck(text) && !hasActiveContent(text))
       .catch(() => false)
       .then((deck) => {
         if (live) setDeckProbe((seen) => (probeId in seen ? seen : { ...seen, [probeId]: deck }));

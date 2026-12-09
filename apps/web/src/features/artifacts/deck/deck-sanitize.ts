@@ -52,3 +52,20 @@ export function sanitize(root: Document | DocumentFragment | Element): void {
     }
   }
 }
+
+/**
+ * True when `sanitize` would take something that runs from this HTML: a `<script>`, an `on*`
+ * attribute or a script URL. A deck with any of them loses them on its first save.
+ */
+export function hasActiveContent(html: string): boolean {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  if (doc.querySelector('script')) return true;
+  for (const el of doc.querySelectorAll('*')) {
+    for (const attr of el.attributes) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith('on')) return true;
+      if (URL_ATTRS.has(name) && isScriptUrl(attr.value)) return true;
+    }
+  }
+  return false;
+}

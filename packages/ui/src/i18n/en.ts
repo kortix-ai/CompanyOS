@@ -9604,7 +9604,11 @@ const catalog = {
       "conflictKeepMine": "Keep mine",
       "conflictReload": "Reload theirs",
       "conflictReloadTitle": "Reload the newer version?",
-      "conflictReloadHint": "Your edits since the last save are discarded. This cannot be undone."
+      "conflictReloadHint": "Your edits since the last save are discarded. This cannot be undone.",
+      "scriptsTitle": "Editing removes scripts from this deck",
+      "scriptsHint": "This deck runs scripts. Saving your edit removes them for good. Cancel puts the deck back and keeps it read-only.",
+      "scriptsContinue": "Continue",
+      "scriptsCancel": "Cancel"
     }
   },
   "emailConnect": {
@@ -12074,8 +12078,7 @@ const catalog = {
       "doc": "Doc",
       "pdf": "PDF",
       "page": "Page",
-      "folder": "Folder",
-      "deck": "Deck"
+      "folder": "Folder"
     },
     "empty": {
       "doc": {

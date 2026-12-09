@@ -35,6 +35,7 @@ import { DeckStoreProvider, useDeck } from './deck-context';
 import { DeckGrid, DeckRail } from './deck-rail';
 import { DeckStage } from './deck-stage';
 import { createDeckStore, normalizeDeck, type DeckStore } from './deck-store';
+import { hasActiveContent } from './deck-sanitize';
 import { DeckBaseContext, DeckFonts } from './deck-thumb';
 import { parseSlideHash, slideHash } from './deck-view';
 import { useDeckKeys } from './use-deck-keys';
@@ -42,6 +43,8 @@ import { useDeckKeys } from './use-deck-keys';
 const isConflict = (err: unknown) =>
   (err as { status?: number }).status === 409 &&
   (err as { code?: string }).code === 'version_conflict';
+
+type ScriptGate = 'none' | 'ask' | 'asking' | 'ok';
 
 export interface DeckEditorProps {
   projectId: string;
@@ -80,7 +83,10 @@ export function DeckEditor({
 
   // The same file text always gives the same ids: a deck written without ids gets them once.
   const normalized = useRef(new Map<string, string>());
+  // The file text as read last, before `normalize` strips its scripts.
+  const lastRaw = useRef('');
   const normalize = useCallback((raw: string) => {
+    lastRaw.current = raw;
     const map = normalized.current;
     let html = map.get(raw);
     if (html === undefined) {
@@ -100,6 +106,12 @@ export function DeckEditor({
     ]);
     return { version: detail.entry_version, text: normalize(await blob.text()) };
   }, [projectId, oldVersion, normalize]);
+  // The saver reads through this ref: a new `readNow` (a new version after each save) must not
+  // rebuild the saver from the version it opened with.
+  const readNowRef = useRef(readNow);
+  useEffect(() => {
+    readNowRef.current = readNow;
+  }, [readNow]);
 
   // ── Load ─────────────────────────────────────────────────────────────────
   const saver = useRef<DocSaver | null>(null);
@@ -107,6 +119,14 @@ export function DeckEditor({
   const [start, setStart] = useState<Known | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  // A deck with scripts or `on*` handlers loses them on its first save: ask once, before it.
+  // `ask`: not answered yet; the first edit shows the question and waits for it.
+  const [scripts, setScriptsState] = useState<ScriptGate>('none');
+  const scriptsRef = useRef<ScriptGate>('none');
+  const setScripts = useCallback((next: ScriptGate) => {
+    scriptsRef.current = next;
+    setScriptsState(next);
+  }, []);
   useEffect(() => {
     let live = true;
     void (async () => {
@@ -114,12 +134,19 @@ export function DeckEditor({
         await pendingSave(artifact.artifact_id);
         const known = await readNow();
         if (!live) return;
+        const scripted = editable && hasActiveContent(lastRaw.current);
         const deckStore = createDeckStore({
           html: known.text,
           editable,
           slideId: deepLink ? parseSlideHash(window.location.hash) : null,
-          onChange: () => saver.current?.edited(),
+          onChange: () => {
+            const gate = scriptsRef.current;
+            if (gate === 'ask') setScripts('asking');
+            if (gate === 'ask' || gate === 'asking') return;
+            saver.current?.edited();
+          },
         });
+        setScripts(scripted ? 'ask' : 'none');
         setStore(deckStore);
         setStart(known);
       } catch {
@@ -149,7 +176,7 @@ export function DeckEditor({
         });
         return next.entry_version;
       },
-      read: readNow,
+      read: () => readNowRef.current(),
       text: () => store.getState().html,
       onStatus: (status) => latest.current.onStatus(status),
       onConflict: () => setConflict(true),
@@ -166,13 +193,15 @@ export function DeckEditor({
       deckSaver.close();
       if (saver.current === deckSaver) saver.current = null;
     };
-  }, [editable, start, store, readNow]);
+  }, [editable, start, store]);
 
   // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.
   const fileVersion = artifact.entry_version;
   useEffect(() => {
     const deckSaver = saver.current;
     if (!deckSaver || !store) return;
+    // Edits held for the scripts question are unsaved too: they are not replaced.
+    if (scriptsRef.current === 'asking') return;
     let live = true;
     void deckSaver.refresh(fileVersion).then((now) => {
       if (live && now) store.getState().loadExternal(now.text);
@@ -221,12 +250,25 @@ export function DeckEditor({
   }, [deepLink, store]);
 
   const root = useRef<HTMLDivElement>(null);
-  useDeckKeys(root, store);
+  useDeckKeys(root, store, headerSlot);
   // The keyboard starts in the deck, so the arrow keys move through it at once.
   useEffect(() => {
     if (store && !document.activeElement?.closest('input, textarea, [contenteditable="true"]'))
       root.current?.focus({ preventScroll: true });
   }, [store]);
+
+  /** Continue: the held edits save, and the deck saves from now on without its scripts. */
+  const allowScripts = () => {
+    setScripts('ok');
+    saver.current?.edited();
+  };
+  /** Cancel: the deck goes back to the file and stays read-only, so nothing is saved. */
+  const keepScripts = () => {
+    setScripts('none');
+    if (!store || !start) return;
+    store.getState().loadExternal(start.text);
+    store.setState({ editable: false });
+  };
 
   const keepMine = () => {
     setConflict(false);
@@ -287,6 +329,25 @@ export function DeckEditor({
                   </Button>
                   <Button size="xs" variant="outline" onClick={() => setConfirmReload(true)}>
                     {t('conflictReload')}
+                  </Button>
+                </AlertActions>
+              </Alert>
+            </div>
+          ) : null}
+          {scripts === 'asking' ? (
+            <div className="border-b px-3 py-2">
+              <Alert variant="warning" data-testid="deck-scripts-alert">
+                <AlertMedia>
+                  <WarningIcon />
+                </AlertMedia>
+                <AlertTitle>{t('scriptsTitle')}</AlertTitle>
+                <AlertDescription>{t('scriptsHint')}</AlertDescription>
+                <AlertActions>
+                  <Button size="xs" variant="outline" onClick={keepScripts}>
+                    {t('scriptsCancel')}
+                  </Button>
+                  <Button size="xs" onClick={allowScripts}>
+                    {t('scriptsContinue')}
                   </Button>
                 </AlertActions>
               </Alert>

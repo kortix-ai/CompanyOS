@@ -1077,7 +1077,7 @@ describe('runCreate: the full create() orchestration', () => {
       expect(hook).toContain('onPhase: setPhase');
       // ...and it is threaded to the streaming attempt, so the fallback's
       // `onPhase(null)` clears it.
-      expect(hook).toContain('runProvisionAttempt(payload, onPhase)');
+      expect(hook).toContain('runProvisionAttempt(payload, onPhase, defaultClient, options?.onAccepted)');
     });
   });
 });
@@ -1199,6 +1199,22 @@ describe('runProvisionAttempt', () => {
     expect(project.project_id).toBe('created-stream');
     expect(seenPhases).toEqual(['validating', 'creating_repository']);
     expect(client.plainCalls).toEqual([]);
+  });
+
+  test('reports the accepted account and project once, from the first phase that names them (KRTX-5522)', async () => {
+    const accepted: Array<{ account_id: string; project_id: string }> = [];
+    const client = streamClient({
+      provisionProjectStream: async (_input, onEvent) => {
+        onEvent({ type: 'phase', phase: 'validating' });
+        onEvent({ type: 'phase', phase: 'creating_repository', account_id: 'acct-new', project_id: 'proj-new' });
+        onEvent({ type: 'phase', phase: 'registering', account_id: 'acct-new', project_id: 'proj-new' });
+        return fakeProject('proj-new', 'acct-new');
+      },
+    });
+
+    await runProvisionAttempt({ name: 'x', idempotency_key: 'key-1' }, () => {}, client, (ids) => accepted.push(ids));
+
+    expect(accepted).toEqual([{ account_id: 'acct-new', project_id: 'proj-new' }]);
   });
 
   test('MANDATORY: an event fired, THEN the stream fails — rethrows the real failure and NEVER falls back', async () => {

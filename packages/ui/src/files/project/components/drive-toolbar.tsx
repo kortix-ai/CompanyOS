@@ -395,7 +395,7 @@ export function DriveViewMenu({
           <Button
             variant={variant}
             // In the button group it matches New and Share: 32px, not 28px.
-            size={variant === 'secondary' ? 'icon-base' : 'icon-sm'}
+            size={variant === 'secondary' ? 'icon-sm' : 'icon-sm'}
             aria-label={tI18nComplete.raw('text1d55ff7c387c')}
             className={cn(
               'active:scale-[0.96]',
@@ -608,7 +608,7 @@ export function DriveNewMenu({
         {compact ? (
           <Button
             variant="secondary"
-            size="icon-base"
+            size="icon-sm"
             aria-label={tI18nComplete.raw('text18fdd549b2ed')}
             className="active:scale-[0.96]"
           >

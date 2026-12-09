@@ -93,6 +93,9 @@ export const sheetHandleIndicatorStyle = (isDark: boolean): ViewStyle => ({
   width: 36,
   height: 5,
   borderRadius: 3,
+  // No grabber on any sheet (owner, 2026-12-08). The slot keeps its height so
+  // the title row does not move; the bar itself is not drawn.
+  opacity: 0,
 });
 
 /**

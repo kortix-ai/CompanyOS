@@ -125,6 +125,7 @@ const NOT_WORKERS: Record<string, string> = {
   'apps/public-proxy-handler.ts': 'stamps app activity while one proxied request streams; runs inside that request',
   'apps/ws-proxy.ts': 'stamps app activity for one open WebSocket; runs inside that connection',
   'channels/discord/gateway.ts': 'heartbeat of the one Discord Gateway WebSocket the leader holds; runs inside that connection',
+  'projects/git/push-manifest-check.ts': 'bounds pack bytes while one push check indexes git objects; cleared when that child exits',
   'projects/git/object-store.ts': 'measures the pack one git fetch downloads, every 50 ms while it runs; runs inside that call',
   'llm-gateway/models/runtime-catalog.ts': 'refreshes the in-memory models.dev catalog',
   'projects/lib/session-control-reconciler.ts': 'read-only reconcile of one open session stream',

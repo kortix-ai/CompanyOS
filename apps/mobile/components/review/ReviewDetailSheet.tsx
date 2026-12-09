@@ -21,8 +21,9 @@
  * resolve prompt (`change-request-recovery.ts`). A change opened by hand with
  * no session (`origin_session_id` null) has no session to open: the button
  * shows disabled. An agent's change always records its session. A verdict that cannot be undone (merge a change, run or
- * deny a connector call) confirms in an `AlertDialog` that opens only after the sheet
- * has closed — never two overlays at once (design.md). "Request changes" asks
+ * deny a connector call) confirms — the native alert on iOS, an `AlertDialog` on
+ * Android — "Merge “Title”?" · Cancel · Merge, only after the sheet has closed:
+ * never two overlays at once (design.md). "Request changes" asks
  * for its text in the sheet. `planReviewVerdict` picks the call.
  *
  * The verdict row is the sheet's pinned footer (`SheetFooter`), so Merge
@@ -56,6 +57,7 @@ import { useCans } from '@kortix/sdk/react';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { showNativeConfirm, usesNativeConfirm } from '@/components/kortix/confirm-dialog';
 import { SheetTextInput } from '@/components/kortix/SheetInput';
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
 import { KortixBottomSheetModal, useCloseThen, useSheetSurface, useContentSheetBottomInset, type SheetRef } from '@/components/kortix/sheet';
@@ -66,7 +68,6 @@ import {
   AlertDialog,
   AlertDialogCancel,
   AlertDialogContent,
-  AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
@@ -196,8 +197,14 @@ function VerdictFooter({
   );
 }
 
-/** The verdict's confirm dialog: it opens from `onDismiss`, after the sheet
- * has closed. Cancel sends nothing and presents the sheet again. */
+/** The verdict's confirm title: the verb and the item it acts on. */
+function verdictConfirmTitle(confirming: PendingVerdict): string {
+  return `${reviewVerdictLabel(confirming.item.kind, confirming.verdict)} “${confirming.item.title}”?`;
+}
+
+/** The verdict's confirm: it opens from `onDismiss`, after the sheet has
+ * closed. Cancel sends nothing and presents the sheet again. iOS shows the
+ * native alert; Android the `AlertDialog`. */
 function ConfirmVerdictDialog({
   confirming,
   onSend,
@@ -207,14 +214,32 @@ function ConfirmVerdictDialog({
   onSend: (target: ReviewItem, verdict: ReviewVerdict) => void;
   onOpenChange: (open: boolean) => void;
 }) {
+  const native = usesNativeConfirm();
+  // The latest handlers, for the native alert's buttons.
+  const handlers = React.useRef({ onSend, onOpenChange });
+  React.useEffect(() => {
+    handlers.current = { onSend, onOpenChange };
+  });
+
+  React.useEffect(() => {
+    if (!native || !confirming) return;
+    const label = reviewVerdictLabel(confirming.item.kind, confirming.verdict);
+    showNativeConfirm({
+      title: verdictConfirmTitle(confirming),
+      confirmLabel: label,
+      destructive: confirming.verdict !== 'approve',
+      onCancel: () => handlers.current.onOpenChange(false),
+      onConfirm: () => handlers.current.onSend(confirming.item, confirming.verdict),
+    });
+  }, [native, confirming]);
+
+  if (native) return null;
+
   return (
     <AlertDialog open={!!confirming} onOpenChange={onOpenChange}>
       <AlertDialogContent className="rounded-3xl">
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {confirming ? reviewVerdictLabel(confirming.item.kind, confirming.verdict) : ''}
-          </AlertDialogTitle>
-          <AlertDialogDescription>{confirming?.item.title ?? ''}</AlertDialogDescription>
+          <AlertDialogTitle>{confirming ? verdictConfirmTitle(confirming) : ''}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel asChild>

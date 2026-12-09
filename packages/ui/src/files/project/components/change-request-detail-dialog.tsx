@@ -241,7 +241,7 @@ export function ChangeRequestDetailDialog({ crId, onClose, onOpenChangeRequest }
             <ModalClose asChild>
               <Button
                 variant="secondary"
-                size="icon-base"
+                size="icon-sm"
                 aria-label={tI18nComplete.raw('text7d9eb7acb13e')}
               >
                 <XIcon className="size-4" />

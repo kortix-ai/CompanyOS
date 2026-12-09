@@ -84,6 +84,8 @@ export function ArtifactsView({ projectId }: { projectId: string }) {
   const apps = useProjectApps(projectId);
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_WRITE).allowed === true;
   const canAdmin = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_APP_ADMIN).allowed === true;
+  // Slides and a sheet start a session that makes them.
+  const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SESSION_START).allowed === true;
   const router = useRouter();
   return (
     <LibraryView
@@ -93,7 +95,7 @@ export function ArtifactsView({ projectId }: { projectId: string }) {
       onOpenApp={(appId) => router.push(`/workspaces/${projectId}/apps?app=${encodeURIComponent(appId)}`)}
       canWrite={canWrite}
       canAdmin={canAdmin}
-      canCreate={false}
+      canCreate={canCreate}
     />
   );
 }

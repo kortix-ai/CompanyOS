@@ -18,7 +18,7 @@ type InputSize = NonNullable<InputProps['size']>;
  * (`size-9` / `h-9`), `lg` (`size-10` / `h-10`).
  */
 const SIZES = {
-  sm: { button: 'icon-base', input: 'xs' },
+  sm: { button: 'icon-sm', input: 'xs' },
   md: { button: 'icon-md', input: 'sm' },
   lg: { button: 'icon-lg', input: 'md' },
 } as const satisfies Record<string, { button: ButtonSize; input: InputSize }>;

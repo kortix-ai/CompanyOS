@@ -348,7 +348,7 @@ export function SessionPermissionPrompt({
 
   return (
     <>
-    {sessionControls ? <NeedsInputStatus /> : null}
+    {sessionControls ? <NeedsInputStatus ask="permission" /> : null}
     <div className="bg-background w-full overflow-hidden rounded-lg border">
       <ul className="divide-border divide-y">
         {permissions.map((p) => {

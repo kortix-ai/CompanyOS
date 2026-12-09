@@ -42,6 +42,7 @@ mock.module('./session-connector-bindings', () => ({
 mock.module('../../shared/db', () => ({
   db: {
     transaction: async (fn: (tx: unknown) => unknown) => fn({
+      execute: async () => [],
       insert: () => ({ values: (value: Record<string, unknown>) => {
         inserted = value;
         insertedRows.push(value);

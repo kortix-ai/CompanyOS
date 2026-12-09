@@ -154,7 +154,7 @@ export function SessionAccessPrompt({
   if (!docked) return null;
   return (
     <>
-      <NeedsInputStatus />
+      <NeedsInputStatus ask="access" />
       <div className="bg-background w-full overflow-hidden rounded-lg border">
         <SessionAccessNotice
           asks={shown}

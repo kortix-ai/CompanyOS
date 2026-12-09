@@ -196,6 +196,48 @@ async function handleQuestionAnswer(
   });
 }
 
+async function decideNativeReview(
+  reviewItemId: string,
+  projectId: string,
+  teamId: string,
+  slackUserId: string,
+  verdict: 'approve' | 'reject' | 'changes',
+  feedback: () => string | null,
+  notify: (text: string) => Promise<void>,
+) {
+  const item = await getReviewItemById(reviewItemId, projectId);
+  if (!item) {
+    await notify('That review item is no longer available.');
+    return;
+  }
+
+  // The actor must be a linked Kortix user with write access to this project.
+  // Self-approve is allowed (launcher or any manager) — there's no separation-of-
+  // duties gate. No live mapping → nudge to connect / request access.
+  const actor = await resolveSlackActor(chatUser('slack', teamId, slackUserId), { projectId: projectId, accountId: item.accountId }, PROJECT_ACTIONS.PROJECT_REVIEW_ACT);
+  if ('reason' in actor) {
+    await notify(
+      actor.reason === 'unlinked'
+        ? 'Connect your Kortix account first (`/kortix login`) to act on reviews.'
+        : "You don't have access to act on this Kortix workspace's reviews.",
+    );
+    return;
+  }
+
+  const decided = await applyVerdict(reviewItemId, projectId, {
+    verdict,
+    feedback: feedback(),
+    actingUserId: actor.userId,
+  });
+  if (decided === null) {
+    // Someone decided it first (another click, the web inbox): change nothing.
+    await notify(`*${escapeMrkdwn(item.title)}* was already decided.`);
+    return;
+  }
+
+  return item;
+}
+
 // A click on a Review Center card button (rendered by buildReviewCardBlocks,
 // action_id `review_<verb>_<id>`). Apply the human's verdict to the review item,
 // ack ephemerally, then resume the waiting session with the decision as a
@@ -269,43 +311,10 @@ async function handleReviewAction(
     }
   }
 
-  const item = await getReviewItemById(parsed.id, thread.projectId);
-  if (!item) {
-    await respondViaUrl(payload.response_url, {
-      response_type: 'ephemeral',
-      text: 'That review item is no longer available.',
-    });
-    return;
-  }
-
-  // The actor must be a linked Kortix user with write access to this project.
-  // Self-approve is allowed (launcher or any manager) — there's no separation-of-
-  // duties gate. No live mapping → nudge to connect / request access.
-  const actor = await resolveSlackActor(chatUser('slack', teamId, slackUserId), { projectId: thread.projectId, accountId: item.accountId }, PROJECT_ACTIONS.PROJECT_REVIEW_ACT);
-  if ('reason' in actor) {
-    await respondViaUrl(payload.response_url, {
-      response_type: 'ephemeral',
-      text:
-        actor.reason === 'unlinked'
-          ? 'Connect your Kortix account first (`/kortix login`) to act on reviews.'
-          : "You don't have access to act on this Kortix workspace's reviews.",
-    });
-    return;
-  }
-
-  const decided = await applyVerdict(parsed.id, thread.projectId, {
-    verdict,
-    feedback: null,
-    actingUserId: actor.userId,
-  });
-  if (decided === null) {
-    // Someone decided it first (another click, the web inbox): change nothing.
-    await respondViaUrl(payload.response_url, {
-      response_type: 'ephemeral',
-      text: `*${escapeMrkdwn(item.title)}* was already decided.`,
-    });
-    return;
-  }
+  const item = await decideNativeReview(parsed.id, thread.projectId, teamId, slackUserId, verdict, () => null,
+    async (text) => { await respondViaUrl(payload.response_url, { response_type: 'ephemeral', text }); },
+  );
+  if (!item) return;
 
   // Ephemeral ack only (NOT replace_original) — keep the card so a sibling button
   // or a re-click still works, mirroring handleQuestionAnswer.
@@ -803,32 +812,11 @@ export async function handleViewSubmission(
     await notify('That review belongs to a Kortix workspace that is no longer connected to this Slack workspace.');
     return;
   }
-  const item = await getReviewItemById(meta.reviewItemId, meta.projectId);
-  if (!item) {
-    await notify('That review item is no longer available.');
-    return;
-  }
-
-  const actor = await resolveSlackActor(chatUser('slack', meta.teamId, slackUserId), { projectId: meta.projectId, accountId: item.accountId }, PROJECT_ACTIONS.PROJECT_REVIEW_ACT);
-  if ('reason' in actor) {
-    await notify(
-      actor.reason === 'unlinked'
-        ? 'Connect your Kortix account first (`/kortix login`) to act on reviews.'
-        : "You don't have access to act on this Kortix workspace's reviews.",
-    );
-    return;
-  }
-
-  const feedback = readReviewFeedback(payload.view ?? {});
-  const decided = await applyVerdict(meta.reviewItemId, meta.projectId, {
-    verdict: 'changes',
-    feedback,
-    actingUserId: actor.userId,
-  });
-  if (decided === null) {
-    await notify(`*${escapeMrkdwn(item.title)}* was already decided.`);
-    return;
-  }
+  let feedback: string | null = null;
+  const item = await decideNativeReview(meta.reviewItemId, meta.projectId, meta.teamId, slackUserId, 'changes',
+    () => (feedback = readReviewFeedback(payload.view ?? {})), notify,
+  );
+  if (!item) return;
 
   await notify(
     feedback

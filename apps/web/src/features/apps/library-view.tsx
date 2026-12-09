@@ -14,30 +14,31 @@ import { cn, uiRoutes } from '@kortix/ui';
 import { useUiViewerId } from '@kortix/ui/providers/ui-provider';
 import { cardPreviewApp, gridApps, hiddenApps } from '@kortix/ui/apps';
 import { Button } from '@kortix/ui/button';
-import { ButtonGroup } from '@kortix/ui/button-group';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import { EmptyState } from '@kortix/ui/empty-state';
 import { ErrorState } from '@kortix/ui/error-state';
 import { Hint } from '@kortix/ui/hint';
-import { useSlashFocus } from '@kortix/ui/internal/hooks/use-slash-focus';
 import { InputGroupSearch, InputGroupSearchClear, InputGroupSearchIcon, InputGroupSearchInput } from '@kortix/ui/input-group';
 import Loading from '@kortix/ui/loading';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { useStoredSort } from '@kortix/ui/sort-menu';
+import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import {
   ALL_SPACES,
   PROJECT_ACTIONS,
   ProjectPageHeader,
+  SidebarToggle,
   SpaceFilterTabs,
   spaceFilterLabel,
   spaceScope,
@@ -46,8 +47,6 @@ import {
   useSpacesEnabled,
 } from '@kortix/ui/workspace';
 import {
-  ArrowsDownUpIcon,
-  CaretDownIcon,
   CaretRightIcon,
   FolderPlusIcon,
   FunnelSimpleIcon,
@@ -57,7 +56,7 @@ import {
   SquaresFourIcon,
 } from '@phosphor-icons/react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { AppArtifactCard, AppRow, ArtifactCard, ArtifactRow, CreatingCard } from '@/features/artifacts/artifact-card';
 import { folderChildren, folderPath } from '@/features/artifacts/artifact-folder-tree';
@@ -67,16 +66,18 @@ import {
   ArtifactFolderEditor,
   ArtifactFolderRow,
   ArtifactFolderTile,
+  type FolderPreviewItem,
 } from '@/features/artifacts/artifact-folders';
 import { artifactHref } from '@/features/artifacts/artifact-meta';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { BackgroundApps, useBackgroundOpen } from './app-background-list';
 import { APP_GRID_COLUMN_OPTIONS, APP_GRID_CONTAINER, useAppGridColumns } from './app-density';
+import { BLANK_WORKBOOK_FILE, blankWorkbookBase64 } from '@kortix/ui/blank-workbook';
+import { KIND_GLYPH } from '@kortix/ui/kind-glyphs';
 import {
   KIND_ICON,
   LIBRARY_TABS,
-  LibraryTabs,
   TAB_ICON,
   artifactKind,
   itemKey,
@@ -84,6 +85,7 @@ import {
   itemTab,
   itemTimes,
   type LibraryItem,
+  type LibraryKind,
   type LibraryTab,
 } from './apps-library';
 
@@ -92,21 +94,21 @@ const SORTS: LibrarySort[] = ['activity', 'name', 'created'];
 /** The page's layout: preview cards, or one row per item. */
 type LibraryLayout = 'grid' | 'list';
 const LAYOUTS: LibraryLayout[] = ['grid', 'list'];
-const SCOPES: ArtifactListScope[] = ['all', 'mine', 'shared', 'pinned'];
 /** Where there are no artifacts (no Files storage), the library is the project's Apps. */
 const APP_TABS: readonly LibraryTab[] = ['all', 'app'];
 /** The artifact list route's maximum page. A full page means older artifacts exist: then the server filters. */
 const ARTIFACT_PAGE = 200;
-/** What Create offers besides a doc and a folder: each starts a session on `/apps/new`, set to that kind. */
-const SESSION_KINDS = ['slides', 'sheet', 'app'] as const;
+/** What Create offers besides a doc, a sheet and a folder: each starts a session on `/apps/new`, set to that kind. */
+const SESSION_KINDS = ['slides', 'app'] as const;
 const APP_ONLY = ['app'] as const;
-const NO_SESSION_KINDS = [] as const;
+/** The Artifacts page (`library` off): the agent-made artifacts. */
+const ARTIFACT_SESSION_KINDS = ['slides'] as const;
 /** The Artifacts page (`library` off): every kind but Apps. */
 const ARTIFACT_TABS: readonly LibraryTab[] = LIBRARY_TABS.filter((tab) => tab !== 'app');
 /**
  * Which page this is. `library` (flag on): Apps and artifacts together at `/apps`. With the flag
  * off, `apps` (`/apps`, the project's Apps) and `artifacts` (`/artifacts`, with their folders) are
- * two pages, and Create offers no slides or sheets.
+ * two pages; the Artifacts page's Create offers a doc, slides and a sheet.
  */
 export type LibrarySection = 'library' | 'apps' | 'artifacts';
 
@@ -184,6 +186,7 @@ export function LibraryView({
   // project has no artifacts (no Files storage, or no artifact read) the API answers 403, and the
   // library is the project's Apps: no folder, no kind tab but Apps.
   const libraryFlag = useFeatureFlag(projectId, 'library');
+  const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
   const mode: LibrarySection = libraryFlag.enabled === true ? 'library' : section;
   const showsApps = mode !== 'artifacts';
   const showsArtifacts = mode !== 'apps';
@@ -216,7 +219,7 @@ export function LibraryView({
   const [q, setQ] = useState('');
   // The search: "/" jumps to it.
   const searchRef = useRef<HTMLInputElement>(null);
-  useSlashFocus(searchRef, !hidden);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
   const [sort, setSort] = useStoredSort<LibrarySort>('kortix:apps-sort', SORTS, 'activity');
   const [layout, setLayout] = useStoredSort<LibraryLayout>('kortix:apps-view', LAYOUTS, 'grid');
   const [gridColumns] = useAppGridColumns();
@@ -299,10 +302,25 @@ export function LibraryView({
     // The new doc shows where you are: a kind tab that hides docs goes back to All.
     if (tab !== 'all' && tab !== 'doc') setTab('all');
     try {
-      const a = await create.mutateAsync({ folder_id: folderId, files: { 'index.md': { content: `# ${t('untitledDoc')}\n\n` } } });
-      successToast(t('docCreated'), { actions: [{ label: t('open'), onClick: () => router.push(artifactHref(projectId, a.artifact_id)) }] });
+      // An empty doc, opened at once: its page shows "Title" and "Start typing".
+      const a = await create.mutateAsync({ folder_id: folderId, files: { 'index.md': { content: '\n' } } });
+      router.push(artifactHref(projectId, a.artifact_id));
     } catch {
       errorToast(t('docCreateFailed'));
+    }
+  };
+  const newSheet = async () => {
+    if (tab !== 'all' && tab !== 'sheet') setTab('all');
+    try {
+      // An empty workbook, opened at once: its page offers Ask Kortix and the imports.
+      const a = await create.mutateAsync({
+        folder_id: folderId,
+        title: t('untitledSheet'),
+        files: { [BLANK_WORKBOOK_FILE]: { content_base64: await blankWorkbookBase64() } },
+      });
+      router.push(artifactHref(projectId, a.artifact_id));
+    } catch {
+      errorToast(t('sheetCreateFailed'));
     }
   };
   // Filing is grouping only: it changes neither the App nor its `updated_at`.
@@ -342,18 +360,61 @@ export function LibraryView({
   const folderMissing = !!folderId && (folders.isError || (folders.isSuccess && !currentFolder));
   const empty = !items.length && !shownFolders.length && !background.length && !create.isPending;
 
+  // The toolbar sticks under the scrolled-away title; its hairline shows only once it sticks.
+  const [stuck, setStuck] = useState(false);
+  const titleInBar = !folderId && mode === 'apps';
+  const titleRef = useRef<HTMLDivElement>(null);
+  // Search folds into its icon; "/" opens it from anywhere on the page.
+  const [searchOpen, setSearchOpen] = useState(false);
+  const showSearch = searchOpen || !!q;
+  useEffect(() => {
+    if (hidden) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      event.preventDefault();
+      setSearchOpen(true);
+      requestAnimationFrame(() => searchRef.current?.focus());
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hidden]);
+
+  // A blank doc or sheet opens in its editor: Create makes them only while the editors are on.
+  const onDoc = canFile && editorsOn ? newDoc : undefined;
+  const onSheet = canFile && editorsOn ? newSheet : undefined;
+  // Slides are an artifact kind: an agent makes them only while the editors are on.
+  const sessionKinds = (
+    mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : ARTIFACT_SESSION_KINDS
+  ).filter((kind) => kind !== 'slides' || editorsOn);
+  const sessionHref = canCreate && (showsApps || artifactsOn) && sessionKinds.length > 0 ? newHref : undefined;
+  const createProps = {
+    pending: create.isPending,
+    onDoc,
+    onSheet,
+    onFolder: canFile ? () => setCreatingFolder(true) : undefined,
+    sessionHref,
+    sessionKinds,
+  };
+  const typeTabs = mode === 'apps' ? [] : tabs;
+  // What a folder card previews: its first level only, folders first, newest first.
+  const folderContents = (id: string): FolderPreviewItem[] => [
+    ...folderChildren(allFolders, id).map((f) => ({ key: f.folder_id, name: f.name, kind: 'folder' as const })),
+    ...(artifactsDenied ? [] : (artifacts.data ?? []))
+      .filter((a) => a.folder_id === id)
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .map((a) => ({ key: a.artifact_id, name: a.title, kind: artifactKind(a) })),
+  ];
+
   return (
-    <div role="region" aria-label={pageTitle} hidden={hidden} className="flex h-svh flex-col overflow-hidden">
+    <div role="region" aria-label={pageTitle} hidden={hidden} className="relative flex h-svh flex-col overflow-hidden">
       {creatingFolder ? <ArtifactFolderEditor projectId={projectId} parent={currentFolder ?? null} onClose={() => setCreatingFolder(false)} /> : null}
-      <ProjectPageHeader
-        // In a folder the header is its path: Artifacts › parents › the folder (the h1), then its menu.
-        title={
-          !folderId
-            ? pageTitle
-            : (currentFolder?.name ?? (folders.isError ? t('folderLoadFailed') : folders.isSuccess ? t('folderUnavailable') : ''))
-        }
-        breadcrumb={
-          folderId ? (
+      {folderId ? (
+        <ProjectPageHeader
+          // In a folder the header is its path: Artifacts › parents › the folder (the h1), then its menu.
+          title={currentFolder?.name ?? (folders.isError ? t('folderLoadFailed') : folders.isSuccess ? t('folderUnavailable') : '')}
+          breadcrumb={
             <nav aria-label={t('folderNavigation')} className="me-0.5 flex min-w-0 shrink items-center gap-2">
               {/* A phone shows only the parent crumb: the open folder's name keeps the room. */}
               <span className={cn('min-w-0 shrink items-center', ancestors.length ? 'hidden sm:flex' : 'flex')}>
@@ -373,70 +434,147 @@ export function LibraryView({
               ))}
               <CaretRightIcon className="text-muted-foreground hidden size-3 shrink-0 sm:block" aria-hidden />
             </nav>
-          ) : undefined
-        }
-        titleAccessory={
-          folderId && !currentFolder && !folders.isSuccess && !folders.isError ? (
-            <span role="status" aria-label={tCommon('loading')}>
-              <Loading className="size-3.5" />
-            </span>
-          ) : currentFolder ? (
-            <span className="ms-0.5 flex shrink-0">
-              <ArtifactFolderActions folder={currentFolder} folders={allFolders} projectId={projectId} />
-            </span>
-          ) : undefined
-        }
-      >
-        {anything ? (
-          <>
-            <ViewMenu
-              sort={sort}
-              onSortChange={setSort}
-              sortOptions={SORTS.map((mode) => ({ value: mode, label: sortLabel[mode] }))}
-              sortName={tSort('sortBy', { mode: sortLabel[sort] })}
-              scope={artifactsOn ? scope : undefined}
-              onScopeChange={setScope}
-            />
-            <LayoutControl value={layout} onChange={setLayout} />
-          </>
-        ) : null}
-        <CreateMenu
-          pending={create.isPending}
-          onDoc={canFile ? newDoc : undefined}
-          onFolder={canFile ? () => setCreatingFolder(true) : undefined}
-          sessionHref={canCreate && showsApps ? newHref : undefined}
-          sessionKinds={mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : NO_SESSION_KINDS}
+          }
+          titleAccessory={
+            !currentFolder && !folders.isSuccess && !folders.isError ? (
+              <span role="status" aria-label={tCommon('loading')}>
+                <Loading className="size-3.5" />
+              </span>
+            ) : currentFolder ? (
+              <span className="ms-0.5 flex shrink-0">
+                <ArtifactFolderActions folder={currentFolder} folders={allFolders} projectId={projectId} />
+              </span>
+            ) : undefined
+          }
         />
-      </ProjectPageHeader>
+      ) : (
+        // No header bar at the root: the page title is the heading, and the sidebar opener floats
+        // in the page's top-left corner (shown only while the sidebar is hidden).
+        <div className="absolute start-3 top-2 z-20">
+          <SidebarToggle />
+        </div>
+      )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* The grid measures this column (`@container/apps`), not the window: it already accounts
-            for the cap, the gutter and the sidebar. `min-h-full flex-col` lets an empty or error
-            state centre in the space below the filters. */}
-        <div className={cn('mx-auto flex min-h-full w-full max-w-7xl flex-col gap-6 px-4 py-6 pb-20 md:px-8', APP_GRID_CONTAINER)}>
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              {mode === 'apps' ? <span /> : <LibraryTabs value={tab} onValueChange={setTab} tabs={tabs} />}
-              <div className="flex min-w-0 items-center gap-2">
-                <InputGroupSearch className="w-full min-w-0 sm:w-64">
+      <div
+        className="min-h-0 flex-1 overflow-y-auto"
+        onScroll={(event) => setStuck(event.currentTarget.scrollTop > (titleRef.current?.offsetHeight ?? 0))}
+      >
+        {/* Apps has no tabs: its title leads the toolbar row, so the page is one line and the
+            title stays in view once the bar sticks. Keyed to the section, not to a loaded flag,
+            so the title never jumps between the two places. */}
+        {titleInBar ? (
+          <div ref={titleRef} className="pt-12" />
+        ) : !folderId ? (
+          <div ref={titleRef} className={cn(PAGE, 'pt-14 pb-1')}>
+            <h1 className="text-foreground text-2xl font-medium tracking-tight">{pageTitle}</h1>
+          </div>
+        ) : (
+          // A folder has its breadcrumb bar above: room under its rule before the toolbar.
+          <div ref={titleRef} className="pt-4" />
+        )}
+
+        <div
+          data-stuck={stuck || undefined}
+          className="group/bar bg-background data-[stuck]:border-border sticky top-0 z-10 border-b border-transparent transition-colors duration-(--duration-fast)"
+        >
+          {/* One 44px row when it fits. A phone wraps the tools under the tabs, so no label is cut. */}
+          {/* Narrow and stuck, the bar slides under the floating sidebar opener: it starts after it. */}
+          <div
+            className={cn(
+              PAGE,
+              'flex min-h-12 items-center max-sm:flex-wrap gap-x-3 gap-y-1.5 py-2',
+              !folderId && 'max-md:group-data-[stuck]/bar:ps-12',
+            )}
+          >
+            {titleInBar ? (
+              <h1 className={cn('text-foreground min-w-0 truncate text-2xl font-medium tracking-tight', showSearch && 'max-sm:sr-only')}>
+                {pageTitle}
+              </h1>
+            ) : null}
+            {artifactsOn ? (
+              <Tabs
+                value={scope}
+                onValueChange={(next) => setScope(next as ArtifactListScope)}
+                className={cn('min-w-0 shrink-[4]', showSearch && 'max-sm:hidden')}
+              >
+                {/* Narrower than the three tabs (under ~300px): they scroll sideways instead of clipping. */}
+                <div className="[scrollbar-width:none] overflow-x-auto">
+                  <TabsList type="secondary" size="sm" aria-label={tApps('showSection')} className="w-max">
+                    {SCOPE_TABS.map((value) => (
+                      <TabsTrigger key={value} value={value} data-testid={`library-scope-${value}`}>
+                        {t(`scope.${value}`)}
+                      </TabsTrigger>
+                    ))}
+                  </TabsList>
+                </div>
+              </Tabs>
+            ) : null}
+            {/* An open search on a phone hides the tabs: the tools take the row, the field on the text edge. */}
+            {/* From `sm` up the row never wraps: the tabs give way first (and scroll), then the field, down to its floor. */}
+            <div className={cn('ms-auto flex min-w-0 items-center gap-1', showSearch && 'max-sm:w-full')}>
+              {showSearch ? (
+                <InputGroupSearch className="w-full min-w-28 sm:w-56">
                   <InputGroupSearchIcon>
                     <MagnifyingGlassIcon />
                   </InputGroupSearchIcon>
                   <InputGroupSearchInput
                     ref={searchRef}
+                    autoFocus
                     placeholder={mode === 'apps' ? tApps('search') : t('search')}
                     aria-label={mode === 'apps' ? tApps('search') : t('search')}
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
+                    onBlur={() => setSearchOpen(false)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Escape') return;
+                      setQ('');
+                      setSearchOpen(false);
+                      // The field unmounts: focus returns to the button that opened it.
+                      requestAnimationFrame(() => searchButtonRef.current?.focus());
+                    }}
                     variant="popover"
-                    size="sm"
+                    // 29px, the height of the tabs and buttons beside it; the text stays their 14px.
+                    size="xs"
+                    className="text-sm"
                   />
                   {q ? <InputGroupSearchClear className="size-7" aria-label={tCommon('clear')} onClick={() => setQ('')} /> : null}
                 </InputGroupSearch>
-              </div>
+              ) : (
+                <Hint label={mode === 'apps' ? tApps('search') : t('search')} side="bottom">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={mode === 'apps' ? tApps('search') : t('search')}
+                    onClick={() => setSearchOpen(true)}
+                    data-testid="library-search"
+                    ref={searchButtonRef}
+                  >
+                    <MagnifyingGlassIcon />
+                  </Button>
+                </Hint>
+              )}
+              {anything ? (
+                <FilterMenu
+                  sort={sort}
+                  onSortChange={setSort}
+                  sortLabel={sortLabel}
+                  tab={tab}
+                  tabs={typeTabs}
+                  onTabChange={setTab}
+                  pinned={artifactsOn ? scope === 'pinned' : undefined}
+                  onPinnedChange={(on) => setScope(on ? 'pinned' : 'all')}
+                />
+              ) : null}
+              {anything ? <LayoutToggle value={layout} onChange={setLayout} /> : null}
+              <CreateMenu {...createProps} />
             </div>
-            <SpaceFilterTabs spaces={spaces} groups={groups} value={space} onValueChange={setSpace} />
           </div>
+        </div>
+
+        {/* The grid measures this column (`@container/apps`), not the window. `min-h-full flex-col`
+            lets an empty or error state centre in the space below. */}
+        <div className={cn(PAGE, 'flex flex-col gap-10 pt-6 pb-20', APP_GRID_CONTAINER)}>
+          <SpaceFilterTabs spaces={spaces} groups={groups} value={space} onValueChange={setSpace} />
 
           {!folderId && failed(folders) ? (
             <ErrorState
@@ -493,13 +631,20 @@ export function LibraryView({
                 />
               ) : null}
               {empty && !appsFailed && !artifactsFailed ? (
-                filtered ? (
+                filtered || tab !== 'all' ? (
                   <EmptyState
                     size="sm"
                     icon={MagnifyingGlassIcon}
                     title={mode === 'apps' ? tApps('noMatch') : t('emptyFiltered')}
                     action={
-                      <Button size="sm" variant="outline" onClick={clearFilters}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          clearFilters();
+                          setTab('all');
+                        }}
+                      >
                         {t('clearFilters')}
                       </Button>
                     }
@@ -516,107 +661,88 @@ export function LibraryView({
                   />
                 ) : folderId ? (
                   <EmptyState size="sm" title={t('emptyFolder')} />
-                ) : tab === 'all' && (artifactsOn || mode === 'artifacts') ? (
-                  <EmptyState icon={TAB_ICON.all} title={t('empty')} description={t('emptyHint')} />
-                ) : tab === 'all' ? (
+                ) : artifactsOn || mode === 'artifacts' ? (
+                  <EmptyState size="sm" title={t('empty')} description={t('emptyHint')} />
+                ) : (
                   // Apps only: no doc to start, so the Apps copy.
                   <EmptyState icon={TAB_ICON.app} title={tApps('empty.app.title')} description={tApps('empty.app.description')} />
-                ) : (
-                  <EmptyState icon={TAB_ICON[tab]} title={tApps(`empty.${tab}.title`)} description={tApps(`empty.${tab}.description`)} />
                 )
               ) : null}
               {layout === 'list' && (items.length || shownFolders.length) ? (
-                <div className="bg-background overflow-hidden rounded-lg border" data-testid="apps-list">
-                  <div className="text-muted-foreground flex items-center gap-3 border-b px-3 py-2 text-xs" aria-hidden>
-                    <span className="w-5 shrink-0" />
-                    <span className="min-w-0 flex-1">{tApps('columnName')}</span>
-                    <span className="w-20 shrink-0">{tApps('columnKind')}</span>
-                    <span className="hidden w-28 shrink-0 sm:block">{tApps('columnStatus')}</span>
-                    <span className="hidden w-32 shrink-0 text-end md:block">{tApps('columnUpdated')}</span>
-                    <span className="w-7 shrink-0" />
-                  </div>
-                  <ul className="divide-border divide-y">
-                    {shownFolders.map((folder) => (
-                      <ArtifactFolderRow
-                        key={folder.folder_id}
-                        folder={folder}
-                        folders={allFolders}
+                <ul className="-mx-2 flex flex-col" data-testid="apps-list">
+                  {shownFolders.map((folder) => (
+                    <ArtifactFolderRow
+                      key={folder.folder_id}
+                      folder={folder}
+                      folders={allFolders}
+                      projectId={projectId}
+                      onOpen={() => setFolderId(folder.folder_id)}
+                    />
+                  ))}
+                  {items.map((item) =>
+                    item.type === 'app' ? (
+                      <AppRow key={itemKey(item)} projectId={projectId} app={item.app} folders={allFolders} onOpen={onOpenApp} onMoveToFolder={moveApp} />
+                    ) : (
+                      <ArtifactRow
+                        key={itemKey(item)}
                         projectId={projectId}
-                        onOpen={() => setFolderId(folder.folder_id)}
+                        artifact={item.artifact}
+                        kind={item.kind}
+                        current={spaceOf(item.artifact)}
+                        spaces={spaces}
+                        folders={allFolders}
                       />
-                    ))}
-                    {items.map((item) =>
-                      item.type === 'app' ? (
-                        <AppRow key={itemKey(item)} projectId={projectId} app={item.app} folders={allFolders} onOpen={onOpenApp} onMoveToFolder={moveApp} />
-                      ) : (
-                        <ArtifactRow
-                          key={itemKey(item)}
-                          projectId={projectId}
-                          artifact={item.artifact}
-                          kind={item.kind}
-                          current={spaceOf(item.artifact)}
-                          spaces={spaces}
-                          folders={allFolders}
-                        />
-                      ),
-                    )}
-                  </ul>
+                    ),
+                  )}
+                </ul>
+              ) : layout === 'grid' && (items.length || shownFolders.length || create.isPending) ? (
+                // Folders lead, then the items, in one grid. `gap-y` is larger than `gap-x`: each
+                // caption hangs below its well, so an equal gap would crowd the next row into it.
+                <div className={cn('grid gap-x-8 gap-y-10', APP_GRID_COLUMN_OPTIONS[gridColumns].grid)} data-testid="apps-grid">
+                  {shownFolders.map((folder) => (
+                    <ArtifactFolderTile
+                      key={folder.folder_id}
+                      folder={folder}
+                      contents={folderContents(folder.folder_id)}
+                      folders={allFolders}
+                      projectId={projectId}
+                      onOpen={() => setFolderId(folder.folder_id)}
+                    />
+                  ))}
+                  {/* The new doc while the server writes it: the click shows at once. */}
+                  {create.isPending ? <CreatingCard /> : null}
+                  {items.map((item) =>
+                    item.type === 'app' ? (
+                      <AppArtifactCard
+                        key={itemKey(item)}
+                        projectId={projectId}
+                        app={item.app}
+                        shown={cardPreviewApp(apps.data ?? [], item.app, canAdmin)}
+                        space={chip(item.app)}
+                        folders={allFolders}
+                        onOpen={onOpenApp}
+                        onMoveToFolder={moveApp}
+                      />
+                    ) : (
+                      <ArtifactCard
+                        key={itemKey(item)}
+                        projectId={projectId}
+                        artifact={item.artifact}
+                        kind={item.kind}
+                        space={chip(item.artifact)}
+                        current={spaceOf(item.artifact)}
+                        spaces={spaces}
+                        folders={allFolders}
+                      />
+                    ),
+                  )}
                 </div>
-              ) : layout === 'grid' ? (
-                <>
-                  {shownFolders.length ? (
-                    <div className={cn('grid gap-3', APP_GRID_COLUMN_OPTIONS[gridColumns].grid)} aria-label={tApps('kind.folder')}>
-                      {shownFolders.map((folder) => (
-                        <ArtifactFolderTile
-                          key={folder.folder_id}
-                          folder={folder}
-                          folders={allFolders}
-                          projectId={projectId}
-                          onOpen={() => setFolderId(folder.folder_id)}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                  {items.length || create.isPending ? (
-                    // `gap-y` is larger than `gap-x`: each caption hangs below its preview with no
-                    // border to close it off, so an equal gap would crowd the next row into it.
-                    <div className={cn('grid gap-x-6 gap-y-8', APP_GRID_COLUMN_OPTIONS[gridColumns].grid)} data-testid="apps-grid">
-                      {/* The new doc while the server writes it: the click shows at once. */}
-                      {create.isPending ? <CreatingCard /> : null}
-                      {items.map((item) =>
-                        item.type === 'app' ? (
-                          <AppArtifactCard
-                            key={itemKey(item)}
-                            projectId={projectId}
-                            app={item.app}
-                            shown={cardPreviewApp(apps.data ?? [], item.app, canAdmin)}
-                            space={chip(item.app)}
-                            folders={allFolders}
-                            onOpen={onOpenApp}
-                            onMoveToFolder={moveApp}
-                          />
-                        ) : (
-                          <ArtifactCard
-                            key={itemKey(item)}
-                            projectId={projectId}
-                            artifact={item.artifact}
-                            kind={item.kind}
-                            space={chip(item.artifact)}
-                            current={spaceOf(item.artifact)}
-                            spaces={spaces}
-                            folders={allFolders}
-                          />
-                        ),
-                      )}
-                    </div>
-                  ) : null}
-                </>
               ) : null}
               {!items.length && background.length ? (
                 <p className="text-muted-foreground text-sm text-pretty">{tI18nComplete.raw('text0d209cd1f377')}</p>
               ) : null}
               {background.length ? (
-                <section aria-label={tI18nComplete.raw('textea2b8a878841')} data-testid="apps-background">
+                <section id="background-apps" aria-label={tI18nComplete.raw('textea2b8a878841')} data-testid="apps-background">
                   <BackgroundApps
                     apps={background}
                     triggers={triggers.data?.triggers ?? []}
@@ -634,78 +760,59 @@ export function LibraryView({
   );
 }
 
+/** The page column: the title, the sticky toolbar and the content share its edges. */
+const PAGE = 'mx-auto w-full max-w-5xl px-4 md:px-10';
+/** Whose items show: the toolbar's tabs. Pinned is a filter in the filter menu. */
+const SCOPE_TABS: ArtifactListScope[] = ['all', 'mine', 'shared'];
+
 /**
- * Create: a blank doc where you are, slides, a sheet or an App (each starts a session on
+ * Create: a blank doc or sheet where you are, slides or an App (each starts a session on
  * `/apps/new`), or a folder where you are. Only what the viewer may make is listed; with
  * nothing, there is no button.
  */
 function CreateMenu({
   pending,
   onDoc,
+  onSheet,
   onFolder,
   sessionHref,
   sessionKinds,
 }: {
   pending: boolean;
   onDoc?: () => void;
+  onSheet?: () => void;
   onFolder?: () => void;
   sessionHref?: string;
-  /** What a session may make here: Slides and Sheet only where artifacts list. */
+  /** What a session may make here: Slides only where artifacts list. */
   sessionKinds: readonly (typeof SESSION_KINDS)[number][];
 }) {
   const tApps = useTranslations('appsList');
   const router = useRouter();
   if (!onDoc && !onFolder && !sessionHref) return null;
-  const DocGlyph = KIND_ICON.doc;
-  // Create itself opens the Create page (a doc where no session may start); the caret lists every kind.
-  const primary = sessionHref ? () => router.push(sessionHref) : onDoc;
-  const label = (
-    <>
-      {pending ? <Loading className="size-3.5 shrink-0" /> : <PlusIcon className="size-3.5 shrink-0" aria-hidden />}
-      {/* Roobert's caps sit below the middle of their line box; trimmed to cap height, the word
-          centres on the button's middle, level with the plus. */}
-      <span className="[text-box:trim-both_cap_alphabetic]">{tApps('createMenu')}</span>
-    </>
-  );
+  const DocGlyph = KIND_GLYPH.doc;
+  const SheetGlyph = KIND_GLYPH.sheet;
   return (
     <DropdownMenu>
-      {primary ? (
-        <ButtonGroup type="attached">
-          {/* The plus glyph carries its own side bearing, so the icon side takes a quarter step less
-              padding than the text side; the two read equal. */}
-          <Button
-            size="sm"
-            className="gap-1.5 has-[>svg]:pl-2.25"
-            aria-busy={pending || undefined}
-            disabled={pending}
-            onClick={primary}
-            data-testid="library-create"
-          >
-            {label}
-          </Button>
-          <DropdownMenuTrigger asChild>
-            <Button size="sm" className="px-2" aria-label={tApps('createMore')} data-testid="library-create-menu">
-              <CaretDownIcon className="size-3 shrink-0" aria-hidden />
-            </Button>
-          </DropdownMenuTrigger>
-        </ButtonGroup>
-      ) : (
-        <DropdownMenuTrigger asChild>
-          <Button size="sm" className="gap-1.5" aria-busy={pending || undefined} data-testid="library-create">
-            {label}
-            <CaretDownIcon className="size-3 shrink-0 opacity-70" aria-hidden />
-          </Button>
-        </DropdownMenuTrigger>
-      )}
-      <DropdownMenuContent align="end" className="w-44">
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" aria-busy={pending || undefined} data-testid="library-create" className="ms-1">
+          {pending ? <Loading /> : <PlusIcon />}
+          {tApps('createMenu')}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
         {onDoc ? (
           <DropdownMenuItem onSelect={onDoc} disabled={pending}>
             <DocGlyph /> {tApps('kind.doc')}
           </DropdownMenuItem>
         ) : null}
+        {onSheet ? (
+          <DropdownMenuItem onSelect={onSheet} disabled={pending}>
+            <SheetGlyph /> {tApps('kind.sheet')}
+          </DropdownMenuItem>
+        ) : null}
         {sessionHref
           ? sessionKinds.map((kind) => {
-              const Glyph = KIND_ICON[kind];
+              const Glyph = KIND_GLYPH[kind];
               return (
                 <DropdownMenuItem key={kind} onSelect={() => router.push(`${sessionHref}?kind=${kind}`)}>
                   <Glyph /> {tApps(`kind.${kind}`)}
@@ -727,65 +834,82 @@ function CreateMenu({
 }
 
 /**
- * The header's one view control: the order (always) and, with artifacts on, whose items show
- * (all, yours, shared, pinned). Marked while the scope narrows the page.
+ * The toolbar's filter: the order, the kind, and Pinned, in one menu with a label per group.
+ * Marked while a kind or Pinned narrows the page.
  */
-function ViewMenu({
+function FilterMenu({
   sort,
   onSortChange,
-  sortOptions,
-  sortName,
-  scope,
-  onScopeChange,
+  sortLabel,
+  tab,
+  tabs,
+  onTabChange,
+  pinned,
+  onPinnedChange,
 }: {
   sort: LibrarySort;
   onSortChange: (next: LibrarySort) => void;
-  sortOptions: { value: LibrarySort; label: string }[];
-  sortName: string;
-  /** Absent when artifacts are off: the menu then holds only the order. */
-  scope?: ArtifactListScope;
-  onScopeChange: (next: ArtifactListScope) => void;
+  sortLabel: Record<LibrarySort, string>;
+  tab: LibraryTab;
+  /** The kinds this project offers; none on the Apps page. */
+  tabs: readonly LibraryTab[];
+  onTabChange: (next: LibraryTab) => void;
+  /** Absent when artifacts are off: nothing can be pinned. */
+  pinned?: boolean;
+  onPinnedChange: (next: boolean) => void;
 }) {
   const t = useTranslations('artifacts');
   const tApps = useTranslations('appsList');
-  const active = scope !== undefined && scope !== 'all';
-  const label = active ? `${sortName} · ${tApps('filterBy', { scope: t(`scope.${scope}`) })}` : sortName;
+  const active = tab !== 'all' || !!pinned;
+  const value = (text: string) => <span className="text-muted-foreground ms-auto ps-6 text-xs">{text}</span>;
   return (
     <DropdownMenu>
-      <Hint label={label}>
+      <Hint label={tApps('filterLabel')} side="bottom">
         <DropdownMenuTrigger asChild>
           <Button
-            variant="outline"
-            size="icon-base"
-            aria-label={label}
+            variant="ghost"
+            size="icon-sm"
+            aria-label={tApps('filterLabel')}
             data-active={active || undefined}
             data-testid="library-view-menu"
-            className="text-muted-foreground hover:text-foreground data-[active]:bg-secondary data-[active]:text-foreground shrink-0"
+            className="data-[active]:bg-secondary"
           >
-            {active ? <FunnelSimpleIcon className="size-4" weight="fill" /> : <ArrowsDownUpIcon className="size-4" />}
+            <FunnelSimpleIcon weight={active ? 'fill' : 'regular'} />
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent align="end" className="w-48">
-        {scope !== undefined ? <DropdownMenuLabel>{tApps('sortSection')}</DropdownMenuLabel> : null}
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>{tApps('sortSection')}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={sort} onValueChange={(next) => onSortChange(next as LibrarySort)}>
-          {sortOptions.map((option) => (
-            <DropdownMenuRadioItem key={option.value} value={option.value} className="cursor-pointer">
-              {option.label}
+          {SORTS.map((option) => (
+            <DropdownMenuRadioItem key={option} value={option}>
+              {sortLabel[option]}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
-        {scope !== undefined ? (
+        {tabs.length > 1 ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>{tApps('showSection')}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={scope} onValueChange={(next) => onScopeChange(next as ArtifactListScope)}>
-              {SCOPES.map((value) => (
-                <DropdownMenuRadioItem key={value} value={value} className="cursor-pointer">
-                  {t(`scope.${value}`)}
-                </DropdownMenuRadioItem>
-              ))}
+            <DropdownMenuLabel>{tApps('typeSection')}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={tab} onValueChange={(next) => onTabChange(next as LibraryTab)}>
+              {tabs.map((option) => {
+                const Glyph = option === 'all' ? null : KIND_GLYPH[option];
+                return (
+                  <DropdownMenuRadioItem key={option} value={option} data-testid={`apps-tab-${option}`}>
+                    {Glyph ? <Glyph /> : <SquaresFourIcon className="text-muted-foreground" />}
+                    {tApps(`tabs.${option}`)}
+                  </DropdownMenuRadioItem>
+                );
+              })}
             </DropdownMenuRadioGroup>
+          </>
+        ) : null}
+        {pinned !== undefined ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem reverse checked={pinned} onCheckedChange={(next) => onPinnedChange(next === true)}>
+              {t('scope.pinned')}
+            </DropdownMenuCheckboxItem>
           </>
         ) : null}
       </DropdownMenuContent>
@@ -793,67 +917,44 @@ function ViewMenu({
   );
 }
 
-/** Grid or list: two outline icon buttons, the chosen one filled (as the sort beside it). */
-function LayoutControl({ value, onChange }: { value: LibraryLayout; onChange: (next: LibraryLayout) => void }) {
+/** Grid or list: one button that shows, and switches to, the other layout. */
+function LayoutToggle({ value, onChange }: { value: LibraryLayout; onChange: (next: LibraryLayout) => void }) {
   const tApps = useTranslations('appsList');
-  const options = {
-    grid: { label: tApps('viewGrid'), icon: SquaresFourIcon },
-    list: { label: tApps('viewList'), icon: ListBulletsIcon },
-  };
+  const next: LibraryLayout = value === 'grid' ? 'list' : 'grid';
+  const label = next === 'grid' ? tApps('viewGrid') : tApps('viewList');
+  const Glyph = next === 'grid' ? SquaresFourIcon : ListBulletsIcon;
   return (
-    <ButtonGroup aria-label={tApps('viewLabel')}>
-      {LAYOUTS.map((key) => {
-        const Glyph = options[key].icon;
-        const active = value === key;
-        return (
-          <Hint key={key} side="bottom" label={options[key].label}>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-base"
-              aria-pressed={active}
-              aria-label={options[key].label}
-              onClick={() => onChange(key)}
-              className={active ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'}
-              data-testid={`apps-view-${key}`}
-            >
-              <Glyph className="size-4" />
-            </Button>
-          </Hint>
-        );
-      })}
-    </ButtonGroup>
+    <Hint label={label} side="bottom">
+      <Button variant="ghost" size="icon-sm" aria-label={label} onClick={() => onChange(next)} data-testid={`apps-view-${next}`}>
+        <Glyph />
+      </Button>
+    </Hint>
   );
 }
 
-/** The placeholder in the shape of what loads: the same grid and card (preview plus two caption lines), or the list's rows. */
+/** The placeholder in the shape of what loads: the same grid and card (well plus two caption lines), or the list's rows. */
 function LibrarySkeleton({ layout, columns }: { layout: LibraryLayout; columns: keyof typeof APP_GRID_COLUMN_OPTIONS }) {
   if (layout === 'list') {
     return (
-      <div className="overflow-hidden rounded-lg border">
-        <div className="border-b px-3 py-2">
-          <Skeleton className="h-3 w-24 rounded-sm py-0" />
-        </div>
-        <div className="divide-border divide-y">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className="flex h-11 items-center gap-3 px-3">
-              <Skeleton className="size-4 rounded-sm py-0" />
-              <Skeleton className="h-3.5 w-48 rounded-sm py-0" />
-              <Skeleton className="ms-auto h-3 w-20 rounded-sm py-0" />
-            </div>
-          ))}
-        </div>
+      <div className="flex flex-col">
+        {Array.from({ length: 6 }).map((_, index) => (
+          <div key={index} className="flex h-14 items-center gap-3">
+            <Skeleton className="size-8 rounded-md py-0" />
+            <Skeleton className={cn('h-3.5 rounded-sm py-0', ['w-48', 'w-32', 'w-56'][index % 3])} />
+            <Skeleton className="ms-auto h-3 w-24 rounded-sm py-0" />
+          </div>
+        ))}
       </div>
     );
   }
   return (
-    <div className={cn('grid gap-x-6 gap-y-8', APP_GRID_COLUMN_OPTIONS[columns].grid)}>
+    <div className={cn('grid gap-x-8 gap-y-10', APP_GRID_COLUMN_OPTIONS[columns].grid)}>
       {Array.from({ length: 6 }).map((_, index) => (
-        <div key={index} className="flex flex-col gap-2.5">
-          <Skeleton className="aspect-[16/10] w-full rounded-lg" />
-          <div className="flex flex-col gap-1.5 px-0.5">
-            <Skeleton className="h-3.5 w-1/2 rounded-sm" />
-            <Skeleton className="h-3 w-1/3 rounded-sm" />
+        <div key={index} className="flex flex-col gap-3">
+          <Skeleton className="aspect-[16/9] w-full rounded-xl" />
+          <div className="flex flex-col gap-1.5 px-1">
+            <Skeleton className={cn('h-3.5 rounded-sm', ['w-1/2', 'w-2/5', 'w-3/5'][index % 3])} />
+            <Skeleton className="h-3 w-1/4 rounded-sm" />
           </div>
         </div>
       ))}

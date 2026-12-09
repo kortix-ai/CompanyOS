@@ -584,7 +584,8 @@ export function registerProjectsRoutes(): void {
 }
 
 /**
- * The provision SSE stream: `data: <json>` frames of `phase`, then one
+ * The provision SSE stream: `data: <json>` frames of `phase` (with
+ * `account_id` and `project_id` once the create is accepted), then one
  * terminal `done` or `error`. `done` carries `project`; `done(project)` adds
  * fields to that frame (`POST /v1/workspaces` adds `workspace`). Shared by
  * `POST /v1/projects/provision-stream` and `POST /v1/workspaces` with
@@ -617,8 +618,15 @@ export function provisionStreamResponse(
           }
         };
 
+        // Every phase after the create is accepted names its account and the
+        // reserved project id, before the repository exists (KRTX-5522). A
+        // client may leave then; the create runs to its end regardless (`write`).
+        let accepted: { account_id: string; project_id: string } | null = null;
+        ctx.onAccepted = (projectId) => {
+          accepted = { account_id: ctx.scope.accountId, project_id: projectId };
+        };
         try {
-          const result = await runProvision(ctx, (phase) => write({ type: 'phase', phase }));
+          const result = await runProvision(ctx, (phase) => write({ type: 'phase', phase, ...accepted }));
           if (result.status === 201) {
             write({ type: 'done', project: result.body, ...(await done?.(result.body)) });
           } else {

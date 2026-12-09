@@ -1062,6 +1062,17 @@ async function runCommandTool(ctx: ToolContext, input: Record<string, unknown>):
   }
 }
 
+async function readSandboxFile(ctx: ToolContext, sessionId: string, path: string) {
+  const sandbox = await resolveSandbox(ctx, sessionId);
+  if (!('session' in sandbox)) return apiResult(sandbox);
+  const home = await expandHome(ctx, sandbox, path);
+  if ('error' in home) return home.error;
+  const r = await callSandbox(ctx, sandbox, 'GET', '/file/content', { query: { path: home.path } });
+  if (r.status >= 400) return apiResult(r);
+  const file = JSON.parse(r.body);
+  return { file, home };
+}
+
 async function readFileTool(ctx: ToolContext, input: Record<string, unknown>): Promise<ToolResult> {
   const path = arg(input, 'path');
   needTarget(input);
@@ -1074,13 +1085,9 @@ async function readFileTool(ctx: ToolContext, input: Record<string, unknown>): P
     if (String(file.content).includes('\0')) return text(`${path} is a binary file. Read it through a session (read_file with session_id) or clone the repository.`);
     return pageLines(file.content, input);
   }
-  const sandbox = await resolveSandbox(ctx, sessionId);
-  if (!('session' in sandbox)) return apiResult(sandbox);
-  const home = await expandHome(ctx, sandbox, path);
-  if ('error' in home) return home.error;
-  const r = await callSandbox(ctx, sandbox, 'GET', '/file/content', { query: { path: home.path } });
-  if (r.status >= 400) return apiResult(r);
-  const file = JSON.parse(r.body);
+  const result = await readSandboxFile(ctx, sessionId, path);
+  if ('content' in result) return result;
+  const { file, home } = result;
   if (file.type === 'text') return pageLines(file.content, input);
   if (String(file.mimeType).startsWith('image/')) {
     if (file.size > IMAGE_MAX_BYTES) return text(`Image (${file.mimeType}, ${file.size} bytes) is over the ${IMAGE_MAX_BYTES} byte limit for inline images. Resize it with run_command first.`);
@@ -1325,13 +1332,9 @@ const connectorHost = (ctx: ToolContext): Host => ({
   optionalArg,
   projectId: projectArg,
   async readSandboxFile(sessionId, path) {
-    const sandbox = await resolveSandbox(ctx, sessionId);
-    if (!('session' in sandbox)) return apiResult(sandbox);
-    const home = await expandHome(ctx, sandbox, path);
-    if ('error' in home) return home.error;
-    const r = await callSandbox(ctx, sandbox, 'GET', '/file/content', { query: { path: home.path } });
-    if (r.status >= 400) return apiResult(r);
-    const file = JSON.parse(r.body);
+    const result = await readSandboxFile(ctx, sessionId, path);
+    if ('content' in result) return result;
+    const { file } = result;
     // The daemon answers text as a string and everything else as base64.
     return { bytes: file.type === 'text' ? new TextEncoder().encode(file.content) : new Uint8Array(Buffer.from(file.content, 'base64')), mime: typeof file.mimeType === 'string' ? file.mimeType : undefined };
   },

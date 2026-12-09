@@ -11,6 +11,8 @@ import {
   type SessionActionRowsInput,
   sessionListActions,
   sessionListChange,
+  sessionMenuSections,
+  type SessionActionRows,
 } from './session-actions';
 
 describe('summarizeSessionChanges', () => {
@@ -249,5 +251,69 @@ describe('sessionListActions', () => {
     expect(sessionListChange('unpin')).toEqual({ pinned: false });
     expect(sessionListChange('archive')).toEqual({ archived: true });
     expect(sessionListChange('unarchive')).toEqual({ archived: false });
+  });
+});
+
+describe('sessionMenuSections', () => {
+  const HIDDEN = { visible: false, enabled: false };
+  const noWork: SessionActionRows = { openChangeRequest: HIDDEN, viewChanges: HIDDEN, files: HIDDEN, compact: HIDDEN };
+  const ids = (sections: ReturnType<typeof sessionMenuSections>) => sections.map((s) => s.map((i) => i.id));
+
+  test('a drawer row (not the open thread): the session, lifecycle, then Delete alone and red', () => {
+    const sections = sessionMenuSections({
+      rows: noWork,
+      listActions: { pin: 'pin', archive: 'archive' },
+      canManageLifecycle: true,
+      running: false,
+    });
+    expect(ids(sections)).toEqual([['pin', 'rename', 'share', 'archive'], ['restart'], ['delete']]);
+    expect(sections[2][0]).toMatchObject({ title: 'Delete', systemImage: 'trash', destructive: true });
+    expect(sections[0][0]).toMatchObject({ title: 'Pin', systemImage: 'pin' });
+  });
+
+  test('pinned, archived and running: Unpin, Unarchive and Stop', () => {
+    const sections = sessionMenuSections({
+      rows: noWork,
+      listActions: { pin: 'unpin', archive: 'unarchive' },
+      canManageLifecycle: true,
+      running: true,
+    });
+    expect(ids(sections)).toEqual([['unpin', 'rename', 'share', 'unarchive'], ['restart', 'stop'], ['delete']]);
+    expect(sections[0][0].systemImage).toBe('pin.slash');
+  });
+
+  test('no lifecycle permission and no list state: Rename and Share only', () => {
+    const sections = sessionMenuSections({ rows: noWork, listActions: null, canManageLifecycle: false, running: true });
+    expect(ids(sections)).toEqual([['rename', 'share']]);
+  });
+
+  test('the open thread adds its work section; a disabled row keeps its reason as the subtitle', () => {
+    const sections = sessionMenuSections({
+      rows: {
+        openChangeRequest: HIDDEN,
+        viewChanges: { visible: true, enabled: false, value: 'No changes' },
+        files: { visible: true, enabled: true },
+        compact: { visible: true, enabled: false, value: 'Working' },
+      },
+      listActions: { pin: 'pin', archive: 'archive' },
+      canManageLifecycle: true,
+      running: false,
+    });
+    expect(ids(sections)[1]).toEqual(['view-changes', 'files', 'compact']);
+    expect(sections[1][0]).toMatchObject({ disabled: true, subtitle: 'No changes' });
+    expect(sections[1][1]).toMatchObject({ title: 'Open files', systemImage: 'folder' });
+    expect(sections[1][1].disabled).toBeUndefined();
+    expect(sections[1][2]).toMatchObject({ disabled: true, subtitle: 'Working' });
+  });
+
+  test('i18n titles replace the defaults', () => {
+    const sections = sessionMenuSections({
+      rows: noWork,
+      listActions: { pin: 'pin', archive: 'archive' },
+      canManageLifecycle: false,
+      running: false,
+      titles: { pin: 'Anheften' },
+    });
+    expect(sections[0][0].title).toBe('Anheften');
   });
 });

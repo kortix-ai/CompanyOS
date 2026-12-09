@@ -8455,6 +8455,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/admin/api/projects/:id/project-folder/import",
+    "typed": true,
+    "operation_id": "admin.projects.project_folder.import",
+    "action": "none",
+    "exposure": "internal",
+    "summary": "Copy a workspace's repository content into the project folder of its Files (operator)",
+    "tags": [
+      "admin"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/admin/api/sandboxes/:sessionId/migrate",
     "typed": true,
     "operation_id": "admin.sandboxes.migrate",
@@ -8939,6 +8951,18 @@
     "action": "billing.write",
     "exposure": "human",
     "summary": "Sync subscription state from Stripe",
+    "tags": [
+      "billing"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/billing/trial",
+    "typed": true,
+    "operation_id": "billing.trial.start",
+    "action": "billing.write",
+    "exposure": "human",
+    "summary": "Start the signup trial checkout",
     "tags": [
       "billing"
     ]
@@ -11898,7 +11922,7 @@
     "operation_id": "goals.wait",
     "action": "project.read",
     "exposure": "agent",
-    "summary": "Wait on the assigned person",
+    "summary": "Wait on the goal's creator",
     "tags": [
       "workspaces"
     ]

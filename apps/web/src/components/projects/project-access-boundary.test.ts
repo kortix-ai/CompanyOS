@@ -15,6 +15,7 @@ import {
   isForbiddenState,
   projectGateQuery,
   resolveBoundaryView,
+  signupTrialSettling,
   resolveGateState,
   routeSessionIdFromParams,
   shouldPollForApproval,
@@ -186,6 +187,26 @@ describe('resolveGateState', () => {
 
   test('falls back to the error screen rather than a form it cannot justify', () => {
     expect(resolveGateState(null, null)).toBe('unavailable');
+  });
+});
+
+describe('signupTrialSettling (KRTX-5522)', () => {
+  const ONBOARDED = { onboarding_completed_at: '2026-12-08T00:00:00Z' };
+  const SEED_PENDING = { git: { seed: { seeded: false, expected: true, reason: 'pending' } } };
+
+  test('back from the trial Checkout: holds while the workspace is missing, seeding or not onboarded yet', () => {
+    expect(signupTrialSettling({ trialReturn: true, errorState: 'notFound', metadata: null })).toBe(true);
+    expect(signupTrialSettling({ trialReturn: true, errorState: null, metadata: {} })).toBe(true);
+    // Stamped while its row existed but before its seed: no manifest yet, and a failed seed deletes it.
+    expect(signupTrialSettling({ trialReturn: true, errorState: null, metadata: { ...ONBOARDED, ...SEED_PENDING } })).toBe(true);
+    expect(signupTrialSettling({ trialReturn: true, errorState: null, metadata: ONBOARDED })).toBe(false);
+    // A private workspace is a real answer, never something to wait out.
+    expect(signupTrialSettling({ trialReturn: true, errorState: 'request', metadata: null })).toBe(false);
+  });
+
+  test('without the return marker nothing holds: a 404 is the gate, an unstamped workspace its wizard', () => {
+    expect(signupTrialSettling({ trialReturn: false, errorState: 'notFound', metadata: null })).toBe(false);
+    expect(signupTrialSettling({ trialReturn: false, errorState: null, metadata: SEED_PENDING })).toBe(false);
   });
 });
 

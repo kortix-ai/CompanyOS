@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, type RefObject } from 'react';
+import { useEffect, useRef, type RefObject } from 'react';
 
-import { RAIL_ATTR } from './deck-rail';
+import { RAIL_ATTR } from './deck-selection';
 import type { DeckStore } from './deck-store';
 
 const isTyping = (el: Element | null) =>
@@ -59,6 +59,13 @@ export function createFocusTracker(
   };
 }
 
+/** The slides a key acts on: the selection in deck order, else the current slide. */
+function targets(s: ReturnType<DeckStore['getState']>): string[] {
+  if (!s.selection.slides.length) return s.currentSlideId ? [s.currentSlideId] : [];
+  const set = new Set(s.selection.slides);
+  return s.slides.filter((x) => set.has(x.id)).map((x) => x.id);
+}
+
 /**
  * The deck editor's keyboard. Keys act only while the deck owns the focus (`deckOwnsFocus`).
  * Slide keys wait while text is being typed or an element is selected.
@@ -67,7 +74,13 @@ export function useDeckKeys(
   root: RefObject<HTMLElement | null>,
   store: DeckStore | null,
   header: HTMLElement | null = null,
+  /** ⌥⌘L: copy a link to this slide. */
+  onCopyLink?: (slideId: string) => void,
 ) {
+  const copyLink = useRef(onCopyLink);
+  useEffect(() => {
+    copyLink.current = onCopyLink;
+  });
   useEffect(() => {
     if (!store) return;
     const tracker = createFocusTracker(
@@ -111,28 +124,30 @@ export function useDeckKeys(
         if (key === '0') return run(() => s.setZoom('fit'));
         if (key === 'Enter') return run(() => s.requestPresent(e.shiftKey));
         if (lower === 'd' && focused.closest(`[${RAIL_ATTR}]`) && s.editable) {
-          return run(() => {
-            for (const id of s.selection.slides.length
-              ? s.selection.slides
-              : [s.currentSlideId].filter((x): x is string => !!x))
-              store.getState().duplicateSlide(id);
-          });
+          return run(() => s.duplicateSlides(targets(s)));
         }
         return;
       }
+      // ⌥⌘L: a link to the current slide. `code`, since ⌥ changes the key's character on a Mac.
+      if (mod && e.altKey && e.code === 'KeyL' && s.currentSlideId) {
+        const id = s.currentSlideId;
+        return run(() => copyLink.current?.(id));
+      }
       if (key === 'F5') return run(() => s.requestPresent(e.shiftKey));
-      if (typing || e.altKey) return;
+      if (typing) return;
+      // ⌥↑ / ⌥↓: move the selected slides. No animation for a keyboard move.
+      if (e.altKey && !mod && (key === 'ArrowUp' || key === 'ArrowDown')) {
+        if (!s.editable || s.selection.elements.length) return;
+        return run(() => s.stepSlides(targets(s), key === 'ArrowUp' ? -1 : 1));
+      }
+      if (e.altKey) return;
 
       if (
         (key === 'Delete' || key === 'Backspace') &&
         focused.closest(`[${RAIL_ATTR}]`) &&
         s.editable
       ) {
-        const ids = s.selection.slides.length
-          ? s.selection.slides
-          : s.currentSlideId
-            ? [s.currentSlideId]
-            : [];
+        const ids = targets(s);
         const rail = focused.closest<HTMLElement>(`[${RAIL_ATTR}]`);
         return run(() => {
           // The focused thumbnail goes away with its slide: the keyboard stays in the rail.

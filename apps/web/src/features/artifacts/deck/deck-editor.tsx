@@ -38,6 +38,9 @@ import { createDeckStore, normalizeDeck, type DeckStore } from './deck-store';
 import { hasActiveContent } from './deck-sanitize';
 import { DeckBaseContext, DeckFonts } from './deck-thumb';
 import { parseSlideHash, slideHash } from './deck-view';
+import { DeckLayoutDialog } from './deck-layout-dialog';
+import { copySlideLink } from './deck-slide-menu';
+import { useDeckClipboard } from './use-deck-clipboard';
 import { useDeckKeys } from './use-deck-keys';
 
 const isConflict = (err: unknown) =>
@@ -252,7 +255,13 @@ export function DeckEditor({
   }, [deepLink, store]);
 
   const root = useRef<HTMLDivElement>(null);
-  useDeckKeys(root, store, headerSlot);
+  const onCopyLink = useCallback(
+    (id: string) => void copySlideLink(id, { copied: t('linkCopied'), failed: t('copyFailed') }),
+    [t],
+  );
+  useDeckKeys(root, store, headerSlot, onCopyLink);
+  const untitled = useCallback((n: number) => t('slideNumber', { n }), [t]);
+  useDeckClipboard(root, store, untitled);
   // The keyboard starts in the deck, so the arrow keys move through it at once.
   useEffect(() => {
     if (store && !document.activeElement?.closest('input, textarea, [contenteditable="true"]'))
@@ -358,6 +367,7 @@ export function DeckEditor({
           <DeckBody title={artifact.title} onAsk={chatOpen ? undefined : () => onAsk(null)} />
           {headerSlot ? createPortal(<DeckHeader />, headerSlot) : null}
         </div>
+        <DeckLayoutDialog />
         <ConfirmDialog
           open={confirmReload && conflict}
           onOpenChange={setConfirmReload}

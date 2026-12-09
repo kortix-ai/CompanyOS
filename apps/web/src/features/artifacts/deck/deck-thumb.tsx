@@ -105,6 +105,17 @@ export const DeckThumb = memo(function DeckThumb({
   className?: string;
 }) {
   const html = useDeck((s) => s.slideHtml[slideId]);
+  return <SlideThumb html={html} className={className} />;
+});
+
+/** A thumbnail of any slide markup (a layout preview) drawn with the open deck's CSS. */
+export const SlideThumb = memo(function SlideThumb({
+  html,
+  className,
+}: {
+  html: string | undefined;
+  className?: string;
+}) {
   const headCss = useDeck((s) => s.headCss);
   const base = useContext(DeckBaseContext);
   const box = useRef<HTMLDivElement>(null);

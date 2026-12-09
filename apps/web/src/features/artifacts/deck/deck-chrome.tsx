@@ -39,7 +39,8 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { useTranslations } from '@/i18n/use-translations';
 
 import { Divider, ToolButton, useModKey } from '../doc-chrome';
-import { useDeck } from './deck-context';
+import { useDeck, useDeckStore } from './deck-context';
+import { addSlideFrom } from './deck-rail';
 import { NOTES_MAX, NOTES_MIN, type DeckView } from './deck-store';
 import { effectiveScale, ZOOM_PRESETS, zoomLabel } from './deck-view';
 
@@ -53,7 +54,8 @@ export function DeckHeaderControls({ hasSlides }: { hasSlides: boolean }) {
   const setView = useDeck((s) => s.setView);
   const setRailOpen = useDeck((s) => s.setRailOpen);
   const setNotesOpen = useDeck((s) => s.setNotesOpen);
-  const addSlide = useDeck((s) => s.addSlide);
+  const currentSlideId = useDeck((s) => s.currentSlideId);
+  const store = useDeckStore();
   const requestPresent = useDeck((s) => s.requestPresent);
   const mod = useModKey();
   return (
@@ -99,7 +101,7 @@ export function DeckHeaderControls({ hasSlides }: { hasSlides: boolean }) {
             size="icon-sm"
             variant="ghost"
             aria-label={t('addSlide')}
-            onClick={() => addSlide()}
+            onClick={(e) => addSlideFrom(store, e, currentSlideId)}
           >
             <PlusIcon />
           </Button>

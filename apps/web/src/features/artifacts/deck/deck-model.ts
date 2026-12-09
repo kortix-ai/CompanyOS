@@ -534,6 +534,45 @@ export function setElementHtml(src: DeckSource, elId: string, innerHtml: string)
   });
 }
 
+/**
+ * Replace an element with `outerHtml` (one element), keeping its `data-el`: a text element that
+ * becomes a list or a paragraph again. The markup is sanitized; inner ids are made unique.
+ */
+export function replaceElement(src: DeckSource, elId: string, outerHtml: string): DeckOpResult {
+  return edit(src, (doc) => {
+    const el = findElement(doc, elId);
+    if (!el) return null;
+    const template = doc.createElement('template');
+    template.innerHTML = outerHtml.trim();
+    const content = template.content;
+    const next = content.firstElementChild;
+    if (!next || content.childNodes.length !== 1) return null;
+    sanitize(content);
+    const taken = collectIds(doc);
+    el.replaceWith(next);
+    next.setAttribute('data-el', elId);
+    for (const child of [...next.children]) reId(child, taken, false);
+    return { slides: [slideIdOf(next)].filter((s): s is string => !!s) };
+  });
+}
+
+/** Set (or remove, null) `data-*` attributes of an element other than `data-el`. */
+export function setElementAttrs(
+  src: DeckSource,
+  elId: string,
+  attrs: Record<string, string | null>,
+): DeckOpResult {
+  const names = Object.keys(attrs);
+  if (!names.length || names.some((n) => !/^data-[a-z][\w-]*$/.test(n) || n === 'data-el'))
+    return edit(src, () => null);
+  return elementEdit(src, elId, (el) => {
+    for (const [name, value] of Object.entries(attrs)) {
+      if (value === null) el.removeAttribute(name);
+      else el.setAttribute(name, value);
+    }
+  });
+}
+
 /** Patch inline style. Keys are CSS names (camelCase is converted); null or '' removes a property. */
 export function setElementStyle(src: DeckSource, elId: string, patch: StylePatch): DeckOpResult {
   return elementEdit(src, elId, (el) => patchStyle(el, patch));

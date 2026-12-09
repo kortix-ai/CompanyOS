@@ -22,11 +22,13 @@ import {
   placedMarkup,
   removeElements,
   renameSlide,
+  replaceElement,
   reorder,
   reorderElements,
   serializeDeck,
   setBox,
   setBoxes,
+  setElementAttrs,
   setElementClass,
   setElementHtml,
   setElementStyle,
@@ -913,5 +915,35 @@ describe('selection ops', () => {
 
   test('pasteElements into an unknown slide: no change', () => {
     expect(pasteElements(ABS, 'zzzzzzz', ['<p>x</p>'], 0).slides).toEqual([]);
+  });
+});
+
+describe('text element ops', () => {
+  test('replaceElement swaps the element, keeps its id and sanitizes', () => {
+    const r = replaceElement(
+      MINIMAL,
+      'e2aaaaa',
+      '<ul class="ts-body" data-el="zzzzzzz" onclick="x()"><li>a</li><li><a href="javascript:x()">b</a></li></ul>',
+    );
+    const list = el(r.html, 'e2aaaaa')!;
+    expect(r.slides.length).toBe(1);
+    expect(list.localName).toBe('ul');
+    expect(list.getAttribute('onclick')).toBeNull();
+    expect(list.querySelector('a')!.getAttribute('href')).toBeNull();
+    expect(el(r.html, 'zzzzzzz')).toBeNull();
+  });
+
+  test('replaceElement refuses markup that is not one element', () => {
+    expect(replaceElement(MINIMAL, 'e2aaaaa', 'text only').slides).toEqual([]);
+    expect(replaceElement(MINIMAL, 'nope', '<p>x</p>').slides).toEqual([]);
+  });
+
+  test('setElementAttrs sets and removes data attributes only', () => {
+    const r = setElementAttrs(MINIMAL, 'e2aaaaa', { 'data-fit': 'shrink' });
+    expect(el(r.html, 'e2aaaaa')!.getAttribute('data-fit')).toBe('shrink');
+    const off = setElementAttrs(r.html, 'e2aaaaa', { 'data-fit': null });
+    expect(el(off.html, 'e2aaaaa')!.hasAttribute('data-fit')).toBe(false);
+    expect(setElementAttrs(MINIMAL, 'e2aaaaa', { onclick: 'x()' }).slides).toEqual([]);
+    expect(setElementAttrs(MINIMAL, 'e2aaaaa', { 'data-el': 'x' }).slides).toEqual([]);
   });
 });

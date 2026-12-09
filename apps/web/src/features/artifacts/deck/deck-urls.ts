@@ -45,3 +45,30 @@ export function absolutizeTree(root: Document | DocumentFragment | Element, base
       el.textContent = absoluteCssUrls(el.textContent, base);
   }
 }
+
+/**
+ * The reverse of `absolutizeTree` for text read back from the stage: every `src`, `href`,
+ * `poster` and inline-style `url()` under the deck's own folder becomes relative again.
+ */
+export function relativizeTree(root: Element, base: string): void {
+  if (!base) return;
+  let dir: string;
+  try {
+    dir = new URL('.', base).href;
+  } catch {
+    return;
+  }
+  const all = [root, ...root.querySelectorAll('*')];
+  for (const el of all) {
+    for (const attr of URL_ATTRS) {
+      const value = el.getAttribute(attr);
+      if (value?.startsWith(dir) && value.length > dir.length)
+        el.setAttribute(attr, value.slice(dir.length));
+    }
+    const style = el.getAttribute('style');
+    if (style?.includes(dir))
+      el.setAttribute('style', style.replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q: string, url: string) =>
+        url.startsWith(dir) ? `url(${q}${url.slice(dir.length)}${q})` : m,
+      ));
+  }
+}

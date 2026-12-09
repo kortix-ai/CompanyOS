@@ -329,6 +329,10 @@ export function agentsChangedByConfig(
     const file = promptFile(spec);
     if (file) attributed.add(file);
   }
+  // Every agent's release reads the root instructions by name
+  // (`AGENT_ROOT_FILES`, config-releases/builder.ts): an entry that names one
+  // never makes it that entry's alone.
+  for (const path of ROOT_INSTRUCTIONS) attributed.delete(path);
   if ([...paths].some((path) => !attributed.has(path) && configuresEveryAgent(path, before, after, manifestPath, closure))) changed.add('*');
   return [...changed].sort();
 }
@@ -359,6 +363,9 @@ function configuresEveryAgent(
   if (kind !== null || AGENT_HOME_FOLDER.test(path)) return true;
   return MODULE_FILE.test(path) && (runsLocalModules(before) || runsLocalModules(after));
 }
+
+/** The instruction files at the repository root every agent's release reads. */
+const ROOT_INSTRUCTIONS = ['AGENTS.md', 'CLAUDE.md'];
 
 /** Folders a harness reads agent config from by convention (`.agents/skills`, `.kortix/`, `extensions/`). */
 const AGENT_HOME_FOLDER = /^(?:\.agents|\.kortix|extensions)\//;

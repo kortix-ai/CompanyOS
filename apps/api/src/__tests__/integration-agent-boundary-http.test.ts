@@ -119,3 +119,19 @@ test('a secret write names every agent whose grant holds it; a manifest it canno
   const set = await call('POST', '/secrets', { name: 'SYNTHETIC_TOKEN', value: 'synthetic' });
   expect([set.status, set.body?.code]).toEqual([403, 'agent_boundary']);
 });
+
+test('with no person behind the session, `to: parent` and a prompt override that reach another agent are calls → 403 agent_boundary', async () => {
+  // The worker session was started by the sales session: its parent runs sales.
+  await db.update(projectSessions).set({ parentSessionId: salesSessionId }).where(eq(projectSessions.sessionId, sessionId));
+  try {
+    const toParent = await call('POST', `/sessions/${sessionId}/peer-messages`, { to: 'parent', text: 'synthetic' });
+    expect([toParent.status, toParent.body?.code]).toEqual([403, 'agent_boundary']);
+    const switched = await call('POST', `/sessions/${sessionId}/prompts`, { text: 'synthetic', overrides: { agent: 'sales' } });
+    expect([switched.status, switched.body?.code]).toEqual([403, 'agent_boundary']);
+    // Its own agent stays its own: no override is not a call.
+    const own = await call('POST', `/sessions/${sessionId}/prompts`, { text: 'synthetic', client_message_id: crypto.randomUUID() });
+    expect(own.body?.code).not.toBe('agent_boundary');
+  } finally {
+    await db.update(projectSessions).set({ parentSessionId: null }).where(eq(projectSessions.sessionId, sessionId));
+  }
+});

@@ -3,7 +3,7 @@
  * agent boundary refuses a change that reaches another agent.
  */
 import { describe, expect, test } from 'bun:test';
-import { AGENT_BOUNDARY_OPERATIONS, AGENT_CALL_EXEMPT, secretGrantHolds, secretHandle, AGENT_CALL_OPERATIONS, agentBoundaryKind, holdsSkill, runtimeTargetAgent, skillOfFolder } from './agent-boundary-targets';
+import { AGENT_BOUNDARY_OPERATIONS, agentBoundaryTargets, AGENT_CALL_EXEMPT, secretGrantHolds, secretHandle, AGENT_CALL_OPERATIONS, agentBoundaryKind, holdsSkill, runtimeTargetAgent, skillOfFolder } from './agent-boundary-targets';
 
 describe('holdsSkill', () => {
   test('`*` and `all` hold every skill, a new one included', () => {
@@ -117,4 +117,14 @@ test('a secret write names the handle the route stores, and grants match it in a
   expect(secretGrantHolds('*', 'STRIPE_KEY', true)).toBe(true);
   expect(secretGrantHolds({ exclude: ['stripe_key'] }, 'STRIPE_KEY', true)).toBe(false);
   expect(secretGrantHolds(['OTHER'], 'STRIPE_KEY', true)).toBe(false);
+});
+
+test('a target is read from the body the route reads: a prompt override, the camelCase agent, a provider key', async () => {
+  const project = '00000000-0000-4000-8000-000000000000';
+  expect(await agentBoundaryTargets('sessions.prompts.send', { sessionId: 's', overrides: { agent: 'sales' } }, project)).toEqual({ kind: 'call', targets: ['sales'] });
+  expect(await agentBoundaryTargets('channels.email.connect', { agentName: 'sales' }, project)).toEqual({ kind: 'configure', targets: ['sales'] });
+  expect(await agentBoundaryTargets('channels.email.inboxes.create', { agentName: 'sales' }, project)).toEqual({ kind: 'configure', targets: ['sales'] });
+  // A provider key serves every agent's model calls; an unknown scope fails closed.
+  expect(await agentBoundaryTargets('secrets.requests.create', { name: 'DEEPSEEK_API_KEY', scope: 'provider' }, project)).toEqual({ kind: 'configure', targets: ['*'] });
+  expect(await agentBoundaryTargets('secrets.requests.create', { name: 'X', scope: 'other' }, project)).toEqual({ kind: 'configure', targets: ['*'] });
 });

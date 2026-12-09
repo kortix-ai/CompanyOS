@@ -63,6 +63,48 @@ async function sessionAgent(sessionId: unknown, project: () => Promise<ProjectRo
   return session ? triggerAgent(session.agentName, project) : ['*'];
 }
 
+/** The agent a stored prompt's retry runs: its `overrides.agent`, else the session's. */
+async function storedPromptAgent(args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
+  const row = await project();
+  if (!row || typeof args.sessionId !== 'string' || typeof args.promptId !== 'string') return ['*'];
+  const [{ db }, { sessionLifecycleCommands }, { and, eq }] = await Promise.all([import('../../shared/db'), import('@kortix/db'), import('drizzle-orm')]);
+  const [prompt] = await db
+    .select({ payload: sessionLifecycleCommands.payload })
+    .from(sessionLifecycleCommands)
+    .where(and(eq(sessionLifecycleCommands.sessionId, args.sessionId), eq(sessionLifecycleCommands.commandId, args.promptId)))
+    .limit(1);
+  const overrides = (prompt?.payload as Args | null | undefined)?.overrides as Args | null | undefined;
+  return typeof overrides?.agent === 'string' && overrides.agent.trim() ? triggerAgent(overrides.agent, project) : sessionAgent(args.sessionId, project);
+}
+
+/**
+ * The agents a peer message's `to` reaches, resolved as the handler resolves
+ * it. `*` when the sender or the recipient cannot be read.
+ */
+async function peerRecipientAgents(args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
+  const row = await project();
+  if (!row || typeof args.sessionId !== 'string' || typeof args.to !== 'string') return ['*'];
+  const [{ db }, { projectSessions }, { and, eq }, { resolveRecipient }] = await Promise.all([
+    import('../../shared/db'),
+    import('@kortix/db'),
+    import('drizzle-orm'),
+    import('../peer-messages/service'),
+  ]);
+  const [sender] = await db
+    .select()
+    .from(projectSessions)
+    .where(and(eq(projectSessions.sessionId, args.sessionId), eq(projectSessions.projectId, row.projectId)))
+    .limit(1);
+  if (!sender) return ['*'];
+  const projectId = typeof args.project_id === 'string' ? args.project_id : sender.projectId;
+  if (projectId !== row.projectId) return ['*'];
+  const found = await resolveRecipient(sender, args.to, projectId);
+  if (found.kind === 'none') return ['*'];
+  const rows = found.kind === 'one' ? [found.row] : found.rows;
+  const agents = await Promise.all(rows.map((recipient) => triggerAgent(recipient.agentName, project)));
+  return [...new Set(agents.flat())];
+}
+
 /**
  * The agent a runtime trigger's `target` runs: `{ agent }`, the agent of
  * `{ session_id }`, none for `{ app }` (an App route, no agent). Any other
@@ -315,6 +357,9 @@ const RESOLVERS: Record<string, Resolver> = {
   'secrets.strategy.set': async (args, project) => secretHolders(args.identifier, project),
   // A setup link writes each secret it names when a person submits it.
   'secrets.requests.create': async (args, project) => {
+    // A provider key (Models → Providers) is a workspace credential every
+    // agent's model calls run on, held by no agent's `secrets:` grant.
+    if (args.scope !== undefined && !['runtime', 'connector', 'browser'].includes(String(args.scope))) return ['*'];
     const names = Array.isArray(args.names) ? args.names : args.name !== undefined ? [args.name] : [];
     if (names.length === 0 || names.some((name) => typeof name !== 'string')) return ['*'];
     const holders = await Promise.all(names.map((name) => secretHolders(String(name).trim().toUpperCase(), project)));
@@ -324,7 +369,9 @@ const RESOLVERS: Record<string, Resolver> = {
   'channels.phone.numbers.create': async (args, project) => triggerAgent(args.agent_name, project),
   'channels.phone.numbers.update': phoneNumberAgents,
   'channels.phone.numbers.delete': phoneNumberAgents,
-  'channels.email.inboxes.create': async (args, project) => triggerAgent(args.agent_name, project),
+  // Both read the agent as the route does (`agent_name ?? agentName`).
+  'channels.email.inboxes.create': async (args, project) => triggerAgent(args.agent_name ?? args.agentName, project),
+  'channels.email.connect': async (args, project) => triggerAgent(args.agent_name ?? args.agentName, project),
   'channels.email.inboxes.update': emailInboxAgents,
   'channels.email.inboxes.delete': emailInboxAgents,
   'channels.bindings.update': bindingAgents,
@@ -368,20 +415,23 @@ const CALL_RESOLVERS: Record<string, Resolver> = {
   'sessions.reload': pathSession,
   'sessions.reload_stream': pathSession,
   'sessions.restore': pathSession,
-  'sessions.prompts.send': pathSession,
+  // `overrides.agent` switches the turn to that agent.
+  'sessions.prompts.send': async (args, project) => {
+    const overrides = args.overrides && typeof args.overrides === 'object' ? (args.overrides as Args) : null;
+    return typeof overrides?.agent === 'string' && overrides.agent.trim() ? triggerAgent(overrides.agent, project) : pathSession(args, project);
+  },
   'sessions.prompts.hold': pathSession,
-  'sessions.prompts.retry': pathSession,
+  // A retry re-sends the stored prompt, its `overrides.agent` included.
+  'sessions.prompts.retry': storedPromptAgent,
   'sessions.prompts.update': pathSession,
   'sessions.reminders.run': pathSession,
   'sessions.question.answer': pathSession,
   'sessions.inbound.set': pathSession,
   // The session then runs the new agent.
   'sessions.agent.set': async (args, project) => (typeof args.agent_name === 'string' && args.agent_name.trim() ? triggerAgent(args.agent_name, project) : ['*']),
-  // An answer to the session that started this one calls no new agent; `to` as a session id calls that session's agent.
-  'sessions.peer_messages.send': async (args, project) => {
-    if (args.to === 'parent') return [];
-    return typeof args.to === 'string' && UUID.test(args.to) ? sessionAgent(args.to, project) : ['*'];
-  },
+  // `to` is read as the handler reads it (`resolveRecipient`): `parent` and
+  // `main` run the agent of the session they reach, which a spawner chose.
+  'sessions.peer_messages.send': peerRecipientAgents,
   'triggers.fire': async (args, project) => manifestTriggerAgent(args.slug, project),
   'triggers.runs.replay': async (args, project) => manifestTriggerAgent(args.slug, project),
   'triggers.runtime.run': async (args, project) => runtimeTriggerAgent(args.id, project),

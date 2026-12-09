@@ -438,6 +438,9 @@ agents:
     // Root instructions reach every agent; so do the other fixed config folders.
     expect(agentsChangedByConfig(registries, registries, ['AGENTS.md'])).toEqual(['*']);
     expect(agentsChangedByConfig(registries, registries, ['CLAUDE.md'])).toEqual(['*']);
+    // Also when an agent names it as its prompt file.
+    const rootPrompt = base.replace('prompt_file: agents/worker.md', 'prompt_file: AGENTS.md');
+    expect(agentsChangedByConfig(rootPrompt, rootPrompt, ['AGENTS.md'])).toContain('*');
     expect(agentsChangedByConfig(registries, registries, ['workflows/ship.md'])).toEqual(['*']);
     // A code file anywhere outside workspace content may be a local tool's import.
     expect(agentsChangedByConfig(registries, registries, ['src/lib/lookup-client.ts'])).toEqual(['*']);

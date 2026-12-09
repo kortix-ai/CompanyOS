@@ -9670,6 +9670,7 @@ const catalog = {
       "ungroup": "Ungroup",
       "askAbout": "Ask Kortix about this",
       "stageLabel": "Slide canvas",
+      "stageHint": "Press Enter to select elements",
       "elementsSelected": "{n} elements",
       "elementKind": {
         "text": "Text",

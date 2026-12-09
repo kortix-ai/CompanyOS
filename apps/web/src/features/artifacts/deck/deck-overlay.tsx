@@ -1141,6 +1141,13 @@ export function DeckOverlay({
       return run(() => s.selectElements(parent ? [parent] : []));
     }
     if (s.editingId) return;
+    // The keyboard way in: Enter with no selection selects the first element in Tab order.
+    if (e.key === 'Enter' && !sel.length && !mod && !e.altKey && !e.shiftKey) {
+      const slide = slideOf();
+      const first = slide ? levelElements(slide, null)[0] : null;
+      if (first) return run(() => s.selectElements([first.getAttribute('data-el')!]));
+      return;
+    }
     if (e.key === 'Tab' && !mod && !e.altKey) {
       const slide = slideOf();
       if (!slide) return;
@@ -1207,6 +1214,7 @@ export function DeckOverlay({
           tabIndex={0}
           role="application"
           aria-label={t('stageLabel')}
+          aria-description={t('stageHint')}
           data-deck-stage=""
           data-testid="deck-overlay"
           className="focus-visible:outline-ring absolute inset-0 touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"

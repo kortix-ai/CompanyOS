@@ -2655,7 +2655,6 @@
     "submitEdit": "Absenden",
     "collapseQueue": "Wartende Nachrichten einklappen",
     "expandQueue": "Wartende Nachrichten ausklappen",
-    "myKortixRoutes": "Leitet jede Aufgabe an den passenden Agenten",
     "chatInputReset": "Reset",
     "queuedDisconnected": "Diese Sitzung hat die Verbindung zu Kortix verloren. Starte eine neue Sitzung, um weiterzumachen."
   },
@@ -25667,7 +25666,6 @@
       "askToEdit": "My Kortix um Bearbeitung bitten",
       "fullScreen": "Full screen",
       "exitFullScreen": "Exit full screen",
-      "myKortixPromise": "Der eine Agent, mit dem du sprichst. Er leitet jede Aufgabe an den passenden Agenten weiter und führt sie mit deinen Berechtigungen aus.",
       "myKortixNoInstructions": "My Kortix ist integriert und hat hier keine bearbeitbaren Anweisungen. Ändere die Agenten, die er ausführt, um seine Arbeitsweise zu ändern.",
       "composerLabel": "Ask My Kortix",
       "composerPlaceholder": "Bitte My Kortix, einen Agenten zu erstellen oder seine Befugnisse zu ändern",

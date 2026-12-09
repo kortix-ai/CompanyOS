@@ -2655,7 +2655,6 @@
     "submitEdit": "送信",
     "collapseQueue": "待機中のメッセージを折りたたむ",
     "expandQueue": "待機中のメッセージを展開",
-    "myKortixRoutes": "各タスクを適したエージェントへ",
     "chatInputReset": "Reset",
     "queuedDisconnected": "このセッションは Kortix への接続を失いました。続けるには新しいセッションを開始してください。"
   },
@@ -25667,7 +25666,6 @@
       "askToEdit": "My Kortix に編集を依頼",
       "fullScreen": "Full screen",
       "exitFullScreen": "Exit full screen",
-      "myKortixPromise": "あなたが話す唯一のエージェント。各タスクを適したエージェントに振り分け、あなたの権限で実行します。",
       "myKortixNoInstructions": "My Kortix は組み込みのため、ここで編集する指示はありません。作業方法を変えるには、実行するエージェントを変更してください。",
       "composerLabel": "Ask My Kortix",
       "composerPlaceholder": "My Kortix に、エージェントの作成や許可する操作の変更を依頼",

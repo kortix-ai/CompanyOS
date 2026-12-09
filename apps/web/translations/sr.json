@@ -2655,7 +2655,6 @@
     "submitEdit": "Pošalji",
     "collapseQueue": "Скупи поруке на чекању",
     "expandQueue": "Прошири поруке на чекању",
-    "myKortixRoutes": "Сваки задатак шаље правом агенту",
     "chatInputReset": "Reset",
     "queuedDisconnected": "Ova sesija je izgubila vezu sa Kortixom. Pokreni novu sesiju da nastaviš."
   },
@@ -25667,7 +25666,6 @@
       "askToEdit": "Замоли My Kortix да измени",
       "fullScreen": "Full screen",
       "exitFullScreen": "Exit full screen",
-      "myKortixPromise": "Једини агент са којим разговарате. Сваки задатак прослеђује агенту направљеном за њега и извршава га с вашим дозволама.",
       "myKortixNoInstructions": "My Kortix је уграђен и овде нема упутстава за измену. Да промените рад, измените агенте које покреће.",
       "composerLabel": "Ask My Kortix",
       "composerPlaceholder": "Замолите My Kortix да направи агента или промени шта сме да ради",

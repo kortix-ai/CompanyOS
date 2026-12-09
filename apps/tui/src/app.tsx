@@ -33,7 +33,7 @@
 import { clearAuth } from '@kortix/cli/src/api/auth.ts';
 import { webDashboardUrl } from '@kortix/cli/src/web-url.ts';
 import { ApiError, type SessionPromptPart, sessionParentId, sessionStartKey } from '@kortix/sdk';
-import { useFeatureFlag, useProjectSessions, useProjects } from '@kortix/sdk/react';
+import { useFeatureFlag, useProjectSessions, useProjects, useTunnelConnections } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useKeyboard, useRenderer, useTerminalDimensions } from '@opentui/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -72,15 +72,15 @@ import { focusHints } from './features/session/session-view.tsx';
 import { Sidebar, type SidebarNavItem, useRefreshSessions } from './features/sidebar/index.ts';
 import { ComputerPanel } from './features/computer/computer-panel.tsx';
 import { useAttention } from './lib/attention.ts';
-import { ComputerOfferSheet, ComputerRequestSheet } from './features/computer/computer-sheet.tsx';
-import { computerRequestLine } from './features/computer/offer.ts';
+import { ComputerGateSheet, ComputerRequestSheet } from './features/computer/computer-sheet.tsx';
+import { computerGate, computerRequestLine, remoteMachine } from './features/computer/offer.ts';
 import {
   type ComputerAccessRequest,
   defaultDeps as computerDeps,
   readAccessRequest,
   runComputerAction,
 } from '@kortix/cli/src/commands/computer.ts';
-import { connectFromTui, offerComputerAtBoot, recordNotNow } from './features/computer/connect.ts';
+import { computerHere, connectFromTui } from './features/computer/connect.ts';
 import {
   type FullTerminalOutcome,
   TERMINAL_COMMAND_USAGE,
@@ -245,12 +245,6 @@ export interface AppProps {
   saveUi?: (ui: UiPrefs) => void;
   /** Remember that the first-run picker was answered. */
   saveOnboarded?: () => void;
-  /**
-   * Whether to offer connecting this computer once the session view is up.
-   * Test seam; production reads the agent's files and `tui.json`
-   * (`features/computer`).
-   */
-  offerComputer?: () => boolean;
 }
 
 export function App({
@@ -267,7 +261,6 @@ export function App({
   bootNotice = null,
   saveUi = (next) => void writePrefs({ ui: next }),
   saveOnboarded = () => void writePrefs({ onboarded: true }),
-  offerComputer,
 }: AppProps) {
   // A SIGWINCH re-renders through this hook, and the re-render is what
   // repaints: every region's width/height is derived from it.
@@ -572,13 +565,6 @@ export function App({
     void connectFromTui(renderer, host.backendUrl).then((toast) => pushToast(toast.message, toast.kind));
   }, [renderer, host.backendUrl, pushToast]);
 
-  const notNowComputer = useCallback(() => {
-    recordNotNow(host.backendUrl);
-    setPanel(null);
-    setFocus('composer');
-  }, [host.backendUrl]);
-
-  const dismissComputerOffer = useCallback(() => setPanel(null), []);
 
   // "Ask each time": a session waits up to 20 s for this computer. The agent
   // writes the request to its files; the TUI answers it the way the desktop
@@ -634,20 +620,60 @@ export function App({
   // The offer acts on Enter only over an empty prompt, and never opens over a draft.
   const [promptEmpty, setPromptEmpty] = useState(true);
 
-  // The offer, once per run, when the session view is up and nothing else is
-  // open above the input (the first-run layout picker goes first).
-  const computerOfferAsked = useRef(false);
+  // The computer gate (`computerGate`): until one of this person's computers
+  // is live, the chat input waits behind a deliberate choice — connect (or
+  // resume) it, or skip for this run. On a PTXP box or over SSH it waits for
+  // their own computer instead, and lifts by itself when that one comes online.
+  const gateApplies = !computerDeps().inSession && process.stdin.isTTY === true && process.stdout.isTTY === true;
+  const [gateSkipped, setGateSkipped] = useState(false);
+  const [gateBusy, setGateBusy] = useState(false);
+  const [here, setHere] = useState(() => computerHere(host.backendUrl));
+  const computers = useTunnelConnections({ refetchInterval: gateApplies && !gateSkipped ? 5_000 : false });
+  const gate = computerGate({
+    here,
+    computers: gateApplies ? computers.data : undefined,
+    tty: gateApplies,
+    inSession: false,
+    remote: remoteMachine(),
+    skipped: gateSkipped || route !== 'session' || fullTerminal,
+  });
   useEffect(() => {
-    if (computerOfferAsked.current || panel !== null || route !== 'session' || fullTerminal || !promptEmpty) return;
-    computerOfferAsked.current = true;
-    let offer = false;
-    try {
-      offer = offerComputer ? offerComputer() : offerComputerAtBoot(host.backendUrl);
-    } catch {
-      // A broken agent file is no reason to ask, or to fail.
+    if (gate === 'none') return;
+    const timer = setInterval(() => setHere(computerHere(host.backendUrl)), 2_000);
+    return () => clearInterval(timer);
+  }, [gate, host.backendUrl]);
+  const refetchComputers = computers.refetch;
+  const gatePrimary = useCallback(() => {
+    if (gate === 'connect') {
+      setGateBusy(true);
+      setFocus('composer');
+      void connectFromTui(renderer, host.backendUrl)
+        .then((toast) => pushToast(toast.message, toast.kind))
+        .finally(() => {
+          setHere(computerHere(host.backendUrl));
+          void refetchComputers().finally(() => setGateBusy(false));
+        });
+      return;
     }
-    if (offer) setPanel({ kind: 'computer-offer' });
-  }, [panel, route, fullTerminal, promptEmpty, offerComputer, host.backendUrl]);
+    if (gate === 'resume') {
+      setGateBusy(true);
+      void runComputerAction(computerDeps(), { kind: 'resume' })
+        .then((result) => {
+          if (!result.ok) pushToast(result.error ?? 'Could not resume this computer', 'error');
+        })
+        .finally(() => {
+          setHere(computerHere(host.backendUrl));
+          void refetchComputers().finally(() => setGateBusy(false));
+        });
+      return;
+    }
+    setGateBusy(true);
+    void refetchComputers().finally(() => setGateBusy(false));
+  }, [gate, renderer, host.backendUrl, pushToast, refetchComputers]);
+  const skipGate = useCallback(() => {
+    setGateSkipped(true);
+    pushToast('Skipped for this run. /computer connects it later.');
+  }, [pushToast]);
 
   /** The full screen is over: the chat input has the keyboard again. */
   const onFullTerminalEnd = useCallback(
@@ -1100,14 +1126,8 @@ export function App({
       onDeny={() => answerComputerRequest('deny')}
       onLater={() => answerComputerRequest('later')}
     />
-  ) : panel?.kind === 'computer-offer' ? (
-      <ComputerOfferSheet
-        width={panelWidth}
-        onConnect={connectComputer}
-        onNotNow={notNowComputer}
-        onDismiss={dismissComputerOffer}
-        promptEmpty={promptEmpty}
-      />
+  ) : gate !== 'none' && panel === null ? (
+      <ComputerGateSheet gate={gate} width={panelWidth} busy={gateBusy} onPrimary={gatePrimary} onSkip={skipGate} />
     ) : panel?.kind === 'computer' ? (
       <ComputerPanel
         backendUrl={host.backendUrl}
@@ -1214,7 +1234,7 @@ export function App({
             onActivity={setActivity}
             onComposerMetrics={onComposerMetrics}
             panel={panelNode}
-            panelTakesKeyboard={Boolean(computerRequest) || panel?.kind !== 'computer-offer'}
+            panelTakesKeyboard
             seed={seed}
             borderless={borderless}
             overlay={
@@ -1261,7 +1281,7 @@ export function App({
             onToast={pushToast}
             onMetrics={onComposerMetrics}
             panel={panelNode}
-            panelTakesKeyboard={Boolean(computerRequest) || panel?.kind !== 'computer-offer'}
+            panelTakesKeyboard
             seed={seed}
           />
         ) : null}

@@ -3,9 +3,9 @@
  *
  * A connected computer gives the person's private sessions its files at their
  * own paths, its clipboard, `open <url>`, notifications and its localhost
- * (`@kortix/agent-tunnel`, `kortix computer connect`). Nothing else in the TUI
- * offers it, so the TUI asks once: on boot, when this computer does not serve
- * this host's sessions. "Not now" twice on one host is never again there.
+ * (`@kortix/agent-tunnel`, `kortix computer connect`). Until one of the
+ * person's computers is live, the chat input waits behind the gate
+ * (`computerGate`): connect, resume, or skip for this run.
  *
  * Whether it is connected comes from the agent's own files
  * (`readComputerHere`, `apps/cli/src/commands/computer.ts`): no process runs
@@ -21,43 +21,6 @@ import { ACCESS_NAMES, CAPABILITY_NAMES } from '@kortix/cli/src/commands/compute
 import type { SessionComputerStatus } from '@kortix/sdk';
 
 import type { ToastKind } from '../../ui/index.ts';
-
-export const COMPUTER_OFFER = {
-  title: 'Connect this computer',
-  line: 'Your private sessions open its files, its clipboard and its localhost, as if they ran here.',
-} as const;
-
-/** "Not now" this many times on one host: the TUI stops asking there. */
-const NEVER_AFTER = 2;
-
-/** "Not now" count per API origin (`tui.json` `computerOffer`). */
-export type ComputerOfferDismissals = Readonly<Record<string, number>>;
-
-export function shouldOfferComputer(input: {
-  here: ComputerHere;
-  /** The TUI host's API origin. */
-  origin: string;
-  dismissed: ComputerOfferDismissals;
-  /** stdin and stdout are a terminal: the connect flow asks the person there. */
-  tty: boolean;
-  /** The TUI runs inside a Kortix session: that sandbox is no person's computer. */
-  inSession: boolean;
-  /**
-   * The TUI runs on a remote machine (a PTXP box, an SSH shell): it is not the
-   * person's own computer, and offering to connect it links the wrong one.
-   * `/computer` still connects it by hand.
-   */
-  remote?: boolean;
-}): boolean {
-  if (!input.tty || input.inSession || input.remote) return false;
-  if (input.here.kind === 'connected') return false;
-  return (input.dismissed[input.origin] ?? 0) < NEVER_AFTER;
-}
-
-/** The dismissals after one more "Not now" on `origin`. */
-export function notNow(dismissed: ComputerOfferDismissals, origin: string): Record<string, number> {
-  return { ...dismissed, [origin]: (dismissed[origin] ?? 0) + 1 };
-}
 
 /** Exit code of an agent the person stopped with Ctrl-C. */
 const INTERRUPTED = 130;
@@ -244,3 +207,55 @@ export function computerRequestLine(request: ComputerAccessRequest): string {
 export function remoteMachine(env: Record<string, string | undefined> = process.env): boolean {
   return Boolean(env.PT_BOX || env.SSH_CONNECTION || env.SSH_TTY);
 }
+
+/**
+ * What stands between the person and the chat input at boot. Kortix works
+ * best with their own computer linked (its files at their own paths, its
+ * clipboard, `open`, its ports), so until one of theirs is live the input is
+ * blocked by a deliberate choice: connect it, or skip for this run.
+ *
+ * - `none`: one of their computers is live (this one, or their Mac while the
+ *   TUI runs on a PTXP box), or the gate does not apply.
+ * - `resume`: this computer is paired with this host but not live: start it.
+ * - `connect`: nothing of theirs is live, and this is their own machine.
+ * - `elsewhere`: nothing is live, and this is a remote machine (a PTXP box,
+ *   SSH): their own computer has to connect, not this one.
+ */
+export type ComputerGate = 'none' | 'resume' | 'connect' | 'elsewhere';
+
+export function computerGate(input: {
+  here: ComputerHere;
+  /** `GET /tunnel/connections`; undefined while it loads (the gate waits, never flashes). */
+  computers: readonly { isLive: boolean; ownerUserId?: string | null }[] | undefined;
+  tty: boolean;
+  inSession: boolean;
+  remote: boolean;
+  skipped: boolean;
+  env?: Record<string, string | undefined>;
+}): ComputerGate {
+  if (!input.tty || input.inSession || input.skipped) return 'none';
+  if ((input.env ?? process.env).KORTIX_TUI_COMPUTER_GATE === '0') return 'none';
+  if (input.computers === undefined) return 'none';
+  // Their own machine: owner-less ones are team machines, not this person's.
+  if (input.computers.some((computer) => computer.isLive && computer.ownerUserId !== null)) return 'none';
+  if (input.remote) return 'elsewhere';
+  return input.here.kind === 'connected' ? 'resume' : 'connect';
+}
+
+export const COMPUTER_GATE_COPY: Record<Exclude<ComputerGate, 'none'>, { title: string; line: string; hint: string }> = {
+  connect: {
+    title: 'Connect this computer',
+    line: 'Kortix works on your computer: its files at their own paths, its clipboard, its localhost. Connect it once to start.',
+    hint: 'Enter connect · s skip for now',
+  },
+  resume: {
+    title: 'This computer is not online',
+    line: 'It is connected to Kortix but its agent is paused or stopped. Resume it so your sessions reach it.',
+    hint: 'Enter resume · s skip for now',
+  },
+  elsewhere: {
+    title: 'Connect your own computer',
+    line: 'This machine is remote (a PTXP box or SSH). Open Kortix on your own computer, or run kortix computer connect there; this unlocks when it is online.',
+    hint: 'Enter check again · s skip for now',
+  },
+};

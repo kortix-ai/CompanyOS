@@ -94,6 +94,7 @@ ARG KORTIX_COMMIT=unknown
 # Minimal workspace so bun resolves the `@kortix/*` packages the CLI imports
 # to their source, then compile (inlines them into one binary).
 COPY apps/cli ./apps/cli
+COPY packages/agent-tunnel ./packages/agent-tunnel
 COPY packages/llm-catalog ./packages/llm-catalog
 COPY packages/manifest-schema ./packages/manifest-schema
 COPY packages/sdk ./packages/sdk

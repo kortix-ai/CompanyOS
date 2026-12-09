@@ -15,6 +15,37 @@ const failVolumeNames = new Set(['kd-d1']);
 const volumeCalls: string[] = [];
 const listCalls: string[] = [];
 const updates: string[] = [];
+const inserts: Array<Record<string, unknown>> = [];
+const commitCalls: string[] = [];
+
+// ── a woken box's merge: index.html holds the seed again, the newer save is the copy ──
+const P = '/Artifacts/deck/index.html';
+const COPY = '/Artifacts/deck/index (conflict 2026-12-09 1011).html';
+const SEED = '<section data-slide>seed</section>';
+const SAVE = '<section data-slide>save</section><section data-slide>2</section>';
+type F = { version: string; text: string; mtime: number };
+const T = Date.UTC(2026, 11, 9, 10, 0, 0);
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const ulid = (ms: number) => {
+  let t = '';
+  for (let i = 0, n = ms; i < 10; i++, n = Math.floor(n / 32)) t = CROCKFORD[n % 32] + t;
+  return `${t}${'0'.repeat(16)}`;
+};
+const seedF: F = { version: ulid(T), text: SEED, mtime: T - 5_000 };
+const saveF: F = { version: ulid(T + 60_000), text: SAVE, mtime: T + 60_000 };
+const mergedF: F = { version: ulid(T + 120_000), text: SEED, mtime: T - 5_000 };
+const wake = {
+  // newest first
+  line: [
+    { id: `vc_${ulid(T + 120_000)}`, kind: 'merge', files: new Map([[P, mergedF], [COPY, saveF]]) },
+    { id: `vc_${ulid(T + 60_000)}`, kind: 'api', files: new Map([[P, saveF]]) },
+    { id: `vc_${ulid(T)}`, kind: 'api', files: new Map([[P, seedF]]) },
+  ],
+  head: new Map([[P, mergedF], [COPY, saveF]]),
+  writes: [] as Array<{ path: string; text: string; ifMatch?: string }>,
+  removeAttempts: [] as string[],
+  removeFailures: 0,
+};
 
 export class FakeDriveStorageError extends Error {
   constructor(
@@ -42,18 +73,33 @@ mock.module('./volumes', () => ({
   isMissingVolume: (err: unknown) => err instanceof FakeDriveStorageError && err.code === 'volume_not_found',
   listVolumeFiles: async (volume: { name: string }) => {
     listCalls.push(volume.name);
-    return [];
+    if (!volume.name.startsWith('kd-w')) return [];
+    return [...wake.head].map(([path, f]) => ({ path, type: 'file', size: f.text.length, mtime: f.mtime }));
   },
-  readVolumeFile: async () => {
-    throw new Error('not read in these tests');
+  // The wake history (drives/stale-conflict.ts), for the kd-w* drives.
+  listVolumeCommits: async (volume: { name: string }) => {
+    commitCalls.push(volume.name);
+    if (volume.name === 'kd-w-down') throw new FakeDriveStorageError(503, 'Drive storage is unavailable', 'drive_storage_unavailable');
+    return wake.line.map(({ id, kind }) => ({ id, kind }));
   },
-  // The old-version check (drives/stale-conflict.ts): never reached, no conflict copy is listed here.
-  listVolumeCommits: async () => [],
-  removeVolumeFile: async () => {},
-  statVolumeFile: async () => {
-    throw new Error('not read in these tests');
+  statVolumeFile: async (_v: unknown, path: string, at?: string) => {
+    const f = (at ? wake.line.find((c) => c.id === at)!.files : wake.head).get(path);
+    if (!f) throw new FakeDriveStorageError(404, 'File or folder not found', 'not_found');
+    return { path, type: 'file', size: f.text.length, mtime: f.mtime, version: f.version };
   },
-  writeVolumeFile: async () => ({}),
+  readVolumeFile: async (_v: unknown, path: string, _range?: string, at?: string) =>
+    new Response((at ? wake.line.find((c) => c.id === at)!.files : wake.head).get(path)!.text),
+  writeVolumeFile: async (_v: unknown, path: string, body: Uint8Array, opts: { ifMatch?: string }) => {
+    wake.writes.push({ path, text: new TextDecoder().decode(body), ifMatch: opts.ifMatch });
+    return { path, size: body.byteLength };
+  },
+  removeVolumeFile: async (_v: unknown, path: string) => {
+    wake.removeAttempts.push(path);
+    if (wake.removeFailures > 0) {
+      wake.removeFailures--;
+      throw new FakeDriveStorageError(503, 'Drive storage is unavailable', 'drive_storage_unavailable');
+    }
+  },
 }));
 
 // ── two drives, both already scanned at head h1 ────────────────────────────
@@ -94,7 +140,12 @@ mock.module('../shared/db', () => ({
       updates.push(t.__t ?? '');
       return chain([]);
     },
-    insert: () => chain([]),
+    insert: () => ({
+      values: (v: Record<string, unknown>) => {
+        inserts.push(v);
+        return chain([]);
+      },
+    }),
     delete: () => chain([]),
   },
 }));
@@ -184,4 +235,54 @@ test('a block drive whose head moved is scanned as before, and closes nothing it
   expect(listCalls).toEqual(['kd-b1']);
   // Only the scan head is recorded: no conflict was open, none is closed.
   expect(updates).toEqual(['drives']);
+});
+
+const wakeDrive = (name: string) => ({ driveId: name, platinumVolumeId: 'vw', platinumVolumeName: name, platinumVolumeRegion: null, conflictScanHead: 'h0' });
+const resetWake = () => {
+  inserts.length = 0;
+  commitCalls.length = 0;
+  wake.writes.length = 0;
+  wake.removeAttempts.length = 0;
+  wake.removeFailures = 0;
+};
+
+test('a merge that kept a woken box\'s old copy: the newer save is written back, the copy removed, the conflict recorded closed', async () => {
+  resetWake();
+  wake.removeFailures = 1; // the first remove fails: it is tried once more
+  expect(await scanDriveConflicts(wakeDrive('kd-w1') as never)).toEqual([]);
+  expect(wake.writes).toEqual([{ path: P, text: SAVE, ifMatch: mergedF.version }]);
+  expect(wake.removeAttempts).toEqual([COPY, COPY]);
+  expect(inserts).toHaveLength(1);
+  expect(inserts[0]).toMatchObject({ driveId: 'kd-w1', path: COPY, originalPath: P });
+  expect(inserts[0]!.resolvedAt).toBeInstanceOf(Date);
+});
+
+test('the same path is not restored twice within 10 minutes: the second merge stays a conflict copy', async () => {
+  resetWake();
+  expect(await scanDriveConflicts(wakeDrive('kd-w-loop') as never)).toEqual([]);
+  expect(wake.writes).toHaveLength(1);
+  resetWake();
+  expect(await scanDriveConflicts(wakeDrive('kd-w-loop') as never)).toEqual([COPY]);
+  expect(wake.writes).toEqual([]);
+  expect(inserts[0]!.resolvedAt).toBeNull();
+});
+
+test('a check that fails keeps today\'s behaviour: the copy stays and the conflict is open', async () => {
+  resetWake();
+  expect(await scanDriveConflicts(wakeDrive('kd-w-down') as never)).toEqual([COPY]);
+  expect(wake.writes).toEqual([]);
+  expect(wake.removeAttempts).toEqual([]);
+  expect(inserts[0]!.resolvedAt).toBeNull();
+});
+
+test('history is fetched once per scan, however many copies it checks', async () => {
+  resetWake();
+  const second = '/Artifacts/deck/index (conflict 2026-12-09 1012).html';
+  wake.head.set(second, { ...seedF, text: '<p>older box text</p>' });
+  try {
+    await scanDriveConflicts(wakeDrive('kd-w-once') as never);
+    expect(commitCalls).toEqual(['kd-w-once']);
+  } finally {
+    wake.head.delete(second);
+  }
 });

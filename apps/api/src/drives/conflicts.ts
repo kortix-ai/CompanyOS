@@ -14,7 +14,7 @@ import { conflictOriginal } from './access';
 import { createDriveBackoff } from './backoff';
 import { noteDriveIndexDue } from './search-index/due';
 import { DRIVE_MOUNTS_METADATA_KEY, type DriveRow, driveVolume, recordedDriveMounts, refreshDriveNotes } from './service';
-import { settleStaleConflict, type StaleConflictStore } from './stale-conflict';
+import { settleStaleConflict, type StaleConflictOutcome, type StaleConflictStore } from './stale-conflict';
 import {
   DriveStorageError,
   type DriveVolume,
@@ -100,19 +100,13 @@ export async function scanDriveConflicts(drive: DriveRow): Promise<string[]> {
   const now = new Date();
   const sizes = new Map(entries.map((e) => [e.path, Number(e.size ?? -1)]));
   const fresh: string[] = [];
+  const stale = staleConflictCheck(drive);
   for (const path of candidates) {
     // A merge that kept an old version a box sent back (a box that woke with
     // its stale copy, drives/stale-conflict.ts): the newer text in the copy
     // goes back to the path and the copy goes. Recorded closed.
-    const settled = await settleStaleConflict(staleConflictStore(driveVolume(drive)), path, found.get(path)!).catch((err) => {
-      logger.warn(`[drives] checking conflict copy ${path} on drive ${drive.driveId} for an old version failed:`, {
-        error: err instanceof Error ? err.message : String(err),
-      });
-      return null;
-    });
-    if (settled) {
-      logger.info(`[drives] conflict copy on drive ${drive.driveId} held the newer text over an old version a box sent back: restored at its path`);
-      noteDriveWrite(drive.driveId);
+    const settled = await stale.settle(path, found.get(path)!);
+    if (settled === 'restored') {
       await db
         .insert(driveConflicts)
         .values({ driveId: drive.driveId, path, originalPath: found.get(path)!, resolvedAt: now })
@@ -125,7 +119,8 @@ export async function scanDriveConflicts(drive: DriveRow): Promise<string[]> {
     // A copy byte-for-byte equal to the version kept at the path loses
     // nothing: storage can leave several for one race. Record it closed so
     // nobody is asked to resolve a duplicate.
-    const redundant = await sameBytes(driveVolume(drive), path, found.get(path)!, sizes).catch(() => false);
+    const redundant =
+      settled === 'equal' || (settled !== 'kept' && (await sameBytes(driveVolume(drive), path, found.get(path)!, sizes).catch(() => false)));
     if (!redundant) fresh.push(path);
     // New, or back after it was resolved: a new conflict, so a dismissal of the old one no longer applies.
     await db
@@ -153,27 +148,87 @@ export async function scanDriveConflicts(drive: DriveRow): Promise<string[]> {
   return fresh;
 }
 
-/** How many head-line commits the old-version check reads back. */
+/** How many head-line commits the old-version check reads back: a case older than this stays a conflict copy. */
 const STALE_CHECK_COMMITS = 100;
+/** How many conflict copies one scan of a drive checks for an old version; the rest stay conflict copies. */
+const STALE_CHECKS_PER_SCAN = 3;
+/** A path restored this recently is not restored again: two writers that keep sending text back stay a conflict for a person. */
+const RESTORE_GUARD_MS = 10 * 60_000;
+// replica-local: a loop guard on this replica. A scan on another replica may
+// restore a path once more inside the window; the guard only stops a loop.
+const restoredAt = new Map<string, number>();
 
-/** {@link settleStaleConflict}'s storage calls over one drive volume. */
-function staleConflictStore(volume: DriveVolume): StaleConflictStore {
-  return {
-    commits: async () => (await listVolumeCommits(volume, STALE_CHECK_COMMITS)).filter((c) => c.kind !== 'init'),
+/**
+ * The old-version check for one scan of one drive: the head line is fetched
+ * once, at most {@link STALE_CHECKS_PER_SCAN} copies are checked, and a path
+ * restored in the last {@link RESTORE_GUARD_MS} is not restored again. Never
+ * throws: a failed check is today's conflict copy (null).
+ */
+function staleConflictCheck(drive: DriveRow): { settle(copy: string, original: string): Promise<StaleConflictOutcome> } {
+  const volume = driveVolume(drive);
+  let commits: ReturnType<StaleConflictStore['commits']> | null = null;
+  const store: StaleConflictStore = {
+    commits: () => (commits ??= listVolumeCommits(volume, STALE_CHECK_COMMITS).then((cs) => cs.filter((c) => c.kind !== 'init'))),
     stat: async (path, at) => {
       try {
         const st = await statVolumeFile(volume, path, at);
-        return st.type === 'file' ? { version: st.version, size: st.size } : null;
+        return st.type === 'file' ? { version: st.version, size: st.size, mtime: st.mtime } : null;
       } catch (err) {
         if (err instanceof DriveStorageError && err.status === 404) return null;
         throw err;
       }
     },
     read: async (path, at) => new Uint8Array(await (await readVolumeFile(volume, path, undefined, at)).arrayBuffer()),
+    // Platinum's one-file PUT takes no `on_behalf_of` / `message` (only the
+    // block upload plan and /restore do): the restore shows in History as an
+    // API save, and the log line below says why.
     write: async (path, bytes, ifMatch) => {
       await writeVolumeFile(volume, path, new Uint8Array(bytes), { overwrite: true, ifMatch });
     },
-    remove: (path) => removeVolumeFile(volume, path, false),
+  };
+  let budget = STALE_CHECKS_PER_SCAN;
+  return {
+    async settle(copy, original) {
+      const key = `${drive.driveId}\0${original}`;
+      const last = restoredAt.get(key);
+      if (last !== undefined && Date.now() - last < RESTORE_GUARD_MS) {
+        logger.info(`[drives] a merge on drive ${drive.driveId} kept an old version again within 10 min of a restore; left as a conflict copy`);
+        return null;
+      }
+      if (budget <= 0) return null;
+      budget--;
+      let outcome: StaleConflictOutcome;
+      try {
+        outcome = await settleStaleConflict(store, copy, original);
+      } catch (err) {
+        logger.warn(`[drives] checking a conflict copy on drive ${drive.driveId} for an old version failed:`, {
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return null;
+      }
+      if (outcome !== 'restored') return outcome;
+      restoredAt.set(key, Date.now());
+      if (restoredAt.size > 5_000) {
+        for (const [k, at] of restoredAt) if (Date.now() - at >= RESTORE_GUARD_MS) restoredAt.delete(k);
+      }
+      noteDriveWrite(drive.driveId);
+      logger.info(`[drives] restored after a stale merge on drive ${drive.driveId}: the newer save is back at its path`);
+      // The copy now holds the path's bytes. Removed with one retry; a copy
+      // that stays is a duplicate, closed all the same.
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await removeVolumeFile(volume, copy, false);
+          break;
+        } catch (err) {
+          if (attempt < 2) continue;
+          logger.warn(`[drives] restored after a stale merge on drive ${drive.driveId}, but removing the conflict copy failed; it stays as a duplicate:`, {
+            error: err instanceof Error ? err.message : String(err),
+          });
+          break;
+        }
+      }
+      return 'restored';
+    },
   };
 }
 

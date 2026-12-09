@@ -1035,6 +1035,7 @@ Each row still validates. `kortix validate --fix` writes the replacement with th
 | `agent-mode-primary` | `mode: primary` | `primary: true` |
 | `agent-mode` | Any other agent `mode` | Delete the line; every agent can be started. |
 | `agent-hidden` | An agent’s `hidden` | Delete the line; only `primary: true` shows an agent up front. |
+| `agent-subagents` | An agent's `subagents` list | Delete the line; an agent may call any agent. A person limits which ones under Call other agents on the agent's Kortix page. |
 | `agent-disable` | `disable: true` | `enabled: false` |
 | `agent-env` | An agent's `env` | `secrets` |
 | `agent-kortix-cli` | `kortix_cli` | `kortix_permissions` |
@@ -1638,7 +1639,7 @@ Kortix maintains five tools. Every workspace registers all five with no entry. E
 
 - **See what a session gets:** run `kortix tools ls`. It reads `./kortix.yaml` and its imports. With no local `kortix.yaml` (a session with no checkout), or with `--workspace <id>` or `--ref <branch>`, it reads them from the workspace repository, as `kortix files cat kortix.yaml` does. `--json` names the `source`: `local` or `workspace`.
 - **Own a Kortix tool:** `kortix tools eject <name>` writes the source the sandbox runs to `tools/<name>.ts` and points the tool at it. The copy imports only `node:*` modules. `web_search`, `image_search`, and `scrape_webpage` call the Kortix API with `KORTIX_API_URL` and `KORTIX_TOKEN` from `context.env`. `image_gen` calls the Kortix LLM gateway with `KORTIX_LLM_BASE_URL` and `KORTIX_TOKEN`. `show` works on files in the workspace checkout.
-- **With the EU data boundary on:** `web_search` runs on Staan, in the EU: at most 10 results, no short answer and no images. `scrape_webpage` reads HTML and text pages from the Kortix API, in the EU, without running JavaScript. `image_search` answers `403` `data_boundary`. Until January 13, 2027, `web_search` answers `403` `data_boundary` too.
+- **With the EU data boundary on:** `web_search` and `image_search` answer `403` `data_boundary`: no search service in the EU is set up yet. `scrape_webpage` reads HTML and text pages from the Kortix API, in the EU, without running JavaScript.
 - **`memory` is not a Kortix tool.** A `kortix.yaml` that names `memory` in an agent's `tools` gets a warning and the name does nothing; `kortix validate --fix` deletes it. A workspace that registers its own `tools.memory` module keeps it. Agents edit `memory/` with `read`, `write` and `edit`. My Kortix remembers each person with [`kortix memory.me.agent.*`](#my-kortix-memory).
 - **`context.turnId`** is optional in the `context` that a tool's `execute(args, context)` receives. It is the turn the call belongs to, the same for every call of one turn, including calls from a `codemode` script or a subagent. `context.signal` can differ per call. Key a per-turn limit on `turnId`.
 

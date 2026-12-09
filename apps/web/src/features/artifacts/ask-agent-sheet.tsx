@@ -439,9 +439,10 @@ function AskAgentStart({
     // A failed start keeps the words: Try again asks once more, to whichever chat is open then.
     const text = request.text;
     const again = onAskRef.current;
-    void start.current(text, undefined, {}).catch(() =>
-      errorToast(tRef.current('askAgentStartFailed'), again ? { actions: [{ label: tRef.current('retry'), onClick: () => again(text) }] } : undefined),
-    );
+    void start.current(text, undefined, {}).catch(() => {
+      const tNow = tRef.current;
+      errorToast(tNow('askAgentStartFailed'), again ? { actions: [{ label: tNow('retry'), onClick: () => again(text) }] } : undefined);
+    });
   }, [artifact.artifact_id, request]);
   return (
     <>

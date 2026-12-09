@@ -20,6 +20,7 @@
  */
 import type { AgentBoundaryKind } from '../../iam/kortix-rules';
 import type { ProjectRow } from './serializers';
+import { isUuid } from '../../shared/validate';
 
 type Args = Record<string, unknown>;
 type Resolver = (args: Args, project: () => Promise<ProjectRow | null>) => Promise<string[]>;
@@ -341,7 +342,7 @@ async function bindingAgents(args: Args, project: () => Promise<ProjectRow | nul
 /** The agent a Files folder grant gives access: its service account's agent; none for a person or a group. */
 async function folderGrantAgent(args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
   const id = idOf(args.grantId);
-  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return ['*'];
+  if (!id || !isUuid(id)) return ['*'];
   const [{ db }, { roleAssignments, serviceAccounts }, { eq }] = await Promise.all([import('../../shared/db'), import('@kortix/db'), import('drizzle-orm')]);
   const [grant] = await db
     .select({ principalType: roleAssignments.principalType, agentName: serviceAccounts.agentName })
@@ -530,8 +531,6 @@ export const AGENT_CALL_EXEMPT: ReadonlySet<string> = new Set([
   'spaces.tabs.set',
   'spaces.update',
 ]);
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The operations that configure an agent, and those that call one. */
 export const AGENT_BOUNDARY_OPERATIONS: ReadonlySet<string> = new Set(Object.keys(RESOLVERS));

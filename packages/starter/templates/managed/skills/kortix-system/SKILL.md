@@ -261,12 +261,8 @@ triggers:
   skill, `kortix-system` included. `skills` and `extensions` also take
   `{ exclude: [names] }`: every one but those.
 - A grant is `all`, `none` or a list of registered names.
-- What an agent may do to other agents is not in kortix.yaml. On its Kortix
-  page a person sets it: configure itself (default Allow), configure other
-  agents (default Block), call other agents (default Allow; Block for a run
-  with no person behind it, such as a trigger), each per agent by name. The
-  API, the CLI, the `kortix` connector, the `agent` tool and change-request
-  merges read the same rules; a refusal is `403 agent_boundary`.
+- What an agent may do to other agents is not in kortix.yaml: a person sets it per agent on its Kortix page.
+  Configure itself: default Allow. Configure other agents: default Block. Call other agents: default Allow; Block for a run with no person behind it, such as a trigger. The API, the CLI, the `kortix` connector, the `agent` tool and change-request merges read these rules; a refusal is `403 agent_boundary`.
 - An agent shows up front (the sidebar and the composer's agent list) only
   with `primary: true`. Add it only when people will talk to that agent
   directly; leave it out otherwise. Every agent can be started by people,

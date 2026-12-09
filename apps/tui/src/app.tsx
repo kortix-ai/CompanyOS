@@ -1319,6 +1319,7 @@ export function App({
       {overlay === 'ports' && portsApi ? (
         <PortsOverlay
           rows={portsApi.rows}
+          linkForwards={portsApi.linkForwards}
           onToggle={portsApi.toggle}
           onAdd={portsApi.addManual}
           onClose={() => setOverlay(null)}

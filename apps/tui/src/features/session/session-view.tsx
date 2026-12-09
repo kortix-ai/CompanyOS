@@ -32,6 +32,7 @@ import {
 import { useSession, useSessionLogThread, useSessionPrompts } from '@kortix/sdk/react';
 import type { BoxRenderable, MouseEvent } from '@opentui/core';
 import { ATTENTION_LINES, type SessionAttentionState, sessionAttention, useAttention } from '../../lib/attention.ts';
+import { useSessionComputer } from '@kortix/sdk/react';
 import { useRenderer } from '@opentui/react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -354,7 +355,9 @@ export function SessionView({
     runFullTerminalImpl,
   ]);
 
-  const ports = usePorts({ host, projectId, sessionId, onToast });
+  // With this computer linked, the link already forwards every sandbox port.
+  const computerLink = useSessionComputer(projectId, sessionId);
+  const ports = usePorts({ host, projectId, sessionId, onToast, linkForwards: computerLink.status?.linked === true });
   useEffect(() => {
     onPortsApi?.(ports);
   }, [ports, onPortsApi]);

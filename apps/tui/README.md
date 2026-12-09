@@ -236,6 +236,12 @@ moment it's noticed in the transcript or the terminal panel's output. A toast
 confirms it: `Forwarded localhost:3000 → sandbox:3000`. Set
 `KORTIX_TUI_AUTO_FORWARD=0` to turn this off and forward only by hand.
 
+With this computer linked to the session (`/computer`), the link already puts
+every sandbox port on this computer's `localhost`, as PTXP does: kortixt then
+lists a noticed port and opens no second forward (which would take the next
+number and leave two URLs for one server). The Ports panel says so, and `a`
+still forwards one by hand.
+
 Detection ignores ports 1-1023 except 80 and 443 (a sandboxed dev server
 essentially never binds a privileged port; treating a `host:port`-shaped match
 there as a false positive is safer than flooding the panel with noise) and the

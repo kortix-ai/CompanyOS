@@ -124,7 +124,8 @@ export class TextSession {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private firstPending = 0;
   private saved: TextOffsets | null = null;
-  private richPaste = false;
+  /** ⇧⌘V: paste plain text (⌘V keeps the safe inline formatting). */
+  private plainPaste = false;
   /** The HTML of the deck this session last wrote; other changes come from elsewhere. */
   private ownHtml: string | null = null;
   private listeners = new Set<() => void>();
@@ -421,7 +422,7 @@ export class TextSession {
       e.preventDefault();
       e.stopPropagation();
     };
-    this.richPaste = mod && e.shiftKey && e.code === 'KeyV';
+    this.plainPaste = mod && e.shiftKey && e.code === 'KeyV';
     if (e.key === 'Escape') {
       stop();
       this.finish();
@@ -508,8 +509,8 @@ export class TextSession {
       text: e.clipboardData?.getData('text/plain') ?? '',
       html: e.clipboardData?.getData('text/html') ?? '',
     };
-    const frag = pasteFragment(doc, data, this.richPaste);
-    this.richPaste = false;
+    const frag = pasteFragment(doc, data, !this.plainPaste);
+    this.plainPaste = false;
     this.select(pasteInto(el, this.range(el, doc), frag));
     // A paste is its own undo step.
     this.flushTyping();

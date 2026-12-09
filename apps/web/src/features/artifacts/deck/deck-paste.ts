@@ -1,6 +1,7 @@
 /**
- * Paste into a slide text element. Framework-free. Plain text is the default: lines become
- * `<br>`. A rich paste keeps inline formatting only — `<b>`, `<i>`, `<u>`, `<s>`, `<a href>`
+ * Paste into a slide text element. Framework-free. ⌘V is a rich paste when the clipboard has
+ * HTML; ⇧⌘V (and a text-only clipboard) pastes plain text: lines become `<br>`. A rich paste
+ * keeps inline formatting only — `<b>`, `<i>`, `<u>`, `<s>`, `<a href>`
  * (http, https, mailto), `<br>` and `<span style="color:…">` — and turns every block into a
  * line. Nothing else of the source page lands: no script, style, class, font, size or image.
  * The clipboard HTML is parsed with `DOMParser` (an inert document: nothing in it runs).

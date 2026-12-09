@@ -4,7 +4,7 @@ import type { ConnectorPolicyAction, ConnectorPolicyRule } from '@kortix/sdk';
 import type { ReactNode } from 'react';
 
 import { useTranslations } from '../../../i18n';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../../primitives/select';
+import { AgentMark } from '../../../internal/components/agent-mark';
 import { cn } from '../../../internal/lib/utils';
 import { ToolPolicyControl } from '../tools/tool-policy-control';
 import type { PolicyChoice } from '../tools/tool-policy';
@@ -33,16 +33,21 @@ export function namedAgents(rules: readonly ConnectorPolicyRule[], agents: reado
   return [...named].sort((a, b) => (order.get(a) ?? agents.length) - (order.get(b) ?? agents.length) || a.localeCompare(b));
 }
 
+/** The table's columns from `lg` up: the agent, then one fixed column per right, so every row lines up. */
+const COLUMNS = 'lg:grid-cols-[minmax(0,1fr)_13rem_13rem]';
+
 /**
- * What this agent may do to other agents. Configuring: itself (default
- * Allow), every other agent (default Block), single agents by name. Calling
- * (starting, prompting or waking another agent's session, firing its
- * trigger): every other agent (default Allow; Block for a run with no person
- * behind it), single agents by name; it always calls itself. The API, the
- * CLI, the `kortix` connector, the agent tool and change-request merges read
- * the same rules. Edits stage in the rules editor's draft.
+ * What this agent may do to other agents, as one table: a row per agent, a
+ * column per right. Configure: its own config (default Allow), another
+ * agent's (default Block). Call: start, prompt or wake another agent's session,
+ * fire its trigger (default Allow; Block for a run with no person behind it);
+ * it always calls itself. A row for one agent decides before the row for every
+ * other agent. The API, the CLI, the `kortix` connector, the agent tool and
+ * change-request merges read the same rules. Edits stage in the rules
+ * editor's draft.
  */
 export function AgentBoundaryRows({
+  agentName,
   agentLabel,
   rules,
   others,
@@ -50,6 +55,7 @@ export function AgentBoundaryRows({
   disabled,
   onChange,
 }: {
+  agentName: string;
   agentLabel: string;
   /** The draft rules of the agent's set. */
   rules: readonly ConnectorPolicyRule[];
@@ -61,7 +67,17 @@ export function AgentBoundaryRows({
 }) {
   const t = useTranslations('agentRole');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const labelOf = (name: string) => others.find((agent) => agent.name.toLowerCase() === name)?.label ?? name;
+  const decides = (key: string, fallback: ConnectorPolicyAction): ConnectorPolicyAction => {
+    const choice = boundaryChoice(rules, key);
+    return choice === 'default' ? fallback : choice;
+  };
+  const configureOthers = decides(OTHERS_KEY, 'block');
+  const callOthers = decides(CALL_KEY, 'always_run');
+  // Every declared agent, then a name a rule still holds that kortix.yaml no longer declares.
+  const declared = others.map((agent) => agent.name.toLowerCase());
+  const extra = [...new Set([...namedAgents(rules, others, OTHERS_KEY), ...namedAgents(rules, others, CALL_KEY)])].filter((name) => !declared.includes(name));
+  const rows = [...others.map((agent) => ({ name: agent.name.toLowerCase(), slug: agent.name, label: agent.label })), ...extra.map((name) => ({ name, slug: name, label: name }))];
+
   const control = (key: string, label: string, defaultAction: ConnectorPolicyAction) => (
     <ToolPolicyControl
       label={label}
@@ -74,77 +90,77 @@ export function AgentBoundaryRows({
       resetHint={tI18nComplete.raw('textbc5b45ae7b60')}
     />
   );
-  const row = (key: string, title: string, help: string | null, defaultAction: ConnectorPolicyAction) => (
-    <li key={key} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5" data-testid={`agent-boundary-${key}`}>
-      <div className="flex min-w-0 flex-1 basis-56 items-start gap-2">
-        <span className="flex h-5 shrink-0 items-center">
-          <span className={cn('size-1.5 rounded-full', boundaryChoice(rules, key) !== 'default' && 'bg-foreground')} />
+  const row = (id: string, name: ReactNode, help: string | null, keys: readonly string[], configure: ReactNode, call: ReactNode) => (
+    <li key={id} className={cn('grid grid-cols-1 items-center gap-x-6 gap-y-2 py-2.5', COLUMNS)} data-testid={`agent-boundary-${id}`}>
+      <div className="flex min-w-0 items-start gap-2">
+        <span className="flex h-5 w-5 shrink-0 items-center">
+          <span className={cn('size-1.5 rounded-full', keys.some((key) => boundaryChoice(rules, key) !== 'default') && 'bg-foreground')} />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-foreground text-sm font-medium wrap-break-word">
-            {title}
-            {pendingKeys.has(key) ? <span className="text-muted-foreground ml-2 text-xs font-normal">{t('boundaryUnsaved')}</span> : null}
-          </p>
+          <div className="text-foreground flex min-w-0 items-center gap-2 text-sm">
+            {name}
+            {keys.some((key) => pendingKeys.has(key)) ? <span className="text-muted-foreground text-xs">{t('boundaryUnsaved')}</span> : null}
+          </div>
           {help ? <p className="text-muted-foreground text-xs text-pretty">{help}</p> : null}
         </div>
       </div>
-      {control(key, title, defaultAction)}
+      <div className="flex items-center gap-2 lg:justify-end">
+        <span className="text-muted-foreground w-20 shrink-0 text-xs lg:hidden">{t('columnConfigure')}</span>
+        {configure}
+      </div>
+      <div className="flex items-center gap-2 lg:justify-end">
+        <span className="text-muted-foreground w-20 shrink-0 text-xs lg:hidden">{t('columnCall')}</span>
+        {call}
+      </div>
     </li>
   );
-  /** The rows for every other agent and for agents by name, under one key prefix. */
-  const othersRows = (prefix: string, defaultAction: ConnectorPolicyAction, title: string, help: string, named: (agent: string) => string) => {
-    const choice = boundaryChoice(rules, prefix);
-    const decides: ConnectorPolicyAction = choice === 'default' ? defaultAction : choice;
-    const listed = namedAgents(rules, others, prefix);
-    const addable = others.filter((agent) => !listed.includes(agent.name.toLowerCase()));
-    return [
-      row(prefix, title, help, defaultAction),
-      ...listed.map((name) => row(agentKey(name, prefix), named(labelOf(name)), null, decides)),
-      addable.length > 0 ? (
-        <li key={`${prefix}-add`} className="flex items-center justify-end py-2.5">
-          <Select value="" onValueChange={(name) => onChange(agentKey(name, prefix), decides === 'always_run' ? 'block' : 'always_run')} disabled={disabled}>
-            <SelectTrigger aria-label={t('addAgent')} className="h-8 w-56" data-testid={`agent-boundary-add-${prefix.slice(1)}`}>
-              <SelectValue placeholder={t('addAgent')} />
-            </SelectTrigger>
-            <SelectContent align="end">
-              {addable.map((agent) => (
-                <SelectItem key={agent.name} value={agent.name}>
-                  {agent.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </li>
-      ) : null,
-    ];
-  };
-  const list = (testId: string, title: string, description: string, rows: ReactNode) => (
-    <section className="space-y-2" data-testid={testId}>
-      <div className="space-y-0.5">
-        <p className="text-foreground text-sm font-medium">{title}</p>
-        <p className="text-muted-foreground text-xs text-pretty">{description}</p>
-      </div>
-      <ul className="border-border divide-border divide-y rounded-md border px-4">{rows}</ul>
-    </section>
+  const nameCell = (slug: string, label: string, suffix?: string) => (
+    <>
+      <AgentMark slug={slug} />
+      <span className="truncate">{label}</span>
+      {suffix ? <span className="text-muted-foreground shrink-0 text-xs">{suffix}</span> : null}
+    </>
   );
 
   return (
-    <div className="space-y-6" data-testid="agent-boundary">
-      {list(
-        'agent-boundary-configure',
-        t('boundaryTitle'),
-        t('boundaryDescription', { agent: agentLabel }),
-        <>
-          {row(SELF_KEY, t('configureSelf'), t('configureSelfHelp'), 'always_run')}
-          {othersRows(OTHERS_KEY, 'block', t('configureOthers'), t('configureOthersHelp'), (agent) => t('configureAgent', { agent }))}
-        </>,
-      )}
-      {list(
-        'agent-boundary-call',
-        t('callTitle'),
-        t('callDescription', { agent: agentLabel }),
-        othersRows(CALL_KEY, 'always_run', t('callOthers'), t('callOthersHelp'), (agent) => t('callAgent', { agent })),
-      )}
-    </div>
+    <section className="space-y-2" data-testid="agent-boundary">
+      <div className="space-y-0.5">
+        <p className="text-foreground text-sm font-medium">{t('agentsTitle')}</p>
+        <p className="text-muted-foreground text-xs text-pretty">{t('agentsDescription', { agent: agentLabel })}</p>
+      </div>
+      <ul className="border-border divide-border divide-y rounded-md border px-3">
+        <li className={cn('text-muted-foreground hidden gap-x-6 py-2 text-xs lg:grid', COLUMNS)} aria-hidden>
+          <span className="pl-7">{t('columnAgent')}</span>
+          <span className="lg:justify-self-end">{t('columnConfigure')}</span>
+          <span className="lg:justify-self-end">{t('columnCall')}</span>
+        </li>
+        {row(
+          'self',
+          nameCell(agentName, agentLabel, t('thisAgent')),
+          null,
+          [SELF_KEY],
+          control(SELF_KEY, t('configureSelf'), 'always_run'),
+          <span className="text-muted-foreground text-xs">{t('callSelfAlways')}</span>,
+        )}
+        {row(
+          'others',
+          <span>{t('everyOtherAgent')}</span>,
+          t('everyOtherAgentHelp'),
+          [OTHERS_KEY, CALL_KEY],
+          control(OTHERS_KEY, t('configureOthers'), 'block'),
+          control(CALL_KEY, t('callOthers'), 'always_run'),
+        )}
+        {rows.map((agent) =>
+          row(
+            agent.name,
+            nameCell(agent.slug, agent.label),
+            null,
+            [agentKey(agent.name, OTHERS_KEY), agentKey(agent.name, CALL_KEY)],
+            control(agentKey(agent.name, OTHERS_KEY), t('configureAgent', { agent: agent.label }), configureOthers),
+            control(agentKey(agent.name, CALL_KEY), t('callAgent', { agent: agent.label }), callOthers),
+          ),
+        )}
+      </ul>
+    </section>
   );
 }

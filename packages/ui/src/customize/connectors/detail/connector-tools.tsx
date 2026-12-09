@@ -152,6 +152,12 @@ interface ConnectorToolsProps {
   agent?: AgentRulesScope;
   /** The page owns the Save bar: this editor reports its draft instead of showing its own. */
   onDraft?: (host: RulesDraftHost | null) => void;
+  /**
+   * On `kortix` with an agent: `agents` shows only what the agent may do to
+   * other agents (the agent page's Agents view), `operations` only the
+   * operation rules (its Kortix API view). Absent: both.
+   */
+  part?: 'agents' | 'operations';
 }
 
 /** The rule set an agent's own rules live in: its name, when that is a valid set name. */
@@ -194,6 +200,7 @@ export function ConnectorTools({
   onChanged,
   agent,
   onDraft,
+  part,
 }: ConnectorToolsProps) {
   const t = useTranslations('connectorPages');
   const tRules = useTranslations('connectorRulesDraft');
@@ -500,7 +507,7 @@ export function ConnectorTools({
   return (
     // Room under the last row while the save bar floats over the bottom.
     <div className={cn('space-y-5', pending && !onDraft && 'pb-20')}>
-      {showSets ? (
+      {showSets && part !== 'agents' ? (
         <ConnectorPolicySetBar
           projectId={projectId}
           slug={slug}
@@ -517,7 +524,7 @@ export function ConnectorTools({
         </p>
       ) : null}
 
-      {hasTools && loaded ? (
+      {hasTools && loaded && part !== 'agents' ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-muted-foreground min-w-0 text-sm tabular-nums">
             {summaryParts.join(' · ')}
@@ -549,8 +556,17 @@ export function ConnectorTools({
         </div>
       ) : null}
 
-      {isKortix && agent?.otherAgents && loaded ? (
+      {isKortix && agent?.otherAgents && part === 'agents' && !loaded ? (
+        <div className="space-y-2">
+          {[0, 1, 2].map((row) => (
+            <Skeleton key={row} className="h-12 rounded-md" />
+          ))}
+        </div>
+      ) : null}
+
+      {isKortix && agent?.otherAgents && loaded && part !== 'operations' ? (
         <AgentBoundaryRows
+          agentName={agent.name}
           agentLabel={agent.label}
           rules={policies}
           others={agent.otherAgents}
@@ -560,7 +576,7 @@ export function ConnectorTools({
         />
       ) : null}
 
-      {projectLockedCount > 0 ? (
+      {part === 'agents' ? null : projectLockedCount > 0 ? (
         <BannerAlert variant="warning" ><BannerAlertMedia><LockIcon /></BannerAlertMedia><BannerAlertTitle>{tI18nComplete('textd3d900c89bd0', {
             value0: projectLockedCount,
             value1:
@@ -578,7 +594,7 @@ export function ConnectorTools({
         </BannerAlertDescription></BannerAlert>
       ) : null}
 
-      {listQuery.isPending ? (
+      {part === 'agents' ? null : listQuery.isPending ? (
         <div className="space-y-2">
           {[0, 1, 2].map((row) => (
             <Skeleton key={row} className="h-14 rounded-md" />

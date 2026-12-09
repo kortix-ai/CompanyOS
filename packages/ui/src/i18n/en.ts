@@ -6655,7 +6655,8 @@ const catalog = {
       "text3eca5ea78f9c": "Create one to have an agent run when an event is recorded in this workspace.",
       "textPhoneChannel": "Phone",
       "triggerOnCall": "On call",
-      "triggerDueNow": "Due now"
+      "triggerDueNow": "Due now",
+      "textae145ed161d9": "Kortix API"
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -12628,20 +12629,22 @@ const catalog = {
     "kortixApiHelp": "Off: {agent} cannot use Kortix at all, through the CLI, MCP or the API.",
     "rulesTitle": "Rules",
     "rulesDescription": "Per topic or per action: Allow, Ask, or Block. A tool marked Default follows the workspace's Kortix rules: reads run, and writes that administer the workspace ask. People-only actions, such as creating keys, always ask.",
-    "boundaryTitle": "Configuring agents",
-    "boundaryDescription": "What {agent} may change about agents: the prompt, skills, connectors, secrets and triggers. The API, the CLI and change requests follow these rules.",
     "configureSelf": "Configure itself",
-    "configureSelfHelp": "Its own prompt, skills, connectors, secrets and triggers.",
     "configureOthers": "Configure other agents",
-    "configureOthersHelp": "Any other agent in the workspace. Blocked unless you allow it here.",
     "configureAgent": "Configure {agent}",
-    "callTitle": "Calling agents",
-    "callDescription": "Which other agents {agent} may start, prompt or wake: a new session, a message to its session, its trigger or an event. Each called agent runs with its own access. The API, the CLI and the agent tool follow these rules.",
     "callOthers": "Call other agents",
-    "callOthersHelp": "Any other agent in the workspace. Allowed when a person is behind the session; a run with no person behind it, such as a trigger, calls only agents you allow here.",
     "callAgent": "Call {agent}",
     "addAgent": "Add an agent",
-    "boundaryUnsaved": "Unsaved"
+    "boundaryUnsaved": "Unsaved",
+    "agentsTitle": "Other agents",
+    "agentsDescription": "What {agent} may change about each agent, and which agents it may call. A row for one agent decides before Every other agent.",
+    "columnAgent": "Agent",
+    "columnConfigure": "Configure",
+    "columnCall": "Call",
+    "thisAgent": "this agent",
+    "callSelfAlways": "Always",
+    "everyOtherAgent": "Every other agent",
+    "everyOtherAgentHelp": "A run with no person behind it calls only agents set to Allow or Ask."
   },
   "agentAccess": {
     "agentTitle": "Connectors",
@@ -12748,6 +12751,15 @@ const catalog = {
     "connectorAccessDescription": "Who may use each {connector} account, and what each agent may do with it.",
     "accountNoAgents": "No agent uses this account yet",
     "giveAgentNoneAccount": "Every agent already uses {account}."
+  },
+  "agentChannels": {
+    "title": "Channels",
+    "description": "Where people reach {agent}: its phone numbers, email inboxes and chat threads. Only a person, or an agent allowed to configure {agent}, changes them.",
+    "manage": "Manage channels",
+    "empty": "No channel answers as {agent} yet.",
+    "phoneNumbers": "Phone numbers",
+    "emailInboxes": "Email inboxes",
+    "chatThreads": "Chat threads"
   }
 };
 

@@ -21793,7 +21793,8 @@
       "textdc20b3d5d2cd": "资料库",
       "text2b938243440a": "工作区 · DPA",
       "connectorEventsTab": "事件",
-      "text1fcd222d44e6": "可访问此工作区的人和智能体。"
+      "text1fcd222d44e6": "可访问此工作区的人和智能体。",
+      "textae145ed161d9": "Kortix API"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -29621,20 +29622,22 @@
     "kortixApiHelp": "关闭：{agent} 完全无法通过 CLI、MCP 或 API 使用 Kortix。",
     "rulesTitle": "规则",
     "rulesDescription": "按主题或按操作：允许、询问或阻止。标为默认的工具遵循工作区的 Kortix 规则：读取直接运行，管理工作区的写入会先询问。仅限人员的操作（例如创建密钥）始终询问。",
-    "boundaryTitle": "配置智能体",
-    "boundaryDescription": "{agent} 可以更改智能体的哪些内容：提示词、技能、连接器、密钥和触发器。API、CLI 和变更请求都遵循这些规则。",
     "configureSelf": "配置自身",
-    "configureSelfHelp": "自身的提示词、技能、连接器、密钥和触发器。",
     "configureOthers": "配置其他智能体",
-    "configureOthersHelp": "工作区中的任何其他智能体。除非你在此处允许，否则会被阻止。",
     "configureAgent": "配置 {agent}",
-    "callTitle": "调用智能体",
-    "callDescription": "{agent} 可以启动、发送消息或唤醒哪些其他智能体：新会话、发往其会话的消息、其触发器或事件。每个被调用的智能体都使用自己的权限运行。API、CLI 和智能体工具都遵循这些规则。",
     "callOthers": "调用其他智能体",
-    "callOthersHelp": "工作区中的任何其他智能体。会话背后有人时允许；没有人的运行（例如触发器）只能调用你在此处允许的智能体。",
     "callAgent": "调用 {agent}",
     "addAgent": "添加智能体",
-    "boundaryUnsaved": "未保存"
+    "boundaryUnsaved": "未保存",
+    "agentsTitle": "其他智能体",
+    "agentsDescription": "{agent} 可以更改每个智能体的哪些内容，以及可以调用哪些智能体。单个智能体的行优先于“其他所有智能体”。",
+    "columnAgent": "智能体",
+    "columnConfigure": "配置",
+    "columnCall": "调用",
+    "thisAgent": "此智能体",
+    "callSelfAlways": "始终",
+    "everyOtherAgent": "其他所有智能体",
+    "everyOtherAgentHelp": "没有人参与的运行只会调用设为“允许”或“询问”的智能体。"
   },
   "agentAccess": {
     "agentTitle": "连接器",
@@ -29741,5 +29744,14 @@
     "connectorAccessDescription": "谁可以使用每个 {connector} 账户，以及每个智能体可以用它做什么。",
     "accountNoAgents": "还没有智能体使用此账户",
     "giveAgentNoneAccount": "每个智能体都已在使用 {account}。"
+  },
+  "agentChannels": {
+    "title": "渠道",
+    "description": "人们联系 {agent} 的方式：电话号码、电子邮箱和聊天线程。只有人员或获准配置 {agent} 的智能体可以更改它们。",
+    "manage": "管理渠道",
+    "empty": "尚无以 {agent} 身份回复的渠道。",
+    "phoneNumbers": "电话号码",
+    "emailInboxes": "电子邮箱",
+    "chatThreads": "聊天线程"
   }
 }

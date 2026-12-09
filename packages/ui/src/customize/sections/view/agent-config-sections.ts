@@ -1,4 +1,5 @@
 import {
+  ChatsCircleIcon,
   CommandIcon,
   CpuIcon,
   CubeIcon,
@@ -15,6 +16,7 @@ import {
   ShieldIcon,
   TimerIcon,
   UsersIcon,
+  UsersThreeIcon,
   WrenchIcon,
 } from '@phosphor-icons/react';
 
@@ -49,6 +51,7 @@ export const AGENT_CONFIG_SECTIONS = [
   { key: 'people', label: 'People', group: 'General' },
   { key: 'triggers', label: 'Triggers', group: 'General' },
   { key: 'basics', label: 'Basics', group: 'General' },
+  { key: 'agents', label: 'Agents', group: 'Access' },
   { key: 'skills', label: 'Skills', group: 'Access' },
   { key: 'tools', label: 'Tools', group: 'Access' },
   { key: 'commands', label: 'Commands', group: 'Access' },
@@ -56,8 +59,9 @@ export const AGENT_CONFIG_SECTIONS = [
   { key: 'connectors', label: 'Connectors', group: 'Access' },
   { key: 'secrets', label: 'Secrets', group: 'Access' },
   { key: 'apps', label: 'Apps', group: 'Access' },
+  { key: 'channels', label: 'Channels', group: 'Access' },
   { key: 'drives', label: 'Drives', group: 'Access' },
-  { key: 'actions', label: 'Kortix permissions', group: 'Access' },
+  { key: 'actions', label: 'Kortix API', group: 'Access' },
   { key: 'model', label: 'Model', group: 'Runtime' },
   { key: 'workspace', label: 'Workspace', group: 'Runtime' },
 ] as const satisfies readonly { key: string; label: string; group: AgentConfigSectionGroup }[];
@@ -86,6 +90,8 @@ export const SECTION_ICON: Record<AgentConfigSectionKey, Icon> = {
   apps: GlobeIcon,
   drives: HardDriveIcon,
   actions: ShieldIcon,
+  agents: UsersThreeIcon,
+  channels: ChatsCircleIcon,
   model: CpuIcon,
   tools: WrenchIcon,
   workspace: CubeIcon,

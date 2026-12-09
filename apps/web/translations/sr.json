@@ -21793,7 +21793,8 @@
       "textdc20b3d5d2cd": "Библиотека",
       "text2b938243440a": "Радни простор · DPA",
       "connectorEventsTab": "Događaji",
-      "text1fcd222d44e6": "Људи и агенти који имају приступ овом радном простору."
+      "text1fcd222d44e6": "Људи и агенти који имају приступ овом радном простору.",
+      "textae145ed161d9": "Kortix API"
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -29621,20 +29622,22 @@
     "kortixApiHelp": "Искључено: {agent} не може да користи Kortix ни преко CLI-ја, MCP-а ни API-ја.",
     "rulesTitle": "Правила",
     "rulesDescription": "По теми или по радњи: Дозволи, Питај или Блокирај. Алат означен као Подразумевано прати Kortix правила радног простора: читања се извршавају, а уписи који управљају радним простором питају. Радње само за људе, као што је прављење кључева, увек питају.",
-    "boundaryTitle": "Podešavanje agenata",
-    "boundaryDescription": "Šta {agent} sme da menja kod agenata: prompt, veštine, konektore, tajne i okidače. API, CLI i zahtevi za izmenu prate ova pravila.",
     "configureSelf": "Podešava sebe",
-    "configureSelfHelp": "Sopstveni prompt, veštine, konektore, tajne i okidače.",
     "configureOthers": "Podešava druge agente",
-    "configureOthersHelp": "Сваки други агент у радном простору. Блокирано осим ако то овде не дозволите.",
     "configureAgent": "Podešava agenta {agent}",
-    "callTitle": "Pozivanje agenata",
-    "callDescription": "Koje druge agente {agent} sme da pokrene, kontaktira ili probudi: nova sesija, poruka u njegovoj sesiji, njegov okidač ili događaj. Svaki pozvani agent radi sa sopstvenim pristupom. API, CLI i alat za agente prate ova pravila.",
     "callOthers": "Pozivanje drugih agenata",
-    "callOthersHelp": "Svaki drugi agent u radnom prostoru. Dozvoljeno kada iza sesije stoji osoba; pokretanje bez osobe, kao što je okidač, poziva samo agente koje ovde dozvoliš.",
     "callAgent": "Pozovi {agent}",
     "addAgent": "Dodaj agenta",
-    "boundaryUnsaved": "Nije sačuvano"
+    "boundaryUnsaved": "Nije sačuvano",
+    "agentsTitle": "Drugi agenti",
+    "agentsDescription": "Šta {agent} sme da menja kod svakog agenta i koje agente sme da poziva. Red za jednog agenta odlučuje pre reda „Svaki drugi agent“.",
+    "columnAgent": "Agent",
+    "columnConfigure": "Podešavanje",
+    "columnCall": "Pozivanje",
+    "thisAgent": "ovaj agent",
+    "callSelfAlways": "Uvek",
+    "everyOtherAgent": "Svaki drugi agent",
+    "everyOtherAgentHelp": "Pokretanje bez osobe iza sebe poziva samo agente podešene na Dozvoli ili Pitaj."
   },
   "agentAccess": {
     "agentTitle": "Конектори",
@@ -29741,5 +29744,14 @@
     "connectorAccessDescription": "Ко може да користи сваки {connector} налог и шта сваки агент сме да ради с њим.",
     "accountNoAgents": "Ниједан агент још не користи овај налог",
     "giveAgentNoneAccount": "Сваки агент већ користи {account}."
+  },
+  "agentChannels": {
+    "title": "Kanali",
+    "description": "Gde ljudi dolaze do agenta {agent}: brojevi telefona, imejl sandučići i niti četa. Menja ih samo osoba ili agent kome je dozvoljeno da podešava {agent}.",
+    "manage": "Upravljaj kanalima",
+    "empty": "Nijedan kanal još ne odgovara kao {agent}.",
+    "phoneNumbers": "Brojevi telefona",
+    "emailInboxes": "Imejl sandučići",
+    "chatThreads": "Niti četa"
   }
 }

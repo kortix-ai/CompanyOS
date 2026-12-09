@@ -59,6 +59,7 @@ export function AgentKortixView({
   canManageRole,
   canEditRules,
   onDraft,
+  part = 'operations',
 }: {
   projectId: string;
   agentName: string;
@@ -71,6 +72,11 @@ export function AgentKortixView({
   canEditRules: boolean;
   /** The page's Save bar saves the rules. */
   onDraft?: (host: RulesDraftHost | null) => void;
+  /**
+   * `agents`: only what this agent may do to other agents (the Agents view).
+   * `operations`: the Kortix API switch, role and operation rules.
+   */
+  part?: 'agents' | 'operations';
 }) {
   const t = useI18nTranslations('agentRole');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -121,6 +127,37 @@ export function AgentKortixView({
         .map((agent) => ({ name: agent.name, label: agentDisplayName(agent.name, agent.title) })),
     [detail.data?.config?.agents, agentName],
   );
+
+  const rulesEditor = (editorPart: 'agents' | 'operations') =>
+    !kortix || !kortixCell || !roleReady ? (
+      <div className="space-y-2">
+        {[0, 1, 2].map((row) => (
+          <Skeleton key={row} className="h-12 rounded-md" />
+        ))}
+      </div>
+    ) : (
+      <ConnectorTools
+        projectId={projectId}
+        connector={kortix}
+        displayName={kortix.name ?? 'Kortix'}
+        canWrite={canEditRules}
+        onChanged={() => void connectors.refetch()}
+        agent={{
+          name: agentName,
+          label: agentLabel,
+          ruleSet: kortixCell.policy_set,
+          ruleSets: kortixCell.policy_sets,
+          outsideRole,
+          roleLabel,
+          otherAgents,
+        }}
+        onDraft={onDraft}
+        part={editorPart}
+      />
+    );
+
+  // The boundary holds whether or not the agent calls the Kortix API itself.
+  if (part === 'agents') return <div data-testid="agent-agents">{rulesEditor('agents')}</div>;
 
   return (
     <div className="space-y-8" data-testid="agent-kortix">
@@ -186,30 +223,8 @@ export function AgentKortixView({
           <p className="text-muted-foreground text-sm text-pretty" data-testid="agent-kortix-off">
             {t('kortixOff', { agent: agentLabel })}
           </p>
-        ) : !kortix || !kortixCell || !roleReady ? (
-          <div className="space-y-2">
-            {[0, 1, 2].map((row) => (
-              <Skeleton key={row} className="h-12 rounded-md" />
-            ))}
-          </div>
         ) : (
-          <ConnectorTools
-            projectId={projectId}
-            connector={kortix}
-            displayName={kortix.name ?? 'Kortix'}
-            canWrite={canEditRules}
-            onChanged={() => void connectors.refetch()}
-            agent={{
-              name: agentName,
-              label: agentLabel,
-              ruleSet: kortixCell.policy_set,
-              ruleSets: kortixCell.policy_sets,
-              outsideRole,
-              roleLabel,
-              otherAgents,
-            }}
-            onDraft={onDraft}
-          />
+          rulesEditor('operations')
         )}
       </EditorSection>
     </div>

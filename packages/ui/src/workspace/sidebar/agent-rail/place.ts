@@ -84,6 +84,8 @@ export type AgentSettingsKey = AgentRailKey | 'people';
  */
 export const AGENT_SETTINGS_ROWS: readonly AgentSettingsKey[] = ['overview', 'triggers', 'connectors', 'skills'];
 export const AGENT_SETTINGS_MORE: readonly AgentSettingsKey[] = [
+  'agents',
+  'channels',
   'drives',
   'apps',
   'people',

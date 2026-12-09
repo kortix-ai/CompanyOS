@@ -110,6 +110,7 @@ import { TriggersPage } from '../triggers/triggers-page';
 import { editConfigPrompt, useConfigureThread } from '../use-configure-thread';
 import { Switch } from '../../primitives/switch';
 import { AgentKortixView } from './agent-kortix-view';
+import { AgentChannels } from './agent-channels';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
 import { AgentConnections } from '../access/agent-connections';
 import { agentGrantHref } from '../connectors/add-for-agent';
@@ -468,13 +469,10 @@ function useRailGroups(
   const tModel = useI18nTranslations('agentEditor.modelView');
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const catalog = useLocalizedAgentConfigCatalog();
-  const tRole = useI18nTranslations('agentRole');
   const tCapabilities = useI18nTranslations('agentCapabilities');
   const labelOf = (key: AgentConfigSectionKey) =>
     key === 'model' && program
       ? tModel('programTitle')
-      : key === 'actions'
-      ? tRole('title')
       : key === 'tools'
       ? tCapabilities('toolsTitle')
       : (catalog.sections.find((s) => s.key === key)?.label ?? key);
@@ -507,10 +505,12 @@ function useRailGroups(
 
 /**
  * Access is what the agent may reach, in the words a person's access uses:
- * its role first, then what it works through. Abilities are what it knows
- * how to do. The URLs keep their tabs (`agent-tabs.ts`); only the rail groups.
+ * the other agents first (what it may change about them, which it may call),
+ * then what it works through, and the raw Kortix API rules last. Abilities
+ * are what it knows how to do. The URLs keep their tabs (`agent-tabs.ts`);
+ * only the rail groups.
  */
-const RAIL_ACCESS = ['actions', 'connectors', 'secrets', 'apps', 'drives'] as const satisfies readonly AgentConfigSectionKey[];
+const RAIL_ACCESS = ['agents', 'connectors', 'channels', 'secrets', 'apps', 'drives', 'actions'] as const satisfies readonly AgentConfigSectionKey[];
 const RAIL_ABILITIES = ['skills', 'commands', 'extensions', 'tools'] as const satisfies readonly AgentConfigSectionKey[];
 
 /** The rail beside the one scroller. */
@@ -751,6 +751,17 @@ function EditableAgentPage({
   }, [projectId, agent.name, editor]);
   // The Kortix view's rules: their draft saves with this page's Save bar too.
   const [rulesDraft, setRulesDraft] = useState<RulesDraftHost | null>(null);
+  // The view whose Kortix rules the draft holds: the Agents view or the Kortix API view.
+  const [rulesDraftView, setRulesDraftView] = useState<'actions' | 'agents'>('actions');
+  // Stable: the rules editor reports its draft from an effect that depends on this callback.
+  const onActionsDraft = useCallback((host: RulesDraftHost | null) => {
+    setRulesDraft(host);
+    setRulesDraftView('actions');
+  }, []);
+  const onAgentsDraft = useCallback((host: RulesDraftHost | null) => {
+    setRulesDraft(host);
+    setRulesDraftView('agents');
+  }, []);
   const [rulesSaving, setRulesSaving] = useState(false);
   const dirty = editor.isDirty || rulesDraft !== null;
   const pending = update.isPending || rulesSaving;
@@ -797,8 +808,8 @@ function EditableAgentPage({
   const railItems = railGroups.flatMap((group) => group.items);
   const dirtyItems = useMemo(() => {
     const items = changedItems(editor.draft, editor.baseline);
-    return rulesDraft && !items.includes('actions') ? [...items, 'actions' as const] : items;
-  }, [editor.draft, editor.baseline, rulesDraft]);
+    return rulesDraft && !items.includes(rulesDraftView) ? [...items, rulesDraftView] : items;
+  }, [editor.draft, editor.baseline, rulesDraft, rulesDraftView]);
   const changed = new Intl.ListFormat(locale, { type: 'conjunction' }).format(
     dirtyItems.map((key) => railItems.find((item) => item.key === key)?.label ?? key),
   );
@@ -887,10 +898,17 @@ function EditableAgentPage({
             </Embedded>
           );
         }
-        if (view === 'actions')
+        if (view === 'channels')
+          return (
+            <AgentTabBody className={RAIL_COLUMN}>
+              <AgentChannels projectId={projectId} agentName={agent.name} agentLabel={name} />
+            </AgentTabBody>
+          );
+        if (view === 'actions' || view === 'agents')
           return (
             <AgentTabBody className={`${RAIL_COLUMN} space-y-5`}>
               <AgentKortixView
+                key={view}
                 projectId={projectId}
                 agentName={agent.name}
                 agentLabel={name}
@@ -898,7 +916,8 @@ function EditableAgentPage({
                 onKortixChange={(on) => set('kortix_permissions', on ? 'all' : 'none')}
                 canManageRole={canManageMembers}
                 canEditRules
-                onDraft={setRulesDraft}
+                part={view === 'agents' ? 'agents' : 'operations'}
+                onDraft={view === 'agents' ? onAgentsDraft : onActionsDraft}
               />
             </AgentTabBody>
           );
@@ -1029,7 +1048,7 @@ function EditableAgentPage({
 // ─── Read-only body ──────────────────────────────────────────────────────────
 
 /** A reader's tabs and views: what can be shown without the editor. */
-const READ_ONLY_VIEWS: readonly AgentConfigSectionKey[] = ['actions', 'model'];
+const READ_ONLY_VIEWS: readonly AgentConfigSectionKey[] = ['agents', 'actions', 'model'];
 
 function ReadOnlyAgentPage({
   projectId,
@@ -1059,7 +1078,7 @@ function ReadOnlyAgentPage({
   });
   const prompt = block.behavior?.prompt ?? (fileQuery.data ? stripFrontmatter(fileQuery.data.content) : null);
   const views = useMemo(() => {
-    const own = ACCESS_VIEWS.filter((v) => v === 'skills' || v === 'connectors' || v === 'secrets' || v === 'apps' || v === 'actions');
+    const own = ACCESS_VIEWS.filter((v) => v === 'agents' || v === 'skills' || v === 'connectors' || v === 'secrets' || v === 'apps' || v === 'actions');
     return [...own, 'model'] as AgentConfigSectionKey[];
   }, []);
   const location = useAgentLocation(AGENT_TABS, READ_ONLY_VIEWS);
@@ -1123,8 +1142,10 @@ function ReadOnlyAgentPage({
                 </div>
               ) : (
                 <div className="space-y-8">
-                  {location.view === 'actions' ? (
+                  {location.view === 'actions' || location.view === 'agents' ? (
                     <AgentKortixView
+                      key={location.view}
+                      part={location.view === 'agents' ? 'agents' : 'operations'}
                       projectId={projectId}
                       agentName={agent.name}
                       agentLabel={agentDisplayName(agent.name, agent.title)}

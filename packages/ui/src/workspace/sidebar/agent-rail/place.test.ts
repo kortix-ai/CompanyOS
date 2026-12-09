@@ -65,6 +65,8 @@ describe("an agent's settings rows", () => {
       triggers: `${path}?tab=triggers`,
       connectors: `${path}?tab=access&view=connectors`,
       skills: `${path}?tab=access&view=skills`,
+      agents: `${path}?tab=access&view=agents`,
+      channels: `${path}?tab=access&view=channels`,
       drives: `${path}?tab=access&view=drives`,
       apps: `${path}?tab=access&view=apps`,
       basics: `${path}?tab=basics`,

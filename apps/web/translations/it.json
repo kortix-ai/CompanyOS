@@ -21793,7 +21793,8 @@
       "textdc20b3d5d2cd": "Libreria",
       "text2b938243440a": "Workspace · DPA",
       "connectorEventsTab": "Eventi",
-      "text1fcd222d44e6": "Persone e agenti con accesso a questo workspace."
+      "text1fcd222d44e6": "Persone e agenti con accesso a questo workspace.",
+      "textae145ed161d9": "API di Kortix"
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",
@@ -29621,20 +29622,22 @@
     "kortixApiHelp": "Disattivato: {agent} non può usare Kortix in alcun modo, né via CLI, MCP o API.",
     "rulesTitle": "Regole",
     "rulesDescription": "Per argomento o per azione: Consenti, Chiedi o Blocca. Uno strumento contrassegnato come Predefinito segue le regole Kortix del workspace: le letture vengono eseguite, le scritture che amministrano il workspace chiedono. Le azioni riservate alle persone, come creare chiavi, chiedono sempre.",
-    "boundaryTitle": "Configurare gli agenti",
-    "boundaryDescription": "Cosa può modificare {agent} negli agenti: prompt, skill, connettori, segreti e trigger. L'API, la CLI e le richieste di modifica seguono queste regole.",
     "configureSelf": "Configurare sé stesso",
-    "configureSelfHelp": "Il proprio prompt, skill, connettori, segreti e trigger.",
     "configureOthers": "Configurare altri agenti",
-    "configureOthersHelp": "Qualsiasi altro agente del workspace. Bloccato a meno che tu non lo consenta qui.",
     "configureAgent": "Configurare {agent}",
-    "callTitle": "Chiamare agenti",
-    "callDescription": "Quali altri agenti {agent} può avviare, contattare o risvegliare: una nuova sessione, un messaggio alla sua sessione, il suo trigger o un evento. Ogni agente chiamato lavora con i propri accessi. L'API, la CLI e lo strumento agente seguono queste regole.",
     "callOthers": "Chiamare altri agenti",
-    "callOthersHelp": "Qualsiasi altro agente dello spazio di lavoro. Consentito quando dietro la sessione c'è una persona; un'esecuzione senza persona, come un trigger, chiama solo gli agenti che consenti qui.",
     "callAgent": "Chiamare {agent}",
     "addAgent": "Aggiungi un agente",
-    "boundaryUnsaved": "Non salvato"
+    "boundaryUnsaved": "Non salvato",
+    "agentsTitle": "Altri agenti",
+    "agentsDescription": "Cosa può modificare {agent} di ogni agente e quali agenti può chiamare. La riga di un agente decide prima di «Ogni altro agente».",
+    "columnAgent": "Agente",
+    "columnConfigure": "Configurare",
+    "columnCall": "Chiamare",
+    "thisAgent": "questo agente",
+    "callSelfAlways": "Sempre",
+    "everyOtherAgent": "Ogni altro agente",
+    "everyOtherAgentHelp": "Un’esecuzione senza una persona dietro chiama solo agenti impostati su Consenti o Chiedi."
   },
   "agentAccess": {
     "agentTitle": "Connettori",
@@ -29741,5 +29744,14 @@
     "connectorAccessDescription": "Chi può usare ogni account {connector} e cosa può farci ogni agente.",
     "accountNoAgents": "Nessun agente usa ancora questo account",
     "giveAgentNoneAccount": "Ogni agente usa già {account}."
+  },
+  "agentChannels": {
+    "title": "Canali",
+    "description": "Dove le persone raggiungono {agent}: numeri di telefono, caselle email e thread di chat. Solo una persona, o un agente autorizzato a configurare {agent}, li modifica.",
+    "manage": "Gestisci canali",
+    "empty": "Nessun canale risponde ancora come {agent}.",
+    "phoneNumbers": "Numeri di telefono",
+    "emailInboxes": "Caselle email",
+    "chatThreads": "Thread di chat"
   }
 }

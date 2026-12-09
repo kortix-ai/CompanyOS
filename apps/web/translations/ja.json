@@ -21793,7 +21793,8 @@
       "textdc20b3d5d2cd": "ライブラリ",
       "text2b938243440a": "ワークスペース · DPA",
       "connectorEventsTab": "イベント",
-      "text1fcd222d44e6": "このワークスペースにアクセスできる人とエージェント。"
+      "text1fcd222d44e6": "このワークスペースにアクセスできる人とエージェント。",
+      "textae145ed161d9": "Kortix API"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -29621,20 +29622,22 @@
     "kortixApiHelp": "オフ: {agent} は CLI、MCP、API のいずれでも Kortix を使えません。",
     "rulesTitle": "ルール",
     "rulesDescription": "トピックごとまたはアクションごとに、許可・確認・ブロック。既定と表示されたツールはワークスペースの Kortix ルールに従います。読み取りは実行され、ワークスペースを管理する書き込みは確認を求めます。キーの作成など人だけが行えるアクションは常に確認を求めます。",
-    "boundaryTitle": "エージェントの設定",
-    "boundaryDescription": "{agent} がエージェントについて変更できる内容：プロンプト、スキル、コネクタ、シークレット、トリガー。API、CLI、変更リクエストはこのルールに従います。",
     "configureSelf": "自身を設定",
-    "configureSelfHelp": "自身のプロンプト、スキル、コネクタ、シークレット、トリガー。",
     "configureOthers": "他のエージェントを設定",
-    "configureOthersHelp": "ワークスペース内の他のエージェント。ここで許可しない限りブロックされます。",
     "configureAgent": "{agent} を設定",
-    "callTitle": "エージェントの呼び出し",
-    "callDescription": "{agent} が開始・指示・起動できる他のエージェント：新しいセッション、そのセッションへのメッセージ、そのトリガー、またはイベント。呼び出されたエージェントはそれぞれ自分のアクセス権で動作します。API、CLI、エージェントツールはこのルールに従います。",
     "callOthers": "他のエージェントを呼び出す",
-    "callOthersHelp": "ワークスペース内の他のすべてのエージェント。セッションの背後に人がいる場合は許可されます。トリガーなど人がいない実行は、ここで許可したエージェントだけを呼び出します。",
     "callAgent": "{agent} を呼び出す",
     "addAgent": "エージェントを追加",
-    "boundaryUnsaved": "未保存"
+    "boundaryUnsaved": "未保存",
+    "agentsTitle": "他のエージェント",
+    "agentsDescription": "{agent} が各エージェントについて変更できること、呼び出せるエージェント。個別のエージェントの行が「その他すべてのエージェント」より優先されます。",
+    "columnAgent": "エージェント",
+    "columnConfigure": "設定",
+    "columnCall": "呼び出し",
+    "thisAgent": "このエージェント",
+    "callSelfAlways": "常に",
+    "everyOtherAgent": "その他すべてのエージェント",
+    "everyOtherAgentHelp": "人が関与しない実行は、「許可」または「確認」に設定されたエージェントのみを呼び出します。"
   },
   "agentAccess": {
     "agentTitle": "コネクタ",
@@ -29741,5 +29744,14 @@
     "connectorAccessDescription": "{connector} の各アカウントを使える人と、各エージェントがそのアカウントでできること。",
     "accountNoAgents": "このアカウントを使うエージェントはまだいません",
     "giveAgentNoneAccount": "すべてのエージェントが既に {account} を使っています。"
+  },
+  "agentChannels": {
+    "title": "チャネル",
+    "description": "{agent} への連絡先：電話番号、メール受信箱、チャットスレッド。変更できるのは人、または {agent} の設定を許可されたエージェントだけです。",
+    "manage": "チャネルを管理",
+    "empty": "{agent} として応答するチャネルはまだありません。",
+    "phoneNumbers": "電話番号",
+    "emailInboxes": "メール受信箱",
+    "chatThreads": "チャットスレッド"
   }
 }

@@ -28,6 +28,8 @@ export type AgentTab = (typeof AGENT_TABS)[number];
 
 /** Access views, in the order of an `agents.<name>` block in kortix.yaml. */
 export const ACCESS_VIEWS = [
+  'agents',
+  'channels',
   'tools',
   'skills',
   'commands',
@@ -148,8 +150,8 @@ export const YAML_KEY_ROW = {
   context: 'tools',
   permission: 'tools',
   skills: 'skills',
-  // Deprecated: which agents this one calls is a rule on its Kortix page.
-  subagents: 'actions',
+  // Deprecated: which agents this one calls is a rule in its Agents view.
+  subagents: 'agents',
   commands: 'commands',
   extensions: 'extensions',
   connectors: 'connectors',

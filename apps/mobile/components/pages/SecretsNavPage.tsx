@@ -741,10 +741,12 @@ export function SecretsNavPage({
         background={bgColor}
       />
 
-      {/* Add */}
+      {/* Add. Full height, as the schedule sheets: below the full detent
+          iOS 26 draws a see-through glass sheet, and the page behind showed
+          blurred under the form's empty lower half. */}
       <KortixBottomSheetModal
         ref={addSheetRef}
-        snapPoints={['92%']}
+        snapPoints={['100%']}
         enableDynamicSizing={false}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore"
@@ -770,10 +772,10 @@ export function SecretsNavPage({
         )}
       </KortixBottomSheetModal>
 
-      {/* Detail */}
+      {/* Detail. Full height for the same reason as Add. */}
       <KortixBottomSheetModal
         ref={detailSheetRef}
-        snapPoints={['92%']}
+        snapPoints={['100%']}
         enableDynamicSizing={false}
         onDismiss={() => setSelectedName(null)}
         keyboardBehavior="interactive"

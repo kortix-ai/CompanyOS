@@ -167,6 +167,20 @@ export const COMMANDS = [
     needs: 'session',
   },
   {
+    name: 'find',
+    args: '[text]',
+    description: 'Find text in this conversation: the newest match first, /find again for older ones.',
+    group: 'session',
+    needs: 'session',
+  },
+  {
+    name: 'queue',
+    aliases: ['queued'],
+    description: 'Prompts waiting for the agent: send one now, edit it, or delete it.',
+    group: 'session',
+    needs: 'session',
+  },
+  {
     name: 'editor',
     aliases: ['edit'],
     description: 'Write the prompt in your editor ($VISUAL or $EDITOR).',

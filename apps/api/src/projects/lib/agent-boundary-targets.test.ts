@@ -38,16 +38,19 @@ test('every agent-config write an agent may call names whose config it changes',
   const { readFileSync } = await import('node:fs');
   const catalog = JSON.parse(readFileSync(new URL('../../../../../tests/spec/operations.generated.json', import.meta.url), 'utf8'));
   const ops: { operation_id?: string; method: string; action: string; exposure: string }[] = Array.isArray(catalog) ? catalog : catalog.operations;
-  const CONFIG_ACTIONS = /^project\.(agent\.write|skill\.write|trigger\.(create|update|delete)|file\.write)$/;
+  const CONFIG_ACTIONS = /^project\.(agent\.write|skill\.write|trigger\.(create|update|delete)|file\.write|secret\.write)$/;
+  // Writes under those actions that change no agent's config on their own: re-pushing stored values to
+  // running sandboxes; creating an account secret nothing uses yet; sharing one, which a person always approves (governance).
+  const NOT_CONFIG = new Set(['secrets.sync', 'secret_resources.create', 'secret_resources.access.set', 'secret_resources.grants.set']);
   // A write that lands on the config head, whatever its action.
   const CONFIG_HEAD = /^config\.(changes|restore|versions)\./;
   // Writes of an agent's own config or of something that configures one; using an agent is not configuring it.
   const missing = ops
-    .filter((op) => op.exposure === 'agent' && op.method !== 'GET' && (CONFIG_ACTIONS.test(op.action) || CONFIG_HEAD.test(op.operation_id ?? '')))
+    .filter((op) => op.exposure === 'agent' && op.method !== 'GET' && (CONFIG_ACTIONS.test(op.action) || CONFIG_HEAD.test(op.operation_id ?? '')) && !NOT_CONFIG.has(op.operation_id ?? ''))
     .map((op) => op.operation_id ?? '')
     .filter((id) => !AGENT_BOUNDARY_OPERATIONS.has(id));
   expect([...new Set(missing)]).toEqual([]);
-  for (const id of ['files.content.set', 'config.changes.create', 'config.restore', 'config.versions.revert', 'git.repository.replace', 'secrets.set', 'secrets.delete', 'secrets.strategy.set']) {
+  for (const id of ['files.content.set', 'config.changes.create', 'config.restore', 'config.versions.revert', 'git.repository.replace', 'secrets.set', 'secrets.delete', 'secrets.strategy.set', 'secrets.requests.create']) {
     expect(AGENT_BOUNDARY_OPERATIONS.has(id)).toBe(true);
   }
 });

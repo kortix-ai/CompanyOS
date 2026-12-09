@@ -452,6 +452,18 @@ async function holdCallInput(
   }
 }
 
+/**
+ * Whether an agent's call has no person behind it: the request's on-behalf-of
+ * user (middleware/agent-operation-gate.ts reads the same), else the agent
+ * principal's. Neither known: unattended, the stricter default for `@call`.
+ */
+export function unattendedCaller(principal: Pick<ConnectorPrincipal, 'agentGrant' | 'agentPrincipal' | 'requestOnBehalfOfUserId'>): boolean {
+  if (!principal.agentGrant?.agent) return false;
+  if (principal.requestOnBehalfOfUserId !== undefined) return principal.requestOnBehalfOfUserId === null;
+  if (principal.agentPrincipal) return principal.agentPrincipal.onBehalfOfUserId === null;
+  return true;
+}
+
 export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
   return {
     attachmentStore: connectorAttachmentStore,
@@ -828,7 +840,9 @@ export function makeDbGatewayDeps(principal: ConnectorPrincipal): GatewayDeps {
     // Untrusted rules apply only where the workspace turned `untrusted_sessions` on.
     sessionTrust: (sessionId) => enforcedSessionTrust(principal.projectId, sessionId),
     callerAgent: principal.agentGrant?.agent ?? null,
-    callerUnattended: principal.agentPrincipal ? principal.agentPrincipal.onBehalfOfUserId === null : false,
+    // No person behind the call, as the HTTP gate reads it (the request's on-behalf-of user):
+    // a call it cannot place counts as unattended, the stricter default.
+    callerUnattended: unattendedCaller(principal),
     boundaryTargets: async (operationId, args) => (await import('../projects/surface')).agentBoundaryTargets(operationId, args, principal.projectId),
     // The link expires with the approval it points at (`expires_at`). A failed
     // read still mints the link, with the default 24 h token.

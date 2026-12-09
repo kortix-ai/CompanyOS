@@ -67,6 +67,12 @@ export interface ConnectorPrincipal {
    */
   agentPrincipal?: { onBehalfOfUserId: string | null; agentId?: string | null } | null;
   /**
+   * The person the request acts for, as the auth middleware read it (null: no
+   * person behind it, such as a trigger run). Absent: not known. The agent
+   * boundary reads it for a call to another agent, as the HTTP gate does.
+   */
+  requestOnBehalfOfUserId?: string | null;
+  /**
    * Resolve a connector's secret as no person: only values shared with the
    * whole project. For unattended reads whose results reach sessions other
    * people open (an app-event check), never a value narrowed to `userId`.

@@ -210,6 +210,7 @@ export async function resolveProjectPrincipal(
     tokenId,
     subject: await resolveShareSubject(userId),
     agentGrant,
+    requestOnBehalfOfUserId: getRequestOnBehalfOf(c),
     channelConnectorSlugs: lineage.channelSlugs,
     inheritedGrants: ancestorGrants,
     // Only a project-scoped (session) token can be an agent principal; a

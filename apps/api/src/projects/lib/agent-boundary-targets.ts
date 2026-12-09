@@ -313,6 +313,13 @@ const RESOLVERS: Record<string, Resolver> = {
   'secrets.set': async (args, project) => secretHolders(secretHandle(args), project),
   'secrets.delete': async (args, project) => secretHolders(args.name, project),
   'secrets.strategy.set': async (args, project) => secretHolders(args.identifier, project),
+  // A setup link writes each secret it names when a person submits it.
+  'secrets.requests.create': async (args, project) => {
+    const names = Array.isArray(args.names) ? args.names : args.name !== undefined ? [args.name] : [];
+    if (names.length === 0 || names.some((name) => typeof name !== 'string')) return ['*'];
+    const holders = await Promise.all(names.map((name) => secretHolders(String(name).trim().toUpperCase(), project)));
+    return [...new Set(holders.flat())];
+  },
   // An agent's channels: a number, an inbox or a channel binding answers as that agent.
   'channels.phone.numbers.create': async (args, project) => triggerAgent(args.agent_name, project),
   'channels.phone.numbers.update': phoneNumberAgents,

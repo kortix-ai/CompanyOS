@@ -526,6 +526,9 @@ adminApp.openapi(
     'x-kortix-exposure': 'internal',
     tags: ['admin'],
     summary: "Set or clear a project's feature flag (operator)",
+    description:
+      '`config_volume` to on imports the default-branch tip into the config volume first, and again when git moved during the switch: ' +
+      'a refusal of that import answers as `POST /config-volume/import` does (409, 413, 500, 502, 503 with its `code`), and the flag stays as it was.',
     ...auth,
     request: {
       params: z.object({ id: z.string() }),
@@ -550,7 +553,7 @@ adminApp.openapi(
         }),
         'Updated flag',
       ),
-      ...errors(400, 401, 403, 404),
+      ...errors(400, 401, 403, 404, 409, 413, 500, 502, 503),
     },
   }),
   async (c) => {
@@ -562,7 +565,16 @@ adminApp.openapi(
     const before = await findProject(projectId);
     if (!before || before.status === 'archived') return c.json({ error: 'Not found' }, 404);
     const { writeProjectFeatureFlag } = await import('../feature-flags/write');
-    const row = await writeProjectFeatureFlag(projectId, feature, enabled);
+    let row: Awaited<ReturnType<typeof writeProjectFeatureFlag>>;
+    try {
+      row = await writeProjectFeatureFlag(projectId, feature, enabled, { actorUserId: c.get('userId') ?? null });
+    } catch (err) {
+      // `config_volume` to on imports first: its refusal is the answer, and the flag stays as it was.
+      const { loadConfigImport } = await import('../projects/surface');
+      const answer = (await loadConfigImport()).configImportHttpAnswer(err, projectId);
+      if (!answer) throw err;
+      return c.json(answer.body, answer.status);
+    }
     if (!row) return c.json({ error: 'Not found' }, 404);
     const override = (row.metadata as { experimental?: Record<string, unknown> } | null)?.experimental?.[feature];
     const { recordAuditEvent } = await import('../shared/audit');

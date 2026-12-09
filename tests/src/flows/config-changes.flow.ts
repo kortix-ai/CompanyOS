@@ -711,14 +711,18 @@ flow(
     try {
       await world.commitToMain(START, "ke2e: config");
       await ctx.step("a workspace with no config volume: each of the 5 routes → 409 config_volume_off", off);
-      await ctx.step("the flag config_volume on, no volume imported: each of the 5 routes → 409 config_volume_off", async () => {
-        await setFeatureAsOperator(ctx, project.id, "config_volume", true);
-        await off();
-      });
-      await ctx.step("the flag cleared, the operator imports the config into a volume (200 imported): each of the 5 routes → 409 config_volume_off", async () => {
-        await setFeatureAsOperator(ctx, project.id, "config_volume", null);
+      await ctx.step("the operator imports the config into a volume (200 imported), the flag stays off: each of the 5 routes → 409 config_volume_off", async () => {
         (await asPlatformAdmin(ctx).post(IMPORT, undefined, { params: { id: project.id } })).status(200).body().has("$.status", "imported");
         await off();
+      });
+      await ctx.step("a change merged in git after that import, then config_volume on → 200: the switch imports git first, so the head version is `Import from git <the new commit>` with prompts/a.md", async () => {
+        const sha = await world.commitToMain({ "prompts/a.md": "A, merged in git before the switch\n" }, "ke2e: a change before the switch");
+        await setFeatureAsOperator(ctx, project.id, "config_volume", true);
+        const r = await owner.get(VERSIONS, { params, query: { limit: 1 } });
+        r.status(200);
+        const head = r.json<{ versions: Entry[] }>().versions[0];
+        check(head?.message === `Import from git ${sha}`, "the head version imports the commit merged before the switch", head);
+        check(head.paths.includes("prompts/a.md"), "the import saved prompts/a.md", head);
       });
     } finally {
       await setFeatureAsOperator(ctx, project.id, "config_volume", null).catch(() => undefined);

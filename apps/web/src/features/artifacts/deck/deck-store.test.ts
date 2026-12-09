@@ -62,6 +62,22 @@ describe('createDeckStore', () => {
     expect(s.canUndo).toBe(true);
   });
 
+  test('each change names its kind: notes and nudges are typing, everything else structural', () => {
+    const kinds: string[] = [];
+    const html = normalizeDeck(deckOf(3));
+    const store = createDeckStore({ html, onChange: (_h, kind) => kinds.push(kind) });
+    store.getState().addSlide();
+    store.getState().setNotes('slide0aa', 'hello');
+    store.getState().selectElements(['el1aaaa']);
+    store.getState().setElementBoxes(
+      [{ id: 'el1aaaa', box: { x: 10, y: 10, w: 100, h: 50, rotate: 0 } }],
+      'nudge:el1aaaa',
+    );
+    store.getState().undo();
+    store.getState().redo();
+    expect(kinds).toEqual(['structural', 'typing', 'typing', 'structural', 'structural']);
+  });
+
   test('undo and redo restore the HTML and save it', () => {
     const { store, saved } = setup();
     const before = store.getState().html;

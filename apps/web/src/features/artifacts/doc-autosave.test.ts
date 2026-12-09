@@ -99,14 +99,23 @@ function setup(start = 'start') {
     editor = text;
     saver.edited();
   };
-  return { clock, file, saver, statuses, type, artifactId, conflicts: () => conflicts };
+  /** A structural edit (a slide added, moved, deleted): saved at once, not after AUTOSAVE_MS. */
+  const change = (text: string) => {
+    editor = text;
+    saver.edited('structural');
+  };
+  return { clock, file, saver, statuses, type, change, artifactId, conflicts: () => conflicts };
 }
 
 describe('doc autosave', () => {
   test('an idle editor takes what an agent wrote: refresh resolves to the new text, no conflict, no write', async () => {
     const { file, saver, statuses, conflicts } = setup('# Untitled');
     file.replace('# How LLMs work\n');
-    expect(await saver.refresh()).toEqual({ version: 'v2', text: '# How LLMs work\n' });
+    expect(await saver.refresh()).toEqual({
+      version: 'v2',
+      text: '# How LLMs work\n',
+      previous: '# Untitled',
+    });
     expect(file.writes).toEqual([]);
     expect(conflicts()).toBe(0);
     expect(statuses).not.toContain('conflict');
@@ -264,5 +273,54 @@ describe('doc autosave', () => {
     file.replace('start');
     await clock.advance(VERIFY_MS * 2);
     expect(file.text).toBe('start');
+  });
+
+  test('a structural edit saves at once; typing still waits AUTOSAVE_MS', async () => {
+    const { clock, file, type, change } = setup('one slide');
+    change('two slides');
+    await clock.advance(10);
+    expect(file.writes.map((w) => w.text)).toEqual(['two slides']);
+    type('two slides, notes');
+    await clock.advance(AUTOSAVE_MS - 100);
+    expect(file.writes).toHaveLength(1);
+    await clock.advance(SAVE_GAP_MS + 200);
+    expect(file.writes.map((w) => w.text)).toEqual(['two slides', 'two slides, notes']);
+  });
+
+  test('a structural edit takes the typing that waits with it, and drops its timer: one write', async () => {
+    const { clock, file, type, change } = setup('a');
+    type('a, typed');
+    await clock.advance(500);
+    change('a, typed, moved');
+    await clock.advance(AUTOSAVE_MS * 3);
+    expect(file.writes.map((w) => w.text)).toEqual(['a, typed, moved']);
+  });
+
+  test('structural edits during a save wait for it: still one write in flight, merged into one follow-up', async () => {
+    const { clock, file, change } = setup('s1');
+    file.latency = 1_000;
+    change('s1 s2');
+    await clock.advance(100);
+    change('s1 s2 s3');
+    change('s1 s2 s3 s4');
+    await clock.advance(20_000);
+    expect(file.writes.map((w) => [w.text, w.base])).toEqual([
+      ['s1 s2', 'v1'],
+      ['s1 s2 s3 s4', 'v2'],
+    ]);
+    const starts = file.writes.map((w) => w.startedAt);
+    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(1_000 + SAVE_GAP_MS);
+  });
+
+  test('a restore of the text before an outside change saves as a new version on top of it', async () => {
+    const { clock, file, saver, change, conflicts } = setup('ten slides');
+    file.replace('one slide');
+    const now = await saver.refresh();
+    expect(now?.previous).toBe('ten slides');
+    change(now!.previous);
+    await clock.advance(100);
+    expect(file.text).toBe('ten slides');
+    expect(file.writes.map((w) => w.base)).toEqual(['v2']);
+    expect(conflicts()).toBe(0);
   });
 });

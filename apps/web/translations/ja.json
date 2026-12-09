@@ -25980,6 +25980,8 @@
     "backToCurrent": "現在のバージョンに戻る",
     "restore": "復元",
     "restored": "新しい保存として復元しました",
+    "updatedElsewhere": "Updated elsewhere",
+    "undoUpdate": "Undo",
     "bold": "太字",
     "italic": "斜体",
     "bulletList": "箇条書き",

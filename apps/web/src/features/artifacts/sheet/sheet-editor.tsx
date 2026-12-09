@@ -38,6 +38,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { artifactHref } from '../artifact-meta';
+import { useUpdatedElsewhere } from '../use-updated-elsewhere';
 import {
   createDocSaver,
   pendingSave,
@@ -350,8 +351,10 @@ export function SheetEditor({
     [],
   );
 
-  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.
+  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version,
+  // with a notice whose Undo puts the sheet back and saves it.
   const fileVersion = artifact.entry_version;
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   useEffect(() => {
     const sheetSaver = saver.current;
     if (!sheetSaver || capture.current) return;
@@ -362,6 +365,19 @@ export function SheetEditor({
       if (!payload || !engine.current) return;
       latestKey.current = now.text;
       showBytes(gridBytes(payload));
+      updatedElsewhere({
+        current: () =>
+          latestKey.current === now.text &&
+          capture.current === null &&
+          payloads.current.has(now.previous),
+        restore: () => {
+          const before = payloads.current.get(now.previous);
+          if (!before) return;
+          latestKey.current = now.previous;
+          showBytes(gridBytes(before));
+          saver.current?.edited('structural');
+        },
+      });
     });
     return () => {
       live = false;

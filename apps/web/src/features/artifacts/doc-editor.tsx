@@ -28,6 +28,7 @@ import { createPortal } from 'react-dom';
 import { floatingZ, useDialogDepth } from '@kortix/ui/lib/z-stack';
 
 import { createDocSaver, pendingSave, type DocSaveStatus, type DocSaver, type Known } from './doc-autosave';
+import { useUpdatedElsewhere } from './use-updated-elsewhere';
 import {
   DocFindBar,
   DocTabMenu,
@@ -400,16 +401,17 @@ export function DocEditor({
     if (editor && loaded) latest.current.onReady?.();
   }, [editor, loaded]);
 
-  // The file moved (an agent wrote it, the artifact says so): an editor with nothing unsaved shows the new text.
+  // The file moved (an agent wrote it, the artifact says so): an editor with nothing unsaved shows
+  // the new text, with a notice whose Undo puts the text back and saves it.
   const fileVersion = artifact.entry_version;
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   useEffect(() => {
     const docSaver = saver.current;
     if (!editor || !docSaver) return;
-    let live = true;
-    void docSaver.refresh(fileVersion).then((now) => {
-      if (!live || !now || editor.isDestroyed) return;
-      const next = parseDocTabs(now.text);
-      headingSeen.current = docHeadingTitle(now.text)?.slice(0, 200).trim() ?? null;
+    /** Show a whole file's text, as loaded (no save, a fresh undo history). */
+    const show = (text: string) => {
+      const next = parseDocTabs(text);
+      headingSeen.current = docHeadingTitle(text)?.slice(0, 200).trim() ?? null;
       const i = Math.min(activeRef.current, next.tabs.length - 1);
       docRef.current = next;
       activeRef.current = i;
@@ -417,6 +419,20 @@ export function DocEditor({
       setActive(i);
       editor.commands.setContent(tabHtml(next.tabs[i]!.markdown, i), { emitUpdate: false });
       freshHistory(editor);
+    };
+    let live = true;
+    void docSaver.refresh(fileVersion).then((now) => {
+      if (!live || !now || editor.isDestroyed) return;
+      show(now.text);
+      // The file as this editor writes it now: any edit after this changes it.
+      const shown = fileText(editor);
+      updatedElsewhere({
+        current: () => !editor.isDestroyed && fileText(editor) === shown,
+        restore: () => {
+          show(now.previous);
+          saver.current?.edited('structural');
+        },
+      });
     });
     return () => {
       live = false;

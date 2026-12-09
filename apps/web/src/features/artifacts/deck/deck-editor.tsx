@@ -31,6 +31,7 @@ import {
   type DocSaveStatus,
   type Known,
 } from '../doc-autosave';
+import { useUpdatedElsewhere } from '../use-updated-elsewhere';
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
 import { DeckStoreProvider, useDeck } from './deck-context';
 import { DeckGrid, DeckRail } from './deck-rail';
@@ -144,11 +145,12 @@ export function DeckEditor({
           html: known.text,
           editable,
           slideId: deepLink ? parseSlideHash(window.location.hash) : null,
-          onChange: () => {
+          onChange: (_html, kind) => {
             const gate = scriptsRef.current;
             if (gate === 'ask') setScripts('asking');
             if (gate === 'ask' || gate === 'asking') return;
-            saver.current?.edited();
+            // A slide added, moved or deleted saves at once; notes typing waits for quiet.
+            saver.current?.edited(kind);
           },
         });
         setScripts(scripted ? 'ask' : 'none');
@@ -202,8 +204,10 @@ export function DeckEditor({
     };
   }, [editable, start, store]);
 
-  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.
+  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version,
+  // with a notice whose Undo takes back that one step (and saves).
   const fileVersion = artifact.entry_version;
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   useEffect(() => {
     const deckSaver = saver.current;
     if (!deckSaver || !store) return;
@@ -211,7 +215,12 @@ export function DeckEditor({
     if (scriptsRef.current === 'asking') return;
     let live = true;
     void deckSaver.refresh(fileVersion).then((now) => {
-      if (live && now) store.getState().loadExternal(now.text);
+      if (!live || !now) return;
+      store.getState().loadExternal(now.text);
+      updatedElsewhere({
+        current: () => store.getState().html === now.text,
+        restore: () => store.getState().undo(),
+      });
     });
     return () => {
       live = false;

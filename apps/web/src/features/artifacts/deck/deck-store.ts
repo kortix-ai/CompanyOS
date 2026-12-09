@@ -9,6 +9,8 @@
  */
 import { createStore, type StoreApi } from 'zustand/vanilla';
 
+import type { EditKind } from '../doc-autosave';
+
 import { createHistory, type DeckHistory } from './deck-history';
 import { layoutById } from './deck-layouts';
 import {
@@ -175,8 +177,12 @@ export interface DeckStoreOptions {
   editable?: boolean;
   /** The first slide to show (a deep link). Unknown ids fall back to the first slide. */
   slideId?: string | null;
-  /** The HTML changed by an edit (not by `loadExternal`): the editor saves it. */
-  onChange?: (html: string) => void;
+  /**
+   * The HTML changed by an edit (not by `loadExternal`): the editor saves it. `typing` is a
+   * coalesced run (notes, nudges): it waits for quiet. Every other edit, undo and redo included,
+   * is `structural` and saves at once.
+   */
+  onChange?: (html: string, kind: EditKind) => void;
   history?: DeckHistory;
   now?: () => number;
 }
@@ -266,7 +272,7 @@ export function createDeckStore({
     const fromHistory = (next: string | null) => {
       if (next === null) return;
       show(next);
-      onChange?.(next);
+      onChange?.(next, 'structural');
     };
 
     return {
@@ -296,7 +302,7 @@ export function createDeckStore({
         hist.push(result.html, { coalesce: options.coalesce });
         const select = options.select === undefined ? result.slides[0] : options.select;
         show(result.html, select);
-        onChange?.(result.html);
+        onChange?.(result.html, options.coalesce ? 'typing' : 'structural');
         return true;
       },
       loadExternal(next) {

@@ -9267,6 +9267,8 @@ const catalog = {
     "backToCurrent": "Back to current",
     "restore": "Restore",
     "restored": "Restored as a new save",
+    "updatedElsewhere": "Updated elsewhere",
+    "undoUpdate": "Undo",
     "bold": "Bold",
     "italic": "Italic",
     "bulletList": "Bulleted list",

@@ -24,6 +24,16 @@ export type Known = { version: string | null; text: string };
 
 export type DocSaveStatus = 'saved' | 'unsaved' | 'saving' | 'error' | 'conflict';
 
+/**
+ * What kind of edit the editor made. `typing` (text, notes, a run of nudges) saves after
+ * AUTOSAVE_MS of quiet; `structural` (a slide added, moved, deleted; undo) saves at once, so a
+ * quick reload or close does not drop it. Either way one save runs at a time.
+ */
+export type EditKind = 'typing' | 'structural';
+
+/** What `refresh` hands the editor: the file's text now, and the text it replaces (for Undo). */
+export type External = Known & { previous: string };
+
 export const AUTOSAVE_MS = 2_000;
 const RETRY_MS = 5_000;
 const RETRY_MAX_MS = 30_000;
@@ -256,11 +266,15 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
   };
 
   return {
-    /** The editor changed: save after AUTOSAVE_MS of quiet. */
-    edited() {
+    /** The editor changed: typing saves after AUTOSAVE_MS of quiet, a structural edit at once. */
+    edited(kind: EditKind = 'typing') {
       if (conflict) return;
       deps.onStatus('unsaved');
       debounce = stop(debounce);
+      if (kind === 'structural') {
+        void save(deps.text());
+        return;
+      }
       debounce = clock.set(() => {
         debounce = null;
         void save(deps.text());
@@ -290,9 +304,9 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
      * it): resolves to what the file holds now, for the editor to show. Null
      * when there is nothing to show: no change, unsaved edits (their save
      * meets the change as a conflict), or an older copy of this tab's own
-     * text (written back, as after a save).
+     * text (written back, as after a save). `previous` is the text the editor showed.
      */
-    async refresh(version?: string | null): Promise<Known | null> {
+    async refresh(version?: string | null): Promise<External | null> {
       const idle = () =>
         !closed && !conflict && !saving && queued === null && debounce === null && next === null;
       // The version this editor already holds (its own save): nothing to read.
@@ -305,7 +319,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       if (verdict !== 'theirs') return null;
       known = now;
       remember(id, now.text, true);
-      return now;
+      return { ...now, previous: at.text };
     },
     /** Something is not in the file yet. */
     busy: () => debounce !== null || saving || next !== null || conflict,

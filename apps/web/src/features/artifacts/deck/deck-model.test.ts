@@ -11,16 +11,22 @@ import {
   elementKind,
   ensureIds,
   group,
+  groupElements,
   inlineBox,
   insertElement,
   moveSlide,
   orderSlides,
   parseDeck,
+  pasteElements,
   pasteSlides,
+  placedMarkup,
+  removeElements,
+  reorderElements,
   renameSlide,
   reorder,
   serializeDeck,
   setBox,
+  setBoxes,
   setElementClass,
   setElementHtml,
   setElementStyle,
@@ -29,6 +35,7 @@ import {
   setTheme,
   setThumbnail,
   ungroup,
+  ungroupElements,
 } from './deck-model';
 
 beforeAll(() => {
@@ -514,5 +521,125 @@ describe('setTheme', () => {
     const deck = parseDeck(r.html);
     expect(deck.doc.querySelector('head > style#deck-theme')).not.toBeNull();
     expect(deck.theme().vars).toEqual({ '--accent': '#123456' });
+  });
+});
+
+describe('selection ops', () => {
+  const ABS = `<!doctype html>
+<html data-kortix-deck="1" lang="en"><head><title>Abs</title>${THEME}</head>
+<body>
+<section class="slide" data-slide="a1aaaaa">
+  <div data-el="x1aaaaa" style="position:absolute;left:100px;top:100px;width:100px;height:50px;background:red"></div>
+  <div data-el="x2aaaaa" style="position:absolute;left:300px;top:200px;width:50px;height:100px"></div>
+  <p data-el="x3aaaaa" style="margin:12px;color:blue">Flow</p>
+  <p data-el="x4aaaaa">Four</p>
+  <aside class="notes">n</aside>
+</section>
+<section class="slide" data-slide="a2aaaaa">
+  <p data-el="y1aaaaa">Other</p>
+</section>
+</body></html>`;
+  const order = (html: string, slide: string) =>
+    [...slideEl(html, slide)!.children].map((c) => c.getAttribute('data-el') ?? c.tagName.toLowerCase());
+
+  test('setBoxes writes several boxes in one op and applies the extra style', () => {
+    const r = setBoxes(ABS, [
+      { id: 'x1aaaaa', box: { x: 10, y: 20, w: 30, h: 40, rotate: 0 } },
+      { id: 'x3aaaaa', box: { x: 500, y: 600, w: 200, h: 80, rotate: 15 }, style: { margin: '0' } },
+    ]);
+    expect(r.slides).toEqual(['a1aaaaa']);
+    expect(inlineBox(el(r.html, 'x1aaaaa')!)).toEqual({ x: 10, y: 20, w: 30, h: 40, rotate: 0 });
+    expect(el(r.html, 'x1aaaaa')!.getAttribute('style')).toContain('background:red');
+    const flow = el(r.html, 'x3aaaaa')!;
+    expect(inlineBox(flow)).toEqual({ x: 500, y: 600, w: 200, h: 80, rotate: 15 });
+    expect(flow.getAttribute('style')).toContain('margin:0');
+    expect(flow.getAttribute('style')).toContain('color:blue');
+  });
+
+  test('setBoxes with unknown ids only: no change', () => {
+    const r = setBoxes(ABS, [{ id: 'nope123', box: { x: 0, y: 0, w: 1, h: 1, rotate: 0 } }]);
+    expect(r.slides).toEqual([]);
+    expect(r.html).toBe(ABS);
+  });
+
+  test('groupElements of absolute elements makes a positioned group at their bounds', () => {
+    const r = groupElements(ABS, ['x2aaaaa', 'x1aaaaa']);
+    const g = el(r.html, r.elements![0])!;
+    expect(elementKind(g)).toBe('group');
+    expect(inlineBox(g)).toEqual({ x: 100, y: 100, w: 250, h: 200, rotate: 0 });
+    expect(inlineBox(el(r.html, 'x1aaaaa')!)).toEqual({ x: 0, y: 0, w: 100, h: 50, rotate: 0 });
+    expect(inlineBox(el(r.html, 'x2aaaaa')!)).toEqual({ x: 200, y: 100, w: 50, h: 100, rotate: 0 });
+  });
+
+  test('groupElements of in-flow elements wraps them in place', () => {
+    const r = groupElements(ABS, ['x3aaaaa', 'x4aaaaa']);
+    const g = el(r.html, r.elements![0])!;
+    expect(inlineBox(g)).toBeNull();
+    expect([...g.children].map((c) => c.getAttribute('data-el'))).toEqual(['x3aaaaa', 'x4aaaaa']);
+  });
+
+  test('ungroupElements restores absolute children to slide coordinates', () => {
+    const grouped = groupElements(ABS, ['x1aaaaa', 'x2aaaaa']);
+    const u = ungroupElements(grouped.html, [grouped.elements![0]]);
+    expect(u.elements).toEqual(['x1aaaaa', 'x2aaaaa']);
+    expect(inlineBox(el(u.html, 'x2aaaaa')!)).toEqual({ x: 300, y: 200, w: 50, h: 100, rotate: 0 });
+    expect(order(u.html, 'a1aaaaa')).toEqual(['x1aaaaa', 'x2aaaaa', 'x3aaaaa', 'x4aaaaa', 'aside']);
+  });
+
+  test('ungroupElements ignores elements that are not groups', () => {
+    const r = ungroupElements(ABS, ['x1aaaaa']);
+    expect(r.slides).toEqual([]);
+  });
+
+  test('reorderElements moves a selection to the front and back, keeping its order', () => {
+    expect(order(reorderElements(ABS, ['x1aaaaa', 'x2aaaaa'], 'front').html, 'a1aaaaa')).toEqual([
+      'x3aaaaa', 'x4aaaaa', 'x1aaaaa', 'x2aaaaa', 'aside',
+    ]);
+    expect(order(reorderElements(ABS, ['x4aaaaa', 'x3aaaaa'], 'back').html, 'a1aaaaa')).toEqual([
+      'x3aaaaa', 'x4aaaaa', 'x1aaaaa', 'x2aaaaa', 'aside',
+    ]);
+  });
+
+  test('reorderElements forward and backward step one place past the next unselected sibling', () => {
+    expect(order(reorderElements(ABS, ['x1aaaaa', 'x2aaaaa'], 'forward').html, 'a1aaaaa')).toEqual([
+      'x3aaaaa', 'x1aaaaa', 'x2aaaaa', 'x4aaaaa', 'aside',
+    ]);
+    expect(order(reorderElements(ABS, ['x3aaaaa', 'x4aaaaa'], 'backward').html, 'a1aaaaa')).toEqual([
+      'x1aaaaa', 'x3aaaaa', 'x4aaaaa', 'x2aaaaa', 'aside',
+    ]);
+    const front = reorderElements(ABS, ['x4aaaaa'], 'forward');
+    expect(front.slides).toEqual([]);
+  });
+
+  test('removeElements deletes elements and reports their slides', () => {
+    const r = removeElements(ABS, ['x1aaaaa', 'y1aaaaa']);
+    expect(r.slides.sort()).toEqual(['a1aaaaa', 'a2aaaaa']);
+    expect(el(r.html, 'x1aaaaa')).toBeNull();
+  });
+
+  test('pasteElements inserts sanitized copies with fresh ids, offset when absolute', () => {
+    const src = el(ABS, 'x1aaaaa')!.outerHTML;
+    const r = pasteElements(ABS, 'a2aaaaa', [src, '<p data-el="x3aaaaa" onclick="x()">Hi<script>bad()</script></p>'], 16);
+    expect(r.slides).toEqual(['a2aaaaa']);
+    expect(r.elements).toHaveLength(2);
+    expect(r.elements).not.toContain('x1aaaaa');
+    expect(r.elements).not.toContain('x3aaaaa');
+    const [box, text] = r.elements!.map((id) => el(r.html, id)!);
+    expect(inlineBox(box)).toEqual({ x: 116, y: 116, w: 100, h: 50, rotate: 0 });
+    expect(text.hasAttribute('onclick')).toBe(false);
+    expect(text.querySelector('script')).toBeNull();
+    expect(order(r.html, 'a2aaaaa')).toEqual(['y1aaaaa', ...r.elements!]);
+  });
+
+  test('placedMarkup returns a copy at a box and leaves the source alone', () => {
+    const source = el(ABS, 'x3aaaaa')!;
+    const markup = placedMarkup(source, { x: 1, y: 2, w: 3, h: 4, rotate: 0 }, { margin: '0' });
+    expect(markup).toContain('position:absolute;left:1px;top:2px;width:3px;height:4px');
+    expect(markup).toContain('margin:0');
+    expect(source.getAttribute('style')).toBe('margin:12px;color:blue');
+  });
+
+  test('pasteElements into an unknown slide: no change', () => {
+    expect(pasteElements(ABS, 'zzzzzzz', ['<p>x</p>'], 0).slides).toEqual([]);
   });
 });

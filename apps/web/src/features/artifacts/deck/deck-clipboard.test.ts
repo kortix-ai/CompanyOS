@@ -1,7 +1,15 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
-import { CLIPBOARD_ATTR, decodeSlides, encodeSlides, slideTitle } from './deck-clipboard';
+import {
+  CLIPBOARD_ATTR,
+  decodeElements,
+  decodeSlides,
+  ELEMENTS_ATTR,
+  encodeElements,
+  encodeSlides,
+  slideTitle,
+} from './deck-clipboard';
 import { parseDeck, pasteSlides } from './deck-model';
 
 beforeAll(() => {
@@ -102,5 +110,35 @@ describe('decodeSlides', () => {
     const out = pasteSlides(deck, slides, null).html;
     expect(out).not.toContain('<script');
     expect(out).not.toContain('onclick');
+  });
+});
+
+describe('element clipboard', () => {
+  const P = '<p data-el="e1aaaaa" style="position:absolute;left:10px;top:20px;width:100px;height:40px">Hello &amp; bye</p>';
+  const IMG = '<img data-el="e2aaaaa" src="assets/a.png" alt="A">';
+
+  test('encodes the elements under its own marker, with their text as plain text', () => {
+    const data = encodeElements([P, IMG], 's1a2b3c');
+    expect(data.html).toContain(ELEMENTS_ATTR);
+    expect(data.html).not.toContain(CLIPBOARD_ATTR);
+    expect(data.text).toBe('Hello & bye');
+    expect(decodeSlides(data.html)).toBeNull();
+  });
+
+  test('decodes to the element markup and the source slide; slides are not elements', () => {
+    const decoded = decodeElements(encodeElements([P, IMG], 's1a2b3c').html);
+    expect(decoded?.slide).toBe('s1a2b3c');
+    expect(decoded?.elements).toHaveLength(2);
+    expect(decoded?.elements[0]).toContain('Hello');
+    expect(decodeElements(encodeSlides([{ html: A, title: 'Cover' }]).html)).toBeNull();
+    expect(decodeElements('<p>plain</p>')).toBeNull();
+  });
+
+  test('decode drops style sheets, scripts and handlers inside the elements', () => {
+    const bad = '<div data-el="e3aaaaa" onclick="x()"><style>body{}</style><script>bad()</script><p>ok</p></div>';
+    const decoded = decodeElements(encodeElements([bad], null).html)!;
+    expect(decoded.elements[0]).not.toContain('<style');
+    expect(decoded.elements[0]).not.toContain('<script');
+    expect(decoded.elements[0]).not.toContain('onclick');
   });
 });

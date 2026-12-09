@@ -4,6 +4,7 @@
  * fresh copy and returns the new HTML plus the ids of the slides it touched. An op that cannot
  * apply (an unknown id, an invalid group) returns the input HTML unchanged and `slides: []`.
  */
+import { aabb, unionRects } from './deck-geometry';
 import { uniqueId } from './deck-ids';
 import { sanitize } from './deck-sanitize';
 
@@ -611,6 +612,171 @@ export function ungroup(src: DeckSource, id: string): DeckOpResult {
     const slide = slideIdOf(wrapper);
     detach(wrapper);
     return { slides: slide ? [slide] : [], elements: released };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Selection ops (several elements, one undo step)
+
+export interface BoxEntry {
+  id: string;
+  /** The box in the element's containing block (the slide, or a positioned group). */
+  box: ElementBox;
+  /** Extra inline style written with the box (a detach writes `margin:0`). */
+  style?: StylePatch;
+}
+
+/** `setBox` for several elements in one op. Unknown ids are skipped. */
+export function setBoxes(src: DeckSource, entries: readonly BoxEntry[]): DeckOpResult {
+  return edit(src, (doc) => {
+    const slides = new Set<string>();
+    for (const { id, box, style } of entries) {
+      const el = findElement(doc, id);
+      if (!el) continue;
+      if (style) patchStyle(el, style);
+      writeBox(el, box);
+      const slide = slideIdOf(el);
+      if (slide) slides.add(slide);
+    }
+    return slides.size ? { slides: [...slides] } : null;
+  });
+}
+
+/** A copy of `el` placed at an absolute box: the element clipboard's form. `el` is not changed. */
+export function placedMarkup(el: Element, box: ElementBox, style?: StylePatch): string {
+  const copy = el.cloneNode(true) as Element;
+  if (style) patchStyle(copy, style);
+  writeBox(copy, box);
+  return copy.outerHTML;
+}
+
+/** Remove elements (the selection's Delete). */
+export const removeElements = deleteElements;
+
+/**
+ * Group sibling elements. When every one of them is absolutely placed, the group is placed at
+ * their bounds (rotation included) and their boxes become relative to it, so nothing moves.
+ * Otherwise it is `group`: a plain wrapper at the first one's place.
+ */
+export function groupElements(src: DeckSource, ids: string[]): DeckOpResult {
+  const grouped = group(src, ids);
+  if (!grouped.elements?.length) return grouped;
+  const deck = parseDeck(grouped.html);
+  const wrapper = deck.element(grouped.elements[0]);
+  if (!wrapper) return grouped;
+  const kids = [...wrapper.children].filter((c) => c.hasAttribute('data-el'));
+  const boxes = kids.map(inlineBox);
+  if (boxes.some((b) => !b)) return grouped;
+  const bounds = unionRects(boxes.map((b) => aabb(b!)))!;
+  const r = (v: number) => Math.round(v * 100) / 100;
+  writeBox(wrapper, { x: r(bounds.x), y: r(bounds.y), w: r(bounds.w), h: r(bounds.h), rotate: 0 });
+  kids.forEach((kid, i) => {
+    const b = boxes[i]!;
+    writeBox(kid, { ...b, x: r(b.x - bounds.x), y: r(b.y - bounds.y) });
+  });
+  return { ...grouped, html: serializeDeck(deck) };
+}
+
+/** Ungroup each group in `ids` (others are ignored): one op, the released children reported. */
+export function ungroupElements(src: DeckSource, ids: string[]): DeckOpResult {
+  let html = typeof src === 'string' ? src : serializeDeck(src);
+  const slides = new Set<string>();
+  const released: string[] = [];
+  for (const id of ids) {
+    const r = ungroup(html, id);
+    if (!r.slides.length) continue;
+    html = r.html;
+    r.slides.forEach((s) => slides.add(s));
+    released.push(...(r.elements ?? []));
+  }
+  if (!slides.size) return { html: typeof src === 'string' ? src : serializeDeck(src), slides: [] };
+  return { html, slides: [...slides], elements: released };
+}
+
+/**
+ * Change the stacking order of a selection among its siblings, keeping the selection's own order.
+ * `front`/`back` move it past every sibling; `forward`/`backward` past the next unselected one.
+ */
+export function reorderElements(src: DeckSource, ids: string[], direction: ReorderDirection): DeckOpResult {
+  return edit(src, (doc) => {
+    const els = ids.map((id) => findElement(doc, id)).filter((e): e is Element => !!e);
+    const byParent = new Map<Element, Element[]>();
+    for (const el of els) {
+      const parent = el.parentElement;
+      if (!parent) continue;
+      byParent.set(parent, [...(byParent.get(parent) ?? []), el]);
+    }
+    const slides = new Set<string>();
+    for (const [parent, picked] of byParent) {
+      const siblings = () => [...parent.children].filter((c) => c.hasAttribute('data-el'));
+      const set = new Set(picked);
+      const before = siblings();
+      const next = before.filter((c) => !set.has(c));
+      const chosen = before.filter((c) => set.has(c));
+      let order: Element[];
+      if (direction === 'front') order = [...next, ...chosen];
+      else if (direction === 'back') order = [...chosen, ...next];
+      else {
+        order = [...before];
+        const step = direction === 'forward' ? 1 : -1;
+        const walk = direction === 'forward' ? [...chosen].reverse() : chosen;
+        for (const el of walk) {
+          const i = order.indexOf(el);
+          let j = i + step;
+          while (j >= 0 && j < order.length && set.has(order[j])) j += step;
+          if (j < 0 || j >= order.length) continue;
+          // Move past one unselected sibling: the selected run between keeps its order.
+          order.splice(i, 1);
+          order.splice(j, 0, el);
+        }
+      }
+      if (order.every((c, i) => c === before[i])) continue;
+      // Rebuild the order in place: each sibling goes after the one before it.
+      const anchor = before[0];
+      const marker = doc.createComment('');
+      parent.insertBefore(marker, anchor);
+      let prev: Node = marker;
+      for (const el of order) {
+        detach(el);
+        const indent = leadingSpace(marker);
+        const node = indent ? indent.cloneNode() : null;
+        const after = prev.nextSibling;
+        if (node && prev !== marker) parent.insertBefore(node, after);
+        parent.insertBefore(el, prev === marker ? after : node ? node.nextSibling : after);
+        prev = el;
+      }
+      marker.remove();
+      const slide = slideIdOf(parent.hasAttribute('data-slide') ? parent : picked[0]);
+      if (slide) slides.add(slide);
+    }
+    return slides.size ? { slides: [...slides] } : null;
+  });
+}
+
+/**
+ * Paste copied elements onto a slide (before its notes). Every id is new, the markup is
+ * sanitized, and absolutely placed copies shift by `offset` px.
+ */
+export function pasteElements(src: DeckSource, slideId: string, htmls: readonly string[], offset = 0): DeckOpResult {
+  return edit(src, (doc) => {
+    const slide = findSlide(doc, slideId);
+    if (!slide) return null;
+    const taken = collectIds(doc);
+    const added: string[] = [];
+    for (const html of htmls) {
+      for (const el of fragmentElements(doc, html)) {
+        if (isNotes(el) || NON_CONTENT.has(el.localName.toLowerCase())) continue;
+        if (el.localName.toLowerCase() === 'section') continue;
+        reId(el, taken, true);
+        if (!el.getAttribute('data-el')) el.setAttribute('data-el', uniqueId(taken));
+        idElement(el, taken);
+        const box = inlineBox(el);
+        if (box && offset) writeBox(el, { ...box, x: box.x + offset, y: box.y + offset });
+        appendContent(slide, el, false);
+        added.push(el.getAttribute('data-el')!);
+      }
+    }
+    return added.length ? { slides: [slideId], elements: added } : null;
   });
 }
 

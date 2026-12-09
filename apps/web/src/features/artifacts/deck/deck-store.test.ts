@@ -266,3 +266,66 @@ describe('slide management', () => {
     expect(store.getState().layoutDialog).toBeNull();
   });
 });
+
+describe('element selection and element actions', () => {
+  test('selectElements, setHover and startTextEdit keep their state; goTo clears them', () => {
+    const { store } = setup();
+    const s = () => store.getState();
+    s().selectElements(['el0aaaa', 'nope000']);
+    expect(s().selection.elements).toEqual(['el0aaaa']);
+    s().setHover('el0aaaa');
+    expect(s().hoverId).toBe('el0aaaa');
+    s().startTextEdit('el0aaaa');
+    expect(s().editingId).toBe('el0aaaa');
+    s().goTo('slide1aa');
+    expect(s().selection.elements).toEqual([]);
+    expect(s().hoverId).toBeNull();
+    expect(s().editingId).toBeNull();
+  });
+
+  test('requestAsk records the slide and elements and keeps the selection', () => {
+    const { store } = setup();
+    store.getState().selectElements(['el0aaaa']);
+    store.getState().requestAsk({ slideId: 'slide0aa', elementIds: ['el0aaaa'] });
+    const s = store.getState();
+    expect(s.ask).toEqual({ count: 1, slideId: 'slide0aa', elementIds: ['el0aaaa'] });
+    expect(s.selection.elements).toEqual(['el0aaaa']);
+  });
+
+  test('setElementBoxes commits one undo step per coalesce key and stays on the slide', () => {
+    const { store, saved, tick } = setup();
+    const s = () => store.getState();
+    s().goTo('slide1aa');
+    s().selectElements(['el1aaaa']);
+    s().setElementBoxes([{ id: 'el1aaaa', box: { x: 1, y: 2, w: 3, h: 4, rotate: 0 } }], 'box:el1aaaa');
+    tick(100);
+    s().setElementBoxes([{ id: 'el1aaaa', box: { x: 5, y: 2, w: 3, h: 4, rotate: 0 } }], 'box:el1aaaa');
+    expect(saved).toHaveLength(2);
+    expect(s().currentSlideId).toBe('slide1aa');
+    expect(s().selection.elements).toEqual(['el1aaaa']);
+    expect(s().html).toContain('left:5px');
+    s().undo();
+    expect(s().html).not.toContain('position:absolute');
+  });
+
+  test('duplicate, delete, group, ungroup and paste select their result', () => {
+    const { store } = setup();
+    const s = () => store.getState();
+    s().duplicateElements(['el0aaaa'], 16);
+    const copy = s().selection.elements[0];
+    expect(copy).not.toBe('el0aaaa');
+    s().groupElements(['el0aaaa', copy]);
+    const g = s().selection.elements[0];
+    expect(s().deck.element(g)?.getAttribute('data-kind')).toBe('group');
+    s().ungroupElements([g]);
+    expect(s().selection.elements).toEqual(['el0aaaa', copy]);
+    s().reorderElements(['el0aaaa'], 'front');
+    expect(s().selection.elements).toEqual(['el0aaaa', copy]);
+    s().removeElements([copy]);
+    expect(s().selection.elements).toEqual(['el0aaaa']);
+    expect(s().deck.element(copy)).toBeNull();
+    s().pasteElements(['<p data-el="el0aaaa">Pasted</p>'], 0);
+    expect(s().selection.elements).toHaveLength(1);
+    expect(s().selection.elements[0]).not.toBe('el0aaaa');
+  });
+});

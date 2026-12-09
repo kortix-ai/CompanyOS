@@ -14,16 +14,25 @@ import { layoutById } from './deck-layouts';
 import {
   addSlide as addSlideOp,
   deleteSlides as deleteSlidesOp,
+  duplicateElements as duplicateElementsOp,
   duplicateSlide as duplicateSlideOp,
+  groupElements as groupElementsOp,
   orderSlides as orderSlidesOp,
   parseDeck,
+  pasteElements as pasteElementsOp,
   pasteSlides as pasteSlidesOp,
+  removeElements as removeElementsOp,
+  reorderElements as reorderElementsOp,
   serializeDeck,
+  setBoxes as setBoxesOp,
   setNotes as setNotesOp,
   setSkip as setSkipOp,
   setThumbnail as setThumbnailOp,
+  ungroupElements as ungroupElementsOp,
+  type BoxEntry,
   type Deck,
   type DeckOpResult,
+  type ReorderDirection,
   type SlideInfo,
 } from './deck-model';
 import { moveBlock, stepBlock } from './deck-selection';
@@ -69,6 +78,17 @@ export interface DeckState extends DeckDerived {
   present: { count: number; withNotes: boolean };
   /** The New slide dialog, open with the slide to insert after (null: at the end). */
   layoutDialog: { afterId: string | null } | null;
+  /** The element under the pointer on the stage (the hover outline), or null. */
+  hoverId: string | null;
+  /** The text element being edited in place, or null. */
+  editingId: string | null;
+  /** Bumped by `requestAsk`: the chat opens about these elements of this slide. */
+  ask: AskTarget & { count: number };
+}
+
+export interface AskTarget {
+  slideId: string | null;
+  elementIds: string[];
 }
 
 export interface ApplyOptions {
@@ -118,6 +138,28 @@ export interface DeckActions {
   closeLayoutDialog(): void;
   setNotes(id: string, text: string): void;
   requestPresent(withNotes?: boolean): void;
+
+  /** Select elements on the current slide (unknown ids are dropped). Clears the slide selection. */
+  selectElements(ids: string[]): void;
+  setHover(id: string | null): void;
+  /** Start editing a text element in place. */
+  startTextEdit(id: string): void;
+  stopTextEdit(): void;
+  /** "Ask Kortix about this": the chat reads `ask`. The selection stays. */
+  requestAsk(target: AskTarget): void;
+  /** Place elements at boxes: one undo step per `coalesce` key (a drag, a run of nudges). */
+  setElementBoxes(entries: BoxEntry[], coalesce?: string): void;
+  removeElements(ids: string[]): void;
+  /** Copies after their sources (absolute copies shifted by `offset`), selected. */
+  duplicateElements(ids: string[], offset?: number): void;
+  /** Group siblings; `detach` first places in-flow elements at measured boxes (same step). */
+  groupElements(ids: string[], detach?: BoxEntry[]): void;
+  ungroupElements(ids: string[]): void;
+  reorderElements(ids: string[], direction: ReorderDirection): void;
+  /** Paste copied elements on the current slide, selected. */
+  pasteElements(htmls: string[], offset?: number): void;
+  /** Apply an element op result and select `select` (default: the elements it created). */
+  applyElements(result: DeckOpResult, select?: string[], coalesce?: string): boolean;
 }
 
 export type DeckStore = StoreApi<DeckState & DeckActions>;
@@ -237,6 +279,9 @@ export function createDeckStore({
       canRedo: hist.canRedo(),
       present: { count: 0, withNotes: false },
       layoutDialog: null,
+      hoverId: null,
+      editingId: null,
+      ask: { count: 0, slideId: null, elementIds: [] },
 
       apply(result, options = {}) {
         if (!get().editable) return false;
@@ -258,7 +303,12 @@ export function createDeckStore({
       goTo(id) {
         const { slides, currentSlideId } = get();
         if (id === currentSlideId || (id !== null && !slides.some((s) => s.id === id))) return;
-        set({ currentSlideId: id, selection: { slides: [], elements: [] } });
+        set({
+          currentSlideId: id,
+          selection: { slides: [], elements: [] },
+          hoverId: null,
+          editingId: null,
+        });
       },
       step(delta) {
         const { slides, currentSlideId } = get();
@@ -350,6 +400,62 @@ export function createDeckStore({
       },
       requestPresent(withNotes = false) {
         set({ present: { count: get().present.count + 1, withNotes } });
+      },
+
+      selectElements(ids) {
+        const { deck, selection } = get();
+        const known = [...new Set(ids)].filter((id) => !!deck.element(id));
+        const same =
+          known.length === selection.elements.length &&
+          known.every((id, i) => id === selection.elements[i]);
+        if (same && !selection.slides.length) return;
+        set({ selection: { slides: [], elements: known } });
+      },
+      setHover(id) {
+        if (get().hoverId !== id) set({ hoverId: id });
+      },
+      startTextEdit(id) {
+        if (get().editable && get().deck.element(id)) set({ editingId: id });
+      },
+      stopTextEdit() {
+        if (get().editingId !== null) set({ editingId: null });
+      },
+      requestAsk({ slideId, elementIds }) {
+        set({ ask: { count: get().ask.count + 1, slideId, elementIds: [...elementIds] } });
+      },
+      applyElements(result, select, coalesce) {
+        if (!get().apply(result, { select: null, coalesce })) return false;
+        const next = select ?? result.elements;
+        if (next) get().selectElements(next);
+        return true;
+      },
+      setElementBoxes(entries, coalesce) {
+        get().applyElements(setBoxesOp(get().deck, entries), get().selection.elements, coalesce);
+      },
+      removeElements(ids) {
+        get().applyElements(
+          removeElementsOp(get().deck, ids),
+          get().selection.elements.filter((id) => !ids.includes(id)),
+        );
+      },
+      duplicateElements(ids, offset = 16) {
+        get().applyElements(duplicateElementsOp(get().deck, ids, offset));
+      },
+      groupElements(ids, detach) {
+        let source: string | Deck = get().deck;
+        if (detach?.length) source = setBoxesOp(source, detach).html;
+        const result = groupElementsOp(source, ids);
+        get().applyElements(result);
+      },
+      ungroupElements(ids) {
+        get().applyElements(ungroupElementsOp(get().deck, ids));
+      },
+      reorderElements(ids, direction) {
+        get().applyElements(reorderElementsOp(get().deck, ids, direction), get().selection.elements);
+      },
+      pasteElements(htmls, offset = 0) {
+        const slide = get().currentSlideId;
+        if (slide) get().applyElements(pasteElementsOp(get().deck, slide, htmls, offset));
       },
     };
   });

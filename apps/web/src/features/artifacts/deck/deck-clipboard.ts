@@ -9,6 +9,7 @@
  */
 
 import { newId } from './deck-ids';
+import { sanitize } from './deck-sanitize';
 
 export const CLIPBOARD_ATTR = 'data-kortix-slides';
 
@@ -77,4 +78,60 @@ export function decodeSlides(html: string): string[] | null {
     out.push(slide.outerHTML);
   }
   return out.length ? out : null;
+}
+
+// ---------------------------------------------------------------------------
+// Elements
+
+/** The marker of copied slide elements (not slides): `{v:1, slide, elements:[outerHTML]}`. */
+export const ELEMENTS_ATTR = 'data-kortix-elements';
+
+interface ElementsPayload {
+  v: 1;
+  slide: string | null;
+  elements: string[];
+}
+
+/**
+ * The clipboard data for elements (each an element's `outerHTML`) copied from `slide`.
+ * `text/html` shows the elements' text; `text/plain` is their text, one line each.
+ */
+export function encodeElements(elements: readonly string[], slide: string | null): { html: string; text: string } {
+  const payload: ElementsPayload = { v: 1, slide, elements: [...elements] };
+  const texts = elements
+    .map((markup) => squash(new DOMParser().parseFromString(`<body>${markup}</body>`, 'text/html').body.textContent))
+    .filter(Boolean);
+  return {
+    html: `<meta charset="utf-8"><div ${ELEMENTS_ATTR}="${escapeAttr(JSON.stringify(payload))}">${texts.map((t) => `<p>${escapeText(t)}</p>`).join('')}</div>`,
+    text: texts.join('\n'),
+  };
+}
+
+/**
+ * The elements in clipboard HTML, sanitized (no scripts, handlers or style sheets), with the
+ * slide they came from. Null when the HTML holds no Kortix elements. `pasteElements` gives
+ * them new ids.
+ */
+export function decodeElements(html: string): { slide: string | null; elements: string[] } | null {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const root = doc.querySelector(`[${ELEMENTS_ATTR}]`);
+  if (!root) return null;
+  let payload: ElementsPayload;
+  try {
+    payload = JSON.parse(root.getAttribute(ELEMENTS_ATTR) ?? '');
+  } catch {
+    return null;
+  }
+  if (payload?.v !== 1 || !Array.isArray(payload.elements)) return null;
+  const out: string[] = [];
+  for (const markup of payload.elements) {
+    if (typeof markup !== 'string') continue;
+    const body = new DOMParser().parseFromString(`<body>${markup}</body>`, 'text/html').body;
+    sanitize(body);
+    for (const el of body.querySelectorAll('style, link')) el.remove();
+    const el = body.firstElementChild;
+    if (el && el.localName !== 'section') out.push(el.outerHTML);
+  }
+  const slide = typeof payload.slide === 'string' && /^[a-z0-9]{7,}$/.test(payload.slide) ? payload.slide : null;
+  return out.length ? { slide, elements: out } : null;
 }

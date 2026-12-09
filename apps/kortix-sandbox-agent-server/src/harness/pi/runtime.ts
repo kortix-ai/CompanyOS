@@ -3013,6 +3013,7 @@ export class PiRuntime {
             instructions,
             skills: this.skills.filter((skill) => this.skillVisible(this.policy, skill.name)).map((skill) => ({ name: skill.name, dir: skill.baseDir, description: skill.description })),
             devEnv: this.cfg.workspaceVolume ? { setupNotePath: WORKSPACE_SETUP_NOTE_PATH, branch: this.env.KORTIX_BRANCH_NAME?.trim() || undefined } : undefined,
+            personalMemory: existsSync('/drives/me'),
           })
         : front ? FRONT_PROMPT : child?.base || instructions || DEFAULT_SYSTEM_PROMPT,
     ]

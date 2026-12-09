@@ -6,12 +6,13 @@
  * merged into git before the switch, or while it ran, is on the volume when
  * the volume becomes the truth; an import that refuses keeps the flag off.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const { db } = await import('../shared/db');
 const { configVersionPaths, projects } = await import('@kortix/db');
 const { eq } = await import('drizzle-orm');
 const { config } = await import('../config');
+const { logger } = await import('../lib/logger');
 const { explicitOverride, resolveFeatureFlag } = await import('../feature-flags/registry');
 const { writeProjectFeatureFlag } = await import('../feature-flags/write');
 const { findConfigVolume, saveConfigVersionBytes } = await import('../projects/config-volume');
@@ -102,6 +103,21 @@ describe('turning config_volume on imports first', () => {
     await writeProjectFeatureFlag(projectId, 'config_volume', true);
     expect(await flagOn(projectId)).toBe(true);
     expect(await headMessage(projectId)).toBe(`Import from git ${tip}`);
+  });
+
+  test('after the flag write, a git tip that cannot be read or an import that fails is logged and never thrown: the switch stands', async () => {
+    const { projectId } = await workspace('switch-settle-fails', { ...CONFIG_FILES });
+    const imported = await importConfigForSwitch(projectId, { wasOn: false, actorUserId: null });
+    const down = { tip: async () => { throw new Error('git is down'); } } as unknown as Parameters<typeof settleConfigImportAfterSwitch>[2]['reader'];
+    const errors: string[] = [];
+    const spy = spyOn(logger, 'error').mockImplementation(((message: string) => void errors.push(message)) as typeof logger.error);
+    try {
+      await settleConfigImportAfterSwitch(projectId, imported!, { actorUserId: null, reader: down });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(errors).toEqual([`[config-import] project ${projectId}: after the switch, git's tip could not be read or imported (unexpected); compare git with the volume`]);
+    expect((await findConfigVolume(projectId))?.head).toMatch(/^vc_/);
   });
 
   test('under the kill switch KORTIX_CONFIG_VOLUMES=off, a write of on is stored and imports nothing: the flag resolves off', async () => {

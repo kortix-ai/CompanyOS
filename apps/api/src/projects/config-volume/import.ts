@@ -577,10 +577,12 @@ const SWITCH_SETTLE_IMPORTS = 3;
  * switch's import and the flag write is not on the volume yet. Read git's tip
  * again and, while it moved, import it: the head is the switch's import or a
  * version git holds, so the import runs. From then on Kortix refuses config
- * writes to git (`served_from_config_volume`), so the tip settles. An import
- * refused here (a config write reached the volume meanwhile) or a tip still
- * moving after {@link SWITCH_SETTLE_IMPORTS} imports is logged at error
- * level, and the switch stands: a person compares git with the volume.
+ * writes to git (`served_from_config_volume`), so the tip settles. A tip that
+ * cannot be read, an import that fails or is refused here (a config write
+ * reached the volume meanwhile), or a tip still moving after
+ * {@link SWITCH_SETTLE_IMPORTS} imports is logged at error level, and the
+ * switch stands: a person compares git with the volume. It never throws: the
+ * flag is already written.
  */
 export async function settleConfigImportAfterSwitch(
   projectId: string,
@@ -589,9 +591,10 @@ export async function settleConfigImportAfterSwitch(
 ): Promise<void> {
   let sha = imported.gitSha;
   for (let i = 0; i < SWITCH_SETTLE_IMPORTS; i++) {
-    const tip = await gitConfigTipSha(projectId, opts.reader);
-    if (tip === null || tip === sha) return;
+    // The flag is written: nothing here may throw, or the operator reads a failed switch that happened.
     try {
+      const tip = await gitConfigTipSha(projectId, opts.reader);
+      if (tip === null || tip === sha) return;
       const result = await importWorkspaceConfigFromGit(projectId, {
         ...(opts.reader ? { reader: opts.reader } : {}),
         actor: { via: 'switch', userId: opts.actorUserId },
@@ -600,7 +603,7 @@ export async function settleConfigImportAfterSwitch(
       sha = result.git_sha;
     } catch (err) {
       const code = err instanceof ConfigImportRefusedError ? err.code : configImportFailure(err).code;
-      logger.error(`[config-import] project ${projectId}: git moved during the switch and the import did not run (${code}); compare git with the volume`);
+      logger.error(`[config-import] project ${projectId}: after the switch, git's tip could not be read or imported (${code}); compare git with the volume`);
       return;
     }
   }

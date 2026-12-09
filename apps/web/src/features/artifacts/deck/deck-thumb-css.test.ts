@@ -4,6 +4,7 @@ import {
   THUMB_DOC,
   deckFontCss,
   isFontStylesheet,
+  isolationCss,
   retargetRules,
   scopeSelectors,
   type CssRuleLike,
@@ -195,5 +196,29 @@ describe('retargetRules', () => {
     const sheet = new Sheet([new StubbornRule(':host'), new CSSStyleRule('.ok')]);
     retargetRules(sheet);
     expect(selectors(sheet)).toEqual(['.ok']);
+  });
+});
+
+describe('isolationCss', () => {
+  test('resets every inherited property and each page custom property', () => {
+    const css = isolationCss(['--radius', '--border', 'color', '--radius']);
+    expect(css.startsWith('all:initial;')).toBe(true);
+    expect(css).toContain('--radius:initial;');
+    expect(css).toContain('--border:initial;');
+    expect(css.match(/--radius/g)).toHaveLength(1);
+    expect(css).not.toContain('color:initial');
+  });
+
+  test('keeps the host box after the reset, so `all` does not undo it', () => {
+    const css = isolationCss([]);
+    const box = css.indexOf('display:block');
+    expect(box).toBeGreaterThan(css.indexOf('all:initial'));
+    for (const decl of ['position:relative', 'contain:strict', 'overflow:hidden', 'pointer-events:none', 'width:100%', 'height:100%'])
+      expect(css).toContain(decl);
+  });
+
+  test('drops names that could break out of the declaration', () => {
+    expect(isolationCss(['--ok', '--bad;color:red', '--x}'])).not.toContain('bad');
+    expect(isolationCss(['--x}'])).not.toContain('}');
   });
 });

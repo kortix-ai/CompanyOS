@@ -5,6 +5,7 @@
  * bottom bar (insert tools, slide position, zoom) and the speaker notes panel.
  */
 
+import { cn } from '@kortix/ui';
 import { Button } from '@kortix/ui/button';
 import { ButtonGroup } from '@kortix/ui/button-group';
 import {
@@ -181,7 +182,10 @@ export function DeckBottomBar({ onAsk }: { onAsk?: () => void }) {
                 {t('askKortix')}
               </Button>
             ) : null}
-            <Divider />
+            {/* A separator only between visible groups: with no Ask, it hides with the tools. */}
+            <span className={cn('contents', !onAsk && '@max-xl:hidden')}>
+              <Divider />
+            </span>
           </>
         ) : null}
         <Hint label={t('previous')} side="top">

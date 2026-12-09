@@ -20,7 +20,13 @@ import {
 
 import { useDeck } from './deck-context';
 import { sanitize } from './deck-model';
-import { deckFontCss, isFontStylesheet, retargetRules, THUMB_DOC } from './deck-thumb-css';
+import {
+  deckFontCss,
+  isFontStylesheet,
+  isolationCss,
+  retargetRules,
+  THUMB_DOC,
+} from './deck-thumb-css';
 import { absoluteCssUrls, absoluteUrl, absolutizeTree } from './deck-urls';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
@@ -39,15 +45,10 @@ const FRAME_CSS = `
 .kx-frame aside.notes{display:none!important}
 `;
 
-/** The host's containment, inline: a rule in the shadow root cannot reach it. */
-const HOST_STYLE: React.CSSProperties = {
-  position: 'relative',
-  contain: 'strict',
-  overflow: 'hidden',
-  pointerEvents: 'none',
-  width: '100%',
-  height: '100%',
-};
+/** The page's custom property names that reach `el` (Chrome lists them on computed style). */
+function inheritedVars(el: Element): string[] {
+  return [...getComputedStyle(el)].filter((name) => name.startsWith('--'));
+}
 
 // One sheet for every thumbnail of the open deck, rebuilt when its CSS changes.
 let cached: { key: string; sheets: CSSStyleSheet[] } | null = null;
@@ -110,6 +111,13 @@ export const DeckThumb = memo(function DeckThumb({
   const host = useRef<HTMLDivElement>(null);
   const seen = useSeen(box);
 
+  // Containment and isolation from the page, inline: a rule in the shadow root cannot reach the
+  // host, and nothing the thumbnail sits in (a button, the app theme) may style the slide.
+  useLayoutEffect(() => {
+    const el = host.current;
+    if (el?.parentElement) el.style.cssText = isolationCss(inheritedVars(el.parentElement));
+  }, []);
+
   useLayoutEffect(() => {
     const el = host.current;
     if (!seen || !el || html === undefined) return;
@@ -144,7 +152,7 @@ export const DeckThumb = memo(function DeckThumb({
 
   return (
     <div ref={box} className={cn('bg-muted relative aspect-video overflow-hidden', className)}>
-      <div ref={host} style={HOST_STYLE} />
+      <div ref={host} />
     </div>
   );
 });

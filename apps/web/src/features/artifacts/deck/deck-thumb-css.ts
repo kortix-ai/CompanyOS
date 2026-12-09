@@ -171,3 +171,21 @@ export function deckFontCss(
   walk(rules);
   return { stylesheets, css: faces.join('\n') };
 }
+
+/** The thumbnail host's box. Written after `all:initial`, which would reset it otherwise. */
+const HOST_BOX =
+  'display:block;position:relative;contain:strict;overflow:hidden;pointer-events:none;width:100%;height:100%';
+
+/**
+ * The inline style of a thumbnail host: it cuts the shadow root off from the page, so a slide
+ * draws as it does in the stage iframe. Inherited properties flow into a shadow root (a host in
+ * a `<button>` passed `text-align:center` and the app's line height to every slide), so
+ * `all:initial` resets them. `all` does not touch custom properties: each page variable in
+ * `names` (read from the host's computed style) is set to `initial`, so a deck variable the
+ * deck does not define stays undefined, as in the iframe. The deck's own `:root` variables
+ * land on `.kx-doc` below the host and win.
+ */
+export function isolationCss(names: readonly string[]): string {
+  const vars = [...new Set(names)].filter((n) => /^--[\w-]+$/.test(n)).map((n) => `${n}:initial;`);
+  return `all:initial;${vars.join('')}${HOST_BOX}`;
+}

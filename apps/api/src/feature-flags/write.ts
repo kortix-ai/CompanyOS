@@ -7,7 +7,7 @@
 import type { FeatureFlagKey } from '@kortix/api-contract';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
-import { flushConfigExportBeforeOff, metadataClearSubtreeKey, metadataMergeSubtree } from '../projects/surface';
+import { flushConfigExportBeforeOff, importConfigForSwitch, metadataClearSubtreeKey, metadataMergeSubtree, settleConfigImportAfterSwitch } from '../projects/surface';
 import { RENAMED_FROM, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
 import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
@@ -20,13 +20,21 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * sub-object: two flags toggled concurrently both land. Clearing the last
  * override drops the `experimental` key. The key name `experimental` is a
  * stable storage detail. Every write preserves the routing pin.
+ *
+ * `config_volume` to on imports git's tip into the config volume first
+ * ({@link importBeforeConfigVolumeOn}); an import that refuses throws its
+ * error (projects/config-volume/import.ts `configImportHttpAnswer` maps it),
+ * and nothing is written. `actorUserId` names the operator in its audit event.
  */
 export async function writeProjectFeatureFlag(
   projectId: string,
   feature: FeatureFlagKey,
   enabled: boolean | null,
+  opts: { actorUserId?: string | null } = {},
 ) {
+  const actorUserId = opts.actorUserId ?? null;
   if (feature === 'config_volume') await flushBeforeConfigVolumeOff(projectId, enabled);
+  const switchImport = feature === 'config_volume' ? await importBeforeConfigVolumeOn(projectId, enabled, actorUserId) : null;
   // A flag's earlier keys go with every write, so a reset returns it to its default (registry.ts RENAMED_FROM).
   const earlier = RENAMED_FROM[feature] ?? [];
   const metadataExpr =
@@ -49,6 +57,8 @@ export async function writeProjectFeatureFlag(
   });
   if (!written) return null;
   const { row, previousMetadata } = written;
+  // A change merged into git between the switch's import and this write reaches the volume now.
+  if (switchImport) await settleConfigImportAfterSwitch(projectId, switchImport, { actorUserId });
   // Convergence work (connector materialization, sandbox env fan-out) runs
   // behind the response; runFeatureFlagToggleEffects retries once and logs
   // failures at error level. See ./toggle-effects.ts.
@@ -78,4 +88,30 @@ async function flushBeforeConfigVolumeOff(projectId: string, enabled: boolean | 
   if (!row || !resolveFeatureFlag(row.metadata, 'config_volume')) return;
   if (enabled ?? resolveFeatureFlag({}, 'config_volume')) return;
   await flushConfigExportBeforeOff(projectId);
+}
+
+/**
+ * A write that leaves `config_volume` on: the config volume first gets git's
+ * default-branch tip (projects/config-volume/import.ts `importConfigForSwitch`),
+ * so no change merged into git before the switch is lost when the volume
+ * becomes the truth. It runs when the flag was off, or was on with no volume
+ * yet (the platform default turned it on, nothing imported). "On" is the
+ * value the flag resolves to after the write: a clear counts the platform
+ * default, and under the kill switch `KORTIX_CONFIG_VOLUMES=off` a stored on
+ * stays off, so nothing is imported that could go stale before the switch is
+ * lifted (a flag on with no volume reads git).
+ */
+async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | null, actorUserId: string | null): Promise<{ gitSha: string } | null> {
+  const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+  if (!row || !configVolumeAfterWrite(row.metadata, enabled)) return null;
+  return importConfigForSwitch(projectId, { wasOn: resolveFeatureFlag(row.metadata, 'config_volume'), actorUserId });
+}
+
+/** What `config_volume` resolves to once `enabled` is written over `metadata`. */
+function configVolumeAfterWrite(metadata: unknown, enabled: boolean | null): boolean {
+  const base = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>) : {};
+  const experimental = { ...(base.experimental && typeof base.experimental === 'object' ? (base.experimental as Record<string, unknown>) : {}) };
+  if (enabled === null) delete experimental.config_volume;
+  else experimental.config_volume = enabled;
+  return resolveFeatureFlag({ ...base, experimental }, 'config_volume');
 }

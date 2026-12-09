@@ -182,6 +182,13 @@ function chord(key: string, modifiers: Omit<Chord, 'key'> = {}): Chord {
 export const KEYMAP: readonly Binding[] = [
   // — global —
   {
+    id: 'suspend',
+    scope: 'global',
+    chords: [chord('z', { ctrl: true })],
+    description:
+      'Suspend to the shell, as any terminal program does; `fg` brings it back. Inside the terminal panel Ctrl+Z belongs to the shell.',
+  },
+  {
     id: 'quit',
     scope: 'global',
     chords: [chord('c', { ctrl: true }), chord('q', { ctrl: true })],

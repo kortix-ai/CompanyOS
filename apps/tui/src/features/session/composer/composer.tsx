@@ -67,9 +67,19 @@ import { useComposerSelection } from '../pickers/use-composer-selection.ts';
 import { matchesComposerBinding } from './keys.ts';
 import { PromptInput, type PromptInputMetrics } from './prompt-input.tsx';
 import { useLocalAttachments } from './use-local-attachments.ts';
+import { type QueueAction, QueuePicker } from './queue-picker.tsx';
+import { requestFind } from '../transcript/transcript-find.ts';
 import { AgentsStrip, stripHeight } from '../../agents/agents-strip.tsx';
 
 export type SessionState = UseSessionResult;
+
+/** Each session's unsent draft, for this run: `sessionId` → text. */
+const SESSION_DRAFTS = new Map<string, string>();
+
+/** Forget every saved draft (a sign-out, a test). */
+export function forgetSessionDrafts(): void {
+  SESSION_DRAFTS.clear();
+}
 
 /** Rows an open picker or host panel takes above the input (an upper bound). */
 export const PICKER_RESERVE_ROWS = 12;
@@ -128,10 +138,10 @@ export function exportFileName(title: string, sessionId: string): string {
   return `kortix-${slug ? `${slug}-` : ''}${sessionId.slice(0, 8)}.md`;
 }
 
-type Picker = 'model' | 'effort' | 'agent' | 'outputs' | null;
+type Picker = 'model' | 'effort' | 'agent' | 'outputs' | 'queue' | null;
 
 /** The built-ins this composer runs on its own session. */
-const LOCAL_COMMANDS = new Set<string>(['model', 'effort', 'agent', 'shown', 'stop', 'copy', 'export']);
+const LOCAL_COMMANDS = new Set<string>(['model', 'effort', 'agent', 'shown', 'stop', 'copy', 'export', 'queue', 'find']);
 
 /** What `/shown` says when the session has handed over nothing yet. */
 export const NO_OUTPUTS = 'Nothing to open yet. Artifacts, pages and files this session shows appear here.';
@@ -163,7 +173,12 @@ export function Composer({
 }: ComposerProps) {
   const [picker, setPicker] = useState<Picker>(null);
   const [queueError, setQueueError] = useState<string | null>(null);
-  const [restore, setRestore] = useState<{ text: string; seq: number } | null>(null);
+  // Seeded from the session's saved draft on the first render: the input's own
+  // first effect reports an empty draft before any effect here could read it.
+  const [restore, setRestore] = useState<{ text: string; seq: number } | null>(() => {
+    const saved = SESSION_DRAFTS.get(sessionId);
+    return saved ? { text: saved, seq: 1 } : null;
+  });
   const [insert, setInsert] = useState<{ text: string; seq: number } | null>(null);
   const [inputMetrics, setInputMetrics] = useState<PromptInputMetrics>({
     rows: 1,
@@ -232,7 +247,19 @@ export function Composer({
   const draftRef = useRef('');
   const onDraft = useCallback((text: string) => {
     draftRef.current = text;
-  }, []);
+    // Each session keeps its unsent draft for this run (OpenCode keeps one per tab).
+    if (text) SESSION_DRAFTS.set(sessionId, text);
+    else SESSION_DRAFTS.delete(sessionId);
+  }, [sessionId]);
+  // Back in a session: its own draft returns. A switch never carries one
+  // session's text into another.
+  const draftSession = useRef(sessionId);
+  useEffect(() => {
+    if (draftSession.current === sessionId) return;
+    draftSession.current = sessionId;
+    const saved = SESSION_DRAFTS.get(sessionId);
+    setRestore((current) => ({ text: saved ?? '', seq: (current?.seq ?? 0) + 1 }));
+  }, [sessionId]);
   // The subagent list under the input: `↓` on an empty prompt selects its first row.
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripCount, setStripCount] = useState(0);
@@ -325,6 +352,33 @@ export function Composer({
     [session, inbox.prompts.length, enqueue, onToast, attachments],
   );
 
+  // `/queue`: the inbox's waiting prompts. The server owns them, so every
+  // action is an inbox call; the list follows the inbox.
+  const queueAction = useCallback(
+    (prompt: { prompt_id: string; text: string; full_text?: string }, action: QueueAction) => {
+      const fail = (error: unknown) =>
+        onToast?.(`Could not change the queued prompt: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      if (action === 'send-now') {
+        void inbox.interrupt(prompt.prompt_id).then(() => onToast?.('It goes next.'), fail);
+        return;
+      }
+      if (action === 'delete') {
+        void inbox.remove(prompt.prompt_id).then(() => onToast?.('Removed from the queue.'), fail);
+        return;
+      }
+      // Edit: it leaves the queue and its text is the draft again.
+      void inbox.remove(prompt.prompt_id).then(() => {
+        setPicker(null);
+        setRestore((current) => ({ text: prompt.full_text ?? prompt.text, seq: (current?.seq ?? 0) + 1 }));
+      }, fail);
+    },
+    [inbox, onToast],
+  );
+  // The list closes when the queue empties.
+  useEffect(() => {
+    if (picker === 'queue' && inbox.prompts.length === 0) setPicker(null);
+  }, [picker, inbox.prompts.length]);
+
   const stop = useCallback(() => {
     void session.cancel();
   }, [session]);
@@ -344,6 +398,14 @@ export function Composer({
           stop();
           onToast?.('Stopping…');
           return;
+        }
+        if (entry.name === 'find') {
+          if (!requestFind(sessionId, args)) onToast?.('The transcript is not on screen.');
+          return;
+        }
+        if (entry.name === 'queue') {
+          if (inbox.prompts.length === 0) return void onToast?.('Nothing is queued.');
+          return setPicker('queue');
         }
         if (entry.name === 'copy') {
           const text = lastReplyText(messages);
@@ -486,7 +548,7 @@ export function Composer({
 
   const status: string[] = [];
   // A busy session reads these at its next step; an idle one is starting them.
-  if (queuedCount > 0) status.push(`${queuedCount} ${session.isBusy ? 'steering' : 'sending'}`);
+  if (queuedCount > 0) status.push(`${queuedCount} ${session.isBusy ? 'steering' : 'sending'} · /queue`);
   if (session.isSending) status.push('sending');
 
   // Context in use, against the window of the model that answered last (or
@@ -604,6 +666,14 @@ export function Composer({
         />
       ) : null}
 
+      {picker === 'queue' ? (
+        <QueuePicker
+          prompts={inbox.prompts}
+          width={pickerWidth}
+          onClose={closePicker}
+          onAction={queueAction}
+        />
+      ) : null}
       {picker === 'outputs' ? (
         <OutputsPicker
           outputs={outputs}

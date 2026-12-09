@@ -31,7 +31,8 @@
  */
 
 import type { KeyEvent, TextareaRenderable } from '@opentui/core';
-import { useKeyboard } from '@opentui/react';
+import { useKeyboard, useRenderer } from '@opentui/react';
+import { editInEditor } from '../../../lib/editor.ts';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
@@ -332,16 +333,31 @@ export function PromptInput({
     onMetrics?.({ rows, aboveRows, menuOpen, empty });
   }, [rows, aboveRows, menuOpen, empty, onMetrics]);
 
+  // `/editor` and Ctrl+G: the draft in $VISUAL / $EDITOR, back as the draft.
+  const renderer = useRenderer();
+  const openEditor = useCallback(() => {
+    const before = textareaRef.current?.plainText ?? draftRef.current;
+    void editInEditor(before, renderer)
+      .then((text) => setText(text))
+      .catch((error: unknown) => onToast?.(error instanceof Error ? error.message : String(error), 'error'));
+  }, [renderer, onToast]);
+
   const runEntry = useCallback(
     (entry: MenuEntry, args: string) => {
       if (entry.unavailable) {
         onToast?.(`/${entry.name}: ${entry.unavailable}.`, 'error');
         return;
       }
+      if (entry.source === 'builtin' && entry.name === 'editor') {
+        // The input owns the draft, so it runs this one itself, in any host.
+        setText(args);
+        openEditor();
+        return;
+      }
       setText('');
       onCommand(entry, args);
     },
-    [onCommand, onToast, setText],
+    [onCommand, onToast, setText, openEditor],
   );
 
   const submit = useCallback(() => {
@@ -490,6 +506,12 @@ export function PromptInput({
         return;
       }
 
+      if (matchesComposerBinding(key, 'composer.editor')) {
+        key.preventDefault();
+        openEditor();
+        return;
+      }
+
       if (matchesComposerBinding(key, 'composer.newline')) {
         key.preventDefault();
         const renderable = textareaRef.current;
@@ -508,7 +530,7 @@ export function PromptInput({
         submit();
       }
     },
-    [onKey, busy, onStop, onToast, menuOpen, slashOpen, mentionOpen, mention, mentionPaths, mentionSelected, entries, selected, setText, submit, attachments, insertAtCursor],
+    [onKey, busy, onStop, onToast, menuOpen, slashOpen, mentionOpen, mention, mentionPaths, mentionSelected, entries, selected, setText, submit, attachments, insertAtCursor, openEditor],
   );
 
   return (

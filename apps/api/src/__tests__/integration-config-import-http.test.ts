@@ -89,6 +89,40 @@ describe('POST /v1/admin/api/projects/:id/config-volume/import', () => {
     expect(platinum.writes()).toEqual([]);
   });
 
+  test('dry_run=1 (or true) answers would_import with the counts and writes nothing; no dry_run imports', async () => {
+    const { projectId, operator } = await workspaceWithTokens('config-import-http-dry', FILES);
+    platinum.reset();
+    for (const flag of ['1', 'true']) {
+      const dry = await app.request(`/v1/admin/api/projects/${projectId}/config-volume/import?dry_run=${flag}`, { method: 'POST', headers: { Authorization: `Bearer ${operator}` } });
+      expect(dry.status).toBe(200);
+      expect(await dry.json()).toMatchObject({ project_id: projectId, status: 'would_import', version_id: null, files: 3, changed_files: 0 });
+    }
+    expect(platinum.requests).toEqual([]);
+    expect(await findConfigVolume(projectId)).toBeNull();
+    const real = await post(projectId, operator);
+    expect(await real.json()).toMatchObject({ status: 'imported', files: 3 });
+  });
+
+  test('PUT /v1/admin/api/projects/:id/features: config_volume on imports first; a refused import answers its code and the flag stays off', async () => {
+    const put = (projectId: string, bearer: string) =>
+      app.request(`/v1/admin/api/projects/${projectId}/features`, {
+        method: 'PUT',
+        headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ feature: 'config_volume', enabled: true }),
+      });
+    const ok = await workspaceWithTokens('config-switch-http', FILES);
+    const on = await put(ok.projectId, ok.operator);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toMatchObject({ feature: 'config_volume', override: true, enabled: true });
+    expect((await findConfigVolume(ok.projectId))?.head).toMatch(/^vc_/);
+
+    const bad = await workspaceWithTokens('config-switch-http-refused', { 'agents/a.md': 'A.\n' });
+    const refused = await put(bad.projectId, bad.operator);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'config_import_no_manifest' });
+    expect(await findConfigVolume(bad.projectId)).toBeNull();
+  });
+
   test('a refusal answers its status, code and paths', async () => {
     const { projectId, operator } = await workspaceWithTokens('config-import-http-refused', {
       'kortix.yaml': 'kortix_version: 3\nagents:\n  helper:\n    prompt_file: apps/site/helper.md\n',

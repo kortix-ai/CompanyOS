@@ -4,93 +4,18 @@ import type { ComputerHere } from '@kortix/cli/src/commands/computer.ts';
 import type { SessionComputerStatus } from '@kortix/sdk';
 
 import {
-  COMPUTER_OFFER,
   computerConnectToast,
+  computerGate,
   computerKeyAction,
   computerStatusLines,
   computerRequestLine,
-  notNow,
-  shouldOfferComputer,
+  remoteMachine,
 } from './offer.ts';
 
 const ORIGIN = 'https://api.example.test';
-const base = {
-  here: { kind: 'not_connected' } as const,
-  origin: ORIGIN,
-  dismissed: {},
-  tty: true,
-  inSession: false,
-};
-
-describe('shouldOfferComputer', () => {
-  test('not connected, never dismissed, a person at a terminal: offered', () => {
-    expect(shouldOfferComputer(base)).toBe(true);
-  });
-
-  test('connected to this host: not offered', () => {
-    const here: ComputerHere = {
-      kind: 'connected',
-      apiUrl: `${ORIGIN}/v1/tunnel`,
-      state: 'online',
-      access: 'ask',
-      grantedUntil: null,
-      keepAwake: false,
-      capabilities: [],
-    };
-    expect(shouldOfferComputer({ ...base, here })).toBe(false);
-  });
-
-  test('paired with another API origin: offered, its sessions cannot reach it', () => {
-    expect(
-      shouldOfferComputer({
-        ...base,
-        here: { kind: 'other_host', apiUrl: 'https://other.test/v1/tunnel' },
-      }),
-    ).toBe(true);
-  });
-
-  test('Kortix no longer accepts it: offered', () => {
-    expect(shouldOfferComputer({ ...base, here: { kind: 'needs_reconnect', apiUrl: null } })).toBe(
-      true,
-    );
-  });
-
-  test('"Not now" once: offered again on the next start', () => {
-    expect(shouldOfferComputer({ ...base, dismissed: { [ORIGIN]: 1 } })).toBe(true);
-  });
-
-  test('"Not now" twice: never again on this host, and still on another', () => {
-    expect(shouldOfferComputer({ ...base, dismissed: { [ORIGIN]: 2 } })).toBe(false);
-    expect(shouldOfferComputer({ ...base, dismissed: { 'https://other.test': 2 } })).toBe(true);
-  });
-
-  test('no TTY: not offered, the connect flow needs a person at a terminal', () => {
-    expect(shouldOfferComputer({ ...base, tty: false })).toBe(false);
-  });
-
-  test('inside a Kortix session: not offered, there is no computer of the person here', () => {
-    expect(shouldOfferComputer({ ...base, inSession: true })).toBe(false);
-  });
-});
-
-describe('notNow', () => {
-  test('counts per host, and keeps the other hosts', () => {
-    expect(notNow({}, ORIGIN)).toEqual({ [ORIGIN]: 1 });
-    expect(notNow({ [ORIGIN]: 1, 'https://other.test': 1 }, ORIGIN)).toEqual({
-      [ORIGIN]: 2,
-      'https://other.test': 1,
-    });
-  });
-});
+const base = { here: { kind: 'not_connected' } as const };
 
 describe('the copy', () => {
-  test('the sheet is a title and one line', () => {
-    expect(COMPUTER_OFFER.title).toBe('Connect this computer');
-    expect(COMPUTER_OFFER.line).toBe(
-      'Your private sessions open its files, its clipboard and its localhost, as if they ran here.',
-    );
-  });
-
   test('a connect ends in one toast line: the result, or what failed and the fix', () => {
     const connected: ComputerHere = {
       kind: 'connected',
@@ -274,5 +199,41 @@ describe('an approval request', () => {
     expect(computerRequestLine({ id: 'r', requestedAt: '', capability: null, method: null, change: true })).toBe(
       'Kortix asks to change when it may use this computer.',
     );
+  });
+});
+
+describe('a remote machine', () => {
+  test('a PTXP box or an SSH shell is remote; a local terminal is not', () => {
+    expect(remoteMachine({ PT_BOX: 'main2' })).toBe(true);
+    expect(remoteMachine({ SSH_CONNECTION: '10.0.0.1 22 10.0.0.2 22' })).toBe(true);
+    expect(remoteMachine({})).toBe(false);
+  });
+});
+
+describe('the computer gate on the chat input', () => {
+  const base = { here: { kind: 'not_connected' } as ComputerHere, computers: [], tty: true, inSession: false, remote: false, skipped: false, env: {} };
+  const connected: ComputerHere = { kind: 'connected', apiUrl: null, state: 'offline', access: 'ask', grantedUntil: null, keepAwake: false, capabilities: [] };
+
+  test('one of your computers live: no gate, also on a PTXP box', () => {
+    expect(computerGate({ ...base, computers: [{ isLive: true, ownerUserId: 'me' }] })).toBe('none');
+    expect(computerGate({ ...base, remote: true, computers: [{ isLive: true, ownerUserId: 'me' }] })).toBe('none');
+    // An older server sends no owner: it is yours.
+    expect(computerGate({ ...base, computers: [{ isLive: true }] })).toBe('none');
+  });
+
+  test('nothing live: connect here, resume a paired one, or connect your own when remote', () => {
+    expect(computerGate(base)).toBe('connect');
+    expect(computerGate({ ...base, here: connected })).toBe('resume');
+    expect(computerGate({ ...base, remote: true })).toBe('elsewhere');
+    // A live team machine is not yours.
+    expect(computerGate({ ...base, computers: [{ isLive: true, ownerUserId: null }] })).toBe('connect');
+  });
+
+  test('never while the list loads, inside a session, without a terminal, after skip, or with the gate off', () => {
+    expect(computerGate({ ...base, computers: undefined })).toBe('none');
+    expect(computerGate({ ...base, inSession: true })).toBe('none');
+    expect(computerGate({ ...base, tty: false })).toBe('none');
+    expect(computerGate({ ...base, skipped: true })).toBe('none');
+    expect(computerGate({ ...base, env: { KORTIX_TUI_COMPUTER_GATE: '0' } })).toBe('none');
   });
 });

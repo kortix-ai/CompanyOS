@@ -767,8 +767,72 @@ describe('selection ops', () => {
   });
 
   test('reorderElements leaves a class-positioned element without an inline position alone when told it is placed', () => {
-    const r = reorderElements(ABS, ['x4aaaaa'], 'back', ['x4aaaaa']);
+    const r = reorderElements(ABS, ['x4aaaaa'], 'back', { placed: ['x4aaaaa'] });
     expect(el(r.html, 'x4aaaaa')!.getAttribute('style')).toBe('z-index:1');
+  });
+
+  test('reorderElements reads a class z-index the stage measured', () => {
+    // x4 stacks at z 5 through a class: bringing x1 to the front must pass it.
+    const r = reorderElements(ABS, ['x1aaaaa'], 'front', { z: { x4aaaaa: 5 } });
+    expect(stack(r.html, 'a1aaaaa').at(-1)).toBe('x1aaaaa');
+    expect(stack(r.html, 'a1aaaaa').at(-2)).toBe('x4aaaaa');
+  });
+
+  test('reorderElements inside a group isolates the group, so the order stays inside it', () => {
+    const g = groupElements(ABS, ['x1aaaaa', 'x2aaaaa']);
+    const gid = g.elements![0];
+    const r = reorderElements(g.html, ['x1aaaaa'], 'front');
+    expect(el(r.html, gid)!.getAttribute('style')).toContain('isolation:isolate');
+    expect(el(r.html, 'x1aaaaa')!.getAttribute('style')).toContain('z-index:2');
+  });
+
+  describe('new elements on a level with z-index paint on top', () => {
+    const stacked = () => reorderElements(ABS, ['x1aaaaa', 'x2aaaaa'], 'front').html; // z 1..4
+    const z = (html: string, id: string) =>
+      (el(html, id)!.getAttribute('style') ?? '').match(/z-index:(-?\d+)/)?.[1];
+
+    test('insertElement: max + 1, in flow gets position:relative', () => {
+      const r = insertElement(stacked(), 'a1aaaaa', '<p>New</p>');
+      const id = r.elements![0];
+      expect(z(r.html, id)).toBe('5');
+      expect(el(r.html, id)!.getAttribute('style')).toContain('position:relative');
+      expect(stack(r.html, 'a1aaaaa').at(-1)).toBe(id);
+    });
+
+    test('pasteElements: max + 1', () => {
+      const r = pasteElements(
+        stacked(),
+        'a1aaaaa',
+        [
+          '<div data-el="pp1aaaa" style="position:absolute;left:0;top:0;width:10px;height:10px;z-index:1"></div>',
+        ],
+        0,
+      );
+      expect(z(r.html, r.elements![0])).toBe('5');
+    });
+
+    test('duplicateElements: the copy goes on top', () => {
+      const r = duplicateElements(stacked(), ['x3aaaaa'], 16);
+      expect(z(r.html, r.elements![0])).toBe('5');
+    });
+
+    test('a level without z-index is left alone', () => {
+      const r = insertElement(ABS, 'a1aaaaa', '<p>New</p>');
+      expect(el(r.html, r.elements![0])!.getAttribute('style')).toBeNull();
+    });
+
+    test('groupElements gives the group the top z-index of its members', () => {
+      const r = groupElements(stacked(), ['x3aaaaa', 'x4aaaaa']); // z 1 and 2
+      expect(z(r.html, r.elements![0])).toBe('2');
+    });
+
+    test('ungroupElements gives the released children the group z-index', () => {
+      const g = groupElements(stacked(), ['x1aaaaa', 'x2aaaaa']); // group z 4
+      const u = ungroupElements(g.html, [g.elements![0]]);
+      expect(z(u.html, 'x1aaaaa')).toBe('4');
+      expect(z(u.html, 'x2aaaaa')).toBe('4');
+      expect(stack(u.html, 'a1aaaaa').slice(-2)).toEqual(['x1aaaaa', 'x2aaaaa']);
+    });
   });
 
   test('ungroupElements turns the children of a rotated group with it', () => {
@@ -788,6 +852,16 @@ describe('selection ops', () => {
       h: 50,
       rotate: 90,
     });
+  });
+
+  test('pasteElements renames ids that prefix each other exactly', () => {
+    const svg =
+      '<svg data-el="sv8aaaa"><g id="a"></g><g id="a-b"></g><rect fill="url(#a-b)"></rect><use href="#a"></use></svg>';
+    const r = pasteElements(ABS, 'a2aaaaa', [svg], 0);
+    const root = el(r.html, r.elements![0])!;
+    const [a, ab] = [...root.querySelectorAll('g')].map((g) => g.id);
+    expect(root.querySelector('rect')!.getAttribute('fill')).toBe(`url(#${ab})`);
+    expect(root.querySelector('use')!.getAttribute('href')).toBe(`#${a}`);
   });
 
   test('pasteElements gives pasted HTML ids new values and rewrites references to them', () => {

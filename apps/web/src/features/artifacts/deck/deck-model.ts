@@ -562,6 +562,33 @@ export function setBox(src: DeckSource, elId: string, box: ElementBox): DeckOpRe
 }
 
 /** Append elements to a slide, before its notes. New and colliding ids are assigned. */
+/** The inline `z-index` of an element, or null. */
+function inlineZ(el: Element): number | null {
+  const z = Number.parseInt(parseDecls(el.getAttribute('style') ?? '').get('z-index') ?? '', 10);
+  return Number.isFinite(z) ? z : null;
+}
+
+/** Give `el` a `z-index`, and `position:relative` when it has no inline position (no visual move). */
+function setZ(el: Element, z: number): void {
+  const patch: StylePatch = { 'z-index': String(z) };
+  if (!parseDecls(el.getAttribute('style') ?? '').has('position')) patch.position = 'relative';
+  patchStyle(el, patch);
+}
+
+/**
+ * A new element on a level whose siblings carry inline `z-index` (a reorder wrote them) would
+ * paint behind them at `z-index:auto`: it goes on top, at the level's highest z-index + 1.
+ */
+function stackOnTop(el: Element): void {
+  const parent = el.parentElement;
+  if (!parent) return;
+  const zs = [...parent.children]
+    .filter((c) => c !== el && c.hasAttribute('data-el'))
+    .map(inlineZ)
+    .filter((z): z is number => z !== null);
+  if (zs.length) setZ(el, Math.max(...zs) + 1);
+}
+
 export function insertElement(src: DeckSource, slideId: string, html: string): DeckOpResult {
   return edit(src, (doc) => {
     const slide = findSlide(doc, slideId);
@@ -572,6 +599,7 @@ export function insertElement(src: DeckSource, slideId: string, html: string): D
       reId(el, taken, false);
       idElement(el, taken);
       appendContent(slide, el, false);
+      stackOnTop(el);
       added.push(el.getAttribute('data-el')!);
     }
     return added.length ? { slides: [slideId], elements: added } : null;
@@ -612,6 +640,7 @@ export function duplicateElements(
       const box = inlineBox(copy);
       if (box) writeBox(copy, { ...box, x: box.x + dx, y: box.y + dy });
       placeAfter(el, copy);
+      stackOnTop(copy);
       added.push(copy.getAttribute('data-el')!);
       const slide = slideIdOf(el);
       if (slide) slides.add(slide);
@@ -656,6 +685,9 @@ export function group(src: DeckSource, ids: string[]): DeckOpResult {
     wrapper.setAttribute('data-el', uniqueId(collectIds(doc)));
     wrapper.setAttribute('data-kind', 'group');
     parent.insertBefore(wrapper, ordered[0]);
+    // The group stacks where its top member did; the members keep their order inside it.
+    const zs = ordered.map(inlineZ).filter((z): z is number => z !== null);
+    if (zs.length) setZ(wrapper, Math.max(...zs));
     for (const el of ordered) {
       detach(el);
       wrapper.appendChild(el);
@@ -673,6 +705,7 @@ export function ungroup(src: DeckSource, id: string): DeckOpResult {
     const wrapper = findElement(doc, id);
     if (!wrapper || elementKind(wrapper) !== 'group') return null;
     const offset = inlineBox(wrapper);
+    const groupZ = inlineZ(wrapper);
     const released: string[] = [];
     for (const node of [...wrapper.childNodes]) {
       if (node.nodeType === 3 && !(node.textContent ?? '').trim()) continue;
@@ -694,6 +727,8 @@ export function ungroup(src: DeckSource, id: string): DeckOpResult {
             rotate: r(turned.rotate),
           });
         }
+        // Released children stack where the group did (in their order, by document order).
+        if (groupZ !== null && child.hasAttribute('data-el')) setZ(child, groupZ);
         const childId = child.getAttribute('data-el');
         if (childId) released.push(childId);
       }
@@ -783,6 +818,14 @@ export function ungroupElements(src: DeckSource, ids: string[]): DeckOpResult {
   return { html, slides: [...slides], elements: released };
 }
 
+/** What only the stage can measure for a reorder. */
+export interface ReorderStage {
+  /** Elements positioned by a class (no inline `position`): they need no `position:relative`. */
+  placed?: readonly string[];
+  /** Computed `z-index` of elements that stack through a class (no inline `z-index`). */
+  z?: Readonly<Record<string, number>>;
+}
+
 /**
  * Change the stacking order of a selection among its sibling elements, keeping the selection's
  * own order. The document order never changes (an in-flow element would move): the new order is
@@ -794,8 +837,9 @@ export function reorderElements(
   src: DeckSource,
   ids: string[],
   direction: ReorderDirection,
-  placed: readonly string[] = [],
+  stage: ReorderStage = {},
 ): DeckOpResult {
+  const placed = stage.placed ?? [];
   return edit(src, (doc) => {
     const els = ids.map((id) => findElement(doc, id)).filter((e): e is Element => !!e);
     const byParent = new Map<Element, Element[]>();
@@ -807,13 +851,7 @@ export function reorderElements(
     const slides = new Set<string>();
     for (const [parent, picked] of byParent) {
       const siblings = [...parent.children].filter((c) => c.hasAttribute('data-el'));
-      const zOf = (c: Element) => {
-        const z = Number.parseInt(
-          parseDecls(c.getAttribute('style') ?? '').get('z-index') ?? '',
-          10,
-        );
-        return Number.isFinite(z) ? z : 0;
-      };
+      const zOf = (c: Element) => inlineZ(c) ?? stage.z?.[c.getAttribute('data-el') ?? ''] ?? 0;
       // The stacking order now: z-index, then document order.
       const before = siblings
         .map((c, i) => ({ c, z: zOf(c), i }))
@@ -845,6 +883,8 @@ export function reorderElements(
           patch.position = 'relative';
         patchStyle(c, patch);
       });
+      // A group is not a stacking context by itself: without one the new order escapes it.
+      if (parent.hasAttribute('data-el')) patchStyle(parent, { isolation: 'isolate' });
       const slide = slideIdOf(picked[0]);
       if (slide) slides.add(slide);
     }
@@ -878,6 +918,7 @@ export function pasteElements(
         const box = inlineBox(el);
         if (box && offset) writeBox(el, { ...box, x: box.x + offset, y: box.y + offset });
         appendContent(slide, el, false);
+        stackOnTop(el);
         added.push(el.getAttribute('data-el')!);
       }
     }
@@ -1027,8 +1068,6 @@ function reId(root: Element, taken: Set<string>, force: boolean): void {
   }
 }
 
-const escapeRe = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
 /**
  * New values for every HTML `id` under (and on) `root` that the document uses already or that a
  * paste repeats, and every `url(#id)` / `href="#id"` reference inside `root` rewritten to match.
@@ -1048,25 +1087,17 @@ function freshHtmlIds(root: Element, doc: Document): void {
     renamed.set(old, next);
     el.id = next;
   }
+  // One pass per value with an exact token match: `#a` never rewrites `#a-b`.
+  const swap = (m: string, id: string) => (renamed.has(id) ? `#${renamed.get(id)}` : m);
   const all = [root, ...root.querySelectorAll('*')];
   for (const el of all) {
     for (const attr of [...el.attributes]) {
-      let value = attr.value;
-      for (const [old, next] of renamed) {
-        const o = escapeRe(old);
-        value = value.replace(
-          new RegExp(`url\\(\\s*(['"]?)#${o}\\1\\s*\\)`, 'g'),
-          `url($1#${next}$1)`,
-        );
-        if (/^(href|xlink:href)$/i.test(attr.name) && value === `#${old}`) value = `#${next}`;
-      }
+      let value = attr.value.replace(
+        /url\(\s*(['"]?)#([\w-]+)\1\s*\)/g,
+        (m, q: string, id: string) => (renamed.has(id) ? `url(${q}#${renamed.get(id)}${q})` : m),
+      );
+      if (/^(href|xlink:href)$/i.test(attr.name)) value = value.replace(/^#([\w-]+)$/, swap);
       if (value !== attr.value) el.setAttribute(attr.name, value);
-    }
-    if (el.localName === 'style' && el.textContent) {
-      let css = el.textContent;
-      for (const [old, next] of renamed)
-        css = css.replace(new RegExp(`#${escapeRe(old)}\\b`, 'g'), `#${next}`);
-      el.textContent = css;
     }
   }
 }

@@ -33,6 +33,7 @@ import {
   type Deck,
   type DeckOpResult,
   type ReorderDirection,
+  type ReorderStage,
   type SlideInfo,
 } from './deck-model';
 import { moveBlock, stepBlock } from './deck-selection';
@@ -159,8 +160,8 @@ export interface DeckActions {
   /** Group siblings; `detach` first places in-flow elements at measured boxes (same step). */
   groupElements(ids: string[], detach?: BoxEntry[]): void;
   ungroupElements(ids: string[]): void;
-  /** `placed`: elements positioned by a class (no inline `position`), so they need none added. */
-  reorderElements(ids: string[], direction: ReorderDirection, placed?: string[]): void;
+  /** `stage`: what only the rendered stage can measure (class positions and z-indexes). */
+  reorderElements(ids: string[], direction: ReorderDirection, stage?: ReorderStage): void;
   /** Paste copied elements on the current slide, selected. */
   pasteElements(htmls: string[], offset?: number): void;
   /** Apply an element op result and select `select` (default: the elements it created). */
@@ -459,9 +460,9 @@ export function createDeckStore({
       ungroupElements(ids) {
         get().applyElements(ungroupElementsOp(get().deck, ids));
       },
-      reorderElements(ids, direction, placed = []) {
+      reorderElements(ids, direction, stage = {}) {
         get().applyElements(
-          reorderElementsOp(get().deck, ids, direction, placed),
+          reorderElementsOp(get().deck, ids, direction, stage),
           get().selection.elements,
         );
       },

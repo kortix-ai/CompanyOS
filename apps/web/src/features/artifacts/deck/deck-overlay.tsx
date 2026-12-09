@@ -16,6 +16,7 @@ import { errorToast } from '@kortix/ui/toast';
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   type MutableRefObject,
@@ -204,6 +205,7 @@ export function DeckOverlay({
   const scaleRef = useRef(scale);
   const drag = useRef<Drag | null>(null);
   const liveRef = useRef<HTMLDivElement>(null);
+  const hintId = useId();
   const live = useRef<Live | null>(null);
   const mods = useRef<Mods>({ shift: false, alt: false, meta: false });
   const lastPointer = useRef<Point | null>(null);
@@ -433,8 +435,10 @@ export function DeckOverlay({
     () => () => {
       cancelAnimationFrame(raf.current);
       cancelAnimationFrame(hoverRaf.current);
+      // A gesture cut short by unmount must not keep undo and redo blocked.
+      store.getState().setGesture(false);
     },
-    [],
+    [store],
   );
 
   // ── Geometry helpers ─────────────────────────────────────────────────────
@@ -1014,17 +1018,12 @@ export function DeckOverlay({
       const parent = els[0]?.parentElement;
       if (els.length < 2 || els.some((x) => x.parentElement !== parent)) return null;
       const flow = els.filter(needsDetach);
-      // In-flow members are placed at their boxes first, so the group is placed. The in-flow
-      // siblings after the first of them are pinned too: they would reflow into the freed space.
-      const first = flow[0];
-      const pinned = first
+      // In-flow members are placed at their boxes first, so the group is placed. Every other
+      // in-flow element on the level is pinned too: centered, flex-end and space-* layouts move
+      // the elements before the freed space as well as after it.
+      const pinned = flow.length
         ? ([...parent!.children] as HTMLElement[]).filter(
-            (c) =>
-              // The stage is another window: no `instanceof HTMLElement` across it.
-              c.hasAttribute('data-el') &&
-              !els.includes(c) &&
-              needsDetach(c) &&
-              !!(first.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING),
+            (c) => c.hasAttribute('data-el') && !els.includes(c) && needsDetach(c),
           )
         : [];
       // Measure everything before any of it changes.
@@ -1055,19 +1054,24 @@ export function DeckOverlay({
       duplicate: () => store.getState().duplicateElements(ids(), NUDGE_OFFSET),
       remove: () => store.getState().removeElements(ids()),
       reorder(direction: ReorderDirection) {
-        // Siblings positioned by a class keep their position; static ones get position:relative.
+        // What the model cannot see: siblings positioned by a class (they need no
+        // position:relative) and siblings that stack through a class z-index.
         const slide = slideOf();
         const sel = ids();
         const placed: string[] = [];
+        const z: Record<string, number> = {};
         for (const id of sel) {
           const parent = slide ? stageElement(slide, id)?.parentElement : null;
-          for (const sib of parent ? parent.children : []) {
+          for (const sib of parent ? (parent.children as HTMLCollectionOf<HTMLElement>) : []) {
             const sid = sib.getAttribute('data-el');
-            if (!sid || (sib as HTMLElement).style.position) continue;
-            if (getComputedStyle(sib).position !== 'static') placed.push(sid);
+            const cs = sid ? sib.ownerDocument.defaultView?.getComputedStyle(sib) : null;
+            if (!sid || !cs) continue;
+            if (!sib.style.position && cs.position !== 'static') placed.push(sid);
+            const cz = Number.parseInt(cs.zIndex, 10);
+            if (!sib.style.zIndex && Number.isFinite(cz)) z[sid] = cz;
           }
         }
-        store.getState().reorderElements(sel, direction, placed);
+        store.getState().reorderElements(sel, direction, { placed, z });
       },
       group() {
         const plan = groupPlan();
@@ -1214,7 +1218,7 @@ export function DeckOverlay({
           tabIndex={0}
           role="application"
           aria-label={t('stageLabel')}
-          aria-description={t('stageHint')}
+          aria-describedby={hintId}
           data-deck-stage=""
           data-testid="deck-overlay"
           className="focus-visible:outline-ring absolute inset-0 touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"
@@ -1275,6 +1279,9 @@ export function DeckOverlay({
             className="bg-ring pointer-events-none absolute hidden -translate-x-1/2 rounded-sm px-1.5 py-0.5 text-[11px] leading-4 font-medium whitespace-nowrap text-white tabular-nums"
           />
           <div ref={liveRef} aria-live="polite" data-testid="deck-live" className="sr-only" />
+          <div id={hintId} hidden>
+            {t('stageHint')}
+          </div>
         </div>
       </ContextMenuTrigger>
       <ElementContextMenu actions={actions} state={menuState} />

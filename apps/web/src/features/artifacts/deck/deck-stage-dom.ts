@@ -92,7 +92,9 @@ export function measureBox(el: Element, slide: Element): ElementBox {
   const html = el as HTMLElement;
   let w = typeof html.offsetWidth === 'number' ? html.offsetWidth : el.clientWidth;
   let h = typeof html.offsetHeight === 'number' ? html.offsetHeight : el.clientHeight;
-  if (!w && !h) {
+  // Unrotated: the fractional layout size (offsetWidth/Height round to whole px, so a placed
+  // box would be off by up to half a pixel).
+  if ((!w && !h) || !rotate) {
     w = r.width;
     h = r.height;
   }

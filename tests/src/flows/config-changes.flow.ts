@@ -41,6 +41,8 @@ const EXPORT = "/v1/workspaces/:projectId/config/export";
 const EXPORT_RUN = "/v1/workspaces/:projectId/config/export/run";
 const FEATURES = "/v1/admin/api/projects/:id/features";
 
+const KORTIX_RULES = "/v1/connectors/projects/:projectId/connectors/:slug/policies";
+
 const CONFIG_ROUTES = [
   `POST ${CHANGES}`,
   `GET ${VERSIONS}`,
@@ -215,7 +217,7 @@ class ConfigWorld {
  * the git manifest), the config imported into a config volume by the
  * platform operator, then the `config_volume` flag on.
  */
-async function configWorld(ctx: FlowContext, opts: { agents?: string[] } = {}): Promise<ConfigWorld> {
+async function configWorld(ctx: FlowContext, opts: { agents?: string[]; kortixRules?: Array<{ match: string; action: string }> } = {}): Promise<ConfigWorld> {
   const { project, world } = await openWorld(ctx);
   const agents: Record<string, AgentSession> = {};
   let imported = "";
@@ -226,6 +228,12 @@ async function configWorld(ctx: FlowContext, opts: { agents?: string[] } = {}): 
     for (const agent of opts.agents ?? []) {
       await ctx.step(`a session of agent \`${agent}\` is started by OWNER`, async () => {
         agents[agent] = await world.mintAgentSession({ agent, launcher: ctx.P.OWNER });
+      });
+    }
+    if (opts.kortixRules) {
+      const rules = opts.kortixRules;
+      await ctx.step(`OWNER sets the Kortix connector's rules (${rules.map((r) => `\`${r.match}: ${r.action}\``).join(", ")}) → 200`, async () => {
+        (await ctx.client.as(ctx.P.OWNER).put(KORTIX_RULES, { policies: rules }, { params: { projectId: project.id, slug: "kortix" }, timeoutMs: 60_000 })).status(200);
       });
     }
     await ctx.step("the platform operator imports the config into a config volume → 200 imported, then turns config_volume on", async () => {
@@ -366,10 +374,12 @@ flow(
     domain: "config-versions",
     requires: ["database", "configVolume"],
     timeoutMs: 240_000,
-    routes: [...CONFIG_ROUTES, `POST ${RESTORE}`, `POST ${REVERT}`, ...AGENT_SESSION_ROUTES, `GET ${CHANGE_REQUEST}`, `GET ${CHANGE_REQUEST}/diff`, `POST ${CHANGE_REQUEST}/merge`],
+    routes: [...CONFIG_ROUTES, `POST ${RESTORE}`, `POST ${REVERT}`, ...AGENT_SESSION_ROUTES, `GET ${CHANGE_REQUEST}`, `GET ${CHANGE_REQUEST}/diff`, `POST ${CHANGE_REQUEST}/merge`, `PUT ${KORTIX_RULES}`],
   },
   async (ctx) => {
-    const w = await configWorld(ctx, { agents: ["kortix", "limited", "sectioned"] });
+    // The prompts/ folder is config every agent shares: an agent changes it only when a person allows it
+    // to configure other agents. This flow is about holding a change for review, not that rule.
+    const w = await configWorld(ctx, { agents: ["kortix", "limited", "sectioned"], kortixRules: [{ match: "@agents", action: "always_run" }] });
     const { kortix, limited, sectioned } = w.agents as Record<"kortix" | "limited" | "sectioned", AgentSession>;
     try {
       let edited = "";
@@ -444,7 +454,9 @@ flow(
 
       await ctx.step("`sectioned` (automerge, no project.settings.write) renames the project in kortix.yaml → 202 held, the reason names workspace.settings.write; nothing saved", async () => {
         const head = await w.head();
-        const renamed = MANIFEST.replace("name: example-org-config", "name: example-org-renamed");
+        // The current kortix.yaml (it carries the Kortix connector's rules), only renamed.
+        const renamed = ((await w.content("kortix.yaml")) ?? "").replace("name: example-org-config", "name: example-org-renamed");
+        check(renamed.includes("name: example-org-renamed"), "the rename changes kortix.yaml", renamed);
         const r = await w.change(sectioned.client, { files: [{ path: "kortix.yaml", content: renamed }], base: head.id, message: "rename" });
         r.status(202).body().has("$.status", "held");
         const own = r.json<Held>().change_request;

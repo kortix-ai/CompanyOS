@@ -397,8 +397,10 @@ describe('a legacy format still works', () => {
     const { resolveCompiledAgentConfigForSession } = await import('../lib/compile-agent-config');
     const compiled = JSON.parse((await resolveCompiledAgentConfigForSession(project))!) as { agent: Record<string, { prompt?: string; permission?: unknown }>; manifest_issues?: unknown };
     expect(compiled.agent.lead?.prompt).toBe('You lead.\n');
-    // The opencode.jsonc permission is copied onto the agent; v2 granted no skill or subagent the agent omits.
-    expect(compiled.agent.lead?.permission).toMatchObject({ bash: 'ask', skill: 'deny', task: 'deny' });
+    // The opencode.jsonc permission is copied onto the agent; v2 granted no skill the agent omits.
+    // Calling another agent is a Kortix rule (`@call`), not a `task` permission (deprecation `agent-subagents`).
+    expect(compiled.agent.lead?.permission).toMatchObject({ bash: 'ask', skill: 'deny' });
+    expect((compiled.agent.lead?.permission as Record<string, unknown>).task).not.toBe('deny');
     expect(compiled.manifest_issues).toBeUndefined();
   });
 

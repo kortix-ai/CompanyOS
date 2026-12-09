@@ -258,8 +258,27 @@ export async function shareArtifactPath(projectId: string, input: ShareArtifactP
 }
 
 /** Save files into the artifact in Files. */
-export async function saveArtifact(projectId: string, artifactId: string, input: SaveArtifactInput) {
-  return unwrap(await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input));
+/**
+ * A browser drops a `keepalive` request whose body is 64 KiB or more (its limit for all
+ * keepalive requests in flight). A larger save goes out as a plain request.
+ */
+const KEEPALIVE_MAX_BYTES = 60_000;
+
+/**
+ * Save files. `keepalive`: the request outlives a page that is closing (a tab hidden or
+ * unloaded with an edit not saved yet), while its body fits the browser's keepalive limit.
+ */
+export async function saveArtifact(
+  projectId: string,
+  artifactId: string,
+  input: SaveArtifactInput,
+  options?: { keepalive?: boolean },
+) {
+  const keepalive =
+    !!options?.keepalive && new TextEncoder().encode(JSON.stringify(input)).byteLength < KEEPALIVE_MAX_BYTES;
+  return unwrap(
+    await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input, keepalive ? { keepalive } : undefined),
+  );
 }
 
 /** Rename or share. */

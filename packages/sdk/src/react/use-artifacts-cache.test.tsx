@@ -83,6 +83,15 @@ test('save seeds full detail and text, refreshes only list/history', async () =>
   expect(qc.getQueryState(qk.project.artifact('p', 'other'))?.isInvalidated).toBe(false);
 });
 
+test('save with keepalive sends the request with keepalive and never puts the flag in the body', async () => {
+  let mutations!: ReturnType<typeof useArtifactMutations>; const inits: RequestInit[] = [];
+  installFetch(async (_url, init) => { inits.push(init ?? {}); return Response.json({ ...detail, entry_version: 'v2' }); });
+  await mount(() => { mutations = useArtifactMutations('p'); });
+  await act(async () => { await mutations.save.mutateAsync({ artifactId: 'a', keepalive: true, files: { 'index.md': { content: 'x' } } }); });
+  expect(inits.at(-1)?.keepalive).toBe(true);
+  expect(JSON.parse(String(inits.at(-1)?.body))).toEqual({ files: { 'index.md': { content: 'x' } } });
+});
+
 test('delete evicts every detail version and text, leaving other artifacts alone', async () => {
   let mutations!: ReturnType<typeof useArtifactMutations>;
   installFetch(async () => Response.json({ deleted: true }));

@@ -42,6 +42,7 @@ import { useUpdatedElsewhere } from '../use-updated-elsewhere';
 import {
   createDocSaver,
   pendingSave,
+  saveOnLeave,
   type DocSaver,
   type DocSaveStatus,
   type Known,
@@ -272,6 +273,8 @@ export function SheetEditor({
 
   // ── Save ─────────────────────────────────────────────────────────────────
   const saver = useRef<DocSaver | null>(null);
+  // "Updated elsewhere" after an outside change loads; any edit ends it.
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   const latestKey = useRef<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
@@ -282,12 +285,13 @@ export function SheetEditor({
     const { artifact: current } = latest.current;
     const sheetSaver = createDocSaver(start, {
       artifactId: current.artifact_id,
-      write: async (key, base) => {
+      write: async (key, base, options) => {
         const payload = payloads.current.get(key);
         if (!payload) throw new Error('The sheet to save is gone');
         const next = await latest.current.save.mutateAsync({
           artifactId: current.artifact_id,
           ...(base ? { base_version: base } : {}),
+          ...(options?.keepalive ? { keepalive: true } : {}),
           files: {
             [current.entry]:
               format === 'xlsx'
@@ -308,7 +312,9 @@ export function SheetEditor({
       if (sheetSaver.busy()) e.preventDefault();
     };
     window.addEventListener('beforeunload', onLeave);
+    const stopLeave = saveOnLeave(sheetSaver);
     return () => {
+      stopLeave();
       window.removeEventListener('beforeunload', onLeave);
       setConflict(false);
       sheetSaver.close();
@@ -338,12 +344,13 @@ export function SheetEditor({
     )
       return;
     latest.current.onStatus('unsaved');
+    updatedElsewhere.edited();
     if (capture.current) clearTimeout(capture.current);
     capture.current = setTimeout(() => {
       capture.current = null;
       void captureNow();
     }, CAPTURE_MS);
-  }, [controller.revision, editable, ready, captureNow]);
+  }, [controller.revision, editable, ready, captureNow, updatedElsewhere]);
   useEffect(
     () => () => {
       if (capture.current) clearTimeout(capture.current);
@@ -354,7 +361,6 @@ export function SheetEditor({
   // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version,
   // with a notice whose Undo puts the sheet back and saves it.
   const fileVersion = artifact.entry_version;
-  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   useEffect(() => {
     const sheetSaver = saver.current;
     if (!sheetSaver || capture.current) return;
@@ -365,14 +371,14 @@ export function SheetEditor({
       if (!payload || !engine.current) return;
       latestKey.current = now.text;
       showBytes(gridBytes(payload));
-      updatedElsewhere({
-        current: () =>
-          latestKey.current === now.text &&
-          capture.current === null &&
-          payloads.current.has(now.previous),
+      // Pinned here until the notice ends: the payload map may drop it meanwhile.
+      const before = payloads.current.get(now.previous);
+      if (!before) return;
+      updatedElsewhere.announce({
+        text: now.text,
+        current: () => latestKey.current === now.text && capture.current === null,
         restore: () => {
-          const before = payloads.current.get(now.previous);
-          if (!before) return;
+          keep(now.previous, before);
           latestKey.current = now.previous;
           showBytes(gridBytes(before));
           saver.current?.edited('structural');

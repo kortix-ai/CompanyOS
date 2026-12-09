@@ -27,6 +27,7 @@ import { useTranslations } from '@/i18n/use-translations';
 import {
   createDocSaver,
   pendingSave,
+  saveOnLeave,
   type DocSaver,
   type DocSaveStatus,
   type Known,
@@ -121,6 +122,7 @@ export function DeckEditor({
 
   // ── Load ─────────────────────────────────────────────────────────────────
   const saver = useRef<DocSaver | null>(null);
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   const [store, setStore] = useState<DeckStore | null>(null);
   const [start, setStart] = useState<Known | null>(null);
   const [loadError, setLoadError] = useState(false);
@@ -146,6 +148,7 @@ export function DeckEditor({
           editable,
           slideId: deepLink ? parseSlideHash(window.location.hash) : null,
           onChange: (_html, kind) => {
+            updatedElsewhere.edited();
             const gate = scriptsRef.current;
             if (gate === 'ask') setScripts('asking');
             if (gate === 'ask' || gate === 'asking') return;
@@ -175,10 +178,11 @@ export function DeckEditor({
     const { artifact: current } = latest.current;
     const deckSaver = createDocSaver(start, {
       artifactId: current.artifact_id,
-      write: async (html, base) => {
+      write: async (html, base, options) => {
         const next = await latest.current.save.mutateAsync({
           artifactId: current.artifact_id,
           ...(base ? { base_version: base } : {}),
+          ...(options?.keepalive ? { keepalive: true } : {}),
           files: { [current.entry]: { content: html } },
         });
         return next.entry_version;
@@ -196,7 +200,9 @@ export function DeckEditor({
       if (deckSaver.busy() || held) e.preventDefault();
     };
     window.addEventListener('beforeunload', onLeave);
+    const stopLeave = saveOnLeave(deckSaver);
     return () => {
+      stopLeave();
       window.removeEventListener('beforeunload', onLeave);
       setConflict(false);
       deckSaver.close();
@@ -205,9 +211,8 @@ export function DeckEditor({
   }, [editable, start, store]);
 
   // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version,
-  // with a notice whose Undo takes back that one step (and saves).
+  // with a notice whose Undo restores the deck the person had (and saves).
   const fileVersion = artifact.entry_version;
-  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   useEffect(() => {
     const deckSaver = saver.current;
     if (!deckSaver || !store) return;
@@ -217,9 +222,16 @@ export function DeckEditor({
     void deckSaver.refresh(fileVersion).then((now) => {
       if (!live || !now) return;
       store.getState().loadExternal(now.text);
-      updatedElsewhere({
+      updatedElsewhere.announce({
+        text: now.text,
         current: () => store.getState().html === now.text,
-        restore: () => store.getState().undo(),
+        // A new step (the outside version stays one ⌘Z away). While the scripts question is
+        // unanswered, the restore waits for it like any edit.
+        restore: () =>
+          store.getState().apply(
+            { html: now.previous, slides: [store.getState().currentSlideId ?? ''] },
+            { select: null },
+          ),
       });
     });
     return () => {

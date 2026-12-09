@@ -67,8 +67,12 @@ const realTimers: Timers = {
 
 interface DocSaverDeps {
   artifactId: string;
-  /** Write the entry; resolves to its new version. */
-  write(text: string, baseVersion: string | null): Promise<string | null>;
+  /** Write the entry; resolves to its new version. `keepalive`: the page is going away. */
+  write(
+    text: string,
+    baseVersion: string | null,
+    options?: { keepalive?: boolean },
+  ): Promise<string | null>;
   /** The entry now: its version and text. */
   read(): Promise<Known>;
   /** The editor's Markdown now. */
@@ -89,6 +93,15 @@ export function remember(artifactId: string, text: string, loaded = false) {
   const list = ownTexts.get(artifactId) ?? [];
   if (loaded && list.includes(text)) return;
   ownTexts.set(artifactId, [...list.filter((t) => t !== text).slice(-19), text]);
+}
+
+/**
+ * The person undid an outside change: its texts are not this tab's any more. The same outside
+ * write again is another writer's (shown with its notice), not an older copy to write over.
+ */
+export function forget(artifactId: string, texts: string[]) {
+  const list = ownTexts.get(artifactId);
+  if (list) ownTexts.set(artifactId, list.filter((t) => !texts.includes(t)));
 }
 
 /** Where a text sits in this tab's history of the doc (newest last); -1 when this tab never had it. */
@@ -126,6 +139,8 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
   let known = start;
   let saving = false;
   let queued: string | null = null;
+  /** The queued text holds a structural edit: it goes out as soon as the save in flight returns. */
+  let urgent = false;
   let conflict = false;
   let closed = false;
   let heals = 0;
@@ -163,8 +178,10 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     next = clock.set(() => {
       next = null;
       const text = queued;
+      const now = urgent;
       queued = null;
-      if (text !== null) void save(text);
+      urgent = false;
+      if (text !== null) void save(text, { urgent: now });
     }, ms);
   };
 
@@ -174,6 +191,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     if (closed) return;
     conflict = true;
     queued = null;
+    urgent = false;
     deps.onStatus('conflict');
     deps.onConflict();
   };
@@ -211,11 +229,19 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     }, VERIFY_MS);
   };
 
-  const save = async (text: string): Promise<void> => {
+  /**
+   * `urgent` (a structural edit): no SAVE_GAP_MS after the last save, so a quick reload keeps it.
+   * `keepalive` (the page is going away): no gap either, and the request outlives the page.
+   */
+  const save = async (
+    text: string,
+    { urgent: now = false, keepalive = false }: { urgent?: boolean; keepalive?: boolean } = {},
+  ): Promise<void> => {
     if (conflict) return;
-    const wait = ended + SAVE_GAP_MS - clock.now();
+    const wait = ended + (now || keepalive ? 0 : SAVE_GAP_MS) - clock.now();
     if (saving || wait > 0) {
       queued = text;
+      urgent = urgent || now;
       pending();
       if (!saving) later(wait);
       return;
@@ -233,7 +259,10 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     saving = true;
     let after: number | null = 0;
     try {
-      known = { version: await deps.write(text, at.version), text };
+      known = {
+        version: await deps.write(text, at.version, keepalive ? { keepalive } : undefined),
+        text,
+      };
       failures = 0;
     } catch (err) {
       const now = deps.isConflict(err) ? await deps.read().catch(() => null) : null;
@@ -258,7 +287,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       ended = clock.now();
     }
     if (after === null) return;
-    if (queued !== null) return later(Math.max(after, SAVE_GAP_MS));
+    if (queued !== null) return later(Math.max(after, urgent ? 0 : SAVE_GAP_MS));
     heals = 0;
     hand(known);
     deps.onStatus(debounce !== null ? 'unsaved' : 'saved');
@@ -272,7 +301,12 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       deps.onStatus('unsaved');
       debounce = stop(debounce);
       if (kind === 'structural') {
-        void save(deps.text());
+        // A failed save waiting out its backoff: this edit joins the retry instead.
+        if (failures > 0 && next !== null) {
+          queued = deps.text();
+          return;
+        }
+        void save(deps.text(), { urgent: true });
         return;
       }
       debounce = clock.set(() => {
@@ -284,7 +318,21 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
      * Save now (⌘S, leaving), when an edit waits. A failed save waiting out its backoff (up to
      * 30 s) is tried as soon as the gap between saves allows instead.
      */
-    flush() {
+    flush({ keepalive = false }: { keepalive?: boolean } = {}) {
+      if (keepalive) {
+        // The page is going away (pagehide, tab hidden): send what waits now, past the gap and
+        // any backoff. A save in flight is left alone: what waits behind it needs its version,
+        // and `beforeunload` warns the person instead.
+        if (saving || conflict) return;
+        const text = debounce !== null ? deps.text() : queued;
+        if (text === null) return;
+        debounce = stop(debounce);
+        next = stop(next);
+        queued = null;
+        urgent = false;
+        void save(text, { keepalive: true });
+        return;
+      }
       if (debounce !== null) {
         debounce = stop(debounce);
         void save(deps.text());
@@ -321,6 +369,31 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       remember(id, now.text, true);
       return { ...now, previous: at.text };
     },
+    /**
+     * The page unloads (`pagehide`): this is the last chance to send what waits. With no save in
+     * flight it goes out as a normal save, with keepalive. Behind a save in flight it cannot wait
+     * for that save's version: it goes out at once, unconditional (no `base_version`), with
+     * keepalive, so the newest text lands whichever request the server finishes last. Then the
+     * editor never writes again.
+     */
+    leave() {
+      if (closed || conflict) return;
+      const waiting = debounce !== null || queued !== null;
+      if (!waiting) return;
+      if (!saving) {
+        this.flush({ keepalive: true });
+        closed = true;
+        return;
+      }
+      const text = deps.text();
+      debounce = stop(debounce);
+      next = stop(next);
+      queued = null;
+      urgent = false;
+      closed = true;
+      remember(id, text);
+      void deps.write(text, null, { keepalive: true }).catch(() => {});
+    },
     /** Something is not in the file yet. */
     busy: () => debounce !== null || saving || next !== null || conflict,
     /** The editor goes away: save what waits, then never write on its own again. */
@@ -333,3 +406,24 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
 }
 
 export type DocSaver = ReturnType<typeof createDocSaver>;
+
+/**
+ * Send what waits when the page goes away: `pagehide`, or the tab hidden (a closed tab or a
+ * mobile browser killing a background tab may give no other chance). The save goes out with
+ * `keepalive` while its body is under the browser's 64 KiB keepalive limit (`saveArtifact`);
+ * a larger one is a plain request that may not finish, and `beforeunload` warns the person.
+ */
+export function saveOnLeave(saver: Pick<DocSaver, 'flush' | 'leave'>): () => void {
+  // A page kept in the back-forward cache (`persisted`) may come back: it only flushes.
+  const onPageHide = (e: PageTransitionEvent) =>
+    e.persisted ? saver.flush({ keepalive: true }) : saver.leave();
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') saver.flush({ keepalive: true });
+  };
+  window.addEventListener('pagehide', onPageHide);
+  document.addEventListener('visibilitychange', onVisibility);
+  return () => {
+    window.removeEventListener('pagehide', onPageHide);
+    document.removeEventListener('visibilitychange', onVisibility);
+  };
+}

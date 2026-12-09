@@ -27,7 +27,14 @@ import { createPortal } from 'react-dom';
 
 import { floatingZ, useDialogDepth } from '@kortix/ui/lib/z-stack';
 
-import { createDocSaver, pendingSave, type DocSaveStatus, type DocSaver, type Known } from './doc-autosave';
+import {
+  createDocSaver,
+  pendingSave,
+  saveOnLeave,
+  type DocSaveStatus,
+  type DocSaver,
+  type Known,
+} from './doc-autosave';
 import { useUpdatedElsewhere } from './use-updated-elsewhere';
 import {
   DocFindBar,
@@ -147,6 +154,8 @@ export function DocEditor({
   // shown above the doc until they make it (a toast could be closed and take the choice with it).
   const [conflict, setConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
+  // "Updated elsewhere" after an outside change loads; any edit ends it.
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   const latest = useRef({ save: saveMutation, onStatus, onReload, artifact, onReady, page });
   useLayoutEffect(() => {
     latest.current = { save: saveMutation, onStatus, onReload, artifact, onReady, page };
@@ -232,7 +241,12 @@ export function DocEditor({
     return { version: detail.entry_version, text: await file.text() };
   };
 
-  const writeEntry = async (current: ArtifactDetail, markdown: string, base: string | null) => {
+  const writeEntry = async (
+    current: ArtifactDetail,
+    markdown: string,
+    base: string | null,
+    keepalive = false,
+  ) => {
     // On the page, the doc's name is its title line: a save carries it when it changed.
     // The API keeps a name to 200 characters; the heading itself stays whole in the file.
     // Only an edit of the title line renames: a name set on purpose survives body edits.
@@ -243,6 +257,7 @@ export function DocEditor({
       artifactId: current.artifact_id,
       ...(base ? { base_version: base } : {}),
       ...(title ? { title } : {}),
+      ...(keepalive ? { keepalive } : {}),
       files: { [current.entry]: { content: markdown } },
     });
     headingSeen.current = heading;
@@ -383,7 +398,9 @@ export function DocEditor({
         },
       },
       onUpdate: ({ editor: updated }) => {
-        if (editable && !updated.isDestroyed && updated.isEditable) saver.current?.edited();
+        if (!editable || updated.isDestroyed || !updated.isEditable) return;
+        updatedElsewhere.edited();
+        saver.current?.edited();
       },
     },
     [loaded, editable],
@@ -404,7 +421,6 @@ export function DocEditor({
   // The file moved (an agent wrote it, the artifact says so): an editor with nothing unsaved shows
   // the new text, with a notice whose Undo puts the text back and saves it.
   const fileVersion = artifact.entry_version;
-  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   useEffect(() => {
     const docSaver = saver.current;
     if (!editor || !docSaver) return;
@@ -426,7 +442,8 @@ export function DocEditor({
       show(now.text);
       // The file as this editor writes it now: any edit after this changes it.
       const shown = fileText(editor);
-      updatedElsewhere({
+      updatedElsewhere.announce({
+        text: now.text,
         current: () => !editor.isDestroyed && fileText(editor) === shown,
         restore: () => {
           show(now.previous);
@@ -446,7 +463,7 @@ export function DocEditor({
     const current = latest.current.artifact;
     const docSaver = createDocSaver(loaded.start, {
       artifactId: current.artifact_id,
-      write: (markdown, base) => writeEntry(current, markdown, base),
+      write: (markdown, base, options) => writeEntry(current, markdown, base, options?.keepalive),
       read: () => readNow(current),
       text: () => fileText(editor),
       onStatus: (status) => latest.current.onStatus(status),
@@ -465,7 +482,9 @@ export function DocEditor({
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('beforeunload', onLeave);
+    const stopLeave = saveOnLeave(docSaver);
     return () => {
+      stopLeave();
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', onLeave);
       setConflict(false);

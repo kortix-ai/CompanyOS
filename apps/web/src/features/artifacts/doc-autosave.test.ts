@@ -5,6 +5,7 @@ import {
   SAVE_GAP_MS,
   VERIFY_MS,
   createDocSaver,
+  forget,
   pendingSave,
   type DocSaveStatus,
   type Timers,
@@ -55,15 +56,15 @@ function fakeFile(text: string, clock: ReturnType<typeof fakeTimers>) {
   const file = {
     text,
     version: () => `v${version}`,
-    writes: [] as Array<{ text: string; base: string | null; startedAt: number }>,
+    writes: [] as Array<{ text: string; base: string | null; startedAt: number; keepalive?: boolean }>,
     latency: 0,
     /** Another writer, or the mount's merge: a new version, any text. */
     replace(next: string) {
       file.text = next;
       version += 1;
     },
-    async write(next: string, base: string | null) {
-      file.writes.push({ text: next, base, startedAt: clock.now() });
+    async write(next: string, base: string | null, keepalive?: boolean) {
+      file.writes.push({ text: next, base, startedAt: clock.now(), ...(keepalive ? { keepalive } : {}) });
       if (file.latency)
         await new Promise<void>((resolve) => clock.timers.set(resolve, file.latency));
       if (base && base !== `v${version}`) throw new Conflict('version_conflict');
@@ -86,7 +87,7 @@ function setup(start = 'start') {
     { version: file.version(), text: start },
     {
       artifactId,
-      write: (text, base) => file.write(text, base),
+      write: (text, base, options) => file.write(text, base, options?.keepalive),
       read: async () => ({ version: file.version(), text: file.text }),
       text: () => editor,
       onStatus: (s) => statuses.push(s),
@@ -309,7 +310,8 @@ describe('doc autosave', () => {
       ['s1 s2 s3 s4', 'v2'],
     ]);
     const starts = file.writes.map((w) => w.startedAt);
-    expect(starts[1]! - starts[0]!).toBeGreaterThanOrEqual(1_000 + SAVE_GAP_MS);
+    // The follow-up starts when the first save returns (its latency), not SAVE_GAP_MS later.
+    expect(starts[1]! - starts[0]!).toBe(1_000);
   });
 
   test('a restore of the text before an outside change saves as a new version on top of it', async () => {
@@ -322,5 +324,118 @@ describe('doc autosave', () => {
     expect(file.text).toBe('ten slides');
     expect(file.writes.map((w) => w.base)).toEqual(['v2']);
     expect(conflicts()).toBe(0);
+  });
+
+  test('after Undo forgets the outside text, the same outside write again is shown again, not written over', async () => {
+    const { clock, file, saver, change, artifactId, conflicts } = setup('P mine');
+    file.replace('X agent');
+    const now = await saver.refresh();
+    expect(now?.text).toBe('X agent');
+    forget(artifactId, [now!.text]);
+    change(now!.previous);
+    await clock.advance(100);
+    expect(file.text).toBe('P mine');
+    file.replace('X agent');
+    expect(await saver.refresh(file.version())).toEqual({
+      version: file.version(),
+      text: 'X agent',
+      previous: 'P mine',
+    });
+    await clock.advance(SAVE_GAP_MS + VERIFY_MS + 100);
+    expect(file.text).toBe('X agent');
+    expect(file.writes.map((w) => w.text)).toEqual(['P mine']);
+    expect(conflicts()).toBe(0);
+  });
+
+  test('structural edits 0.5 s apart both reach the file within 1 s: no SAVE_GAP_MS wait after a structural save', async () => {
+    const { clock, file, change } = setup('a');
+    file.latency = 200;
+    change('a b');
+    await clock.advance(500);
+    change('a b c');
+    await clock.advance(500);
+    expect(file.writes.map((w) => [w.text, w.startedAt])).toEqual([
+      ['a b', 0],
+      ['a b c', 500],
+    ]);
+    expect(file.text).toBe('a b c');
+  });
+
+  test('a structural edit during a save goes out as soon as that save returns', async () => {
+    const { clock, file, change } = setup('a');
+    file.latency = 400;
+    change('a b');
+    await clock.advance(100);
+    change('a b c');
+    await clock.advance(400);
+    expect(file.writes.map((w) => [w.text, w.startedAt])).toEqual([
+      ['a b', 0],
+      ['a b c', 400],
+    ]);
+  });
+
+  test('a structural edit waits out a failed save backoff like any other edit', async () => {
+    const { clock, file, change, statuses } = setup('a');
+    const write = file.write;
+    let down = 1;
+    file.write = async (text, base, keepalive) => {
+      if (down-- > 0) {
+        file.writes.push({ text, base, startedAt: clock.now() });
+        throw new Error('Failed to fetch');
+      }
+      return write(text, base, keepalive);
+    };
+    change('a b');
+    await clock.advance(10);
+    expect(statuses.at(-1)).toBe('error');
+    change('a b c');
+    await clock.advance(1_000);
+    expect(file.writes).toHaveLength(1);
+    await clock.advance(5_000);
+    expect(file.writes.map((w) => w.text)).toEqual(['a b', 'a b c']);
+    expect(file.text).toBe('a b c');
+  });
+
+  test('leaving the page sends what waits at once with keepalive; a save in flight is not doubled', async () => {
+    const { clock, file, saver, type, change } = setup('a');
+    type('a typed');
+    saver.flush({ keepalive: true });
+    await clock.advance(10);
+    expect(file.writes.map((w) => [w.text, w.keepalive])).toEqual([['a typed', true]]);
+    // Inside SAVE_GAP_MS of that save: leaving does not wait for the gap.
+    file.latency = 1_000;
+    change('a typed b');
+    await clock.advance(10);
+    type('a typed b c');
+    saver.flush({ keepalive: true });
+    await clock.advance(10);
+    expect(file.writes.map((w) => w.text)).toEqual(['a typed', 'a typed b']);
+  });
+
+  test('the page unloading during a save sends the newest text at once, unconditional, with keepalive', async () => {
+    const { clock, file, saver, change } = setup('a');
+    file.latency = 2_000;
+    change('a b');
+    await clock.advance(500);
+    change('a b c');
+    saver.leave();
+    await clock.advance(10);
+    expect(file.writes.map((w) => [w.text, w.base, w.keepalive ?? false])).toEqual([
+      ['a b', 'v1', false],
+      ['a b c', null, true],
+    ]);
+    // The editor is gone: nothing more is written on its own.
+    await clock.advance(30_000);
+    expect(file.writes).toHaveLength(2);
+    expect(file.text).toBe('a b c');
+  });
+
+  test('the page unloading with nothing waiting sends nothing', async () => {
+    const { clock, file, saver, change } = setup('a');
+    change('a b');
+    await clock.advance(10);
+    saver.leave();
+    await clock.advance(30_000);
+    expect(file.writes.map((w) => w.text)).toEqual(['a b']);
   });
 });

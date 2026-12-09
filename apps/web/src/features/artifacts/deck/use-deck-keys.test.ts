@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { deckOwnsFocus } from './use-deck-keys';
+import { createFocusTracker, deckOwnsFocus } from './use-deck-keys';
 
 /** A node that contains itself and the nodes listed. */
 const box = (...inside: object[]) => {
@@ -51,5 +51,42 @@ describe('deckOwnsFocus', () => {
         lastInside: true,
       }),
     ).toBe(false);
+  });
+});
+
+describe('createFocusTracker', () => {
+  const body = {};
+  const inRoot = {};
+  const inHeader = {};
+  const chatText = {};
+  const root = box(inRoot);
+  const header = box(inHeader);
+  const tracker = () =>
+    createFocusTracker(
+      () => root as unknown as HTMLElement,
+      () => header as unknown as HTMLElement,
+      body as HTMLElement,
+    );
+
+  test('focus in the deck, then on the body: the body still belongs to the deck', () => {
+    const t = tracker();
+    t.onFocusIn(inRoot as Node);
+    t.onFocusIn(body as Node);
+    expect(t.lastInside()).toBe(true);
+  });
+
+  test('a press on text outside the deck (no focus moves) ends it', () => {
+    const t = tracker();
+    t.onFocusIn(inRoot as Node);
+    t.onPointerDown(chatText as Node);
+    expect(t.lastInside()).toBe(false);
+  });
+
+  test('a press inside the deck or its header keeps it', () => {
+    const t = tracker();
+    t.onPointerDown(inHeader as Node);
+    expect(t.lastInside()).toBe(true);
+    t.onPointerDown(inRoot as Node);
+    expect(t.lastInside()).toBe(true);
   });
 });

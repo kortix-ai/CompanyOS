@@ -34,6 +34,32 @@ export function deckOwnsFocus({
 }
 
 /**
+ * Whether the deck had the user's attention last: the last focus that was not the body, or a
+ * press outside the deck since then (on text that takes no focus, such as a chat message).
+ */
+export function createFocusTracker(
+  getRoot: () => HTMLElement | null,
+  getHeader: () => HTMLElement | null,
+  body: HTMLElement,
+) {
+  let inside = false;
+  const within = (target: Node) => {
+    const root = getRoot();
+    const header = getHeader();
+    return (!!root && root.contains(target)) || (!!header && header.contains(target));
+  };
+  return {
+    onFocusIn(target: Node | null) {
+      if (target && target !== body) inside = within(target);
+    },
+    onPointerDown(target: Node | null) {
+      if (target) inside = within(target);
+    },
+    lastInside: () => inside,
+  };
+}
+
+/**
  * The deck editor's keyboard. Keys act only while the deck owns the focus (`deckOwnsFocus`).
  * Slide keys wait while text is being typed or an element is selected.
  */
@@ -44,19 +70,27 @@ export function useDeckKeys(
 ) {
   useEffect(() => {
     if (!store) return;
-    // Where focus went last, besides the body: the body belongs to whoever had focus before it.
-    let lastInside = false;
-    const onFocusIn = (e: FocusEvent) => {
-      const target = e.target as Node | null;
-      if (!target || target === document.body) return;
-      const el = root.current;
-      lastInside = !!el && (el.contains(target) || (header?.contains(target) ?? false));
-    };
+    const tracker = createFocusTracker(
+      () => root.current,
+      () => header,
+      document.body,
+    );
+    const onFocusIn = (e: FocusEvent) => tracker.onFocusIn(e.target as Node | null);
+    const onPointerDown = (e: PointerEvent) => tracker.onPointerDown(e.target as Node | null);
     const onKey = (e: KeyboardEvent) => {
       const el = root.current;
       const focused = document.activeElement;
       if (!el || !focused || e.defaultPrevented || e.isComposing) return;
-      if (!deckOwnsFocus({ focused, body: document.body, root: el, header, lastInside })) return;
+      if (
+        !deckOwnsFocus({
+          focused,
+          body: document.body,
+          root: el,
+          header,
+          lastInside: tracker.lastInside(),
+        })
+      )
+        return;
       // A menu or dialog opened from the editor keeps its own keys.
       if (focused.closest('[role="menu"], [role="dialog"]')) return;
       const s = store.getState();
@@ -114,9 +148,11 @@ export function useDeckKeys(
       if (key === 'End') return run(() => s.goToIndex(s.slides.length - 1));
     };
     document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKey);
     };
   }, [root, store, header]);

@@ -23,9 +23,72 @@ export function scopeSelectors(selector: string): string {
     .replace(/:host(?:-context)?(?:\((?:[^()]|\([^()]*\))*\))?/gi, DOC)
     .replace(/(^|[\s,>+~(])(:root|html|body)(?=$|[\s,>+~:.[#)])/gi, `$1${DOC}`);
   // `html body`, `html > body`: one wrapper stands for both.
-  const twice = new RegExp(`${DOC.replace('.', '\\.')}\\s*(?:[>+~]\\s*)?${DOC.replace('.', '\\.')}`, 'g');
+  const twice = new RegExp(
+    `${DOC.replace('.', '\\.')}\\s*(?:[>+~]\\s*)?${DOC.replace('.', '\\.')}`,
+    'g',
+  );
   while (twice.test(out)) out = out.replace(twice, DOC);
   return out;
+}
+
+/** A CSSOM rule list (a sheet or a grouping rule) as `retargetRules` reads it. */
+export interface CssRuleListLike {
+  cssRules: ArrayLike<object>;
+  deleteRule(index: number): void;
+}
+
+/** Grouping rules whose style rules are retargeted in place. */
+const RECURSE = new Set([
+  'CSSStyleRule',
+  'CSSMediaRule',
+  'CSSSupportsRule',
+  'CSSContainerRule',
+  'CSSLayerBlockRule',
+]);
+/** Rules that hold no selector: kept as they are. */
+const KEEP = new Set([
+  'CSSFontFaceRule',
+  'CSSKeyframesRule',
+  'CSSLayerStatementRule',
+  'CSSPropertyRule',
+  'CSSPageRule',
+  'CSSCounterStyleRule',
+  'CSSFontFeatureValuesRule',
+  'CSSFontPaletteValuesRule',
+  'CSSNamespaceRule',
+  'CSSImportRule',
+  'CSSNestedDeclarations',
+]);
+
+/**
+ * Aim a deck sheet's selectors at `THUMB_DOC`, in place, through every grouping rule in
+ * `RECURSE`. Any other rule that can hold selectors (`@scope`, whose `:scope` can be the host,
+ * `@starting-style`, a rule this list does not know) is deleted, and so is a style rule the
+ * browser leaves aimed at `:host`.
+ */
+export function retargetRules(list: CssRuleListLike): void {
+  for (let i = list.cssRules.length - 1; i >= 0; i--) {
+    const rule = list.cssRules[i] as {
+      constructor: { name: string };
+      selectorText?: string;
+      cssRules?: ArrayLike<object>;
+    };
+    const kind = rule.constructor.name;
+    if (KEEP.has(kind)) continue;
+    if (!RECURSE.has(kind)) {
+      list.deleteRule(i);
+      continue;
+    }
+    if (kind === 'CSSStyleRule' && typeof rule.selectorText === 'string') {
+      const next = scopeSelectors(rule.selectorText);
+      if (next !== rule.selectorText) rule.selectorText = next;
+      if (/:host\b/i.test(rule.selectorText)) {
+        list.deleteRule(i);
+        continue;
+      }
+    }
+    if (rule.cssRules) retargetRules(rule as unknown as CssRuleListLike);
+  }
 }
 
 const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.bunny.net', 'use.typekit.net']);

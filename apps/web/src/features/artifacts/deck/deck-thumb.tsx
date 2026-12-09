@@ -20,7 +20,7 @@ import {
 
 import { useDeck } from './deck-context';
 import { sanitize } from './deck-model';
-import { deckFontCss, isFontStylesheet, scopeSelectors, THUMB_DOC } from './deck-thumb-css';
+import { deckFontCss, isFontStylesheet, retargetRules, THUMB_DOC } from './deck-thumb-css';
 import { absoluteCssUrls, absoluteUrl, absolutizeTree } from './deck-urls';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
@@ -49,19 +49,6 @@ const HOST_STYLE: React.CSSProperties = {
   height: '100%',
 };
 
-function retarget(rules: CSSRuleList) {
-  for (const rule of rules) {
-    if (rule instanceof CSSStyleRule) {
-      const next = scopeSelectors(rule.selectorText);
-      if (next !== rule.selectorText) rule.selectorText = next;
-      // A selector the browser refused to take keeps its old text: drop the rule.
-      if (/:host\b/i.test(rule.selectorText)) rule.style.cssText = '';
-    }
-    if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules)
-      retarget((rule as CSSGroupingRule).cssRules);
-  }
-}
-
 // One sheet for every thumbnail of the open deck, rebuilt when its CSS changes.
 let cached: { key: string; sheets: CSSStyleSheet[] } | null = null;
 
@@ -73,7 +60,7 @@ function deckSheets(headCss: string, base: string): CSSStyleSheet[] {
   const deck = new CSSStyleSheet();
   // `replaceSync` drops `@import`; the editor loads a deck's web fonts into the page instead.
   deck.replaceSync(absoluteCssUrls(headCss, base));
-  retarget(deck.cssRules);
+  retargetRules(deck);
   cached = { key, sheets: [deck, frame] };
   return cached.sheets;
 }

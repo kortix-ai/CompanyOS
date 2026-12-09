@@ -4,6 +4,7 @@ import {
   THUMB_DOC,
   deckFontCss,
   isFontStylesheet,
+  retargetRules,
   scopeSelectors,
   type CssRuleLike,
 } from './deck-thumb-css';
@@ -118,5 +119,81 @@ describe('deckFontCss', () => {
       '',
     );
     expect(out.css).toBe('@font-face{font-family:A;src:url(a.woff2)}');
+  });
+});
+
+/** CSSOM stand-ins: the class name is what `retargetRules` reads, as in a browser. */
+class Sheet {
+  constructor(public cssRules: object[]) {}
+  deleteRule(i: number) {
+    this.cssRules.splice(i, 1);
+  }
+}
+class CSSStyleRule extends Sheet {
+  style = { cssText: 'position: fixed !important;' };
+  constructor(
+    public selectorText: string,
+    rules: object[] = [],
+  ) {
+    super(rules);
+  }
+}
+class CSSMediaRule extends Sheet {}
+class CSSSupportsRule extends Sheet {}
+class CSSContainerRule extends Sheet {}
+class CSSLayerBlockRule extends Sheet {}
+class CSSScopeRule extends Sheet {}
+class CSSStartingStyleRule extends Sheet {}
+class CSSFontFaceRule {}
+class CSSKeyframesRule extends Sheet {}
+/** A browser that refuses a selector keeps the old text. */
+class StubbornRule extends CSSStyleRule {
+  constructor(text: string) {
+    super(text);
+    Object.defineProperty(this, 'selectorText', { get: () => text, set: () => {} });
+  }
+}
+Object.defineProperty(StubbornRule, 'name', { value: 'CSSStyleRule' });
+
+const selectors = (list: Sheet): string[] =>
+  list.cssRules.flatMap((r) => [
+    ...('selectorText' in r ? [(r as CSSStyleRule).selectorText] : [r.constructor.name]),
+    ...(r instanceof Sheet ? selectors(r) : []),
+  ]);
+
+describe('retargetRules', () => {
+  test('aims document selectors at the wrapper in every grouping rule it keeps', () => {
+    const sheet = new Sheet([
+      new CSSStyleRule('body'),
+      new CSSMediaRule([new CSSStyleRule('html, body')]),
+      new CSSSupportsRule([new CSSContainerRule([new CSSStyleRule(':root .x')])]),
+      new CSSLayerBlockRule([new CSSStyleRule(':host')]),
+      new CSSStyleRule('.slide', [new CSSStyleRule(':host &')]),
+    ]);
+    retargetRules(sheet);
+    const out = selectors(sheet);
+    expect(out).toContain(D);
+    expect(out).toContain(`${D}, ${D}`);
+    expect(out).toContain(`${D} .x`);
+    expect(out.join(' ')).not.toContain(':host');
+  });
+
+  test('drops @scope, @starting-style and any rule it does not know', () => {
+    const sheet = new Sheet([
+      new CSSScopeRule([new CSSStyleRule(':scope')]),
+      new CSSMediaRule([new CSSScopeRule([new CSSStyleRule(':scope')]), new CSSStyleRule('.a')]),
+      new CSSStartingStyleRule([new CSSStyleRule('body')]),
+      new (class CSSFutureRule extends Sheet {})([new CSSStyleRule(':scope')]),
+      new CSSFontFaceRule(),
+      new CSSKeyframesRule([]),
+    ]);
+    retargetRules(sheet);
+    expect(selectors(sheet)).toEqual(['CSSMediaRule', '.a', 'CSSFontFaceRule', 'CSSKeyframesRule']);
+  });
+
+  test('drops a style rule whose selector the browser keeps aimed at :host', () => {
+    const sheet = new Sheet([new StubbornRule(':host'), new CSSStyleRule('.ok')]);
+    retargetRules(sheet);
+    expect(selectors(sheet)).toEqual(['.ok']);
   });
 });

@@ -184,7 +184,9 @@ export function DeckEditor({
     });
     saver.current = deckSaver;
     const onLeave = (e: BeforeUnloadEvent) => {
-      if (deckSaver.busy()) e.preventDefault();
+      // Edits held for the scripts question are not saved yet either.
+      const held = scriptsRef.current === 'asking' && store.getState().html !== start.text;
+      if (deckSaver.busy() || held) e.preventDefault();
     };
     window.addEventListener('beforeunload', onLeave);
     return () => {

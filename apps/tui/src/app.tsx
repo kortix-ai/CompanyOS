@@ -71,6 +71,7 @@ import { type DraftPicks, NO_DRAFT_PICKS } from './features/session/pickers/use-
 import { focusHints } from './features/session/session-view.tsx';
 import { Sidebar, type SidebarNavItem, useRefreshSessions } from './features/sidebar/index.ts';
 import { ComputerPanel } from './features/computer/computer-panel.tsx';
+import { useAttention } from './lib/attention.ts';
 import { ComputerOfferSheet, ComputerRequestSheet } from './features/computer/computer-sheet.tsx';
 import { computerRequestLine } from './features/computer/offer.ts';
 import {
@@ -583,6 +584,10 @@ export function App({
   // writes the request to its files; the TUI answers it the way the desktop
   // app's dialog does (`access --allow-for` / `--deny`), over whatever is open.
   const [computerRequest, setComputerRequest] = useState<ComputerAccessRequest | null>(null);
+  const notify = useAttention();
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
+  const announcedRequest = useRef<string | null>(null);
   const settledRequest = useRef<string | null>(null);
   useEffect(() => {
     const deps = computerDeps();
@@ -595,6 +600,11 @@ export function App({
         // A broken agent file asks nothing.
       }
       const next = request && request.id !== settledRequest.current ? request : null;
+      // A new request also notifies, while the terminal is away (`lib/attention.ts`).
+      if (next && next.id !== announcedRequest.current) {
+        announcedRequest.current = next.id;
+        notifyRef.current('Kortix', computerRequestLine(next));
+      }
       setComputerRequest((current) => (current?.id === next?.id ? current : next));
     };
     read();

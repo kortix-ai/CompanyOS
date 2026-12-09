@@ -17,6 +17,7 @@ import { canonicalProxyPath } from '../proxy-path';
 import { carriesSessionData } from '../session-data-ports';
 import {
   agentSwitchRefusal,
+  agentCallRefusal,
   assertPreviewSandboxAccess,
   bindSandboxRequestContext,
   principalUserId,
@@ -250,7 +251,9 @@ export async function forwardToSandbox(
     // Authorization FIRST. The connector gate below reads this agent's manifest,
     // and its refusal names the connectors that agent requires — not something a
     // caller who may not run it should be able to enumerate by asking.
-    const unauthorized = await agentSwitchRefusal(record, promptAgent, userId, sandboxId, origin);
+    const unauthorized =
+      (await agentSwitchRefusal(record, promptAgent, userId, sandboxId, origin)) ??
+      (await agentCallRefusal(access, record, promptAgent, origin));
     ptl.mark('agent-switch');
     if (unauthorized) return unauthorized;
     // The connector pre-flight that used to run here is gone. See

@@ -17,12 +17,13 @@ import type { CallResult } from '../connectors/gateway';
 import { loadPlatformConnectorRules, loadProjectPoliciesFor } from '../connectors/project-policies';
 import type { Policy } from '../connectors/policy';
 import { config } from '../config';
-import { KORTIX_CONNECTOR_SLUG, type KortixRuleDecision, decideKortixOperation, decideListOnly, isKortixPolicy } from '../iam/kortix-rules';
+import { type AgentBoundary, KORTIX_CONNECTOR_SLUG, type KortixRuleDecision, decideKortixOperation, decideListOnly, isKortixPolicy } from '../iam/kortix-rules';
 import { type Operation, operationById, pathParams, requestOperation } from '../shared/operation-registry';
 import { enforcedSessionTrust } from '../iam/enforced-session-trust';
 import { agentPolicySet } from '../iam/agent-scope';
 import { isHumanOnlyAction } from '@kortix/shared/workspace-actions';
 import { getAgentGrant } from './agent-scope';
+import { getRequestOnBehalfOf } from './on-behalf-of';
 
 /** What the agent tells the approver about a held call (the gateway's `approval_context`). */
 export const APPROVAL_CONTEXT_HEADER = 'x-kortix-approval-context';
@@ -43,18 +44,38 @@ function isAgentRequest(c: Context): boolean {
 const isJson = (c: Context) => (c.req.header('content-type') ?? '').toLowerCase().includes('application/json');
 
 /**
- * The request's arguments for rules with conditions: the JSON body's keys, then
+ * The request's arguments for rules with conditions: the body's keys, then
  * the query and path parameters, which win (a body key never stands in for a
- * parameter). The same view as the gateway's `kortixRuleArgs`.
+ * parameter). The same view as the gateway's `kortixRuleArgs`. The body is
+ * read whatever its content type says; null when one is there but is not a
+ * JSON object, so a conditional rule applies as if it matched.
  */
-async function requestArgs(c: Context, routePath: string): Promise<Record<string, unknown>> {
-  let body: Record<string, unknown> = {};
-  if (isJson(c)) {
-    // Hono caches the parsed body, so the handler reads the same value.
-    const parsed = await c.req.json().catch(() => null);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) body = parsed as Record<string, unknown>;
-  }
+async function requestArgs(c: Context, routePath: string): Promise<Record<string, unknown> | null> {
+  const body = await boundaryArgs(c, routePath);
+  if (body === null) return null;
   return { ...body, ...c.req.query(), ...pathParams(routePath, c.req.path) };
+}
+
+/**
+ * What the handler reads, for the boundary: the body and the path
+ * parameters, which win. Never the query string: a `?agent=` the handler
+ * ignores must not name whose config the write changes. The body is read
+ * whatever its content type says (a handler may parse a `text/plain` body as
+ * JSON). null: a body that is there but is not a JSON object, which the
+ * boundary reads as configuring any agent.
+ */
+async function boundaryArgs(c: Context, routePath: string): Promise<Record<string, unknown> | null> {
+  const params = pathParams(routePath, c.req.path);
+  const method = c.req.method.toUpperCase();
+  if (method === 'GET' || method === 'HEAD') return params;
+  // The body itself, not its headers: an HTTP/2 or in-process request carries
+  // one with neither `content-length` nor `transfer-encoding`.
+  const length = c.req.header('content-length');
+  const hasBody = c.req.raw.body !== null && length !== '0';
+  if (!hasBody) return params;
+  const parsed = await c.req.json().catch(() => undefined);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  return { ...(parsed as Record<string, unknown>), ...params };
 }
 
 /** The same request as `kortix` connector tool arguments: its parameters, and its JSON body as `body`. */
@@ -133,7 +154,7 @@ const PEOPLE_ONLY_REFUSALS: Record<string, { error: string; code?: string }> = {
   },
 };
 
-function refusal(operation: Operation, decision: KortixRuleDecision): HTTPException {
+function refusal(operation: Operation, decision: KortixRuleDecision, boundary?: AgentBoundary): HTTPException {
   const known = decision.source === 'exposure' ? PEOPLE_ONLY_REFUSALS[operation.id] : undefined;
   if (known) return json403({ ...known, operation: operation.id }, known.error);
   const code =
@@ -143,14 +164,20 @@ function refusal(operation: Operation, decision: KortixRuleDecision): HTTPExcept
         ? 'agent_scope_insufficient'
         : decision.source === 'untrusted'
           ? 'untrusted_session'
-          : 'policy_block';
+          : decision.source === 'boundary'
+            ? 'agent_boundary'
+            : 'policy_block';
   const message =
     decision.source === 'exposure'
       ? `"${operation.id}" is for people only. Ask a person in the workspace to do it.`
       : decision.source === 'untrusted'
         ? `This session read a message from someone outside the workspace, so it may not run "${operation.id}". A person in the workspace can do it.`
+        : decision.source === 'boundary'
+          ? boundary?.kind === 'call'
+            ? `This agent may not call that agent ("${operation.id}")${boundary.unattended ? ': it runs with no person behind it' : ''}. A person can allow it under "Call other agents" on the agent's Kortix page.`
+            : `This agent may not configure that agent ("${operation.id}"). A person can allow it under "Configure other agents" on the agent's Kortix page.`
         : decision.source === 'agent_permissions'
-        ? `This agent may not run "${operation.id}" (action "${operation.action}"). Add the action to its kortix_permissions, or give it a policy set on the kortix connector, in kortix.yaml.`
+        ? `This agent may not run "${operation.id}" (action "${operation.action}"): its Kortix API access does not include it. A person turns it on, or adds the action to its kortix_permissions, on the agent's Kortix API page.`
         : `A rule blocks "${operation.id}" for agents${decision.rule ? ` (match "${decision.rule.match}")` : ''}.`;
   return json403(
     { error: true, status: 403, code, operation: operation.id, action: operation.action, source: decision.source, message },
@@ -246,6 +273,24 @@ async function askThroughGateway(c: Context, operation: Operation, routePath: st
   return gatewayAnswer(operation, await withPlatformConnector(principal.projectId, principal.accountId, KORTIX_CONNECTOR_SLUG, call));
 }
 
+/**
+ * The agents a write configures or calls, for the boundary. Loaded on first
+ * use: the target readers (manifest, runtime triggers) are a large graph that
+ * every request through auth would otherwise load.
+ */
+async function boundaryOf(operationId: string, caller: string, c: Context, path: string, projectId: string | null): Promise<AgentBoundary | undefined> {
+  const { agentBoundaryKind, agentBoundaryTargets } = await import('../projects/surface');
+  const kind = agentBoundaryKind(operationId);
+  if (!kind) return undefined;
+  const args = await boundaryArgs(c, path);
+  const resolved = args ? await agentBoundaryTargets(operationId, args, projectId) : { kind, targets: ['*'] };
+  if (!resolved) return undefined;
+  // No person behind the request (a trigger run, an agent's workspace key): it
+  // calls another agent only where a person allowed it.
+  const unattended = resolved.kind === 'call' && getRequestOnBehalfOf(c) === null;
+  return { caller, ...resolved, ...(unattended ? { unattended } : {}) };
+}
+
 /** Decide the request: nothing for allow, a Response for ask, a thrown 403 for block. */
 export async function gateAgentOperation(c: Context): Promise<Response | undefined> {
   if (!isAgentRequest(c)) return undefined;
@@ -274,7 +319,7 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
   const [stored, own, trust] = await Promise.all([
     projectId ? loadProjectPoliciesFor(projectId) : Promise.resolve([] as Policy[]),
     projectId
-      ? loadPlatformConnectorRules(projectId, KORTIX_CONNECTOR_SLUG, setName)
+      ? loadPlatformConnectorRules(projectId, KORTIX_CONNECTOR_SLUG, setName, grant?.agent ?? null)
       : Promise.resolve({ connectorPolicies: [] as Policy[], setPolicies: setName ? null : undefined }),
     // A key outside a session read no outside message: it acts with the agent's own trust.
     c.get('sessionId') ? enforcedSessionTrust(projectId, c.get('sessionId') as string) : Promise.resolve('principal' as const),
@@ -283,6 +328,8 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
   const conditional = [...projectPolicies, ...own.connectorPolicies, ...(own.setPolicies ?? [])].some(
     (p) => (p.conditions?.length ?? 0) > 0 || p.conditionsInvalid,
   );
+  // Whose config this write changes: its own, or another agent's (projects/lib/agent-boundary-targets.ts).
+  const boundary = grant?.agent ? await boundaryOf(operation.id, grant.agent, c, path, projectId) : undefined;
   const decision = decideKortixOperation({
     operation,
     grant,
@@ -290,10 +337,14 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
     setPolicies: own.setPolicies,
     connectorPolicies: own.connectorPolicies,
     trust,
-    ...(conditional ? { args: await requestArgs(c, path), argsAvailable: true } : {}),
+    ...(boundary ? { boundary } : {}),
+    ...(conditional ? await (async () => {
+      const args = await requestArgs(c, path);
+      return args ? { args, argsAvailable: true } : { argsAvailable: false };
+    })() : {}),
   });
   c.set('operation', operation);
   if (decision.action === 'always_run') return undefined;
   if (decision.action === 'require_approval') return askThroughGateway(c, operation, path);
-  throw refusal(operation, decision);
+  throw refusal(operation, decision, boundary);
 }

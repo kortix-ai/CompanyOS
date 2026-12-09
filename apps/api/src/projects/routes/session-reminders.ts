@@ -261,7 +261,9 @@ export async function runReminderResponse(c: Context<AppEnv>, access: ReminderAc
   const now = new Date();
   const fired = await fireTriggerNow({
     projectId,
-    spec: agentCaller ? spec : { ...spec, reminder: { ...spec.reminder!, promptAuthorUserId: loaded.userId } },
+    // An agent running a loop is the agent's own work: the turn never takes on
+    // the person who wrote the loop (it would re-bind the session to them).
+    spec: { ...spec, reminder: { ...spec.reminder!, promptAuthorUserId: agentCaller ? undefined : loaded.userId } },
     payload: {},
     source: 'manual',
     // The caller is the event's author (their credential), never the loop's target session.

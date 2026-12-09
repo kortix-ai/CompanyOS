@@ -372,6 +372,7 @@ export {
   connectionPolicies,
   connectorPolicies,
   connectorPolicySets,
+  agentConnectorAccess,
   connectorProjectPolicies,
   connectorProjectSettings,
   connectorSyncFences,
@@ -400,7 +401,7 @@ export {
   creditCodes,
   creditCodeRedemptions,
 } from './schema/kortix';
-export type { AgentGrant, StoredAgentGrant, StoredKeyScopes, ArtifactCommentMention } from './schema/kortix';
+export type { AgentConnectorAccessEntry, AgentGrant, StoredAgentGrant, StoredKeyScopes, ArtifactCommentMention } from './schema/kortix';
 export { readStoredAgentGrant } from './schema/kortix';
 export type { AccountBrandingRecord, DriveVolumeMoveRecord } from './schema/kortix';
 export type { MemoryThreadLoadLayer } from './schema/kortix';

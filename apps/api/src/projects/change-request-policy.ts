@@ -17,6 +17,7 @@ import {
   triggerEntryEnabled,
   type TriggerSource,
 } from './events/capability-events';
+import { configPathClass, configReferences, isContentPath } from './config-source/config-paths';
 import { describeSecretFindings, type SecretFinding, type SecretScan } from './secret-scan';
 
 // The git proxy reads the capability events through this module
@@ -228,6 +229,208 @@ export function requiredManifestActions(baseText: string | null, headText: strin
   }
   for (const key of was.keys()) if (!now.has(key)) required.add('project.trigger.delete');
   return MANIFEST_WRITE_ACTIONS.filter((action) => required.has(action));
+}
+
+/**
+ * Which agents a change to the config configures, for the agent boundary
+ * (`decideAgentBoundaryFor`): an agent whose `agents.<name>` entry changes,
+ * whose `prompt_file` (before or after) is among `changedPaths`, that a
+ * changed trigger runs (before or after; no `agent` = the default agent), or
+ * that holds a skill, tool, extension or command the change edits (its
+ * registry entry or a file under it). Any other changed top-level key, and a
+ * changed config file no entry names (`configuresEveryAgent`), configure every
+ * agent (`*`).
+ * `null` when a side does not parse: the caller fails closed.
+ */
+/** The agents either side of a manifest declares; an unreadable side declares none. */
+export function manifestAgentNames(baseText: string | null, headText: string | null): string[] {
+  const names = new Set<string>();
+  for (const text of [baseText, headText]) {
+    if (!text?.trim()) continue;
+    try {
+      const agents = parseManifestText(text).agents;
+      if (agents && typeof agents === 'object' && !Array.isArray(agents)) for (const name of Object.keys(agents)) names.add(name);
+    } catch {
+      // agentsChangedByConfig already answered null for an unreadable side.
+    }
+  }
+  return [...names];
+}
+
+export function agentsChangedByConfig(
+  baseText: string | null,
+  headText: string | null,
+  changedPaths: readonly string[],
+  manifestPath?: string | null,
+  /** The files the release builder lists for any agent, at either side (`agentReleaseClosure`). */
+  closure?: ReadonlySet<string>,
+): string[] | null {
+  const read = (text: string | null): Record<string, unknown> | null => {
+    if (text === null || !text.trim()) return {};
+    try {
+      return parseManifestText(text);
+    } catch {
+      return null;
+    }
+  };
+  const before = read(baseText);
+  const after = read(headText);
+  if (before === null || after === null) return null;
+  const changed = new Set<string>();
+  const agentsOf = (raw: Record<string, unknown>): Record<string, unknown> =>
+    raw.agents && typeof raw.agents === 'object' && !Array.isArray(raw.agents) ? (raw.agents as Record<string, unknown>) : {};
+  const [was, now] = [agentsOf(before), agentsOf(after)];
+  const paths = new Set(changedPaths.map((path) => path.replace(/^\.?\//, '')));
+  const promptFile = (spec: unknown): string | null => {
+    const file = spec && typeof spec === 'object' ? (spec as Record<string, unknown>).prompt_file : undefined;
+    return typeof file === 'string' ? file.replace(/^\.?\//, '') : null;
+  };
+  for (const name of new Set([...Object.keys(was), ...Object.keys(now)])) {
+    if (canonicalJson(was[name]) !== canonicalJson(now[name])) changed.add(name);
+    for (const file of [promptFile(was[name]), promptFile(now[name])]) if (file && paths.has(file)) changed.add(name);
+  }
+  const defaultAgent = (raw: Record<string, unknown>) => (typeof raw.default_agent === 'string' && raw.default_agent.trim() ? raw.default_agent.trim() : 'default');
+  // Read as the trigger parser reads it (`normalizeTriggerEntry` flattens
+  // `on:` and `run:`). An app target runs no agent; an `agent` that is not a
+  // name may be any agent's (`*`); no `agent` is the default agent.
+  const agentOf = (entry: { item: unknown } | undefined, raw: Record<string, unknown>): string | null => {
+    if (entry === undefined) return null;
+    const trigger = normalizeTriggerEntry(entry.item);
+    if (!isRow(trigger)) return '*';
+    if (isRow(trigger.target) && trigger.target.app !== undefined && trigger.agent === undefined) return null;
+    const agent = trigger.agent;
+    if (agent === undefined || agent === null) return defaultAgent(raw);
+    if (typeof agent !== 'string' || !agent.trim()) return '*';
+    return agent.trim() === 'default' ? defaultAgent(raw) : agent.trim();
+  };
+  const [triggersWere, triggersNow] = [triggersByKey(before.triggers), triggersByKey(after.triggers)];
+  for (const key of new Set([...triggersWere.keys(), ...triggersNow.keys()])) {
+    if (triggersWere.get(key)?.json === triggersNow.get(key)?.json) continue;
+    for (const agent of [agentOf(triggersWere.get(key), before), agentOf(triggersNow.get(key), after)]) if (agent) changed.add(agent);
+  }
+  // Every other top-level key (`default_agent`, `builtin_agents`, connectors
+  // and their rules, the workspace's rules, and any key added later) may
+  // configure any agent: a change to one configures every agent (`*`). Rules
+  // decide what every agent may do, the agent boundary included (the Kortix
+  // connector's `@agents`), so a rule change is a person's.
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (ATTRIBUTED_KEYS.has(key)) continue;
+    if (canonicalJson(before[key]) !== canonicalJson(after[key])) changed.add('*');
+  }
+  // Skills, tools, extensions and commands run in each agent that holds them:
+  // a change to one configures each holder, as a direct write does
+  // (projects/lib/agent-boundary-targets.ts).
+  const attributed = new Set<string>();
+  for (const [registry, grantKey, absentHoldsAll] of REGISTRIES) {
+    const entries = (raw: Record<string, unknown>) => {
+      const value = raw[registry];
+      return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+    };
+    const [regWas, regNow] = [entries(before), entries(after)];
+    for (const name of new Set([...Object.keys(regWas), ...Object.keys(regNow)])) {
+      const roots = [registryRoot(regWas[name]), registryRoot(regNow[name])].filter((root): root is string => root !== null);
+      const touched = [...paths].filter((path) => roots.some((root) => path === root || path.startsWith(`${root}/`)));
+      for (const path of touched) attributed.add(path);
+      if (canonicalJson(regWas[name]) === canonicalJson(regNow[name]) && touched.length === 0) continue;
+      for (const raw of [before, after]) {
+        for (const [agent, spec] of Object.entries(agentsOf(raw))) {
+          const grant = spec && typeof spec === 'object' ? (spec as Record<string, unknown>)[grantKey] : undefined;
+          if (holdsGrant(grant, name, absentHoldsAll)) changed.add(agent);
+        }
+      }
+    }
+  }
+  for (const spec of [...Object.values(was), ...Object.values(now)]) {
+    const file = promptFile(spec);
+    if (file) attributed.add(file);
+  }
+  // Every agent's release reads the root instructions by name
+  // (`AGENT_ROOT_FILES`, config-releases/builder.ts): an entry that names one
+  // never makes it that entry's alone.
+  for (const path of ROOT_INSTRUCTIONS) attributed.delete(path);
+  if ([...paths].some((path) => !attributed.has(path) && configuresEveryAgent(path, before, after, manifestPath, closure))) changed.add('*');
+  return [...changed].sort();
+}
+
+/**
+ * A changed file no agent entry or registry names configures every agent when
+ * a config reader needs it (`config-source/config-paths.ts`: the root
+ * `AGENTS.md` and `CLAUDE.md`, the fixed config folders, a file either side's
+ * manifest references, a file an agent's release ships such as one a skill
+ * links to), or when it is a module or module-resolution file and
+ * either side runs a local tool or extension module: a tool's imports can sit
+ * anywhere outside workspace content. The manifest itself is read key by key
+ * above.
+ */
+function configuresEveryAgent(
+  path: string,
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+  manifestPath: string | null | undefined,
+  closure: ReadonlySet<string> | undefined,
+): boolean {
+  if (isContentPath(path)) return false;
+  const refsOf = (raw: Record<string, unknown>) => configReferences(raw);
+  const [was, now] = [refsOf(before), refsOf(after)];
+  const references = { files: new Set([...was.files, ...now.files]), folders: [...was.folders, ...now.folders] };
+  const kind = configPathClass(path, { manifestPath, references, ...(closure ? { closure } : {}) });
+  if (kind === 'manifest') return false;
+  if (kind !== null || AGENT_HOME_FOLDER.test(path)) return true;
+  return MODULE_FILE.test(path) && (runsLocalModules(before) || runsLocalModules(after));
+}
+
+/** The instruction files at the repository root every agent's release reads. */
+const ROOT_INSTRUCTIONS = ['AGENTS.md', 'CLAUDE.md'];
+
+/** Folders a harness reads agent config from by convention (`.agents/skills`, `.kortix/`, `extensions/`). */
+const AGENT_HOME_FOLDER = /^(?:\.agents|\.kortix|extensions)\//;
+
+/** A file a tool or extension module's resolution can read: source, JSON, lock and package files. */
+const MODULE_FILE = /(?:\.(?:[cm]?[jt]sx?|json)|(?:^|\/)(?:bunfig\.toml|bun\.lockb?|pnpm-lock\.yaml|yarn\.lock|\.npmrc))$/;
+
+/** Does the manifest register a tool or extension whose module is a repository file? */
+function runsLocalModules(raw: Record<string, unknown>): boolean {
+  return ['tools', 'extensions'].some((registry) => {
+    const value = raw[registry];
+    return isRow(value) && Object.values(value).some((entry) => registryRoot(entry) !== null);
+  });
+}
+
+/** The top-level keys whose changes are named agent by agent above; any other key's change configures every agent. */
+const ATTRIBUTED_KEYS: ReadonlySet<string> = new Set(['agents', 'triggers', 'skills', 'tools', 'extensions', 'commands']);
+
+/** The registries whose entries run inside the agents that hold them: [registry, agent grant key, absent grant holds all]. */
+const REGISTRIES: readonly (readonly [string, string, boolean])[] = [
+  ['skills', 'skills', false],
+  ['tools', 'tools', true],
+  ['extensions', 'extensions', false],
+  ['commands', 'commands', false],
+];
+
+/** The repo folder or file a registry entry points at: a path string, a command's `prompt_file`, or an extension's `pi` (a path or `{ source }`) or `opencode` module. */
+function registryRoot(entry: unknown): string | null {
+  const local = (value: unknown): string | null => {
+    if (typeof value !== 'string' || value.startsWith('npm:')) return null;
+    const root = value.replace(/^\.?\//, '').replace(/\/+$/, '');
+    return root || null;
+  };
+  if (typeof entry === 'string') return local(entry);
+  if (!entry || typeof entry !== 'object') return null;
+  const spec = entry as Record<string, unknown>;
+  // An extension's `pi` is a path, or pi's `{ source, … }` form; `opencode` is a module path.
+  const pi = spec.pi && typeof spec.pi === 'object' ? (spec.pi as Record<string, unknown>).source : spec.pi;
+  return local(spec.prompt_file) ?? local(pi) ?? local(spec.opencode) ?? local(spec.path);
+}
+
+/** Does an agent's grant hold `name`? `*`/`all`, a list naming it, or `{ exclude }` without it; absent as `absentHoldsAll`. */
+function holdsGrant(grant: unknown, name: string, absentHoldsAll: boolean): boolean {
+  if (grant === undefined || grant === null) return absentHoldsAll;
+  if (typeof grant === 'string') return ['*', 'all'].includes(grant.trim().toLowerCase());
+  if (Array.isArray(grant)) return grant.some((item) => typeof item === 'string' && (item.trim() === '*' || item.trim() === name));
+  if (typeof grant === 'object' && Array.isArray((grant as { exclude?: unknown }).exclude)) {
+    return !((grant as { exclude: unknown[] }).exclude).includes(name);
+  }
+  return false;
 }
 
 /** Does `after` lack a key `before` has? A `skills` registry is a map (or a list of names). */

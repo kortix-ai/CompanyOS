@@ -314,6 +314,7 @@ export const REMAINING_UI_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Kortix Gateway': 'text88099e99f545',
   'Kortix OpenAPI document': 'texte84ccb2c62c8',
   'Kortix Public Content': 'textcc9a80a16e3c',
+  'Kortix API': 'textae145ed161d9',
   'Kortix permissions': 'text8f12a6e05e6d',
   'kortix-ai/kortix · since Mon': 'textc4736485c745',
   Latency: 'texte0e7d293043c',

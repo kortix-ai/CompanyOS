@@ -61,6 +61,7 @@ import { beforeAnswerEnds } from './answer-end';
 import { PushBody, type PackRead } from './push-body';
 import { pushBufferHeld, PUSH_BUFFER_RETRY_AFTER_SECONDS } from './push-buffer-budget';
 import { resolveFeatureFlag } from '../feature-flags/registry';
+import { decideAgentBoundaryFor } from '../connectors/project-policies';
 import {
   MAX_CHECKED_PUSH_BYTES,
   autoMergeAfterPush,
@@ -629,6 +630,25 @@ async function gateReceivePack(
           `pushing ${auth.project.defaultBranch} could change agent grants without review, and an agent ` +
           'grants only what it holds; push your own branch and open a change request',
       });
+    }
+  }
+  // A push to the default branch lands without a merge, so nothing checks
+  // whose config it changes: an agent pushes it only when it may configure
+  // every agent (`kortix.@agents`). Otherwise its own branch and a change
+  // request, whose merge checks each agent it changes. The agent is the one
+  // the credential acts as: a session token, or a workspace key minted for it.
+  const actingGrant = refCaller.agentGrant?.agent ? refCaller.agentGrant : (auth.actingAgentGrant ?? null);
+  if (denials.length === 0 && toDefault.length > 0 && actingGrant?.agent) {
+    const boundary = await decideAgentBoundaryFor(auth.project.projectId, actingGrant, ['*']);
+    if (boundary.action !== 'always_run') {
+      for (const u of parsed.updates) {
+        denials.push({
+          ref: u.ref,
+          reason: u.ref === defaultRef
+            ? `pushing ${auth.project.defaultBranch} could change another agent's config unchecked; push your own branch and open a change request`
+            : `not pushed: ${auth.project.defaultBranch} was refused`,
+        });
+      }
     }
   }
   // The checks below read the pack: a push to the default branch, and any

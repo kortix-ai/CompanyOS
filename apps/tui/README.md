@@ -436,8 +436,9 @@ installed, else `npx --yes @kortix/agent-tunnel@latest`). The TUI returns
 with one toast line: "Computer connected", or what failed and the fix.
 `Ctrl+C` stops the agent and keeps the TUI. `Esc` is "Not now". The second
 "Not now" on a host ends the offer there; the count is `computerOffer` in
-`tui.json`. The sheet never shows without a terminal or inside a Kortix
-session.
+`tui.json`. The sheet never shows without a terminal, inside a Kortix session, or on a
+remote machine (a PTXP box: `PT_BOX`; an SSH shell: `SSH_CONNECTION`), which is
+not your own computer; `/computer` still connects one by hand.
 
 `/computer` shows this computer's state for the host (the API it is paired
 with, the access mode, an allow in force, keep awake, its switches) and the

@@ -10,6 +10,7 @@ import {
   computerStatusLines,
   computerRequestLine,
   notNow,
+  remoteMachine,
   shouldOfferComputer,
 } from './offer.ts';
 
@@ -274,5 +275,15 @@ describe('an approval request', () => {
     expect(computerRequestLine({ id: 'r', requestedAt: '', capability: null, method: null, change: true })).toBe(
       'Kortix asks to change when it may use this computer.',
     );
+  });
+});
+
+describe('a remote machine is not offered', () => {
+  test('a PTXP box or an SSH shell: no offer; the local computer still gets one', () => {
+    expect(shouldOfferComputer({ ...base, remote: true })).toBe(false);
+    expect(shouldOfferComputer({ ...base, remote: false })).toBe(true);
+    expect(remoteMachine({ PT_BOX: 'main2' })).toBe(true);
+    expect(remoteMachine({ SSH_CONNECTION: '10.0.0.1 22 10.0.0.2 22' })).toBe(true);
+    expect(remoteMachine({})).toBe(false);
   });
 });

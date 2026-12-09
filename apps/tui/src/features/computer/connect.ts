@@ -18,7 +18,7 @@ import {
 
 import { prefsPath, readPrefs, writePrefs } from '../../lib/prefs.ts';
 import type { ToastKind } from '../../ui/index.ts';
-import { computerConnectToast, notNow, shouldOfferComputer } from './offer.ts';
+import { computerConnectToast, notNow, remoteMachine, shouldOfferComputer } from './offer.ts';
 
 /** The key `tui.json` counts "Not now" under: the host's API origin. */
 export function offerKey(backendUrl: string): string {
@@ -39,6 +39,7 @@ export function offerComputerAtBoot(backendUrl: string, path: string = prefsPath
     dismissed: readPrefs(path).computerOffer ?? {},
     tty: process.stdin.isTTY === true && process.stdout.isTTY === true,
     inSession: deps.inSession,
+    remote: remoteMachine(),
   });
 }
 

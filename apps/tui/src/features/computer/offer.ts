@@ -42,8 +42,14 @@ export function shouldOfferComputer(input: {
   tty: boolean;
   /** The TUI runs inside a Kortix session: that sandbox is no person's computer. */
   inSession: boolean;
+  /**
+   * The TUI runs on a remote machine (a PTXP box, an SSH shell): it is not the
+   * person's own computer, and offering to connect it links the wrong one.
+   * `/computer` still connects it by hand.
+   */
+  remote?: boolean;
 }): boolean {
-  if (!input.tty || input.inSession) return false;
+  if (!input.tty || input.inSession || input.remote) return false;
   if (input.here.kind === 'connected') return false;
   return (input.dismissed[input.origin] ?? 0) < NEVER_AFTER;
 }
@@ -232,4 +238,9 @@ const REQUEST_WHAT: Record<string, string> = {
 export function computerRequestLine(request: ComputerAccessRequest): string {
   if (request.change) return 'Kortix asks to change when it may use this computer.';
   return `A Kortix session asks to use ${REQUEST_WHAT[request.capability ?? ''] ?? 'this computer'}.`;
+}
+
+/** A remote machine, not the person's own computer: a PTXP box or an SSH shell. */
+export function remoteMachine(env: Record<string, string | undefined> = process.env): boolean {
+  return Boolean(env.PT_BOX || env.SSH_CONNECTION || env.SSH_TTY);
 }

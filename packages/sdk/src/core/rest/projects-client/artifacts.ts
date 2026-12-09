@@ -259,14 +259,17 @@ export async function shareArtifactPath(projectId: string, input: ShareArtifactP
 
 /** Save files into the artifact in Files. */
 /**
- * A browser drops a `keepalive` request whose body is 64 KiB or more (its limit for all
- * keepalive requests in flight). A larger save goes out as a plain request.
+ * A browser refuses a `keepalive` request when the bodies of all keepalive requests in flight
+ * reach 64 KiB. This SDK keeps its own keepalive saves under 60 000 bytes together; a save that
+ * would pass that goes out as a plain request.
  */
 const KEEPALIVE_MAX_BYTES = 60_000;
+// replica-local: one browser tab.
+let keepaliveBytes = 0;
 
 /**
  * Save files. `keepalive`: the request outlives a page that is closing (a tab hidden or
- * unloaded with an edit not saved yet), while its body fits the browser's keepalive limit.
+ * unloaded with an edit not saved yet), while it fits the keepalive budget above.
  */
 export async function saveArtifact(
   projectId: string,
@@ -274,11 +277,16 @@ export async function saveArtifact(
   input: SaveArtifactInput,
   options?: { keepalive?: boolean },
 ) {
-  const keepalive =
-    !!options?.keepalive && new TextEncoder().encode(JSON.stringify(input)).byteLength < KEEPALIVE_MAX_BYTES;
-  return unwrap(
-    await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input, keepalive ? { keepalive } : undefined),
-  );
+  const bytes = options?.keepalive ? new TextEncoder().encode(JSON.stringify(input)).byteLength : 0;
+  const keepalive = !!options?.keepalive && keepaliveBytes + bytes < KEEPALIVE_MAX_BYTES;
+  if (keepalive) keepaliveBytes += bytes;
+  try {
+    return unwrap(
+      await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input, keepalive ? { keepalive } : undefined),
+    );
+  } finally {
+    if (keepalive) keepaliveBytes -= bytes;
+  }
 }
 
 /** Rename or share. */

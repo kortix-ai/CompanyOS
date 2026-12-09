@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   AUTOSAVE_MS,
   SAVE_GAP_MS,
+  URGENT_GAP_MS,
   VERIFY_MS,
   createDocSaver,
   forget,
@@ -310,8 +311,8 @@ describe('doc autosave', () => {
       ['s1 s2 s3 s4', 'v2'],
     ]);
     const starts = file.writes.map((w) => w.startedAt);
-    // The follow-up starts when the first save returns (its latency), not SAVE_GAP_MS later.
-    expect(starts[1]! - starts[0]!).toBe(1_000);
+    // The follow-up starts URGENT_GAP_MS after the first save returns, not SAVE_GAP_MS.
+    expect(starts[1]! - starts[0]!).toBe(1_000 + URGENT_GAP_MS);
   });
 
   test('a restore of the text before an outside change saves as a new version on top of it', async () => {
@@ -347,31 +348,78 @@ describe('doc autosave', () => {
     expect(conflicts()).toBe(0);
   });
 
-  test('structural edits 0.5 s apart both reach the file within 1 s: no SAVE_GAP_MS wait after a structural save', async () => {
+  test('structural edits 0.5 s apart: the second goes out URGENT_GAP_MS after the first returned', async () => {
     const { clock, file, change } = setup('a');
     file.latency = 200;
     change('a b');
     await clock.advance(500);
     change('a b c');
-    await clock.advance(500);
+    await clock.advance(1_000);
     expect(file.writes.map((w) => [w.text, w.startedAt])).toEqual([
       ['a b', 0],
-      ['a b c', 500],
+      ['a b c', 200 + URGENT_GAP_MS],
     ]);
     expect(file.text).toBe('a b c');
   });
 
-  test('a structural edit during a save goes out as soon as that save returns', async () => {
+  test('urgent saves never start closer than URGENT_GAP_MS (the mount merge loses closer writes)', async () => {
+    const { clock, file, change, saver } = setup('a');
+    file.latency = 100;
+    for (let i = 1; i <= 6; i++) {
+      change(`a ${i}`);
+      if (i % 2) saver.flush({ keepalive: true });
+      await clock.advance(150);
+    }
+    await clock.advance(10_000);
+    const w = file.writes;
+    for (let i = 1; i < w.length; i++)
+      expect(w[i]!.startedAt - (w[i - 1]!.startedAt + 100)).toBeGreaterThanOrEqual(URGENT_GAP_MS);
+    expect(file.text).toBe('a 6');
+  });
+
+  test('a structural edit during a save goes out URGENT_GAP_MS after that save returns', async () => {
     const { clock, file, change } = setup('a');
     file.latency = 400;
     change('a b');
     await clock.advance(100);
     change('a b c');
-    await clock.advance(400);
+    await clock.advance(2_000);
     expect(file.writes.map((w) => [w.text, w.startedAt])).toEqual([
       ['a b', 0],
-      ['a b c', 400],
+      ['a b c', 400 + URGENT_GAP_MS],
     ]);
+  });
+
+  test('typing queued in the gap, then a structural edit: the newest text is written last', async () => {
+    const { clock, file, type, change } = setup('a');
+    file.latency = 2_000;
+    type('a n');
+    await clock.advance(2_100);
+    type('a n n2');
+    await clock.advance(2_400);
+    change('a n n2 SLIDE');
+    await clock.advance(20_000);
+    expect(file.writes.at(-1)?.text).toBe('a n n2 SLIDE');
+    expect(file.text).toBe('a n n2 SLIDE');
+  });
+
+  test('typing during a failed save backoff: the older retry text is never written after the newer one', async () => {
+    const { clock, file, type } = setup('a');
+    const write = file.write;
+    let down = 1;
+    file.write = async (text, base, keepalive) => {
+      if (down-- > 0) {
+        file.writes.push({ text, base, startedAt: clock.now() });
+        throw new Error('Failed to fetch');
+      }
+      return write(text, base, keepalive);
+    };
+    type('a 1');
+    await clock.advance(2_010);
+    type('a 1 2');
+    await clock.advance(20_000);
+    expect(file.writes.at(-1)?.text).toBe('a 1 2');
+    expect(file.text).toBe('a 1 2');
   });
 
   test('a structural edit waits out a failed save backoff like any other edit', async () => {
@@ -396,23 +444,38 @@ describe('doc autosave', () => {
     expect(file.text).toBe('a b c');
   });
 
-  test('leaving the page sends what waits at once with keepalive; a save in flight is not doubled', async () => {
-    const { clock, file, saver, type, change } = setup('a');
+  test('a hidden tab sends what waits with keepalive, but still URGENT_GAP_MS after the last save', async () => {
+    const { clock, file, saver, type } = setup('a');
     type('a typed');
     saver.flush({ keepalive: true });
     await clock.advance(10);
     expect(file.writes.map((w) => [w.text, w.keepalive])).toEqual([['a typed', true]]);
-    // Inside SAVE_GAP_MS of that save: leaving does not wait for the gap.
-    file.latency = 1_000;
-    change('a typed b');
-    await clock.advance(10);
-    type('a typed b c');
+    type('a typed b');
     saver.flush({ keepalive: true });
-    await clock.advance(10);
-    expect(file.writes.map((w) => w.text)).toEqual(['a typed', 'a typed b']);
+    await clock.advance(URGENT_GAP_MS - 100);
+    expect(file.writes).toHaveLength(1);
+    await clock.advance(200);
+    expect(file.writes.map((w) => [w.text, w.keepalive])).toEqual([
+      ['a typed', true],
+      ['a typed b', true],
+    ]);
   });
 
-  test('the page unloading during a save sends the newest text at once, unconditional, with keepalive', async () => {
+  test('the page unloading with an edit queued behind the gap sends it at once, on the version it edited', async () => {
+    const { clock, file, saver, change } = setup('a');
+    change('a b');
+    await clock.advance(100);
+    change('a b c');
+    saver.leave();
+    await clock.advance(10);
+    expect(file.writes.map((w) => [w.text, w.base, w.keepalive ?? false, w.startedAt])).toEqual([
+      ['a b', 'v1', false, 0],
+      ['a b c', 'v2', true, 100],
+    ]);
+    expect(file.text).toBe('a b c');
+  });
+
+  test('the page unloading during a save sends the newest text on that save\'s base: the server refuses whichever lands second', async () => {
     const { clock, file, saver, change } = setup('a');
     file.latency = 2_000;
     change('a b');
@@ -422,12 +485,12 @@ describe('doc autosave', () => {
     await clock.advance(10);
     expect(file.writes.map((w) => [w.text, w.base, w.keepalive ?? false])).toEqual([
       ['a b', 'v1', false],
-      ['a b c', null, true],
+      ['a b c', 'v1', true],
     ]);
-    // The editor is gone: nothing more is written on its own.
+    // Never a blind overwrite: an agent's newer version is safe. The editor is gone: no more writes.
     await clock.advance(30_000);
     expect(file.writes).toHaveLength(2);
-    expect(file.text).toBe('a b c');
+    expect(file.text).toBe('a b');
   });
 
   test('the page unloading with nothing waiting sends nothing', async () => {

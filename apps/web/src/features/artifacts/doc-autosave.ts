@@ -46,6 +46,12 @@ const RETRY_MAX_MS = 30_000;
  */
 export const SAVE_GAP_MS = 1_500;
 /**
+ * The gap for a structural edit (a slide added, moved, deleted) or a hidden tab: the shortest
+ * spacing that lost no write in the measurement above (0 of 4 from 700 ms). Only the last
+ * chance on `pagehide` (`leave`) skips it.
+ */
+export const URGENT_GAP_MS = 700;
+/**
  * One look at the file this long after the last save: the mount's merge
  * lands after the save, and an idle editor would never see it.
  * ponytail: one look per idle; a live file watch if agents edit open docs often.
@@ -139,8 +145,17 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
   let known = start;
   let saving = false;
   let queued: string | null = null;
-  /** The queued text holds a structural edit: it goes out as soon as the save in flight returns. */
-  let urgent = false;
+  /** The gap the queued text asked for: SAVE_GAP_MS, or URGENT_GAP_MS for a structural edit. */
+  let queuedGap = SAVE_GAP_MS;
+  /** The queued text goes out with keepalive (the tab was hidden while it waited). */
+  let queuedKeepalive = false;
+  /** The version the save in flight edited: `leave` writes on it too. */
+  let flightBase: string | null = null;
+  const unqueue = () => {
+    queued = null;
+    queuedGap = SAVE_GAP_MS;
+    queuedKeepalive = false;
+  };
   let conflict = false;
   let closed = false;
   let heals = 0;
@@ -178,10 +193,9 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     next = clock.set(() => {
       next = null;
       const text = queued;
-      const now = urgent;
-      queued = null;
-      urgent = false;
-      if (text !== null) void save(text, { urgent: now });
+      const options = { gap: queuedGap, keepalive: queuedKeepalive };
+      unqueue();
+      if (text !== null) void save(text, options);
     }, ms);
   };
 
@@ -190,8 +204,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     // A closed editor leaves the file as it is; the next open shows it.
     if (closed) return;
     conflict = true;
-    queued = null;
-    urgent = false;
+    unqueue();
     deps.onStatus('conflict');
     deps.onConflict();
   };
@@ -230,23 +243,27 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
   };
 
   /**
-   * `urgent` (a structural edit): no SAVE_GAP_MS after the last save, so a quick reload keeps it.
-   * `keepalive` (the page is going away): no gap either, and the request outlives the page.
+   * `gap`: the least time since the last save ended (SAVE_GAP_MS; URGENT_GAP_MS for a structural
+   * edit or a hidden tab). `keepalive`: the request may outlive the page.
    */
   const save = async (
     text: string,
-    { urgent: now = false, keepalive = false }: { urgent?: boolean; keepalive?: boolean } = {},
+    { gap = SAVE_GAP_MS, keepalive = false }: { gap?: number; keepalive?: boolean } = {},
   ): Promise<void> => {
     if (conflict) return;
-    const wait = ended + (now || keepalive ? 0 : SAVE_GAP_MS) - clock.now();
+    const wait = ended + gap - clock.now();
     if (saving || wait > 0) {
       queued = text;
-      urgent = urgent || now;
+      queuedGap = Math.min(queuedGap, gap);
+      queuedKeepalive = queuedKeepalive || keepalive;
       pending();
       if (!saving) later(wait);
       return;
     }
     next = stop(next);
+    // `text` is the newest: an older text still queued (a retry, a typing save held by the gap)
+    // must never be written after it.
+    unqueue();
     const at = known;
     if (text === at.text) {
       hand(known);
@@ -257,6 +274,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     remember(id, text);
     pending();
     saving = true;
+    flightBase = at.version;
     let after: number | null = 0;
     try {
       known = {
@@ -287,7 +305,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       ended = clock.now();
     }
     if (after === null) return;
-    if (queued !== null) return later(Math.max(after, urgent ? 0 : SAVE_GAP_MS));
+    if (queued !== null) return later(Math.max(after, queuedGap));
     heals = 0;
     hand(known);
     deps.onStatus(debounce !== null ? 'unsaved' : 'saved');
@@ -306,7 +324,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
           queued = deps.text();
           return;
         }
-        void save(deps.text(), { urgent: true });
+        void save(deps.text(), { gap: URGENT_GAP_MS });
         return;
       }
       debounce = clock.set(() => {
@@ -320,17 +338,16 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
      */
     flush({ keepalive = false }: { keepalive?: boolean } = {}) {
       if (keepalive) {
-        // The page is going away (pagehide, tab hidden): send what waits now, past the gap and
-        // any backoff. A save in flight is left alone: what waits behind it needs its version,
-        // and `beforeunload` warns the person instead.
-        if (saving || conflict) return;
+        // The tab is hidden (it may never come back): send what waits with keepalive, past the
+        // debounce and any backoff, but still URGENT_GAP_MS after the last save. Behind a save in
+        // flight it stays queued, with keepalive, until that save returns.
+        if (conflict) return;
         const text = debounce !== null ? deps.text() : queued;
         if (text === null) return;
         debounce = stop(debounce);
         next = stop(next);
-        queued = null;
-        urgent = false;
-        void save(text, { keepalive: true });
+        unqueue();
+        void save(text, { gap: URGENT_GAP_MS, keepalive: true });
         return;
       }
       if (debounce !== null) {
@@ -370,29 +387,30 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       return { ...now, previous: at.text };
     },
     /**
-     * The page unloads (`pagehide`): this is the last chance to send what waits. With no save in
-     * flight it goes out as a normal save, with keepalive. Behind a save in flight it cannot wait
-     * for that save's version: it goes out at once, unconditional (no `base_version`), with
-     * keepalive, so the newest text lands whichever request the server finishes last. Then the
-     * editor never writes again.
+     * The page unloads (`pagehide`): the last chance to send what waits. It goes out at once, with
+     * keepalive, past every gap. With no save in flight it edits the version this tab holds.
+     * Behind a save in flight it edits that save's base: the server refuses (409) whichever of
+     * the two lands second, so it never overwrites a newer version from someone else; when the
+     * save in flight lands first, the newest edit is lost and only `beforeunload` warned about it.
+     * Then the editor never writes again.
      */
     leave() {
       if (closed || conflict) return;
-      const waiting = debounce !== null || queued !== null;
-      if (!waiting) return;
-      if (!saving) {
-        this.flush({ keepalive: true });
-        closed = true;
-        return;
-      }
+      if (debounce === null && queued === null) return;
       const text = deps.text();
       debounce = stop(debounce);
       next = stop(next);
-      queued = null;
-      urgent = false;
+      unqueue();
       closed = true;
+      if (!saving) {
+        void save(text, { gap: 0, keepalive: true });
+        return;
+      }
       remember(id, text);
-      void deps.write(text, null, { keepalive: true }).catch(() => {});
+      deps.write(text, flightBase, { keepalive: true }).catch((err: unknown) => {
+        // The page is gone or going: nothing can show it. Leave a trace for a still-open console.
+        console.warn('[artifact autosave] the last save on leaving failed', err);
+      });
     },
     /** Something is not in the file yet. */
     busy: () => debounce !== null || saving || next !== null || conflict,

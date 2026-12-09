@@ -62,3 +62,24 @@ test('a save asked to outlive the page goes out with keepalive, only while its b
   await saveArtifact('p1', 'a1', { files: { 'index.html': { content: 'small' } } });
   expect(last().keepalive).toBeFalsy();
 });
+
+test('keepalive saves share one budget: a second one over the limit while the first is in flight goes out plain', async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const inits: { keepalive?: boolean }[] = [];
+  globalThis.fetch = mock(async (_url: unknown, opts: { keepalive?: boolean } = {}) => {
+    inits.push({ keepalive: opts.keepalive });
+    if (inits.length === 1) await held;
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  }) as unknown as typeof fetch;
+  const body = { files: { 'index.html': { content: 'x'.repeat(35_000) } } };
+  const first = saveArtifact('p1', 'a1', body, { keepalive: true });
+  await new Promise((r) => setTimeout(r, 0));
+  await saveArtifact('p1', 'a1', body, { keepalive: true });
+  expect(inits.map((i) => !!i.keepalive)).toEqual([true, false]);
+  release();
+  await first;
+  // The first one settled: its bytes are free again.
+  await saveArtifact('p1', 'a1', body, { keepalive: true });
+  expect(inits.map((i) => !!i.keepalive)).toEqual([true, false, true]);
+});

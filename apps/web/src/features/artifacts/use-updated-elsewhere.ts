@@ -1,7 +1,7 @@
 'use client';
 
 import { dismissToast, undoToast } from '@kortix/ui/toast';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -22,9 +22,10 @@ export function useUpdatedElsewhere(artifactId: string): ElsewhereNotice {
   useEffect(() => {
     tRef.current = t;
   });
-  const id = `updated-elsewhere-${artifactId}`;
-  const [notice] = useState(() =>
-    createElsewhereNotice({
+  // One notice per artifact: a new artifact in the same editor gets its own (and the old one closes).
+  const notice = useMemo(() => {
+    const id = `updated-elsewhere-${artifactId}`;
+    return createElsewhereNotice({
       durationMs: UPDATED_ELSEWHERE_MS,
       show: (onUndo) => {
         undoToast(tRef.current('updatedElsewhere'), {
@@ -36,8 +37,8 @@ export function useUpdatedElsewhere(artifactId: string): ElsewhereNotice {
       },
       dismiss: () => dismissToast(id),
       forget: (texts) => forget(artifactId, texts),
-    }),
-  );
+    });
+  }, [artifactId]);
   useEffect(() => () => notice.close(), [notice]);
   return notice;
 }

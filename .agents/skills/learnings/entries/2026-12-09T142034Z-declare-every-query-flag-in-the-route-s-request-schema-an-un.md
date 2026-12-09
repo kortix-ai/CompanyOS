@@ -16,7 +16,7 @@ admin or operator route, or calling an operator route with one.
 dev. `POST /v1/admin/api/projects/:id/config-volume/import?dry_run=1`
 imported for real and wrote a volume version: the route never declared
 `dry_run`, though the import function supports it. Test workspaces only. The
-route now declares and passes it (PR #PRNUM).
+route now declares and passes it (PR #14080).
 
 **Enforcement:** `apps/api/src/__tests__/integration-config-import-http.test.ts`
 ("dry_run=1 (or true) answers would_import ... and writes nothing").

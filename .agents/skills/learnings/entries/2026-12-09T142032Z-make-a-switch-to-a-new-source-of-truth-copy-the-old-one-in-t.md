@@ -17,7 +17,7 @@ reader trusts: `config_volume`, a storage backend switch, a cutover script.
 dev. The operator imported git into the volume, then turned `config_volume`
 on in a second call. A change merged into git between the two calls was on
 no volume, and the next session did not have it. No prod workspace had the
-flag on. The switch now imports first (PR #PRNUM).
+flag on. The switch now imports first (PR #14080).
 
 **Enforcement:** `apps/api/src/__tests__/integration-config-volume-switch-import.test.ts`
 (git moved between the import and the flag write) and REST flow `CFGV-6`

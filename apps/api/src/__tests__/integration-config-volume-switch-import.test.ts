@@ -11,7 +11,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 const { db } = await import('../shared/db');
 const { configVersionPaths, projects } = await import('@kortix/db');
 const { eq } = await import('drizzle-orm');
-const { resolveFeatureFlag } = await import('../feature-flags/registry');
+const { config } = await import('../config');
+const { explicitOverride, resolveFeatureFlag } = await import('../feature-flags/registry');
 const { writeProjectFeatureFlag } = await import('../feature-flags/write');
 const { findConfigVolume, saveConfigVersionBytes } = await import('../projects/config-volume');
 const { versionRecords } = await import('../projects/config-volume/paths');
@@ -101,6 +102,21 @@ describe('turning config_volume on imports first', () => {
     await writeProjectFeatureFlag(projectId, 'config_volume', true);
     expect(await flagOn(projectId)).toBe(true);
     expect(await headMessage(projectId)).toBe(`Import from git ${tip}`);
+  });
+
+  test('under the kill switch KORTIX_CONFIG_VOLUMES=off, a write of on is stored and imports nothing: the flag resolves off', async () => {
+    const { projectId } = await workspace('switch-kill', { ...CONFIG_FILES });
+    const switchBefore = config.KORTIX_CONFIG_VOLUMES;
+    try {
+      config.KORTIX_CONFIG_VOLUMES = 'off';
+      await writeProjectFeatureFlag(projectId, 'config_volume', true);
+      expect(await flagOn(projectId)).toBe(false);
+    } finally {
+      config.KORTIX_CONFIG_VOLUMES = switchBefore;
+    }
+    const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, projectId));
+    expect(explicitOverride(row!.metadata, 'config_volume')).toBe(true);
+    expect(await findConfigVolume(projectId)).toBeNull();
   });
 
   test('a write that leaves the flag on with a volume imports nothing', async () => {

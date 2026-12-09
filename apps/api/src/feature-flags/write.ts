@@ -95,12 +95,23 @@ async function flushBeforeConfigVolumeOff(projectId: string, enabled: boolean | 
  * default-branch tip (projects/config-volume/import.ts `importConfigForSwitch`),
  * so no change merged into git before the switch is lost when the volume
  * becomes the truth. It runs when the flag was off, or was on with no volume
- * yet (the platform default turned it on, nothing imported). A clear returns
- * the flag to its default: it imports only when the default is on.
+ * yet (the platform default turned it on, nothing imported). "On" is the
+ * value the flag resolves to after the write: a clear counts the platform
+ * default, and under the kill switch `KORTIX_CONFIG_VOLUMES=off` a stored on
+ * stays off, so nothing is imported that could go stale before the switch is
+ * lifted (a flag on with no volume reads git).
  */
 async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | null, actorUserId: string | null): Promise<{ gitSha: string } | null> {
-  if (!(enabled ?? resolveFeatureFlag({}, 'config_volume'))) return null;
   const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row) return null;
+  if (!row || !configVolumeAfterWrite(row.metadata, enabled)) return null;
   return importConfigForSwitch(projectId, { wasOn: resolveFeatureFlag(row.metadata, 'config_volume'), actorUserId });
+}
+
+/** What `config_volume` resolves to once `enabled` is written over `metadata`. */
+function configVolumeAfterWrite(metadata: unknown, enabled: boolean | null): boolean {
+  const base = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>) : {};
+  const experimental = { ...(base.experimental && typeof base.experimental === 'object' ? (base.experimental as Record<string, unknown>) : {}) };
+  if (enabled === null) delete experimental.config_volume;
+  else experimental.config_volume = enabled;
+  return resolveFeatureFlag({ ...base, experimental }, 'config_volume');
 }

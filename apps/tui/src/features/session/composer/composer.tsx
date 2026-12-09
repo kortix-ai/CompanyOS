@@ -25,7 +25,15 @@
  * count straight off the inbox.
  */
 
-import { type SessionPromptOverrides, type SessionPromptPart, runtimeSupports } from '@kortix/sdk';
+import {
+  type SessionPromptOverrides,
+  type SessionPromptPart,
+  findFiles,
+  listFiles,
+  runtimeSupports,
+  toWorkspaceRelative,
+} from '@kortix/sdk';
+import { createWorkspaceSearchClient } from '@kortix/sdk/workspace-search';
 import {
   type UseSessionResult,
   mintSessionWireMessageId,
@@ -62,6 +70,14 @@ import { useLocalAttachments } from './use-local-attachments.ts';
 import { AgentsStrip, stripHeight } from '../../agents/agents-strip.tsx';
 
 export type SessionState = UseSessionResult;
+
+/** Each session's unsent draft, for this run: `sessionId` → text. */
+const SESSION_DRAFTS = new Map<string, string>();
+
+/** Forget every saved draft (a sign-out, a test). */
+export function forgetSessionDrafts(): void {
+  SESSION_DRAFTS.clear();
+}
 
 /** Rows an open picker or host panel takes above the input (an upper bound). */
 export const PICKER_RESERVE_ROWS = 12;
@@ -155,7 +171,12 @@ export function Composer({
 }: ComposerProps) {
   const [picker, setPicker] = useState<Picker>(null);
   const [queueError, setQueueError] = useState<string | null>(null);
-  const [restore, setRestore] = useState<{ text: string; seq: number } | null>(null);
+  // Seeded from the session's saved draft on the first render: the input's own
+  // first effect reports an empty draft before any effect here could read it.
+  const [restore, setRestore] = useState<{ text: string; seq: number } | null>(() => {
+    const saved = SESSION_DRAFTS.get(sessionId);
+    return saved ? { text: saved, seq: 1 } : null;
+  });
   const [insert, setInsert] = useState<{ text: string; seq: number } | null>(null);
   const [inputMetrics, setInputMetrics] = useState<PromptInputMetrics>({
     rows: 1,
@@ -164,7 +185,44 @@ export function Composer({
   });
 
   const inbox = useSessionPrompts(projectId, sessionId);
+  // What ↑ walks in the input: this session's prompts, oldest first.
+  const promptHistory = useMemo(
+    () =>
+      (messages ?? [])
+        .filter((message) => message.role === 'user' && message.kind === 'turn')
+        .map((message) =>
+          message.blocks
+            .filter((block) => block.type === 'text' && !block.synthetic)
+            .map((block) => (block.type === 'text' ? block.text : ''))
+            .join('\n\n'),
+        )
+        .filter(Boolean),
+    [messages],
+  );
   const attachments = useLocalAttachments(projectId, onToast);
+  // `@` in the input: this session's files, ranked, from its sandbox.
+  const runtimeUrl = session.switched ? session.runtimeUrl : null;
+  const searchFiles = useMemo(() => {
+    if (!runtimeUrl) return undefined;
+    const search = createWorkspaceSearchClient(
+      {
+        listFiles: (path) => listFiles(path, runtimeUrl),
+        findFiles: (query, options) => findFiles(query, options, runtimeUrl),
+      },
+      () => runtimeUrl,
+    );
+    return async (query: string) => {
+      // A bare `@` lists the workspace's top level, folders first.
+      if (!query) {
+        const nodes = await listFiles('/workspace', runtimeUrl);
+        return nodes
+          .filter((node) => !node.name?.startsWith('.'))
+          .sort((a, b) => Number(b.type === 'directory') - Number(a.type === 'directory') || a.path.localeCompare(b.path))
+          .map((node) => `${toWorkspaceRelative(node.path) || node.path}${node.type === 'directory' ? '/' : ''}`);
+      }
+      return (await search.searchWorkspaceFiles(query, 50)).map((path) => toWorkspaceRelative(path) || path);
+    };
+  }, [runtimeUrl]);
   // What this session started (agents, workflow runs) and held messages; `/agents` lists them.
   const agentsSummary = useAgentsSummary(projectId, sessionId);
   // The model the session's newest message ran on: the server pins every
@@ -187,7 +245,19 @@ export function Composer({
   const draftRef = useRef('');
   const onDraft = useCallback((text: string) => {
     draftRef.current = text;
-  }, []);
+    // Each session keeps its unsent draft for this run (OpenCode keeps one per tab).
+    if (text) SESSION_DRAFTS.set(sessionId, text);
+    else SESSION_DRAFTS.delete(sessionId);
+  }, [sessionId]);
+  // Back in a session: its own draft returns. A switch never carries one
+  // session's text into another.
+  const draftSession = useRef(sessionId);
+  useEffect(() => {
+    if (draftSession.current === sessionId) return;
+    draftSession.current = sessionId;
+    const saved = SESSION_DRAFTS.get(sessionId);
+    setRestore((current) => ({ text: saved ?? '', seq: (current?.seq ?? 0) + 1 }));
+  }, [sessionId]);
   // The subagent list under the input: `↓` on an empty prompt selects its first row.
   const [stripIndex, setStripIndex] = useState<number | null>(null);
   const [stripCount, setStripCount] = useState(0);
@@ -580,11 +650,7 @@ export function Composer({
 
       <PromptInput
         key={sessionId}
-        lastPrompt={messages
-          .findLast((message) => message.role === 'user' && message.kind === 'turn')
-          ?.blocks.filter((block) => block.type === 'text' && !block.synthetic)
-          .map((block) => (block.type === 'text' ? block.text : ''))
-          .join('\n\n')}
+        promptHistory={promptHistory}
         onDraft={onDraft}
         focused={focused && !blocked && stripIndex === null}
         width={width}
@@ -606,6 +672,7 @@ export function Composer({
         seed={seed}
         insert={insert}
         attachments={attachments}
+        searchFiles={searchFiles}
         footer={showTray ? tray : null}
       />
 

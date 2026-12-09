@@ -169,6 +169,17 @@ is left out of the sidebar.
 | `/ports` | Sandbox ports noticed in the transcript/terminal, and every local forward. See [Ports](#ports). | a session |
 | `/links` | Every URL in the transcript or on the terminal screen, wrapped ones rejoined. See [Links](#links). | a session |
 
+## Shell calls in the transcript
+
+Each shell command the agent ran is one closed row: its status (a spinner while
+it runs, `✓`, or a red `✗` with the exit code), its description or `Shell`, its
+first command line, and how many lines it printed:
+`▸ ✓ Shell · ls -la /workspace · 12 lines`. Open it to read the whole command
+and the whole output: click the row, or move the cursor to it with `J`/`K` and
+press `Enter` or `Space` (the transcript takes the keys when it has focus;
+`Tab` reaches it while the sidebar shows). Open again to close it. Inside an
+open "Completed N steps" run, each command is its own row the same way.
+
 ## What the session showed you
 
 When the agent hands something over with `show` (an artifact, a running page,
@@ -224,6 +235,12 @@ banner) is auto-forwarded to the same local port — or the next free one — th
 moment it's noticed in the transcript or the terminal panel's output. A toast
 confirms it: `Forwarded localhost:3000 → sandbox:3000`. Set
 `KORTIX_TUI_AUTO_FORWARD=0` to turn this off and forward only by hand.
+
+With this computer linked to the session (`/computer`), the link already puts
+every sandbox port on this computer's `localhost`, as PTXP does: kortixt then
+lists a noticed port and opens no second forward (which would take the next
+number and leave two URLs for one server). The Ports panel says so, and `a`
+still forwards one by hand.
 
 Detection ignores ports 1-1023 except 80 and 443 (a sandboxed dev server
 essentially never binds a privileged port; treating a `host:port`-shaped match
@@ -423,8 +440,27 @@ with one toast line: "Computer connected", or what failed and the fix.
 session.
 
 `/computer` shows this computer's state for the host (the API it is paired
-with, the access mode, its switches) and the open session's link
-(`GET /kortix/computer`), with `Enter` to connect while it is not connected.
+with, the access mode, an allow in force, keep awake, its switches) and the
+open session's link (`GET /kortix/computer`), with `Enter` to connect while it
+is not connected. Connected, it is the desktop app's tray. Each key runs the
+same agent command the tray runs, so the TUI, `kortix computer` and the app
+change one agent and one set of files (`~/.agent-tunnel`, or
+`AGENT_TUNNEL_HOME`). The rows read those files again every second:
+
+| Key | Action | Agent command |
+| --- | --- | --- |
+| `a` | Access: Ask each time → Always → Off | `access <mode>` |
+| `g` | Allow for 24 h | `access --allow-for 1440` |
+| `r` | End an allow | `access --revoke` |
+| `w` | Keep this computer awake, or let it sleep | `keep-awake on\|off` |
+| `p` | Pause (also after login), or resume | `stop` / `start` |
+| `d` `d` | Disconnect (the second `d` confirms) | `logout` |
+
+**Ask each time.** A session that needs this computer waits up to 20 s for an
+answer. While the TUI runs, a sheet shows the request over whatever is open:
+`y` allows for 24 h, `n` refuses for 10 minutes, `Esc` leaves it to the desktop
+app or to `kortix computer allow`. The same answers are
+`kortix computer allow [minutes]` and `kortix computer deny`.
 
 `kortix sessions shell` prints one dim line before an interactive attach when
 this computer is not connected: at most once a day per host, never in
@@ -501,6 +537,7 @@ is `/feedback`.
 | `/archive` |  | Session: Archive this session, or bring it back. |
 | `/share <team\|private>` |  | Session: Let the whole workspace open this session, or only you. |
 | `/reload` |  | Session: Reload kortix.yaml, agents and skills into this session. |
+| `/editor` | `/edit` `Ctrl+g` | Session: Write the prompt in your editor ($VISUAL or $EDITOR). |
 | `/copy` |  | Session: Copy the last reply to the clipboard. |
 | `/link` | `/id` | Session: Copy the session web link. |
 | `/shown` | `Alt+o` | Session: What this session showed you: open, reference or copy an artifact, page or file. |
@@ -553,6 +590,7 @@ _61 commands._
 
 | Keys | Action |
 | --- | --- |
+| `Ctrl+z` | Suspend to the shell, as any terminal program does; `fg` brings it back. Inside the terminal panel Ctrl+Z belongs to the shell. |
 | `Ctrl+c / Ctrl+q` | Quit. Ctrl+C asks once, then quits on the second press. Inside the terminal panel Ctrl+C belongs to the shell and only Ctrl+Q quits. |
 | `?` | Show this help. Not while a text input or the terminal has focus. |
 | `Tab` | Focus the next region: sidebar → transcript → composer → terminal. With the sidebar hidden, Tab stays in the input (or moves to an open terminal). Inside the terminal panel Tab belongs to the shell; Alt+J leaves the panel. |
@@ -632,6 +670,7 @@ _61 commands._
 | `/` | Type / at the start of the input to list every command. Keep typing to filter; /name args runs one. |
 | `↑ / ↓ / Ctrl+p / Ctrl+n` | Move the selection in the command menu. |
 | `Tab` | Complete the selected command in the menu. |
+| `Ctrl+g` | Write the prompt in your editor ($VISUAL or $EDITOR), as in Claude Code. /editor does the same. |
 | `Ctrl+v` | Attach the image on the clipboard (a screenshot) as [Image #n]. |
 | `Alt+m` | Pick the model. |
 | `Alt+e` | Pick the thinking effort. |

@@ -28,7 +28,7 @@ export function AgentChatView({ agentName, ...props }: Omit<SpaceViewProps, 'tar
       headerActions={
         agent
           ? (details) => (
-              <Button variant="ghost" size="icon-base" aria-label={t('settingsButton')} aria-expanded={details.open} onClick={details.toggle}>
+              <Button variant="ghost" size="icon-sm" aria-label={t('settingsButton')} aria-expanded={details.open} onClick={details.toggle}>
                 <GearSixIcon />
               </Button>
             )

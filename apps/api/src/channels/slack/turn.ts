@@ -421,20 +421,13 @@ export async function finalizeTurn(
       // The message's `text` is what notifications and screen readers show:
       // the answer itself, not only the plan's title.
       const text = opts.answer && answer.text ? answer.text : planTitleFor(opts);
-      const attempts: AnswerAttempt[] = [];
-      for (const rung of rungs) {
-        const r = await updateBlocksResult(handle.token, handle.channel, handle.ts, text, [plan, ...rung.blocks, ...footer]);
-        attempts.push({ rung: rung.name, error: r.error });
-        if (r.ok) {
-          rendered = true;
-          if (footer.length > 0) controlsTs = handle.ts;
-          break;
-        }
-        // Only a refusal of the payload makes a simpler body worth trying; a
-        // timeout may have landed the richer one, which a lower rung would replace.
-        if (!isSlackBlockRejection(r.error, rung.blocks)) break;
-      }
-      logAnswerFallback(handle.sessionId, attempts, rendered);
+      // Only a refusal of the payload makes a simpler body worth trying; a
+      // timeout may have landed the richer one, which a lower rung would replace.
+      const posted = await postAnswerRungs(handle.sessionId, { ...answer, rungs }, footer, (blocks) =>
+        updateBlocksResult(handle.token, handle.channel, handle.ts, text, [plan, ...blocks]),
+      );
+      rendered = posted.ok;
+      if (rendered && footer.length > 0) controlsTs = handle.ts;
     } else if (hasContent && ((opts.blocks && opts.blocks.length > 0) || (handle.projectId && handle.sessionId))) {
       // The agent posted no `slack step` (no plan message) but we have a reply or
       // an error to surface — post it fresh in-thread: the body, then the same
@@ -1109,18 +1102,13 @@ async function postInSessionThread(
   const editable = opts.followUp && newest && newest.blocks.some((block) => block.block_id === FOLLOW_UP_CONTROLS) ? newest : null;
   if (editable) {
     // chat.update is idempotent: every rung is tried until one lands.
-    const attempts: AnswerAttempt[] = [];
-    for (const rung of answer.rungs) {
-      const r = await updateBlocksResult(token, channel, editable.ts, answer.text, [...rung.blocks, ...footer]);
-      attempts.push({ rung: rung.name, error: r.error });
-      if (r.ok) {
-        logAnswerFallback(sessionId, attempts, true);
-        await retireOlderControls(token, channel, messages, editable.ts, sessionId);
-        return true;
-      }
-      if (!isSlackBlockRejection(r.error, rung.blocks)) break;
+    const updated = await postAnswerRungs(sessionId, answer, footer, (blocks) =>
+      updateBlocksResult(token, channel, editable.ts, answer.text, blocks),
+    );
+    if (updated.ok) {
+      await retireOlderControls(token, channel, messages, editable.ts, sessionId);
+      return true;
     }
-    logAnswerFallback(sessionId, attempts, false);
     // The edit did not land: post the reply fresh below.
   }
 

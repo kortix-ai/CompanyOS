@@ -175,6 +175,13 @@ export interface ProvisionContext {
   evalTrial?: boolean;
   /** The client that asked (`web`, `desktop`, `mobile`, `cli`, …), for the `project_created` event. */
   source?: AnalyticsSource;
+  /**
+   * Called once the create is past its replay and one-project checks, before
+   * any upstream write: the project id is reserved for this attempt. The
+   * stream puts it on every later phase frame, so a client can act on the
+   * account (the signup trial Checkout, KRTX-5522) while the rest runs.
+   */
+  onAccepted?: (projectId: string) => void;
 }
 
 /** The 400 code for a `data_boundary` other than `'eu'` or null. */
@@ -374,6 +381,7 @@ export async function runProvision(ctx: ProvisionContext, emit: ProvisionEmit): 
 
   const replayed = await replayOrEnforceProjectQuota(ctx, request.idempotencyKey);
   if (replayed) return replayed;
+  ctx.onAccepted?.(projectId);
 
   if (request.withoutRepository) return provisionWithoutRepository(emit, ctx, request, { projectId, repoSlug, defaultBranch });
 

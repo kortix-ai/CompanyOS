@@ -1,14 +1,28 @@
 'use client';
 
 import { uiRoutes } from '../../../lib/routes';
-import { ProjectNavRow } from '../../../internal/layout/project-nav-row';
+import { NAV_ROW_ACTION_CLASS, ProjectNavRow } from '../../../internal/layout/project-nav-row';
 
 import { useTranslations } from '../../../i18n';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { useProjectCan } from '../../../internal/lib/use-project-can';
-import { useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
-import { BooksIcon, CardsThreeIcon, GlobeSimpleIcon } from '@phosphor-icons/react';
-import { useUiPathname } from '../../../providers/ui-provider';
+import { useArtifactMutations, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
+import { BooksIcon, CardsThreeIcon, GlobeSimpleIcon, PlusIcon } from '@phosphor-icons/react';
+import { useUiPathname, useUiRouter } from '../../../providers/ui-provider';
+import { Button } from '../../../primitives/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../../primitives/dropdown-menu';
+import Hint from '../../../primitives/hint';
+import { BLANK_WORKBOOK_FILE, blankWorkbookBase64 } from '../../../files/blank-workbook';
+import { KIND_GLYPH } from '../../../primitives/kind-glyphs';
+import { errorToast } from '../../../primitives/toast';
+import { useIsMobile } from '../../../internal/hooks';
+import { useSidebar } from '../../../primitives/sidebar';
 import { railPanelPageOf } from '../rail-page-panel';
 
 /**
@@ -82,12 +96,115 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
   if (!href || library || !artifactsOn) return null;
   const label = t('title');
   return (
-    <ProjectNavRow active={under(pathname, href)} label={label} href={href} prefetch>
+    <ProjectNavRow
+      active={under(pathname, href)}
+      label={label}
+      href={href}
+      prefetch
+      action={<ArtifactCreateMenu projectId={projectId} href={href} />}
+    >
       <span className="shrink-0">
         <CardsThreeIcon />
       </span>
       {label}
     </ProjectNavRow>
+  );
+}
+
+/** What the "+" makes besides a doc and a sheet: each opens `/apps/new` on that kind, where the agent makes it. */
+const AGENT_KINDS = ['slides'] as const;
+
+/**
+ * The Artifacts row's "+": the Create menu of the Artifacts page, from the sidebar. A doc and a
+ * sheet open at once, empty; slides open the composer on their kind. Rows the person cannot use are
+ * left out, and with none left there is no "+". The last row opens the Artifacts page.
+ */
+function ArtifactCreateMenu({ projectId, href }: { projectId: string; href: string }) {
+  const tApps = useTranslations('appsList');
+  const tArtifacts = useTranslations('artifacts');
+  const router = useUiRouter();
+  const isMobile = useIsMobile();
+  const { setOpenMobile } = useSidebar();
+  const { create } = useArtifactMutations(projectId);
+  // A blank doc or sheet opens in its editor: the menu makes them only while the editors are on.
+  const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
+  const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE).allowed === true;
+  const canDoc = editorsOn && canWrite;
+  // Slides are an artifact kind too: an agent makes them only while the editors are on.
+  const canStart = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SESSION_START).allowed === true;
+  const canAgent = editorsOn && canStart;
+  if (!canDoc && !canAgent) return null;
+  const go = (to: string) => {
+    if (isMobile) setOpenMobile(false);
+    router.push(to);
+  };
+  const newDoc = async () => {
+    try {
+      // An empty doc, as the page's Create makes it: its page shows "Title" and "Start typing".
+      const a = await create.mutateAsync({ files: { 'index.md': { content: '\n' } } });
+      go(`${uiRoutes().artifacts(projectId)}/${a.artifact_id}`);
+    } catch {
+      errorToast(tArtifacts('docCreateFailed'));
+    }
+  };
+  const newSheet = async () => {
+    try {
+      // An empty workbook, opened at once: its page offers Ask Kortix and the imports.
+      const a = await create.mutateAsync({
+        title: tArtifacts('untitledSheet'),
+        files: { [BLANK_WORKBOOK_FILE]: { content_base64: await blankWorkbookBase64() } },
+      });
+      go(`${uiRoutes().artifacts(projectId)}/${a.artifact_id}`);
+    } catch {
+      errorToast(tArtifacts('sheetCreateFailed'));
+    }
+  };
+  const DocGlyph = KIND_GLYPH.doc;
+  const SheetGlyph = KIND_GLYPH.sheet;
+  const label = tApps('createMenu');
+  return (
+    <DropdownMenu>
+      <Hint side="top" label={label}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="secondary"
+            size="icon-xs"
+            aria-label={label}
+            aria-busy={create.isPending || undefined}
+            data-testid="sidebar-artifact-create"
+            className={NAV_ROW_ACTION_CLASS}
+          >
+            <PlusIcon />
+          </Button>
+        </DropdownMenuTrigger>
+      </Hint>
+      <DropdownMenuContent align="start" side="right">
+        {canDoc ? (
+          <DropdownMenuItem onSelect={() => void newDoc()} disabled={create.isPending}>
+            <DocGlyph /> {tApps('kind.doc')}
+          </DropdownMenuItem>
+        ) : null}
+        {canDoc ? (
+          <DropdownMenuItem onSelect={() => void newSheet()} disabled={create.isPending}>
+            <SheetGlyph /> {tApps('kind.sheet')}
+          </DropdownMenuItem>
+        ) : null}
+        {canAgent
+          ? AGENT_KINDS.map((kind) => {
+              const Glyph = KIND_GLYPH[kind];
+              return (
+                <DropdownMenuItem key={kind} onSelect={() => go(`${uiRoutes().project(projectId)}/apps/new?kind=${kind}`)}>
+                  <Glyph /> {tApps(`kind.${kind}`)}
+                </DropdownMenuItem>
+              );
+            })
+          : null}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => go(href)}>
+          <CardsThreeIcon /> {tArtifacts('title')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

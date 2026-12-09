@@ -240,7 +240,7 @@ function DomainRow({
               </Button>
             )}
             <Hint label={t('removeLabel', { hostname: domain.hostname })}>
-              <Button size="icon-base" variant="secondary" aria-label={t('removeLabel', { hostname: domain.hostname })} onClick={onRemove}>
+              <Button size="icon-sm" variant="secondary" aria-label={t('removeLabel', { hostname: domain.hostname })} onClick={onRemove}>
                 <TrashIcon className="size-3.5 shrink-0" />
               </Button>
             </Hint>

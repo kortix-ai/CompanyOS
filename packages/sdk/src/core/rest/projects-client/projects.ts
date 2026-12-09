@@ -178,6 +178,8 @@ export type FeatureFlagKey =
   | 'desktop_toolbar'
   /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
   | 'untrusted_sessions'
+  /** Artifact editors: docs, sheets and slides open as editors in the app, and Create makes them. Off, they open read-only. Client-only, off by default. */
+  | 'artifact_feature_flag'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
@@ -258,6 +260,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'platinum_browser',
   'library',
   'untrusted_sessions',
+  'artifact_feature_flag',
 ] as const;
 
 /**
@@ -1082,7 +1085,18 @@ export const PROVISION_STREAM_UNTERMINATED_CODE = 'provision_stream_unterminated
  * transport, even though it can on the plain `provisionProject` path.
  */
 export type ProvisionStreamEvent =
-  | { type: 'phase'; phase: ProvisionPhase }
+  | {
+      type: 'phase';
+      phase: ProvisionPhase;
+      /**
+       * Set on every phase after the create passed its replay and one-project
+       * checks: the account and the project id it creates, known before the
+       * repository exists. The create finishes even when the client stops
+       * reading then. Absent on `validating`, on a replay and on an older API.
+       */
+      account_id?: string;
+      project_id?: string;
+    }
   | { type: 'done'; project: KortixProject }
   | { type: 'error'; error: string; code?: string; status?: number };
 

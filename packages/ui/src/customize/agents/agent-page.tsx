@@ -572,7 +572,7 @@ function AgentActions({
         {startLabel}
       </Button>
       <Button
-        size="icon-base"
+        size="icon-sm"
         aria-label={startLabel}
         disabled={startBlocked !== null}
         onClick={() => startSession({ create: { agent_name: agent.name } })}
@@ -598,7 +598,7 @@ function AgentActions({
       {canWrite ? (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-base" aria-label={tI18nComplete.raw('textf8d46c2570e7')}>
+            <Button variant="ghost" size="icon-sm" aria-label={tI18nComplete.raw('textf8d46c2570e7')}>
               <DotsThreeIcon className="size-4" />
             </Button>
           </DropdownMenuTrigger>

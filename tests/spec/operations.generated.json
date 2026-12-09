@@ -8993,6 +8993,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/billing/trial",
+    "typed": true,
+    "operation_id": "billing.trial.start",
+    "action": "billing.write",
+    "exposure": "human",
+    "summary": "Start the signup trial checkout",
+    "tags": [
+      "billing"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/billing/webhook/revenuecat",
     "typed": true,
     "operation_id": "billing.webhooks.revenuecat.receive",

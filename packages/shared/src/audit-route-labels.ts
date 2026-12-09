@@ -389,6 +389,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/billing/schedule-downgrade': { action: 'billing.subscription.downgrade.schedule', title: 'Scheduled plan downgrade' },
   'POST /v1/billing/sync-seat-quantity': { action: 'billing.seat_quantity.sync', title: 'Synchronized seat quantity' },
   'POST /v1/billing/sync-subscription': { action: 'billing.subscription.sync', title: 'Synchronized subscription' },
+  'POST /v1/billing/trial': { action: 'billing.trial.start', title: 'Started the signup trial' },
   'GET /v1/billing/tier-configurations': { action: 'billing.tier_configuration.list', title: 'Viewed tier configurations' },
   'GET /v1/billing/transactions': { action: 'billing.transaction.list', title: 'Listed credit transactions' },
   'GET /v1/billing/transactions/summary': { action: 'billing.transaction.summary.read', title: 'Viewed transaction summary' },

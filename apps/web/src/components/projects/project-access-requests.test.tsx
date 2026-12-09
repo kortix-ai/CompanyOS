@@ -14,7 +14,7 @@ const descriptors = new Map(Object.keys(globals).map(key => [key, Object.getOwnP
 for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
 mock.module('@/features/providers/auth-provider', () => ({ useAuth: () => ({ user: { id: 'synthetic-member' }, isLoading: false }) }));
 mock.module('@/lib/auth/use-signed-out-redirect', () => ({ useSignedOutRedirect: () => {} }));
-mock.module('next/navigation', () => ({ useParams: () => ({ sessionId: 'synthetic-session' }), useRouter: () => ({ replace: () => {} }), usePathname: () => '/workspaces/synthetic-project' }));
+mock.module('next/navigation', () => ({ useParams: () => ({ sessionId: 'synthetic-session' }), useRouter: () => ({ replace: () => {} }), usePathname: () => '/workspaces/synthetic-project', useSearchParams: () => new URLSearchParams() }));
 mock.module('@kortix/ui/internal/hooks/admin/use-admin-role', () => ({ useAdminRole: () => ({ data: { isAdmin: false } }) }));
 mock.module('@kortix/ui/internal/lib/onboarding/use-app-home', () => ({ useAppHome: () => '/workspaces' }));
 mock.module('@kortix/ui/internal/auth/auth-card-shell', () => ({ AuthFrame: ({ children }: { children: React.ReactNode }) => children }));

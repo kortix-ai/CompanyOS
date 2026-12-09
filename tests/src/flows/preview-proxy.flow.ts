@@ -223,6 +223,7 @@ flow(
       projectId: project.id,
       accountId,
       userId: ctx.P.OWNER.userId!,
+      visibility: "project",
       platinumRegion: "eu-central-1",
     });
     ctx.track("session", sandboxId, { projectId: project.id });

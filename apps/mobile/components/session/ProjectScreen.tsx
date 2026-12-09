@@ -50,7 +50,9 @@ import {
   PROJECT_PAGE_ROUTE,
   PROJECT_SESSIONS_ROUTE,
   PROJECT_VIEW_ROUTE,
+  ProjectDrawerOpenProvider,
   ProjectRouteProvider,
+  useProjectDrawerOpen,
   type ProjectRouteValue,
 } from '@/components/session/ProjectRoutes';
 import { FloatingMenuButton } from '@/components/session/FloatingMenuButton';
@@ -82,6 +84,14 @@ import {
 } from '@/lib/session/session-list';
 import { subAgentRelation, subAgentsOf } from '@/lib/session/sub-agents';
 import { ProjectLeftDrawer } from '@/components/session/ProjectLeftDrawer';
+import {
+  SessionActionsLiveBridge,
+  SessionActionsProvider,
+  useSessionActions,
+  useSessionActionsProviderValue,
+  type SessionActionsPage,
+} from '@/components/session/use-session-actions';
+import { NATIVE_MENU_AVAILABLE } from '@/components/kortix/native-menu-button';
 import {
   SessionActionsSheet,
   type SessionActionsInitialView,
@@ -188,6 +198,33 @@ const coveringRouteOptions = ({ route }: { route: { params?: object } }) => ({
 
 /** Shared empty list: a fresh `[]` per render would re-render the thread. */
 const EMPTY_SUB_AGENTS: ProjectSession[] = [];
+
+/** The stack's `screenListeners`, as a function of the focused route. */
+type StackScreenListeners = Extract<
+  NonNullable<React.ComponentProps<typeof Stack>['screenListeners']>,
+  (...args: never[]) => unknown
+>;
+
+/** The Settings sheet's options (`account`): a native page sheet, swipe down to close. */
+const SETTINGS_SHEET_OPTIONS = { presentation: 'modal', gestureEnabled: true } as const;
+
+/** The project stack's screen options. Module-level: the memoized stack element keeps one object. */
+const PROJECT_STACK_SCREEN_OPTIONS = {
+  headerShown: false,
+  gestureEnabled: false,
+  fullScreenGestureEnabled: false,
+  freezeOnBlur: true,
+} as const;
+
+/**
+ * The connecting view. Its status line hides under the open drawer; the open
+ * state comes from its own context, so a drawer toggle re-renders this view
+ * only, not the view route's element or the project route value.
+ */
+function DrawerAwareSessionConnecting(props: Omit<React.ComponentProps<typeof SessionConnecting>, 'showStatus'>) {
+  const drawerOpen = useProjectDrawerOpen();
+  return <SessionConnecting {...props} showStatus={!drawerOpen} />;
+}
 
 export function ProjectScreen() {
   const { id: projectId } = useLocalSearchParams<{ id: string }>();
@@ -384,13 +421,24 @@ export function ProjectScreen() {
     const session = activeProjectSessionRef.current;
     if (session) openSessionActions(session);
   }, [openSessionActions]);
+  // With native menus (iOS), the title tap renames through the same native
+  // prompt as the header menu's Rename; elsewhere it opens the sheet's form.
+  // `sessionActionsRef` is set below, once `useSessionActions` has run.
+  const sessionActionsRef = useRef<ReturnType<typeof useSessionActions> | null>(null);
   const renameActiveSession = useCallback(() => {
     const session = activeProjectSessionRef.current;
-    if (session) openSessionActions(session, 'rename');
+    if (!session) return;
+    if (NATIVE_MENU_AVAILABLE && sessionActionsRef.current) sessionActionsRef.current.run(session, 'rename');
+    else openSessionActions(session, 'rename');
   }, [openSessionActions]);
+  // People → Add people. With native menus (iOS) there is no options list
+  // to go back to: Share opens as the sheet's root (`{ page }`). Elsewhere
+  // Back returns to the session options.
   const shareActiveSession = useCallback(() => {
     const session = activeProjectSessionRef.current;
-    if (session) openSessionActions(session, 'share');
+    if (!session) return;
+    if (NATIVE_MENU_AVAILABLE) actionsSheetRef.current?.present(session, { page: 'share' });
+    else openSessionActions(session, 'share');
   }, [openSessionActions]);
   // Left drawer open state (ProjectLeftDrawer).
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -430,14 +478,20 @@ export function ProjectScreen() {
   // Closed, the pan starts only on a rightward move: a leftward swipe on the
   // page (a code block scrolled forward, a row's swipe action) never opens
   // the drawer. Open, the library's default (5pt either way) closes it.
+  // Stable: it reads the open state through a ref. The library rebuilds its
+  // pan when its `open` prop changes (`open` and `hitSlop` are dependencies
+  // of its gesture memo), and that rebuild runs in the same render as this
+  // assignment, so it always reads the current state.
+  const drawerOpenRef = useRef(drawerOpen);
+  drawerOpenRef.current = drawerOpen;
   const configureDrawerPan = useCallback(
     (pan: DrawerPan) =>
-      drawerOpen
+      drawerOpenRef.current
         ? pan
         : ((pan as unknown as LegacyPanGesture)
             .activeOffsetX([-Number.MAX_SAFE_INTEGER, DRAWER_OPEN_ACTIVATION])
             .failOffsetX(DRAWER_OPEN_FAIL_LEFT) as unknown as DrawerPan),
-    [drawerOpen]
+    []
   );
 
   const { topRouteRef, topNavigationRef, edgeGesture, setEdgeGesture, replaceProject, returnHome, navigateProjectRoute, openSubPage } = useProjectStack(
@@ -689,12 +743,10 @@ export function ProjectScreen() {
     }
   }, [renderedOpenedThread, keptOpenedThread]);
 
-  // The drawer state reaches the view only where it shows: a tool page's
-  // hamburger X and the connecting view's loader. The thread does not read
-  // it, so a drawer toggle keeps the thread's element and does not re-render
-  // SessionPage.
-  const threadShown = !activePageId && !!activeSessionId && threadReady;
-  const viewDrawerOpen = threadShown ? false : drawerOpen;
+  // The drawer state reaches the view only where it shows: the connecting
+  // view's loader (`DrawerAwareSessionConnecting`, through its context). The
+  // view's element does not depend on it, so a drawer toggle keeps the
+  // element and the project route value, and SessionPage does not re-render.
 
   // Tool pages keep PageHeader: its hamburger opens the drawer. The "···"
   // that opened the project sheet is gone (COR-123/COR-160 Task 3): the
@@ -814,7 +866,7 @@ export function ProjectScreen() {
               fade
               title={<SessionThreadTitle title={connectingTitle} />}
             />
-            <SessionConnecting
+            <DrawerAwareSessionConnecting
               firstMessage={connectingFirstPrompt?.text}
               firstFiles={connectingFirstPrompt?.files}
               error={connectError}
@@ -822,7 +874,6 @@ export function ProjectScreen() {
               onCancel={handleCancelConnect}
               onRestart={handleRestartSession}
               restarting={restartingSession}
-              showStatus={!viewDrawerOpen}
               thread={savedCopyThread}
               sessionId={savedCopyRootId ?? undefined}
               empty={connectingEmpty}
@@ -863,7 +914,6 @@ export function ProjectScreen() {
     handleCancelConnect,
     handleRestartSession,
     restartingSession,
-    viewDrawerOpen,
     savedCopyThread,
     savedCopyRootId,
     connectingEmpty,
@@ -874,13 +924,13 @@ export function ProjectScreen() {
   // hamburger, and no drawer. Project Settings opens its Customize rows as
   // further sub-pages.
   const renderSubPage = useCallback(
-    (pageId: SubPageId, onBack: () => void) => {
+    (pageId: SubPageId, onBack: () => void, onOpenPage: (pageId: SubPageId) => void = openSubPage) => {
       const page = PAGE_TABS[pageId];
       if (!page) return null;
       switch (pageId) {
         case 'page:settings':
           return (
-            <Pages.SettingsNavPage page={page} projectId={projectId} onBack={onBack} onOpenPage={openSubPage} />
+            <Pages.SettingsNavPage page={page} projectId={projectId} onBack={onBack} onOpenPage={onOpenPage} />
           );
         case 'page:schedules':
           return <Pages.SchedulesPage page={page} projectId={projectId} onBack={onBack} />;
@@ -901,9 +951,39 @@ export function ProjectScreen() {
   // sub-page over the thread, so back returns to that thread.
   const openFilesOverThread = useCallback(() => openSubPage('page:files-nav'), [openSubPage]);
 
+  // The iOS session menus (the thread's `···` pull-down, a row's long-press
+  // context menu) run the sheet's actions from this one instance, and open
+  // the sheet only on a page (Share, View changes). The header reads the open
+  // thread's row from the provider, so SessionPage passes nothing new.
+  const openSessionSheetPage = useCallback(
+    (session: ProjectSession, page: SessionActionsPage) => actionsSheetRef.current?.present(session, { page }),
+    []
+  );
+  // A drawer row's context menu: the drawer closes first, and Files pushes on
+  // the next frame, over the thread (ProjectLeftDrawer's `closeThen`).
+  const openFilesFromMenu = useCallback(() => {
+    if (!drawerOpenRef.current) {
+      openFilesOverThread();
+      return;
+    }
+    closeDrawer();
+    requestAnimationFrame(openFilesOverThread);
+  }, [closeDrawer, openFilesOverThread]);
+  // Mutations and handlers only: the open thread's runtime state is read by
+  // `SessionActionsLiveBridge` (rendered below), so this screen does not
+  // re-render on a busy flip, a compaction or a diff refetch.
+  const sessionActions = useSessionActions(projectId, {
+    openSheet: openSessionSheetPage,
+    onOpenFiles: openFilesFromMenu,
+  });
+  sessionActionsRef.current = sessionActions;
+  // Stable: the live state goes through its store, so a busy flip re-renders
+  // the header and the open thread's row, not every row.
+  const sessionActionsValue = useSessionActionsProviderValue(sessionActions);
+
   // Project home — Kortix symbol, composer.
-  // Memoized: a stable element lets React skip home when only `drawerOpen`
-  // or a poll changed.
+  // Memoized: a stable element lets React skip home when only the drawer or
+  // a poll changed.
   // `handleDashboardSend` changes with the create mutation and toast objects,
   // so home gets a stable wrapper that calls the latest one.
   const dashboardSendRef = useRef(handleDashboardSend);
@@ -951,7 +1031,6 @@ export function ProjectScreen() {
       // Stable: a useCallback whose only dependency is a zustand store action.
       openProjectSession: handleOpenProjectSession,
       openDrawer,
-      isDrawerOpen: drawerOpen,
       takeDrawerSwap,
       openSessionActions,
       openSubPage,
@@ -969,7 +1048,6 @@ export function ProjectScreen() {
       projectId,
       handleOpenProjectSession,
       openDrawer,
-      drawerOpen,
       takeDrawerSwap,
       openSessionActions,
       openSubPage,
@@ -977,11 +1055,83 @@ export function ProjectScreen() {
     ]
   );
 
+  // The page side of the drawer (the peek card and the project stack).
+  // Memoized: a drawer open or close re-renders ProjectScreen for the
+  // Drawer's `open` prop, and a stable element lets React skip this whole
+  // subtree (the card, the stack navigator, the artifact viewer). A route
+  // that needs the open state reads `useProjectDrawerOpen`.
+  // The focused route is the top of the stack. Stable: refs and setters.
+  const stackScreenListeners = useCallback<StackScreenListeners>(
+    ({ route, navigation: routeNavigation }) => ({
+      focus: () => {
+        topRouteRef.current = route.name;
+        topNavigationRef.current = routeNavigation;
+        setEdgeGesture(projectEdgeGesture(route.name));
+        setTopRouteName(route.name);
+      },
+    }),
+    [setEdgeGesture]
+  );
+  const drawerPage = useMemo(
+    () => (
+      <DrawerPeekCard>
+      {/* The SDK's project scope: its runtime hooks read this project from it. */}
+      <KortixProjectProvider projectId={projectId}>
+      <ProjectRouteProvider value={projectRoute}>
+        {/* Native Stack: platform default push/pop. No iOS swipe-back: the
+            left edge belongs to the drawer on every project route, except
+            a sub-page (page), where it goes back.
+            `freezeOnBlur`: a covered screen does not re-render. On the New
+            Architecture the stack freezes only screens two or more below the
+            top; the screen under the top stays live for the back gesture.
+            React Freeze suspends a frozen screen's rendering. Its state and
+            its passive effects (listeners, timers, subscriptions) stay
+            mounted; its layout effects are cleaned up while it is hidden
+            and run again when it shows. Its stores keep updating, and it
+            renders the latest state when it shows again. No screen here
+            drives visible state from a timer or a focus listener while
+            covered: each route acts only while focused. */}
+        <Stack
+          screenOptions={PROJECT_STACK_SCREEN_OPTIONS}
+          // The focused route is the top of the stack.
+          screenListeners={stackScreenListeners}>
+          <Stack.Screen name={PROJECT_HOME_ROUTE} />
+          {/* A route the drawer opened swaps in with no push slide, and
+              leaves the same way (`projectRouteAnimation`). */}
+          <Stack.Screen name={PROJECT_VIEW_ROUTE} options={coveringRouteOptions} />
+          <Stack.Screen name={PROJECT_SESSIONS_ROUTE} options={coveringRouteOptions} />
+          <Stack.Screen name={PROJECT_FILES_ROUTE} options={coveringRouteOptions} />
+          <Stack.Screen name={PROJECT_ARTIFACTS_ROUTE} options={coveringRouteOptions} />
+          {/* Settings: a page sheet over whatever is on top (iOS pageSheet:
+              rounded top, the page behind scales down; Android slides it up).
+              It has its own stack inside, so its pages push in the sheet. */}
+          <Stack.Screen name={PROJECT_ACCOUNT_ROUTE} options={SETTINGS_SHEET_OPTIONS} />
+          <Stack.Screen name={PROJECT_INBOX_ROUTE} options={coveringRouteOptions} />
+          <Stack.Screen name={PROJECT_PAGE_ROUTE} options={{ gestureEnabled: true }} />
+        </Stack>
+      </ProjectRouteProvider>
+      {/* One artifact viewer for the project: the Artifacts page's rows and a
+          thread's artifact links open it over the screen they are on. */}
+      <ArtifactViewerSheet projectId={projectId} onNewChat={startNewSession} />
+      </KortixProjectProvider>
+      </DrawerPeekCard>
+    ),
+    [projectId, projectRoute, stackScreenListeners, startNewSession]
+  );
+
   // ── Render ──
 
   return (
-    <>
+    <SessionActionsProvider value={sessionActionsValue}>
+      <SessionActionsLiveBridge
+        store={sessionActionsValue.store}
+        projectId={projectId}
+        // The header menu needs View changes' count before it opens.
+        readChanges={NATIVE_MENU_AVAILABLE}
+        activeSession={activeProjectSession ?? null}
+      />
       <Stack.Screen options={{ headerShown: false }} />
+      <ProjectDrawerOpenProvider value={drawerOpen}>
       <Drawer
         open={drawerOpen}
         onOpen={openDrawer}
@@ -1019,62 +1169,19 @@ export function ProjectScreen() {
         openSpringConfig={DRAWER_OPEN}
         closeSpringConfig={DRAWER_CLOSE}
         renderDrawerContent={renderDrawer}>
-        <DrawerPeekCard>
-        {/* The SDK's project scope: its runtime hooks read this project from it. */}
-        <KortixProjectProvider projectId={projectId}>
-        <ProjectRouteProvider value={projectRoute}>
-          {/* Native Stack: platform default push/pop. No iOS swipe-back: the
-              left edge belongs to the drawer on every project route, except
-              a sub-page (page), where it goes back.
-              `freezeOnBlur`: a covered screen does not re-render. On the New
-              Architecture the stack freezes only screens two or more below the
-              top; the screen under the top stays live for the back gesture.
-              React Freeze suspends a frozen screen's rendering. Its state and
-              its passive effects (listeners, timers, subscriptions) stay
-              mounted; its layout effects are cleaned up while it is hidden
-              and run again when it shows. Its stores keep updating, and it
-              renders the latest state when it shows again. No screen here
-              drives visible state from a timer or a focus listener while
-              covered: each route acts only while focused. */}
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              gestureEnabled: false,
-              fullScreenGestureEnabled: false,
-              freezeOnBlur: true,
-            }}
-            // The focused route is the top of the stack.
-            screenListeners={({ route, navigation: routeNavigation }) => ({
-              focus: () => {
-                topRouteRef.current = route.name;
-                topNavigationRef.current = routeNavigation;
-                setEdgeGesture(projectEdgeGesture(route.name));
-                setTopRouteName(route.name);
-              },
-            })}>
-            <Stack.Screen name={PROJECT_HOME_ROUTE} />
-            {/* A route the drawer opened swaps in with no push slide, and
-                leaves the same way (`projectRouteAnimation`). */}
-            <Stack.Screen name={PROJECT_VIEW_ROUTE} options={coveringRouteOptions} />
-            <Stack.Screen name={PROJECT_SESSIONS_ROUTE} options={coveringRouteOptions} />
-            <Stack.Screen name={PROJECT_FILES_ROUTE} options={coveringRouteOptions} />
-            <Stack.Screen name={PROJECT_ARTIFACTS_ROUTE} options={coveringRouteOptions} />
-            <Stack.Screen name={PROJECT_ACCOUNT_ROUTE} options={coveringRouteOptions} />
-            <Stack.Screen name={PROJECT_INBOX_ROUTE} options={coveringRouteOptions} />
-            <Stack.Screen name={PROJECT_PAGE_ROUTE} options={{ gestureEnabled: true }} />
-          </Stack>
-        </ProjectRouteProvider>
-        {/* One artifact viewer for the project: the Artifacts page's rows and a
-            thread's artifact links open it over the screen they are on. */}
-        <ArtifactViewerSheet projectId={projectId} onNewChat={startNewSession} />
-        </KortixProjectProvider>
-        </DrawerPeekCard>
+        {drawerPage}
       </Drawer>
+      </ProjectDrawerOpenProvider>
 
       {/* One session actions sheet (COR-140 Task 5): the thread's "···", the
           Sessions page's long press, and the drawer's session row long press
           all open it through `openSessionActions` (ProjectRouteValue). */}
-      <SessionActionsSheet ref={actionsSheetRef} projectId={projectId} onOpenFiles={openFilesOverThread} />
+      <SessionActionsSheet
+        ref={actionsSheetRef}
+        projectId={projectId}
+        actions={sessionActions}
+        onOpenFiles={openFilesOverThread}
+      />
 
       {/* The workspace switcher (COR-124, Workspaces ux.md §3), opened by
           the drawer's switcher row. A picked workspace closes the drawer too. */}
@@ -1086,6 +1193,6 @@ export function ProjectScreen() {
         openProjectRoute={replaceProject}
         onOpenWorkspaceSettings={openWorkspaceSettings}
       />
-    </>
+    </SessionActionsProvider>
   );
 }

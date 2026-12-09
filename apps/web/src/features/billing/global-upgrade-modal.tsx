@@ -25,10 +25,13 @@ import Hint from '@kortix/ui/hint';
 import { Copy } from '@kortix/ui/icons';
 import { useAccountMembers } from '@kortix/ui/internal/account-hub/use-account-members';
 import {
+  agentHoursForCredits,
   ENTRY_TIER_USD,
+  FREE_MONTHLY_CREDITS,
   formatWholeUsd,
   tierForMonthlyUsd,
 } from '@kortix/ui/internal/billing/compute-pricing';
+import { formatCredits } from '@kortix/shared';
 import {
   invalidateAccountState,
   useAccountState,
@@ -250,7 +253,7 @@ export function UpgradePlansModal({
   return (
     <Modal open={open} onOpenChange={onOpenChange}>
       <ModalContent variant="base" className="gap-0 space-y-0 p-0 lg:max-w-4xl">
-        <ModalHeader className="space-y-2 px-6 pt-7 pb-6 md:px-8">
+        <ModalHeader className="space-y-2 px-6 pt-7 pb-3 md:px-8">
           <ModalTitle className="text-2xl font-medium tracking-tight text-balance">
             {t('title')}
           </ModalTitle>
@@ -258,7 +261,9 @@ export function UpgradePlansModal({
             {t('description')}
           </ModalDescription>
         </ModalHeader>
-        <div className="px-6 pb-4">
+        {/* The notice shares the title's side padding, so every line of the
+            header starts on one edge. */}
+        <div className="px-6 pb-6 md:px-8">
           <ComputerUsageNotice />
         </div>
 
@@ -353,6 +358,7 @@ function UpgradePlanCard({
       <PricingPlanCard
         plan={plan}
         badgeOverride={tPlan('currentPlan')}
+        priceSlot={plan.id === 'free' ? <FreePriceRow /> : undefined}
         action={
           <MarketingButton
             type="button"
@@ -423,6 +429,38 @@ function UpgradePlanCard({
         )
       }
     />
+  );
+}
+
+/**
+ * Free's price row, in the credits ladder's layout: the credits on the left,
+ * the price and the agent hours on the right. Both columns then read the same
+ * way, row by row.
+ */
+function FreePriceRow() {
+  const t = useTranslations('billing.credits.tiers');
+  const locale = useLocale();
+  const compact = new Intl.NumberFormat(locale, { notation: 'compact' }).format(FREE_MONTHLY_CREDITS);
+  const label = t('credits', { credits: compact });
+  // A locale that puts the unit first keeps the whole label at one size.
+  const unit = label.startsWith(compact) ? label.slice(compact.length).trim() : null;
+  const hours = formatCredits(agentHoursForCredits(FREE_MONTHLY_CREDITS), { locale });
+  return (
+    <div className="flex items-end justify-between gap-4">
+      <p className="flex shrink-0 items-baseline">
+        <span className="text-foreground text-3xl tracking-tight tabular-nums">
+          {unit === null ? label : compact}
+        </span>
+        {unit ? <span className="text-muted-foreground ml-1.5 text-sm">{unit}</span> : null}
+      </p>
+      <div className="flex min-w-0 flex-col items-end gap-0.5">
+        <p className="flex items-baseline gap-1">
+          <span className="text-foreground text-lg tabular-nums">{formatWholeUsd(0, locale)}</span>
+          <span className="text-muted-foreground text-sm">{t('perMonth')}</span>
+        </p>
+        <p className="text-muted-foreground text-xs tabular-nums">{t('hoursShort', { hours })}</p>
+      </div>
+    </div>
   );
 }
 
@@ -778,11 +816,11 @@ function GlobalUpgradeModalContent() {
 function ComputerUsageNotice() {
   const t = useTranslations('billing.pricing.computer');
   return (
-    <div className="text-muted-foreground space-y-2 text-xs">
+    <div className="text-muted-foreground space-y-1 text-xs">
       <p>
         {t('session')} {t('separate')}
       </p>
-      <ComputeBillingDetails />
+      <ComputeBillingDetails flush />
     </div>
   );
 }

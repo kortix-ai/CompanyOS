@@ -349,8 +349,8 @@ export function ScheduleDetailSheet({
   };
   const handleDelete = () => {
     confirm({
-      title: 'Remove schedule',
-      description: `Remove "${trigger.name || trigger.slug}"? This stops future runs.`,
+      title: `Remove “${trigger.name || trigger.slug}”?`,
+      description: 'Its future runs stop.',
       confirmLabel: 'Remove',
       destructive: true,
       onConfirm: () => {

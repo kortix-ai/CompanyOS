@@ -2,9 +2,9 @@
  * EU data boundary (spec §4 "EU data boundary", EUDB-*): one switch per
  * account keeps its data in the EU. While it is on, sandboxes and Files stay
  * in the EU, and Composio connectors answer 403
- * `data_boundary`. Models, chat channels, web search, dictation and push
+ * `data_boundary`. Models, chat channels, dictation and push
  * notifications keep working through the United States; the status names
- * each of them with state `depends`. A new workspace can start with the
+ * each of them with state `depends`. Web search without an EU provider is blocked. A new workspace can start with the
  * switch on (`data_boundary: 'eu'` on its create).
  *
  * Source of truth: apps/api/src/accounts/data-boundary.ts (the rule) and
@@ -97,7 +97,8 @@ flow(
       on.status(200).body().has('$.boundary', 'eu');
       const state = Object.fromEntries(on.json<Status>().parts.map((p) => [p.id, p.state]));
       same('connectors are refused', state.connectors, 'blocked');
-      for (const id of ['models', 'dictation', 'channels', 'web_search', 'toolbox', 'push_notifications']) same(`${id} still works (depends)`, state[id], 'depends');
+      for (const id of ['models', 'dictation', 'channels', 'toolbox', 'push_notifications']) same(`${id} still works (depends)`, state[id], 'depends');
+      same('web search without an EU provider is refused', state.web_search, 'blocked');
       same('sandboxes are in the EU', state.sandboxes, 'in_eu');
       (await owner.get(ROUTE, { params })).status(200).body().has('$.boundary', 'eu');
     });

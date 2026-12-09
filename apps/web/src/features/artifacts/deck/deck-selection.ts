@@ -184,3 +184,31 @@ export function edgeScroll(pos: number, start: number, end: number, zone = 48, m
   if (pos > end - zone) return ramp(end - pos);
   return 0;
 }
+
+/** True when (`x`, `y`) is inside `r`, edges included. A drop outside the list is cancelled. */
+export function insideRect(r: Rect, x: number, y: number): boolean {
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+
+/** What a drag draws: the slides it carries, the drop line, and the pointer for the count chip. */
+export interface DragView {
+  ids: readonly string[];
+  line: DropLine | null;
+  x: number;
+  y: number;
+}
+
+/**
+ * True when `b` draws the same as `a`: the same line, and for a multi-slide drag the same
+ * pointer (the count chip follows it). A drag re-renders only when this is false.
+ */
+export function sameDrag(a: DragView | null, b: DragView): boolean {
+  if (!a || a.ids.length !== b.ids.length) return false;
+  const la = a.line;
+  const lb = b.line;
+  const line =
+    la === lb ||
+    (!!la && !!lb && la.x === lb.x && la.y === lb.y && la.length === lb.length && la.vertical === lb.vertical);
+  if (!line) return false;
+  return b.ids.length === 1 || (a.x === b.x && a.y === b.y);
+}

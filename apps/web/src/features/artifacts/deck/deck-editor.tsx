@@ -17,6 +17,7 @@ import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { ErrorState } from '@kortix/ui/error-state';
 import Loading from '@kortix/ui/loading';
+import { infoToast } from '@kortix/ui/toast';
 import { SparkleIcon, WarningIcon } from '@phosphor-icons/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -261,7 +262,8 @@ export function DeckEditor({
   );
   useDeckKeys(root, store, headerSlot, onCopyLink);
   const untitled = useCallback((n: number) => t('slideNumber', { n }), [t]);
-  useDeckClipboard(root, store, untitled);
+  const onCutAll = useCallback(() => infoToast(t('deleteLastHint')), [t]);
+  useDeckClipboard(root, store, untitled, onCutAll);
   // The keyboard starts in the deck, so the arrow keys move through it at once.
   useEffect(() => {
     if (store && !document.activeElement?.closest('input, textarea, [contenteditable="true"]'))

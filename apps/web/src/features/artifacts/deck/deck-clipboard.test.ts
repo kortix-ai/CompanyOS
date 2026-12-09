@@ -77,6 +77,14 @@ describe('decodeSlides', () => {
     expect(decodeSlides(`<div ${CLIPBOARD_ATTR}='{"v":2,"slides":[]}'></div>`)).toBeNull();
   });
 
+  test('drops <style> and <link> inside a pasted slide', () => {
+    const css = `<section class="slide"><style>body{display:none}</style><link rel="stylesheet" href="https://x.test/a.css"><h1 data-el="e9aaaaa">Hi</h1></section>`;
+    const out = decodeSlides(encodeSlides([{ html: css, title: 'Hi' }]).html)!;
+    expect(out[0]).not.toContain('<style');
+    expect(out[0]).not.toContain('<link');
+    expect(out[0]).toContain('>Hi</h1>');
+  });
+
   test('pasting the decoded slides into the source deck gives every slide and element a new id', () => {
     const deck = `<!doctype html><html data-kortix-deck="1"><head><style id="deck-theme">.slide{}</style></head><body>${A}${B}</body></html>`;
     const slides = decodeSlides(encodeSlides([{ html: A, title: 'Cover' }]).html)!;

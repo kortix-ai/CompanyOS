@@ -45,9 +45,18 @@ const FRAME_CSS = `
 .kx-frame aside.notes{display:none!important}
 `;
 
-/** The page's custom property names that reach `el` (Chrome lists them on computed style). */
+/**
+ * The page's custom property names that reach `el` (Chrome lists them on computed style).
+ * The page theme sets them on `<html>`, so the list changes only with its class (light, dark,
+ * interface theme): one `getComputedStyle` per theme, not one per thumbnail.
+ */
+let varsCache: { key: string; names: string[] } | null = null;
 function inheritedVars(el: Element): string[] {
-  return [...getComputedStyle(el)].filter((name) => name.startsWith('--'));
+  const key = document.documentElement.className;
+  if (varsCache?.key !== key) {
+    varsCache = { key, names: [...getComputedStyle(el)].filter((name) => name.startsWith('--')) };
+  }
+  return varsCache.names;
 }
 
 // One sheet for every thumbnail of the open deck, rebuilt when its CSS changes.

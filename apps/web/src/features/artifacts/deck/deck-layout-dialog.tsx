@@ -78,7 +78,8 @@ function LayoutPicker({
   const store = useDeckStore();
   const grid = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
-  // One preview per layout per opening: `html()` makes fresh ids every call.
+  // One preview per layout for the life of the picker (it stays mounted between openings):
+  // `html()` makes fresh ids every call. They are display only: `insert` adds a new slide by layout id.
   const previews = useMemo(() => LAYOUTS.map((l) => l.html()), []);
 
   const insert = (id: string) => {

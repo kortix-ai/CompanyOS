@@ -110,6 +110,8 @@ export function useDeckKeys(
       const mod = e.metaKey || e.ctrlKey;
       const key = e.key;
       const typing = isTyping(focused);
+      // Slide keys act on the slide list: only while it has the focus, never while typing.
+      const inList = !typing && !!focused.closest(`[${RAIL_ATTR}]`);
       const run = (fn: () => void) => {
         e.preventDefault();
         fn();
@@ -123,13 +125,13 @@ export function useDeckKeys(
         if (key === '-' || key === '_') return run(s.zoomOut);
         if (key === '0') return run(() => s.setZoom('fit'));
         if (key === 'Enter') return run(() => s.requestPresent(e.shiftKey));
-        if (lower === 'd' && focused.closest(`[${RAIL_ATTR}]`) && s.editable) {
+        if (lower === 'd' && inList && s.editable) {
           return run(() => s.duplicateSlides(targets(s)));
         }
         return;
       }
       // ⌥⌘L: a link to the current slide. `code`, since ⌥ changes the key's character on a Mac.
-      if (mod && e.altKey && e.code === 'KeyL' && s.currentSlideId) {
+      if (mod && e.altKey && e.code === 'KeyL' && inList && s.currentSlideId) {
         const id = s.currentSlideId;
         return run(() => copyLink.current?.(id));
       }
@@ -137,16 +139,12 @@ export function useDeckKeys(
       if (typing) return;
       // ⌥↑ / ⌥↓: move the selected slides. No animation for a keyboard move.
       if (e.altKey && !mod && (key === 'ArrowUp' || key === 'ArrowDown')) {
-        if (!s.editable || s.selection.elements.length) return;
+        if (!inList || !s.editable) return;
         return run(() => s.stepSlides(targets(s), key === 'ArrowUp' ? -1 : 1));
       }
       if (e.altKey) return;
 
-      if (
-        (key === 'Delete' || key === 'Backspace') &&
-        focused.closest(`[${RAIL_ATTR}]`) &&
-        s.editable
-      ) {
+      if ((key === 'Delete' || key === 'Backspace') && inList && s.editable) {
         const ids = targets(s);
         const rail = focused.closest<HTMLElement>(`[${RAIL_ATTR}]`);
         return run(() => {

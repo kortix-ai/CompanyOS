@@ -5,6 +5,8 @@ import {
   dropAt,
   dropLine,
   edgeScroll,
+  insideRect,
+  sameDrag,
   moveBlock,
   pickSlide,
   stepBlock,
@@ -178,5 +180,31 @@ describe('edgeScroll', () => {
   test('capped past the edge', () => {
     expect(edgeScroll(-500, 0, 400)).toBe(-edgeScroll(900, 0, 400));
     expect(edgeScroll(900, 0, 400)).toBe(16);
+  });
+});
+
+describe('insideRect', () => {
+  const box = { left: 10, top: 20, right: 110, bottom: 220 };
+  test('true inside and on the edge, false outside', () => {
+    expect(insideRect(box, 50, 100)).toBe(true);
+    expect(insideRect(box, 10, 220)).toBe(true);
+    expect(insideRect(box, 111, 100)).toBe(false);
+    expect(insideRect(box, 50, 19)).toBe(false);
+  });
+});
+
+describe('sameDrag', () => {
+  const line = { x: 1, y: 2, length: 3, vertical: false };
+  const a = { ids: ['a'], line, x: 10, y: 10 };
+  test('one slide: the pointer moving under one line is the same state', () => {
+    expect(sameDrag(a, { ...a, x: 50, y: 60 })).toBe(true);
+    expect(sameDrag(a, { ...a, line: { ...line, y: 9 } })).toBe(false);
+    expect(sameDrag(a, { ...a, line: null })).toBe(false);
+    expect(sameDrag(null, a)).toBe(false);
+  });
+  test('several slides: the count chip follows the pointer', () => {
+    const m = { ...a, ids: ['a', 'b'] };
+    expect(sameDrag(m, { ...m })).toBe(true);
+    expect(sameDrag(m, { ...m, x: 11 })).toBe(false);
   });
 });

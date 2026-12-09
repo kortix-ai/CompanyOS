@@ -130,6 +130,7 @@ function SlideMenuItems({ slide, parts }: { slide: SlideInfo; parts: MenuParts }
   const slides = useDeck((s) => s.slides);
   const selection = useDeck((s) => s.selection.slides);
   const cover = useDeck((s) => s.deck.thumbnailId);
+  const editable = useDeck((s) => s.editable);
   const order = slides.map((s) => s.id);
   const targets = actionTargets(order, selection, slide.id);
   const many = targets.length > 1;
@@ -145,12 +146,8 @@ function SlideMenuItems({ slide, parts }: { slide: SlideInfo; parts: MenuParts }
   const linkText = { copied: t('linkCopied'), failed: t('copyFailed') };
   const untitled = (n: number) => t('slideNumber', { n });
 
-  return (
+  const copyItems = (
     <>
-      <Item onSelect={() => s().duplicateSlides(targets)}>
-        <CopySimpleIcon /> {many ? t('duplicateMany', { n: targets.length }) : t('duplicate')}
-        <Shortcut>{keys.duplicate}</Shortcut>
-      </Item>
       <Item onSelect={() => void copySlides(store, targets, untitled, t('copyFailed'))}>
         <CopyIcon /> {t('copy')}
         <Shortcut>{keys.copy}</Shortcut>
@@ -159,6 +156,18 @@ function SlideMenuItems({ slide, parts }: { slide: SlideInfo; parts: MenuParts }
         <LinkSimpleIcon /> {t('copyLink')}
         <Shortcut>{keys.link}</Shortcut>
       </Item>
+    </>
+  );
+  // A reader can take slides out of the deck, never change it.
+  if (!editable) return copyItems;
+
+  return (
+    <>
+      <Item onSelect={() => s().duplicateSlides(targets)}>
+        <CopySimpleIcon /> {many ? t('duplicateMany', { n: targets.length }) : t('duplicate')}
+        <Shortcut>{keys.duplicate}</Shortcut>
+      </Item>
+      {copyItems}
       <Separator />
       <Item onSelect={() => s().skipSlides(targets, !allSkipped)}>
         {allSkipped ? <EyeIcon /> : <EyeSlashIcon />} {allSkipped ? t('unskip') : t('skip')}
@@ -234,18 +243,10 @@ export function SlideMenu({ slide }: { slide: SlideInfo }) {
 }
 
 /**
- * Right-click on a thumbnail: the same items. A slide outside the selection becomes the
- * selection first, as a click would make it.
+ * Right-click on a thumbnail: the same items (Copy and Copy link only in a read-only deck). A
+ * slide outside the selection becomes the selection first, as a click would make it.
  */
-export function SlideContextMenu({
-  slide,
-  editable,
-  children,
-}: {
-  slide: SlideInfo;
-  editable: boolean;
-  children: ReactNode;
-}) {
+export function SlideContextMenu({ slide, children }: { slide: SlideInfo; children: ReactNode }) {
   const store = useDeckStore();
   const onOpenChange = useCallback(
     (open: boolean) => {
@@ -258,7 +259,6 @@ export function SlideContextMenu({
     [store, slide.id],
   );
   const area = useRef<HTMLSpanElement>(null);
-  if (!editable) return <>{children}</>;
   return (
     <ContextMenu onOpenChange={onOpenChange}>
       <ContextMenuTrigger asChild ref={area}>

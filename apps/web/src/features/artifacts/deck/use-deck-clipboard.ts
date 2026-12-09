@@ -82,11 +82,15 @@ function keyTargets(store: DeckStore): string[] {
   return s.slides.filter((x) => set.has(x.id)).map((x) => x.id);
 }
 
-/** ⌘C / ⌘X / ⌘V on the rail and the grid. */
+/**
+ * ⌘C / ⌘X / ⌘V on the rail and the grid. `onCutAll` runs instead of a cut that would leave the
+ * deck empty: that cut copies nothing, and the event keeps its default.
+ */
 export function useDeckClipboard(
   root: RefObject<HTMLElement | null>,
   store: DeckStore | null,
   fallback: (n: number) => string,
+  onCutAll: () => void,
 ) {
   useEffect(() => {
     if (!store) return;
@@ -97,12 +101,15 @@ export function useDeckClipboard(
     const copy = (e: ClipboardEvent, cut: boolean) => {
       if (e.defaultPrevented || !owns() || !e.clipboardData) return;
       const ids = keyTargets(store);
+      const s = store.getState();
+      if (cut && !s.editable) return;
+      if (cut && ids.length >= s.slides.length) return onCutAll();
       const data = slidesClipData(store, ids, fallback);
       if (!data) return;
       e.preventDefault();
       e.clipboardData.setData('text/html', data.html);
       e.clipboardData.setData('text/plain', data.text);
-      if (cut && store.getState().editable) store.getState().deleteSlides(ids);
+      if (cut) s.deleteSlides(ids);
     };
     const onCopy = (e: ClipboardEvent) => copy(e, false);
     const onCut = (e: ClipboardEvent) => copy(e, true);
@@ -122,5 +129,5 @@ export function useDeckClipboard(
       document.removeEventListener('cut', onCut);
       document.removeEventListener('paste', onPaste);
     };
-  }, [root, store, fallback]);
+  }, [root, store, fallback, onCutAll]);
 }

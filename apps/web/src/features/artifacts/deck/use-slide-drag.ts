@@ -23,7 +23,9 @@ import {
   dropAt,
   dropLine,
   edgeScroll,
+  insideRect,
   moveBlock,
+  sameDrag,
   type DropAxis,
   type DropLine,
   type DropTarget,
@@ -84,6 +86,11 @@ export function useSlideDrag({ scroller, axis, spacing, enabled, idsFor, order, 
       const el = scroller.current;
       if (!el) return;
       cleanup.current?.();
+      // Pointer capture keeps pointermove and pointerup coming when the pointer leaves the
+      // page's document (the stage is an iframe: without capture it swallows the release).
+      const grip = e.currentTarget as HTMLElement;
+      const pointerId = e.pointerId;
+      let last: SlideDrag | null = null;
       const start = { x: e.clientX, y: e.clientY };
       let active: string[] | null = null;
       let target: DropTarget | null = null;
@@ -97,16 +104,21 @@ export function useSlideDrag({ scroller, axis, spacing, enabled, idsFor, order, 
         target = dropAt(rects, pointer.x, pointer.y, ax);
         const line = dropLine(rects, target, ax, sp);
         const box = el.getBoundingClientRect();
-        setDrag({
+        // Outside the list there is no drop: no line, and a release there cancels.
+        if (!insideRect(box, pointer.x, pointer.y)) target = null;
+        const next: SlideDrag = {
           ids: active,
           x: pointer.x,
           y: pointer.y,
-          line: line && {
-            ...line,
-            x: line.x - box.left + el.scrollLeft,
-            y: line.y - box.top + el.scrollTop,
-          },
-        });
+          line:
+            target && line
+              ? { ...line, x: line.x - box.left + el.scrollLeft, y: line.y - box.top + el.scrollTop }
+              : null,
+        };
+        // Re-render only when the line moves (or the count chip, which follows the pointer).
+        if (sameDrag(last, next)) return;
+        last = next;
+        setDrag(next);
       };
 
       // Auto-scroll: every frame while the pointer is near the top or bottom edge.
@@ -124,12 +136,20 @@ export function useSlideDrag({ scroller, axis, spacing, enabled, idsFor, order, 
       };
 
       const move = (ev: PointerEvent) => {
+        if (ev.pointerId !== pointerId) return;
+        // The button came up where no pointerup reached us: end the drag as a release.
+        if (ev.buttons === 0) return finish(true);
         pointer = { x: ev.clientX, y: ev.clientY };
         if (!active) {
           if (Math.hypot(pointer.x - start.x, pointer.y - start.y) < ACTIVATE_PX) return;
           active = opts.current.idsFor(id);
           document.body.style.cursor = 'grabbing';
           window.getSelection()?.removeAllRanges();
+          try {
+            grip.setPointerCapture(pointerId);
+          } catch {
+            // The element left the DOM: the window listeners still see the pointer.
+          }
         }
         ev.preventDefault();
         update();
@@ -151,7 +171,9 @@ export function useSlideDrag({ scroller, axis, spacing, enabled, idsFor, order, 
         if (after.every((x, i) => x === before[i])) return;
         opts.current.onDrop(ids, at.gap);
       };
-      const up = () => finish(true);
+      const up = (ev: PointerEvent) => {
+        if (ev.pointerId === pointerId) finish(true);
+      };
       const cancel = () => finish(false);
       const key = (ev: KeyboardEvent) => {
         if (ev.key !== 'Escape' || !active) return;
@@ -168,7 +190,9 @@ export function useSlideDrag({ scroller, axis, spacing, enabled, idsFor, order, 
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
         if (active) document.body.style.cursor = '';
+        if (grip.hasPointerCapture?.(pointerId)) grip.releasePointerCapture(pointerId);
         active = null;
+        last = null;
         cleanup.current = null;
         setDrag(null);
       };

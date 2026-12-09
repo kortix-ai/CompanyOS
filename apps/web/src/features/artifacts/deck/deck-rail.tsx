@@ -176,7 +176,6 @@ export function DeckRail() {
                 selected={selected.includes(slide.id)}
                 cover={slide.id === cover}
                 dragging={!!drag?.ids.includes(slide.id)}
-                editable={editable}
                 onPick={(e) => pick(e, slide.id)}
                 onPointerDown={(e) => onPointerDown(e, slide.id)}
               />
@@ -210,7 +209,6 @@ function RailItem({
   selected,
   cover,
   dragging,
-  editable,
   onPick,
   onPointerDown,
 }: {
@@ -219,7 +217,6 @@ function RailItem({
   selected: boolean;
   cover: boolean;
   dragging: boolean;
-  editable: boolean;
   onPick: (e: ReactMouseEvent) => void;
   onPointerDown: (e: ReactPointerEvent) => void;
 }) {
@@ -248,7 +245,7 @@ function RailItem({
         ) : null}
       </div>
       <div className={cn('relative min-w-0 flex-1', dragging && 'opacity-40')}>
-        <SlideContextMenu slide={slide} editable={editable}>
+        <SlideContextMenu slide={slide}>
           <button
             type="button"
             data-thumb=""
@@ -271,11 +268,9 @@ function RailItem({
             <DeckThumb slideId={slide.id} className={slide.skip ? 'opacity-40' : undefined} />
           </button>
         </SlideContextMenu>
-        {editable ? (
-          <div className="bg-background/80 absolute end-1 top-1 rounded-md opacity-0 transition-opacity group-hover/slide:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
+        <div className="bg-background/80 absolute end-1 top-1 rounded-md opacity-0 transition-opacity group-hover/slide:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
             <SlideMenu slide={slide} />
           </div>
-        ) : null}
       </div>
     </li>
   );
@@ -293,7 +288,7 @@ export function DeckGrid() {
   const cover = useDeck((s) => s.deck.thumbnailId);
   const scroller = useRef<HTMLDivElement>(null);
   // gap-x-5: 5 × 3.68px.
-  const { drag, onPointerDown, pick, capture, editable, slides } = useSlideList(scroller, 'grid', 18.4);
+  const { drag, onPointerDown, pick, capture, slides } = useSlideList(scroller, 'grid', 18.4);
   const open = (id: string) => {
     store.getState().goTo(id);
     store.getState().setView('slide');
@@ -331,7 +326,7 @@ export function DeckGrid() {
                 className={cn('group/grid relative min-w-0', drag?.ids.includes(slide.id) && 'opacity-40')}
                 {...{ [DRAG_ITEM_ATTR]: slide.id }}
               >
-                <SlideContextMenu slide={slide} editable={editable}>
+                <SlideContextMenu slide={slide}>
                   <button
                     type="button"
                     data-grid-item=""
@@ -370,11 +365,9 @@ export function DeckGrid() {
                     </span>
                   </button>
                 </SlideContextMenu>
-                {editable ? (
-                  <div className="bg-background/80 absolute end-1.5 top-1.5 rounded-md opacity-0 transition-opacity group-hover/grid:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
+                <div className="bg-background/80 absolute end-1.5 top-1.5 rounded-md opacity-0 transition-opacity group-hover/grid:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
                     <SlideMenu slide={slide} />
                   </div>
-                ) : null}
               </li>
             );
           })}

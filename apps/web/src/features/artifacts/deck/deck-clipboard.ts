@@ -4,8 +4,8 @@
  * `text/html` is a `div[data-kortix-slides]` whose attribute holds the slides' `section`
  * markup as JSON and whose visible content is the slide titles, one `<p>` each. Another Kortix
  * deck reads the attribute; a rich-text field (a doc, an email) drops the attribute and pastes
- * the titles. `text/plain` is the titles, one per line. The deck theme is not copied: pasted
- * slides take the target deck's theme.
+ * the titles. `text/plain` is the titles, one per line. The deck theme is not copied (nor any
+ * `<style>` or `<link>` inside a slide): pasted slides take the target deck's theme.
  */
 
 import { newId } from './deck-ids';
@@ -71,6 +71,8 @@ export function decodeSlides(html: string): string[] | null {
       .querySelector('body > section.slide');
     if (!slide) continue;
     slide.removeAttribute('data-slide');
+    // Slide markup only: style sheets inside a slide would restyle the target deck.
+    for (const el of slide.querySelectorAll('style, link')) el.remove();
     for (const el of slide.querySelectorAll('[data-el]')) el.setAttribute('data-el', newId());
     out.push(slide.outerHTML);
   }

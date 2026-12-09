@@ -14,7 +14,20 @@ import { conflictOriginal } from './access';
 import { createDriveBackoff } from './backoff';
 import { noteDriveIndexDue } from './search-index/due';
 import { DRIVE_MOUNTS_METADATA_KEY, type DriveRow, driveVolume, recordedDriveMounts, refreshDriveNotes } from './service';
-import { type DriveVolume, getDriveVolume, isKortixInternalPath, isMissingVolume, listVolumeFiles, readVolumeFile } from './volumes';
+import { settleStaleConflict, type StaleConflictStore } from './stale-conflict';
+import {
+  DriveStorageError,
+  type DriveVolume,
+  getDriveVolume,
+  isKortixInternalPath,
+  isMissingVolume,
+  listVolumeCommits,
+  listVolumeFiles,
+  readVolumeFile,
+  removeVolumeFile,
+  statVolumeFile,
+  writeVolumeFile,
+} from './volumes';
 
 /** Drives written through the API lately: scanned even when no session mounts them. */
 // replica-local: a hint for the scanner on this replica. The scanner also
@@ -88,6 +101,27 @@ export async function scanDriveConflicts(drive: DriveRow): Promise<string[]> {
   const sizes = new Map(entries.map((e) => [e.path, Number(e.size ?? -1)]));
   const fresh: string[] = [];
   for (const path of candidates) {
+    // A merge that kept an old version a box sent back (a box that woke with
+    // its stale copy, drives/stale-conflict.ts): the newer text in the copy
+    // goes back to the path and the copy goes. Recorded closed.
+    const settled = await settleStaleConflict(staleConflictStore(driveVolume(drive)), path, found.get(path)!).catch((err) => {
+      logger.warn(`[drives] checking conflict copy ${path} on drive ${drive.driveId} for an old version failed:`, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    });
+    if (settled) {
+      logger.info(`[drives] conflict copy on drive ${drive.driveId} held the newer text over an old version a box sent back: restored at its path`);
+      noteDriveWrite(drive.driveId);
+      await db
+        .insert(driveConflicts)
+        .values({ driveId: drive.driveId, path, originalPath: found.get(path)!, resolvedAt: now })
+        .onConflictDoUpdate({
+          target: [driveConflicts.driveId, driveConflicts.path],
+          set: { resolvedAt: now, detectedAt: now, originalPath: found.get(path)! },
+        });
+      continue;
+    }
     // A copy byte-for-byte equal to the version kept at the path loses
     // nothing: storage can leave several for one race. Record it closed so
     // nobody is asked to resolve a duplicate.
@@ -117,6 +151,30 @@ export async function scanDriveConflicts(drive: DriveRow): Promise<string[]> {
   }
   await db.update(drives).set({ conflictScanHead: head }).where(eq(drives.driveId, drive.driveId));
   return fresh;
+}
+
+/** How many head-line commits the old-version check reads back. */
+const STALE_CHECK_COMMITS = 100;
+
+/** {@link settleStaleConflict}'s storage calls over one drive volume. */
+function staleConflictStore(volume: DriveVolume): StaleConflictStore {
+  return {
+    commits: async () => (await listVolumeCommits(volume, STALE_CHECK_COMMITS)).filter((c) => c.kind !== 'init'),
+    stat: async (path, at) => {
+      try {
+        const st = await statVolumeFile(volume, path, at);
+        return st.type === 'file' ? { version: st.version, size: st.size } : null;
+      } catch (err) {
+        if (err instanceof DriveStorageError && err.status === 404) return null;
+        throw err;
+      }
+    },
+    read: async (path, at) => new Uint8Array(await (await readVolumeFile(volume, path, undefined, at)).arrayBuffer()),
+    write: async (path, bytes, ifMatch) => {
+      await writeVolumeFile(volume, path, new Uint8Array(bytes), { overwrite: true, ifMatch });
+    },
+    remove: (path) => removeVolumeFile(volume, path, false),
+  };
 }
 
 /** Close every open conflict of a drive. One indexed UPDATE; nothing to do once they are closed. */

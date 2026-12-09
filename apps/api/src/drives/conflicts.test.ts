@@ -47,6 +47,13 @@ mock.module('./volumes', () => ({
   readVolumeFile: async () => {
     throw new Error('not read in these tests');
   },
+  // The old-version check (drives/stale-conflict.ts): never reached, no conflict copy is listed here.
+  listVolumeCommits: async () => [],
+  removeVolumeFile: async () => {},
+  statVolumeFile: async () => {
+    throw new Error('not read in these tests');
+  },
+  writeVolumeFile: async () => ({}),
 }));
 
 // ── two drives, both already scanned at head h1 ────────────────────────────

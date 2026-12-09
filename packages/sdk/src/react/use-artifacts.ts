@@ -166,9 +166,11 @@ export function useArtifactMutations(projectId: string) {
   return {
     create: useMutation({
       mutationFn: (input: PublishArtifactInput) => createArtifact(projectId, input),
+      // The new artifact is in the cache at once; the lists refetch in the background, so the
+      // caller (which opens it) never waits on them.
       onSuccess: (created, input) => {
         seedCreatedArtifact(qc, projectId, created, input);
-        return refresh();
+        void refresh();
       },
     }),
     share: useMutation({ mutationFn: (input: ShareArtifactPathInput) => shareArtifactPath(projectId, input), ...opts }),

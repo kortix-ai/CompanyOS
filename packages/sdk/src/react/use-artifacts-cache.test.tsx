@@ -160,3 +160,24 @@ test('a detail read started before a save cannot replace the saved revision', as
   await pending;
   expect(qc.getQueryData<ArtifactDetail>(qk.project.artifact('p', 'a'))?.entry_version).toBe('saved-v2');
 });
+
+test('create resolves once the artifact exists, without waiting for the lists to refetch', async () => {
+  let mutations!: ReturnType<typeof useArtifactMutations>; let list!: ReturnType<typeof useArtifacts>;
+  let listReads = 0;
+  installFetch(async (_url, init) => {
+    if ((init?.method ?? 'GET') === 'POST') return Response.json(detail);
+    // The first list read answers; every refetch after the create hangs.
+    return listReads++ === 0 ? Response.json({ artifacts: [] }) : new Promise<Response>(() => {});
+  });
+  await mount(() => { mutations = useArtifactMutations('p'); list = useArtifacts('p'); }); await flush();
+  expect(list.data).toEqual([]);
+  let created: unknown = null;
+  await act(async () => {
+    void mutations.create.mutateAsync({ files: { 'index.md': { content: 'x' } } }).then((a) => { created = a; });
+    for (let i = 0; i < 10; i++) await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(created).toEqual(detail);
+  expect(listReads).toBeGreaterThan(1);
+  await flush();
+  expect(mutations.create.isPending).toBe(false);
+});

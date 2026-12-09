@@ -15,14 +15,18 @@ import {
   addSlide as addSlideOp,
   deleteSlides as deleteSlidesOp,
   duplicateSlide as duplicateSlideOp,
+  orderSlides as orderSlidesOp,
   parseDeck,
+  pasteSlides as pasteSlidesOp,
   serializeDeck,
   setNotes as setNotesOp,
   setSkip as setSkipOp,
+  setThumbnail as setThumbnailOp,
   type Deck,
   type DeckOpResult,
   type SlideInfo,
 } from './deck-model';
+import { moveBlock, stepBlock } from './deck-selection';
 import { clampZoom, zoomIn, zoomOut, type Zoom } from './deck-view';
 
 export type DeckView = 'slide' | 'grid';
@@ -63,6 +67,8 @@ export interface DeckState extends DeckDerived {
   canRedo: boolean;
   /** Bumped by `requestPresent`; present mode (a later task) watches it. */
   present: { count: number; withNotes: boolean };
+  /** The New slide dialog, open with the slide to insert after (null: at the end). */
+  layoutDialog: { afterId: string | null } | null;
 }
 
 export interface ApplyOptions {
@@ -97,6 +103,19 @@ export interface DeckActions {
   /** Delete slides. Refused when it would leave the deck empty of slides. */
   deleteSlides(ids: string[]): boolean;
   setSkip(id: string, skip: boolean): void;
+  /** Drop `ids` (kept in deck order) at `gap` of the current order: one undo step. */
+  moveSlides(ids: string[], gap: number): void;
+  /** Move `ids` one place up (-1) or down (1): one undo step. */
+  stepSlides(ids: string[], delta: -1 | 1): void;
+  /** Copies of `ids` after the last of them, selected: one undo step. */
+  duplicateSlides(ids: string[]): void;
+  skipSlides(ids: string[], skip: boolean): void;
+  /** Mark the deck cover; null clears it. */
+  setThumbnail(id: string | null): void;
+  /** Insert copied slides after `afterId` (null: at the end) and select them. */
+  pasteSlides(htmls: string[], afterId: string | null): void;
+  openLayoutDialog(afterId: string | null): void;
+  closeLayoutDialog(): void;
   setNotes(id: string, text: string): void;
   requestPresent(withNotes?: boolean): void;
 }
@@ -217,6 +236,7 @@ export function createDeckStore({
       canUndo: hist.canUndo(),
       canRedo: hist.canRedo(),
       present: { count: 0, withNotes: false },
+      layoutDialog: null,
 
       apply(result, options = {}) {
         if (!get().editable) return false;
@@ -285,6 +305,46 @@ export function createDeckStore({
       setSkip(id, skip) {
         get().apply(setSkipOp(get().deck, id, skip), { select: null });
       },
+      moveSlides(ids, gap) {
+        const order = get().slides.map((s) => s.id);
+        get().apply(orderSlidesOp(get().deck, moveBlock(order, ids, gap)), { select: null });
+      },
+      stepSlides(ids, delta) {
+        const order = get().slides.map((s) => s.id);
+        get().apply(orderSlidesOp(get().deck, stepBlock(order, ids, delta)), { select: null });
+      },
+      duplicateSlides(ids) {
+        const { deck, slides } = get();
+        const set = new Set(ids);
+        const picked = slides.filter((s) => set.has(s.id));
+        if (!picked.length) return;
+        if (picked.length === 1) return get().duplicateSlide(picked[0].id);
+        const htmls = picked.map((s) => deck.slide(s.id)!.outerHTML);
+        get().pasteSlides(htmls, picked.at(-1)!.id);
+      },
+      skipSlides(ids, skip) {
+        let html = get().html;
+        const touched: string[] = [];
+        for (const id of ids) {
+          const r = setSkipOp(html, id, skip);
+          if (r.slides.length) touched.push(id);
+          html = r.html;
+        }
+        if (touched.length) get().apply({ html, slides: touched }, { select: null });
+      },
+      setThumbnail(id) {
+        get().apply(setThumbnailOp(get().deck, id), { select: null });
+      },
+      pasteSlides(htmls, afterId) {
+        const result = pasteSlidesOp(get().deck, htmls, afterId);
+        if (!get().apply(result)) return;
+        if (result.slides.length > 1) get().selectSlides(result.slides);
+        else set({ selection: { slides: result.slides, elements: [] } });
+      },
+      openLayoutDialog(afterId) {
+        if (get().editable) set({ layoutDialog: { afterId } });
+      },
+      closeLayoutDialog: () => set({ layoutDialog: null }),
       setNotes(id, text) {
         get().apply(setNotesOp(get().deck, id, text), { coalesce: `notes:${id}`, select: id });
       },

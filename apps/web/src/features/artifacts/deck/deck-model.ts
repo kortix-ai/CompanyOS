@@ -349,6 +349,30 @@ export function moveSlide(src: DeckSource, id: string, toIndex: number): DeckOpR
   });
 }
 
+/**
+ * Put the slides in `order` (one op, one undo step). Slides `order` leaves out follow the
+ * listed ones in their old order; unknown ids are ignored. Returns the ids that moved.
+ */
+export function orderSlides(src: DeckSource, order: string[]): DeckOpResult {
+  return edit(src, (doc) => {
+    const slides = slideElements(doc);
+    const byId = new Map(slides.map((s) => [s.getAttribute('data-slide') ?? '', s]));
+    const listed = order.filter((id, i) => byId.has(id) && order.indexOf(id) === i);
+    const seen = new Set(listed);
+    const next = [...listed.map((id) => byId.get(id)!), ...slides.filter((s) => !seen.has(s.getAttribute('data-slide') ?? ''))];
+    if (next.every((s, i) => s === slides[i])) return null;
+    const moved = next.filter((s, i) => s !== slides[i]).map((s) => s.getAttribute('data-slide')!);
+    // Each slide goes before the one now at its place: the indent and non-slide nodes stay put.
+    for (let i = 0; i < next.length; i++) {
+      const at = slideElements(doc)[i];
+      if (at === next[i]) continue;
+      detach(next[i]);
+      placeBefore(at, next[i]);
+    }
+    return { slides: moved };
+  });
+}
+
 export function deleteSlides(src: DeckSource, ids: string[]): DeckOpResult {
   return edit(src, (doc) => {
     const removed: string[] = [];

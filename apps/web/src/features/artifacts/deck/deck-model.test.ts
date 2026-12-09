@@ -14,6 +14,7 @@ import {
   inlineBox,
   insertElement,
   moveSlide,
+  orderSlides,
   parseDeck,
   pasteSlides,
   renameSlide,
@@ -283,6 +284,18 @@ describe('slide ops', () => {
     expect(slideIds(moveSlide(MINIMAL, 's3c4d5e', 0).html)).toEqual(['s3c4d5e', 's1a2b3c', 's2b3c4d']);
     expect(slideIds(moveSlide(MINIMAL, 's1a2b3c', 99).html)).toEqual(['s2b3c4d', 's3c4d5e', 's1a2b3c']);
     expect(moveSlide(MINIMAL, 's1a2b3c', 1).slides).toEqual(['s1a2b3c']);
+  });
+
+  test('orderSlides puts the slides in the given order in one op', () => {
+    const r = orderSlides(MINIMAL, ['s3c4d5e', 's1a2b3c', 's2b3c4d']);
+    expect(slideIds(r.html)).toEqual(['s3c4d5e', 's1a2b3c', 's2b3c4d']);
+    expect(r.slides).toEqual(['s3c4d5e', 's1a2b3c', 's2b3c4d']);
+    // Slides the order leaves out keep their place after the listed ones; unknown ids are ignored.
+    expect(slideIds(orderSlides(MINIMAL, ['s2b3c4d', 'nope123']).html)).toEqual(['s2b3c4d', 's1a2b3c', 's3c4d5e']);
+    // The same order changes nothing.
+    expect(orderSlides(MINIMAL, ['s1a2b3c', 's2b3c4d', 's3c4d5e']).slides).toEqual([]);
+    // Notes and content stay with their slide.
+    expect(parseDeck(r.html).slides()[1].notes).toContain('Speaker notes.');
   });
 
   test('deleteSlides removes slides and clears a deleted thumbnail', () => {

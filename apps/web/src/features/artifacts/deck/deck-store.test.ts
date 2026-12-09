@@ -173,3 +173,96 @@ describe('createDeckStore', () => {
     expect(normalizeDeck(html)).toBe(html);
   });
 });
+
+describe('slide management', () => {
+  const ids = (store: ReturnType<typeof setup>['store']) => store.getState().slides.map((s) => s.id);
+
+  test('moveSlides drops a block at a gap as one undo step and one save, keeping the view', () => {
+    const { store, saved } = setup(5);
+    store.getState().goTo('slide1aa');
+    store.getState().selectSlides(['slide1aa', 'slide3aa']);
+    store.getState().moveSlides(['slide3aa', 'slide1aa'], 0);
+    expect(ids(store)).toEqual(['slide1aa', 'slide3aa', 'slide0aa', 'slide2aa', 'slide4aa']);
+    expect(saved).toHaveLength(1);
+    expect(store.getState().currentSlideId).toBe('slide1aa');
+    expect(store.getState().selection.slides).toEqual(['slide1aa', 'slide3aa']);
+    store.getState().undo();
+    expect(ids(store)).toEqual(['slide0aa', 'slide1aa', 'slide2aa', 'slide3aa', 'slide4aa']);
+  });
+
+  test('moveSlides to its own place changes nothing', () => {
+    const { store, saved } = setup(3);
+    store.getState().moveSlides(['slide1aa'], 2);
+    expect(saved).toHaveLength(0);
+    expect(store.getState().canUndo).toBe(false);
+  });
+
+  test('stepSlides moves the slides one place and stops at the end', () => {
+    const { store, saved } = setup(3);
+    store.getState().stepSlides(['slide1aa'], -1);
+    expect(ids(store)).toEqual(['slide1aa', 'slide0aa', 'slide2aa']);
+    store.getState().stepSlides(['slide1aa'], -1);
+    expect(saved).toHaveLength(1);
+  });
+
+  test('duplicateSlides puts the copies after the last one, selected, as one step', () => {
+    const { store, saved } = setup(3);
+    store.getState().duplicateSlides(['slide0aa', 'slide1aa']);
+    const s = store.getState();
+    expect(s.slides).toHaveLength(5);
+    expect(s.slides.slice(0, 2).map((x) => x.id)).toEqual(['slide0aa', 'slide1aa']);
+    expect(s.slides[4].id).toBe('slide2aa');
+    expect(s.slideHtml[s.slides[2].id]).toContain('>S0</h1>');
+    expect(s.currentSlideId).toBe(s.slides[2].id);
+    expect(s.selection.slides).toEqual([s.slides[2].id, s.slides[3].id]);
+    expect(saved).toHaveLength(1);
+  });
+
+  test('skipSlides skips all, or shows all when every one is skipped, in one step', () => {
+    const { store, saved } = setup(3);
+    store.getState().skipSlides(['slide0aa', 'slide2aa'], true);
+    expect(store.getState().slides.map((s) => s.skip)).toEqual([true, false, true]);
+    store.getState().skipSlides(['slide0aa', 'slide2aa'], false);
+    expect(store.getState().slides.map((s) => s.skip)).toEqual([false, false, false]);
+    expect(saved).toHaveLength(2);
+  });
+
+  test('setThumbnail marks and clears the cover', () => {
+    const { store } = setup(3);
+    store.getState().setThumbnail('slide2aa');
+    expect(store.getState().deck.thumbnailId).toBe('slide2aa');
+    store.getState().setThumbnail(null);
+    expect(store.getState().deck.thumbnailId).toBeNull();
+  });
+
+  test('pasteSlides inserts after a slide and selects what it pasted', () => {
+    const { store } = setup(2);
+    const one = '<section class="slide"><h1 data-el="pppppp1">P1</h1></section>';
+    const two = '<section class="slide"><h1 data-el="pppppp2">P2</h1></section>';
+    store.getState().pasteSlides([one, two], 'slide0aa');
+    const s = store.getState();
+    expect(s.slides).toHaveLength(4);
+    expect(s.slides[3].id).toBe('slide1aa');
+    expect(s.currentSlideId).toBe(s.slides[1].id);
+    expect(s.selection.slides).toEqual([s.slides[1].id, s.slides[2].id]);
+  });
+
+  test('the layout dialog opens with the slide to insert after', () => {
+    const { store } = setup(2);
+    expect(store.getState().layoutDialog).toBeNull();
+    store.getState().openLayoutDialog('slide0aa');
+    expect(store.getState().layoutDialog).toEqual({ afterId: 'slide0aa' });
+    store.getState().closeLayoutDialog();
+    expect(store.getState().layoutDialog).toBeNull();
+  });
+
+  test('a read-only deck refuses every slide edit', () => {
+    const { store, saved } = setup(3, { editable: false });
+    store.getState().moveSlides(['slide2aa'], 0);
+    store.getState().duplicateSlides(['slide0aa']);
+    store.getState().pasteSlides(['<section class="slide"></section>'], null);
+    store.getState().openLayoutDialog(null);
+    expect(saved).toHaveLength(0);
+    expect(store.getState().layoutDialog).toBeNull();
+  });
+});

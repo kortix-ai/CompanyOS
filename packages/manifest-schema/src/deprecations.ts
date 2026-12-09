@@ -552,7 +552,7 @@ export const DEPRECATIONS: readonly Deprecation[] = [
     since: '2026-10-19',
     summary:
       'a retired Kortix tool name does nothing: it is removed from the list, unless the project registers its own tool under that name. ' +
-      'For `memory`: agents edit `memory/` with the file tools, and My Kortix remembers each person with `kortix_memory`.',
+      'For `memory`: agents edit `memory/` with the file tools, and My Kortix remembers each person with `kortix memory.me.agent.*`.',
     apply: (doc) => {
       // `tools.memory: tools/memory.ts` (an ejected copy) keeps `memory` a live project tool.
       const registry = doc.get('tools', true);

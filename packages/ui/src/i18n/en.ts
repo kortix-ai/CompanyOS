@@ -1975,7 +1975,6 @@ const catalog = {
     "hintNewLine": "Press Shift+Enter for a new line",
     "hintSettings": "Press {modifier}, to open settings",
     "hintCompact": "Ask to compact the session when it gets long",
-    "myKortixRoutes": "Routes each task to the right agent",
     "chatInputReset": "Reset",
     "queuedDisconnected": "This session lost its connection to Kortix. Start a new session to continue."
   },
@@ -8981,7 +8980,6 @@ const catalog = {
       "askToEdit": "Ask My Kortix to edit",
       "fullScreen": "Full screen",
       "exitFullScreen": "Exit full screen",
-      "myKortixPromise": "The one agent you talk to. It routes each task to the agent made for it and runs it, with your permissions.",
       "myKortixNoInstructions": "My Kortix is built in, so it has no instructions to edit here. To change how work gets done, change the agents it runs.",
       "composerLabel": "Ask My Kortix",
       "composerPlaceholder": "Ask My Kortix to create an agent, or to change what one may do",

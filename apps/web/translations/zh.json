@@ -2655,7 +2655,6 @@
     "submitEdit": "提交",
     "collapseQueue": "折叠等待中的消息",
     "expandQueue": "展开等待中的消息",
-    "myKortixRoutes": "把每个任务交给合适的智能体",
     "chatInputReset": "Reset",
     "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。"
   },
@@ -25667,7 +25666,6 @@
       "askToEdit": "让 My Kortix 编辑",
       "fullScreen": "Full screen",
       "exitFullScreen": "Exit full screen",
-      "myKortixPromise": "你唯一需要对话的智能体。它把每个任务交给最适合的智能体，并以你的权限运行。",
       "myKortixNoInstructions": "My Kortix 是内置智能体，这里没有可编辑的指令。要改变工作方式，请修改它运行的智能体。",
       "composerLabel": "Ask My Kortix",
       "composerPlaceholder": "让 My Kortix 创建智能体，或更改智能体可执行的操作",

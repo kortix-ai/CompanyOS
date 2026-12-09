@@ -20,31 +20,42 @@ import {
 
 import { useDeck } from './deck-context';
 import { sanitize } from './deck-model';
+import { deckFontCss, isFontStylesheet, scopeSelectors, THUMB_DOC } from './deck-thumb-css';
 import { absoluteCssUrls, absoluteUrl, absolutizeTree } from './deck-urls';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
 /** The artifact's view URL: relative asset paths in the deck resolve against it. */
 export const DeckBaseContext = createContext<string>('');
 
+/**
+ * The thumbnail's own CSS, after the deck's. `.kx-doc` stands for the deck's `<html>` and
+ * `<body>` (its `:root`, `html` and `body` rules land there), held to the host's box the way the
+ * stage holds `body`. Nothing in the shadow root styles the host: its containment is inline.
+ */
 const FRAME_CSS = `
-:host{all:initial;display:block;position:absolute;inset:0;overflow:hidden;contain:strict}
+.${THUMB_DOC}{position:absolute!important;inset:0!important;margin:0!important;padding:0!important;width:auto!important;height:auto!important;overflow:hidden!important;display:block!important;transform:none!important;background:transparent!important;pointer-events:none!important}
 .kx-frame{position:absolute;left:0;top:0;width:${SLIDE_W}px;height:${SLIDE_H}px;overflow:hidden;transform-origin:0 0;pointer-events:none;user-select:none}
 .kx-frame>.slide{margin:0}
 .kx-frame aside.notes{display:none!important}
 `;
 
-/** The document selectors of a deck's CSS (`:root`, `html`, `body`) aimed at the shadow host. */
-export function hostSelectors(selector: string): string {
-  return selector
-    .replace(/(^|[\s,>+~(])(:root|html|body)(?=$|[\s,>+~:.[#)])/g, '$1:host')
-    .replace(/:host(\s+:host)+/g, ':host');
-}
+/** The host's containment, inline: a rule in the shadow root cannot reach it. */
+const HOST_STYLE: React.CSSProperties = {
+  position: 'relative',
+  contain: 'strict',
+  overflow: 'hidden',
+  pointerEvents: 'none',
+  width: '100%',
+  height: '100%',
+};
 
 function retarget(rules: CSSRuleList) {
   for (const rule of rules) {
     if (rule instanceof CSSStyleRule) {
-      const next = hostSelectors(rule.selectorText);
+      const next = scopeSelectors(rule.selectorText);
       if (next !== rule.selectorText) rule.selectorText = next;
+      // A selector the browser refused to take keeps its old text: drop the rule.
+      if (/:host\b/i.test(rule.selectorText)) rule.style.cssText = '';
     }
     if ('cssRules' in rule && (rule as CSSGroupingRule).cssRules)
       retarget((rule as CSSGroupingRule).cssRules);
@@ -119,10 +130,13 @@ export const DeckThumb = memo(function DeckThumb({
     root.adoptedStyleSheets = deckSheets(headCss, base);
     let frame = root.querySelector<HTMLDivElement>('.kx-frame');
     if (!frame) {
+      const doc = document.createElement('div');
+      doc.className = THUMB_DOC;
+      doc.setAttribute('aria-hidden', 'true');
       frame = document.createElement('div');
       frame.className = 'kx-frame';
-      frame.setAttribute('aria-hidden', 'true');
-      root.appendChild(frame);
+      doc.appendChild(frame);
+      root.appendChild(doc);
     }
     frame.replaceChildren(slideFragment(html, base));
   }, [seen, html, headCss, base]);
@@ -143,15 +157,24 @@ export const DeckThumb = memo(function DeckThumb({
 
   return (
     <div ref={box} className={cn('bg-muted relative aspect-video overflow-hidden', className)}>
-      <div ref={host} className="absolute inset-0" />
+      <div ref={host} style={HOST_STYLE} />
     </div>
   );
 });
 
+/** The rules of `css` as the browser parses them, `@import` included, in an inert document. */
+function parseCss(css: string): CSSRuleList | null {
+  const doc = document.implementation.createHTMLDocument('');
+  const style = doc.createElement('style');
+  style.textContent = css;
+  doc.head.appendChild(style);
+  return style.sheet?.cssRules ?? null;
+}
+
 /**
  * The deck's web fonts in the page itself: a shadow root does not register `@font-face`, but
- * it uses the page's fonts. Stylesheet links and the `@font-face` and `@import` rules of the
- * deck's CSS are added to `<head>` while the editor is open.
+ * it uses the page's fonts. Only fonts reach the page: stylesheets (`<link>` or `@import`) from
+ * a font host, and the deck's `@font-face` rules with font descriptors only (`deck-thumb-css.ts`).
  */
 export function DeckFonts() {
   const links = useDeck((s) => s.fontLinks);
@@ -160,9 +183,13 @@ export function DeckFonts() {
   const linkKey = links.join('\n');
   useEffect(() => {
     const added: Element[] = [];
-    for (const href of linkKey ? linkKey.split('\n') : []) {
-      const url = absoluteUrl(href, base || window.location.href);
-      if (!/^https?:/i.test(url)) continue;
+    const fromLinks = (linkKey ? linkKey.split('\n') : []).map((href) =>
+      absoluteUrl(href, base || window.location.href),
+    );
+    const rules = headCss ? parseCss(headCss) : null;
+    const fonts = rules ? deckFontCss(rules, base) : { stylesheets: [], css: '' };
+    for (const url of new Set([...fromLinks, ...fonts.stylesheets])) {
+      if (!isFontStylesheet(url)) continue;
       const link = document.createElement('link');
       link.rel = 'stylesheet';
       link.href = url;
@@ -170,14 +197,10 @@ export function DeckFonts() {
       document.head.appendChild(link);
       added.push(link);
     }
-    const rules = [
-      ...(headCss.match(/@import\s+[^;]+;/g) ?? []),
-      ...(headCss.match(/@font-face\s*\{[^}]*\}/g) ?? []),
-    ];
-    if (rules.length) {
+    if (fonts.css) {
       const style = document.createElement('style');
       style.dataset.kxDeckFont = '';
-      style.textContent = absoluteCssUrls(rules.join('\n'), base);
+      style.textContent = fonts.css;
       document.head.appendChild(style);
       added.push(style);
     }

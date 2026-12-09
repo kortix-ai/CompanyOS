@@ -1,0 +1,110 @@
+/**
+ * What a thumbnail and the page take from a deck's CSS. Framework-free.
+ *
+ * A thumbnail draws its slide in a shadow root. The deck's document selectors (`:root`, `html`,
+ * `body`) are aimed at a wrapper inside that root (`THUMB_DOC`), never at `:host`: a `:host`
+ * rule with `!important` beats the host's own style and can cover the whole app.
+ *
+ * The page receives only the deck's web fonts: stylesheets from the font hosts below, and the
+ * `@font-face` rules of its inline CSS with font descriptors only. The browser's CSSOM parses
+ * the CSS; this file filters the rules it returns.
+ */
+import { absoluteCssUrls, absoluteUrl } from './deck-urls';
+
+/** The class of the wrapper that stands for the deck's `<html>` and `<body>` in a thumbnail. */
+export const THUMB_DOC = 'kx-doc';
+
+const DOC = `.${THUMB_DOC}`;
+
+/** Selectors of a deck's CSS with `:root`, `html`, `body` and any `:host` aimed at `THUMB_DOC`. */
+export function scopeSelectors(selector: string): string {
+  let out = selector
+    // `:host`, `:host(…)` and `:host-context(…)` (one level of parentheses).
+    .replace(/:host(?:-context)?(?:\((?:[^()]|\([^()]*\))*\))?/gi, DOC)
+    .replace(/(^|[\s,>+~(])(:root|html|body)(?=$|[\s,>+~:.[#)])/gi, `$1${DOC}`);
+  // `html body`, `html > body`: one wrapper stands for both.
+  const twice = new RegExp(`${DOC.replace('.', '\\.')}\\s*(?:[>+~]\\s*)?${DOC.replace('.', '\\.')}`, 'g');
+  while (twice.test(out)) out = out.replace(twice, DOC);
+  return out;
+}
+
+const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.bunny.net', 'use.typekit.net']);
+
+/** True for an https stylesheet URL on one of the font hosts. */
+export function isFontStylesheet(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && FONT_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** The parts of a CSSOM rule this file reads (`CSSRule` in a browser). */
+export interface CssRuleLike {
+  type: number;
+  href?: string;
+  style?: { length: number; item(index: number): string; getPropertyValue(name: string): string };
+  cssRules?: Iterable<CssRuleLike> | ArrayLike<CssRuleLike>;
+}
+
+const IMPORT_RULE = 3;
+const FONT_FACE_RULE = 5;
+
+const FONT_DESCRIPTORS = new Set([
+  'font-family',
+  'src',
+  'font-style',
+  'font-weight',
+  'font-stretch',
+  'font-display',
+  'unicode-range',
+  'font-feature-settings',
+  'font-variation-settings',
+  'font-named-instance',
+  'ascent-override',
+  'descent-override',
+  'line-gap-override',
+  'size-adjust',
+]);
+
+function fontFace(style: NonNullable<CssRuleLike['style']>, base: string): string | null {
+  const decls: string[] = [];
+  for (let i = 0; i < style.length; i++) {
+    const name = style.item(i).toLowerCase();
+    if (!FONT_DESCRIPTORS.has(name)) continue;
+    const value = style.getPropertyValue(name).trim();
+    // CSSOM serializes values; a brace or a semicolon outside a string still never passes.
+    if (!value || /[{};]/.test(value.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g, ''))) continue;
+    decls.push(`${name}:${name === 'src' ? absoluteCssUrls(value, base) : value}`);
+  }
+  const has = (n: string) => decls.some((d) => d.startsWith(`${n}:`));
+  return has('font-family') && has('src') ? `@font-face{${decls.join(';')}}` : null;
+}
+
+/**
+ * The deck's web fonts from its parsed CSS: `stylesheets` are the `@import`s on a font host;
+ * `css` holds its `@font-face` rules, rebuilt from font descriptors only. Nothing else passes.
+ */
+export function deckFontCss(
+  rules: Iterable<CssRuleLike> | ArrayLike<CssRuleLike>,
+  base: string,
+): { stylesheets: string[]; css: string } {
+  const stylesheets: string[] = [];
+  const faces: string[] = [];
+  const walk = (list: Iterable<CssRuleLike> | ArrayLike<CssRuleLike>) => {
+    for (const rule of Array.from(list)) {
+      if (rule.type === IMPORT_RULE && rule.href) {
+        const url = absoluteUrl(rule.href, base);
+        if (isFontStylesheet(url)) stylesheets.push(url);
+      } else if (rule.type === FONT_FACE_RULE && rule.style) {
+        const face = fontFace(rule.style, base);
+        if (face) faces.push(face);
+      } else if (rule.cssRules) {
+        walk(rule.cssRules);
+      }
+    }
+  };
+  walk(rules);
+  return { stylesheets, css: faces.join('\n') };
+}

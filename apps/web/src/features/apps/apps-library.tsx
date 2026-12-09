@@ -2,6 +2,7 @@
 
 import { useTranslations } from '@/i18n/use-translations';
 import type { App, Artifact, ArtifactKind } from '@kortix/sdk';
+import { artifactKindOf } from '@kortix/ui/kind-glyphs';
 import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import {
   AppWindowIcon,
@@ -43,17 +44,9 @@ export const TAB_ICON: Record<LibraryTab, Icon> = { ...KIND_ICON, all: SquaresFo
 /** The picked tab takes the default button's fill; the rest stay transparent. Shared by `/apps` and `/apps/new`. */
 export const LIBRARY_TAB_ACTIVE = 'data-[state=active]:bg-action data-[state=active]:text-action-foreground';
 
-const ARTIFACT_KINDS: readonly ArtifactKind[] = ['slides', 'sheet', 'doc', 'pdf', 'page'];
-
-/**
- * The artifact's kind. A current server sends `kind` (set on publish, else
- * derived); an older one omits it, so the same derivation runs here: a doc is
- * a Doc, a `.pdf` entry is a PDF, any other page is a Page.
- */
+/** The artifact's kind: one derivation for the library and the chat's artifact links (`artifactKindOf`). */
 export function artifactKind(artifact: Artifact): ArtifactKind {
-  if (artifact.kind && ARTIFACT_KINDS.includes(artifact.kind)) return artifact.kind;
-  if (artifact.type === 'doc') return 'doc';
-  return artifact.entry.toLowerCase().endsWith('.pdf') ? 'pdf' : 'page';
+  return artifactKindOf(artifact);
 }
 
 export function itemKind(item: LibraryItem): LibraryKind {

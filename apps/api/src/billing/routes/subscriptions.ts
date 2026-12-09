@@ -12,6 +12,7 @@ import {
   parseMonthlyUsd,
   setPlan,
   previewPlan,
+  startSignupTrial,
 } from '../services/subscriptions';
 import { resolveScopedAccountId } from '../../middleware/resolve-account';
 import { resolveBillingWriteAccountId } from '../http-require-billing-write';
@@ -68,6 +69,48 @@ subscriptionsRouter.openapi(
         accountId,
         event: 'checkout_started',
         properties: { kind: 'subscription', tier: 'credits', amount_usd: result.monthly_usd, source: analyticsSource(c) },
+      });
+    }
+    return c.json(result);
+  },
+);
+
+// The signup trial: hosted Checkout for a card-backed trial of the smallest
+// plan, for a person's first workspace only. `unavailable` when the trial is
+// off or the workspace is not eligible (startSignupTrial).
+subscriptionsRouter.openapi(
+  createRoute({
+    method: 'post',
+    path: '/trial',
+    operationId: 'billing.trial.start',
+    'x-kortix-action': ACCOUNT_ACTIONS.BILLING_WRITE,
+    'x-kortix-exposure': 'human',
+    tags: ['billing'],
+    summary: 'Start the signup trial checkout',
+    ...auth,
+    request: { body: { content: { 'application/json': { schema: OpaqueBody } } } },
+    responses: {
+      200: json(OpaqueSchema, 'Trial checkout, or unavailable'),
+      ...errors(400, 429),
+    },
+  }),
+  async (c) => {
+    const accountId = await resolveBillingWriteAccountId(c, 'body');
+    const body = await readJsonObject(c);
+    const result = await startSignupTrial({
+      accountId,
+      userId: c.get('userId'),
+      email: c.get('userEmail'),
+      successUrl: String(body.success_url ?? ''),
+      cancelUrl: String(body.cancel_url ?? ''),
+      locale: typeof body.locale === 'string' ? body.locale : undefined,
+    });
+    if (result.status === 'checkout_created') {
+      captureProductEvent({
+        userId: c.get('userId'),
+        accountId,
+        event: 'checkout_started',
+        properties: { kind: 'signup_trial', tier: 'credits', source: analyticsSource(c) },
       });
     }
     return c.json(result);

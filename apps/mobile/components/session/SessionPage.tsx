@@ -35,11 +35,15 @@ import { sessionWebUrl } from '@/lib/kortix-web';
 import { nextKeyboardInset } from '@/lib/session/keyboard-inset';
 import Reanimated, {
   Easing as ReanimatedEasing,
+  useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSpring,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -140,7 +144,7 @@ import {
 } from '@kortix/sdk';
 import * as Crypto from 'expo-crypto';
 import { promptParts } from '@/lib/session/prompt-parts';
-import type { QuestionRequest, Session } from '@/lib/session/types';
+import type { QuestionRequest, Session, SessionStatus } from '@/lib/session/types';
 import {
   reuseStableTurns,
   shouldFollowNewTurn,
@@ -218,7 +222,8 @@ import { useLiveUpdates } from '@/hooks/useLiveUpdates';
 import { OLDER_HOLD_POSITION_MS, olderHistoryControl } from '@/lib/session/older-history';
 import { useRouter } from 'expo-router';
 import { SessionTurn } from './SessionTurn';
-import { useAgentRunLayout } from '@/lib/session/agent-runs';
+import { useAgentRunLayout, type AgentRunLayout, type AgentRunRowProps } from '@/lib/session/agent-runs';
+import { createRowStore, useRowStore, type RowStore } from '@/lib/session/turn-row-store';
 import { SessionBusyIndicator } from './session-busy-indicator';
 import { CompactionMarker } from './turn/compaction-divider';
 import { QuestionPrompt } from './QuestionPrompt';
@@ -1484,13 +1489,19 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   } | null>(null);
   const sendGlideUntilRef = useRef(0);
 
-  const [showScrollButton, setShowScrollButton] = useState(false);
+  // The ↓ button's visibility lives in a shared value, not React state: a
+  // flip used to re-render this whole page from a scroll event. The button
+  // animates from it on the UI thread and re-renders only itself.
+  const scrollButtonVisible = useSharedValue(0);
   const showScrollButtonRef = useRef(false);
-  const setScrollButton = useCallback((visible: boolean) => {
-    if (showScrollButtonRef.current === visible) return;
-    showScrollButtonRef.current = visible;
-    setShowScrollButton(visible);
-  }, []);
+  const setScrollButton = useCallback(
+    (visible: boolean) => {
+      if (showScrollButtonRef.current === visible) return;
+      showScrollButtonRef.current = visible;
+      scrollButtonVisible.value = visible ? 1 : 0;
+    },
+    [scrollButtonVisible],
+  );
 
   const reduceMotion = useReducedMotion();
   const reduceMotionRef = useRef(reduceMotion);
@@ -1515,20 +1526,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     workingTurnId,
     suppressWorkingTurnBusy: suppressWorkingBusy,
   });
-  // TEMP busy-trace (dev only): which signal holds the busy row back at session start.
-  useEffect(() => {
-    log.log('[busy-trace]', {
-      sessionId,
-      runtimeReady,
-      isBusy,
-      status: sessionStatus?.type ?? 'unknown',
-      turns: turns.length,
-      workingTurnId,
-      suppressWorkingBusy,
-      showTranscriptBusyRow,
-      queued: queuedMessages.length,
-    });
-  }, [sessionId, runtimeReady, isBusy, sessionStatus?.type, turns.length, workingTurnId, suppressWorkingBusy, showTranscriptBusyRow, queuedMessages.length]);
   // Web `hasCompactionTurn` / `lastCompactionTurnIndex`: a real compaction turn
   // replaces the optimistic marker; failed attempts before the last compaction
   // turn render nothing.
@@ -2123,12 +2120,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     setWorkingTurnOnScreen(id == null || keys.has(id));
   }).current;
 
-  const renderTurn = useCallback(
-    ({ item, index }: { item: SessionLogTurn; index: number }) => {
+  // The agent-run layout and the session status reach the rows through a
+  // store, not through `renderTurn`: a new `renderTurn` re-renders every
+  // mounted cell, and both change while a reply streams. Each row selects its
+  // own slice (`TurnRow`); only a row whose slice changed re-renders.
+  const [turnLiveStore] = useState(() => createRowStore<TurnLive>({ layout: agentRunLayout, status: sessionStatus }));
+  useLayoutEffect(() => {
+    turnLiveStore.set({ layout: agentRunLayout, status: sessionStatus });
+  }, [turnLiveStore, agentRunLayout, sessionStatus]);
+
+  const renderTurnBody = useCallback<TurnBodyRender>(
+    (item, index, runProps, absorbed, isWorkingTurn, status) => {
       const id = item.id;
-      const runProps = agentRunLayout.propsOf(id);
-      // A hosted run's report that still works draws inside this row (KRTX-5377).
-      const isWorkingTurn = item.live || (!!runProps.runHosted && !!runProps.runTurns?.some((turn) => turn.live));
       // Web: a failed compaction attempt with a later compaction turn is
       // history — it keeps its row (stable keys, layout) but renders nothing.
       const suppressed =
@@ -2142,7 +2145,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       // The turn list is read through the ref: depending on `turns` would
       // re-render every row on each stream delta.
       // An agent run's other turns draw nothing: the run's anchor folds them (KRTX-4732).
-      const absorbed = agentRunLayout.absorbed.has(id);
       const gap = suppressed || absorbed ? 0 : turnGapAt(turnsRef.current, index);
       return (
         <View style={gap > 0 ? { marginTop: gap } : undefined}>
@@ -2150,7 +2152,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           <SessionTurn
             turn={item}
             {...runProps}
-            sessionStatus={isWorkingTurn ? sessionStatus : undefined}
+            sessionStatus={status}
             suppressBusyIndicator={isWorkingTurn && suppressWorkingBusy}
             sessionId={sessionId}
             permissions={pendingPermissions}
@@ -2180,7 +2182,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         </View>
       );
     },
-    [agentRunLayout, lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, sessionStatus, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, failedSends, handleRetrySend, senderOf, workingTurnOnScreen, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
+    [lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, failedSends, handleRetrySend, senderOf, workingTurnOnScreen, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
+  );
+
+  const renderTurn = useCallback(
+    ({ item, index }: { item: SessionLogTurn; index: number }) => (
+      <TurnRow store={turnLiveStore} item={item} index={index} render={renderTurnBody} />
+    ),
+    [turnLiveStore, renderTurnBody],
   );
 
   const keyExtractor = useCallback((item: SessionLogTurn) => item.id, []);
@@ -2295,6 +2304,37 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [olderControl?.label, olderControl?.disabled, handleLoadOlder],
   );
 
+  // The list's footer, memoized: an inline element is a new footer on every
+  // page render (each stream tick), and the list re-renders it each time.
+  const hasTurns = turns.length > 0;
+  const listFooter = useMemo(
+    () => (
+      <View>
+        <View className="px-4">
+          {/* Web: the optimistic compaction marker, where the real
+              compaction turn will mount, until that turn exists. */}
+          {isCompacting && !hasCompactionTurn ? (
+            <View style={{ marginTop: hasTurns ? webSpace(12) : webSpace(2) }}>
+              <CompactionMarker running />
+            </View>
+          ) : null}
+          {/* Web: busy with no turn to attach the row to. */}
+          {showTranscriptBusyRow ? (
+            <SessionBusyIndicator
+              sessionId={sessionId}
+              style={hasTurns ? { marginTop: webSpace(6) } : undefined}
+            />
+          ) : null}
+          {/* Web `HeldMessageList` above the composer: messages another agent sent that wait on the person. */}
+          {projectId && projectSessionId ? <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isBusy} /> : null}
+        </View>
+        {/* The height the floating composer covers. */}
+        <Reanimated.View testID="session-list-end-padding" style={endPaddingStyle} />
+      </View>
+    ),
+    [isCompacting, hasCompactionTurn, hasTurns, showTranscriptBusyRow, sessionId, projectId, projectSessionId, isBusy, endPaddingStyle],
+  );
+
   const title = sessionTitle ?? (session?.title || 'New Session');
 
   // ── Sub-agent relationship (COR-162) ────────────────────────────────────
@@ -2394,7 +2434,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           viewabilityConfig={VIEWABILITY_CONFIG}
           initialNumToRender={INITIAL_TURNS_TO_RENDER}
           maxToRenderPerBatch={5}
-          windowSize={11}
+          // 7 screens (3 above, 3 below the viewport): a turn is a tall
+          // render unit, so 11 kept far more mounted turns than a fling needs.
+          windowSize={7}
           updateCellsBatchingPeriod={32}
           contentContainerStyle={{ paddingTop: listTopInset }}
           ListHeaderComponent={olderHistoryHeader ?? undefined}
@@ -2422,30 +2464,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               progressViewOffset={listTopInset}
             />
           }
-          ListFooterComponent={
-            <View>
-              <View className="px-4">
-                {/* Web: the optimistic compaction marker, where the real
-                    compaction turn will mount, until that turn exists. */}
-                {isCompacting && !hasCompactionTurn ? (
-                  <View style={{ marginTop: turns.length > 0 ? webSpace(12) : webSpace(2) }}>
-                    <CompactionMarker running />
-                  </View>
-                ) : null}
-                {/* Web: busy with no turn to attach the row to. */}
-                {showTranscriptBusyRow ? (
-                  <SessionBusyIndicator
-                    sessionId={sessionId}
-                    style={turns.length > 0 ? { marginTop: webSpace(6) } : undefined}
-                  />
-                ) : null}
-                {/* Web `HeldMessageList` above the composer: messages another agent sent that wait on the person. */}
-                {projectId && projectSessionId ? <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isBusy} /> : null}
-              </View>
-              {/* The height the floating composer covers. */}
-              <Reanimated.View testID="session-list-end-padding" style={endPaddingStyle} />
-            </View>
-          }
+          ListFooterComponent={listFooter}
           onScrollToIndexFailed={handleScrollToIndexFailed}
         />
         </SessionChangeRequestsProvider>
@@ -2481,7 +2500,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             />
           </View>
         ) : (
-          <ScrollToBottomButton visible={showScrollButton} onPress={jumpToEnd} />
+          <ScrollToBottomButton visible={scrollButtonVisible} reduceMotion={reduceMotion} onPress={jumpToEnd} />
         )}
         </View>
 
@@ -2632,14 +2651,61 @@ function ComposerGestureArea({
   );
 }
 
+/** What the transcript's rows read through `TurnRow` instead of `renderTurn`. */
+interface TurnLive {
+  layout: AgentRunLayout;
+  status: SessionStatus | undefined;
+}
+
+type TurnBodyRender = (
+  item: SessionLogTurn,
+  index: number,
+  runProps: AgentRunRowProps,
+  absorbed: boolean,
+  isWorkingTurn: boolean,
+  sessionStatus: SessionStatus | undefined,
+) => React.ReactElement;
+
+/**
+ * One transcript row. It reads its agent-run props and, for the working
+ * turn only, the session status from the page's store. A status change
+ * re-renders the working row alone; a run change re-renders the rows whose
+ * run props changed (`useAgentRunLayout` keeps the others' objects).
+ */
+function TurnRow({
+  store,
+  item,
+  index,
+  render,
+}: {
+  store: RowStore<TurnLive>;
+  item: SessionLogTurn;
+  index: number;
+  render: TurnBodyRender;
+}) {
+  const id = item.id;
+  const runProps = useRowStore(store, (live) => live.layout.propsOf(id));
+  const absorbed = useRowStore(store, (live) => live.layout.absorbed.has(id));
+  // A hosted run's report that still works draws inside this row (KRTX-5377).
+  const isWorkingTurn = item.live || (!!runProps.runHosted && !!runProps.runTurns?.some((turn) => turn.live));
+  const sessionStatus = useRowStore(store, (live) => (isWorkingTurn ? live.status : undefined));
+  return render(item, index, runProps, absorbed, isWorkingTurn, sessionStatus);
+}
+
 /** Web: `ease-[cubic-bezier(0.23,1,0.32,1)]` on the scroll-to-bottom button. */
 const SCROLL_BUTTON_EASING = ReanimatedEasing.bezier(0.23, 1, 0.32, 1);
 
 /**
  * ScrollToBottomButton — apps/web `session-chat.tsx`'s chevron: a round glass
  * button at the bottom-right corner, directly above the composer, shown once the reader is more than 120pt
- * of content away from the end. Opacity + scale 0.97 → 1, `duration-normal`
- * in, `duration-fast` out. Tapping glides to the end and follows from there.
+ * of content away from the end. In: opacity + scale 0.97 → 1 on a ~200 ms
+ * critically damped spring (no bounce). Out: `duration-fast` on the web
+ * ease-out. Reduce Motion: opacity only, no scale. Tapping glides to the end
+ * and follows from there.
+ *
+ * `visible` (0 or 1) is a shared value the page writes when the button's
+ * state flips. The animation runs on the UI thread; only this component
+ * re-renders, for its touch and accessibility state.
  *
  * iOS 26+: the ghost button draws its caret inside the system glass
  * (`GlassButtons`, 40pt circle, system press response), the same recipe as every hamburger (`MenuButton`) and the
@@ -2648,19 +2714,45 @@ const SCROLL_BUTTON_EASING = ReanimatedEasing.bezier(0.23, 1, 0.32, 1);
  * `border-border` ring (Jay, 2026-09-22), so it separates from the prose
  * scrolling under it.
  */
-function ScrollToBottomButton({ visible, onPress }: { visible: boolean; onPress: () => void }) {
-  const progress = useSharedValue(visible ? 1 : 0);
+/** The ↓ button's entrance: a short spring with no overshoot (damping ratio 1). */
+const SCROLL_BUTTON_SPRING = { duration: 200, dampingRatio: 1 } as const;
 
-  useEffect(() => {
-    progress.value = withTiming(visible ? 1 : 0, {
-      duration: visible ? MOTION.duration.normal : MOTION.duration.fast,
-      easing: SCROLL_BUTTON_EASING,
-    });
-  }, [visible, progress]);
+function ScrollToBottomButton({
+  visible: visibleValue,
+  reduceMotion,
+  onPress,
+}: {
+  visible: SharedValue<number>;
+  reduceMotion: boolean;
+  onPress: () => void;
+}) {
+  const progress = useSharedValue(0);
+  // Touch and screen-reader state follow the shared value: one re-render of
+  // this button per flip, never of the page.
+  const [visible, setVisible] = useState(false);
+
+  useAnimatedReaction(
+    () => visibleValue.value,
+    (next, previous) => {
+      if (next === previous) return;
+      const fade = { duration: MOTION.duration.fast, easing: SCROLL_BUTTON_EASING };
+      if (previous === null) {
+        // First run (a remount after a question card): the current state, no motion.
+        progress.value = next;
+      } else if (next === 1 && !reduceMotion) {
+        progress.value = withSpring(1, SCROLL_BUTTON_SPRING);
+      } else {
+        // The exit, and the entrance under Reduce Motion: a fade (the style drops the scale).
+        progress.value = withTiming(next, fade);
+      }
+      scheduleOnRN(setVisible, next === 1);
+    },
+    [reduceMotion],
+  );
 
   const style = useAnimatedStyle(() => ({
     opacity: progress.value,
-    transform: [{ scale: 0.97 + 0.03 * progress.value }],
+    transform: [{ scale: reduceMotion ? 1 : 0.97 + 0.03 * progress.value }],
   }));
 
   return (

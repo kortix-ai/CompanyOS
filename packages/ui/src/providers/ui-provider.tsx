@@ -431,7 +431,15 @@ export interface UiHostComponents {
    * The full artifact viewer (doc editor, history, share, PDF export) for a
    * session panel. Without it, the panel shows the artifact's page read-only.
    */
-  ArtifactViewer?: React.ComponentType<{ projectId: string; artifactId: string; onClose: () => void }>;
+  ArtifactViewer?: React.ComponentType<{
+    projectId: string;
+    artifactId: string;
+    onClose: () => void;
+    /** The session whose panel shows it: in the session that made it, the panel has no Chat of its own. */
+    sessionId?: string;
+    /** The panel can fill the window (desktop): the expand control does that instead of leaving the session. */
+    expandable?: boolean;
+  }>;
   /** The decorative background of an empty session. Without it, the plain surface. */
   Wallpaper?: React.ComponentType;
   /**

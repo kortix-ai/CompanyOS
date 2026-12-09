@@ -284,6 +284,7 @@ function SessionConnectRow({
           slug={request.slug}
           iconUrl={`https://logos.composio.dev/api/${encodeURIComponent(request.app || request.slug)}`}
           size="md"
+          bare
         />
       }
       title={t('cardTitle', { app: name })}

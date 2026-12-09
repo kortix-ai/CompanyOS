@@ -334,7 +334,8 @@ export const NativeSheet = React.forwardRef<BottomSheetModal, NativeSheetProps>(
       isOpen={phase === 'open' && !measuring}
       detents={fit ? [contentDetent(contentHeight ?? maxHeight, maxHeight)] : detents}
       initialDetentIndex={fit ? 0 : Math.min(initialIndex, (detents as number[]).length - 1)}
-      prefersGrabberVisible
+      // No grabber on any sheet (owner, 2026-12-08): the title row's × and a swipe down close it.
+      prefersGrabberVisible={false}
       preferredCornerRadius="systemDefault"
       preventNativeDismiss={enablePanDownToClose === false}
       prefersScrollingExpandsWhenScrolledToEdge={enableContentPanningGesture !== false}

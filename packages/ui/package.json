@@ -46,6 +46,7 @@
     "./avatar": "./src/primitives/avatar.tsx",
     "./back-pill": "./src/primitives/back-pill.tsx",
     "./badge": "./src/primitives/badge.tsx",
+    "./blank-workbook": "./src/files/blank-workbook.ts",
     "./breadcrumb": "./src/primitives/breadcrumb.tsx",
     "./browser": "./src/browser/index.ts",
     "./bubble": "./src/primitives/bubble.tsx",
@@ -282,7 +283,6 @@
     "./internal/hooks/use-debounced-value": "./src/internal/hooks/use-debounced-value.ts",
     "./internal/hooks/use-reduced-motion": "./src/internal/hooks/use-reduced-motion.ts",
     "./internal/hooks/use-review-session-summary": "./src/internal/hooks/use-review-session-summary.ts",
-    "./internal/hooks/use-slash-focus": "./src/internal/hooks/use-slash-focus.ts",
     "./internal/icons/claude": "./src/internal/icons/claude.tsx",
     "./internal/icons/codex": "./src/internal/icons/codex.tsx",
     "./internal/icons/cursor": "./src/internal/icons/cursor.tsx",
@@ -385,6 +385,7 @@
     "./internal/tunnel/tunnel-connect-command": "./src/internal/tunnel/tunnel-connect-command.ts",
     "./item": "./src/primitives/item.tsx",
     "./kbd": "./src/primitives/kbd.tsx",
+    "./kind-glyphs": "./src/primitives/kind-glyphs.tsx",
     "./kortix-asterisk": "./src/primitives/kortix-asterisk.tsx",
     "./kortix-glyphs": "./src/primitives/kortix-glyphs.tsx",
     "./kortix-icons": "./src/primitives/kortix-icons.ts",
@@ -444,6 +445,7 @@
     "./session": "./src/session/index.ts",
     "./session-panel": "./src/session/panel/index.ts",
     "./session/actions/project-session-list-helpers": "./src/session/actions/project-session-list-helpers.ts",
+    "./session/actions/session-actions-menu": "./src/session/actions/session-actions-menu.tsx",
     "./session/actions/session-label": "./src/session/actions/session-label.ts",
     "./session/composer/attachment-tiles": "./src/session/composer/attachment-tiles.tsx",
     "./session/composer/composer-agent-access": "./src/session/composer/composer-agent-access.ts",
@@ -683,6 +685,10 @@
       "./badge": {
         "types": "./dist/primitives/badge.d.ts",
         "import": "./dist/primitives/badge.js"
+      },
+      "./blank-workbook": {
+        "types": "./dist/files/blank-workbook.d.ts",
+        "import": "./dist/files/blank-workbook.js"
       },
       "./breadcrumb": {
         "types": "./dist/primitives/breadcrumb.d.ts",
@@ -1619,10 +1625,6 @@
         "types": "./dist/internal/hooks/use-review-session-summary.d.ts",
         "import": "./dist/internal/hooks/use-review-session-summary.js"
       },
-      "./internal/hooks/use-slash-focus": {
-        "types": "./dist/internal/hooks/use-slash-focus.d.ts",
-        "import": "./dist/internal/hooks/use-slash-focus.js"
-      },
       "./internal/icons/claude": {
         "types": "./dist/internal/icons/claude.d.ts",
         "import": "./dist/internal/icons/claude.js"
@@ -2031,6 +2033,10 @@
         "types": "./dist/primitives/kbd.d.ts",
         "import": "./dist/primitives/kbd.js"
       },
+      "./kind-glyphs": {
+        "types": "./dist/primitives/kind-glyphs.d.ts",
+        "import": "./dist/primitives/kind-glyphs.js"
+      },
       "./kortix-asterisk": {
         "types": "./dist/primitives/kortix-asterisk.d.ts",
         "import": "./dist/primitives/kortix-asterisk.js"
@@ -2260,6 +2266,10 @@
       "./session/actions/project-session-list-helpers": {
         "types": "./dist/session/actions/project-session-list-helpers.d.ts",
         "import": "./dist/session/actions/project-session-list-helpers.js"
+      },
+      "./session/actions/session-actions-menu": {
+        "types": "./dist/session/actions/session-actions-menu.d.ts",
+        "import": "./dist/session/actions/session-actions-menu.js"
       },
       "./session/actions/session-label": {
         "types": "./dist/session/actions/session-label.d.ts",
@@ -2867,7 +2877,7 @@
     "@embedpdf/plugin-viewport": "^2.14.4",
     "@embedpdf/plugin-zoom": "^2.14.4",
     "@extend-ai/react-docx": "^0.7.5",
-    "@extend-ai/react-xlsx": "0.13.4",
+    "@extend-ai/react-xlsx": "0.24.4",
     "@glideapps/glide-data-grid": "6.0.4-alpha24",
     "@kortix/llm-catalog": "workspace:*",
     "@lezer/highlight": "1.2.3",

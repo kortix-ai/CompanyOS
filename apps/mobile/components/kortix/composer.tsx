@@ -224,7 +224,7 @@ export function Composer({
     if (!keptClip) return;
     confirm({
       title: 'Discard recording?',
-      description: 'The recording is deleted from this phone. Its words cannot be recovered.',
+      description: "Its words can't be recovered.",
       confirmLabel: 'Discard',
       destructive: true,
       onConfirm: () => dictation.discard(keptClip),

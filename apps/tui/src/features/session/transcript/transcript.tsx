@@ -26,6 +26,7 @@ import {
   collapseToolRuns,
   findToolCall,
   orderedMessages,
+  toggleKey,
   toggleableKeys,
 } from '../../../lib/turn-layout.ts';
 import { theme } from '../../../theme.ts';
@@ -95,9 +96,9 @@ export function Transcript({
   const rowKeys = useMemo(
     () =>
       ordered.flatMap((message) =>
-        toggleableKeys(collapseToolRuns(classifySessionLogMessage(message).parts)),
+        toggleableKeys(collapseToolRuns(classifySessionLogMessage(message).parts), expanded),
       ),
-    [ordered],
+    [ordered, expanded],
   );
 
   const busy = session.isBusy || session.working.state === 'working';
@@ -105,13 +106,18 @@ export function Transcript({
   const cursorKey = focused && cursorIndex >= 0 ? (rowKeys[cursorIndex] ?? null) : null;
 
   const toggle = useCallback((key: string) => {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+    setExpanded((current) => toggleKey(current, key));
   }, []);
+
+  // A click on a row's header opens or closes it and puts the cursor there. It is
+  // the way in where the transcript never takes focus (the minimal layout).
+  const clickRow = useCallback(
+    (key: string) => {
+      setCursorIndex(rowKeys.indexOf(key));
+      toggle(key);
+    },
+    [rowKeys, toggle],
+  );
 
   const scrollBy = useCallback((delta: number) => {
     scrollRef.current?.scrollBy(delta);
@@ -208,9 +214,8 @@ export function Transcript({
   });
 
   return (
-    // `overflow: hidden` is load-bearing, not tidiness: without it the
-    // scrollbox's last row painted over the working line below it ("idle"
-    // overwrote "◆ kortix · now" in a live frame).
+    // `overflow: hidden` clips rows the column cannot fit. What keeps the
+    // scrollbox off the working line is its `flexBasis={0}` below.
     <TranscriptSessionProvider projectId={session.projectId ?? null} sessionId={session.sessionId ?? null}>
     <box flexDirection="column" width={width} height={height} overflow="hidden">
       <scrollbox
@@ -219,6 +224,10 @@ export function Transcript({
         stickyScroll
         stickyStart="bottom"
         flexGrow={1}
+        // Zero basis: only the rows the siblings leave. The `auto` basis kept the
+        // full column height once the content grew past it (an opened part), so
+        // the last row painted under the working line ("idle" over its text).
+        flexBasis={0}
         // NOT `scrollbarOptions={{ visible: true }}` — forcing both bars on
         // blanks the viewport in 0.5.11 (verified: the content rows render
         // empty and only the bar glyphs paint). Let the bars auto-show.
@@ -235,6 +244,7 @@ export function Transcript({
             width={Math.max(width - 2, 12)}
             expanded={expanded}
             cursorKey={cursorKey}
+            onToggle={clickRow}
             streaming={busy && message.message_id === lastMessageId}
           />
         ))}

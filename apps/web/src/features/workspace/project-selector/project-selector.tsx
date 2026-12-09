@@ -450,6 +450,7 @@ export function ProjectSelector({ connectComputer }: { connectComputer?: boolean
       creating={creating}
       createForm={
         <WorkspaceCreateForm
+          firstWorkspace
           connectComputer={connectComputer}
           onSubmittingChange={setCreating}
           footer={

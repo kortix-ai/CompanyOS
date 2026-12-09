@@ -135,10 +135,10 @@ function RailItemActions({ projectId, page, label }: { projectId: string; page: 
   const createHref = page === 'apps' ? (canStart ? `${uiRoutes().project(projectId)}/apps/new` : null) : `${href}?new=1`;
 
   return (
-    // `-mr-1.75` cancels the `icon-base` button's inset: the last glyph ends on the row's edge.
+    // `-mr-1.75` cancels the `icon-sm` button's inset: the last glyph ends on the row's edge.
     <div className="-mr-1.75 flex shrink-0 items-center gap-1">
       <Hint label={label} side="bottom">
-        <Button asChild variant="ghost" size="icon-base" className="text-muted-foreground hover:text-foreground">
+        <Button asChild variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground">
           <Link href={href} prefetch aria-label={label}>
             <ArrowUpRightIcon className="cn-rtl-flip size-4" />
           </Link>
@@ -146,7 +146,7 @@ function RailItemActions({ projectId, page, label }: { projectId: string; page: 
       </Hint>
       {createHref ? (
         <Hint label={createLabel} side="bottom">
-          <Button asChild variant="ghost" className="text-muted-foreground hover:text-foreground" size="icon-base">
+          <Button asChild variant="ghost" className="text-muted-foreground hover:text-foreground" size="icon-sm">
             <Link href={createHref} prefetch={false} aria-label={createLabel}>
               <PlusIcon className="size-4" />
             </Link>

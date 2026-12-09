@@ -55,7 +55,8 @@ export function ProjectFilesNavItem({
   const target = useProjectNavRows(projectId).files;
   const queryClient = useQueryClient();
   const tDrives = useTranslations('drives');
-  const drive = useProjectDrive(projectId, target === 'drive');
+  // The drive is read only for its conflict count.
+  const drive = useProjectDrive(projectId, showCount && target === 'drive');
   const conflicts = target === 'drive' ? (drive.data?.openConflicts ?? 0) : 0;
   const isActive =
     !!pathname &&

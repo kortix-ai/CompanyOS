@@ -120,6 +120,7 @@ export function ViewerPathPill({
   fileName,
   nameRef,
   children,
+  className,
 }: {
   icon: React.ReactNode;
   path?: string;
@@ -128,10 +129,12 @@ export function ViewerPathPill({
   nameRef?: React.Ref<HTMLSpanElement>;
   /** The file's actions — `RefreshButton`, `ViewerActions`. */
   children?: React.ReactNode;
+  /** `p-0.5` makes the pill 26px, the height of a `size-7` button row. */
+  className?: string;
 }) {
   const crumbs = pathCrumbs(path);
   return (
-    <span className="bg-muted flex min-w-0 flex-1 items-center gap-1 rounded-md p-1  ">
+    <span className={cn('bg-muted flex min-w-0 flex-1 items-center gap-1 rounded-md p-1', className)}>
       <span className="flex h-6 min-w-6 shrink-0 items-center justify-center">{icon}</span>
       <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm" title={path}>
         {crumbs.length > 0 && (
@@ -463,7 +466,14 @@ function PublicLinkPopover({
  * pending state the control looks broken and gets invoked again — which starts
  * a second fetch. The spinner renders on the button itself.
  */
-export function ViewerDownloadAction({ download }: { download?: ViewerDownload }) {
+export function ViewerDownloadAction({
+  download,
+  variant = 'secondary',
+}: {
+  download?: ViewerDownload;
+  /** `ghost` in a plain header row, like the artifact header's. */
+  variant?: 'secondary' | 'ghost';
+}) {
   const [pending, setPending] = useState(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -491,7 +501,7 @@ export function ViewerDownloadAction({ download }: { download?: ViewerDownload }
   // Secondary, like full screen and close beside it in the toolbar's
   // `ButtonGroup`: every member carries the same weight.
   return (
-    <ViewerDownloadButton variant="secondary" onDownload={() => void run()} pending={pending} />
+    <ViewerDownloadButton variant={variant} onDownload={() => void run()} pending={pending} />
   );
 }
 
@@ -541,7 +551,13 @@ export function RefreshButton({
  * Absent on mobile, where the drawer never reads `isExpanded` and the control
  * would be dead weight. Self-gating so every toolbar can mount it the same way.
  */
-export function PanelWidthButton({ isMobile }: { isMobile: boolean }) {
+export function PanelWidthButton({
+  isMobile,
+  variant = 'secondary',
+}: {
+  isMobile: boolean;
+  variant?: 'secondary' | 'ghost';
+}) {
   const isExpanded = useIsExpanded();
   const toggleExpanded = useToggleExpanded();
 
@@ -552,7 +568,7 @@ export function PanelWidthButton({ isMobile }: { isMobile: boolean }) {
   return (
     <Hint label={label} side="bottom">
       <Button
-        variant="secondary"
+        variant={variant}
         size="icon"
         onClick={toggleExpanded}
         aria-label={label}

@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2035,
+  "count": 2036,
   "aliases": 810,
   "routes": [
     {
@@ -1536,6 +1536,10 @@
     {
       "method": "GET",
       "path": "/v1/billing/usage-history"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/billing/trial"
     },
     {
       "method": "POST",

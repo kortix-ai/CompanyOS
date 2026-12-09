@@ -71,19 +71,22 @@ export function ConnectorAppMark({
   slug,
   iconUrl,
   size = 'md',
+  bare = false,
 }: {
   name: string;
   /** The connector's slug, so a Kortix-built connector shows its own mark. */
   slug?: string | null;
   iconUrl: string | null | undefined;
   size?: keyof typeof TILE_SIZE;
+  /** The logo with no tile behind it (`ConnectorLogo`'s `bare`). */
+  bare?: boolean;
 }) {
   if (iconUrl === undefined && !slug) {
     return <Skeleton aria-hidden className={cn('shrink-0 py-0', TILE_SIZE[size])} />;
   }
   // The one connector logo (`ConnectorLogo`), so a connect card, an approval and the
   // connector's own page show the same mark.
-  return <ConnectorLogo source={{ slug, icon: iconUrl ?? null }} size={size} />;
+  return <ConnectorLogo source={{ slug, icon: iconUrl ?? null }} size={size} bare={bare} />;
 }
 
 /** The Kortix glyph inside its tile, per tile size. */

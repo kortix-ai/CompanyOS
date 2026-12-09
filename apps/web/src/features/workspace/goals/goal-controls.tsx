@@ -141,7 +141,7 @@ function GoalControls({ projectId, goal, actions, onShare }: { projectId: string
         {caps.restart ? control('restart', <PlayIcon weight="fill" className="size-3.5 shrink-0" aria-hidden />, t('restart')) : null}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button size="icon-base" variant="secondary" aria-label={t('moreActions')} data-testid="goal-more">
+            <Button size="icon-sm" variant="secondary" aria-label={t('moreActions')} data-testid="goal-more">
               <DotsThreeIcon className="size-4" aria-hidden />
             </Button>
           </DropdownMenuTrigger>

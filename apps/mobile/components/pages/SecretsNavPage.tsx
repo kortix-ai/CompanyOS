@@ -474,8 +474,7 @@ function SecretDetailSheet({
 
   const confirmRemovePersonal = () => {
     confirm({
-      title: 'Remove your value',
-      description: `Remove your personal value for ${row.name}?`,
+      title: `Remove your value for “${row.name}”?`,
       confirmLabel: 'Remove',
       destructive: true,
       onConfirm: () => {
@@ -488,8 +487,8 @@ function SecretDetailSheet({
   };
   const confirmDeleteShared = () => {
     confirm({
-      title: 'Delete shared value',
-      description: `Delete the shared value for ${row.name}? Members' own values stay.`,
+      title: `Delete the shared value for “${row.name}”?`,
+      description: "Members' own values stay.",
       confirmLabel: 'Delete',
       destructive: true,
       onConfirm: () => {

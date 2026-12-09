@@ -381,8 +381,8 @@ function TrunkLines({ continues }: { continues: boolean }) {
   return (
     <>
       {continues && <span aria-hidden className="border-border pointer-events-none absolute top-0 -bottom-px left-0 border-l-2" />}
-      {/* Whole-pixel geometry: the elbow meets the row's first line at py-2 (7.36px) + half its 20px line = 17px. */}
-      <span aria-hidden className="border-border pointer-events-none absolute top-0 left-0 h-[17px] w-3.5 rounded-bl-md border-b-2 border-l-2" />
+      {/* Whole-pixel geometry: the elbow meets the row's first line at py-1 (3.68px) + half its 20px line = 13.68px, rounded to 14px. */}
+      <span aria-hidden className="border-border pointer-events-none absolute top-0 left-0 h-[14px] w-3.5 rounded-bl-md border-b-2 border-l-2" />
     </>
   );
 }
@@ -484,7 +484,7 @@ function AgentRow({
   );
 
   const rowClass = cn(
-    'flex min-h-9 min-w-0 flex-1 items-start gap-2.5 rounded-md px-2.5 py-2',
+    'flex min-h-7 min-w-0 flex-1 items-start gap-2.5 rounded-md px-2.5 py-1',
     agent.sessionId && 'hover:bg-muted/40',
   );
 
@@ -506,7 +506,7 @@ function AgentRow({
       )}
       {/* A running agent keeps Restart and Stop beside its row (Claude Code's `r` and `x`): the row opens it. */}
       {live && working && !!agent.sessionId && stop.enabled && (
-        <span className="flex shrink-0 items-center py-1.5">
+        <span className="flex shrink-0 items-center py-1">
           {stop.restart && (
             <Hint label={tm('restartHint')} side="top">
               <Button

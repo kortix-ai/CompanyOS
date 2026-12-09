@@ -678,7 +678,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
               <Hint label={t('previousDay')}>
                 <Button
                   variant="outline"
-                  size="icon-base"
+                  size="icon-sm"
                   aria-label={t('previousDay')}
                   onClick={() => dayJump(-1)}
                 >
@@ -689,7 +689,7 @@ function DeviceTimeline({ accountId, device }: { accountId: string; device: Capt
               <Hint label={t('nextDay')}>
                 <Button
                   variant="outline"
-                  size="icon-base"
+                  size="icon-sm"
                   aria-label={t('nextDay')}
                   onClick={() => dayJump(1)}
                 >

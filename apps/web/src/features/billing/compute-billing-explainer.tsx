@@ -38,14 +38,21 @@ export function ComputeBillingExplainer() {
 }
 
 /** Shared detail fold keeps purchase dialogs and the billing row concise. */
-export function ComputeBillingDetails({ defaultOpen = false }: { defaultOpen?: boolean }) {
+export function ComputeBillingDetails({
+  defaultOpen = false,
+  flush = false,
+}: {
+  defaultOpen?: boolean;
+  /** No inline padding, so the link starts on the text edge above it. */
+  flush?: boolean;
+}) {
   const t = useTranslations('billing.pricing.computer');
   const locale = useLocale();
   const money = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' });
   return (
     <Disclosure defaultOpen={defaultOpen}>
       <DisclosureTrigger>
-        <Button variant="link" size="sm">
+        <Button variant="link" size="sm" className={flush ? 'h-auto px-0 py-0.5' : undefined}>
           {t('details')}
         </Button>
       </DisclosureTrigger>

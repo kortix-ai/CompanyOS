@@ -176,7 +176,7 @@ export default function Home() {
             </Select>
             <div className="flex-1" />
             <Button
-              size="icon-base"
+              size="icon-sm"
               className="rounded-md"
               aria-label="Send"
               disabled={(!prompt.trim() && !workflow) || prompt.startsWith('/') || !matterId || pending || !ready}

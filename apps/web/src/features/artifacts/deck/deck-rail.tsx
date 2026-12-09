@@ -45,12 +45,15 @@ export function DeckRail() {
   const editable = useDeck((s) => s.editable);
   const list = useRef<HTMLDivElement>(null);
 
-  // The current slide stays in view as the keyboard moves through the deck.
+  // The current slide stays in view as the keyboard moves through the deck. While the rail has
+  // the keyboard, focus follows the current slide's thumbnail.
   useEffect(() => {
-    if (!current) return;
-    list.current
-      ?.querySelector(`[data-slide-id="${current}"]`)
-      ?.scrollIntoView({ block: 'nearest' });
+    const el = list.current;
+    if (!current || !el) return;
+    const item = el.querySelector(`[data-slide-id="${current}"]`);
+    item?.scrollIntoView({ block: 'nearest' });
+    if (el.contains(document.activeElement))
+      item?.querySelector<HTMLElement>('[data-thumb]')?.focus({ preventScroll: true });
   }, [current]);
 
   /** Click: show it. ⇧-click: the range from the current slide. ⌘-click: add or remove it. */
@@ -84,13 +87,11 @@ export function DeckRail() {
     >
       <div
         ref={list}
-        role="listbox"
-        aria-label={t('slides')}
-        aria-multiselectable
-        tabIndex={0}
+        tabIndex={-1}
         {...{ [RAIL_ATTR]: '' }}
         className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto py-3 ps-1.5 pe-3 outline-none"
       >
+        <ol aria-label={t('slides')} className="flex flex-col gap-2.5">
         {slides.map((slide) => (
           <RailItem
             key={slide.id}
@@ -102,6 +103,7 @@ export function DeckRail() {
             onPick={(e) => pick(e, slide.id)}
           />
         ))}
+        </ol>
         {editable ? (
           <div className="flex ps-6">
             <Hint label={t('addSlide')} side="right">
@@ -140,7 +142,7 @@ function RailItem({
   const t = useTranslations('artifacts.deck');
   const label = slide.name ?? t('slideNumber', { n: slide.index + 1 });
   return (
-    <div className="group/slide flex items-start gap-1.5" data-slide-id={slide.id}>
+    <li className="group/slide flex items-start gap-1.5" data-slide-id={slide.id}>
       <div className="flex w-4.5 shrink-0 flex-col items-end gap-1 pt-0.5">
         <span
           className={cn(
@@ -157,14 +159,14 @@ function RailItem({
       <div className="relative min-w-0 flex-1">
         <button
           type="button"
-          role="option"
-          aria-selected={current || selected}
+          data-thumb=""
           aria-current={current || undefined}
+          aria-pressed={selected && !current ? true : undefined}
           aria-label={label}
-          tabIndex={-1}
+          tabIndex={current ? 0 : -1}
           onClick={onPick}
           className={cn(
-            'block w-full overflow-hidden rounded-md border outline-none',
+            'focus-visible:ring-ring block w-full overflow-hidden rounded-md border outline-none focus-visible:ring-2',
             current
               ? 'ring-ring ring-2 ring-offset-0'
               : selected
@@ -175,12 +177,12 @@ function RailItem({
           <DeckThumb slideId={slide.id} className={slide.skip ? 'opacity-40' : undefined} />
         </button>
         {editable ? (
-          <div className="absolute end-1 top-1 opacity-0 transition-opacity group-hover/slide:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
+          <div className="bg-background/80 absolute end-1 top-1 rounded-md opacity-0 transition-opacity group-hover/slide:opacity-100 focus-within:opacity-100 has-[[data-state=open]]:opacity-100">
             <SlideMenu slide={slide} total={total} />
           </div>
         ) : null}
       </div>
-    </div>
+    </li>
   );
 }
 
@@ -193,7 +195,7 @@ export function SlideMenu({ slide, total }: { slide: SlideInfo; total: number })
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button size="icon-xs" variant="secondary" aria-label={t('slideActions', { name: label })}>
+        <Button size="icon-sm" variant="ghost" aria-label={t('slideActions', { name: label })}>
           <DotsThreeIcon />
         </Button>
       </DropdownMenuTrigger>

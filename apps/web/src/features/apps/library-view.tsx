@@ -99,11 +99,11 @@ const LAYOUTS: LibraryLayout[] = ['grid', 'list'];
 const APP_TABS: readonly LibraryTab[] = ['all', 'app'];
 /** The artifact list route's maximum page. A full page means older artifacts exist: then the server filters. */
 const ARTIFACT_PAGE = 200;
-/** What Create offers besides a doc, a sheet and a folder: each starts a session on `/apps/new`, set to that kind. */
-const SESSION_KINDS = ['slides', 'app'] as const;
-const APP_ONLY = ['app'] as const;
-/** The Artifacts page (`library` off): the agent-made artifacts. */
-const ARTIFACT_SESSION_KINDS = ['slides'] as const;
+/**
+ * What Create offers besides a doc, a sheet, slides and a folder: each starts a session on
+ * `/apps/new`, set to that kind. Slides are a blank deck (its empty page offers Ask Kortix).
+ */
+const SESSION_KINDS = ['app'] as const;
 /** The Artifacts page (`library` off): every kind but Apps. */
 const ARTIFACT_TABS: readonly LibraryTab[] = LIBRARY_TABS.filter((tab) => tab !== 'app');
 /**
@@ -187,7 +187,8 @@ export function LibraryView({
   // project has no artifacts (no Files storage, or no artifact read) the API answers 403, and the
   // library is the project's Apps: no folder, no kind tab but Apps.
   const libraryFlag = useFeatureFlag(projectId, 'library');
-  const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
+  const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
+  const editorsOn = editorsFlag.enabled === true;
   const mode: LibrarySection = libraryFlag.enabled === true ? 'library' : section;
   const showsApps = mode !== 'artifacts';
   const showsArtifacts = mode !== 'apps';
@@ -198,7 +199,8 @@ export function LibraryView({
   // A 403 wins over the flag: no artifact read means no folders and no kind tabs.
   const artifactsDenied = artifacts.error instanceof ApiError && artifacts.error.status === 403;
   const artifactsOn = showsArtifacts && (flag.enabled === true || artifacts.isSuccess) && !artifactsDenied;
-  const canWriteArtifacts = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE).allowed === true;
+  const artifactWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE);
+  const canWriteArtifacts = artifactWrite.allowed === true;
 
   // The open folder is `?folder=<id>`: a reload, Back and a copied link keep it.
   const folderId = artifactsOn ? searchParams.get('folder') : null;
@@ -404,20 +406,29 @@ export function LibraryView({
   const onDoc = canFile && editorsOn ? newDoc : undefined;
   const onSheet = canFile && editorsOn ? newSheet : undefined;
   const onDeck = canFile && editorsOn ? () => void newDeck() : undefined;
-  // The sidebar's Create → Deck lands here as `?create=deck`: make the deck once, in its place.
+  // The sidebar's Create → Slides lands here as `?create=deck`: make the deck once, in its place.
+  // Where it cannot run (no write, no artifacts, the editors off), the parameter just goes away.
   const createParam = searchParams.get('create');
   const createdFromParam = useRef(false);
   const canDeck = canFile && editorsOn;
+  const createDecided =
+    !loading && !editorsFlag.isLoading && !artifactWrite.isLoading;
   useEffect(() => {
-    if (createParam !== 'deck' || !canDeck || createdFromParam.current) return;
+    if (createParam !== 'deck' || createdFromParam.current) return;
+    if (canDeck) {
+      createdFromParam.current = true;
+      void newDeck(true);
+      return;
+    }
+    if (!createDecided) return;
     createdFromParam.current = true;
-    void newDeck(true);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('create');
+    router.replace(`${pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [createParam, canDeck]);
-  // Slides are an artifact kind: an agent makes them only while the editors are on.
-  const sessionKinds = (
-    mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : ARTIFACT_SESSION_KINDS
-  ).filter((kind) => kind !== 'slides' || editorsOn);
+  }, [createParam, canDeck, createDecided]);
+  // Apps start in a session; artifacts never do (Slides are a blank deck above).
+  const sessionKinds = showsApps ? SESSION_KINDS : [];
   const sessionHref = canCreate && (showsApps || artifactsOn) && sessionKinds.length > 0 ? newHref : undefined;
   const createProps = {
     pending: create.isPending,
@@ -797,7 +808,7 @@ const PAGE = 'mx-auto w-full max-w-5xl px-4 md:px-10';
 const SCOPE_TABS: ArtifactListScope[] = ['all', 'mine', 'shared'];
 
 /**
- * Create: a blank doc or sheet where you are, slides or an App (each starts a session on
+ * Create: a blank doc, sheet or deck (Slides) where you are, an App (it starts a session on
  * `/apps/new`), or a folder where you are. Only what the viewer may make is listed; with
  * nothing, there is no button.
  */
@@ -846,7 +857,7 @@ function CreateMenu({
         ) : null}
         {onDeck ? (
           <DropdownMenuItem onSelect={onDeck} disabled={pending}>
-            <DeckGlyph /> {tApps('kind.deck')}
+            <DeckGlyph /> {tApps('kind.slides')}
           </DropdownMenuItem>
         ) : null}
         {sessionHref

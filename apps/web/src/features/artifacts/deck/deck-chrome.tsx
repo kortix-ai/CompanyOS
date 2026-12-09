@@ -39,7 +39,7 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { Divider, ToolButton, useModKey } from '../doc-chrome';
 import { useDeck } from './deck-context';
-import type { DeckView } from './deck-store';
+import { NOTES_MAX, NOTES_MIN, type DeckView } from './deck-store';
 import { effectiveScale, ZOOM_PRESETS, zoomLabel } from './deck-view';
 
 /** Header: View ▾, Add slide and Present ▾. Rendered into the artifact header's slot. */
@@ -333,7 +333,23 @@ export function DeckNotes() {
         role="separator"
         aria-orientation="horizontal"
         aria-label={t('notesResize')}
-        className="hover:bg-ring/40 absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize transition-colors"
+        aria-valuenow={height}
+        aria-valuemin={NOTES_MIN}
+        aria-valuemax={NOTES_MAX}
+        tabIndex={0}
+        data-testid="deck-notes-resize"
+        className="hover:bg-ring/40 focus-visible:bg-ring/60 absolute inset-x-0 -top-1 z-10 h-2 cursor-row-resize transition-colors outline-none"
+        onKeyDown={(e) => {
+          // Up makes the panel taller, as dragging its top edge up does.
+          const step = e.shiftKey ? 40 : 10;
+          if (e.key === 'ArrowUp') setHeight(height + step);
+          else if (e.key === 'ArrowDown') setHeight(height - step);
+          else if (e.key === 'Home') setHeight(NOTES_MIN);
+          else if (e.key === 'End') setHeight(NOTES_MAX);
+          else return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

@@ -40,7 +40,13 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { useDeck, useDeckStore } from './deck-context';
 import { DeckPresenter, openPresenterWindow } from './deck-presenter';
-import { showPresentSlide, stageSrcdoc, syncStage } from './deck-stage-sync';
+import {
+  PRESENT_FADE_MS,
+  quietMedia,
+  showPresentSlide,
+  stageSrcdoc,
+  syncStage,
+} from './deck-stage-sync';
 import { DeckBaseContext } from './deck-thumb';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 import {
@@ -55,6 +61,7 @@ import {
   reducePresent,
   startIndex,
   stepIndex,
+  type PresentCommand,
   type PresentMessage,
   type PresentState,
 } from './present-channel';
@@ -63,14 +70,31 @@ import {
 const IDLE_MS = 2000;
 
 interface Session {
+  /** This presentation's id: channel messages of another session are ignored. */
+  sid: string;
   root: HTMLDivElement;
   popup: Window | null;
+  /** The page's other top-level nodes, made `inert` for the session (the editor behind). */
+  inerted: Element[];
+}
+
+const newSid = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+/** Leave full screen, give the page back its focus and keys, remove the root, close the presenter. */
+function teardown(s: Session): void {
+  if (document.fullscreenElement === s.root) void document.exitFullscreen().catch(() => {});
+  for (const el of s.inerted) el.removeAttribute('inert');
+  s.root.remove();
+  if (s.popup && !s.popup.closed) s.popup.close();
 }
 
 export interface PresentControls {
   state: PresentState;
   order: string[];
-  send: (msg: PresentMessage) => void;
+  send: (cmd: PresentCommand) => void;
   /** Run a present-mode key press from either window. True when it was handled. */
   onKey: (e: KeyboardEvent) => boolean;
   next: () => void;
@@ -104,6 +128,8 @@ export function DeckPresent({
   orderRef.current = order;
 
   const [session, setSession] = useState<Session | null>(null);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
   const [state, setState] = useState<PresentState | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -112,15 +138,17 @@ export function DeckPresent({
   const tRef = useRef(t);
   tRef.current = t;
 
-  /** Apply a message here (no echo on the channel). */
-  const apply = useCallback((msg: PresentMessage) => {
-    setState((prev) => (prev ? reducePresent(prev, msg, orderRef.current) : prev));
+  /** Apply a command here (no echo on the channel). */
+  const apply = useCallback((cmd: PresentCommand) => {
+    setState((prev) => (prev ? reducePresent(prev, cmd, orderRef.current) : prev));
   }, []);
   const send = useCallback(
-    (msg: PresentMessage) => {
-      apply(msg);
+    (cmd: PresentCommand) => {
+      apply(cmd);
+      const sid = sessionRef.current?.sid;
+      if (!sid) return;
       try {
-        channel.current?.postMessage(msg);
+        channel.current?.postMessage({ ...cmd, sid } satisfies PresentMessage);
       } catch {
         // A closed channel: this window still follows the message.
       }
@@ -138,9 +166,10 @@ export function DeckPresent({
         infoToast(tRef.current('presentAllSkipped'));
         return;
       }
+      const sid = newSid();
       let popup: Window | null = null;
       if (s.present.withNotes) {
-        popup = openPresenterWindow(artifactId, tRef.current('presenterTitle', { title }));
+        popup = openPresenterWindow(sid, tRef.current('presenterTitle', { title }));
         if (!popup) {
           warningToast(tRef.current('popupBlocked'));
           return;
@@ -150,6 +179,11 @@ export function DeckPresent({
       root.setAttribute('data-testid', 'deck-present-root');
       root.className = 'dark fixed inset-0 z-[2147483000] bg-black';
       document.body.appendChild(root);
+      // The editor behind takes no focus, clicks or keys while presenting.
+      const inerted = [...document.body.children].filter(
+        (el) => el !== root && !el.hasAttribute('inert'),
+      );
+      for (const el of inerted) el.setAttribute('inert', '');
       // Refused (no gesture left after the popup, or no permission): the root stays a fixed
       // overlay over the whole viewport.
       try {
@@ -159,7 +193,7 @@ export function DeckPresent({
       }
       digits.current = { value: '', at: 0 };
       setState(initialPresent(ids, startIndex(s.slides, ids, s.currentSlideId)));
-      setSession({ root, popup });
+      setSession({ sid, root, popup, inerted });
     });
   }, [store, artifactId, title]);
 
@@ -173,8 +207,9 @@ export function DeckPresent({
     if (!session || typeof BroadcastChannel === 'undefined') return;
     const ch = new BroadcastChannel(presentChannelName(artifactId));
     channel.current = ch;
+    const { sid } = session;
     ch.onmessage = (e) => {
-      if (isPresentMessage(e.data)) apply(e.data);
+      if (isPresentMessage(e.data, sid)) apply(e.data);
     };
     return () => {
       ch.close();
@@ -204,12 +239,18 @@ export function DeckPresent({
       if (!s || s.ended || e.isComposing) return false;
       const action = presentKey(e);
       if (!action) return false;
-      // A focused button keeps Space and Enter (the control strip, the presenter's controls).
+      const buffer = digits.current;
+      // A focused present-mode button (the strip, the presenter's controls) keeps Space and
+      // Enter, except an Enter that ends a typed slide number.
       const target = e.target as Element | null;
-      if ((e.key === ' ' || e.key === 'Enter') && target?.closest?.('button')) return false;
+      const root = sessionRef.current?.root;
+      const ownButton =
+        !!target?.closest?.('button') &&
+        (!!root?.contains(target) || target.ownerDocument !== document);
+      const jumping = action === 'enter' && !!buffer.value;
+      if ((e.key === ' ' || e.key === 'Enter') && ownButton && !jumping) return false;
       e.preventDefault();
       e.stopPropagation();
-      const buffer = digits.current;
       if (action === 'digit') {
         const now = performance.now();
         digits.current = { value: pushDigit(buffer.value, e.key, now, buffer.at), at: now };
@@ -294,10 +335,7 @@ export function DeckPresent({
   // End: leave full screen, remove the root, close the presenter, back to the last slide shown.
   useEffect(() => {
     if (!session || !state?.ended) return;
-    const { root, popup } = session;
-    if (document.fullscreenElement === root) void document.exitFullscreen().catch(() => {});
-    root.remove();
-    if (popup && !popup.closed) popup.close();
+    teardown(session);
     if (state.id) store.getState().goTo(state.id);
     setSession(null);
     setState(null);
@@ -305,15 +343,9 @@ export function DeckPresent({
   }, [session, state, store, onEnd]);
 
   // Unmount while presenting (the deck closed): clean up the same way.
-  const sessionRef = useRef(session);
-  sessionRef.current = session;
   useEffect(
     () => () => {
-      const s = sessionRef.current;
-      if (!s) return;
-      if (document.fullscreenElement === s.root) void document.exitFullscreen().catch(() => {});
-      s.root.remove();
-      if (s.popup && !s.popup.closed) s.popup.close();
+      if (sessionRef.current) teardown(sessionRef.current);
     },
     [],
   );
@@ -388,7 +420,7 @@ function AudienceView({ controls, title }: { controls: PresentControls; title: s
           'bg-popover/90 text-popover-foreground absolute right-4 bottom-4 flex items-center gap-0.5 rounded-lg border p-0.5 shadow-md transition-opacity duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none',
           idle ? 'pointer-events-none opacity-0' : 'opacity-100',
         )}
-        aria-hidden={idle}
+        inert={idle}
       >
         <Button
           size="icon-sm"
@@ -452,10 +484,13 @@ export function PresentFrame({
   fade,
   title,
   slideClassName,
+  mute = false,
 }: {
   slideId: string | null;
   fade: boolean;
   title: string;
+  /** Mute every media element (the presenter window: sound plays in the audience view only). */
+  mute?: boolean;
   /** Classes of the letterboxed slide box (a border, rounded corners). */
   slideClassName?: string;
 }) {
@@ -486,7 +521,8 @@ export function PresentFrame({
     const doc = frame.current?.contentDocument;
     if (!loaded || !doc) return;
     syncStage(doc, deck, slideHtml, base);
-  }, [loaded, deck, slideHtml, base]);
+    quietMedia(doc, shown.current, mute);
+  }, [loaded, deck, slideHtml, base, mute]);
 
   useEffect(() => {
     const doc = frame.current?.contentDocument;
@@ -494,8 +530,16 @@ export function PresentFrame({
     if (!loaded || !doc || !win) return;
     const animate = fade && shown.current !== null && !prefersReducedMotion(win);
     showPresentSlide(doc, slideId, shown.current, animate);
+    quietMedia(doc, slideId, mute);
     shown.current = slideId;
-  }, [loaded, slideId, fade]);
+    if (!animate) return;
+    // Once the fade is over, the slide it left stops showing under the new one.
+    const done = win.setTimeout(
+      () => showPresentSlide(doc, slideId, null, true),
+      PRESENT_FADE_MS + 20,
+    );
+    return () => win.clearTimeout(done);
+  }, [loaded, slideId, fade, mute]);
 
   const scale = size.w && size.h ? Math.min(size.w / SLIDE_W, size.h / SLIDE_H) : 0;
   return (

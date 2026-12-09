@@ -97,6 +97,24 @@ export function showPresentSlide(
   if (style.textContent !== css) style.textContent = css;
 }
 
+/**
+ * Keep sound and playback to the slide on screen: media in every other slide is paused. With
+ * `mute`, every media element is muted (the presenter window: only the audience view plays sound).
+ */
+export function quietMedia(doc: Document, slideId: string | null, mute: boolean): void {
+  for (const el of doc.querySelectorAll<HTMLMediaElement>('video, audio')) {
+    if (mute) el.muted = true;
+    const slide = el.closest('section.slide');
+    if (!slide || slide.getAttribute('data-slide') !== slideId) {
+      try {
+        el.pause();
+      } catch {
+        // A media element that cannot pause has nothing playing.
+      }
+    }
+  }
+}
+
 // The HTML each stage node was last written from: a slide is replaced only when it changed.
 const written = new WeakMap<Node, string>();
 

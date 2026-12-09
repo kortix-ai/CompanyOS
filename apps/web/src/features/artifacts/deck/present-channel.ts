@@ -3,7 +3,8 @@
  * number, the key map and the messages both presenting windows exchange.
  *
  * The audience view and the presenter window run from one state. Every change is a
- * `PresentMessage` applied with `reducePresent`, and the same message goes out on
+ * `PresentCommand` applied with `reducePresent`, and the same command goes out, with the session's
+ * `sid`, on
  * `BroadcastChannel(presentChannelName(artifactId))`, so another window of the same origin that
  * presents this deck follows it.
  */
@@ -19,11 +20,18 @@ export interface PresentState {
   ended: boolean;
 }
 
-export type PresentMessage =
+/** One change to the present state. */
+export type PresentCommand =
   | { type: 'goto'; index: number; id?: string }
   | { type: 'black'; on: boolean }
   | { type: 'white'; on: boolean }
   | { type: 'end' };
+
+/**
+ * A command as it goes out on the channel: `sid` names the presenting session (a random id made
+ * when presenting starts), so two tabs presenting the same deck never drive each other.
+ */
+export type PresentMessage = PresentCommand & { sid: string };
 
 export type PresentAction =
   | 'next'
@@ -98,7 +106,7 @@ export function initialPresent(order: readonly string[], index: number): Present
 /** Apply one message. Returns the same object when nothing changes. */
 export function reducePresent(
   state: PresentState,
-  msg: PresentMessage,
+  msg: PresentCommand,
   order: readonly string[],
 ): PresentState {
   switch (msg?.type) {
@@ -129,10 +137,10 @@ export function rebasePresent(state: PresentState, order: readonly string[]): Pr
   return index === state.index && id === state.id ? state : { ...state, index, id };
 }
 
-/** True for a value received on the channel that is a well-formed message. */
-export function isPresentMessage(value: unknown): value is PresentMessage {
+/** True for a value received on the channel that is a well-formed message of session `sid`. */
+export function isPresentMessage(value: unknown, sid: string): value is PresentMessage {
   const v = value as PresentMessage | null;
-  if (!v || typeof v !== 'object') return false;
+  if (!v || typeof v !== 'object' || !sid || v.sid !== sid) return false;
   if (v.type === 'goto') return typeof v.index === 'number';
   if (v.type === 'black' || v.type === 'white') return typeof v.on === 'boolean';
   return v.type === 'end';

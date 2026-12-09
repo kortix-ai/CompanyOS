@@ -33,10 +33,10 @@ const NOTES_FONT_DEFAULT = 20;
  * Open (or reuse) the presenter popup and give it the app's style sheets, theme class and a
  * title, so `@kortix/ui` renders there as here. Null when the browser blocked the popup.
  */
-export function openPresenterWindow(artifactId: string, title: string): Window | null {
+export function openPresenterWindow(sid: string, title: string): Window | null {
   const popup = window.open(
     '',
-    `kortix-presenter-${artifactId}`,
+    `kortix-presenter-${sid}`,
     'popup,width=1280,height=800',
   );
   if (!popup) return null;
@@ -143,6 +143,7 @@ export function DeckPresenter({
             fade={false}
             title={title}
             slideClassName="rounded-lg border"
+            mute
           />
         </button>
 
@@ -150,10 +151,10 @@ export function DeckPresenter({
           <section className="flex shrink-0 flex-col gap-1.5">
             <h2 className="text-muted-foreground text-xs font-medium">{t('presenterNext')}</h2>
             <div className="bg-muted relative aspect-video overflow-hidden rounded-lg border">
-              {nextId ? (
-                <PresentFrame slideId={nextId} fade={false} title={title} />
-              ) : (
-                <div className="text-muted-foreground grid h-full place-items-center text-sm">
+              {/* Kept mounted at the last slide (no frame reload on the way back), shown blank. */}
+              <PresentFrame slideId={nextId} fade={false} title={title} mute />
+              {nextId ? null : (
+                <div className="text-muted-foreground absolute inset-0 grid place-items-center text-sm">
                   {t('presenterEndOfDeck')}
                 </div>
               )}

@@ -4,6 +4,7 @@ import {
   commitDigits,
   formatElapsed,
   initialPresent,
+  isPresentMessage,
   presentableSlides,
   presentKey,
   pushDigit,
@@ -162,5 +163,23 @@ describe('formatElapsed', () => {
     expect(formatElapsed(0)).toBe('00:00');
     expect(formatElapsed(61_900)).toBe('01:01');
     expect(formatElapsed(75 * 60_000 + 3000)).toBe('75:03');
+  });
+});
+
+describe('isPresentMessage', () => {
+  const sid = 'session-a';
+  test('accepts well-formed messages of this session only', () => {
+    expect(isPresentMessage({ sid, type: 'goto', index: 2 }, sid)).toBe(true);
+    expect(isPresentMessage({ sid, type: 'black', on: true }, sid)).toBe(true);
+    expect(isPresentMessage({ sid, type: 'end' }, sid)).toBe(true);
+  });
+  test('another session, no session, or a bad shape is ignored', () => {
+    expect(isPresentMessage({ sid: 'session-b', type: 'goto', index: 2 }, sid)).toBe(false);
+    expect(isPresentMessage({ type: 'goto', index: 2 }, sid)).toBe(false);
+    expect(isPresentMessage({ sid, type: 'goto', index: 2 }, '')).toBe(false);
+    expect(isPresentMessage({ sid, type: 'goto', index: 'x' }, sid)).toBe(false);
+    expect(isPresentMessage({ sid, type: 'white' }, sid)).toBe(false);
+    expect(isPresentMessage({ sid, type: 'bogus' }, sid)).toBe(false);
+    expect(isPresentMessage(null, sid)).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ import { Window } from 'happy-dom';
 import { addSlide, moveSlide, setNotes, setSkip, setTheme } from './deck-model';
 import {
   presentCss,
+  quietMedia,
   showPresentSlide,
   showStageSlide,
   STAGE_STYLE_ID,
@@ -129,5 +130,32 @@ describe('present document', () => {
     showPresentSlide(doc, 'aaaaaaa', null, false);
     expect(doc.getElementById(STAGE_STYLE_ID)?.textContent).toBe(presentCss('aaaaaaa', null, false));
     expect(ids(doc)).toEqual(['aaaaaaa', 'bbbbbbb']);
+  });
+});
+
+describe('quietMedia', () => {
+  const MEDIA = `<!doctype html><html data-kortix-deck="1"><head></head><body>
+<section class="slide" data-slide="aaaaaaa"><video data-el="v000001" src="a.mp4"></video></section>
+<section class="slide" data-slide="bbbbbbb"><video data-el="v000002" src="b.mp4"></video><audio data-el="a000003" src="c.mp3"></audio></section>
+</body></html>`;
+  const setup = () => {
+    const doc = new win.DOMParser().parseFromString(MEDIA, 'text/html') as unknown as Document;
+    const paused: string[] = [];
+    for (const el of doc.querySelectorAll<HTMLMediaElement>('video, audio')) {
+      el.pause = () => void paused.push(el.getAttribute('data-el')!);
+      el.muted = false;
+    }
+    return { doc, paused };
+  };
+  test('pauses media of the slides not shown and keeps the shown slide playing', () => {
+    const { doc, paused } = setup();
+    quietMedia(doc, 'aaaaaaa', false);
+    expect(paused).toEqual(['v000002', 'a000003']);
+    expect(doc.querySelector<HTMLMediaElement>('video')!.muted).toBe(false);
+  });
+  test('mute: every media element is muted (the presenter window)', () => {
+    const { doc } = setup();
+    quietMedia(doc, 'bbbbbbb', true);
+    expect([...doc.querySelectorAll<HTMLMediaElement>('video, audio')].every((m) => m.muted)).toBe(true);
   });
 });

@@ -134,7 +134,7 @@ except `KORTIX_TOKEN`, which the CLI reads too (see Troubleshooting).
 | `KORTIX_PROJECT_ID` | The older name of `KORTIX_WORKSPACE_ID` (the platform injects it in a session box), read when `KORTIX_WORKSPACE_ID` is unset. |
 | `KORTIX_SESSION_ID` | Open this session at boot. |
 | `KORTIX_CONFIG_FILE` | Read hosts from this file instead of `~/.config/kortix/config.json`. |
-| `KORTIX_TUI_THEME` | `dark` or `light`. Otherwise `COLORFGBG` decides, defaulting to dark. |
+| `KORTIX_TUI_THEME` | `dark` or `light`. Otherwise `COLORFGBG` decides, else the terminal's own answer (OSC 11, asked at boot for at most 120 ms: Ghostty and iTerm2 set no `COLORFGBG`), defaulting to dark. |
 | `KORTIX_TUI_SIDEBAR` | `1` shows the sidebar, `0` hides it, for this run. Unset: the saved `/sidebar` choice (hidden the first time). |
 | `KORTIX_TUI_TERMINAL` | `1` opens the session terminal full screen at boot (`kortixt --terminal` sets it). Needs a session: `KORTIX_SESSION_ID`, or `KORTIX_TUI_NEW=1`. See [The terminal, full screen](#the-terminal-full-screen). |
 | `KORTIX_TUI_VERSION` | Printed on the boot screen. `kortix tui` sets it to the CLI's version; a source run prints `dev`. |

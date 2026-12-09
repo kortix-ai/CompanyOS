@@ -537,6 +537,7 @@ is `/feedback`.
 | `/archive` |  | Session: Archive this session, or bring it back. |
 | `/share <team\|private>` |  | Session: Let the whole workspace open this session, or only you. |
 | `/reload` |  | Session: Reload kortix.yaml, agents and skills into this session. |
+| `/queue` | `/queued` | Session: Prompts waiting for the agent: `n` send one now, `e` take it back to edit, `d` delete it. |
 | `/editor` | `/edit` `Ctrl+g` | Session: Write the prompt in your editor ($VISUAL or $EDITOR). |
 | `/copy` |  | Session: Copy the last reply to the clipboard. |
 | `/link` | `/id` | Session: Copy the session web link. |

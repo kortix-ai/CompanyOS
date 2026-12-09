@@ -957,8 +957,9 @@ export function App({
           return setPanel({ kind: 'workflows' });
         case 'tasks':
           return setPanel({ kind: 'tasks' });
+        case 'queue':
         case 'editor':
-          // The input runs it (`prompt-input.tsx`): it owns the draft.
+          // The composer runs `/queue`, the input `/editor`: they own the inbox and the draft.
           return;
         default: {
           // Every command has a case: a new one fails the typecheck until it gets one.

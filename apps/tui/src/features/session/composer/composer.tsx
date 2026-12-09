@@ -67,6 +67,7 @@ import { useComposerSelection } from '../pickers/use-composer-selection.ts';
 import { matchesComposerBinding } from './keys.ts';
 import { PromptInput, type PromptInputMetrics } from './prompt-input.tsx';
 import { useLocalAttachments } from './use-local-attachments.ts';
+import { type QueueAction, QueuePicker } from './queue-picker.tsx';
 import { AgentsStrip, stripHeight } from '../../agents/agents-strip.tsx';
 
 export type SessionState = UseSessionResult;
@@ -136,10 +137,10 @@ export function exportFileName(title: string, sessionId: string): string {
   return `kortix-${slug ? `${slug}-` : ''}${sessionId.slice(0, 8)}.md`;
 }
 
-type Picker = 'model' | 'effort' | 'agent' | 'outputs' | null;
+type Picker = 'model' | 'effort' | 'agent' | 'outputs' | 'queue' | null;
 
 /** The built-ins this composer runs on its own session. */
-const LOCAL_COMMANDS = new Set<string>(['model', 'effort', 'agent', 'shown', 'stop', 'copy', 'export']);
+const LOCAL_COMMANDS = new Set<string>(['model', 'effort', 'agent', 'shown', 'stop', 'copy', 'export', 'queue']);
 
 /** What `/shown` says when the session has handed over nothing yet. */
 export const NO_OUTPUTS = 'Nothing to open yet. Artifacts, pages and files this session shows appear here.';
@@ -350,6 +351,33 @@ export function Composer({
     [session, inbox.prompts.length, enqueue, onToast, attachments],
   );
 
+  // `/queue`: the inbox's waiting prompts. The server owns them, so every
+  // action is an inbox call; the list follows the inbox.
+  const queueAction = useCallback(
+    (prompt: { prompt_id: string; text: string; full_text?: string }, action: QueueAction) => {
+      const fail = (error: unknown) =>
+        onToast?.(`Could not change the queued prompt: ${error instanceof Error ? error.message : String(error)}`, 'error');
+      if (action === 'send-now') {
+        void inbox.interrupt(prompt.prompt_id).then(() => onToast?.('It goes next.'), fail);
+        return;
+      }
+      if (action === 'delete') {
+        void inbox.remove(prompt.prompt_id).then(() => onToast?.('Removed from the queue.'), fail);
+        return;
+      }
+      // Edit: it leaves the queue and its text is the draft again.
+      void inbox.remove(prompt.prompt_id).then(() => {
+        setPicker(null);
+        setRestore((current) => ({ text: prompt.full_text ?? prompt.text, seq: (current?.seq ?? 0) + 1 }));
+      }, fail);
+    },
+    [inbox, onToast],
+  );
+  // The list closes when the queue empties.
+  useEffect(() => {
+    if (picker === 'queue' && inbox.prompts.length === 0) setPicker(null);
+  }, [picker, inbox.prompts.length]);
+
   const stop = useCallback(() => {
     void session.cancel();
   }, [session]);
@@ -369,6 +397,10 @@ export function Composer({
           stop();
           onToast?.('Stopping…');
           return;
+        }
+        if (entry.name === 'queue') {
+          if (inbox.prompts.length === 0) return void onToast?.('Nothing is queued.');
+          return setPicker('queue');
         }
         if (entry.name === 'copy') {
           const text = lastReplyText(messages);
@@ -511,7 +543,7 @@ export function Composer({
 
   const status: string[] = [];
   // A busy session reads these at its next step; an idle one is starting them.
-  if (queuedCount > 0) status.push(`${queuedCount} ${session.isBusy ? 'steering' : 'sending'}`);
+  if (queuedCount > 0) status.push(`${queuedCount} ${session.isBusy ? 'steering' : 'sending'} · /queue`);
   if (session.isSending) status.push('sending');
 
   // Context in use, against the window of the model that answered last (or
@@ -629,6 +661,14 @@ export function Composer({
         />
       ) : null}
 
+      {picker === 'queue' ? (
+        <QueuePicker
+          prompts={inbox.prompts}
+          width={pickerWidth}
+          onClose={closePicker}
+          onAction={queueAction}
+        />
+      ) : null}
       {picker === 'outputs' ? (
         <OutputsPicker
           outputs={outputs}

@@ -36,7 +36,7 @@ import { ErrorBanner, describeSendError, describeStartError } from './error-bann
 import { matchesTranscriptBinding } from './keys.ts';
 import { TranscriptSessionProvider } from './session-context.tsx';
 import { Turn } from './turn.tsx';
-import { WorkingLine } from './working-line.tsx';
+import { WorkingLine, useStreamLost } from './working-line.tsx';
 
 /** The whole session, exactly as `useSession` returns it. */
 export type SessionState = ReturnType<typeof useSession>;
@@ -84,6 +84,7 @@ export function Transcript({
   inbox,
 }: TranscriptProps) {
   const scrollRef = useRef<ScrollBoxRenderable>(null);
+  const streamLost = useStreamLost(session.projectId ?? null, session.sessionId ?? null, session.switched === true);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const [cursorIndex, setCursorIndex] = useState(-1);
 
@@ -261,6 +262,7 @@ export function Transcript({
       ) : null}
 
       <WorkingLine
+        streamLost={streamLost}
         working={session.working}
         isBusy={session.isBusy}
         phase={session.phase}

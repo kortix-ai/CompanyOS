@@ -97,6 +97,18 @@ describe('createDeckStore', () => {
     expect(store.getState().html).toBe(before);
   });
 
+  test('a notes edit leaves the stage and thumbnail key of the slide unchanged', () => {
+    const { store } = setup();
+    const before = store.getState().slideHtml.slide0aa;
+    expect(before).not.toContain('notes');
+    store.getState().setNotes('slide0aa', 'Say hello');
+    expect(store.getState().slides[0].notes).toBe('Say hello');
+    expect(store.getState().html).toContain('Say hello');
+    expect(store.getState().slideHtml.slide0aa).toBe(before);
+    store.getState().setNotes('slide0aa', '');
+    expect(store.getState().slideHtml.slide0aa).toBe(before);
+  });
+
   test('an external reload is one undo step and does not save', () => {
     const { store, saved } = setup();
     const before = store.getState().html;

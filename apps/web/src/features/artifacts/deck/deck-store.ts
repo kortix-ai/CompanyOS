@@ -35,7 +35,11 @@ export const NOTES_DEFAULT = 120;
 export interface DeckDerived {
   deck: Deck;
   slides: SlideInfo[];
-  /** `outerHTML` of each slide by id: a thumbnail re-renders only when its string changes. */
+  /**
+   * `outerHTML` of each slide by id, without its speaker notes (they never show on a slide):
+   * the stage and a thumbnail redraw a slide only when this string changes, so typing notes
+   * redraws nothing.
+   */
   slideHtml: Record<string, string>;
   /** The text of every `<style>` in the head, `#deck-theme` included, in order. */
   headCss: string;
@@ -115,12 +119,20 @@ export function normalizeDeck(html: string): string {
   return serializeDeck(parseDeck(html));
 }
 
+/** A slide's HTML as the stage and the thumbnails draw it: its `aside.notes` left out. */
+export function slideMarkup(slide: Element): string {
+  if (!slide.querySelector(':scope > aside.notes')) return slide.outerHTML;
+  const copy = slide.cloneNode(true) as Element;
+  for (const notes of copy.querySelectorAll(':scope > aside.notes')) notes.remove();
+  return copy.outerHTML;
+}
+
 export function deriveDeck(html: string): DeckDerived {
   const deck = parseDeck(html);
   const slideHtml: Record<string, string> = {};
   for (const el of deck.slideElements()) {
     const id = el.getAttribute('data-slide');
-    if (id) slideHtml[id] = el.outerHTML;
+    if (id) slideHtml[id] = slideMarkup(el);
   }
   const head = deck.doc.head;
   return {

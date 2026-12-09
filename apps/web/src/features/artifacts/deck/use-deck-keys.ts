@@ -11,18 +11,52 @@ const isTyping = (el: Element | null) =>
     el.closest('[contenteditable="true"]') !== null);
 
 /**
- * The deck editor's keyboard. Keys act only while focus is inside `root` or on the body (not in the chat
- * beside it). Slide keys wait while text is being typed or an element is selected.
+ * True when a key press belongs to the deck: focus is inside the editor root or its header
+ * controls. The body (a removed control, a closed menu) counts only when the last focus before
+ * it was inside the deck; never by default, so the chat beside the deck keeps its keys.
  */
-export function useDeckKeys(root: RefObject<HTMLElement | null>, store: DeckStore | null) {
+export function deckOwnsFocus({
+  focused,
+  body,
+  root,
+  header,
+  lastInside,
+}: {
+  focused: Element | null;
+  body: HTMLElement;
+  root: HTMLElement;
+  header: HTMLElement | null;
+  lastInside: boolean;
+}): boolean {
+  if (!focused) return false;
+  if (root.contains(focused) || (header?.contains(focused) ?? false)) return true;
+  return focused === body && lastInside;
+}
+
+/**
+ * The deck editor's keyboard. Keys act only while the deck owns the focus (`deckOwnsFocus`).
+ * Slide keys wait while text is being typed or an element is selected.
+ */
+export function useDeckKeys(
+  root: RefObject<HTMLElement | null>,
+  store: DeckStore | null,
+  header: HTMLElement | null = null,
+) {
   useEffect(() => {
     if (!store) return;
+    // Where focus went last, besides the body: the body belongs to whoever had focus before it.
+    let lastInside = false;
+    const onFocusIn = (e: FocusEvent) => {
+      const target = e.target as Node | null;
+      if (!target || target === document.body) return;
+      const el = root.current;
+      lastInside = !!el && (el.contains(target) || (header?.contains(target) ?? false));
+    };
     const onKey = (e: KeyboardEvent) => {
       const el = root.current;
       const focused = document.activeElement;
-      // Focus on the body (a removed control, a closed menu) still belongs to the open deck.
       if (!el || !focused || e.defaultPrevented || e.isComposing) return;
-      if (focused !== document.body && !el.contains(focused)) return;
+      if (!deckOwnsFocus({ focused, body: document.body, root: el, header, lastInside })) return;
       // A menu or dialog opened from the editor keeps its own keys.
       if (focused.closest('[role="menu"], [role="dialog"]')) return;
       const s = store.getState();
@@ -79,7 +113,11 @@ export function useDeckKeys(root: RefObject<HTMLElement | null>, store: DeckStor
       if (key === 'Home') return run(() => s.goToIndex(0));
       if (key === 'End') return run(() => s.goToIndex(s.slides.length - 1));
     };
+    document.addEventListener('focusin', onFocusIn);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [root, store]);
+    return () => {
+      document.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [root, store, header]);
 }

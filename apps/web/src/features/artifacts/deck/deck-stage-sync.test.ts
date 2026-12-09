@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
-import { addSlide, moveSlide, setNotes, setTheme } from './deck-model';
+import { addSlide, moveSlide, setNotes, setSkip, setTheme } from './deck-model';
 import { showStageSlide, stageSrcdoc, syncStage } from './deck-stage-sync';
 import { deriveDeck, normalizeDeck } from './deck-store';
 
@@ -50,10 +50,18 @@ describe('stage document', () => {
   test('an edit replaces only the changed slide and keeps the others', () => {
     const doc = stageFor(DECK, 'aaaaaaa');
     const keep = doc.querySelector('[data-slide="aaaaaaa"]');
-    const next = deriveDeck(setNotes(DECK, 'bbbbbbb', 'hello').html);
+    const next = deriveDeck(setSkip(DECK, 'bbbbbbb', true).html);
     expect(syncStage(doc, next.deck, next.slideHtml)).toEqual(['bbbbbbb']);
     expect(doc.querySelector('[data-slide="aaaaaaa"]')).toBe(keep);
-    expect(doc.querySelector('[data-slide="bbbbbbb"] aside.notes')?.textContent).toBe('hello');
+    expect(doc.querySelector('[data-slide="bbbbbbb"]')?.hasAttribute('data-skip')).toBe(true);
+  });
+
+  test('a notes edit writes no slide: notes never show on the stage', () => {
+    const doc = stageFor(DECK, 'bbbbbbb');
+    const keep = doc.querySelector('[data-slide="bbbbbbb"]');
+    const next = deriveDeck(setNotes(DECK, 'bbbbbbb', 'hello').html);
+    expect(syncStage(doc, next.deck, next.slideHtml)).toEqual([]);
+    expect(doc.querySelector('[data-slide="bbbbbbb"]')).toBe(keep);
   });
 
   test('added, moved and removed slides follow deck order', () => {

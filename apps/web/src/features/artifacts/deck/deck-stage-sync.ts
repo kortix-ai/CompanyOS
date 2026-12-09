@@ -27,6 +27,8 @@ export function stageCss(slideId: string | null): string {
 export function stageSrcdoc(deck: Deck, baseUrl: string, slideId: string | null): string {
   const doc = deck.doc.cloneNode(true) as Document;
   absolutizeTree(doc, baseUrl);
+  // Speaker notes never show on a slide; `syncStage` writes slides without them too.
+  for (const notes of doc.querySelectorAll('body > section.slide > aside.notes')) notes.remove();
   const head = doc.head;
   if (baseUrl) {
     const base = doc.createElement('base');

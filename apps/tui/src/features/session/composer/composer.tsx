@@ -68,6 +68,7 @@ import { matchesComposerBinding } from './keys.ts';
 import { PromptInput, type PromptInputMetrics } from './prompt-input.tsx';
 import { useLocalAttachments } from './use-local-attachments.ts';
 import { type QueueAction, QueuePicker } from './queue-picker.tsx';
+import { requestFind } from '../transcript/transcript-find.ts';
 import { AgentsStrip, stripHeight } from '../../agents/agents-strip.tsx';
 
 export type SessionState = UseSessionResult;
@@ -140,7 +141,7 @@ export function exportFileName(title: string, sessionId: string): string {
 type Picker = 'model' | 'effort' | 'agent' | 'outputs' | 'queue' | null;
 
 /** The built-ins this composer runs on its own session. */
-const LOCAL_COMMANDS = new Set<string>(['model', 'effort', 'agent', 'shown', 'stop', 'copy', 'export', 'queue']);
+const LOCAL_COMMANDS = new Set<string>(['model', 'effort', 'agent', 'shown', 'stop', 'copy', 'export', 'queue', 'find']);
 
 /** What `/shown` says when the session has handed over nothing yet. */
 export const NO_OUTPUTS = 'Nothing to open yet. Artifacts, pages and files this session shows appear here.';
@@ -396,6 +397,10 @@ export function Composer({
           if (!session.isBusy) return void onToast?.('Nothing is running.');
           stop();
           onToast?.('Stopping…');
+          return;
+        }
+        if (entry.name === 'find') {
+          if (!requestFind(sessionId, args)) onToast?.('The transcript is not on screen.');
           return;
         }
         if (entry.name === 'queue') {

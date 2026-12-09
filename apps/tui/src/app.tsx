@@ -957,6 +957,7 @@ export function App({
           return setPanel({ kind: 'workflows' });
         case 'tasks':
           return setPanel({ kind: 'tasks' });
+        case 'find':
         case 'queue':
         case 'editor':
           // The composer runs `/queue`, the input `/editor`: they own the inbox and the draft.

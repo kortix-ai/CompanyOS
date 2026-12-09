@@ -411,8 +411,16 @@ const MEASURE_MAX_FRAMES = 60;
 /** A host view's `measureInWindow` (optional: a test renderer has none). */
 type MeasurableNode = { measureInWindow?: (callback: (x: number, y: number, width: number, height: number) => void) => void };
 
-/** The screen's real safe-area insets, carried past a content-sized sheet's bottom-0 override. */
+/**
+ * The screen's real safe-area insets, carried past an override: a
+ * content-sized sheet's bottom 0, and the Settings page sheet's top 0
+ * (`SettingsSheet.tsx`). The sheet's height comes from these: a top 0 made a
+ * sheet opened from Settings ~59pt taller than the visible sheet, and its
+ * bottom bar (Fire now, Create schedule, Save) sat below the screen.
+ */
 const ScreenInsetsContext = React.createContext<ReturnType<typeof useSafeAreaInsets> | null>(null);
+/** Provide it above a safe-area override, with the insets read before the override. */
+export const NativeSheetScreenInsets = ScreenInsetsContext;
 
 /** Loaded on the first fixed-detent native sheet only (the app root's `KeyboardProvider` has loaded the package on iOS). */
 let keyboardAvoidingView: typeof import('react-native-keyboard-controller').KeyboardAvoidingView | null = null;

@@ -63,7 +63,7 @@ async function sessionAgent(sessionId: unknown, project: () => Promise<ProjectRo
   return session ? triggerAgent(session.agentName, project) : ['*'];
 }
 
-/** The agent a stored prompt's retry runs: its `overrides.agent`, else the session's. */
+/** The agents a stored prompt's retry reaches: the agent it is delivered as, and the session's own. */
 async function storedPromptAgent(args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
   const row = await project();
   if (!row || typeof args.sessionId !== 'string' || typeof args.promptId !== 'string') return ['*'];
@@ -74,7 +74,8 @@ async function storedPromptAgent(args: Args, project: () => Promise<ProjectRow |
     .where(and(eq(sessionLifecycleCommands.sessionId, args.sessionId), eq(sessionLifecycleCommands.commandId, args.promptId)))
     .limit(1);
   const overrides = (prompt?.payload as Args | null | undefined)?.overrides as Args | null | undefined;
-  return deliveredAgent(args.sessionId, overrides ?? null, project);
+  const delivered = await deliveredAgent(args.sessionId, overrides ?? null, project);
+  return [...new Set([...delivered, ...(await sessionAgent(args.sessionId, project))])];
 }
 
 /**
@@ -113,13 +114,10 @@ async function peerRecipientAgents(args: Args, project: () => Promise<ProjectRow
   const found = await resolveRecipient(sender, args.to, projectId).catch(() => ({ kind: 'none' as const }));
   if (found.kind === 'none') return ['*'];
   const rows = found.kind === 'one' ? [found.row] : found.rows;
-  // In another workspace a session with no agent set runs that workspace's
-  // default, which this one cannot name: any agent.
-  const agents = await Promise.all(
-    rows.map((recipient) =>
-      projectId === row.projectId ? triggerAgent(recipient.agentName, project) : Promise.resolve(recipient.agentName?.trim() ? [recipient.agentName.trim()] : ['*']),
-    ),
-  );
+  // An agent in another workspace is never this one's agent, whatever its
+  // name: any agent, so the per-agent rules and the no-person default decide.
+  if (projectId !== row.projectId) return ['*'];
+  const agents = await Promise.all(rows.map((recipient) => triggerAgent(recipient.agentName, project)));
   return [...new Set(agents.flat())];
 }
 
@@ -281,6 +279,9 @@ export function secretHandle(args: Args): string | null {
   return idOf(args.identifier) ?? (idOf(args.name)?.toUpperCase() ?? null);
 }
 
+/** A pause or resume configures no agent (an agent may only pause; the handler refuses its resume); any other body is every agent. */
+const pauseOrEveryAgent: Resolver = async (args) => (typeof args.paused === 'boolean' ? [] : ['*']);
+
 /** A session's agent, from the path's `sessionId`. */
 const pathSession: Resolver = async (args, project) => sessionAgent(args.sessionId, project);
 
@@ -409,14 +410,17 @@ const RESOLVERS: Record<string, Resolver> = {
   'sessions.reminders.create': pathSession,
   'sessions.reminders.update': pathSession,
   'sessions.reminders.delete': pathSession,
-  // Pausing every automation stops every agent's triggers, as `triggers.activation.set` does.
-  'automations.update': async () => ['*'],
+  // Pausing every automation only stops runs (an emergency stop anyone may
+  // pull); resuming is refused to every agent by the handler itself
+  // (`resume_person_only`). A pause crosses no boundary; any other body is
+  // every agent, should the handler ever let an agent do more.
+  'automations.update': pauseOrEveryAgent,
   // A Files folder an agent mounts: sharing it with an agent, or taking it back, configures that agent.
   'drives.access.set': async (args, project) => (idOf(args.principalId) ? triggerAgent(args.principalId, project) : ['*']),
   'drives.access.delete': folderGrantAgent,
   // The default agent runs every unnamed session and `agent: default` trigger; pausing triggers stops every agent's.
   'default_agent.set': async () => ['*'],
-  'triggers.activation.set': async () => ['*'],
+  'triggers.activation.set': pauseOrEveryAgent,
 };
 
 /**
@@ -453,8 +457,11 @@ const CALL_RESOLVERS: Record<string, Resolver> = {
   'sessions.reload_stream': pathSession,
   'sessions.restore': pathSession,
   // `overrides.agent` switches the turn to that agent.
-  'sessions.prompts.send': async (args, project) =>
-    deliveredAgent(args.sessionId, args.overrides && typeof args.overrides === 'object' ? (args.overrides as Args) : null, project),
+  // The agent delivery runs and the session's own agent, which reads the text.
+  'sessions.prompts.send': async (args, project) => {
+    const delivered = await deliveredAgent(args.sessionId, args.overrides && typeof args.overrides === 'object' ? (args.overrides as Args) : null, project);
+    return [...new Set([...delivered, ...(await sessionAgent(args.sessionId, project))])];
+  },
   'sessions.prompts.hold': pathSession,
   // A retry re-sends the stored prompt, its `overrides.agent` included.
   'sessions.prompts.retry': storedPromptAgent,

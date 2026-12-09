@@ -1,5 +1,5 @@
 import { agentConnectorAccess, browserAccountRuns, browserAccounts, connectorConnections, connectors, projectSessions } from '@kortix/db';
-import { and, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNotNull, isNull } from 'drizzle-orm';
 import * as platinum from './platinum';
 import { db } from '../../../shared/db';
 
@@ -118,7 +118,7 @@ async function sessionAgentMayUseAccount(projectId: string, sessionId: string, c
     .select({ connectionId: agentConnectorAccess.connectionId })
     .from(agentConnectorAccess)
     .innerJoin(connectors, eq(connectors.connectorId, agentConnectorAccess.connectorId))
-    .where(and(eq(agentConnectorAccess.projectId, projectId), eq(agentConnectorAccess.agentName, session.agentName), eq(connectors.slug, 'kortix-browser')));
+    .where(and(eq(agentConnectorAccess.projectId, projectId), eq(agentConnectorAccess.agentName, session.agentName), inArray(connectors.slug, ['kortix-browser', 'kortix_browser'])));
   return rows.length === 0 || rows.some((row) => row.connectionId === connectionId);
 }
 

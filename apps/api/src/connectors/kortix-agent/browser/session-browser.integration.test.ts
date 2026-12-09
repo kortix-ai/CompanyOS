@@ -620,6 +620,11 @@ test('a session that holds a Browser account browses in that account’s browser
   // Given back: the account's browser is the session's again.
   await db.update(agentConnectorAccess).set({ connectionId }).where(eq(agentConnectorAccess.agentName, 'shopper'));
   expect(await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON })).toMatchObject({ kind: 'account' });
+  // The other accepted spelling of the Browser slug holds the same rows.
+  await db.update(connectors).set({ slug: 'kortix_browser' }).where(eq(connectors.connectorId, connectorId));
+  await db.update(agentConnectorAccess).set({ connectionId: otherConnection }).where(eq(agentConnectorAccess.agentName, 'shopper'));
+  expect((await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON }))?.kind ?? null).not.toBe('account');
+  await db.update(connectors).set({ slug: 'kortix-browser' }).where(eq(connectors.connectorId, connectorId));
   await db.delete(agentConnectorAccess).where(eq(agentConnectorAccess.agentName, 'shopper'));
 });
 

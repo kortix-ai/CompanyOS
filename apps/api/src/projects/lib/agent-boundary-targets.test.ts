@@ -127,3 +127,12 @@ test('a target is read from the body the route reads: the camelCase agent, a pro
   expect(await agentBoundaryTargets('secrets.requests.create', { name: 'DEEPSEEK_API_KEY', scope: 'provider' }, project)).toEqual({ kind: 'configure', targets: ['*'] });
   expect(await agentBoundaryTargets('secrets.requests.create', { name: 'X', scope: 'other' }, project)).toEqual({ kind: 'configure', targets: ['*'] });
 });
+
+test('pausing or resuming every automation crosses no boundary (the handler refuses an agent\'s resume); any other body is every agent', async () => {
+  const project = '00000000-0000-4000-8000-000000000000';
+  for (const id of ['automations.update', 'triggers.activation.set']) {
+    expect(await agentBoundaryTargets(id, { paused: true }, project)).toEqual({ kind: 'configure', targets: [] });
+    expect(await agentBoundaryTargets(id, { paused: false }, project)).toEqual({ kind: 'configure', targets: [] });
+    expect(await agentBoundaryTargets(id, {}, project)).toEqual({ kind: 'configure', targets: ['*'] });
+  }
+});

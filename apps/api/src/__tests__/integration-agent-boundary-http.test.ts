@@ -86,7 +86,7 @@ const call = async (method: string, path: string, body: unknown) => {
   return { status: res.status, body: (await res.json().catch(() => null)) as Record<string, unknown> | null };
 };
 
-test("another agent's resources are its config: its session's loops, a channel the gate cannot place, every automation → 403 agent_boundary", async () => {
+test("another agent's resources are its config: its session's loops, a channel the gate cannot place → 403 agent_boundary; pausing every automation is an emergency stop", async () => {
   const loop = await call('POST', `/sessions/${salesSessionId}/reminders`, { prompt: 'synthetic', every: '1h' });
   expect([loop.status, loop.body?.code]).toEqual([403, 'agent_boundary']);
   // A number the gate cannot find may be any agent's: refused before the handler.
@@ -94,8 +94,14 @@ test("another agent's resources are its config: its session's loops, a channel t
   expect([number.status, number.body?.code]).toEqual([403, 'agent_boundary']);
   const inbox = await call('DELETE', `/channels/email/inboxes/${crypto.randomUUID()}`, {});
   expect([inbox.status, inbox.body?.code]).toEqual([403, 'agent_boundary']);
-  const automations = await call('PATCH', '/automations', { paused: true });
-  expect([automations.status, automations.body?.code]).toEqual([403, 'agent_boundary']);
+  // Pausing every automation is the emergency stop any agent may pull; only a person resumes.
+  const paused = await call('PATCH', '/automations', { paused: true });
+  expect(paused.body?.code).not.toBe('agent_boundary');
+  const resumed = await call('PATCH', '/automations', { paused: false });
+  expect([resumed.status, resumed.body?.code]).toEqual([403, 'resume_person_only']);
+  // The project's switch is its own route, not a trigger named `activation`.
+  const projectResumed = await call('PATCH', '/triggers/activation', { paused: false });
+  expect([projectResumed.status, projectResumed.body?.code]).toEqual([403, 'resume_person_only']);
 });
 
 test('its own session\'s loops pass the gate', async () => {
@@ -152,4 +158,44 @@ test("the sandbox proxy: the box's own token starting another agent's turn is a 
   expect(await agentCallRefusal(access, { projectId, sessionId, agentName: 'worker' }, null)).toBeNull();
   // A person's turn is not an agent's call.
   expect(await agentCallRefusal({ ...access, sandboxAuthored: false }, { projectId, sessionId: salesSessionId, agentName: 'sales' }, null)).toBeNull();
+});
+
+test('with no person behind the session, a prompt into another agent\'s session is a call to that agent, whatever agent it picks', async () => {
+  const named = await call('POST', `/sessions/${salesSessionId}/prompts`, { text: 'synthetic', overrides: { agent: 'worker' } });
+  expect([named.status, named.body?.code]).toEqual([403, 'agent_boundary']);
+});
+
+test('with no person behind the session, a peer message into another workspace is a call to any agent, even one with its own name → 403', async () => {
+  // A workspace is its account's one project: another workspace is another account's.
+  const otherAccountId = crypto.randomUUID();
+  const otherProjectId = crypto.randomUUID();
+  const otherSessionId = crypto.randomUUID();
+  await db.insert(accounts).values({ accountId: otherAccountId, name: 'synthetic other' });
+  try {
+    await db.insert(projects).values({ projectId: otherProjectId, accountId: otherAccountId, name: 'synthetic other', repoUrl: 'file:///nonexistent/agent-boundary-other.git' });
+    await db.insert(projectSessions).values({ sessionId: otherSessionId, projectId: otherProjectId, accountId: otherAccountId, branchName: otherSessionId, createdBy: userId, visibility: 'project', status: 'running', origin: 'backend', agentName: 'worker' });
+    const sent = await call('POST', `/sessions/${sessionId}/peer-messages`, { to: otherSessionId, project_id: otherProjectId, text: 'synthetic' });
+    expect([sent.status, sent.body?.code]).toEqual([403, 'agent_boundary']);
+  } finally {
+    await db.delete(accounts).where(eq(accounts.accountId, otherAccountId));
+  }
+});
+
+test("an agent running a person's loop on its own session runs it as the agent's own work: the turn is not bound to that person", async () => {
+  const { projectTriggerRuntime, sessionLifecycleCommands } = await import('@kortix/db');
+  const { desc, sql } = await import('drizzle-orm');
+  const created = await call('POST', `/sessions/${sessionId}/reminders`, { prompt: 'synthetic loop', every: '1h' });
+  expect(created.status).toBeLessThan(300);
+  const reminderId = String((created.body?.reminder as { id?: string } | undefined)?.id ?? created.body?.id ?? '');
+  expect(reminderId).not.toBe('');
+  // The person wrote it.
+  await db.update(projectTriggerRuntime)
+    .set({ scheduleSpec: sql`jsonb_set(${projectTriggerRuntime.scheduleSpec}, '{reminder,promptAuthorUserId}', to_jsonb(${userId}::text))` })
+    .where(eq(projectTriggerRuntime.projectId, projectId));
+  const ran = await call('POST', `/sessions/${sessionId}/reminders/${reminderId}/run`, {});
+  expect(ran.body?.code).not.toBe('agent_boundary');
+  const [row] = await db.select({ payload: sessionLifecycleCommands.payload }).from(sessionLifecycleCommands)
+    .where(eq(sessionLifecycleCommands.sessionId, sessionId)).orderBy(desc(sessionLifecycleCommands.createdAt)).limit(1);
+  expect(row).toBeDefined();
+  expect((row!.payload as { bindTurnIdentity?: boolean }).bindTurnIdentity ?? false).toBe(false);
 });

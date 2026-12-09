@@ -1,4 +1,4 @@
-import { browserAccountRuns, browserAccounts, connectorConnections } from '@kortix/db';
+import { agentConnectorAccess, browserAccountRuns, browserAccounts, connectorConnections, connectors, projectSessions } from '@kortix/db';
 import { and, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
 import * as platinum from './platinum';
 import { db } from '../../../shared/db';
@@ -85,7 +85,9 @@ export async function currentBrowser(projectId: string, sessionId: string): Prom
       ),
     )
     .limit(1);
-  if (held) {
+  // An agent given Browser accounts (`agent_connector_access`) browses only in
+  // those: a lease on an account taken away from it is not the session's browser.
+  if (held && (!held.connectionId || (await sessionAgentMayUseAccount(projectId, sessionId, held.connectionId)))) {
     return {
       kind: 'account',
       browserId: held.platinumBrowserId,
@@ -98,6 +100,26 @@ export async function currentBrowser(projectId: string, sessionId: string): Prom
   const run = await openOwnRun(sessionId);
   if (run) return { kind: 'session', browserId: run.platinumBrowserId, runId: run.runId, account: null, connectionId: null, openedAt: run.openedAt };
   return null;
+}
+
+/**
+ * Whether the session's agent may use the Browser account `connectionId`: no
+ * access rows on the Browser connector keeps the kortix.yaml grant; with rows,
+ * only an account among them.
+ */
+async function sessionAgentMayUseAccount(projectId: string, sessionId: string, connectionId: string): Promise<boolean> {
+  const [session] = await db
+    .select({ agentName: projectSessions.agentName })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
+    .limit(1);
+  if (!session?.agentName) return true;
+  const rows = await db
+    .select({ connectionId: agentConnectorAccess.connectionId })
+    .from(agentConnectorAccess)
+    .innerJoin(connectors, eq(connectors.connectorId, agentConnectorAccess.connectorId))
+    .where(and(eq(agentConnectorAccess.projectId, projectId), eq(agentConnectorAccess.agentName, session.agentName), eq(connectors.slug, 'kortix-browser')));
+  return rows.length === 0 || rows.some((row) => row.connectionId === connectionId);
 }
 
 export function asSessionBrowserError(error: unknown): Error {

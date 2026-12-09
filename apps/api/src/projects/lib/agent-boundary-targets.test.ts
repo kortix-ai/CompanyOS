@@ -3,7 +3,7 @@
  * agent boundary refuses a change that reaches another agent.
  */
 import { describe, expect, test } from 'bun:test';
-import { AGENT_BOUNDARY_OPERATIONS, AGENT_CALL_EXEMPT, AGENT_CALL_OPERATIONS, agentBoundaryKind, holdsSkill, runtimeTargetAgent, skillOfFolder } from './agent-boundary-targets';
+import { AGENT_BOUNDARY_OPERATIONS, AGENT_CALL_EXEMPT, secretGrantHolds, secretHandle, AGENT_CALL_OPERATIONS, agentBoundaryKind, holdsSkill, runtimeTargetAgent, skillOfFolder } from './agent-boundary-targets';
 
 describe('holdsSkill', () => {
   test('`*` and `all` hold every skill, a new one included', () => {
@@ -101,4 +101,17 @@ test('a runtime trigger target: an App route runs no agent, an agent runs that a
   expect(await runtimeTargetAgent(undefined, noProject)).toEqual(['*']);
   // A session target names that session's agent; a session it cannot read is every agent.
   expect(await runtimeTargetAgent({ session_id: 'not-a-session' }, noProject)).toEqual(['*']);
+});
+
+test('a secret write names the handle the route stores, and grants match it in any case', () => {
+  // The route upper-cases `name` and stores `identifier ?? name`.
+  expect(secretHandle({ name: 'stripe_key' })).toBe('STRIPE_KEY');
+  expect(secretHandle({ name: 'stripe_key', identifier: 'stripe-live' })).toBe('stripe-live');
+  expect(secretGrantHolds(['STRIPE_KEY'], 'stripe_key', false)).toBe(true);
+  expect(secretGrantHolds(['stripe-LIVE'], 'STRIPE-live', true)).toBe(true);
+  // A new secret reaches only the agents that name it; an existing one also every agent granted all.
+  expect(secretGrantHolds('*', 'STRIPE_KEY', false)).toBe(false);
+  expect(secretGrantHolds('*', 'STRIPE_KEY', true)).toBe(true);
+  expect(secretGrantHolds({ exclude: ['stripe_key'] }, 'STRIPE_KEY', true)).toBe(false);
+  expect(secretGrantHolds(['OTHER'], 'STRIPE_KEY', true)).toBe(false);
 });

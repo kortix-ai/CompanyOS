@@ -36,7 +36,7 @@ Object.assign(process.env, {
 });
 process.env.API_KEY_SECRET ||= 'session-browser-test-secret-0123456789abcdef';
 
-const { browserAccountRuns, browserAccounts, connectorActions, connectorConnections, connectors, creditAccounts, creditLedger, projectSessions, sandboxComputeSessions, sessionSandboxes } =
+const { agentConnectorAccess, browserAccountRuns, browserAccounts, connectorActions, connectorConnections, connectors, creditAccounts, creditLedger, projectSessions, sandboxComputeSessions, sessionSandboxes } =
   await import('@kortix/db');
 const { and, eq, isNull, sql } = await import('drizzle-orm');
 const { db } = await import('../../../shared/db');
@@ -607,6 +607,20 @@ test('a session that holds a Browser account browses in that account’s browser
   expect(asked).toEqual([connectionId, connectionId, connectionId]);
   expect(calls.slice(callsBefore).some((c) => c.path.endsWith('/live-url') || c.path.endsWith('/handoff'))).toBe(false);
   expect(await sessionBrowserLiveLink({ projectId: project.project_id, sessionId: attended, mode: 'view', mayUseAccount: owner })).toMatchObject({ url: expect.stringContaining('-view') });
+  // The session's agent given another Browser account only (`agent_connector_access`):
+  // the lease it still holds is not its browser any more, for any tool.
+  await db.update(projectSessions).set({ agentName: 'shopper' }).where(eq(projectSessions.sessionId, attended));
+  const otherConnection = crypto.randomUUID();
+  await db.insert(connectorConnections).values({
+    connectionId: otherConnection, accountId: project.account_id, projectId: project.project_id, connectorId,
+    label: 'Other shop', status: 'active', ownerType: 'project', isDefault: false,
+  });
+  await db.insert(agentConnectorAccess).values({ projectId: project.project_id, agentName: 'shopper', connectorId, connectionId: otherConnection, isDefault: true });
+  expect((await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON }))?.kind ?? null).not.toBe('account');
+  // Given back: the account's browser is the session's again.
+  await db.update(agentConnectorAccess).set({ connectionId }).where(eq(agentConnectorAccess.agentName, 'shopper'));
+  expect(await sessionBrowserView({ projectId: project.project_id, sessionId: attended, projectMetadata: ON })).toMatchObject({ kind: 'account' });
+  await db.delete(agentConnectorAccess).where(eq(agentConnectorAccess.agentName, 'shopper'));
 });
 
 const createCount = () => calls.filter((c) => c.method === 'POST' && c.path === '/v1/browsers').length;

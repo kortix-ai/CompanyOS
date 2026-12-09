@@ -179,19 +179,46 @@ async function secretHolders(id: unknown, project: () => Promise<ProjectRow | nu
   if (manifest === UNREADABLE) return ['*'];
   let exists: boolean;
   try {
-    const [{ db }, { projectSecrets }, { and, eq, or }] = await Promise.all([import('../../shared/db'), import('@kortix/db'), import('drizzle-orm')]);
+    const [{ db }, { projectSecrets }, { and, eq, or, sql }] = await Promise.all([import('../../shared/db'), import('@kortix/db'), import('drizzle-orm')]);
     const [found] = await db
       .select({ id: projectSecrets.secretId })
       .from(projectSecrets)
-      .where(and(eq(projectSecrets.projectId, row.projectId), or(eq(projectSecrets.identifier, handle), eq(projectSecrets.name, handle.toUpperCase()))))
+      .where(and(eq(projectSecrets.projectId, row.projectId), or(sql`upper(${projectSecrets.identifier}) = ${handle.toUpperCase()}`, eq(projectSecrets.name, handle.toUpperCase()))))
       .limit(1);
     exists = Boolean(found);
   } catch {
     return ['*'];
   }
   return agentBlocks(manifest?.raw)
-    .filter(([, block]) => (exists ? holdsSkill(block.secrets, handle) : Array.isArray(block.secrets) && block.secrets.includes(handle)))
+    .filter(([, block]) => secretGrantHolds(block.secrets, handle, exists))
     .map(([name]) => name);
+}
+
+/**
+ * Does a `secrets:` grant hold the secret `handle`? Names match in any case
+ * (iam/agent-scope.ts `agentMayUseEnv`). A secret that exists is held by every
+ * name, `"*"` and `{ exclude }` too; one that does not exist yet only by a
+ * list that names it.
+ */
+export function secretGrantHolds(grant: unknown, handle: string, exists: boolean): boolean {
+  const target = handle.trim().toUpperCase();
+  if (exists) return holdsSkill(upperGrant(grant), target);
+  return Array.isArray(grant) && grant.some((item) => typeof item === 'string' && item.trim().toUpperCase() === target);
+}
+
+/** A grant with its names upper-cased, for a case-insensitive `holdsSkill`. */
+function upperGrant(grant: unknown): unknown {
+  const upper = (list: unknown[]) => list.map((item) => (typeof item === 'string' && item.trim() !== '*' ? item.trim().toUpperCase() : item));
+  if (Array.isArray(grant)) return upper(grant);
+  if (grant && typeof grant === 'object' && Array.isArray((grant as { exclude?: unknown }).exclude)) {
+    return { exclude: upper((grant as { exclude: unknown[] }).exclude) };
+  }
+  return grant;
+}
+
+/** The handle a secret write stores: its `identifier`, else its `name` upper-cased (projects/lib/secret-write-input.ts). */
+export function secretHandle(args: Args): string | null {
+  return idOf(args.identifier) ?? (idOf(args.name)?.toUpperCase() ?? null);
 }
 
 /** A session's agent, from the path's `sessionId`. */
@@ -283,7 +310,7 @@ const RESOLVERS: Record<string, Resolver> = {
   // A new repository replaces every agent's config at once.
   'git.repository.replace': async () => ['*'],
   // A secret's value and delivery reach every agent whose grant holds it.
-  'secrets.set': async (args, project) => secretHolders(args.identifier ?? args.name, project),
+  'secrets.set': async (args, project) => secretHolders(secretHandle(args), project),
   'secrets.delete': async (args, project) => secretHolders(args.name, project),
   'secrets.strategy.set': async (args, project) => secretHolders(args.identifier, project),
   // An agent's channels: a number, an inbox or a channel binding answers as that agent.

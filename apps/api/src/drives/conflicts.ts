@@ -96,16 +96,28 @@ export async function scanDriveConflicts(drive: DriveRow): Promise<string[]> {
     .from(driveConflicts)
     .where(eq(driveConflicts.driveId, drive.driveId));
   const known = new Map(open.map((r) => [r.path, r.resolvedAt]));
-  const candidates = [...found.keys()].filter((p) => !known.has(p) || known.get(p) !== null);
+  // New copies first: they are the ones the old-version check is for. A copy
+  // known and closed (a duplicate, or one whose remove failed) is back on the
+  // list after every head move and is never checked again.
+  const candidates = [...found.keys()]
+    .filter((p) => !known.has(p) || known.get(p) !== null)
+    .sort((a, b) => Number(known.has(a)) - Number(known.has(b)));
   const now = new Date();
   const sizes = new Map(entries.map((e) => [e.path, Number(e.size ?? -1)]));
   const fresh: string[] = [];
   const stale = staleConflictCheck(drive);
+  // A new copy past the check budget gets no row: the scan head stays where
+  // it was, so the next pass lists it again and checks it.
+  let deferred = false;
   for (const path of candidates) {
     // A merge that kept an old version a box sent back (a box that woke with
     // its stale copy, drives/stale-conflict.ts): the newer text in the copy
     // goes back to the path and the copy goes. Recorded closed.
-    const settled = await stale.settle(path, found.get(path)!);
+    const settled = known.has(path) ? null : await stale.settle(path, found.get(path)!);
+    if (settled === 'deferred') {
+      deferred = true;
+      continue;
+    }
     if (settled === 'restored') {
       await db
         .insert(driveConflicts)
@@ -144,13 +156,13 @@ export async function scanDriveConflicts(drive: DriveRow): Promise<string[]> {
       .set({ resolvedAt: now })
       .where(and(eq(driveConflicts.driveId, drive.driveId), inArray(driveConflicts.path, gone), isNull(driveConflicts.resolvedAt)));
   }
-  await db.update(drives).set({ conflictScanHead: head }).where(eq(drives.driveId, drive.driveId));
+  if (!deferred) await db.update(drives).set({ conflictScanHead: head }).where(eq(drives.driveId, drive.driveId));
   return fresh;
 }
 
 /** How many head-line commits the old-version check reads back: a case older than this stays a conflict copy. */
 const STALE_CHECK_COMMITS = 100;
-/** How many conflict copies one scan of a drive checks for an old version; the rest stay conflict copies. */
+/** How many new conflict copies one scan of a drive checks for an old version; the rest wait for the next pass. */
 const STALE_CHECKS_PER_SCAN = 3;
 /** A path restored this recently is not restored again: two writers that keep sending text back stay a conflict for a person. */
 const RESTORE_GUARD_MS = 10 * 60_000;
@@ -160,11 +172,12 @@ const restoredAt = new Map<string, number>();
 
 /**
  * The old-version check for one scan of one drive: the head line is fetched
- * once, at most {@link STALE_CHECKS_PER_SCAN} copies are checked, and a path
+ * once, at most {@link STALE_CHECKS_PER_SCAN} copies are checked (the rest
+ * answer `deferred`, for the next pass), and a path
  * restored in the last {@link RESTORE_GUARD_MS} is not restored again. Never
  * throws: a failed check is today's conflict copy (null).
  */
-function staleConflictCheck(drive: DriveRow): { settle(copy: string, original: string): Promise<StaleConflictOutcome> } {
+function staleConflictCheck(drive: DriveRow): { settle(copy: string, original: string): Promise<StaleConflictOutcome | 'deferred'> } {
   const volume = driveVolume(drive);
   let commits: ReturnType<StaleConflictStore['commits']> | null = null;
   const store: StaleConflictStore = {
@@ -195,7 +208,7 @@ function staleConflictCheck(drive: DriveRow): { settle(copy: string, original: s
         logger.info(`[drives] a merge on drive ${drive.driveId} kept an old version again within 10 min of a restore; left as a conflict copy`);
         return null;
       }
-      if (budget <= 0) return null;
+      if (budget <= 0) return 'deferred';
       budget--;
       let outcome: StaleConflictOutcome;
       try {

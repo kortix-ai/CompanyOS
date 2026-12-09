@@ -102,6 +102,9 @@ export async function settleStaleConflict(store: StaleConflictStore, copy: strin
   }
   if (!earlier) return 'kept';
   // 4. The box did not write the old text after the save it displaced.
+  // Residual risk: the mtime is the guest's clock and the version time is
+  // storage's; a guest clock still behind right after a resume can date a
+  // real revert before the save and let it be restored over.
   if (!(kept.mtime < displacedAt || kept.mtime === earlier.mtime)) return 'kept';
 
   await store.write(original, asideBytes, kept.version);

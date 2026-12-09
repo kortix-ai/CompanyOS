@@ -17,6 +17,8 @@ const listCalls: string[] = [];
 const updates: string[] = [];
 const inserts: Array<Record<string, unknown>> = [];
 const commitCalls: string[] = [];
+/** Every conflictScanHead the scans recorded. */
+const headMoves: string[] = [];
 
 // ── a woken box's merge: index.html holds the seed again, the newer save is the copy ──
 const P = '/Artifacts/deck/index.html';
@@ -34,19 +36,27 @@ const ulid = (ms: number) => {
 const seedF: F = { version: ulid(T), text: SEED, mtime: T - 5_000 };
 const saveF: F = { version: ulid(T + 60_000), text: SAVE, mtime: T + 60_000 };
 const mergedF: F = { version: ulid(T + 120_000), text: SEED, mtime: T - 5_000 };
+/** A wake merge over these deck folders: each index.html holds the seed again, each newer save is its copy. Newest first. */
+function wakeHistory(dirs: string[]) {
+  const all = (f: (d: string) => Array<[string, F]>) => new Map(dirs.flatMap(f));
+  const merge = all((d) => [[`${d}/index.html`, mergedF], [`${d}/index (conflict 2026-12-09 1011).html`, saveF]]);
+  return {
+    line: [
+      { id: `vc_${ulid(T + 120_000)}`, kind: 'merge', files: merge },
+      { id: `vc_${ulid(T + 60_000)}`, kind: 'api', files: all((d) => [[`${d}/index.html`, saveF]]) },
+      { id: `vc_${ulid(T)}`, kind: 'api', files: all((d) => [[`${d}/index.html`, seedF]]) },
+    ],
+    head: new Map(merge),
+  };
+}
 const wake = {
-  // newest first
-  line: [
-    { id: `vc_${ulid(T + 120_000)}`, kind: 'merge', files: new Map([[P, mergedF], [COPY, saveF]]) },
-    { id: `vc_${ulid(T + 60_000)}`, kind: 'api', files: new Map([[P, saveF]]) },
-    { id: `vc_${ulid(T)}`, kind: 'api', files: new Map([[P, seedF]]) },
-  ],
-  head: new Map([[P, mergedF], [COPY, saveF]]),
+  ...wakeHistory(['/Artifacts/deck']),
   writes: [] as Array<{ path: string; text: string; ifMatch?: string }>,
   removeAttempts: [] as string[],
   removeFailures: 0,
+  /** Writes and removes change head, as storage does. Off: head stays as the merge left it. */
+  live: false,
 };
-
 export class FakeDriveStorageError extends Error {
   constructor(
     readonly status: number,
@@ -91,6 +101,7 @@ mock.module('./volumes', () => ({
     new Response((at ? wake.line.find((c) => c.id === at)!.files : wake.head).get(path)!.text),
   writeVolumeFile: async (_v: unknown, path: string, body: Uint8Array, opts: { ifMatch?: string }) => {
     wake.writes.push({ path, text: new TextDecoder().decode(body), ifMatch: opts.ifMatch });
+    if (wake.live) wake.head.set(path, { version: ulid(T + 180_000), text: new TextDecoder().decode(body), mtime: T + 180_000 });
     return { path, size: body.byteLength };
   },
   removeVolumeFile: async (_v: unknown, path: string) => {
@@ -99,6 +110,7 @@ mock.module('./volumes', () => ({
       wake.removeFailures--;
       throw new FakeDriveStorageError(503, 'Drive storage is unavailable', 'drive_storage_unavailable');
     }
+    if (wake.live) wake.head.delete(path);
   },
 }));
 
@@ -138,7 +150,12 @@ mock.module('../shared/db', () => ({
     select: () => ({ from: (t: { __t?: string }) => chain(tableRows.get(t.__t ?? '') ?? []) }),
     update: (t: { __t?: string }) => {
       updates.push(t.__t ?? '');
-      return chain([]);
+      return {
+        set: (v: Record<string, unknown>) => {
+          if ('conflictScanHead' in v) headMoves.push(String(v.conflictScanHead));
+          return chain([]);
+        },
+      };
     },
     insert: () => ({
       values: (v: Record<string, unknown>) => {
@@ -244,7 +261,14 @@ const resetWake = () => {
   wake.writes.length = 0;
   wake.removeAttempts.length = 0;
   wake.removeFailures = 0;
+  wake.live = false;
+  Object.assign(wake, wakeHistory(['/Artifacts/deck']));
+  tableRows.set('driveConflicts', []);
+  updates.length = 0;
+  headMoves.length = 0;
 };
+/** The conflict rows the scans wrote so far, as the next scan reads them. */
+const rowsFromInserts = () => inserts.map((r) => ({ path: r.path, resolvedAt: r.resolvedAt }));
 
 test('a merge that kept a woken box\'s old copy: the newer save is written back, the copy removed, the conflict recorded closed', async () => {
   resetWake();
@@ -285,4 +309,33 @@ test('history is fetched once per scan, however many copies it checks', async ()
   } finally {
     wake.head.delete(second);
   }
+});
+
+test('four stale copies in one wake: three are checked now, the fourth on the next pass, none recorded open', async () => {
+  resetWake();
+  wake.live = true;
+  Object.assign(wake, wakeHistory(['/A/d1', '/A/d2', '/A/d3', '/A/d4']));
+  expect(await scanDriveConflicts(wakeDrive('kd-w-four') as never)).toEqual([]);
+  expect(wake.writes).toHaveLength(3);
+  expect(inserts).toHaveLength(3); // the fourth gets no row yet
+  expect(headMoves).toEqual([]); // the scan head stays: the next pass scans again
+  tableRows.set('driveConflicts', rowsFromInserts());
+  expect(await scanDriveConflicts(wakeDrive('kd-w-four') as never)).toEqual([]);
+  expect(wake.writes.map((w) => w.path).sort()).toEqual(['/A/d1/index.html', '/A/d2/index.html', '/A/d3/index.html', '/A/d4/index.html']);
+  expect(headMoves).toEqual(['h1']);
+});
+
+test('leftover closed copies spend no check: a new stale copy behind three of them is still restored', async () => {
+  resetWake();
+  const leftovers = ['/B/a', '/B/b', '/B/c'].map((d) => [`${d}/x (conflict 2026-12-01 0900).md`, `${d}/x.md`] as const);
+  const head = new Map<string, F>();
+  for (const [copy, original] of leftovers) {
+    head.set(copy, { ...seedF, text: 'same' });
+    head.set(original, { ...seedF, text: 'same' });
+  }
+  for (const [path, f] of wake.head) head.set(path, f); // the new stale copy lists after them
+  wake.head = head;
+  tableRows.set('driveConflicts', leftovers.map(([copy]) => ({ path: copy, resolvedAt: new Date(T) })));
+  expect(await scanDriveConflicts(wakeDrive('kd-w-left') as never)).toEqual([]);
+  expect(wake.writes).toEqual([{ path: P, text: SAVE, ifMatch: mergedF.version }]);
 });

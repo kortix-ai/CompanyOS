@@ -28,12 +28,12 @@ type Put = string | { text: string; mtime: number } | null;
  * some paths. A file's mtime is its commit's time unless the put names one
  * (a merge keeps the mtime the box's file had).
  */
-function fakeStore(line: Array<{ kind: string; set: Record<string, Put> }>) {
+function fakeStore(line: Array<{ kind: string; set: Record<string, Put> }>, versionOf: (ms: number, i: number) => string = ulid) {
   const state: Array<{ id: string; kind: string; files: Map<string, { version: string; text: string; mtime: number }> }> = [];
   let files = new Map<string, { version: string; text: string; mtime: number }>();
   line.forEach((c, i) => {
     const at = T0 + i * 60_000;
-    const version = ulid(at);
+    const version = versionOf(at, i);
     files = new Map(files);
     for (const [path, put] of Object.entries(c.set)) {
       if (put === null) files.delete(path);
@@ -168,4 +168,17 @@ test('history is read newest first and only until the case is decided', async ()
   expect(await settleStaleConflict(store, COPY, P)).toBe('restored');
   // merge, save1, seed: three commits stat'ed of 53.
   expect(stats.length).toBe(3);
+});
+
+test('a version id that is not a ULID carries no time: the copy stays', async () => {
+  const { store, writes } = fakeStore(
+    [
+      { kind: 'api', set: { [P]: { text: seed, mtime: SEED_MTIME } } },
+      { kind: 'api', set: { [P]: save1 } },
+      { kind: 'merge', set: { [P]: { text: seed, mtime: SEED_MTIME }, [COPY]: save1 } },
+    ],
+    (_ms, i) => `v${i}`,
+  );
+  expect(await settleStaleConflict(store, COPY, P)).toBe('kept');
+  expect(writes).toEqual([]);
 });

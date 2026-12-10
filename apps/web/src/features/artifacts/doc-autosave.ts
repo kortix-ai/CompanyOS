@@ -119,6 +119,17 @@ interface DocSaverDeps {
 const ownTexts = new Map<string, string[]>();
 // replica-local: one browser tab.
 const landing = new Map<string, Promise<Known | null>>();
+// replica-local: one browser tab.
+const live = new Map<string, { settle(): Promise<void> }>();
+
+/**
+ * Before the server writes the file itself (a deck rename rewrites its `<title>`): the open
+ * editor of `artifactId` saves what waits, and its check for outside writes holds until it reads
+ * the file again (`refresh`) or the person edits. Resolves when that save landed; at once when no
+ * editor of it is open.
+ */
+export const settleSaves = (artifactId: string): Promise<void> =>
+  live.get(artifactId)?.settle() ?? Promise.resolve();
 
 /** A save makes `text` the newest; a load keeps the place it already has. */
 export function remember(artifactId: string, text: string, loaded = false) {
@@ -193,6 +204,8 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
   let failures = 0;
   /** The last save met a refusal no retry fixes: the edit waits for the next edit or ⌘S. */
   let refused = false;
+  /** `settle` ran: the server writes the file next, and this tab reads it before checking it. */
+  let held = false;
   let ended = -Infinity;
   let debounce: unknown = null;
   let next: unknown = null;
@@ -262,7 +275,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       verify = null;
       const at = known;
       // A closed editor never writes on its own: a restore may have put an older text back on purpose.
-      if (closed || conflict || saving || queued !== null || debounce !== null) return;
+      if (closed || conflict || held || saving || queued !== null || debounce !== null) return;
       void deps.read().then(
         (now) => {
           if (closed || known !== at || now.version === at.version) return;
@@ -358,10 +371,11 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     verifyLater();
   };
 
-  return {
+  const api = {
     /** The editor changed: typing saves after AUTOSAVE_MS of quiet, a structural edit at once. */
     edited(kind: EditKind = 'typing') {
       if (conflict) return;
+      held = false;
       deps.onStatus('unsaved');
       debounce = stop(debounce);
       if (kind === 'structural') {
@@ -436,6 +450,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       if (!idle() || (version !== undefined && version === known.version)) return null;
       const at = known;
       const now = await deps.read().catch(() => null);
+      if (now) held = false;
       if (!now || known !== at || !idle() || now.version === at.version) return null;
       const verdict = reconcile(now, at.text, at.text);
       if (verdict === 'ours') later(0);
@@ -474,13 +489,23 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     known: (): Known => known,
     /** Something is not in the file yet. */
     busy: () => debounce !== null || saving || next !== null || conflict || refused,
+    /** See {@link settleSaves}. */
+    settle(): Promise<void> {
+      held = true;
+      verify = stop(verify);
+      api.flush();
+      return (landing.get(id) ?? Promise.resolve()).then(() => {});
+    },
     /** The editor goes away: save what waits, then never write on its own again. */
     close() {
-      this.flush();
+      api.flush();
       closed = true;
       verify = stop(verify);
+      if (live.get(id) === api) live.delete(id);
     },
   };
+  live.set(id, api);
+  return api;
 }
 
 export type DocSaver = ReturnType<typeof createDocSaver>;

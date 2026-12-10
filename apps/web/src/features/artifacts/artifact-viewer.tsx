@@ -100,6 +100,7 @@ import { DeckEditor } from './deck/deck-editor';
 import { DECK_EXPORT_FORMATS, type DeckExportApi, type DeckExportFormat } from './deck/deck-export-formats';
 import { hasActiveContent } from './deck/deck-sanitize';
 import { isKortixDeck } from './deck/deck-template';
+import { settleSaves } from './doc-autosave';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
 import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
@@ -318,8 +319,12 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
     const next = title?.trim();
     const current = query.data;
     if (!current || !next || next === current.title) return;
-    // A failed rename toasts from the API client; the title shows the saved name again.
-    mutations.update.mutate({ artifactId: current.artifact_id, title: next });
+    // The server writes a deck's <title> into the file: the open editor saves its edits first, so
+    // the rewrite lands on them. A failed rename toasts from the API client; the title shows the
+    // saved name again.
+    void settleSaves(current.artifact_id).then(() =>
+      mutations.update.mutate({ artifactId: current.artifact_id, title: next }),
+    );
   };
   const [historyOpen, setHistoryOpen] = useState(false);
   // Read with the History menu, and while an old version is open: its banner names its time.

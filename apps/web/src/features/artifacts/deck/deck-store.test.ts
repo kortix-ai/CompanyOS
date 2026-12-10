@@ -4,6 +4,7 @@ import { Window } from 'happy-dom';
 import { createAssetUploads, createDeckWrite, stripAssets } from './deck-assets';
 import { replaceImage } from './deck-insert';
 import { createHistory } from './deck-history';
+import { setTitle } from './deck-model';
 import { createDeckStore, normalizeDeck, NOTES_MAX, NOTES_MIN } from './deck-store';
 import { BLANK_DECK } from './deck-template';
 
@@ -602,5 +603,18 @@ describe('properties panel', () => {
     store.getState().focusNotes();
     expect(store.getState().notesOpen).toBe(true);
     expect(store.getState().notesFocus).toBe(1);
+  });
+});
+
+describe('scrubHistory without a save', () => {
+  test('rewrites the deck and its undo steps, and saves nothing (the server already wrote the file)', () => {
+    const { store, saved } = setup();
+    store.getState().addSlide('title', null);
+    const before = saved.length;
+    store.getState().scrubHistory((html) => setTitle(html, 'Q3 "final" & more').html, { save: false });
+    expect(saved.length).toBe(before);
+    expect(store.getState().html).toContain('<title>Q3 "final" &amp; more</title>');
+    store.getState().undo();
+    expect(store.getState().html).toContain('<title>Q3 "final" &amp; more</title>');
   });
 });

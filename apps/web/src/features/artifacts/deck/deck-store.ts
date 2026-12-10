@@ -137,9 +137,10 @@ export interface DeckActions {
   loadExternal(html: string, options?: { join?: string }): void;
   /**
    * Rewrite the deck and every undo step with `fn`, adding no step (a refused file leaves the
-   * deck and its history). Saves when the deck on screen changed.
+   * deck and its history). Saves when the deck on screen changed, unless `save` is false: the
+   * server already wrote the same change to the file (a rename's `<title>`).
    */
-  scrubHistory(fn: (html: string) => string): void;
+  scrubHistory(fn: (html: string) => string, options?: { save?: boolean }): void;
   undo(): void;
   redo(): void;
   goTo(id: string | null): void;
@@ -365,7 +366,7 @@ export function createDeckStore({
         hist.markExternal(next, options);
         show(next);
       },
-      scrubHistory(fn) {
+      scrubHistory(fn, options) {
         if (!hist.rewrite(fn)) return;
         const next = hist.current();
         if (next === get().html) {
@@ -373,7 +374,7 @@ export function createDeckStore({
           return;
         }
         show(next);
-        onChange?.(next, 'structural');
+        if (options?.save !== false) onChange?.(next, 'structural');
       },
       undo: () => get().editable && !get().gesture && fromHistory(hist.undo()),
       redo: () => get().editable && !get().gesture && fromHistory(hist.redo()),

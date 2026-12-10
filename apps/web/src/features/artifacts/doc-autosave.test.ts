@@ -8,6 +8,7 @@ import {
   createDocSaver,
   forget,
   pendingSave,
+  settleSaves,
   type DocSaveStatus,
   type Timers,
 } from './doc-autosave';
@@ -640,5 +641,38 @@ describe('rebuilding a saver', () => {
     expect(conflicts).toBe(0);
     expect(file.text).toBe('c');
     expect(file.writes.at(-1)!.base).toBe('v2');
+  });
+});
+
+describe('settleSaves (a rename writes the file: the editor saves first)', () => {
+  test('a typed edit waiting for its debounce saves now; the promise resolves once it landed', async () => {
+    const { clock, file, type, artifactId } = setup('start');
+    type('edited');
+    let done = false;
+    void settleSaves(artifactId).then(() => (done = true));
+    await clock.advance(0);
+    expect(file.writes.map((w) => w.text)).toEqual(['edited']);
+    expect(done).toBe(true);
+  });
+
+  test('the server rewrites the file after the settle: no conflict before the editor reads it', async () => {
+    const { clock, file, saver, type, artifactId, conflicts, statuses } = setup('<title>A</title>');
+    type('<title>A</title>x');
+    await settleSaves(artifactId);
+    await clock.advance(0);
+    // The rename lands slower than VERIFY_MS on a loaded machine.
+    file.replace('<title>B</title>x');
+    await clock.advance(VERIFY_MS * 2);
+    expect(conflicts()).toBe(0);
+    expect(statuses).not.toContain('conflict');
+    // The editor takes the new version through refresh, and saves on it after.
+    expect((await saver.refresh(file.version()))?.text).toBe('<title>B</title>x');
+    type('<title>B</title>xy');
+    await clock.advance(AUTOSAVE_MS);
+    expect(file.writes.at(-1)).toMatchObject({ text: '<title>B</title>xy', base: 'v3' });
+  });
+
+  test('nothing open for the artifact: resolves at once', async () => {
+    await settleSaves('no-such-artifact');
   });
 });

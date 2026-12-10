@@ -205,15 +205,16 @@ export function DeckEditor({
   }, [artifact.artifact_id, attempt]);
 
   // ── Name ─────────────────────────────────────────────────────────────────
-  // A rename in the header writes the deck's <title> too: downloads and agents read the name from
-  // the file. Every undo step takes it and no step is added, so ⌘Z never brings the old name back.
-  // Only a change after open writes: opening a deck whose <title> differs saves nothing.
+  // A rename writes the deck's <title> on the server (downloads and agents read the name from the
+  // file); the header saves this editor's edits before it renames (`settleSaves`). Here every undo
+  // step takes the new <title>, with no new step and no save of its own, so ⌘Z never brings the
+  // old name back and the file's new version is read as this tab's text (`pullExternal`).
   const named = useRef(artifact.title);
   useEffect(() => {
     const title = artifact.title;
     if (!store || title === named.current) return;
     named.current = title;
-    if (editable) store.getState().scrubHistory((html) => setTitle(html, title).html);
+    if (editable) store.getState().scrubHistory((html) => setTitle(html, title).html, { save: false });
   }, [artifact.title, editable, store]);
 
   // ── Assets ───────────────────────────────────────────────────────────────
@@ -364,6 +365,8 @@ export function DeckEditor({
       if (scriptsRef.current === 'asking') return;
       const now = await deckSaver.refresh(version);
       if (!now) return;
+      // The file holds what this editor shows (the server wrote a rename's <title>): nothing to show.
+      if (now.text === store.getState().html) return;
       const run = askLive();
       // Writes that land during an Ask turn (and shortly after it) are expected: no notice.
       if (run) {

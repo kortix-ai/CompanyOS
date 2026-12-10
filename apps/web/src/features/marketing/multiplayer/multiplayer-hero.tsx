@@ -277,7 +277,7 @@ export function MultiplayerHero() {
               <Link href="/docs/guide#teams">{tMarketing('textea9df23bdcb8')}</Link>
             </MarketingButton>
             <MarketingButton size="md" className="hit-area-y-1" asChild>
-              <Link href="/auth">{tMarketing('textffbda9db2206')}</Link>
+              <Link href="/auth">{tMarketing('text5e2b8e96503d')}</Link>
             </MarketingButton>
           </>
         }

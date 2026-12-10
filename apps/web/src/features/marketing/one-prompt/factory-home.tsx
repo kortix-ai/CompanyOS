@@ -148,7 +148,7 @@ const HIDDEN_FEATURES = new Set([
 
 /**
  * The plans, as kortix.com/pricing shows them: the same plan cards, copy and
- * credits ladder, so the two pages never disagree. Free leads with this page's
+ * credits ladder, so the two pages never disagree. The trial leads with this page's
  * action, the prompt. The band's last row says what credits pay for.
  */
 function PlansBand({ prompt }: { prompt: string }) {
@@ -167,10 +167,10 @@ function PlansBand({ prompt }: { prompt: string }) {
             priceSlot={
               plan.id === 'credits' ? (
                 <CreditLadder value={monthlyUsd} onChange={setMonthlyUsd} />
-              ) : plan.id === 'free' ? (
+              ) : plan.id === 'trial' ? (
                 <p className="flex items-baseline gap-2">
                   <span className="text-2xl tabular-nums">{plan.price}</span>
-                  <span className="text-muted-foreground text-sm">{FREE_COMPUTE_USD} of compute every month</span>
+                  <span className="text-muted-foreground text-sm">{FREE_COMPUTE_USD} of compute for 7 days</span>
                 </p>
               ) : undefined
             }
@@ -429,8 +429,8 @@ export function FactoryHome({ loops }: { loops: LoopView[] }) {
 
           <section id="pricing" className={cn(COLUMN, SECTION, 'scroll-mt-16')}>
             <SplitHeading
-              title={`Free to add. ${FREE_COMPUTE_USD} of compute included every month.`}
-              lead="Past that you pay only for the cloud computer your agents run on. Models run on your own Claude or Codex subscription or API key."
+              title={`Free for 7 days. ${FREE_COMPUTE_USD} of compute to try it.`}
+              lead="A card starts the trial. Then the Credits plan pays for the cloud computer your agents run on. Models run on your own Claude or Codex subscription or API key."
             />
             <PlansBand prompt={prompt} />
           </section>

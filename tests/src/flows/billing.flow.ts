@@ -294,9 +294,9 @@ flow(
       const r = await owner.post('/v1/billing/trial', body);
       r.status(200).body().has('$.status', 'unavailable').has('$.checkout_url', undefined);
     });
-    await ctx.step('nothing changed: the account is still on the free plan with no subscription', async () => {
+    await ctx.step('nothing changed: the account is still on the free plan with no subscription, and offers no trial', async () => {
       const r = await owner.get('/v1/billing/account-state', { query: { account_id: team.id } });
-      r.status(200).body().has('$.plan.family', 'free').has('$.subscription.subscription_id', null);
+      r.status(200).body().has('$.plan.family', 'free').has('$.subscription.subscription_id', null).has('$.signup_trial', null);
     });
     await ctx.step('MEMBER cannot start the trial → 403', async () => {
       const member = await team.addMember('member');

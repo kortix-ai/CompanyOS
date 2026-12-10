@@ -366,7 +366,7 @@ export const audit = {
 export const close = {
   title: 'Connect your first tool.',
   titleMuted: 'Then watch the first approval hold.',
-  sub: 'Start free, connect a tool, and watch the first approval gate stop an agent mid-run. Self-host it if you would rather the whole thing lived in your own environment.',
+  sub: 'Sign up, connect a tool, and watch the first approval gate stop an agent mid-run. Self-host it if you would rather the whole thing lived in your own environment.',
   ctaPrimary: 'Get started',
   ctaSecondary: 'Read the docs',
   ctaSecondaryHref: '/docs/connect/connectors',

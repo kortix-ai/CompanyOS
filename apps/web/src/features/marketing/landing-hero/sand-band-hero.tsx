@@ -44,7 +44,7 @@ export function SandBandHero() {
             Talk to sales
           </MarketingButton>
           <MarketingButton variant="primary" size="md" className="hit-area-y-1" asChild>
-            <Link href="/auth">Start for free</Link>
+            <Link href="/auth">Sign up</Link>
           </MarketingButton>
           {/* The second way in (KRTX-5433): a prompt for the coding agent the visitor already uses. */}
           <span className="basis-full sm:basis-auto sm:pl-2.5">

@@ -3014,6 +3014,15 @@
     },
     "pricing": {
       "plans": {
+        "trial": {
+          "name": "Kostenlose Testphase",
+          "note": "Teste Kortix 7 Tage lang. Eine Karte ist erforderlich.",
+          "unit": "für 7 Tage",
+          "f1": "500 Credits für 7 Tage",
+          "f2": "Heute keine Abbuchung. Danach 50 $ pro Monat mit Credits",
+          "f3": "Vor Tag 7 unter Abrechnung kündigen und nichts zahlen",
+          "f4": "Verwaltete Modelle inklusive"
+        },
         "free": {
           "name": "Free",
           "note": "Starte mit echten Sandbox-Credits.",
@@ -3026,14 +3035,13 @@
           "name": "Credits",
           "note": "Ab 50 $ pro Monat. Wähle die Credits, die dein Team braucht.",
           "unit": "/ Monat und mehr",
-          "f1": "Alles aus Free",
-          "f2": "Verwaltete Modelle: DeepSeek, GLM. Keine Datenspeicherung",
-          "f3": "Unbegrenzt viele Mitglieder, ein gemeinsamer Credit-Pool",
-          "f4": "Ungenutzte Credits werden einen Monat übertragen",
-          "f5": "Stufe jederzeit erhöhen. Die neuen Credits sind sofort da",
-          "f6": "Höhere Modell-Ratenlimits",
-          "f7": "Support per E-Mail",
-          "f8": "Bis zu 30 % Bonus-Credits bei größeren Stufen"
+          "f1": "Verwaltete Modelle: DeepSeek, GLM. Keine Datenspeicherung",
+          "f2": "Unbegrenzt viele Mitglieder, ein gemeinsamer Credit-Pool",
+          "f3": "Ungenutzte Credits werden einen Monat übertragen",
+          "f4": "Stufe jederzeit erhöhen. Die neuen Credits sind sofort da",
+          "f5": "Höhere Modell-Ratenlimits",
+          "f6": "Support per E-Mail",
+          "f7": "Bis zu 30 % Bonus-Credits bei größeren Stufen"
         },
         "enterprise": {
           "name": "Enterprise",
@@ -3049,8 +3057,8 @@
       },
       "faq": {
         "free": {
-          "question": "Was enthält Free?",
-          "answer": "Free enthält {freeCredits} Credits pro Monat in deinem ersten Workspace, alle Funktionen und keine Karte. Weitere Workspaces starten mit 0 Credits und können Credits hinzufügen oder einen Plan wählen. Nutze deinen eigenen API-Schlüssel oder dein ChatGPT-Abo für Modelle. Von Kortix verwaltete Modelle brauchen Credits."
+          "question": "Wie funktioniert die kostenlose Testphase?",
+          "answer": "Ein neuer Workspace startet mit einer {trialDays}-tägigen kostenlosen Testphase: {trialCredits} Credits und verwaltete Modelle. Eine Karte ist erforderlich, und bis zum Ende der Testphase wird nichts abgebucht. Danach wird sie zum Credits-Plan für {minUsd} pro Monat, bis du unter Abrechnung kündigst. Ein Workspace, der bereits Free nutzt, behält seine {freeCredits} monatlichen Credits. Für Modelle kannst du jederzeit deinen eigenen API-Schlüssel oder dein ChatGPT-Abo nutzen."
         },
         "credit": {
           "question": "Was bekomme ich für einen Credit?",
@@ -3103,7 +3111,7 @@
         "b1": "{credits} kostenlose Credits jeden Monat",
         "b2": "Keine Kreditkarte",
         "b3": "Unbegrenzt viele Mitglieder, ein gemeinsamer Credit-Pool",
-        "cta": "Kostenlos starten"
+        "cta": "Registrieren"
       },
       "hours": {
         "eyebrow": "Agent-Stunden",
@@ -3206,7 +3214,8 @@
     "freeGrant": {
       "elsewhere": "Dieser Workspace hat keine kostenlosen Credits. Deine monatlichen kostenlosen Credits liegen in {workspace}.",
       "firstOnly": "Dieser Workspace hat keine kostenlosen Credits. Nur dein erster Workspace erhält die monatlichen kostenlosen Credits.",
-      "action": "Füge Credits hinzu oder wähle einen Plan, um hier Sitzungen zu starten."
+      "action": "Füge Credits hinzu oder wähle einen Plan, um hier Sitzungen zu starten.",
+      "here": "Dieser Workspace hat keine kostenlosen Credits."
     },
     "costs": {
       "billedElsewhere": "{amount} Credits dieser Kosten wurden dem Workspace berechnet, aus dem sie verschoben wurden.",
@@ -4153,7 +4162,7 @@
     },
     "finish": {
       "title": "Erstellen Sie Ihr Konto",
-      "description": "Starten Sie mit 500 Credits in Ihrem ersten Workspace."
+      "description": "Starte eine 7-tägige kostenlose Testphase mit 500 Credits. Eine Karte ist erforderlich."
     },
     "art": {
       "workspace": "Ihr Workspace",
@@ -14285,7 +14294,6 @@
       "text655d15facaf2": "Jedes Workspace-Mitglied kann diese Sitzungen öffnen.",
       "text6562d4f7e6fb": "Die unterste Rolle des Workspace. Kein impliziter Zugriff — sichtbar ist nur, was der Person direkt oder über eine Gruppe gewährt wurde.",
       "text6568e46c8eb2": "Illustration. Acme ist ein Platzhalter, kein Kunde.",
-      "text656db1b39511": "Kostenlos starten, ein Tool verbinden und beobachten, wie das erste Genehmigungs-Gate einen Agenten mitten im Lauf stoppt. Selbst hosten, wenn alles lieber in deiner eigenen Umgebung bleiben soll.",
       "text65716e73a7c3": "SAML-SSO zuerst einrichten",
       "text65837ce7a4be": "Parse-Fehler",
       "text6588df7e32c9": "Wähle mindestens einen Zugriff zur Genehmigung aus. Eine Verbindung ohne Zugriff kann nichts tun; spätere Änderungen erfordern eine neue Anfrage.",
@@ -20811,7 +20819,6 @@
       "text146aaf3c71fa": "Hält SSO, SCIM, RBAC und Audit für einen unterzeichneten Enterprise-Workspace freigeschaltet, der zusätzlich über einen kostenpflichtigen Plan abgerechnet wird, damit der Stripe-Abgleich sie nicht entziehen kann.",
       "text517105fd13ce": "Credits finanzieren Sandbox-Rechenzeit – auch eine BYOK-Testphase braucht Guthaben, um Sitzungen auszuführen. Das kostenlose Willkommensguthaben beträgt 2 $.",
       "text2f1d17f50af8": "Enterprise schaltet SAML-SSO, SCIM-Verzeichnissynchronisierung, RBAC und Audit-Zugriff für diesen Workspace frei. Der abgerechnete Plan bleibt unverändert.",
-      "text1554fd387f25": "Free kostet 0 $: 500 Credits pro Monat für Ihren ersten Workspace und alle Funktionen, mit Ihrem eigenen Schlüssel oder ChatGPT-Abo für die Modelle. Von Kortix verwaltete Modelle erfordern einen bezahlten Plan. Bezahlte Pläne sind Credits: Wählen Sie einen monatlichen Betrag, Mitglieder sind kostenlos und unbegrenzt, und ein Pool deckt den ganzen Workspace ab. Beim Self-Hosting betreiben Sie die Infrastruktur und zahlen Ihre eigene Rechenleistung und Ihre Modelle.",
       "text5dffd4db88c5": "Dein Plan, deine Credits und die Abrechnung für diesen Workspace.",
       "text49fd64c206dd": "Dein Plan ist aktiv. Die Credits sind bereit.",
       "textad828837ddd8": "Mitglieder Mitglied Arbeitsbereichszugriff Mitarbeitende Personen Teammitglieder Verzeichnis wer kann sehen Berechtigungen gewähren teilen",
@@ -21386,7 +21393,6 @@
       "textde7ebd226449": "Diese Woche haben wir einen schnelleren Checkout für jede Arcadia-Bestellung eingeführt…",
       "textdd9f8e935ed2": "Läuft in 24 h ab",
       "text66a1e0999795": "Der Login bleibt in Kortix. Der Computer speichert ihn nie.",
-      "textffbda9db2206": "Kostenlos starten",
       "text9ef9267ca343": "Teamfragen.",
       "texta31c526d967c": "Gmail-Regel: Nachfragen",
       "text6b7396fbb5d0": "Öffentlicher Link: schreibgeschützt, ohne Anmeldung.",
@@ -21803,7 +21809,10 @@
       "text2b938243440a": "Workspace · AVV",
       "connectorEventsTab": "Ereignisse",
       "text1fcd222d44e6": "Personen und Agenten mit Zugriff auf diesen Workspace.",
-      "textae145ed161d9": "Kortix-API"
+      "textae145ed161d9": "Kortix-API",
+      "text5e2b8e96503d": "Registrieren",
+      "text13264d868d92": "Registriere dich, verbinde ein Tool und sieh zu, wie die erste Freigabe einen Agenten mitten im Lauf stoppt. Hoste es selbst, wenn das Ganze lieber in deiner eigenen Umgebung laufen soll.",
+      "text78b4910d7a6a": "Ein neuer Workspace startet mit einer 7-tägigen kostenlosen Testphase: 500 Credits und verwaltete Modelle. Eine Karte ist erforderlich, und bis zum Ende der Testphase wird nichts abgebucht. Danach wird die Testphase zum Credits-Plan, bis du kündigst. Bezahlte Pläne sind Credits: Wähle einen Monatsbetrag, Mitglieder sind kostenlos und unbegrenzt, und ein Pool deckt den ganzen Workspace ab. Beim Self-Hosting betreibst du die Infrastruktur und zahlst deine eigene Rechenleistung und Modelle."
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -29733,7 +29742,10 @@
     "canceledDescription": "Es wurde nichts abgebucht. Starten Sie die 7-tägige kostenlose Testphase, wann immer Sie bereit sind.",
     "startAction": "Kostenlos testen",
     "retryAction": "Erneut versuchen",
-    "onboardingFailed": "Ihr erster Chat konnte nicht geöffnet werden. Starten Sie einen über die Seitenleiste."
+    "onboardingFailed": "Ihr erster Chat konnte nicht geöffnet werden. Starten Sie einen über die Seitenleiste.",
+    "offerTitle": "Starte deine {days}-tägige kostenlose Testphase",
+    "offerDescription": "Erhalte {credits} Credits und verwaltete Modelle. Eine Karte ist erforderlich. Heute keine Abbuchung; nach {days} Tagen {price} pro Monat, bis du kündigst.",
+    "offerFailed": "Der Checkout für die Testphase konnte nicht geöffnet werden. Versuche es erneut."
   },
   "connectorRulesDraft": {
     "unsaved": "Nicht gespeichert",

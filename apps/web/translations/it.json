@@ -29287,6 +29287,7 @@
       "replyFailed": "Risposta non riuscita.",
       "notSent": "Non inviato",
       "retry": "Riprova",
+      "reattachToRetry": "Allega di nuovo il file per riprovare",
       "noAccessLine": "Non puoi più chattare con questo bot.",
       "sendFailed": "Impossibile inviare il messaggio",
       "reply": "Rispondi",

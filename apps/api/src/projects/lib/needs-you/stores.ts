@@ -93,16 +93,18 @@ type AskLike = AskSessionPair & { kind?: string };
 async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: readonly T[]): Promise<T[]> {
   if (rows.length === 0) return [];
   const ids = rows.flatMap((row) => [row.session_id, row.surface_session_id]);
-  const [approval, sessions, hidden, openable] = await Promise.all([
+  const approvalIds = rows.flatMap((row) => (row.kind === 'approval' ? [row.session_id] : []));
+  const [approval, sessions, hidden, openable, reviewVisible] = await Promise.all([
     caller.approvalCaller(),
     readAskSessions(caller.projectId, ids),
     hiddenSpaceIds(caller.projectId, caller.userId, caller.boundSessionId),
     visibleAskSessionIds(caller.loaded, ids, caller.visibility),
+    caller.reviewView && approvalIds.length > 0 ? caller.reviewView.visibleSessionIds(approvalIds) : new Set<string>(),
   ]);
   return rows.filter((row) => {
     const surfaceRow = sessions.get(row.surface_session_id) ?? sessions.get(row.session_id);
     if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
-    return askListable(row, { openable, reviewRead: caller.reviewView !== null, mayDecide: (pair) => mayDecideAsk(approval, sessions, pair) });
+    return askListable(row, { openable, reviewVisible, mayDecide: (pair) => mayDecideAsk(approval, sessions, pair) });
   });
 }
 

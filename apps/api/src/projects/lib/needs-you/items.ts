@@ -55,14 +55,16 @@ export interface AskSessionPair {
  * private-channel check)? It opens the asking session or its surface, and
  * `mayDecide` allows it there. A connector approval is decided on the
  * session that made the call (the resolve route's rule): it needs that
- * session alone, and the caller opens it or reads Review, where its control is.
+ * session alone, and the caller opens it or reads it in Review, where its
+ * control is. `reviewVisible` holds the sessions the caller's Review read
+ * filter admits (`projectReadView`): empty without Review read.
  */
 export function askListable(
   row: AskSessionPair & { kind?: string },
-  ctx: { openable: ReadonlySet<string>; reviewRead: boolean; mayDecide: (pair: AskSessionPair) => boolean },
+  ctx: { openable: ReadonlySet<string>; reviewVisible: ReadonlySet<string>; mayDecide: (pair: AskSessionPair) => boolean },
 ): boolean {
   if (row.kind === 'approval') {
-    if (!ctx.reviewRead && !ctx.openable.has(row.session_id)) return false;
+    if (!ctx.reviewVisible.has(row.session_id) && !ctx.openable.has(row.session_id)) return false;
     return ctx.mayDecide({ session_id: row.session_id, surface_session_id: row.session_id });
   }
   if (!ctx.openable.has(row.session_id) && !ctx.openable.has(row.surface_session_id)) return false;

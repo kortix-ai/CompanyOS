@@ -12285,6 +12285,7 @@ const catalog = {
       "replyFailed": "Reply failed.",
       "notSent": "Not sent",
       "retry": "Retry",
+      "reattachToRetry": "Attach the file again to retry",
       "noAccessLine": "You can no longer chat with this bot.",
       "sendFailed": "Could not send the message",
       "reply": "Reply",

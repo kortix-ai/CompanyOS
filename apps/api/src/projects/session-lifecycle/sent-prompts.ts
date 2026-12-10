@@ -12,6 +12,11 @@
  * `SENT_WINDOW_MS`, and the `initial_prompt`, whose message id the log does not hold
  * (a tombstone counts as held). Each carries the id the log will hold it under, so a client
  * replaces it by id, never by text or position.
+ *
+ * A prompt sent under a `client_message_id` stays listed for `SENT_HELD_GRACE_MS` after its
+ * delivery even once the log holds it. The server can re-mint its id at delivery, and this row
+ * is the only record that pairs the client's id with the log's: a client that polls first after
+ * the journal still finds its send. A tombstoned prompt never stays.
  */
 import type { SessionSentPrompt } from '@kortix/api-contract';
 import { projectSessions, sessionLifecycleCommands, sessionLogMessages, sessionSandboxes, sessionTurns } from '@kortix/db';
@@ -22,6 +27,8 @@ import { inboxScope } from './inbox-rows';
 
 /** How far back an accepted prompt is looked for. A journal that has not posted by then is down. */
 export const SENT_WINDOW_MS = 30 * 60 * 1000;
+/** How long a delivered prompt stays listed after the log holds it, for its id pairing. */
+export const SENT_HELD_GRACE_MS = 2 * 60 * 1000;
 /** The most accepted inbox prompts listed: a burst of follow-ups during one turn. */
 const SENT_LIMIT = 20;
 
@@ -29,10 +36,13 @@ const SENT_LIMIT = 20;
 export async function listSentPrompts(sessionId: string, nowMs = Date.now()): Promise<SessionSentPrompt[]> {
   const since = new Date(nowMs - SENT_WINDOW_MS);
   const [delivered, initial] = await Promise.all([deliveredInboxPrompts(sessionId, since), initialPrompt(sessionId, since)]);
-  const candidates = [...(initial ? [initial] : []), ...delivered];
+  const candidates = [...(initial ? [initial] : []), ...delivered.map((d) => d.prompt)];
   if (!candidates.length) return [];
+  const graceSince = nowMs - SENT_HELD_GRACE_MS;
+  // Held, but kept for the grace: a client id to pair, delivered inside the grace.
+  const inGrace = new Set(delivered.filter((d) => d.prompt.client_message_id && d.deliveredAtMs > graceSince).map((d) => d.prompt.message_id));
   const held = await db
-    .select({ messageId: sessionLogMessages.messageId })
+    .select({ messageId: sessionLogMessages.messageId, deletedAt: sessionLogMessages.deletedAt })
     .from(sessionLogMessages)
     .where(
       and(
@@ -43,15 +53,15 @@ export async function listSentPrompts(sessionId: string, nowMs = Date.now()): Pr
         ),
       ),
     );
-  const logged = new Set(held.map((row) => row.messageId));
+  const logged = new Set(held.filter((row) => row.deletedAt !== null || !inGrace.has(row.messageId)).map((row) => row.messageId));
   const seen = new Set<string>();
   return candidates
     .filter((c) => !logged.has(c.message_id) && !seen.has(c.message_id) && seen.add(c.message_id))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
-/** Inbox rows a turn consumed (`result.status = 'delivered'`) inside the window. */
-async function deliveredInboxPrompts(sessionId: string, since: Date): Promise<SessionSentPrompt[]> {
+/** Inbox rows a turn consumed (`result.status = 'delivered'`) inside the window, with the delivery time. */
+async function deliveredInboxPrompts(sessionId: string, since: Date): Promise<Array<{ prompt: SessionSentPrompt; deliveredAtMs: number }>> {
   const rows = await db
     .select()
     .from(sessionLifecycleCommands)
@@ -74,13 +84,18 @@ async function deliveredInboxPrompts(sessionId: string, since: Date): Promise<Se
     if (!prompt.message_id || prompt.synthetic) return [];
     return [
       {
-        message_id: prompt.message_id,
-        wire_message_id: prompt.wire_message_id && prompt.wire_message_id !== prompt.message_id ? prompt.wire_message_id : null,
-        prompt_id: prompt.prompt_id,
-        text: prompt.full_text,
-        attachments: prompt.attachments,
-        author_user_id: prompt.author_user_id ?? null,
-        created_at: prompt.created_at,
+        prompt: {
+          message_id: prompt.message_id,
+          wire_message_id: prompt.wire_message_id && prompt.wire_message_id !== prompt.message_id ? prompt.wire_message_id : null,
+          client_message_id: prompt.client_message_id || null,
+          prompt_id: prompt.prompt_id,
+          text: prompt.full_text,
+          attachments: prompt.attachments,
+          author_user_id: prompt.author_user_id ?? null,
+          created_at: prompt.created_at,
+        },
+        // The row's last write is the delivery (`status = 'succeeded'`).
+        deliveredAtMs: row.updatedAt.getTime(),
       },
     ];
   });
@@ -108,6 +123,7 @@ async function initialPrompt(sessionId: string, since: Date): Promise<SessionSen
   return {
     message_id: messageId,
     wire_message_id: null,
+    client_message_id: null,
     prompt_id: null,
     text,
     attachments: [],

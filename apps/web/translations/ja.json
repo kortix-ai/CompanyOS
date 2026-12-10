@@ -29287,6 +29287,7 @@
       "replyFailed": "返信に失敗しました。",
       "notSent": "未送信",
       "retry": "再送信",
+      "reattachToRetry": "再送信するにはファイルをもう一度添付してください",
       "noAccessLine": "このボットとはもうチャットできません。",
       "sendFailed": "メッセージを送信できませんでした",
       "reply": "返信",

@@ -123,14 +123,16 @@ describe('items', () => {
       return pair.session_id === 'root';
     };
     // The caller launched the surface (the DM), not the task: the resolve route refuses it, so it is not listed.
-    expect(askListable(child, { openable: new Set(['root', 'worker']), reviewRead: false, mayDecide })).toBe(false);
+    expect(askListable(child, { openable: new Set(['root', 'worker']), reviewVisible: new Set<string>(), mayDecide })).toBe(false);
     expect(decidedOn).toEqual(['worker', 'worker']);
     // The caller decides on the task but opens only the surface and reads no Review: no control to reach.
-    expect(askListable(child, { openable: new Set(['root']), reviewRead: false, mayDecide: () => true })).toBe(false);
-    expect(askListable(child, { openable: new Set(['root']), reviewRead: true, mayDecide: () => true })).toBe(true);
-    expect(askListable(child, { openable: new Set(['worker']), reviewRead: false, mayDecide: () => true })).toBe(true);
+    expect(askListable(child, { openable: new Set(['root']), reviewVisible: new Set<string>(), mayDecide: () => true })).toBe(false);
+    expect(askListable(child, { openable: new Set(['root']), reviewVisible: new Set(['worker']), mayDecide: () => true })).toBe(true);
+    // Review read alone does not list it: the Review row filter must admit the task's session.
+    expect(askListable(child, { openable: new Set(['root']), reviewVisible: new Set(['root']), mayDecide: () => true })).toBe(false);
+    expect(askListable(child, { openable: new Set(['worker']), reviewVisible: new Set<string>(), mayDecide: () => true })).toBe(true);
     // A question still answers on its surface.
-    expect(askListable({ ...child, kind: 'question' }, { openable: new Set(['root']), reviewRead: false, mayDecide: (pair) => pair.surface_session_id === 'root' })).toBe(true);
+    expect(askListable({ ...child, kind: 'question' }, { openable: new Set(['root']), reviewVisible: new Set<string>(), mayDecide: (pair) => pair.surface_session_id === 'root' })).toBe(true);
   });
 
   test('a permission ask lists its paths when it names more than one', () => {

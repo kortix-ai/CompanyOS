@@ -29287,6 +29287,7 @@
       "replyFailed": "Odgovor nije uspeo.",
       "notSent": "Nije poslato",
       "retry": "Pokušaj ponovo",
+      "reattachToRetry": "Ponovo priloži fajl da pokušaš ponovo",
       "noAccessLine": "Više ne možeš da ćaskaš sa ovim botom.",
       "sendFailed": "Poruka nije poslata",
       "reply": "Одговори",

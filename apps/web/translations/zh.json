@@ -29287,6 +29287,7 @@
       "replyFailed": "回复失败。",
       "notSent": "未发送",
       "retry": "重试",
+      "reattachToRetry": "重新附加文件后即可重试",
       "noAccessLine": "你已无法再与此机器人聊天。",
       "sendFailed": "无法发送消息",
       "reply": "回复",

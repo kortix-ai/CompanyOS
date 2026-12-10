@@ -2679,12 +2679,17 @@ export type SessionPrompt = z.infer<typeof SessionPromptSchema>;
  * A prompt the runtime accepted that the session log does not hold yet, or the session's
  * `initial_prompt`. It left the inbox (`prompts`) at delivery; the log holds it once the box
  * journals it (pi: every 5 s while a turn runs). Until then this is the only durable record
- * a client can draw it from. `message_id` is the id the log will hold it under.
+ * a client can draw it from. `message_id` is the id the log will hold it under. A prompt with
+ * a `client_message_id` stays listed for a short grace after the log holds it, so a client
+ * still pairs its send with the placed message.
  */
 export const SessionSentPromptSchema = z.object({
+  /** The placed message id: the id the log holds (or will hold) the prompt under. */
   message_id: z.string(),
   /** The id the prompt was sent under (a client's optimistic message) when the server re-minted it; else null. */
   wire_message_id: z.string().nullable(),
+  /** The id the client named the send with (the inbox row's `client_message_id`); null for an `initial_prompt`. Absent from an older API. */
+  client_message_id: z.string().nullable().optional(),
   /** The inbox row; null for the `initial_prompt` of a session create. */
   prompt_id: z.string().nullable(),
   text: z.string(),

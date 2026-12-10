@@ -21,6 +21,7 @@ import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { PROJECT_ACTIONS } from '../../iam';
 import { askListable } from '../lib/needs-you/items';
 import { approvalCallerOf } from '../lib/http-approval-caller';
+import { projectReadView } from '../lib/project-read-view';
 import { listOpenAsks, parseAskId } from '../lib/session-asks';
 import { getColleagueAccessAsk } from '../lib/colleague-access';
 import { ASK_SESSION_NOT_VISIBLE, askSessionVisible, visibleAskSessionIds, type AskVisibilityCaller } from '../lib/ask-visibility';
@@ -44,6 +45,23 @@ import { workspaceIdParam } from '../../shared/route-params';
 /** The caller's credential for the visibility reads, as every session route passes it. */
 function visibilityCallerOf(c: Context<AppEnv>): AskVisibilityCaller {
   return { callerSessionId: c.get('sessionId') ?? null, boundCredentialSessionId: callerKortixSessionId(c) };
+}
+
+/**
+ * Of the sessions of connector approvals, those whose work the caller's Review
+ * read filter admits (`projectReadView.visibleSessionIds`). Empty without
+ * `project.review.read`.
+ */
+async function reviewVisibleSessions(
+  c: Context<AppEnv>,
+  loaded: NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>,
+  projectId: string,
+  sessionIds: string[],
+): Promise<ReadonlySet<string>> {
+  if (sessionIds.length === 0) return new Set();
+  const reviewRead = await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_READ);
+  if (!reviewRead) return new Set();
+  return (await projectReadView(c, loaded)).visibleSessionIds(sessionIds);
 }
 
 export function registerSessionAsksRoutes(): void {
@@ -79,24 +97,26 @@ export function registerSessionAsksRoutes(): void {
 
       const caller = await approvalCallerOf(c, loaded, projectId);
       const ids = asks.flatMap((a) => [a.session_id, a.surface_session_id]);
-      const hasApproval = asks.some((ask) => ask.kind === 'approval');
-      const [sessions, hidden, openable, reviewRead] = await Promise.all([
+      const approvalIds = asks.flatMap((ask) => (ask.kind === 'approval' ? [ask.session_id] : []));
+      const [sessions, hidden, openable, reviewVisible] = await Promise.all([
         readAskSessions(projectId, ids),
         hiddenSpaceIds(projectId, loaded.userId, callerKortixSessionId(c)),
         visibleAskSessionIds(loaded, ids, visibilityCallerOf(c)),
-        hasApproval
-          ? projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_READ)
-          : Promise.resolve(false),
+        reviewVisibleSessions(c, loaded, projectId, approvalIds),
       ]);
       const visible = asks.filter((ask) => {
         const surfaceRow = sessions.get(ask.surface_session_id) ?? sessions.get(ask.session_id);
         if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
         // Only asks of a session the caller may open (lib/ask-visibility.ts) and may decide.
         // A connector approval takes the resolve route's rule on its own session, as Needs you does.
-        return askListable(ask, { openable, reviewRead, mayDecide: (pair) => mayDecide(caller, sessions, pair) });
+        return askListable(ask, { openable, reviewVisible, mayDecide: (pair) => mayDecide(caller, sessions, pair) });
       });
       return c.json({
-        asks: visible.map((ask) => ({ ...ask, session_title: sessions.get(ask.surface_session_id)?.title ?? null })),
+        // A title only of a session the caller may open: an approval listed through Review can show on one they may not.
+        asks: visible.map((ask) => ({
+          ...ask,
+          session_title: openable.has(ask.surface_session_id) ? (sessions.get(ask.surface_session_id)?.title ?? null) : null,
+        })),
         total: visible.length,
       });
     },

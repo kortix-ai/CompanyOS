@@ -1,6 +1,6 @@
 import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import type { KortixSendError } from '@kortix/sdk/react';
-import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, removeSpans } from '@kortix/shared';
+import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseSessionAttachmentRef, removeSpans } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
@@ -375,8 +375,8 @@ export function lastPersonText(items: readonly ConversationItem[], viewerId?: st
   return null;
 }
 
-/** The scheme of a saved session attachment: the only file reference the prompt route accepts again. */
-const SAVED_ATTACHMENT = 'kortix-attachment://';
+/** The session a Retry sends to: the prompt route accepts only an attachment reference saved in it. */
+export type RetryTarget = { projectId: string; sessionId: string };
 
 /** A file a Retry sends again: an attachment of the original message, by its stored reference. */
 export type RetryFile = { type: 'file'; mime: string; url: string; filename?: string };
@@ -394,15 +394,15 @@ export interface RetryPrompt {
 }
 
 /**
- * What Retry on the failed reply `failedKey` sends, or null when Retry does
- * not show. The prompt is the person message the reply names (`reply_to`);
+ * What Retry on the failed reply `failedKey` sends, `'reattach'` when only a
+ * file of the prompt cannot be sent again (the person attaches it again), or
+ * null when Retry does not show. The prompt is the person message the reply names (`reply_to`);
  * a reply that names none answers the nearest person message above it, as
  * the session log groups a turn. Null when: a later failed reply or a later
  * person message follows (only the last failure retries), the named prompt is
- * not in the chat, it is someone else's, it never sent (`unsent`), or one of
- * its files cannot be sent again. Pure.
+ * not in the chat, it is someone else's, or it never sent (`unsent`). Pure.
  */
-export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: string, viewerId?: string | null, shared = false): RetryPrompt | null {
+export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: string, target: RetryTarget, viewerId?: string | null, shared = false): RetryPrompt | 'reattach' | null {
   const at = items.findIndex((item) => item.key === failedKey);
   const failed = items[at];
   if (!failed || failed.kind !== 'failed') return null;
@@ -411,25 +411,27 @@ export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: 
   if (failed.prompt) prompt = items.slice(0, at).find((item) => item.kind === 'person' && item.key === failed.prompt);
   else prompt = items.slice(0, at).findLast((item) => item.kind === 'person');
   if (!prompt || prompt.kind !== 'person' || sideOf(prompt, viewerId, shared) !== 'person' || prompt.unsent !== undefined) return null;
-  return retryParts(prompt);
+  return retryParts(prompt, target);
 }
 
 /**
  * A person message as it can be sent again: the text it carried without the
  * sender line (the API stamps a new one) and `<kortix_system>` blocks, with
- * its `<file>` tags, and each attachment by its stored reference. Null when a
- * file has no reference to send again: an attachment with no saved
- * `kortix-attachment://` reference (a `blob:` preview cannot be sent), a file
- * the runtime never received (`undelivered_file`), or a harness file mention. Pure.
+ * its `<file>` tags, and each attachment by its stored reference. `'reattach'`
+ * when a file has no reference to send again: an attachment with no reference the
+ * prompt route accepts (`parseSessionAttachmentRef`, saved in `target`; a
+ * `blob:` preview cannot be sent), a file the runtime never received
+ * (`undelivered_file`), or a harness file mention. Null when nothing is left
+ * to send. Pure.
  */
-function retryParts(item: Extract<ConversationItem, { kind: 'person' }>): RetryPrompt | null {
+function retryParts(item: Extract<ConversationItem, { kind: 'person' }>, target: RetryTarget): RetryPrompt | 'reattach' | null {
   if (!item.blocks) return { text: item.text, files: [], label: item.text };
   const files: RetryFile[] = [];
   for (const block of item.blocks) {
-    if ((block.type === 'harness' && block.kind === 'file') || isUndeliveredFile(block)) return null;
+    if ((block.type === 'harness' && block.kind === 'file') || isUndeliveredFile(block)) return 'reattach';
     if (block.type !== 'attachment') continue;
-    const url = [block.ref, block.url].find((ref) => ref?.startsWith(SAVED_ATTACHMENT));
-    if (!url) return null;
+    const url = [block.ref, block.url].find((ref) => savedIn(ref, target));
+    if (!url || !block.mime?.trim()) return 'reattach';
     files.push({ type: 'file', mime: block.mime, url, ...(block.name ? { filename: block.name } : {}) });
   }
   const raw = item.blocks.flatMap((block) => (block.type === 'text' && !block.synthetic ? [block.text] : [])).join('\n');
@@ -438,22 +440,30 @@ function retryParts(item: Extract<ConversationItem, { kind: 'person' }>): RetryP
   return { text, files, label: item.text, blocks: item.blocks };
 }
 
+/** A reference the prompt route accepts for `target`: the shared parser, and the same session. */
+function savedIn(ref: string | undefined, target: RetryTarget): boolean {
+  const scope = parseSessionAttachmentRef(ref);
+  return !!scope && scope.projectId === target.projectId && scope.sessionId === target.sessionId;
+}
+
 /** Every sender line in a prompt's text: first on a prompt with text, last on a prompt of files only. */
 const SENDER_TAGS = /<kortix_sender\b[^>]*\/>\n?/g;
 
 /** An inbox row's ids: the send's own name, and the ids it went under (`SessionPrompt`). */
 type InboxIds = { client_message_id: string; message_id: string; wire_message_id?: string | null };
-/** A delivered row's ids (`SessionSentPrompt`): the log's id, and the id it was sent under. */
-type SentIds = { message_id: string; wire_message_id?: string | null };
+/** A delivered row's ids (`SessionSentPrompt`): the log's id, the id it was sent under, and the send's own name. */
+type SentIds = { message_id: string; wire_message_id?: string | null; client_message_id?: string | null };
 
 /**
  * Every id each send has gone under, by its `clientMessageId`. Each send of
  * this view names its own wire id from the start (`sends`), so a send first
  * seen as delivered, or already in the log, still matches. The inbox row
  * names the wire id, and the id the log holds it under once the server places
- * it. A `sent` row pairs the wire id with the log's id after the row leaves the
- * inbox. The pairs are kept: they outlive the rows. Returns `known` itself
- * when nothing is new. Pure.
+ * it. A `sent` row pairs the send's `client_message_id` with the log's id, and
+ * stays listed for a grace after the log holds it, so a send first seen after
+ * the journal under a re-minted id still matches. An older API sends no client
+ * id: the row then pairs by the wire id. The pairs are kept: they outlive the
+ * rows. Returns `known` itself when nothing is new. Pure.
  */
 export function learnSendIds(
   known: ReadonlyMap<string, ReadonlySet<string>>,
@@ -471,9 +481,11 @@ export function learnSendIds(
   };
   for (const send of sends) add(send.id, [send.wire]);
   for (const p of prompts) if (p.client_message_id) add(p.client_message_id, [p.message_id, p.wire_message_id]);
-  for (const s of sent)
+  for (const s of sent) {
+    if (s.client_message_id) add(s.client_message_id, [s.message_id, s.wire_message_id]);
     for (const [client, ids] of next ?? known)
       if (ids.has(s.message_id) || (s.wire_message_id && ids.has(s.wire_message_id))) add(client, [s.message_id, s.wire_message_id]);
+  }
   return next ?? known;
 }
 

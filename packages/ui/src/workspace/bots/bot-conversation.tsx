@@ -344,13 +344,16 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // `reply_to`), with its files: never a newer message, never one that did not send, never
   // someone else's, and only on the last failure with no person message after it.
   // Nothing sends before the chat read confirms its session (`confirmed`): Retry neither.
+  // A file that cannot be sent again to this session gives `'reattach'`: the row says why.
+  const { projectId, sessionId } = session;
   const retry = useMemo(() => {
     if (!canChat || !confirmed || working) return undefined;
     return (item: ConversationItem) => {
-      const prompt = failedTurnPrompt(shown, item.key, viewerId, shared);
+      const prompt = failedTurnPrompt(shown, item.key, { projectId, sessionId }, viewerId, shared);
+      if (prompt === 'reattach') return prompt;
       return prompt ? () => submit({ text: prompt.text, files: prompt.files }, undefined, prompt) : undefined;
     };
-  }, [canChat, confirmed, working, shown, viewerId, shared, submit]);
+  }, [canChat, confirmed, working, shown, projectId, sessionId, viewerId, shared, submit]);
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
   const groupProps = useMemo(

@@ -65,8 +65,8 @@ export interface GroupProps {
   sessionId: string;
   /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
   typing: boolean;
-  /** The Retry of a failed reply: it sends that turn's own message again. Undefined when there is none; offered only for a transient failure. */
-  retry?: (item: ConversationItem) => (() => void) | undefined;
+  /** The Retry of a failed reply: it sends that turn's own message again. Undefined when there is none; offered only for a transient failure. `'reattach'`: only a file blocks it. */
+  retry?: (item: ConversationItem) => (() => void) | 'reattach' | undefined;
   unread: UnreadMarker;
   /** Reply to a message (absent when the viewer cannot write). */
   onReply?: (item: ConversationItem) => void;
@@ -206,7 +206,7 @@ function BotItem({
   entering: boolean;
   workHref: string;
   runtimeSessionId?: string;
-  retry?: () => void;
+  retry?: (() => void) | 'reattach';
   onReply?: (item: ConversationItem) => void;
 }) {
   const t = useTranslations('botPage');
@@ -235,12 +235,23 @@ function BotItem({
   }
   if (item.kind === 'task') return <TaskCard item={item} shape={shape} entering={entering} />;
   if (item.kind === 'failed') {
-    if (!item.error) return <FailedLine className={cn(entering && ENTER)} label={t('chat.replyFailed')} retry={retry} />;
+    // A Retry that only a file blocks says so, where the Retry would stand.
+    const reattach = retry === 'reattach' ? <p className="text-muted-foreground text-xs">{t('chat.reattachToRetry')}</p> : null;
+    const again = retry === 'reattach' ? undefined : retry;
+    if (!item.error)
+      return reattach ? (
+        <div className={cn('flex flex-col items-start gap-1', entering && ENTER)}>
+          <FailedLine label={t('chat.replyFailed')} />
+          {reattach}
+        </div>
+      ) : (
+        <FailedLine className={cn(entering && ENTER)} label={t('chat.replyFailed')} retry={again} />
+      );
     // The session page's error row: the reason and its fix (credits, plan, provider key). Retry only where a second try can work.
     return (
       <div className={cn('flex w-full flex-col items-start gap-1', BUBBLE_WIDTH, entering && ENTER)}>
         <TurnErrorDisplay errorText={item.error.text} errorDetails={item.error.details} errorRaw={item.error.raw} className="w-full" />
-        {retry && item.error.transient ? <RetryButton onClick={retry} /> : null}
+        {item.error.transient ? (again ? <RetryButton onClick={again} /> : reattach) : null}
       </div>
     );
   }

@@ -1585,11 +1585,17 @@ export async function createSessionPrompt(
  * `initial_prompt`: it left the inbox at delivery and is in the log once the box journals it.
  * `message_id` is the id the log will hold it under. `prompt_id` is null for an
  * `initial_prompt`. Listed by `GET …/prompts` `sent` and the `kortix.control.queue` frame.
+ * A prompt with a `client_message_id` stays listed for a short grace (2 min after delivery)
+ * after the log holds it, so a host pairs its send with the placed message even when it first
+ * reads after the journal.
  */
 export interface SessionSentPrompt {
+  /** The placed message id: the id the log holds (or will hold) the prompt under, after any re-mint. */
   message_id: string;
   /** The id the prompt was sent under (the host's optimistic message), when it differs. Absent from an older API. */
   wire_message_id?: string | null;
+  /** The id the host named the send with (`clientMessageId`). Pair a send by it with `message_id`. Null for an `initial_prompt`; absent from an older API. */
+  client_message_id?: string | null;
   prompt_id: string | null;
   text: string;
   attachments: Array<{ filename: string; mime: string }>;

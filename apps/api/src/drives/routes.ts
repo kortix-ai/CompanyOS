@@ -116,7 +116,7 @@ import {
   writeVolumeFile,
   FILE_CHANGED_MESSAGE,
 } from './volumes';
-import { unchangedSince, volumeSameBytesStore, writeOnBase } from './same-bytes-write';
+import { bareVersion, baseOnLive, volumeSameBytesStore, writeOnBase } from './same-bytes-write';
 import { versionAuthor, versionKind } from './version-labels';
 
 export const MAX_DRIVE_UPLOAD_BYTES = MAX_DRIVE_REQUEST_BYTES;
@@ -512,19 +512,13 @@ async function currentFileVersion(drive: DriveRow, path: string): Promise<string
   );
 }
 
-const bareVersion = (tag: string) => tag.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
-const sameVersion = (a: string, b: string) => bareVersion(a) === bareVersion(b);
-
 /**
  * The version a save that names `ifMatch` writes on: `ifMatch` itself, or the
  * current version when a mounted session only re-committed the same bytes
  * (`drives/same-bytes-write.ts`). Null: the file changed since, or is gone.
  */
 async function baseFor(drive: DriveRow, path: string, ifMatch: string): Promise<string | null> {
-  const current = await currentFileVersion(drive, path);
-  if (!current) return null;
-  if (sameVersion(current, ifMatch)) return bareVersion(current);
-  return readDriveVolume(drive, (volume) => unchangedSince(volumeSameBytesStore(volume), path, bareVersion(ifMatch)), () => null);
+  return readDriveVolume(drive, (volume) => baseOnLive(() => currentFileVersion(drive, path), volumeSameBytesStore(volume), path, ifMatch), () => null);
 }
 
 const baseName = (p: string) => p.split('/').filter(Boolean).pop() ?? '';

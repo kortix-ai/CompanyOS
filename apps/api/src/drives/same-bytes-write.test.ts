@@ -3,7 +3,7 @@
 
 import { beforeEach, expect, test } from 'bun:test';
 import { DriveStorageError } from './volumes';
-import { writeOnBase, type SameBytesStore } from './same-bytes-write';
+import { baseOnLive, writeOnBase, type SameBytesStore } from './same-bytes-write';
 import { STALE_CHECK_LIMIT } from './stale-conflict';
 
 const P = '/Artifacts/deck/index.html';
@@ -100,4 +100,31 @@ test('a file larger than the check limit is not compared: the 409 stands', async
   recommit('S1');
   await expect(writeOnBase(store, P, enc('deck v2'), 'A1')).rejects.toMatchObject({ code: 'file_changed' });
   expect(puts).toEqual(['A1']);
+});
+
+// The live file's version, as the download's ETag names it (quoted). A shared
+// volume commits only every few minutes, so the live file can be ahead of head.
+let live: string | null;
+const liveVersion = async () => live;
+
+test('baseOnLive: a quoted If-Match on the live version answers it bare', async () => {
+  live = '"S1"';
+  expect(await baseOnLive(liveVersion, store, P, '"S1"')).toBe('S1');
+});
+
+test('baseOnLive: a same-bytes re-commit at head that is also live answers the live version', async () => {
+  live = '"S1"';
+  expect(await baseOnLive(liveVersion, store, P, '"A1"')).toBe('S1');
+});
+
+test('baseOnLive: head re-committed the same bytes but the live file is at another version: null', async () => {
+  live = '"S1"';
+  let reads = 0;
+  const moving = async () => (++reads === 1 ? live : '"L9"');
+  expect(await baseOnLive(moving, store, P, '"A1"')).toBeNull();
+});
+
+test('baseOnLive: no live file: null', async () => {
+  live = null;
+  expect(await baseOnLive(liveVersion, store, P, '"A1"')).toBeNull();
 });

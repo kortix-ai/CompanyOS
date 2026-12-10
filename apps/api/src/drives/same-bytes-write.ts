@@ -97,3 +97,26 @@ export async function unchangedSince(store: SameBytesStore, path: string, base: 
     return null;
   }
 }
+
+/** An ETag as a bare version: no weak prefix, no quotes. */
+export const bareVersion = (tag: string) => tag.trim().replace(/^W\//, '').replace(/^"|"$/g, '');
+
+/**
+ * The version a save that names `ifMatch` writes on, checked against the live
+ * file (`live`: its current ETag, null when gone): `ifMatch` itself, or the
+ * live version when a mounted session only re-committed the same bytes. Null:
+ * the file changed since, or is gone.
+ */
+export async function baseOnLive(live: () => Promise<string | null>, store: SameBytesStore, path: string, ifMatch: string): Promise<string | null> {
+  const current = await live();
+  if (!current) return null;
+  const want = bareVersion(ifMatch);
+  if (bareVersion(current) === want) return want;
+  const same = await unchangedSince(store, path, want);
+  if (!same) return null;
+  // The scan read head commits. A shared volume commits only every few
+  // minutes, so the live file may hold a newer change head does not show yet:
+  // the answer counts only while the live file is still at that version.
+  const after = await live().catch(() => null);
+  return after && bareVersion(after) === same ? same : null;
+}

@@ -321,6 +321,51 @@ describe('configAccessLevel: the best of the rule and the grants', () => {
   });
 });
 
+describe('the read terms of the rule (A4.1): /Agents reads with no action, /Skills and /Config need project.file.read', () => {
+  const access = (kind: ConfigAccessFacts['kind'], fileRead?: boolean, grants: FolderGrant[] = []): ConfigAccessFacts => ({ kind, root: 'kortix.yaml', grants, ...(fileRead === undefined ? {} : { fileRead }) });
+  const facts = (writes: string[], hidden: ConfigPathFacts['hidden'] = null) => ({ writes: new Set(writes), hidden });
+
+  test('without project.file.read and below write: an agent file reads, a skill file and every other config file are none', () => {
+    for (const rule of [roleRule, agentRule]) {
+      expect(rule(holds(), 'agents/alpha.yaml', '/Agents/alpha.yaml', false)).toBe('read');
+      expect(rule(holds(), 'skills/triage/SKILL.md', '/Skills/triage/SKILL.md', false)).toBe('none');
+      expect(rule(holds(), 'workflows/daily.md', '/Config/workflows/daily.md', false)).toBe('none');
+      expect(rule(holds(), 'kortix.yaml', '/Config/kortix.yaml', false)).toBe('none');
+      expect(rule(holds(), 'agents/alpha.md', '/Config/agents/alpha.md', false)).toBe('none');
+    }
+  });
+
+  test('a write action decides before the read term: write (manage on an agent file) with or without project.file.read', () => {
+    for (const rule of [roleRule, agentRule]) {
+      expect(rule(holds(AGENT), 'agents/alpha.yaml', '/Agents/alpha.yaml', false)).toBe('manage');
+      expect(rule(holds(SKILL), 'skills/triage/SKILL.md', '/Skills/triage/SKILL.md', false)).toBe('write');
+      expect(rule(holds(FILE), 'workflows/daily.md', '/Config/workflows/daily.md', false)).toBe('write');
+    }
+  });
+
+  test('with project.file.read, or a decision point that asked its own read right (fileRead absent): read, as today', () => {
+    for (const path of ['agents/alpha.yaml', 'skills/triage/SKILL.md', 'workflows/daily.md', 'kortix.yaml']) {
+      expect(configAccessLevel(path, facts([]), access('person', true))).toBe('read');
+      expect(configAccessLevel(path, facts([]), access('person'))).toBe('read');
+      expect(configAccessLevel(path, facts([]), access('agent'))).toBe('read');
+    }
+    expect(configAccessLevel('workflows/daily.md', facts([]), access('person', false))).toBe('none');
+    expect(configAccessLevel('workflows/daily.md', facts([]), access('agent', false))).toBe('none');
+  });
+
+  test('the usable term (`hidden`) closes the path whatever the read term; a grant opens it, and opens a path the read term closes', () => {
+    const hidden = (path: string) => path.startsWith('skills/triage/');
+    expect(configAccessLevel('skills/triage/SKILL.md', facts([SKILL], hidden), access('person', true))).toBe('none');
+    const grants: FolderGrant[] = [
+      { path: '/Skills/triage', level: 'read', principalType: 'user', principalId: 'ana' },
+      { path: '/Config/workflows', level: 'read', principalType: 'user', principalId: 'ana' },
+    ];
+    expect(configAccessLevel('skills/triage/SKILL.md', facts([], hidden), access('person', true, grants))).toBe('read');
+    expect(configAccessLevel('workflows/daily.md', facts([]), access('person', false, grants))).toBe('read');
+    expect(configAccessLevel('tools/x.ts', facts([]), access('person', false, grants))).toBe('none');
+  });
+});
+
 /** Every subset of `items`. */
 function subsets<T>(items: T[]): T[][] {
   return items.reduce<T[][]>((all, item) => [...all, ...all.map((s) => [...s, item])], [[]]);

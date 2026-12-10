@@ -126,7 +126,7 @@ export function registerChangeRequestActionsRoutes(): void {
             message: normalizeString(body.message),
             allowSecrets: body.allow_secrets === true,
             mergedBy: loaded.userId,
-            scope: heldChangeScope(loaded),
+            scope: heldChangeScope(loaded, 'write'),
           })
         : await mergeChangeRequest({
             caller: {

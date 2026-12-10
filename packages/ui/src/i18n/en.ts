@@ -6536,7 +6536,6 @@ const catalog = {
       "text8c712bd7c1ec": "sidebar customize reorder hide show navigation rows",
       "text3fa17bba73e1": "This workspace has no plan yet. Pick a monthly amount of credits to run sessions. Every member shares one pool.",
       "text6821e42be2c1": "Your wallet is empty, so sessions can’t run. Add credits to keep compute and the latest AI models going — your plan is unaffected.",
-      "text1554fd387f25": "Free is $0: 500 credits a month on your first workspace and every feature, with your own key or ChatGPT subscription for models. Kortix-managed models need a paid plan. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models.",
       "text5dffd4db88c5": "Your plan, credits, and billing for this workspace.",
       "textad828837ddd8": "members member workspace access collaborators people teammates roster who can see permissions grant share",
       "textf651529d7e60": "workspace account members organization roster owners admins",
@@ -6664,7 +6663,9 @@ const catalog = {
       "textPhoneChannel": "Phone",
       "triggerOnCall": "On call",
       "triggerDueNow": "Due now",
-      "textae145ed161d9": "Kortix API"
+      "textae145ed161d9": "Kortix API",
+      "text5e2b8e96503d": "Sign up",
+      "text78b4910d7a6a": "A new workspace starts with a 7-day free trial: 500 credits and managed models. A card is required, and nothing is charged until the trial ends. Then the trial becomes the Credits plan until you cancel. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models."
     },
     "publicShareConfirm": {
       "title": "Create a public link?",

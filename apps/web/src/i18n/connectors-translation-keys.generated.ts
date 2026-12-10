@@ -106,8 +106,8 @@ export const CONNECTORS_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
     'text8f6e69f092b0',
   'Slack and email connect the same way, so an agent can be reached and can reply where the work already happens.':
     'texte0401ccff09d',
-  'Start free, connect a tool, and watch the first approval gate stop an agent mid-run. Self-host it if you would rather the whole thing lived in your own environment.':
-    'text656db1b39511',
+  'Sign up, connect a tool, and watch the first approval gate stop an agent mid-run. Self-host it if you would rather the whole thing lived in your own environment.':
+    'text13264d868d92',
   'stripe.delete_customer': 'text6ada30b23e0e',
   'Talk to sales': 'textcfd0b0225710',
   'The action is not available, and no approval can lift it in the moment. Deleting a customer stays off the table.':

@@ -1,6 +1,7 @@
 'use client';
 
 import { FreeGrantNotice } from '@/features/billing/free-grant-notice';
+import { SignupTrialModal } from '@/features/billing/signup-trial-offer';
 import { PlanChanger } from '@/features/billing/plan-card';
 import { PricingPlanCard } from '@/features/billing/pricing-plan-card';
 import type { PricingPlan } from '@/features/billing/pricing-plans';
@@ -20,6 +21,7 @@ import {
   canOfferTopup,
   resolvedPlan,
 } from '@kortix/sdk';
+import { useWorkspace } from '@kortix/sdk/react';
 import { Button } from '@kortix/ui/button';
 import Hint from '@kortix/ui/hint';
 import { Copy } from '@kortix/ui/icons';
@@ -72,6 +74,7 @@ import {
   UserPlusIcon as UserPlus,
 } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ComputeBillingDetails } from './compute-billing-explainer';
 
@@ -119,6 +122,7 @@ export function billingModalLayout(opts: {
 
 /** What the person sees first, as reported by `billing_modal_shown`. */
 export type BillingModalView =
+  | 'trial'
   | 'plans'
   | 'subscribe'
   | 'raise'
@@ -222,13 +226,34 @@ export function UpgradePlansModal({
       billingModalNeedsTopUp(accountState, resolvedState) || reason === 'insufficient_credits',
     hasSubscription: hasSub,
   });
+  // The signup trial leads where the person may still start it (KRTX-5516):
+  // their first workspace has no Free credits while the trial is on. It needs
+  // a workspace to return to, the one on screen, and its account.
+  const routeProjectId = useParams<{ id?: string }>()?.id ?? null;
+  const trialTerms = accountState?.signup_trial ?? null;
+  const routeWorkspace = useWorkspace(trialTerms && !accountId ? routeProjectId : null);
+  const trialAccountId = accountId ?? routeWorkspace.data?.account_id ?? null;
+  const showTrial = !!trialTerms && !!routeProjectId && !!trialAccountId;
   const reportClick = useBillingModalAnalytics({
     open,
-    view: billingModalView({ layout, accountState, billingState: resolvedState }),
+    view: showTrial ? 'trial' : billingModalView({ layout, accountState, billingState: resolvedState }),
     trigger,
     billingState: resolvedState,
     accountId,
   });
+
+  if (showTrial && trialTerms && routeProjectId && trialAccountId) {
+    return (
+      <SignupTrialModal
+        open={open}
+        onOpenChange={onOpenChange}
+        terms={trialTerms}
+        projectId={routeProjectId}
+        accountId={trialAccountId}
+        onStart={() => reportClick('start_trial')}
+      />
+    );
+  }
 
   if (layout !== 'plans') {
     return (

@@ -66,7 +66,7 @@ export function ScrollStory({
   screens: number;
   copy: StoryCopy;
   theme: StoryTheme;
-  /** The action the story leads with; "Start for free" when unset. */
+  /** The action the story leads with; "Sign up" when unset. */
   lead?: StoryLead;
   /** Drawn behind the last frame's words, so they read over the scene. */
   finalBackdrop?: ReactNode;

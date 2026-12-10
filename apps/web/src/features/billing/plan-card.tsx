@@ -26,7 +26,7 @@ import {
   tierForMonthlyUsd,
 } from '@kortix/ui/internal/billing/compute-pricing';
 import { CreditExpiry } from '@/features/billing/credit-expiry';
-import { FreeGrantNotice, showsFreeGrantNotice } from '@/features/billing/free-grant-notice';
+import { FreeGrantNotice } from '@/features/billing/free-grant-notice';
 import { CreditTierSelect } from '@/features/billing/credit-tier-select';
 import { CreditLadder } from '@/features/marketing/pricing/credit-ladder';
 import { useChangeCreditPlan } from '@/features/billing/use-change-credit-plan';
@@ -87,8 +87,9 @@ function formatChargeUsd(amount: number, locale: string): string {
 function currentPlanCredits(state: AccountState): number | null {
   const plan = resolvedPlan(state);
   if (plan.monthlyUsd != null) return monthlyCreditsForUsd(plan.monthlyUsd);
-  // A further workspace gets no free credits: FreeGrantNotice says why.
-  if (plan.family === 'free') return showsFreeGrantNotice(state) ? null : FREE_MONTHLY_CREDITS;
+  // A further workspace, or a first one made while the signup trial was on,
+  // gets no free credits: FreeGrantNotice says why.
+  if (plan.family === 'free') return state.credits?.free_grant?.eligible === false ? null : FREE_MONTHLY_CREDITS;
   return null;
 }
 

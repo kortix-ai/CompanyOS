@@ -1201,7 +1201,7 @@ function sharedSectionProperties(): JsonSchemaFragment {
       propertyNames: { allOf: [{ pattern: SLUG_RE.source, maxLength: 64 }, { not: { const: RESERVED_SANDBOX_SLUG } }] },
       additionalProperties: environmentSchema(),
     },
-    default_environment: { ...NON_BLANK_STRING, description: `The environment of every agent that names none. Omitted or \`${RESERVED_SANDBOX_SLUG}\`: the Kortix image, open internet.` },
+    default_environment: { ...NON_BLANK_STRING, description: `The environment of every agent that names none. Omitted or \`${RESERVED_SANDBOX_SLUG}\`: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's \`cpu\`, \`memory\` and \`disk\`.` },
     // The flat shape (`type: …`) or the `on:` / `run:` shape; `type` is required by one and forbidden by the other.
     triggers: {
       type: 'array',

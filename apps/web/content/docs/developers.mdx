@@ -1226,7 +1226,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `project` | map | — | `name`: the project's name. A push that changes it renames the project, and a rename in Kortix commits it here. `description`: text for people who read the repository. |
 | `env` | map | — | The secret names the project expects. Values live in Secrets, never in this file. See [env keys](#env-keys). |
 | `environments` | map | — | The machines agents work on: name → image, size, network, repos, setup. An agent picks one with `environment`. See [environments keys](#environments-keys). |
-| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. |
+| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`. |
 | `triggers` | list | — | Schedules, webhooks and App events that start agent work. See [triggers keys](#triggers-keys) and [Triggers](/docs/guide#triggers). |
 | `connectors` | list | — | Apps and APIs agents can call. See [connectors keys](#connectors-keys) and [Connectors](/docs/guide#connectors). |
 | `apps` | map | — | App slug → App block. See [apps keys](#apps-keys). |

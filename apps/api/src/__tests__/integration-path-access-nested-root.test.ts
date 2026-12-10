@@ -1,0 +1,209 @@
+/**
+ * Integration test (real Postgres, the real app, Platinum faked at `fetch`,
+ * git from local bare repositories): check 2 of `applyConfigChange` keys the
+ * write right of a path by the config folders beside the root manifest, also
+ * when the root is in a folder (`config/kortix.yaml`, a nested root).
+ *
+ * The workspace takes its nested root through `PATCH /v1/workspaces/:id`
+ * (`manifest_path`), as a person or `kortix workspaces set --manifest` sets
+ * it. Its agents are in `config/agents/` (the root imports them), its skill
+ * in `config/skills/triage`. Custom project roles each add one or two config
+ * write actions to the reads and the push the routes ask. Each change goes
+ * through `POST /v1/projects/:id/config/changes`, and one edit through the
+ * file editor (`PUT /v1/projects/:id/files/content`), which saves on the
+ * volume through the same check. The answers are the same with `path_access`
+ * off and on.
+ *
+ * - `config/agents/<n>.md` (an agent's prompt) needs `project.agent.write`,
+ *   as `agents/<n>.md` does beside a root at the top.
+ * - `config/skills/**` needs `project.skill.write`; a remove there also
+ *   needs `project.agent.write` (the agents beside the root).
+ * - `config/workflows/**` needs `project.file.write`.
+ * - `agents/<n>.md`, outside the root's folder, keeps its answer of the
+ *   repository's top `agents/`: `project.agent.write`.
+ *
+ * Every fixture is synthetic.
+ */
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { createHash } from 'node:crypto';
+import type { Workspace } from './helpers/config-volume-write-refusal';
+
+const { call } = await import('./helpers/config-volume-write-refusal');
+const { fakePlatinum } = await import('./helpers/fake-config-volume');
+const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
+const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
+const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
+const { insertIntoView } = await import('./helpers/compat-views');
+const { eq, sql } = await import('drizzle-orm');
+const { accountMembers, iamRoleActions, iamRoles, projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { config } = await import('../config');
+const { resolveFeatureFlag } = await import('../feature-flags/registry');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
+const { upsertResourceGrant } = await import('../iam');
+const { createAccountToken } = await import('../repositories/account-tokens');
+const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+
+const fake = fakePlatinum();
+const cache = createLocalGitUpstream('path-access-nested-root');
+const fx = heldChangeFixtures(fake, { prefix: 'kortix-path-nested-' });
+const saved = { localDev: process.env.KORTIX_LOCAL_DEV, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
+// The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
+const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
+
+beforeAll(() => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-path-access-nested-root');
+  fake.install();
+  process.env.KORTIX_LOCAL_DEV = '1';
+  config.KORTIX_CONFIG_VOLUMES = '';
+  config.KORTIX_PATH_ACCESS = '';
+  setNoticeBatchHoldForTests(60_000);
+});
+afterAll(() => {
+  if (saved.localDev === undefined) delete process.env.KORTIX_LOCAL_DEV;
+  else process.env.KORTIX_LOCAL_DEV = saved.localDev;
+  config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+  config.KORTIX_PATH_ACCESS = saved.pathAccess;
+  sleep.mockRestore();
+  fake.uninstall();
+  cache.remove();
+  fx.remove();
+});
+
+const AGENT = 'project.agent.write';
+const SKILL = 'project.skill.write';
+const FILE = 'project.file.write';
+/** What every custom role holds besides its config write actions: the reads and the push the routes ask. */
+const BASE_ACTIONS = ['project.read', 'project.file.read', 'project.gitops.push'];
+
+const ROOT_PATH = 'config/kortix.yaml';
+const PROMPT = 'config/agents/worker.md';
+const SKILL_MD = '---\nname: triage\ndescription: synthetic\n---\n\n# triage\n';
+
+const ROOT = ['default_agent: worker', 'imports:', '  - config/agents/', 'skills:', '  triage: config/skills/triage', 'connectors:', KORTIX_AGENTS_RULE_ENTRY, ''].join('\n');
+
+/** The config of the workspace: the root in `config/`, one split agent whose prompt is a file beside it. */
+const CONFIG: Record<string, string> = {
+  [ROOT_PATH]: ROOT,
+  'config/agents/worker.yaml': [
+    'agents:',
+    '  worker:',
+    '    description: The sessions agent.',
+    `    prompt_file: ${PROMPT}`,
+    '    tools: "*"',
+    '    kortix_permissions: []',
+    '    connectors: []',
+    '    secrets: []',
+    '',
+  ].join('\n'),
+  [PROMPT]: '# worker\n\nA synthetic prompt.\n',
+  'config/skills/triage/SKILL.md': SKILL_MD,
+  'config/skills/triage/notes.md': 'Synthetic notes.\n',
+  'config/workflows/daily.md': '# daily\n\nA synthetic workflow.\n',
+};
+
+/**
+ * A new account member of `w` with a custom project role of `BASE_ACTIONS`
+ * and `writes`, and their bearer. IAM closes an agent to a member with no
+ * grant of it, and the read scope then hides its prompt (404): each member
+ * is granted `worker`, so check 2 decides.
+ */
+async function member(w: Workspace, writes: string[]): Promise<string> {
+  const userId = crypto.randomUUID();
+  await db.execute(sql`
+    insert into auth.users (id, email, instance_id, aud, role)
+    values (${userId}::uuid, ${`nested-${userId.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+  await insertIntoView(db, accountMembers, { userId, accountId: w.accountId, accountRole: 'member', isSuperAdmin: false });
+  const roleId = crypto.randomUUID();
+  await db.insert(iamRoles).values({ roleId, accountId: w.accountId, key: `nested-${roleId.slice(0, 8)}`, name: 'Synthetic role', scopeType: 'project' });
+  await db.insert(iamRoleActions).values([...BASE_ACTIONS, ...writes].map((action) => ({ roleId, action })));
+  await db.execute(sql`
+    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+    values (${w.accountId}, 'user', ${userId}, ${roleId}, 'project', ${w.projectId})`);
+  await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'worker', principalType: 'member', principalId: userId, grantedBy: w.owner });
+  clearAuthorizeCaches();
+  return (await createAccountToken({ accountId: w.accountId, userId, name: 'synthetic-nested-root' })).secretKey;
+}
+
+/** A workspace served from its volume with `CONFIG`, `path_access` as given, its root set to `config/kortix.yaml` through the workspace route. */
+async function nestedWorkspace(pathAccess: boolean) {
+  const w = await fx.workspace('on', { main: CONFIG, volume: CONFIG });
+  await db
+    .update(projects)
+    .set({ metadata: { experimental: { config_volume: true, change_request_automerge: true, path_access: pathAccess } } })
+    .where(eq(projects.projectId, w.projectId));
+  const patched = await call(w, 'PATCH', `/v1/workspaces/${w.projectId}`, { manifest_path: ROOT_PATH });
+  expect(patched.status).toBe(200);
+  const [row] = await db.select({ metadata: projects.metadata, manifestPath: projects.manifestPath, defaultBranch: projects.defaultBranch }).from(projects).where(eq(projects.projectId, w.projectId));
+  expect(row!.manifestPath).toBe(ROOT_PATH);
+  expect(resolveFeatureFlag(row!.metadata, 'path_access')).toBe(pathAccess);
+  const bearers = {
+    file: await member(w, [FILE]),
+    agent: await member(w, [AGENT]),
+    skill: await member(w, [SKILL]),
+    skillAgent: await member(w, [SKILL, AGENT]),
+  };
+  return { w, bearers, branch: row!.defaultBranch };
+}
+
+type Who = keyof Awaited<ReturnType<typeof nestedWorkspace>>['bearers'];
+
+/** What a write answered: the HTTP status, the outcome or the refused action. */
+type Answer = [label: string, status: number, result: unknown];
+
+/** One change through `POST /config/changes`, on the head. */
+async function change(w: Workspace, token: string, label: string, files: string[], removes: string[] = []): Promise<Answer> {
+  const r = await call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+    base: fx.headOf(w),
+    message: `synthetic: ${label}`,
+    files: files.map((path) => ({ path, content: `${fx.fileAtHead(w, path) ?? ''}\nAn edit: ${label}.\n` })),
+    removes,
+  });
+  return [label, r.status, r.body.action ?? r.body.status ?? r.body.code ?? null];
+}
+
+/** One edit through the file editor, on the default branch: it saves on the volume through `applyConfigChange`. */
+async function editorSave(w: Workspace, token: string, branch: string, label: string, path: string): Promise<Answer> {
+  const current = fx.fileAtHead(w, path)!;
+  const bytes = Buffer.from(current);
+  const revision = createHash('sha1').update(`blob ${bytes.byteLength}\0`).update(bytes).digest('hex');
+  const r = await call({ ...w, token }, 'PUT', `/v1/projects/${w.projectId}/files/content`, {
+    path,
+    ref: branch,
+    content: `${current}\nAn edit: ${label}.\n`,
+    expected_revision: revision,
+  });
+  return [label, r.status, r.body.action ?? (typeof r.body.commit_sha === 'string' && r.body.commit_sha.startsWith('vc_') ? 'saved' : r.body.code ?? null)];
+}
+
+describe('a root in a folder: its config folders take their own write right', () => {
+  test('agents, skills and workflows beside config/kortix.yaml need the actions they need beside a root at the top; path_access off and on agree', async () => {
+    const answers: Record<'off' | 'on', Answer[]> = { off: [], on: [] };
+    for (const flag of ['off', 'on'] as const) {
+      const { w, bearers, branch } = await nestedWorkspace(flag === 'on');
+      const as = (who: Who) => bearers[who];
+      const out = answers[flag];
+      out.push(await change(w, as('file'), 'file role edits an agent prompt', [PROMPT]));
+      out.push(await editorSave(w, as('file'), branch, 'file role edits an agent prompt in the editor', PROMPT));
+      out.push(await change(w, as('file'), 'file role edits a skill file', ['config/skills/triage/SKILL.md']));
+      out.push(await change(w, as('file'), 'file role edits a workflow', ['config/workflows/daily.md']));
+      out.push(await change(w, as('file'), 'file role writes the top agents folder', ['agents/stray.md']));
+      out.push(await change(w, as('agent'), 'agent role edits an agent prompt', [PROMPT]));
+      out.push(await change(w, as('skill'), 'skill role edits a skill file', ['config/skills/triage/SKILL.md']));
+      out.push(await change(w, as('skill'), 'skill role removes a skill file', [], ['config/skills/triage/notes.md']));
+      out.push(await change(w, as('skillAgent'), 'skill and agent role removes a skill file', [], ['config/skills/triage/notes.md']));
+    }
+    expect(answers.on).toEqual(answers.off);
+    expect(answers.off).toEqual([
+      ['file role edits an agent prompt', 403, AGENT],
+      ['file role edits an agent prompt in the editor', 403, AGENT],
+      ['file role edits a skill file', 403, SKILL],
+      ['file role edits a workflow', 200, 'applied'],
+      ['file role writes the top agents folder', 403, AGENT],
+      ['agent role edits an agent prompt', 200, 'applied'],
+      ['skill role edits a skill file', 200, 'applied'],
+      ['skill role removes a skill file', 403, AGENT],
+      ['skill and agent role removes a skill file', 200, 'applied'],
+    ]);
+  });
+});

@@ -223,5 +223,29 @@ export function docTitle(markdown: string): string | null {
 
 /** An HTML page's <title>. */
 export function htmlTitle(html: string): string | null {
-  return /<title[^>]*>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.trim() || null;
+  const raw = /<title[^>]*>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.trim();
+  return raw ? decodeTitle(raw) : null;
+}
+
+const TITLE_ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+const decodeTitle = (s: string) => s.replace(/&(?:amp|lt|gt|quot|#39);/g, (m) => TITLE_ENTITIES[m]!);
+const escapeTitle = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/**
+ * The page with its `<title>` set to `title` (escaped), every other byte kept; a head without a
+ * title gets one first in it. Null when the title already reads `title`, the title is blank, or
+ * the page has no `<head>`.
+ */
+export function withHtmlTitle(html: string, title: string): string | null {
+  const name = title.trim();
+  if (!name) return null;
+  const tag = /(<title[^>]*>)([^<]*)(<\/title>)/i.exec(html);
+  if (tag) {
+    if (decodeTitle(tag[2]!.trim()) === name) return null;
+    return html.slice(0, tag.index) + tag[1] + escapeTitle(name) + tag[3] + html.slice(tag.index + tag[0].length);
+  }
+  const head = /<head(?:\s[^>]*)?>/i.exec(html);
+  if (!head) return null;
+  const at = head.index + head[0].length;
+  return `${html.slice(0, at)}<title>${escapeTitle(name)}</title>${html.slice(at)}`;
 }

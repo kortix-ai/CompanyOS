@@ -62,7 +62,8 @@ import {
   writeVolumeFiles,
 } from '../drives/volumes';
 import { volumeSameBytesStore, writeOnBase } from '../drives/same-bytes-write';
-import { docTitle, fileTitle, htmlTitle, kindFitsType, pickEntry, typeOfEntry, type ArtifactKind, type ArtifactType } from './formats';
+import { logger } from '../lib/logger';
+import { docTitle, fileTitle, htmlTitle, kindFitsType, pickEntry, resolveArtifactKind, typeOfEntry, withHtmlTitle, type ArtifactKind, type ArtifactType } from './formats';
 import { entrySaves } from './versions';
 export const ARTIFACT_VISIBILITIES = ['private', 'project', 'public'] as const;
 export type ArtifactVisibility = (typeof ARTIFACT_VISIBILITIES)[number];
@@ -743,7 +744,36 @@ export async function updateArtifactMeta(
     }).where(eq(artifacts.artifactId, row.artifactId)).returning();
     if (!updated) throw new ArtifactError(404, 'Artifact not found', 'not_found');
     return updated;
+  }).then(async (updated) => {
+    if (meta.title && updated.type === 'html' && resolveArtifactKind(updated) === 'slides') await writeDeckTitle(updated, meta.title);
+    return updated;
   });
+}
+
+/**
+ * A deck's name is also its page's `<title>` (the editor, the downloads and the agent read it), so
+ * a rename writes it: on the entry's current version only, every other byte kept. A failed write
+ * leaves the file as it was; the rename stands, and the next save from the editor writes it.
+ */
+async function writeDeckTitle(row: ArtifactRow, title: string): Promise<void> {
+  try {
+    const drive = await driveOf(row);
+    const path = entryPath(row);
+    const wrote = await writeDriveVolume(drive, async (volume) => {
+      const { version } = await statVolumeFile(volume, path);
+      if (!version) return false;
+      const html = await (await readVolumeFile(volume, path)).text();
+      const next = withHtmlTitle(html, title);
+      if (next === null) return false;
+      await writeOnBase(volumeSameBytesStore(volume), path, new TextEncoder().encode(next) as Uint8Array<ArrayBuffer>, version);
+      return true;
+    });
+    if (wrote) forgetDriveUsage(drive.platinumVolumeName);
+  } catch (err) {
+    logger.warn(`[artifacts] a rename left the deck's <title> unchanged on artifact ${row.artifactId}:`, {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
 }
 
 export async function setPinned(row: ArtifactRow, userId: string, pinned: boolean): Promise<ArtifactRow> {

@@ -259,7 +259,7 @@ flow(
       if (!now.includes('1.9%')) throw new Error(now);
     });
 
-    await ctx.step('a save keeps the artifact\'s name; only an "Untitled doc" takes its first heading and an "Untitled deck" its <title>', async () => {
+    await ctx.step('a save keeps the artifact\'s name; only an "Untitled doc" takes its first heading and an "Untitled deck" its <title>; a deck rename writes its <title>', async () => {
       const fresh = (await owner.post(LIST, { files: { 'index.md': { content: '# Untitled doc\n\n' } } }, { params: p })).status(201).json<Detail>();
       const save = (content: string) => owner.put(ONE, { files: { 'index.md': { content } } }, one(fresh.artifact_id));
       if ((await save('# Launch notes\n\nDraft.\n')).status(200).json<Detail>().title !== 'Launch notes') throw new Error('an untitled doc did not take its heading');
@@ -270,6 +270,10 @@ flow(
       const saveDeck = (t: string) => owner.put(ONE, { files: { 'index.html': { content: page(t) } } }, one(deck.artifact_id));
       if ((await saveDeck('Board update')).status(200).json<Detail>().title !== 'Board update') throw new Error('an "Untitled deck" did not take its <title>');
       if ((await saveDeck('Board update, revised')).status(200).json<Detail>().title !== 'Board update') throw new Error('a save renamed a named deck');
+      // A rename writes the deck's <title> (escaped); every other byte of the page stays.
+      (await owner.patch(ONE, { title: 'R&D <review>' }, one(deck.artifact_id))).status(200);
+      const renamed = (await owner.get(CONTENT, one(deck.artifact_id))).status(200).text();
+      if (renamed !== page('Board update, revised').replace('<title>Board update, revised</title>', '<title>R&amp;D &lt;review&gt;</title>')) throw new Error(`rename left the page: ${renamed}`);
       (await owner.del(ONE, one(deck.artifact_id))).status(200);
     });
 

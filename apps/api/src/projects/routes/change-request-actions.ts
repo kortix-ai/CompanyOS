@@ -11,7 +11,7 @@ import { actorOf } from '../../iam/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { closeChangeRequest, getCrById, isHeldChangeRequest, reopenChangeRequest, serializeChangeRequest } from '../change-requests';
-import { heldChangeOf, mergeHeldChange } from '../held-changes';
+import { actsAsPerson, heldChangeOf, mergeHeldChange, personSuggests } from '../held-changes';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
@@ -59,13 +59,22 @@ export function registerChangeRequestActionsRoutes(): void {
       // Human-side capability gate: merging lands code on the base branch.
       // Managers hold project.gitops.merge today; a custom role can OMIT it to take
       // Git-Ops merge away from a department without touching the rest of write.
-      await assertProjectCapability(
-        c,
-        loaded.userId,
-        loaded.row.accountId,
-        projectId,
-        PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
-      );
+      // With `path_access` on, a person's merge of a held change (a suggestion) is
+      // decided by their level on every held path instead (AD17, held-changes.ts):
+      // the gate's refusal waits until the request is read.
+      let mergeGate: unknown = null;
+      try {
+        await assertProjectCapability(
+          c,
+          loaded.userId,
+          loaded.row.accountId,
+          projectId,
+          PROJECT_ACTIONS.PROJECT_GITOPS_MERGE,
+        );
+      } catch (err) {
+        if (!personSuggests(loaded.row) || isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId))) throw err;
+        mergeGate = err;
+      }
 
       // Per-agent gate: merging a CR lands code on the base branch — the canonical
       // destructive action. An agent-session token must be granted
@@ -76,6 +85,7 @@ export function registerChangeRequestActionsRoutes(): void {
       // CLI) pass through.
 
       const cr = await readableCr(c, loaded, crId);
+      if (mergeGate && (!cr || !isHeldChangeRequest(cr))) throw mergeGate;
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
       if (cr.status !== 'open') {
         return c.json({ error: `Change request is ${cr.status}` }, 409);

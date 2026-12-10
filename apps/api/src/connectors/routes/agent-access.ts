@@ -7,10 +7,13 @@
 import { type OpenAPIHono, createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { auth, errors, json } from '../../openapi';
-import { PROJECT_ACTIONS } from '../../iam';
+import { HTTPException } from 'hono/http-exception';
+import { actorOf } from '../../iam/actor';
+import { AGENT_FILE_MANAGE_ACTION } from '../../iam/path-access';
 import { workspaceIdParam } from '../../shared/route-params';
 import { setAgentConnectorAccess } from '../agent-access';
 import { agentAccessView } from '../agent-access-view';
+import { managesAgentFileByGrant } from '../../projects/surface';
 import { assertProjectUserWith } from '../http-principal';
 import { manifestAgentGrantsFor } from '../manifest-policies';
 import type { ConnectorRouterDeps } from '../router';
@@ -31,6 +34,22 @@ const AccessInputSchema = z
       .max(50),
   })
   .openapi('AgentConnectorAccessInput');
+
+/**
+ * Whether the caller manages agent `agentName`'s file: `AGENT_FILE_MANAGE_ACTION`
+ * (`project.agent.write`), as before; on its 403, with `path_access` on and the
+ * config volume serving the workspace, a config grant of manage on
+ * `/Agents/<agentName>.yaml`. Any other answer: as `assertProjectUserWith`.
+ */
+async function agentFileManager(c: Context, projectId: string, agentName: string): Promise<boolean> {
+  try {
+    return (await assertProjectUserWith(c, projectId, AGENT_FILE_MANAGE_ACTION)) !== null;
+  } catch (err) {
+    if (!(err instanceof HTTPException) || err.status !== 403) throw err;
+    if (!(await managesAgentFileByGrant((accountId) => actorOf(c, accountId), projectId, agentName))) throw err;
+    return true;
+  }
+}
 
 export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRouterDeps): void {
   app.openapi(
@@ -130,7 +149,9 @@ export function registerAgentAccessRoutes(app: OpenAPIHono, deps: ConnectorRoute
       const slug = c.req.param('slug')!;
       const admin = await deps.resolveAdmin(c, projectId);
       if (!admin) return c.json({ error: 'forbidden' }, 403);
-      if (!(await assertProjectUserWith(c, projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE))) return c.json({ error: 'forbidden' }, 403);
+      // The agent's permission lines (AD13): `project.agent.write`, or with `path_access` on a config grant of
+      // manage on its file (projects/lib/config-write-gate.ts).
+      if (!(await agentFileManager(c, projectId, agentName))) return c.json({ error: 'forbidden' }, 403);
       const parsed = AccessInputSchema.safeParse(await c.req.json().catch(() => null));
       if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'invalid body', code: 'invalid_body' }, 400);
       const grants = await manifestAgentGrantsFor(projectId);

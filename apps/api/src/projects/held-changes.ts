@@ -60,6 +60,15 @@
  * changes ({@link triggerAgentCheck}): a refusal answers 403
  * `agent_not_accessible`. A reopen is refused (the files are gone), and so
  * is a revert (no merge commit).
+ *
+ * A person's suggestion (`path_access` on: Drive-style Access Plan A3.1,
+ * T14). A person whose level is below what their change needs gets the same
+ * held change, keyed by the person (`head_ref` `held:person`, `created_by`
+ * the person, no session):
+ * one open suggestion per person per workspace, joined as a session's is
+ * ({@link HeldKey}). Its merge saves the change as its author (the record's)
+ * and records the merging person, who needs `SUGGESTION_ACCEPT_LEVEL` on every
+ * held path (AD17, iam/path-access.ts).
  */
 import {
   CONFIG_CHANGE_MAX_BYTES,
@@ -72,11 +81,13 @@ import {
 import { changeRequests, configHeldFiles } from '@kortix/db';
 import { manifestCandidatePaths } from '@kortix/manifest-schema';
 import { changeRequestReviewPath } from '@kortix/shared/change-request-links';
-import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { config } from '../config';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { DriveStorageError, statVolumeFile } from '../drives/volumes';
 import { PROJECT_ACTIONS } from '../iam/actions';
+import { refusalActionOf } from '../iam/path-access';
 import type { Actor } from '../iam/actor';
 import { buildDenialError } from '../iam/denial-message';
 import { logger } from '../lib/logger';
@@ -185,6 +196,61 @@ export function heldHeadRef(sessionId: string): string {
   return `${HELD_HEAD_REF_PREFIX}${sessionId}`;
 }
 
+/**
+ * Whose one open held change a write joins: a session's (P4.4), or, with
+ * `path_access` on, a person's suggestion (Drive-style Access Plan A3.1,
+ * T14): one open suggestion per person per workspace, joined as a session's.
+ */
+export type HeldKey = { session: string } | { person: string };
+
+/**
+ * The `head_ref` of a person's suggestion: no id in it. A read view takes
+ * each UUID in a ref for a session (`projectReadView.refsVisible`), so a
+ * person's id there would hide the request from its own author; the person
+ * is `created_by`, and no session is named.
+ */
+export const PERSON_HELD_HEAD_REF = `${HELD_HEAD_REF_PREFIX}person`;
+
+/** The `head_ref` of the held change of `key`: `held:<session_id>`, or `held:person` (its person is `created_by`). */
+export function heldKeyRef(key: HeldKey): string {
+  return 'session' in key ? heldHeadRef(key.session) : PERSON_HELD_HEAD_REF;
+}
+
+/** The conditions of the held change of `key`, spread into a query's `and`: its `head_ref`, and its session (a person's suggestion names none, and its person created it). */
+function heldKeyWhere(key: HeldKey): SQL[] {
+  if ('session' in key) return [eq(changeRequests.headRef, heldHeadRef(key.session)), eq(changeRequests.originSessionId, key.session)];
+  return [eq(changeRequests.headRef, heldKeyRef(key)), isNull(changeRequests.originSessionId), eq(changeRequests.createdBy, key.person)];
+}
+
+/** Whether held request `cr` is a person's suggestion (`held:person`, no session; `path_access` on). */
+export function isPersonSuggestion(cr: Pick<ChangeRequestRow, 'headRef' | 'originSessionId'>): boolean {
+  return cr.originSessionId === null && cr.headRef === PERSON_HELD_HEAD_REF;
+}
+
+/** A key as the one-session form callers pass today: a session id stands for its session's key. */
+const keyOf = (key: HeldKey | string): HeldKey => (typeof key === 'string' ? { session: key } : key);
+
+/**
+ * The held key of a writer: its session's for a session principal (P4.4);
+ * its own for a person when `personKeyed` (`path_access` on: their change
+ * may become a suggestion); null for anyone else (a system write, a person
+ * with the flag off, a service account or sandbox key, a session principal
+ * that names no session).
+ */
+export function writerHeldKey(
+  writer: { actor: Actor; system?: boolean; sessionPrincipal?: boolean; sessionId?: string | null },
+  personKeyed: boolean,
+): HeldKey | null {
+  if (writer.system) return null;
+  if (writer.sessionPrincipal) return writer.sessionId ? { session: writer.sessionId } : null;
+  return personKeyed && actsAsPerson(writer.actor) ? { person: writer.actor.userId } : null;
+}
+
+/** Whether `actor` is a person signed in (a session token, or a personal access token that no session binds): who may suggest. */
+export function actsAsPerson(actor: Actor): boolean {
+  return actor.credential.kind === 'jwt' || actor.credential.kind === 'pat';
+}
+
 /** The fields every held answer adds to the writing route's own body (202). */
 export type HeldChangeAnswer = {
   held: true;
@@ -245,19 +311,12 @@ function heldDigest(content: Uint8Array | null): string | null {
   return content === null ? null : createHash('sha256').update(content).digest('hex');
 }
 
-/** The open held change request of session `sessionId` in project `projectId`, or null. */
-async function openHeldChange(projectId: string, sessionId: string, opts: { forUpdate?: boolean } = {}): Promise<ChangeRequestRow | null> {
+/** The open held change request of `key` (a session, or a person's suggestion) in project `projectId`, or null. */
+async function openHeldChange(projectId: string, key: HeldKey, opts: { forUpdate?: boolean } = {}): Promise<ChangeRequestRow | null> {
   const query = db
     .select()
     .from(changeRequests)
-    .where(
-      and(
-        eq(changeRequests.projectId, projectId),
-        eq(changeRequests.headRef, heldHeadRef(sessionId)),
-        eq(changeRequests.originSessionId, sessionId),
-        eq(changeRequests.status, 'open'),
-      ),
-    )
+    .where(and(eq(changeRequests.projectId, projectId), ...heldKeyWhere(key), eq(changeRequests.status, 'open')))
     .orderBy(desc(changeRequests.number))
     .limit(1);
   const [row] = opts.forUpdate ? await query.for('update') : await query;
@@ -274,27 +333,19 @@ function normalizedPath(path: string): string | null {
 }
 
 /**
- * Whether the open held change of session `sessionId` holds one of `paths`:
- * a write of such a path joins it, even when its agent may save it itself.
- * One query; false for no session.
+ * Whether the open held change of `key` (a session id, or a held key: a
+ * person's suggestion) holds one of `paths`: a write of such a path joins
+ * it, even when its writer may save it itself. One query; false for no key.
  */
-export async function heldChangeHolds(projectId: string, sessionId: string | null | undefined, paths: string[]): Promise<boolean> {
-  if (!sessionId) return false;
+export async function heldChangeHolds(projectId: string, key: HeldKey | string | null | undefined, paths: string[]): Promise<boolean> {
+  if (!key) return false;
   const named = [...new Set(paths.map(normalizedPath).filter((path): path is string => path !== null))];
   if (named.length === 0) return false;
   const rows = await db
     .select({ path: configHeldFiles.path })
     .from(configHeldFiles)
     .innerJoin(changeRequests, eq(changeRequests.crId, configHeldFiles.crId))
-    .where(
-      and(
-        eq(changeRequests.projectId, projectId),
-        eq(changeRequests.headRef, heldHeadRef(sessionId)),
-        eq(changeRequests.originSessionId, sessionId),
-        eq(changeRequests.status, 'open'),
-        inArray(configHeldFiles.path, named),
-      ),
-    )
+    .where(and(eq(changeRequests.projectId, projectId), ...heldKeyWhere(keyOf(key)), eq(changeRequests.status, 'open'), inArray(configHeldFiles.path, named)))
     .limit(1);
   return rows.length > 0;
 }
@@ -302,9 +353,19 @@ export async function heldChangeHolds(projectId: string, sessionId: string | nul
 /** `record`: the request's `metadata.held_change` as this hold wrote it (its reason may be an earlier check's). */
 export type HoldResult = { ok: true; cr: ChangeRequestRow; updated: boolean; record: HeldChangeRecord } | HoldRefusal;
 
-/** The advisory lock key of one session's held change in one project. */
-export function heldChangeLockKey(projectId: string, sessionId: string): string {
-  return `cr-held-change:${projectId}:${sessionId}`;
+/**
+ * Whether a person's change in `project` may become a suggestion (Drive-style
+ * Access Plan A3.1, T14): `path_access` on, read from the row's metadata with
+ * no query. The config volume decides last: only a volume save holds.
+ */
+export function personSuggests(project: object): boolean {
+  return 'metadata' in project && resolveFeatureFlag(project.metadata, 'path_access');
+}
+
+/** The advisory lock key of one session's (or one person's) held change in one project. */
+export function heldChangeLockKey(projectId: string, key: HeldKey | string): string {
+  const held = keyOf(key);
+  return 'session' in held ? `cr-held-change:${projectId}:${held.session}` : `cr-held-change:${projectId}:person:${held.person}`;
 }
 
 class HeldChangeTooLarge extends Error {
@@ -396,7 +457,8 @@ function joinRows(held: ConfigChangeHeld, prior: Map<string, HeldFile>, read: He
  */
 export async function holdConfigChange(input: {
   project: Pick<ProjectRow, 'projectId' | 'accountId' | 'defaultBranch'>;
-  sessionId: string;
+  /** The session whose held change this is; or a held key: a person's suggestion (`path_access` on). */
+  sessionId: string | HeldKey;
   /** The person the session acts for: the request's `created_by`. */
   createdBy: string;
   held: ConfigChangeHeld;
@@ -406,7 +468,9 @@ export async function holdConfigChange(input: {
   /** Whether the request may still answer this hold (`claimRequestAnswer`); absent: always. */
   claimAnswer?: () => boolean;
 }): Promise<HoldResult> {
-  const { project, sessionId, held, message } = input;
+  const { project, held, message } = input;
+  const key = keyOf(input.sessionId);
+  const sessionId = 'session' in key ? key.session : null;
   const busy = (error: string): HoldRefusal => ({ ok: false, status: 503, code: 'config_busy', error, detail: { retryable: true } });
   // Today's revision conflict (`revisionConflictMessage`, lib/config-save.ts), which the manifest retry reads again on.
   const readAgain = (path: string): HoldRefusal => ({ ok: false, status: 409, code: 'config_conflict', error: `File "${path}" changed since it was read`, conflict: true });
@@ -414,11 +478,11 @@ export async function holdConfigChange(input: {
   try {
     return await withDbTransaction(async (): Promise<HoldResult> => {
       const [lock] = await db.execute<{ locked: boolean }>(
-        sql`select pg_try_advisory_xact_lock(hashtextextended(${heldChangeLockKey(project.projectId, sessionId)}, 0)) as locked`,
+        sql`select pg_try_advisory_xact_lock(hashtextextended(${heldChangeLockKey(project.projectId, key)}, 0)) as locked`,
       );
-      if (!lock?.locked) return busy('Another config write of this session is being held right now. Nothing was saved. Try again.');
+      if (!lock?.locked) return busy(`Another config write of this ${sessionId ? 'session' : 'person'} is being held right now. Nothing was saved. Try again.`);
       const now = new Date();
-      const open = await openHeldChange(project.projectId, sessionId, { forUpdate: true });
+      const open = await openHeldChange(project.projectId, key, { forUpdate: true });
       if (open && mergeClaimLive(open, now)) {
         return busy(`A person is merging change request #${open.number} right now. Nothing was saved. Try again after the merge.`);
       }
@@ -435,7 +499,7 @@ export async function holdConfigChange(input: {
           status: 409,
           code: HELD_CHANGE_OVERLAP_CODE,
           error:
-            `Change request #${open!.number} holds another change of ${paths.join(', ')} from this session, which this write was not built on. ` +
+            `Change request #${open!.number} holds another change of ${paths.join(', ')} from this ${sessionId ? 'session' : 'person'}, which this write was not built on. ` +
             // A whole-file write carries no read of the held copy, so the same session cannot build on it: it waits.
             `Nothing was saved. Write ${paths.length === 1 ? 'it' : 'them'} again after a person merges or closes change request #${open!.number}.`,
           detail: { change_request: { cr_id: open!.crId, number: open!.number }, paths },
@@ -476,11 +540,11 @@ export async function holdConfigChange(input: {
             title: titleOf(message),
             description: message,
             baseRef: project.defaultBranch,
-            headRef: heldHeadRef(sessionId),
+            headRef: heldKeyRef(key),
             status: 'open',
             originSessionId: sessionId,
             createdBy: input.createdBy,
-            metadata: { [OPENED_BY_SESSION_KEY]: sessionId, [HELD_CHANGE_KEY]: record },
+            metadata: sessionId ? { [OPENED_BY_SESSION_KEY]: sessionId, [HELD_CHANGE_KEY]: record } : { [HELD_CHANGE_KEY]: record },
           },
           withDbTransaction,
         );
@@ -516,7 +580,7 @@ export async function holdConfigChange(input: {
       status: 400,
       code: 'config_change_too_large',
       error:
-        `The held change of this session would name ${error.paths} paths and ${error.bytes} bytes; one holds at most ${CONFIG_CHANGE_MAX_PATHS} paths and ${CONFIG_CHANGE_MAX_BYTES} bytes. ` +
+        `The held change of this ${sessionId ? 'session' : 'person'} would name ${error.paths} paths and ${error.bytes} bytes; one holds at most ${CONFIG_CHANGE_MAX_PATHS} paths and ${CONFIG_CHANGE_MAX_BYTES} bytes. ` +
         'Nothing was saved. A person merges or closes it first.',
     };
   }
@@ -624,8 +688,10 @@ export async function heldManifestFor(
   writerRef: ConfigWriterRef,
 ): Promise<ParsedManifest | null> {
   const writer = await writerRef();
-  if (!writer || writer.system || !writer.sessionPrincipal || !writer.sessionId) return null;
-  const open = await openHeldChange(project.projectId, writer.sessionId);
+  // A person's suggestion (`path_access` on) is read through as a session's held change is.
+  const key = writer ? writerHeldKey(writer, !writer.system && !writer.sessionPrincipal && personSuggests(project)) : null;
+  if (!key) return null;
+  const open = await openHeldChange(project.projectId, key);
   if (!open) return null;
   const rows = await heldFilesOf(open.crId);
   const cv = rows.length > 0 ? await findConfigVolume(project.projectId) : null;
@@ -739,7 +805,7 @@ function mergeRefusal(cr: Pick<ChangeRequestRow, 'number'>, outcome: Exclude<Con
   }
   if (outcome.http_status === 403) {
     // The merging person lacks a right the checks ask for: thrown as the route's own permission check throws it.
-    const action = outcome.action ?? PROJECT_ACTIONS.PROJECT_FILE_WRITE;
+    const action = refusalActionOf(outcome.action);
     return { ok: false, status: 403, code, body: { error, code, action }, rethrow: buildDenialError(action, code, error) };
   }
   if (code === 'MANIFEST_INVALID') {
@@ -1125,6 +1191,9 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
     base = head;
     const description = cr.description && cr.description !== cr.title ? `\n\n${cr.description}` : '';
     const message = input.message ?? `Merge CR #${cr.number}: ${cr.title}${description}`;
+    // `path_access` on (AD17): the merging person needs `SUGGESTION_ACCEPT_LEVEL` on every held path, and a
+    // person's suggestion is saved as its author's change; `merged_by` records the merging person.
+    const accepting = personSuggests(project);
     outcome = await applyConfigChange(
       input.actor,
       project,
@@ -1135,7 +1204,13 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
         message: boundConfigMessage(message, CONFIG_CHANGE_MAX_MESSAGE_BYTES, ATTRIBUTION_LIMITS.message),
         allowSecrets: input.allowSecrets,
       },
-      { authType: input.authType ?? '', sessionPrincipal: false, check: triggerAgentCheck(input, files) },
+      {
+        authType: input.authType ?? '',
+        sessionPrincipal: false,
+        check: triggerAgentCheck(input, files),
+        ...(accepting ? { accept: true } : {}),
+        ...(accepting && isPersonSuggestion(cr) ? { author: record.author } : {}),
+      },
     );
   } catch (error) {
     await release();

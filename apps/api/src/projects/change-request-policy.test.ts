@@ -5,6 +5,7 @@ import {
   MANIFEST_WRITE_ACTIONS,
   UNLISTED_SECTION_ACTION,
   agentsChangedByConfig,
+  ownFileAgents,
   refusesSelfMerge,
   requiredManifestActions,
   resolveChangeRequestBase,
@@ -507,5 +508,49 @@ agents:
     const withRules = registries + "connectors:\n  kortix: { policies: [] }\npolicies: []\n";
     expect(agentsChangedByConfig(withRules, withRules.replace('kortix: { policies: [] }', "kortix: { policies: [{ match: '@agents', action: always_run }] }"), [])).toEqual(['*']);
     expect(agentsChangedByConfig(withRules, withRules.replace('\npolicies: []', "\npolicies: [{ match: 'kortix.@agents', action: block }]"), [])).toEqual(['*']);
+  });
+});
+
+describe('requiredManifestActions, origin-aware (path_access on: Drive-style Access Plan A3.1)', () => {
+  // The merged manifest: `alpha` is declared in agents/alpha.yaml (its own file), `beta` in kortix.yaml.
+  const merged = (alpha: string, beta = '    prompt: b\n', extra = '') => `agents:\n  alpha:\n${alpha}  beta:\n${beta}${extra}`;
+  const own = { before: new Set(['alpha']), after: new Set(['alpha']) };
+  const base = merged('    prompt: a\n    connectors: [gmail]\n');
+
+  test('an agent declared in its own file takes no section action: its file\'s level decided its entry', () => {
+    expect(requiredManifestActions(base, merged('    prompt: changed\n    connectors: [gmail]\n'), 'kortix.yaml', own)).toEqual([]);
+    expect(requiredManifestActions(base, merged('    prompt: a\n    connectors: [gmail, slack]\n'), 'kortix.yaml', own)).toEqual([]);
+    // Flag off (no origins): today's answer.
+    expect(requiredManifestActions(base, merged('    prompt: changed\n    connectors: [gmail]\n'), 'kortix.yaml')).toEqual(['project.agent.write']);
+  });
+
+  test('an agent declared elsewhere (the root, or another agent\'s file) still asks project.agent.write', () => {
+    expect(requiredManifestActions(base, merged('    prompt: a\n    connectors: [gmail]\n', '    prompt: other\n'), 'kortix.yaml', own)).toEqual(['project.agent.write']);
+    // A foreign agent added through alpha's file: its origin is not its own file.
+    const foreign = { before: new Set(['alpha']), after: new Set(['alpha']) };
+    expect(requiredManifestActions(base, `${base}  gamma:\n    prompt: g\n`, 'kortix.yaml', foreign)).toEqual(['project.agent.write']);
+    // An agent that moves out of its own file into the root.
+    expect(requiredManifestActions(base, base, 'kortix.yaml', { before: new Set(['alpha']), after: new Set() })).toEqual(['project.agent.write']);
+  });
+
+  test('T5: a collection smuggled into an agent file still asks its section action (connectors: project.connector.write)', () => {
+    const smuggled = `${base}connectors:\n  gmail:\n    type: composio\n`;
+    expect(requiredManifestActions(base, smuggled, 'kortix.yaml', own)).toEqual(['project.connector.write']);
+  });
+
+  test('the field actions see every agent: policy_sets asks project.connector.write, environment project.sandbox.write', () => {
+    expect(requiredManifestActions(base, merged('    prompt: a\n    connectors: [gmail]\n    policy_sets: { gmail: strict }\n'), 'kortix.yaml', own)).toEqual(['project.connector.write']);
+    expect(requiredManifestActions(base, merged('    prompt: a\n    connectors: [gmail]\n    environment: big\n'), 'kortix.yaml', own)).toEqual(['project.sandbox.write']);
+  });
+
+  test('a root section still asks its action', () => {
+    expect(requiredManifestActions(base, `${base}apps:\n  site: {}\n`, 'kortix.yaml', own)).toEqual(['project.app.write']);
+  });
+
+  test('ownFileAgents: an entry whose origin is <agent folder>/<name>.yaml or .yml beside the root', () => {
+    const origins = { alpha: 'agents/alpha.yaml', beta: 'kortix.yaml', gamma: 'agents/alpha.yaml', delta: 'agents/delta.yml' };
+    expect([...ownFileAgents(origins, 'kortix.yaml')].sort()).toEqual(['alpha', 'delta']);
+    expect([...ownFileAgents({ alpha: 'config/agents/alpha.yaml', beta: 'agents/beta.yaml' }, 'config/kortix.yaml')]).toEqual(['alpha']);
+    expect([...ownFileAgents(undefined, 'kortix.yaml')]).toEqual([]);
   });
 });

@@ -278,7 +278,7 @@ async function agentWriter(w: Workspace) {
 describe('a member who may write agents but not settings, path_access on', () => {
   const ROOT = '# No agent yet.\nskills:\n  triage: skills/triage\n';
 
-  test('creates the first agent: 200, agents/<name>.yaml written, the root gains `imports: [agents/]`; another import entry: 403 project.settings.write', async () => {
+  test('creates the first agent: 200, agents/<name>.yaml written, the root gains `imports: [agents/]`; another import entry: their suggestion (PR4), not saved', async () => {
     const w = await workspace('on', { volume: { 'kortix.yaml': ROOT, 'skills/triage/SKILL.md': SPLIT_FIXTURE['skills/triage/SKILL.md']! } });
     // No agent: the switch saves no version.
     const base = headOf(w);
@@ -294,6 +294,7 @@ describe('a member who may write agents but not settings, path_access on', () =>
     expect(await versionRecord(w, headOf(w))).toMatchObject({ kind: 'person' });
 
     // Any other `imports` change stays a settings write: here an entry for a file the folder already imports.
+    // PR4 (A3.1, T1): without project.settings.write the person's change is their suggestion (202), not a 403.
     const head = headOf(w);
     const refused = await asWriter('POST', '/config/changes', {
       base: head,
@@ -301,8 +302,8 @@ describe('a member who may write agents but not settings, path_access on', () =>
       files: [{ path: 'kortix.yaml', content: `${ROOT}imports:\n  - agents/\n  - agents/delta.yaml\n` }],
       removes: [],
     });
-    expect(refused.status).toBe(403);
-    expect(refused.body).toMatchObject({ action: 'project.settings.write' });
+    expect(refused.status).toBe(202);
+    expect(refused.body).toMatchObject({ status: 'held', reason: { code: 'project_role_insufficient' } });
     expect(headOf(w)).toBe(head);
   });
 });

@@ -212,8 +212,23 @@ function onlyAgentFolderImport(before: unknown, after: unknown, entry: string): 
  * it removes drops it (projects/agent-files.ts). The files that entry imports
  * take their own rights (the `agents` folder, and each section they change).
  * Any other `imports` change needs `project.settings.write`.
+ *
+ * `ownFile` (Drive-style Access Plan A3.1, `path_access` on): the agents
+ * each side declares in their own file (`agents/<name>.yaml` beside the
+ * manifest, {@link ownFileAgents}). That file's path level decided their
+ * entry, so their `agents.<name>` entry asks no section action here. Every
+ * other entry still does (T4, T5): an agent declared in the root or in
+ * another agent's file, a collection inside an agent file (a smuggled
+ * `connectors:` asks `project.connector.write`), and each root section. The
+ * field actions see every agent: `policy_sets` asks
+ * `project.connector.write`, `environment` asks `project.sandbox.write`.
  */
-export function requiredManifestActions(baseText: string | null, headText: string | null, manifestPath?: string | null): string[] {
+export function requiredManifestActions(
+  baseText: string | null,
+  headText: string | null,
+  manifestPath?: string | null,
+  ownFile?: { before: ReadonlySet<string>; after: ReadonlySet<string> },
+): string[] {
   const read = (text: string | null): Record<string, unknown> | null => {
     if (text === null || !text.trim()) return {};
     try {
@@ -229,6 +244,10 @@ export function requiredManifestActions(baseText: string | null, headText: strin
   const agentFolderEntry = `${agentFilesFolder(manifestPath || 'kortix.yaml')}/`;
   for (const section of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (section === 'triggers') continue;
+    if (section === 'agents' && ownFile) {
+      if (canonicalJson(withoutAgents(before.agents, ownFile.before)) !== canonicalJson(withoutAgents(after.agents, ownFile.after))) required.add(SECTION_ACTION.get('agents')!);
+      continue;
+    }
     if (canonicalJson(before[section]) === canonicalJson(after[section])) continue;
     if (section === 'imports' && onlyAgentFolderImport(before.imports, after.imports, agentFolderEntry)) {
       required.add(SECTION_ACTION.get('agents')!);
@@ -469,6 +488,28 @@ function keysRemoved(before: unknown, after: unknown): boolean {
   };
   const now = keysOf(after);
   return [...keysOf(before)].some((key) => !now.has(key));
+}
+
+/** An `agents` map without the entries `names` names, and absent when none is left; any other shape as it is. */
+function withoutAgents(agents: unknown, names: ReadonlySet<string>): unknown {
+  if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return agents;
+  const left = Object.entries(agents as Record<string, unknown>).filter(([name]) => !names.has(name));
+  return left.length ? Object.fromEntries(left) : undefined;
+}
+
+/**
+ * The agents a merged manifest declares in their own file: an entry of
+ * `agents` whose origin (`origins.agents`, the import resolver's) is
+ * `<agent folder beside the root>/<name>.yaml` or `.yml`. An agent declared
+ * in the root, or in another agent's file, is not one.
+ */
+export function ownFileAgents(origins: Record<string, string> | undefined, manifestPath: string | null | undefined): Set<string> {
+  const folder = `${agentFilesFolder(manifestPath || 'kortix.yaml')}/`;
+  const own = new Set<string>();
+  for (const [name, origin] of Object.entries(origins ?? {})) {
+    if (origin === `${folder}${name}.yaml` || origin === `${folder}${name}.yml`) own.add(name);
+  }
+  return own;
 }
 
 /**

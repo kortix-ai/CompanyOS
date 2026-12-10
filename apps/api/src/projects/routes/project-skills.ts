@@ -52,6 +52,7 @@ import { logger } from '../../lib/logger';
 import { isRepositoryDisconnectedError } from '../../shared/repository-health';
 import { rethrowDatabaseError } from '../../shared/database-errors';
 import { workspaceIdParam } from '../../shared/route-params';
+import { assertConfigWriteGate, configTreeOf } from '../lib/config-write-gate';
 
 /** Longest name/description the route accepts. Bounds one line of YAML. */
 const SKILL_NAME_MAX = 100;
@@ -133,9 +134,11 @@ export function registerProjectSkillsRoutes(): void {
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
     await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
-    for (const action of [PROJECT_ACTIONS.PROJECT_SKILL_WRITE, PROJECT_ACTIONS.PROJECT_AGENT_WRITE]) {
-      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, action);
-    }
+    // `project.skill.write` and `project.agent.write`; with `path_access` on, read on the skill folder (config-write-gate.ts).
+    await assertConfigWriteGate(c, loaded, 'skill_remove', async () => {
+      const removal = RemoveSkillSchema.safeParse(await c.req.json().catch(() => null));
+      return removal.success ? [configTreeOf(loaded.row, `${removal.data.folder}/SKILL.md`)] : null;
+    });
     const body = RemoveSkillSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: 'Explicit confirmation of whole-folder removal is required' }, 400);
     // A workspace served from its config volume saves this removal there,
@@ -236,13 +239,11 @@ export function registerProjectSkillsRoutes(): void {
     // repo, even with project.skill.write — the same gate every other
     // repo-writing route folds in before its capability check.
     await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId);
-    await assertProjectCapability(
-      c,
-      loaded.userId,
-      loaded.row.accountId,
-      projectId,
-      PROJECT_ACTIONS.PROJECT_SKILL_WRITE,
-    );
+    // `project.skill.write`; with `path_access` on, read on the new skill's folder (config-write-gate.ts).
+    await assertConfigWriteGate(c, loaded, 'skill', async () => {
+      const create = CreateSkillSchema.safeParse(await c.req.json().catch(() => null));
+      return create.success ? [configTreeOf(loaded.row, `skills/${slugifySlug(create.data.name, 'skill')}/SKILL.md`)] : null;
+    });
 
     const parsed = CreateSkillSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) {

@@ -14,6 +14,7 @@
 import type { ProjectConfigSummary } from '../git/types';
 import { filterAccessibleObjects, objectRuleFor, type ObjectRule } from '../../iam';
 import type { Actor } from '../../iam/actor';
+import { NO_CONFIG_WRITES, pathLevel, type PathFacts } from '../../iam/path-access';
 import { loadProjectConfig } from '../git';
 import { configReaderAt } from '../config-source';
 import type { ProjectFileEntry } from '../git/types';
@@ -323,7 +324,19 @@ export function buildResourceDenier(
     for (const pre of deniedPrefixes) if (pre.startsWith(under)) return true;
     return false;
   };
-  return { isDenied, containsDenied, denied: [...deniedExact, ...deniedPrefixes] };
+  return scopeDenier(isDenied, containsDenied, [...deniedExact, ...deniedPrefixes]);
+}
+
+/**
+ * The denier of a read scope: `hides` is the scope's fact, and `isDenied`
+ * asks `pathLevel` (iam/path-access.ts) of the config with that fact and no
+ * write action: a path is denied where its level is none. `containsDenied`
+ * answers a subtree (an archive, a listing) from the scope itself, as
+ * `pathLevel` answers one path.
+ */
+function scopeDenier(hides: (path: string) => boolean, containsDenied: (subtree: string) => boolean, denied: string[]): ResourceDenier {
+  const facts: PathFacts = { config: { writes: NO_CONFIG_WRITES, hidden: hides } };
+  return { isDenied: (path) => pathLevel(facts, 'config', path) === 'none', containsDenied, denied };
 }
 
 /**
@@ -339,11 +352,11 @@ export function buildResourceDenier(
 export function failClosedDenier(manifestPath: string | null): ResourceDenier {
   const yaml = manifestCandidatePaths(manifestPath);
   const readable = new Set([...yaml, yaml[0]!.replace(/\.ya?ml$/i, '.toml')].map(trimPath).filter((path) => !path.includes('/')));
-  return {
-    isDenied: (path) => !readable.has(trimPath(path)),
-    containsDenied: (subtree) => !readable.has(trimPath(subtree || '')),
-    denied: [],
-  };
+  return scopeDenier(
+    (path) => !readable.has(trimPath(path)),
+    (subtree) => !readable.has(trimPath(subtree || '')),
+    [],
+  );
 }
 
 /** The one warn line of a fail-closed answer: `read` names the config read that failed. */

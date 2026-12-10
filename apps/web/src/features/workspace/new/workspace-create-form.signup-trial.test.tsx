@@ -8,15 +8,18 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 
 /**
- * KRTX-5522: a person's first workspace opens the signup trial's Checkout as
- * soon as the create is accepted, while the repository is still being made,
- * not after the create ends. The real form, create hook, trial helper and SDK
+ * KRTX-5516: a person's first workspace starts on the signup trial with no
+ * repository: `POST /v1/workspaces/trial`, then its Checkout; the repository
+ * comes after the card. Without that trial the usual create runs, and its
+ * Checkout opens as soon as the create is accepted (KRTX-5522). The real form, create hook, trial helper and SDK
  * transport run; only `fetch` answers, with synthetic values. The create's
  * stream stops after its `creating_repository` phase until the test lets it
  * end, as a slow repository create would.
  */
 
 const requests: { method: string; path: string; body: string }[] = [];
+/** What `POST /v1/workspaces/trial` answers: the trial workspace, no trial, or a 502 (Stripe down). */
+let trialWorkspace: boolean | 'error' = true;
 let finishCreate = () => {};
 const createEnded = new Promise<void>((resolve) => (finishCreate = resolve));
 
@@ -45,6 +48,14 @@ configureKortix({
     const method = init?.method ?? 'GET';
     requests.push({ method, path: url.pathname, body: String(init?.body ?? '') });
     if (url.pathname === '/v1/workspaces/git/backend') return Response.json({ configured: true, operator: false });
+    if (url.pathname === '/v1/workspaces/trial' && method === 'POST') {
+      if (trialWorkspace === 'error') return Response.json({ error: 'Stripe unavailable' }, { status: 502 });
+      return Response.json(
+        trialWorkspace
+          ? { status: 'checkout_created', checkout_url: 'https://checkout.example.test/first', workspace_id: 'ws-new', account_id: 'acct-new' }
+          : { status: 'unavailable' },
+      );
+    }
     if (url.pathname === '/v1/workspaces' && method === 'POST') return createStream();
     if (url.pathname === '/v1/billing/trial') {
       return Response.json({ status: 'checkout_created', checkout_url: 'https://checkout.example.test/trial' });
@@ -117,7 +128,64 @@ async function settle(): Promise<void> {
   }
 }
 
-test('the first workspace opens the trial Checkout while its repository is still being created', async () => {
+async function mountFirst(): Promise<ReactTestRenderer | undefined> {
+  let renderer: ReactTestRenderer | undefined;
+  await act(async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    renderer = create(
+      <QueryClientProvider client={client}>
+        <UiProvider useViewerId={() => 'user-1'} navigation={{ ...defaultUiNavigation, useRouter: () => router }}>
+          <WorkspaceCreateForm firstWorkspace />
+        </UiProvider>
+      </QueryClientProvider>,
+    );
+  });
+  await settle();
+  return renderer;
+}
+
+test('the first workspace goes to the trial Checkout with no create and no repository', async () => {
+  trialWorkspace = true;
+  const renderer = await mountFirst();
+  const writes = requests.filter((request) => request.method !== 'GET').map((request) => `${request.method} ${request.path}`);
+  expect(writes).toEqual(['POST /v1/workspaces/trial']);
+  const body = JSON.parse(requests.find((request) => request.path === '/v1/workspaces/trial')?.body ?? '{}');
+  expect(body.name).toBeTruthy();
+  expect(body).toMatchObject({
+    success_url: 'https://app.example.test/workspaces/{WORKSPACE_ID}?signup_trial={ACCOUNT_ID}',
+    cancel_url: 'https://app.example.test/workspaces/{WORKSPACE_ID}?signup_trial_canceled={ACCOUNT_ID}',
+  });
+  expect(assigned).toEqual(['https://checkout.example.test/first']);
+  expect(replaced).toEqual([]);
+  await act(async () => renderer?.unmount());
+  requests.length = 0;
+  assigned.length = 0;
+  trialWorkspace = false;
+});
+
+test('a failed trial call keeps the form with Try again and creates nothing; Try again opens the Checkout', async () => {
+  trialWorkspace = 'error';
+  const renderer = await mountFirst();
+  expect(requests.filter((request) => request.method === 'POST').map((request) => request.path)).toEqual(['/v1/workspaces/trial']);
+  expect(assigned).toEqual([]);
+  const alert = renderer!.root.findAll((node) => node.props.role === 'alert')[0];
+  expect(alert!.findByType('p').children.join('')).toBe('Could not open the trial checkout. Try again.');
+  trialWorkspace = true;
+  const tryAgain = alert!.findAll((node) => node.type === 'button')[0]!;
+  await act(async () => tryAgain.props.onClick());
+  await settle();
+  expect(requests.filter((request) => request.method === 'POST').map((request) => request.path)).toEqual([
+    '/v1/workspaces/trial',
+    '/v1/workspaces/trial',
+  ]);
+  expect(assigned).toEqual(['https://checkout.example.test/first']);
+  await act(async () => renderer?.unmount());
+  requests.length = 0;
+  assigned.length = 0;
+  trialWorkspace = false;
+});
+
+test('no trial workspace: the usual create runs and opens the trial Checkout while its repository is still being created', async () => {
   let renderer: ReactTestRenderer | undefined;
   await act(async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });

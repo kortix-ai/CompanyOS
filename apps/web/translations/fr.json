@@ -29739,17 +29739,20 @@
   },
   "signupTrial": {
     "startedTitle": "Votre essai gratuit a commencé",
-    "startedDescription": "Ouverture de votre premier chat avec Kortix.",
+    "startedDescription": "Votre espace de travail est prêt. Saisissez votre premier prompt.",
     "pendingTitle": "Votre essai est encore en cours de configuration",
-    "pendingDescription": "Cela peut prendre une minute. Réessayez pour ouvrir votre premier chat.",
+    "pendingDescription": "Cela peut prendre une minute. Réessayez.",
     "canceledTitle": "Votre essai n’a pas commencé",
     "canceledDescription": "Rien n’a été prélevé. Lancez l’essai gratuit de 7 jours quand vous voulez.",
     "startAction": "Commencer l’essai gratuit",
     "retryAction": "Réessayer",
-    "onboardingFailed": "Impossible d’ouvrir votre premier chat. Lancez-en un depuis la barre latérale.",
     "offerTitle": "Démarrez votre essai gratuit de {days} jours",
     "offerDescription": "Obtenez {credits} crédits et les modèles gérés. Une carte est requise. Aucun prélèvement aujourd'hui ; après {days} jours, {price} par mois jusqu'à l'annulation.",
-    "offerFailed": "Impossible d'ouvrir le paiement de l'essai. Réessayez."
+    "offerFailed": "Impossible d'ouvrir le paiement de l'essai. Réessayez.",
+    "setupTitle": "Configuration de votre espace de travail",
+    "setupDescription": "Votre essai de 7 jours a commencé. Cela prend quelques secondes.",
+    "setupFailedTitle": "Votre espace de travail n’est pas encore prêt",
+    "setupFailedDescription": "Votre essai est actif et rien n’est perdu. Réessayez pour terminer la configuration."
   },
   "connectorRulesDraft": {
     "unsaved": "Non enregistré",

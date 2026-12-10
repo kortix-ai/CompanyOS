@@ -26,8 +26,8 @@ const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
 const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { agentFile, allowConfigGrants, personWithId, storeGrant } = await import('./helpers/path-access-fixtures');
-const { and, eq } = await import('drizzle-orm');
-const { changeRequests, iamPolicies, iamRoleActions, iamRoles, projects } = await import('@kortix/db');
+const { and, eq, sql } = await import('drizzle-orm');
+const { changeRequests, iamPolicies, iamRoleActions, iamRoles, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
@@ -549,5 +549,53 @@ describe('security review 7b: a token scope refusal is never a suggestion', () =
     expect(open).toBeUndefined();
     // The same person's full key: the grant saves it.
     expect((await change(w, person.bearer, [edit('alpha', 'By the full key.')])).status).toBe(200);
+  });
+});
+
+/** Activate service account `serviceAccountId` of `w`: bind it a project role of `actions`, so IAM authorizes its sessions as it. */
+async function activate(w: Workspace, serviceAccountId: string, actions: string[]) {
+  const roleId = crypto.randomUUID();
+  await db.insert(iamRoles).values({ roleId, accountId: w.accountId, key: `activated-${roleId.slice(0, 8)}`, name: 'Synthetic agent role', scopeType: 'project' });
+  await db.insert(iamRoleActions).values(actions.map((action) => ({ roleId, action })));
+  await db.execute(sql`
+    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, source)
+    values (${w.accountId}, 'service_account', ${serviceAccountId}, ${roleId}, 'project', ${w.projectId}, 'manual')`);
+  clearAuthorizeCaches();
+}
+
+/** A session of agent `worker` on `w` whose token names its service account and no agent grant (ungoverned), launched by `launcher`. */
+async function ungovernedSession(w: Workspace, launcher: string, serviceAccountId: string) {
+  const sessionId = crypto.randomUUID();
+  await db.insert(projectSessions).values({ sessionId, accountId: w.accountId, projectId: w.projectId, branchName: `session-${sessionId.slice(0, 8)}`, agentName: 'worker', createdBy: launcher });
+  await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, status: 'active', externalId: `act-${sessionId.slice(0, 8)}` });
+  const token = await createAccountToken({ accountId: w.accountId, userId: launcher, projectId: w.projectId, sessionId, name: 'synthetic-activated-session', serviceAccountId });
+  return { sessionId, bearer: { ...w, token: token.secretKey } };
+}
+
+describe('decision on AD26: an activated agent session acts as its agent, not as its person', () => {
+  test('the same write grant and actions: an activated session saves (200) and is held below its level (202 on its session), as a governed one; My Kortix of the same person: 202', async () => {
+    const w = await workspace();
+    const worker = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+    // The role of an activated session is all it holds: `project.read` loads the workspace (a governed grant has it implicitly).
+    await activate(w, worker, ['project.read', ...AGENT_READS, FILE]);
+    await storeGrant(w, 'config', '/Config/workflows', { type: 'service_account', id: worker }, 'write');
+    const governed = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE]);
+    const activated = await ungovernedSession(w, w.owner, worker);
+    for (const [label, session] of [['governed', governed], ['activated', activated]] as const) {
+      // The service account's write grant on /Config/workflows: saved.
+      const saved = await change(w, session.bearer.token, [{ path: `workflows/${label}.md`, content: `# by the ${label} session\n` }]);
+      expect([label, saved.status, saved.body.status]).toEqual([label, 200, 'applied']);
+      expect(fx.fileAtHead(w, `workflows/${label}.md`)).toBe(`# by the ${label} session\n`);
+      // No grant and no project.agent.write on /Agents/alpha.yaml: read, so its hold rule holds it on its session.
+      const held = await change(w, session.bearer.token, [edit('alpha', `Held for the ${label} session.`)]);
+      expect([label, held.status]).toEqual([label, 202]);
+      expect(held.body).toMatchObject({ reason: { code: 'config_level_insufficient' } });
+      expect((await heldRequest(w, held.body)).headRef).toBe(`held:${session.sessionId}`);
+    }
+    // The person's My Kortix session stays capped at read (AD26), even for a path the owner writes.
+    const mine = await fx.myKortixSession(w, w.owner);
+    const capped = await change(w, mine.bearer.token, [{ path: 'workflows/my-kortix.md', content: '# by My Kortix\n' }]);
+    expect(capped.status).toBe(202);
+    expect(fx.fileAtHead(w, 'workflows/my-kortix.md')).toBeNull();
   });
 });

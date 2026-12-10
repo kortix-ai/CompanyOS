@@ -257,15 +257,17 @@ export async function loadConfigWriteFacts(
  *   itself (it writes as the account's earliest owner);
  * - `service_account`: a `kortix_sa_` bearer, and a bot key (a workspace key
  *   of a service account, with no governed agent grant);
- * - `agent`: a governed agent session or an agent key: it acts as its agent
- *   (its list ∩ ceiling, `authorize` step 5a);
+ * - `agent`: a governed agent session, an agent key, or an activated agent
+ *   session (its service account has a role, so IAM authorizes it as the
+ *   service account): it acts as its agent (`authorize` step 5a). Its level
+ *   is its service account's config grants and the agent rule (T3: the live
+ *   rule writes only while it may automerge), with no AD26 cap, and the
+ *   session's hold rule decides whether a change below its level is held;
  * - `borrowed`: a session that acts as the person who starts it (My Kortix,
- *   a session-bound PAT, an ungoverned agent session). It takes that
- *   person's rule and no config grant to them or their teams (AD12,
- *   {@link loadConfigPrincipal}). An activated agent session (its service
- *   account has a role) is this kind too, but it acts as a governed agent
- *   does: its service account's grants, at their full level, and the
- *   session's hold rule decides whether its change is saved or held.
+ *   a session-bound PAT, an ungoverned agent session that is not
+ *   activated). It takes that person's rule, capped at
+ *   {@link BORROWED_CONFIG_LEVEL_CAP} for a write (AD26), and no config
+ *   grant to them or their teams (AD12, {@link loadConfigPrincipal}).
  */
 export type ConfigPrincipalKind = 'person' | 'service_account' | 'agent' | 'borrowed';
 
@@ -281,7 +283,9 @@ export function configPrincipalKind(credential: Credential, binding: Pick<TokenB
       return 'service_account';
     case 'agent_session':
       if (credential.agentPrincipal) return 'agent';
-      return credential.serviceAccountKey ? 'service_account' : 'borrowed';
+      if (credential.serviceAccountKey) return 'service_account';
+      // Activated: IAM authorizes the session as its service account, so it acts as its agent.
+      return credential.activated ? 'agent' : 'borrowed';
     case 'pat':
       return binding && (binding.sessionId != null || binding.agentGrant != null) ? 'borrowed' : 'person';
     default:
@@ -509,8 +513,10 @@ export function projectFolderLevelOf(held: { read: boolean; write: boolean; push
 
 /**
  * Decision AD26 (open; this is the recommended answer). A borrowed session
- * (My Kortix, a session of a workspace with no agents) acts as the person
- * who starts it, capped at this level. At `read` its config saves always
+ * (My Kortix, a session of a workspace with no agents, an ungoverned agent
+ * session that is not activated) acts as the person who starts it, capped
+ * at this level. An activated agent session is no borrowed session: it is
+ * kind `agent` ({@link configPrincipalKind}). At `read` its config saves always
  * become suggestions. Another answer is this one constant.
  */
 export const BORROWED_CONFIG_LEVEL_CAP: Exclude<PathLevel, 'none'> = 'read';

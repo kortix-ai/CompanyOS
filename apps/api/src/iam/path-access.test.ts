@@ -282,8 +282,11 @@ describe('configPrincipalKind: the principal behind a credential', () => {
     expect(configPrincipalKind(session({ sessionId: null, serviceAccountKey: true, agentPrincipal: true }), null)).toBe('agent');
     // A bot key: no session, no governed grant.
     expect(configPrincipalKind(session({ sessionId: null, serviceAccountKey: true }), null)).toBe('service_account');
-    // A session that is no governed agent acts as its launcher.
+    // A session that is no governed agent and is not activated acts as its launcher.
     expect(configPrincipalKind(session({}), null)).toBe('borrowed');
+    // An activated session (its service account has a role) acts as its agent; an activated bot key stays a service account.
+    expect(configPrincipalKind(session({ activated: true }), null)).toBe('agent');
+    expect(configPrincipalKind(session({ activated: true, sessionId: null, serviceAccountKey: true }), null)).toBe('service_account');
     expect(configPrincipalKind({ kind: 'sandbox' }, null)).toBe('person');
   });
 });

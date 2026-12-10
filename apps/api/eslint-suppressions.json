@@ -186,6 +186,11 @@
       "count": 1
     }
   },
+  "src/artifacts/service.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 1
+    }
+  },
   "src/auth/headless.ts": {
     "no-restricted-syntax": {
       "count": 10
@@ -854,6 +859,11 @@
       "count": 7
     }
   },
+  "src/connectors/routes/agent-access.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 2
+    }
+  },
   "src/connectors/routes/catalogues.ts": {
     "no-restricted-syntax": {
       "count": 6
@@ -889,6 +899,26 @@
     },
     "no-console": {
       "count": 3
+    }
+  },
+  "src/drives/project-folder.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 2
+    }
+  },
+  "src/drives/routes.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 11
+    }
+  },
+  "src/drives/search-index/readers.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 1
+    }
+  },
+  "src/drives/service.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 1
     }
   },
   "src/ensure-schema.ts": {
@@ -1148,6 +1178,11 @@
   "src/mcp/index.ts": {
     "no-restricted-properties": {
       "count": 1
+    }
+  },
+  "src/memory/layers.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 2
     }
   },
   "src/middleware/auth-actor.ts": {
@@ -1445,9 +1480,19 @@
       "count": 1
     }
   },
+  "src/projects/held-changes.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 1
+    }
+  },
   "src/projects/lib/access-requests.ts": {
     "no-console": {
       "count": 1
+    }
+  },
+  "src/projects/lib/config-save.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 2
     }
   },
   "src/projects/lib/connector-approval-decision.ts": {
@@ -1564,6 +1609,11 @@
   },
   "src/projects/lib/session-visibility.ts": {
     "kortix-api/replica-local": {
+      "count": 1
+    }
+  },
+  "src/projects/lib/session-workspace-access.ts": {
+    "kortix-api/path-access-decision": {
       "count": 1
     }
   },
@@ -1718,11 +1768,17 @@
     }
   },
   "src/projects/routes/agent-config.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 4
+    },
     "no-restricted-imports": {
       "count": 1
     }
   },
   "src/projects/routes/agent-scope.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 4
+    },
     "no-console": {
       "count": 1
     },
@@ -1751,6 +1807,11 @@
   "src/projects/routes/computers.ts": {
     "no-restricted-imports": {
       "count": 2
+    }
+  },
+  "src/projects/routes/config-versions.ts": {
+    "kortix-api/path-access-decision": {
+      "count": 3
     }
   },
   "src/projects/routes/connection-actions.ts": {
@@ -1817,6 +1878,9 @@
     "kortix-api/git-config-read": {
       "count": 8
     },
+    "kortix-api/path-access-decision": {
+      "count": 1
+    },
     "no-console": {
       "count": 3
     }
@@ -1847,6 +1911,9 @@
   "src/projects/routes/project-skills.ts": {
     "kortix-api/git-config-read": {
       "count": 4
+    },
+    "kortix-api/path-access-decision": {
+      "count": 5
     }
   },
   "src/projects/routes/projects.ts": {

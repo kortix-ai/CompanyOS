@@ -622,6 +622,22 @@ export function renameSlide(src: DeckSource, id: string, name: string): DeckOpRe
   });
 }
 
+/**
+ * Write the deck's name into `<title>` (made in `<head>` when missing). A blank or unchanged
+ * name changes nothing. Touches no slide: callers use the html (rename runs it on every undo step).
+ */
+export function setTitle(src: DeckSource, title: string): DeckOpResult {
+  const next = title.trim();
+  return edit(src, (doc) => {
+    if (!next) return null;
+    let el = doc.querySelector('title');
+    if (el?.textContent === next) return null;
+    if (!el) el = doc.head.appendChild(doc.createElement('title'));
+    el.textContent = next;
+    return { slides: [] };
+  });
+}
+
 /** Insert copied slides after `afterId` (null or unknown: at the end). Ids that collide are replaced. */
 export function pasteSlides(
   src: DeckSource,
@@ -774,7 +790,13 @@ export function setElementClass(
  * inline property.
  */
 export function setBox(src: DeckSource, elId: string, box: ElementBox): DeckOpResult {
+  if (!finiteBox(box)) return edit(src, () => null);
   return elementEdit(src, elId, (el) => writeBox(el, box));
+}
+
+/** A box a measurement got wrong (NaN, Infinity) is never written: the file would hold `NaNpx`. */
+function finiteBox(box: ElementBox): boolean {
+  return [box.x, box.y, box.w, box.h, box.rotate ?? 0].every(Number.isFinite);
 }
 
 /** Append elements to a slide, before its notes. New and colliding ids are assigned. */
@@ -974,7 +996,7 @@ export function setBoxes(src: DeckSource, entries: readonly BoxEntry[]): DeckOpR
     const slides = new Set<string>();
     for (const { id, box, style } of entries) {
       const el = findElement(doc, id);
-      if (!el) continue;
+      if (!el || !finiteBox(box)) continue;
       if (style) patchStyle(el, style);
       writeBox(el, box);
       const slide = slideIdOf(el);

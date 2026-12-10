@@ -22,6 +22,7 @@ import {
   placedMarkup,
   removeElements,
   renameSlide,
+  setTitle,
   replaceElement,
   reorder,
   reorderElements,
@@ -390,6 +391,17 @@ describe('slide ops', () => {
     expect(parseDeck(setThumbnail(RICH, null).html).thumbnailId).toBeNull();
   });
 
+  test('setTitle writes <title> once, creates it when missing, and keeps it on a blank name', () => {
+    const r = setTitle(MINIMAL, 'Board <update> & plan');
+    expect(parseDeck(r.html).title).toBe('Board <update> & plan');
+    expect(r.html.match(/<title>/g)?.length).toBe(1);
+    const none = MINIMAL.replace(/<title>[^<]*<\/title>/, '');
+    expect(parseDeck(setTitle(none, 'Q3').html).title).toBe('Q3');
+    expect(setTitle(MINIMAL, '   ').html).toBe(MINIMAL);
+    const same = setTitle(MINIMAL, parseDeck(MINIMAL).title);
+    expect(same.html).toBe(MINIMAL);
+  });
+
   test('setNotes writes plain text, creates the aside, and removes it when empty', () => {
     const r = setNotes(MINIMAL, 's2b3c4d', 'Say <this>\nthen that');
     expect(parseDeck(r.html).slides()[1].notes).toBe('Say <this>\nthen that');
@@ -483,6 +495,14 @@ describe('element ops', () => {
     expect(el(r2.html, 'sh1aaaa')!.getAttribute('style')).toBe(
       'position:absolute;left:1px;top:2px;width:3px;height:4px;background:var(--accent)',
     );
+  });
+
+  test('setBox and setBoxes refuse a box that is not a number (no NaNpx in the file)', () => {
+    expect(setBox(MINIMAL, 'e2aaaaa', { x: Number.NaN, y: 0, w: 10, h: 10, rotate: 0 }).slides).toEqual([]);
+    expect(setBox(MINIMAL, 'e2aaaaa', { x: 0, y: 0, w: Infinity, h: 10, rotate: 0 }).html).toBe(MINIMAL);
+    const r = setBoxes(MINIMAL, [{ id: 'e2aaaaa', box: { x: 0, y: 0, w: 10, h: 10, rotate: Number.NaN } }]);
+    expect(r.slides).toEqual([]);
+    expect(r.html).not.toContain('NaN');
   });
 
   test('inlineBox reads the box back', () => {

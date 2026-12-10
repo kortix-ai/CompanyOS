@@ -1097,6 +1097,20 @@ API's) is ignored: the release manifest records `config_dir: null`.
   entries, not historical releases. Retention does not authorize a fallback:
   boot still requires a proven pointer and verifies release content. Releases
   already removed by an older daemon are not restored by this retention rule.
+- **Session view.** Under path access the descriptor carries `view: { key }`,
+  and the descriptor request declares `config.view.v1`. When the key differs
+  from the one a kept release was built under or last cut to,
+  `purgeToView` (`services/config-provider/boot-config.ts`) deletes from every
+  kept release each file the new release does not list, removes the folders
+  that leaves empty, and rewrites the release's `<id>.json` (stamped
+  `view_key`), so it still verifies. A release left with no listed file is
+  removed whole. Paths the view still shows keep working through their old
+  absolute paths. Within one view nothing is cut. The cut runs at boot and at
+  every convergence whose descriptor names a release, before the apply, so a
+  hidden file leaves the box even when the apply waits for idle. With no
+  `view` field, nothing is cut and every manifest stays as before.
+  `viewPurgeMode()` is the switch for design OQ4 (`'files'`, built; `'releases'`
+  removes kept releases whole).
 - **Boot.** The box never checks out the project repository. `/workspace`
   starts empty, and an agent that needs the files runs `kortix workspaces
   clone`. `lifecycle.start()` waits for the config only: the desired release
@@ -1121,8 +1135,12 @@ API's) is ignored: the release manifest records `config_dir: null`.
   transcript restored. Nothing else restarts, and the answer carries
   `reload: null` either way. A turn in flight, or one admitted behind it
   (`PiRuntime.idle()`), defers the apply; it is asked again after the download,
-  right before the swap. A runtime that refuses the config keeps the previous
-  one, and the release is quarantined on the box.
+  right before the swap. One exception: under a session view, a release with
+  the same governance etag, the same start-only files and a file list that is
+  a subset of the running one (a narrowing) applies during the turn. The
+  release root moves, and `reconfigure` re-reads the skills when the turn
+  ends. Widening and every other change wait for idle. A runtime that refuses
+  the config keeps the previous one, and the release is quarantined on the box.
 - **Reporting.** Health carries the `config` block and `config_dir_sha`, and
   `harness.ready` requires `config.proven`. While a release
   owns the governance, a `/kortix/env` push of `KORTIX_COMPILED_AGENT_CONFIG`

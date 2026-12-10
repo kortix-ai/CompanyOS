@@ -1,13 +1,14 @@
 import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, existsSync } from 'node:fs'
-import { chmod, mkdir, open, readFile, readdir, readlink, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, open, readFile, readdir, readlink, rename, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import * as tar from 'tar'
 import {
   isPlainConfigDir,
   isPlainRelativePath,
+  VIEW_KEY,
   VOLUME_VERSION_ID,
   type ConfigReleaseFile,
 } from './descriptor'
@@ -94,6 +95,12 @@ export interface ReleaseManifest {
    * so a restarted daemon renders the same statement without asking the API.
    */
   agent_repoint_reason?: string | null
+  /**
+   * The session view this copy holds no file outside of: the view the release
+   * was built under, or the last view `purgeToView` cut it to. Absent for a
+   * release built without a view (every API before path access, the flag off).
+   */
+  view_key?: string | null
 }
 
 /** `/opt/kortix/config/current.json`: the last release proven on this box. */
@@ -293,6 +300,7 @@ export async function readReleaseManifest(root: string, releaseId: string): Prom
     ) {
       return null
     }
+    if (parsed.view_key != null && (typeof parsed.view_key !== 'string' || !VIEW_KEY.test(parsed.view_key))) return null
     assertFileList(parsed.files)
     return parsed
   } catch {
@@ -671,6 +679,7 @@ async function removeTree(dir: string): Promise<void> {
  * history and bootstrap symlinks can still name any earlier release, even
  * after a daemon restart. The session sandbox owns their lifetime.
  * Keeping bytes does not authorize them: boot still verifies the chosen release.
+ * Only a change of session view takes files out of them (`purgeToView`).
  */
 export async function pruneBootConfigs(root: string, keep: readonly string[]): Promise<void> {
   const kept = new Set(keep)
@@ -683,4 +692,155 @@ export async function pruneBootConfigs(root: string, keep: readonly string[]): P
     if (entry.isDirectory()) await removeTree(path).catch(() => undefined)
     else if (entry.name.endsWith('.json') || entry.name.endsWith('.tmp')) await rm(path, { force: true }).catch(() => undefined)
   }
+}
+
+/**
+ * How a change of session view cuts the releases kept on this box: the one
+ * switch for A5 design OQ4 (decision AD34).
+ *
+ * - `'files'` (the recommendation, built): delete from every kept release each
+ *   file the new release does not list. A path that stays visible keeps
+ *   working through its old absolute path, so the 2026-11-21 retention rule
+ *   still holds for every path the session may read.
+ * - `'releases'`: remove every kept release whole. Simpler, but it breaks every
+ *   old path, the visible ones too (trap T23).
+ */
+export function viewPurgeMode(): 'files' | 'releases' {
+  return 'files'
+}
+
+export interface ViewPurgeResult {
+  /** Kept releases cut to the view: files deleted where hidden, manifest rewritten. */
+  cut: number
+  /** Kept releases removed whole: none of their files stays visible, or the mode removes releases. */
+  removed: number
+  /** Files and symlinks deleted from kept releases. */
+  files: number
+}
+
+/**
+ * Cut every release kept on this box to a session view (A5.2).
+ *
+ * Releases stay on disk for the sandbox's lifetime (`pruneBootConfigs`), so a
+ * file the session may no longer read would outlive a view change in an older
+ * release (design gap G5, trap T23). For each kept release not yet cut to
+ * `view.key`:
+ *
+ *   1. delete every file and symlink in it that `files` does not list;
+ *   2. remove the folders that leaves empty: no folder name of a hidden path stays;
+ *   3. rewrite its `<id>.json` to the files it still holds, stamped with the
+ *      view, so `verifyRelease` passes against it at the next boot.
+ *
+ * A release with a manifest that keeps no listed file is removed whole.
+ *
+ * Within one view nothing changes: a release already stamped with `view.key`
+ * (cut to it, or built under it) is skipped, so a file a newer version deletes
+ * stays in the older releases of that view (the 2026-11-21 retention rule).
+ * Files are deleted before the manifest is rewritten, and a manifest before
+ * its folder is removed: a purge that stops halfway leaves the release
+ * unstamped, and the next purge finishes it.
+ *
+ * Paths decide visibility, not blob IDs: an older copy of a path the view
+ * still shows stays. No view (every API before path access, and the flag off):
+ * nothing is cut.
+ */
+export async function purgeToView(input: {
+  root?: string
+  view: { key: string } | null | undefined
+  /** The new release's file list. Null for a governance-only release: no path stays visible. */
+  files: readonly ConfigReleaseFile[] | null
+}): Promise<ViewPurgeResult> {
+  const result: ViewPurgeResult = { cut: 0, removed: 0, files: 0 }
+  const { view } = input
+  if (!view) return result
+  const root = input.root ?? bootConfigRoot()
+  const visible = new Set((input.files ?? []).map(([path]) => path))
+  // `verifyRelease` walks a release under this lock: it never sees a half-cut one.
+  await withReleaseStoreLock(async () => {
+    for (const entry of await readdir(root, { withFileTypes: true }).catch(() => [])) {
+      if (!entry.isDirectory() || !isReleaseId(entry.name)) continue
+      const id = entry.name
+      const manifest = await readReleaseManifest(root, id)
+      if (manifest?.view_key === view.key) continue
+      if (viewPurgeMode() === 'releases') {
+        await removeRelease(root, id)
+        result.removed += 1
+        continue
+      }
+      const dir = releaseDir(root, id)
+      const held = await listEntries(dir)
+      const hidden = held.filter((path) => !visible.has(path))
+      await deleteEntries(dir, hidden)
+      result.files += hidden.length
+      const kept = manifest?.files.filter(([path]) => visible.has(path)) ?? null
+      if (kept === null ? hidden.length === held.length : kept.length === 0) {
+        await removeRelease(root, id)
+        result.removed += 1
+      } else if (manifest && kept) {
+        await writeReleaseManifest(root, { ...manifest, files: kept, view_key: view.key })
+        result.cut += 1
+      }
+    }
+  })
+  if (result.cut + result.removed > 0) {
+    // Counts only: the log never names a hidden path.
+    logger.info('[boot-config] kept releases cut to the session view', { view: view.key.slice(0, 12), ...result })
+  }
+  return result
+}
+
+/** Every file and symlink in `dir`, relative to it. A symlink is listed, never followed. */
+async function listEntries(dir: string, prefix = ''): Promise<string[]> {
+  const found: string[] = []
+  for (const entry of await readdir(join(dir, prefix), { withFileTypes: true })) {
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) found.push(...(await listEntries(dir, path)))
+    else found.push(path)
+  }
+  return found
+}
+
+/**
+ * Delete `paths` (files and symlinks, relative to `dir`) from a sealed
+ * release, then the folders that leaves empty. A folder gets its write bit back
+ * only while an entry in it is deleted, then its own mode again: what stays is
+ * sealed exactly as before.
+ */
+async function deleteEntries(dir: string, paths: readonly string[]): Promise<void> {
+  if (paths.length === 0) return
+  const modes = new Map<string, number>()
+  const writable = async (folder: string) => {
+    if (modes.has(folder)) return
+    const mode = (await lstat(folder)).mode & 0o7777
+    modes.set(folder, mode)
+    await chmod(folder, mode | 0o700)
+  }
+  const folders = new Set<string>()
+  try {
+    for (const path of paths) {
+      const target = join(dir, path)
+      await writable(dirname(target))
+      await unlink(target).catch((err: NodeJS.ErrnoException) => {
+        if (err.code !== 'ENOENT') throw err
+      })
+      const parts = path.split('/')
+      for (let depth = 1; depth < parts.length; depth++) folders.add(parts.slice(0, depth).join('/'))
+    }
+    // Deepest first, so a folder that held only emptied folders goes too.
+    for (const rel of [...folders].sort((a, b) => b.split('/').length - a.split('/').length)) {
+      const folder = join(dir, rel)
+      if ((await readdir(folder)).length > 0) continue
+      await writable(dirname(folder))
+      await rmdir(folder)
+      modes.delete(folder)
+    }
+  } finally {
+    for (const [folder, mode] of modes) await chmod(folder, mode).catch(() => undefined)
+  }
+}
+
+/** Remove a kept release: its manifest first (it names every path), then its folder. */
+async function removeRelease(root: string, releaseId: string): Promise<void> {
+  await rm(manifestPath(root, releaseId), { force: true })
+  await removeTree(releaseDir(root, releaseId))
 }

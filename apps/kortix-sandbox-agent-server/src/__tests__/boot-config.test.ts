@@ -32,6 +32,7 @@ import {
   extractConfigArchive,
   materializeRelease,
   pruneBootConfigs,
+  purgeToView,
   quarantineRelease,
   readBootConfigPointer,
   readQuarantine,
@@ -355,5 +356,154 @@ describe('JSON store publication characterization', () => {
     const file = join(root, 'not-directory')
     writeFileSync(file, 'occupied')
     await expect(writeReleaseManifest(file, manifest)).rejects.toMatchObject({ code: 'EEXIST' })
+  })
+})
+
+/**
+ * A change of session view (A5.2): every kept release loses the files the new
+ * release does not list, and still verifies against its rewritten manifest.
+ * Paths the view still shows keep working through their old absolute paths.
+ */
+describe('purgeToView: a change of session view cuts every kept release', () => {
+  const VIEW_A = 'a'.repeat(64)
+  const VIEW_B = 'b'.repeat(64)
+  const HIDDEN = 'skills/secret'
+
+  /** Every file, symlink and folder under the store, relative to it. */
+  function storeEntries(): string[] {
+    const found: string[] = []
+    const walk = (rel: string) => {
+      for (const entry of readdirSync(join(store, rel), { withFileTypes: true })) {
+        const path = rel ? `${rel}/${entry.name}` : entry.name
+        found.push(path)
+        if (entry.isDirectory()) walk(path)
+      }
+    }
+    walk('')
+    return found
+  }
+
+  /** Three versions on disk; the first two hold the hidden folder, and the third deletes nothing. */
+  async function threeReleases(): Promise<BuiltRelease[]> {
+    write(repo, 'scripts/bounded-job', '#!/bin/sh\nprintf "bootstrap:%s\\n" "$1"\n')
+    chmodSync(join(repo, 'scripts/bounded-job'), 0o755)
+    write(repo, `${HIDDEN}/SKILL.md`, 'SECRET\n')
+    write(repo, `${HIDDEN}/notes/deep.md`, 'DEEPER SECRET\n')
+    const built: BuiltRelease[] = []
+    for (const version of ['v1', 'v2', 'v3']) {
+      write(repo, `${REL}/agents/kortix.md`, `PROMPT ${version}\n`)
+      built.push(release(version))
+      await materialize(built.at(-1)!)
+    }
+    return built
+  }
+
+  /** The release a narrower view gets: the hidden folder is not in it. */
+  function narrowed(): BuiltRelease {
+    git(repo, 'rm', '-rq', HIDDEN)
+    return release('view B')
+  }
+
+  test('a hidden file leaves every kept release; every listed file and manifest still verify', async () => {
+    const kept = await threeReleases()
+    const next = narrowed()
+
+    const result = await purgeToView({ root: store, view: { key: VIEW_B }, files: next.descriptor.files })
+
+    expect(result).toEqual({ cut: 3, removed: 0, files: 6 })
+    expect(storeEntries().filter((path) => path.includes('secret'))).toEqual([])
+    for (const built of kept) {
+      const id = built.descriptor.release_id!
+      const manifest = await readReleaseManifest(store, id)
+      expect(manifest).not.toBeNull()
+      expect(manifest!.view_key).toBe(VIEW_B)
+      expect(manifest!.files).toEqual(built.descriptor.files!.filter(([path]) => !path.startsWith(`${HIDDEN}/`)))
+      expect(readFileSync(`${releaseDir(store, id)}.json`, 'utf8')).not.toContain('secret')
+      const dir = releaseDir(store, id)
+      expect(await verifyRelease({ dir, files: manifest!.files, configDir: manifest!.config_dir, managedSkillsDir: overlay })).toBe(true)
+      // What stays is sealed exactly as before.
+      expect(statSync(dir).mode & 0o777).toBe(0o555)
+      expect(statSync(join(dir, REL, 'skills')).mode & 0o777).toBe(0o555)
+      expect(statSync(join(dir, 'app.ts')).mode & 0o777).toBe(0o444)
+      expect(() => writeFileSync(join(dir, 'new.md'), 'x')).toThrow()
+      // `skills/` held only the hidden folder: no empty folder names it.
+      expect(existsSync(join(dir, 'skills'))).toBe(false)
+    }
+  })
+
+  test('a path that stays visible works through its old absolute path and a symlink after three releases and a reboot', async () => {
+    const [first, , third] = await threeReleases()
+    const firstDir = releaseDir(store, first!.descriptor.release_id!)
+    const helper = join(firstDir, 'scripts/bounded-job')
+    const scriptsLink = join(root, 'scripts-link')
+    symlinkSync(join(firstDir, 'scripts'), scriptsLink)
+    await activateBootConfig(store, {
+      release_id: third!.descriptor.release_id!,
+      source_commit: third!.descriptor.source_commit!,
+      config_dir: REL,
+      dir: releaseDir(store, third!.descriptor.release_id!),
+      proven: true,
+    })
+    const next = narrowed()
+    await purgeToView({ root: store, view: { key: VIEW_B }, files: next.descriptor.files })
+
+    // The reboot reads only the disk: the pointer, its manifest, and the same view again.
+    const pointer = await readBootConfigPointer(store)
+    const manifest = await readReleaseManifest(store, pointer!.release_id)
+    expect(await verifyRelease({ dir: pointer!.dir, files: manifest!.files, configDir: REL, managedSkillsDir: overlay })).toBe(true)
+    expect(await purgeToView({ root: store, view: { key: VIEW_B }, files: next.descriptor.files })).toEqual({ cut: 0, removed: 0, files: 0 })
+    for (const loop of ['triage-startup', 'infra-startup']) {
+      for (const path of [helper, join(scriptsLink, 'bounded-job')]) {
+        const run = spawnSync(path, [loop], { encoding: 'utf8' })
+        expect(run.status).toBe(0)
+        expect(run.stdout).toBe(`bootstrap:${loop}\n`)
+      }
+    }
+    expect(existsSync(join(firstDir, HIDDEN))).toBe(false)
+  })
+
+  test('within one view nothing changes: a file a newer version deletes stays in the older release', async () => {
+    write(repo, 'notes/old.md', 'OLD\n')
+    const older = release('older')
+    await materializeRelease({ root: store, manifest: { ...manifestOf(older), view_key: VIEW_A }, archive: older.archive, managedSkillsDir: overlay })
+    const before = readFileSync(`${releaseDir(store, older.descriptor.release_id!)}.json`, 'utf8')
+    git(repo, 'rm', '-q', 'notes/old.md')
+    const newer = release('newer')
+
+    expect(await purgeToView({ root: store, view: { key: VIEW_A }, files: newer.descriptor.files })).toEqual({ cut: 0, removed: 0, files: 0 })
+    expect(readFileSync(join(releaseDir(store, older.descriptor.release_id!), 'notes/old.md'), 'utf8')).toBe('OLD\n')
+    expect(readFileSync(`${releaseDir(store, older.descriptor.release_id!)}.json`, 'utf8')).toBe(before)
+  })
+
+  test('no view field: nothing is purged, and the manifests stay byte for byte', async () => {
+    const kept = await threeReleases()
+    const next = narrowed()
+    const before = storeEntries().map((path) => [path, path.endsWith('.json') ? readFileSync(join(store, path), 'utf8') : ''])
+
+    for (const view of [undefined, null]) {
+      expect(await purgeToView({ root: store, view, files: next.descriptor.files })).toEqual({ cut: 0, removed: 0, files: 0 })
+    }
+    expect(storeEntries().map((path) => [path, path.endsWith('.json') ? readFileSync(join(store, path), 'utf8') : ''])).toEqual(before)
+    for (const built of kept) {
+      expect(existsSync(join(releaseDir(store, built.descriptor.release_id!), HIDDEN, 'notes/deep.md'))).toBe(true)
+      expect(await readReleaseManifest(store, built.descriptor.release_id!)).toEqual(manifestOf(built))
+    }
+  })
+
+  test('a release without a manifest loses its hidden files; a release that keeps no listed file is removed whole', async () => {
+    const [first, second] = await threeReleases()
+    rmSync(`${releaseDir(store, second!.descriptor.release_id!)}.json`)
+    const next = narrowed()
+
+    await purgeToView({ root: store, view: { key: VIEW_B }, files: next.descriptor.files })
+    const orphan = releaseDir(store, second!.descriptor.release_id!)
+    expect(existsSync(join(orphan, HIDDEN))).toBe(false)
+    expect(existsSync(join(orphan, 'app.ts'))).toBe(true)
+    expect(existsSync(`${orphan}.json`)).toBe(false)
+
+    // A governance-only release under a view: no path stays visible.
+    await purgeToView({ root: store, view: { key: VIEW_A }, files: null })
+    expect(readdirSync(store)).toEqual([])
+    expect(existsSync(releaseDir(store, first!.descriptor.release_id!))).toBe(false)
   })
 })

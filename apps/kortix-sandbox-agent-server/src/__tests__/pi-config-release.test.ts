@@ -6,14 +6,14 @@
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Hono } from 'hono'
 import type { Config } from '@/lib/config/config'
 import { createPiConfigReleases, type PiConfigReleases } from '@/harness/pi/config-release'
 import { createPiControlService } from '@/harness/pi/control'
-import { readBootConfigPointer, readQuarantine, releaseDir } from '@/services/config-provider/boot-config'
+import { readBootConfigPointer, readQuarantine, readReleaseManifest, releaseDir, verifyRelease } from '@/services/config-provider/boot-config'
 import { ConvergeBusyError } from '@/services/config-provider/release'
 import { compiledAgentConfigFromEnv } from '@/services/config-provider/compiled-agent-config'
 import { MAX_ENV_STRING_BYTES, envStringBytes } from '@kortix/api-contract/compiled-agent-config-env'
@@ -24,6 +24,7 @@ import {
   FEATURE_DISABLED,
   buildRelease,
   commitAll,
+  git,
   initRepo,
   publishRelease,
   serveRelease,
@@ -688,6 +689,189 @@ describe('pi config releases: convergence', () => {
     const { releases } = create()
     const result = await releases.converge(null)
     expect(result).toMatchObject({ ok: false, outcome: 'failed', reason: 'the pi runtime is not running; nothing to apply' })
+  })
+})
+
+describe('pi config releases: the session view (A5.2)', () => {
+  const VIEW_A = 'a'.repeat(64)
+  const VIEW_B = 'b'.repeat(64)
+  const HIDDEN = 'skills/secret'
+
+  const inView = (built: BuiltRelease, key: string): BuiltRelease => ({ ...built, descriptor: { ...built.descriptor, view: { key } } })
+
+  /** The release directories in the store, each with its manifest. */
+  async function keptReleases() {
+    const ids = readdirSync(root).filter((name) => /^[0-9a-f]{64}$/.test(name))
+    return Promise.all(ids.map(async (id) => ({ id, dir: releaseDir(root, id), manifest: await readReleaseManifest(root, id) })))
+  }
+
+  /** The hidden folder in the tree; `release` registers one skill and keeps every earlier file. */
+  function withHiddenSkill(): void {
+    write(repo, `${HIDDEN}/SKILL.md`, '---\nname: secret\ndescription: secret skill\n---\nSECRET BODY\n')
+  }
+
+  /** The same tree minus the hidden folder, under the same governance: a pure narrowing. */
+  function narrowedRelease(prompt: string): BuiltRelease {
+    git(repo, 'rm', '-rq', HIDDEN)
+    return buildRelease(repo, commitAll(repo, 'narrowed'), { projectId: 'proj-1', governance: governance(prompt) })
+  }
+
+  test('a view change cuts every kept release; visible paths survive three releases and a reboot', async () => {
+    write(repo, 'scripts/bounded-job', '#!/bin/sh\nprintf "bootstrap:%s\\n" "$1"\n')
+    chmodSync(join(repo, 'scripts/bounded-job'), 0o755)
+    withHiddenSkill()
+    serveRelease(api, inView(release('deploy', 'first'), VIEW_A))
+    const { releases } = create()
+    await releases.boot()
+    const firstRoot = releases.projectRoot() ?? ''
+    const helper = join(firstRoot, 'scripts/bounded-job')
+    const scriptsLink = join(tmp, 'scripts')
+    symlinkSync(join(firstRoot, 'scripts'), scriptsLink)
+    const runtime = fakeRuntime()
+    serveRelease(api, inView(release('second', 'second'), VIEW_A))
+    expect((await releases.converge(runtime)).outcome).toBe('applied')
+    // Within one view nothing changes: both releases still hold the folder.
+    expect((await keptReleases()).filter(({ dir }) => existsSync(join(dir, HIDDEN)))).toHaveLength(2)
+
+    git(repo, 'rm', '-rq', HIDDEN)
+    const third = inView(release('third', 'third'), VIEW_B)
+    serveRelease(api, third)
+    expect((await releases.converge(runtime)).outcome).toBe('applied')
+
+    const rebooted = create().releases
+    await rebooted.boot()
+    expect(rebooted.report()).toMatchObject({ release_id: third.descriptor.release_id, source: 'release', proven: true })
+    const kept = await keptReleases()
+    expect(kept).toHaveLength(3)
+    for (const { dir, manifest } of kept) {
+      expect(existsSync(join(dir, HIDDEN))).toBe(false)
+      expect(manifest?.view_key).toBe(VIEW_B)
+      expect(await verifyRelease({ dir, files: manifest!.files, configDir: null, managedSkillsDir: join(tmp, 'managed') })).toBe(true)
+    }
+    expect(existsSync(join(firstRoot, 'skills/deploy/SKILL.md'))).toBe(true)
+    for (const loop of ['triage-startup', 'infra-startup']) {
+      for (const path of [helper, join(scriptsLink, 'bounded-job')]) {
+        const result = spawnSync(path, [loop], { encoding: 'utf8' })
+        expect(result.status).toBe(0)
+        expect(result.stdout).toBe(`bootstrap:${loop}\n`)
+      }
+    }
+  })
+
+  test('no view field: a release that drops a file leaves it in every kept release, and no manifest names a view', async () => {
+    withHiddenSkill()
+    serveRelease(api, release('deploy', 'same'))
+    const { releases } = create()
+    await releases.boot()
+    const firstRoot = releases.projectRoot() ?? ''
+    serveRelease(api, narrowedRelease('same'))
+    expect((await releases.converge(fakeRuntime())).outcome).toBe('applied')
+
+    expect(readFileSync(join(firstRoot, HIDDEN, 'SKILL.md'), 'utf8')).toContain('SECRET BODY')
+    for (const { id } of await keptReleases()) expect(readFileSync(`${releaseDir(root, id)}.json`, 'utf8')).not.toContain('view_key')
+    expect(api.descriptorRequests.at(-1)!.body).toMatchObject({ capabilities: ['agent-config.env-gz.v1', 'config.view.v1'] })
+  })
+
+  test('no view field: a narrowing during a turn still waits for idle', async () => {
+    withHiddenSkill()
+    const one = release('deploy', 'same')
+    serveRelease(api, one)
+    const { releases } = create()
+    await releases.boot()
+    serveRelease(api, narrowedRelease('same'))
+    const runtime = fakeRuntime()
+    runtime.state.idle = false
+
+    const deferred = await releases.converge(runtime)
+    expect(deferred).toMatchObject({ ok: false, outcome: 'failed' })
+    expect(deferred.reason).toContain('a turn is running')
+    expect(releases.projectRoot()).toBe(releaseDir(root, one.descriptor.release_id!))
+  })
+
+  test('narrowing during a turn applies: the root moves, nothing restarts, and the hidden file is gone from every release', async () => {
+    withHiddenSkill()
+    serveRelease(api, inView(release('deploy', 'same'), VIEW_A))
+    const { releases, env } = create()
+    await releases.boot()
+    const narrowed = inView(narrowedRelease('same'), VIEW_B)
+    serveRelease(api, narrowed)
+    const runtime = fakeRuntime()
+    runtime.state.idle = false
+
+    const applied = await releases.converge(runtime)
+
+    expect(applied).toMatchObject({ ok: true, outcome: 'applied', reason: null })
+    expect(applied.config).toMatchObject({ release_id: narrowed.descriptor.release_id, source: 'release', proven: true })
+    expect(runtime.state).toMatchObject({ reconfigures: 1, restarts: 0 })
+    expect(releases.projectRoot()).toBe(releaseDir(root, narrowed.descriptor.release_id!))
+    expect((await readBootConfigPointer(root))?.release_id).toBe(narrowed.descriptor.release_id!)
+    expect(env.KORTIX_COMPILED_AGENT_CONFIG).toBe(governance('same'))
+    for (const { dir } of await keptReleases()) expect(existsSync(join(dir, HIDDEN))).toBe(false)
+  })
+
+  test('a narrowing that changes the governance waits for idle, but the hidden file leaves every release now', async () => {
+    withHiddenSkill()
+    const one = inView(release('deploy', 'same'), VIEW_A)
+    serveRelease(api, one)
+    const { releases } = create()
+    await releases.boot()
+    const runtime = fakeRuntime()
+    runtime.state.idle = false
+
+    serveRelease(api, inView(narrowedRelease('another prompt'), VIEW_B))
+    const waited = await releases.converge(runtime)
+
+    expect(waited).toMatchObject({ ok: false, outcome: 'failed' })
+    expect(waited.reason).toContain('a turn is running')
+    expect(releases.projectRoot()).toBe(releaseDir(root, one.descriptor.release_id!))
+    expect(runtime.state).toMatchObject({ reconfigures: 0, restarts: 0 })
+    // The running release lost the file and still verifies: the apply waits, the purge does not.
+    const [running] = await keptReleases()
+    expect(existsSync(join(running!.dir, HIDDEN))).toBe(false)
+    expect(await verifyRelease({ dir: running!.dir, files: running!.manifest!.files, configDir: null, managedSkillsDir: join(tmp, 'managed') })).toBe(true)
+  })
+
+  test('a view that widens back to an earlier release rebuilds its cut copy from the archive', async () => {
+    withHiddenSkill()
+    const one = inView(release('deploy', 'same'), VIEW_A)
+    serveRelease(api, one)
+    const { releases } = create()
+    await releases.boot()
+    const firstRoot = releaseDir(root, one.descriptor.release_id!)
+    const runtime = fakeRuntime()
+    serveRelease(api, inView(narrowedRelease('same'), VIEW_B))
+    expect((await releases.converge(runtime)).outcome).toBe('applied')
+    expect(existsSync(join(firstRoot, HIDDEN))).toBe(false)
+
+    serveRelease(api, one)
+    expect((await releases.converge(runtime)).outcome).toBe('applied')
+    expect(releases.projectRoot()).toBe(firstRoot)
+    expect(readFileSync(join(firstRoot, HIDDEN, 'SKILL.md'), 'utf8')).toContain('SECRET BODY')
+    expect(await verifyRelease({ dir: firstRoot, files: one.descriptor.files!, configDir: null, managedSkillsDir: join(tmp, 'managed') })).toBe(true)
+    expect((await readReleaseManifest(root, one.descriptor.release_id!))?.view_key).toBe(VIEW_A)
+  })
+
+  test('widening during a turn waits for idle, then applies', async () => {
+    const one = inView(release('deploy', 'same'), VIEW_A)
+    serveRelease(api, one)
+    const { releases } = create()
+    await releases.boot()
+    const runtime = fakeRuntime()
+    runtime.state.idle = false
+
+    withHiddenSkill()
+    const wider = inView(buildRelease(repo, commitAll(repo, 'wider'), { projectId: 'proj-1', governance: governance('same') }), VIEW_B)
+    serveRelease(api, wider)
+    const waited = await releases.converge(runtime)
+    expect(waited).toMatchObject({ ok: false, outcome: 'failed' })
+    expect(waited.reason).toContain('a turn is running')
+    expect(releases.projectRoot()).toBe(releaseDir(root, one.descriptor.release_id!))
+    expect(runtime.state).toMatchObject({ reconfigures: 0, restarts: 0 })
+
+    runtime.state.idle = true
+    expect((await releases.converge(runtime)).outcome).toBe('applied')
+    expect(releases.projectRoot()).toBe(releaseDir(root, wider.descriptor.release_id!))
+    expect(readFileSync(join(releases.projectRoot()!, HIDDEN, 'SKILL.md'), 'utf8')).toContain('SECRET BODY')
   })
 })
 

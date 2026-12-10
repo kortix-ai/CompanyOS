@@ -106,6 +106,19 @@ export interface PresentControls {
 const prefersReducedMotion = (win: Window) =>
   win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
+/** Pause every video and audio in `root` and in the same-origin frames inside it (the editor's stage). */
+function quietPage(root: Element): void {
+  const media = [...root.querySelectorAll<HTMLMediaElement>('video, audio')];
+  for (const frame of root.querySelectorAll('iframe')) {
+    try {
+      media.push(...(frame.contentDocument?.querySelectorAll<HTMLMediaElement>('video, audio') ?? []));
+    } catch {
+      // A cross-origin frame (an embedded player) is not ours to reach.
+    }
+  }
+  for (const el of media) el.pause();
+}
+
 /**
  * Mount once inside the deck editor. It does nothing until `requestPresent` runs. The present
  * request is read in the store's own listener, so the Fullscreen request and `window.open` run
@@ -185,6 +198,8 @@ export function DeckPresent({
         (el) => el !== root && !el.hasAttribute('inert'),
       );
       for (const el of inerted) el.setAttribute('inert', '');
+      // A video playing in the editor behind stops: only the presentation plays sound.
+      for (const el of inerted) quietPage(el);
       // Refused (no gesture left after the popup, or no permission): the root stays a fixed
       // overlay over the whole viewport.
       try {

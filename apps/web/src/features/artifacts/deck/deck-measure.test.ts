@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
 import { deckToPptxPlan, missingParts, type MeasuredText } from './deck-export-pptx';
-import { ExportAborted, loadFrame, measureSlideElement, paragraphsOf, type AssetReader, type Snapshotter } from './deck-measure';
+import { ExportAborted, loadFrame, measureSlideElement, paragraphsOf, unrotateSnapshotClone, type AssetReader, type Snapshotter } from './deck-measure';
 import { safeLink } from './deck-print';
 
 const VIEW = 'https://files.example.test/v1/artifacts/s/TOKEN123/index.html';
@@ -162,5 +162,31 @@ describe('measure: transforms', () => {
     const el = slide.querySelector('[data-el]') as HTMLElement;
     expect(el.style.getPropertyPriority('transform')).toBe('important');
     expect(el.style.getPropertyValue('transform')).toContain('matrix');
+  });
+
+  test('a snapshot clone draws its element unrotated: the pptx turns the picture once', () => {
+    const slide = slideOf(
+      '<div data-el="g1aaaaa" style="transform:rotate(10deg)"><svg data-el="c1aaaaa" data-kind="chart" data-kx-snap="on" style="transform:rotate(8deg)"><rect/></svg></div>',
+    );
+    slide.style.transform = 'scale(1)';
+    slide.setAttribute('data-kx-snap', 'root');
+    const clone = slide.cloneNode(true) as HTMLElement;
+    unrotateSnapshotClone(clone);
+    for (const sel of ['[data-el="c1aaaaa"]', '[data-el="g1aaaaa"]']) {
+      const el = clone.querySelector(sel) as HTMLElement;
+      expect(el.style.getPropertyValue('transform')).toBe('none');
+      expect(el.style.getPropertyPriority('transform')).toBe('important');
+    }
+    // The slide itself and the live slide are left alone.
+    expect(clone.style.getPropertyValue('transform')).toBe('scale(1)');
+    expect((slide.querySelector('[data-el="c1aaaaa"]') as HTMLElement).style.getPropertyValue('transform')).toBe('rotate(8deg)');
+  });
+
+  test('a whole-slide or background clone keeps every transform', () => {
+    const slide = slideOf('<div data-el="g1aaaaa" style="transform:rotate(10deg)">x</div>');
+    slide.setAttribute('data-kx-snap', 'bg');
+    const clone = slide.cloneNode(true) as HTMLElement;
+    unrotateSnapshotClone(clone);
+    expect((clone.querySelector('[data-el]') as HTMLElement).style.getPropertyValue('transform')).toBe('rotate(10deg)');
   });
 });

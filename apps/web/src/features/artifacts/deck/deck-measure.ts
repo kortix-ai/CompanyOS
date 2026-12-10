@@ -333,6 +333,7 @@ export function createSnapshotter(doc: Document, assets: AssetReader): Snapshott
       for (const [el] of marks) el.removeAttribute(SNAP);
     }
     for (const n of clone.querySelectorAll('aside.notes, script')) n.remove();
+    unrotateSnapshotClone(clone);
     // Pictures as data URLs: the SVG image loads nothing from outside.
     await Promise.all(
       [...clone.querySelectorAll('img')].map(async (img) => {
@@ -416,6 +417,17 @@ export function createSnapshotter(doc: Document, assets: AssetReader): Snapshott
       return out.toDataURL('image/jpeg', 0.92);
     },
   };
+}
+
+/**
+ * In a snapshot clone of one element (`data-kx-snap` on/deco), take the transform off the element
+ * and every ancestor below the slide. The crop is the unrotated box (`cropOf`) and the pptx turns
+ * the picture by the measured rotation: a rotated drawing would be turned twice.
+ */
+export function unrotateSnapshotClone(clone: Element): void {
+  const target = clone.querySelector(`[${SNAP}=on],[${SNAP}=deco]`);
+  for (let p: Element | null = target; p && p !== clone; p = p.parentElement)
+    (p as HTMLElement).style.setProperty('transform', 'none', 'important');
 }
 
 const escapeXml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);

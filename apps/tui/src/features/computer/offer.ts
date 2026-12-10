@@ -82,13 +82,106 @@ function allowLeft(grantedUntil: string | null, nowMs: number): string | null {
 }
 
 /** The rows of `/computer`. */
+/** One of the person's computers as the server lists it (`GET /tunnel/connections`). */
+export interface YourComputer {
+  tunnelId: string;
+  name: string;
+  isLive: boolean;
+  /** `null`: an owner-less team machine, not this person's. */
+  ownerUserId?: string | null;
+  access?: {
+    mode: string;
+    grantedUntil: string | null;
+    pendingRequest?: { capability: string; requestedAt: string; change?: unknown } | null;
+  } | null;
+}
+
+/** The person's own computers, live first. */
+function ownComputers<T extends YourComputer>(computers: readonly T[] | undefined): T[] {
+  return (computers ?? [])
+    .filter((computer) => computer.ownerUserId !== null)
+    .sort((a, b) => Number(b.isLive) - Number(a.isLive));
+}
+
+function yourComputerLine(computer: YourComputer, nowMs: number): string {
+  const access = computer.isLive && computer.access ? computer.access : null;
+  return [
+    computer.name,
+    computer.isLive ? 'Online' : 'Offline',
+    access ? (ACCESS_NAMES[access.mode] ?? access.mode) : null,
+    access?.mode === 'ask' ? allowLeft(access.grantedUntil, nowMs) : null,
+    access?.pendingRequest ? 'waiting for your OK there' : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/**
+ * Requests waiting for the person on another of their computers ("Ask each
+ * time"). Only that computer can allow one (a widening from elsewhere is a
+ * `409`), so the TUI says where to answer. `hereTunnelId`: this computer,
+ * whose own request the request sheet answers.
+ */
+export function remoteRequests(
+  computers: readonly YourComputer[] | undefined,
+  hereTunnelId: string | null | undefined,
+): { key: string; line: string }[] {
+  return ownComputers(computers).flatMap((computer) => {
+    const request = computer.isLive ? computer.access?.pendingRequest : null;
+    if (!request || computer.tunnelId === hereTunnelId) return [];
+    const what = request.change
+      ? 'to change when Kortix may use it'
+      : `to use ${CAPABILITY_NAMES[request.capability] ?? request.capability}`;
+    return [
+      {
+        key: `${computer.tunnelId}:${request.requestedAt}`,
+        line: `${computer.name} asks ${what}: answer in the Kortix app on ${computer.name}`,
+      },
+    ];
+  });
+}
+
+/** Your other computers: shown on more than one row, at most this many. */
+const MAX_COMPUTER_ROWS = 4;
+
 export function computerStatusLines(input: {
   here: ComputerHere;
   hostOrigin: string;
   /** `useSessionComputer(...).status` for the open session. */
   session: SessionComputerStatus | null | undefined;
   hasSession: boolean;
+  /** The TUI runs on a PTXP box or over SSH (`remoteMachine`). */
+  remote?: boolean;
+  /** `GET /tunnel/connections`; undefined while it loads. */
+  computers?: readonly YourComputer[];
   nowMs?: number;
+}): { label: string; value: string }[] {
+  const nowMs = input.nowMs ?? Date.now();
+  const hereTunnelId = input.here.kind === 'connected' ? input.here.tunnelId : null;
+  const others = ownComputers(input.computers)
+    .filter((computer) => !hereTunnelId || computer.tunnelId !== hereTunnelId)
+    .slice(0, MAX_COMPUTER_ROWS)
+    .map((computer, index) => ({
+      label: index === 0 ? (input.here.kind === 'connected' ? 'other computers' : 'your computers') : '',
+      value: yourComputerLine(computer, nowMs),
+    }));
+  const lines = hereLines({ ...input, nowMs });
+  const session = lines.pop()!;
+  if (input.remote && input.here.kind === 'not_connected') {
+    lines.splice(0, lines.length, {
+      label: 'this machine',
+      value: 'Remote (a PTXP box or SSH): your sessions use your own computer',
+    });
+  }
+  return [...lines, ...others, session];
+}
+
+function hereLines(input: {
+  here: ComputerHere;
+  hostOrigin: string;
+  session: SessionComputerStatus | null | undefined;
+  hasSession: boolean;
+  nowMs: number;
 }): { label: string; value: string }[] {
   const { here } = input;
   const session = { label: 'this session', value: sessionLine(input.session, input.hasSession) };
@@ -126,7 +219,7 @@ export function computerStatusLines(input: {
       label: 'access',
       value: [
         here.access ? (ACCESS_NAMES[here.access] ?? here.access) : 'Always',
-        allowLeft(here.grantedUntil, input.nowMs ?? Date.now()),
+        allowLeft(here.grantedUntil, input.nowMs),
       ]
         .filter(Boolean)
         .join(' · '),

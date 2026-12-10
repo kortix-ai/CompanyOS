@@ -1,5 +1,6 @@
 /**
- * `/computer`: this computer for the TUI's host, and the open session's link
+ * `/computer`: this computer for the TUI's host, your other computers
+ * (`GET /tunnel/connections`), and the open session's link
  * (`useSessionComputer`, `GET /kortix/computer` on the session's daemon).
  *
  * Connected, it is the desktop app's tray: single keys run the same agent
@@ -9,13 +10,13 @@
  */
 
 import { defaultDeps, runComputerAction } from '@kortix/cli/src/commands/computer.ts';
-import { useSessionComputer } from '@kortix/sdk/react';
+import { useSessionComputer, useTunnelConnections } from '@kortix/sdk/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { ToastKind } from '../../ui/index.ts';
 import { ComputerStatusSheet } from './computer-sheet.tsx';
 import { computerHere, offerKey } from './connect.ts';
-import { COMPUTER_KEYS_HINT, computerActionDone, computerKeyAction, computerStatusLines } from './offer.ts';
+import { COMPUTER_KEYS_HINT, computerActionDone, computerKeyAction, computerStatusLines, remoteMachine } from './offer.ts';
 
 const REFRESH_MS = 1_000;
 
@@ -71,18 +72,23 @@ export function ComputerPanel({
   );
 
   const session = useSessionComputer(projectId, sessionId);
+  const computers = useTunnelConnections();
+  const remote = remoteMachine();
   const lines = computerStatusLines({
     here,
     hostOrigin: offerKey(backendUrl),
     session: session.status,
     hasSession: Boolean(sessionId),
+    remote,
+    computers: computers.data,
   });
   const connected = here.kind === 'connected';
   return (
     <ComputerStatusSheet
       width={width}
       lines={lines}
-      canConnect={!connected}
+      // A remote machine is not the person's computer: `kortix computer connect` there, by hand.
+      canConnect={!connected && !remote}
       onConnect={onConnect}
       onClose={onClose}
       onKey={onKey}

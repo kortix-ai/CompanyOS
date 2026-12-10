@@ -33,29 +33,15 @@
  * names it, and the import refuses the workspace.
  */
 
-/**
- * The fixed config folders, from the repository root, with no trailing
- * slash. Every file under one is config, and so is a file named as one. The
- * rights to write in each are keyed by this list (`FOLDER_RIGHTS` in
- * apply-change.ts): a folder added here does not compile until it has its
- * rights there.
- */
-export const CONFIG_FOLDERS = [
-  'agents',
-  'skills',
-  'workflows',
-  'tools',
-  'evals',
-  'prompts',
-  'commands',
-  'connectors',
-  'triggers',
-  'harnesses/opencode',
-  '.kortix/opencode',
-] as const;
+import { CONFIG_FOLDERS, type ConfigFolder, configFolderOf, configRelativePath as relative } from '../../shared/config-folders';
 
-/** One fixed config folder of {@link CONFIG_FOLDERS}. */
-export type ConfigFolder = (typeof CONFIG_FOLDERS)[number];
+/**
+ * The fixed config folders ({@link CONFIG_FOLDERS}) and the folder a path is
+ * in ({@link configFolderOf}) live in shared/config-folders.ts, so the path
+ * access rule (iam/path-access.ts) reads the same list. Every file under one
+ * is config, and so is a file named as one.
+ */
+export { CONFIG_FOLDERS, type ConfigFolder, configFolderOf };
 
 const ROOT_FILES = new Set(['AGENTS.md', 'CLAUDE.md']);
 
@@ -81,17 +67,6 @@ export interface ConfigPathRules {
   closure?: ReadonlySet<string>;
 }
 
-/**
- * The repository-relative form of `path`: leading `/` and `./` removed.
- * Null for a path that names no file (`''`, `'/'`) or climbs (`..`).
- */
-function relative(path: string): string | null {
-  const trimmed = path.replace(/^(?:\.?\/)+/, '');
-  if (!trimmed || trimmed.endsWith('/')) return null;
-  if (trimmed.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) return null;
-  return trimmed;
-}
-
 /** The manifest names: `<stem>.yaml`, `<stem>.yml`, `<stem>.toml` of `manifestPath`, and the root `kortix.yaml` / `kortix.yml`. */
 function manifestNames(manifestPath: string | null | undefined): string[] {
   const stem = (relative(manifestPath?.trim() || 'kortix.yaml') ?? 'kortix.yaml').replace(/\.(toml|ya?ml)$/i, '');
@@ -106,16 +81,6 @@ function manifestNames(manifestPath: string | null | undefined): string[] {
  */
 export function fixedConfigPaths(manifestPath: string | null | undefined): string[] {
   return [...new Set([...manifestNames(manifestPath), ...CONFIG_FOLDERS])];
-}
-
-/**
- * The fixed config folder `path` is in, or that `path` names itself (a file
- * named `agents` stands where the agents folder is); null for any other path.
- */
-export function configFolderOf(path: string): ConfigFolder | null {
-  const p = relative(path);
-  if (!p) return null;
-  return CONFIG_FOLDERS.find((folder) => p === folder || p.startsWith(`${folder}/`)) ?? null;
 }
 
 /**

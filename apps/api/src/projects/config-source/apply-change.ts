@@ -54,9 +54,10 @@
  *    400 `config_path_invalid` naming it. The check reads nothing more: the
  *    volume answers it from the one stat per changed path below, git from
  *    the commit's file list.
- * 2. Write rights per path, as the direct routes assert them, keyed by the
- *    fixed config folders (`CONFIG_FOLDERS` of config-paths.ts, `FOLDER_RIGHTS`
- *    here): `agents` needs `project.agent.write` (the agent config route);
+ * 2. Write rights per path, as the direct routes assert them: each path's
+ *    level is write (`pathLevel` of iam/path-access.ts, its rule keyed by the
+ *    fixed config folders of shared/config-folders.ts): `agents` needs
+ *    `project.agent.write` (the agent config route);
  *    `skills` needs `project.skill.write`, and a remove there also
  *    `project.agent.write` (the skills route); every other folder and path
  *    `project.file.write` (the files route). A file named as a folder
@@ -194,8 +195,9 @@ import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
-import { authorize } from '../../iam/authorize';
+import { authorize, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
+import { configWriteAction, configWriteTargets, loadConfigWriteFacts, pathLevel, pathLevelAtLeast } from '../../iam/path-access';
 import { actsAsFullIdentity } from '../../iam/person-credential';
 import { logger } from '../../lib/logger';
 import { boundedIssues } from '../../openapi';
@@ -227,7 +229,7 @@ import { withProjectGitAuth } from '../lib/git';
 import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
-import { configFolderOf, configReferences, isConfigPath, isContentPath, type ConfigFolder } from './config-paths';
+import { configReferences, isConfigPath, isContentPath } from './config-paths';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
 import { ConfigVersionInvalidError, GIT_VERSION_ID, VOLUME_VERSION_ID, servableVolumeHead, type ConfigWriteResult } from './types';
@@ -1025,47 +1027,17 @@ async function folderRefusal(planned: PlannedChange, on: VersionView): Promise<C
   return refused(400, 'config_path_invalid', 'A change writes a file only where the config holds no folder, where no folder above it is a file, and where the change writes no file under it.', { paths: bad });
 }
 
-/** The rights to write and to remove a file in a folder that is not a fixed config folder, or in one with no route of its own. */
-const FILE_RIGHTS = { write: [PROJECT_ACTIONS.PROJECT_FILE_WRITE], remove: [PROJECT_ACTIONS.PROJECT_FILE_WRITE] } as const;
-
 /**
- * The rights the direct routes assert to write and to remove a file in each
- * fixed config folder (check 2), keyed by `CONFIG_FOLDERS` of config-paths.ts:
- * a folder added there gets its rights here, or nothing compiles. A file named
- * as a folder itself takes that folder's rights.
+ * The config paths the change must hold at write (check 2), in its order: a
+ * written path, then a removed one, each with the paths its write or remove
+ * also needs (`configWriteTargets`, iam/path-access.ts); none for `manifest`
+ * paths, which take only their section actions (check 3).
  */
-const FOLDER_RIGHTS: Record<ConfigFolder, { readonly write: readonly string[]; readonly remove: readonly string[] }> = {
-  // The agent config route.
-  agents: { write: [PROJECT_ACTIONS.PROJECT_AGENT_WRITE], remove: [PROJECT_ACTIONS.PROJECT_AGENT_WRITE] },
-  // The skills route: a remove also edits the agents that name the skill.
-  skills: { write: [PROJECT_ACTIONS.PROJECT_SKILL_WRITE], remove: [PROJECT_ACTIONS.PROJECT_SKILL_WRITE, PROJECT_ACTIONS.PROJECT_AGENT_WRITE] },
-  // The files route.
-  workflows: FILE_RIGHTS,
-  tools: FILE_RIGHTS,
-  evals: FILE_RIGHTS,
-  prompts: FILE_RIGHTS,
-  commands: FILE_RIGHTS,
-  connectors: FILE_RIGHTS,
-  triggers: FILE_RIGHTS,
-  'harnesses/opencode': FILE_RIGHTS,
-  '.kortix/opencode': FILE_RIGHTS,
-};
-
-/** The actions the direct routes assert for the paths of the change (check 2), in the order they assert them; none for `manifest` paths. */
-function pathActions(planned: PlannedChange, manifest: Set<string>): string[] {
-  const actions: string[] = [];
-  const need = (more: readonly string[]) => {
-    for (const action of more) if (!actions.includes(action)) actions.push(action);
-  };
-  const of = (path: string, remove: boolean) => {
-    if (manifest.has(path)) return;
-    const folder = configFolderOf(path);
-    const rights = folder ? FOLDER_RIGHTS[folder] : FILE_RIGHTS;
-    need(remove ? rights.remove : rights.write);
-  };
-  for (const f of planned.files) of(f.path, false);
-  for (const path of planned.removes) of(path, true);
-  return actions;
+function writeTargets(planned: PlannedChange, manifest: Set<string>): string[] {
+  const targets: string[] = [];
+  for (const f of planned.files) if (!manifest.has(f.path)) targets.push(...configWriteTargets(f.path, 'write'));
+  for (const path of planned.removes) if (!manifest.has(path)) targets.push(...configWriteTargets(path, 'remove'));
+  return targets;
 }
 
 /** Checks 2 to 4 of the header, against one head; null when the change may be saved there. */
@@ -1074,14 +1046,21 @@ async function checkChange(actor: Actor, projectId: string, before: CompiledVers
   const afterText = after.manifest?.content ?? null;
   const grantsBefore = grantsOf(before);
   const grantsAfter = grantsOf(after);
-  const required = [
-    ...pathActions(planned, manifestFiles(before, after)),
-    ...requiredManifestActions(beforeText, afterText, after.manifest?.path ?? before.manifest?.path ?? null),
-  ];
+  const ask = (action: string) => authorize(actor, action, { type: 'project', id: projectId });
+  const deny = (action: string, verdict: Verdict) => refused(403, verdict.reason ?? 'forbidden', buildDenialError(action, verdict.reason).message, { action });
+  // Check 2: every path at write (`pathLevel`). IAM is asked each path's action once, in order, up to the first refusal.
+  const targets = writeTargets(planned, manifestFiles(before, after));
+  const { facts, verdicts } = await loadConfigWriteFacts(targets, ask);
+  const below = targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'));
+  // The first path below write is the first whose action IAM refused: the load stopped there, so its verdict is held.
+  if (below !== undefined) return deny(configWriteAction(below), verdicts.get(configWriteAction(below))!);
+  // Check 3: each action the paths did not ask already.
+  const required = [...requiredManifestActions(beforeText, afterText, after.manifest?.path ?? before.manifest?.path ?? null)];
   if (grantNewlyHolds(grantsBefore, grantsAfter, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)) required.push(PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
   for (const action of new Set(required)) {
-    const verdict = await authorize(actor, action, { type: 'project', id: projectId });
-    if (!verdict.allowed) return refused(403, verdict.reason ?? 'forbidden', buildDenialError(action, verdict.reason).message, { action });
+    if (verdicts.has(action)) continue;
+    const verdict = await ask(action);
+    if (!verdict.allowed) return deny(action, verdict);
   }
   const credential = actor.credential;
   const governed = credential.kind === 'agent_session' && credential.agentPrincipal === true && credential.agentGrant ? { actor, grant: credential.agentGrant } : null;

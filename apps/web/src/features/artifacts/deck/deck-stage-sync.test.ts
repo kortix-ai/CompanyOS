@@ -9,6 +9,7 @@ import {
   showPresentSlide,
   showStageSlide,
   STAGE_STYLE_ID,
+  STAGE_STYLES_WAIT_MS,
   stageReady,
   stageSrcdoc,
   syncStage,
@@ -189,11 +190,22 @@ describe('quietMedia', () => {
 });
 
 describe('stageReady', () => {
-  const doc = (url: string, readyState: string) => ({ URL: url, readyState }) as unknown as Document;
+  const doc = (url: string, readyState: string, sheets: (object | null)[] = []) =>
+    ({ URL: url, readyState, querySelectorAll: () => sheets.map((sheet) => ({ sheet })) }) as unknown as Document;
 
   test('is true once the srcdoc page is parsed, before its images and fonts load', () => {
     expect(stageReady(doc('about:srcdoc', 'interactive'))).toBe(true);
     expect(stageReady(doc('about:srcdoc', 'complete'))).toBe(true);
+  });
+
+  test('waits for every linked stylesheet, up to a time box', () => {
+    const pending = doc('about:srcdoc', 'interactive', [{}, null]);
+    expect(stageReady(pending)).toBe(false);
+    expect(stageReady(pending, 2999)).toBe(false);
+    expect(stageReady(pending, STAGE_STYLES_WAIT_MS)).toBe(true);
+    expect(stageReady(doc('about:srcdoc', 'interactive', [{}, {}]))).toBe(true);
+    // The time box never shows a page still parsing.
+    expect(stageReady(doc('about:srcdoc', 'loading'), 60_000)).toBe(false);
   });
 
   test('is false while the srcdoc page parses, for the first blank page, and with no document', () => {

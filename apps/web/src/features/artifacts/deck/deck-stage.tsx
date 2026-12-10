@@ -51,14 +51,28 @@ export function DeckStage({ title }: { title: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const bridge = useContext(DeckStageContext);
-  // Show the slide once its markup is parsed; images and fonts arrive after (see `stageReady`).
+  // Show the slide once its markup and stylesheets are in; images and fonts arrive after (see `stageReady`).
   useEffect(() => {
     if (loaded) return;
+    const start = performance.now();
     const id = window.setInterval(() => {
-      if (stageReady(frame.current?.contentDocument)) setLoaded(true);
+      if (stageReady(frame.current?.contentDocument, performance.now() - start)) setLoaded(true);
     }, 50);
     return () => window.clearInterval(id);
   }, [loaded]);
+  // A web font that arrives after the reveal changes text metrics: measure the slide again.
+  useEffect(() => {
+    const doc = frame.current?.contentDocument;
+    if (!loaded || !doc?.fonts) return;
+    const refit = () => {
+      const s = store.getState();
+      fitSlide(doc, s.currentSlideId, s.editingId);
+      paint.current?.();
+      bridge?.changed();
+    };
+    doc.fonts.addEventListener('loadingdone', refit);
+    return () => doc.fonts.removeEventListener('loadingdone', refit);
+  }, [loaded, store, bridge]);
   useEffect(() => {
     if (!bridge || !loaded) return;
     bridge.setFrame(frame.current);

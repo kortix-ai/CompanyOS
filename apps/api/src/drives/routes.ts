@@ -23,6 +23,7 @@ import { visibleDirectory } from '../iam/directory-visibility';
 import { isConfigTreePath, pathLevel } from '../iam/path-access';
 import {
   configGrantById,
+  configGranteeInWorkspace,
   configShareView,
   loadProjectForUser,
   projectCapabilityAllowed,
@@ -38,7 +39,6 @@ import type { AppEnv } from '../types';
 import {
   dismissConflict,
   driveConflict,
-  isAccountMember,
   principalNames,
   projectAgentServiceAccount,
   projectNames,
@@ -1342,12 +1342,19 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
     const existing = await projectAgentServiceAccount(projectId, id);
     if (!declared.includes(id) && !existing) fail(404, 'No agent by that name in this project');
     principal = { type: 'agent', id: existing ?? (await ensureAgentServiceAccount({ accountId: drive.accountId, projectId, agentName: id })) };
-  } else if (body.principalType === 'user') {
-    if (!isUuid(id) || !(await isAccountMember(drive.accountId, id))) fail(404, 'No person by that id in this workspace');
-    principal = { type: 'user', id };
   } else {
-    if (!isUuid(id)) fail(404, 'No team by that id in this workspace');
-    principal = { type: 'group', id };
+    const grantee = { type: body.principalType, id };
+    // Only a person of the workspace or a team of the account: a grant to anyone else would count for nothing.
+    if (!(await configGranteeInWorkspace(drive.accountId, projectId, grantee))) {
+      fail(
+        400,
+        body.principalType === 'user'
+          ? 'This person has no access to this workspace. Add them to the workspace first, then share.'
+          : 'No team by that id in this account.',
+        'grantee_not_in_workspace',
+      );
+    }
+    principal = grantee;
   }
   const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: body.level, grantedBy: caller.userId });
   return { grantId };
@@ -1540,6 +1547,7 @@ drivesApp.openapi(
       'the caller needs manage there or must be a workspace owner or admin (403), a workspace key shares only where its scope holds the path\'s write action (403 `key_scope_insufficient`), ' +
       'and a session never shares (403 `session_cannot_share`). A path of an agent or a skill the caller cannot see answers 404. ' +
       'A path in `/Config/agents` takes the access of its agent\'s file (`/Agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
+      'A person must reach the workspace (an account owner or admin, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
       'Any other person or team share answers the 400 validation error, as a Files folder takes an agent only.',
     ...auth,
     request: { params: DriveParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },

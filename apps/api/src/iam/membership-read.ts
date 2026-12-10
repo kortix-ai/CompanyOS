@@ -95,10 +95,12 @@ export function countWorkspaceMembers(accountId: string, projectId: string) {
 }
 
 /**
- * The users of `userIds` who are people of the workspace, as
- * {@link countWorkspaceMembers} counts them: account owners and admins, and
- * account members with an unexpired project role or a project group grant
- * for a group they are in.
+ * The users of `userIds` who are people of the workspace: account owners and
+ * admins, and account members with an unexpired role on the project (a
+ * system role or a custom one), directly or through a team they are in.
+ * Wider than {@link countWorkspaceMembers}, which counts system roles only:
+ * a custom project role reaches the workspace too. The config share route
+ * refuses any other person, and the `path_access` switch prunes their grants.
  */
 export function workspaceMembersAmong(accountId: string, projectId: string, userIds: readonly string[]) {
   if (userIds.length === 0) return Promise.resolve([] as Array<{ user_id: string }>);
@@ -110,14 +112,16 @@ export function workspaceMembersAmong(accountId: string, projectId: string, user
        and (
          am.account_role in ('owner', 'admin')
          or exists (
-           select 1 from kortix.project_members pm
-            where pm.project_id = ${projectId}::uuid and pm.user_id = am.user_id
-              and (pm.expires_at is null or pm.expires_at > now()))
-         or exists (
-           select 1 from kortix.project_group_grants pg
-             join kortix.group_members gm on gm.group_id = pg.group_id
-            where pg.project_id = ${projectId}::uuid and gm.user_id = am.user_id
-              and (pg.expires_at is null or pg.expires_at > now()))
+           select 1 from kortix.role_assignments ra
+            where ra.account_id = am.account_id
+              and ra.scope_type in ('project', 'workspace') and ra.scope_id = ${projectId}::uuid
+              and ra.object_type is null
+              and (ra.expires_at is null or ra.expires_at > now())
+              and (
+                (ra.principal_type = 'user' and ra.principal_id = am.user_id)
+                or (ra.principal_type = 'group' and exists (
+                  select 1 from kortix.group_members gm where gm.group_id = ra.principal_id and gm.user_id = am.user_id))
+              ))
        )`);
 }
 

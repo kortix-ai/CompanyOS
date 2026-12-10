@@ -230,7 +230,7 @@ export { isSpawnAncestor, loadVisibleSession, loadVisibleSessionsForList, sessio
 // sessions at once (accounts/data-boundary-sessions.ts).
 export { authorizeProjectAccess, loadProjectRow } from './lib/project-access';
 // Sharing a config tree path from the Drive access routes (Drive-style Access Plan A2.5).
-export { configGrantById, configShareView, removalDropsAgentRead, shareConfigPath, unshareConfigGrant } from './config-share';
+export { configGrantById, configGranteeInWorkspace, configShareView, removalDropsAgentRead, shareConfigPath, unshareConfigGrant } from './config-share';
 export { resolveHandlerAgent } from './lib/handler-agent';
 export { callerHasManagerStanding } from './lib/session-visibility';
 export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';

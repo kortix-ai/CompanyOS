@@ -258,23 +258,33 @@ describe('the switch prunes what holds nothing any more, and refuses when it can
   const configGrant = (w: { accountId: string; projectId: string; owner: string }, path: string, principal: { type: 'user' | 'group' | 'agent'; id: string }) =>
     withConfigGrantLock(w.projectId, () => setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path, principal, level: 'write', source: 'manual', grantedBy: w.owner }));
 
-  test('a person no longer in the workspace, a team the account no longer has, a service account with no row: their grants go; a member\'s, a team\'s and a bot-like service account\'s stay', async () => {
+  test('a person no longer in the workspace, a team the account no longer has, a service account with no row: their grants go; a member\'s, a custom role\'s, a team\'s and a bot-like service account\'s stay', async () => {
     const w = await workspaceAt('off');
-    const person = async (inProject: boolean) => {
+    const person = async (inProject: boolean | 'custom') => {
       const userId = crypto.randomUUID();
       await db.execute(sql`
         insert into auth.users (id, email, instance_id, aud, role)
         values (${userId}::uuid, ${`seed-${userId.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
       await insertIntoView(db, accountMembers, { userId, accountId: w.accountId, accountRole: 'member', isSuperAdmin: false });
-      if (inProject) await insertIntoView(db, projectMembers, { accountId: w.accountId, projectId: w.projectId, userId, projectRole: 'member' });
+      if (inProject === true) await insertIntoView(db, projectMembers, { accountId: w.accountId, projectId: w.projectId, userId, projectRole: 'member' });
+      if (inProject === 'custom') {
+        // A custom project role reaches the workspace too.
+        const roleId = crypto.randomUUID();
+        await db.execute(sql`insert into kortix.roles (role_id, account_id, key, name, scope_type) values (${roleId}::uuid, ${w.accountId}::uuid, ${`seed-${roleId.slice(0, 8)}`}, 'Synthetic role', 'project')`);
+        await db.execute(sql`
+          insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+          values (${w.accountId}::uuid, 'user', ${userId}::uuid, ${roleId}::uuid, 'project', ${w.projectId}::uuid)`);
+      }
       return userId;
     };
     const member = await person(true);
+    const custom = await person('custom');
     const left = await person(false);
     const [team] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic team' }).returning({ groupId: accountGroups.groupId });
     const [gone] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic gone team' }).returning({ groupId: accountGroups.groupId });
     await configGrant(w, '/Skills/triage', { type: 'user', id: member });
     await configGrant(w, '/Skills/triage', { type: 'user', id: left });
+    await configGrant(w, '/Skills/triage', { type: 'user', id: custom });
     await configGrant(w, '/Skills/triage', { type: 'group', id: team!.groupId });
     await configGrant(w, '/Skills/triage', { type: 'group', id: gone!.groupId });
     const orphan = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'orphan' });
@@ -288,7 +298,7 @@ describe('the switch prunes what holds nothing any more, and refuses when it can
 
     expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
     const manual = (await configRows(w)).filter((r) => r.source === 'manual').map((r) => r.who).sort();
-    expect(manual).toEqual([`group:${team!.groupId}`, `service_account:${bot.serviceAccountId}`, `user:${member}`].sort());
+    expect(manual).toEqual([`group:${team!.groupId}`, `service_account:${bot.serviceAccountId}`, `user:${custom}`, `user:${member}`].sort());
   });
 
   test('the config volume does not answer a stat: the switch answers 503 path_access_prune_unavailable; no flag, no marker, no seed row, the stale grant stays', async () => {

@@ -31,7 +31,10 @@
 import type { Actor } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { authorize, objectRuleFor, workspaceRoleFor } from '../iam/authorize';
+import { groupRows } from '../iam/group-read';
 import { keyScopeAllows } from '../iam/key-scope';
+import { workspaceMembersAmong } from '../iam/membership-read';
+import { isUuid } from '../shared/validate';
 import {
   CONFIG_TREE,
   type ConfigGrantRow,
@@ -149,6 +152,20 @@ export async function shareConfigPath(input: {
   grantedBy: string;
 }): Promise<string> {
   return withConfigGrantLock(input.projectId, () => setConfigGrant({ ...input, source: 'manual' }));
+}
+
+/**
+ * Whether a config grant to `principal` can count in `projectId`: a person
+ * of the workspace (an account owner or admin, a project role, a project
+ * group grant: iam/membership-read.ts `workspaceMembersAmong`, the rule the
+ * switch's prune keeps) or a team of the account. The share route refuses
+ * any other grantee (400 `grantee_not_in_workspace`): a grant to them would
+ * count for nothing, and the next switch would delete it.
+ */
+export async function configGranteeInWorkspace(accountId: string, projectId: string, principal: { type: 'user' | 'group'; id: string }): Promise<boolean> {
+  if (!isUuid(principal.id)) return false;
+  if (principal.type === 'user') return [...(await workspaceMembersAmong(accountId, projectId, [principal.id]))].length > 0;
+  return (await groupRows({ accountId, groupIds: [principal.id] })).length > 0;
 }
 
 /** The config grant `grantId` of `projectId`, or null. */

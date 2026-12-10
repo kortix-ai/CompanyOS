@@ -8,8 +8,9 @@
  * grant) to a person, a team or an agent:
  * - only a principal that manages the path, or a workspace owner or admin;
  *   a writer gets 403, and a session never shares (403 `session_cannot_share`);
- * - the path must exist in the served config (404), the person must be in
- *   the workspace, the team in the account, the agent declared (404);
+ * - the path must exist in the served config (404) and the agent must be
+ *   declared (404); the person must reach the workspace and the team be one
+ *   of the account (400 `grantee_not_in_workspace`);
  * - `GET …/access` lists the config grants on the path and above it, and the
  *   role rule as `generalAccess`; a principal that cannot see the path gets 404;
  * - `DELETE …/access/:grantId` removes a config grant, except the one that
@@ -41,15 +42,15 @@ afterAll(() => world.teardown());
 type Grant = { grantId: string; path: string; inherited: boolean; system: boolean; principalType: string; principalId: string; label: string; level: string };
 type Access = { path: string; access: string; grantable: boolean; grants: Grant[]; generalAccess?: { action: string; level: string; others: string } };
 
-/** A person of `w`'s account with a system project role or a custom one of `actions`; their id and bearer. */
-async function person(w: Workspace, role: { projectRole: 'manager' | 'member' } | { actions: string[] }, accountRole: 'member' | 'admin' = 'member') {
+/** A person of `w`'s account with a system project role, a custom one of `actions`, or none; their id and bearer. */
+async function person(w: Workspace, role: { projectRole: 'manager' | 'member' } | { actions: string[] } | 'none', accountRole: 'member' | 'admin' = 'member') {
   const userId = crypto.randomUUID();
   await db.execute(sql`
     insert into auth.users (id, email, instance_id, aud, role)
     values (${userId}::uuid, ${`share-${userId.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
   await insertIntoView(db, accountMembers, { userId, accountId: w.accountId, accountRole, isSuperAdmin: false });
-  if ('projectRole' in role) await insertIntoView(db, projectMembers, { accountId: w.accountId, projectId: w.projectId, userId, projectRole: role.projectRole });
-  else {
+  if (role !== 'none' && 'projectRole' in role) await insertIntoView(db, projectMembers, { accountId: w.accountId, projectId: w.projectId, userId, projectRole: role.projectRole });
+  else if (role !== 'none') {
     const roleId = crypto.randomUUID();
     await db.insert(iamRoles).values({ roleId, accountId: w.accountId, key: `share-${roleId.slice(0, 8)}`, name: 'Synthetic role', scopeType: 'project' });
     await db.insert(iamRoleActions).values(role.actions.map((action) => ({ roleId, action })));
@@ -169,7 +170,7 @@ describe('sharing a config path', () => {
     expect((await put(viewer.w, body('/Agents/writer.yaml'))).status).toBe(403);
   });
 
-  test('refusals: a path the config does not hold, an unknown agent, a person outside the workspace, a team of another account → 404; a Files folder shared with a person → 400', async () => {
+  test('refusals: a path the config does not hold, an unknown agent → 404; an unknown person or team → 400 grantee_not_in_workspace; a Files folder shared with a person → 400', async () => {
     const { w, put } = await sharing();
     const member = await person(w, { actions: READS_FILES });
     const share = (path: string, principalType: string, principalId: string) => put(w, { path, principalType, principalId, level: 'read' });
@@ -177,11 +178,55 @@ describe('sharing a config path', () => {
     expect((await share('/Config/workflows', 'user', member.userId)).status).toBe(404);
     expect((await share('/Config/agents/writer.yaml', 'user', member.userId)).status).toBe(404);
     expect((await share('/Agents/writer.yaml', 'agent', 'nobody')).status).toBe(404);
-    expect((await share('/Agents/writer.yaml', 'user', crypto.randomUUID())).status).toBe(404);
-    expect((await share('/Agents/writer.yaml', 'group', crypto.randomUUID())).status).toBe(404);
+    for (const type of ['user', 'group'] as const) {
+      const unknown = await share('/Agents/writer.yaml', type, crypto.randomUUID());
+      expect([unknown.status, unknown.body.code]).toEqual([400, 'grantee_not_in_workspace']);
+      const notUuid = await share('/Agents/writer.yaml', type, 'not-a-uuid');
+      expect([notUuid.status, notUuid.body.code]).toEqual([400, 'grantee_not_in_workspace']);
+    }
     const files = await share('/Shared', 'user', member.userId);
     expect(files.status).toBe(400);
     expect((await configRows(w)).filter((r) => r.source === 'manual')).toEqual([]);
+  });
+});
+
+describe('a grantee must reach the workspace (400 grantee_not_in_workspace)', () => {
+  test('an account member with no project role, and a team of another account → 400, no row; a custom role, a team grant and an account admin reach it → 200', async () => {
+    const { w, put } = await sharing();
+    const share = (principalType: 'user' | 'group', principalId: string) => put(w, { path: '/Skills/triage', principalType, principalId, level: 'read' });
+
+    // In the account, no role on the project: they would read nothing the grant opens.
+    const accountOnly = await person(w, 'none');
+    const outside = await share('user', accountOnly.userId);
+    expect([outside.status, outside.body.code, outside.body.message]).toEqual([
+      400,
+      'grantee_not_in_workspace',
+      'This person has no access to this workspace. Add them to the workspace first, then share.',
+    ]);
+    // A team of another account.
+    const other = await workspaceAt('seeded');
+    const [foreign] = await db.insert(accountGroups).values({ accountId: other.accountId, name: 'Synthetic foreign team' }).returning({ groupId: accountGroups.groupId });
+    const team = await share('group', foreign!.groupId);
+    expect([team.status, team.body.code]).toEqual([400, 'grantee_not_in_workspace']);
+    expect((await configRows(w)).filter((r) => r.source === 'manual')).toEqual([]);
+
+    // A custom project role, and a member of a team with a role on the project, reach it; so does an account admin.
+    const custom = await person(w, { actions: READS_FILES });
+    expect((await share('user', custom.userId)).status).toBe(200);
+    const viaTeam = await person(w, 'none');
+    const [own] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic project team' }).returning({ groupId: accountGroups.groupId });
+    await db.insert(accountGroupMembers).values({ groupId: own!.groupId, userId: viaTeam.userId });
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+      select ${w.accountId}::uuid, 'group', ${own!.groupId}::uuid, role_id, 'project', ${w.projectId}::uuid
+        from kortix.roles where account_id is null and scope_type = 'project' and key = 'member'`);
+    expect((await share('user', viaTeam.userId)).status).toBe(200);
+    const admin = await person(w, 'none', 'admin');
+    expect((await share('user', admin.userId)).status).toBe(200);
+    expect((await share('group', own!.groupId)).status).toBe(200);
+    expect((await configRows(w)).filter((r) => r.source === 'manual').map((r) => r.who).sort()).toEqual(
+      [`group:${own!.groupId}`, `user:${admin.userId}`, `user:${custom.userId}`, `user:${viaTeam.userId}`].sort(),
+    );
   });
 });
 

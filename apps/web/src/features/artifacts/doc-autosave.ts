@@ -169,6 +169,11 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
   const id = deps.artifactId;
   remember(id, start.text, true);
   let known = start;
+  // A saver of this doc that closed with a save on its way (an editor rebuilt mid-save): its
+  // outcome is newer than `start`, so the first save here edits that version, not a stale one.
+  void landing.get(id)?.then((landed) => {
+    if (landed && known === start && !saving && !closed) known = landed;
+  });
   let saving = false;
   let queued: string | null = null;
   /** The gap the queued text asked for: SAVE_GAP_MS, or URGENT_GAP_MS for a structural edit. */
@@ -454,6 +459,8 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
         console.warn('[artifact autosave] the last save on leaving failed', err);
       });
     },
+    /** The version and text this saver last knew the file to hold: a rebuilt saver starts here. */
+    known: (): Known => known,
     /** Something is not in the file yet. */
     busy: () => debounce !== null || saving || next !== null || conflict || refused,
     /** The editor goes away: save what waits, then never write on its own again. */

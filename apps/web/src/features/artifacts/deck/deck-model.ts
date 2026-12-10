@@ -520,12 +520,27 @@ function slotRole(el: Element): string | null {
   return null;
 }
 
+/** Marks an element a layout added; its value signs the markup as added (see `placeholderSig`). */
+const PLACEHOLDER_ATTR = 'data-placeholder';
+
+/** A short hash of what a person can change: class, style and content. */
+function placeholderSig(el: Element): string {
+  const text = `${el.getAttribute('class') ?? ''}|${el.getAttribute('style') ?? ''}|${el.innerHTML}`;
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+const isUntouchedPlaceholder = (el: Element) =>
+  el.getAttribute(PLACEHOLDER_ATTR) === placeholderSig(el);
+
 /**
  * Re-apply a layout (`layoutHtml`: a `section.slide` with an `l-<id>` class) to a slide. Each of
  * the layout's slots takes the first in-flow element of the slide with the same role (title,
  * body, image, columns…), which keeps its content and takes the slot's text style. Slots with no
  * match get the layout's placeholder. Elements with no slot stay, after the slots. Nothing the
- * slide holds is removed; name, skip, style and notes stay.
+ * person made is removed: only a placeholder an earlier layout added, never edited, goes when the
+ * new layout has no slot for it. Name, skip, style and notes stay.
  */
 export function applyLayout(src: DeckSource, id: string, layoutHtml: string): DeckOpResult {
   return edit(src, (doc) => {
@@ -549,6 +564,7 @@ export function applyLayout(src: DeckSource, id: string, layoutHtml: string): De
       const match = role ? free.find((c) => !used.has(c) && slotRole(c) === role) : undefined;
       if (match) {
         used.add(match);
+        const untouched = isUntouchedPlaceholder(match);
         const want = [...slot.classList].filter((c) => c.startsWith('ts-'));
         const have = [...match.classList].filter((c) => c.startsWith('ts-'));
         if (want.length && want.join(' ') !== have.join(' ')) {
@@ -556,15 +572,22 @@ export function applyLayout(src: DeckSource, id: string, layoutHtml: string): De
           for (const c of want) match.classList.add(c);
           changed = true;
         }
+        // Still a placeholder in its new slot: sign it again; an edited one is content now.
+        if (untouched) match.setAttribute(PLACEHOLDER_ATTR, placeholderSig(match));
+        else match.removeAttribute(PLACEHOLDER_ATTR);
         order.push(match);
       } else {
         reId(slot, taken, true);
         idElement(slot, taken);
+        slot.setAttribute(PLACEHOLDER_ATTR, placeholderSig(slot));
         order.push(slot);
         changed = true;
       }
     }
-    const rest = content.filter((c) => !used.has(c));
+    // A placeholder an earlier layout added, never edited, with no slot here: it goes.
+    const dropped = content.filter((c) => !used.has(c) && isUntouchedPlaceholder(c));
+    if (dropped.length) changed = true;
+    const rest = content.filter((c) => !used.has(c) && !dropped.includes(c));
     const next = [...order, ...rest];
     if (!changed && next.every((c, i) => c === content[i])) return null;
     if (layoutClass) {
@@ -692,7 +715,9 @@ export function setElementStyle(src: DeckSource, elId: string, patch: StylePatch
  * parentheses, and no `{`, `}` or `<` (a value written from a field cannot add a declaration).
  */
 export function isSafeCssValue(value: string): boolean {
-  if (/[{}<]/.test(value)) return false;
+  // A comment opener or closer swallows the declarations after it; a backslash escapes past a
+  // quote or a parenthesis. Neither belongs in a value the panel writes.
+  if (/[{}<\\]|\/\*|\*\//.test(value)) return false;
   let depth = 0;
   let quote: string | null = null;
   for (let i = 0; i < value.length; i++) {
@@ -1137,7 +1162,10 @@ export function setTheme(src: DeckSource, vars: Record<string, string | null>): 
     for (const [raw, value] of Object.entries(vars)) {
       const key = raw.startsWith('--') ? raw : `--${raw}`;
       // A value or key that could close the rule or the <style> element is refused.
-      if (!/^--[\w-]+$/.test(key) || (value !== null && /[<{};]/.test(value))) return null;
+      if (!/^--[\w-]+$/.test(key)) return null;
+      if (value !== null && (/[<{};]/.test(value) || !isSafeCssValue(value))) return null;
+      // A variable that reads itself is a cycle: every rule that uses it gets nothing.
+      if (value !== null && new RegExp(`var\\(\\s*${key}\\s*[,)]`).test(value)) return null;
       if (value === null || value === '') decls.delete(key);
       else decls.set(key, value);
     }

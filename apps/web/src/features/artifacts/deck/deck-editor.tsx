@@ -19,6 +19,7 @@ import { ErrorState } from '@kortix/ui/error-state';
 import Loading from '@kortix/ui/loading';
 import { errorToast, infoToast } from '@kortix/ui/toast';
 import { SparkleIcon, WarningIcon } from '@phosphor-icons/react';
+import { AnimatePresence } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -38,7 +39,7 @@ import { clearAssetPreviews, dropAssetPreview, setAssetPreview, settleAssetPrevi
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
 import { DeckAssetsContext, type DeckAssets } from './deck-insert-bar';
 import { createStageBridge, DeckSaveContext, DeckStageContext, DeckStoreProvider, useDeck } from './deck-context';
-import { DeckProperties, PANEL_W } from './deck-properties';
+import { DeckProperties } from './deck-properties';
 import { DeckGrid, DeckRail } from './deck-rail';
 import { DeckPresent } from './deck-present';
 import { DeckStage } from './deck-stage';
@@ -212,11 +213,15 @@ export function DeckEditor({
 
   // ── Save ─────────────────────────────────────────────────────────────────
   const [conflict, setConflict] = useState(false);
+  const lastKnown = useRef<{ start: Known; known: Known } | null>(null);
   const [confirmReload, setConfirmReload] = useState(false);
   useEffect(() => {
     if (!editable || !start || !store) return;
     const { artifact: current } = latest.current;
-    const deckSaver = createDocSaver(start, {
+    // A re-run of this effect (new uploads, a hot reload) rebuilds the saver from the version the
+    // last one knew, never from the version the editor opened with: that base would be a 409.
+    const from = lastKnown.current?.start === start ? lastKnown.current.known : start;
+    const deckSaver = createDocSaver(from, {
       artifactId: current.artifact_id,
       write: createDeckWrite({
         uploads,
@@ -254,6 +259,7 @@ export function DeckEditor({
       window.removeEventListener('beforeunload', onLeave);
       setConflict(false);
       deckSaver.close();
+      lastKnown.current = { start, known: deckSaver.known() };
       if (saver.current === deckSaver) saver.current = null;
     };
   }, [editable, start, store, uploads]);
@@ -544,7 +550,7 @@ function DeckBody({ title, onAsk }: { title: string; onAsk?: () => void }) {
         </div>
         {notesOpen && !empty ? <DeckNotes /> : null}
       </div>
-      {propertiesOpen ? <DeckProperties overlay={narrow} /> : null}
+      <AnimatePresence>{propertiesOpen ? <DeckProperties key="properties" overlay={narrow} /> : null}</AnimatePresence>
     </div>
   );
 }

@@ -23,6 +23,7 @@ import Hint from '@kortix/ui/hint';
 import { Input } from '@kortix/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@kortix/ui/input-group';
 import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
+import { RadioGroup, RadioGroupItemBase } from '@kortix/ui/radio-group';
 import {
   Select,
   SelectContent,
@@ -33,7 +34,6 @@ import {
   SelectValue,
 } from '@kortix/ui/select';
 import { Switch } from '@kortix/ui/switch';
-import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import {
   CaretRightIcon,
   CornersOutIcon,
@@ -47,6 +47,7 @@ import {
 } from '@phosphor-icons/react';
 import {
   useContext,
+  useEffect,
   useId,
   useMemo,
   useRef,
@@ -54,6 +55,8 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
+
+import { motion, useReducedMotion } from 'motion/react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -87,6 +90,11 @@ import {
   blurOf,
   colorField,
   familyOf,
+  fieldNumber,
+  fillPatch,
+  nextValues,
+  opacityPatch,
+  PANEL_W,
   fitFromCss,
   fitToCss,
   fontChoice,
@@ -103,14 +111,11 @@ import {
   NEW_INNER_SHADOW,
   normalizeColorInput,
   parseCorners,
-  parseNumber,
   parseShadows,
   parseSides,
   pxOf,
   resizeMode,
   resizePatch,
-  scrubValue,
-  stepValue,
   SYSTEM_FONTS,
   withBlur,
   type Four,
@@ -132,7 +137,6 @@ import {
 import { readTextStyles, readThemeColors, type ThemeColor } from './deck-text-session';
 import { ColorPanel, TextStylePicker } from './deck-text-toolbar';
 
-export const PANEL_W = 280;
 const SECTIONS_KEY = 'kortix.deck.props.sections';
 const EASE = { duration: 0.18, ease: [0.23, 1, 0.32, 1] as const };
 
@@ -193,6 +197,8 @@ function useWrite(scope: string) {
     if (mode === 'scrub') s.apply(result, { select: null, coalesce: `${key}#${scrub}`, hold: true });
     else if (mode === 'step') s.apply(result, { select: null, coalesce: key });
     else s.apply(result, { select: null });
+    // False: the op refused the value (it changed nothing).
+    return result.slides.length > 0;
   };
 }
 
@@ -214,15 +220,37 @@ export function DeckProperties({ overlay }: { overlay: boolean }) {
     : ids.length === 1 && kinds[0]
       ? t(`elementKind.${kinds[0]}`)
       : t('elementsSelected', { n: ids.length });
+  const reduced = useReducedMotion();
+  // Docked, the panel takes its column at once; as a sheet over the stage it slides in and out
+  // (a fade only with reduced motion).
+  const sheet = overlay
+    ? {
+        initial: reduced ? { opacity: 0 } : { x: 24, opacity: 0 },
+        animate: { x: 0, opacity: 1 },
+        exit: reduced ? { opacity: 0 } : { x: 24, opacity: 0 },
+        transition: EASE,
+      }
+    : { initial: false as const, exit: { opacity: 1 }, transition: { duration: 0 } };
   return (
-    <aside
+    <motion.aside
+      {...sheet}
       aria-label={t('props.title')}
       data-testid="deck-properties"
+      data-overlay={overlay || undefined}
       className={cn(
         'bg-background flex min-h-0 shrink-0 flex-col border-l',
         overlay && 'absolute inset-y-0 right-0 z-20 shadow-lg',
       )}
       style={{ width: PANEL_W }}
+      onKeyDown={(e) => {
+        // A sheet over the stage closes on Esc. A field that used Esc (revert) stopped it; keys
+        // from a menu portaled out of the panel are not the panel's.
+        if (!overlay || e.key !== 'Escape' || e.defaultPrevented) return;
+        if (!e.currentTarget.contains(e.target as Node)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }}
     >
       <div className="flex h-10 shrink-0 items-center justify-between gap-2 pr-1.5 pl-3">
         <h2 className="truncate text-sm font-medium" data-testid="deck-props-title">
@@ -237,7 +265,7 @@ export function DeckProperties({ overlay }: { overlay: boolean }) {
       <div className="min-h-0 flex-1 overflow-y-auto pb-6">
         {ids.length ? <ElementProps ids={ids} /> : <SlideProps />}
       </div>
-    </aside>
+    </motion.aside>
   );
 }
 
@@ -317,14 +345,22 @@ const Pair = ({ children }: { children: ReactNode }) => <div className="grid gri
 
 let scrubSeq = 0;
 
+/** What a field change gives back: one value per selected element, in `values` order. */
+type NumberChange = (ns: number[], mode: Mode, scrub: number) => void;
+
+/** Format the values a field shows: the shared number, '' for none, or MIXED. */
+const shownOf = (values: readonly (number | null)[]) =>
+  merge(values.map((v) => (v === null ? '' : formatNumber(v))));
+
 /**
  * A numeric field: drag its label to scrub (⇧ ×10, ⌥ ×0.1), ↑/↓ step (⇧ ±10), Enter commits,
- * Esc reverts. Shows "Mixed" when the selection disagrees.
+ * Esc reverts. With a mixed selection it shows "Mixed", and a step or a scrub moves each element
+ * from its own value. A typed value in another unit than the field's is refused, not read as px.
  */
 function NumberField({
   label,
   name,
-  value,
+  values,
   unit,
   min,
   max,
@@ -335,39 +371,62 @@ function NumberField({
   label: ReactNode;
   /** The accessible name. */
   name: string;
-  /** A number as text, '' (none) or MIXED. */
-  value: string;
+  /** One value per selected element; null: none set. */
+  values: readonly (number | null)[];
   unit?: string;
   min?: number;
   max?: number;
-  onChange: (n: number, mode: Mode, scrub: number) => void;
+  onChange: NumberChange;
   testId?: string;
 }) {
   const t = useTranslations('artifacts.deck');
+  const value = shownOf(values);
   const mixed = value === MIXED;
   const shown = mixed ? '' : value;
   // The typed text while the field is being edited; null shows the value.
   const [draft, setDraft] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
   const text = draft ?? shown;
-  const setText = (v: string) => setDraft(v);
-  const reset = () => setDraft(null);
+  const setText = (v: string) => {
+    setDraft(v);
+    setInvalid(false);
+  };
+  const reset = () => {
+    setDraft(null);
+    setInvalid(false);
+  };
   const range = { min, max };
-  const current = () => parseNumber(text)?.n ?? parseNumber(shown)?.n ?? 0;
-  const drag = useRef<{ x: number; start: number; seq: number; moved: boolean } | null>(null);
+  const anchors = () => values.map((v) => v ?? 0);
+  const drag = useRef<{ x: number; anchors: number[]; seq: number; moved: boolean } | null>(null);
+  // A scrub writes at most once a frame: the newest pointer position wins.
+  const frame = useRef<{ id: number; run: () => void } | null>(null);
+  const flushFrame = () => {
+    const f = frame.current;
+    if (!f) return;
+    cancelAnimationFrame(f.id);
+    frame.current = null;
+    f.run();
+  };
+  useEffect(() => () => {
+    if (frame.current) cancelAnimationFrame(frame.current.id);
+  }, []);
   const input = useRef<HTMLInputElement>(null);
 
   const commit = () => {
-    const p = parseNumber(text);
-    if (!p || text === shown) {
+    if (text === shown) {
       reset();
       return;
     }
-    const n = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, p.n));
-    onChange(n, 'commit', 0);
+    const n = fieldNumber(text, unit);
+    if (n === null) {
+      setInvalid(true);
+      return;
+    }
+    onChange(nextValues(anchors(), { kind: 'set', n }, range), 'commit', 0);
     reset();
   };
   return (
-    <InputGroup data-testid={testId}>
+    <InputGroup data-testid={testId} aria-invalid={invalid}>
       <InputGroupAddon
         className="text-muted-foreground cursor-ew-resize touch-none pr-0 text-xs font-normal"
         aria-hidden
@@ -376,7 +435,7 @@ function NumberField({
           e.preventDefault();
           e.currentTarget.setPointerCapture(e.pointerId);
           scrubSeq += 1;
-          drag.current = { x: e.clientX, start: current(), seq: scrubSeq, moved: false };
+          drag.current = { x: e.clientX, anchors: anchors(), seq: scrubSeq, moved: false };
         }}
         onPointerMove={(e) => {
           const d = drag.current;
@@ -384,19 +443,32 @@ function NumberField({
           const dx = Math.round(e.clientX - d.x);
           if (!d.moved && Math.abs(dx) < 2) return;
           d.moved = true;
-          const n = scrubValue(d.start, dx, { shift: e.shiftKey, alt: e.altKey }, range);
-          setText(formatNumber(n));
-          onChange(n, 'scrub', d.seq);
+          const ns = nextValues(d.anchors, { kind: 'scrub', dx, mods: { shift: e.shiftKey, alt: e.altKey } }, range);
+          const run = () => onChange(ns, 'scrub', d.seq);
+          setText(shownOf(ns) === MIXED ? '' : shownOf(ns));
+          if (frame.current) frame.current.run = run;
+          else
+            frame.current = {
+              run,
+              id: requestAnimationFrame(() => {
+                const f = frame.current;
+                frame.current = null;
+                f?.run();
+              }),
+            };
         }}
         onPointerUp={(e) => {
           const d = drag.current;
           drag.current = null;
+          flushFrame();
           if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
           if (d && !d.moved) input.current?.focus();
           else reset();
         }}
         onPointerCancel={() => {
           drag.current = null;
+          flushFrame();
+          reset();
         }}
       >
         {label}
@@ -406,6 +478,7 @@ function NumberField({
         value={text}
         placeholder={mixed ? t('props.mixed') : undefined}
         aria-label={name}
+        aria-invalid={invalid}
         inputMode="decimal"
         spellCheck={false}
         className="min-w-0 text-xs tabular-nums"
@@ -427,8 +500,8 @@ function NumberField({
             reset();
           } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
             e.preventDefault();
-            const n = stepValue(current(), e.key === 'ArrowUp' ? 1 : -1, { shift: e.shiftKey, alt: e.altKey }, range);
-            onChange(n, 'step', 0);
+            const dir = e.key === 'ArrowUp' ? 1 : -1;
+            onChange(nextValues(anchors(), { kind: 'step', dir, mods: { shift: e.shiftKey, alt: e.altKey } }, range), 'step', 0);
             reset();
           }
         }}
@@ -530,7 +603,8 @@ function ColorField({
   /** What the swatch paints (the computed color). */
   display?: string;
   theme: () => ThemeColor[];
-  onChange: (value: string | null) => void;
+  /** False when the value was refused: the field shows it as invalid. */
+  onChange: (value: string | null) => boolean | void;
   noneLabel?: string;
   placeholder?: string;
   testId?: string;
@@ -553,11 +627,10 @@ function ColorField({
   const commit = () => {
     if (text !== shown) {
       const v = text.trim() ? normalizeColorInput(text) : null;
-      if (text.trim() && !v) {
+      if ((text.trim() && !v) || (onChange(v) === false && v !== normalizeColorInput(shown))) {
         setInvalid(true);
         return;
       }
-      onChange(v);
     }
     reset();
   };
@@ -638,7 +711,11 @@ function ColorField({
   );
 }
 
-/** One of a few choices, as a segmented control. */
+/**
+ * One of a few choices, as a segmented control: a radio group (arrow keys move the choice). The
+ * track and chip copy the segmented tabs; the 2px inset makes the 4px chip radius concentric
+ * with the 6px track (6 = 4 + 2).
+ */
 function Segments<T extends string>({
   name,
   value,
@@ -653,21 +730,26 @@ function Segments<T extends string>({
   testId?: string;
 }) {
   return (
-    <Tabs value={value === MIXED ? '' : value} onValueChange={(v) => onChange(v as T)}>
-      <TabsList aria-label={name} className="w-full" data-testid={testId}>
-        {options.map((o) => (
-          <TabsTrigger
-            key={o.value}
-            value={o.value}
-            aria-label={o.icon ? o.label : undefined}
-            title={o.icon ? o.label : undefined}
-            className="min-w-0 flex-1 px-1 text-xs"
-          >
-            {o.icon ?? o.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
+    <RadioGroup
+      aria-label={name}
+      orientation="horizontal"
+      value={value === MIXED ? '' : value}
+      onValueChange={(v) => onChange(v as T)}
+      className="bg-muted flex h-9 w-full gap-0 rounded-md p-[2px]"
+      data-testid={testId}
+    >
+      {options.map((o) => (
+        <RadioGroupItemBase
+          key={o.value}
+          value={o.value}
+          aria-label={o.icon ? o.label : undefined}
+          title={o.icon ? o.label : undefined}
+          className="text-muted-foreground hover:text-foreground data-[state=checked]:bg-popover data-[state=checked]:ring-border data-[state=checked]:text-foreground focus-visible:ring-ring flex min-w-0 flex-1 items-center justify-center rounded-sm px-1 text-xs outline-none focus-visible:ring-2 data-[state=checked]:shadow-xs data-[state=checked]:ring-1 [&_svg]:size-4"
+        >
+          {o.icon ?? o.label}
+        </RadioGroupItemBase>
+      ))}
+    </RadioGroup>
   );
 }
 
@@ -700,7 +782,7 @@ function SelectField({
 /** Four sides (or corners) behind one "all" field, with a button that shows each. */
 function FourField({
   name,
-  value,
+  values,
   labels,
   split,
   onSplit,
@@ -709,17 +791,17 @@ function FourField({
   testId,
 }: {
   name: string;
-  /** Each side as px text or MIXED. */
-  value: [string, string, string, string];
+  /** Per selected element, its four sides in px. */
+  values: readonly (readonly number[])[];
   labels: [string, string, string, string];
   split: boolean;
   onSplit: (split: boolean) => void;
-  onChange: (sides: (number | null)[], mode: Mode, scrub: number) => void;
+  /** Per selected element, its four new sides (null: unchanged). */
+  onChange: (sides: (number | null)[][], mode: Mode, scrub: number) => void;
   min?: number;
   testId?: string;
 }) {
   const t = useTranslations('artifacts.deck');
-  const all = value.every((v) => v === value[0]) ? value[0] : MIXED;
   return (
     <div className="flex flex-col gap-2" data-testid={testId}>
       <div className="flex items-center gap-1.5">
@@ -727,10 +809,10 @@ function FourField({
           <NumberField
             label={<CornersOutIcon aria-hidden />}
             name={name}
-            value={all}
+            values={values.flat()}
             unit="px"
             min={min}
-            onChange={(n, mode, scrub) => onChange([n, n, n, n], mode, scrub)}
+            onChange={(ns, mode, scrub) => onChange(values.map((_, e) => ns.slice(e * 4, e * 4 + 4)), mode, scrub)}
           />
         </div>
         <Hint label={t('props.eachSide')} side="bottom">
@@ -748,15 +830,17 @@ function FourField({
       </div>
       {split ? (
         <Pair>
-          {value.map((v, i) => (
+          {labels.map((side, i) => (
             <NumberField
-              key={labels[i]}
-              label={labels[i].slice(0, 1)}
-              name={`${name}: ${labels[i]}`}
-              value={v}
+              key={side}
+              label={side.slice(0, 1)}
+              name={`${name}: ${side}`}
+              values={values.map((four) => four[i] ?? 0)}
               unit="px"
               min={min}
-              onChange={(n, mode, scrub) => onChange(value.map((_, j) => (j === i ? n : null)), mode, scrub)}
+              onChange={(ns, mode, scrub) =>
+                onChange(ns.map((n) => [0, 1, 2, 3].map((j) => (j === i ? n : null))), mode, scrub)
+              }
             />
           ))}
         </Pair>
@@ -807,7 +891,11 @@ function ElementProps({ ids }: { ids: string[] }) {
   const kinds = new Set(reads.map((r) => r.kind));
   const only = kinds.size === 1 ? [...kinds][0] : null;
   const style = (patch: StylePatch): Op => (d) => setElementsStyle(d, ids, patch);
-  const ctx: SectionCtx = { reads, ids, write, style, theme };
+  const each =
+    (patch: (i: number) => StylePatch): Op =>
+    (d) =>
+      chain(d, reads.map((r) => r.id), (src, id) => setElementsStyle(src, [id], patch(reads.findIndex((r) => r.id === id))));
+  const ctx: SectionCtx = { reads, ids, write, style, each, theme };
   return (
     <>
       {[...kinds].every((k) => TEXTISH.has(k)) ? <TextSection {...ctx} /> : null}
@@ -830,6 +918,8 @@ interface SectionCtx {
   ids: string[];
   write: ReturnType<typeof useWrite>;
   style: (patch: StylePatch) => Op;
+  /** A patch per selected element (`i`: its place in `reads`), as one op. */
+  each: (patch: (i: number) => StylePatch) => Op;
   theme: () => ThemeColor[];
 }
 
@@ -838,7 +928,10 @@ const px = (v: string) => {
   return n === null ? '' : formatNumber(n);
 };
 
-function TextSection({ reads, ids, write, style, theme }: SectionCtx) {
+/** px with `normal` (letter-spacing) read as 0. */
+const pxNum = (v: string) => (v === 'normal' ? 0 : pxOf(v));
+
+function TextSection({ reads, ids, write, style, each, theme }: SectionCtx) {
   const t = useTranslations('artifacts.deck');
   const deck = useDeck((s) => s.deck);
   const current = useDeck((s) => s.currentSlideId);
@@ -855,11 +948,11 @@ function TextSection({ reads, ids, write, style, theme }: SectionCtx) {
     }),
   );
   const weight = merge(reads.map((r) => css(r, 'font-weight')));
-  const size = merge(reads.map((r) => px(css(r, 'font-size'))));
-  const lh = merge(
-    reads.map((r) => formatNumber(lineHeightRatio(inl(r, 'line-height') || css(r, 'line-height'), pxOf(css(r, 'font-size')) ?? 0))),
+  const size = reads.map((r) => pxOf(css(r, 'font-size')));
+  const lh = reads.map((r) =>
+    lineHeightRatio(inl(r, 'line-height') || css(r, 'line-height'), pxOf(css(r, 'font-size')) ?? 0),
   );
-  const ls = merge(reads.map((r) => px(css(r, 'letter-spacing') === 'normal' ? '0px' : css(r, 'letter-spacing'))));
+  const ls = reads.map((r) => pxNum(css(r, 'letter-spacing')));
   const color = merge(reads.map((r) => colorField(inl(r, 'color'), css(r, 'color'))));
   const align = merge(
     reads.map((r) => {
@@ -954,30 +1047,30 @@ function TextSection({ reads, ids, write, style, theme }: SectionCtx) {
         <NumberField
           label={t('props.sizeShort')}
           name={t('props.size')}
-          value={size}
+          values={size}
           unit="px"
           min={1}
           max={2000}
           testId="deck-props-font-size"
-          onChange={(n, mode, seq) => write(style({ 'font-size': `${formatNumber(n)}px` }), 'font-size', mode, seq)}
+          onChange={(ns, mode, seq) => write(each((i) => ({ 'font-size': `${formatNumber(ns[i])}px` })), 'font-size', mode, seq)}
         />
         <NumberField
           label={t('props.lineHeightShort')}
           name={t('props.lineHeight')}
-          value={lh}
+          values={lh}
           min={0.5}
           max={10}
           testId="deck-props-line-height"
-          onChange={(n, mode, seq) => write(style({ 'line-height': formatNumber(n) }), 'line-height', mode, seq)}
+          onChange={(ns, mode, seq) => write(each((i) => ({ 'line-height': formatNumber(ns[i]) })), 'line-height', mode, seq)}
         />
         <NumberField
           label={t('props.letterSpacingShort')}
           name={t('props.letterSpacing')}
-          value={ls}
+          values={ls}
           unit="px"
           testId="deck-props-letter-spacing"
-          onChange={(n, mode, seq) =>
-            write(style({ 'letter-spacing': `${formatNumber(n)}px` }), 'letter-spacing', mode, seq)
+          onChange={(ns, mode, seq) =>
+            write(each((i) => ({ 'letter-spacing': `${formatNumber(ns[i])}px` })), 'letter-spacing', mode, seq)
           }
         />
       </Pair>
@@ -1072,12 +1165,22 @@ function ShapeSection({ reads, ids, write, theme }: SectionCtx) {
   const props = reads.map((r) => shapeProps(r.model)!);
   const fill = merge(props.map((p) => p.fill ?? 'none'));
   const stroke = merge(props.map((p) => p.stroke ?? 'none'));
-  const width = merge(props.map((p) => (p.strokeWidth === null ? '0' : formatNumber(p.strokeWidth))));
+  const width = props.map((p) => p.strokeWidth ?? 0);
   const rects = reads.every((r) => r.model.getAttribute('data-shape') === 'rect');
-  const radius = merge(props.map((p) => formatNumber(p.radius ?? 0)));
+  const radius = props.map((p) => p.radius ?? 0);
   const lines = reads.every((r) => ['line', 'arrow'].includes(r.model.getAttribute('data-shape') ?? ''));
-  const set = (p: Parameters<typeof setShapeProps>[2], field: string, mode: Mode = 'commit', seq = 0) =>
-    write((d) => chain(d, ids, (src, id) => setShapeProps(src, id, p)), field, mode, seq);
+  type Props = Parameters<typeof setShapeProps>[2];
+  const set = (p: Props | ((i: number) => Props), field: string, mode: Mode = 'commit', seq = 0) =>
+    write(
+      (d) =>
+        chain(d, ids, (src, id) => {
+          const i = reads.findIndex((r) => r.id === id);
+          return setShapeProps(src, id, typeof p === 'function' ? p(i) : p);
+        }),
+      field,
+      mode,
+      seq,
+    );
   return (
     <Section id="shape" title={t('props.shape')}>
       {lines ? null : (
@@ -1106,23 +1209,23 @@ function ShapeSection({ reads, ids, write, theme }: SectionCtx) {
         <NumberField
           label={t('props.strokeWidthShort')}
           name={t('props.strokeWidth')}
-          value={width}
+          values={width}
           unit="px"
           min={0}
           max={200}
           testId="deck-props-shape-width"
-          onChange={(n, mode, seq) => set({ strokeWidth: n }, 'shape-width', mode, seq)}
+          onChange={(ns, mode, seq) => set((i) => ({ strokeWidth: ns[i] }), 'shape-width', mode, seq)}
         />
         {rects ? (
           <NumberField
             label={t('props.radiusShort')}
             name={t('props.radius')}
-            value={radius}
+            values={radius}
             unit="px"
             min={0}
             max={1000}
             testId="deck-props-shape-radius"
-            onChange={(n, mode, seq) => set({ radius: n }, 'shape-radius', mode, seq)}
+            onChange={(ns, mode, seq) => set((i) => ({ radius: ns[i] }), 'shape-radius', mode, seq)}
           />
         ) : null}
       </Pair>
@@ -1158,6 +1261,7 @@ function ChartSection({ read, write }: { read: Read; write: ReturnType<typeof us
 /** The chart's data: a labels column and one column per series. */
 function ChartGrid({ spec, pie, onCommit }: { spec: ChartSpec; pie: boolean; onCommit: (spec: ChartSpec) => void }) {
   const t = useTranslations('artifacts.deck');
+  const [picked, setPicked] = useState(0);
   const rows = spec.labels.length;
   const setLabel = (i: number, v: string) => onCommit({ ...spec, labels: spec.labels.map((l, j) => (j === i ? v : l)) });
   const setName = (k: number, v: string) =>
@@ -1191,74 +1295,84 @@ function ChartGrid({ spec, pie, onCommit }: { spec: ChartSpec; pie: boolean; onC
     });
   const removeSeries = (k: number) => onCommit({ ...spec, series: spec.series.filter((_, j) => j !== k) });
   const canAddSeries = !pie && spec.series.length < CHART_MAX_SERIES;
+  // One series at a time: its name, then a label and a value per row, readable at 280px.
+  const k = Math.min(picked, spec.series.length - 1);
+  const series = spec.series[k];
   return (
-    <div className="flex flex-col gap-1.5" data-testid="deck-props-chart-grid">
-      <div className="-mx-3 overflow-x-auto px-3">
-        <table className="border-separate border-spacing-1 text-xs">
-          <thead>
-            <tr>
-              <th scope="col" className="text-muted-foreground px-1 text-left font-normal">
-                {t('props.chartLabel')}
-              </th>
-              {spec.series.map((s, k) => (
-                <th key={k} scope="col" className="min-w-24 font-normal">
-                  <div className="flex items-center gap-0.5">
-                    <CellInput value={s.name} name={t('props.seriesName', { n: k + 1 })} onCommit={(v) => setName(k, v)} />
-                    {spec.series.length > 1 ? (
-                      <Hint label={t('props.removeSeries', { name: s.name })} side="bottom">
-                        <Button
-                          size="icon-xs"
-                          variant="ghost"
-                          aria-label={t('props.removeSeries', { name: s.name })}
-                          onClick={() => removeSeries(k)}
-                        >
-                          <MinusIcon />
-                        </Button>
-                      </Hint>
-                    ) : null}
-                  </div>
-                </th>
-              ))}
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {spec.labels.map((label, i) => (
-              <tr key={i}>
-                <td className="min-w-20">
-                  <CellInput value={label} name={t('props.rowLabel', { n: i + 1 })} onCommit={(v) => setLabel(i, v)} />
-                </td>
-                {spec.series.map((s, k) => (
-                  <td key={k}>
-                    <CellInput
-                      numeric
-                      value={formatNumber(s.values[i] ?? 0)}
-                      name={t('props.cellValue', { series: s.name, label })}
-                      onCommit={(v) => setValue(k, i, Number(v))}
-                    />
-                  </td>
-                ))}
-                <td>
-                  {rows > 1 ? (
-                    <Hint label={t('props.removeRow', { label })} side="bottom">
-                      <Button size="icon-xs" variant="ghost" aria-label={t('props.removeRow', { label })} onClick={() => removeRow(i)}>
-                        <MinusIcon />
-                      </Button>
-                    </Hint>
-                  ) : null}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="flex flex-col gap-2" data-testid="deck-props-chart-grid">
+      {spec.series.length > 1 ? (
+        <SelectField
+          name={t('props.series')}
+          value={String(k)}
+          testId="deck-props-chart-series"
+          onChange={(v) => setPicked(Number(v))}
+        >
+          {spec.series.map((s, j) => (
+            <SelectItem key={j} value={String(j)}>
+              {s.name || t('insert.chartSeries', { n: j + 1 })}
+            </SelectItem>
+          ))}
+        </SelectField>
+      ) : null}
+      <div className="flex items-center gap-1.5">
+        <CellInput value={series.name} name={t('props.seriesName', { n: k + 1 })} onCommit={(v) => setName(k, v)} />
+        {spec.series.length > 1 ? (
+          <Hint label={t('props.removeSeries', { name: series.name })} side="bottom">
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={t('props.removeSeries', { name: series.name })}
+              data-testid="deck-props-chart-remove-series"
+              onClick={() => {
+                removeSeries(k);
+                setPicked(Math.max(0, k - 1));
+              }}
+            >
+              <MinusIcon />
+            </Button>
+          </Hint>
+        ) : null}
       </div>
+      <ul className="flex flex-col gap-1.5" aria-label={series.name}>
+        {spec.labels.map((label, i) => (
+          <li key={i} className="flex items-center gap-1.5" data-testid="deck-props-chart-row">
+            <CellInput value={label} name={t('props.rowLabel', { n: i + 1 })} onCommit={(v) => setLabel(i, v)} />
+            <div className="w-20 shrink-0">
+              <CellInput
+                numeric
+                value={formatNumber(series.values[i] ?? 0)}
+                name={t('props.cellValue', { series: series.name, label })}
+                onCommit={(v) => setValue(k, i, Number(v))}
+              />
+            </div>
+            {rows > 1 ? (
+              <Hint label={t('props.removeRow', { label })} side="bottom">
+                <Button size="icon-sm" variant="ghost" aria-label={t('props.removeRow', { label })} onClick={() => removeRow(i)}>
+                  <MinusIcon />
+                </Button>
+              </Hint>
+            ) : (
+              <span className="size-8 shrink-0" aria-hidden />
+            )}
+          </li>
+        ))}
+      </ul>
       <div className="flex items-center gap-1">
         <Button size="xs" variant="ghost" disabled={rows >= CHART_MAX_LABELS} onClick={addRow} data-testid="deck-props-chart-add-row">
           <PlusIcon aria-hidden />
           {t('props.addRow')}
         </Button>
         {pie ? null : (
-          <Button size="xs" variant="ghost" disabled={!canAddSeries} onClick={addSeries} data-testid="deck-props-chart-add-series">
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={!canAddSeries}
+            onClick={() => {
+              addSeries();
+              setPicked(spec.series.length);
+            }}
+            data-testid="deck-props-chart-add-series"
+          >
             <PlusIcon aria-hidden />
             {t('props.addSeries')}
           </Button>
@@ -1294,15 +1408,13 @@ function CellInput({
     reset();
   };
   return (
-    <input
+    <Input
+      size="xs"
       value={text}
       aria-label={name}
       inputMode={numeric ? 'decimal' : undefined}
       spellCheck={false}
-      className={cn(
-        'hover:bg-foreground/5 focus:bg-background focus:ring-ring/30 h-7 w-full min-w-0 rounded-sm bg-transparent px-1.5 text-xs outline-none focus:ring-2',
-        numeric && 'text-right tabular-nums',
-      )}
+      className={cn('min-w-0 flex-1', numeric && 'text-right tabular-nums')}
       onFocus={(e) => {
         e.currentTarget.select();
       }}
@@ -1330,15 +1442,15 @@ function LayoutSection({ reads, ids, write }: SectionCtx) {
   const [padSplit, setPadSplit] = useState(false);
   const [marginSplit, setMarginSplit] = useState(false);
   const boxes = reads.map((r) => (r.el && r.slide ? measureBox(r.el, r.slide) : null));
-  const boxField = (k: keyof ElementBox) =>
-    merge(boxes.map((b) => (b ? formatNumber(k === 'rotate' ? b.rotate : b[k]) : '')));
-  const setBox = (k: keyof ElementBox, n: number, mode: Mode, seq: number) =>
+  const boxField = (k: keyof ElementBox) => boxes.map((b) => (b ? b[k] : null));
+  const setBox = (k: keyof ElementBox, ns: number[], mode: Mode, seq: number) =>
     write(
       (d) => {
         const entries: BoxEntry[] = [];
         reads.forEach((r, i) => {
           const start = boxes[i];
           if (!r.el || !r.slide || !start) return;
+          const n = ns[i];
           const next = { ...start, [k]: k === 'w' || k === 'h' ? Math.max(1, n) : n };
           const detach = needsDetach(r.el);
           const margin = detach ? { x: 0, y: 0 } : marginOf(r.el);
@@ -1362,19 +1474,17 @@ function LayoutSection({ reads, ids, write }: SectionCtx) {
       mode,
       seq,
     );
-  const sides = (prop: 'padding' | 'margin'): [string, string, string, string] => {
-    const per = reads.map((r) => parseSides(inl(r, prop) || [`${prop}-top`, `${prop}-right`, `${prop}-bottom`, `${prop}-left`].map((p) => css(r, p)).join(' ')));
-    return [0, 1, 2, 3].map((i) => merge(per.map((s) => px(s[i])))) as [string, string, string, string];
-  };
-  const setSides = (prop: 'padding' | 'margin', next: (number | null)[], mode: Mode, seq: number) =>
+  const sidesOf = (r: Read, prop: 'padding' | 'margin') =>
+    parseSides(inl(r, prop) || [`${prop}-top`, `${prop}-right`, `${prop}-bottom`, `${prop}-left`].map((p) => css(r, p)).join(' '));
+  const sides = (prop: 'padding' | 'margin') => reads.map((r) => sidesOf(r, prop).map((v) => pxOf(v) ?? 0));
+  const setSides = (prop: 'padding' | 'margin', next: (number | null)[][], mode: Mode, seq: number) =>
     write(
       (d) =>
         chain(d, ids, (src, id) => {
-          const r = reads.find((x) => x.id === id)!;
-          const cur = parseSides(
-            inl(r, prop) || [`${prop}-top`, `${prop}-right`, `${prop}-bottom`, `${prop}-left`].map((p) => css(r, p)).join(' '),
-          );
-          const four = cur.map((v, i) => (next[i] === null ? v : `${formatNumber(next[i]!)}px`)) as Four;
+          const e = reads.findIndex((x) => x.id === id);
+          const cur = sidesOf(reads[e], prop);
+          const mine = next[e] ?? [null, null, null, null];
+          const four = cur.map((v, i) => (mine[i] === null ? v : `${formatNumber(mine[i]!)}px`)) as Four;
           return setElementsStyle(src, [id], {
             [prop]: formatSides(four),
             [`${prop}-top`]: null,
@@ -1392,26 +1502,26 @@ function LayoutSection({ reads, ids, write }: SectionCtx) {
   return (
     <Section id="layout" title={t('props.layout')}>
       <Pair>
-        <NumberField label="X" name="X" value={boxField('x')} unit="px" testId="deck-props-x" onChange={(n, m, s) => setBox('x', n, m, s)} />
-        <NumberField label="Y" name="Y" value={boxField('y')} unit="px" testId="deck-props-y" onChange={(n, m, s) => setBox('y', n, m, s)} />
-        <NumberField label="W" name={t('props.width')} value={boxField('w')} unit="px" min={1} testId="deck-props-w" onChange={(n, m, s) => setBox('w', n, m, s)} />
-        <NumberField label="H" name={t('props.height')} value={boxField('h')} unit="px" min={1} testId="deck-props-h" onChange={(n, m, s) => setBox('h', n, m, s)} />
+        <NumberField label="X" name="X" values={boxField('x')} unit="px" testId="deck-props-x" onChange={(ns, m, s) => setBox('x', ns, m, s)} />
+        <NumberField label="Y" name="Y" values={boxField('y')} unit="px" testId="deck-props-y" onChange={(ns, m, s) => setBox('y', ns, m, s)} />
+        <NumberField label="W" name={t('props.width')} values={boxField('w')} unit="px" min={1} testId="deck-props-w" onChange={(ns, m, s) => setBox('w', ns, m, s)} />
+        <NumberField label="H" name={t('props.height')} values={boxField('h')} unit="px" min={1} testId="deck-props-h" onChange={(ns, m, s) => setBox('h', ns, m, s)} />
         <NumberField
           label="°"
           name={t('props.rotation')}
-          value={boxField('rotate')}
+          values={boxField('rotate')}
           unit="deg"
           min={-360}
           max={360}
           testId="deck-props-rotation"
-          onChange={(n, m, s) => setBox('rotate', n, m, s)}
+          onChange={(ns, m, s) => setBox('rotate', ns, m, s)}
         />
       </Pair>
       <Row label={t('props.padding')}>
         <div className="min-w-0 flex-1">
           <FourField
             name={t('props.padding')}
-            value={sides('padding')}
+            values={sides('padding')}
             labels={sideLabels}
             split={padSplit}
             onSplit={setPadSplit}
@@ -1425,7 +1535,7 @@ function LayoutSection({ reads, ids, write }: SectionCtx) {
         <div className="min-w-0 flex-1">
           <FourField
             name={t('props.margin')}
-            value={margin}
+            values={margin}
             labels={sideLabels}
             split={marginSplit}
             onSplit={setMarginSplit}
@@ -1438,7 +1548,7 @@ function LayoutSection({ reads, ids, write }: SectionCtx) {
   );
 }
 
-function AppearanceSection({ reads, ids, write, style, theme }: SectionCtx) {
+function AppearanceSection({ reads, ids, write, style, each, theme }: SectionCtx) {
   const t = useTranslations('artifacts.deck');
   const [cornerSplit, setCornerSplit] = useState(false);
   const fill = merge(
@@ -1447,7 +1557,18 @@ function AppearanceSection({ reads, ids, write, style, theme }: SectionCtx) {
       return v === 'transparent' ? '' : v;
     }),
   );
-  const opacity = merge(reads.map((r) => formatNumber((Number(css(r, 'opacity') || '1') || 0) * 100)));
+  const opacity = reads.map((r) => (Number(css(r, 'opacity') || '1') || 0) * 100);
+  // The opacity the element's classes give it, read with its inline opacity off for a moment.
+  const baseOpacity = (r: Read) => {
+    const el = r.el;
+    const view = el?.ownerDocument.defaultView;
+    if (!el || !view) return 1;
+    const prev = el.style.opacity;
+    el.style.opacity = '';
+    const base = Number(view.getComputedStyle(el).opacity);
+    el.style.opacity = prev;
+    return Number.isFinite(base) ? base : 1;
+  };
   const perCorners = reads.map((r) =>
     parseCorners(
       inl(r, 'border-radius') ||
@@ -1456,16 +1577,18 @@ function AppearanceSection({ reads, ids, write, style, theme }: SectionCtx) {
           .join(' '),
     ),
   );
-  const corners = [0, 1, 2, 3].map((i) => merge(perCorners.map((c) => px(c[i])))) as [string, string, string, string];
-  const bw = merge(reads.map((r) => px(css(r, 'border-top-width'))));
+  const corners = perCorners.map((c) => c.map((v) => pxOf(v) ?? 0));
+  const bw = reads.map((r) => pxOf(css(r, 'border-top-width')) ?? 0);
   const bs = merge(reads.map((r) => css(r, 'border-top-style')));
   const bc = merge(reads.map((r) => colorField(inl(r, 'border-color'), css(r, 'border-top-color'))));
-  const setCorners = (next: (number | null)[], mode: Mode, seq: number) =>
+  const setCorners = (next: (number | null)[][], mode: Mode, seq: number) =>
     write(
       (d) =>
         chain(d, ids, (src, id) => {
-          const cur = perCorners[ids.indexOf(id)] ?? (['0px', '0px', '0px', '0px'] as Four);
-          const four = cur.map((v, k) => (next[k] === null ? v : `${formatNumber(next[k]!)}px`)) as Four;
+          const e = reads.findIndex((r) => r.id === id);
+          const cur = perCorners[e] ?? (['0px', '0px', '0px', '0px'] as Four);
+          const mine = next[e] ?? [null, null, null, null];
+          const four = cur.map((v, k) => (mine[k] === null ? v : `${formatNumber(mine[k]!)}px`)) as Four;
           return setElementsStyle(src, [id], { 'border-radius': formatCorners(four) });
         }),
       'border-radius',
@@ -1489,7 +1612,7 @@ function AppearanceSection({ reads, ids, write, style, theme }: SectionCtx) {
           placeholder={t('props.none')}
           testId="deck-props-fill"
           onChange={(v) =>
-            write(style({ background: null, 'background-color': v === 'none' ? 'transparent' : v }), 'background-color')
+            write(each((i) => fillPatch(inl(reads[i], 'background'), v === 'none' ? 'transparent' : v)), 'background-color')
           }
         />
       </Row>
@@ -1497,19 +1620,21 @@ function AppearanceSection({ reads, ids, write, style, theme }: SectionCtx) {
         <NumberField
           label="%"
           name={t('props.opacity')}
-          value={opacity}
+          values={opacity}
           unit="%"
           min={0}
           max={100}
           testId="deck-props-opacity"
-          onChange={(n, mode, seq) => write(style({ opacity: n >= 100 ? null : formatNumber(n / 100) }), 'opacity', mode, seq)}
+          onChange={(ns, mode, seq) =>
+            write(each((i) => ({ opacity: opacityPatch(ns[i], baseOpacity(reads[i])) })), 'opacity', mode, seq)
+          }
         />
       </Row>
       <Row label={t('props.radius')}>
         <div className="min-w-0 flex-1">
           <FourField
             name={t('props.radius')}
-            value={corners}
+            values={corners}
             labels={cornerLabels}
             split={cornerSplit}
             onSplit={setCornerSplit}
@@ -1523,18 +1648,20 @@ function AppearanceSection({ reads, ids, write, style, theme }: SectionCtx) {
         <NumberField
           label="W"
           name={t('props.borderWidth')}
-          value={bw}
+          values={bw}
           unit="px"
           min={0}
           max={200}
           testId="deck-props-border-width"
-          onChange={(n, mode, seq) =>
+          onChange={(ns, mode, seq) =>
             write(
-              style(
-                n > 0 && (bs === 'none' || bs === MIXED || !bs)
+              each((i): StylePatch => {
+                const n = ns[i];
+                const own = css(reads[i], 'border-top-style');
+                return n > 0 && (own === 'none' || !own)
                   ? { 'border-width': `${formatNumber(n)}px`, 'border-style': 'solid' }
-                  : { 'border-width': n > 0 ? `${formatNumber(n)}px` : null },
-              ),
+                  : { 'border-width': n > 0 ? `${formatNumber(n)}px` : null };
+              }),
               'border-width',
               mode,
               seq,
@@ -1648,12 +1775,12 @@ function EffectsSection({ reads, write, style, theme }: SectionCtx) {
               {remove(label, () => writeShadows(shadows.filter((_, j) => j !== i), 'effects'), `deck-props-shadow-remove-${i}`)}
             </div>
             <Pair>
-              <NumberField label="X" name={`${label}: ${t('props.offsetX')}`} value={formatNumber(s.x)} unit="px" onChange={(n, m, q) => put({ x: n }, m, q)} />
-              <NumberField label="Y" name={`${label}: ${t('props.offsetY')}`} value={formatNumber(s.y)} unit="px" onChange={(n, m, q) => put({ y: n }, m, q)} />
-              <NumberField label="B" name={`${label}: ${t('props.blur')}`} value={formatNumber(s.blur)} unit="px" min={0} onChange={(n, m, q) => put({ blur: n }, m, q)} />
-              <NumberField label="S" name={`${label}: ${t('props.spread')}`} value={formatNumber(s.spread)} unit="px" onChange={(n, m, q) => put({ spread: n }, m, q)} />
+              <NumberField label="X" name={`${label}: ${t('props.offsetX')}`} values={[s.x]} unit="px" onChange={([n], m, q) => put({ x: n }, m, q)} />
+              <NumberField label="Y" name={`${label}: ${t('props.offsetY')}`} values={[s.y]} unit="px" onChange={([n], m, q) => put({ y: n }, m, q)} />
+              <NumberField label="B" name={`${label}: ${t('props.blur')}`} values={[s.blur]} unit="px" min={0} onChange={([n], m, q) => put({ blur: n }, m, q)} />
+              <NumberField label="S" name={`${label}: ${t('props.spread')}`} values={[s.spread]} unit="px" onChange={([n], m, q) => put({ spread: n }, m, q)} />
             </Pair>
-            <ColorField name={`${label}: ${t('props.color')}`} value={s.color} theme={theme} onChange={(v) => v && put({ color: v })} />
+            <ColorField name={`${label}: ${t('props.color')}`} value={s.color} theme={theme} onChange={(v) => (v ? put({ color: v }) : false)} />
           </div>
         );
       })}
@@ -1663,11 +1790,11 @@ function EffectsSection({ reads, write, style, theme }: SectionCtx) {
             <NumberField
               label={t('props.blurShort')}
               name={t('props.layerBlur')}
-              value={formatNumber(layer)}
+              values={[layer]}
               unit="px"
               min={0}
               max={200}
-              onChange={(n, m, q) => write(style({ filter: withBlur(filterText as string, n) }), 'filter-blur', m, q)}
+              onChange={([n], m, q) => write(style({ filter: withBlur(filterText as string, n) }), 'filter-blur', m, q)}
             />
           </div>
           <span className="text-muted-foreground w-20 truncate text-xs">{t('props.layerBlur')}</span>
@@ -1680,11 +1807,11 @@ function EffectsSection({ reads, write, style, theme }: SectionCtx) {
             <NumberField
               label={t('props.blurShort')}
               name={t('props.backgroundBlur')}
-              value={formatNumber(backdrop)}
+              values={[backdrop]}
               unit="px"
               min={0}
               max={200}
-              onChange={(n, m, q) => write(style({ 'backdrop-filter': withBlur(backdropText as string, n) }), 'backdrop-blur', m, q)}
+              onChange={([n], m, q) => write(style({ 'backdrop-filter': withBlur(backdropText as string, n) }), 'backdrop-blur', m, q)}
             />
           </div>
           <span className="text-muted-foreground w-20 truncate text-xs">{t('props.backgroundBlur')}</span>
@@ -1704,9 +1831,9 @@ function EffectsSection({ reads, write, style, theme }: SectionCtx) {
 
 const BLEND = ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'difference', 'luminosity'] as const;
 
-function AdvancedSection({ reads, write, style }: SectionCtx) {
+function AdvancedSection({ reads, write, style, each }: SectionCtx) {
   const t = useTranslations('artifacts.deck');
-  const num = (prop: string) => merge(reads.map((r) => formatNumber(Number(css(r, prop)) || 0)));
+  const num = (prop: string) => reads.map((r) => Number(css(r, prop)) || 0);
   const raw = (prop: string) => merge(reads.map((r) => inl(r, prop)));
   const tabular = merge(reads.map((r) => (css(r, 'font-variant-numeric').includes('tabular-nums') ? 'on' : 'off')));
   const blend = merge(reads.map((r) => css(r, 'mix-blend-mode') || 'normal'));
@@ -1727,16 +1854,16 @@ function AdvancedSection({ reads, write, style }: SectionCtx) {
         <NumberField
           label={t('props.growShort')}
           name={t('props.flexGrow')}
-          value={num('flex-grow')}
+          values={num('flex-grow')}
           min={0}
-          onChange={(n, m, q) => write(style({ 'flex-grow': formatNumber(n) }), 'flex-grow', m, q)}
+          onChange={(ns, m, q) => write(each((i) => ({ 'flex-grow': formatNumber(ns[i]) })), 'flex-grow', m, q)}
         />
         <NumberField
           label={t('props.shrinkShort')}
           name={t('props.flexShrink')}
-          value={num('flex-shrink')}
+          values={num('flex-shrink')}
           min={0}
-          onChange={(n, m, q) => write(style({ 'flex-shrink': formatNumber(n) }), 'flex-shrink', m, q)}
+          onChange={(ns, m, q) => write(each((i) => ({ 'flex-shrink': formatNumber(ns[i]) })), 'flex-shrink', m, q)}
         />
       </Pair>
       {free('flex-basis', t('props.flexBasis'), 'auto')}
@@ -2018,7 +2145,7 @@ function ThemeSection() {
             display={vars[name]}
             theme={none}
             testId={`deck-props-theme-${name.slice(2)}`}
-            onChange={(v) => v && v !== 'none' && setVar(name, v)}
+            onChange={(v) => (v && v !== 'none' ? setVar(name, v) : false)}
           />
         </Row>
       ))}

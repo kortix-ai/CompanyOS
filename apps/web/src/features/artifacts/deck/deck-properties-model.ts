@@ -7,6 +7,9 @@
 import { isSafeCssValue } from './deck-model';
 
 /** A field over a multi-selection whose elements disagree. */
+/** The properties panel's width in px. */
+export const PANEL_W = 280;
+
 export const MIXED = '\u0000mixed';
 
 // ---------------------------------------------------------------------------
@@ -56,6 +59,52 @@ export function stepValue(n: number, dir: 1 | -1, mods: Modifiers, range?: Range
 /** A drag on a field's label: 1 per px, ⇧ ×10, ⌥ ×0.1, from the value at the press. */
 export function scrubValue(start: number, dx: number, mods: Modifiers, range?: Range): number {
   return clamp(round2(start + dx * factor(mods)), range);
+}
+
+/** One change to a numeric field: a typed value, an arrow step, or a drag on its label. */
+export type FieldChange =
+  | { kind: 'set'; n: number }
+  | { kind: 'step'; dir: 1 | -1; mods: Modifiers }
+  | { kind: 'scrub'; dx: number; mods: Modifiers };
+
+/**
+ * The value of each selected element after a change. A step or a scrub moves each element from
+ * its own start (`anchors`), so ↑ on mixed sizes adds 1 to each; a typed value sets them all.
+ */
+export function nextValues(anchors: readonly number[], change: FieldChange, range?: Range): number[] {
+  return anchors.map((start) =>
+    change.kind === 'set'
+      ? clamp(change.n, range)
+      : change.kind === 'step'
+        ? stepValue(start, change.dir, change.mods, range)
+        : scrubValue(start, change.dx, change.mods, range),
+  );
+}
+
+/** A typed field value in the field's unit (or unitless); another unit is not this field's. */
+export function fieldNumber(text: string, unit: string | undefined): number | null {
+  const p = parseNumber(text);
+  if (!p) return null;
+  if (p.unit && p.unit !== (unit ?? '').toLowerCase()) return null;
+  return p.n;
+}
+
+/**
+ * The style patch for a fill color. A `background` shorthand that is a plain color is cleared (it
+ * would paint over the new color); one with a gradient or an image stays, under the color.
+ */
+export function fillPatch(background: string, color: string | null): Record<string, string | null> {
+  const plain = background.trim() && !/(gradient|url|image)\s*\(/i.test(background);
+  return plain ? { background: null, 'background-color': color } : { 'background-color': color };
+}
+
+/**
+ * The inline opacity for a field percentage. 100% removes it, unless the element's classes give
+ * it another opacity (`base`, measured without the inline value): then it writes 1.
+ */
+export function opacityPatch(percent: number, base: number): string | null {
+  if (percent >= 100) return base < 1 ? '1' : null;
+  return formatNumber(Math.max(0, percent) / 100);
 }
 
 // ---------------------------------------------------------------------------

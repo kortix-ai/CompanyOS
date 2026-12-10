@@ -567,3 +567,60 @@ describe('doc autosave', () => {
     expect(file.writes.map((w) => w.text)).toEqual(['a b']);
   });
 });
+
+describe('rebuilding a saver', () => {
+  test('a saver rebuilt from the last saver\'s known() edits the version that saver wrote', async () => {
+    const { clock, file, saver, change, artifactId } = setup('a');
+    change('b');
+    await clock.advance(URGENT_GAP_MS + 10);
+    expect(file.writes).toHaveLength(1);
+    const known = saver.known();
+    expect(known).toEqual({ version: file.version(), text: 'b' });
+    saver.close();
+    let editor = 'c';
+    let conflicts = 0;
+    const next = createDocSaver(known, {
+      artifactId,
+      write: (text, base) => file.write(text, base),
+      read: async () => ({ version: file.version(), text: file.text }),
+      text: () => editor,
+      onStatus: () => {},
+      onConflict: () => void (conflicts += 1),
+      isConflict: (err) => err instanceof Conflict,
+      timers: clock.timers,
+    });
+    next.edited('structural');
+    await clock.advance(SAVE_GAP_MS + 10);
+    expect(conflicts).toBe(0);
+    expect(file.text).toBe('c');
+    editor = 'c';
+  });
+
+  test('a saver rebuilt while the last one still saves takes that save\'s version when it lands', async () => {
+    const { clock, file, saver, change, artifactId } = setup('a');
+    file.latency = 500;
+    change('b');
+    await clock.advance(URGENT_GAP_MS + 10);
+    const before = saver.known();
+    saver.close();
+    let conflicts = 0;
+    const next = createDocSaver(before, {
+      artifactId,
+      write: (text, base) => file.write(text, base),
+      read: async () => ({ version: file.version(), text: file.text }),
+      text: () => 'c',
+      onStatus: () => {},
+      onConflict: () => void (conflicts += 1),
+      isConflict: (err) => err instanceof Conflict,
+      timers: clock.timers,
+    });
+    await clock.advance(600);
+    expect(file.text).toBe('b');
+    file.latency = 0;
+    next.edited('structural');
+    await clock.advance(SAVE_GAP_MS + 10);
+    expect(conflicts).toBe(0);
+    expect(file.text).toBe('c');
+    expect(file.writes.at(-1)!.base).toBe('v2');
+  });
+});

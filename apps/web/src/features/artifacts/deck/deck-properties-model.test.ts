@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 
 import {
+  fieldNumber,
+  fillPatch,
+  nextValues,
+  opacityPatch,
   familyOf,
   fontChoice,
   googleFontHref,
@@ -215,5 +219,39 @@ describe('fonts', () => {
     expect(googleFontHref('IBM Plex Sans')).toBe(
       'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap',
     );
+  });
+});
+
+describe('fix round 1', () => {
+  test('nextValues steps and scrubs each element from its own start', () => {
+    expect(nextValues([10, 20], { kind: 'step', dir: 1, mods: {} })).toEqual([11, 21]);
+    expect(nextValues([10, 20], { kind: 'step', dir: -1, mods: { shift: true } })).toEqual([0, 10]);
+    expect(nextValues([10, 20], { kind: 'scrub', dx: 5, mods: {} })).toEqual([15, 25]);
+    expect(nextValues([10, 20], { kind: 'set', n: 7 })).toEqual([7, 7]);
+    expect(nextValues([1, 5], { kind: 'step', dir: -1, mods: { shift: true } }, { min: 0 })).toEqual([0, 0]);
+  });
+
+  test('fieldNumber refuses a unit the field does not take', () => {
+    expect(fieldNumber('12', 'px')).toBe(12);
+    expect(fieldNumber('12px', 'px')).toBe(12);
+    expect(fieldNumber('2em', 'px')).toBeNull();
+    expect(fieldNumber('50%', '%')).toBe(50);
+    expect(fieldNumber('1.3', undefined)).toBe(1.3);
+    expect(fieldNumber('1.3px', undefined)).toBeNull();
+    expect(fieldNumber('abc', 'px')).toBeNull();
+  });
+
+  test('fillPatch clears a plain-color background but keeps a gradient or image', () => {
+    expect(fillPatch('red', '#fff')).toEqual({ background: null, 'background-color': '#fff' });
+    expect(fillPatch('', '#fff')).toEqual({ 'background-color': '#fff' });
+    expect(fillPatch('linear-gradient(red, blue)', '#fff')).toEqual({ 'background-color': '#fff' });
+    expect(fillPatch('url(a.png) center/cover', null)).toEqual({ 'background-color': null });
+  });
+
+  test('opacityPatch writes 1 at 100% only when a class would apply another value', () => {
+    expect(opacityPatch(100, 1)).toBeNull();
+    expect(opacityPatch(100, 0.5)).toBe('1');
+    expect(opacityPatch(60, 1)).toBe('0.6');
+    expect(opacityPatch(0, 1)).toBe('0');
   });
 });

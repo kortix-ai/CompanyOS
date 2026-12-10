@@ -34,6 +34,7 @@ import {
   setElementStyle,
   setElementsStyle,
   applyLayout,
+  isSafeCssValue,
   ensureFontLink,
   setSlideStyle,
   setNotes,
@@ -1035,5 +1036,48 @@ describe('properties panel ops', () => {
     expect(links[0].getAttribute('href')).toBe(href);
     expect(ensureFontLink(r.html, href).slides).toEqual([]);
     expect(ensureFontLink(MINIMAL, 'https://evil.test/a.css').slides).toEqual([]);
+  });
+});
+
+describe('properties panel fix round 1', () => {
+  test('isSafeCssValue refuses comments and backslashes', () => {
+    expect(isSafeCssValue('rgb(0 0 0 /*)')).toBe(false);
+    expect(isSafeCssValue('red */')).toBe(false);
+    expect(isSafeCssValue('red\\')).toBe(false);
+    expect(isSafeCssValue('"a\\"b"')).toBe(false);
+    expect(isSafeCssValue('rgb(0 0 0 / 50%)')).toBe(true);
+  });
+
+  test('setTheme refuses a comment, a trailing backslash and a variable that reads itself', () => {
+    expect(setTheme(MINIMAL, { '--accent': 'rgb(0 0 0 /*)' }).slides).toEqual([]);
+    expect(setTheme(MINIMAL, { '--accent': '#fff\\' }).slides).toEqual([]);
+    expect(setTheme(MINIMAL, { '--accent': 'var(--accent)' }).slides).toEqual([]);
+    expect(setTheme(MINIMAL, { '--accent': 'var( --accent , red)' }).slides).toEqual([]);
+    expect(setTheme(MINIMAL, { '--accent': 'var(--ink)' }).slides.length).toBeGreaterThan(0);
+  });
+
+  const titleBody = `<section class="slide l-title-body">
+  <h2 class="ts-heading" data-el="n1aaaaa">Title</h2>
+  <p class="ts-body" data-el="n2aaaaa">Add your point</p>
+</section>`;
+  const titleOnly = `<section class="slide l-title"><p class="ts-eyebrow" data-el="x1aaaaa">E</p><h1 class="ts-title" data-el="x2aaaaa">T</h1></section>`;
+
+  test('applyLayout marks the placeholders it adds and drops them, untouched, when a later layout has no slot', () => {
+    const r1 = applyLayout(MINIMAL, 's1a2b3c', titleBody);
+    const body = slideEl(r1.html, 's1a2b3c')!.querySelector('.ts-body')!;
+    expect(body.hasAttribute('data-placeholder')).toBe(true);
+    const r2 = applyLayout(r1.html, 's1a2b3c', titleOnly);
+    const slide = slideEl(r2.html, 's1a2b3c')!;
+    expect(slide.querySelector('.ts-body')).toBeNull();
+    expect(slide.classList.contains('l-title')).toBe(true);
+    expect(el(r2.html, 'e1aaaaa')!.textContent).toBe('Q3 review');
+  });
+
+  test('applyLayout keeps a placeholder the person edited', () => {
+    const r1 = applyLayout(MINIMAL, 's1a2b3c', titleBody);
+    const edited = r1.html.replace('>Add your point<', '>My point<');
+    const r2 = applyLayout(edited, 's1a2b3c', titleOnly);
+    const body = slideEl(r2.html, 's1a2b3c')!.querySelector('.ts-body');
+    expect(body?.textContent).toBe('My point');
   });
 });

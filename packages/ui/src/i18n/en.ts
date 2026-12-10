@@ -9827,6 +9827,7 @@ const catalog = {
         "radius": "Corner radius",
         "radiusShort": "R",
         "chartType": "Chart type",
+        "series": "Series",
         "chartLabel": "Label",
         "chartNewLabel": "Item {n}",
         "seriesName": "Series {n} name",

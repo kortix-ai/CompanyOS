@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
 
-import { bubbleCorners, conversationItems, conversationRows, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
+import { bubbleCorners, conversationItems, conversationRows, failureIsTransient, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -200,7 +200,43 @@ describe('conversationItems', () => {
         error: { code: 'x', message: 'Synthetic failure' },
       }),
     ]);
-    expect(items).toEqual([{ kind: 'failed', key: 'a2:failed', at: '2026-01-01T00:00:30Z', reason: 'Synthetic failure' }]);
+    expect(items).toEqual([{ kind: 'failed', key: 'a2:failed', at: '2026-01-01T00:00:30Z', error: { text: 'Synthetic failure', code: 'x', transient: true } }]);
+  });
+
+  test('a failed reply carries the gateway sentence and its fields, and an aborted one carries none', () => {
+    const body = JSON.stringify({ error: { message: 'Synthetic provider refused the key', code: 'provider_key_rejected', provider: 'synthetic' } });
+    const [failed] = conversationItems([message('a1', 'assistant', [], { status: 'error', error: { code: 'auth', message: `401: ${body}` } })]);
+    expect(failed?.kind === 'failed' && failed.error?.text).toBe('Synthetic provider refused the key');
+    expect(failed?.kind === 'failed' && failed.error?.details?.code).toBe('provider_key_rejected');
+    expect(failed?.kind === 'failed' && failed.error?.transient).toBe(false);
+    const [aborted] = conversationItems([message('a2', 'assistant', [], { status: 'error', error: { code: 'aborted', message: 'Aborted' } })]);
+    expect(aborted).toEqual({ kind: 'failed', key: 'a2:failed', at: '2026-01-01T00:00:30Z' });
+  });
+});
+
+describe('failureIsTransient', () => {
+  test('a rate limit, a timeout, an upstream 5xx and an unclassified error retry', () => {
+    expect(failureIsTransient({ code: 'rate_limit', text: 'Too many requests' })).toBe(true);
+    expect(failureIsTransient({ details: { upstreamStatus: 503 }, text: 'Upstream unavailable' })).toBe(true);
+    expect(failureIsTransient({ details: { upstreamStatus: 408 }, text: 'Timed out' })).toBe(true);
+    expect(failureIsTransient({ code: 'unknown', text: 'Connection reset' })).toBe(true);
+  });
+
+  test('a key, credits, a plan limit or a long message does not', () => {
+    expect(failureIsTransient({ code: 'auth', text: 'Unauthorized' })).toBe(false);
+    expect(failureIsTransient({ code: 'context_length', text: 'Too long' })).toBe(false);
+    expect(failureIsTransient({ details: { code: 'provider_not_connected' }, text: 'Connect a provider' })).toBe(false);
+    expect(failureIsTransient({ details: { upstreamStatus: 400 }, text: 'Bad request' })).toBe(false);
+    expect(failureIsTransient({ text: 'Payment Required: Insufficient credits. Balance: -6 credits' })).toBe(false);
+    expect(failureIsTransient({ text: 'Free usage exceeded, subscribe to Go' })).toBe(false);
+  });
+
+  test('a send: billing and a missing connector last, a runtime fault retries', () => {
+    expect(sendFailureIsTransient({ kind: 'billing', message: 'Insufficient credits' })).toBe(false);
+    expect(sendFailureIsTransient({ kind: 'connector', message: 'Connect Synthetic' })).toBe(false);
+    expect(sendFailureIsTransient({ kind: 'runtime-not-ready', message: 'The computer is starting' })).toBe(true);
+    expect(sendFailureIsTransient({ kind: 'runtime-error', message: 'Network error' })).toBe(true);
+    expect(sendFailureIsTransient({ kind: 'runtime-error', message: 'Refused', gateway: { code: 'provider_key_rejected' } })).toBe(false);
   });
 });
 

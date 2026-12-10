@@ -139,22 +139,54 @@ export function BotSectionPending({ failed, onRetry }: { failed: boolean; onRetr
 }
 
 /**
- * The Bots column's "Needs you N": what waits on the caller across every Bot,
- * one list in kind order (the row's kind glyph tells the kinds apart), each
- * row with the asking Bot's mark. Then "Resolved today N", folded; open, it
- * lists what was resolved today in meta ink. While the feed loads, or after a
- * failed first read, the section keeps its heading over the spinner or a
- * retry. It hides when nothing is open and nothing was resolved today.
+ * One quiet line when the feed answered without some of its stores
+ * (`failed_sources`): the list is partial, so it never reads as "nothing
+ * needs you". Try again reads the feed again.
  */
-export function BotNeedsYouSection({ projectId, bots }: { projectId: string; bots: readonly Bot[] }) {
+export function NeedsYouPartial({ onRetry }: { onRetry: () => void }) {
+  const t = useTranslations('bots.nav');
+  const tPage = useTranslations('botPage');
+  return (
+    <div className="text-muted-foreground flex h-8 items-center gap-2 px-2 text-xs">
+      <span className="truncate">{t('partial')}</span>
+      <Button variant="ghost" size="xs" className="shrink-0" onClick={onRetry}>
+        {tPage('tryAgain')}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * "Needs you N": what waits on the caller across the workspace, one list in
+ * kind order (the row's kind glyph tells the kinds apart), each row with the
+ * asking Bot's mark. Then "Resolved today N", folded; open, it lists what was
+ * resolved today in meta ink. While the feed loads, or after a failed first
+ * read, the section keeps its heading over the spinner or a retry. A feed
+ * that answered without some of its stores adds one line that says so. It
+ * hides when nothing is open, nothing was resolved today and every store read.
+ * Two hosts: the Bots column, and the top of Bots home (`limit`: past that
+ * many rows the rest fold behind "Show all").
+ */
+export function BotNeedsYouSection({
+  projectId,
+  bots,
+  limit,
+  className,
+}: {
+  projectId: string;
+  bots: readonly Bot[];
+  limit?: number;
+  className?: string;
+}) {
   const t = useTranslations('bots.nav');
   const headingId = useId();
   const sidebar = useOptionalSidebar();
   const feed = useNeedsYou(projectId);
+  const [expanded, setExpanded] = useState(false);
   if (!feed.data) {
     if (!feed.isLoading && !feed.isError) return null;
     return (
-      <section aria-labelledby={headingId} className="flex flex-col">
+      <section aria-labelledby={headingId} className={cn('flex flex-col', className)}>
         <BotColumnHeading id={headingId} label={t('needsYou')} />
         <BotSectionPending failed={feed.isError} onRetry={() => void feed.refetch()} />
       </section>
@@ -162,17 +194,21 @@ export function BotNeedsYouSection({ projectId, bots }: { projectId: string; bot
   }
   const items = feed.data.items ?? [];
   const resolved = feed.data.resolved_today ?? [];
-  if (items.length === 0 && resolved.length === 0) return null;
+  const partial = (feed.data.failed_sources ?? []).length > 0;
+  if (items.length === 0 && resolved.length === 0 && !partial) return null;
   const botsById = new Map(bots.map((bot) => [bot.bot_id, bot]));
   const close = () => {
     if (sidebar?.isMobile) sidebar.setOpenMobile(false);
   };
+  const sorted = sortNeedsYou(items);
+  const folds = limit !== undefined && sorted.length > limit;
+  const shown = folds && !expanded ? sorted.slice(0, limit) : sorted;
   return (
-    <section aria-labelledby={headingId} className="flex flex-col">
+    <section aria-labelledby={headingId} className={cn('flex flex-col', className)}>
       <BotColumnHeading id={headingId} label={t('needsYou')} count={items.length} />
-      {items.length > 0 ? (
+      {shown.length > 0 ? (
         <ul className={BOT_NAV_LIST}>
-          {sortNeedsYou(items).map((item) => (
+          {shown.map((item) => (
             <NeedsYouRow
               key={item.id}
               projectId={projectId}
@@ -183,6 +219,18 @@ export function BotNeedsYouSection({ projectId, bots }: { projectId: string; bot
           ))}
         </ul>
       ) : null}
+      {folds ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((open) => !open)}
+          className="text-muted-foreground hover:text-foreground w-fit"
+        >
+          {expanded ? t('showLess') : t('showAll', { count: sorted.length })}
+        </Button>
+      ) : null}
+      {partial ? <NeedsYouPartial onRetry={() => void feed.refetch()} /> : null}
       <NeedsYouResolvedFold projectId={projectId} items={resolved} botsById={botsById} onNavigate={close} />
     </section>
   );

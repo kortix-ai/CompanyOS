@@ -10,7 +10,6 @@ import {
   groupNeedsYou,
   groupRunsByBot,
   groupRunsOfBots,
-  needsYouOfBot,
   needsYouPath,
   ownBotCount,
   runProgress,
@@ -93,6 +92,12 @@ describe('Bot row', () => {
     expect(botNeedsYouCount(bot('a', { needs_you_count: 2, open_inbox_count: 5 }))).toBe(2);
     expect(botNeedsYouCount(bot('a', { open_inbox_count: 5 }))).toBe(5);
   });
+
+  test('the feed by_bot, once it has answered, wins over the Bot list count', () => {
+    expect(botNeedsYouCount(bot('a', { needs_you_count: 2 }), { a: 4 })).toBe(4);
+    expect(botNeedsYouCount(bot('a', { needs_you_count: 2 }), { b: 1 })).toBe(0);
+    expect(botNeedsYouCount(bot('a', { needs_you_count: 2 }), undefined)).toBe(2);
+  });
 });
 
 describe('Needs you', () => {
@@ -108,11 +113,6 @@ describe('Needs you', () => {
       ['review', ['1', '3']],
       ['goal', ['4']],
     ]);
-  });
-
-  test('one Bot keeps only its own items', () => {
-    expect(needsYouOfBot([item('1'), item('2', { bot_id: 'other' }), item('3', { bot_id: null })], 'other')).toHaveLength(1);
-    expect(needsYouOfBot(undefined, 'other')).toEqual([]);
   });
 
   test('the path goes under the workspace base, and nothing leaves the app', () => {

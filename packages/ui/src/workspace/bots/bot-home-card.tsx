@@ -1,6 +1,6 @@
 'use client';
 
-import type { Bot, BotRun, NeedsYouItem } from '@kortix/sdk';
+import type { Bot, BotRun } from '@kortix/sdk';
 import { useId, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -10,7 +10,7 @@ import { CountBadge } from '../../primitives/count-badge';
 import Loading from '../../primitives/loading';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { useBotOpenIntent } from './bot-sidebar-list';
-import { BOT_NAV_LIST, NeedsYouRow } from './bot-needs-you-section';
+import { BOT_NAV_LIST } from './bot-needs-you-section';
 import { BotRunRow } from './bot-sessions-section';
 import { BotMarkTile, BotRowState } from './bot-status';
 
@@ -32,20 +32,20 @@ function CardSection({ label, count, children }: { label: string; count: number;
 }
 
 /**
- * One Bot on the All bots page: its mark, its name and when its chat last
- * moved (one link to the chat), then what it holds for the caller: "Needs
- * you N" and "Tasks N", three rows each, every row a link of its own. The
- * Bot's page lists the rest. A Bot with neither shows its
- * description instead; while those reads load, the spinner. When one of
- * them failed (`activityFailed`) the card shows neither: it cannot say the
- * Bot is quiet, and the page's banner offers the retry. Every card in a grid
+ * One Bot on the All bots page: its mark, its name, when its chat last
+ * moved and its Needs-you count (one link to the chat), then "Tasks N",
+ * three rows, every row a link of its own. The Needs-you items themselves
+ * are listed once, at the top of the page, not again on each card. The
+ * Bot's page lists the rest of its tasks. A Bot with no task shows its
+ * description instead; while that read loads, the spinner. When it failed
+ * (`activityFailed`) the card shows neither: it cannot say the Bot is
+ * quiet, and the page's banner offers the retry. Every card in a grid
  * row stretches to the row's height, and the header row has one fixed
  * height, so the descriptions of a row start on one line.
  */
 export function BotHomeCard({
   projectId,
   bot,
-  needsYou,
   runs,
   now,
   activityPending = false,
@@ -53,12 +53,11 @@ export function BotHomeCard({
 }: {
   projectId: string;
   bot: Bot;
-  needsYou: NeedsYouItem[];
   runs: BotRun[];
   now: number;
-  /** The Needs-you or Sessions read has no answer yet: the card shows the spinner, never "nothing here". */
+  /** The Tasks read has no answer yet: the card shows the spinner, never "nothing here". */
   activityPending?: boolean;
-  /** The Needs-you or Sessions read failed with no answer: the card never reads as quiet. */
+  /** The Tasks read failed with no answer: the card never reads as quiet. */
   activityFailed?: boolean;
 }) {
   const t = useTranslations('bots.home');
@@ -69,7 +68,7 @@ export function BotHomeCard({
   if (!href) return null;
   const description = bot.description?.trim();
   const lastAt = bot.last_message?.at ?? null;
-  const quiet = !activityPending && !activityFailed && needsYou.length === 0 && runs.length === 0;
+  const quiet = !activityPending && !activityFailed && runs.length === 0;
   return (
     <article className="bg-card border-border flex h-full min-w-0 flex-col gap-2 rounded-md border p-2">
       <Link
@@ -88,16 +87,9 @@ export function BotHomeCard({
           ) : null}
         </span>
         <span className="flex w-6 shrink-0 items-center justify-end">
-          <BotRowState bot={bot} />
+          <BotRowState projectId={projectId} bot={bot} />
         </span>
       </Link>
-      {needsYou.length > 0 ? (
-        <CardSection label={t('needsYou')} count={needsYou.length}>
-          {needsYou.slice(0, CARD_ROWS).map((item) => (
-            <NeedsYouRow key={item.id} projectId={projectId} item={item} bot={bot} showBot={false} />
-          ))}
-        </CardSection>
-      ) : null}
       {runs.length > 0 ? (
         <CardSection label={t('sessions')} count={runs.length}>
           {runs.slice(0, CARD_ROWS).map((run) => (

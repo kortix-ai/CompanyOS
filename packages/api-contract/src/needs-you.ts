@@ -50,7 +50,7 @@ export const NeedsYouItemSchema = z.object({
   session_id: z.string().nullable(),
   created_at: z.string(),
   resolved_at: z.string().nullable(),
-  /** Where the web app resolves it, relative to the workspace (`/review?id=…`, `/sessions/<id>`, `/bot/<slug>` for an ask in a Bot chat). */
+  /** Where the web app resolves it, relative to the workspace (`/review?id=…`, `/sessions/<id>`, `/bot/<slug>` for an ask the caller's current Bot DM answers; any other ask opens the session that owns it). */
   href: z.string(),
 });
 export type NeedsYouItem = z.infer<typeof NeedsYouItemSchema>;

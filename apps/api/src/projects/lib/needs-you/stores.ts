@@ -40,7 +40,7 @@ import { describeColleagueAccess } from '../colleague-access';
 import type { ProjectReadView } from '../project-read-view';
 import { mayDecideAsk } from '../question-answer';
 import { readAskSessions } from '../session-ask-sessions';
-import { type SessionAsk, listOpenAsks, permissionTitle, surfaceSessionIdOf } from '../session-asks';
+import { type SessionAsk, listOpenAsks, permissionTitle } from '../session-asks';
 import { inboxItem, openAskItem, patternsText, questionHeadline } from './items';
 import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, isoOf, itemDetail, itemTitle } from './map';
 
@@ -50,8 +50,15 @@ const RESOLVED_READ_LIMIT = 200;
 /** Open asks read before the caller's filter: the GET /asks ceiling. */
 const OPEN_ASKS_READ_LIMIT = 500;
 
-/** Sessions with an open ask read for the second page (`readOpenAsks`), newest ask first. */
+/** Sessions with an open ask the second read takes (`readOpenAsks`): the newest the caller may decide. */
 const OPEN_ASK_SESSIONS_LIMIT = 2_000;
+
+/** Sessions with an open ask read per page before the caller's filter, and the most pages read. */
+const OPEN_ASK_SESSIONS_PAGE = 2_000;
+const OPEN_ASK_SESSIONS_PAGES = 5;
+
+/** How far a connector call's surface walks up `parent_session_id`: `surfaceSessionIdOf`'s bound. */
+const SURFACE_MAX_DEPTH = 8;
 
 type VisibleSessionRequest = Parameters<typeof visibleAskSessionIds>[0];
 
@@ -103,49 +110,85 @@ async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: re
 }
 
 /**
- * The sessions with an open ask, as (session, surface) pairs, newest ask
- * first. A connector call stores only its session: its surface is resolved
- * the way `listOpenAsks` resolves it. Expiry is not checked here; the ask
- * read that follows checks it.
+ * The surface of each session in `sessionIds`, as `surfaceSessionIdOf` walks
+ * it (`parent_session_id` up to {@link SURFACE_MAX_DEPTH} steps, a cycle
+ * stops, a parent with no row is the surface), in one recursive read.
  */
-async function openAskSessions(projectId: string): Promise<AskLike[]> {
-  const newest = sql<string>`max(${sessionPendingQuestions.askedAt})`;
-  const [questions, permissions, access, calls] = await Promise.all([
-    db
-      .select({ sessionId: sessionPendingQuestions.sessionId, surface: sessionPendingQuestions.surfaceSessionId, at: newest })
-      .from(sessionPendingQuestions)
-      .where(and(eq(sessionPendingQuestions.projectId, projectId), isNull(sessionPendingQuestions.answeredAt)))
-      .groupBy(sessionPendingQuestions.sessionId, sessionPendingQuestions.surfaceSessionId)
-      .orderBy(desc(newest))
-      .limit(OPEN_ASK_SESSIONS_LIMIT),
-    db
-      .select({ sessionId: sessionPendingPermissions.sessionId, surface: sessionPendingPermissions.surfaceSessionId, at: sql<string>`max(${sessionPendingPermissions.askedAt})` })
-      .from(sessionPendingPermissions)
-      .where(and(eq(sessionPendingPermissions.projectId, projectId), isNull(sessionPendingPermissions.decidedAt)))
-      .groupBy(sessionPendingPermissions.sessionId, sessionPendingPermissions.surfaceSessionId)
-      .orderBy(desc(sql`max(${sessionPendingPermissions.askedAt})`))
-      .limit(OPEN_ASK_SESSIONS_LIMIT),
-    db
-      .select({ sessionId: sessionColleagueAccess.sessionId, surface: sessionColleagueAccess.surfaceSessionId, at: sql<string>`max(${sessionColleagueAccess.askedAt})` })
-      .from(sessionColleagueAccess)
-      .where(and(eq(sessionColleagueAccess.projectId, projectId), isNull(sessionColleagueAccess.decidedAt)))
-      .groupBy(sessionColleagueAccess.sessionId, sessionColleagueAccess.surfaceSessionId)
-      .orderBy(desc(sql`max(${sessionColleagueAccess.askedAt})`))
-      .limit(OPEN_ASK_SESSIONS_LIMIT),
-    db
-      .select({ sessionId: sql<string>`${connectorCalls.sessionId}::text`, at: sql<string>`max(${connectorCalls.createdAt})` })
-      .from(connectorCalls)
-      .where(and(eq(connectorCalls.projectId, projectId), eq(connectorCalls.status, 'pending_approval'), isNotNull(connectorCalls.sessionId)))
-      .groupBy(connectorCalls.sessionId)
-      .orderBy(desc(sql`max(${connectorCalls.createdAt})`))
-      .limit(OPEN_ASK_SESSIONS_LIMIT),
-  ]);
-  const rows = [
-    ...[...questions, ...permissions, ...access].map((row) => ({ session_id: row.sessionId, surface_session_id: row.surface ?? row.sessionId, at: isoOf(row.at) })),
-    ...(await Promise.all(calls.map(async (row) => ({ session_id: row.sessionId, surface_session_id: await surfaceSessionIdOf(row.sessionId), at: isoOf(row.at) })))),
-  ];
-  rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-  return rows.slice(0, OPEN_ASK_SESSIONS_LIMIT).map(({ session_id, surface_session_id }) => ({ session_id, surface_session_id }));
+export async function surfaceSessionIds(sessionIds: readonly string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(sessionIds)];
+  const out = new Map<string, string>(ids.map((id) => [id, id]));
+  if (ids.length === 0) return out;
+  const rows = await db.execute<{ start_id: string; surface: string }>(sql`
+    with recursive up as (
+      select s.session_id as start_id, s.session_id, s.parent_session_id, 0 as depth, array[s.session_id] as seen
+        from ${projectSessions} s
+       where s.session_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+      union all
+      select up.start_id, p.session_id, p.parent_session_id, up.depth + 1, up.seen || p.session_id
+        from up
+        join ${projectSessions} p on p.session_id = up.parent_session_id
+       where up.depth < ${SURFACE_MAX_DEPTH}
+         and not p.session_id = any(up.seen)
+    )
+    select distinct on (start_id) start_id,
+           case when parent_session_id is not null and depth < ${SURFACE_MAX_DEPTH} and not parent_session_id = any(seen)
+                then parent_session_id else session_id end as surface
+      from up
+     order by start_id, depth desc
+  `);
+  for (const row of rows) out.set(row.start_id, row.surface);
+  return out;
+}
+
+/**
+ * One page of the sessions with an open ask, as (session, surface) pairs,
+ * newest ask first. A connector call stores only its session: its surface is
+ * resolved the way `listOpenAsks` resolves it, for the whole page in one read.
+ * Expiry is not checked here; the ask read that follows checks it.
+ */
+export async function openAskSessionsPage(projectId: string, offset: number): Promise<AskLike[]> {
+  const rows = await db.execute<{ session_id: string; surface_session_id: string | null }>(sql`
+    with open_asks as (
+      select ${sessionPendingQuestions.sessionId} as session_id, ${sessionPendingQuestions.surfaceSessionId} as surface_session_id, ${sessionPendingQuestions.askedAt} as at
+        from ${sessionPendingQuestions}
+       where ${sessionPendingQuestions.projectId} = ${projectId} and ${sessionPendingQuestions.answeredAt} is null
+      union all
+      select ${sessionPendingPermissions.sessionId}, ${sessionPendingPermissions.surfaceSessionId}, ${sessionPendingPermissions.askedAt}
+        from ${sessionPendingPermissions}
+       where ${sessionPendingPermissions.projectId} = ${projectId} and ${sessionPendingPermissions.decidedAt} is null
+      union all
+      select ${sessionColleagueAccess.sessionId}, ${sessionColleagueAccess.surfaceSessionId}, ${sessionColleagueAccess.askedAt}
+        from ${sessionColleagueAccess}
+       where ${sessionColleagueAccess.projectId} = ${projectId} and ${sessionColleagueAccess.decidedAt} is null
+      union all
+      select ${connectorCalls.sessionId}::text, null, ${connectorCalls.createdAt}
+        from ${connectorCalls}
+       where ${connectorCalls.projectId} = ${projectId} and ${connectorCalls.status} = 'pending_approval' and ${connectorCalls.sessionId} is not null
+    )
+    select session_id, surface_session_id
+      from open_asks
+     group by session_id, surface_session_id
+     order by max(at) desc, session_id, surface_session_id
+     limit ${OPEN_ASK_SESSIONS_PAGE} offset ${offset}
+  `);
+  const list = [...rows];
+  const surfaces = await surfaceSessionIds(list.filter((row) => row.surface_session_id === null).map((row) => row.session_id));
+  return list.map((row) => ({ session_id: row.session_id, surface_session_id: row.surface_session_id ?? surfaces.get(row.session_id) ?? row.session_id }));
+}
+
+/**
+ * The sessions with an open ask the caller may decide, newest ask first, at
+ * most {@link OPEN_ASK_SESSIONS_LIMIT}. Each page is filtered before the cap,
+ * so sessions the caller may not decide never crowd out ones the caller may.
+ */
+async function decidableAskSessions(caller: NeedsYouCaller): Promise<AskLike[]> {
+  const out: AskLike[] = [];
+  for (let page = 0; page < OPEN_ASK_SESSIONS_PAGES && out.length < OPEN_ASK_SESSIONS_LIMIT; page++) {
+    const rows = await openAskSessionsPage(caller.projectId, page * OPEN_ASK_SESSIONS_PAGE);
+    out.push(...(await decidableAsks(caller, rows)));
+    if (rows.length < OPEN_ASK_SESSIONS_PAGE) break;
+  }
+  return out.slice(0, OPEN_ASK_SESSIONS_LIMIT);
 }
 
 /**
@@ -160,7 +203,7 @@ export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]
   const first = await listOpenAsks({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT });
   const decided = await decidableAsks(caller, first);
   if (first.length < OPEN_ASKS_READ_LIMIT) return decided.map(toItem);
-  const sessions = await decidableAsks(caller, await openAskSessions(caller.projectId));
+  const sessions = await decidableAskSessions(caller);
   const sessionIds = [...new Set(sessions.map((row) => row.session_id))];
   if (sessionIds.length === 0) return decided.map(toItem);
   const second = await decidableAsks(caller, await listOpenAsks({ projectId: caller.projectId, sessionIds, limit: OPEN_ASKS_READ_LIMIT }));
@@ -244,7 +287,7 @@ export async function readResolvedAsks(caller: NeedsYouCaller, since: Date): Pro
   ]);
   const resolved = (sessionId: string, surface: string | null, item: Omit<SourceItem, 'session_id' | 'href'>): ResolvedAsk => {
     const surfaceSessionId = surface ?? sessionId;
-    return { session_id: sessionId, surface_session_id: surfaceSessionId, item: { ...item, session_id: sessionId, href: NEEDS_YOU_HREF.session(surfaceSessionId) } };
+    return { session_id: sessionId, surface_session_id: surfaceSessionId, item: { ...item, session_id: sessionId, href: NEEDS_YOU_HREF.session(surfaceSessionId), answer_session_id: surfaceSessionId } };
   };
   const rows: ResolvedAsk[] = [
     ...questions.map((q) =>

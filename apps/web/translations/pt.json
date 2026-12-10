@@ -29973,7 +29973,8 @@
       "showAll": "Mostrar todos ({count})",
       "showLess": "Mostrar menos",
       "untitledTask": "Tarefa sem título",
-      "loadFailed": "Não foi possível carregar"
+      "loadFailed": "Não foi possível carregar",
+      "partial": "Alguns itens não foram carregados"
     },
     "home": {
       "title": "Todos os bots",

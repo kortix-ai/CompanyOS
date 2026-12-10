@@ -29973,7 +29973,8 @@
       "showAll": "Mostra tutti ({count})",
       "showLess": "Mostra meno",
       "untitledTask": "Attività senza titolo",
-      "loadFailed": "Impossibile caricare"
+      "loadFailed": "Impossibile caricare",
+      "partial": "Alcuni elementi non sono stati caricati"
     },
     "home": {
       "title": "Tutti i bot",

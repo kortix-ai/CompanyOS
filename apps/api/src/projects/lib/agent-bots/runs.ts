@@ -236,3 +236,26 @@ export async function loadChildRuns(chatIds: readonly string[], opts: { recentOn
     .orderBy(desc(agentChatRuns.createdAt))
     .limit(BOT_LIMITS.list_max);
 }
+
+/**
+ * The child runs of `chatIds` a Bot's counts read: each running run and each
+ * run started in the last {@link RECENT_RUN_DAYS} days, with its session.
+ */
+export async function loadChildRunCounts(
+  chatIds: readonly string[],
+  now: Date = new Date(),
+): Promise<Array<{ chatId: string; sessionId: string; running: boolean; recent: boolean }>> {
+  if (chatIds.length === 0) return [];
+  const since = new Date(now.getTime() - RECENT_RUN_DAYS * 24 * 60 * 60_000);
+  const rows = await db
+    .select({ chatId: agentChatRuns.chatId, sessionId: agentChatRuns.sessionId, status: agentChatRuns.status, createdAt: agentChatRuns.createdAt })
+    .from(agentChatRuns)
+    .where(
+      and(
+        inArray(agentChatRuns.chatId, [...chatIds]),
+        eq(agentChatRuns.trigger, 'child'),
+        sql`(${agentChatRuns.status} = 'running' or ${agentChatRuns.createdAt} >= ${since.toISOString()}::timestamptz)`,
+      ),
+    );
+  return rows.map((row) => ({ chatId: row.chatId, sessionId: row.sessionId, running: row.status === 'running', recent: row.createdAt >= since }));
+}

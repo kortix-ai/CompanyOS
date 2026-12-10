@@ -108,7 +108,7 @@ export async function listNeedsYou(input: {
   const resolved = [...doneAsks, ...doneReview, ...doneGoals];
   let chains: Awaited<ReturnType<typeof loadSessionChains>> = [];
   try {
-    chains = await loadSessionChains(id, sessionIdsOf(open, resolved));
+    chains = await loadSessionChains(id, sessionIdsOf(open, resolved), caller.userId);
   } catch (error) {
     logger.error('[needs-you] the attribution read failed; items carry no agent', {
       projectId: id,
@@ -125,16 +125,30 @@ const BY_BOT_CACHE_MAX = 1_000;
 // replica-local: a 15 s memo of per-Bot badge counts; each replica computes its own, a miss only recomputes.
 const byBotCache = new Map<string, { at: number; value: Promise<Record<string, number>> }>();
 
-/** The cache key: the project and who calls, with the session a credential is bound to (it changes what the caller sees). */
-function byBotKey(projectId: string, caller: NeedsYouCaller): string {
-  return [projectId, caller.userId, caller.boundSessionId ?? '', caller.visibility.callerSessionId ?? ''].join('\u0000');
+/**
+ * The cache key: everything the counts depend on. The project and the person;
+ * the credential and its request context (a token's scope, an agent grant, the
+ * MFA level change what the actor may use); the bound and calling session; and
+ * the Review and goal authority the route resolved.
+ */
+export function byBotKey(projectId: string, caller: NeedsYouCaller): string {
+  return JSON.stringify([
+    projectId,
+    caller.userId,
+    caller.actor ? [caller.actor.credential, caller.actor.ctx.ip ?? null, caller.actor.ctx.mfaAal ?? null] : null,
+    caller.boundSessionId,
+    caller.visibility.callerSessionId,
+    caller.reviewView !== null,
+    caller.reviewAct,
+    caller.goalUserId,
+  ]);
 }
 
 /**
  * The caller's open items per Bot: `by_bot` of {@link listNeedsYou}, with the
  * same decision authority and stores, so a Bot's badge matches the feed. The
  * Bot list reads it once per list (`BotActor.needsYouByBot`). One result is
- * reused for {@link BY_BOT_CACHE_MS} per (project, caller), so the list's
+ * reused for {@link BY_BOT_CACHE_MS} per (project, authorization context), so the list's
  * mounts and polls do not each read every store. A read with a failed store
  * is not reused.
  */

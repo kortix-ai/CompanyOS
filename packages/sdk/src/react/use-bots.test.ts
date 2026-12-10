@@ -244,6 +244,19 @@ describe('bot mutations', () => {
     expect(invalidated).toContainEqual([...qk.project.botLists('P1')]);
   });
 
+  test('an older save that changed the chat and answers after a newer one still refreshes the chat', async () => {
+    seed(qk.project.bot('P1', 'B8'), { ...BOT, bot_id: 'B8' });
+    const update = useUpdateBot('P1') as any;
+    const first = { botId: 'B8', input: { instructions: 'Synthetic instructions' } };
+    const second = { botId: 'B8', input: { description: 'Synthetic description' } };
+    const one = await update.onMutate(first);
+    const two = await update.onMutate(second);
+    update.onSuccess({ ...BOT, bot_id: 'B8' }, second, two);
+    invalidated.length = 0;
+    update.onSuccess({ ...BOT, bot_id: 'B8' }, first, one);
+    expect(invalidated).toEqual([[...qk.project.botLists('P1')], [...qk.project.botChat('P1', 'B8')]]);
+  });
+
   test('a visibility change is not optimistic: the server derives access and member_count', async () => {
     seed(qk.project.bot('P1', 'B1'), { ...BOT, visibility: 'private' });
     const update = useUpdateBot('P1') as any;

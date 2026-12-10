@@ -40,7 +40,7 @@ export interface NeedsYouItem {
   session_id: string | null;
   created_at: string;
   resolved_at: string | null;
-  /** Where the web app resolves it, relative to the workspace (`/review?item=…`, `/sessions/<id>`). */
+  /** Where the web app resolves it, relative to the workspace (`/review?id=…`, `/sessions/<id>`, `/bot/<slug>` for an ask the caller's current Bot DM answers). */
   href: string;
 }
 

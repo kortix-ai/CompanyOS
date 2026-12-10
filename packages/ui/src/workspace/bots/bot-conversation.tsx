@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bot, SessionLogBlock } from '@kortix/sdk';
-import { useBotRuns, useMarkBotRead, useSessionLogThread, useSessionPrompts, type UseSessionResult } from '@kortix/sdk/react';
+import { classifySendError, useBotRuns, useMarkBotRead, useSessionLogThread, useSessionPrompts, type KortixSendError, type UseSessionResult } from '@kortix/sdk/react';
 import { CaretDownIcon } from '@phosphor-icons/react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -47,6 +47,8 @@ const END_SLACK_PX = 64;
 const THREAD_THROTTLE_MS = 50;
 /** How long the "New" line stays once it is on screen with the tab visible (ms). */
 const UNREAD_CLEAR_MS = 2000;
+/** The key of the bubble drawn for a prompt the server gave up delivering. */
+const FAILED_PROMPT_KEY = 'unsent:inbox';
 
 /** What the chat knows beyond its current session (`BotChat`). */
 interface ChatScope {
@@ -133,15 +135,15 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   }, [thread, busy, runList, session.sessionId]);
   const workHref = uiRoutes().session(session.projectId, session.sessionId);
   const canChat = bot.access.use;
-  const { send } = session;
+  const { sendParts } = session;
 
   // A message with files, drawn as sent while its uploads finish (see `fromComposer`).
   const personCount = useMemo(() => items.filter((item) => item.kind === 'person').length, [items]);
   const [outgoing, setOutgoing] = useState<{ key: string; text: string; files: SessionLogBlock[]; at: string; after: number }[]>([]);
 
-  // The last message sent, so a send that failed keeps its bubble and offers Retry.
-  const [lastSent, setLastSent] = useState<{ text: string; at: string } | null>(null);
-  const unsent = session.sendError && lastSent ? lastSent : null;
+  // Each send that failed, with its own typed error: a bubble with "Not sent" and the reason.
+  // Tracked per send, so overlapping sends never hide one failure or pin it on another message.
+  const [failures, setFailures] = useState<{ key: string; text: string; at: string; error: KortixSendError }[]>([]);
   // A prompt the server gave up delivering (dead-lettered): its bubble keeps "Not sent", and
   // Retry queues the same row again, so the chat never shows a message as sent that was not.
   // The thread skips a failed composer prompt (the session page lists it above its composer);
@@ -150,14 +152,12 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
     const prompt = ownInbox.prompts.filter((p) => p.state === 'failed').at(-1);
     return prompt ? { id: prompt.prompt_id, text: prompt.full_text ?? prompt.text, at: prompt.created_at } : null;
   }, [ownInbox.prompts]);
-  const unsentItem = useMemo(() => unsent ?? (failedPrompt ? { text: failedPrompt.text, at: failedPrompt.at } : null), [unsent, failedPrompt]);
-  const unsentText = unsentItem?.text ?? null;
 
   const shown = useMemo<ConversationItem[]>(() => {
     const out: ConversationItem[] = [...items];
-    // Until its echo is in the log: one bubble, never two. A send that failed draws as `unsent` below.
+    // Until its echo is in the log: one bubble, never two. A send that failed leaves `outgoing` for `failures`.
     for (const item of outgoing)
-      if ((item.text || item.files.length > 0) && personCount <= item.after && item.at !== unsent?.at)
+      if ((item.text || item.files.length > 0) && personCount <= item.after)
         out.push({
           kind: 'person',
           key: item.key,
@@ -166,12 +166,15 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
           sender: self,
           ...(item.files.length > 0 ? { blocks: item.files } : {}),
         });
-    if (unsentItem && lastPersonText(out, viewerId, memberCount > 1) !== unsentItem.text) out.push({ kind: 'person', key: 'unsent', ...unsentItem, sender: self });
+    for (const failure of failures) out.push({ kind: 'person', key: failure.key, text: failure.text, at: failure.at, sender: self, unsent: failure.error });
+    // A dead-lettered prompt has no typed error: its bubble says "Not sent" only.
+    if (failedPrompt && lastPersonText(out, viewerId, memberCount > 1) !== failedPrompt.text)
+      out.push({ kind: 'person', key: FAILED_PROMPT_KEY, text: failedPrompt.text, at: failedPrompt.at, sender: self, unsent: null });
     return out;
-  }, [items, outgoing, personCount, unsent, unsentItem, self, viewerId, memberCount]);
+  }, [items, outgoing, personCount, failures, failedPrompt, self, viewerId, memberCount]);
   // Typing dots while the Bot itself writes. Work it handed to background sessions shows
   // as task cards in the chat: each one its plan, live while the task runs.
-  const working = session.isBusy || outgoing.some((item) => personCount <= item.after && item.at !== unsent?.at);
+  const working = session.isBusy || outgoing.some((item) => personCount <= item.after);
 
   const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
   // An example the person picked from the empty chat, or a clarification that failed to send:
@@ -197,32 +200,35 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   }, [onScroll, markSeen]);
 
   // Every text goes to the session's durable prompt inbox at once, also while the Bot's
-  // computer starts: the server delivers it when the computer is up. Before the runtime
-  // is known the session draws no copy of it, so the chat draws it until the inbox or
-  // the log does (`outgoing`).
+  // computer starts: the server delivers it when the computer is up. The chat draws it
+  // until the inbox or the log does (`outgoing`). A post that fails moves it to `failures`
+  // with its own typed error.
   const submit = useCallback(
     (text: string) => {
       follow();
       const at = new Date().toISOString();
-      setLastSent({ text, at });
-      if (!session.runtimeSessionId) {
-        setOutgoing((list) => [...list.filter((item) => personCount <= item.after), { key: `outgoing:${at}`, text, files: [], at, after: personCount }]);
-      }
-      send(text);
+      const key = `outgoing:${at}`;
+      setOutgoing((list) => [...list.filter((item) => personCount <= item.after), { key, text, files: [], at, after: personCount }]);
+      sendParts([{ type: 'text', text }]).catch((error: unknown) => {
+        setOutgoing((list) => list.filter((item) => item.key !== key));
+        setFailures((list) => [...list, { key: `unsent:${at}`, text, at, error: classifySendError(error) }]);
+      });
     },
-    [send, follow, session.runtimeSessionId, personCount],
+    [sendParts, follow, personCount],
   );
   const { retry: retryPrompt } = inbox;
   const resendUnsent = useCallback(
-    (text: string) => {
-      if (failedPrompt && !unsent && text === failedPrompt.text) {
+    (item: ConversationItem) => {
+      if (item.kind !== 'person') return;
+      if (item.key === FAILED_PROMPT_KEY && failedPrompt) {
         follow();
         void retryPrompt(failedPrompt.id).catch(() => {});
         return;
       }
-      submit(text);
+      setFailures((list) => list.filter((failure) => failure.key !== item.key));
+      submit(item.text);
     },
-    [failedPrompt, unsent, retryPrompt, follow, submit],
+    [failedPrompt, retryPrompt, follow, submit],
   );
 
   // A message with files: drawn as sent at once, posted once its uploads are done. The
@@ -274,7 +280,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const rows = useMemo(() => conversationRows(shown, viewerId, memberCount > 1), [shown, viewerId, memberCount]);
   const lastPerson = useMemo(() => lastPersonText(shown, viewerId, memberCount > 1), [shown, viewerId, memberCount]);
   // Only the viewer's own last message: never resend someone else's under the viewer's name.
-  const retry = useMemo(() => (canChat && !working && lastPerson ? () => submit(lastPerson) : undefined), [canChat, working, lastPerson, submit]);
+  // Nothing sends before the chat read confirms its session (`confirmed`): Retry neither.
+  const retry = useMemo(() => (canChat && confirmed && !working && lastPerson ? () => submit(lastPerson) : undefined), [canChat, confirmed, working, lastPerson, submit]);
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
   const groupProps = useMemo(
@@ -338,8 +345,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
                     {...groupProps}
                     typing={typing && index === rows.length - 1}
                     retry={retry}
-                    resend={canChat ? resendUnsent : undefined}
-                    unsent={unsentText && row.type === 'group' && row.side === 'person' && index === rows.length - 1 ? unsentText : null}
+                    resend={canChat && confirmed ? resendUnsent : undefined}
                     unread={unread}
                   />
                 </Fragment>

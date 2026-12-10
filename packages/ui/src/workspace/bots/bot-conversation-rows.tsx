@@ -2,7 +2,7 @@
 
 import type { ToolCallBlock } from '@kortix/sdk';
 import type { BotRun } from '@kortix/sdk';
-import { useWorkspaceSession } from '@kortix/sdk/react';
+import { useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
 import { GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 
@@ -16,6 +16,7 @@ import { Button } from '../../primitives/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '../../primitives/item';
 import { Dotm3x3_19 } from '../../primitives/dot-matrix/dotm-3x3-19';
 import { STATUS_TEXT } from '../../primitives/status';
+import { TurnErrorDisplay } from '../../session/status/session-error-banner';
 import { SessionBusyIndicator } from '../../session/status/session-busy-indicator';
 import { ShowGroupRenderer } from '../../session/tool/show-group-renderer';
 import { ToolPartRenderer } from '../../session/tool/tool-part-renderer';
@@ -24,7 +25,7 @@ import { parseFileReferences } from '../../session/thread/message-parsing';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
-import { bubbleCorners, messageTime, parseReply, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
+import { bubbleCorners, messageTime, parseReply, sendFailureIsTransient, taskTitle, type ConversationItem, type ConversationRow } from './bot-conversation-items';
 import { BotTaskSteps, shownSteps, type ShownStep } from './bot-task-steps';
 import { shownResultDetail, shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { BotMessageActions } from './bot-message-actions';
@@ -64,7 +65,7 @@ export interface GroupProps {
   sessionId: string;
   /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
   typing: boolean;
-  /** Resend the person's last message (a reply that failed). */
+  /** Resend the person's last message (a reply that failed); offered only for a transient failure. */
   retry?: () => void;
   unread: UnreadMarker;
   /** Reply to a message (absent when the viewer cannot write). */
@@ -75,8 +76,10 @@ export interface GroupProps {
 
 type RowViewProps = GroupProps & {
   row: ConversationRow;
-  unsent: string | null;
-  resend?: (text: string) => void;
+  /** Unused: a person item carries its own send state (`unsent`). Older callers still pass null. */
+  unsent?: null;
+  /** Send a message that did not send again. */
+  resend?: (item: ConversationItem) => void;
 };
 
 /** One level of `===`: two arrays or plain objects whose entries are the same values. */
@@ -107,7 +110,7 @@ function sameRow(a: ConversationRow, b: ConversationRow): boolean {
  * One row of the chat. Memoized: a streamed word re-draws only the row whose
  * items changed, not every row above it.
  */
-export const RowView = memo(function RowView({ row, unsent, resend, ...props }: RowViewProps) {
+export const RowView = memo(function RowView({ row, unsent: _unsent, resend, ...props }: RowViewProps) {
   if (row.type === 'time') return <TimeLine at={row.at} />;
   if (row.side === 'person' || row.side === 'peer') {
     const first = row.items[0];
@@ -116,7 +119,6 @@ export const RowView = memo(function RowView({ row, unsent, resend, ...props }: 
         align={row.side === 'peer' ? 'start' : 'end'}
         items={row.items}
         enter={props.enter}
-        unsent={unsent}
         unread={props.unread}
         resend={resend}
         onReply={props.onReply}
@@ -233,7 +235,14 @@ function BotItem({
   }
   if (item.kind === 'task') return <TaskCard item={item} shape={shape} entering={entering} />;
   if (item.kind === 'failed') {
-    return <FailedLine className={cn(entering && ENTER)} label={item.reason ? `${t('chat.replyFailed')} ${item.reason}` : t('chat.replyFailed')} retry={retry} />;
+    if (!item.error) return <FailedLine className={cn(entering && ENTER)} label={t('chat.replyFailed')} retry={retry} />;
+    // The session page's error row: the reason and its fix (credits, plan, provider key). Retry only where a second try can work.
+    return (
+      <div className={cn('flex w-full flex-col items-start gap-1', BUBBLE_WIDTH, entering && ENTER)}>
+        <TurnErrorDisplay errorText={item.error.text} errorDetails={item.error.details} errorRaw={item.error.raw} className="w-full" />
+        {retry && item.error.transient ? <RetryButton onClick={retry} /> : null}
+      </div>
+    );
   }
   if (item.kind !== 'bot') return null;
   return (
@@ -263,13 +272,13 @@ function BotItem({
  * bubble's right). In a shared chat, a run from someone else opens with their
  * name. A reply opens
  * with the message it answers as a quote strip; Copy copies the person's own
- * text only. A message that did not send says so under its bubble, with Retry.
+ * text only. A message that did not send says so under its bubble, with the
+ * send error's row when it has one, and Retry when a second try can work.
  */
 function PersonGroup({
   align,
   items,
   enter,
-  unsent,
   unread,
   resend,
   onReply,
@@ -279,16 +288,13 @@ function PersonGroup({
   align: 'start' | 'end';
   items: ConversationItem[];
   enter: ReadonlySet<string>;
-  unsent: string | null;
   unread: UnreadMarker;
   /** Send a message again (one that did not send). */
-  resend?: (text: string) => void;
+  resend?: (item: ConversationItem) => void;
   onReply?: (item: ConversationItem) => void;
   /** The name over the run; null draws none. */
   sender: string | null;
 }) {
-  const t = useTranslations('botPage');
-  const last = items[items.length - 1];
   const people = items.filter((item) => item.kind === 'person');
   return (
     <div className={cn('flex flex-col gap-1', align === 'end' ? 'items-end' : 'items-start')}>
@@ -299,20 +305,19 @@ function PersonGroup({
               item,
               index,
               unread,
-              <PersonItem
-                key={item.key}
-                align={align}
-                item={item}
-                shape={bubbleCorners(people.indexOf(item), people.length)}
-                entering={enter.has(item.key)}
-                onReply={onReply}
-              />,
+              <Fragment key={item.key}>
+                <PersonItem
+                  align={align}
+                  item={item}
+                  shape={bubbleCorners(people.indexOf(item), people.length)}
+                  entering={enter.has(item.key)}
+                  onReply={onReply}
+                />
+                {item.unsent !== undefined ? <NotSent error={item.unsent} retry={resend ? () => resend(item) : undefined} /> : null}
+              </Fragment>,
             )
           : null,
       )}
-      {last && unsent && unsent === (last.kind === 'person' ? last.text : null) ? (
-        <FailedLine label={t('chat.notSent')} retry={resend ? () => resend(unsent) : undefined} />
-      ) : null}
     </div>
   );
 }
@@ -550,21 +555,44 @@ function TaskAppRow({ sessionId, port, title }: { sessionId: string; port: numbe
   );
 }
 
+/**
+ * Under a message that did not send: "Not sent", then the send error's row
+ * (the session page's `TurnErrorDisplay`: a billing card, a provider-key fix)
+ * when the send gave a typed error. Retry shows when a second try can work:
+ * a prompt the server gave up on (no typed error) or a transient failure.
+ */
+function NotSent({ error, retry }: { error: KortixSendError | null; retry?: () => void }) {
+  const t = useTranslations('botPage');
+  const again = retry && (!error || sendFailureIsTransient(error)) ? retry : undefined;
+  if (!error) return <FailedLine label={t('chat.notSent')} retry={again} />;
+  return (
+    <div className={cn('flex w-full flex-col items-end gap-1', BUBBLE_WIDTH)}>
+      <FailedLine label={t('chat.notSent')} retry={again} />
+      <TurnErrorDisplay error={error} className="w-full" />
+    </div>
+  );
+}
+
 /** A small muted line under a bubble that did not go through, with Retry. */
 function FailedLine({ label, retry, className }: { label: string; retry?: () => void; className?: string }) {
-  const t = useTranslations('botPage');
   return (
     <p className={cn('text-muted-foreground flex items-center gap-1.5 text-xs', className)}>
       <XCircleIcon className={cn('size-3.5 shrink-0', STATUS_TEXT.destructive)} />
       <span className="min-w-0 truncate" title={label}>
         {label}
       </span>
-      {retry ? (
-        <Button variant="link" size="sm" className="text-foreground h-auto px-0 text-xs" onClick={retry}>
-          {t('chat.retry')}
-        </Button>
-      ) : null}
+      {retry ? <RetryButton onClick={retry} /> : null}
     </p>
+  );
+}
+
+/** The inline Retry of a failed line. */
+function RetryButton({ onClick }: { onClick: () => void }) {
+  const t = useTranslations('botPage');
+  return (
+    <Button variant="link" size="sm" className="text-foreground h-auto px-0 text-xs" onClick={onClick}>
+      {t('chat.retry')}
+    </Button>
   );
 }
 

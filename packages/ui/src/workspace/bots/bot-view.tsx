@@ -50,8 +50,10 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
   const layout = useBotLayoutState(botId);
 
   if (bot.isLoading) return <BotLoadingShell />;
-  if (bot.isError || !bot.data) {
-    const gone = bot.error instanceof ApiError && (bot.error.status === 404 || bot.error.status === 403);
+  const gone = bot.error instanceof ApiError && (bot.error.status === 404 || bot.error.status === 403);
+  // A failed background poll keeps the open chat: only a refusal, or no Bot read yet, closes it.
+  const kept = !!bot.data && !bot.isPlaceholderData && !gone;
+  if ((bot.isError && !kept) || !bot.data) {
     const botsHref = uiRoutes().bots?.(projectId);
     return (
       <ErrorState

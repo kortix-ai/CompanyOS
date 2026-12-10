@@ -23,7 +23,7 @@
  */
 import type { BotChat } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
-import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
+import { projectSessions, sessionColleagueAccess, sessionLifecycleCommands, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
 import { agentChatRuns, agentChats } from '@kortix/db/schema';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { logger } from '../../../lib/logger';
@@ -129,6 +129,33 @@ export async function serializeAgentChat(chat: ChatRow): Promise<BotChat> {
   };
 }
 
+/** An open ask younger than this holds the chat's session; an older one no longer delays a rotation. */
+const OPEN_ASK_HOLD_MS = 24 * 60 * 60_000;
+
+/**
+ * Whether `sessionId` (or a task it surfaces) waits on the person: an open
+ * question, permission or access ask asked in the last 24 h.
+ */
+export async function sessionHoldsOpenAsk(sessionId: string): Promise<boolean> {
+  const since = new Date(Date.now() - OPEN_ASK_HOLD_MS).toISOString();
+  const rows = await db.execute<{ held: boolean }>(sql`
+    select exists (
+      select 1 from ${sessionPendingQuestions}
+       where (${sessionPendingQuestions.sessionId} = ${sessionId} or ${sessionPendingQuestions.surfaceSessionId} = ${sessionId})
+         and ${sessionPendingQuestions.answeredAt} is null and ${sessionPendingQuestions.askedAt} >= ${since}
+      union all
+      select 1 from ${sessionPendingPermissions}
+       where (${sessionPendingPermissions.sessionId} = ${sessionId} or ${sessionPendingPermissions.surfaceSessionId} = ${sessionId})
+         and ${sessionPendingPermissions.decidedAt} is null and ${sessionPendingPermissions.askedAt} >= ${since}
+      union all
+      select 1 from ${sessionColleagueAccess}
+       where (${sessionColleagueAccess.sessionId} = ${sessionId} or ${sessionColleagueAccess.surfaceSessionId} = ${sessionId})
+         and ${sessionColleagueAccess.decidedAt} is null and ${sessionColleagueAccess.askedAt} >= ${since}
+    ) as held
+  `);
+  return [...rows][0]?.held === true;
+}
+
 /** Facts `ensureAgentChat` needs about the Bot; the service resolves them. */
 export interface AgentChatBot {
   slug: string;
@@ -162,9 +189,11 @@ export async function ensureAgentChat(project: ProjectRow, userId: string, bot: 
   const restoreFits =
     session === 'continues' && promptCurrent && current ? await db.transaction((tx) => sessionLogRestoreKeepsModelView(tx, current)) : true;
   // A reply still being written finishes in this session first.
+  // So does an open question or approval: a replaced session could no longer answer it in the chat.
   const busy =
     session === 'continues' && current && !(promptCurrent && restoreFits)
-      ? await (deps.holdsLiveTurn ?? sessionHoldsLiveTurn)(current).catch(() => false)
+      ? (await (deps.holdsLiveTurn ?? sessionHoldsLiveTurn)(current).catch(() => false)) ||
+        (await sessionHoldsOpenAsk(current).catch(() => false))
       : false;
   const decision = decideBotChatRotation({ session, promptCurrent, restoreFits, busy });
   if (!decision.rotate && current) {
@@ -230,7 +259,7 @@ async function rotateAgentChat(
     throw new AgentBotPassthroughError(result.error?.status ?? 503, result.error?.body ?? { error: 'The Bot chat session was not created.' });
   }
   const now = new Date();
-  const moved = await db.transaction(async (tx) => {
+  const switched = db.transaction(async (tx) => {
     const [row] = await tx
       .update(agentChats)
       .set({ currentSessionId: sessionId, generation, updatedAt: now })
@@ -248,9 +277,24 @@ async function rotateAgentChat(
       .insert(agentChatRuns)
       .values({ chatId: chat.chatId, sessionId, trigger: 'chat', requestedByUserId: userId, title: `Chat with ${bot.name}`.slice(0, 200) })
       .onConflictDoNothing({ target: agentChatRuns.sessionId });
-    // The pointer note commits with the switch: an open never sees the new session without it.
-    const pointer = current && current !== sessionId && decision.rotate ? await insertAgentChatPointer(tx, project, chat.chatId, sessionId, userId, 0) : null;
+    // The pointer note commits with the switch: an open never sees the new session without it. In a savepoint:
+    // a failed note never rolls back the switch to a session already created; the next open queues it again
+    // (`repairAgentChatPointer`, no marker written).
+    const pointer =
+      current && current !== sessionId && decision.rotate
+        ? await tx
+            .transaction((savepoint) => insertAgentChatPointer(savepoint, project, chat.chatId, sessionId, userId, 0))
+            .catch((error: unknown) => {
+              warn('pointer note not queued at rotation', chat.chatId, sessionId)(error);
+              return null;
+            })
+        : null;
     return { row, pointer };
+  });
+  // The switch failed after the create: the new session is no chat's, so it is settled (its run removed, its box stopped).
+  const moved = await switched.catch(async (error: unknown) => {
+    await settleLostAgentChatCreate({ project, chatId: chat.chatId, sessionId, userId }, deps);
+    throw error;
   });
   const latest = moved?.row ?? (await loadChat(chat.chatId)) ?? chat;
   // Lost the compare-and-set with a session of its own (a different create key): that session is not the chat.

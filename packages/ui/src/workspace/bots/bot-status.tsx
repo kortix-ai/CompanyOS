@@ -1,6 +1,7 @@
 'use client';
 
 import type { Bot } from '@kortix/sdk';
+import { useNeedsYou } from '@kortix/sdk/react';
 import type { CSSProperties } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -150,11 +151,6 @@ export function BotNeedsYouBadge({ count, className }: { count: number; classNam
   );
 }
 
-/** The sum of open items over the Bots that still work: the number the rail and the Bots row show. */
-export function botsNeedingYou(bots: readonly Bot[]): number {
-  return bots.reduce((sum, bot) => sum + (bot.archived_at ? 0 : botNeedsYouCount(bot)), 0);
-}
-
 /**
  * A Bot's live state as a dot: green while a run works, orange while an item
  * waits for a person. Idle and archived draw nothing: a resting state is not
@@ -183,12 +179,15 @@ export function BotStatusDot({ status, className }: { status: Bot['status']; cla
  * The trailing lane of a Bot row: the count of items that wait on the viewer,
  * else an unread dot (filled) when the Bot wrote since the viewer last read
  * the chat, else the working ring (hollow) while one of its sessions works,
- * else nothing. Dot and ring differ in shape, not only in hue.
+ * else nothing. Dot and ring differ in shape, not only in hue. The count is
+ * the Needs-you feed's `by_bot`, the source of every Needs-you number; the
+ * Bot list's count stands in only until the feed answers.
  */
-export function BotRowState({ bot }: { bot: Bot }) {
+export function BotRowState({ projectId, bot }: { projectId: string; bot: Bot }) {
   const t = useTranslations('bots.nav');
+  const byBot = useNeedsYou(projectId).data?.by_bot;
   if (bot.archived_at) return null;
-  const needsYou = botNeedsYouCount(bot);
+  const needsYou = botNeedsYouCount(bot, byBot);
   if (needsYou > 0) return <BotNeedsYouBadge count={needsYou} />;
   if (bot.unread) {
     return (

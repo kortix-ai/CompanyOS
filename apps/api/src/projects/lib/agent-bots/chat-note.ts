@@ -26,7 +26,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 1;
+const AGENT_CHAT_NOTE_REVISION = 2;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -48,8 +48,9 @@ function oneLine(text: string, max: number): string {
 
 /**
  * The chat note, at most `AGENT_CHAT_NOTE_MAX` characters. It names
- * {@link AGENT_DRIVE_MOUNT} only when the folder mounts: the switch is on and
- * the server has Drive storage.
+ * {@link AGENT_DRIVE_MOUNT} only when the folder can mount: the switch is on
+ * and the server has Drive storage. The session's mount plan can still omit
+ * it, so the note tells the agent to check the folder exists.
  */
 export function agentChatNote(input: AgentChatNoteInput): string {
   const name = oneLine(input.name, 120) || 'Bot';
@@ -73,7 +74,10 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     `- Long work (many steps, or more than a few minutes): send one short line, then start it with the \`agent\` tool and \`run_in_background: true\`. Give a full brief: the goal, the inputs, what done means, and that the output goes to \`${files}/\`. Check the result against the ask before you report it.`,
     `- Files you make go in \`${files}/\`; then \`show\` them. Files elsewhere vanish with this session.`,
     ...(mounted
-      ? []
+      ? [
+          // The note is written at session create; the mount plan decides later (a mount limit, a revoked grant, a storage outage), so the agent checks.
+          `- If \`${AGENT_DRIVE_MOUNT}\` does not exist in this session, your folder did not mount: files stay in \`/workspace\` only. Say so when you hand one over.`,
+        ]
       : input.driveEnabled
         ? ['- This workspace has no Drive storage: files stay in this session\'s `/workspace` only. Say so when you hand one over.']
         : ['- Your own Drive folder is turned off for this Bot: files stay in this session\'s `/workspace` only. Say so when you hand one over.']),

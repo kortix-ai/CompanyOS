@@ -6,8 +6,13 @@
 import { NEEDS_YOU_LIMITS, type NeedsYouItem, type NeedsYouResponse, type NeedsYouSource } from '@kortix/api-contract';
 import { NO_ATTRIBUTION, type Attribution } from './attribution';
 
-/** An item before attribution: what one store read gives. */
-export type SourceItem = Omit<NeedsYouItem, 'agent_name' | 'bot_id'>;
+/**
+ * An item before attribution: what one store read gives. `answer_session_id`
+ * (not on the wire) is the session whose control answers a session ask: the
+ * surface of a question, permission or access ask, the calling session of a
+ * connector approval. Absent: the item keeps its link.
+ */
+export type SourceItem = Omit<NeedsYouItem, 'agent_name' | 'bot_id'> & { answer_session_id?: string };
 
 /** One line of plain text: whitespace runs fold into one space, then cut at `max` characters with an ellipsis. Null when empty. */
 export function plainText(value: unknown, max: number): string | null {
@@ -78,9 +83,6 @@ export const NEEDS_YOU_HREF = {
   bot: (slug: string) => `/bot/${encodeURIComponent(slug)}`,
 } as const;
 
-/** An item a session asked (a question, a permission or access ask, a connector call held for approval): the DM of a Bot answers it. */
-const isSessionAsk = (item: SourceItem): boolean => item.id.startsWith('ask:') || item.id.startsWith('call:');
-
 export const NEEDS_YOU_ID = {
   ask: (kind: 'question' | 'permission' | 'access', rowId: string) => `ask:${kind}:${rowId}`,
   review: (reviewItemId: string) => `review:${reviewItemId}`,
@@ -112,9 +114,10 @@ function unique(items: readonly SourceItem[]): SourceItem[] {
  * first, capped at `NEEDS_YOU_LIMITS`. `by_bot` counts every open item of a
  * Bot, before the `bot` filter and the cap, so a sidebar can show each Bot's
  * count from one read. `bot` keeps one Bot's items in `items` and `resolved_today`.
- * A session ask in a Bot's chat tree links to the Bot (`/bot/<slug>`), where
- * the DM answers it; every other item keeps its store's link. `failed` names
- * the stores that did not read.
+ * A session ask that the caller's current DM session answers links to the
+ * Bot (`/bot/<slug>`). Every other item keeps its store's link: an ask of an
+ * earlier DM generation, of a task or of another person's chat opens the
+ * session that owns it. `failed` names the stores that did not read.
  */
 export function assembleNeedsYou(input: {
   open: readonly SourceItem[];
@@ -125,8 +128,9 @@ export function assembleNeedsYou(input: {
 }): NeedsYouResponse {
   const attributed = (item: SourceItem): NeedsYouItem => {
     const who = (item.session_id ? input.attribution.get(item.session_id) : undefined) ?? NO_ATTRIBUTION;
-    const href = who.chatBot && isSessionAsk(item) ? NEEDS_YOU_HREF.bot(who.chatBot) : item.href;
-    return { ...item, href, agent_name: who.agentName, bot_id: who.botId };
+    const { answer_session_id: answerSession, ...wire } = item;
+    const inDm = who.chatBot && who.chatSession && answerSession === who.chatSession;
+    return { ...wire, href: inDm ? NEEDS_YOU_HREF.bot(who.chatBot!) : item.href, agent_name: who.agentName, bot_id: who.botId };
   };
   const open = unique(input.open).sort(newestFirst('created_at')).map(attributed);
   const resolved = unique(input.resolved).sort(newestFirst('resolved_at')).map(attributed);

@@ -14,6 +14,7 @@
 // member.update for an account role, policy.create for a custom role), so the
 // ceiling cannot be side-stepped by picking a different route — which is
 // exactly what five parallel endpoints made possible.
+import { onAgentGrantChange } from '../../drives/agent-folder';
 import { propagateProjectSecretsToActiveSandboxes } from '../../projects/lib/sandbox-env-sync';
 import { createRoute, z } from '@hono/zod-openapi';
 import { bindableRoleRow } from '../../iam/role-read';
@@ -92,6 +93,16 @@ const PermissionSchema = z
 function resyncSecretAudience(row: AssignmentRow): void {
   if (row.objectType !== 'secret' || !row.scopeId) return;
   void propagateProjectSecretsToActiveSandboxes(row.scopeId);
+}
+
+/**
+ * An agent grant changed (the Access dialog's agent access): running boxes of
+ * the project attach or detach that agent's own folder (/drives/agent, Bots).
+ * Detached, like the secret resync.
+ */
+function resyncAgentFolderMounts(row: AssignmentRow): void {
+  if (row.objectType !== 'agent' || row.scopeType !== 'project' || !row.scopeId) return;
+  void onAgentGrantChange(row.scopeId, row.objectId);
 }
 
 function serialize(row: AssignmentRow, accountWorkspaceId: string | null) {
@@ -310,6 +321,7 @@ export function registerIamAssignmentsRoutes(): void {
         exclusive: principalType === 'user' && scopeType === 'project' && !objectType,
       });
       resyncSecretAudience(row);
+      resyncAgentFolderMounts(row);
       return c.json(serialize(row, (await workspaceFactsOf(accountId)).soleProjectId), 201);
     },
   );
@@ -342,6 +354,7 @@ export function registerIamAssignmentsRoutes(): void {
       // place that sees every revoke path (route, SCIM deprovision, expiry).
       const row = await revokeAssignment(await actorOf(c, accountId), accountId, assignmentId);
       resyncSecretAudience(row);
+      resyncAgentFolderMounts(row);
       return c.json({ revoked: true, assignment: serialize(row, (await workspaceFactsOf(accountId)).soleProjectId) }, 200);
     },
   );

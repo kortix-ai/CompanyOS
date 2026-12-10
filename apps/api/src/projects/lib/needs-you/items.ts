@@ -12,10 +12,11 @@ export function patternsText(patterns: unknown): string | null {
 }
 
 /**
- * One open session ask as a Needs you item. A connector approval is
+ * One open session ask as a Needs you item. A question, permission or access
+ * ask links to its surface session, which shows it. A connector approval is
  * `call:<execution_id>`, the id Review gives the same call. It links to Review
- * when the caller may read Review (`reviewRead`), else to the session, whose
- * approval control the caller may use.
+ * when the caller may read Review (`reviewRead`), else to the session that made
+ * the call: its approval control reads the calls of that session only.
  */
 export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
   const base = {
@@ -23,6 +24,7 @@ export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
     created_at: isoOf(ask.asked_at),
     resolved_at: null,
     href: NEEDS_YOU_HREF.session(ask.surface_session_id),
+    answer_session_id: ask.surface_session_id,
   };
   switch (ask.kind) {
     case 'question':
@@ -31,8 +33,12 @@ export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
       return { ...base, id: NEEDS_YOU_ID.ask('permission', rowIdOf(ask.id)), kind: 'permission', title: itemTitle(ask.title, `Run ${ask.permission.tool}`), detail: itemDetail(patternsText(ask.permission.patterns)) };
     case 'access':
       return { ...base, id: NEEDS_YOU_ID.ask('access', rowIdOf(ask.id)), kind: 'access', title: itemTitle(ask.title, 'A colleague needs access'), detail: null };
-    case 'approval':
-      return { ...base, id: NEEDS_YOU_ID.call(ask.request_id), kind: 'approval', title: itemTitle(`Approve: ${ask.approval.action}`, 'Approve a connector call'), detail: null, href: reviewRead ? NEEDS_YOU_HREF.review(NEEDS_YOU_ID.call(ask.request_id)) : base.href };
+    case 'approval': {
+      const { answer_session_id: _surface, ...rest } = base;
+      const call = { ...rest, id: NEEDS_YOU_ID.call(ask.request_id), kind: 'approval' as const, title: itemTitle(`Approve: ${ask.approval.action}`, 'Approve a connector call'), detail: null };
+      if (reviewRead) return { ...call, href: NEEDS_YOU_HREF.review(call.id) };
+      return { ...call, href: NEEDS_YOU_HREF.session(ask.session_id), answer_session_id: ask.session_id };
+    }
   }
 }
 

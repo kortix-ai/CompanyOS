@@ -18,10 +18,12 @@
  */
 import { schema } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { actorForUser } from '../iam/actor';
 import { filterAccessibleObjects } from '../iam/authorize';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
+import { projectsView } from '../workspaces/rows';
 import { projectPrimaryAgents } from './agent-drives';
 import { AGENTS_DIR, FOLDER_MARKER, agentFolder, agentFolderEligible, agentFolderGrants, agentFolderOwner, isAgentFolder } from './folders';
 import { DriveStorageError, type DriveVolume, driveStorageAvailable, listVolumeFilesPage, type VolumeEntry, writeVolumeFile } from './volumes';
@@ -193,6 +195,31 @@ export async function onAgentDriveSwitch(projectId: string, agentName: string): 
   const pending = await enforceProjectMounts(drive);
   logger.info('[drives] agent folder switch followed', { projectId, agentName, pending });
   return pending;
+}
+
+/**
+ * Follow a change of the grants on agent `agentName` (the agent share dialog,
+ * the Access dialog, a Bot's visibility): with `kortix_bot` on and a primary
+ * agent, running sessions attach or detach /drives/agent now
+ * (`onAgentDriveSwitch`), so a person whose grant was taken away loses the
+ * folder in the boxes already running. Never throws: a grant write never fails
+ * on it. Answers how many sessions are not in line yet (0 when nothing ran).
+ */
+export async function onAgentGrantChange(projectId: string | null | undefined, agentName: string | null | undefined): Promise<number> {
+  if (!projectId || !agentName) return 0;
+  try {
+    const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+    if (!row || !resolveFeatureFlag(row.metadata, 'kortix_bot')) return 0;
+    if (!agentFolderEligible(agentName, await projectPrimaryAgents(projectId))) return 0;
+    return await onAgentDriveSwitch(projectId, agentName);
+  } catch (err) {
+    logger.warn('[drives] agent grant change not followed; mounts follow at the next reconcile', {
+      projectId,
+      agentName,
+      error: err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+    });
+    return 0;
+  }
 }
 
 /**

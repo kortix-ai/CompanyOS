@@ -235,7 +235,8 @@ export function BotComposer({
         lockForApproval={session.permissions.length > 0 && session.isBusy}
         onCustomAnswer={(text) => {
           // The field clears on send; a clarification that fails to send gets its text back (`BotAsks`).
-          ask.noteClarification(text);
+          // One already in flight: the question would decline this one, so its text goes back now.
+          if (!ask.noteClarification(text)) return;
           ask.questionRef.current?.submitCustomAnswer(text);
         }}
         questionButtonLabel={ask.question ? ask.actionLabel : null}

@@ -109,11 +109,6 @@ export function sidebarBotRows<T extends Pick<Bot, 'bot_id'>>(
   return { rows, more: bots.length - limit };
 }
 
-/** One Bot's items, for its card on the All bots page. */
-export function needsYouOfBot(items: readonly NeedsYouItem[] | undefined, botId: string): NeedsYouItem[] {
-  return (items ?? []).filter((item) => item.bot_id === botId);
-}
-
 /**
  * The web path of an item. The API writes `href` relative to the workspace
  * (`/review?item=…`, `/sessions/<id>`), so it goes under the workspace base.
@@ -193,8 +188,17 @@ export function botRowPreview(
   return description ? description : null;
 }
 
-/** Open items that wait on the caller for one Bot: the v1 count, else the v0 inbox count. */
-export function botNeedsYouCount(bot: Pick<Bot, 'open_inbox_count'> & { needs_you_count?: number }): number {
+/**
+ * Open items that wait on the caller for one Bot. `byBot` is the Needs-you
+ * feed's `by_bot`: once the feed has answered, it is the one count every
+ * surface shows (a Bot it leaves out has 0). Before that, the Bot list's v1
+ * count, else the v0 inbox count.
+ */
+export function botNeedsYouCount(
+  bot: Pick<Bot, 'bot_id' | 'open_inbox_count'> & { needs_you_count?: number },
+  byBot?: Readonly<Record<string, number>>,
+): number {
+  if (byBot) return byBot[bot.bot_id] ?? 0;
   return bot.needs_you_count ?? bot.open_inbox_count ?? 0;
 }
 

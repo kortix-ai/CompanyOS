@@ -6,7 +6,7 @@ import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
-import { BOT_NAV_LIST, NeedsYouResolvedFold, NeedsYouRow } from './bot-needs-you-section';
+import { BOT_NAV_LIST, NeedsYouPartial, NeedsYouResolvedFold, NeedsYouRow } from './bot-needs-you-section';
 import { sortNeedsYou } from './bot-nav-model';
 
 /**
@@ -43,11 +43,13 @@ export function BotNeedsYou({ projectId, botId }: { projectId: string; botId: st
   }
   const open = feed.data?.items ?? [];
   const resolved = feed.data?.resolved_today ?? [];
+  // A store that did not read: the list is partial, so it never says "nothing waits".
+  const partial = (feed.data?.failed_sources ?? []).length > 0;
   return (
     // `px-2.5` plus the row's `px-2` puts every glyph near the tab row's first label, as the Tasks tab.
     <div className="flex flex-col gap-3 px-2.5 py-2">
       {open.length === 0 ? (
-        <p className="text-muted-foreground px-2 py-4 text-sm">{t('empty')}</p>
+        partial ? null : <p className="text-muted-foreground px-2 py-4 text-sm">{t('empty')}</p>
       ) : (
         <ul aria-label={t('label')} className={BOT_NAV_LIST}>
           {sortNeedsYou(open).map((item) => (
@@ -55,6 +57,7 @@ export function BotNeedsYou({ projectId, botId }: { projectId: string; botId: st
           ))}
         </ul>
       )}
+      {partial ? <NeedsYouPartial onRetry={() => void feed.refetch()} /> : null}
       <div className="flex flex-col">
         <NeedsYouResolvedFold projectId={projectId} items={resolved} />
       </div>

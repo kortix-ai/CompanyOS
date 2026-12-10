@@ -1,12 +1,13 @@
 'use client';
 
 import type { SessionAsk } from '@kortix/sdk';
-import { useAnswerSessionAsk, useSessionNeedsYou, type UseSessionResult } from '@kortix/sdk/react';
+import { qk, useAnswerSessionAsk, useSessionNeedsYou, type UseSessionResult } from '@kortix/sdk/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslations } from '../../i18n';
 import type { PermissionRequest, QuestionRequest } from '../../internal/session-types';
 import { cn } from '../../lib/utils';
-import { errorToast } from '../../primitives/toast';
+import { errorToast, infoToast } from '../../primitives/toast';
 import { useSteerSession } from '../../session/agents/steer-session';
 import { NeedsInputStatus } from '../../session/prompts/needs-input-status';
 import { QuestionPrompt, type QuestionAction, type QuestionPromptHandle } from '../../session/prompts/question-prompt';
@@ -45,7 +46,7 @@ export interface BotAsk {
   /** A colleague-access ask is on screen. */
   accessShown: boolean;
   setAccessShown: (shown: boolean) => void;
-  /** Live permissions, then parked ones. */
+  /** Live permissions, then parked ones (`parkedAskId` tells them apart). */
   permissions: PermissionRequest[];
   /** The parked colleague-access asks. */
   accessAsks: SessionAsk[];
@@ -53,8 +54,16 @@ export interface BotAsk {
   parkedAskId: (requestId: string) => string | undefined;
   /** Hide a question this view answered or dismissed, while a source still lists it. */
   settleQuestion: (requestId: string) => void;
-  /** The clarification the composer just handed to the question, so a failed send can give it back. */
-  noteClarification: (text: string) => void;
+  /** Show a hidden question again (a dismissal the server refused). */
+  unsettleQuestion: (requestId: string) => void;
+  /**
+   * Hand the composer's clarification to the question. False while another
+   * one is in flight: the question declines it, so the text goes straight back
+   * to the composer.
+   */
+  noteClarification: (text: string) => boolean;
+  /** Mark a clarification as sending, or done: `BotAsks` calls it around the steer. */
+  setClarifying: (sending: boolean) => void;
   /** Give the last clarification back to the composer. */
   restoreClarification: () => void;
   /** Anything the Bot waits on is on screen. */
@@ -68,6 +77,15 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
   // A question answered or dismissed here stays hidden: the live list and the asks poll both lag the answer.
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   const settleQuestion = useCallback((requestId: string) => setSettled((set) => new Set(set).add(requestId)), []);
+  const unsettleQuestion = useCallback(
+    (requestId: string) =>
+      setSettled((set) => {
+        const next = new Set(set);
+        next.delete(requestId);
+        return next;
+      }),
+    [],
+  );
   const liveQuestionIds = useMemo(() => new Set(session.questions.map((q) => q.id)), [session.questions]);
   const livePermissionIds = useMemo(() => new Set(session.permissions.map((p) => p.id)), [session.permissions]);
   const parkedIdByRequest = useMemo(
@@ -99,10 +117,22 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
     [liveQuestionIds, livePermissionIds, parkedIdByRequest],
   );
   const clarification = useRef<string | null>(null);
-  const onRestoreDraft = options?.onRestoreDraft;
-  const noteClarification = useCallback((text: string) => {
-    clarification.current = text;
+  const clarifying = useRef(false);
+  const setClarifying = useCallback((sending: boolean) => {
+    clarifying.current = sending;
   }, []);
+  const onRestoreDraft = options?.onRestoreDraft;
+  const noteClarification = useCallback(
+    (text: string) => {
+      if (clarifying.current) {
+        onRestoreDraft?.(text);
+        return false;
+      }
+      clarification.current = text;
+      return true;
+    },
+    [onRestoreDraft],
+  );
   const restoreClarification = useCallback(() => {
     const text = clarification.current;
     clarification.current = null;
@@ -147,7 +177,9 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
     accessAsks,
     parkedAskId,
     settleQuestion,
+    unsettleQuestion,
     noteClarification,
+    setClarifying,
     restoreClarification,
     waiting: !!live || approvalShown || accessShown || permissions.length > 0,
   };
@@ -161,10 +193,18 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
  */
 export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotAsk }) {
   const t = useTranslations('botPage');
+  const tVotes = useTranslations('spaces.reactions');
   const { projectId, sessionId, runtimeSessionId, answerQuestion, rejectQuestion, answerPermission, cancel } = session;
   const steer = useSteerSession(projectId);
   const answerParked = useAnswerSessionAsk(projectId);
-  const { question, questionLive, parkedAskId, settleQuestion, restoreClarification, permissions, accessAsks, setAccessShown } = ask;
+  const queryClient = useQueryClient();
+  const { question, questionLive, parkedAskId, settleQuestion, unsettleQuestion, setClarifying, restoreClarification, permissions, accessAsks, setAccessShown } = ask;
+  // A decided ask leaves the Bot's counts (its row, its header) now, not on the next poll.
+  const refreshCounts = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: qk.project.needsYou(projectId) });
+    void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
+    void queryClient.invalidateQueries({ queryKey: [...qk.project.bots(projectId), 'bot'] });
+  }, [queryClient, projectId]);
   // A dismissal that failed remounts its card, answerable again.
   const [retries, setRetries] = useState<Record<string, number>>({});
   const dismissFailed = useCallback(
@@ -177,48 +217,70 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
   const onReply = useCallback(
     async (requestId: string, answers: string[][]) => {
       const askId = parkedAskId(requestId);
-      if (askId) await answerParked.mutateAsync({ askId, answer: { answers } });
-      else await answerQuestion(requestId, answers);
+      if (askId) {
+        const result: { delivery: string; votes?: number; quorum?: number } = await answerParked.mutateAsync({ askId, answer: { answers } });
+        // A vote on a quorum question does not decide it: the question stays, answerable, with the tally.
+        if (result.delivery === 'voted') {
+          infoToast(result.votes !== undefined && result.quorum !== undefined ? tVotes('voted', { votes: result.votes, quorum: result.quorum }) : tVotes('voteCounted'));
+          setRetries((counts) => ({ ...counts, [requestId]: (counts[requestId] ?? 0) + 1 }));
+          return;
+        }
+      } else await answerQuestion(requestId, answers);
       settleQuestion(requestId);
+      refreshCounts();
     },
-    [parkedAskId, answerParked, answerQuestion, settleQuestion],
+    [parkedAskId, answerParked, answerQuestion, settleQuestion, refreshCounts, tVotes],
   );
   const onReject = useCallback(
     (requestId: string) => {
       const askId = parkedAskId(requestId);
+      // The card leaves and the composer unlocks at once, as on the session page; a refusal brings it back.
+      settleQuestion(requestId);
       // Dismissing a parked question closes it; nothing runs, so nothing is stopped.
       const reject = askId ? answerParked.mutateAsync({ askId, answer: { dismiss: true } }) : rejectQuestion(requestId);
       void reject.then(
         () => {
-          settleQuestion(requestId);
+          refreshCounts();
           // Dismissing a live question ends the turn it holds, as on the session page; only once the runtime took it.
           if (!askId) void cancel();
         },
-        (error: unknown) => dismissFailed(requestId, error),
+        (error: unknown) => {
+          unsettleQuestion(requestId);
+          dismissFailed(requestId, error);
+        },
       );
     },
-    [parkedAskId, answerParked, rejectQuestion, settleQuestion, cancel, dismissFailed],
+    [parkedAskId, answerParked, rejectQuestion, settleQuestion, unsettleQuestion, refreshCounts, cancel, dismissFailed],
   );
   const onDiscuss = useCallback(
     async (text: string) => {
+      setClarifying(true);
       try {
         return await steer.mutateAsync({ sessionId, text });
       } catch (error) {
         // The composer cleared the field on send: the text goes back to it.
         restoreClarification();
         throw error;
+      } finally {
+        setClarifying(false);
       }
     },
-    [steer, sessionId, restoreClarification],
+    [steer, sessionId, setClarifying, restoreClarification],
   );
   const onPermission = useCallback(
     async (requestId: string, reply: 'once' | 'always' | 'reject') => {
       const askId = parkedAskId(requestId);
       if (askId) await answerParked.mutateAsync({ askId, answer: { reply } });
       else await answerPermission(requestId, reply);
+      refreshCounts();
     },
-    [parkedAskId, answerParked, answerPermission],
+    [parkedAskId, answerParked, answerPermission, refreshCounts],
   );
+  // "Allow everything" acts on the chat's own runtime session: only its live permissions get
+  // it. A parked permission (a background task's, or one asked before a restart) is decided
+  // one request at a time.
+  const livePermissions = useMemo(() => permissions.filter((p) => !parkedAskId(p.id)), [permissions, parkedAskId]);
+  const parkedPermissions = useMemo(() => permissions.filter((p) => !!parkedAskId(p.id)), [permissions, parkedAskId]);
   // Fade in on the next frame, out while the answered card waits to leave.
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -261,15 +323,21 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
       <div className="w-full empty:hidden">
         <SessionAccessPrompt projectId={projectId} asks={accessAsks} onDockedChange={setAccessShown} />
       </div>
-      {/* A parked permission needs no runtime: it is decided through the asks API. */}
-      {permissions.length > 0 ? (
+      {livePermissions.length > 0 ? (
         <div className="w-full empty:hidden">
           <SessionPermissionPrompt
             sessionId={runtimeSessionId ?? sessionId}
-            permissions={permissions}
+            permissions={livePermissions}
             onReply={onPermission}
             sessionControls={!!runtimeSessionId}
           />
+        </div>
+      ) : null}
+      {/* A parked permission needs no runtime: it is decided through the asks API. */}
+      {parkedPermissions.length > 0 ? (
+        <div className="w-full empty:hidden">
+          {livePermissions.length > 0 && runtimeSessionId ? null : <NeedsInputStatus ask="permission" />}
+          <SessionPermissionPrompt sessionId={runtimeSessionId ?? sessionId} permissions={parkedPermissions} onReply={onPermission} sessionControls={false} />
         </div>
       ) : null}
     </>

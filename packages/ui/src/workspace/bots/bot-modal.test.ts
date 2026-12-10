@@ -23,6 +23,9 @@ describe('botSettingsPanes', () => {
     expect(botSettingsPanes({ access: access(true) } as Bot, { capabilities: false })).toEqual(['general', 'access', 'apps']);
     expect(botSettingsPanes({ access: access(true), builtin: true } as Bot, { capabilities: false })).toEqual(['general']);
   });
+  test('a viewer who may not write agents gets no Apps pane', () => {
+    expect(botSettingsPanes({ access: access(true) } as Bot, { apps: false })).toEqual(['general', 'access', 'capabilities']);
+  });
 });
 
 describe('detailsChanges', () => {

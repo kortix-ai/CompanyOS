@@ -1,4 +1,5 @@
-import { parseNoticeBatch, parseSubagentNotice, toolKind, type BotRun, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
+import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
+import type { KortixSendError } from '@kortix/sdk/react';
 import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, removeSpans } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
@@ -20,10 +21,19 @@ import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '.
  *           its goal, its status and how long it has run (`withTasks`)
  */
 export type ConversationItem =
-  | { kind: 'person'; key: string; text: string; at: string; sender: BotSender | null; blocks?: readonly SessionLogBlock[] }
+  | {
+      kind: 'person';
+      key: string;
+      text: string;
+      at: string;
+      sender: BotSender | null;
+      blocks?: readonly SessionLogBlock[];
+      /** The message did not send: the typed send error, or null when the server gave up without one. */
+      unsent?: KortixSendError | null;
+    }
   | { kind: 'bot'; key: string; text: string; at: string; streaming: boolean }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
-  | { kind: 'failed'; key: string; at: string; /** The run's own error text, when it gave one. */ reason?: string }
+  | { kind: 'failed'; key: string; at: string; /** The run's own error, when it gave one. */ error?: ReplyFailure }
   | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number };
 
 /**
@@ -241,10 +251,10 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
       unanswered = false;
       failedSince = null;
     }
-    if (!said && message.status === 'error') items.push({ kind: 'failed', key: `${message.message_id}:failed`, at, reason: failureReason(message) });
+    if (!said && message.status === 'error') items.push({ kind: 'failed', key: `${message.message_id}:failed`, at, ...failureOf(message) });
   }
   if (unanswered && failedSince && items[items.length - 1]?.kind !== 'failed')
-    items.push({ kind: 'failed', key: `${failedSince.message_id}:failed`, at: messageTime(failedSince.completed_at, failedSince.created_at), reason: failureReason(failedSince) });
+    items.push({ kind: 'failed', key: `${failedSince.message_id}:failed`, at: messageTime(failedSince.completed_at, failedSince.created_at), ...failureOf(failedSince) });
   return items;
 }
 
@@ -502,9 +512,62 @@ export function taskReports(messages: readonly SessionLogMessage[]): Map<string,
   return reports;
 }
 
-/** The first line of a failed message's error, for the line under it. An aborted turn gives none. */
-function failureReason(message: SessionLogMessage): string | undefined {
-  const text = message.error?.message?.split('\n')[0]?.trim();
-  if (!text || /abort/i.test(message.error?.code ?? '')) return undefined;
-  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
+/**
+ * Why a reply failed, as the session page's error row reads it
+ * (`TurnErrorDisplay`): the gateway's sentence, its structured fields and
+ * the technical text behind them.
+ */
+export interface ReplyFailure {
+  /** The gateway's sentence, else the error's own text. */
+  text: string;
+  /** The daemon's classification (`TurnErrorCode`), when it gave one. */
+  code?: string;
+  details?: GatewayErrorDetails;
+  /** The technical text behind `text`, when it says more. */
+  raw?: string;
+  /** Sending again can work (`failureIsTransient`). */
+  transient: boolean;
+}
+
+/** The failed item's error. An aborted turn, or one with no error text, gives none. */
+function failureOf(message: SessionLogMessage): { error?: ReplyFailure } {
+  const raw = message.error?.message?.trim();
+  const code = message.error?.code;
+  if (!raw || /abort/i.test(code ?? '')) return {};
+  const details = extractGatewayErrorDetails(raw);
+  const text = details?.message || unwrapError(raw);
+  return {
+    error: {
+      text,
+      ...(code ? { code } : {}),
+      ...(details ? { details } : {}),
+      ...(raw !== text ? { raw } : {}),
+      transient: failureIsTransient({ code, details, text }),
+    },
+  };
+}
+
+/** Daemon codes a second try cannot get past: the person fixes a key, credits, a plan or the message. */
+const LASTING_CODES = new Set(['auth', 'credits', 'context_length', 'output_length']);
+/** The Kortix credit and plan sentences (`TurnErrorDisplay` shows them as a top-up or an upgrade card). */
+const LASTING_TEXT = /credit|free usage|subscri|budget|billing/i;
+
+/**
+ * A failure that sending again can get past: a rate limit, a timeout, an
+ * upstream 5xx or a dropped connection. Not a missing or refused provider key,
+ * no credits, a plan limit or a message too long: Retry fails the same way
+ * there, and the error row carries the fix. Pure.
+ */
+export function failureIsTransient({ code, details, text }: { code?: string; details?: Pick<GatewayErrorDetails, 'code' | 'upstreamStatus'>; text: string }): boolean {
+  if (code && LASTING_CODES.has(code)) return false;
+  if (details?.code?.startsWith('provider_')) return false;
+  const status = details?.upstreamStatus;
+  if (status !== undefined && status !== 408 && status !== 429 && status < 500) return false;
+  return !LASTING_TEXT.test(text);
+}
+
+/** A send the server refused or never got, as `failureIsTransient` reads it: billing and a missing connector last. Pure. */
+export function sendFailureIsTransient(error: Pick<KortixSendError, 'kind' | 'message' | 'gateway'>): boolean {
+  if (error.kind === 'billing' || error.kind === 'connector') return false;
+  return failureIsTransient({ details: error.gateway, text: error.message });
 }

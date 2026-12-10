@@ -29973,7 +29973,8 @@
       "showAll": "Tout afficher ({count})",
       "showLess": "Afficher moins",
       "untitledTask": "Tâche sans titre",
-      "loadFailed": "Chargement impossible"
+      "loadFailed": "Chargement impossible",
+      "partial": "Certains éléments n’ont pas pu être chargés"
     },
     "home": {
       "title": "Tous les bots",

@@ -1,12 +1,14 @@
 'use client';
 
 import type { Bot, BotUpdateInput } from '@kortix/sdk';
-import { useUpdateBot } from '@kortix/sdk/react';
+import { useProjectAccountId, useUpdateBot } from '@kortix/sdk/react';
 import { GearSixIcon, LightningIcon, PencilSimpleIcon, SquaresFourIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { type ComponentType, type KeyboardEvent, type ReactNode, type Ref, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { useTranslations } from '../../i18n';
+import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
+import { useProjectCan } from '../../internal/lib/use-project-can';
 import { uiRoutes } from '../../lib/routes';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { cn } from '../../lib/utils';
@@ -54,16 +56,19 @@ const BUILTIN_PANES: readonly BotSettingsPane[] = ['general', 'capabilities'];
  * `configure` (the Personal Bot's owner, or a person who may write agents);
  * without it there is none and the page shows no gear. The built-in My Kortix
  * offers General (read only) and Capabilities. Capabilities shows only while
- * a capability flag is on in the workspace (`capabilities`, default on). The
- * Drive folder and the link to the full agent page are rows of General. Pure.
+ * a capability flag is on in the workspace (`capabilities`, default on). Apps
+ * shows only to a viewer who may write agents (`apps`, default on): the
+ * connector grant is the agent's, so a Personal Bot's owner without that
+ * right would get a pane of locked switches. The Drive folder and the link
+ * to the full agent page are rows of General. Pure.
  */
 export function botSettingsPanes(
   bot: Pick<Bot, 'access' | 'builtin'>,
-  { capabilities = true }: { capabilities?: boolean } = {},
+  { capabilities = true, apps = true }: { capabilities?: boolean; apps?: boolean } = {},
 ): BotSettingsPane[] {
   if (!bot.access.configure) return [];
   const panes = bot.builtin ? BOT_SETTINGS_PANES.filter((pane) => BUILTIN_PANES.includes(pane)) : [...BOT_SETTINGS_PANES];
-  return capabilities ? panes : panes.filter((pane) => pane !== 'capabilities');
+  return panes.filter((pane) => (pane !== 'capabilities' || capabilities) && (pane !== 'apps' || apps));
 }
 
 /**
@@ -117,7 +122,13 @@ export function BotSettingsModal({
   const open = pane !== null;
   // While the flags load the pane stays, so the rail does not drop a row and add it back.
   const capabilities = useAvailableCapabilities(projectId);
-  const allowed = botSettingsPanes(bot, { capabilities: capabilities.loading || capabilities.available.length > 0 });
+  const accountId = useProjectAccountId(projectId);
+  // Unknown while the permission loads: the pane stays until the answer is no.
+  const writesAgents = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE, { accountId }).allowed !== false;
+  const allowed = botSettingsPanes(bot, {
+    capabilities: capabilities.loading || capabilities.available.length > 0,
+    apps: writesAgents,
+  });
   const shown: BotSettingsPane = pane && allowed.includes(pane) ? pane : (allowed[0] ?? 'general');
   const builtin = !!bot.builtin;
 

@@ -224,7 +224,7 @@ export function BotSidebarRow({
           )}
           {/* A fixed lane at the row's end, so every name ends on one x whether or not it has a state. */}
           <span className="flex w-6 shrink-0 items-center justify-end">
-            <BotRowState bot={bot} />
+            <BotRowState projectId={projectId} bot={bot} />
           </span>
         </HoverPrefetchLink>
       </SidebarMenuButton>

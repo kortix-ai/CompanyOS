@@ -29973,7 +29973,8 @@
       "showAll": "Alle {count} anzeigen",
       "showLess": "Weniger anzeigen",
       "untitledTask": "Unbenannte Aufgabe",
-      "loadFailed": "Laden fehlgeschlagen"
+      "loadFailed": "Laden fehlgeschlagen",
+      "partial": "Einige Einträge wurden nicht geladen"
     },
     "home": {
       "title": "Alle Bots",

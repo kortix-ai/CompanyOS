@@ -73,7 +73,7 @@ describe('items', () => {
       expires_at: null,
       question: { questions: [] },
     });
-    expect(out).toEqual({ id: `ask:question:${QID}`, kind: 'question', title: 'Which branch?', detail: null, session_id: 'worker', created_at: '2026-12-09T10:00:00.000Z', resolved_at: null, href: '/sessions/root' });
+    expect(out).toEqual({ id: `ask:question:${QID}`, kind: 'question', title: 'Which branch?', detail: null, session_id: 'worker', created_at: '2026-12-09T10:00:00.000Z', resolved_at: null, href: '/sessions/root', answer_session_id: 'root' });
   });
 
   test('a connector approval ask takes the Review id of the same call', () => {
@@ -92,9 +92,10 @@ describe('items', () => {
     expect(out.id).toBe(`call:${CALL}`);
     expect(out.kind).toBe('approval');
     expect(out.href).toBe(`/review?id=call%3A${CALL}`);
+    expect(out.answer_session_id).toBeUndefined();
   });
 
-  test('a connector approval links to its session when the caller may not read Review', () => {
+  test('a connector approval links to the session that made the call when the caller may not read Review', () => {
     const out = openAskItem(
       {
         id: `approval:${CALL}`,
@@ -110,7 +111,8 @@ describe('items', () => {
       },
       false,
     );
-    expect(out.href).toBe('/sessions/root');
+    expect(out.href).toBe('/sessions/worker');
+    expect(out.answer_session_id).toBe('worker');
   });
 
   test('a permission ask lists its paths when it names more than one', () => {
@@ -180,31 +182,45 @@ describe('assembleNeedsYou', () => {
     expect(out.by_bot).toEqual({ support: 1, research: 1 });
   });
 
-  test('a session ask in a Bot chat tree links to the Bot; Review, goals and other asks keep their link', () => {
+  test("an ask the caller's current DM answers links to the Bot; every other item keeps its link", () => {
     const chat = new Map([
-      ['dm', { agentName: 'support', botId: 'support', chatBot: 'support' }],
-      ['task', { agentName: 'viewer', botId: 'support', chatBot: 'support' }],
+      ['dm', { agentName: 'support', botId: 'support', chatBot: 'support', chatSession: 'dm' }],
+      ['task', { agentName: 'viewer', botId: 'support', chatBot: 'support', chatSession: 'dm' }],
+      ['old', { agentName: 'support', botId: 'support', chatBot: 'support' }],
       ['plain', { agentName: 'support', botId: 'support' }],
     ]);
     const out = assembleNeedsYou({
       open: [
-        item('ask:question:q1', { session_id: 'dm', href: '/sessions/dm' }),
+        item('ask:question:q1', { session_id: 'dm', href: '/sessions/dm', answer_session_id: 'dm' }),
+        item('ask:question:q2', { session_id: 'task', href: '/sessions/dm', answer_session_id: 'dm' }),
+        item('ask:question:q3', { session_id: 'task', href: '/sessions/task', answer_session_id: 'task' }),
+        item('ask:question:q4', { session_id: 'old', href: '/sessions/old', answer_session_id: 'old' }),
         item(`call:${CALL}`, { kind: 'approval', session_id: 'task', href: `/review?id=call%3A${CALL}` }),
-        item('ask:permission:p1', { session_id: 'plain', href: '/sessions/plain' }),
+        item('call:c2', { kind: 'approval', session_id: 'task', href: '/sessions/task', answer_session_id: 'task' }),
+        item('call:c3', { kind: 'approval', session_id: 'dm', href: '/sessions/dm', answer_session_id: 'dm' }),
+        item('ask:permission:p1', { session_id: 'plain', href: '/sessions/plain', answer_session_id: 'plain' }),
         item(`review:${NATIVE}`, { kind: 'review', session_id: 'dm', href: `/review?id=${NATIVE}` }),
         item('goal:g1', { kind: 'goal', session_id: 'task', href: '/goals/g1' }),
       ],
-      resolved: [item('ask:question:q0', { session_id: 'task', href: '/sessions/dm', resolved_at: '2026-12-09T01:00:00.000Z' })],
+      resolved: [item('ask:question:q0', { session_id: 'task', href: '/sessions/dm', answer_session_id: 'dm', resolved_at: '2026-12-09T01:00:00.000Z' })],
       attribution: chat,
       bot: null,
     });
     const href = Object.fromEntries(out.items.map((i) => [i.id, i.href]));
-    expect(href['ask:question:q1']).toBe('/bot/support');
-    expect(href[`call:${CALL}`]).toBe('/bot/support');
-    expect(href['ask:permission:p1']).toBe('/sessions/plain');
-    expect(href[`review:${NATIVE}`]).toBe(`/review?id=${NATIVE}`);
-    expect(href['goal:g1']).toBe('/goals/g1');
+    expect(href).toEqual({
+      'ask:question:q1': '/bot/support',
+      'ask:question:q2': '/bot/support',
+      'ask:question:q3': '/sessions/task',
+      'ask:question:q4': '/sessions/old',
+      [`call:${CALL}`]: `/review?id=call%3A${CALL}`,
+      'call:c2': '/sessions/task',
+      'call:c3': '/bot/support',
+      'ask:permission:p1': '/sessions/plain',
+      [`review:${NATIVE}`]: `/review?id=${NATIVE}`,
+      'goal:g1': '/goals/g1',
+    });
     expect(out.resolved_today[0]?.href).toBe('/bot/support');
+    expect(out.items.some((i) => 'answer_session_id' in i)).toBe(false);
   });
 
   test('names each failed store once', () => {

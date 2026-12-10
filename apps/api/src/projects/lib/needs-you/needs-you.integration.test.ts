@@ -8,13 +8,14 @@
  * and lists the creator's answer under resolved today.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { projectGoalEvents, projectGoals, projectSessions, reviewItems, schema } from '@kortix/db';
+import { connectorCalls, projectGoalEvents, projectGoals, projectSessions, reviewItems, schema, sessionPendingQuestions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../../../shared/db';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from '../../../__tests__/helpers/integration-fixtures';
 import { ATTRIBUTION_MAX_DEPTH, attributeChains, loadSessionChains, rosterOf } from './attribution';
 import type { NeedsYouCaller } from './stores';
-import { readOpenGoals, readOpenReview, readResolvedAsks, readResolvedGoals, readResolvedReview } from './stores';
+import { openAskSessionsPage, readOpenGoals, readOpenReview, readResolvedAsks, readResolvedGoals, readResolvedReview, surfaceSessionIds } from './stores';
+import { surfaceSessionIdOf } from '../session-asks';
 import type { ProjectReadView } from '../project-read-view';
 
 const { agentChatRuns, agentChats } = schema;
@@ -96,6 +97,12 @@ describe('attribution: one recursive read for the batch', () => {
     expect(out.get(chatSession)).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research' });
     expect(out.get(child)).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research' });
     expect(out.get(runOnly)).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research' });
+    // Read as the chat's person, the chain names the current DM session; read as another person, it does not.
+    const mine = attributeChains(await loadSessionChains(project.project_id, [child, runOnly], PERSON), roster, ALL);
+    expect(mine.get(child)).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research', chatSession: chatSession });
+    expect(mine.get(runOnly)).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research' });
+    const theirs = attributeChains(await loadSessionChains(project.project_id, [child], OTHER), roster, ALL);
+    expect(theirs.get(child)).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research' });
   });
 
   test('the default sentinel and the legacy My Kortix slug resolve', async () => {
@@ -216,5 +223,46 @@ describe('review store', () => {
 
   test('the resolved asks read runs and finds nothing in an empty project', async () => {
     expect(await readResolvedAsks(caller(null), new Date(0))).toEqual([]);
+  });
+});
+
+describe('open ask sessions: one read per page', () => {
+  test('surfaces resolve in one read as surfaceSessionIdOf walks them', async () => {
+    const root = await session('support');
+    const mid = await session('viewer', root);
+    const worker = await session('viewer', mid);
+    const orphan = await session('viewer');
+    const gone = crypto.randomUUID();
+    await db.update(projectSessions).set({ parentSessionId: gone }).where(eq(projectSessions.sessionId, orphan));
+    const a = await session('viewer');
+    const b = await session('viewer', a);
+    await db.update(projectSessions).set({ parentSessionId: b }).where(eq(projectSessions.sessionId, a));
+    const ids = [worker, root, orphan, a];
+    const surfaces = await surfaceSessionIds(ids);
+    for (const id of ids) expect(surfaces.get(id)).toBe(await surfaceSessionIdOf(id));
+    expect(surfaces.get(worker)).toBe(root);
+    expect(surfaces.get(orphan)).toBe(gone);
+  });
+
+  test('a page lists question and connector call sessions, newest first, with their surfaces', async () => {
+    const root = await session('support');
+    const worker = await session('viewer', root);
+    const asker = await session('viewer');
+    await db.insert(sessionPendingQuestions).values({
+      accountId: project.account_id,
+      projectId: project.project_id,
+      sessionId: asker,
+      surfaceSessionId: root,
+      requestId: 'que_page',
+      questions: [],
+      askedAt: new Date(Date.now() - 60_000).toISOString(),
+    });
+    await db.insert(connectorCalls).values({ accountId: project.account_id, projectId: project.project_id, sessionId: worker, actionPath: 'gmail.send', status: 'pending_approval' });
+    const page = await openAskSessionsPage(project.project_id, 0);
+    expect(page).toEqual([
+      { session_id: worker, surface_session_id: root },
+      { session_id: asker, surface_session_id: root },
+    ]);
+    expect(await openAskSessionsPage(project.project_id, 2)).toEqual([]);
   });
 });

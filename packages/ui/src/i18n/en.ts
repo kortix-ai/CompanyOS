@@ -12957,7 +12957,8 @@ const catalog = {
       "showAll": "Show all {count}",
       "showLess": "Show less",
       "untitledTask": "Untitled task",
-      "loadFailed": "Could not load"
+      "loadFailed": "Could not load",
+      "partial": "Some items did not load"
     },
     "home": {
       "title": "All bots",

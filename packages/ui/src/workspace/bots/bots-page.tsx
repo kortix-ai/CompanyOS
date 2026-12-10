@@ -25,10 +25,10 @@ import { useOptionalSidebar } from '../../primitives/sidebar';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { UiLink as Link, useUiRouter, useUiViewerId } from '../../providers/ui-provider';
 import { BotHomeCard } from './bot-home-card';
+import { BotNeedsYouSection } from './bot-needs-you-section';
 import {
   botMatches,
   botsInTab,
-  needsYouOfBot,
   ownBotCount,
   runsOfBot,
   sidebarListsBots,
@@ -43,6 +43,9 @@ import { CreateBotDialog } from './create-bot-dialog';
 
 /** The template library, from the same entry point (`@kortix/ui/workspace/bots/bots-page`). */
 export { BotTemplatesPage } from './bot-templates-page';
+
+/** Bots home lists this many Needs-you rows before "Show all". */
+const HOME_NEEDS_YOU_ROWS = 5;
 
 /** The one leading slot of every row and group header: all names start on one x. */
 const LEAD = 'flex w-5 shrink-0 justify-center';
@@ -189,7 +192,10 @@ function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate
 
 /**
  * `/bot` with no Bot open: All bots. The header holds search, View templates
- * and New Bot (the one filled button). Under it the Personal and Team tabs
+ * and New Bot (the one filled button). Under it, while anything waits on the
+ * caller, the workspace's one Needs-you list (`BotNeedsYouSection`, every
+ * item, a Bot's or not), so the plain sidebar's default layout reaches it
+ * too. Then the Personal and Team tabs
  * with their counts (`botsTabOf`): Personal is My Kortix (each person has
  * their own chat with it) plus the caller's Personal Bots not shared with the
  * workspace; Team is every Bot shared with the workspace and every other Bot
@@ -233,9 +239,13 @@ function BotsHome({
   // The caller's own Bots in both tabs decide the first-Bot shortcuts: a shared one still counts, My Kortix does not.
   const ownCount = ownBotCount(bots, viewerId);
   const needle = query.trim().toLowerCase();
-  // Cards never read an unanswered Needs-you or Sessions read as "nothing here".
-  const activityPending = (!needsYou.data && needsYou.isLoading) || (!runs.data && runs.isLoading);
+  // Cards never read an unanswered Tasks read as "nothing here".
+  const activityPending = !runs.data && runs.isLoading;
   const activityFailed = (!needsYou.data && needsYou.isError) || (!runs.data && runs.isError);
+  // The workspace's one Needs-you list heads the page once the feed has something to say:
+  // open items, or a store that did not read. The cards then show only each Bot's count.
+  const needsYouShown =
+    ready && ((needsYou.data?.items.length ?? 0) > 0 || (needsYou.data?.failed_sources ?? []).length > 0);
 
   const grid = (list: Bot[]) => (
     // Cards stretch to their row's height (the grid's default), so a row of cards is one height.
@@ -245,7 +255,6 @@ function BotsHome({
           key={bot.bot_id}
           projectId={projectId}
           bot={bot}
-          needsYou={needsYouOfBot(needsYou.data?.items, bot.bot_id)}
           runs={runsOfBot(runs.data, bot.bot_id)}
           now={now}
           activityPending={activityPending}
@@ -339,6 +348,9 @@ function BotsHome({
           spans the page with the sidebar open or closed. */}
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-4 px-4 py-6 pb-20 md:px-8">
+          {needsYouShown ? (
+            <BotNeedsYouSection projectId={projectId} bots={bots} limit={HOME_NEEDS_YOU_ROWS} className="w-full max-w-2xl" />
+          ) : null}
           <Tabs value={tab} onValueChange={(value) => setTab(value as BotsTab)} className="gap-4">
             <TabsList type="secondary" size="sm" aria-label={tHome('tabs')} className="justify-start">
               <TabsTrigger value="personal" className="gap-1.5 text-xs">

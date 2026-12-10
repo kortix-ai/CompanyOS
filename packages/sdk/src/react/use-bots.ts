@@ -373,8 +373,10 @@ export function useUpdateBot(projectId: string) {
       else refresh(queryClient, qk.project.botLists(projectId));
     },
     onSuccess: (bot, args, context) => {
-      if (!context || isLatestEdit(projectId, args.botId, context.seq)) written(bot, CHAT_FIELDS.some((field) => args.input[field] !== undefined));
-      else refresh(queryClient, qk.project.botLists(projectId));
+      const chatChanged = CHAT_FIELDS.some((field) => args.input[field] !== undefined);
+      if (!context || isLatestEdit(projectId, args.botId, context.seq)) written(bot, chatChanged);
+      // An older edit that answers after a newer one may still have replaced the chat's session: the chat reads again too.
+      else refresh(queryClient, qk.project.botLists(projectId), ...(chatChanged ? [qk.project.botChat(projectId, args.botId)] : []));
     },
   });
 }

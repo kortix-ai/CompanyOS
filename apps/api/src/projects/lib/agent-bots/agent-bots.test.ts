@@ -63,6 +63,8 @@ describe('agentChatNote', () => {
     expect(note).toContain('`show`');
     expect(note).toContain('`question` tool');
     expect(note).toContain('one fact per Markdown file in `/drives/agent/Memory/`');
+    // The mount plan can still omit the folder: the agent checks it exists before it names it.
+    expect(note).toContain('If `/drives/agent` does not exist in this session');
     expect(note).toContain('kortix sessions log <session_id> -n 50 --json');
     expect(note).toContain('Never guess');
   });

@@ -78,6 +78,15 @@ describe('attributeChains', () => {
     expect(own.get('run')).toEqual({ agentName: 'viewer', botId: 'support', chatBot: 'support' });
   });
 
+  test("a chat tree names the caller's current DM session only when the chain reaches it", () => {
+    const current = chain('task', ['task', 'viewer', 'support'], ['dm', 'support', 'support']);
+    current[1]!.ownCurrentChat = true;
+    expect(attributeChains(current, roster, ALL).get('task')).toEqual({ agentName: 'viewer', botId: 'support', chatBot: 'support', chatSession: 'dm' });
+    // An earlier generation, or another person's chat: the chain reaches no current DM of the caller.
+    const old = chain('task', ['task', 'viewer', 'support'], ['dm-old', 'support', 'support']);
+    expect(attributeChains(old, roster, ALL).get('task')).toEqual({ agentName: 'viewer', botId: 'support', chatBot: 'support' });
+  });
+
   test('a primary agent session outside a Bot chat names the Bot but no chat', () => {
     expect(attributeChains(chain('s1', ['s1', 'support']), roster, ALL).get('s1')?.chatBot).toBeUndefined();
   });

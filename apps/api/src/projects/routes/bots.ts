@@ -38,6 +38,7 @@ import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import type { ProjectRow } from '../lib/serializers';
 import * as bots from '../lib/agent-bots/service';
+import { visibleAskSessionIds } from '../lib/ask-visibility';
 import { needsYouCallerOf } from '../lib/http-needs-you-caller';
 import { needsYouByBot } from '../lib/needs-you/service';
 import { AgentBotError, AgentBotPassthroughError, type BotActor } from '../lib/agent-bots/types';
@@ -66,7 +67,12 @@ async function scopeOf(c: BotContextC): Promise<Scope | Response> {
   let byBot: Promise<Readonly<Record<string, number>>> | null = null;
   // Read once, and only by the reads that show counts: the same items the Needs you feed lists.
   const needsYouByBotOf = () => (byBot ??= needsYouCallerOf(c, loaded).then((caller) => needsYouByBot(loaded.row, { ...caller, actor: loaded.actor })));
-  return { project: loaded.row, actor: { userId: loaded.userId, iam: loaded.actor, mayWriteAgents, sessionId, sessionBound: bound !== null, needsYouByBot: needsYouByBotOf } };
+  const visibility = { callerSessionId: (c.get('sessionId') as string | undefined) ?? null, boundCredentialSessionId: bound };
+  const visibleSessions = (ids: readonly string[]) => visibleAskSessionIds(loaded, ids, visibility);
+  return {
+    project: loaded.row,
+    actor: { userId: loaded.userId, iam: loaded.actor, mayWriteAgents, sessionId, sessionBound: bound !== null, needsYouByBot: needsYouByBotOf, visibleSessions },
+  };
 }
 
 async function parseBody<T>(c: BotContextC, schema: z.ZodType<T>): Promise<T | Response> {

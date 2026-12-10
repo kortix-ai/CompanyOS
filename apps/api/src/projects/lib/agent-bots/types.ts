@@ -26,6 +26,12 @@ export interface BotActor {
    * Absent: the open asks of the caller's chat trees are counted instead.
    */
   needsYouByBot?: () => Promise<Readonly<Record<string, number>>>;
+  /**
+   * The sessions of `ids` this request's credential may open (`visibleAskSessionIds`, the session
+   * list rule). Chat previews, task counts and task lists show only these sessions.
+   * Absent only in tests that build an actor by hand: every session is shown.
+   */
+  visibleSessions?: (ids: readonly string[]) => Promise<ReadonlySet<string>>;
 }
 
 export type AgentBotErrorCode = 'bot_not_found' | 'bot_forbidden' | 'bot_invalid' | 'bot_exists' | 'bot_route_retired' | 'bot_prompt_unreadable';

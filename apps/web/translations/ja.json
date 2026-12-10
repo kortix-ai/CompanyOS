@@ -29973,7 +29973,8 @@
       "showAll": "すべて表示 ({count})",
       "showLess": "表示を減らす",
       "untitledTask": "無題のタスク",
-      "loadFailed": "読み込めませんでした"
+      "loadFailed": "読み込めませんでした",
+      "partial": "一部の項目を読み込めませんでした"
     },
     "home": {
       "title": "すべてのボット",

@@ -1,6 +1,7 @@
 'use client';
 
 import { ApiError, type Bot, type DriveEntry } from '@kortix/sdk';
+import { useNeedsYou } from '@kortix/sdk/react';
 import { FileTextIcon, FolderSimpleIcon, GlobeSimpleIcon, TerminalIcon } from '@phosphor-icons/react';
 
 import { useDriveAvailability, useDriveFolder, useProjectDrive } from '../../files/drives/use-drives';
@@ -17,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../primitives/tabs'
 import { UiLink as Link } from '../../providers/ui-provider';
 import { useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { BotNeedsYou } from './bot-inbox';
+import { botNeedsYouCount } from './bot-nav-model';
 import { BotRuns } from './bot-runs';
 
 export type BotPanelTab = 'work' | 'files' | 'needs';
@@ -71,7 +73,8 @@ export function BotPanel({
   const filesShown = drive.enabled && !bot.builtin && !!bot.drive_path;
   const fallback: BotPanelTab = 'work';
   const current: BotPanelTab = BOT_PANEL_TABS.has(tab) && (tab !== 'files' || filesShown) ? tab : fallback;
-  const waiting = bot.needs_you_count ?? 0;
+  // The feed's own count, as the header and the sidebar row show it.
+  const waiting = botNeedsYouCount(bot, useNeedsYou(projectId).data?.by_bot);
   // The chat's computer, as on a session page: its browser, its files (the Bot's folder is
   // /drives/agent), its terminal. Each opens in this panel's place.
   const computer = useOptionalSessionPanel();

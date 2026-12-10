@@ -61,7 +61,7 @@ import {
   statVolumeFile,
   writeVolumeFiles,
 } from '../drives/volumes';
-import { writeEntryOnBase } from './entry-write';
+import { volumeSameBytesStore, writeOnBase } from '../drives/same-bytes-write';
 import { docTitle, fileTitle, htmlTitle, kindFitsType, pickEntry, typeOfEntry, type ArtifactKind, type ArtifactType } from './formats';
 import { entrySaves } from './versions';
 export const ARTIFACT_VISIBILITIES = ['private', 'project', 'public'] as const;
@@ -487,7 +487,7 @@ export async function publishChanges(
       // it may point at; anything else lands in one commit.
       const conditional = input.base_version ? files.find((f) => f.rel === row.entry) : undefined;
       await writeVolumeFiles(volume, files.filter((f) => f !== conditional).map((f) => ({ path: join(row.root, f.rel), bytes: f.bytes })), { overwrite: true });
-      if (conditional) await writeEntryOnBase(volume, join(row.root, conditional.rel), conditional.bytes, input.base_version!);
+      if (conditional) await writeOnBase(volumeSameBytesStore(volume), join(row.root, conditional.rel), conditional.bytes, input.base_version!);
     });
   } catch (err) {
     if (err instanceof DriveStorageError && err.code === 'file_changed') {

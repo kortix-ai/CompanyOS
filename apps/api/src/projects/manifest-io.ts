@@ -1,5 +1,6 @@
 import {
   MANIFEST_FILENAME,
+  MANIFEST_YAML_OPTIONS,
   fixManifestText,
   type ManifestIssue,
   ManifestImportError,
@@ -457,7 +458,7 @@ function changedKeyEdits(source: string, item: YamlSeqItemView, wanted: Record<s
   const indent = ' '.repeat(firstKey[0] - lineStart(source, firstKey[0]));
   const isScalar = (value: unknown) => value === undefined || value === null || ['string', 'number', 'boolean'].includes(typeof value);
   const oneLine = (value: unknown): string | null => {
-    const text = stringifyYaml(value).trimEnd();
+    const text = stringifyYaml(value, MANIFEST_YAML_OPTIONS).trimEnd();
     return text.includes('\n') ? null : text;
   };
   const edits: TextEdit[] = [];
@@ -501,9 +502,10 @@ function changedKeyEdits(source: string, item: YamlSeqItemView, wanted: Record<s
  *  CLI's renderYamlSequenceItem emits. Continuation lines carry two extra
  *  spaces for the `- ` marker. Ends with a newline. */
 function renderTriggerEntry(entry: Record<string, unknown>, indent: string): string {
-  // Never an alias: kortix.yaml's readers refuse one.
-  const lines = stringifyYaml(entry, { aliasDuplicateObjects: false }).trimEnd().split('\n');
-  return lines.map((line, i) => `${indent}${i === 0 ? '- ' : '  '}${line}\n`).join('');
+  // A multi-line prompt is a literal block, never folded; never an alias (`MANIFEST_YAML_OPTIONS`).
+  const lines = stringifyYaml(entry, MANIFEST_YAML_OPTIONS).trimEnd().split('\n');
+  // A blank line is a blank line of a block scalar: it stays empty, no trailing spaces.
+  return lines.map((line, i) => (line === '' ? '\n' : `${indent}${i === 0 ? '- ' : '  '}${line}\n`)).join('');
 }
 
 /** The desired list cannot be spliced anywhere (the file has no `triggers`

@@ -294,7 +294,7 @@ function encodeFiles(files: Record<string, FileInput>) {
 }
 
 /** The names a new artifact gets before anyone names it (the starters, an empty page). */
-const UNNAMED = new Set(['Untitled', 'Untitled doc', 'Untitled page']);
+const UNNAMED = new Set(['Untitled', 'Untitled doc', 'Untitled page', 'Untitled deck']);
 
 function titleOf(type: ArtifactType, text: string): string | null {
   if (type === 'file') return null;

@@ -259,12 +259,18 @@ flow(
       if (!now.includes('1.9%')) throw new Error(now);
     });
 
-    await ctx.step('a save keeps the artifact\'s name; only an "Untitled doc" takes its first heading', async () => {
+    await ctx.step('a save keeps the artifact\'s name; only an "Untitled doc" takes its first heading and an "Untitled deck" its <title>', async () => {
       const fresh = (await owner.post(LIST, { files: { 'index.md': { content: '# Untitled doc\n\n' } } }, { params: p })).status(201).json<Detail>();
       const save = (content: string) => owner.put(ONE, { files: { 'index.md': { content } } }, one(fresh.artifact_id));
       if ((await save('# Launch notes\n\nDraft.\n')).status(200).json<Detail>().title !== 'Launch notes') throw new Error('an untitled doc did not take its heading');
       if ((await save('# Launch notes, revised\n\nDraft.\n')).status(200).json<Detail>().title !== 'Launch notes') throw new Error('a save renamed a named artifact');
       (await owner.del(ONE, one(fresh.artifact_id))).status(200);
+      const page = (t: string) => `<!doctype html><html data-kortix-deck="1"><head><title>${t}</title></head><body><section class="slide" data-slide="s1a2b3c"><h1>${t}</h1></section></body></html>`;
+      const deck = (await owner.post(LIST, { title: 'Untitled deck', kind: 'slides', entry: 'index.html', files: { 'index.html': { content: page('Untitled deck') } } }, { params: p })).status(201).json<Detail>();
+      const saveDeck = (t: string) => owner.put(ONE, { files: { 'index.html': { content: page(t) } } }, one(deck.artifact_id));
+      if ((await saveDeck('Board update')).status(200).json<Detail>().title !== 'Board update') throw new Error('an "Untitled deck" did not take its <title>');
+      if ((await saveDeck('Board update, revised')).status(200).json<Detail>().title !== 'Board update') throw new Error('a save renamed a named deck');
+      (await owner.del(ONE, one(deck.artifact_id))).status(200);
     });
 
     await ctx.step('versions come from the Files history: two saves; the old one reads 2.1%; restoring it writes it back as a third save', async () => {

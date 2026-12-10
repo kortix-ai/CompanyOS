@@ -804,7 +804,8 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+    // The read right, or with `path_access` on a config grant that opens this path (S4, `ConfigRequestPaths`).
+    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, { row: loaded.row, paths: [treePath] });
 
     // Visibility isolation: a scoped-out member can't read the raw file of an
     // agent/skill they aren't granted — return the same 404 as a missing file so
@@ -881,7 +882,8 @@ export function registerProjectFilesRoutes(): void {
     if (!treePath) return c.json({ error: 'File not found' }, 404);
     const loaded = await loadProjectForUser(c, projectId, 'read');
     if (!loaded) return c.json({ error: 'Not found' }, 404);
-    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+    // The read right, or with `path_access` on a config grant that opens this path (S4, `ConfigRequestPaths`).
+    await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, { row: loaded.row, paths: [treePath] });
 
     // Visibility isolation: a scoped-out member can't read the raw bytes of an
     // agent/skill they aren't granted — the same 404 as a missing file, so the

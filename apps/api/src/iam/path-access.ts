@@ -466,6 +466,21 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string): Prom
 }
 
 /**
+ * Whether `actor` is a person whose config grants ({@link loadConfigPrincipal}:
+ * theirs and their teams') open every config path of `paths` at read or
+ * above, for a root manifest at `root`. The `project.file.read` gate of the
+ * config routes asks it after IAM refused (Drive-style Access Plan S4,
+ * projects/lib/http-project-access.ts `ConfigRequestPaths`). Only a person:
+ * a session never reaches its person's grants, and an agent's or a service
+ * account's read right stays its own (its list, its role), so the seed,
+ * which freezes every agent's rule into grants, moves no gate (T3).
+ */
+export async function configGrantsReadEvery(actor: Actor, projectId: string, root: string, paths: readonly string[]): Promise<boolean> {
+  const { kind, grants } = await loadConfigPrincipal(actor, projectId);
+  return kind === 'person' && grants.length > 0 && paths.every((path) => grantLevel(grants, treePath(path, root)) !== 'none');
+}
+
+/**
  * A person's level on the project folder (`/Project`) from the project
  * actions it follows (drives/project-folder.ts `personProjectFolderLevel`):
  * write with `project.file.write` and `project.gitops.push` (what

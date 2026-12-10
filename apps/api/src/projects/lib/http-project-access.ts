@@ -11,7 +11,8 @@ import { HTTPException } from 'hono/http-exception';
 // replaced wholesale by `mock.module` in several route tests, so every name
 // imported from it is a name those stubs must also declare.
 import { authorize, assertAuthorized } from '../../iam/authorize';
-import { actorOf } from '../../iam/actor';
+import { actorOf, type Actor } from '../../iam/actor';
+import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import type { ProjectAccessAction } from '../access';
 import { authorizeProjectAccess, loadProjectRow, resolveRequestedProjectAccount } from './project-access';
 import { projectCreationDenial } from './project-quota';
@@ -60,16 +61,61 @@ export async function assertProjectCapability(
   // Optional per-OBJECT narrowing: when supplied, the verdict is additionally
   // intersected with the object grants for this specific agent/skill.
   resource?: { type: 'agent' | 'skill' | 'trigger'; id: string },
+  // The config paths the request reads or writes (`project.file.read` only): see {@link ConfigRequestPaths}.
+  configPaths?: ConfigRequestPaths,
 ): Promise<void> {
   if (isRepositoryProjectAction(action)) {
     await assertAgentSessionWorkspaceAllowsRepository(c, accountId, projectId);
   }
   const actor = await actorOf(c, accountId);
-  await assertAuthorized(actor, action, {
-    type: 'project',
-    id: projectId,
-    ...(resource ? { resource } : {}),
-  });
+  try {
+    await assertAuthorized(actor, action, {
+      type: 'project',
+      id: projectId,
+      ...(resource ? { resource } : {}),
+    });
+  } catch (err) {
+    if (configPaths && action === 'project.file.read' && err instanceof HTTPException && err.status === 403 && (await configGrantsReadEvery(actor, projectId, configPaths))) return;
+    throw err;
+  }
+}
+
+/**
+ * The config paths one request reads (the path read) or writes (every path it
+ * changes), for the `project.file.read` gate of the config routes
+ * (Drive-style Access Plan S4). With `path_access` on, a config grant at read
+ * or above that covers every one of `paths` satisfies the gate for that
+ * request: a person whose role lacks `project.file.read` (the built-in
+ * member) reads and saves where a grant opens the config. The scope and the
+ * write path still decide each path after the gate. Without such a grant,
+ * with the flag off (read from `row`, no query), or for a request that names
+ * no path, the gate answers as before. Only a person's grants count: a
+ * session never reaches its person's, and an agent keeps its own read right
+ * (iam/path-access.ts `configGrantsReadEvery`).
+ */
+export interface ConfigRequestPaths {
+  row: { metadata: unknown; manifestPath: string | null };
+  paths: readonly string[];
+}
+
+/**
+ * Whether the config grants that reach `actor` open every path of `request`
+ * at read or above ({@link ConfigRequestPaths}). Asked only after IAM refused
+ * `project.file.read`. False with no query when `path_access` is off or a
+ * path is no config path (workspace content, `memory/` and `apps/`, is in
+ * `/Project`).
+ */
+async function configGrantsReadEvery(actor: Actor, projectId: string, request: ConfigRequestPaths): Promise<boolean> {
+  if (request.paths.length === 0) return false;
+  const { resolveFeatureFlag } = await import('../../feature-flags/registry');
+  if (!resolveFeatureFlag(request.row.metadata, 'path_access')) return false;
+  const [{ isContentPath }, { configRelativePath }, { configGrantsReadEvery: grantsReadEvery }] = await Promise.all([
+    import('../config-source/config-paths'),
+    import('../../shared/config-folders'),
+    import('../../iam/path-access'),
+  ]);
+  if (request.paths.some((path) => configRelativePath(path) === null || isContentPath(path))) return false;
+  return grantsReadEvery(actor, projectId, request.row.manifestPath ?? MANIFEST_FILENAME, request.paths);
 }
 
 /**

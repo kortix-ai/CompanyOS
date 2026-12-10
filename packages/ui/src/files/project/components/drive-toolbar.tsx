@@ -124,6 +124,7 @@ interface DrivePathBarProps {
    * above it, so `Users/<name>` never shows.
    */
   base?: { path: string; label: string; icon?: ReactNode };
+  labelPath?: (path: string) => string | undefined;
   className?: string;
 }
 
@@ -138,6 +139,7 @@ export function DrivePathBar({
   rootIcon: hostRootIcon,
   as = 'inline',
   base,
+  labelPath,
   className,
 }: DrivePathBarProps) {
   const tHardcodedUi = useTranslations('hardcodedUi');
@@ -287,6 +289,7 @@ export function DrivePathBar({
               // First crumb of an outside-home path anchors the absolute chain
               const isAbsoluteAnchor = outsideHome && index === 0;
               const pathKey = segments.slice(0, index + 1).join('/');
+              const absolutePath = '/' + allSegments.slice(0, index + 1 + rootSegments.length).join('/');
 
               return (
                 <div key={pathKey} className="flex shrink-0 items-center gap-0.5">
@@ -307,7 +310,7 @@ export function DrivePathBar({
                       isAbsoluteAnchor && 'font-mono',
                     )}
                   >
-                    {isAbsoluteAnchor ? `/${segment}` : segment}
+                    {labelPath?.(absolutePath) ?? (isAbsoluteAnchor ? `/${segment}` : segment)}
                   </Button>
                 </div>
               );

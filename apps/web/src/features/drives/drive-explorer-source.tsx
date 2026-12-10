@@ -25,28 +25,31 @@ import {
   readDriveFile,
   uploadDriveFile,
 } from '@kortix/sdk';
-import { driveFolderQueryOptions, qk } from '@kortix/sdk/react';
+import { driveFolderQueryOptions, qk, useWorkspaceSearch } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
+import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ScopedCache } from '@kortix/ui/internal/lib/storage/managed-storage';
 import { type QueryClient, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-const DriveFilesContext = createContext<{ driveId: string; userId?: string; personalFolder: string | null } | null>(null);
+const DriveFilesContext = createContext<{ driveId: string; projectId?: string; userId?: string; personalFolder: string | null } | null>(null);
 
 /** `userId` turns on the saved listings below; they are kept per person. */
 export function DriveFilesProvider({
   driveId,
+  projectId,
   userId,
   personalFolder,
   children,
 }: {
   driveId: string;
+  projectId?: string;
   userId?: string;
   /** The caller's own folder, listed with "(You)". */
   personalFolder?: string | null;
   children: ReactNode;
 }) {
-  const value = useMemo(() => ({ driveId, userId, personalFolder: personalFolder ?? null }), [driveId, userId, personalFolder]);
+  const value = useMemo(() => ({ driveId, projectId, userId, personalFolder: personalFolder ?? null }), [driveId, projectId, userId, personalFolder]);
   return <DriveFilesContext.Provider value={value}>{children}</DriveFilesContext.Provider>;
 }
 
@@ -88,12 +91,12 @@ const fromDrivePath = (p: string) => p.replace(/^\/+/, '');
 
 /**
  * Top-level folders that only hold drives: a person's (`/Users/<name>`), an
- * agent's, a space's, a bot's, a private channel's. Nobody goes to one: the
- * top of Drive lists the drives they hold in their place (`useHeldDrives`).
+ * agent's, a space's, a bot's, a private channel's. Users stays as a folder;
+ * the other holders give way to the drives they hold (`useHeldDrives`).
  */
 const HOLDERS: readonly string[] = ['/Users', '/Agents', '/Spaces', '/Bots', '/Channels'];
 
-const isHolder = (e: DriveEntry) => e.type === 'dir' && HOLDERS.includes(e.path);
+const isHolder = (e: DriveEntry) => e.type === 'dir' && e.path !== '/Users' && HOLDERS.includes(e.path);
 
 /** `/Users/ana` for any path inside a held drive (`/Users/ana/notes`), else null. */
 export function heldDriveOf(path: string): string | null {
@@ -115,20 +118,34 @@ function isDriveAt(path: string): boolean {
 }
 
 /**
- * The top of Drive lists drives only: each holder folder among `top` (the
- * listing of `/`; undefined anywhere else) gives way to the drives it holds.
+ * The top of Drive lists folders and named drives. Non-Users holders in the
+ * listing of `/` give way to the drives they hold.
  * `entries` is undefined until `top` and every holder have listed.
  */
 export function useHeldDrives(
   driveId: string,
   top: readonly DriveEntry[] | undefined,
-): { entries: DriveEntry[] | undefined; error: unknown } {
+): { entries: DriveEntry[] | undefined; error: unknown; retry: () => Promise<unknown> } {
   const holders = (top ?? []).filter(isHolder).map((e) => e.path);
   const held = useQueries({ queries: holders.map((h) => driveFolderQueryOptions(driveId, h)) });
-  if (!top) return { entries: undefined, error: null };
   const error = held.find((q) => q.error)?.error ?? null;
-  if (held.some((q) => !q.data)) return { entries: undefined, error };
-  return { entries: [...top.filter((e) => !isHolder(e)), ...held.flatMap((q) => q.data!.entries)], error };
+  const retry = () => Promise.all(held.filter((q) => q.isError).map((q) => q.refetch()));
+  const entries = top && !held.some((q) => !q.data)
+    ? [...top.filter((e) => !isHolder(e)), ...held.flatMap((q) => q.data?.entries ?? [])]
+    : undefined;
+  return { entries, error, retry };
+}
+
+/** The storage handle is a secondary label only when display names collide. */
+export function distinguishPeople(entries: readonly DriveEntry[]): DriveEntry[] {
+  const counts = new Map<string, number>();
+  for (const entry of entries) counts.set(entry.name, (counts.get(entry.name) ?? 0) + 1);
+  return entries.map((entry) => {
+    const handle = entry.path.split('/').pop();
+    return (counts.get(entry.name) ?? 0) > 1 && handle
+      ? { ...entry, name: `${entry.name} (${handle})` }
+      : entry;
+  });
 }
 
 /** {@link isDriveAt}, plus the shared Drives the caller reaches wherever they sit. */
@@ -161,13 +178,14 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
     if (query.data.entries.length <= MAX_CACHED_ENTRIES) folderCache.set(scope, query.data);
   }, [scope, query.data, query.dataUpdatedAt]);
   const held = useHeldDrives(driveId, path === '/' ? query.data?.entries : undefined);
-  const entries = path === '/' ? held.entries : query.data?.entries;
+  const listed = path === '/' ? held.entries : query.data?.entries;
+  const entries = useMemo(() => path === '/Users' && listed ? distinguishPeople(listed) : listed, [path, listed]);
   const data = useMemo<FileNode[] | undefined>(
     () =>
       entries
         ?.filter((e) => e.type !== 'symlink')
         .map((e) => ({
-          name: e.path === personalFolder ? t('treeYou', { name: e.name }) : e.name,
+          name: e.path === '/Users' ? t('users') : e.path === personalFolder ? t('treeYou', { name: e.name }) : e.name,
           path: fromDrivePath(e.path),
           absolute: e.path,
           type: e.type === 'dir' ? 'directory' : 'file',
@@ -180,9 +198,25 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
     isLoading: query.isLoading || (!!query.data && !entries && !held.error),
     isFetching: query.isFetching,
     error: query.error ?? held.error,
-    refetch: query.refetch,
+    refetch: () => Promise.all([query.refetch(), held.retry()]),
   };
 }
+
+/** Search this Drive folder and its descendants; Repo uses its own ref search. */
+export const useDriveFileSearch: FileExplorerSource['useFileSearch'] = (query, options) => {
+  const { projectId } = useDriveFilesContext();
+  const path = toDrivePath(useFilesStore((state) => state.currentPath));
+  const search = useWorkspaceSearch(
+    projectId,
+    { q: query, path: path === '/' ? undefined : path, limit: options?.limit },
+    { enabled: options?.enabled },
+  );
+  return {
+    data: search.isPlaceholderData ? undefined : search.data?.hits.map((hit) => `${hit.path}${hit.kind === 'dir' ? '/' : ''}`),
+    isLoading: search.isFetching,
+    error: search.error,
+  };
+};
 
 const blobKey = (driveId: string, filePath: string) => [...qk.drives.drive(driveId), 'blob', filePath] as const;
 

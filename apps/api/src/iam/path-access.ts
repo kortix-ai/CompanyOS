@@ -47,6 +47,12 @@
  * `project.agent.write`, else read ({@link roleRule}, {@link agentRule}). So
  * with no grant stored, every answer equals today's. Facts without `access`
  * answer by today's rule, unchanged.
+ *
+ * Reads with `path_access` on (A4.1): the read scope
+ * (projects/lib/project-resources.ts) asks {@link configAccessLevel} with its
+ * `hidden` test (the usable agents and skills) and the config grants. A path
+ * is none, and answers 404 naming no path, where the scope hides it and no
+ * grant opens it; with no grant stored, exactly where it hides it today.
  */
 import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments } from '@kortix/db';
@@ -217,8 +223,12 @@ export async function loadConfigWriteFacts(
  * - `agent`: a governed agent session or an agent key: it acts as its agent
  *   (its list ∩ ceiling, `authorize` step 5a);
  * - `borrowed`: a session that acts as the person who starts it (My Kortix,
- *   a session of a workspace with no agents). It resolves as that person; its
- *   cap at read comes with the write decision (A3).
+ *   a session-bound PAT, an ungoverned agent session). It takes that
+ *   person's rule and no config grant to them or their teams (AD12,
+ *   {@link loadConfigPrincipal}). An activated agent session (its service
+ *   account has a role) is this kind too, but it acts as a governed agent
+ *   does: its service account's grants, at their full level, and the
+ *   session's hold rule decides whether its change is saved or held.
  */
 export type ConfigPrincipalKind = 'person' | 'service_account' | 'agent' | 'borrowed';
 
@@ -272,28 +282,31 @@ export type ConfigMay = (action: ConfigWriteAction) => boolean;
  * (live, per request, never stored). It equals today's check 2: write when
  * IAM grants the action that writes the path today
  * ({@link configWriteAction} of the config path), manage for an agent file
- * (`/Agents`) with `project.agent.write`, else read. Below write it answers
- * read: the read terms (`project.file.read`, the usable agents and skills)
- * decide no write and come with the read scope (A4).
+ * (`/Agents`) with `project.agent.write`. Below write, the read terms
+ * (Drive-style Access Plan A4.1): `/Agents` reads with no action
+ * (`project.read` reads every agent's view); `/Skills` and `/Config` read
+ * only with `project.file.read` (`fileRead`), else none. The usable agents
+ * and skills are the read scope's `hidden` ({@link configAccessLevel}).
  */
-export function roleRule(may: ConfigMay, configPath: string, tree: string): PathLevel {
-  return liveRule(may, configPath, tree);
+export function roleRule(may: ConfigMay, configPath: string, tree: string, fileRead = true): PathLevel {
+  return liveRule(may, configPath, tree, fileRead);
 }
 
 /**
  * An agent's level at a config path while no seeded grant decides it (the
- * live agent rule): the same as {@link roleRule}, where `may` is IAM's answer
- * for the agent, its list ∩ ceiling. The automerge term joins it with the
- * write decision (A3); the seed (A2.3) freezes it into grants.
+ * live agent rule): the same as {@link roleRule}, where `may` and `fileRead`
+ * are IAM's answers for the agent, its list ∩ ceiling. The automerge term
+ * joins it with the write decision (A3); the seed (A2.3) freezes it into
+ * grants.
  */
-export function agentRule(may: ConfigMay, configPath: string, tree: string): PathLevel {
-  return liveRule(may, configPath, tree);
+export function agentRule(may: ConfigMay, configPath: string, tree: string, fileRead = true): PathLevel {
+  return liveRule(may, configPath, tree, fileRead);
 }
 
-function liveRule(may: ConfigMay, configPath: string, tree: string): PathLevel {
+function liveRule(may: ConfigMay, configPath: string, tree: string, fileRead: boolean): PathLevel {
   const action = configWriteAction(configPath);
-  if (!may(action)) return 'read';
-  return action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
+  if (may(action)) return action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
+  return fileRead || pathWithinFolder(tree, CONFIG_TREE.agents) ? 'read' : 'none';
 }
 
 /**
@@ -314,18 +327,30 @@ export interface ConfigAccessFacts {
   root: string;
   /** The config grants that reach the principal ({@link loadConfigPrincipal}). */
   grants: readonly FolderGrant[];
+  /**
+   * The principal holds `project.file.read`, the read term of the rule at
+   * `/Skills` and `/Config` ({@link roleRule}). Absent: the decision point
+   * asked its own read right before it asks the level, and that right
+   * stands for the term. Every read of the read scope today does (the file
+   * and version routes ask `project.file.read`, a change request's diff
+   * `project.gitops.read`, a by-name route `project.read`), and so does
+   * check 2, which decides no read.
+   */
+  fileRead?: boolean;
 }
 
 /**
  * The level at config path `path` with `path_access` on: the best of the
  * principal's rule (an agent's live rule, else its role's; a borrowed
  * session's is its person's) and its config grants. A path the read scope
- * hides (`hidden`) takes no rule; a grant still opens it.
+ * hides (`hidden`: a file of an agent or a skill IAM closes to the
+ * principal) takes no rule; a grant still opens it.
  */
 export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'writes' | 'hidden'>, access: ConfigAccessFacts): PathLevel {
   const tree = treePath(path, access.root);
   const may: ConfigMay = (action) => facts.writes.has(action);
-  const rule = facts.hidden?.(path) ? 'none' : access.kind === 'agent' ? agentRule(may, path, tree) : roleRule(may, path, tree);
+  const fileRead = access.fileRead ?? true;
+  const rule = facts.hidden?.(path) ? 'none' : access.kind === 'agent' ? agentRule(may, path, tree, fileRead) : roleRule(may, path, tree, fileRead);
   const granted = grantLevel(access.grants, tree);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
@@ -397,20 +422,31 @@ export async function listConfigGrants(projectId: string): Promise<FolderGrant[]
 
 /**
  * The principal of `actor` with `path_access` on, and the config grants of
- * `projectId` that reach it: a person's (a borrowed session's person) to
- * them and to their teams, an agent's or a service account's to its service
- * account. Reads the project's config grants once; the token row (a PAT) and
- * the person's teams (only when a grant names a team) come from IAM's memos.
+ * `projectId` that reach it: a person's to them and to their teams, an
+ * agent's or a service account's to its service account. A session never
+ * reaches a grant to its person or their teams (decision AD12, as a Drive
+ * share): an activated agent session (its service account has a role, and
+ * it authorizes as the agent) reaches its service account's grants only; a
+ * session-bound PAT, My Kortix and an ungoverned agent session reach none,
+ * and their level is the live rule. Reads the project's config grants once
+ * (none for a session that reaches none); the token row (a PAT) and the
+ * person's teams (only when a grant names a team) come from IAM's memos.
  */
 export async function loadConfigPrincipal(actor: Actor, projectId: string): Promise<Omit<ConfigAccessFacts, 'root'>> {
   const credential = actor.credential;
   const binding = credential.kind === 'pat' ? (await actingTokenBinding(actor)).binding : null;
   const kind = configPrincipalKind(credential, binding);
+  const agentId =
+    credential.kind === 'service_account' || (credential.kind === 'agent_session' && (kind === 'agent' || kind === 'service_account' || credential.activated))
+      ? credential.serviceAccountId
+      : null;
+  // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
+  if (kind === 'borrowed' && agentId === null) return { kind, grants: [] };
   const grants = await listConfigGrants(projectId);
   if (grants.length === 0) return { kind, grants };
   let subject: FolderSubject;
-  if (credential.kind === 'service_account' || (credential.kind === 'agent_session' && (kind === 'agent' || kind === 'service_account'))) {
-    subject = { agentId: credential.serviceAccountId, projectFolderMade: false };
+  if (agentId !== null) {
+    subject = { agentId, projectFolderMade: false };
   } else {
     const teams = grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
     subject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };

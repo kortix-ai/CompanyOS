@@ -60,9 +60,10 @@ export async function changeRequestReadFilter(
  * the diff leaves out and when the merge answers 404, with one rule for
  * both, so a merge never lands a path its diff hides.
  */
-export function heldChangeScope(loaded: Parameters<typeof projectReadView>[1]): HeldScope {
-  // The request's own actor: a service account bearer stays a service account.
-  const ctx = { actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row };
+export function heldChangeScope(loaded: Parameters<typeof projectReadView>[1], need: 'read' | 'write' = 'read'): HeldScope {
+  // The request's own actor: a service account bearer stays a service account. A merge is a
+  // write (`need`): a config grant opens a path the scope hides only at write or above.
+  const ctx = { actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row, need };
   return {
     applies: () => resourceScopeApplies(ctx),
     versions: (head, refs, max) => resourceDeniersAtVersions(ctx, head, refs, max),

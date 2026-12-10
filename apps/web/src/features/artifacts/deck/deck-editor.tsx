@@ -586,7 +586,7 @@ export function DeckEditor({
           <div
             ref={root}
             tabIndex={-1}
-            className="bg-background flex min-h-0 min-w-0 flex-1 flex-col outline-none"
+            className="bg-background @container/deck flex min-h-0 min-w-0 flex-1 flex-col outline-none"
             data-testid="deck-editor"
           >
             {editable && conflict ? (

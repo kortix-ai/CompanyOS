@@ -866,9 +866,13 @@ const FLAGS: readonly FeatureFlagDef[] = [
     catalogHidden: true,
     enforcement: 'behavioral',
     enforcementNote:
-      'BEHAVIORAL, NO READER YET: the Drive-style Access Plan adds the flag (task A0.3) before the rules it ' +
-      'switches. It resolves on only while `config_volume` resolves on (`requires`); the operator route refuses ' +
-      'to turn it on while `config_volume` is off (409 `feature_requires_flag`). ' + GENERIC_SURFACES_NOTE +
+      'BEHAVIORAL: the Drive-style Access Plan adds the flag (task A0.3) before the access rules it switches. ' +
+      'It resolves on only while `config_volume` resolves on (`requires`); the operator route refuses to turn it on ' +
+      'while `config_volume` is off (409 `feature_requires_flag`). A write that turns it on first moves every agent ' +
+      'into its own file `agents/<name>.yaml`, prompt inline, in one config volume version (projects/agent-split.ts; ' +
+      'a refusal answers `agent_split_*` and nothing is written). While on, an agent the API creates gets its own ' +
+      'file, a prompt edit writes the prompt inline, and a removed agent takes its file with it ' +
+      '(projects/agent-files.ts). Off moves nothing back. ' + GENERIC_SURFACES_NOTE +
       ' KORTIX_PATH_ACCESS=on makes it the default for every project without its own choice, KORTIX_PATH_ACCESS=off ' +
       'is the kill switch (the flag resolves off for every project, whatever is stored), unset leaves it to each ' +
       'project (default off).',

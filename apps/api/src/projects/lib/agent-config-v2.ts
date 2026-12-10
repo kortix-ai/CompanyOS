@@ -598,7 +598,13 @@ function isPrimaryBlock(block: Record<string, unknown>): boolean {
 }
 
 export type ApplyAgentConfigV3Result =
-  | { ok: true; raw: Record<string, unknown>; promptWrite: { path: string; content: string } | null }
+  | {
+      ok: true;
+      raw: Record<string, unknown>;
+      promptWrite: { path: string; content: string } | null;
+      /** `inlinePrompt`: the prompt file the agent named before its prompt went inline. The caller removes it unless anything else names it. */
+      promptRemove: string | null;
+    }
   | { ok: false; error: string; issues?: ManifestIssue[] };
 
 /**
@@ -610,11 +616,16 @@ export type ApplyAgentConfigV3Result =
  * (`promptWrite`), else stays inline, else a new prompt becomes
  * `agents/<name>.md`. `file` is server-owned: only the current `prompt_file`
  * is accepted. The result is validated like every other manifest write.
+ *
+ * `inlinePrompt` (flag `path_access`: each agent is one file): the prompt is
+ * always written inline as `prompt`, and no prompt file is made. An agent
+ * that named a `prompt_file` loses the key, and the file is `promptRemove`.
  */
 export function applyAgentConfigV3(
   manifest: ParsedManifest,
   agentName: string,
   input: { governance: Record<string, unknown>; behavior?: Record<string, unknown> },
+  opts: { inlinePrompt?: boolean } = {},
 ): ApplyAgentConfigV3Result {
   const agents = agentsMapOf(manifest);
   if (!agents.ok) return agents;
@@ -642,6 +653,7 @@ export function applyAgentConfigV3(
   }
 
   let promptWrite: { path: string; content: string } | null = null;
+  let promptRemove: string | null = null;
   if (input.behavior !== undefined) {
     const { prompt, ...behavior } = input.behavior;
     for (const key of BEHAVIOR_KEYS_V3) delete next[key];
@@ -652,7 +664,14 @@ export function applyAgentConfigV3(
       else next[key] = value;
     }
     const text = typeof prompt === 'string' ? prompt : '';
-    if (currentFile) {
+    if (opts.inlinePrompt) {
+      if (text.trim()) next.prompt = text;
+      else delete next.prompt;
+      if (currentFile) {
+        delete next.prompt_file;
+        promptRemove = currentFile;
+      }
+    } else if (currentFile) {
       promptWrite = { path: currentFile, content: text };
     } else if (current.prompt !== undefined || !text.trim()) {
       if (text.trim()) next.prompt = text;
@@ -682,5 +701,5 @@ export function applyAgentConfigV3(
   if (!applied.ok) return applied;
   const written = applied.raw.agents as Record<string, Record<string, unknown>>;
   written[agentName] = orderBlockV3(written[agentName]!);
-  return { ok: true, raw: applied.raw, promptWrite };
+  return { ok: true, raw: applied.raw, promptWrite, promptRemove };
 }

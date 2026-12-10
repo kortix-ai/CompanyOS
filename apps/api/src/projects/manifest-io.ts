@@ -24,6 +24,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { stringify as stringifyYaml } from 'yaml';
 import { type GitBackedProject, type MirrorRefresh, findLastGoodManifestCommit, readManifestFromRepo, resolveRemoteBranchTip } from './git';
 import type { ManifestFallback, ParsedManifest } from './trigger-types';
+import { agentFileWrites } from './agent-files';
 
 /** Where the manifest lives (`kortix.yaml`, or `kortix.yml`). */
 export { MANIFEST_FILENAME };
@@ -762,6 +763,9 @@ export function manifestWrites(manifest: ParsedManifest, fallbackPath?: string):
   const deletes = (manifest.legacy?.deletes ?? []).filter((path) => !written.has(path));
   // A healed legacy root is written exactly as `kortix validate --fix` writes it.
   const rootContent = (raw: Record<string, unknown>) => (manifest.legacy ? renderManifest(raw) : serializeManifest({ ...manifest, raw }));
+  // Drive-style access: an edit that adds or removes an agent saves each agent in its own file. Any other edit saves as below.
+  const placed = manifest.agentFiles && !manifest.legacy ? agentFileWrites(manifest, rootPath, manifestAsRead(manifest), rootContent) : null;
+  if (placed) return { files: placed.files, alsoExpect: placed.alsoExpect, deletes: [...deletes, ...placed.deletes] };
   if (!manifest.imports) {
     return { files: [{ path: rootPath, content: rootContent(manifest.raw) }, ...healed], alsoExpect: [], deletes };
   }

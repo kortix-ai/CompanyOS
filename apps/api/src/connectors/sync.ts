@@ -492,6 +492,11 @@ export interface SyncOptions {
    *  syncs that one. The rest of the reconcile (removals, triggers, Apps)
    *  still runs: it reads the database, not the network. */
   onlySlugs?: ReadonlySet<string>;
+  /** Create or refresh the `onlySlugs` connectors and change nothing else: no
+   *  triggers, project policies, removals, subscriptions, project fields or
+   *  Apps. A read that makes a missing platform connector uses it
+   *  (`ensurePlatformConnectors`): a read never deletes a connector. */
+  materializeOnly?: boolean;
   /** The periodic sweep: reuse the last manifest read while the default
    *  branch has not moved (see `readManifest`). */
   reuseManifestAtTip?: boolean;
@@ -594,7 +599,7 @@ async function syncProjectConnectorsFenced(
   // "zero declared connectors" and delete the project's real ones below.
   let declaredSpecs: ConnectorSpec[] = [];
   let triggerSpecs: GitTriggerSpec[] | null = null;
-  if (manifest) {
+  if (manifest && !opts.materializeOnly) {
     // The triggers a running project applies: one with a validation error is
     // kept, off (`runtimeManifest`), so its runtime row and grants survive.
     const triggers = extractTriggers(runtimeManifest(manifest));
@@ -615,11 +620,13 @@ async function syncProjectConnectorsFenced(
     // pauses it with the reason; one that brings a model resumes it.
     await gateTriggerSetup({ projectId, accountId, specs: triggers.specs });
     errors.push(...triggers.errors.map((e) => ({ slug: e.slug, error: e.error })));
-
+  }
+  if (manifest) {
     const parsed = extractConnectors(manifest);
     declaredSpecs = parsed.specs;
     errors.push(...parsed.errors.map((e) => ({ slug: e.slug, error: e.error })));
-
+  }
+  if (manifest && !opts.materializeOnly) {
     // Project-level policies + settings — separate scope, reconciled (cheap).
     const projectPoliciesParsed = extractProjectPolicies(manifest);
     for (const e of projectPoliciesParsed.errors) {
@@ -664,7 +671,9 @@ async function syncProjectConnectorsFenced(
   // agent can edit) naming one must not move a person's password to the
   // connector's host. The connector reader refuses a `browser` row anyway;
   // this refuses the binding out loud and leaves the login untouched.
-  const bindings = specs.flatMap((spec) => (spec.auth.secret ? [{ slug: spec.slug, identifier: spec.auth.secret }] : []));
+  const bindings = specs
+    .filter((spec) => !opts.materializeOnly || !opts.onlySlugs || opts.onlySlugs.has(spec.slug))
+    .flatMap((spec) => (spec.auth.secret ? [{ slug: spec.slug, identifier: spec.auth.secret }] : []));
   const loginNames = await websiteLoginIdentifiers(projectId, [...new Set(bindings.map((b) => b.identifier))]);
   for (const binding of bindings.filter((b) => loginNames.has(b.identifier))) {
     errors.push({
@@ -819,6 +828,8 @@ async function syncProjectConnectorsFenced(
       errors.push({ slug: sourceSpec.slug, error: (e as Error).message });
     }
   });
+
+  if (opts.materializeOnly) return { synced, errors };
 
   await reconcileEmailConnections(projectId).catch(() => {});
 

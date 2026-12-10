@@ -29740,17 +29740,20 @@
   },
   "signupTrial": {
     "startedTitle": "Your free trial has started",
-    "startedDescription": "Opening your first chat with Kortix.",
+    "startedDescription": "Your workspace is ready. Type your first prompt.",
     "pendingTitle": "Your trial is still being set up",
-    "pendingDescription": "It can take a minute. Try again to open your first chat.",
+    "pendingDescription": "It can take a minute. Try again.",
     "canceledTitle": "Your trial has not started",
     "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
     "startAction": "Start free trial",
     "retryAction": "Try again",
-    "onboardingFailed": "Could not open your first chat. Start one from the sidebar.",
     "offerTitle": "Start your {days}-day free trial",
     "offerDescription": "Get {credits} credits and managed models. A card is required. No charge today; after {days} days, {price} a month until you cancel.",
-    "offerFailed": "Could not open the trial checkout. Try again."
+    "offerFailed": "Could not open the trial checkout. Try again.",
+    "setupTitle": "Setting up your workspace",
+    "setupDescription": "Your 7-day trial has started. This takes a few seconds.",
+    "setupFailedTitle": "Your workspace is not ready yet",
+    "setupFailedDescription": "Your trial is active and nothing is lost. Try again to finish the setup."
   },
   "connectorRulesDraft": {
     "unsaved": "Unsaved",

@@ -29740,17 +29740,20 @@
   },
   "signupTrial": {
     "startedTitle": "Бесплатни пробни период је почео",
-    "startedDescription": "Отварамо твој први разговор са Kortix-ом.",
+    "startedDescription": "Tvoj radni prostor je spreman. Upiši svoj prvi prompt.",
     "pendingTitle": "Пробни период се још подешава",
-    "pendingDescription": "То може потрајати минут. Покушај поново да отвориш свој први разговор.",
+    "pendingDescription": "Može potrajati minut. Pokušaj ponovo.",
     "canceledTitle": "Пробни период није почео",
     "canceledDescription": "Ништа није наплаћено. Покрени бесплатни 7-дневни пробни период кад будеш спреман.",
     "startAction": "Покрени бесплатни пробни период",
     "retryAction": "Покушај поново",
-    "onboardingFailed": "Нисмо могли да отворимо твој први разговор. Покрени га из бочне траке.",
     "offerTitle": "Покрени бесплатни {days}-дневни пробни период",
     "offerDescription": "Добијаш {credits} кредита и управљане моделе. Потребна је картица. Данас без наплате; после {days} дана, {price} месечно док не откажеш.",
-    "offerFailed": "Плаћање за пробни период није могло да се отвори. Покушај поново."
+    "offerFailed": "Плаћање за пробни период није могло да се отвори. Покушај поново.",
+    "setupTitle": "Podešavamo tvoj radni prostor",
+    "setupDescription": "Tvoja probna verzija od 7 dana je počela. Ovo traje nekoliko sekundi.",
+    "setupFailedTitle": "Tvoj radni prostor još nije spreman",
+    "setupFailedDescription": "Tvoja probna verzija je aktivna i ništa nije izgubljeno. Pokušaj ponovo da završiš podešavanje."
   },
   "connectorRulesDraft": {
     "unsaved": "Није сачувано",

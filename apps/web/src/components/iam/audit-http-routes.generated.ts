@@ -2048,6 +2048,7 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "POST|v1|workspaces|github|user-token",
   "POST|v1|workspaces|link-repository",
   "GET|v1|workspaces|managed-git|status",
+  "POST|v1|workspaces|trial",
 ] as const;
 
 export const AUDIT_HTTP_ROUTES = AUDIT_HTTP_ROUTE_KEYS.map((key) => {

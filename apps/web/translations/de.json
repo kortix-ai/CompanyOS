@@ -29740,17 +29740,20 @@
   },
   "signupTrial": {
     "startedTitle": "Ihre kostenlose Testphase hat begonnen",
-    "startedDescription": "Ihr erster Chat mit Kortix wird geöffnet.",
+    "startedDescription": "Dein Workspace ist bereit. Gib deinen ersten Prompt ein.",
     "pendingTitle": "Ihre Testphase wird noch eingerichtet",
-    "pendingDescription": "Das kann eine Minute dauern. Versuchen Sie es erneut, um Ihren ersten Chat zu öffnen.",
+    "pendingDescription": "Das kann eine Minute dauern. Versuche es erneut.",
     "canceledTitle": "Ihre Testphase hat nicht begonnen",
     "canceledDescription": "Es wurde nichts abgebucht. Starten Sie die 7-tägige kostenlose Testphase, wann immer Sie bereit sind.",
     "startAction": "Kostenlos testen",
     "retryAction": "Erneut versuchen",
-    "onboardingFailed": "Ihr erster Chat konnte nicht geöffnet werden. Starten Sie einen über die Seitenleiste.",
     "offerTitle": "Starte deine {days}-tägige kostenlose Testphase",
     "offerDescription": "Erhalte {credits} Credits und verwaltete Modelle. Eine Karte ist erforderlich. Heute keine Abbuchung; nach {days} Tagen {price} pro Monat, bis du kündigst.",
-    "offerFailed": "Der Checkout für die Testphase konnte nicht geöffnet werden. Versuche es erneut."
+    "offerFailed": "Der Checkout für die Testphase konnte nicht geöffnet werden. Versuche es erneut.",
+    "setupTitle": "Dein Workspace wird eingerichtet",
+    "setupDescription": "Deine 7-tägige Testphase hat begonnen. Das dauert ein paar Sekunden.",
+    "setupFailedTitle": "Dein Workspace ist noch nicht bereit",
+    "setupFailedDescription": "Deine Testphase ist aktiv, und nichts ist verloren. Versuche es erneut, um die Einrichtung abzuschließen."
   },
   "connectorRulesDraft": {
     "unsaved": "Nicht gespeichert",

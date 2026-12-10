@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { Window } from 'happy-dom';
 
 import { LAYOUT_CSS, LAYOUTS, layoutById } from './deck-layouts';
-import { addSlide, elementKind, inlineBox, parseDeck } from './deck-model';
+import { addSlide, applyLayout, elementKind, inlineBox, parseDeck, setNotes } from './deck-model';
 import { BLANK_DECK } from './deck-template';
 
 beforeAll(() => {
@@ -197,5 +197,47 @@ describe('LAYOUTS', () => {
   test('placeholder copy is plain English', () => {
     expect(fragment(layoutById('title')!.html()).textContent).toContain('Title');
     expect(fragment(layoutById('bullets')!.html()).textContent).toContain('Add your point');
+  });
+});
+
+describe('applyLayout with layouts that carry a notes aside', () => {
+  const src = `<!doctype html><html data-kortix-deck="1"><head><title>T</title></head><body>
+<section class="slide l-title" data-slide="s1a2b3c"><h1 class="ts-title" data-el="e1aaaaa">Hi</h1><aside class="notes">Keep me</aside></section>
+<section class="slide l-title" data-slide="s2b3c4d"><h1 class="ts-title" data-el="e2aaaaa">Yo</h1></section></body></html>`;
+  const asides = (html: string, id: string) =>
+    (html.split(`data-slide="${id}"`)[1]!.split('</section>')[0]!.match(/<aside[^>]*>/g) ?? []);
+
+  test('a slide with notes keeps exactly one aside, with its text, never a layout placeholder', () => {
+    for (const l of LAYOUTS.filter((x) => x.id !== 'title')) {
+      const r = applyLayout(src, 's1a2b3c', l.html());
+      const tags = asides(r.html, 's1a2b3c');
+      expect(tags).toEqual(['<aside class="notes">']);
+      expect(parseDeck(r.html).slides()[0]!.notes).toBe('Keep me');
+    }
+  });
+
+  test('a slide without notes gets one empty notes aside', () => {
+    const r = applyLayout(src, 's2b3c4d', layoutById('bullets')!.html());
+    expect(asides(r.html, 's2b3c4d')).toEqual(['<aside class="notes">']);
+    expect(parseDeck(r.html).slides()[1]!.notes).toBe('');
+  });
+
+  test('the same layout again is a no-op, with or without notes', () => {
+    for (const id of ['s1a2b3c', 's2b3c4d']) {
+      for (const l of LAYOUTS) {
+        const once = applyLayout(src, id, l.html()).html;
+        expect(applyLayout(once, id, l.html()).html).toBe(once);
+      }
+    }
+  });
+});
+
+describe('setNotes', () => {
+  test('clearing the text keeps an empty aside, as every layout slide has', () => {
+    const src = `<!doctype html><html data-kortix-deck="1"><head><title>T</title></head><body>
+<section class="slide l-title" data-slide="s1a2b3c"><h1 class="ts-title" data-el="e1aaaaa">Hi</h1><aside class="notes">Keep me</aside></section></body></html>`;
+    const r = setNotes(src, 's1a2b3c', '');
+    expect(r.html).toContain('<aside class="notes"></aside>');
+    expect(parseDeck(r.html).slides()[0]!.notes).toBe('');
   });
 });

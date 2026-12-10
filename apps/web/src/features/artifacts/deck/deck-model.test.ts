@@ -402,12 +402,12 @@ describe('slide ops', () => {
     expect(same.html).toBe(MINIMAL);
   });
 
-  test('setNotes writes plain text, creates the aside, and removes it when empty', () => {
+  test('setNotes writes plain text, creates the aside, and empties it when cleared', () => {
     const r = setNotes(MINIMAL, 's2b3c4d', 'Say <this>\nthen that');
     expect(parseDeck(r.html).slides()[1].notes).toBe('Say <this>\nthen that');
     expect(slideEl(r.html, 's2b3c4d')!.lastElementChild!.matches('aside.notes')).toBe(true);
     const cleared = setNotes(MINIMAL, 's1a2b3c', '');
-    expect(slideEl(cleared.html, 's1a2b3c')!.querySelector('aside.notes')).toBeNull();
+    expect(slideEl(cleared.html, 's1a2b3c')!.querySelector('aside.notes')!.textContent).toBe('');
   });
 
   test('pasteSlides inserts copies and re-ids only on collision', () => {

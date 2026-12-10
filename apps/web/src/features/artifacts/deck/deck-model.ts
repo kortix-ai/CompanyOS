@@ -459,10 +459,8 @@ export function setSkip(src: DeckSource, id: string, skip: boolean): DeckOpResul
 export function setNotes(src: DeckSource, id: string, text: string): DeckOpResult {
   return slideEdit(src, id, (slide, doc) => {
     let notes = notesOf(slide);
-    if (!text) {
-      if (notes) detach(notes);
-      return;
-    }
+    // Cleared notes keep an empty aside, as every slide a layout makes has one.
+    if (!notes && !text) return;
     if (!notes) {
       notes = doc.createElement('aside');
       notes.className = 'notes';
@@ -559,7 +557,9 @@ export function applyLayout(src: DeckSource, id: string, layoutHtml: string): De
     const taken = collectIds(doc);
     const order: Element[] = [];
     let changed = !(oldClasses.length === 1 && oldClasses[0] === layoutClass) && !!layoutClass;
-    for (const slot of [...layout.children]) {
+    // The layout's notes aside is not a slot: the slide keeps its own notes (or gets an empty aside).
+    const layoutHasNotes = [...layout.children].some(isNotes);
+    for (const slot of [...layout.children].filter((c) => !isNotes(c))) {
       const role = slotRole(slot);
       const match = role ? free.find((c) => !used.has(c) && slotRole(c) === role) : undefined;
       if (match) {
@@ -609,6 +609,11 @@ export function applyLayout(src: DeckSource, id: string, layoutHtml: string): De
       const last = slide.lastChild;
       if (!(last && last.nodeType === 3 && /\n\s*$/.test(last.textContent ?? '')))
         slide.appendChild(doc.createTextNode('\n'));
+      if (layoutHasNotes) {
+        const aside = doc.createElement('aside');
+        aside.className = 'notes';
+        appendContent(slide, aside, true);
+      }
     }
     return { slides: [id] };
   });

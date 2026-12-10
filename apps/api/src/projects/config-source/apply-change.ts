@@ -1055,7 +1055,7 @@ async function checkChange(actor: Actor, projectId: string, before: CompiledVers
   // The first path below write is the first whose action IAM refused: the load stopped there, so its verdict is held.
   if (below !== undefined) return deny(configWriteAction(below), verdicts.get(configWriteAction(below))!);
   // Check 3: each action the paths did not ask already.
-  const required = [...requiredManifestActions(beforeText, afterText)];
+  const required = [...requiredManifestActions(beforeText, afterText, after.manifest?.path ?? before.manifest?.path ?? null)];
   if (grantNewlyHolds(grantsBefore, grantsAfter, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)) required.push(PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
   for (const action of new Set(required)) {
     if (verdicts.has(action)) continue;

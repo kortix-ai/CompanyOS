@@ -1226,7 +1226,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `project` | map | — | `name`: the project's name. A push that changes it renames the project, and a rename in Kortix commits it here. `description`: text for people who read the repository. |
 | `env` | map | — | The secret names the project expects. Values live in Secrets, never in this file. See [env keys](#env-keys). |
 | `environments` | map | — | The machines agents work on: name → image, size, network, repos, setup. An agent picks one with `environment`. See [environments keys](#environments-keys). |
-| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`. |
+| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. |
 | `triggers` | list | — | Schedules, webhooks and App events that start agent work. See [triggers keys](#triggers-keys) and [Triggers](/docs/guide#triggers). |
 | `connectors` | list | — | Apps and APIs agents can call. See [connectors keys](#connectors-keys) and [Connectors](/docs/guide#connectors). |
 | `apps` | map | — | App slug → App block. See [apps keys](#apps-keys). |
@@ -1613,7 +1613,27 @@ triggers:
 4. Imports nest up to 8 levels and 200 files. A cycle is an error. A file reached twice merges once.
 5. One name, one file. A trigger slug, connector slug, agent name, App slug, skill, tool, command or extension declared in two files is an error that names both files.
 6. Entries merge in order: the importing file first, then its imports as listed.
-7. A Kortix edit to an entry rewrites the file that declares it. A new entry goes to `kortix.yaml`.
+7. A Kortix edit to an entry rewrites the file that declares it. A new entry goes to `kortix.yaml`. A string of more than one line, such as a prompt, is saved as a literal block (`prompt: |`): each line as typed, no line folded.
+8. One file per agent: a file at `agents/<name>.yaml` (or `.yml`), beside `kortix.yaml`, holds one agent keyed `<name>` and no other key. The file is the whole agent, its prompt and its permission lines included. A file that breaks this rule gets a warning that names the file and the fix. Agents in `kortix.yaml` stay valid.
+
+```yaml
+# kortix.yaml
+default_agent: reviewer
+imports:
+  - agents/
+```
+
+```yaml
+# agents/reviewer.yaml
+agents:
+  reviewer:
+    prompt: |
+      You review pull requests.
+
+      Comment on each problem you find.
+    kortix_permissions: [workspace.gitops.read]
+    tools: "*"
+```
 
 A broken import fails the whole manifest:
 

@@ -133,6 +133,10 @@ imports:
 - One name lives in one file. A duplicate fails the whole manifest.
 - A dashboard, CLI or API edit lands in the file that declares the entry;
   a new entry lands in `kortix.yaml`.
+- One file per agent: `agents/<name>.yaml` (or `.yml`) beside `kortix.yaml`
+  holds only `agents: { <name>: ... }`, prompt and permission lines included.
+  Any other key or agent in it is a warning. Write a multi-line `prompt` as a
+  literal block (`prompt: |`); Kortix saves it that way too.
 
 ## env
 

@@ -46,6 +46,7 @@ import {
 import { FEATURE_OPERATOR_ONLY_CODE } from '../../feature-flags/gate';
 import type { AppEnv } from '../../types';
 import { FeatureFlagRequiresError, writeProjectFeatureFlag } from '../../feature-flags/write';
+import { agentSplitHttpAnswer } from '../agent-split';
 import { adminMfaRequiredError, platformAdminStanding } from '../../middleware/require-admin';
 import { deleteManagedProjectRepo, purgeProjectConnectors } from '../lib/project-deletion';
 import { assertGitHostingSourceDeletable } from '../../shared/git-hosting-dependency';
@@ -217,8 +218,11 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
     row = await writeProjectFeatureFlag(projectId, feature, enabled);
   } catch (err) {
     // A flag that builds on another is refused while that one is off (registry `requires`).
-    if (!(err instanceof FeatureFlagRequiresError)) throw err;
-    return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
+    if (err instanceof FeatureFlagRequiresError) return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
+    // `path_access` to on first moves every agent into its own file: its refusal is the answer, and the flag stays as it was.
+    const split = agentSplitHttpAnswer(err);
+    if (!split) throw err;
+    return c.json(split.body, split.status);
   }
   if (!row) return c.json({ error: 'Not found' }, 404);
   // Kortix Vault needs no install step: turning its flag on adds it for every agent.
@@ -708,7 +712,8 @@ export function registerProjectSettingsRoutes(): void {
         responses: {
           200: json(AnyObject, 'Updated project (with feature-flag state)'),
           // 409: `us_region` writes the workspace region, which is fixed once the workspace has Files or sessions.
-          ...errors(400, 401, 403, 404, 409),
+          // 409, 413, 422, 500, 503: `path_access` to on first moves every agent into its own file; its refusal (`agent_split_*`, a save refusal).
+          ...errors(400, 401, 403, 404, 409, 413, 422, 500, 503),
         },
       }),
       patchFeatureFlagHandler,

@@ -79,6 +79,7 @@ import {
   centered,
   embedHtml,
   imageHtml,
+  replaceImage,
   NEUTRAL_POSTER,
   parseVideoUrl,
   SHAPES,
@@ -89,8 +90,7 @@ import {
   videoHtml,
   type ShapeKind,
 } from './deck-insert';
-import { replaceElement } from './deck-model';
-import { assetPreview, setAssetPreview } from './deck-urls';
+import { assetPreview } from './deck-urls';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
 /** The editor's asset queue: an added asset is saved before the deck that points at it. */
@@ -99,6 +99,8 @@ export interface DeckAssets {
   add(path: string, bytes: Uint8Array): boolean;
   /** The saved or queued path of the bytes with this content hash (dedup), or null. */
   pathForHash(hash: string): string | null;
+  /** Show `url` for `path` until the server copy is in; the editor revokes it when it closes. */
+  preview(path: string, url: string): void;
 }
 
 export const DeckAssetsContext = createContext<DeckAssets | null>(null);
@@ -229,7 +231,7 @@ export function useDeckInsert() {
         return { path: known, url, release: () => URL.revokeObjectURL(url) };
       }
       const path = assetPath(hash, file.name, check.ext);
-      setAssetPreview(path, url);
+      assets.preview(path, url);
       assets.add(path, bytes);
       return { path, url, release: () => {} };
     },
@@ -250,20 +252,15 @@ export function useDeckInsert() {
   );
 
   /** Another picture in the box of image `id`: same box, the new file fitted inside it. */
-  const replaceImage = useCallback(
+  const replaceImageFile = useCallback(
     async (id: string, file: File) => {
       const asset = await stage(file, 'image');
       if (!asset) return;
       asset.release();
       const s = store.getState();
-      const el = s.deck.element(id);
-      if (!el || !s.editable) return;
-      const next = el.cloneNode(true) as Element;
-      next.setAttribute('src', asset.path);
-      next.setAttribute('alt', file.name.replace(/\.[^.]*$/, ''));
-      next.removeAttribute('srcset');
-      s.applyElements(replaceElement(s.deck, id, next.outerHTML), [id]);
-      focusStage();
+      if (!s.editable) return;
+      if (s.applyElements(replaceImage(s.deck, id, asset.path, file.name.replace(/\.[^.]*$/, '')), [id]))
+        focusStage();
     },
     [stage, store],
   );
@@ -280,7 +277,7 @@ export function useDeckInsert() {
         poster = assets.pathForHash(hash);
         if (!poster) {
           poster = assetPath(hash, `${file.name.replace(/\.[^.]*$/, '')}-poster`, 'jpg');
-          setAssetPreview(poster, URL.createObjectURL(new Blob([still.bytes as BlobPart], { type: 'image/jpeg' })));
+          assets.preview(poster, URL.createObjectURL(new Blob([still.bytes as BlobPart], { type: 'image/jpeg' })));
           assets.add(poster, still.bytes);
         }
       }
@@ -305,7 +302,7 @@ export function useDeckInsert() {
     [insertImage, insertVideo],
   );
 
-  return { insertImage, insertVideo, insertFiles, replaceImage };
+  return { insertImage, insertVideo, insertFiles, replaceImage: replaceImageFile };
 }
 
 /** Files dragged from the desktop onto the stage: inserted where they are dropped. */

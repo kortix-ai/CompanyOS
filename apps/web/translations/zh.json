@@ -26000,7 +26000,10 @@
       "unsaved": "有未保存的更改",
       "saving": "保存中…",
       "error": "未保存。正在重试…",
-      "conflict": "已在别处更改"
+      "conflict": "已在别处更改",
+      "tooLarge": "未保存。文件过大",
+      "storageFull": "未保存。文件空间已满",
+      "denied": "未保存。没有编辑权限"
     },
     "placeholder": "输入内容，或键入 / 插入块",
     "placeholderHeading": "标题",

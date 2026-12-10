@@ -218,6 +218,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   // Below `sm` (40rem) the header has room for its essentials only: Ask AI moves into ⋯ and Share is an icon.
   const compact = headerWidth !== null && headerWidth < 40 * rem;
   const [docStatus, setDocStatus] = useState<DocSaveStatus>('saved');
+  // A save failed: it retries, waits for a fix, or meets a conflict.
+  const notSaved = !['saved', 'unsaved', 'saving'].includes(docStatus);
   // Bumped by a conflict's Reload: the editor opens again on the version now in Files.
   const [reloads, setReloads] = useState(0);
   const reloadDoc = () => {
@@ -248,13 +250,13 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const exportPdf = () => {
     if (!exportUrl) return;
     if (docStatus === 'saved') return printPdf(exportUrl);
-    if (docStatus === 'error' || docStatus === 'conflict') return errorToast(t('exportBlocked'));
+    if (notSaved) return errorToast(t('exportBlocked'));
     setExporting(true);
     progressToast(t('exportWaiting'), { id: exportToast });
   };
   useEffect(() => {
     if (!exporting) return;
-    if (docStatus === 'error' || docStatus === 'conflict') {
+    if (notSaved) {
       setExporting(false);
       dismissToast(exportToast);
       errorToast(t('exportBlocked'));
@@ -773,7 +775,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
           <span
             className={cn(
               'max-w-40 min-w-0 shrink truncate px-2 text-xs',
-              docStatus === 'conflict' || docStatus === 'error'
+              notSaved
                 ? 'text-foreground'
                 : 'text-muted-foreground',
             )}

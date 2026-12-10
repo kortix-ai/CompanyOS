@@ -9287,7 +9287,10 @@ const catalog = {
       "unsaved": "Unsaved changes",
       "saving": "Saving…",
       "error": "Not saved. Retrying…",
-      "conflict": "Changed elsewhere"
+      "conflict": "Changed elsewhere",
+      "tooLarge": "Not saved. Too large",
+      "storageFull": "Not saved. Files is full",
+      "denied": "Not saved. No edit access"
     },
     "placeholder": "Write, or type / for blocks",
     "placeholderHeading": "Title",

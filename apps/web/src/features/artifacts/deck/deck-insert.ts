@@ -304,6 +304,26 @@ function emptyHeadRow(like: Element): Element {
 }
 
 // ---------------------------------------------------------------------------
+// Replace image
+
+/**
+ * Image `id` shows `path` instead: the element itself when it is an `<img>`, else its first
+ * `<img>` (a layout's image frame, `div.media[data-kind=image]`). The box stays.
+ */
+export function replaceImage(src: DeckSource, id: string, path: string, alt: string): DeckOpResult {
+  const deck = typeof src === 'string' ? parseDeck(src) : src;
+  const source = deck.element(id);
+  if (!source) return unchanged(src);
+  const next = source.cloneNode(true) as Element;
+  const img = next.localName.toLowerCase() === 'img' ? next : next.querySelector('img');
+  if (!img) return unchanged(src);
+  img.setAttribute('src', path);
+  img.setAttribute('alt', alt);
+  img.removeAttribute('srcset');
+  return replaceElement(deck, id, next.outerHTML);
+}
+
+// ---------------------------------------------------------------------------
 // Shapes
 
 export const SHAPES = ['rect', 'rounded', 'ellipse', 'triangle', 'line', 'arrow', 'star'] as const;

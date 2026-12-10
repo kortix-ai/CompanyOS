@@ -23,6 +23,11 @@ export interface DeckHistory {
   redo(): string | null;
   canUndo(): boolean;
   canRedo(): boolean;
+  /**
+   * Rewrite every entry with `fn` (a refused file leaves every step). Entries that became equal
+   * to the one before merge into it, so no undo step is a no-op. True when anything changed.
+   */
+  rewrite(fn: (html: string) => string): boolean;
 }
 
 export const COALESCE_MS = 800;
@@ -80,5 +85,19 @@ export function createHistory(initial: string, { limit = 200, now = Date.now }: 
     },
     canUndo: () => index > 0,
     canRedo: () => index < entries.length - 1,
+    rewrite(fn) {
+      const mapped = entries.map((e) => ({ ...e, html: fn(e.html) }));
+      if (mapped.every((e, i) => e.html === entries[i].html)) return false;
+      const kept: Entry[] = [];
+      let at = 0;
+      mapped.forEach((e, i) => {
+        if (!kept.length || kept[kept.length - 1].html !== e.html) kept.push(e);
+        if (i === index) at = kept.length - 1;
+      });
+      entries = kept;
+      index = at;
+      lastKey = null;
+      return true;
+    },
   };
 }

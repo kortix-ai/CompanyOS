@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
-import { createAssetUploads, createDeckWrite } from './deck-assets';
+import { createAssetUploads, createDeckWrite, stripAssets } from './deck-assets';
+import { replaceImage } from './deck-insert';
 import { createHistory } from './deck-history';
 import { createDeckStore, normalizeDeck, NOTES_MAX, NOTES_MIN } from './deck-store';
 import { BLANK_DECK } from './deck-template';
@@ -439,13 +440,10 @@ describe('asset saves', () => {
       },
       onRefused: (paths, fresh) => {
         refused.push({ paths, fresh });
-        store.getState().removeElements(elementsUsing(store.getState().deck.doc, paths));
+        // As the editor does: the refused files leave every undo step, no new step.
+        store.getState().scrubHistory((html) => stripAssets(html, paths));
       },
     });
-    const elementsUsing = (doc: Document, paths: string[]) =>
-      [...doc.querySelectorAll('[data-el]')]
-        .filter((el) => ['src', 'poster', 'data-src'].some((a) => paths.includes(el.getAttribute(a) ?? '')))
-        .map((el) => el.getAttribute('data-el')!);
     const entryHtml = (put: Put) => (put.files['index.html'] as { content: string }).content;
     return { store, uploads, puts, refused, write, entryHtml };
   }
@@ -481,18 +479,37 @@ describe('asset saves', () => {
     expect(store.getState().html).not.toContain('assets/aa-big.png');
   });
 
-  test('refused → undo → save: the saved deck still has no reference to the refused file', async () => {
-    const { store, uploads, puts, refused, write, entryHtml } = rig((files) =>
+  test('refused → undo: no undo step shows the refused image; undo reaches the edit before the insert', async () => {
+    const { store, uploads, write, entryHtml, puts } = rig((files) =>
+      files.includes('assets/aa-big.png') ? TOO_LARGE : null,
+    );
+    const s = () => store.getState();
+    const start = s().html;
+    s().insertElements('<p class="ts-body" style="position:absolute;left:0px;top:0px;width:10px;height:10px">A</p>');
+    const withA = s().html;
+    uploads.add('assets/aa-big.png', bytes('big'));
+    s().insertElements(IMG('assets/aa-big.png'));
+    await write(s().html, 'v1');
+    expect(s().html).toBe(withA);
+    expect(entryHtml(puts.at(-1)!)).not.toContain('assets/aa-big.png');
+    // The insert left history with its image: one undo removes A, the edit before the insert.
+    s().undo();
+    expect(s().html).toBe(start);
+    s().redo();
+    expect(s().html).toBe(withA);
+    expect(s().canRedo).toBe(false);
+  });
+
+  test('an element that points at a refused file and comes back (a paste) is left out quietly', async () => {
+    const { store, uploads, write, entryHtml, puts, refused } = rig((files) =>
       files.includes('assets/aa-big.png') ? TOO_LARGE : null,
     );
     uploads.add('assets/aa-big.png', bytes('big'));
     store.getState().insertElements(IMG('assets/aa-big.png'));
     await write(store.getState().html, 'v1');
-    store.getState().undo();
-    expect(store.getState().html).toContain('assets/aa-big.png');
+    store.getState().insertElements(IMG('assets/aa-big.png'));
     const before = puts.length;
     await write(store.getState().html, 'v2');
-    // Not sent again; the deck saved without it; the element left the store again, quietly.
     expect(puts.slice(before).map((p) => Object.keys(p.files))).toEqual([['index.html']]);
     expect(entryHtml(puts.at(-1)!)).not.toContain('assets/aa-big.png');
     expect(refused.at(-1)).toEqual({ paths: ['assets/aa-big.png'], fresh: false });
@@ -515,5 +532,34 @@ describe('asset saves', () => {
     expect(down.uploads.pendingIn(down.store.getState().html)).toEqual(['assets/aa-one.png']);
     // The deck waits for its assets: it was not saved pointing at a file the server lacks.
     expect(down.puts.some((p) => 'index.html' in p.files)).toBe(false);
+  });
+});
+
+describe('replace image', () => {
+  test('an image frame of a layout (div.media with an img) gets the new file on its img', () => {
+    const { store } = setup();
+    const s = () => store.getState();
+    s().addSlide('image-left');
+    const frame = [...s().deck.doc.querySelectorAll('[data-slide="' + s().currentSlideId + '"] .media[data-el]')][0];
+    const id = frame.getAttribute('data-el')!;
+    const r = replaceImage(s().deck, id, 'assets/aa112233-photo.png', 'photo');
+    expect(s().applyElements(r, [id])).toBe(true);
+    const el = s().deck.element(id)!;
+    expect(el.localName).toBe('div');
+    expect(el.hasAttribute('src')).toBe(false);
+    expect(el.querySelector('img')!.getAttribute('src')).toBe('assets/aa112233-photo.png');
+    expect(el.querySelector('img')!.getAttribute('alt')).toBe('photo');
+  });
+  test('a plain img keeps its box and gets the new src and alt', () => {
+    const { store } = setup();
+    const s = () => store.getState();
+    const [id] = s().insertElements('<img data-kind="image" src="assets/old.png" alt="old" srcset="x 2x" style="position:absolute;left:10px;top:20px;width:300px;height:200px">');
+    const before = s().deck.element(id)!.getAttribute('style');
+    s().applyElements(replaceImage(s().deck, id, 'assets/new.png', 'new'), [id]);
+    const el = s().deck.element(id)!;
+    expect(el.getAttribute('src')).toBe('assets/new.png');
+    expect(el.getAttribute('alt')).toBe('new');
+    expect(el.hasAttribute('srcset')).toBe(false);
+    expect(el.getAttribute('style')).toBe(before);
   });
 });

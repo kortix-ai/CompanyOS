@@ -7,7 +7,7 @@
  * own, before the save of the deck (`createDeckWrite`): a saved deck never points at a file that
  * is not there, and one refused file never takes the others or the deck with it.
  */
-import { parseDeck, serializeDeck, type ElementBox } from './deck-model';
+import { deleteElements, parseDeck, serializeDeck, type ElementBox } from './deck-model';
 import { isScriptUrl, sanitize } from './deck-sanitize';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
@@ -116,12 +116,16 @@ const SVG_BLOCKED =
   'script, foreignObject, iframe, object, embed, audio, video, handler, listener, style, meta, link';
 /** Elements that may point at another resource: only a `#fragment` of this SVG. */
 const SVG_LOCAL_REF = new Set(['use', 'image', 'feimage']);
+/** `<image>` and `<feImage>` may also hold a raster picture inline. */
+const SVG_DATA_IMAGE = /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=\s]*$/i;
+const allowedRef = (tag: string, value: string) =>
+  value.trim().startsWith('#') || ((tag === 'image' || tag === 'feimage') && SVG_DATA_IMAGE.test(value.trim()));
 
 /**
  * An uploaded SVG without anything that runs or loads: no `<script>`, no `<foreignObject>` (HTML
  * inside an SVG), no `<style>`, `<meta>` or `<link>`, no `on*` attribute, no script URL, no
  * animation that rewrites an href, and `<use>`, `<image>` and `<feImage>` only point inside the
- * file. The deck's shared `sanitize` runs too. Null when the text is not an SVG document.
+ * file (`<image>` and `<feImage>` may also hold a base64 PNG, JPEG, GIF or WebP). The deck's shared `sanitize` runs too. Null when the text is not an SVG document.
  */
 export function sanitizeSvg(text: string): string | null {
   let doc: Document;
@@ -146,7 +150,7 @@ export function sanitizeSvg(text: string): string | null {
       if (
         name.startsWith('on') ||
         (isRef && isScriptUrl(attr.value)) ||
-        (isRef && SVG_LOCAL_REF.has(tag) && !attr.value.trim().startsWith('#'))
+        (isRef && SVG_LOCAL_REF.has(tag) && !allowedRef(tag, attr.value))
       )
         el.removeAttribute(attr.name);
     }
@@ -171,26 +175,28 @@ export function referencedAssets(html: string, paths: Iterable<string>): string[
 /** The attributes of a deck element that hold an asset path. */
 const ASSET_ATTRS = ['src', 'poster', 'data-src'] as const;
 
-/** The `data-el` ids of the elements under `root` that point at any of `paths`. */
+/**
+ * The `data-el` ids of the elements under `root` that point at any of `paths`: for each
+ * reference, the innermost element holding it (an image frame, not the group around it).
+ */
 export function elementsUsing(root: Document | Element, paths: readonly string[]): string[] {
   if (!paths.length) return [];
-  const ids: string[] = [];
-  for (const el of root.querySelectorAll('[data-el]')) {
-    const own = ASSET_ATTRS.some((a) => paths.includes(el.getAttribute(a)?.trim() ?? ''));
-    const inner = !own && [...el.querySelectorAll('[src],[poster],[data-src]')].some((c) =>
-      ASSET_ATTRS.some((a) => paths.includes(c.getAttribute(a)?.trim() ?? '')),
-    );
-    if (own || inner) ids.push(el.getAttribute('data-el')!);
+  const ids = new Set<string>();
+  for (const el of root.querySelectorAll('[src],[poster],[data-src]')) {
+    if (!ASSET_ATTRS.some((a) => paths.includes(el.getAttribute(a)?.trim() ?? ''))) continue;
+    const id = el.closest('[data-el]')?.getAttribute('data-el');
+    if (id) ids.add(id);
   }
-  return ids;
+  return [...ids];
 }
 
 /** The deck without the elements that point at `paths`. */
 export function stripAssets(html: string, paths: readonly string[]): string {
   if (!referencedAssets(html, paths).length) return html;
   const deck = parseDeck(html);
-  for (const id of elementsUsing(deck.doc, paths)) deck.element(id)?.remove();
-  return serializeDeck(deck);
+  // As a delete does: the element and its indent go, so the deck reads as before the insert.
+  const ids = elementsUsing(deck.doc, paths);
+  return ids.length ? deleteElements(deck, ids).html : serializeDeck(deck);
 }
 
 /** The codes with which the server refuses the file itself; a retry cannot fix them. */

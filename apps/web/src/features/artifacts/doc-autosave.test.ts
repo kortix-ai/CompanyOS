@@ -198,6 +198,36 @@ describe('doc autosave', () => {
     expect(statuses).not.toContain('conflict');
   });
 
+  test('a refusal no retry can fix (too large, Files full, no access) stops with its own status; the next edit tries again', async () => {
+    for (const [err, status] of [
+      [{ status: 413, code: 'file_too_large' }, 'tooLarge'],
+      [{ status: 413, code: 'publish_too_large' }, 'tooLarge'],
+      [{ status: 403, code: 'storage_limit_exceeded' }, 'storageFull'],
+      [{ status: 403, code: 'forbidden' }, 'denied'],
+    ] as const) {
+      const { clock, file, type, saver, statuses } = setup();
+      const write = file.write;
+      let refuse = true;
+      file.write = async (...args: Parameters<typeof write>) => {
+        if (refuse) {
+          file.writes.push({ text: args[0], base: args[1], startedAt: clock.now() });
+          throw err;
+        }
+        return write(...args);
+      };
+      type('big');
+      await clock.advance(120_000);
+      expect(file.writes).toHaveLength(1);
+      expect(statuses.at(-1)).toBe(status);
+      expect(saver.busy()).toBe(true);
+      refuse = false;
+      type('small');
+      await clock.advance(5_000);
+      expect(file.text).toBe('small');
+      expect(statuses.at(-1)).toBe('saved');
+    }
+  });
+
   test('two saves never start closer than SAVE_GAP_MS', async () => {
     const { clock, file, type, saver } = setup();
     for (let i = 1; i <= 5; i++) {

@@ -118,6 +118,11 @@ export interface DeckActions {
   apply(result: DeckOpResult, options?: ApplyOptions): boolean;
   /** The file changed outside the editor: show it as one undoable `external` step, no save. */
   loadExternal(html: string): void;
+  /**
+   * Rewrite the deck and every undo step with `fn`, adding no step (a refused file leaves the
+   * deck and its history). Saves when the deck on screen changed.
+   */
+  scrubHistory(fn: (html: string) => string): void;
   undo(): void;
   redo(): void;
   goTo(id: string | null): void;
@@ -330,6 +335,16 @@ export function createDeckStore({
         if (next === get().html) return;
         hist.markExternal(next);
         show(next);
+      },
+      scrubHistory(fn) {
+        if (!hist.rewrite(fn)) return;
+        const next = hist.current();
+        if (next === get().html) {
+          set({ canUndo: hist.canUndo(), canRedo: hist.canRedo() });
+          return;
+        }
+        show(next);
+        onChange?.(next, 'structural');
       },
       undo: () => get().editable && !get().gesture && fromHistory(hist.undo()),
       redo: () => get().editable && !get().gesture && fromHistory(hist.redo()),

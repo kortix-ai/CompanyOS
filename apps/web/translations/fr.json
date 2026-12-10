@@ -26000,7 +26000,10 @@
       "unsaved": "Modifications non enregistrées",
       "saving": "Enregistrement…",
       "error": "Non enregistré. Nouvelle tentative…",
-      "conflict": "Modifié ailleurs"
+      "conflict": "Modifié ailleurs",
+      "tooLarge": "Non enregistré. Trop volumineux",
+      "storageFull": "Non enregistré. Fichiers plein",
+      "denied": "Non enregistré. Pas de droit de modification"
     },
     "placeholder": "Écrivez, ou tapez / pour les blocs",
     "placeholderHeading": "Titre",

@@ -33,8 +33,8 @@ import {
   type Known,
 } from '../doc-autosave';
 import { useUpdatedElsewhere } from '../use-updated-elsewhere';
-import { createAssetUploads, createDeckWrite, elementsUsing } from './deck-assets';
-import { clearAssetPreviews, dropAssetPreview, settleAssetPreview } from './deck-urls';
+import { createAssetUploads, createDeckWrite, stripAssets } from './deck-assets';
+import { clearAssetPreviews, dropAssetPreview, setAssetPreview, settleAssetPreview } from './deck-urls';
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
 import { DeckAssetsContext, type DeckAssets } from './deck-insert-bar';
 import { DeckSaveContext, DeckStoreProvider, useDeck } from './deck-context';
@@ -182,24 +182,25 @@ export function DeckEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [artifact.artifact_id],
   );
+  // This editor's local previews: revoked when it closes, never another editor's.
+  const [previewOwner] = useState(() => ({}));
   const assets = useMemo<DeckAssets>(
-    () => ({ add: (path, bytes) => uploads.add(path, bytes), pathForHash: (hash) => uploads.pathForHash(hash) }),
-    [uploads],
+    () => ({
+      add: (path, bytes) => uploads.add(path, bytes),
+      pathForHash: (hash) => uploads.pathForHash(hash),
+      preview: (path, url) => setAssetPreview(path, url, previewOwner),
+    }),
+    [uploads, previewOwner],
   );
-  // The local previews end with the editor.
-  useEffect(() => () => clearAssetPreviews(), [artifact.artifact_id]);
+  useEffect(() => () => clearAssetPreviews(previewOwner), [previewOwner]);
   const assetsRefusedText = t('insert.uploadFailed');
   const assetsRefused = useRef<(paths: string[], fresh: boolean) => void>(() => {});
   useEffect(() => {
     assetsRefused.current = (paths, fresh) => {
-      // The server refused the files: the elements that point at them leave the slide, so the
-      // deck never shows a picture that is not there. An undo that brought one back is undone
-      // again quietly.
+      // The server refused the files: the elements that point at them leave the deck and every
+      // undo step, adding no step, so no undo brings back a picture that is not there.
       for (const path of paths) dropAssetPreview(path);
-      if (store) {
-        const ids = elementsUsing(store.getState().deck.doc, paths);
-        if (ids.length) store.getState().removeElements(ids);
-      }
+      store?.getState().scrubHistory((html) => stripAssets(html, paths));
       if (fresh) errorToast(assetsRefusedText);
     };
   });

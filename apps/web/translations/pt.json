@@ -26000,7 +26000,10 @@
       "unsaved": "Alterações não salvas",
       "saving": "Salvando…",
       "error": "Não salvo. Tentando de novo…",
-      "conflict": "Alterado em outro lugar"
+      "conflict": "Alterado em outro lugar",
+      "tooLarge": "Não salvo. Grande demais",
+      "storageFull": "Não salvo. Arquivos cheio",
+      "denied": "Não salvo. Sem permissão de edição"
     },
     "placeholder": "Escreva ou digite / para blocos",
     "placeholderHeading": "Título",

@@ -26000,7 +26000,10 @@
       "unsaved": "Ungespeicherte Änderungen",
       "saving": "Speichern…",
       "error": "Nicht gespeichert. Neuer Versuch…",
-      "conflict": "Anderswo geändert"
+      "conflict": "Anderswo geändert",
+      "tooLarge": "Nicht gespeichert. Zu groß",
+      "storageFull": "Nicht gespeichert. Dateien voll",
+      "denied": "Nicht gespeichert. Keine Bearbeitungsrechte"
     },
     "placeholder": "Schreiben oder / für Blöcke eingeben",
     "placeholderHeading": "Titel",

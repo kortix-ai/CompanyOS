@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
+import { insertElement, parseDeck, serializeDeck } from './deck-model';
+
 import {
   assetPath,
   checkFile,
@@ -10,6 +12,7 @@ import {
   isAssetRefusal,
   placeBox,
   referencedAssets,
+  elementsUsing,
   sanitizeSvg,
   sha8,
   stripAssets,
@@ -227,5 +230,40 @@ describe('isAssetRefusal', () => {
   test('a conflict, a server error, a network error or an uncoded 400/413 is not the file', () => {
     for (const err of [{ status: 409, code: 'version_conflict' }, { status: 500 }, { status: 400 }, { status: 413 }, new Error('net'), null])
       expect(isAssetRefusal(err)).toBe(false);
+  });
+});
+
+describe('elementsUsing', () => {
+  test('the innermost element that holds the reference, not its group', () => {
+    const doc = new DOMParser().parseFromString(
+      '<section data-el="s"><div data-el="g1"><img data-el="i1" src="assets/x.png"><p data-el="t1">t</p></div><div class="media" data-el="m1"><img src="assets/x.png"></div><video data-el="v1" poster="assets/x.png"></video></section>',
+      'text/html',
+    );
+    expect(elementsUsing(doc, ['assets/x.png']).sort()).toEqual(['i1', 'm1', 'v1']);
+  });
+});
+
+describe('sanitizeSvg data images', () => {
+  test('image and feImage keep a base64 PNG, JPEG, GIF or WebP data URL; nothing else', () => {
+    const out = sanitizeSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><image href="data:image/png;base64,iVBORw0KGgo="/><filter><feImage href="data:image/webp;base64,UklGRg=="/></filter><image href="data:image/svg+xml;base64,PHN2Zz4="/><use href="data:image/png;base64,iVBORw0KGgo="/></svg>`,
+    )!;
+    expect(out).toContain('href="data:image/png;base64,iVBORw0KGgo="');
+    expect(out).toContain('data:image/webp;base64');
+    expect(out).not.toContain('svg+xml');
+    expect(out.match(/data:image\/png/g)).toHaveLength(1);
+  });
+});
+
+describe('stripAssets after an insert', () => {
+  test('gives back the exact deck from before the insert (indentation included)', () => {
+    const before = `<!doctype html><html data-kortix-deck="1"><head></head><body>
+<section class="slide" data-slide="s1">
+  <h1 data-el="t1">Title</h1>
+</section>
+</body></html>`;
+    const withImg = insertElement(before, 's1', '<img data-el="i9" data-kind="image" src="assets/aa-big.png" alt="">').html;
+    expect(withImg).toContain('assets/aa-big.png');
+    expect(stripAssets(withImg, ['assets/aa-big.png'])).toBe(serializeDeck(parseDeck(before)));
   });
 });

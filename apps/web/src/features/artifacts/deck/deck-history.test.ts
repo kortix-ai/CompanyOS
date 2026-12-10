@@ -111,3 +111,21 @@ describe('createHistory', () => {
     expect(h.undo()).toBe('b');
   });
 });
+
+describe('rewrite', () => {
+  test('maps every entry, merges entries that became equal, keeps the place', () => {
+    const h = createHistory('a');
+    h.push('ab');
+    h.push('abX');
+    h.push('abXc');
+    h.undo();
+    // Now at 'abX' with 'abXc' to redo; drop X everywhere.
+    expect(h.rewrite((t) => t.replace('X', ''))).toBe(true);
+    expect(h.current()).toBe('ab');
+    expect(h.redo()).toBe('abc');
+    expect(h.undo()).toBe('ab');
+    expect(h.undo()).toBe('a');
+    expect(h.canUndo()).toBe(false);
+    expect(h.rewrite((t) => t)).toBe(false);
+  });
+});

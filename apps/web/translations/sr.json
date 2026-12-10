@@ -26000,7 +26000,10 @@
       "unsaved": "Несачуване измене",
       "saving": "Чување…",
       "error": "Није сачувано. Нови покушај…",
-      "conflict": "Измењено на другом месту"
+      "conflict": "Измењено на другом месту",
+      "tooLarge": "Није сачувано. Превелико",
+      "storageFull": "Није сачувано. Датотеке су пуне",
+      "denied": "Није сачувано. Нема права измене"
     },
     "placeholder": "Pišite ili ukucajte / za blokove",
     "placeholderHeading": "Наслов",

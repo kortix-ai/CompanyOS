@@ -17,10 +17,14 @@ const URL_ATTRS = ['src', 'href', 'poster'] as const;
  */
 const previews = new Map<string, string>();
 const previewPaths = new Map<string, string>();
+/** The editor that made each preview: closing one editor revokes only its own. */
+const previewOwners = new Map<string, object>();
 
-export function setAssetPreview(path: string, url: string): void {
+export function setAssetPreview(path: string, url: string, owner?: object): void {
   previews.set(path, url);
   previewPaths.set(url, path);
+  if (owner) previewOwners.set(path, owner);
+  else previewOwners.delete(path);
 }
 
 /** The local preview of `path`, while it has one. */
@@ -33,12 +37,13 @@ export function dropAssetPreview(path: string): void {
   const url = previews.get(path);
   if (!url) return;
   previews.delete(path);
+  previewOwners.delete(path);
   URL.revokeObjectURL(url);
 }
 
-/** Revoke every preview (the editor closed). */
-export function clearAssetPreviews(): void {
-  for (const path of [...previews.keys()]) dropAssetPreview(path);
+/** Revoke the previews `owner` made (its editor closed); other editors keep theirs. */
+export function clearAssetPreviews(owner: object): void {
+  for (const [path, by] of [...previewOwners]) if (by === owner) dropAssetPreview(path);
 }
 
 /** The page, every same-origin frame inside it and every open shadow root: where copies are drawn. */
@@ -77,6 +82,7 @@ export async function settleAssetPreview(path: string, serverUrl: string, doc: D
   }
   if (previews.get(path) !== url) return;
   previews.delete(path);
+  previewOwners.delete(path);
   for (const root of drawnRoots(doc))
     for (const el of root.querySelectorAll('[src],[poster]'))
       for (const attr of ['src', 'poster'])

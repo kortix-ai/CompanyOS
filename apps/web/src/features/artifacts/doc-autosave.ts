@@ -22,7 +22,29 @@
 /** What the file holds, as far as this tab knows: the entry version and its Markdown. */
 export type Known = { version: string | null; text: string };
 
-export type DocSaveStatus = 'saved' | 'unsaved' | 'saving' | 'error' | 'conflict';
+export type DocSaveStatus =
+  | 'saved'
+  | 'unsaved'
+  | 'saving'
+  | 'error'
+  | 'conflict'
+  | SaveRefusal;
+
+/**
+ * A refusal no retry can fix: the file is over the size limit, Files is full, or this user may
+ * not write. The saver stops and keeps the edit; the next edit tries again.
+ */
+export type SaveRefusal = 'tooLarge' | 'storageFull' | 'denied';
+
+/** The refusal `err` is, or null for an error a retry may fix (network, 5xx). */
+export function saveRefusal(err: unknown): SaveRefusal | null {
+  const e = err as { status?: number; code?: string } | null;
+  if (!e || typeof e !== 'object') return null;
+  if (e.code === 'storage_limit_exceeded') return 'storageFull';
+  if (e.status === 413 || e.code === 'file_too_large' || e.code === 'publish_too_large') return 'tooLarge';
+  if (e.status === 403) return 'denied';
+  return null;
+}
 
 /**
  * What kind of edit the editor made. `typing` (text, notes, a run of nudges) saves after
@@ -164,6 +186,8 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
   let closed = false;
   let heals = 0;
   let failures = 0;
+  /** The last save met a refusal no retry fixes: the edit waits for the next edit or ⌘S. */
+  let refused = false;
   let ended = -Infinity;
   let debounce: unknown = null;
   let next: unknown = null;
@@ -295,8 +319,17 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       if (verdict === 'theirs') {
         after = null;
         enterConflict();
+      } else if (!verdict && saveRefusal(err)) {
+        // No retry can fix it: keep the edit, say why, and wait for the next edit or ⌘S.
+        after = null;
+        refused = true;
+        failures = 0;
+        if (queued === null) {
+          deps.onStatus(saveRefusal(err)!);
+          hand(null);
+        }
       } else if (!verdict) {
-        // Keep the edit and try again, backing off. The API client already toasts the error.
+        // Keep the edit and try again, backing off. The status says so; the request shows no toast.
         queued = queued ?? text;
         deps.onStatus('error');
         after = Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** failures);
@@ -307,7 +340,12 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       saving = false;
       ended = clock.now();
     }
-    if (after === null) return;
+    if (after === null) {
+      // An edit made while the refused save was in flight is a new attempt.
+      if (refused && queued !== null) later(queuedGap);
+      return;
+    }
+    refused = false;
     if (queued !== null) return later(Math.max(after, queuedGap));
     heals = 0;
     hand(known);
@@ -360,6 +398,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       }
       if (next !== null && queued !== null && !saving && !conflict)
         later(Math.max(0, ended + SAVE_GAP_MS - clock.now()));
+      else if (refused && next === null && !saving && !conflict) void save(deps.text());
     },
     /** The conflict's Keep mine: write this tab's text over theirs, then autosave resumes. */
     keepMine() {
@@ -416,7 +455,7 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       });
     },
     /** Something is not in the file yet. */
-    busy: () => debounce !== null || saving || next !== null || conflict,
+    busy: () => debounce !== null || saving || next !== null || conflict || refused,
     /** The editor goes away: save what waits, then never write on its own again. */
     close() {
       this.flush();

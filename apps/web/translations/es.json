@@ -26000,7 +26000,10 @@
       "unsaved": "Cambios sin guardar",
       "saving": "Guardando…",
       "error": "No guardado. Reintentando…",
-      "conflict": "Cambiado en otro lugar"
+      "conflict": "Cambiado en otro lugar",
+      "tooLarge": "No guardado. Demasiado grande",
+      "storageFull": "No guardado. Archivos lleno",
+      "denied": "No guardado. Sin permiso de edición"
     },
     "placeholder": "Escribe o teclea / para ver bloques",
     "placeholderHeading": "Título",

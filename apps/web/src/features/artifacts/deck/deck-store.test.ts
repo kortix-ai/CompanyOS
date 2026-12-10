@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
+import { createAssetUploads, createDeckWrite } from './deck-assets';
 import { createHistory } from './deck-history';
 import { createDeckStore, normalizeDeck, NOTES_MAX, NOTES_MIN } from './deck-store';
 import { BLANK_DECK } from './deck-template';
@@ -416,5 +417,103 @@ describe('insert and comment placement', () => {
     s().setCommentMode(true);
     s().goTo('slide2aa');
     expect(s().commentMode).toBe(false);
+  });
+});
+
+describe('asset saves', () => {
+  const IMG = (src: string) => `<img data-kind="image" src="${src}" style="position:absolute;left:0px;top:0px;width:10px;height:10px">`;
+  type Put = { files: Record<string, unknown>; base: string | undefined };
+  function rig(refuse: (files: string[]) => unknown = () => null) {
+    const { store } = setup();
+    const uploads = createAssetUploads();
+    const puts: Put[] = [];
+    const refused: { paths: string[]; fresh: boolean }[] = [];
+    const write = createDeckWrite({
+      uploads,
+      entry: 'index.html',
+      save: async (files, base) => {
+        puts.push({ files, base });
+        const err = refuse(Object.keys(files));
+        if (err) throw err;
+        return 'v2';
+      },
+      onRefused: (paths, fresh) => {
+        refused.push({ paths, fresh });
+        store.getState().removeElements(elementsUsing(store.getState().deck.doc, paths));
+      },
+    });
+    const elementsUsing = (doc: Document, paths: string[]) =>
+      [...doc.querySelectorAll('[data-el]')]
+        .filter((el) => ['src', 'poster', 'data-src'].some((a) => paths.includes(el.getAttribute(a) ?? '')))
+        .map((el) => el.getAttribute('data-el')!);
+    const entryHtml = (put: Put) => (put.files['index.html'] as { content: string }).content;
+    return { store, uploads, puts, refused, write, entryHtml };
+  }
+  const bytes = (s: string) => new TextEncoder().encode(s);
+  const TOO_LARGE = { status: 413, code: 'file_too_large', message: 'too large' };
+
+  test('each asset goes in its own save before the deck, which is saved last with the base version', async () => {
+    const { store, uploads, puts, write, entryHtml } = rig();
+    uploads.add('assets/aa-one.png', bytes('one'));
+    uploads.add('assets/bb-two.png', bytes('two'));
+    store.getState().insertElements(IMG('assets/aa-one.png') + IMG('assets/bb-two.png'));
+    expect(await write(store.getState().html, 'v1')).toBe('v2');
+    expect(puts.map((p) => Object.keys(p.files))).toEqual([['assets/aa-one.png'], ['assets/bb-two.png'], ['index.html']]);
+    expect(puts.map((p) => p.base)).toEqual([undefined, undefined, 'v1']);
+    expect(entryHtml(puts[2])).toContain('assets/aa-one.png');
+    expect(uploads.pendingIn(store.getState().html)).toEqual([]);
+  });
+
+  test('a refused asset: its element leaves, the deck saves without it, no error reaches the saver', async () => {
+    const { store, uploads, puts, refused, write, entryHtml } = rig((files) =>
+      files.includes('assets/aa-big.png') ? TOO_LARGE : null,
+    );
+    uploads.add('assets/aa-big.png', bytes('big'));
+    uploads.add('assets/bb-ok.png', bytes('ok'));
+    store.getState().insertElements(IMG('assets/aa-big.png') + IMG('assets/bb-ok.png'));
+    const result = await write(store.getState().html, 'v1');
+    expect(refused).toEqual([{ paths: ['assets/aa-big.png'], fresh: true }]);
+    // The saver learns the text that was saved, not the one it handed in.
+    expect(result).toEqual({ version: 'v2', text: entryHtml(puts.at(-1)!) });
+    const saved = entryHtml(puts.at(-1)!);
+    expect(saved).not.toContain('assets/aa-big.png');
+    expect(saved).toContain('assets/bb-ok.png');
+    expect(store.getState().html).not.toContain('assets/aa-big.png');
+  });
+
+  test('refused → undo → save: the saved deck still has no reference to the refused file', async () => {
+    const { store, uploads, puts, refused, write, entryHtml } = rig((files) =>
+      files.includes('assets/aa-big.png') ? TOO_LARGE : null,
+    );
+    uploads.add('assets/aa-big.png', bytes('big'));
+    store.getState().insertElements(IMG('assets/aa-big.png'));
+    await write(store.getState().html, 'v1');
+    store.getState().undo();
+    expect(store.getState().html).toContain('assets/aa-big.png');
+    const before = puts.length;
+    await write(store.getState().html, 'v2');
+    // Not sent again; the deck saved without it; the element left the store again, quietly.
+    expect(puts.slice(before).map((p) => Object.keys(p.files))).toEqual([['index.html']]);
+    expect(entryHtml(puts.at(-1)!)).not.toContain('assets/aa-big.png');
+    expect(refused.at(-1)).toEqual({ paths: ['assets/aa-big.png'], fresh: false });
+    expect(store.getState().html).not.toContain('assets/aa-big.png');
+  });
+
+  test('a refusal of the deck itself, or a server error on an asset, is not blamed on the assets', async () => {
+    const entryRefused = rig((files) => (files.includes('index.html') ? { status: 413, code: 'publish_too_large' } : null));
+    entryRefused.uploads.add('assets/aa-one.png', bytes('one'));
+    entryRefused.store.getState().insertElements(IMG('assets/aa-one.png'));
+    await expect(entryRefused.write(entryRefused.store.getState().html, 'v1')).rejects.toMatchObject({ code: 'publish_too_large' });
+    expect(entryRefused.refused).toEqual([]);
+    expect(entryRefused.store.getState().html).toContain('assets/aa-one.png');
+
+    const down = rig((files) => (files.includes('assets/aa-one.png') ? { status: 503 } : null));
+    down.uploads.add('assets/aa-one.png', bytes('one'));
+    down.store.getState().insertElements(IMG('assets/aa-one.png'));
+    await expect(down.write(down.store.getState().html, 'v1')).rejects.toMatchObject({ status: 503 });
+    expect(down.refused).toEqual([]);
+    expect(down.uploads.pendingIn(down.store.getState().html)).toEqual(['assets/aa-one.png']);
+    // The deck waits for its assets: it was not saved pointing at a file the server lacks.
+    expect(down.puts.some((p) => 'index.html' in p.files)).toBe(false);
   });
 });

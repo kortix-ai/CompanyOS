@@ -12,7 +12,8 @@ const URL_ATTRS = ['src', 'href', 'poster'] as const;
  * Local previews of assets on their way to the server: asset path → object URL. The editor's
  * copies (stage, thumbnails, Present) show the local bytes until the save lands; the deck HTML
  * keeps the relative path. One browser tab; the path holds the content hash, so one path is one
- * file in every deck.
+ * file in every deck. `previewPaths` (object URL → path) outlives the preview, so a copy that
+ * still shows a revoked object URL reads back as its path, never as `blob:`.
  */
 const previews = new Map<string, string>();
 const previewPaths = new Map<string, string>();
@@ -20,6 +21,67 @@ const previewPaths = new Map<string, string>();
 export function setAssetPreview(path: string, url: string): void {
   previews.set(path, url);
   previewPaths.set(url, path);
+}
+
+/** The local preview of `path`, while it has one. */
+export function assetPreview(path: string): string | undefined {
+  return previews.get(path);
+}
+
+/** Revoke the preview of `path` (the asset was refused, or the server copy is shown now). */
+export function dropAssetPreview(path: string): void {
+  const url = previews.get(path);
+  if (!url) return;
+  previews.delete(path);
+  URL.revokeObjectURL(url);
+}
+
+/** Revoke every preview (the editor closed). */
+export function clearAssetPreviews(): void {
+  for (const path of [...previews.keys()]) dropAssetPreview(path);
+}
+
+/** The page, every same-origin frame inside it and every open shadow root: where copies are drawn. */
+function drawnRoots(doc: Document, out: (Document | ShadowRoot)[] = []): (Document | ShadowRoot)[] {
+  out.push(doc);
+  for (const el of doc.querySelectorAll('*')) {
+    if (el.shadowRoot) out.push(el.shadowRoot);
+    if (el.localName === 'iframe') {
+      let inner: Document | null = null;
+      try {
+        inner = (el as HTMLIFrameElement).contentDocument;
+      } catch {
+        inner = null;
+      }
+      if (inner) drawnRoots(inner, out);
+    }
+  }
+  return out;
+}
+
+/**
+ * The asset at `path` is saved: every drawn copy that shows its preview switches to `serverUrl`
+ * (an image once the server copy has loaded, so nothing flashes), then the preview is revoked.
+ */
+export async function settleAssetPreview(path: string, serverUrl: string, doc: Document = document): Promise<void> {
+  const url = previews.get(path);
+  if (!url) return;
+  if (!/\.(mp4|webm)$/i.test(path)) {
+    const img = new Image();
+    img.src = serverUrl;
+    try {
+      await img.decode();
+    } catch {
+      return; // Not readable yet: keep the preview; the editor revokes it when it closes.
+    }
+  }
+  if (previews.get(path) !== url) return;
+  previews.delete(path);
+  for (const root of drawnRoots(doc))
+    for (const el of root.querySelectorAll('[src],[poster]'))
+      for (const attr of ['src', 'poster'])
+        if (el.getAttribute(attr) === url) el.setAttribute(attr, serverUrl);
+  URL.revokeObjectURL(url);
 }
 
 export function absoluteUrl(value: string, base: string): string {

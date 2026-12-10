@@ -692,8 +692,14 @@ export class TextSession {
     if (!target) return;
     (target as HTMLElement).focus({ preventScroll: true });
     this.select(this.cellRange(target, true));
-    if (added) this.changed('structural');
-    else {
+    if (added && this.id) {
+      // The new row grew the table's box: the deck gets the row and the height in one step.
+      const id = this.id;
+      const height = el.style.getPropertyValue('height') || null;
+      this.opts.repaint();
+      this.notify();
+      this.applyOps([...this.textSteps(id, el, false), (src: string) => setElementStyle(src, id, { height })]);
+    } else {
       this.opts.repaint();
       this.notify();
     }

@@ -73,12 +73,16 @@ const realTimers: Timers = {
 
 interface DocSaverDeps {
   artifactId: string;
-  /** Write the entry; resolves to its new version. `keepalive`: the page is going away. */
+  /**
+   * Write the entry; resolves to its new version, or to the version and the text it saved when
+   * that is not `text` (the deck leaves out an element whose file the server refused).
+   * `keepalive`: the page is going away.
+   */
   write(
     text: string,
     baseVersion: string | null,
     options?: { keepalive?: boolean },
-  ): Promise<string | null>;
+  ): Promise<string | null | Known>;
   /** The entry now: its version and text. */
   read(): Promise<Known>;
   /** The editor's Markdown now. */
@@ -277,10 +281,9 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
     flightBase = at.version;
     let after: number | null = 0;
     try {
-      known = {
-        version: await deps.write(text, at.version, keepalive ? { keepalive } : undefined),
-        text,
-      };
+      const wrote = await deps.write(text, at.version, keepalive ? { keepalive } : undefined);
+      known = wrote !== null && typeof wrote === 'object' ? wrote : { version: wrote, text };
+      if (known.text !== text) remember(id, known.text);
       failures = 0;
     } catch (err) {
       const now = deps.isConflict(err) ? await deps.read().catch(() => null) : null;

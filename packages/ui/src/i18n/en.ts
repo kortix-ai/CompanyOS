@@ -9763,8 +9763,10 @@ const catalog = {
           "star": "Star"
         },
         "commentActive": "Click the slide to place a comment",
-        "menu": "Insert"
-      }
+        "menu": "Insert",
+        "videoTitle": "Video"
+      },
+      "replaceImage": "Replace image…"
     }
   },
   "emailConnect": {

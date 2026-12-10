@@ -19,7 +19,7 @@ import {
   textBoxHtml,
   videoHtml,
 } from './deck-insert';
-import { elementKind, inlineBox, insertElement, parseDeck } from './deck-model';
+import { duplicateElements, duplicateSlide, elementKind, inlineBox, insertElement, parseDeck } from './deck-model';
 
 let win: Window;
 beforeAll(() => {
@@ -279,5 +279,40 @@ describe('shapes', () => {
     const b = shapeHtml('arrow');
     const id = (s: string) => s.match(/<marker id="([^"]+)"/)![1];
     expect(id(a)).not.toBe(id(b));
+  });
+});
+
+describe('fix round 1', () => {
+  test('header cells name their column (scope="col")', () => {
+    const { el } = inserted(tableHtml(2, 3));
+    for (const th of el.querySelectorAll('th')) expect(th.getAttribute('scope')).toBe('col');
+  });
+  test('the box grows and shrinks with the rows, so the selection follows the table', () => {
+    const { r, el } = inserted(tableHtml(2, 2));
+    const id = el.getAttribute('data-el')!;
+    const h0 = inlineBox(el)!.h;
+    const grown = tableEdit(r.html, id, 'rowBelow', { row: 1, col: 0 });
+    expect(inlineBox(parseDeck(grown.html).element(id)!)!.h).toBe(Math.round((h0 * 3) / 2));
+    const shrunk = tableEdit(grown.html, id, 'deleteRow', { row: 2, col: 0 });
+    expect(inlineBox(parseDeck(shrunk.html).element(id)!)!.h).toBe(h0);
+  });
+  test('appendTableRow grows the box by one row', () => {
+    const { el } = inserted(tableHtml(2, 2));
+    const h0 = inlineBox(el)!.h;
+    appendTableRow(el);
+    expect(inlineBox(el)!.h).toBe(Math.round((h0 * 3) / 2));
+  });
+  test('a duplicated arrow, or a slide with one, has its own marker id', () => {
+    const { r, el } = inserted(shapeHtml('arrow'));
+    const id = el.getAttribute('data-el')!;
+    const markerOf = (e: Element) => e.querySelector('marker')!.id;
+    const refOf = (e: Element) => e.querySelector('line')!.getAttribute('marker-end');
+    const dup = duplicateElements(r.html, [id], 20);
+    const copy = parseDeck(dup.html).element(dup.elements![0])!;
+    expect(markerOf(copy)).not.toBe(markerOf(el));
+    expect(refOf(copy)).toBe(`url(#${markerOf(copy)})`);
+    const ds = duplicateSlide(r.html, 's1aaaaa');
+    const ids = [...parseDeck(ds.html).doc.querySelectorAll('marker')].map((m) => m.id);
+    expect(new Set(ids).size).toBe(2);
   });
 });

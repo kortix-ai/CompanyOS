@@ -149,7 +149,7 @@ export function tableHtml(rows: number, cols: number): string {
   const c = clampN(cols);
   const box = centered(TABLE_W, r * ROW_H);
   const row = (tag: 'th' | 'td', style: string) =>
-    `<tr>${`<${tag} style="${style}"></${tag}>`.repeat(c)}</tr>`;
+    `<tr>${`<${tag}${tag === 'th' ? ' scope="col"' : ''} style="${style}"></${tag}>`.repeat(c)}</tr>`;
   const body = r > 1 ? `<tbody>${row('td', TD_STYLE).repeat(r - 1)}</tbody>` : '';
   return `<table data-kind="table" style="${boxStyle(box)};border-collapse:collapse;table-layout:fixed"><thead>${row('th', TH_STYLE)}</thead>${body}</table>`;
 }
@@ -198,6 +198,7 @@ export function nextCell(
 /** An empty cell like `like` (same tag and style, nothing else). */
 function emptyCell(like: Element, tag?: string): Element {
   const cell = like.ownerDocument.createElement(tag ?? like.localName);
+  if (cell.localName.toLowerCase() === 'th') cell.setAttribute('scope', 'col');
   const style = tag && tag !== like.localName ? TD_STYLE : like.getAttribute('style');
   if (style) cell.setAttribute('style', style);
   return cell;
@@ -220,11 +221,25 @@ function bodyOf(table: Element): Element {
   return body;
 }
 
+/**
+ * The table's box height follows its row count (rows keep their height), so the selection frame
+ * and the saved box match the table drawn.
+ */
+function fitRows(table: Element, before: number): void {
+  const after = rowsOf(table).length;
+  const style = table.getAttribute('style') ?? '';
+  const m = /(^|;)\s*height\s*:\s*([\d.]+)px/i.exec(style);
+  if (!m || !before || after === before) return;
+  const h = Math.round((Number(m[2]) * after) / before);
+  table.setAttribute('style', style.replace(m[0], `${m[1]}height:${h}px`));
+}
+
 /** Add an empty row at the end of the body (Tab in the last cell). Edits `table` in place. */
 export function appendTableRow(table: Element): Element {
   const rows = rowsOf(table);
   const row = emptyRow(rows[rows.length - 1]);
   bodyOf(table).appendChild(row);
+  fitRows(table, rows.length);
   return row;
 }
 
@@ -277,6 +292,7 @@ export function tableEdit(src: DeckSource, id: string, op: TableOp, cell: Cell):
       for (const r of rows) r.children[cell.col]?.remove();
       break;
   }
+  fitRows(table, rows.length);
   return replaceElement(deck, id, table.outerHTML);
 }
 

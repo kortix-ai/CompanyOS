@@ -3,12 +3,12 @@
  *
  * An asset is stored in the artifact's folder as `assets/<sha8>-<slug>.<ext>`: the first 8 hex
  * characters of its SHA-256, so the same bytes always get the same path (dedup) and a new file
- * never overwrites another. The asset goes to the server in the same save that writes the
- * element pointing at it (`createAssetUploads().filesFor`): the API writes the assets first,
- * then the entry, so a saved deck never points at a file that is not there yet.
+ * never overwrites another. Each new asset the deck points at goes to the server in a save of its
+ * own, before the save of the deck (`createDeckWrite`): a saved deck never points at a file that
+ * is not there, and one refused file never takes the others or the deck with it.
  */
-import type { ElementBox } from './deck-model';
-import { isScriptUrl } from './deck-sanitize';
+import { parseDeck, serializeDeck, type ElementBox } from './deck-model';
+import { isScriptUrl, sanitize } from './deck-sanitize';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
 export type AssetKind = 'image' | 'video';
@@ -112,12 +112,16 @@ export function placeBox(size: { w: number; h: number }, at?: { x: number; y: nu
   };
 }
 
-const SVG_BLOCKED = 'script, foreignObject, iframe, object, embed, audio, video, handler, listener';
+const SVG_BLOCKED =
+  'script, foreignObject, iframe, object, embed, audio, video, handler, listener, style, meta, link';
+/** Elements that may point at another resource: only a `#fragment` of this SVG. */
+const SVG_LOCAL_REF = new Set(['use', 'image', 'feimage']);
 
 /**
- * An uploaded SVG without anything that runs: no `<script>`, no `<foreignObject>` (HTML inside
- * an SVG), no `on*` attribute, no script URL, no animation that rewrites an href. Null when the
- * text is not an SVG document.
+ * An uploaded SVG without anything that runs or loads: no `<script>`, no `<foreignObject>` (HTML
+ * inside an SVG), no `<style>`, `<meta>` or `<link>`, no `on*` attribute, no script URL, no
+ * animation that rewrites an href, and `<use>`, `<image>` and `<feImage>` only point inside the
+ * file. The deck's shared `sanitize` runs too. Null when the text is not an SVG document.
  */
 export function sanitizeSvg(text: string): string | null {
   let doc: Document;
@@ -128,6 +132,7 @@ export function sanitizeSvg(text: string): string | null {
   }
   const root = doc.documentElement;
   if (!root || root.localName !== 'svg' || doc.getElementsByTagName('parsererror').length) return null;
+  sanitize(root);
   for (const el of [...root.querySelectorAll(SVG_BLOCKED)]) el.remove();
   for (const el of [root, ...root.querySelectorAll('*')]) {
     const tag = el.localName.toLowerCase();
@@ -137,7 +142,12 @@ export function sanitizeSvg(text: string): string | null {
     }
     for (const attr of [...el.attributes]) {
       const name = attr.name.toLowerCase();
-      if (name.startsWith('on') || (/(^|:)href$|^src$/.test(name) && isScriptUrl(attr.value)))
+      const isRef = /(^|:)href$|^src$/.test(name);
+      if (
+        name.startsWith('on') ||
+        (isRef && isScriptUrl(attr.value)) ||
+        (isRef && SVG_LOCAL_REF.has(tag) && !attr.value.trim().startsWith('#'))
+      )
         el.removeAttribute(attr.name);
     }
   }
@@ -158,46 +168,103 @@ export function referencedAssets(html: string, paths: Iterable<string>): string[
   return [...paths].filter((p) => html.includes(`"${p}"`) || html.includes(`(${p})`));
 }
 
+/** The attributes of a deck element that hold an asset path. */
+const ASSET_ATTRS = ['src', 'poster', 'data-src'] as const;
+
+/** The `data-el` ids of the elements under `root` that point at any of `paths`. */
+export function elementsUsing(root: Document | Element, paths: readonly string[]): string[] {
+  if (!paths.length) return [];
+  const ids: string[] = [];
+  for (const el of root.querySelectorAll('[data-el]')) {
+    const own = ASSET_ATTRS.some((a) => paths.includes(el.getAttribute(a)?.trim() ?? ''));
+    const inner = !own && [...el.querySelectorAll('[src],[poster],[data-src]')].some((c) =>
+      ASSET_ATTRS.some((a) => paths.includes(c.getAttribute(a)?.trim() ?? '')),
+    );
+    if (own || inner) ids.push(el.getAttribute('data-el')!);
+  }
+  return ids;
+}
+
+/** The deck without the elements that point at `paths`. */
+export function stripAssets(html: string, paths: readonly string[]): string {
+  if (!referencedAssets(html, paths).length) return html;
+  const deck = parseDeck(html);
+  for (const id of elementsUsing(deck.doc, paths)) deck.element(id)?.remove();
+  return serializeDeck(deck);
+}
+
+/** The codes with which the server refuses the file itself; a retry cannot fix them. */
+const REFUSAL_CODES = new Set([
+  'file_too_large',
+  'publish_too_large',
+  'storage_limit_exceeded',
+  'invalid_file',
+  'invalid_path',
+  'unsupported_type',
+]);
+
 /**
- * A save refusal that a retry cannot fix: a bad file, too large, or the project's Files is
- * full. The saver retries anything else (a conflict has its own path).
+ * A refusal of an asset save that the file caused: too large, Files full, a bad file. Each asset
+ * goes in a save of its own, so the deck's HTML cannot have caused it. A conflict, a server or
+ * network error, or a status without one of these codes is not the file's fault.
  */
-export function isAssetFailure(err: unknown): boolean {
-  const status = (err as { status?: number } | null)?.status;
-  return status === 400 || status === 413 || status === 415 || status === 422 || status === 507;
+export function isAssetRefusal(err: unknown): boolean {
+  const e = err as { status?: number; code?: string } | null;
+  if (!e || typeof e !== 'object') return false;
+  if (e.status === 415 || e.status === 507) return true;
+  return typeof e.code === 'string' && REFUSAL_CODES.has(e.code);
 }
 
 export interface AssetUploads {
-  /** Queue an asset for the next save. False when the artifact has that path already (dedup). */
+  /**
+   * Queue an asset for the next save. False when the artifact has that path already, or it is
+   * queued (dedup). A path refused before is queued again.
+   */
   add(path: string, bytes: Uint8Array): boolean;
   /** The path is in the artifact or on its way there. */
   has(path: string): boolean;
-  /** The pending assets `html` points at, as save files. */
-  filesFor(html: string): Record<string, { content_base64: string }>;
+  /** The saved or queued path of the bytes with this content hash, or null. */
+  pathForHash(hash: string): string | null;
+  /** The queued assets `html` points at. */
+  pendingIn(html: string): string[];
+  /** The refused assets `html` still points at (an undo brought their element back). */
+  failedIn(html: string): string[];
+  /** A queued asset as a save file, encoded once. */
+  file(path: string): { content_base64: string } | null;
   /** These assets were saved. */
   done(paths: string[]): void;
-  /** These assets were refused: they leave the queue. */
+  /** These assets were refused: they leave the queue and are remembered as refused. */
   fail(paths: string[]): void;
   /** The paths waiting for a save. */
   pending(): string[];
 }
 
+const hashOf = (path: string) => /^assets\/([0-9a-f]+)-/.exec(path)?.[1] ?? null;
+
 /** One editor's asset queue. `existing`: the paths the artifact has already. */
 export function createAssetUploads(existing: Iterable<string> = []): AssetUploads {
   const saved = new Set(existing);
-  const queue = new Map<string, Uint8Array>();
+  const queue = new Map<string, { bytes: Uint8Array; file?: { content_base64: string } }>();
+  const failed = new Set<string>();
   return {
     add(path, bytes) {
       if (saved.has(path) || queue.has(path)) return false;
-      queue.set(path, bytes);
+      failed.delete(path);
+      queue.set(path, { bytes });
       return true;
     },
     has: (path) => saved.has(path) || queue.has(path),
-    filesFor(html) {
-      const files: Record<string, { content_base64: string }> = {};
-      for (const path of referencedAssets(html, queue.keys()))
-        files[path] = { content_base64: toBase64(queue.get(path)!) };
-      return files;
+    pathForHash(hash) {
+      for (const path of [...queue.keys(), ...saved]) if (hashOf(path) === hash) return path;
+      return null;
+    },
+    pendingIn: (html) => referencedAssets(html, queue.keys()),
+    failedIn: (html) => referencedAssets(html, failed),
+    file(path) {
+      const entry = queue.get(path);
+      if (!entry) return null;
+      entry.file ??= { content_base64: toBase64(entry.bytes) };
+      return entry.file;
     },
     done(paths) {
       for (const p of paths) {
@@ -206,8 +273,68 @@ export function createAssetUploads(existing: Iterable<string> = []): AssetUpload
       }
     },
     fail(paths) {
-      for (const p of paths) queue.delete(p);
+      for (const p of paths) {
+        queue.delete(p);
+        failed.add(p);
+      }
     },
     pending: () => [...queue.keys()],
+  };
+}
+
+export type SaveFile = { content: string } | { content_base64: string };
+
+export interface DeckWriteDeps {
+  uploads: AssetUploads;
+  /** The deck's entry file (`index.html`). */
+  entry: string;
+  /** One save; resolves to the entry's new version. `base` only with the entry. */
+  save(
+    files: Record<string, SaveFile>,
+    base: string | undefined,
+    options?: { keepalive?: boolean },
+  ): Promise<string | null>;
+  /**
+   * The server refused these assets: the editor removes the elements that point at them.
+   * `fresh`: refused in this save (say so once); false when an undo brought an element back.
+   */
+  onRefused(paths: string[], fresh: boolean): void;
+}
+
+/**
+ * The deck editor's save: each new asset the deck points at in a save of its own (at most
+ * 16 MB each, under the 32 MB publish limit), then the deck. A refused asset leaves the deck
+ * (and its element the editor) and the deck saves without it; the result then names the text
+ * saved. Any other error throws, and the deck waits: it is never saved pointing at a file the
+ * server does not have.
+ */
+export function createDeckWrite(deps: DeckWriteDeps) {
+  return async (
+    html: string,
+    base: string | null,
+    options?: { keepalive?: boolean },
+  ): Promise<string | null | { version: string | null; text: string }> => {
+    const { uploads } = deps;
+    const known = uploads.failedIn(html);
+    const fresh: string[] = [];
+    for (const path of uploads.pendingIn(html)) {
+      const file = uploads.file(path);
+      if (!file) continue;
+      try {
+        await deps.save({ [path]: file }, undefined, options);
+        uploads.done([path]);
+      } catch (err) {
+        if (!isAssetRefusal(err)) throw err;
+        uploads.fail([path]);
+        fresh.push(path);
+      }
+    }
+    if (fresh.length) deps.onRefused(fresh, true);
+    if (known.length) deps.onRefused(known, false);
+    const clean = stripAssets(html, [...fresh, ...known]);
+    const version = await deps.save({ [deps.entry]: { content: clean } }, base ?? undefined, options);
+    // The saver learns what was saved: without the refused element, so an undo that brings it
+    // back is a change, saved (and the element removed) again.
+    return clean === html ? version : { version, text: clean };
   };
 }

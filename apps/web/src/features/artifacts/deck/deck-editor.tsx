@@ -33,7 +33,8 @@ import {
   type Known,
 } from '../doc-autosave';
 import { useUpdatedElsewhere } from '../use-updated-elsewhere';
-import { createAssetUploads, isAssetFailure } from './deck-assets';
+import { createAssetUploads, createDeckWrite, elementsUsing } from './deck-assets';
+import { clearAssetPreviews, dropAssetPreview, settleAssetPreview } from './deck-urls';
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
 import { DeckAssetsContext, type DeckAssets } from './deck-insert-bar';
 import { DeckSaveContext, DeckStoreProvider, useDeck } from './deck-context';
@@ -173,30 +174,33 @@ export function DeckEditor({
   }, [artifact.artifact_id, attempt]);
 
   // ── Assets ───────────────────────────────────────────────────────────────
-  // Images and videos added in this editor. Each goes to the server with the save that writes
-  // the element pointing at it; a path the artifact has already is not sent again.
+  // Images and videos added in this editor. Each is saved on its own before the deck that
+  // points at it; a path the artifact has already is not sent again.
   const uploads = useMemo(
     () => createAssetUploads(artifact.version.files.map((f) => f.path)),
     // One queue per artifact opened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [artifact.artifact_id],
   );
-  const assets = useMemo<DeckAssets>(() => ({ add: (path, bytes) => uploads.add(path, bytes) }), [uploads]);
-  const assetsFailedText = t('insert.uploadFailed');
-  const assetsFailed = useRef<(paths: string[]) => void>(() => {});
+  const assets = useMemo<DeckAssets>(
+    () => ({ add: (path, bytes) => uploads.add(path, bytes), pathForHash: (hash) => uploads.pathForHash(hash) }),
+    [uploads],
+  );
+  // The local previews end with the editor.
+  useEffect(() => () => clearAssetPreviews(), [artifact.artifact_id]);
+  const assetsRefusedText = t('insert.uploadFailed');
+  const assetsRefused = useRef<(paths: string[], fresh: boolean) => void>(() => {});
   useEffect(() => {
-    assetsFailed.current = (paths) => {
+    assetsRefused.current = (paths, fresh) => {
       // The server refused the files: the elements that point at them leave the slide, so the
-      // deck never shows a picture that is not there.
-      const deck = store?.getState().deck;
-      if (!deck || !store) return;
-      const ids: string[] = [];
-      for (const el of deck.doc.querySelectorAll('[data-el]')) {
-        const refs = ['src', 'poster', 'data-src'].map((a) => el.getAttribute(a));
-        if (refs.some((r) => !!r && paths.includes(r))) ids.push(el.getAttribute('data-el')!);
+      // deck never shows a picture that is not there. An undo that brought one back is undone
+      // again quietly.
+      for (const path of paths) dropAssetPreview(path);
+      if (store) {
+        const ids = elementsUsing(store.getState().deck.doc, paths);
+        if (ids.length) store.getState().removeElements(ids);
       }
-      if (ids.length) store.getState().removeElements(ids);
-      errorToast(assetsFailedText);
+      if (fresh) errorToast(assetsRefusedText);
     };
   });
 
@@ -208,30 +212,23 @@ export function DeckEditor({
     const { artifact: current } = latest.current;
     const deckSaver = createDocSaver(start, {
       artifactId: current.artifact_id,
-      write: async (html, base, options) => {
-        // New assets the deck points at go first in the same save: the API writes them before
-        // the entry, so the saved deck never points at a missing file.
-        const files = uploads.filesFor(html);
-        const paths = Object.keys(files);
-        try {
+      write: createDeckWrite({
+        uploads,
+        entry: current.entry,
+        save: async (files, base, options) => {
           const next = await latest.current.save.mutateAsync({
             artifactId: current.artifact_id,
             ...(base ? { base_version: base } : {}),
             ...(options?.keepalive ? { keepalive: true } : {}),
-            files: { ...files, [current.entry]: { content: html } },
+            files,
           });
-          uploads.done(paths);
+          // A saved asset: the stage shows the server's copy and the local one is let go.
+          for (const path of Object.keys(files))
+            if (path !== current.entry) void settleAssetPreview(path, new URL(path, latest.current.artifact.version.view_url).href);
           return next.entry_version;
-        } catch (err) {
-          if (paths.length && isAssetFailure(err)) {
-            uploads.fail(paths);
-            assetsFailed.current(paths);
-            // The deck without them saves after the gap, not after the error backoff.
-            setTimeout(() => saver.current?.flush(), 0);
-          }
-          throw err;
-        }
-      },
+        },
+        onRefused: (paths, fresh) => assetsRefused.current(paths, fresh),
+      }),
       read: () => readNowRef.current(),
       text: () => store.getState().html,
       onStatus: (status) => latest.current.onStatus(status),

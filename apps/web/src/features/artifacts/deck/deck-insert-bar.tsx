@@ -1,13 +1,14 @@
 'use client';
 
 /**
- * The insert tools of the deck's bottom bar: Text, Image, Video ▾, Table ▾, Shapes ▾, Chart ▾
+ * The insert tools of the deck's bottom bar: Text, Image, Video ▾, Table, Shapes ▾, Chart ▾
  * and Comment. Also the two other ways in for files: drop on the stage and paste
  * (`useDeckFileDrop`, `useDeckImagePaste`). A new element lands on the slide on screen and is
  * selected; a text box opens for typing, a table in its first cell.
  *
- * Files: the bytes become an asset of the artifact (`deck-assets.ts`) that goes to the server
- * with the save that adds the element. Until then the editor shows the local copy.
+ * Files: the bytes become an asset of the artifact (`deck-assets.ts`), saved before the deck
+ * that points at it. Until then the editor shows the local copy. A narrow stage shows one
+ * Insert menu instead of the row of tools.
  */
 
 import { cn } from '@kortix/ui';
@@ -88,13 +89,16 @@ import {
   videoHtml,
   type ShapeKind,
 } from './deck-insert';
-import { setAssetPreview } from './deck-urls';
+import { replaceElement } from './deck-model';
+import { assetPreview, setAssetPreview } from './deck-urls';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
-/** The editor's asset queue: an added asset goes with the next save that points at it. */
+/** The editor's asset queue: an added asset is saved before the deck that points at it. */
 export interface DeckAssets {
   /** Queue the bytes at `path`. False when the artifact has that path already. */
   add(path: string, bytes: Uint8Array): boolean;
+  /** The saved or queued path of the bytes with this content hash (dedup), or null. */
+  pathForHash(hash: string): string | null;
 }
 
 export const DeckAssetsContext = createContext<DeckAssets | null>(null);
@@ -194,7 +198,10 @@ export function useDeckInsert() {
     [t],
   );
 
-  /** Bytes → a queued asset with a local preview. Null when the file is refused. */
+  /**
+   * Bytes → a queued asset with a local preview. The same bytes under any name reuse the first
+   * path and its preview. `url` shows the bytes until `release()`. Null when the file is refused.
+   */
   const stage = useCallback(
     async (file: File, kind: AssetKind) => {
       if (!assets) return null;
@@ -212,11 +219,19 @@ export function useDeckInsert() {
         }
         bytes = new TextEncoder().encode(clean);
       }
-      const path = assetPath(await sha8(bytes), file.name, check.ext);
+      const hash = await sha8(bytes);
+      const known = assets.pathForHash(hash);
+      const shared = known ? assetPreview(known) : undefined;
+      if (known && shared) return { path: known, url: shared, release: () => {} };
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: MIME[check.ext] }));
+      if (known) {
+        // On the server already: the local copy only measures it.
+        return { path: known, url, release: () => URL.revokeObjectURL(url) };
+      }
+      const path = assetPath(hash, file.name, check.ext);
       setAssetPreview(path, url);
       assets.add(path, bytes);
-      return { path, url };
+      return { path, url, release: () => {} };
     },
     [assets, fileError, t],
   );
@@ -226,9 +241,29 @@ export function useDeckInsert() {
       const asset = await stage(file, 'image');
       if (!asset) return;
       const size = fitSize(await naturalSize(asset.url));
+      asset.release();
       const alt = file.name.replace(/\.[^.]*$/, '');
       if (store.getState().insertElements(imageHtml({ src: asset.path, box: placeBox(size, at), alt })).length)
         focusStage();
+    },
+    [stage, store],
+  );
+
+  /** Another picture in the box of image `id`: same box, the new file fitted inside it. */
+  const replaceImage = useCallback(
+    async (id: string, file: File) => {
+      const asset = await stage(file, 'image');
+      if (!asset) return;
+      asset.release();
+      const s = store.getState();
+      const el = s.deck.element(id);
+      if (!el || !s.editable) return;
+      const next = el.cloneNode(true) as Element;
+      next.setAttribute('src', asset.path);
+      next.setAttribute('alt', file.name.replace(/\.[^.]*$/, ''));
+      next.removeAttribute('srcset');
+      s.applyElements(replaceElement(s.deck, id, next.outerHTML), [id]);
+      focusStage();
     },
     [stage, store],
   );
@@ -238,11 +273,16 @@ export function useDeckInsert() {
       const asset = await stage(file, 'video');
       if (!asset || !assets) return;
       const still = await capturePoster(asset.url);
+      asset.release();
       let poster: string | null = null;
       if (still) {
-        poster = assetPath(await sha8(still.bytes), `${file.name.replace(/\.[^.]*$/, '')}-poster`, 'jpg');
-        setAssetPreview(poster, URL.createObjectURL(new Blob([still.bytes as BlobPart], { type: 'image/jpeg' })));
-        assets.add(poster, still.bytes);
+        const hash = await sha8(still.bytes);
+        poster = assets.pathForHash(hash);
+        if (!poster) {
+          poster = assetPath(hash, `${file.name.replace(/\.[^.]*$/, '')}-poster`, 'jpg');
+          setAssetPreview(poster, URL.createObjectURL(new Blob([still.bytes as BlobPart], { type: 'image/jpeg' })));
+          assets.add(poster, still.bytes);
+        }
       }
       const size = fitSize(still ? { w: still.w, h: still.h } : { w: 1280, h: 720 });
       if (store.getState().insertElements(videoHtml({ src: asset.path, poster, box: placeBox(size, at) })).length)
@@ -265,7 +305,7 @@ export function useDeckInsert() {
     [insertImage, insertVideo],
   );
 
-  return { insertImage, insertVideo, insertFiles };
+  return { insertImage, insertVideo, insertFiles, replaceImage };
 }
 
 /** Files dragged from the desktop onto the stage: inserted where they are dropped. */
@@ -399,7 +439,7 @@ function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void 
   return (
     <div className="flex flex-col items-center gap-2 p-1">
       <div
-        role="grid"
+        role="group"
         tabIndex={0}
         aria-label={t('tablePicker')}
         aria-describedby={sizeId}
@@ -453,7 +493,6 @@ function TablePicker({ onPick }: { onPick: (rows: number, cols: number) => void 
   );
 }
 
-/** The insert group of the bottom bar. */
 /**
  * The insert tools of the bottom bar. `compact` (a narrow stage) puts them all in one Insert
  * menu. The video link field and the table picker open in one popover above the tools.
@@ -679,7 +718,7 @@ export function DeckInsertTools({ compact = false }: { compact?: boolean }) {
                   setEmbedError(false);
                 }}
               />
-              <Button type="submit" disabled={!embedUrl.trim() || embedBusy}>
+              <Button type="submit" size="xs" disabled={!embedUrl.trim() || embedBusy}>
                 {ti('embedInsert')}
               </Button>
             </div>

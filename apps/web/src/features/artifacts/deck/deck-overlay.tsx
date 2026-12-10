@@ -31,6 +31,8 @@ import { decodeElements, encodeElements } from './deck-clipboard';
 import { useDeck, useDeckStore } from './deck-context';
 import { ElementContextMenu, type ElementActions } from './deck-context-menu';
 import { cellOf, tableEdit, type Cell } from './deck-insert';
+import { useDeckInsert } from './deck-insert-bar';
+import { ACCEPT } from './deck-assets';
 import {
   aabb,
   angleAt,
@@ -1053,6 +1055,9 @@ export function DeckOverlay({
   };
 
   // ── Actions ──────────────────────────────────────────────────────────────
+  const { replaceImage } = useDeckInsert();
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const replaceId = useRef<string | null>(null);
   const actions = useMemo<OverlayActions>(() => {
     const ids = () => store.getState().selection.elements;
     const clipData = () => {
@@ -1182,6 +1187,12 @@ export function DeckOverlay({
       ask() {
         const s = store.getState();
         s.requestAsk({ slideId: s.currentSlideId, elementIds: s.selection.elements });
+      },
+      replaceImage() {
+        const id = ids()[0];
+        if (!id || !store.getState().editable) return;
+        replaceId.current = id;
+        replaceInput.current?.click();
       },
       table(op) {
         const id = ids()[0];
@@ -1317,6 +1328,7 @@ export function DeckOverlay({
         canGroup: sel.length > 1 && els.every((el) => !!el && el.parentElement === parent),
         canUngroup: els.some((el) => !!el && elementKind(el) === 'group'),
         table: els.length === 1 && !!els[0] && elementKind(els[0]) === 'table',
+        image: els.length === 1 && !!els[0] && elementKind(els[0]) === 'image',
         editable: s.editable,
       };
     }),
@@ -1406,6 +1418,20 @@ export function DeckOverlay({
         </div>
       </ContextMenuTrigger>
       <ElementContextMenu actions={actions} state={menuState} />
+      <input
+        ref={replaceInput}
+        type="file"
+        accept={ACCEPT.image}
+        hidden
+        data-testid="deck-replace-input"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          const id = replaceId.current;
+          e.target.value = '';
+          replaceId.current = null;
+          if (file && id) void replaceImage(id, file);
+        }}
+      />
     </ContextMenu>
   );
 }

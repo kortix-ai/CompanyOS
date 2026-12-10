@@ -81,9 +81,14 @@ export function sampleChart(
   };
 }
 
+/** Limits of a chart read from a deck: what a slide can show, and numbers the axis can draw. */
+export const CHART_MAX_LABELS = 50;
+export const CHART_MAX_SERIES = 12;
+const CHART_MAX_VALUE = 1e15;
+
 const finite = (v: unknown): number => {
   const n = typeof v === 'number' ? v : Number(v);
-  return Number.isFinite(n) ? n : 0;
+  return Number.isFinite(n) ? Math.max(-CHART_MAX_VALUE, Math.min(CHART_MAX_VALUE, n)) : 0;
 };
 
 /** A `data-chart` value as a spec: validated, every label a string and every value a number. */
@@ -97,13 +102,14 @@ export function parseChartSpec(text: string | null): ChartSpec | null {
   }
   const r = raw as { type?: unknown; labels?: unknown; series?: unknown };
   if (!r || typeof r !== 'object' || !CHART_TYPES.includes(r.type as ChartType)) return null;
-  const labels = Array.isArray(r.labels) ? r.labels.map((l) => String(l)) : [];
+  const labels = Array.isArray(r.labels) ? r.labels.slice(0, CHART_MAX_LABELS).map((l) => String(l)) : [];
   const series = Array.isArray(r.series)
     ? r.series
         .filter((s): s is { name?: unknown; values?: unknown } => !!s && typeof s === 'object')
+        .slice(0, CHART_MAX_SERIES)
         .map((s) => ({
           name: String(s.name ?? ''),
-          values: Array.isArray(s.values) ? s.values.map(finite) : [],
+          values: Array.isArray(s.values) ? s.values.slice(0, CHART_MAX_LABELS).map(finite) : [],
         }))
     : [];
   return { type: r.type as ChartType, labels, series };
@@ -126,7 +132,9 @@ export function niceScale(min: number, max: number): { min: number; max: number;
   const rough = (hi - lo) / 6;
   const mag = 10 ** Math.floor(Math.log10(rough));
   const norm = rough / mag;
-  const step = round((norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag);
+  let step = round((norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10) * mag);
+  // Rounding cannot leave a step of 0 (or NaN) for any finite range; this guards the axis loop.
+  if (!(step > 0) || !Number.isFinite(step)) step = Math.max(Math.abs(hi - lo), 1) / 6;
   return {
     min: round(Math.floor(lo / step + 1e-9) * step),
     max: round(Math.ceil(hi / step - 1e-9) * step),

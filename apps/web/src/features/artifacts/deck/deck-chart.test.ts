@@ -179,3 +179,27 @@ describe('in a deck', () => {
     expect(setChartSpec(DECK, 'nope', BARS).slides).toEqual([]);
   });
 });
+
+describe('parseChartSpec limits', () => {
+  test('at most 50 labels and 12 series; values clamped to ±1e15', () => {
+    const labels = Array.from({ length: 80 }, (_, i) => `L${i}`);
+    const series = Array.from({ length: 20 }, (_, i) => ({ name: `S${i}`, values: labels.map(() => 1e300) }));
+    const spec = parseChartSpec(JSON.stringify({ type: 'column', labels, series }))!;
+    expect(spec.labels).toHaveLength(50);
+    expect(spec.series).toHaveLength(12);
+    expect(spec.series[0].values).toHaveLength(50);
+    expect(Math.max(...spec.series[0].values)).toBe(1e15);
+    const neg = parseChartSpec(JSON.stringify({ type: 'line', labels: ['a'], series: [{ name: 'x', values: [-1e300] }] }))!;
+    expect(neg.series[0].values[0]).toBe(-1e15);
+  });
+  test('niceScale never returns a step of 0 or less, and huge ranges still render', () => {
+    for (const [a, b] of [[0, 0], [5, 5], [-1e15, 1e15], [1e15, 1e15]] as const) {
+      const s = niceScale(a, b);
+      expect(s.step).toBeGreaterThan(0);
+      expect(Number.isFinite(s.max)).toBe(true);
+    }
+    const svg = renderChart({ type: 'column', labels: ['a', 'b'], series: [{ name: 's', values: [1e15, -1e15] }] });
+    expect(svg).not.toContain('NaN');
+    expect(svg).not.toContain('Infinity');
+  });
+});

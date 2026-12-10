@@ -7,11 +7,12 @@ import {
   createAssetUploads,
   fitSize,
   IMAGE_MAX_BYTES,
-  isAssetFailure,
+  isAssetRefusal,
   placeBox,
   referencedAssets,
   sanitizeSvg,
   sha8,
+  stripAssets,
   slugName,
   toBase64,
   VIDEO_MAX_BYTES,
@@ -138,6 +139,18 @@ describe('sanitizeSvg', () => {
     for (const bad of ['<script', 'foreignObject', 'onload', 'onclick', 'javascript:', '<set', 'data:text/html'])
       expect(out).not.toContain(bad);
   });
+  test('drops style, meta and link; use/image/feImage keep only #fragment hrefs', () => {
+    const out = sanitizeSvg(
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 10 10">
+        <style>@import url(https://x.test/a.css)</style><meta http-equiv="refresh" content="0"/><link rel="stylesheet" href="https://x.test/b.css"/>
+        <defs><circle id="dot" r="1"/></defs>
+        <use href="#dot"/><use xlink:href="https://x.test/s.svg#dot"/>
+        <image href="https://x.test/p.png"/><filter><feImage href="https://x.test/f.png"/></filter>
+      </svg>`,
+    )!;
+    for (const bad of ['<style', '<meta', '<link', 'x.test']) expect(out).not.toContain(bad);
+    expect(out).toContain('href="#dot"');
+  });
   test('refuses text that is not an SVG document', () => {
     expect(sanitizeSvg('<html><body>hi</body></html>')).toBeNull();
     expect(sanitizeSvg('not xml at all <')).toBeNull();
@@ -145,34 +158,41 @@ describe('sanitizeSvg', () => {
 });
 
 describe('uploads', () => {
-  test('a pending asset goes with the save only while the deck uses it', () => {
+  test('pendingIn: the queued assets the deck points at; file() is encoded once', () => {
     const u = createAssetUploads();
     u.add('assets/aa-one.png', bytes('one'));
     u.add('assets/bb-two.png', bytes('two'));
-    const files = u.filesFor('<img src="assets/aa-one.png">');
-    expect(Object.keys(files)).toEqual(['assets/aa-one.png']);
-    expect(files['assets/aa-one.png'].content_base64).toBe(toBase64(bytes('one')));
+    expect(u.pendingIn('<img src="assets/aa-one.png">')).toEqual(['assets/aa-one.png']);
+    const f = u.file('assets/aa-one.png')!;
+    expect(f.content_base64).toBe(toBase64(bytes('one')));
+    expect(u.file('assets/aa-one.png')).toBe(f);
   });
   test('after a save the asset is uploaded: never sent again, still known', () => {
     const u = createAssetUploads();
     u.add('assets/aa-one.png', bytes('one'));
     u.done(['assets/aa-one.png']);
-    expect(u.filesFor('<img src="assets/aa-one.png">')).toEqual({});
+    expect(u.pendingIn('<img src="assets/aa-one.png">')).toEqual([]);
     expect(u.has('assets/aa-one.png')).toBe(true);
   });
-  test('dedup: a path the artifact has already is not added', () => {
-    const u = createAssetUploads(['assets/aa-one.png']);
-    expect(u.add('assets/aa-one.png', bytes('one'))).toBe(false);
-    expect(u.filesFor('<img src="assets/aa-one.png">')).toEqual({});
-    expect(u.add('assets/cc-new.png', bytes('new'))).toBe(true);
-    expect(u.add('assets/cc-new.png', bytes('new'))).toBe(false);
+  test('dedup by content hash: the same bytes under another name reuse the first path', () => {
+    const u = createAssetUploads(['assets/aa112233-one.png']);
+    expect(u.pathForHash('aa112233')).toBe('assets/aa112233-one.png');
+    expect(u.add('assets/aa112233-one.png', bytes('one'))).toBe(false);
+    expect(u.add('assets/cc445566-new.png', bytes('new'))).toBe(true);
+    expect(u.pathForHash('cc445566')).toBe('assets/cc445566-new.png');
+    expect(u.pathForHash('dd778899')).toBeNull();
   });
-  test('a failed asset leaves the pending set', () => {
+  test('a refused asset leaves the queue and is remembered as refused', () => {
     const u = createAssetUploads();
     u.add('assets/aa-one.png', bytes('one'));
     u.fail(['assets/aa-one.png']);
     expect(u.has('assets/aa-one.png')).toBe(false);
-    expect(u.filesFor('<img src="assets/aa-one.png">')).toEqual({});
+    expect(u.pathForHash('aa')).toBeNull();
+    expect(u.pendingIn('<img src="assets/aa-one.png">')).toEqual([]);
+    expect(u.failedIn('<img src="assets/aa-one.png">')).toEqual(['assets/aa-one.png']);
+    // Added again (the user picks the file again): it is pending, not refused.
+    expect(u.add('assets/aa-one.png', bytes('one'))).toBe(true);
+    expect(u.failedIn('<img src="assets/aa-one.png">')).toEqual([]);
   });
   test('referencedAssets finds paths in src, poster and data-src', () => {
     const html = '<video src="assets/a.mp4" poster="assets/p.jpg"></video><img src="assets/x.png">';
@@ -187,12 +207,25 @@ describe('uploads', () => {
   });
 });
 
-describe('isAssetFailure', () => {
-  test('a refusal the retry cannot fix (400, 413, 415, 422, 507)', () => {
-    for (const status of [400, 413, 415, 422, 507]) expect(isAssetFailure({ status })).toBe(true);
+describe('stripAssets', () => {
+  test('removes the elements that point at the paths, keeps the rest', () => {
+    const html = `<!doctype html><html data-kortix-deck="1"><head></head><body><section class="slide" data-slide="s1aaaaa"><img data-el="a1" src="assets/x.png"><video data-el="v1" src="assets/ok.mp4" poster="assets/x.png"></video><img data-el="a2" src="assets/ok.png"></section></body></html>`;
+    const out = stripAssets(html, ['assets/x.png']);
+    expect(out).not.toContain('assets/x.png');
+    expect(out).toContain('assets/ok.png');
+    expect(stripAssets(html, [])).toBe(html);
   });
-  test('a conflict, a server error or a network error is retried', () => {
-    for (const err of [{ status: 409 }, { status: 500 }, { status: 503 }, new Error('net'), null])
-      expect(isAssetFailure(err)).toBe(false);
+});
+
+describe('isAssetRefusal', () => {
+  test('a refusal of the file itself: too large, storage full, a bad file', () => {
+    for (const code of ['file_too_large', 'publish_too_large', 'storage_limit_exceeded', 'invalid_file', 'invalid_path'])
+      expect(isAssetRefusal({ status: 413, code })).toBe(true);
+    expect(isAssetRefusal({ status: 415 })).toBe(true);
+    expect(isAssetRefusal({ status: 507 })).toBe(true);
+  });
+  test('a conflict, a server error, a network error or an uncoded 400/413 is not the file', () => {
+    for (const err of [{ status: 409, code: 'version_conflict' }, { status: 500 }, { status: 400 }, { status: 413 }, new Error('net'), null])
+      expect(isAssetRefusal(err)).toBe(false);
   });
 });

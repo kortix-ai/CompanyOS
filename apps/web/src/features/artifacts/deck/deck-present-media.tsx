@@ -9,6 +9,8 @@
 
 import { useEffect, useState, type RefObject } from 'react';
 
+import { useTranslations } from '@/i18n/use-translations';
+
 import { useDeck } from './deck-context';
 import { parseVideoUrl } from './deck-insert';
 import { stageSlide } from './deck-stage-dom';
@@ -59,6 +61,7 @@ export function PresentMedia({
   slideId: string | null;
   scale: number;
 }) {
+  const t = useTranslations('artifacts.deck.insert');
   const deck = useDeck((s) => s.deck);
   const [media, setMedia] = useState<Media[]>([]);
 
@@ -83,7 +86,7 @@ export function PresentMedia({
           {m.kind === 'embed' ? (
             <iframe
               src={m.src}
-              title="video"
+              title={t('videoTitle')}
               sandbox="allow-scripts allow-same-origin allow-presentation"
               allow="autoplay; fullscreen; picture-in-picture"
               allowFullScreen

@@ -22,6 +22,7 @@ import {
   ClipboardTextIcon,
   CopyIcon,
   CopySimpleIcon,
+  ImageIcon,
   ScissorsIcon,
   SelectionAllIcon,
   SelectionSlashIcon,
@@ -48,6 +49,8 @@ export interface ElementActions {
   ask(): void;
   /** A row or column edit at the cell under the pointer, or `delete` the whole table. */
   table(op: TableOp | 'delete'): void;
+  /** Pick a file for the selected image: the same box, the new picture. */
+  replaceImage(): void;
 }
 
 export interface ElementMenuState {
@@ -59,6 +62,8 @@ export interface ElementMenuState {
   canUngroup: boolean;
   /** One table is selected (or being edited). */
   table: boolean;
+  /** One uploaded or linked image is selected. */
+  image: boolean;
   editable: boolean;
 }
 
@@ -78,7 +83,7 @@ export function ElementContextMenu({
     mac
       ? `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${key}`
       : `Ctrl+${shift ? 'Shift+' : ''}${alt ? 'Alt+' : ''}${key}`;
-  const { any, canGroup, canUngroup, editable, table } = state;
+  const { any, canGroup, canUngroup, editable, table, image } = state;
   const edit = editable && any;
   return (
     <ContextMenuContent className="min-w-56" onCloseAutoFocus={onCloseAutoFocus}>
@@ -104,6 +109,14 @@ export function ElementContextMenu({
           </ContextMenuItem>
           <ContextMenuItem variant="destructive" onClick={() => actions.table('delete')}>
             <TableIcon /> {t('tableDelete')}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      ) : null}
+      {image && editable ? (
+        <>
+          <ContextMenuItem onClick={actions.replaceImage}>
+            <ImageIcon /> {t('replaceImage')}
           </ContextMenuItem>
           <ContextMenuSeparator />
         </>

@@ -163,6 +163,41 @@ describe('doc autosave', () => {
     expect(statuses).not.toContain('conflict');
   });
 
+  test('a write that saves other text than it was given (a refused file left out) makes that text the saved one', async () => {
+    const clock = fakeTimers();
+    const file = fakeFile('start', clock);
+    let editor = 'start';
+    const statuses: DocSaveStatus[] = [];
+    const saver = createDocSaver(
+      { version: file.version(), text: 'start' },
+      {
+        artifactId: `doc-${++docs}`,
+        // The writer drops "+bad" before it saves, and says what it saved.
+        write: async (text, base) => {
+          const saved = text.replace('+bad', '');
+          return { version: await file.write(saved, base), text: saved };
+        },
+        read: async () => ({ version: file.version(), text: file.text }),
+        text: () => editor,
+        onStatus: (s) => statuses.push(s),
+        onConflict: () => {},
+        isConflict: (err) => err instanceof Conflict,
+        timers: clock.timers,
+      },
+    );
+    editor = 'start+bad';
+    saver.edited('structural');
+    await clock.advance(5_000);
+    expect(file.text).toBe('start');
+    // The editor shows "+bad" again (an undo): it differs from the saved text, so it saves.
+    editor = 'start+bad';
+    saver.edited('structural');
+    await clock.advance(5_000);
+    expect(file.writes).toHaveLength(2);
+    expect(file.text).toBe('start');
+    expect(statuses).not.toContain('conflict');
+  });
+
   test('two saves never start closer than SAVE_GAP_MS', async () => {
     const { clock, file, type, saver } = setup();
     for (let i = 1; i <= 5; i++) {

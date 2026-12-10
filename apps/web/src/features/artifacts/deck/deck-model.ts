@@ -383,6 +383,7 @@ export function duplicateSlide(src: DeckSource, id: string): DeckOpResult {
     const copy = slide.cloneNode(true) as Element;
     copy.setAttribute('data-slide', uniqueId(taken));
     reId(copy, taken, true);
+    freshHtmlIds(copy, doc);
     placeSlide(doc, slide, copy);
     return { slides: [copy.getAttribute('data-slide')!] };
   });
@@ -513,6 +514,7 @@ export function pasteSlides(
       else taken.add(own);
       reId(slide, taken, false);
       idSlide(slide, taken);
+      freshHtmlIds(slide, doc);
       placeSlide(doc, anchor, slide);
       anchor = slide;
       added.push(slide.getAttribute('data-slide')!);
@@ -679,6 +681,7 @@ export function duplicateElements(
       if (!el) continue;
       const copy = el.cloneNode(true) as Element;
       reId(copy, taken, true);
+      freshHtmlIds(copy, doc);
       const box = inlineBox(copy);
       if (box) writeBox(copy, { ...box, x: box.x + dx, y: box.y + dy });
       placeAfter(el, copy);

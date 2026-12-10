@@ -397,10 +397,11 @@ export async function loadConfigView(project: ViewProject, variant: ConfigReleas
  * `owner` may get moves: its agent's view (none for `default`) and its
  * owner's (`view:*`). For a cache keyed before the session's variant is
  * known: the turn gate's desired release memo (trap T24). Null outside view
- * mode (no query).
+ * mode: no query with the flag off or the workspace unseeded, and no view
+ * read when its config volume no longer serves it ({@link viewVersion}).
  */
 export async function sessionViewsKey(project: ViewProject, agentName: string | null, owner: string | null): Promise<string | null> {
-  if (!viewModeOn(project)) return null;
+  if (!(await viewVersion(project))) return null;
   // A session bound to `default` gets no agent's view (`viewSessionAgent`): only its owner's can apply.
   const agent = namedAgent(agentName);
   const views = await Promise.all([agent ? loadConfigView(project, `view:${agent}`, owner) : null, loadConfigView(project, VIEW_OF_OWNER, owner)]);

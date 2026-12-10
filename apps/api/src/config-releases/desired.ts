@@ -246,7 +246,8 @@ export async function resolveDesiredRelease(
     agent = allowed ? decision.agent : null;
     agentRepoint = {
       from: decision.dropped,
-      to: decision.agent,
+      // In view mode the session's view may not read the default agent's file: the re-point names no target.
+      to: viewMode ? null : decision.agent,
       applied: allowed,
       reason: allowed
         ? `This project's configuration no longer declares the agent "${decision.dropped}" this session was created with. ` +
@@ -254,7 +255,7 @@ export async function resolveDesiredRelease(
         : viewMode
           ? `This project's configuration no longer declares the agent "${decision.dropped}" this session was created with. ` +
             'The session runs without an agent and holds no agent access, because a session keeps its agent. ' +
-            `Start a new session to run the project's default agent, "${decision.agent}".`
+            "Start a new session to run the project's default agent."
           : `This project's configuration no longer declares the agent "${decision.dropped}" this session was created with, ` +
             `and this session's owner may not run the project's default agent, "${decision.agent}". The session runs without ` +
             'an agent and holds no agent access. Ask a project manager for access to that agent.',

@@ -141,7 +141,7 @@ type ConfigMode = 'follow-base';
 export interface ConfigReleaseAgentRepoint {
   /** The agent name `project_sessions.agent_name` held. */
   from: string;
-  /** The project's declared default agent, or null when there was none. */
+  /** The project's declared default agent, or null when there was none, or in view mode (a view may not read its file). */
   to: string | null;
   /** True when the release is built for `to`. False ⇒ the session runs no agent. */
   applied: boolean;
@@ -505,8 +505,9 @@ const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
  *   (no file: the root manifest; the view: what it reads, and while the use
  *   set ships the files of the kept skills and tools and the root
  *   `AGENTS.md` / `CLAUDE.md`), and so is one whose message names an agent
- *   other than `self` (bare `agents` included). An issue of a skill, tool,
- *   command or extension the set no longer names is dropped.
+ *   other than `self` that the cut set does not already name in `agent`
+ *   (bare `agents` and `self`'s own issues included). An issue of a skill,
+ *   tool, command or extension the set no longer names is dropped.
  * While the use set ships (OQ1), an agent's sections never depend on
  * grants; its issues do: a grant change can move its compile's bytes. Pure.
  */
@@ -542,14 +543,16 @@ export function cutViewGovernance(
       commands: new Set(Object.keys(set.commands ?? {})),
       extensions: new Set(Object.keys(set.extensions ?? {})),
     };
-    const namesAnother = issues ? otherAgentMention(self, issues.agents, set.manifest_issues) : null;
+    // A name the cut set already holds (`self`, a subagent it ships) tells nothing new.
+    const namesAnother = issues ? otherAgentMention(new Set(Object.keys(set.agent ?? {})).add(self ?? ''), issues.agents, set.manifest_issues) : null;
     const inUse = self && VIEW_SHIPS_USE_SET ? useSetTest(out) : () => false;
     const shown = set.manifest_issues.filter((issue) => {
       const [head, name] = String(issue.path).split('.');
-      if (head === 'agents' && name !== undefined) return name === self;
+      if (head === 'agents' && name !== undefined && name !== self) return false;
+      if (namesAnother?.test(String(issue.message ?? ''))) return false;
+      if (head === 'agents' && name !== undefined) return true;
       const file = issue.file ?? issues?.root;
       if (issues && file !== undefined && !issues.readable(file) && !inUse(file)) return false;
-      if (namesAnother?.test(String(issue.message ?? ''))) return false;
       const section = NAMED_SECTIONS.find((key) => key === head);
       return !section || name === undefined || named[section].has(name);
     });
@@ -567,18 +570,18 @@ function useSetTest(set: Record<string, unknown>): (path: string) => boolean {
 }
 
 /**
- * A test for a message that names an agent other than `self`, as a whole
+ * A test for a message that names an agent outside `known`, as a whole
  * word: every agent the manifest names and every agent an issue path names
- * (`agents.<name>…`, an agent the runtime dropped included). Null: no other
+ * (`agents.<name>…`, an agent the runtime dropped included). Null: no such
  * agent.
  */
-function otherAgentMention(self: string | null, manifestAgents: ReadonlySet<string>, issues: ReadonlyArray<{ path: string }>): RegExp | null {
+function otherAgentMention(known: ReadonlySet<string>, manifestAgents: ReadonlySet<string>, issues: ReadonlyArray<{ path: string }>): RegExp | null {
   const others = new Set(manifestAgents);
   for (const { path } of issues) {
     const [head, name] = String(path).split('.');
     if (head === 'agents' && name) others.add(name);
   }
-  if (self) others.delete(self);
+  for (const name of known) others.delete(name);
   if (others.size === 0) return null;
   const names = [...others].sort((a, b) => b.length - a.length).map((name) => name.replace(REGEXP_SPECIAL, '\\$&'));
   return new RegExp(`(?<![\\w-])(?:${names.join('|')})(?![\\w-])`);
@@ -990,7 +993,7 @@ async function buildFromVolume(
     // An outage of the config volume is no compile failure: it throws, as an
     // outage of the file reads below does, so the caller answers 503.
     rethrowConfigVolumeUnavailable(error);
-    return { ...base, reason: `${COMPILED_GOVERNANCE_FAILED}: ${(error as Error).message}` };
+    return { ...base, reason: `${COMPILED_GOVERNANCE_FAILED}: ${failureForReader(project, version, variant, error)}` };
   }
   const etag = agentConfigEtag(governance);
   const withGovernance: ConfigRelease = { ...base, compiled_governance: governance, compiled_governance_etag: etag };
@@ -1196,6 +1199,19 @@ export async function buildConfigRelease(
 
 const REPOSITORY_ACCESS_WITHHELD = 'repository access withheld';
 const COMPILED_GOVERNANCE_FAILED = 'compiled governance failed';
+/** What a view's release says when its compile fails: the error can quote other agents' issues and unread files. */
+const VIEW_COMPILE_FAILED = "this session's view of the config did not compile; the server log names the cause";
+
+/**
+ * The compile error a release may carry. A view's release names no cause
+ * (Drive-style Access Plan A5.1): the full error goes to the server log.
+ */
+function failureForReader(project: { projectId: string }, version: string, variant: ConfigReleaseVariant, error: unknown): string {
+  const message = (error as Error).message;
+  if (!isViewVariant(variant)) return message;
+  logger.warn('[config-releases] a view release did not compile', { project_id: project.projectId, version, variant, error: message });
+  return VIEW_COMPILE_FAILED;
+}
 
 /** A view is built from a config volume version only (`path_access` runs on the config volume): a git commit has none. */
 function viewNeedsVolume(commit: string): ConfigRelease {

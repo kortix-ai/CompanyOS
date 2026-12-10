@@ -63,6 +63,35 @@ export interface DeclaredAgentRoster {
   onlyDeclared?: boolean;
 }
 
+/** A manifest with no enabled agent: it adopted no governance. */
+export const UNGOVERNED_ROSTER: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: true, governed: false };
+/** A manifest that could not be read or parsed: never decide on it. */
+export const UNREADABLE_ROSTER: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: false, governed: false };
+
+/**
+ * PURE. The roster of a manifest's loaded agents (`extractAgents`,
+ * `loadProjectAgents`). A manifest that is not YAML, or that failed to parse
+ * an agent entry, proves nothing about which agents exist: unreadable, the
+ * rule of `grantFromLoadedAgents`.
+ */
+export function rosterFromLoadedAgents(loaded: {
+  specs: ReadonlyArray<{ name: string; enabled: boolean }>;
+  errors: readonly unknown[];
+  defaultAgent?: string | null;
+  manifestSyntaxError?: string;
+}): DeclaredAgentRoster {
+  if (loaded.manifestSyntaxError !== undefined || loaded.errors.length > 0) return UNREADABLE_ROSTER;
+  const enabled = loaded.specs.filter((spec) => spec.enabled).map((spec) => spec.name);
+  if (enabled.length === 0) return UNGOVERNED_ROSTER;
+  return {
+    enabled,
+    defaultAgent: loaded.defaultAgent && enabled.includes(loaded.defaultAgent) ? loaded.defaultAgent : null,
+    readable: true,
+    governed: true,
+    onlyDeclared: true,
+  };
+}
+
 export type SessionAgentDecision =
   /** The session keeps its agent. `agent` is null when the project has no default to resolve. */
   | { kind: 'declared'; agent: string | null }

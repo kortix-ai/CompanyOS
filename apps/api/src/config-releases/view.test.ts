@@ -221,6 +221,20 @@ describe('the manifest issues of a view: only those in its files, none that name
     ]);
   });
 
+  test("an issue of its own agent that names another agent is dropped; a name the cut set already holds is kept", () => {
+    const own = JSON.stringify({
+      agent: { alpha: {}, helper: {} },
+      manifest_issues: [
+        { path: 'agents.alpha.subagents', message: 'subagent "secret-billing" is off', severity: 'error' },
+        { path: 'agents.alpha.subagents', message: 'subagent "helper" has no model', severity: 'warning' },
+        { path: 'agents.alpha.model', message: 'own issue', severity: 'error' },
+      ],
+    });
+    const cut = JSON.parse(cutViewGovernance(own, 'alpha', null, { readable: () => true, root: 'kortix.yaml', agents: new Set(['alpha', 'helper', 'secret-billing']) })!);
+    expect(cut.manifest_issues.map((issue: { message: string }) => issue.message)).toEqual(['subagent "helper" has no model', 'own issue']);
+    expect(JSON.stringify(cut)).not.toContain('secret-billing');
+  });
+
   test("a file it reads keeps its issues; `beta-tools` is no mention of `beta`", () => {
     expect(kept(() => true)).toContain('tools: a module of beta-tools is missing');
     expect(kept(() => true)).toContain('tools: a module is missing');

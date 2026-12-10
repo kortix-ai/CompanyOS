@@ -22,6 +22,13 @@
  * - `agents/<n>.md`, outside the root's folder, keeps its answer of the
  *   repository's top `agents/`: `project.agent.write`.
  *
+ * `manifest_path` on every route that writes it (`PATCH /v1/workspaces/:id`,
+ * `PATCH /v1/projects/:id`, `POST /v1/projects`,
+ * `POST /v1/projects/link-repository`): a path no config read can open, or a
+ * manifest inside a fixed config folder, answers 400 `manifest_path_invalid`
+ * with a one-line reason, before any write and before any GitHub call. A
+ * leading `./` is removed; the file name is free.
+ *
  * Every fixture is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
@@ -205,5 +212,85 @@ describe('a root in a folder: its config folders take their own write right', ()
       ['skill role removes a skill file', 403, AGENT],
       ['skill and agent role removes a skill file', 200, 'applied'],
     ]);
+  });
+});
+
+describe('manifest_path: every route that writes it refuses a path that breaks the config or loosens a write right', () => {
+  const INVALID = 'manifest_path_invalid';
+  const ABSOLUTE = 'manifest_path is relative to the repository root: it does not start with "/".';
+  const IN_FOLDER = (folder: string) => `manifest_path is inside the config folder "${folder}/": put the manifest at the repository root or in a folder that is not a config folder.`;
+  /** Each refused value and the one-line reason the 400 names. */
+  const REFUSED: Array<[sent: string, reason: string]> = [
+    ['/config/kortix.yaml', ABSOLUTE],
+    ['config\\kortix.yaml', 'manifest_path separates folders with "/", never "\\".'],
+    ['config/\u0000kortix.yaml', 'manifest_path holds no NUL character.'],
+    ['../kortix.yaml', 'manifest_path holds no "..".'],
+    ['config/../kortix.yaml', 'manifest_path holds no "..".'],
+    ['config/', 'manifest_path names a file: it does not end with "/".'],
+    ['config//kortix.yaml', 'manifest_path holds no empty or "." segment.'],
+    ['config/./kortix.yaml', 'manifest_path holds no empty or "." segment.'],
+    ['.', 'manifest_path holds no empty or "." segment.'],
+    ['agents/kortix.yaml', IN_FOLDER('agents')],
+    ['agents/sub/kortix.yaml', IN_FOLDER('agents')],
+    ['skills/kortix.yaml', IN_FOLDER('skills')],
+    ['prompts/kortix.yaml', IN_FOLDER('prompts')],
+    ['./prompts/kortix.yaml', IN_FOLDER('prompts')],
+    ['harnesses/opencode/kortix.yaml', IN_FOLDER('harnesses/opencode')],
+    ['.kortix/opencode/kortix.yaml', IN_FOLDER('.kortix/opencode')],
+  ];
+  /** Each accepted value and what the row then holds: a leading `./` is removed; the file name is free. */
+  const ACCEPTED: Array<[sent: string, stored: string]> = [
+    ['config/kortix.yaml', 'config/kortix.yaml'],
+    ['kortix.toml', 'kortix.toml'],
+    ['./config/kortix.yaml', 'config/kortix.yaml'],
+    ['harnesses/kortix.yaml', 'harnesses/kortix.yaml'],
+    ['agentsmith/kortix.yaml', 'agentsmith/kortix.yaml'],
+    ['team.kortix.yml', 'team.kortix.yml'],
+  ];
+
+  const storedPath = async (projectId: string) => (await db.select({ manifestPath: projects.manifestPath }).from(projects).where(eq(projects.projectId, projectId)))[0]!.manifestPath;
+
+  test('PATCH /v1/workspaces/:id and /v1/projects/:id: 400 manifest_path_invalid with the reason, the row unchanged; a valid path is stored', async () => {
+    const w = await fx.workspace('off');
+    const before = await storedPath(w.projectId);
+    for (const route of [`/v1/workspaces/${w.projectId}`, `/v1/projects/${w.projectId}`]) {
+      for (const [sent, reason] of REFUSED) {
+        const r = await call(w, 'PATCH', route, { manifest_path: sent });
+        expect([route, sent, r.status, r.body]).toEqual([route, sent, 400, { error: reason, code: INVALID }]);
+        expect([route, sent, await storedPath(w.projectId)]).toEqual([route, sent, before]);
+      }
+    }
+    for (const [sent, stored] of ACCEPTED) {
+      const r = await call(w, 'PATCH', `/v1/workspaces/${w.projectId}`, { manifest_path: sent });
+      expect([sent, r.status]).toEqual([sent, 200]);
+      expect([sent, await storedPath(w.projectId)]).toEqual([sent, stored]);
+    }
+  });
+
+  test('POST /v1/projects and POST /v1/projects/link-repository: 400 before any GitHub call, and no project is created', async () => {
+    const w = await fx.workspace('off');
+    const outbound: string[] = [];
+    const inner = globalThis.fetch;
+    // A GitHub call would mean the route went past the check: record it and answer as GitHub does for no repository.
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (url.hostname.endsWith('github.com')) {
+        outbound.push(url.hostname);
+        return new Response('{"message":"Not Found"}', { status: 404, headers: { 'content-type': 'application/json' } });
+      }
+      return inner(input, init);
+    }) as typeof fetch;
+    try {
+      const count = async () => (await db.select({ projectId: projects.projectId }).from(projects)).length;
+      const before = await count();
+      const created = await call(w, 'POST', '/v1/projects', { repo_url: 'https://github.com/example-org/synthetic-repo', manifest_path: 'prompts/kortix.yaml' });
+      const linked = await call(w, 'POST', '/v1/projects/link-repository', { repo_full_name: 'example-org/synthetic-repo', github_token: 'synthetic-token', manifest_path: '/kortix.yaml' });
+      expect([created.status, created.body]).toEqual([400, { error: IN_FOLDER('prompts'), code: INVALID }]);
+      expect([linked.status, linked.body]).toEqual([400, { error: ABSOLUTE, code: INVALID }]);
+      expect(outbound).toEqual([]);
+      expect(await count()).toBe(before);
+    } finally {
+      globalThis.fetch = inner;
+    }
   });
 });

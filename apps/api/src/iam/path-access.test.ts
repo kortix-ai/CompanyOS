@@ -98,6 +98,28 @@ describe('config write with the root in a folder: the config folders are beside 
     expect(configWriteAction('config/agents', ROOT)).toBe(AGENT);
   });
 
+  test('a root inside a fixed config folder never loosens the answer from the repository root', () => {
+    expect(configWriteAction('agents/bob.md', 'agents/kortix.yaml')).toBe(AGENT);
+    expect(configWriteAction('agents/sub/bob.md', 'agents/sub/kortix.yaml')).toBe(AGENT);
+    expect(configWriteAction('skills/x/SKILL.md', 'skills/kortix.yaml')).toBe(SKILL);
+    expect(configWriteTargets('skills/x/SKILL.md', 'remove', 'skills/kortix.yaml')).toEqual(['skills/x/SKILL.md', 'agents']);
+    // Both folders: the repository's top `skills/` and the `skills/` beside the root.
+    expect(configWriteTargets('skills/skills/x/SKILL.md', 'remove', 'skills/kortix.yaml')).toEqual(['skills/skills/x/SKILL.md', 'agents', 'skills/agents']);
+    // The repository's answer wins when it is not the file right.
+    expect(configWriteAction('skills/agents/a.md', 'skills/kortix.yaml')).toBe(SKILL);
+  });
+
+  test('a root two folders down: only the folders beside it are config folders', () => {
+    expect(configWriteAction('config/agents/a.md', 'config/sub/kortix.yaml')).toBe(FILE);
+    expect(configWriteAction('config/sub/agents/a.md', 'config/sub/kortix.yaml')).toBe(AGENT);
+    expect(configWriteTargets('config/sub/skills/x/SKILL.md', 'remove', 'config/sub/kortix.yaml')).toEqual(['config/sub/skills/x/SKILL.md', 'config/sub/agents']);
+  });
+
+  test('a root spelled with a leading ./ is the same root', () => {
+    expect(configWriteAction('config/agents/a.md', './config/kortix.yaml')).toBe(AGENT);
+    expect(configWriteTargets('config/skills/x/SKILL.md', 'remove', './config/kortix.yaml')).toEqual(['config/skills/x/SKILL.md', 'config/agents']);
+  });
+
   test('pathLevel and loadConfigWriteFacts take the root: the agent right writes an agent prompt beside it, the file right does not', async () => {
     expect(pathLevel(config([AGENT], null, ROOT), 'config', 'config/agents/ana.md')).toBe('write');
     expect(pathLevel(config([SKILL, FILE], null, ROOT), 'config', 'config/agents/ana.md')).toBe('read');

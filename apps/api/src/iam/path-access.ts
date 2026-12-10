@@ -19,7 +19,8 @@
  *   write on `agents`: it edits the agents that name the skill
  *   ({@link configWriteTargets}). The folders are beside the root manifest:
  *   for a root in a folder (`config/kortix.yaml`), `config/agents/` needs
- *   `project.agent.write` ({@link configRootRelative}).
+ *   `project.agent.write` ({@link configRootRelative}). A fixed folder at
+ *   the repository root keeps its action whatever the root.
  * - Config read: a file of an agent or a skill that IAM closes to the
  *   principal is none; every other path is read (the route asked its read
  *   right first). Config has no manage.
@@ -138,24 +139,36 @@ function configRootRelative(path: string, root?: string | null): string {
 }
 
 /**
- * The action that writes `path` in the config: its fixed folder's, else
- * `project.file.write` (the files route). The folders are beside root
- * manifest `root` ({@link configRootRelative}); no root: `kortix.yaml`.
+ * The action that writes `path` in the config, never looser than the answer
+ * from the repository root: the fixed folder `path` is in from the
+ * repository root, when that folder's action is not `project.file.write`;
+ * else the fixed folder it is in beside root manifest `root`
+ * ({@link configRootRelative}); else `project.file.write` (the files route).
+ * So a root inside a fixed folder (`agents/kortix.yaml`) takes nothing away
+ * from that folder. No root: `kortix.yaml`.
  */
 export function configWriteAction(path: string, root?: string | null): ConfigWriteAction {
-  const folder = configFolderOf(configRootRelative(path, root));
+  const fromRepository = folderWrite(configFolderOf(path));
+  return fromRepository !== PROJECT_ACTIONS.PROJECT_FILE_WRITE ? fromRepository : folderWrite(configFolderOf(configRootRelative(path, root)));
+}
+
+function folderWrite(folder: ConfigFolder | null): ConfigWriteAction {
   return folder ? CONFIG_FOLDER_WRITE[folder] : PROJECT_ACTIONS.PROJECT_FILE_WRITE;
 }
 
 /**
  * The config paths a principal must hold at write to write or remove
- * `path`: the path itself; for a remove in `skills/` also the `agents`
- * folder beside root manifest `root` (`agents`, `config/agents` for
- * `config/kortix.yaml`), because the skills route's remove edits the agents
- * that name the skill.
+ * `path`: the path itself; for a remove in a `skills` folder also the
+ * `agents` folder beside it, because the skills route's remove edits the
+ * agents that name the skill: `agents` for the repository's top `skills/`,
+ * `<root folder>agents` for the one beside root manifest `root`
+ * (`config/agents` for `config/kortix.yaml`). Each path once.
  */
 export function configWriteTargets(path: string, op: 'write' | 'remove', root?: string | null): string[] {
-  return op === 'remove' && configFolderOf(configRootRelative(path, root)) === 'skills' ? [path, `${configRootDir(root)}agents`] : [path];
+  const targets = [path];
+  if (op === 'remove' && configFolderOf(path) === 'skills') targets.push('agents');
+  if (op === 'remove' && configFolderOf(configRootRelative(path, root)) === 'skills') targets.push(`${configRootDir(root)}agents`);
+  return [...new Set(targets)];
 }
 
 /** One principal's config facts for one request. */

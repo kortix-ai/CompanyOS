@@ -20,7 +20,17 @@ import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { listAccessible } from '../iam/authorize';
 import { visibleDirectory } from '../iam/directory-visibility';
-import { loadProjectForUser, projectCapabilityAllowed, resolveUserIdentities } from '../projects/surface';
+import {
+  configGrantById,
+  configShareView,
+  loadProjectForUser,
+  projectCapabilityAllowed,
+  removalDropsAgentRead,
+  resolveUserIdentities,
+  shareConfigPath,
+  unshareConfigGrant,
+} from '../projects/surface';
+import { isConfigTreePath } from '../iam/path-access';
 import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectFolderOwnsPath } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
@@ -333,7 +343,7 @@ async function sessionCallerOn(drive: DriveRow, userId: string, sessionId: strin
     userId,
     grants: [...grants, ...reach],
     personalFolder: null,
-    subject: { agentIds: new Set([principalId]), admin: false, privateChannelFolders, projectFolderMade: plan.projectFolderMade },
+    subject: { agentIds: new Set([principalId]), admin: false, privateChannelFolders, projectFolderMade: plan.projectFolderMade, pathAccess: plan.pathAccess },
     session: { principalId, agentName: session.agentName },
   };
 }
@@ -430,7 +440,7 @@ function privateFolders(caller: Pick<Caller, 'subject'>): PrivateChannelFolders 
  * unshare still read every stored grant in `caller.grants`.
  */
 function countingGrants(caller: Pick<Caller, 'grants' | 'subject'>): FolderGrant[] {
-  return caller.grants.filter((g) => grantCounts(g, caller.subject.projectFolderMade));
+  return caller.grants.filter((g) => grantCounts(g, caller.subject.projectFolderMade, caller.subject.pathAccess));
 }
 
 /** Folders that hold the tree together: never moved, deleted or renamed. */
@@ -1254,6 +1264,85 @@ async function grantLabels(drive: DriveRow, grants: FolderGrant[]): Promise<Map<
   return out;
 }
 
+/** A session (its own token or a token bound to one) never changes who reaches a config path. */
+async function refuseSessionShare(c: DriveContext, caller: Caller): Promise<NonNullable<Awaited<ReturnType<typeof actorFor>>>> {
+  const actor = await actorFor(c, caller.drive.accountId);
+  if (caller.session || callerKortixSessionId(c) || !actor || actor.credential.kind === 'agent_session') {
+    fail(403, 'A session cannot change who has access to a folder. Ask a project admin to change it in Drive.', 'session_cannot_share');
+  }
+  return actor;
+}
+
+/** GET access for a config tree path (`path_access` on, A2.5): its config grants and the role rule as general access. */
+async function configAccessOf(c: DriveContext, caller: Caller, path: string) {
+  const actor = await actorFor(c, caller.drive.accountId);
+  if (!actor) fail(404, 'File or folder not found');
+  const view = await configShareView(actor, caller.drive.projectId!, path);
+  if (!view.exists || (view.level === 'none' && !view.ownerOrAdmin)) fail(404, 'File or folder not found');
+  const labels = await grantLabels(caller.drive, view.grants);
+  return {
+    path,
+    access: view.level,
+    grantable: true,
+    grants: view.grants.map((g) => ({
+      grantId: g.grantId,
+      path: g.path,
+      inherited: g.path !== path,
+      system: g.source === 'system',
+      principalType: g.principalType,
+      principalId: g.principalId,
+      label: labels.get(`${g.principalType}:${g.principalId}`) ?? g.principalId,
+      level: g.level,
+    })),
+    generalAccess: { action: view.general.action, level: view.general.level, others: 'read' as const },
+  };
+}
+
+/** The caller may change who reaches config tree path `path`: manage there, or a workspace owner or admin (AD18). */
+async function mayShareConfig(c: DriveContext, caller: Caller, path: string) {
+  const actor = await refuseSessionShare(c, caller);
+  const view = await configShareView(actor, caller.drive.projectId!, path);
+  if (!view.exists || (view.level === 'none' && !view.ownerOrAdmin)) fail(404, 'File or folder not found');
+  if (view.level !== 'manage' && !view.ownerOrAdmin) fail(403, 'You cannot change who has access to this path');
+}
+
+/** PUT access for a config tree path: a config grant to a person, a team or an agent. */
+async function shareConfig(c: DriveContext, caller: Caller, path: string, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
+  await mayShareConfig(c, caller, path);
+  const { drive } = caller;
+  const projectId = drive.projectId!;
+  const id = body.principalId.trim();
+  let principal: { type: 'user' | 'group' | 'agent'; id: string };
+  if (body.principalType === 'agent') {
+    const declared = await projectAgentNames(projectId);
+    const existing = await projectAgentServiceAccount(projectId, id);
+    if (!declared.includes(id) && !existing) fail(404, 'No agent by that name in this project');
+    principal = { type: 'agent', id: existing ?? (await ensureAgentServiceAccount({ accountId: drive.accountId, projectId, agentName: id })) };
+  } else if (body.principalType === 'user') {
+    if (!isUuid(id) || !(await isAccountMember(drive.accountId, id))) fail(404, 'No person by that id in this workspace');
+    principal = { type: 'user', id };
+  } else {
+    if (!isUuid(id)) fail(404, 'No team by that id in this workspace');
+    principal = { type: 'group', id };
+  }
+  const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: body.level, grantedBy: caller.userId });
+  return { grantId };
+}
+
+/** DELETE access for a config grant; an agent never drops below read at the path (409, T15). */
+async function unshareConfig(c: DriveContext, caller: Caller, grant: Awaited<ReturnType<typeof configGrantById>> & object): Promise<void> {
+  await mayShareConfig(c, caller, grant.path);
+  const projectId = caller.drive.projectId!;
+  if (await removalDropsAgentRead(projectId, grant)) {
+    fail(
+      409,
+      `A session reads the config its agent started with, so taking away the agent's read access to ${grant.path} would not reach its running sessions yet. Change the agent's access to read instead.`,
+      'agent_view_follows_release',
+    );
+  }
+  await unshareConfigGrant(caller.drive.accountId, projectId, grant.grantId);
+}
+
 // GET /v1/drives/:driveId/access?path=
 drivesApp.openapi(
   createRoute({
@@ -1266,12 +1355,20 @@ drivesApp.openapi(
     summary: 'Who has access to a folder',
     description:
       'The grants on the folder and the ones it inherits from folders above it. ' +
-      '`grantable` is false for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on.',
+      '`grantable` is false for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on, unless `path_access` is on. ' +
+      'With `path_access` on, a path of the config tree (`/Agents`, `/Skills`, `/Config` and below) lists its config grants, and `generalAccess` names the role rule: ' +
+      'who holds `action` has `level`, everyone else with project access reads it. 404 for a config path the served config does not hold.',
     ...auth,
     request: { params: DriveParams, query: z.object({ path: z.string() }) },
     responses: {
       200: json(
-        z.object({ path: z.string(), access: AccessSchema, grantable: z.boolean(), grants: z.array(FolderGrantSchema) }),
+        z.object({
+          path: z.string(),
+          access: AccessSchema,
+          grantable: z.boolean(),
+          grants: z.array(FolderGrantSchema),
+          generalAccess: z.object({ action: z.string(), level: LevelSchema, others: z.literal('read') }).optional(),
+        }),
         'Folder access',
       ),
       ...errors(400, 401, 404),
@@ -1280,11 +1377,12 @@ drivesApp.openapi(
   async (c) => {
     const caller = await loadDrive(c);
     const path = drivePath(c.req.query('path'), { allowRoot: true });
+    if (caller.subject.pathAccess && isConfigTreePath(path)) return c.json(await configAccessOf(c, caller, path));
     const access = path === '/' ? folderAccess('/', caller.grants, caller.subject) : need(caller, path, 'read');
     const covering = grantsCovering(path, caller.grants, privateFolders(caller)).filter((g) => g.principalId !== caller.session?.principalId);
     const labels = await grantLabels(caller.drive, covering);
-    // The project folder is never shared (`PUT` answers `project_folder_not_shareable`); read only for a path in it.
-    const grantable = grantableFolder(path, privateFolders(caller)) && !(await projectFolderOwnsPath(caller.drive.projectId!, path));
+    // The project folder is not shared while `path_access` is off (`PUT` answers `project_folder_not_shareable`); read only for a path in it.
+    const grantable = grantableFolder(path, privateFolders(caller)) && (caller.subject.pathAccess === true || !(await projectFolderOwnsPath(caller.drive.projectId!, path)));
     return c.json({
       path,
       access,
@@ -1349,9 +1447,12 @@ drivesApp.openapi(
 
 const ShareBody = z.object({
   path: z.string(),
-  /** Only an agent: a person reaches a folder through an agent they may use. */
-  principalType: z.literal('agent'),
-  /** The agent's name. */
+  /**
+   * A Files folder: only an agent (a person reaches a folder through an agent they may use). A config tree path
+   * (`path_access` on): a person (`user`), a team (`group`) or an agent.
+   */
+  principalType: z.enum(['user', 'group', 'agent']),
+  /** The agent's name; a person's user id; a team's group id. */
   principalId: z.string().min(1).max(128),
   level: LevelSchema,
 });
@@ -1368,8 +1469,10 @@ drivesApp.openapi(
     summary: 'Share a folder',
     description:
       'Adds an agent to a shared Drive (a folder) at `read`, `write` or `manage`: every session of the agent mounts it, and everyone who may use the agent reaches it. 403 `feature_disabled` while `shared_drives` is off. ' +
-      'Sharing again changes the level. Running sessions pick the change up at once. Nothing is shared with a person, a team or the whole project. ' +
-      '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on: its access follows repository access.',
+      'Sharing again changes the level. Running sessions pick the change up at once. A Files folder is not shared with a person, a team or the whole project (400). ' +
+      '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on and `path_access` is off: its access follows repository access. ' +
+      'With `path_access` on, a path of the config tree (`/Agents`, `/Skills`, `/Config` and below) is shared with a person, a team or an agent: it must exist in the served config (404), ' +
+      'the caller needs manage there or must be a workspace owner or admin (403), and a session never shares (403 `session_cannot_share`).',
     ...auth,
     request: { params: DriveParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: {
@@ -1381,9 +1484,11 @@ drivesApp.openapi(
     const caller = await loadDrive(c);
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
     const path = drivePath(body.path, { allowRoot: false });
+    if (caller.subject.pathAccess && isConfigTreePath(path)) return c.json(await shareConfig(c, caller, path, body));
+    if (body.principalType !== 'agent') fail(400, 'A folder in Files is shared with an agent: everyone who may use the agent reaches it.');
     if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
-    // Read only for a path in the project folder: sharing elsewhere runs no new query.
-    if (await projectFolderOwnsPath(caller.drive.projectId!, path)) {
+    // Read only for a path in the project folder: sharing elsewhere runs no new query. With `path_access` on it is shared like any folder (A2.7).
+    if (!caller.subject.pathAccess && (await projectFolderOwnsPath(caller.drive.projectId!, path))) {
       fail(
         400,
         `Kortix manages who reaches ${PROJECT_FOLDER_DIR}: it follows repository access, so no folder in it is shared. Share a folder outside it.`,
@@ -1424,19 +1529,28 @@ drivesApp.openapi(
     'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'Stop sharing a folder with someone',
-    description: 'Running sessions that no longer reach the folder lose it at once; later ones never mount it.',
+    description:
+      'Running sessions that no longer reach the folder lose it at once; later ones never mount it. ' +
+      'With `path_access` on, a config grant (a path of `/Agents`, `/Skills`, `/Config`) is removed the same way; removing the grant that gives an agent its read access there answers 409 `agent_view_follows_release`.',
     ...auth,
     request: { params: z.object({ driveId: z.string(), grantId: z.string() }) },
     responses: {
       204: { description: 'Removed' },
       202: json(PendingSchema, 'Removed; running sessions not yet in line'),
-      ...errors(400, 401, 403, 404),
+      ...errors(400, 401, 403, 404, 409),
     },
   }),
   async (c) => {
     const caller = await loadDrive(c);
     const grantId = c.req.param('grantId');
     const grant = isUuid(grantId) ? caller.grants.find((g) => g.grantId === grantId) : undefined;
+    if (!grant && caller.subject.pathAccess && isUuid(grantId)) {
+      const config = await configGrantById(caller.drive.projectId!, grantId);
+      if (config) {
+        await unshareConfig(c, caller, config);
+        return c.body(null, 204);
+      }
+    }
     if (!grant) fail(404, 'Grant not found');
     if (grant.source === 'system' && grant.principalType === 'user' && personalFolderOf(grant.path) === grant.path) {
       fail(400, 'A person always has their own folder');
@@ -1486,6 +1600,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
     channelFolder: null,
     privateChannelFolders: privateFolders(caller),
     projectFolderMade: caller.subject.projectFolderMade,
+    pathAccess: caller.subject.pathAccess,
   });
   const plan = planFolderMounts(candidates, slots, privateFolders(caller));
   const agentGrant = (path: string) =>

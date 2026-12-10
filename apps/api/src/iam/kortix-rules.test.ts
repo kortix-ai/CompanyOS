@@ -385,3 +385,41 @@ test('My Kortix acts as its person: the agent boundary does not decide for it', 
   expect(decideAgentBoundary({ projectPolicies: [], boundary: { caller: 'mykortix', targets: ['*'] } })).toBeNull();
   expect(decideAgentBoundary({ projectPolicies: [], boundary: { caller: 'worker', targets: ['*'] } })?.action).toBe('block');
 });
+
+describe('a seeded Drive-style workspace: a config path write passes the list, its grants decide (A2.3, T9)', () => {
+  const changes = op('config.changes.create', 'project.file.write');
+  const setConfig = op('agents.config.set', 'project.agent.write', 'agent', 'PUT');
+  const skillWrite = op('skills.write', 'project.skill.write', 'agent', 'PUT');
+  const reads = grant(['project.file.read']);
+  const decide = (input: Partial<Parameters<typeof decideKortixOperation>[0]>) =>
+    decideKortixOperation({ operation: changes, grant: reads, projectPolicies: [], pathWritesByLevel: true, ...input });
+
+  test('a list without the action: the three config path writes run (the handler decides by the path level)', () => {
+    expect(decide({})).toEqual({ action: 'always_run', source: 'agent_permissions' });
+    expect(decide({ operation: skillWrite }).action).toBe('always_run');
+    expect(decide({ operation: setConfig, boundary: { caller: 'worker', targets: ['worker'] } }).action).toBe('always_run');
+  });
+
+  test('not seeded: the same list blocks them, as before', () => {
+    for (const operation of [changes, skillWrite, setConfig]) {
+      expect(decideKortixOperation({ operation, grant: reads, projectPolicies: [] })).toEqual({ action: 'block', source: 'agent_permissions' });
+    }
+  });
+
+  test('an Off list still blocks; an action that is no config path write still needs the list', () => {
+    expect(decide({ grant: grant([]) })).toEqual({ action: 'block', source: 'agent_permissions' });
+    expect(decide({ operation: secretsSet })).toEqual({ action: 'block', source: 'agent_permissions' });
+    expect(decide({ operation: op('sessions.create', 'project.session.start') }).action).toBe('block');
+  });
+
+  test("the @agents boundary, a workspace rule and the agent's rule set still decide", () => {
+    expect(decide({ operation: setConfig, boundary: { caller: 'worker', targets: ['sales'] } })).toEqual({ action: 'block', source: 'boundary' });
+    expect(decide({ projectPolicies: [{ match: 'kortix.*', action: 'block' }] }).action).toBe('block');
+    expect(decide({ projectPolicies: [{ match: 'kortix.config.*', action: 'require_approval' }] }).action).toBe('require_approval');
+    expect(decide({ connectorPolicies: [{ match: 'config.changes.create', action: 'block' }] }).action).toBe('block');
+  });
+
+  test('the kill switch (KORTIX_AGENT_RULES off) reads only the list, as before', () => {
+    expect(decideListOnly(changes, reads)).toEqual({ action: 'block', source: 'agent_permissions' });
+  });
+});

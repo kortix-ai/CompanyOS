@@ -48,7 +48,7 @@
  * with no grant stored, every answer equals today's. Facts without `access`
  * answer by today's rule, unchanged.
  */
-import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments } from '@kortix/db';
 import { AGENT_FILES_DIR } from '@kortix/manifest-schema';
 import {
@@ -62,12 +62,14 @@ import {
   maxFolderAccess,
   NO_PRIVATE_CHANNEL_FOLDERS,
   pathWithinFolder,
+  type FolderPrincipalType,
 } from '../drives/folders';
 import { type ConfigFolder, configFolderOf, configRelativePath } from '../shared/config-folders';
-import { db } from '../shared/db';
+import { db, withDbTransaction } from '../shared/db';
 import type { TokenBinding } from '../types';
 import { PROJECT_ACTIONS } from './actions';
 import { actingTokenBinding, type Actor, type Credential } from './actor';
+import { assignRole, revokeAssignment, SYSTEM_ACTOR } from './assignments';
 import { resolvePrincipal, type Verdict } from './authorize';
 import { objectGrantScoped } from './workspace-scope';
 
@@ -177,7 +179,7 @@ function filesLevel(path: string, { grants, subject }: FilesPathFacts): PathLeve
   let best: PathLevel = subject.admin && adminReaches(path, channels, subject) ? 'manage' : 'none';
   for (const g of grants) {
     if (best === 'manage') break;
-    if (grantCounts(g, subject.projectFolderMade) && grantCovers(g.path, path, channels) && grantReaches(g, subject)) best = maxFolderAccess(best, g.level);
+    if (grantCounts(g, subject.projectFolderMade, subject.pathAccess) && grantCovers(g.path, path, channels) && grantReaches(g, subject)) best = maxFolderAccess(best, g.level);
   }
   return best;
 }
@@ -243,7 +245,7 @@ export function configPrincipalKind(credential: Credential, binding: Pick<TokenB
 }
 
 /** The top folders of the config tree. */
-const CONFIG_TREE = { agents: '/Agents', skills: '/Skills', config: '/Config' } as const;
+export const CONFIG_TREE = { agents: '/Agents', skills: '/Skills', config: '/Config' } as const;
 
 /** An agent file's name: one file of the agent folder, `<name>.yaml` or `.yml` (`agentFileIssues`, manifest-schema). */
 const AGENT_FILE_NAME = /^[^/]+\.ya?ml$/i;
@@ -314,6 +316,12 @@ export interface ConfigAccessFacts {
   root: string;
   /** The config grants that reach the principal ({@link loadConfigPrincipal}). */
   grants: readonly FolderGrant[];
+  /**
+   * The workspace was seeded (A2.3, {@link pathAccessSeedOf}): an agent's
+   * level is its grants only, never its live rule. Absent or false: the live
+   * agent rule still decides (T12: `KORTIX_PATH_ACCESS=on` seeds nothing).
+   */
+  seeded?: boolean;
 }
 
 /**
@@ -325,7 +333,9 @@ export interface ConfigAccessFacts {
 export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'writes' | 'hidden'>, access: ConfigAccessFacts): PathLevel {
   const tree = treePath(path, access.root);
   const may: ConfigMay = (action) => facts.writes.has(action);
-  const rule = facts.hidden?.(path) ? 'none' : access.kind === 'agent' ? agentRule(may, path, tree) : roleRule(may, path, tree);
+  // Grants only, once seeded: the agent's `kortix_permissions` no longer move a path's level (T10).
+  const seededAgent = access.kind === 'agent' && access.seeded === true;
+  const rule = seededAgent || facts.hidden?.(path) ? 'none' : access.kind === 'agent' ? agentRule(may, path, tree) : roleRule(may, path, tree);
   const granted = grantLevel(access.grants, tree);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
@@ -428,4 +438,244 @@ export async function loadConfigPrincipal(actor: Actor, projectId: string): Prom
 export function projectFolderLevelOf(held: { read: boolean; write: boolean; push: boolean }): 'read' | 'write' | null {
   if (held.write && held.push) return 'write';
   return held.read ? 'read' : null;
+}
+
+// ─── Config grants: the tree, the seed, the store (Drive-style Access Plan A2.3, A2.5) ───
+
+/** `path` is a config tree path: one of the tree's top folders, or a path below one. */
+export function isConfigTreePath(path: string): boolean {
+  return Object.values(CONFIG_TREE).some((top) => pathWithinFolder(path, top));
+}
+
+/**
+ * The config path tree path `tree` stands on (the inverse of {@link treePath}),
+ * for a root manifest at `root`: a top folder's config folder (`/Agents`: the
+ * agent folder, `agents`; `/Skills`, `skills`; `/Config`, `''`, the whole
+ * config), else a repository-relative path. Null for a path that is not the
+ * tree path of its own config path (`/Config/agents/a.yaml` is
+ * `/Agents/a.yaml`). The same name and answer as the Files tree's own
+ * (Drive-style Access Plan A2.1): one copy stays when both land.
+ */
+export function configTreeSource(tree: string, root: string): string | null {
+  const agentsFolder = `${root.slice(0, root.lastIndexOf('/') + 1)}${AGENT_FILES_DIR}`;
+  let path: string | null = null;
+  if (tree === CONFIG_TREE.agents) return agentsFolder;
+  if (tree === CONFIG_TREE.skills) return 'skills';
+  if (tree === CONFIG_TREE.config) return '';
+  if (tree.startsWith(`${CONFIG_TREE.agents}/`)) path = `${agentsFolder}/${tree.slice(CONFIG_TREE.agents.length + 1)}`;
+  else if (tree.startsWith(`${CONFIG_TREE.skills}/`)) path = `skills/${tree.slice(CONFIG_TREE.skills.length + 1)}`;
+  else if (tree.startsWith(`${CONFIG_TREE.config}/`)) path = tree.slice(CONFIG_TREE.config.length + 1);
+  const relative = path === null ? null : configRelativePath(path);
+  return relative !== null && treePath(relative, root) === tree ? relative : null;
+}
+
+/**
+ * The level at tree path `tree` (a file or a folder of the config tree) with
+ * `path_access` on, for the share routes (design §1 `roleRule` and
+ * `agentRule`): the best of the principal's rule and its config grants.
+ * The rule: the tree path's write action ({@link configTreeWriteAction})
+ * gives manage in `/Agents` and write elsewhere; else `/Agents` reads (every
+ * member holds `project.read`), and `/Skills` and `/Config` read with
+ * `project.file.read`, else none. A seeded agent takes its grants only.
+ * `may` answers the write action and `project.file.read`.
+ */
+export function configShareLevel(tree: string, root: string, may: (action: string) => boolean, access: Pick<ConfigAccessFacts, 'kind' | 'grants' | 'seeded'>): PathLevel {
+  const action = configTreeWriteAction(tree, root);
+  const inAgents = pathWithinFolder(tree, CONFIG_TREE.agents);
+  const rule: PathLevel =
+    access.kind === 'agent' && access.seeded === true
+      ? 'none'
+      : may(action)
+        ? inAgents
+          ? 'manage'
+          : 'write'
+        : inAgents || may(PROJECT_ACTIONS.PROJECT_FILE_READ)
+          ? 'read'
+          : 'none';
+  const granted = grantLevel(access.grants, tree);
+  return RANK[granted] > RANK[rule] ? granted : rule;
+}
+
+/** The write action a path of the tree takes, for the share dialog's general access (the role rule). */
+export function configTreeWriteAction(tree: string, root: string): ConfigWriteAction {
+  const path = configTreeSource(tree, root);
+  if (pathWithinFolder(tree, CONFIG_TREE.agents)) return PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
+  if (pathWithinFolder(tree, CONFIG_TREE.skills)) return PROJECT_ACTIONS.PROJECT_SKILL_WRITE;
+  return path ? configWriteAction(path) : PROJECT_ACTIONS.PROJECT_FILE_WRITE;
+}
+
+/**
+ * The level the role rule gives a person whose role grants `tree`'s write
+ * action ({@link configTreeWriteAction}): manage in `/Agents`, else write.
+ * Every other person with project access reads it.
+ */
+export function configRoleRuleLevel(tree: string): 'manage' | 'write' {
+  return pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
+}
+
+/** The project metadata key of the seed marker: `{ version, at }` of the last seed (A2.3). */
+export const PATH_ACCESS_SEED_KEY = 'path_access_seed';
+
+export interface PathAccessSeedMarker {
+  /** The config volume version the agents were read at. */
+  version: string;
+  /** When the seed ran (ISO 8601). */
+  at: string;
+}
+
+/** The seed marker of a project's metadata, or null: the workspace was never seeded. */
+export function pathAccessSeedOf(metadata: unknown): PathAccessSeedMarker | null {
+  if (!metadata || typeof metadata !== 'object') return null;
+  const marker = (metadata as Record<string, unknown>)[PATH_ACCESS_SEED_KEY];
+  if (!marker || typeof marker !== 'object') return null;
+  const { version, at } = marker as Record<string, unknown>;
+  return typeof version === 'string' && typeof at === 'string' ? { version, at } : null;
+}
+
+/** An agent's level at each top folder of the tree, as its live rule answers it (A2.3). */
+export interface AgentSeedLevels {
+  agents: 'manage' | 'read';
+  skills: PathLevel;
+  config: PathLevel;
+}
+
+/**
+ * The live agent rule at the top of each tree folder, the automerge term
+ * included (design §1 `agentRule`, trap T3: an agent whose change is held
+ * today is held after the seed): `/Agents` manage with `project.agent.write`
+ * and automerge, else read; `/Skills` write with `project.skill.write` and
+ * automerge, read with `project.file.read`, else none; `/Config` the same
+ * with `project.file.write`. `may` is IAM's answer for the agent (its list
+ * ∩ its ceiling); `automerge` is `agentMayAutomerge`.
+ */
+export function agentSeedLevels(may: (action: string) => boolean, automerge: boolean): AgentSeedLevels {
+  const reads: PathLevel = may(PROJECT_ACTIONS.PROJECT_FILE_READ) ? 'read' : 'none';
+  return {
+    agents: automerge && may(PROJECT_ACTIONS.PROJECT_AGENT_WRITE) ? 'manage' : 'read',
+    skills: automerge && may(PROJECT_ACTIONS.PROJECT_SKILL_WRITE) ? 'write' : reads,
+    config: automerge && may(PROJECT_ACTIONS.PROJECT_FILE_WRITE) ? 'write' : reads,
+  };
+}
+
+/**
+ * The config grants that hold an agent's seed levels: `/Agents`, its own
+ * file `ownFile` (read, AD19), `/Skills` and `/Config`; none for a level of
+ * none. `readOnly` caps every level at read (AD27, a new agent's seed).
+ */
+export function agentSeedGrants(levels: AgentSeedLevels, ownFile: string, readOnly = false): Array<{ path: string; level: FolderLevel }> {
+  const cap = (level: PathLevel): PathLevel => (readOnly && RANK[level] > RANK.read ? 'read' : level);
+  const rows: Array<{ path: string; level: PathLevel }> = [
+    { path: CONFIG_TREE.agents, level: cap(levels.agents) },
+    { path: ownFile, level: 'read' },
+    { path: CONFIG_TREE.skills, level: cap(levels.skills) },
+    { path: CONFIG_TREE.config, level: cap(levels.config) },
+  ];
+  return rows.flatMap((r) => (r.level === 'none' ? [] : [{ path: r.path, level: r.level }]));
+}
+
+/**
+ * The actions that decide a config path today. On a seeded workspace they
+ * no longer open or close an agent's paths: its config grants do. The
+ * manifest validator warns when an agent's `kortix_permissions` adds one
+ * ({@link configPathActionWarning}).
+ */
+const PATH_DECIDING_ACTIONS: readonly string[] = [
+  PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+  PROJECT_ACTIONS.PROJECT_SKILL_WRITE,
+  PROJECT_ACTIONS.PROJECT_FILE_WRITE,
+  PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE,
+];
+
+/** The warning the manifest validator gives for an agent list that adds a path-deciding action on a seeded workspace. */
+export const CONFIG_PATH_ACTION_WARNING = 'this action does not open agent files while Drive-style access is on; share the folder';
+
+/** The path-deciding actions an agent list holds (legacy or workspace spelling), each once; every one for `all`. */
+export function pathDecidingActions(permissions: readonly string[] | 'all', normalize: (action: string) => string): string[] {
+  if (permissions === 'all') return [...PATH_DECIDING_ACTIONS];
+  return [...new Set(permissions.map(normalize).filter((a) => PATH_DECIDING_ACTIONS.includes(a)))];
+}
+
+const ROLE_BY_LEVEL: Record<FolderLevel, string> = { read: 'folder-reader', write: 'folder-writer', manage: 'folder-manager' };
+
+/** How the grant store names a principal kind: an agent is its service account. */
+export const storedPrincipalType = (type: FolderPrincipalType): 'user' | 'group' | 'service_account' => (type === 'agent' ? 'service_account' : type);
+
+/**
+ * Give one principal one level on one config tree path, replacing what it
+ * had there (the twin of `setFolderGrant`, drives/service.ts): one level per
+ * (principal, path), roles `folder-reader|writer|manager`, object type
+ * `config`, never a `folder` row (T7). The caller checked who may.
+ */
+export async function setConfigGrant(input: {
+  accountId: string;
+  projectId: string;
+  path: string;
+  principal: { type: FolderPrincipalType; id: string };
+  level: FolderLevel;
+  source: 'manual' | 'system' | 'seed';
+  grantedBy: string | null;
+}): Promise<string> {
+  const principalType = storedPrincipalType(input.principal.type);
+  const assignment = await assignRole(SYSTEM_ACTOR, input.accountId, {
+    principal: { type: principalType, id: input.principal.id },
+    roleKey: ROLE_BY_LEVEL[input.level],
+    scope: { type: 'project', id: input.projectId },
+    object: { type: 'config', id: input.path },
+    source: input.source,
+    grantedBy: input.grantedBy,
+  });
+  const others = await db
+    .select({ id: roleAssignments.assignmentId })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.accountId, input.accountId),
+        objectGrantScoped(),
+        eq(roleAssignments.scopeId, input.projectId),
+        eq(roleAssignments.objectType, 'config'),
+        eq(roleAssignments.objectId, input.path),
+        eq(roleAssignments.principalType, principalType),
+        eq(roleAssignments.principalId, input.principal.id),
+        ne(roleAssignments.assignmentId, assignment.assignmentId),
+      ),
+    );
+  for (const o of others) await revokeAssignment(SYSTEM_ACTOR, input.accountId, o.id, { skipWriterAuthz: true });
+  return assignment.assignmentId;
+}
+
+/**
+ * Run `fn` in one transaction that holds the project's config grant lock:
+ * the seed, a share, and the grants a save keeps in line take turns, so a
+ * seed never reads a person's share half written (T20).
+ */
+export function withConfigGrantLock<T>(projectId: string, fn: () => Promise<T>): Promise<T> {
+  return withDbTransaction(async () => {
+    await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`config-grants:${projectId}`}, 0))`);
+    return fn();
+  });
+}
+
+/** Remove one config grant (audited, the caches dropped). The caller checked who may. */
+export async function removeConfigGrant(accountId: string, grantId: string): Promise<void> {
+  await revokeAssignment(SYSTEM_ACTOR, accountId, grantId, { skipWriterAuthz: true });
+}
+
+/** A stored config grant row: {@link FolderGrant} with its grant id, source and stored principal id. */
+export type ConfigGrantRow = FolderGrant & { grantId: string; source: string };
+
+/**
+ * The config grants of `projectId` on tree path `path` or below it, or held
+ * by one of the service accounts `principals` (an agent's own grants
+ * anywhere): the rows a removed path or agent leaves behind (T16).
+ */
+export async function configGrantsOf(projectId: string, scope: { paths?: readonly string[]; principals?: readonly string[] }): Promise<ConfigGrantRow[]> {
+  const paths = scope.paths ?? [];
+  const principals = new Set(scope.principals ?? []);
+  if (paths.length === 0 && principals.size === 0) return [];
+  return (await listConfigGrants(projectId)).filter(
+    (g): g is ConfigGrantRow =>
+      g.grantId !== undefined &&
+      g.source !== undefined &&
+      (paths.some((p) => pathWithinFolder(g.path, p)) || (g.principalType === 'agent' && principals.has(g.principalId))),
+  );
 }

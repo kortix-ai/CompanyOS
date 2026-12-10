@@ -14,6 +14,7 @@ import {
   metadataClearSubtreeKey,
   metadataMergeSubtree,
   settleConfigImportAfterSwitch,
+  seedPathAccess,
   splitAgentsForPathAccess,
 } from '../projects/surface';
 import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
@@ -135,7 +136,10 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * on under a stored `path_access` on splits the tree it just imported. The
  * split reads the project as it will be after the write (its `metadata`):
  * the volume serves it then. It throws its refusal, and nothing is written.
- * A write that turns `path_access` off moves nothing back.
+ * Then each agent's live config rule is written as config grants and the
+ * project is marked seeded (projects/path-access-seed.ts, A2.3): a seed that
+ * fails throws too, and the flag stays off. Every off→on seeds again. A
+ * write that turns `path_access` off moves nothing back.
  */
 async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
   // Only these two keys decide what `path_access` resolves to (registry `requires`).
@@ -145,6 +149,7 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   const metadata = metadataAfterWrite(row.metadata, feature, enabled);
   if (!resolveFeatureFlag(metadata, 'path_access')) return;
   await splitAgentsForPathAccess({ ...row, metadata });
+  await seedPathAccess({ ...row, metadata });
 }
 
 /** `metadata` once `enabled` is written for `feature` (and its earlier keys cleared), as the SQL merge writes it. */

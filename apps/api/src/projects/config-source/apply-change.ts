@@ -195,7 +195,7 @@ import { parseManifestText, validateManifest, type ManifestIssue } from '@kortix
 import { structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
 import { HTTPException } from 'hono/http-exception';
-import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
+import { projectMetadataOf } from '../../feature-flags/for-project';
 import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry';
 import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
@@ -209,8 +209,10 @@ import {
   loadConfigAccessFacts,
   loadConfigPrincipal,
   loadConfigWriteFacts,
+  pathAccessSeedOf,
   pathLevel,
   pathLevelAtLeast,
+  treePath,
   type ConfigAccessFacts,
 } from '../../iam/path-access';
 import { actsAsFullIdentity } from '../../iam/person-credential';
@@ -245,6 +247,7 @@ import { notifyConfigVersionSaved } from '../lib/config-convergence-triggers';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { configReferences, isConfigPath, isContentPath } from './config-paths';
+import { type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
 import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
 import { ConfigVersionInvalidError, GIT_VERSION_ID, VOLUME_VERSION_ID, servableVolumeHead, type ConfigWriteResult } from './types';
@@ -431,14 +434,17 @@ async function servingVolume(project: ConfigStoreProject): Promise<ConfigVolume 
 }
 
 /**
- * Whether `path_access` is on for `project` (Drive-style Access Plan A2.2):
- * from a `ProjectRow`'s metadata with no query; a bare git project reads its
- * row. Asked only once the config volume serves the workspace, so the flag
- * never decides a workspace git serves.
+ * `path_access` for `project` (Drive-style Access Plan A2.2): null while it
+ * is off; on, whether the workspace was seeded (A2.3, `path_access_seed`).
+ * From a `ProjectRow`'s metadata with no query; a bare git project reads its
+ * row (the one query `projectFeatureFlagEnabled` runs). Asked only once the
+ * config volume serves the workspace, so the flag never decides a workspace
+ * git serves.
  */
-async function pathAccessFlag(project: ConfigStoreProject): Promise<boolean> {
-  if ('metadata' in project) return resolveFeatureFlag(project.metadata, 'path_access');
-  return featureFlagDef('path_access').available() && (await projectFeatureFlagEnabled(project.projectId, 'path_access'));
+async function pathAccessState(project: ConfigStoreProject): Promise<{ seeded: boolean } | null> {
+  const metadata = 'metadata' in project ? project.metadata : featureFlagDef('path_access').available() ? await projectMetadataOf(project.projectId) : undefined;
+  if (metadata === undefined || !resolveFeatureFlag(metadata, 'path_access')) return null;
+  return { seeded: pathAccessSeedOf(metadata) !== null };
 }
 
 /** The principal and its config grants with `path_access` on, read at most once per request; null: the flag is off. */
@@ -543,7 +549,7 @@ async function checkAt(
   opts: ApplyConfigChangeOptions,
   scan: boolean,
   principal: ConfigPrincipalLoader,
-): Promise<{ denied: ConfigChangeRefused | null; needsPerson: ConfigChangeRefused | null; record: CompileRecord }> {
+): Promise<{ denied: ConfigChangeRefused | null; needsPerson: ConfigChangeRefused | null; record: CompileRecord; before: CompiledVersion; compiled: CompiledVersion }> {
   const manifestPath = project.manifestPath ?? null;
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
@@ -555,10 +561,10 @@ async function checkAt(
     (await checkChange(actor, project.projectId, before, compiled, planned, principal, manifestPath)) ??
     (opts.check ? await opts.check(before, compiled) : null) ??
     (scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null);
-  if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal()) ?? validationRefusal(compiled), needsPerson: null, record: after.record };
+  if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal()) ?? validationRefusal(compiled), needsPerson: null, record: after.record, before, compiled };
   // Held (P4.4): checks 1 and 6 refuse, as a person cannot fix them by merging.
   const needsPerson = pathRefusal ? null : await personRefusal();
-  return { denied: pathRefusal ?? validationRefusal(compiled), needsPerson, record: after.record };
+  return { denied: pathRefusal ?? validationRefusal(compiled), needsPerson, record: after.record, before, compiled };
 }
 
 /** 400 `config_path_not_found` naming each removed path `base` does not hold, or null. */
@@ -700,7 +706,10 @@ async function applyToVolume(
   // `path_access` on (the volume serves the workspace): check 2 asks the Drive-style resolver. The principal and the
   // config grants that reach it are read once per request, by the first check with a path to decide.
   let loading: ReturnType<NonNullable<ConfigPrincipalLoader>> | undefined;
-  const principal: ConfigPrincipalLoader = (await pathAccessFlag(project)) ? () => (loading ??= loadConfigPrincipal(actor, project.projectId)) : null;
+  const access = await pathAccessState(project);
+  const principal: ConfigPrincipalLoader = access
+    ? () => (loading ??= loadConfigPrincipal(actor, project.projectId).then((p) => ({ ...p, seeded: access.seeded })))
+    : null;
   let on: VersionView = base;
   let mergeWaitLeft = MERGE_WAIT_MS;
   for (let save = 1; ; save++) {
@@ -713,7 +722,7 @@ async function applyToVolume(
       if (tooLarge) return tooLarge;
       throw err;
     }
-    const { denied, needsPerson, record } = checked;
+    const { denied, needsPerson, record, before, compiled } = checked;
     if (denied) return denied;
     // A request that answered already (its deadline) saves nothing, and holds nothing.
     opts.signal?.throwIfAborted();
@@ -739,7 +748,11 @@ async function applyToVolume(
     });
     if (result.status === 'applied') {
       // `noop`: Platinum kept the head, which equals the change; nothing new to record.
-      if (result.version.id !== on.id) await afterSave(cv, result, record, planned, manifestPath, opts);
+      if (result.version.id !== on.id) {
+        await afterSave(cv, result, record, planned, manifestPath, opts);
+        // `path_access` on: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
+        if (principal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, principal, access.seeded, { planned, atBase, before, compiled, manifestPath });
+      }
       return { ...result, noop: result.version.id === on.id };
     }
     if (save >= MAX_SAVES) {
@@ -1104,7 +1117,18 @@ async function checkChange(
   const below = targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'));
   // The first path below write is the first whose action IAM refused (and, flag on, no config grant raised): the load
   // stopped there, so its verdict is held.
-  if (below !== undefined) return deny(configWriteAction(below), verdicts.get(configWriteAction(below))!);
+  if (below !== undefined) {
+    const action = configWriteAction(below);
+    const verdict = verdicts.get(action)!;
+    if (!verdict.allowed) return deny(action, verdict);
+    // IAM grants the action, yet the path is below write: a seeded agent's grants decide its paths, not its list (A2.3).
+    const level = pathLevel({ config: facts }, 'config', below);
+    const tree = treePath(below, root);
+    return refused(403, 'config_path_level', `Saving ${tree} needs write access; the access here is ${level}. Someone who manages ${tree} can share write access.`, {
+      action,
+      paths: [below],
+    });
+  }
   // Check 3: each action the paths did not ask already. Past check 2 a verdict it holds is allowed, unless a config
   // grant raised a path its action refused (`path_access` on): that refusal stands here.
   const required = [...requiredManifestActions(beforeText, afterText, after.manifest?.path ?? before.manifest?.path ?? null)];
@@ -1211,6 +1235,56 @@ async function afterSave(
   void import('../lib/config-version-effects')
     .then(({ afterConfigVersionSaved }) => afterConfigVersionSaved(projectId, version.id, changedPaths(planned)))
     .catch(log('starting the after-version steps'));
+}
+
+/**
+ * With `path_access` on, after a save: the config grants follow the change
+ * (config-grant-upkeep.ts): the creator of a new agent file manages it, the
+ * agent reads its own file (AD19), a seeded workspace seeds a new agent
+ * read-only (AD27), and what the change removed or renamed takes its grants
+ * along (T16). A failure is logged; the save stands.
+ */
+async function keepGrantsAfterSave(
+  cv: ConfigVolume,
+  version: string,
+  project: ConfigStoreProject,
+  actor: Actor,
+  opts: ApplyConfigChangeOptions,
+  principal: NonNullable<ConfigPrincipalLoader>,
+  seeded: boolean,
+  change: { planned: PlannedChange; atBase: Map<string, FileState | null>; before: CompiledVersion; compiled: CompiledVersion; manifestPath: string | null },
+): Promise<void> {
+  if (!('accountId' in project)) return;
+  const { planned, atBase, before, compiled } = change;
+  try {
+    await keepConfigGrantsInLine({
+      project,
+      root: compiled.manifest?.path ?? before.manifest?.path ?? change.manifestPath ?? 'kortix.yaml',
+      added: planned.files.map((f) => f.path).filter((path) => (atBase.get(path) ?? null) === null),
+      removed: planned.removes,
+      exists: async (path) => (await statConfigPath(cv, path, version)) !== null,
+      grantsBefore: grantsOf(before),
+      grantsAfter: grantsOf(compiled),
+      creator: await creatorOf(actor, opts, principal),
+      seeded,
+    });
+  } catch (err) {
+    logger.warn(`[config-change] keeping the config grants in line after saving config version ${version} of project ${project.projectId} failed`, {
+      error: err instanceof Error ? err.name : typeof err,
+      code: (err as { code?: unknown } | null)?.code ?? null,
+    });
+  }
+}
+
+/** Who a new agent file's manage grant goes to (AD19): a person, an agent or a service account; none for Kortix or My Kortix. */
+async function creatorOf(actor: Actor, opts: ApplyConfigChangeOptions, principal: NonNullable<ConfigPrincipalLoader>): Promise<ConfigCreator | null> {
+  const c = actor.credential;
+  if (opts.system || c.kind === 'sandbox') return null;
+  const { kind } = await principal();
+  if (kind === 'person') return { type: 'user', id: actor.userId };
+  if (kind === 'borrowed') return null;
+  const serviceAccountId = c.kind === 'agent_session' || c.kind === 'service_account' ? c.serviceAccountId : null;
+  return serviceAccountId ? { type: 'agent', id: serviceAccountId } : null;
 }
 
 /** The author kind and id of `actor`, with no query: the git store's commit author is `Kortix` whatever they are. */

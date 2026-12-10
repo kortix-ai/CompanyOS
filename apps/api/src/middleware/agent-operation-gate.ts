@@ -20,8 +20,10 @@ import { config } from '../config';
 import { type AgentBoundary, KORTIX_CONNECTOR_SLUG, type KortixRuleDecision, decideKortixOperation, decideListOnly, isKortixPolicy } from '../iam/kortix-rules';
 import { type Operation, operationById, pathParams, requestOperation } from '../shared/operation-registry';
 import { enforcedSessionTrust } from '../iam/enforced-session-trust';
-import { agentPolicySet } from '../iam/agent-scope';
-import { isHumanOnlyAction } from '@kortix/shared/workspace-actions';
+import { agentListAllows, agentPolicySet } from '../iam/agent-scope';
+import { CONFIG_PATH_WRITE_ACTIONS } from '../iam/actions';
+import type { AgentGrant } from '@kortix/db';
+import { isHumanOnlyAction, toLegacyAction } from '@kortix/shared/workspace-actions';
 import { getAgentGrant } from './agent-scope';
 import { getRequestOnBehalfOf } from './on-behalf-of';
 
@@ -291,6 +293,25 @@ async function boundaryOf(operationId: string, caller: string, c: Context, path:
   return { caller, ...resolved, ...(unattended ? { unattended } : {}) };
 }
 
+/**
+ * Whether the agent's config grants decide this config path write instead of
+ * its list (Drive-style Access Plan A2.3): the list leaves the action out but
+ * is not Off, and the workspace is seeded (`path_access` on and
+ * `path_access_seed` set). Read only then: one select of the project row, on
+ * a request the list alone would refuse.
+ */
+async function pathWritesByLevel(operation: Operation, grant: AgentGrant | null, projectId: string | null): Promise<boolean> {
+  if (!projectId || !grant || !Array.isArray(grant.permissions) || grant.permissions.length === 0) return false;
+  if (!CONFIG_PATH_WRITE_ACTIONS.has(toLegacyAction(operation.action)) || agentListAllows(grant, operation.action)) return false;
+  const [{ projectMetadataOf }, { resolveFeatureFlag }, { pathAccessSeedOf }] = await Promise.all([
+    import('../feature-flags/for-project'),
+    import('../feature-flags/registry'),
+    import('../iam/path-access'),
+  ]);
+  const metadata = await projectMetadataOf(projectId);
+  return metadata !== undefined && resolveFeatureFlag(metadata, 'path_access') && pathAccessSeedOf(metadata) !== null;
+}
+
 /** Decide the request: nothing for allow, a Response for ask, a thrown 403 for block. */
 export async function gateAgentOperation(c: Context): Promise<Response | undefined> {
   if (!isAgentRequest(c)) return undefined;
@@ -330,6 +351,7 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
   );
   // Whose config this write changes: its own, or another agent's (projects/lib/agent-boundary-targets.ts).
   const boundary = grant?.agent ? await boundaryOf(operation.id, grant.agent, c, path, projectId) : undefined;
+  const byLevel = await pathWritesByLevel(operation, grant, projectId);
   const decision = decideKortixOperation({
     operation,
     grant,
@@ -338,6 +360,7 @@ export async function gateAgentOperation(c: Context): Promise<Response | undefin
     connectorPolicies: own.connectorPolicies,
     trust,
     ...(boundary ? { boundary } : {}),
+    ...(byLevel ? { pathWritesByLevel: true } : {}),
     ...(conditional ? await (async () => {
       const args = await requestArgs(c, path);
       return args ? { args, argsAvailable: true } : { argsAvailable: false };

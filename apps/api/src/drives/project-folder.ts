@@ -102,6 +102,8 @@ export interface ProjectDriveState {
   configVolume: boolean;
   /** The import made `/Project` (it may be empty). */
   projectFolderMade: boolean;
+  /** `path_access` resolves on (it needs `config_volume`): a grant made in `/Project` counts (A2.7). */
+  pathAccess: boolean;
 }
 
 /** The project folder is live: the flag resolves on and the import made it. */
@@ -118,7 +120,7 @@ export const projectFolderOwned = (state: ProjectDriveState): boolean => state.p
  */
 export async function projectDriveState(projectId: string): Promise<ProjectDriveState> {
   const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row) return { sharedDrives: false, configVolume: false, projectFolderMade: false };
+  if (!row) return { sharedDrives: false, configVolume: false, projectFolderMade: false, pathAccess: false };
   return driveStateOf(row.metadata);
 }
 
@@ -128,6 +130,7 @@ export function driveStateOf(metadata: unknown): ProjectDriveState {
     sharedDrives: resolveFeatureFlag(metadata, 'shared_drives'),
     configVolume: resolveFeatureFlag(metadata, 'config_volume'),
     projectFolderMade: projectFolderMade(metadata),
+    pathAccess: resolveFeatureFlag(metadata, 'path_access'),
   };
 }
 

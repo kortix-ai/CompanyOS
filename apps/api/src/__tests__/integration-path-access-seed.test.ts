@@ -1,0 +1,157 @@
+/**
+ * Integration test (real Postgres, the real app, Platinum faked at `fetch`):
+ * the seed of Drive-style access (Drive-style Access Plan A2.3, AD11).
+ *
+ * The operator's switch of `path_access` to on writes each declared agent's
+ * live config rule as config grants (`source = 'seed'`) and marks the
+ * workspace seeded (`path_access_seed = { version, at }`):
+ * - the rows equal the live rule, the automerge term included (T3): `/Agents`
+ *   manage only with `project.agent.write` and automerge, `/Skills` and
+ *   `/Config` write only with the action and automerge, read with
+ *   `project.file.read`, else none; every agent reads its own file (AD19);
+ * - the rows name the agent's service account, the one its session token
+ *   carries (open check 11);
+ * - a second run changes nothing; a switch off and on again keeps the rows a
+ *   person set and re-creates no seed row there (T20);
+ * - a seed that fails keeps the flag off and writes no marker.
+ *
+ * The answers across the seed are in `integration-path-access-seed-answers`.
+ * Every fixture is synthetic.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+
+const { pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
+const { eq, sql } = await import('drizzle-orm');
+const { projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { agentServiceAccountId } = await import('../drives/service');
+const { setConfigGrant, withConfigGrantLock } = await import('../iam/path-access');
+const { seedPathAccess } = await import('../projects/path-access-seed');
+const { loadProjectRow } = await import('../projects/lib/project-access');
+
+const world = pathAccessSeedWorld('kortix-path-seed-');
+const { fx, operatorPut, workspaceAt, metadataOf, configRows, rowsOf, send } = world;
+
+beforeAll(() => world.setup('integration-path-access-seed'));
+afterAll(() => world.teardown());
+
+describe('the switch seeds each agent its live rule', () => {
+  test('rows = the live rule with the automerge term, own file read, marker { version, at }; the rows name the session token\'s service account', async () => {
+    const w = await workspaceAt('seeded');
+    const rows = await configRows(w);
+    expect(rows.every((r) => r.source === 'seed')).toBe(true);
+    expect(rowsOf(rows, 'writer')).toEqual([
+      ['/Agents', 'manage'],
+      ['/Agents/writer.yaml', 'read'],
+      ['/Config', 'write'],
+      ['/Skills', 'write'],
+    ]);
+    // Without automerge its changes are held today: read everywhere, so they stay held (T3).
+    expect(rowsOf(rows, 'drafter')).toEqual([
+      ['/Agents', 'read'],
+      ['/Agents/drafter.yaml', 'read'],
+      ['/Config', 'read'],
+      ['/Skills', 'read'],
+    ]);
+    // No project.file.read: no /Skills or /Config row.
+    expect(rowsOf(rows, 'reader')).toEqual([
+      ['/Agents', 'read'],
+      ['/Agents/reader.yaml', 'read'],
+    ]);
+    // The Off list reads only the agent folder and its own file.
+    expect(rowsOf(rows, 'writer-edit')).toEqual([
+      ['/Agents', 'read'],
+      ['/Agents/writer-edit.yaml', 'read'],
+    ]);
+    expect(new Set(rows.map((r) => r.who)).size).toBe(9);
+
+    const marker = (await metadataOf(w)).path_access_seed as { version: string; at: string };
+    expect(marker.version).toBe(fx.headOf(w));
+    expect(Number.isNaN(Date.parse(marker.at))).toBe(false);
+
+    // Open check 11: a governed session's token carries the agent's service account, the principal of its rows.
+    const sa = await agentServiceAccountId(w.accountId, w.projectId, 'drafter');
+    const session = await fx.agentSession(w, w.owner, ['project.file.read'], 'drafter');
+    const { actor } = await session.writer();
+    expect(actor.credential.kind).toBe('agent_session');
+    expect((actor.credential as { serviceAccountId?: string | null }).serviceAccountId).toBe(sa);
+    const [stored] = await db.execute<{ n: number }>(sql`
+      select count(*)::int as n from kortix.role_assignments
+       where object_type = 'config' and scope_id::text = ${w.projectId} and principal_type = 'service_account' and principal_id::text = ${sa}`);
+    expect(stored!.n).toBe(4);
+  });
+
+  test('flag on without the switch (no marker): no row, every agent keeps its live rule (T12)', async () => {
+    const w = await workspaceAt('unseeded');
+    expect(await configRows(w)).toEqual([]);
+    expect((await metadataOf(w)).path_access_seed).toBeUndefined();
+    expect(await send(w, 'writer', 'workflow')).toMatchObject({ status: 200, outcome: 'applied' });
+  });
+});
+
+describe('the seed is idempotent and keeps what a person set (T20)', () => {
+  test('a second run changes nothing; off→on keeps a person\'s rows and re-creates no seed row there', async () => {
+    const w = await workspaceAt('seeded');
+    const first = await configRows(w);
+    const again = await seedPathAccess((await loadProjectRow(w.projectId))!);
+    expect(again).toMatchObject({ agents: 9, inserted: 0, updated: 0, deleted: 0, kept: 0, applied: true });
+    expect(await configRows(w)).toEqual(first);
+
+    // A person lowers writer's /Config to read and raises drafter's /Skills to write.
+    const writer = (await agentServiceAccountId(w.accountId, w.projectId, 'writer'))!;
+    const drafter = (await agentServiceAccountId(w.accountId, w.projectId, 'drafter'))!;
+    const manual = (path: string, id: string, level: 'read' | 'write') =>
+      withConfigGrantLock(w.projectId, () =>
+        setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path, principal: { type: 'agent', id }, level, source: 'manual', grantedBy: w.owner }),
+      );
+    await manual('/Config', writer, 'read');
+    await manual('/Skills', drafter, 'write');
+
+    expect(await operatorPut(w.projectId, 'path_access', null)).toMatchObject({ status: 200 });
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200 });
+    const rows = await configRows(w);
+    expect(rows.filter((r) => r.source === 'manual').map((r) => [r.who, r.path, r.level])).toEqual([
+      ['agent:drafter', '/Skills', 'write'],
+      ['agent:writer', '/Config', 'read'],
+    ]);
+    expect(rows.filter((r) => (r.who === 'agent:writer' && r.path === '/Config') || (r.who === 'agent:drafter' && r.path === '/Skills'))).toHaveLength(2);
+    // Every other row is the first run's.
+    const key = (r: { who: string; path: string }) => `${r.who} ${r.path}`;
+    const touched = new Set(['agent:writer /Config', 'agent:drafter /Skills']);
+    expect(rows.filter((r) => !touched.has(key(r)))).toEqual(first.filter((r) => !touched.has(key(r))));
+    const counts = await seedPathAccess((await loadProjectRow(w.projectId))!, { apply: false });
+    expect(counts).toMatchObject({ inserted: 0, updated: 0, deleted: 0, kept: 2, applied: false });
+
+    // The lowering stands: writer's workflow is held for a person; drafter's raised skill saves.
+    expect(await send(w, 'writer', 'workflow')).toMatchObject({ status: 202, reason: 'config_path_level' });
+    expect(await send(w, 'drafter', 'skill')).toMatchObject({ status: 202, reason: 'automerge' });
+  });
+});
+
+describe('a seed that fails keeps the flag off', () => {
+  test('a seed row the database refuses: the switch answers 500, no flag, no marker, no row; it seeds once the refusal is gone', async () => {
+    const w = await workspaceAt('off');
+    await db.execute(sql`
+      create or replace function kortix.synthetic_refuse_seed() returns trigger language plpgsql as $$
+      begin
+        if new.source = 'seed' then raise exception 'synthetic seed failure'; end if;
+        return new;
+      end $$`);
+    await db.execute(sql`create trigger synthetic_refuse_seed before insert or update on kortix.role_assignments for each row execute function kortix.synthetic_refuse_seed()`);
+    try {
+      const refused = await operatorPut(w.projectId, 'path_access', true);
+      expect(refused.status).toBe(500);
+      const metadata = await metadataOf(w);
+      expect((metadata.experimental as Record<string, unknown>).path_access).toBeUndefined();
+      expect(metadata.path_access_seed).toBeUndefined();
+      expect(await configRows(w)).toEqual([]);
+    } finally {
+      await db.execute(sql`drop trigger synthetic_refuse_seed on kortix.role_assignments`);
+      await db.execute(sql`drop function kortix.synthetic_refuse_seed()`);
+    }
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200 });
+    const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));
+    expect((row!.metadata as Record<string, unknown>).path_access_seed).toBeDefined();
+    expect((await configRows(w)).length).toBeGreaterThan(0);
+  });
+});

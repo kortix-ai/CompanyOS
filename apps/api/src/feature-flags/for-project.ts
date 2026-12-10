@@ -16,11 +16,17 @@ export async function projectFeatureFlagEnabled(
   projectId: string,
   key: FeatureFlagKey,
 ): Promise<boolean> {
+  const metadata = await projectMetadataOf(projectId);
+  if (metadata === undefined) return false;
+  return resolveFeatureFlag(metadata, key);
+}
+
+/** The project's metadata, in the one statement {@link projectFeatureFlagEnabled} runs; undefined for an unknown project. */
+export async function projectMetadataOf(projectId: string): Promise<unknown> {
   const [row] = await db
     .select({ metadata: projectsView.metadata })
     .from(projectsView)
     .where(eq(projectsView.projectId, projectId))
     .limit(1);
-  if (!row) return false;
-  return resolveFeatureFlag(row.metadata, key);
+  return row ? row.metadata : undefined;
 }

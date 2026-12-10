@@ -521,7 +521,7 @@ export async function driveSubjectFor(
   // The admin rule stops there (`projectFolderMade`).
   const projectFolder = await projectFolderGrantFor(drive, state, userId, bound, projectRights);
   if (projectFolder) grants = [...grants, projectFolder];
-  const { projectFolderMade } = state;
+  const { projectFolderMade, pathAccess } = state;
   // Using a Bot is the key to its folder (`/Bots/<bot_id>`: its files and memory), the
   // same way: read for a Bot the person uses, write for one they configure. A
   // session's own credential mounts its Bot's folder through `planSessionDrives`.
@@ -540,7 +540,7 @@ export async function driveSubjectFor(
       userId,
       grants: readOnlyOutside(grants, channelFolder),
       personalFolder,
-      subject: { userId, groupIds, agentIds, admin: false, privateChannelFolders, projectFolderMade },
+      subject: { userId, groupIds, agentIds, admin: false, privateChannelFolders, projectFolderMade, pathAccess },
     };
   }
   // People's own folders are private by default, admins included. Only the
@@ -551,7 +551,7 @@ export async function driveSubjectFor(
     userId,
     grants,
     personalFolder,
-    subject: { userId, groupIds, agentIds, admin, adminPeople, privateChannelFolders, projectFolderMade },
+    subject: { userId, groupIds, agentIds, admin, adminPeople, privateChannelFolders, projectFolderMade, pathAccess },
   };
 }
 
@@ -1089,7 +1089,8 @@ export interface SessionFolderPlan {
   mounts: PlannedFolderMount[];
   skipped: string[];
   /** The import made the project folder (drives/project-folder.ts): its structure is fixed, whatever the session mounts. */
-  projectFolderMade: boolean;
+  projectFolderMade: boolean;  /** `path_access` resolves on: a grant made in the project folder counts (A2.7). */
+  pathAccess: boolean;
 }
 
 /**
@@ -1147,10 +1148,10 @@ export async function planSessionDrives(input: {
   // their children the same way. With `kortix_bot` on, a Bot's folder mounts
   // in its chat and the children it starts. Once the import made `/Project`,
   // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
-  const { projectFolderMade } = state;
-  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, spaceFolder, projectFolder, botFolder });
+  const { projectFolderMade, pathAccess } = state;
+  const candidates = sessionMountCandidates(grants, { agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder, botFolder });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);
-  return { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade };
+  return { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade, pathAccess };
 }
 
 const OPEN_TIMEOUT_MS = 8_000;

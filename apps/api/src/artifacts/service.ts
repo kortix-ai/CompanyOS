@@ -229,6 +229,7 @@ async function accessAt(drive: DriveRow, path: string, viewer: Viewer, level: Fo
     admin: viewer.projectWrite && !viewer.channelFolder,
     privateChannelFolders: viewer.allPrivateFolders,
     projectFolderMade: state ? state.projectFolderMade : false,
+    pathAccess: state?.pathAccess === true,
   });
   return folderAccessAtLeast(access, level);
 }

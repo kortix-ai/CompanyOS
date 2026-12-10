@@ -26,6 +26,20 @@ export {
   WORKSPACE_ACTION_BY_LEGACY,
 } from '@kortix/shared/workspace-actions';
 
+/**
+ * The project actions that decide a config path today: the right to write in
+ * the agent folder, the skills folder, and every other config folder
+ * (`CONFIG_FOLDER_WRITE`, iam/path-access.ts). On a workspace seeded for
+ * Drive-style access (`path_access` on, A2.3) an agent's config grants decide
+ * its paths instead, and the agent rule gate lets these through the agent's
+ * list (iam/kortix-rules.ts); the handler decides by level.
+ */
+export const CONFIG_PATH_WRITE_ACTIONS: ReadonlySet<string> = new Set([
+  PROJECT_ACTIONS.PROJECT_AGENT_WRITE,
+  PROJECT_ACTIONS.PROJECT_SKILL_WRITE,
+  PROJECT_ACTIONS.PROJECT_FILE_WRITE,
+]);
+
 export const RESOURCE_TYPES = ['account', 'project'] as const;
 export type ResourceType = (typeof RESOURCE_TYPES)[number];
 

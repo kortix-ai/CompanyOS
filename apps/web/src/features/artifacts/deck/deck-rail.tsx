@@ -157,7 +157,8 @@ export function DeckRail() {
   return (
     <nav
       aria-label={t('slides')}
-      className="bg-background flex w-[216px] shrink-0 flex-col border-e"
+      // A narrow window gives the stage the room: 152px below the md breakpoint, 216px from it.
+      className="bg-background flex w-[152px] shrink-0 flex-col border-e md:w-[216px]"
       data-testid="deck-rail"
     >
       <ReorderFlipContext.Provider value={capture}>

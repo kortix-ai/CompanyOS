@@ -278,7 +278,7 @@ export function DeckProperties({ overlay }: { overlay: boolean }) {
       {tab === 'comments' ? (
         <DeckCommentsPanel />
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+        <div className="min-h-0 flex-1 overflow-y-auto pb-20">
           <h2 className="truncate px-3 pt-3 pb-1 text-sm font-medium" data-testid="deck-props-title">
             {title}
           </h2>
@@ -353,7 +353,7 @@ function Section({
 function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; children: ReactNode }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
-      <label htmlFor={htmlFor} className="text-muted-foreground w-20 shrink-0 truncate text-xs">
+      <label htmlFor={htmlFor} className="text-muted-foreground w-24 shrink-0 truncate text-xs">
         {label}
       </label>
       <div className="flex min-w-0 flex-1 items-center gap-1.5">{children}</div>

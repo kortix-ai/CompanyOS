@@ -287,7 +287,7 @@ export function DeckCommentsPanel() {
           </Button>
         ) : null}
       </div>
-      <div ref={list} className="min-h-0 flex-1 overflow-y-auto pb-6">
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto pb-20">
         {ordered.length === 0 ? (
           <p className="text-muted-foreground px-3 py-6 text-xs">{all ? t('emptyAll') : t('empty')}</p>
         ) : (

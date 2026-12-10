@@ -128,8 +128,8 @@ export function DeckAskComposer() {
             rows={1}
             placeholder={t('ask.placeholder')}
             aria-label={t('ask.placeholder')}
-            // The popover is the box: the field draws no border, only the focus halo.
-            className="min-w-0 flex-1 border-0 bg-transparent px-1.5 focus-visible:ring-ring/30"
+            // The popover is the box: the field draws no border and no halo (no box in a box); the caret shows focus.
+            className="min-w-0 flex-1 border-0 bg-transparent px-1.5 shadow-none focus:ring-0"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;

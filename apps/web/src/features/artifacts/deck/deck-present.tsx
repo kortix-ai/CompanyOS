@@ -433,7 +433,7 @@ function AudienceView({ controls, title }: { controls: PresentControls; title: s
         data-present-controls
         onClick={stop}
         className={cn(
-          'bg-popover/90 text-popover-foreground absolute right-4 bottom-4 flex items-center gap-0.5 rounded-lg border p-0.5 shadow-md transition-opacity duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none',
+          'bg-popover/90 text-popover-foreground absolute right-4 bottom-4 flex items-center gap-0.5 rounded-lg border p-0.5 shadow-md transition-opacity duration-moderate ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none',
           idle ? 'pointer-events-none opacity-0' : 'opacity-100',
         )}
         inert={idle}

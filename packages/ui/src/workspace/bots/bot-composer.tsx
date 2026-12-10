@@ -24,10 +24,11 @@ export interface BotOutgoing {
   files?: Array<{ filename: string; mime: string }>;
   /**
    * Set when files came with it: waits for the uploads, then posts the text
-   * and the files. Rejects (after a toast) when an upload or the post failed.
-   * Absent for a text-only message, which the host sends itself.
+   * and the files under the host's ids, so the host matches the delivered
+   * message as it matches a text send. Rejects (after a toast) when an upload
+   * or the post failed. Absent for a text-only message, which the host sends itself.
    */
-  deliver?: () => Promise<void>;
+  deliver?: (ids: { clientMessageId: string; messageId: string }) => Promise<void>;
 }
 
 /** A composer file's name and type: what a sent bubble draws while the file uploads. */
@@ -143,10 +144,10 @@ export function BotComposer({
       await onSend({
         text: message,
         files: files.map(attachedFileMeta),
-        deliver: async () => {
+        deliver: async (ids) => {
           try {
             const parts = promptFileParts(files, attachments ? await attachments.whenReady() : []);
-            await steer.mutateAsync({ sessionId, text: message, files: parts });
+            await steer.mutateAsync({ sessionId, text: message, files: parts, ids });
             attachments?.release();
           } catch (error) {
             errorToast(t('chat.sendFailed'), { description: error instanceof Error ? error.message : undefined });

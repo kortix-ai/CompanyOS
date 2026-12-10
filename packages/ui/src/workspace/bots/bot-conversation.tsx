@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bot, SessionLogBlock } from '@kortix/sdk';
-import { classifySendError, useBotRuns, useMarkBotRead, useNeedsYou, useSessionLogThread, useSessionPrompts, type KortixSendError, type UseSessionResult } from '@kortix/sdk/react';
+import { classifySendError, mintSessionWireMessageId, useBotRuns, useMarkBotRead, useNeedsYou, useSessionLogThread, useSessionPrompts, type KortixSendError, type UseSessionResult } from '@kortix/sdk/react';
 import { CaretDownIcon } from '@phosphor-icons/react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -16,6 +16,8 @@ import Loading from '../../primitives/loading';
 import { randomUUID } from '../../internal/lib/utils/random-uuid';
 import { UiLink as Link, useUiViewerId } from '../../providers/ui-provider';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
+import { useSessionAudit } from '../../session/panel/session-audit-shared';
+import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
@@ -28,7 +30,6 @@ import {
   parseReply,
   replyExcerpt,
   showSender,
-  sideOf,
   taskReports,
   withTasks,
   type BotSender,
@@ -61,16 +62,16 @@ type SendPost = { text: string; files: RetryFile[] };
 
 /**
  * One send of this view, drawn until the chat holds it. `id` is its
- * `clientMessageId`. `after` is set only for a message with files the composer
- * posts itself: the count of own messages its echo brings.
+ * `clientMessageId`. `wire` is the message id it goes out under: the log
+ * holds it under that id, or under the id a `sent` row pairs with it.
  */
 interface LocalSend {
   id: string;
+  wire: string;
   key: string;
   text: string;
   blocks: SessionLogBlock[];
   at: string;
-  after?: number;
 }
 
 /** What the chat knows beyond its current session (`BotChat`). */
@@ -160,13 +161,10 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const canChat = bot.access.use;
   const { sendParts } = session;
 
-  // The viewer's own messages in the chat: a message from someone else never hides a bubble of the viewer's.
   const shared = memberCount > 1;
-  const personCount = useMemo(() => items.filter((item) => item.kind === 'person' && sideOf(item, viewerId, shared) === 'person').length, [items, viewerId, shared]);
   // Each send drawn before its echo. `id` is its `clientMessageId`: the inbox row names it, and a
-  // Retry sends under it again, so the server keeps one prompt. A text send is matched to its own
-  // ids (`learnSendIds`). A message with files goes through the composer's own post, which names
-  // no id: its bubble stays until the count of own messages passes `after` (`fromComposer`).
+  // Retry sends under it again, so the server keeps one prompt. Every send, with files or not,
+  // goes out under ids this view minted, and is matched to its own ids (`learnSendIds`).
   const [outgoing, setOutgoing] = useState<LocalSend[]>([]);
 
   // Each send that failed, with its own typed error: a bubble with "Not sent" and the reason.
@@ -178,16 +176,16 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // re-minted still finds its message in the log after its row leaves.
   // Learned during render: `learnSendIds` returns the same map when nothing is new, so it settles.
   const [sendIds, setSendIds] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map());
-  const learned = learnSendIds(sendIds, ownInbox.prompts, ownInbox.sent);
+  const learned = learnSendIds(sendIds, ownInbox.prompts, ownInbox.sent, [...outgoing, ...failures]);
   if (learned !== sendIds) setSendIds(learned);
   const held = useMemo(() => new Set(thread?.messages.map((m) => m.message_id) ?? []), [thread]);
   // A send is in the chat once the inbox lists it or the thread holds a message under one of its
-  // ids. A failed post can still reach the server (the response was lost): the same match
+  // ids: its own wire id from the start, so a send first seen as delivered, or already in the log,
+  // still matches. A failed post can still reach the server (the response was lost): the same match
   // finds it, so its "Not sent" bubble goes. No count and no text: another message never hides it.
   const drawn = useCallback(
-    (send: LocalSend) =>
-      send.after !== undefined ? personCount > send.after : listed.has(send.id) || [...(sendIds.get(send.id) ?? [])].some((id) => held.has(id)),
-    [personCount, listed, sendIds, held],
+    (send: LocalSend) => listed.has(send.id) || held.has(send.wire) || [...(sendIds.get(send.id) ?? [])].some((id) => held.has(id)),
+    [listed, sendIds, held],
   );
   // A send drawn once is done: its bubble never comes back. A failure stays: the inbox can
   // still list its optimistic row for a moment after the post failed.
@@ -257,23 +255,26 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // until the inbox or the log does (`outgoing`). A post that fails moves it to `failures`
   // with its own typed error. A resend passes the failed send's `id`, so the server keeps one prompt.
   // `label` and `blocks` are what the bubble draws: a Retry's original text and files.
+  const { runtimeSessionId: wireSessionId } = session;
+  const mintIds = useCallback(() => {
+    const id = randomUUID();
+    return { id, wire: mintSessionWireMessageId(wireSessionId ?? '', id) };
+  }, [wireSessionId]);
   const submit = useCallback(
-    (post: SendPost, id: string = randomUUID(), shownAs?: { label: string; blocks?: readonly SessionLogBlock[] }) => {
+    (post: SendPost, ids: { id: string; wire: string } = mintIds(), shownAs?: { label: string; blocks?: readonly SessionLogBlock[] }) => {
       follow();
+      const { id, wire } = ids;
       const at = new Date().toISOString();
       const key = `outgoing:${id}`;
-      const send: LocalSend = { id, key, text: shownAs?.label ?? post.text, blocks: [...(shownAs?.blocks ?? [])], at };
+      const send: LocalSend = { id, wire, key, text: shownAs?.label ?? post.text, blocks: [...(shownAs?.blocks ?? [])], at };
       setOutgoing((list) => [...list, send]);
       const parts = [...(post.text ? [{ type: 'text' as const, text: post.text }] : []), ...post.files];
-      sendParts(parts, { clientMessageId: id }).catch((error: unknown) => {
-        // A message with files sent after this one counted this one in `after`: it never echoes now.
-        setOutgoing((list) =>
-          list.flatMap((item) => (item.key === key ? [] : item.after !== undefined && item.at >= at ? [{ ...item, after: item.after - 1 }] : [item])),
-        );
+      sendParts(parts, { clientMessageId: id, messageId: wire }).catch((error: unknown) => {
+        setOutgoing((list) => list.filter((item) => item.key !== key));
         setFailures((list) => [...list, { ...send, key: `unsent:${id}`, post, error: classifySendError(error) }]);
       });
     },
-    [sendParts, follow],
+    [sendParts, follow, mintIds],
   );
   const { retry: retryPrompt } = inbox;
   const resendUnsent = useCallback(
@@ -287,14 +288,14 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
       const failure = failures.find((entry) => entry.key === item.key);
       if (!failure) return;
       setFailures((list) => list.filter((entry) => entry.key !== item.key));
-      submit(failure.post, failure.id, { label: failure.text, blocks: failure.blocks });
+      submit(failure.post, { id: failure.id, wire: failure.wire }, { label: failure.text, blocks: failure.blocks });
     },
     [failedPrompt, failures, retryPrompt, follow, submit],
   );
 
-  // A message with files: drawn as sent at once, posted once its uploads are done. The
-  // bubble stays until the session log has a newer person message (its echo), and goes
-  // when the post fails, which gives the draft back to the composer.
+  // A message with files: drawn as sent at once, posted once its uploads are done, under
+  // the ids this view minted. The bubble stays until the chat holds it (`drawn`, as for a
+  // text send), and goes when the post fails, which gives the draft back to the composer.
   const fromComposer = useCallback(
     async ({ text, files = [], deliver }: BotOutgoing) => {
       if (!deliver) {
@@ -303,20 +304,19 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
       }
       follow();
       const at = new Date().toISOString();
-      const id = randomUUID();
+      const { id, wire } = mintIds();
       const key = `outgoing:${id}`;
       // Its files draw by name until the post lands; the delivered message draws the pictures.
       const blocks = files.map((file, i): SessionLogBlock => ({ type: 'attachment', id: `${key}:file:${i}`, name: file.filename, mime: file.mime }));
-      const after = personCount + waitingCount;
-      setOutgoing((list) => [...list, { id, key, text, blocks, at, after }]);
+      setOutgoing((list) => [...list, { id, wire, key, text, blocks, at }]);
       try {
-        await deliver();
+        await deliver({ clientMessageId: id, messageId: wire });
       } catch (error) {
         setOutgoing((list) => list.filter((item) => item.key !== key));
         throw error;
       }
     },
-    [submit, follow, personCount, waitingCount],
+    [submit, follow, mintIds],
   );
 
   // The message the next send replies to: Reply on a bubble sets it, the composer clears it.
@@ -422,7 +422,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
               {typingAlone ? <BotGroup {...groupProps} items={[]} typing retry={undefined} unread={unread} /> : null}
               {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
               {canChat ? <BotAsks session={session} ask={ask} /> : null}
-              <ElsewhereAsks projectId={session.projectId} botId={bot.bot_id} />
+              <ElsewhereAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />
             </div>
           )}
         </div>
@@ -502,14 +502,23 @@ function useMarkReadWhenSeen(
  * ask of a chat the viewer cannot answer here. It reads the Bot's own feed
  * (`bot`), so the workspace feed's cap never drops one. An ask this chat
  * answers links to the Bot (`/bot/<slug>`) and draws as its card; every other
- * item with a link counts. Open goes to the newest one. Nothing when there is none.
+ * item with a link counts. A connector approval of this chat's session draws
+ * as its approval card here, even when its link goes to Review: it is matched
+ * by its execution id (`call:<execution_id>`) and does not count. Open goes to
+ * the newest one. Nothing when there is none.
  */
-function ElsewhereAsks({ projectId, botId }: { projectId: string; botId: string }) {
+function ElsewhereAsks({ projectId, sessionId, botId }: { projectId: string; sessionId: string | null; botId: string }) {
   const t = useTranslations('botPage');
   const items = useNeedsYou(projectId, { bot: botId }).data?.items;
+  // The approvals the chat's approval card draws: the same audit read as `BotAsks`. No session: no card here.
+  const { data: audit } = useSessionAudit(projectId, sessionId ?? undefined);
+  const drawnHere = useMemo(() => new Set(approvalNoticeRows(audit?.actions ?? [], {}).map((row) => `call:${row.action.execution_id}`)), [audit]);
   const elsewhere = useMemo(
-    () => (items ?? []).filter((item) => item.bot_id === botId && !item.href.startsWith('/bot/') && needsYouHref(projectId, item) !== null),
-    [items, botId, projectId],
+    () =>
+      (items ?? []).filter(
+        (item) => item.bot_id === botId && !item.href.startsWith('/bot/') && !drawnHere.has(item.id) && needsYouHref(projectId, item) !== null,
+      ),
+    [items, botId, projectId, drawnHere],
   );
   const first = elsewhere[0];
   const href = first ? needsYouHref(projectId, first) : null;

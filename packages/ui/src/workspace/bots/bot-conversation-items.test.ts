@@ -469,6 +469,25 @@ describe('failedTurnPrompt', () => {
     expect(failedTurnPrompt(bare, 'a1:failed', jay.id, true)).toBeNull();
   });
 
+  test('Retry hides when a file is only a browser preview or never reached the runtime', () => {
+    const failed = message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } });
+    // A `blob:` url is this tab's preview: the prompt route cannot send it again.
+    const preview = conversationItems([
+      message('p1', 'user', [text('p1-t', stampBotSender('Look', jay)), { type: 'attachment', id: 'p1-a', mime: 'image/png', name: 'shot.png', url: 'blob:http://localhost/1' }]),
+      failed,
+    ]);
+    expect(failedTurnPrompt(preview, 'a1:failed', jay.id, true)).toBeNull();
+    // A file the runtime never received: a Retry of the text alone would drop it.
+    const undelivered = conversationItems([
+      message('p1', 'user', [
+        text('p1-t', stampBotSender('Read this', jay)),
+        { type: 'harness', id: 'p1-h', harness: 'pi', kind: 'undelivered_file', data: { mime: 'application/pdf', filename: 'notes.pdf' }, model_visible: false },
+      ]),
+      failed,
+    ]);
+    expect(failedTurnPrompt(undelivered, 'a1:failed', jay.id, true)).toBeNull();
+  });
+
   test('only the last failure with no later person message retries, and only the viewer\'s own sent prompt', () => {
     const items: ConversationItem[] = [
       { kind: 'person', key: 'p1', text: 'First ask', at: '2026-01-01T00:00:00Z', sender: jay },
@@ -501,6 +520,17 @@ describe('learnSendIds', () => {
     expect(delivered.size).toBe(1);
     // The rows are gone: the pairing stays, and nothing new returns the same map.
     expect(learnSendIds(delivered, [], [])).toBe(delivered);
+  });
+
+  test('a send first seen as delivered, or already in the log, still matches by the id it went under', () => {
+    const sends = [{ id: 'c1', wire: 'w1' }];
+    // No inbox row was ever seen: the send's own wire id is known from the start.
+    const known = learnSendIds(new Map(), [], [], sends);
+    expect([...known.get('c1')!]).toEqual(['w1']);
+    // The `sent` row is the first sign of it: its re-minted id joins the send.
+    const delivered = learnSendIds(new Map(), [], [{ message_id: 'm1', wire_message_id: 'w1' }], sends);
+    expect([...delivered.get('c1')!].sort()).toEqual(['m1', 'w1']);
+    expect(learnSendIds(delivered, [], [], sends)).toBe(delivered);
   });
 });
 

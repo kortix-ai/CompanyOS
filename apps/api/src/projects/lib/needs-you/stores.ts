@@ -138,39 +138,46 @@ export async function surfaceSessionIds(sessionIds: readonly string[]): Promise<
 }
 
 /**
- * One page of the sessions with an open ask, as (session, surface) pairs,
- * newest ask first. A connector call stores only its session: its surface is
- * resolved the way `listOpenAsks` resolves it, for the whole page in one read.
- * Expiry is not checked here; the ask read that follows checks it.
+ * One page of the sessions with an open ask, as (session, surface, kind)
+ * rows, newest ask first. `kind` is `approval` for a connector call, so the
+ * filter takes the same rule as the ask read that follows (`askListable`);
+ * other asks share one rule and carry no kind. A connector call stores only
+ * its session: its surface is resolved the way `listOpenAsks` resolves it,
+ * for the whole page in one read. Expiry is not checked here; the ask read
+ * that follows checks it.
  */
 export async function openAskSessionsPage(projectId: string, offset: number): Promise<AskLike[]> {
-  const rows = await db.execute<{ session_id: string; surface_session_id: string | null }>(sql`
+  const rows = await db.execute<{ session_id: string; surface_session_id: string | null; kind: string | null }>(sql`
     with open_asks as (
-      select ${sessionPendingQuestions.sessionId} as session_id, ${sessionPendingQuestions.surfaceSessionId} as surface_session_id, ${sessionPendingQuestions.askedAt} as at
+      select ${sessionPendingQuestions.sessionId} as session_id, ${sessionPendingQuestions.surfaceSessionId} as surface_session_id, null::text as kind, ${sessionPendingQuestions.askedAt} as at
         from ${sessionPendingQuestions}
        where ${sessionPendingQuestions.projectId} = ${projectId} and ${sessionPendingQuestions.answeredAt} is null
       union all
-      select ${sessionPendingPermissions.sessionId}, ${sessionPendingPermissions.surfaceSessionId}, ${sessionPendingPermissions.askedAt}
+      select ${sessionPendingPermissions.sessionId}, ${sessionPendingPermissions.surfaceSessionId}, null, ${sessionPendingPermissions.askedAt}
         from ${sessionPendingPermissions}
        where ${sessionPendingPermissions.projectId} = ${projectId} and ${sessionPendingPermissions.decidedAt} is null
       union all
-      select ${sessionColleagueAccess.sessionId}, ${sessionColleagueAccess.surfaceSessionId}, ${sessionColleagueAccess.askedAt}
+      select ${sessionColleagueAccess.sessionId}, ${sessionColleagueAccess.surfaceSessionId}, null, ${sessionColleagueAccess.askedAt}
         from ${sessionColleagueAccess}
        where ${sessionColleagueAccess.projectId} = ${projectId} and ${sessionColleagueAccess.decidedAt} is null
       union all
-      select ${connectorCalls.sessionId}::text, null, ${connectorCalls.createdAt}
+      select ${connectorCalls.sessionId}::text, null, 'approval', ${connectorCalls.createdAt}
         from ${connectorCalls}
        where ${connectorCalls.projectId} = ${projectId} and ${connectorCalls.status} = 'pending_approval' and ${connectorCalls.sessionId} is not null
     )
-    select session_id, surface_session_id
+    select session_id, surface_session_id, kind
       from open_asks
-     group by session_id, surface_session_id
-     order by max(at) desc, session_id, surface_session_id
+     group by session_id, surface_session_id, kind
+     order by max(at) desc, session_id, surface_session_id, kind nulls first
      limit ${OPEN_ASK_SESSIONS_PAGE} offset ${offset}
   `);
   const list = [...rows];
   const surfaces = await surfaceSessionIds(list.filter((row) => row.surface_session_id === null).map((row) => row.session_id));
-  return list.map((row) => ({ session_id: row.session_id, surface_session_id: row.surface_session_id ?? surfaces.get(row.session_id) ?? row.session_id }));
+  return list.map((row) => ({
+    session_id: row.session_id,
+    surface_session_id: row.surface_session_id ?? surfaces.get(row.session_id) ?? row.session_id,
+    ...(row.kind ? { kind: row.kind } : {}),
+  }));
 }
 
 /**
@@ -193,7 +200,8 @@ async function decidableAskSessions(caller: NeedsYouCaller): Promise<AskLike[]> 
  * project. When it is full, asks the caller may not decide can fill it and
  * hide older ones the caller may decide, so a second read takes the newest
  * asks of only the sessions the caller may decide in. Who may decide an ask
- * depends only on its session and surface (`decidableAsks`).
+ * depends only on its session, its surface and whether it is a connector
+ * approval (`decidableAsks`), so both reads take one rule.
  */
 export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]> {
   const toItem = (ask: SessionAsk) => openAskItem(ask, caller.reviewView !== null);

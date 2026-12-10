@@ -29296,7 +29296,8 @@
       "earlierFailed": "Impossibile caricare i messaggi precedenti.",
       "dismissFailed": "Impossibile ignorare la domanda. Riprova.",
       "waitsElsewhere": "{count, plural, one {# richiesta attende fuori da questa chat} other {# richieste attendono fuori da questa chat}}",
-      "openAsk": "Apri"
+      "openAsk": "Apri",
+      "votedWaiting": "{count, plural, one {Hai votato # domanda · in attesa degli altri} other {Hai votato # domande · in attesa degli altri}}"
     },
     "panel": {
       "label": "Dettagli di {name}",

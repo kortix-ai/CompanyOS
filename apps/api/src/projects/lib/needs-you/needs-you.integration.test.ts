@@ -260,9 +260,29 @@ describe('open ask sessions: one read per page', () => {
     await db.insert(connectorCalls).values({ accountId: project.account_id, projectId: project.project_id, sessionId: worker, actionPath: 'gmail.send', status: 'pending_approval' });
     const page = await openAskSessionsPage(project.project_id, 0);
     expect(page).toEqual([
-      { session_id: worker, surface_session_id: root },
+      { session_id: worker, surface_session_id: root, kind: 'approval' },
       { session_id: asker, surface_session_id: root },
     ]);
     expect(await openAskSessionsPage(project.project_id, 2)).toEqual([]);
+  });
+
+  test('a page keeps an approval and a question of one session apart, so each takes its own rule', async () => {
+    const root = await session('support');
+    const worker = await session('viewer', root);
+    await db.insert(sessionPendingQuestions).values({
+      accountId: project.account_id,
+      projectId: project.project_id,
+      sessionId: worker,
+      surfaceSessionId: root,
+      requestId: 'que_kinds',
+      questions: [],
+      askedAt: new Date(Date.now() - 60_000).toISOString(),
+    });
+    await db.insert(connectorCalls).values({ accountId: project.account_id, projectId: project.project_id, sessionId: worker, actionPath: 'gmail.send', status: 'pending_approval' });
+    const page = await openAskSessionsPage(project.project_id, 0);
+    expect(page.filter((row) => row.session_id === worker)).toEqual([
+      { session_id: worker, surface_session_id: root, kind: 'approval' },
+      { session_id: worker, surface_session_id: root },
+    ]);
   });
 });

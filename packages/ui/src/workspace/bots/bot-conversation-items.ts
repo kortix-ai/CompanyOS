@@ -81,6 +81,9 @@ function personRaw(message: SessionLogMessage): string | null {
   return raw;
 }
 
+/** A file part the runtime never received (pi's `undelivered_file` harness block). */
+const isUndeliveredFile = (block: SessionLogBlock) => block.type === 'harness' && block.kind === 'undelivered_file';
+
 /** Whether a prompt carries files: an attachment block, a harness file mention, or a `<file>` tag in its text. */
 function carriesFiles(message: SessionLogMessage, raw: string): boolean {
   return (
@@ -200,7 +203,8 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
           text: person.text,
           at: messageTime(message.created_at),
           sender: person.sender,
-          ...(person.files ? { blocks: message.blocks } : {}),
+          // A file the runtime never received draws nothing, but its block stays: Retry reads it.
+          ...(person.files || message.blocks.some(isUndeliveredFile) ? { blocks: message.blocks } : {}),
         });
       continue;
     }
@@ -371,6 +375,9 @@ export function lastPersonText(items: readonly ConversationItem[], viewerId?: st
   return null;
 }
 
+/** The scheme of a saved session attachment: the only file reference the prompt route accepts again. */
+const SAVED_ATTACHMENT = 'kortix-attachment://';
+
 /** A file a Retry sends again: an attachment of the original message, by its stored reference. */
 export type RetryFile = { type: 'file'; mime: string; url: string; filename?: string };
 
@@ -411,16 +418,17 @@ export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: 
  * A person message as it can be sent again: the text it carried without the
  * sender line (the API stamps a new one) and `<kortix_system>` blocks, with
  * its `<file>` tags, and each attachment by its stored reference. Null when a
- * file has no reference to send again: an attachment without `ref` or `url`,
- * or a harness file mention. Pure.
+ * file has no reference to send again: an attachment with no saved
+ * `kortix-attachment://` reference (a `blob:` preview cannot be sent), a file
+ * the runtime never received (`undelivered_file`), or a harness file mention. Pure.
  */
 function retryParts(item: Extract<ConversationItem, { kind: 'person' }>): RetryPrompt | null {
   if (!item.blocks) return { text: item.text, files: [], label: item.text };
   const files: RetryFile[] = [];
   for (const block of item.blocks) {
-    if (block.type === 'harness' && block.kind === 'file') return null;
+    if ((block.type === 'harness' && block.kind === 'file') || isUndeliveredFile(block)) return null;
     if (block.type !== 'attachment') continue;
-    const url = block.url ?? block.ref;
+    const url = [block.ref, block.url].find((ref) => ref?.startsWith(SAVED_ATTACHMENT));
     if (!url) return null;
     files.push({ type: 'file', mime: block.mime, url, ...(block.name ? { filename: block.name } : {}) });
   }
@@ -439,7 +447,9 @@ type InboxIds = { client_message_id: string; message_id: string; wire_message_id
 type SentIds = { message_id: string; wire_message_id?: string | null };
 
 /**
- * Every id each send has gone under, by its `clientMessageId`. The inbox row
+ * Every id each send has gone under, by its `clientMessageId`. Each send of
+ * this view names its own wire id from the start (`sends`), so a send first
+ * seen as delivered, or already in the log, still matches. The inbox row
  * names the wire id, and the id the log holds it under once the server places
  * it. A `sent` row pairs the wire id with the log's id after the row leaves the
  * inbox. The pairs are kept: they outlive the rows. Returns `known` itself
@@ -449,6 +459,7 @@ export function learnSendIds(
   known: ReadonlyMap<string, ReadonlySet<string>>,
   prompts: readonly InboxIds[],
   sent: readonly SentIds[],
+  sends: readonly { id: string; wire: string }[] = [],
 ): ReadonlyMap<string, ReadonlySet<string>> {
   let next: Map<string, Set<string>> | null = null;
   const add = (client: string, ids: readonly (string | null | undefined)[]) => {
@@ -458,6 +469,7 @@ export function learnSendIds(
     next ??= new Map([...known].map(([key, value]) => [key, new Set(value)]));
     next.set(client, new Set([...(have ?? []), ...fresh]));
   };
+  for (const send of sends) add(send.id, [send.wire]);
   for (const p of prompts) if (p.client_message_id) add(p.client_message_id, [p.message_id, p.wire_message_id]);
   for (const s of sent)
     for (const [client, ids] of next ?? known)

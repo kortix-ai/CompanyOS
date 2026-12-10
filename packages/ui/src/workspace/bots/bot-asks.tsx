@@ -39,6 +39,8 @@ export interface BotAsk {
   questionLive: boolean;
   /** This viewer's vote on the question on screen (a quorum question): its tally, until quorum closes it. Null: no vote. */
   vote: { votes?: number; quorum?: number } | null;
+  /** Open questions this viewer voted on while a later question is live: one quiet line keeps them in view. */
+  votedWaiting: number;
   /** Record this viewer's vote on a quorum question: the card shows the tally and the composer unlocks. */
   noteVote: (requestId: string, tally: { votes?: number; quorum?: number }) => void;
   questionRef: RefObject<QuestionPromptHandle | null>;
@@ -184,6 +186,7 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
     question,
     questionLive: !!live && question?.id === live.id && !vote,
     vote,
+    votedWaiting: live && !vote ? questions.filter((q) => votes.has(q.id)).length : 0,
     noteVote,
     questionRef,
     actionLabel: action.label,
@@ -218,7 +221,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
   const steer = useSteerSession(projectId);
   const answerParked = useAnswerSessionAsk(projectId);
   const queryClient = useQueryClient();
-  const { question, questionLive, vote, noteVote, parkedAskId, settleQuestion, unsettleQuestion, setClarifying, restoreClarification, permissions, accessAsks, setAccessShown } = ask;
+  const { question, questionLive, vote, votedWaiting, noteVote, parkedAskId, settleQuestion, unsettleQuestion, setClarifying, restoreClarification, permissions, accessAsks, setAccessShown } = ask;
   // A decided ask leaves the Bot's counts (its row, its header) now, not on the next poll.
   const refreshCounts = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: qk.project.needsYou(projectId) });
@@ -234,6 +237,22 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
     if (decisions < lastDecisions.current) refreshCounts();
     lastDecisions.current = decisions;
   }, [decisions, refreshCounts]);
+  // A colleague-access ask leaves the cached list before its decision commits
+  // (`useAnswerSessionAsk`), so that refresh can read the old counts. The
+  // decision's success refreshes them again, once the server holds it.
+  const accessIds = useRef(new Set<string>());
+  useEffect(() => {
+    for (const access of accessAsks) accessIds.current.add(access.id);
+  }, [accessAsks]);
+  useEffect(
+    () =>
+      queryClient.getMutationCache().subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'success') return;
+        const askId = (event.mutation.state.variables as { askId?: unknown } | undefined)?.askId;
+        if (typeof askId === 'string' && accessIds.current.has(askId)) refreshCounts();
+      }),
+    [queryClient, refreshCounts],
+  );
   // A dismissal that failed remounts its card, answerable again.
   const [retries, setRetries] = useState<Record<string, number>>({});
   const dismissFailed = useCallback(
@@ -352,6 +371,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
                 onDiscuss={onDiscuss}
                 onActionChange={ask.onActionChange}
               />
+              {votedWaiting > 0 ? <p className="text-muted-foreground mt-2 text-xs">{t('chat.votedWaiting', { count: votedWaiting })}</p> : null}
             </>
           )}
         </div>

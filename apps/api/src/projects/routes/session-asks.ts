@@ -17,7 +17,9 @@ import { readJsonObject } from '../../shared/http-body';
 import { hiddenSpaceIds } from '../../shared/space-access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { AnyObject, projectsApp } from '../lib/app';
-import { loadProjectForUser } from '../lib/access';
+import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
+import { PROJECT_ACTIONS } from '../../iam';
+import { askListable } from '../lib/needs-you/items';
 import { approvalCallerOf } from '../lib/http-approval-caller';
 import { listOpenAsks, parseAskId } from '../lib/session-asks';
 import { getColleagueAccessAsk } from '../lib/colleague-access';
@@ -77,17 +79,21 @@ export function registerSessionAsksRoutes(): void {
 
       const caller = await approvalCallerOf(c, loaded, projectId);
       const ids = asks.flatMap((a) => [a.session_id, a.surface_session_id]);
-      const [sessions, hidden, openable] = await Promise.all([
+      const hasApproval = asks.some((ask) => ask.kind === 'approval');
+      const [sessions, hidden, openable, reviewRead] = await Promise.all([
         readAskSessions(projectId, ids),
         hiddenSpaceIds(projectId, loaded.userId, callerKortixSessionId(c)),
         visibleAskSessionIds(loaded, ids, visibilityCallerOf(c)),
+        hasApproval
+          ? projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_READ)
+          : Promise.resolve(false),
       ]);
       const visible = asks.filter((ask) => {
         const surfaceRow = sessions.get(ask.surface_session_id) ?? sessions.get(ask.session_id);
         if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
-        // Only asks of a session the caller may open (lib/ask-visibility.ts).
-        if (!openable.has(ask.session_id) && !openable.has(ask.surface_session_id)) return false;
-        return mayDecide(caller, sessions, ask);
+        // Only asks of a session the caller may open (lib/ask-visibility.ts) and may decide.
+        // A connector approval takes the resolve route's rule on its own session, as Needs you does.
+        return askListable(ask, { openable, reviewRead, mayDecide: (pair) => mayDecide(caller, sessions, pair) });
       });
       return c.json({
         asks: visible.map((ask) => ({ ...ask, session_title: sessions.get(ask.surface_session_id)?.title ?? null })),

@@ -29296,7 +29296,8 @@
       "earlierFailed": "Impossible de charger les messages précédents.",
       "dismissFailed": "Impossible d’ignorer la question. Réessaie.",
       "waitsElsewhere": "{count, plural, one {# demande attend hors de cette discussion} other {# demandes attendent hors de cette discussion}}",
-      "openAsk": "Ouvrir"
+      "openAsk": "Ouvrir",
+      "votedWaiting": "{count, plural, one {Vote sur # question · en attente des autres} other {Vote sur # questions · en attente des autres}}"
     },
     "panel": {
       "label": "Détails de {name}",

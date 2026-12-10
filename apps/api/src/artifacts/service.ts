@@ -62,8 +62,9 @@ import {
   writeVolumeFiles,
 } from '../drives/volumes';
 import { volumeSameBytesStore, writeOnBase } from '../drives/same-bytes-write';
+import { rewriteDeckTitle } from './deck-title';
 import { logger } from '../lib/logger';
-import { docTitle, fileTitle, htmlTitle, kindFitsType, pickEntry, resolveArtifactKind, typeOfEntry, withHtmlTitle, type ArtifactKind, type ArtifactType } from './formats';
+import { docTitle, fileTitle, htmlTitle, kindFitsType, pickEntry, resolveArtifactKind, typeOfEntry, type ArtifactKind, type ArtifactType } from './formats';
 import { entrySaves } from './versions';
 export const ARTIFACT_VISIBILITIES = ['private', 'project', 'public'] as const;
 export type ArtifactVisibility = (typeof ARTIFACT_VISIBILITIES)[number];
@@ -759,15 +760,12 @@ async function writeDeckTitle(row: ArtifactRow, title: string): Promise<void> {
   try {
     const drive = await driveOf(row);
     const path = entryPath(row);
-    const wrote = await writeDriveVolume(drive, async (volume) => {
-      const { version } = await statVolumeFile(volume, path);
-      if (!version) return false;
-      const html = await (await readVolumeFile(volume, path)).text();
-      const next = withHtmlTitle(html, title);
-      if (next === null) return false;
-      await writeOnBase(volumeSameBytesStore(volume), path, new TextEncoder().encode(next) as Uint8Array<ArrayBuffer>, version);
-      return true;
-    });
+    const wrote = await writeDriveVolume(drive, (volume) =>
+      rewriteDeckTitle(volumeSameBytesStore(volume), async () => {
+        // The version first: bytes read after it are that version or newer, and newer refuses.
+        const { version } = await statVolumeFile(volume, path);
+        return { version, text: await (await readVolumeFile(volume, path)).text() };
+      }, path, title));
     if (wrote) forgetDriveUsage(drive.platinumVolumeName);
   } catch (err) {
     logger.warn(`[artifacts] a rename left the deck's <title> unchanged on artifact ${row.artifactId}:`, {

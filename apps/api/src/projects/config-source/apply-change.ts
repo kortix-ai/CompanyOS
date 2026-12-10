@@ -1319,6 +1319,12 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
     holds: () => true,
   };
   if (principal.kind === 'agent' && agentGrant) facts.holds = await agentsHeld(input, facts, agentGrant, grantsBefore, needs, asked);
+  else if (principal.kind === 'agent' && needs.some(({ path }) => agentOfTree(tree(path)) !== null)) {
+    // An activated session with no agent grant (AD20, AD28, fail closed): it holds no grant of another agent.
+    facts.agent = await sessionOwnAgent(input.project, credential);
+    facts.holds = () => false;
+    facts.ungoverned = true;
+  }
   const levelOf = (path: string) => (sections.has(path) ? sectionFileLevel(principal.kind, automerge) : writeLevel(path, facts));
   const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
   if (short) return { refused: levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after)), access: true, holdable: short.level !== 'none' };
@@ -1452,6 +1458,21 @@ function writeNeeds(planned: PlannedChange, sections: Set<string>, root: string,
   return needs;
 }
 
+/**
+ * The own agent of an activated agent session with no agent grant: the agent
+ * its service account is the identity of, when that account is this
+ * project's active identity of it (two reads, only when the change writes an
+ * agent file). Null otherwise: every agent file is another agent's.
+ */
+async function sessionOwnAgent(project: ConfigStoreProject, credential: Actor['credential']): Promise<string | null> {
+  if (credential.kind !== 'agent_session' || !('accountId' in project)) return null;
+  const { activeAgentServiceAccountId, getServiceAccount } = await import('../../repositories/service-accounts');
+  const account = await getServiceAccount(project.accountId, credential.serviceAccountId);
+  if (!account?.agentName) return null;
+  const own = await activeAgentServiceAccountId({ accountId: project.accountId, projectId: project.projectId, agentName: account.agentName });
+  return own === credential.serviceAccountId ? account.agentName : null;
+}
+
 /** Whether an agent may automerge (`agentMayAutomerge`): its live rule writes only then (T3). A bare git project reads its row. */
 async function agentAutomerges(project: ConfigStoreProject, actor: Actor, agentGrant: AgentGrant | null): Promise<boolean> {
   const [{ agentMayAutomerge }, row] = await Promise.all([
@@ -1514,7 +1535,9 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
   const why =
     facts.kind === 'borrowed'
       ? ' This session acts as the person who started it, and its config changes wait for a person.'
-      : facts.kind === 'agent' && !facts.automerge
+      : facts.ungoverned && target !== null && target !== facts.agent
+        ? ` This session has no agent grant, so it holds no grant of agent "${target}".`
+        : facts.kind === 'agent' && !facts.automerge
         ? ' The agent may not apply config changes on its own.'
         : facts.kind === 'agent' && target !== null && target !== facts.agent && pathLevelAtLeast(treeLevel(short.tree, facts), 'write')
           ? ` Agent "${facts.agent}" does not hold every grant of agent "${target}".`

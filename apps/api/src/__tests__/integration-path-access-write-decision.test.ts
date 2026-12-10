@@ -599,3 +599,27 @@ describe('decision on AD26: an activated agent session acts as its agent, not as
     expect(fx.fileAtHead(w, 'workflows/my-kortix.md')).toBeNull();
   });
 });
+
+describe('AD20 and AD28, fail closed: an activated session with no agent grant holds no other agent', () => {
+  test("a write grant on /Agents/beta.yaml: 202, never 200, reason names beta; a write grant on its own /Agents/worker.yaml: 200 by the normal rule", async () => {
+    const w = await workspace({ 'agents/beta.yaml': agentFile('beta', 'Another agent.') });
+    const worker = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+    await activate(w, worker, ['project.read', ...AGENT_READS, FILE]);
+    await storeGrant(w, 'config', '/Agents/beta.yaml', { type: 'service_account', id: worker }, 'write');
+    await storeGrant(w, 'config', '/Agents/worker.yaml', { type: 'service_account', id: worker }, 'write');
+    const session = await ungovernedSession(w, w.owner, worker);
+    const head = fx.headOf(w);
+    const other = await change(w, session.bearer.token, [edit('beta', 'Edited by the session of worker.')]);
+    expect(other.status).toBe(202);
+    expect(other.body).toMatchObject({ reason: { code: 'config_level_insufficient' } });
+    expect(String((other.body.reason as { text: string }).text)).toContain('holds no grant of agent "beta"');
+    expect(fx.headOf(w)).toBe(head);
+    expect((await heldRequest(w, other.body)).headRef).toBe(`held:${session.sessionId}`);
+    // Its own agent's file, permission lines unchanged: the write grant saves it.
+    const own = fx.fileAtHead(w, 'agents/worker.yaml')!.replace('The sessions agent.', 'Edited by its own session.');
+    const second = await ungovernedSession(w, w.owner, worker);
+    const saved = await change(w, second.bearer.token, [{ path: 'agents/worker.yaml', content: own }]);
+    expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
+    expect(fx.fileAtHead(w, 'agents/worker.yaml')).toContain('Edited by its own session.');
+  });
+});

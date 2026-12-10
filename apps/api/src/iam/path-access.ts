@@ -718,6 +718,12 @@ export interface WriteLevelFacts {
   agent: string | null;
   /** An agent: whether it holds at least agent `name` ({@link agentHoldsAgent}, AD20). */
   holds: (name: string) => boolean;
+  /**
+   * An activated agent session with no agent grant: AD20 and AD28 have no
+   * grant of its to compare, so it holds no other agent (fail closed; `holds`
+   * answers false). Its own agent's file keeps the normal rule.
+   */
+  ungoverned?: boolean;
 }
 
 /**

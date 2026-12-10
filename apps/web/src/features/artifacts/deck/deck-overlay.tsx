@@ -48,6 +48,7 @@ import {
   resizeBox,
   resizeBoxes,
   resizeRect,
+  ROTATE_GAP,
   rotateBoxes,
   snapAngle,
   toSlide,
@@ -93,17 +94,23 @@ import {
   stageSlide,
   toLocal,
   topLevelElements,
+  unclampStyle,
   type Frame,
 } from './deck-stage-dom';
 import { overflows } from './deck-text-edit';
 import { SLIDE_H, SLIDE_W } from './deck-view';
+
+/** The inline style a gesture writes with the box: the detach style, and no size cap. */
+function gestureStyle(el: Element, detach: boolean): StylePatch | undefined {
+  const patch = { ...(detach ? detachStyle(el) : {}), ...unclampStyle(el) };
+  return Object.keys(patch).length ? patch : undefined;
+}
 
 /** Screen px a press must travel before it becomes a drag. */
 const DRAG_THRESHOLD = 3;
 /** Screen px within which edges and centers snap. */
 const SNAP_PX = 6;
 /** The rotation handle sits this many screen px above the top center. */
-const ROTATE_GAP = 24;
 const HANDLE = 8;
 const GUIDE = '#ff2bd6';
 const NUDGE_OFFSET = 16;
@@ -579,7 +586,7 @@ export function DeckOverlay({
         start: measureBox(el, slide),
         style: el.getAttribute('style'),
         detach,
-        extra: detach ? detachStyle(el) : undefined,
+        extra: gestureStyle(el, detach),
         margin: detach ? { x: 0, y: 0 } : marginOf(el),
         frame: frameOf(containingBlock(el, slide), slide),
       });
@@ -646,7 +653,7 @@ export function DeckOverlay({
     targets.map((target, i) => ({
       id: idOf(target),
       box: localBox(target, boxes[i], boxes, targets),
-      style: target.detach ? target.extra : undefined,
+      style: target.extra,
     }));
 
   // ── Live drag ────────────────────────────────────────────────────────────
@@ -760,7 +767,7 @@ export function DeckOverlay({
     // Preview: the stage element's inline style, as the commit will write it.
     d.targets.forEach((target, i) => {
       const local = localBox(target, next.boxes[i], next.boxes, d.targets);
-      previewBox(target.el, local, target.detach ? target.extra : undefined);
+      previewBox(target.el, local, target.extra);
     });
   };
 

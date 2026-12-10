@@ -164,6 +164,18 @@ export function detachStyle(el: Element): StylePatch {
   return patch;
 }
 
+/**
+ * A layout or style cap (`max-width`, `max-height`) would clamp the box a person drags out:
+ * the handles move and the element stays. A placed element drops the cap.
+ */
+export function unclampStyle(el: Element): StylePatch {
+  const cs = el.ownerDocument.defaultView?.getComputedStyle(el);
+  const patch: StylePatch = {};
+  if (cs && cs.maxWidth && cs.maxWidth !== 'none') patch['max-width'] = 'none';
+  if (cs && cs.maxHeight && cs.maxHeight !== 'none') patch['max-height'] = 'none';
+  return patch;
+}
+
 /** The margin an absolute element keeps (its left/top are offset by it). */
 export function marginOf(el: Element): { x: number; y: number } {
   const cs = el.ownerDocument.defaultView?.getComputedStyle(el);

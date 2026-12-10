@@ -62,7 +62,7 @@ import { useTranslations } from '@/i18n/use-translations';
 import { Divider } from '../doc-chrome';
 import { DeckSaveContext, useDeck, useDeckStore } from './deck-context';
 import { clearOfPins } from './deck-comments-model';
-import { aabb } from './deck-geometry';
+import { aabb, ROTATE_GAP } from './deck-geometry';
 import type { DeckStore } from './deck-store';
 import { isSafeColor, safeHref } from './deck-text-edit';
 import {
@@ -77,6 +77,8 @@ import { DeckBaseContext } from './deck-thumb';
 
 const BAR_H = 32;
 const GAP = 8;
+/** Above a selected (not edited) element the frame shows its rotate handle: the bar stays clear of it. */
+const HANDLE_CLEAR = ROTATE_GAP + 5 + GAP / 2;
 const EDGE = 4;
 const UI = { 'data-deck-text-ui': '' };
 /** Menus and panels open away from the text: up when the toolbar sits above it. */
@@ -130,6 +132,7 @@ export function DeckTextTools({
     baseRef.current = base;
     scaleRef.current = scale;
     saveRef.current = save;
+    editingRef.current = editing;
   });
   const bar = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<TextSession | null>(null);
@@ -137,6 +140,8 @@ export function DeckTextTools({
   const [linkOpen, setLinkOpen] = useState(false);
   const [side, setSide] = useState<'top' | 'bottom'>('top');
   const gesture = useDeck((s) => s.gesture);
+  const editing = useDeck((s) => s.editingId !== null);
+  const editingRef = useRef(editing);
 
   useEffect(() => {
     const s = new TextSession({
@@ -171,7 +176,7 @@ export function DeckTextTools({
       const visBottom = view.bottom - box.top - EDGE;
       const visLeft = view.left - box.left + EDGE;
       const visRight = view.right - box.left - EDGE;
-      const above = r.y * k - GAP - BAR_H;
+      const above = r.y * k - (editingRef.current ? GAP : HANDLE_CLEAR) - BAR_H;
       const below = (r.y + r.h) * k + GAP;
       let top = above;
       if (above < visTop) {

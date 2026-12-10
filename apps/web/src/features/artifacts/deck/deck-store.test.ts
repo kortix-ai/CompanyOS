@@ -137,6 +137,24 @@ describe('createDeckStore', () => {
     expect(store.getState().html).toBe(before);
   });
 
+  test('agent writes of one Ask turn are one external undo step', () => {
+    const { store, saved } = setup();
+    const before = store.getState().html;
+    store.getState().loadExternal(normalizeDeck(deckOf(4)), { join: 'ask:1' });
+    store.getState().loadExternal(normalizeDeck(deckOf(5)), { join: 'ask:1' });
+    expect(store.getState().slides).toHaveLength(5);
+    expect(saved).toHaveLength(0);
+    store.getState().undo();
+    expect(store.getState().html).toBe(before);
+  });
+
+  test('openComment opens the Comments tab on the thread slide', () => {
+    const { store } = setup(3);
+    store.getState().openComment('c1', 'slide2aa');
+    const s = store.getState();
+    expect([s.propertiesOpen, s.panelTab, s.currentSlideId, s.commentFocus.id]).toEqual([true, 'comments', 'slide2aa', 'c1']);
+  });
+
   test('a read-only store refuses edits but navigates', () => {
     const { store, saved } = setup(3, { editable: false });
     store.getState().addSlide();

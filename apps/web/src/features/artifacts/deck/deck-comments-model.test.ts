@@ -1,0 +1,159 @@
+import { beforeAll, describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+
+import {
+  COMMENT_MAX,
+  addComment,
+  deleteComment,
+  deleteReply,
+  readComments,
+  replyTo,
+  setResolved,
+  writeComments,
+  type DeckComment,
+} from './deck-comments-model';
+import { parseDeck } from './deck-model';
+
+beforeAll(() => {
+  const win = new Window({ url: 'http://localhost' });
+  Object.defineProperty(globalThis, 'DOMParser', { value: win.DOMParser, configurable: true, writable: true });
+});
+
+const deckWith = (body = '') => `<!doctype html>
+<html data-kortix-deck="1" lang="en"><head><meta charset="utf-8"><title>T</title>
+<style id="deck-theme">.slide{width:1920px;height:1080px}</style></head>
+<body>
+<section class="slide" data-slide="s1aaaaa"><h1 class="ts-title" data-el="e1aaaaa">Title</h1></section>
+<section class="slide" data-slide="s2bbbbb"><p data-el="e2bbbbb">Body</p></section>
+${body}</body></html>`;
+
+const AUTHOR = { author: 'Ada Lovelace', authorId: 'u1' };
+const NOW = () => new Date('2026-12-10T10:00:00.000Z');
+
+const one = (over: Partial<DeckComment> = {}): DeckComment => ({
+  id: 'c1',
+  slideId: 's1aaaaa',
+  elId: null,
+  x: 100,
+  y: 200,
+  author: 'Ada Lovelace',
+  authorId: 'u1',
+  text: 'Hello',
+  createdAt: '2026-12-10T10:00:00.000Z',
+  resolved: false,
+  replies: [],
+  ...over,
+});
+
+describe('readComments', () => {
+  test('a deck without the template has no comments', () => {
+    expect(readComments(deckWith())).toEqual([]);
+  });
+
+  test('reads the JSON list in template[data-comments]', () => {
+    const html = deckWith(`<template data-comments>${JSON.stringify([one()])}</template>`);
+    expect(readComments(html)).toEqual([one()]);
+  });
+
+  test('malformed JSON is an empty list, never a throw', () => {
+    expect(readComments(deckWith('<template data-comments>{not json</template>'))).toEqual([]);
+    expect(readComments(deckWith('<template data-comments>{"a":1}</template>'))).toEqual([]);
+    expect(readComments(deckWith('<template data-comments></template>'))).toEqual([]);
+  });
+
+  test('drops entries without an id, slide or text; fills the rest with safe defaults', () => {
+    const raw = [
+      { id: 'c1', slideId: 's1aaaaa', text: 'ok' },
+      { slideId: 's1aaaaa', text: 'no id' },
+      { id: 'c3', text: 'no slide' },
+      { id: 'c4', slideId: 's1aaaaa', text: 42 },
+      'string',
+      null,
+    ];
+    const list = readComments(deckWith(`<template data-comments>${JSON.stringify(raw)}</template>`));
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: 'c1', elId: null, x: 0, y: 0, author: '', authorId: null, resolved: false, replies: [] });
+  });
+
+  test('caps text at COMMENT_MAX characters on read', () => {
+    const long = 'x'.repeat(COMMENT_MAX + 50);
+    const html = deckWith(`<template data-comments>${JSON.stringify([one({ text: long })])}</template>`);
+    expect(readComments(html)[0].text).toHaveLength(COMMENT_MAX);
+  });
+
+  test('reads text with markup characters back exactly', () => {
+    const text = 'a < b && c > d </template> "q"';
+    const written = writeComments(deckWith(), [one({ text })]).html;
+    expect(readComments(written)[0].text).toBe(text);
+    // The closing tag in the text never ends the template early.
+    expect(parseDeck(written).slides()).toHaveLength(2);
+  });
+});
+
+describe('writeComments', () => {
+  test('adds the template at the end of the body, after the slides', () => {
+    const { html, slides } = writeComments(deckWith(), [one()]);
+    expect(slides).toEqual(['s1aaaaa']);
+    const doc = parseDeck(html).doc;
+    const last = doc.body.lastElementChild!;
+    expect(last.localName).toBe('template');
+    expect(last.hasAttribute('data-comments')).toBe(true);
+    expect(readComments(html)).toEqual([one()]);
+  });
+
+  test('replaces the list in place and keeps the slides byte for byte', () => {
+    const start = writeComments(deckWith(), [one()]).html;
+    const next = writeComments(start, [one({ text: 'Changed' })]).html;
+    expect(readComments(next)[0].text).toBe('Changed');
+    expect(next.match(/<template data-comments/g)).toHaveLength(1);
+    const slidesOf = (h: string) => h.slice(h.indexOf('<section'), h.lastIndexOf('</section>'));
+    expect(slidesOf(next)).toBe(slidesOf(start));
+  });
+
+  test('an empty list removes the template', () => {
+    const start = writeComments(deckWith(), [one()]).html;
+    expect(writeComments(start, []).html).not.toContain('data-comments');
+  });
+});
+
+describe('comment ops', () => {
+  test('addComment: random id, trimmed and capped text, author and time', () => {
+    const a = addComment(deckWith(), { slideId: 's1aaaaa', elId: 'e1aaaaa', x: 0.5, y: 0.25, text: '  Hi  ', ...AUTHOR, now: NOW });
+    const b = addComment(deckWith(), { slideId: 's1aaaaa', elId: null, x: 1, y: 1, text: 'y'.repeat(COMMENT_MAX + 1), ...AUTHOR, now: NOW });
+    expect(a.comment.id).not.toBe(b.comment.id);
+    expect(a.comment.id).toMatch(/^[a-z0-9]{7,}$/);
+    expect(a.comment).toMatchObject({ slideId: 's1aaaaa', elId: 'e1aaaaa', x: 0.5, y: 0.25, text: 'Hi', author: 'Ada Lovelace', authorId: 'u1', createdAt: '2026-12-10T10:00:00.000Z', resolved: false, replies: [] });
+    expect(b.comment.text).toHaveLength(COMMENT_MAX);
+    expect(readComments(a.result.html)).toEqual([a.comment]);
+  });
+
+  test('addComment with empty text changes nothing', () => {
+    const r = addComment(deckWith(), { slideId: 's1aaaaa', elId: null, x: 0, y: 0, text: '   ', ...AUTHOR, now: NOW });
+    expect(r.result.slides).toEqual([]);
+  });
+
+  test('replyTo appends a reply; unknown id or empty text changes nothing', () => {
+    const start = writeComments(deckWith(), [one()]).html;
+    const r = replyTo(start, 'c1', { text: 'Yes', author: 'Kortix', authorId: null, now: NOW });
+    const replies = readComments(r.html)[0].replies;
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).toMatchObject({ text: 'Yes', author: 'Kortix', authorId: null, createdAt: '2026-12-10T10:00:00.000Z' });
+    expect(replyTo(start, 'nope', { text: 'x', ...AUTHOR }).slides).toEqual([]);
+    expect(replyTo(start, 'c1', { text: ' ', ...AUTHOR }).slides).toEqual([]);
+  });
+
+  test('setResolved toggles; the same state is a no-op', () => {
+    const start = writeComments(deckWith(), [one()]).html;
+    const resolved = setResolved(start, 'c1', true);
+    expect(readComments(resolved.html)[0].resolved).toBe(true);
+    expect(setResolved(resolved.html, 'c1', true).slides).toEqual([]);
+    expect(readComments(setResolved(resolved.html, 'c1', false).html)[0].resolved).toBe(false);
+  });
+
+  test('deleteComment and deleteReply', () => {
+    const start = writeComments(deckWith(), [one({ replies: [{ id: 'r1', text: 'a', author: 'B', authorId: 'u2', createdAt: 'x' }] }), one({ id: 'c2' })]).html;
+    expect(readComments(deleteReply(start, 'c1', 'r1').html)[0].replies).toEqual([]);
+    expect(readComments(deleteComment(start, 'c1').html).map((c) => c.id)).toEqual(['c2']);
+    expect(deleteComment(start, 'zz').slides).toEqual([]);
+  });
+});

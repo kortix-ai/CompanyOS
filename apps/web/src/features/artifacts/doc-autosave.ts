@@ -412,6 +412,17 @@ export function createDocSaver(start: Known, deps: DocSaverDeps) {
       void save(deps.text());
     },
     /**
+     * End a conflict without asking: the editor merged the file (`now`, as read) into what it
+     * shows, so its text is saved on `now`'s version and autosave goes on.
+     */
+    rebase(now: Known) {
+      if (closed) return;
+      conflict = false;
+      known = now;
+      remember(id, now.text, true);
+      void save(deps.text());
+    },
+    /**
      * The file moved while this editor holds nothing unsaved (an agent wrote
      * it): resolves to what the file holds now, for the editor to show. Null
      * when there is nothing to show: no change, unsaved edits (their save

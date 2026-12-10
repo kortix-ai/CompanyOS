@@ -165,7 +165,7 @@ export function DeckHeaderControls({ hasSlides }: { hasSlides: boolean }) {
  * The floating bar over the stage: insert tools, Ask Kortix, the slide position
  * with previous and next, and the zoom menu with undo and redo.
  */
-export function DeckBottomBar({ onAsk }: { onAsk?: () => void }) {
+export function DeckBottomBar({ canAsk = false }: { canAsk?: boolean }) {
   const t = useTranslations('artifacts.deck');
   const store = useDeckStore();
   const editable = useDeck((s) => s.editable);
@@ -193,15 +193,15 @@ export function DeckBottomBar({ onAsk }: { onAsk?: () => void }) {
             <div className="hidden items-center @max-xl:flex" data-testid="deck-insert-compact">
               <DeckInsertTools compact />
             </div>
-            {onAsk ? (
+            {canAsk ? (
               <Button
                 size="xs"
                 variant="ghost"
+                data-testid="deck-ask-button"
                 onClick={() => {
-                  // The chat opens about what is selected on the slide on screen.
+                  // The composer opens about what is selected on the slide on screen.
                   const s = store.getState();
                   s.requestAsk({ slideId: s.currentSlideId, elementIds: s.selection.elements });
-                  onAsk();
                 }}
               >
                 <SparkleIcon weight="fill" aria-hidden />
@@ -209,7 +209,7 @@ export function DeckBottomBar({ onAsk }: { onAsk?: () => void }) {
               </Button>
             ) : null}
             {/* A separator only between visible groups: with no Ask, it hides with the tools. */}
-            <span className={cn('contents', !onAsk && '@max-xl:hidden')}>
+            <span className={cn('contents', !canAsk && '@max-xl:hidden')}>
               <Divider />
             </span>
           </>

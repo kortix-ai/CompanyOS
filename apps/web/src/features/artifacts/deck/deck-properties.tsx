@@ -34,6 +34,7 @@ import {
   SelectValue,
 } from '@kortix/ui/select';
 import { Switch } from '@kortix/ui/switch';
+import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import {
   CaretRightIcon,
   CornersOutIcon,
@@ -57,6 +58,9 @@ import {
 } from 'react';
 
 import { motion, useReducedMotion } from 'motion/react';
+
+import { CommentsTabLabel, DeckCommentsPanel } from './deck-comments';
+import type { PanelTab } from './deck-store';
 
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -209,6 +213,8 @@ export function DeckProperties({ overlay }: { overlay: boolean }) {
   const t = useTranslations('artifacts.deck');
   const ids = useDeck((s) => s.selection.elements);
   const setOpen = useDeck((s) => s.setPropertiesOpen);
+  const tab = useDeck((s) => s.panelTab);
+  const setTab = useDeck((s) => s.setPanelTab);
   const deck = useDeck((s) => s.deck);
   const kinds = ids.map((id) => {
     const el = deck.element(id);
@@ -252,19 +258,33 @@ export function DeckProperties({ overlay }: { overlay: boolean }) {
         setOpen(false);
       }}
     >
-      <div className="flex h-10 shrink-0 items-center justify-between gap-2 pr-1.5 pl-3">
-        <h2 className="truncate text-sm font-medium" data-testid="deck-props-title">
-          {title}
-        </h2>
+      <div className="flex h-10 shrink-0 items-center justify-between gap-2 border-b pr-1.5 pl-3">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as PanelTab)} className="h-full min-w-0 gap-0">
+          <TabsList type="underline" size="sm" className="h-full gap-4 border-b-0">
+            <TabsTrigger value="properties" className="w-fit flex-none px-0" data-testid="deck-tab-properties">
+              {t('props.tab')}
+            </TabsTrigger>
+            <TabsTrigger value="comments" className="w-fit flex-none gap-1.5 px-0" data-testid="deck-tab-comments">
+              <CommentsTabLabel />
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
         <Hint label={t('props.close')} side="bottom">
           <Button size="icon-sm" variant="ghost" aria-label={t('props.close')} onClick={() => setOpen(false)}>
             <XIcon />
           </Button>
         </Hint>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-6">
-        {ids.length ? <ElementProps ids={ids} /> : <SlideProps />}
-      </div>
+      {tab === 'comments' ? (
+        <DeckCommentsPanel />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto pb-6">
+          <h2 className="truncate px-3 pt-3 pb-1 text-sm font-medium" data-testid="deck-props-title">
+            {title}
+          </h2>
+          {ids.length ? <ElementProps ids={ids} /> : <SlideProps />}
+        </div>
+      )}
     </motion.aside>
   );
 }

@@ -17,7 +17,7 @@ import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { ErrorState } from '@kortix/ui/error-state';
 import Loading from '@kortix/ui/loading';
-import { errorToast, infoToast } from '@kortix/ui/toast';
+import { errorToast, infoToast, undoToast } from '@kortix/ui/toast';
 import { SparkleIcon, WarningIcon } from '@phosphor-icons/react';
 import { AnimatePresence } from 'motion/react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -33,7 +33,13 @@ import {
   type DocSaveStatus,
   type Known,
 } from '../doc-autosave';
+import { askMarker } from '../ask-turn';
 import { useUpdatedElsewhere } from '../use-updated-elsewhere';
+import { DeckAskComposer, DeckAskContext, type DeckAskApi } from './deck-ask';
+import { askContext, askScope } from './deck-ask-model';
+import { KORTIX_AUTHOR } from './deck-comments';
+import { replyTo } from './deck-comments-model';
+import { mergeAgentEdit, restoreElements } from './deck-merge';
 import { createAssetUploads, createDeckWrite, stripAssets } from './deck-assets';
 import { clearAssetPreviews, dropAssetPreview, setAssetPreview, settleAssetPreview } from './deck-urls';
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
@@ -56,6 +62,13 @@ const PROPERTIES_KEY = 'kortix.deck.propertiesOpen';
 /** Below this editor width the properties panel lies over the stage instead of beside it. */
 const PANEL_OVERLAY_BELOW = 1100;
 
+/** Agent writes this long after its Ask turn ended still merge as part of it (the last poll lands late). */
+const ASK_GRACE_MS = 15_000;
+/** A comment shows plain text: drop the reply's markdown emphasis and code marks. */
+const plainReply = (text: string) => text.replace(/\*\*|__|`/g, '').trim();
+/** How long "Kortix changed an element you edited" stays: long enough to read and reach Undo. */
+const ASK_CONFLICT_MS = 8_000;
+
 const isConflict = (err: unknown) =>
   (err as { status?: number }).status === 409 &&
   (err as { code?: string }).code === 'version_conflict';
@@ -69,10 +82,11 @@ export interface DeckEditorProps {
   onStatus: (status: DocSaveStatus) => void;
   /** Open the deck again at its current version (the conflict's Reload). */
   onReload: () => void;
-  /** Ask Kortix: with text, the chat opens and sends it; null opens the chat. */
-  onAsk: (text: string | null) => void;
-  /** The chat is open beside the deck. */
-  chatOpen: boolean;
+  /**
+   * Ask Kortix: the chat opens beside the deck and sends `text`; resolves with the answer's words
+   * when the turn that answers it ends (null when it failed). Absent: this viewer cannot ask.
+   */
+  onAsk?: (request: { id: number; text: string; marker: string }) => Promise<string | null>;
   /** The artifact header's slot for the deck's own controls (View, Add slide, Present). */
   headerSlot: HTMLElement | null;
   /** Keep `#slide-<id>` in the address bar (the full page; not the session panel). */
@@ -86,7 +100,6 @@ export function DeckEditor({
   onStatus,
   onReload,
   onAsk,
-  chatOpen,
   headerSlot,
   deepLink = false,
 }: DeckEditorProps) {
@@ -243,7 +256,8 @@ export function DeckEditor({
       read: () => readNowRef.current(),
       text: () => store.getState().html,
       onStatus: (status) => latest.current.onStatus(status),
-      onConflict: () => setConflict(true),
+      // During an Ask turn the agent's write is expected: merge it instead of asking.
+      onConflict: () => void askConflict.current().then((merged) => merged || setConflict(true)),
       isConflict,
     });
     saver.current = deckSaver;
@@ -264,17 +278,66 @@ export function DeckEditor({
     };
   }, [editable, start, store, uploads]);
 
-  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version,
-  // with a notice whose Undo restores the deck the person had (and saves).
-  const fileVersion = artifact.entry_version;
+  // ── Ask Kortix ───────────────────────────────────────────────────────────
+  // The Ask turn running: the deck as it was when it was sent (then as the agent last wrote it),
+  // so the agent's write merges with what the person changed meanwhile (`deck-merge.ts`).
+  const askRun = useRef<{ id: number; base: string; join: string; endedAt: number | null } | null>(null);
+  const conflictText = t('ask.conflict');
+  const undoText = t('ask.keepMine');
+  const askLive = () => {
+    const run = askRun.current;
+    return run && (run.endedAt === null || Date.now() - run.endedAt < ASK_GRACE_MS) ? run : null;
+  };
+  /** Merge the agent's `now` into the deck on screen as the turn's one external step. */
+  const mergeAgent = (run: NonNullable<typeof askRun.current>, now: Known) => {
+    if (!store) return { html: now.text, conflicts: [] as string[] };
+    const mine = store.getState().html;
+    const merged = mergeAgentEdit(run.base, mine, now.text);
+    run.base = now.text;
+    store.getState().loadExternal(merged.html, { join: run.join });
+    if (merged.conflicts.length) {
+      const ids = merged.conflicts;
+      undoToast(conflictText, {
+        id: `deck-ask-conflict-${run.id}`,
+        duration: ASK_CONFLICT_MS,
+        undoLabel: undoText,
+        onUndo: () => store.getState().apply(restoreElements(store.getState().html, mine, ids), { select: null }),
+      });
+    }
+    return merged;
+  };
+  // A save met the agent's write (the person edited during the turn): merge, then save on it.
+  const askConflict = useRef<() => Promise<boolean>>(async () => false);
   useEffect(() => {
-    const deckSaver = saver.current;
-    if (!deckSaver || !store) return;
-    // Edits held for the scripts question are unsaved too: they are not replaced.
-    if (scriptsRef.current === 'asking') return;
-    let live = true;
-    void deckSaver.refresh(fileVersion).then((now) => {
-      if (!live || !now) return;
+    askConflict.current = async () => {
+      const run = askLive();
+      const deckSaver = saver.current;
+      if (!run || !deckSaver) return false;
+      const now = await readNowRef.current().catch(() => null);
+      if (!now) return false;
+      mergeAgent(run, now);
+      deckSaver.rebase(now);
+      return true;
+    };
+  });
+
+  /** Show a write that is not this tab's: merged into an Ask turn, else with "Updated elsewhere". */
+  const pullExternal = useCallback(
+    async (version?: string | null) => {
+      const deckSaver = saver.current;
+      if (!deckSaver || !store) return;
+      // Edits held for the scripts question are unsaved too: they are not replaced.
+      if (scriptsRef.current === 'asking') return;
+      const now = await deckSaver.refresh(version);
+      if (!now) return;
+      const run = askLive();
+      // Writes that land during an Ask turn (and shortly after it) are expected: no notice.
+      if (run) {
+        const merged = mergeAgent(run, now);
+        // The person's kept edits are not in the file yet: save the merged deck on the agent's version.
+        if (merged.html !== now.text) deckSaver.edited('structural');
+        return;
+      }
       store.getState().loadExternal(now.text);
       updatedElsewhere.announce({
         text: now.text,
@@ -287,12 +350,61 @@ export function DeckEditor({
             { select: null },
           ),
       });
-    });
-    return () => {
-      live = false;
-    };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [store, conflictText, undoText],
+  );
+
+  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.
+  const fileVersion = artifact.entry_version;
+  useEffect(() => {
+    void pullExternal(fileVersion);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileVersion]);
+
+  const onAskRef = useRef(onAsk);
+  useEffect(() => {
+    onAskRef.current = onAsk;
+  });
+  const hasAsk = !!onAsk;
+  const askApi = useMemo<DeckAskApi | null>(() => {
+    if (!hasAsk || !editable || !store) return null;
+    return {
+      run({ text, target, commentId }) {
+        const send = onAskRef.current;
+        if (!send) return;
+        const s = store.getState();
+        const id = Date.now();
+        const marker = askMarker(id);
+        const scope = askScope(s.deck, target);
+        const prompt = askContext({
+          text,
+          artifactId: latest.current.artifact.artifact_id,
+          entry: latest.current.artifact.entry,
+          scope,
+          marker,
+        });
+        askRun.current = { id, base: s.html, join: `ask:${id}`, endedAt: null };
+        s.setAskRun(
+          scope.kind === 'deck'
+            ? { slideId: null, elementIds: [] }
+            : { slideId: scope.slideId, elementIds: scope.kind === 'elements' ? scope.elements.map((e) => e.id) : [] },
+        );
+        void send({ id, text: prompt, marker }).then(async (reply) => {
+          const run = askRun.current;
+          if (run?.id !== id) return;
+          run.endedAt = Date.now();
+          store.getState().setAskRun(null);
+          // The agent's last write first, so the reply below saves on top of it (no conflict).
+          await pullExternal();
+          if (commentId && reply)
+            store.getState().apply(replyTo(store.getState().deck, commentId, { text: plainReply(reply), author: KORTIX_AUTHOR, authorId: null }), {
+              select: null,
+            });
+        });
+      },
+    };
+  }, [hasAsk, editable, store, pullExternal]);
 
   // ⌘S saves now (here, and from the text being edited in the stage frame).
   const saveNow = useCallback(() => saver.current?.flush(), []);
@@ -466,7 +578,9 @@ export function DeckEditor({
                 </Alert>
               </div>
             ) : null}
-            <DeckBody title={artifact.title} onAsk={chatOpen ? undefined : () => onAsk(null)} />
+            <DeckAskContext.Provider value={askApi}>
+              <DeckBody title={artifact.title} canAsk={!!askApi} />
+            </DeckAskContext.Provider>
             {headerSlot ? createPortal(<DeckHeader />, headerSlot) : null}
           </div>
           <DeckLayoutDialog />
@@ -496,7 +610,7 @@ function DeckHeader() {
   return <DeckHeaderControls hasSlides={hasSlides} />;
 }
 
-function DeckBody({ title, onAsk }: { title: string; onAsk?: () => void }) {
+function DeckBody({ title, canAsk }: { title: string; canAsk: boolean }) {
   const t = useTranslations('artifacts.deck');
   const view = useDeck((s) => s.view);
   const railOpen = useDeck((s) => s.railOpen);
@@ -504,6 +618,7 @@ function DeckBody({ title, onAsk }: { title: string; onAsk?: () => void }) {
   const editable = useDeck((s) => s.editable);
   const empty = useDeck((s) => s.slides.length === 0);
   const addSlide = useDeck((s) => s.addSlide);
+  const requestAsk = useDeck((s) => s.requestAsk);
   const propertiesOpen = useDeck((s) => s.propertiesOpen) && editable && !empty;
   // The panel squeezes the stage only while the editor is wide enough to keep it readable.
   const body = useRef<HTMLDivElement>(null);
@@ -532,8 +647,12 @@ function DeckBody({ title, onAsk }: { title: string; onAsk?: () => void }) {
                   <Button size="xs" variant="outline" onClick={() => addSlide('title', null)}>
                     {t('addSlide')}
                   </Button>
-                  {onAsk ? (
-                    <Button size="xs" variant="secondary" onClick={onAsk}>
+                  {canAsk ? (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      onClick={() => requestAsk({ slideId: null, elementIds: [] })}
+                    >
                       <SparkleIcon weight="fill" aria-hidden />
                       {t('askKortix')}
                     </Button>
@@ -544,9 +663,10 @@ function DeckBody({ title, onAsk }: { title: string; onAsk?: () => void }) {
           ) : (
             <>
               <DeckStage title={title} />
-              <DeckBottomBar onAsk={onAsk} />
+              <DeckBottomBar canAsk={canAsk} />
             </>
           )}
+          <DeckAskComposer />
         </div>
         {notesOpen && !empty ? <DeckNotes /> : null}
       </div>

@@ -22,8 +22,12 @@ export interface DeckHistory {
   /** Label of the current entry: `external` for an agent or remote reload, else null. */
   label(): string | null;
   push(html: string, options?: PushOptions): void;
-  /** Push a reload from outside the editor as one undoable step labeled `external`. */
-  markExternal(html: string): void;
+  /**
+   * Push a reload from outside the editor as one undoable step labeled `external`. With `join`,
+   * a step this call made with the same key, still the newest with nothing after it, is replaced:
+   * every agent write of one Ask turn is one step.
+   */
+  markExternal(html: string, options?: { join?: string }): void;
   undo(): string | null;
   redo(): string | null;
   canUndo(): boolean;
@@ -40,6 +44,7 @@ export const COALESCE_MS = 800;
 interface Entry {
   html: string;
   label: string | null;
+  join?: string;
 }
 
 export function createHistory(initial: string, { limit = 200, now = Date.now }: HistoryOptions = {}): DeckHistory {
@@ -72,10 +77,15 @@ export function createHistory(initial: string, { limit = 200, now = Date.now }: 
       lastKey = coalesce ?? null;
       lastAt = at;
     },
-    markExternal(html) {
+    markExternal(html, { join } = {}) {
       lastKey = null;
-      if (html === entries[index].html) return;
-      append({ html, label: 'external' });
+      const at = entries[index];
+      if (join && at.join === join && index === entries.length - 1 && index > 0) {
+        entries[index] = { html, label: 'external', join };
+        return;
+      }
+      if (html === at.html) return;
+      append({ html, label: 'external', ...(join ? { join } : {}) });
     },
     undo() {
       lastKey = null;

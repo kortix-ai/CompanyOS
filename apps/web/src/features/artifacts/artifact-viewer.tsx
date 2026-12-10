@@ -89,7 +89,7 @@ import {
   type ArtifactDownloadFormat,
 } from '@kortix/ui/artifacts';
 import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
-import { AskAgentSheet } from './ask-agent-sheet';
+import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
 import { DeckEditor } from './deck/deck-editor';
@@ -419,11 +419,23 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
     setTitleFocus((n) => n + 1);
   };
   /** "Describe a change" from the toolbar: the chat opens and sends it. */
-  const [askRequest, setAskRequest] = useState<{ id: number; text: string } | null>(null);
+  const [askRequest, setAskRequest] = useState<AskRequest | null>(null);
   const askKortix = (text: string) => {
     setAsking(true);
     // Unique across mounts: ask-agent-sheet remembers sent ids for the page's life.
     setAskRequest({ id: Date.now() + Math.random(), text });
+  };
+  /** Asks whose turn the deck follows: each resolves with the answer's words when its turn ends. */
+  const turns = useRef(new Map<number, (reply: string | null) => void>());
+  const askTurn = (request: Required<AskRequest>) =>
+    new Promise<string | null>((resolve) => {
+      turns.current.set(request.id, resolve);
+      setAsking(true);
+      setAskRequest(request);
+    });
+  const onTurnEnd = (id: number, reply: string | null) => {
+    turns.current.get(id)?.(reply);
+    turns.current.delete(id);
   };
   const docPage = {
     titleFocus,
@@ -1057,8 +1069,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 editable={canEdit}
                 onStatus={setDocStatus}
                 onReload={reloadDoc}
-                onAsk={(text) => (text ? askKortix(text) : setAsking(true))}
-                chatOpen={asking}
+                onAsk={canAsk ? askTurn : undefined}
                 headerSlot={deckSlot}
                 deepLink={!embedded}
               />
@@ -1138,6 +1149,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
             onAsk={isPage ? askKortix : undefined}
             leading={chatBeside ? <SidebarToggle /> : undefined}
             onAgentWork={() => void query.refetch()}
+            open={asking}
+            onTurnEnd={onTurnEnd}
           />
         ) : null}
       </SplitSheet>

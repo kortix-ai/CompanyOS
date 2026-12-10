@@ -283,6 +283,24 @@ describe('doc autosave', () => {
     expect(statuses.at(-1)).toBe('saved');
   });
 
+  test('rebase ends a conflict by saving the editor text on the version it read (a merged deck)', async () => {
+    const { clock, file, type, saver, statuses, conflicts } = setup();
+    file.replace('agent');
+    type('mine');
+    await clock.advance(AUTOSAVE_MS);
+    expect(conflicts()).toBe(1);
+    type('agent + mine');
+    saver.rebase({ version: file.version(), text: 'agent' });
+    await clock.advance(SAVE_GAP_MS + 100);
+    expect(file.text).toBe('agent + mine');
+    expect(file.writes.at(-1)!.base).toBe('v2');
+    expect(statuses.at(-1)).toBe('saved');
+    // Autosave goes on from there.
+    type('agent + mine 2');
+    await clock.advance(AUTOSAVE_MS + SAVE_GAP_MS);
+    expect(file.text).toBe('agent + mine 2');
+  });
+
   test('a failed save keeps the edit and retries with backoff', async () => {
     const { clock, file, type, statuses } = setup();
     const write = file.write;

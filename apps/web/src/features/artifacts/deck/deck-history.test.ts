@@ -152,4 +152,24 @@ describe('held coalescing (a scrub)', () => {
     h.push('s3', { coalesce: 'prop:e1:x', hold: true });
     expect(h.undo()).toBe('s1');
   });
+
+  test('markExternal with a join key replaces the step it made, while nothing came after it', () => {
+    const h = createHistory('s0');
+    h.push('s1');
+    h.markExternal('agent 1', { join: 'ask:1' });
+    h.markExternal('agent 2', { join: 'ask:1' });
+    expect(h.current()).toBe('agent 2');
+    expect(h.label()).toBe('external');
+    expect(h.undo()).toBe('s1');
+    expect(h.canUndo()).toBe(true);
+    h.redo();
+    // A person's edit ends the join: the next agent write is a step of its own.
+    h.push('mine');
+    h.markExternal('agent 3', { join: 'ask:1' });
+    expect(h.undo()).toBe('mine');
+    // Another key never joins.
+    h.redo();
+    h.markExternal('agent 4', { join: 'ask:2' });
+    expect(h.undo()).toBe('agent 3');
+  });
 });

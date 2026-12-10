@@ -9909,7 +9909,37 @@ const catalog = {
         "accent": "Accent",
         "ink": "Text",
         "displayFont": "Display font",
-        "bodyFont": "Body font"
+        "bodyFont": "Body font",
+        "tab": "Properties"
+      },
+      "ask": {
+        "chipDeck": "Whole deck",
+        "chipMany": "{count} elements on slide {n}",
+        "chipOne": "Slide {n} · {name}",
+        "wholeDeck": "Ask about the whole deck",
+        "placeholder": "Describe a change",
+        "send": "Send",
+        "conflict": "Kortix changed an element you edited",
+        "keepMine": "Undo"
+      },
+      "comments": {
+        "tab": "Comments",
+        "someone": "Someone",
+        "pinLabel": "Comment {n} by {author}",
+        "new": "New comment",
+        "placeholder": "Add a comment",
+        "sendToKortix": "Send to Kortix",
+        "submit": "Comment",
+        "allSlides": "All slides",
+        "add": "Add comment",
+        "empty": "No comments on this slide",
+        "emptyAll": "No comments yet",
+        "resolve": "Resolve",
+        "reopen": "Reopen",
+        "more": "More",
+        "delete": "Delete",
+        "reply": "Reply",
+        "send": "Send"
       }
     }
   },

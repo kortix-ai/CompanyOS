@@ -98,12 +98,20 @@ export interface DeckState extends DeckDerived {
   comment: { count: number; slideId: string | null; x: number; y: number };
   /** The properties panel is open beside the stage. */
   propertiesOpen: boolean;
+  /** The panel's tab: the selection's properties, or the comment threads. */
+  panelTab: PanelTab;
+  /** Bumped by `openComment`: the Comments tab shows this thread. */
+  commentFocus: { count: number; id: string | null };
+  /** An Ask turn runs about these elements (none: the slide; slide null: the deck). */
+  askRun: AskTarget | null;
   /** Bumped by `focusNotes`: the notes field takes the keyboard. */
   notesFocus: number;
 }
 
 /** Where the caret goes: a slide point (a double-click), the end, or all the text selected. */
 export type EditCaret = { x: number; y: number } | 'end' | 'all';
+
+export type PanelTab = 'properties' | 'comments';
 
 export interface AskTarget {
   slideId: string | null;
@@ -122,8 +130,11 @@ export interface ApplyOptions {
 export interface DeckActions {
   /** An op result: push history, update the deck and save. A no-op result changes nothing. */
   apply(result: DeckOpResult, options?: ApplyOptions): boolean;
-  /** The file changed outside the editor: show it as one undoable `external` step, no save. */
-  loadExternal(html: string): void;
+  /**
+   * The file changed outside the editor: show it as one undoable `external` step, no save.
+   * `join`: writes with one key (one Ask turn) stay one step while nothing came between them.
+   */
+  loadExternal(html: string, options?: { join?: string }): void;
   /**
    * Rewrite the deck and every undo step with `fn`, adding no step (a refused file leaves the
    * deck and its history). Saves when the deck on screen changed.
@@ -196,6 +207,10 @@ export interface DeckActions {
   insertElements(html: string, options?: { edit?: EditCaret }): string[];
   setCommentMode(on: boolean): void;
   setPropertiesOpen(open: boolean): void;
+  setPanelTab(tab: PanelTab): void;
+  /** Open the panel on the Comments tab at this thread (on its slide). */
+  openComment(id: string, slideId: string): void;
+  setAskRun(target: AskTarget | null): void;
   /** Open the notes and put the keyboard in them. */
   focusNotes(): void;
   /** Place a comment at a slide point of the current slide; the Comment tool turns off. */
@@ -331,6 +346,9 @@ export function createDeckStore({
       commentMode: false,
       comment: { count: 0, slideId: null, x: 0, y: 0 },
       propertiesOpen: false,
+      panelTab: 'properties',
+      commentFocus: { count: 0, id: null },
+      askRun: null,
       notesFocus: 0,
 
       apply(result, options = {}) {
@@ -342,9 +360,9 @@ export function createDeckStore({
         onChange?.(result.html, options.coalesce ? 'typing' : 'structural');
         return true;
       },
-      loadExternal(next) {
-        if (next === get().html) return;
-        hist.markExternal(next);
+      loadExternal(next, options) {
+        if (next === get().html && !options?.join) return;
+        hist.markExternal(next, options);
         show(next);
       },
       scrubHistory(fn) {
@@ -533,6 +551,20 @@ export function createDeckStore({
       },
       setPropertiesOpen(open) {
         if (get().propertiesOpen !== open) set({ propertiesOpen: open });
+      },
+      setPanelTab(panelTab) {
+        if (get().panelTab !== panelTab) set({ panelTab });
+      },
+      openComment(id, slideId) {
+        get().goTo(slideId);
+        set({
+          propertiesOpen: true,
+          panelTab: 'comments',
+          commentFocus: { count: get().commentFocus.count + 1, id },
+        });
+      },
+      setAskRun(askRun) {
+        set({ askRun: askRun ? { slideId: askRun.slideId, elementIds: [...askRun.elementIds] } : null });
       },
       focusNotes() {
         set({ notesOpen: true, view: 'slide', notesFocus: get().notesFocus + 1 });

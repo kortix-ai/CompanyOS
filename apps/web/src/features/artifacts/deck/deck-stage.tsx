@@ -11,6 +11,8 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { DeckStageContext, useDeck, useDeckStore } from './deck-context';
 import { useDeckFileDrop, useDeckImagePaste } from './deck-insert-bar';
+import { DeckAskShimmer } from './deck-ask';
+import { DeckCommentLayer } from './deck-comments';
 import { DeckOverlay } from './deck-overlay';
 import { stageElement, stageSlide } from './deck-stage-dom';
 import { showStageSlide, stageSrcdoc, syncStage } from './deck-stage-sync';
@@ -159,6 +161,8 @@ export function DeckStage({ title }: { title: string }) {
           {editable ? (
             <DeckOverlay frame={frame} scale={scale} loaded={loaded} paintRef={paint} />
           ) : null}
+          {loaded ? <DeckAskShimmer scale={scale} /> : null}
+          {loaded ? <DeckCommentLayer scale={scale} /> : null}
           {editable && loaded ? (
             <DeckTextTools
               frame={frame}

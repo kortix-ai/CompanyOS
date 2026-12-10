@@ -3,18 +3,18 @@
  * env build, the hot push after a save, and the reload's etag (Drive-style
  * Access Plan A5.1, gap G1).
  *
- * Flag off (`path_access` off for the workspace, read from the project row's
- * metadata with no query): the compile of today. A session without
- * repository access gets its agent's own compile, any other session the
- * whole project's.
+ * Not view mode (`path_access` off for the workspace, or the workspace not
+ * seeded: read from the project row's metadata with no query): the compile
+ * of today. A session without repository access gets its agent's own
+ * compile, any other session the whole project's.
  *
- * Flag on, with the config volume serving the workspace: the compile of the
- * session's view (`viewSessionGovernance`), byte for byte the one its release
- * carries, so the etag the reload compares and the release's agree.
+ * View mode, with the config volume serving the workspace: the compile of
+ * the session's view (`viewSessionGovernance`), byte for byte the one its
+ * release carries, so the etag the reload compares and the release's agree.
  */
 import { projectSessions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
-import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { viewModeOn } from '../../config-releases/view-mode';
 import { db } from '../../shared/db';
 import type { GitBackedProject } from '../git/types';
 import { resolveCompiledAgentConfigForSession, resolveSelectedAgentConfigForSession } from './compile-agent-config';
@@ -47,7 +47,7 @@ export async function sessionGovernance(
   ref: string | null | undefined,
   read: CompileRead = {},
 ): Promise<string | null> {
-  if (resolveFeatureFlag(project.metadata, 'path_access')) {
+  if (viewModeOn(project)) {
     // Loaded on use: the config release modules reach back into projects/ (the cycle desired.ts names).
     const { viewSessionGovernance } = await import('../../config-releases/view-governance');
     const own = await viewSessionGovernance(project, { agentName: session.agentName, owner: () => sessionOwner(session.sessionId) }, ref, read);

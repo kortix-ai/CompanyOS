@@ -28,7 +28,7 @@ import {
 import { loadAgentRosterAtCommit } from './agent-roster';
 import { releaseVariantFor, resolveSessionReleaseAgent, viewSessionAgent, viewVariantFor, type DeclaredAgentRoster } from './session-agent';
 import { isViewVariant } from './release-tree';
-import { loadConfigView, pathAccessOn, type ConfigView } from './view';
+import { loadConfigView, viewModeOn, type ConfigView } from './view';
 import { dbConfigReleaseLedger, PROJECT_QUARANTINE_SESSIONS, type ConfigReleaseLedger } from './quarantine';
 import { ConfigVolumeUnavailableError, servedConfigVolumeHead, VOLUME_VERSION_ID } from '../projects/surface';
 
@@ -47,12 +47,12 @@ export interface DesiredReleaseInput {
   /** `project_sessions.agent_name` — the agent the session IS. */
   sessionAgent: string | null;
   /**
-   * `project_sessions.created_by`: with `path_access` on, the principal of
-   * the view of a session in a workspace that declares no agents (`view:*`).
-   * Omitted: that view takes no person's grant.
+   * `project_sessions.created_by`: in view mode, the principal of the view
+   * of a session in a workspace that declares no agents (`view:*`).
+   * Omitted: that view reads nothing.
    */
   sessionOwner?: string | null;
-  /** The descriptor carries an archive only with repository access. With `path_access` on, the session's view carries its files either way. */
+  /** The descriptor carries an archive only with repository access. In view mode, the session's view carries its files either way. */
   repositoryAccess: boolean;
   /** Record the assignment. Only the daemon's own request records it. */
   recordAssignment?: boolean;
@@ -108,7 +108,7 @@ export interface DesiredRelease {
   fallbackReason: string | null;
   /** The variant the release was built for, after the agent resolution. */
   variant: ConfigReleaseVariant;
-  /** The session's view (`view.ts`) when `path_access` is on and the variant is a view; null otherwise. */
+  /** The session's view (`view.ts`) in view mode when the variant is a view; null otherwise. */
   view: ConfigView | null;
 }
 
@@ -124,7 +124,7 @@ export interface DesiredReleaseDeps {
   loadRoster: (project: GitBackedProject, commit: string) => Promise<DeclaredAgentRoster>;
   /** The config volume head the workspace is served from, or null (`servedConfigVolumeHead`). Absent: none. */
   volumeHead?: (project: GitBackedProject & { metadata?: unknown }) => Promise<string | null>;
-  /** The view of a `view:` variant with `path_access` on (`loadConfigView`). Absent: no view, the variant is chosen as with the flag off. */
+  /** The view of a `view:` variant in view mode (`loadConfigView`). Absent: no view, the variant is chosen as with the flag off. */
   loadView?: (project: GitBackedProject & { metadata?: unknown }, variant: ConfigReleaseVariant, owner: string | null) => Promise<ConfigView | null>;
 }
 
@@ -222,8 +222,8 @@ export async function resolveDesiredRelease(
   // with `release_id: null` and no config at all.
   const roster = await deps.loadRoster(input.project, baseSha);
   const decision = resolveSessionReleaseAgent(input.sessionAgent, roster);
-  // `path_access` on and the config volume serves the workspace (Drive-style Access Plan A5.1).
-  const viewMode = Boolean(head && deps.loadView && pathAccessOn(input.project));
+  // View mode: `path_access` on, the workspace seeded, its config volume serving it (Drive-style Access Plan A5.1).
+  const viewMode = Boolean(head && deps.loadView && viewModeOn(input.project));
   let agent: string | null;
   let agentRepoint: ConfigReleaseAgentRepoint | null = null;
   if (decision.kind === 'declared') {
@@ -240,7 +240,7 @@ export async function resolveDesiredRelease(
         'access. Declare the agent again, or set a default agent for the project.',
     };
   } else {
-    // With `path_access` on a session keeps its agent (AD32, `AGENT_SWITCH_NEEDS_NEW_SESSION`): no re-point.
+    // In view mode a session keeps its agent (AD32, `AGENT_SWITCH_NEEDS_NEW_SESSION`): no re-point.
     const allowed = !viewMode && input.ownerMayUseAgent ? await input.ownerMayUseAgent(decision.agent) : false;
     if (allowed) await input.persistRepoint?.(decision.dropped, decision.agent);
     agent = allowed ? decision.agent : null;
@@ -261,8 +261,8 @@ export async function resolveDesiredRelease(
     };
   }
   let variant = releaseVariantFor(agent, input.repositoryAccess);
-  // `path_access` on and the config volume serves the workspace (Drive-style Access Plan A5.1): the
-  // session gets its view, whatever its repository access. Flag off: no read, today's variant.
+  // View mode (Drive-style Access Plan A5.1): the session gets its view, whatever its repository
+  // access. Not view mode: no read, today's variant.
   let view: ConfigView | null = null;
   if (viewMode && deps.loadView) {
     // The stored agent decides (`viewSessionAgent`): a `default` binding never follows the project default.

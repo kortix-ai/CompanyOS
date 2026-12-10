@@ -1054,7 +1054,7 @@ describe('storeConfigArchive — publish then bound retention', () => {
 });
 
 describe('view releases (Drive-style Access Plan A5.1)', () => {
-  const everything = { key: 'a'.repeat(64), principal: 'agent:kortix', readable: () => true };
+  const everything = { key: 'a'.repeat(64), principal: 'agent:kortix', readable: () => true, closed: null };
 
   test('a view is built from a config volume version only: a git commit gives no release, and a view variant without its view builds nothing', async () => {
     const sha = seed();

@@ -30,11 +30,15 @@
  * value, and every repository route and the Git proxy still authorize the
  * session's actor (its owner's role ∩ its agent's grant) on every call.
  *
- * With `path_access` on and the config volume serving the workspace
- * (Drive-style Access Plan A5.1, OQ3 / AD33, `CLONE_NEEDS_WHOLE_CONFIG_READ`
- * in config-releases/view.ts), the agent must also read the whole config
- * tree: the clone holds every config file, so it would bypass the session's
- * view. The flag is read from the project row's metadata with no query.
+ * In view mode (`path_access` on, the workspace seeded, its config volume
+ * serving it; Drive-style Access Plan A5.1, OQ3 / AD33,
+ * `CLONE_NEEDS_WHOLE_CONFIG_READ` in config-releases/view.ts), the session's
+ * view must also read the whole config tree: the clone holds every config
+ * file, so it would bypass the view. View mode is read from the project
+ * row's metadata with no query. A view narrows with no manifest change (a
+ * grant change), so in view mode a repository gate decides a stored `true`
+ * again too: the Git proxy from the project row it reads, a repository route
+ * from the session's marker ({@link REPOSITORY_ACCESS_BY_VIEW}).
  */
 import { projectSessions } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
@@ -42,7 +46,7 @@ import { logger } from '../../lib/logger';
 import { isServiceAccountActive } from '../../repositories/service-accounts';
 import { db } from '../../shared/db';
 import { errorMessage } from '../../shared/error-message';
-import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { viewModeOn } from '../../config-releases/view-mode';
 // Types only: the agents module loads the manifest stack, and the session
 // lifecycle modules that import this one must not pull it in at load time.
 import type { LoadedAgents } from '../agents';
@@ -68,7 +72,7 @@ export async function repositoryAccessFor(
     launcher: RepositoryLauncher;
     accountId: string;
     projectId: string;
-    /** The project row: its `metadata` decides `path_access` (OQ3). Absent: the rule as with the flag off. */
+    /** The project row: its `metadata` decides view mode (OQ3). Absent: the rule as with the flag off. */
     project?: ViewedProject;
   },
   deps: { launcherMayRead: typeof launcherMayReadRepository } = { launcherMayRead: launcherMayReadRepository },
@@ -79,7 +83,7 @@ export async function repositoryAccessFor(
     if (!input.launcher.userId) return false;
     if (!(await deps.launcherMayRead(input.launcher.userId, input.accountId, input.projectId))) return false;
   }
-  return input.project && resolveFeatureFlag(input.project.metadata, 'path_access') ? viewReadsWholeConfigFor({ ...input, project: input.project }) : true;
+  return input.project && viewModeOn(input.project) ? viewReadsWholeConfigFor({ ...input, project: input.project }) : true;
 }
 
 /** The project fields the view reads. */
@@ -103,7 +107,7 @@ async function viewReadsWholeConfigFor(input: {
 }): Promise<boolean> {
   // Loaded on use: the config release modules must not load with the session lifecycle modules.
   const view = await import('../../config-releases/view');
-  if (!view.CLONE_NEEDS_WHOLE_CONFIG_READ || !(await view.pathAccessVersion(input.project))) return true;
+  if (!view.CLONE_NEEDS_WHOLE_CONFIG_READ || !(await view.viewVersion(input.project))) return true;
   const { agentSpecFromLoadedAgents } = await import('../agents');
   const spec = agentSpecFromLoadedAgents(input.agentName, input.loadedAgents);
   const variant = input.loadedAgents.specs.length === 0 ? view.VIEW_OF_OWNER : (`view:${spec?.name ?? input.agentName}` as const);
@@ -122,12 +126,16 @@ export interface SessionRepositoryAccessRow {
 }
 
 export interface RefreshRepositoryAccessDeps {
-  /** The agents, and the project row they were read for (`project`: its `metadata` decides `path_access`, OQ3). */
+  /** The agents, and the project row they were read for (`project`: its `metadata` decides view mode, OQ3). */
   loadAgents: (projectId: string) => Promise<(LoadedAgents & { project?: ViewedProject }) | null>;
   isServiceAccount: (accountId: string, userId: string) => Promise<boolean>;
   launcherMayRead: typeof launcherMayReadRepository;
-  /** Store the decided value; `projectId` is the session's project. */
-  persist: (sessionId: string, access: boolean, projectId: string) => Promise<void>;
+  /**
+   * Store the decided value; `projectId` is the session's project. `byView`:
+   * set ({@link REPOSITORY_ACCESS_BY_VIEW}) or clear the view-mode marker;
+   * absent, leave it.
+   */
+  persist: (sessionId: string, access: boolean, projectId: string, byView?: boolean) => Promise<void>;
 }
 
 /**
@@ -163,9 +171,21 @@ async function loadAgentsAtGate(projectId: string): Promise<LoadedAgents | null>
   return loadAgentsForProject(projectId, CONFIG_LIST_MAX_PAGES);
 }
 
+/**
+ * The session metadata key that marks repository access decided in view
+ * mode: a repository route's gate, which reads no project row, decides a
+ * stored `true` again only for a session that holds it. Session create sets
+ * it in view mode, and every refresh sets or clears it with the decision.
+ */
+export const REPOSITORY_ACCESS_BY_VIEW = 'repository_access_view';
+
+function decidedByView(metadata: unknown): boolean {
+  return !!metadata && typeof metadata === 'object' && (metadata as Record<string, unknown>)[REPOSITORY_ACCESS_BY_VIEW] === true;
+}
+
 /** One statement: a concurrent metadata write keeps every other key. */
-async function persistRepositoryAccess(sessionId: string, access: boolean, projectId: string): Promise<void> {
-  const patch = { repository_access: access, workspace_mode: access ? 'branch' : 'runtime' };
+async function persistRepositoryAccess(sessionId: string, access: boolean, projectId: string, byView?: boolean): Promise<void> {
+  const patch = { repository_access: access, workspace_mode: access ? 'branch' : 'runtime', ...(byView === undefined ? {} : { [REPOSITORY_ACCESS_BY_VIEW]: byView }) };
   await db
     .update(projectSessions)
     .set({ metadata: sql`coalesce(${projectSessions.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb` })
@@ -214,20 +234,28 @@ const gateDeps: RefreshRepositoryAccessDeps = { ...defaultDeps, loadAgents: load
  * store it when it changed. Returns the value the caller must use now.
  *
  * `only: 'grant'` asks only to turn access on (a refusing gate); a stored
- * `true` is then returned as is.
+ * `true` is then returned as is, but in view mode: a view narrows with no
+ * manifest change, so the gate decides a stored `true` again (OQ3). View
+ * mode comes from `project`, the project row the gate read (the Git proxy),
+ * else from the session's marker ({@link REPOSITORY_ACCESS_BY_VIEW}). The
+ * view's facts are memoized for 60 s (config-releases/view.ts).
  */
 export async function refreshSessionRepositoryAccess(
   session: SessionRepositoryAccessRow,
-  opts: { only?: 'grant' } = {},
+  opts: { only?: 'grant'; project?: ViewedProject } = {},
   deps: RefreshRepositoryAccessDeps = defaultDeps,
 ): Promise<boolean> {
   const stored = repositoryAccessFromSessionMetadata(session.metadata);
-  if (stored && opts.only === 'grant') return true;
+  const storedByView = decidedByView(session.metadata);
+  const viewed = opts.project ? viewModeOn(opts.project) : storedByView;
+  if (stored && opts.only === 'grant' && !viewed) return true;
+  let byView = storedByView;
   let decided: boolean;
   try {
     const loadedAgents = await deps.loadAgents(session.projectId);
     // No default branch: no kortix.yaml to decide from. Keep what create decided.
     if (!loadedAgents) return stored;
+    byView = !!loadedAgents.project && viewModeOn(loadedAgents.project);
     // Trigger runs are re-owned to the agent's service account
     // (trigger-session-access.ts); that account is governed by its grant.
     const launcher: RepositoryLauncher =
@@ -254,15 +282,18 @@ export async function refreshSessionRepositoryAccess(
     });
     return stored;
   }
-  if (decided === stored) return stored;
-  await deps.persist(session.sessionId, decided, session.projectId);
-  logger.info('[session-repository-access] repository access follows the current agent grant', {
-    session_id: session.sessionId,
-    project_id: session.projectId,
-    agent: session.agentName,
-    from: stored,
-    to: decided,
-  });
+  if (decided === stored && byView === storedByView) return stored;
+  // The marker moves only when view mode did: outside it, the statement of today.
+  await deps.persist(session.sessionId, decided, session.projectId, byView === storedByView ? undefined : byView);
+  if (decided !== stored) {
+    logger.info('[session-repository-access] repository access follows the current agent grant', {
+      session_id: session.sessionId,
+      project_id: session.projectId,
+      agent: session.agentName,
+      from: stored,
+      to: decided,
+    });
+  }
   return decided;
 }
 

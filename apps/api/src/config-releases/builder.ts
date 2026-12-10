@@ -30,6 +30,7 @@ import {
 import {
   agentConfigEtag,
   CompileAgentConfigError,
+  observeWorkspaceManifest,
   resolveCompiledAgentConfigForSession,
   resolveSelectedAgentConfigForSession,
 } from '../projects/lib/compile-agent-config';
@@ -56,7 +57,7 @@ import {
 import { configureReleaseTreeGit, startProcess, type ReleaseTreeObjects } from './release-tree-git';
 import { TreeJobBusyError, TreeJobs, TreeJobTimeoutError } from './tree-jobs';
 import type { TreeOp, TreeOpArgs, TreeOpResult } from './tree-protocol';
-import { VIEW_SHIPS_USE_SET, type ConfigView } from './view';
+import { VIEW_SHIPS_USE_SET, viewReaderAt, type ConfigView } from './view';
 
 export {
   agentReleaseFiles,
@@ -419,40 +420,79 @@ async function compileGovernance(
   project: GitBackedProject,
   commit: string,
   variant: ConfigReleaseVariant,
-  view?: ConfigView,
+  readable?: ViewReader | null,
 ): Promise<string | null> {
   const read = { maxPromptChars: MAX_GOVERNANCE_PROMPT_CHARS };
   if (variant === 'project') return resolveCompiledAgentConfigForSession(project, commit, read);
   if (variant === 'none') return EMPTY_GOVERNANCE;
   if (variant === 'mykortix') return buildMyKortixConfig();
-  if (isViewVariant(variant)) return compileViewGovernance(project, commit, variant, view ?? null, read);
+  if (isViewVariant(variant)) return compileViewGovernance(project, commit, variant, readerOrThrow(variant, readable), read);
   return resolveSelectedAgentConfigForSession(project, variantAgent(variant)!, commit, read);
+}
+
+/** A view's read test at one version (`viewReaderAt`, view.ts). */
+export type ViewReader = (path: string) => boolean;
+
+/** The read test of a view release at `version`, or null for any other variant (no read). */
+async function viewReader(project: GitBackedProject, version: string, view: ConfigView | undefined): Promise<ViewReader | null> {
+  return view ? viewReaderAt(project, view, version) : null;
 }
 
 /**
  * The compiled config of a session's view (Drive-style Access Plan A5.1,
  * gap G1, trap T22): the session agent's own compile, cut down
  * ({@link cutViewGovernance}). `view:*` (a workspace with no agents) cuts the
- * whole compile by the owner's view. The one compile the release and the
- * box env carry (`sessionGovernance`, projects/lib/session-governance.ts):
- * equal bytes, equal etag.
+ * whole compile by the owner's view, and ships the empty config when the
+ * owner reads no root manifest: the workspace's runtime parts then reach
+ * `read.onManifest` alone (`observeWorkspaceManifest`). `readable`: the
+ * view's read test at `ref` (`viewReaderAt`). The one compile the release
+ * and the box env carry (`sessionGovernance`,
+ * projects/lib/session-governance.ts): equal bytes, equal etag.
  */
 export async function compileViewGovernance(
   project: GitBackedProject,
   ref: string,
   variant: `view:${string}`,
-  view: Pick<ConfigView, 'readable'> | null,
+  readable: ViewReader,
   read: Parameters<typeof resolveCompiledAgentConfigForSession>[2] = { maxPromptChars: MAX_GOVERNANCE_PROMPT_CHARS },
 ): Promise<string | null> {
   const agent = viewAgent(variant);
-  const compiled = agent ? await resolveSelectedAgentConfigForSession(project, agent, ref, read) : await resolveCompiledAgentConfigForSession(project, ref, read);
-  // An agent's own skills and tools ship whatever its read level is (OQ1): its cut needs no view.
-  const cutBy = agent && VIEW_SHIPS_USE_SET ? null : (view?.readable ?? null);
-  return cutViewGovernance(compiled, agent, cutBy);
+  const root = project.manifestPath ?? 'kortix.yaml';
+  if (!agent && !readable(root)) {
+    await observeWorkspaceManifest(project, ref, read);
+    return EMPTY_GOVERNANCE;
+  }
+  // Every agent the manifest names: an issue whose message names another is not this view's.
+  const agents = new Set<string>();
+  const observed = {
+    ...read,
+    onManifest: (raw: Record<string, unknown>) => {
+      read.onManifest?.(raw);
+      if (raw.agents && typeof raw.agents === 'object' && !Array.isArray(raw.agents)) for (const name of Object.keys(raw.agents)) agents.add(name);
+      if (typeof raw.default_agent === 'string') agents.add(raw.default_agent);
+    },
+  };
+  const compiled = agent
+    ? await resolveSelectedAgentConfigForSession(project, agent, ref, observed)
+    : await resolveCompiledAgentConfigForSession(project, ref, observed);
+  // An agent's own skills and tools ship whatever its read level is (OQ1): its sections need no view.
+  return cutViewGovernance(compiled, agent, agent && VIEW_SHIPS_USE_SET ? null : readable, { readable, root, agents });
 }
 
 /** The issue paths that name one item of a named collection of the manifest. */
 const NAMED_SECTIONS = ['skills', 'tools', 'commands', 'extensions'] as const;
+
+/** How {@link cutViewGovernance} cuts `manifest_issues` to a view. */
+export interface ViewIssueCut {
+  /** The view's read test: an issue in a file the view does not read is dropped. */
+  readable: ViewReader;
+  /** The root manifest's path: the file of an issue that names none. */
+  root: string;
+  /** The agents the manifest names: an issue whose message names one but the session's own is dropped. */
+  agents: ReadonlySet<string>;
+}
+
+const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
 
 /**
  * A compiled set cut to a view, so it names nothing the view leaves out:
@@ -460,15 +500,26 @@ const NAMED_SECTIONS = ['skills', 'tools', 'commands', 'extensions'] as const;
  *   (the use set's names). With `readable`, only those whose files the view
  *   reads (a skill's `SKILL.md`, a tool's module): `view:*`, which has no
  *   agent, and an agent's view when its use set does not always ship (OQ1).
- * - `manifest_issues` keeps the root sections and `agents.<self>.*`; an
- *   issue of another agent, or of a skill, tool, command or extension the
- *   set no longer names, is dropped.
- * While the use set ships (OQ1), an agent's cut never depends on grants: a
- * grant change moves only the file list (A5.2 relies on it). Pure.
+ * - `manifest_issues` keeps `agents.<self>.*`, and drops every other
+ *   agent's. With `issues`, an issue in a file outside the view is dropped
+ *   (no file: the root manifest; the view: what it reads, and while the use
+ *   set ships the files of the kept skills and tools and the root
+ *   `AGENTS.md` / `CLAUDE.md`), and so is one whose message names an agent
+ *   other than `self` (bare `agents` included). An issue of a skill, tool,
+ *   command or extension the set no longer names is dropped.
+ * While the use set ships (OQ1), an agent's sections never depend on
+ * grants; its issues do: a grant change can move its compile's bytes. Pure.
  */
-export function cutViewGovernance(compiled: string | null, self: string | null, readable: ((path: string) => boolean) | null): string | null {
+export function cutViewGovernance(
+  compiled: string | null,
+  self: string | null,
+  readable: ViewReader | null,
+  issues: ViewIssueCut | null = null,
+): string | null {
   if (compiled === null) return null;
-  const set = JSON.parse(compiled) as Partial<CompiledAgentSet> & { manifest_issues?: Array<{ path: string }> } & Record<string, unknown>;
+  // `file` rides on each issue (`reportedManifestIssues`): absent, the root manifest.
+  type Issue = { path: string; message?: string; file?: string };
+  const set = JSON.parse(compiled) as Omit<Partial<CompiledAgentSet>, 'manifest_issues'> & { manifest_issues?: Issue[] } & Record<string, unknown>;
   const agents = enabledAgents(set);
   const sees = (path: string) => !readable || readable(path);
   const granted = (name: string, kind: 'skill' | 'tool') =>
@@ -491,9 +542,14 @@ export function cutViewGovernance(compiled: string | null, self: string | null, 
       commands: new Set(Object.keys(set.commands ?? {})),
       extensions: new Set(Object.keys(set.extensions ?? {})),
     };
-    const shown = set.manifest_issues.filter(({ path }) => {
-      const [head, name] = String(path).split('.');
-      if (head === 'agents') return name === undefined || name === self;
+    const namesAnother = issues ? otherAgentMention(self, issues.agents, set.manifest_issues) : null;
+    const inUse = self && VIEW_SHIPS_USE_SET ? useSetTest(out) : () => false;
+    const shown = set.manifest_issues.filter((issue) => {
+      const [head, name] = String(issue.path).split('.');
+      if (head === 'agents' && name !== undefined) return name === self;
+      const file = issue.file ?? issues?.root;
+      if (issues && file !== undefined && !issues.readable(file) && !inUse(file)) return false;
+      if (namesAnother?.test(String(issue.message ?? ''))) return false;
       const section = NAMED_SECTIONS.find((key) => key === head);
       return !section || name === undefined || named[section].has(name);
     });
@@ -501,6 +557,31 @@ export function cutViewGovernance(compiled: string | null, self: string | null, 
     else delete out.manifest_issues;
   }
   return JSON.stringify(out);
+}
+
+/** The use set's files in a cut set: a kept skill's folder, a kept tool's module, the root `AGENTS.md` / `CLAUDE.md`. */
+function useSetTest(set: Record<string, unknown>): (path: string) => boolean {
+  const folders = Object.values((set.skills as Record<string, string> | undefined) ?? {}).map((folder) => `${String(folder).replace(/\/+$/, '')}/`);
+  const modules = new Set(Object.values((set.project_tools as Record<string, string> | undefined) ?? {}).map(String));
+  return (path) => AGENT_ROOT_FILES.includes(path) || modules.has(path) || folders.some((folder) => path.startsWith(folder));
+}
+
+/**
+ * A test for a message that names an agent other than `self`, as a whole
+ * word: every agent the manifest names and every agent an issue path names
+ * (`agents.<name>…`, an agent the runtime dropped included). Null: no other
+ * agent.
+ */
+function otherAgentMention(self: string | null, manifestAgents: ReadonlySet<string>, issues: ReadonlyArray<{ path: string }>): RegExp | null {
+  const others = new Set(manifestAgents);
+  for (const { path } of issues) {
+    const [head, name] = String(path).split('.');
+    if (head === 'agents' && name) others.add(name);
+  }
+  if (self) others.delete(self);
+  if (others.size === 0) return null;
+  const names = [...others].sort((a, b) => b.length - a.length).map((name) => name.replace(REGEXP_SPECIAL, '\\$&'));
+  return new RegExp(`(?<![\\w-])(?:${names.join('|')})(?![\\w-])`);
 }
 
 async function build(
@@ -709,7 +790,7 @@ function grantedSkillFolders(compiled: Partial<CompiledAgentSet>): string[] {
 }
 
 /** The enabled agents of a compiled set: the selected agent and the subagents it may start. */
-function enabledAgents(compiled: Partial<CompiledAgentSet>) {
+function enabledAgents(compiled: Pick<Partial<CompiledAgentSet>, 'agent'>) {
   return Object.values(compiled.agent ?? {}).filter((agent): agent is NonNullable<typeof agent> => !!agent && !agent.disable);
 }
 
@@ -900,8 +981,11 @@ async function buildFromVolume(
     reason: null,
   };
   let governance: string | null;
+  // A view's read test at this version: read once, for the compile and the files.
+  let readable: ViewReader | null = null;
   try {
-    governance = await compileGovernance(project, version, variant, view);
+    readable = await viewReader(project, version, view);
+    governance = await compileGovernance(project, version, variant, readable);
   } catch (error) {
     // An outage of the config volume is no compile failure: it throws, as an
     // outage of the file reads below does, so the caller answers 503.
@@ -924,7 +1008,7 @@ async function buildFromVolume(
   const forOneSession = isViewVariant(variant) ? { tools_only: true as const } : {};
   try {
     return await withVolumeBuildSlot(project.projectId, async () => {
-      const items = await volumeReleaseItems(project, version, variant, governance, view);
+      const items = await volumeReleaseItems(project, version, variant, governance, readable);
       if (items.length === 0) {
         noteVolumeOutcome(project.projectId, version, key, { treeId: null });
         return { ...withGovernance, ...forOneSession, release_id: governanceOnly, reason: noFileReason(variant, version) };
@@ -977,15 +1061,22 @@ async function volumeReleaseItems(
   version: string,
   variant: ConfigReleaseVariant,
   governance: string | null,
-  view?: ConfigView,
+  readable?: ViewReader | null,
 ): Promise<Array<{ file: ConfigReleaseFile; bytes: Buffer }>> {
   if (variant === 'project') return [...(await readVolumeTree(project, version)).files.values()];
   if (isViewVariant(variant)) {
-    // view = U ∪ R (`view.ts`): the use set ships whatever the read level is (OQ1, `VIEW_SHIPS_USE_SET`).
-    const use = VIEW_SHIPS_USE_SET ? agentFileInput(governance, variant, project.manifestPath) : null;
-    return readVolumeViewFiles(project, version, use, viewOrThrow(variant, view).readable);
+    // view = U ∪ R (`view.ts`): an agent's use set ships whatever its read level is (OQ1, `VIEW_SHIPS_USE_SET`).
+    // `view:*` has no agent and no use set: R alone.
+    const use = VIEW_SHIPS_USE_SET && viewAgent(variant) ? agentFileInput(governance, variant, project.manifestPath) : null;
+    return readVolumeViewFiles(project, version, use, readerOrThrow(variant, readable));
   }
   return readVolumeAgentFiles(project, version, agentFileInput(governance, variant, project.manifestPath));
+}
+
+/** A view variant is built only with its view's read test: a caller that lost it has a bug, never a whole tree. */
+function readerOrThrow(variant: ConfigReleaseVariant, readable: ViewReader | null | undefined): ViewReader {
+  if (!readable) throw new Error(`the ${variant} release is built only with its view`);
+  return readable;
 }
 
 /** A view variant is built only with its view: a caller that lost it has a bug, never a whole tree. */
@@ -1033,8 +1124,10 @@ export async function rebuildVolumeArchive(
   };
   return withVolumeBuildSlot(project.projectId, async () => {
     let governance: string | null = null;
+    let readable: ViewReader | null = null;
     try {
-      if (variant !== 'project') governance = await compileGovernance(project, version, variant, view);
+      readable = await viewReader(project, version, view);
+      if (variant !== 'project') governance = await compileGovernance(project, version, variant, readable);
     } catch (error) {
       // An agent the version does not declare (or keeps off) has no release.
       if (error instanceof CompileAgentConfigError) return noTree();
@@ -1042,7 +1135,7 @@ export async function rebuildVolumeArchive(
       throw error;
     }
     try {
-      const items = await volumeReleaseItems(project, version, variant, governance, view);
+      const items = await volumeReleaseItems(project, version, variant, governance, readable);
       const treeId = items.length === 0 ? null : volumeTreeId(items.map(({ file }) => file));
       noteVolumeOutcome(project.projectId, version, key, { treeId });
       if (treeId === null) return null;

@@ -14,8 +14,8 @@
  *   a session with repository access in that project, or a human with
  *   `project.file.read`.
  *
- * With `path_access` on and the config volume serving the workspace
- * (Drive-style Access Plan A5.1, gaps G3 and G4): the descriptor answers only
+ * In view mode (`path_access` on, the workspace seeded, its config volume
+ * serving it; Drive-style Access Plan A5.1, gaps G3 and G4): the descriptor answers only
  * the session's own sandbox token (a person reads `GET /config`), and the
  * archive route serves a sandbox token only the tree of its session's own
  * view, and a person nothing (`404`).
@@ -49,7 +49,7 @@ import { ownerMayUseAgent, repointSessionAgentToDeclaredDefault } from './repoin
 import { serveConfigArchive, serveVolumeArchive } from './serve-archive';
 import { VOLUME_VERSION_ID, rethrowConfigVolumeUnavailable } from '../projects/surface';
 import { configReleaseSnapshot } from './snapshot';
-import { pathAccessOn, pathAccessVersion } from './view';
+import { viewModeOn, viewVersion } from './view';
 import { sessionViewRelease } from './view-governance';
 import { workspaceIdParam } from '../shared/route-params';
 import { projectsView } from '../workspaces/rows';
@@ -238,8 +238,8 @@ export function registerConfigReleaseRoutes(): void {
         );
         const visible = await loadVisibleSession(loaded, sessionId, bound, bound);
         if (!visible) return c.json({ error: 'Not found' }, 404);
-        // `path_access` on (gap G4): the descriptor lists the files of the session's view and its compiled config.
-        if (pathAccessOn(loaded.row) && (await pathAccessVersion(loaded.row))) {
+        // View mode (gap G4): the descriptor lists the files of the session's view and its compiled config.
+        if (viewModeOn(loaded.row) && (await viewVersion(loaded.row))) {
           return c.json({ error: "The config release descriptor answers only the session's own sandbox. Read the session's config with GET /config." }, 403);
         }
         project = loaded.row;
@@ -377,8 +377,8 @@ export function registerConfigReleaseRoutes(): void {
         // A previous-repository session receives every archive: it is the
         // project's config, which is what every session of the project runs.
         project = resolved.value.project;
-        // `path_access` on (gap G3, trap T25): only the tree of this session's own view, whatever its repository access.
-        if (pathAccessOn(project) && (await pathAccessVersion(project))) {
+        // View mode (gap G3, trap T25): only the tree of this session's own view, whatever its repository access.
+        if (viewModeOn(project) && (await viewVersion(project))) {
           if (!fromVolume || c.req.query('scope') !== undefined || c.req.query('agent') !== undefined) {
             return c.json({ error: "not this session's view" }, 403);
           }
@@ -412,8 +412,8 @@ export function registerConfigReleaseRoutes(): void {
       } else {
         const loaded = await loadProjectForUser(c, projectId, 'read');
         if (!loaded) return c.json({ error: 'Not found' }, 404);
-        // `path_access` on (gap G3): a config archive is one session's view, never a person's download.
-        if (pathAccessOn(loaded.row) && (await pathAccessVersion(loaded.row))) return c.json({ error: 'Not found' }, 404);
+        // View mode (gap G3): a config archive is one session's view, never a person's download.
+        if (viewModeOn(loaded.row) && (await viewVersion(loaded.row))) return c.json({ error: 'Not found' }, 404);
         await assertProjectCapability(
           c,
           loaded.userId,

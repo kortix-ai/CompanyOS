@@ -314,7 +314,7 @@ export function registerSessionPromptsRoutes(): void {
       // chat also runs for whoever may use the Bot (the session id, flag `kortix_bot`).
       await resolveAndAuthorizeAgent(c, loaded, projectId, overrides.agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
       // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
-      const switchRefused = await viewAgentSwitchRefusal(loaded.row, visible.row.agentName, overrides.agent);
+      const switchRefused = await viewAgentSwitchRefusal(loaded.row, visible.row.agentName, overrides.agent, 'turn');
       if (switchRefused) return c.json(switchRefused, 409);
 
       // NO connector pre-flight here. A prompt used to be refused 409

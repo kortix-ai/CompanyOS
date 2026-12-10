@@ -422,7 +422,7 @@ export function registerSessionConfigRoutes(): void {
       const from = visible.row.agentName ?? null;
       if (to === from) return c.json({ agent_name: to, previous_agent: from, applied_live: false, detail: 'The session already runs this agent.' });
       // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
-      const switchRefused = await viewAgentSwitchRefusal(loaded.row, from, to);
+      const switchRefused = await viewAgentSwitchRefusal(loaded.row, from, to, 'store');
       if (switchRefused) return c.json(switchRefused, 409);
 
       if (!(await agentLaunchableInProject(projectId, to))) {

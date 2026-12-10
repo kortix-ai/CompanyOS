@@ -1,44 +1,80 @@
 /**
- * A session's view of the config with `path_access` on (Drive-style Access
- * Plan A5.1, config-releases/view.ts): which files a principal reads, and the
- * key every release cache of its view carries. Pure: no database, no volume.
+ * A session's view of the config in view mode (Drive-style Access Plan
+ * A5.1, config-releases/view.ts): which files a principal reads, and the key
+ * every release cache of its view carries. Pure: no database, no volume.
  * Every id and path is synthetic.
  */
 import { describe, expect, test } from 'bun:test';
+import { config } from '../config';
 import type { FolderGrant } from '../drives/folders';
+import type { ObjectRule } from '../iam';
 import { SLUG_RE } from '@kortix/manifest-schema';
 import { PromptDeliveryRefused, throwIfPromptRefused } from '../projects/session-lifecycle/prompt-delivery-refusal';
 import { cutViewGovernance } from './builder';
 import { LEDGER_VARIANT_MAX_LENGTH, ledgerVariant } from './desired';
 import { viewSessionAgent, viewVariantFor, type DeclaredAgentRoster } from './session-agent';
 import {
-  agentViewFacts,
   AGENT_SWITCH_NEEDS_NEW_SESSION,
   AGENT_SWITCH_NEEDS_NEW_SESSION_CODE,
   CLONE_NEEDS_WHOLE_CONFIG_READ,
-  pathAccessOn,
+  objectRulePrint,
+  pathAccessSeeded,
   VIEW_SHIPS_USE_SET,
   viewKey,
+  viewModeOn,
   viewOf,
   viewPrincipalOf,
   viewAgentSwitchRefusal,
   viewReadsWholeConfig,
   type ConfigViewFacts,
+  type PersonRule,
 } from './view';
 
 const AGENT_SA = '00000000-0000-4000-8000-0000000000a1';
 const OWNER = '00000000-0000-4000-8000-0000000000b1';
+const SEED = { version: 'vc_0000000000000000000000000001', at: '2026-12-10T00:00:00.000Z' };
 
 function grant(path: string, level: FolderGrant['level'], principalId = AGENT_SA, principalType: FolderGrant['principalType'] = 'agent'): FolderGrant {
   return { grantId: `${principalId}:${path}:${level}`, path, level, principalType, principalId, source: 'manual' } as FolderGrant;
 }
 
 function facts(over: Partial<ConfigViewFacts> = {}): ConfigViewFacts {
-  return { root: 'kortix.yaml', principal: { kind: 'agent', agent: 'alpha' }, seeded: false, writes: new Set(), grants: [], ...over };
+  return { root: 'kortix.yaml', principal: { kind: 'agent', agent: 'alpha' }, grants: [], person: null, ...over };
 }
+
+const EVERY: ObjectRule = { usable: () => true, everyUsable: true };
+function person(over: Partial<PersonRule> = {}): PersonRule {
+  return { fileRead: true, agent: EVERY, skill: EVERY, objects: '*|*', ...over };
+}
+const owner = (rule: Partial<PersonRule> = {}) => facts({ principal: { kind: 'owner', userId: OWNER }, person: person(rule) });
 
 const FILES = ['kortix.yaml', 'AGENTS.md', 'agents/alpha.yaml', 'agents/beta.yaml', 'skills/research/SKILL.md', 'notes/plan.md', 'notes/private.md'];
 const readSet = (f: ConfigViewFacts) => FILES.filter((path) => viewOf(f).readable(path));
+
+describe('view mode: `path_access` on and the workspace seeded', () => {
+  test('the seed marker is `path_access_seed = { version, at }`, both text (PR6b `pathAccessSeedOf`)', () => {
+    expect(pathAccessSeeded({ path_access_seed: SEED })).toBe(true);
+    for (const marker of [undefined, null, true, {}, { version: 1, at: SEED.at }, { version: SEED.version }, { at: SEED.at }]) {
+      expect(pathAccessSeeded({ path_access_seed: marker })).toBe(false);
+    }
+    expect(pathAccessSeeded(null)).toBe(false);
+  });
+
+  test('an unseeded workspace with the flag on runs as with the flag off; a seeded one with the flag off too', () => {
+    // `config_volume` is available only with a Platinum key: a synthetic one, for this test.
+    const saved = config.PLATINUM_API_KEY;
+    config.PLATINUM_API_KEY = 'pt_synthetic_view_mode';
+    try {
+      const on = { experimental: { config_volume: true, path_access: true } };
+      const off = { experimental: { config_volume: true, path_access: false } };
+      expect(viewModeOn({ metadata: { ...on, path_access_seed: SEED } })).toBe(true);
+      expect(viewModeOn({ metadata: on })).toBe(false);
+      expect(viewModeOn({ metadata: { ...off, path_access_seed: SEED } })).toBe(false);
+    } finally {
+      config.PLATINUM_API_KEY = saved;
+    }
+  });
+});
 
 describe('the view key', () => {
   test('is stable: the order the grants were read in, and duplicates, change nothing', () => {
@@ -49,58 +85,77 @@ describe('the view key', () => {
     expect(viewOf(b).key).toBe(viewKey(a));
   });
 
-  test('moves with every fact: a level, a path, the principal, the seed marker, an allowed action, the root', () => {
+  test("moves with every fact: a level, a path, the principal, the root, and an owner's file read and object rules", () => {
     const base = facts({ grants: [grant('/Config/notes', 'read')] });
     const moved = [
       facts({ grants: [grant('/Config/notes', 'write')] }),
       facts({ grants: [grant('/Config/notes/plan.md', 'read')] }),
       facts({ grants: [grant('/Config/notes', 'read')], principal: { kind: 'agent', agent: 'beta' } }),
-      facts({ grants: [grant('/Config/notes', 'read')], seeded: true }),
-      facts({ grants: [grant('/Config/notes', 'read')], writes: new Set(['project.file.write']) }),
       facts({ grants: [grant('/Config/notes', 'read')], root: 'config/kortix.yaml' }),
+      owner(),
+      owner({ fileRead: false }),
+      owner({ objects: '*|-,vault-' }),
     ].map(viewKey);
     expect(new Set([viewKey(base), ...moved]).size).toBe(moved.length + 1);
   });
+
+  test("an object rule's print: `*` for every object, else the unnamed answer and each named id, sorted", () => {
+    expect(objectRulePrint(EVERY, ['vault'])).toBe('*');
+    const scoped: ObjectRule = { usable: (id) => id === 'research', everyUsable: false };
+    expect(objectRulePrint(scoped, ['vault', 'research', 'vault'])).toBe('-,research+,vault-');
+  });
 });
 
-describe('seeded vs unseeded', () => {
-  test("unseeded: PR3's live agent rule reads every config file, a grant or none", () => {
-    expect(readSet(facts())).toEqual(FILES);
-    expect(readSet(facts({ grants: [grant('/Config/notes/plan.md', 'read')] }))).toEqual(FILES);
-  });
-
-  test('seeded: the agent reads only what its grants cover', () => {
-    expect(readSet(facts({ seeded: true }))).toEqual([]);
-    expect(readSet(facts({ seeded: true, grants: [grant('/Config/notes', 'read')] }))).toEqual(['notes/plan.md', 'notes/private.md']);
-    expect(readSet(facts({ seeded: true, grants: [grant('/Agents/alpha.yaml', 'manage'), grant('/Skills', 'read')] }))).toEqual([
+describe('a seeded agent reads its grants alone (T10)', () => {
+  test('no grant: no file of R, whatever its manifest allows (the seed wrote its live rule as grants)', () => {
+    expect(readSet(facts())).toEqual([]);
+    expect(readSet(facts({ grants: [grant('/Config/notes', 'read')] }))).toEqual(['notes/plan.md', 'notes/private.md']);
+    expect(readSet(facts({ grants: [grant('/Agents/alpha.yaml', 'manage'), grant('/Skills', 'read')] }))).toEqual([
       'agents/alpha.yaml',
       'skills/research/SKILL.md',
     ]);
+    expect(viewOf(facts()).closed).toBeNull();
   });
 
-  test('the seed marker is the project metadata `path_access_seed` (PR6b writes it); no marker is unseeded; no allowed action yet', async () => {
-    expect(await agentViewFacts({ projectId: AGENT_SA, metadata: {} }, 'alpha')).toEqual({ seeded: false, writes: new Set() });
-    expect(await agentViewFacts({ projectId: AGENT_SA, metadata: { path_access_seed: null } }, 'alpha')).toMatchObject({ seeded: false });
-    expect(await agentViewFacts({ projectId: AGENT_SA, metadata: { path_access_seed: { version: 1, at: '2026-12-10T00:00:00Z' } } }, 'alpha')).toMatchObject({
-      seeded: true,
-    });
-  });
-});
-
-describe('a file grant', () => {
-  test('opens that one file and no sibling', () => {
-    const view = viewOf(facts({ seeded: true, grants: [grant('/Config/notes/plan.md', 'read')] }));
+  test('a file grant opens that one file and no sibling', () => {
+    const view = viewOf(facts({ grants: [grant('/Config/notes/plan.md', 'read')] }));
     expect(view.readable('notes/plan.md')).toBe(true);
     expect(view.readable('notes/private.md')).toBe(false);
     expect(view.readable('notes/plan.md.bak')).toBe(false);
+    expect(view.key).not.toBe(viewOf(facts()).key);
+  });
+});
+
+describe("the owner's view (`view:*`, a workspace with no agents): PR5's read rule with IAM's answers", () => {
+  test('a session gets its owner’s view; My Kortix keeps its own variant; no agent and agents declared is `none`', () => {
+    expect(viewVariantFor(null, { readable: true, governed: false })).toBe('view:*');
+    expect(viewVariantFor('default', { readable: true, governed: false })).toBe('view:*');
+    expect(viewVariantFor('alpha', { readable: true, governed: true })).toBe('view:alpha');
+    expect(viewVariantFor(null, { readable: true, governed: true })).toBe('none');
+    expect(viewVariantFor('mykortix', { readable: true, governed: true })).toBe('mykortix');
+    expect(viewPrincipalOf('view:*', OWNER)).toEqual({ kind: 'owner', userId: OWNER });
+    expect(viewPrincipalOf('view:alpha', OWNER)).toEqual({ kind: 'agent', agent: 'alpha' });
+    expect(viewPrincipalOf('project', OWNER)).toBeNull();
+    expect(viewOf(owner()).principal).toBe(`owner:${OWNER}`);
   });
 
-  test("a grant made to another principal is not this view's: the loader keeps only reaching grants, and the key holds them", () => {
-    // `loadConfigView` keeps the grants that reach the principal; the pure view reads what it is given.
-    const own = viewOf(facts({ seeded: true, grants: [grant('/Config/notes/plan.md', 'read')] }));
-    const none = viewOf(facts({ seeded: true }));
-    expect(own.key).not.toBe(none.key);
-    expect(none.readable('notes/plan.md')).toBe(false);
+  test('`project.file.read` reads /Skills and /Config; without it, neither (/Agents reads with no action)', () => {
+    expect(readSet(owner())).toEqual(FILES);
+    expect(readSet(owner({ fileRead: false }))).toEqual(['agents/alpha.yaml', 'agents/beta.yaml']);
+  });
+
+  test('a closed agent or skill marks the view: its files are hidden at each version (`viewReaderAt`), and no clone', () => {
+    const closedSkill: ObjectRule = { usable: (id) => id !== 'vault', everyUsable: false };
+    const view = viewOf(owner({ skill: closedSkill, objects: '*|+,vault-' }));
+    expect(view.closed).toEqual({ agent: EVERY, skill: closedSkill });
+    expect(viewReadsWholeConfig(view, 'kortix.yaml')).toBe(false);
+    expect(viewReadsWholeConfig(viewOf(owner()), 'kortix.yaml')).toBe(true);
+  });
+
+  test('`view:*` cuts the whole compile by what the owner reads', () => {
+    const compiled = JSON.stringify({ agent: { build: {} }, skills: { research: 'skills/research', vault: 'skills/vault' } });
+    const cut = JSON.parse(cutViewGovernance(compiled, null, (path) => path !== 'skills/vault/SKILL.md')!);
+    expect(cut.skills).toEqual({ research: 'skills/research' });
   });
 });
 
@@ -122,7 +177,6 @@ describe('the use set U always ships (OQ1 / AD31)', () => {
         { path: 'project', message: 'a root section', severity: 'warning' },
       ],
     });
-    // The agent reads none of the files (a seeded agent with no grant): the cut takes no view.
     const cut = JSON.parse(cutViewGovernance(compiled, 'alpha', null)!);
     expect(cut.skills).toEqual({ research: 'skills/research' });
     expect(cut.project_tools).toEqual({ report: 'tools/report.ts' });
@@ -133,43 +187,72 @@ describe('the use set U always ships (OQ1 / AD31)', () => {
   });
 });
 
-describe('a workspace with no agents', () => {
-  test('a session gets its owner’s view (`view:*`); My Kortix keeps its own variant; no agent and agents declared is `none`', () => {
-    expect(viewVariantFor(null, { readable: true, governed: false })).toBe('view:*');
-    expect(viewVariantFor('default', { readable: true, governed: false })).toBe('view:*');
-    expect(viewVariantFor('alpha', { readable: true, governed: true })).toBe('view:alpha');
-    expect(viewVariantFor(null, { readable: true, governed: true })).toBe('none');
-    expect(viewVariantFor('mykortix', { readable: true, governed: true })).toBe('mykortix');
-    expect(viewPrincipalOf('view:*', OWNER)).toEqual({ kind: 'owner', userId: OWNER });
-    expect(viewPrincipalOf('view:alpha', OWNER)).toEqual({ kind: 'agent', agent: 'alpha' });
-    expect(viewPrincipalOf('project', OWNER)).toBeNull();
+describe('the manifest issues of a view: only those in its files, none that names another agent', () => {
+  const compiled = JSON.stringify({
+    agent: { alpha: { permission: { skill: { '*': 'deny', research: 'allow' } } } },
+    skills: { research: 'skills/research' },
+    manifest_issues: [
+      { path: 'agents.alpha.model', message: 'own issue', severity: 'error', file: 'agents/alpha.yaml' },
+      { path: 'agents', message: 'agents.beta: duplicate of agents/beta.yaml', severity: 'error' },
+      { path: 'agents', message: 'agents must be a map', severity: 'error' },
+      { path: 'default_agent', message: 'default_agent gamma is not declared', severity: 'error' },
+      { path: 'project', message: 'a root section', severity: 'error' },
+      { path: 'skills.research', message: 'no description', severity: 'error', file: 'skills/research/SKILL.md' },
+      { path: 'tools', message: 'a module of beta-tools is missing', severity: 'error', file: 'notes/private.md' },
+      { path: 'tools', message: 'a module is missing', severity: 'error', file: 'notes/private.md' },
+      { path: 'agents.gamma.prompt', message: 'an agent the runtime dropped', severity: 'error' },
+    ],
+  });
+  const kept = (readable: (path: string) => boolean) =>
+    (JSON.parse(cutViewGovernance(compiled, 'alpha', null, { readable, root: 'kortix.yaml', agents: new Set(['alpha', 'beta']) })!).manifest_issues ?? []).map(
+      (issue: { path: string; message: string }) => `${issue.path}: ${issue.message}`,
+    );
+
+  test('an agent that reads no config file keeps its own issues and those of its use set alone', () => {
+    expect(kept(() => false)).toEqual(['agents.alpha.model: own issue', 'skills.research: no description']);
   });
 
-  test("the owner's view: the person's rule reads at read, and a grant of theirs is in the key", () => {
-    const owner = facts({ principal: { kind: 'owner', userId: OWNER } });
-    expect(readSet(owner)).toEqual(FILES);
-    const granted = facts({ principal: { kind: 'owner', userId: OWNER }, grants: [grant('/Config/notes', 'write', OWNER, 'user')] });
-    expect(viewKey(granted)).not.toBe(viewKey(owner));
-    expect(viewOf(owner).principal).toBe(`owner:${OWNER}`);
+  test('an agent that reads the root keeps the root issues that name no other agent (an issue path names one too)', () => {
+    expect(kept((path) => path === 'kortix.yaml')).toEqual([
+      'agents.alpha.model: own issue',
+      'agents: agents must be a map',
+      'project: a root section',
+      'skills.research: no description',
+    ]);
   });
 
-  test('`view:*` cuts the whole compile by what the owner reads', () => {
-    const compiled = JSON.stringify({ agent: { build: {} }, skills: { research: 'skills/research', vault: 'skills/vault' } });
-    const cut = JSON.parse(cutViewGovernance(compiled, null, (path) => path !== 'skills/vault/SKILL.md')!);
-    expect(cut.skills).toEqual({ research: 'skills/research' });
+  test("a file it reads keeps its issues; `beta-tools` is no mention of `beta`", () => {
+    expect(kept(() => true)).toContain('tools: a module of beta-tools is missing');
+    expect(kept(() => true)).toContain('tools: a module is missing');
+    expect(kept(() => true).some((line: string) => /\bbeta\b|gamma/.test(line.replace('beta-tools', '')))).toBe(false);
   });
 });
 
 describe('the other named switches', () => {
-  test('OQ2 / AD32: an agent switch needs a new session; the flag off, the same agent, `default` or none is no switch (no query)', async () => {
+  const on = { projectId: AGENT_SA, metadata: { experimental: { config_volume: true, path_access: true } } };
+
+  test('OQ2 / AD32: outside view mode (flag off, or on and unseeded) no change is refused, with no query', async () => {
     expect(AGENT_SWITCH_NEEDS_NEW_SESSION).toBe(true);
-    const off = { projectId: AGENT_SA, metadata: { experimental: { config_volume: true, path_access: false } } };
-    expect(pathAccessOn(off)).toBe(false);
-    expect(await viewAgentSwitchRefusal(off, 'alpha', 'beta')).toBeNull();
-    const on = { projectId: AGENT_SA, metadata: { experimental: { config_volume: true, path_access: true }, default_agent: 'alpha' } };
-    for (const requested of [null, '', 'default', 'alpha', ' alpha ']) expect(await viewAgentSwitchRefusal(on, 'alpha', requested)).toBeNull();
-    // A session bound to `default` or to My Kortix holds no agent's view to keep.
-    for (const sessionAgent of [null, 'default', 'mykortix']) expect(await viewAgentSwitchRefusal(on, sessionAgent, 'beta')).toBeNull();
+    const off = { projectId: AGENT_SA, metadata: { experimental: { config_volume: true, path_access: false }, path_access_seed: SEED } };
+    for (const project of [off, on]) {
+      for (const change of ['store', 'turn'] as const) {
+        expect(await viewAgentSwitchRefusal(project, 'alpha', 'beta', change)).toBeNull();
+        expect(await viewAgentSwitchRefusal(project, 'alpha', 'default', change)).toBeNull();
+        expect(await viewAgentSwitchRefusal(project, 'default', 'beta', change)).toBeNull();
+      }
+    }
+  });
+
+  test('OQ2 / AD32: no change is no refusal (no query): the same agent; a turn that names `default` or none; My Kortix', async () => {
+    const seeded = { ...on, metadata: { ...on.metadata, path_access_seed: SEED } };
+    for (const change of ['store', 'turn'] as const) {
+      expect(await viewAgentSwitchRefusal(seeded, 'alpha', 'alpha', change)).toBeNull();
+      expect(await viewAgentSwitchRefusal(seeded, 'alpha', ' alpha ', change)).toBeNull();
+      expect(await viewAgentSwitchRefusal(seeded, 'default', 'default', change)).toBeNull();
+      expect(await viewAgentSwitchRefusal(seeded, null, 'default', change)).toBeNull();
+      expect(await viewAgentSwitchRefusal(seeded, 'mykortix', 'beta', change)).toBeNull();
+    }
+    for (const requested of [null, '', 'default']) expect(await viewAgentSwitchRefusal(seeded, 'alpha', requested, 'turn')).toBeNull();
   });
 
   test('OQ2 / AD32: a session keeps the agent it is bound to; `default` never follows the project default, a dropped agent is not re-pointed', () => {
@@ -194,13 +277,14 @@ describe('the other named switches', () => {
 
   test('OQ3 / AD33: a clone needs read on /Agents, /Skills and /Config', () => {
     expect(CLONE_NEEDS_WHOLE_CONFIG_READ).toBe(true);
-    expect(viewReadsWholeConfig(viewOf(facts()), 'kortix.yaml')).toBe(true);
+    expect(viewReadsWholeConfig(viewOf(facts()), 'kortix.yaml')).toBe(false);
     const all = [grant('/Agents', 'read'), grant('/Skills', 'read'), grant('/Config', 'read')];
-    expect(viewReadsWholeConfig(viewOf(facts({ seeded: true, grants: all })), 'kortix.yaml')).toBe(true);
-    expect(viewReadsWholeConfig(viewOf(facts({ seeded: true, grants: all.slice(0, 2) })), 'kortix.yaml')).toBe(false);
-    expect(viewReadsWholeConfig(viewOf(facts({ seeded: true, grants: [grant('/Agents', 'read'), grant('/Skills', 'read'), grant('/Config/notes', 'read')] })), 'kortix.yaml')).toBe(false);
+    expect(viewReadsWholeConfig(viewOf(facts({ grants: all })), 'kortix.yaml')).toBe(true);
+    expect(viewReadsWholeConfig(viewOf(facts({ grants: all.slice(0, 2) })), 'kortix.yaml')).toBe(false);
+    expect(viewReadsWholeConfig(viewOf(facts({ grants: [grant('/Agents', 'read'), grant('/Skills', 'read'), grant('/Config/notes', 'read')] })), 'kortix.yaml')).toBe(false);
     // A nested root: its agent folder sits beside it.
-    expect(viewReadsWholeConfig(viewOf(facts({ seeded: true, root: 'config/kortix.yaml', grants: all })), 'config/kortix.yaml')).toBe(true);
+    expect(viewReadsWholeConfig(viewOf(facts({ root: 'config/kortix.yaml', grants: all })), 'config/kortix.yaml')).toBe(true);
+    expect(viewReadsWholeConfig(viewOf(owner({ fileRead: false })), 'kortix.yaml')).toBe(false);
   });
 });
 

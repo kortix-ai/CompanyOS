@@ -42,7 +42,7 @@ import {
 } from './store';
 import { projectsView } from '../workspaces/rows';
 import { volumeReleaseId, volumeSourceCommit } from './volume-release';
-import { pathAccessOn } from './view';
+import { viewModeOn } from './view-mode';
 
 /**
  * A row older than this is published again, and session create gives no env
@@ -310,8 +310,9 @@ export async function configReleaseEnvForSession(
      */
     expectedGovernanceEtag?: Promise<string | null>;
     /**
-     * The project row's `metadata`. With `path_access` on (read from it with
-     * no query) and the config volume serving the workspace, no published
+     * The project row's `metadata`. In view mode (`path_access` on and the
+     * workspace seeded, read from it with no query) and the config volume
+     * serving the workspace, no published
      * head serves: it is the whole `project` tree, and the box must ask the
      * descriptor route for its session's view (Drive-style Access Plan A5.1,
      * gap G2, trap T21).
@@ -320,7 +321,7 @@ export async function configReleaseEnvForSession(
   },
   deps: Pick<PublishDeps, 'store' | 'ledger' | 'now' | 'schedule'> = defaultDeps,
 ): Promise<string | null> {
-  if (pathAccessOn({ metadata: input.projectMetadata })) {
+  if (viewModeOn({ metadata: input.projectMetadata })) {
     const viewServed = (input.tip && VOLUME_VERSION_ID.test(input.tip)) || (await servedConfigVolumeHead({ projectId: input.projectId, metadata: input.projectMetadata }));
     if (viewServed) return null;
   }

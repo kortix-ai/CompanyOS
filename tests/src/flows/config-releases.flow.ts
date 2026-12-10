@@ -2813,10 +2813,16 @@ flow(
         if ((await storedAccess(alpha.sessionId)) === false) throw new Error('repository_access false before path_access');
       });
 
-      await ctx.step('the operator turns path_access on; the workspace is marked seeded (as PR6b will write it): a seeded agent with no config grant reads nothing', async () => {
+      await ctx.step('the operator turns path_access on; the workspace is not seeded yet: the session still gets the whole tree and keeps repository access (no view before the seed)', async () => {
         await setFeatureAsOperator(ctx, fixture.projectId, 'path_access', true);
+        const d = await box(alpha);
+        if (!(d.files ?? []).some(([path]) => path === 'prompts/private.md')) throw new Error(`expected the whole volume tree, got ${paths(d)}`);
+        if ((await storedAccess(alpha.sessionId)) === false) throw new Error('repository_access false before the seed');
+      });
+
+      await ctx.step('the workspace is marked seeded (as PR6b will write it): a seeded agent with no config grant reads nothing', async () => {
         await fixture.db.query(
-          `UPDATE kortix.projects SET metadata = COALESCE(metadata, '{}'::jsonb) || '{"path_access_seed":{"version":1,"at":"2026-12-10T00:00:00.000Z"}}'::jsonb
+          `UPDATE kortix.projects SET metadata = COALESCE(metadata, '{}'::jsonb) || '{"path_access_seed":{"version":"vc_00000000000000000000000001","at":"2026-12-10T00:00:00.000Z"}}'::jsonb
             WHERE project_id = $1`,
           [fixture.projectId],
         );
@@ -2869,10 +2875,12 @@ flow(
         if (r.status !== 404) throw new Error(`a person's archive download: expected 404, got ${r.status}`);
       });
 
-      await ctx.step("the OWNER switches alpha's session to beta with PUT …/agent → 409 agent_switch_needs_new_session; the session still runs alpha (OQ2)", async () => {
+      await ctx.step("the OWNER switches alpha's session to beta, then to default, with PUT …/agent → 409 agent_switch_needs_new_session each; the session still runs alpha (OQ2)", async () => {
         const params = { projectId: fixture.projectId, sessionId: alpha.sessionId };
-        const refused = await ctx.client.as(ctx.P.OWNER).put(VIEW_AGENT_SWITCH, { agent_name: 'beta' }, { params });
-        refused.status(409).body().has('$.code', 'agent_switch_needs_new_session');
+        for (const agentName of ['beta', 'default']) {
+          const refused = await ctx.client.as(ctx.P.OWNER).put(VIEW_AGENT_SWITCH, { agent_name: agentName }, { params });
+          refused.status(409).body().has('$.code', 'agent_switch_needs_new_session');
+        }
         (await ctx.client.as(ctx.P.OWNER).get(VIEW_SESSION, { params })).status(200).body().has('$.agent_name', 'alpha');
       });
 

@@ -1,55 +1,72 @@
 /**
- * A session's view of its workspace's config with `path_access` on
- * (Drive-style Access Plan A5.1).
+ * A session's view of its workspace's config in view mode (Drive-style
+ * Access Plan A5.1): `path_access` on, the workspace seeded
+ * (`path_access_seed`, view-mode.ts), and its config volume serving it.
  *
  * view(session, version) = U ∪ R:
  * - U, the use set: the files the session agent's own compile uses (its
  *   granted skills, its allowed tool modules, local pi packages, the root
  *   `AGENTS.md` / `CLAUDE.md`): today's `agent:<name>` file set. It ships
- *   whatever the agent's read level is ({@link VIEW_SHIPS_USE_SET}).
+ *   whatever the agent's read level is ({@link VIEW_SHIPS_USE_SET}). A
+ *   `view:*` session has no agent and no use set.
  * - R, the read set: every file of the version the principal reads at read
- *   or above (`configAccessLevel`, iam/path-access.ts).
+ *   or above, by PR5's read rule with IAM's answers:
+ *   - an agent (the session's agent; AD12: the person who launched it is no
+ *     input) reads its config grants alone. View mode needs the seed, and a
+ *     seeded agent takes its grants only (PR6b, T10): the seed writes its
+ *     live rule (`project.file.read`, its allowed actions) as grants, so
+ *     IAM's answers for the agent enter there. IAM closes no agent or skill
+ *     to an agent principal.
+ *   - the owner of a session in a workspace that declares no agents
+ *     (`view:*`) reads by its role rule with IAM's answers, as PR5's read
+ *     scope decides a read (`project.file.read` at `/Skills` and `/Config`,
+ *     no write action), less the files of every agent and skill IAM closes
+ *     to them ({@link viewReaderAt}). A session reaches no config grant to
+ *     its person (AD12, PR5 `loadConfigPrincipal`).
+ * My Kortix keeps `mykortix`: no file.
  *
- * The principal is the session's agent (AD12: the person who launched it is
- * no input). In a workspace that declares no agents it is the session's
- * owner, capped at read (`view:*`). My Kortix keeps `mykortix`: no file.
+ * {@link loadConfigView} reads the facts once per (project, principal) for
+ * 60 s. The view's `key` hashes them, so two principals with equal facts
+ * share one key, and a view key in a release cache key keeps a release of an
+ * old view from serving a new one (trap T24). The builder filters once per
+ * (version, view key): sessions of one agent share a build, and views with
+ * equal files share one archive (one tree id).
  *
- * {@link loadConfigView} reads the facts once per (project, principal): the
- * config grants that reach the principal, the seed marker, the agent's
- * allowed actions. The view's `key` hashes them, so two principals with
- * equal facts share one key, and a view key in a release cache key keeps a
- * release of an old view from serving a new one (trap T24). The builder
- * filters once per (version, view key): sessions of one agent share a build,
- * and views with equal files share one archive (one tree id).
- *
- * Flag off (`path_access` off, or git serves the workspace): nothing here
- * runs. Every caller asks {@link pathAccessOn} first, which reads the flag
- * from the project row's metadata with no query.
+ * Not view mode (`path_access` off, the workspace not seeded, or git serves
+ * it): nothing here runs. Every caller asks `viewModeOn` first, which reads
+ * the project row's metadata with no query.
  */
 import { createHash } from 'node:crypto';
 import { serviceAccounts } from '@kortix/db';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { AGENT_FILES_DIR } from '@kortix/manifest-schema';
 import { and, eq } from 'drizzle-orm';
-import { grantReaches, type FolderGrant, type FolderSubject } from '../drives/folders';
-import { resolveFeatureFlag } from '../feature-flags/registry';
-import { resolvePrincipal } from '../iam/authorize';
+import { grantReaches, type FolderGrant } from '../drives/folders';
+import { objectRuleFor, type ObjectRule } from '../iam';
+import { PROJECT_ACTIONS } from '../iam/actions';
+import { actorForUser } from '../iam/actor';
+import { authorize, loadObjectGrants } from '../iam/authorize';
+import { configAccessLevel, grantLevel, listConfigGrants, NO_CONFIG_WRITES, pathLevelAtLeast, treePath, type PathLevel } from '../iam/path-access';
+import { logger } from '../lib/logger';
 import {
-  configAccessLevel,
-  grantLevel,
-  listConfigGrants,
-  pathLevelAtLeast,
-  treePath,
-  type ConfigAccessFacts,
-  type PathLevel,
-} from '../iam/path-access';
-import { servedConfigVolumeHead, VOLUME_VERSION_ID } from '../projects/surface';
+  buildResourceDenier,
+  declaredResourcesAt,
+  rethrowConfigVolumeUnavailable,
+  servedConfigVolumeHead,
+  skillId,
+  VOLUME_VERSION_ID,
+  type DeclaredResources,
+  type GitBackedProject,
+} from '../projects/surface';
 import { db } from '../shared/db';
+import { errorMessage } from '../shared/error-message';
 import { ttlMemo } from '../shared/ttl-memo';
 import { projectsView } from '../workspaces/rows';
 import { VIEW_OF_OWNER, type ConfigReleaseVariant } from './release-tree';
+import { viewModeOn } from './view-mode';
 
 export { VIEW_OF_OWNER };
+export { pathAccessSeeded, viewModeOn } from './view-mode';
 
 // ─── Open user decisions (A5 design §8): one named switch each ─────────────
 
@@ -63,16 +80,17 @@ export { VIEW_OF_OWNER };
 export const VIEW_SHIPS_USE_SET = true;
 
 /**
- * OQ2 / AD32: the agent of a `path_access` session never changes. A prompt
- * or a request that switches it to another agent is refused
- * `409 agent_switch_needs_new_session` ({@link viewAgentSwitchRefusal}): the
- * box holds this agent's view, and the other agent's would need a
- * convergence before the turn (per-agent release work, D1). The sites: the
- * prompt route, `PUT …/sessions/:id/agent`, and every turn start the sandbox
- * proxy forwards (every prompt delivery passes it). The descriptor route
- * re-points no session, and a session bound to `default` never follows the
- * project default (`viewSessionAgent`, session-agent.ts). False: the switch
- * runs on this box's view (trap T27).
+ * OQ2 / AD32: the agent of a view-mode session never changes. A request that
+ * changes it is refused `409 agent_switch_needs_new_session`
+ * ({@link viewAgentSwitchRefusal}): the box holds this agent's view, and the
+ * other agent's would need a convergence before the turn (per-agent release
+ * work, D1). The sites: `PUT …/sessions/:id/agent` (any change of the stored
+ * agent: named to named, named to `default`, `default` to named), the prompt
+ * route and every turn start the sandbox proxy forwards (a concrete agent
+ * other than the stored one; `default` asks for the session's own). The
+ * descriptor route re-points no session, and a session bound to `default`
+ * never follows the project default (`viewSessionAgent`, session-agent.ts).
+ * False: the switch runs on this box's view (trap T27).
  */
 export const AGENT_SWITCH_NEEDS_NEW_SESSION = true;
 
@@ -80,18 +98,18 @@ export const AGENT_SWITCH_NEEDS_NEW_SESSION = true;
 export const AGENT_SWITCH_NEEDS_NEW_SESSION_CODE = 'agent_switch_needs_new_session';
 
 /**
- * OQ3 / AD33: a `path_access` session gets repository access (its git clone,
- * the Git proxy, the repository routes) only when its agent reads the whole
- * config tree: `/Agents`, `/Skills` and `/Config` at read or above
- * ({@link viewReadsWholeConfig}). Otherwise it runs without a clone and reads
- * non-config files through `/Project`. False: repository access is decided
- * as with the flag off (trap T28: the clone bypasses the view).
+ * OQ3 / AD33: a view-mode session gets repository access (its git clone,
+ * the Git proxy, the repository routes) only when its view reads the whole
+ * config tree: `/Agents`, `/Skills` and `/Config` at read or above, and no
+ * agent or skill closed ({@link viewReadsWholeConfig}). Otherwise it runs
+ * without a clone. False: repository access is decided as with the flag off
+ * (trap T28: the clone bypasses the view).
  */
 export const CLONE_NEEDS_WHOLE_CONFIG_READ = true;
 
-// ─── The flag ──────────────────────────────────────────────────────────────
+// ─── View mode ─────────────────────────────────────────────────────────────
 
-/** A project as the view reads it: its row's `metadata` decides the flag with no query. */
+/** A project as the view reads it: its row's `metadata` decides view mode with no query. */
 export interface ViewProject {
   projectId: string;
   manifestPath?: string | null;
@@ -99,22 +117,13 @@ export interface ViewProject {
 }
 
 /**
- * `path_access` resolves on for the project row (pure: the row's metadata).
- * Only a workspace its config volume serves runs the view: callers that do
- * not know it yet ask {@link pathAccessVersion}.
- */
-export function pathAccessOn(project: Pick<ViewProject, 'metadata'>): boolean {
-  return resolveFeatureFlag(project.metadata, 'path_access');
-}
-
-/**
- * The config volume version a `path_access` session's view is built from,
- * or null when the flag is off for the workspace (no query) or git serves it
+ * The config volume version a view-mode session's view is built from, or
+ * null when the workspace is not in view mode (no query) or git serves it
  * (one indexed read). `ref`: a pin (`vc_…`, the version a session was
  * created at) wins over the head.
  */
-export async function pathAccessVersion(project: ViewProject, ref?: string | null): Promise<string | null> {
-  if (!pathAccessOn(project)) return null;
+export async function viewVersion(project: ViewProject, ref?: string | null): Promise<string | null> {
+  if (!viewModeOn(project)) return null;
   const head = await servedConfigVolumeHead(project);
   if (!head) return null;
   return ref && VOLUME_VERSION_ID.test(ref) ? ref : head;
@@ -122,20 +131,33 @@ export async function pathAccessVersion(project: ViewProject, ref?: string | nul
 
 // ─── The view ──────────────────────────────────────────────────────────────
 
-/** Whose view: an agent, or the owner of a session in a workspace with no agents (capped at read). */
+/** Whose view: an agent, or the owner of a session in a workspace with no agents. */
 export type ViewPrincipal = { kind: 'agent'; agent: string } | { kind: 'owner'; userId: string | null };
+
+/**
+ * IAM's answers for a person (the owner of `view:*`): the terms of PR5's
+ * read rule. A read asks no write action (`scopeTest`,
+ * projects/lib/project-resources.ts).
+ */
+export interface PersonRule {
+  /** `project.file.read`: the read term at `/Skills` and `/Config` (`roleRule`). */
+  fileRead: boolean;
+  /** IAM's agent and skill rules (`objectRuleFor`): the files of a closed one are hidden. */
+  agent: ObjectRule;
+  skill: ObjectRule;
+  /** The object rules as the view key holds them ({@link objectRulePrint}). */
+  objects: string;
+}
 
 /** What decides a view. Pure data: {@link viewOf} makes the view of it. */
 export interface ConfigViewFacts {
   /** The root manifest path (`kortix.yaml`, or `config/kortix.yaml`). */
   root: string;
   principal: ViewPrincipal;
-  /** The workspace was seeded (PR6b): an agent's level is its grants alone. */
-  seeded: boolean;
-  /** The config write actions the principal holds (IAM's answer). */
-  writes: ReadonlySet<string>;
-  /** The config grants that reach the principal. */
+  /** The config grants that reach an agent (its service account's). Empty for an owner (AD12). */
   grants: readonly FolderGrant[];
+  /** IAM's answers for an owner; null for an agent, whose level is its grants alone (T10). */
+  person: PersonRule | null;
 }
 
 /** One principal's view of the config. */
@@ -144,8 +166,14 @@ export interface ConfigView {
   key: string;
   /** `agent:<name>` or `owner:<user id>`. */
   principal: string;
-  /** May the principal read config path `path` (repository-relative)? */
+  /**
+   * May the principal read config path `path` (repository-relative), by its
+   * rule and grants? An owner's `closed` agents and skills hide more at each
+   * version: read a version through {@link viewReaderAt}.
+   */
   readable: (path: string) => boolean;
+  /** IAM closes some agent or skill to the owner; null when it closes none (and for an agent). */
+  closed: { agent: ObjectRule; skill: ObjectRule } | null;
 }
 
 function principalId(principal: ViewPrincipal): string {
@@ -153,37 +181,38 @@ function principalId(principal: ViewPrincipal): string {
 }
 
 /**
- * The view key: sha256 of (root, principal, seeded, the sorted (path, level)
- * of the grants, the sorted allowed actions). Stable: the order the grants
- * were read in, and who made them, change nothing.
+ * The view key: sha256 of (root, principal, the sorted (path, level) of the
+ * grants, the person's rule: file read, object rules).
+ * Stable: the order the grants were read in, and who made them, change
+ * nothing.
  */
 export function viewKey(facts: ConfigViewFacts): string {
   const grants = [...new Set(facts.grants.map((g) => `${g.path}\0${g.level}`))].sort();
-  const writes = [...facts.writes].sort();
+  const person = facts.person ? [facts.person.fileRead, facts.person.objects] : null;
   return createHash('sha256')
-    .update(JSON.stringify([facts.root, principalId(facts.principal), facts.seeded, grants, writes]))
+    .update(JSON.stringify([facts.root, principalId(facts.principal), grants, person]))
     .digest('hex');
 }
 
 /**
- * The principal's level at config path `path`. A seeded agent's level is
- * its grants alone (a2 §1: grants only, once seeded); any other principal's
- * is the best of its rule and its grants (`configAccessLevel`). The owner of
- * a workspace with no agents resolves as a person (the borrowed kind), whose
- * cap at read only lowers write and manage.
+ * The principal's level at config path `path`, before the closed agents and
+ * skills: an agent's grants alone (seeded, T10); a person's role rule with
+ * IAM's answers (`configAccessLevel`, the `borrowed` kind of a session that
+ * acts for its person).
  */
-function levelOf(facts: ConfigViewFacts, access: ConfigAccessFacts, path: string): PathLevel {
-  if (facts.principal.kind === 'agent' && facts.seeded) return grantLevel(facts.grants, treePath(path, facts.root));
-  return configAccessLevel(path, { writes: facts.writes, hidden: null }, access);
+function levelOf(facts: ConfigViewFacts, path: string): PathLevel {
+  if (!facts.person) return grantLevel(facts.grants, treePath(path, facts.root));
+  return configAccessLevel(path, { writes: NO_CONFIG_WRITES, hidden: null }, { kind: 'borrowed', root: facts.root, grants: facts.grants, fileRead: facts.person.fileRead });
 }
 
 /** The view of `facts`. Pure. */
 export function viewOf(facts: ConfigViewFacts): ConfigView {
-  const access: ConfigAccessFacts = { kind: facts.principal.kind === 'agent' ? 'agent' : 'borrowed', root: facts.root, grants: facts.grants };
+  const { person } = facts;
   return {
     key: viewKey(facts),
     principal: principalId(facts.principal),
-    readable: (path) => pathLevelAtLeast(levelOf(facts, access, path), 'read'),
+    readable: (path) => pathLevelAtLeast(levelOf(facts, path), 'read'),
+    closed: person && !(person.agent.everyUsable && person.skill.everyUsable) ? { agent: person.agent, skill: person.skill } : null,
   };
 }
 
@@ -197,38 +226,55 @@ function wholeTreeProbes(root: string): string[] {
   return [`${dir}${AGENT_FILES_DIR}/.view-probe.yaml`, 'skills/.view-probe', '.view-probe'];
 }
 
-/** The view reads `/Agents`, `/Skills` and `/Config` at read or above (OQ3). */
+/** The view reads `/Agents`, `/Skills` and `/Config` at read or above, and IAM closes no agent or skill (OQ3). */
 export function viewReadsWholeConfig(view: ConfigView, root: string): boolean {
-  return wholeTreeProbes(root).every((probe) => view.readable(probe));
+  return !view.closed && wholeTreeProbes(root).every((probe) => view.readable(probe));
+}
+
+/** A config volume view reads no git: a git read here is a bug. */
+const NO_GIT = () => Promise.reject(new Error('a view reads a config volume version only'));
+
+/**
+ * The read test of `view` at config volume version `version`. An agent's
+ * view, and an owner's whom IAM closes nothing, need no read. Otherwise the
+ * version's declared agents and skills are read once (`declaredResourcesAt`,
+ * PR5's scope read), and the files of each one IAM closes are hidden, by the
+ * rule of PR5's file routes (`buildResourceDenier`): a closed agent's prompt
+ * file and agent file (`/Agents/<name>.yaml`, declared or not), a closed
+ * skill's folder. A version whose resources cannot be read hides every file
+ * (fail closed); a config volume outage throws, as every read of a build.
+ */
+export async function viewReaderAt(
+  project: GitBackedProject & { metadata?: unknown },
+  view: ConfigView,
+  version: string,
+): Promise<(path: string) => boolean> {
+  const { closed } = view;
+  if (!closed) return view.readable;
+  let declared: DeclaredResources;
+  try {
+    declared = await declaredResourcesAt(project, version, NO_GIT);
+  } catch (error) {
+    rethrowConfigVolumeUnavailable(error);
+    logger.warn('[config-views] the declared agents and skills could not be read; the view reads no file', {
+      projectId: project.projectId,
+      version,
+      error: errorMessage(error),
+    });
+    return () => false;
+  }
+  const okAgents = new Set((declared.agents ?? []).map((a) => a.name).filter((name) => closed.agent.usable(name)));
+  const okSkills = new Set((declared.skills ?? []).map(skillId).filter((id) => closed.skill.usable(id)));
+  // No grant and every rule read: `isDenied` is exactly the scope's hidden paths.
+  const denier = buildResourceDenier(declared, okAgents, okSkills, {
+    access: { kind: 'borrowed', root: project.manifestPath ?? 'kortix.yaml', grants: [], fileRead: true },
+    closedAgent: closed.agent.everyUsable ? undefined : (name) => !closed.agent.usable(name),
+    need: 'read',
+  });
+  return denier ? (path) => !denier.isDenied(path) && view.readable(path) : view.readable;
 }
 
 // ─── Loading ───────────────────────────────────────────────────────────────
-
-/** The facts of an agent that PR6b's helpers answer. */
-export interface AgentViewFacts {
-  seeded: boolean;
-  writes: ReadonlySet<string>;
-}
-
-// replica-local: an immutable empty constant, never written.
-const NO_WRITES: ReadonlySet<string> = new Set();
-
-/**
- * The seed marker and the allowed actions of agent `agent` (the one seam
- * PR6b's helpers replace).
- *
- * - `seeded`: the project metadata holds the seed marker `path_access_seed`
- *   (the seed writes it after the seed rows, a2 §3). Until PR6b nothing
- *   writes it, so every workspace answers false.
- * - `writes`: the config write actions the agent holds (authorize step 5a,
- *   list ∩ ceiling, without a token: PR6b's helper). Until then none: PR3's
- *   rule (`agentRule`) answers read or above at every path whatever the agent
- *   holds, so R does not depend on them; only the key would.
- */
-export async function agentViewFacts(project: ViewProject, _agent: string): Promise<AgentViewFacts> {
-  const marker = (project.metadata as { path_access_seed?: unknown } | null | undefined)?.path_access_seed;
-  return { seeded: marker !== null && typeof marker === 'object', writes: NO_WRITES };
-}
 
 /** The service account of agent `agent` in `projectId`, when one exists (a grant to the agent made it). */
 async function agentServiceAccount(projectId: string, agent: string): Promise<string | null> {
@@ -240,56 +286,91 @@ async function agentServiceAccount(projectId: string, agent: string): Promise<st
   return row?.id ?? null;
 }
 
-/** The teams of `userId` in the project's account; read only when a grant names a team. */
-async function ownerTeams(projectId: string, userId: string): Promise<Set<string>> {
-  const [row] = await db.select({ accountId: projectsView.accountId }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
-  if (!row) return new Set();
-  const record = await resolvePrincipal({ type: 'user', id: userId }, row.accountId).catch(() => null);
-  return new Set(record?.groupIds ?? []);
-}
-
 /**
- * The config grants of `projectId` that reach `principal`: an agent's
- * reach its service account (`drives/service.ts` `agentServiceAccountId`),
- * an owner's reach them and their teams. One indexed read of the project's
- * config grants; the service account or the teams only when a grant could
- * reach them.
+ * The config grants of `projectId` that reach agent `agent`: its service
+ * account's (`drives/service.ts` `agentServiceAccountId`). One indexed read
+ * of the project's config grants; the service account only when a grant
+ * names an agent.
  */
-async function reachingGrants(projectId: string, principal: ViewPrincipal): Promise<FolderGrant[]> {
+async function agentGrants(projectId: string, agent: string): Promise<FolderGrant[]> {
   const grants = await listConfigGrants(projectId);
-  if (grants.length === 0) return [];
-  let subject: Pick<FolderSubject, 'userId' | 'groupIds' | 'agentId'>;
-  if (principal.kind === 'agent') {
-    if (!grants.some((g) => g.principalType === 'agent')) return [];
-    subject = { agentId: await agentServiceAccount(projectId, principal.agent) };
-  } else {
-    if (!principal.userId) return [];
-    const teams = grants.some((g) => g.principalType === 'group') ? await ownerTeams(projectId, principal.userId) : new Set<string>();
-    subject = { userId: principal.userId, groupIds: teams };
-  }
-  return grants.filter((g) => grantReaches(g, subject));
+  if (!grants.some((g) => g.principalType === 'agent')) return [];
+  const agentId = await agentServiceAccount(projectId, agent);
+  return grants.filter((g) => grantReaches(g, { agentId }));
+}
+
+/** An id no agent or skill has: what an object rule answers for an id no grant row names. */
+const UNNAMED_OBJECT = '\0';
+
+/**
+ * What of an object rule the view key holds: `*` when every object is
+ * usable; else the answer for an unnamed id, and for each id a grant row
+ * names, sorted. An object no grant row names takes the unnamed answer
+ * (`grantRuleAllows`), but for the fixed ids IAM opens to every member.
+ */
+export function objectRulePrint(rule: ObjectRule, named: Iterable<string>): string {
+  if (rule.everyUsable) return '*';
+  const ids = [...new Set(named)].sort().map((id) => `${id}${rule.usable(id) ? '+' : '-'}`);
+  return [rule.usable(UNNAMED_OBJECT) ? '+' : '-', ...ids].join(',');
+}
+
+const NO_OBJECT: ObjectRule = { usable: () => false, everyUsable: false };
+/** A view with no person behind it (no owner, no project): reads nothing. */
+const NO_PERSON: PersonRule = { fileRead: false, agent: NO_OBJECT, skill: NO_OBJECT, objects: '-|-' };
+
+/**
+ * IAM's answers for person `userId` in `projectId`: `project.file.read`, the
+ * agent and skill rules. Asked of the person's
+ * role, as `launcherMayReadRepository` asks it (projects/lib/launcher-repository-access.ts):
+ * no request stands behind a session's view, so the account-MFA gate is
+ * not the question.
+ */
+async function personRule(projectId: string, userId: string | null): Promise<PersonRule> {
+  if (!userId) return NO_PERSON;
+  const [row] = await db.select({ accountId: projectsView.accountId }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+  if (!row) return NO_PERSON;
+  const actor = actorForUser(userId, row.accountId, { mfaAal: 'aal2' });
+  const target = { type: 'project' as const, id: projectId };
+  const [fileRead, agent, skill] = await Promise.all([
+    authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, target),
+    objectRuleFor(actor, projectId, 'agent'),
+    objectRuleFor(actor, projectId, 'skill'),
+  ]);
+  const print = async (rule: ObjectRule, type: 'agent' | 'skill') => objectRulePrint(rule, rule.everyUsable ? [] : (await loadObjectGrants(projectId, type)).keys());
+  return {
+    fileRead: fileRead.allowed,
+    agent,
+    skill,
+    objects: `${await print(agent, 'agent')}|${await print(skill, 'skill')}`,
+  };
+}
+
+async function loadViewFacts(projectId: string, principal: ViewPrincipal): Promise<Pick<ConfigViewFacts, 'grants' | 'person'>> {
+  if (principal.kind === 'agent') return { grants: await agentGrants(projectId, principal.agent), person: null };
+  return { grants: [], person: await personRule(projectId, principal.userId) };
 }
 
 /**
- * The grants per (project, principal) for 60 s: one read per project per
- * minute on a hot path (the descriptor route, the turn gate). PR7c busts it
- * with the desired release on a grant change ({@link invalidateConfigViews}).
+ * The facts per (project, principal) for 60 s: one read per project per
+ * minute on a hot path (the descriptor route, the turn gate, the Git proxy).
+ * PR7c busts it with the desired release on a grant change
+ * ({@link invalidateConfigViews}).
  */
-const VIEW_GRANTS_TTL_MS = 60_000;
-const grantsMemo = ttlMemo({
-  ttlMs: VIEW_GRANTS_TTL_MS,
+const VIEW_FACTS_TTL_MS = 60_000;
+const viewFactsMemo = ttlMemo({
+  ttlMs: VIEW_FACTS_TTL_MS,
   keyFn: (projectId: string, principal: ViewPrincipal) => `${projectId}\0${principalId(principal)}`,
-  loader: reachingGrants,
+  loader: loadViewFacts,
   maxEntries: 5_000,
 });
 
 /** Drop every memoized view of `projectId` in this process. */
 export function invalidateConfigViews(projectId: string): void {
-  grantsMemo.invalidateByPrefix(`${projectId}\0`);
+  viewFactsMemo.invalidateByPrefix(`${projectId}\0`);
 }
 
 export function __clearConfigViewsForTests(): void {
-  grantsMemo.clear();
+  viewFactsMemo.clear();
 }
 
 /** The principal of a view variant; null for any other variant. */
@@ -300,36 +381,33 @@ export function viewPrincipalOf(variant: ConfigReleaseVariant, owner: string | n
 
 /**
  * The view of the principal of `variant` (a `view:` variant; `owner` is the
- * session owner, the principal of `view:*`), or null when `path_access` is
- * off for the project or the variant is no view. The caller knows the
- * config volume serves the workspace.
+ * session owner, the principal of `view:*`), or null when the workspace is
+ * not in view mode or the variant is no view. The caller knows the config
+ * volume serves the workspace.
  */
 export async function loadConfigView(project: ViewProject, variant: ConfigReleaseVariant, owner: string | null): Promise<ConfigView | null> {
   const principal = viewPrincipalOf(variant, owner);
-  if (!principal || !pathAccessOn(project)) return null;
-  const [grants, facts] = await Promise.all([
-    grantsMemo(project.projectId, principal),
-    principal.kind === 'agent' ? agentViewFacts(project, principal.agent) : Promise.resolve({ seeded: false, writes: NO_WRITES }),
-  ]);
-  return viewOf({ root: project.manifestPath ?? 'kortix.yaml', principal, seeded: facts.seeded, writes: facts.writes, grants });
+  if (!principal || !viewModeOn(project)) return null;
+  const facts = await viewFactsMemo(project.projectId, principal);
+  return viewOf({ root: project.manifestPath ?? 'kortix.yaml', principal, ...facts });
 }
 
 /**
  * A key that moves whenever a view a session of agent `agentName` and owner
  * `owner` may get moves: its agent's view (none for `default`) and its
- * owner's (`view:*`). For a
- * cache keyed before the session's variant is known: the turn gate's desired
- * release memo (trap T24). Null with the flag off (no query).
+ * owner's (`view:*`). For a cache keyed before the session's variant is
+ * known: the turn gate's desired release memo (trap T24). Null outside view
+ * mode (no query).
  */
 export async function sessionViewsKey(project: ViewProject, agentName: string | null, owner: string | null): Promise<string | null> {
-  if (!pathAccessOn(project)) return null;
+  if (!viewModeOn(project)) return null;
   // A session bound to `default` gets no agent's view (`viewSessionAgent`): only its owner's can apply.
   const agent = namedAgent(agentName);
   const views = await Promise.all([agent ? loadConfigView(project, `view:${agent}`, owner) : null, loadConfigView(project, VIEW_OF_OWNER, owner)]);
   return views.map((view) => view?.key ?? '-').join(':');
 }
 
-// ─── OQ2: an agent switch inside a path_access session ─────────────────────
+// ─── OQ2: an agent change inside a view-mode session ───────────────────────
 
 /** `default` and blank name no agent: the session's own runs (`namedAgent`, projects/lib/agent-access.ts). */
 function namedAgent(value: unknown): string | null {
@@ -338,25 +416,38 @@ function namedAgent(value: unknown): string | null {
 }
 
 /**
- * The refusal of a request that switches a `path_access` session to another
- * agent ({@link AGENT_SWITCH_NEEDS_NEW_SESSION}), or null. A request that
- * names its session's own agent, `default`, or none is no switch. A session
- * bound to `default` or to My Kortix has no agent's view to keep. A
- * workspace with the flag off, or one git serves, answers null (no query
- * while the flag is off).
+ * What a request asks of the session's agent:
+ * - `store`: `PUT …/sessions/:id/agent` stores `requested` as the session's
+ *   agent. Any other value than the stored one is a change, `default`
+ *   included (named to `default`, `default` to named).
+ * - `turn`: a prompt runs `requested` for one turn. `default` or none asks
+ *   for the session's own agent; a concrete agent other than the stored one
+ *   (a `default`-bound session's included) is a change.
+ */
+export type AgentChange = 'store' | 'turn';
+
+/**
+ * The refusal of a request that changes a view-mode session's agent
+ * ({@link AGENT_SWITCH_NEEDS_NEW_SESSION}), or null. A session that runs My
+ * Kortix has no view to keep. A workspace not in view mode, or one git
+ * serves, answers null (no query outside view mode).
  */
 export async function viewAgentSwitchRefusal(
   project: ViewProject,
   sessionAgent: string | null,
   requested: unknown,
+  change: AgentChange,
 ): Promise<{ error: string; code: typeof AGENT_SWITCH_NEEDS_NEW_SESSION_CODE } | null> {
   if (!AGENT_SWITCH_NEEDS_NEW_SESSION) return null;
-  const next = namedAgent(requested);
   const current = namedAgent(sessionAgent);
-  if (!next || !current || next === current || isMyKortixAgentName(current)) return null;
-  if (!(await pathAccessVersion(project))) return null;
+  const next = namedAgent(requested);
+  if (change === 'turn' && !next) return null;
+  if (next === current || (current && isMyKortixAgentName(current))) return null;
+  if (!(await viewVersion(project))) return null;
+  const runs = current ? `runs the agent "${current}"` : "runs the workspace's default view";
+  const target = next ? `"${next}"` : "the workspace's default agent";
   return {
-    error: `This session runs the agent "${current}" with its own view of the config. Start a new session to run "${next}".`,
+    error: `This session ${runs} with its own view of the config. Start a new session to run ${target}.`,
     code: AGENT_SWITCH_NEEDS_NEW_SESSION_CODE,
   };
 }

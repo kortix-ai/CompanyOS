@@ -223,10 +223,12 @@ export async function loadConfigWriteFacts(
  * - `agent`: a governed agent session or an agent key: it acts as its agent
  *   (its list ∩ ceiling, `authorize` step 5a);
  * - `borrowed`: a session that acts as the person who starts it (My Kortix,
- *   a session of a workspace with no agents). It takes that person's rule and
- *   no config grant to them or their teams (AD12, {@link loadConfigPrincipal});
- *   an activated one (its service account has a role) takes its service
- *   account's grants. Its cap at read comes with the write decision (A3).
+ *   a session-bound PAT, an ungoverned agent session). It takes that
+ *   person's rule and no config grant to them or their teams (AD12,
+ *   {@link loadConfigPrincipal}). An activated agent session (its service
+ *   account has a role) is this kind too, but it acts as a governed agent
+ *   does: its service account's grants, at their full level, and the
+ *   session's hold rule decides whether its change is saved or held.
  */
 export type ConfigPrincipalKind = 'person' | 'service_account' | 'agent' | 'borrowed';
 

@@ -28,8 +28,17 @@
  * No route writes a config grant yet. The second test stores some by hand
  * (`object_type = 'config'`): with the flag on, a grant to a person or a team
  * opens a path the scope hides; with it off, it opens nothing; a Files grant
- * (`object_type = 'folder'`) of the same path never opens it. Every fixture
- * is synthetic.
+ * (`object_type = 'folder'`) of the same path never opens it.
+ *
+ * With the flag on, the later tests prove:
+ * - A read grant opens no write; a write grant opens the file save.
+ * - A session never reaches its person's config grants, per credential kind.
+ * - A restore that names a closed agent's file answers as for a missing file.
+ * - A revert's conflict names no closed agent file.
+ * - An archive that holds the agent folder is refused while an undeclared
+ *   file there can be a closed agent's.
+ *
+ * Every fixture is synthetic.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
@@ -493,5 +502,86 @@ describe("a session never reaches its person's config grants (AD12): per credent
     const sessionPat = await createAccountToken({ accountId: w.accountId, userId: ana.userId, projectId: w.projectId, sessionId: myKortix.sessionId, name: 'synthetic-session-pat' });
     const read = 'files/content?path=skills/notes/SKILL.md';
     expect([(await readAs(w, ana.token, read))[1], (await readAs(w, myKortix.bearer.token, read))[1], (await readAs(w, sessionPat.secretKey, read))[1]]).toEqual([200, 404, 404]);
+  });
+});
+
+describe('path_access on: a write answer never tells a closed agent file apart from a missing one', () => {
+  /** One request as `token`, relative to `/v1/projects/:id/`: the status and the JSON body. */
+  const send = async (w: Workspace, token: string, method: string, route: string, body?: unknown) => {
+    const res = await app.request(`/v1/projects/${w.projectId}/${route}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return [res.status, (await res.json()) as Record<string, unknown>] as const;
+  };
+
+  test('a member scoped out of `closed` restoring agents/closed.yaml gets the answer for a file no version holds; the owner restores it', async () => {
+    const { w } = await readWorkspace(true);
+    const member = await person(w, { actions: ['project.read', 'project.file.read', 'project.gitops.push'] });
+    const version = fx.headOf(w);
+    const restore = (token: string, path: string) => send(w, token, 'POST', 'config/restore', { version, paths: [path] });
+    const closed = await restore(member.token, 'agents/closed.yaml');
+    const missing = await restore(member.token, 'agents/nobody.yaml');
+    expect(closed[0]).toBe(400);
+    expect([closed[0], JSON.stringify(closed[1]).replaceAll('agents/closed.yaml', 'agents/nobody.yaml')]).toEqual([missing[0], JSON.stringify(missing[1])]);
+    expect(missing[1]).toMatchObject({ code: 'config_path_not_found', paths: ['agents/nobody.yaml'] });
+    // The owner reads the file: the restore of the head's own bytes saves nothing.
+    expect(await restore(w.token, 'agents/closed.yaml')).toEqual([200, expect.objectContaining({ status: 'applied', noop: true })]);
+  });
+
+  test("a revert whose conflict holds agents/closed.yaml: the member's 409 names only the file it reads; the owner's names both", async () => {
+    const { w } = await readWorkspace(true);
+    const member = await person(w, { actions: ['project.read', 'project.file.read', 'project.gitops.push'] });
+    const save = async (tag: string) => {
+      const [status, body] = await send(w, w.token, 'POST', 'config/changes', {
+        base: fx.headOf(w),
+        message: `synthetic: ${tag}`,
+        files: [
+          { path: 'agents/closed.yaml', content: agentFile('closed').replace('Synthetic closed.', `Synthetic closed ${tag}.`) },
+          { path: 'workflows/daily.md', content: `# daily ${tag}\n` },
+        ],
+        removes: [],
+      });
+      expect(status).toBe(200);
+      return (body.version as { id: string }).id;
+    };
+    const first = await save('v1');
+    await save('v2');
+    const revert = (token: string) => send(w, token, 'POST', `config/versions/${first}/revert`, {});
+    const [status, body] = await revert(member.token);
+    expect([status, body.code, body.files]).toEqual([409, 'config_conflict', ['workflows/daily.md']]);
+    expect(JSON.stringify(body)).not.toContain('closed');
+    const [ownerStatus, ownerBody] = await revert(w.token);
+    expect([ownerStatus, ownerBody.files]).toEqual([409, ['agents/closed.yaml', 'workflows/daily.md']]);
+  });
+
+  test('an archive of agents/ that holds an undeclared file of a closed agent: 403 with the flag on; 200 with it off, as today', async () => {
+    // `agents/closed.yaml` declares no agent: the denier never lists it, and IAM closes the name `closed` to the manager.
+    const undeclared = { ...CONFIG, 'agents/closed.yaml': 'agents: {}\n' };
+    const answers: Record<'off' | 'on', Array<[string, number]>> = { off: [], on: [] };
+    for (const flag of ['off', 'on'] as const) {
+      const w = await fx.workspace('on', { main: undeclared, volume: undeclared });
+      await db.update(projects).set({ metadata: { experimental: { config_volume: true, path_access: flag === 'on' } } }).where(eq(projects.projectId, w.projectId));
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'closed', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
+      const manager = await person(w, { projectRole: 'manager' });
+      for (const read of ['files/archive?path=agents', 'files/archive?path=workflows', 'files/content?path=agents/closed.yaml', 'files/content?path=agents/open.yaml']) {
+        answers[flag].push([read, (await readAs(w, manager.token, read))[1]]);
+      }
+    }
+    expect(answers).toEqual({
+      off: [
+        ['files/archive?path=agents', 200],
+        ['files/archive?path=workflows', 200],
+        ['files/content?path=agents/closed.yaml', 200],
+        ['files/content?path=agents/open.yaml', 200],
+      ],
+      on: [
+        ['files/archive?path=agents', 403],
+        ['files/archive?path=workflows', 200],
+        ['files/content?path=agents/closed.yaml', 404],
+        ['files/content?path=agents/open.yaml', 200],
+      ],
+    });
   });
 });

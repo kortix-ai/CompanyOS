@@ -389,3 +389,34 @@ describe('buildResourceDenier — a skill declared outside skills/ takes the lev
     expect(denied([grant('/Config/custom/billing')])).toEqual(['custom/billing/SKILL.md', 'custom/billing/references/a.md', 'custom/billing']);
   });
 });
+
+// An agent file is hidden declared or not; the denier lists only declared ones,
+// so an archive that holds the agent folder is refused (A4.1 review).
+describe('buildResourceDenier — with a closed agent name, an archive that holds the agent folder is refused', () => {
+  const closedAgent = (name: string) => name === 'ghost';
+  const access = (root: string): ConfigAccessFacts => ({ kind: 'person', root, grants: [] });
+  const declared = { agents: [{ name: 'open', path: null }] };
+
+  test('the agent folder and its ancestors are refused; a sibling folder and an open agent file are not', () => {
+    const denier = buildResourceDenier(declared, new Set(['open']), new Set(), { access: access('kortix.yaml'), closedAgent })!;
+    const subtrees = ['', 'agents', './agents/', 'workflows', 'agents/open.yaml', 'agents/ghost.yaml'];
+    expect(subtrees.map((s) => [s, denier.containsDenied(s)])).toEqual([
+      ['', true],
+      ['agents', true],
+      ['./agents/', true],
+      ['workflows', false],
+      ['agents/open.yaml', false],
+      ['agents/ghost.yaml', true],
+    ]);
+  });
+
+  test('a nested root: its own agent folder, never a top-level agents/', () => {
+    const denier = buildResourceDenier(declared, new Set(['open']), new Set(), { access: access('config/kortix.yaml'), closedAgent })!;
+    expect(['config', 'config/agents', 'agents'].map((s) => denier.containsDenied(s))).toEqual([true, true, false]);
+  });
+
+  test('flag off (no access), or no closed name: no denier, as today', () => {
+    expect(buildResourceDenier(declared, new Set(['open']), new Set(), { closedAgent })).toBeNull();
+    expect(buildResourceDenier(declared, new Set(['open']), new Set(), { access: access('kortix.yaml') })).toBeNull();
+  });
+});

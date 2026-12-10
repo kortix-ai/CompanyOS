@@ -435,9 +435,13 @@ export function buildResourceDenier(
   const exact = access ? [...deniedExact].filter((file) => isDenied(file)) : [...deniedExact];
   const prefixes = access ? deniedPrefixes.filter((pre) => isDenied(pre.slice(0, -1))) : deniedPrefixes;
   if (exact.length === 0 && prefixes.length === 0 && !agentFileClosed) return null;
+  // `path_access` on, with a closed agent name: the agent folder beside the root. Any `<name>.yaml` in it may be a
+  // closed agent's file, declared or not (an undeclared one is never listed here), so an archive that holds it is refused.
+  const agentFolder = access && agentFileClosed ? agentFilePath(access.root, 'x').replace(/\/[^/]*$/, '') : null;
   const containsDenied = (subtree: string) => {
     const root = trimPath(subtree || '');
     if (!root) return true; // whole-repo archive always includes the denied files
+    if (agentFolder !== null && (root === agentFolder || agentFolder.startsWith(`${root}/`))) return true;
     if (isDenied(root)) return true; // the subtree root itself is/under a denied resource
     const under = root + '/';
     for (const d of exact) if (d.startsWith(under)) return true;

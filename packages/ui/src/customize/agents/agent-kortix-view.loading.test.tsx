@@ -5,11 +5,10 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react-query';
 
 const win = new Window({ url: 'https://example.test/' });
-const dom = win as unknown as Record<string, unknown>;
 for (const key of ['window', 'document', 'navigator', 'MutationObserver', 'getComputedStyle']) {
-  const value = dom[key];
+  const value: unknown = Reflect.get(win, key);
   Object.defineProperty(globalThis, key, {
-    value: typeof value === 'function' && /^[a-z]/.test(key) ? (value as () => void).bind(win) : value,
+    value: typeof value === 'function' && /^[a-z]/.test(key) ? value.bind(win) : value,
     configurable: true,
   });
 }
@@ -112,8 +111,8 @@ const retryButton = (host: HTMLElement) =>
 
 async function retry(host: HTMLElement) {
   const button = retryButton(host);
-  expect(button).toBeDefined();
-  await act(async () => button!.click());
+  if (!button) throw new Error('no Retry button');
+  await act(async () => button.click());
   await settle();
 }
 

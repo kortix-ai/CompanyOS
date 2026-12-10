@@ -12917,6 +12917,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/resize",
+    "typed": true,
+    "operation_id": "sessions.resize",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Resize a session's computer",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/restart",
     "typed": true,
     "operation_id": "sessions.restart",

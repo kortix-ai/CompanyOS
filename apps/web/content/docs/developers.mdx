@@ -1540,6 +1540,23 @@ A session picks its image in this order:
 - An agent may name a sandbox template made in the dashboard: `kortix validate` warns, because the file cannot see it.
 - Changing `environments`, `default_environment` or an agent's `environment` needs `workspace.sandbox.write`, by change request and by the agent editor alike.
 
+#### Resize a session's computer
+
+An environment sets the size every session starts at. One session can get another size while it runs, for a build or a test that needs more memory:
+
+```bash
+kortix sessions resize <session-id> --memory 16 --cpu 8   # inside a session, the ID defaults to that session
+```
+
+The API call is `POST /v1/workspaces/:id/sessions/:sessionId/resize` with `{ "cpu": 8, "memory": 16, "disk": 40 }` (memory and disk in GB, at least one field). The SDK verb is `kortix.session(workspaceId, sessionId).resize({ memory: 16 })`.
+
+- A running computer restarts at the new size: `202 { size, restarting: true }`. The files in `/workspace` and the drives are kept. Running processes stop. A turn that was running gets one message after the restart, and the agent continues the task.
+- A session with no computer keeps the size for its next one: `200 { size, restarted: false }`. The same size answers `200` and restarts nothing.
+- The disk only grows (`400 disk_shrink_unsupported`). A computer is at most 16 vCPU, 32 GB memory and 100 GB disk (`400 session_size_over_max`).
+- A person with write access to the session (its owner or a workspace manager) resizes it up to that maximum.
+- The agent inside a session resizes only its own session (`403 session_token_other_session`), up to 8 vCPU, 16 GB and 100 GB, or the default environment's size when that is larger (`403 session_size_over_cap`). Past that, a person resizes it.
+- Billing follows the size: the compute after the restart is billed at the new size.
+
 #### Network
 
 `network` sets what the sandbox can reach. The sandbox provider enforces it on the host, outside the sandbox, so a program inside cannot turn it off or ignore it.
@@ -2537,6 +2554,7 @@ The commands below are `kortix sessions <subcommand>`. `kortix sessions --help` 
 | `stop <session_id>` | Stop the sandbox. The files in `/workspace` and `/drives` are kept. |
 | `start <session_id>` | Wake the session. `--wait` blocks until it is ready. |
 | `restart <session_id>` | Stop and start the sandbox. When the session has no sandbox, boot a new one from the session's branch. |
+| `resize [<session_id>] --memory <gb> --cpu <n> --disk <gb>` | Give the session's computer another size. A running computer restarts at it; `/workspace` is kept. Without an ID inside a session, it resizes that session. See [Resize a session's computer](#resize-a-sessions-computer). |
 | `recover <session_id>` | Continue a lost session in a new sandbox, from the session's branch and its saved conversation. `start` prints this command when the sandbox is lost. |
 | `reload <session_id>` | Pull the repository and load the base branch's agent config into the running sandbox. It refuses during a turn unless you pass `--force`. `--status` only reports whether the session is behind. |
 | `model <session_id> <model-id>` | Change the model. A running sandbox restarts its agent runtime, which ends the current turn. |

@@ -1524,6 +1524,7 @@
     "resetPassword",
     "resetPublicClient",
     "resetSandboxUpdateStatus",
+    "resizeWorkspaceSession",
     "resolveApproval",
     "resolveBotInboxItem",
     "resolveComposerAgent",

@@ -1878,6 +1878,41 @@ export async function restartWorkspaceSession(
 /** @deprecated Use `restartWorkspaceSession`. Kept permanently. */
 export const restartProjectSession = restartWorkspaceSession;
 
+/** What `resizeWorkspaceSession` asks for: at least one field, whole numbers of at least 1. */
+export interface SessionResizeInput {
+  /** vCPU. */
+  cpu?: number;
+  /** Memory in GB. */
+  memory?: number;
+  /** Disk in GB. The disk only grows. */
+  disk?: number;
+}
+
+/** The answer of `resizeWorkspaceSession`. Memory and disk in GB. */
+export interface SessionResizeResult {
+  size: { cpu: number; memoryGb: number; diskGb: number };
+  /** `202`: the running computer restarts at `size`; /workspace is kept. */
+  restarting?: boolean;
+  /** `200` with `false`: nothing restarted (the same size, or no computer yet: its next one gets `size`). */
+  restarted?: boolean;
+}
+
+/**
+ * Give a session's computer another size. A running computer restarts at it:
+ * files in /workspace are kept, running processes stop, and a turn that ran
+ * continues after the restart. A refusal rejects with an `ApiError`: 400
+ * `invalid_session_size`, `session_size_over_max` (past 16 vCPU / 32 GB /
+ * 100 GB) or `disk_shrink_unsupported`; 403 `session_token_other_session` (a
+ * session token resizes only its own session) or `session_size_over_cap` (an
+ * agent past 8 vCPU / 16 GB / 100 GB, or the workspace default environment's
+ * size when larger); 409 `operation_in_progress`.
+ */
+export async function resizeWorkspaceSession(projectId: string, sessionId: string, input: SessionResizeInput) {
+  return unwrap(
+    await backendApi.post<SessionResizeResult>(`/workspaces/${projectId}/sessions/${sessionId}/resize`, input),
+  );
+}
+
 /** Manual pause: stops the running sandbox in place, resumable via start(). */
 export async function stopWorkspaceSession(projectId: string, sessionId: string) {
   const stopped = unwrap(

@@ -28,6 +28,9 @@ import {
   clearFormatting,
   convertList,
   fitElement,
+  FIT_BASE_ATTR,
+  FIT_SIZE_ATTR,
+  unfitElement,
   inlineState,
   insertLineBreak,
   joinListItem,
@@ -35,10 +38,11 @@ import {
   liveInnerHtml,
   overflows,
   rangeAt,
+  rangeAtVisible,
   setColor,
   setLink,
   splitListItem,
-  textOffsets,
+  visibleOffsets,
   toggleInline,
   withCaret,
   type InlineFormat,
@@ -87,6 +91,10 @@ export interface TextSessionOptions {
   focusStage: () => void;
   /** ⌘K while editing: the toolbar opens its link field. */
   openLink: () => void;
+  /** ⌘S while editing: the editor saves now (after the typing reaches the deck). */
+  onSave?: () => void;
+  /** ⌥F10 while editing: the keyboard moves to the text toolbar. */
+  focusToolbar?: () => void;
 }
 
 /** Typing reaches the deck after this pause (or this long into a run of typing). */
@@ -136,7 +144,9 @@ export class TextSession {
     this.opts = opts;
     this.unsubscribe = opts.store.subscribe((s, prev) => {
       if (s.editingId !== prev.editingId) {
-        if (this.id && s.editingId !== this.id) this.finish({ keepFocus: true });
+        // Another element (or none) took the edit: an open composition is committed as it
+        // stands, so the old element is not left editable under the new one.
+        if (this.id && s.editingId !== this.id) this.finish({ keepFocus: true, force: true });
         if (s.editingId && s.editingId !== this.id) this.start(s.editingId);
       } else if (this.id && s.html !== prev.html && s.html !== this.ownHtml) {
         // An undo, a redo or an outside write while editing.
@@ -152,7 +162,7 @@ export class TextSession {
   }
 
   dispose(): void {
-    if (this.id) this.finish({ keepFocus: true });
+    if (this.id) this.finish({ keepFocus: true, force: true });
     this.unsubscribe?.();
     cancelAnimationFrame(this.notifyRaf);
     document.removeEventListener('pointerdown', this.onOutside, true);
@@ -203,7 +213,7 @@ export class TextSession {
         const r = sel.getRangeAt(0);
         if (el.contains(r.commonAncestorContainer)) return r;
       }
-      if (this.saved) return rangeAt(el, this.saved.start, this.saved.end);
+      if (this.saved) return rangeAtVisible(el, this.saved.start, this.saved.end);
       const end = (el.textContent ?? '').length;
       return rangeAt(el, end, end);
     }
@@ -216,7 +226,7 @@ export class TextSession {
     if (!sel) return;
     sel.removeAllRanges();
     sel.addRange(range);
-    this.saved = textOffsets(this.el, range);
+    this.saved = visibleOffsets(this.el, range);
   }
 
   // ── Start and finish ─────────────────────────────────────────────────────
@@ -258,7 +268,7 @@ export class TextSession {
       if (r && el.contains(r.startContainer)) range = r;
     } else if (caret !== 'end') {
       const len = (el.textContent ?? '').length;
-      range = rangeAt(el, Math.min(caret.start, len), Math.min(caret.end, len));
+      range = rangeAtVisible(el, Math.min(caret.start, len), Math.min(caret.end, len));
     }
     if (!range) {
       const len = (el.textContent ?? '').length;
@@ -271,12 +281,14 @@ export class TextSession {
   }
 
   /** Leave editing: commit the text (one apply), clean the live node, stop listening. */
-  finish({ keepFocus = false }: { keepFocus?: boolean } = {}): void {
+  finish({ keepFocus = false, force = false }: { keepFocus?: boolean; force?: boolean } = {}): void {
     if (!this.id) return;
-    if (this.composing) {
+    if (this.composing && !force) {
       this.commitAfterComposition = true;
       return;
     }
+    this.composing = false;
+    this.commitAfterComposition = false;
     const id = this.id;
     this.commit();
     this.detach();
@@ -345,8 +357,21 @@ export class TextSession {
 
   private fitSteps(id: string, el: HTMLElement) {
     if (el.getAttribute('data-fit') !== 'shrink') return [];
-    const size = fitElement(el);
-    return [(src: string) => setElementStyle(src, id, { 'font-size': size === null ? null : `${size}px` })];
+    fitElement(el);
+    return this.fitWrite(id, el);
+  }
+
+  /** The live element's font size and fit marks, written to the deck. */
+  private fitWrite(id: string, el: HTMLElement) {
+    const size = el.style.getPropertyValue('font-size') || null;
+    const attrs = {
+      [FIT_SIZE_ATTR]: el.getAttribute(FIT_SIZE_ATTR),
+      [FIT_BASE_ATTR]: el.getAttribute(FIT_BASE_ATTR),
+    };
+    return [
+      (src: string) => setElementStyle(src, id, { 'font-size': size }),
+      (src: string) => setElementAttrs(src, id, attrs),
+    ];
   }
 
   /** Pending typing reaches the deck now: one coalesced step per element. */
@@ -429,7 +454,21 @@ export class TextSession {
       return;
     }
     if (e.key === 'Tab') return stop();
+    if (e.altKey && e.key === 'F10') {
+      stop();
+      this.flushTyping();
+      this.opts.focusToolbar?.();
+      return;
+    }
     if (!mod || e.altKey) return;
+    // The frame's browser defaults (Save page, Print, Open file) never run while editing.
+    if (e.code === 'KeyS' && !e.shiftKey) {
+      stop();
+      this.flushTyping();
+      this.opts.onSave?.();
+      return;
+    }
+    if (e.code === 'KeyP' || e.code === 'KeyO') return stop();
     const store = this.opts.store.getState();
     const plain = !e.shiftKey;
     const formats: Record<string, InlineFormat> = { KeyB: 'b', KeyI: 'i', KeyU: 'u' };
@@ -541,7 +580,7 @@ export class TextSession {
     const sel = this.doc?.getSelection();
     if (el && sel?.rangeCount) {
       const r = sel.getRangeAt(0);
-      if (el.contains(r.commonAncestorContainer)) this.saved = textOffsets(el, r);
+      if (el.contains(r.commonAncestorContainer)) this.saved = visibleOffsets(el, r);
     }
     this.notify();
   };
@@ -662,12 +701,12 @@ export class TextSession {
         if (on) el.setAttribute('data-fit', 'shrink');
         else {
           el.removeAttribute('data-fit');
-          el.style.removeProperty('font-size');
+          unfitElement(el);
         }
       },
       (id) => [
         (src) => setElementAttrs(src, id, { 'data-fit': on ? 'shrink' : null }),
-        ...(on ? [] : [(src: string) => setElementStyle(src, id, { 'font-size': null })]),
+        ...(on ? [] : this.fitWrite(id, this.target()!.el)),
       ],
     );
   }
@@ -681,7 +720,7 @@ export class TextSession {
     const outer = next.cloneNode(true) as HTMLElement;
     outer.removeAttribute('contenteditable');
     outer.removeAttribute(EDITING_ATTR);
-    if (outer.getAttribute('data-fit') === 'shrink') outer.style.removeProperty('font-size');
+    if (outer.getAttribute('data-fit') === 'shrink') unfitElement(outer);
     if (!outer.getAttribute('style')) outer.removeAttribute('style');
     relativizeTree(outer, this.opts.base());
     outer.innerHTML = liveInnerHtml(outer, '');
@@ -689,7 +728,7 @@ export class TextSession {
     if (this.id) {
       this.el = next;
       next.focus({ preventScroll: true });
-      if (caret) this.select(rangeAt(next, caret.start, caret.end));
+      if (caret) this.select(rangeAtVisible(next, caret.start, caret.end));
     }
     this.applyOps([(src) => replaceElement(src, t.id, html), ...this.fitSteps(t.id, next)]);
     this.opts.repaint();
@@ -706,7 +745,7 @@ export class TextSession {
       return;
     }
     this.el.focus({ preventScroll: true });
-    if (this.saved) this.select(rangeAt(this.el, this.saved.start, this.saved.end));
+    if (this.saved) this.select(rangeAtVisible(this.el, this.saved.start, this.saved.end));
   }
 
   ask(): void {

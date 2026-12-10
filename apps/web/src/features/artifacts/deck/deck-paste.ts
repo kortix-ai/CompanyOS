@@ -226,15 +226,24 @@ export function richFragment(doc: Document, html: string): DocumentFragment {
   return frag;
 }
 
+/** The text of a cleaned fragment, its `<br>`s as line breaks (`innerText` needs a layout). */
+function lines(frag: DocumentFragment): string {
+  let out = '';
+  const walk = (node: Node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === 3) out += child.textContent ?? '';
+      else if ((child as Element).localName === 'br') out += '\n';
+      else walk(child);
+    }
+  };
+  walk(frag);
+  return out;
+}
+
 /** The fragment a paste inserts: rich only when asked for and the clipboard has HTML. */
 export function pasteFragment(doc: Document, data: ClipboardText, rich: boolean): DocumentFragment {
   if (rich && data.html.trim()) return richFragment(doc, data.html);
-  if (!data.text && data.html.trim()) {
-    const flat = richFragment(doc, data.html);
-    const div = doc.createElement('div');
-    div.append(flat);
-    return plainFragment(doc, div.innerText ?? div.textContent ?? '');
-  }
+  if (!data.text && data.html.trim()) return plainFragment(doc, lines(richFragment(doc, data.html)));
   return plainFragment(doc, data.text);
 }
 

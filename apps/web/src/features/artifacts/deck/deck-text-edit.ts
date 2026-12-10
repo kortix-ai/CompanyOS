@@ -343,6 +343,8 @@ export function safeHref(value: string): string | null {
   const v = value.trim();
   if (!v || isScriptUrl(v)) return null;
   if (/^(https?:|mailto:|tel:)/i.test(v)) return v;
+  // Protocol-relative: the deck opens from a file or a share link, so it is made https.
+  if (/^\/\/[\w-]/.test(v)) return `https:${v}`;
   if (/^[a-z][a-z0-9+.-]*:/i.test(v)) return null;
   if (/^[\w-]+(\.[\w-]+)+([/?#:]|$)/.test(v)) return `https://${v}`;
   return v;
@@ -460,6 +462,48 @@ export function withCaret(
     acc += t.data.length;
   }
   return rangeAt(root, start + 1, start + 1);
+}
+
+const marksBefore = (text: string, raw: number) => text.slice(0, raw).split(CARET_MARK).length - 1;
+
+/**
+ * `textOffsets` without the caret marks: offsets that stay right once the mark is gone (the
+ * saved HTML, a slide written again after an undo).
+ */
+export function visibleOffsets(root: Element, range: Range): TextOffsets {
+  const text = texts(root)
+    .map((t) => t.data)
+    .join('');
+  const { start, end } = textOffsets(root, range);
+  return { start: start - marksBefore(text, start), end: end - marksBefore(text, end) };
+}
+
+/** The raw offset of visible offset `k`: after any caret marks that sit there. */
+function rawOffset(text: string, k: number): number {
+  let seen = 0;
+  let i = 0;
+  for (; i < text.length; i++) {
+    if (text[i] === CARET_MARK) continue;
+    if (seen === k) break;
+    seen++;
+  }
+  return i;
+}
+
+/** `rangeAt` for visible offsets: a caret at a mark goes after it, into the marked format. */
+export function rangeAtVisible(root: Element, start: number, end: number): Range {
+  const text = texts(root)
+    .map((t) => t.data)
+    .join('');
+  const s = rawOffset(text, start);
+  if (start === end && s > 0 && text[s - 1] === CARET_MARK) {
+    const [node, offset] = pointAt(root, s, false);
+    const range = root.ownerDocument!.createRange();
+    range.setStart(node, offset);
+    range.collapse(true);
+    return range;
+  }
+  return rangeAt(root, s, start === end ? s : rawOffset(text, end));
 }
 
 /** The block a caret line belongs to: its list item, else the element. */
@@ -703,8 +747,9 @@ export const FIT_MIN = 12;
 export const FIT_STEP = 2;
 
 /**
- * Shrink text to fit: the font size, from `natural` down in steps of 2px, at which `fits` holds;
- * 12px when none does. Null when the text fits at its natural size.
+ * Shrink text to fit: the largest font size on the 2px grid down from `natural` at which `fits`
+ * holds; 12px when none does. Null when the text fits at its natural size. `fits` is monotonic
+ * (a smaller size fits at least as well), so the grid is searched by halves.
  */
 export function fitFontSize(
   natural: number,
@@ -714,8 +759,19 @@ export function fitFontSize(
 ): number | null {
   const start = Math.round(natural);
   if (fits(start)) return null;
-  for (let size = start - step; size > min; size -= step) if (fits(size)) return size;
-  return min;
+  // Grid sizes start - step·i for i in [1, n]; the n-th is the last one above `min`.
+  const n = Math.max(0, Math.ceil((start - min) / step) - 1);
+  let lo = 1;
+  let hi = n;
+  let best: number | null = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (fits(start - step * mid)) {
+      best = start - step * mid;
+      hi = mid - 1;
+    } else lo = mid + 1;
+  }
+  return best ?? min;
 }
 
 /** True when the element's content is larger than its box. */
@@ -728,12 +784,36 @@ export function overflows(el: Element): boolean {
   return h.scrollHeight > h.clientHeight + slack || h.scrollWidth > h.clientWidth + slack;
 }
 
+/** The font size shrink to fit wrote, and the author's own inline size it replaced. */
+export const FIT_SIZE_ATTR = 'data-fit-size';
+export const FIT_BASE_ATTR = 'data-fit-base';
+
+/** The author's inline font size: kept aside while a fitted size is written. */
+function fitBase(el: HTMLElement): string | null {
+  const kept = el.getAttribute(FIT_BASE_ATTR);
+  if (kept) return kept;
+  if (el.hasAttribute(FIT_SIZE_ATTR)) return null;
+  return el.style.getPropertyValue('font-size') || null;
+}
+
+/** Undo shrink to fit on a live element: the author's size back, the marks removed. */
+export function unfitElement(el: HTMLElement): void {
+  const base = fitBase(el);
+  if (base) el.style.setProperty('font-size', base);
+  else el.style.removeProperty('font-size');
+  el.removeAttribute(FIT_SIZE_ATTR);
+  el.removeAttribute(FIT_BASE_ATTR);
+}
+
 /**
- * Apply shrink to fit to a live element with `data-fit="shrink"`: clear its inline font size,
- * then step it down until the content fits. Returns the size written (null: natural size).
+ * Apply shrink to fit to a live element with `data-fit="shrink"`: from its natural size (the
+ * author's inline size, else the style's), the largest 2px step that fits. A fitted size is
+ * marked (`data-fit-size`, and `data-fit-base` keeps the author's size). Returns the size
+ * written (null: natural size).
  */
 export function fitElement(el: HTMLElement): number | null {
-  el.style.removeProperty('font-size');
+  const base = fitBase(el);
+  unfitElement(el);
   const view = el.ownerDocument.defaultView;
   const natural = parseFloat(view?.getComputedStyle(el).fontSize ?? '') || 0;
   if (!natural) return null;
@@ -741,8 +821,14 @@ export function fitElement(el: HTMLElement): number | null {
     el.style.setProperty('font-size', `${s}px`);
     return !overflows(el);
   });
-  if (size === null) el.style.removeProperty('font-size');
-  else el.style.setProperty('font-size', `${size}px`);
+  if (size === null) {
+    unfitElement(el);
+    if (base) el.style.setProperty('font-size', base);
+    return null;
+  }
+  el.style.setProperty('font-size', `${size}px`);
+  el.setAttribute(FIT_SIZE_ATTR, String(size));
+  if (base) el.setAttribute(FIT_BASE_ATTR, base);
   return size;
 }
 

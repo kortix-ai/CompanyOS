@@ -34,7 +34,7 @@ import {
 } from '../doc-autosave';
 import { useUpdatedElsewhere } from '../use-updated-elsewhere';
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
-import { DeckStoreProvider, useDeck } from './deck-context';
+import { DeckSaveContext, DeckStoreProvider, useDeck } from './deck-context';
 import { DeckGrid, DeckRail } from './deck-rail';
 import { DeckPresent } from './deck-present';
 import { DeckStage } from './deck-stage';
@@ -240,7 +240,8 @@ export function DeckEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileVersion]);
 
-  // ⌘S saves now.
+  // ⌘S saves now (here, and from the text being edited in the stage frame).
+  const saveNow = useCallback(() => saver.current?.flush(), []);
   useEffect(() => {
     if (!editable) return;
     const onKey = (e: KeyboardEvent) => {
@@ -343,69 +344,71 @@ export function DeckEditor({
   }
   return (
     <DeckStoreProvider value={store}>
-      <DeckBaseContext.Provider value={artifact.version.view_url}>
-        <DeckFonts />
-        <div
-          ref={root}
-          tabIndex={-1}
-          className="bg-background flex min-h-0 min-w-0 flex-1 flex-col outline-none"
-          data-testid="deck-editor"
-        >
-          {editable && conflict ? (
-            <div className="border-b px-3 py-2">
-              <Alert variant="warning">
-                <AlertMedia>
-                  <WarningIcon />
-                </AlertMedia>
-                <AlertTitle>{t('conflictTitle')}</AlertTitle>
-                <AlertDescription>{t('conflict')}</AlertDescription>
-                <AlertActions>
-                  <Button size="xs" variant="outline" onClick={keepMine}>
-                    {t('conflictKeepMine')}
-                  </Button>
-                  <Button size="xs" variant="outline" onClick={() => setConfirmReload(true)}>
-                    {t('conflictReload')}
-                  </Button>
-                </AlertActions>
-              </Alert>
-            </div>
-          ) : null}
-          {scripts === 'asking' ? (
-            <div className="border-b px-3 py-2">
-              <Alert variant="warning" data-testid="deck-scripts-alert">
-                <AlertMedia>
-                  <WarningIcon />
-                </AlertMedia>
-                <AlertTitle>{t('scriptsTitle')}</AlertTitle>
-                <AlertDescription>{t('scriptsHint')}</AlertDescription>
-                <AlertActions>
-                  <Button size="xs" variant="outline" onClick={keepScripts}>
-                    {t('scriptsCancel')}
-                  </Button>
-                  <Button size="xs" onClick={allowScripts}>
-                    {t('scriptsContinue')}
-                  </Button>
-                </AlertActions>
-              </Alert>
-            </div>
-          ) : null}
-          <DeckBody title={artifact.title} onAsk={chatOpen ? undefined : () => onAsk(null)} />
-          {headerSlot ? createPortal(<DeckHeader />, headerSlot) : null}
-        </div>
-        <DeckLayoutDialog />
-        <DeckPresent artifactId={artifact.artifact_id} title={artifact.title} onEnd={onPresentEnd} />
-        <ConfirmDialog
-          open={confirmReload && conflict}
-          onOpenChange={setConfirmReload}
-          title={t('conflictReloadTitle')}
-          description={t('conflictReloadHint')}
-          confirmLabel={t('conflictReload')}
-          onConfirm={() => {
-            setConfirmReload(false);
-            onReload();
-          }}
-        />
-      </DeckBaseContext.Provider>
+      <DeckSaveContext.Provider value={saveNow}>
+        <DeckBaseContext.Provider value={artifact.version.view_url}>
+          <DeckFonts />
+          <div
+            ref={root}
+            tabIndex={-1}
+            className="bg-background flex min-h-0 min-w-0 flex-1 flex-col outline-none"
+            data-testid="deck-editor"
+          >
+            {editable && conflict ? (
+              <div className="border-b px-3 py-2">
+                <Alert variant="warning">
+                  <AlertMedia>
+                    <WarningIcon />
+                  </AlertMedia>
+                  <AlertTitle>{t('conflictTitle')}</AlertTitle>
+                  <AlertDescription>{t('conflict')}</AlertDescription>
+                  <AlertActions>
+                    <Button size="xs" variant="outline" onClick={keepMine}>
+                      {t('conflictKeepMine')}
+                    </Button>
+                    <Button size="xs" variant="outline" onClick={() => setConfirmReload(true)}>
+                      {t('conflictReload')}
+                    </Button>
+                  </AlertActions>
+                </Alert>
+              </div>
+            ) : null}
+            {scripts === 'asking' ? (
+              <div className="border-b px-3 py-2">
+                <Alert variant="warning" data-testid="deck-scripts-alert">
+                  <AlertMedia>
+                    <WarningIcon />
+                  </AlertMedia>
+                  <AlertTitle>{t('scriptsTitle')}</AlertTitle>
+                  <AlertDescription>{t('scriptsHint')}</AlertDescription>
+                  <AlertActions>
+                    <Button size="xs" variant="outline" onClick={keepScripts}>
+                      {t('scriptsCancel')}
+                    </Button>
+                    <Button size="xs" onClick={allowScripts}>
+                      {t('scriptsContinue')}
+                    </Button>
+                  </AlertActions>
+                </Alert>
+              </div>
+            ) : null}
+            <DeckBody title={artifact.title} onAsk={chatOpen ? undefined : () => onAsk(null)} />
+            {headerSlot ? createPortal(<DeckHeader />, headerSlot) : null}
+          </div>
+          <DeckLayoutDialog />
+          <DeckPresent artifactId={artifact.artifact_id} title={artifact.title} onEnd={onPresentEnd} />
+          <ConfirmDialog
+            open={confirmReload && conflict}
+            onOpenChange={setConfirmReload}
+            title={t('conflictReloadTitle')}
+            description={t('conflictReloadHint')}
+            confirmLabel={t('conflictReload')}
+            onConfirm={() => {
+              setConfirmReload(false);
+              onReload();
+            }}
+          />
+        </DeckBaseContext.Provider>
+      </DeckSaveContext.Provider>
     </DeckStoreProvider>
   );
 }

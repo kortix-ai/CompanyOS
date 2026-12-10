@@ -938,6 +938,15 @@ describe('text element ops', () => {
     expect(replaceElement(MINIMAL, 'nope', '<p>x</p>').slides).toEqual([]);
   });
 
+  test('replaceElement refuses a root that sanitizing removes', () => {
+    for (const bad of ['<script>alert(1)</script>', '<iframe src="https://x.test"></iframe>']) {
+      const r = replaceElement(MINIMAL, 'e2aaaaa', bad);
+      expect(r.slides).toEqual([]);
+      expect(r.html).not.toContain(bad.slice(0, 7));
+      expect(el(r.html, 'e2aaaaa')).not.toBeNull();
+    }
+  });
+
   test('setElementAttrs sets and removes data attributes only', () => {
     const r = setElementAttrs(MINIMAL, 'e2aaaaa', { 'data-fit': 'shrink' });
     expect(el(r.html, 'e2aaaaa')!.getAttribute('data-fit')).toBe('shrink');

@@ -4,6 +4,7 @@ import { Window } from 'happy-dom';
 import {
   clearFormatting,
   convertList,
+  fitElement,
   fitFontSize,
   overflows,
   inlineState,
@@ -13,12 +14,15 @@ import {
   liveInnerHtml,
   normalizeInline,
   rangeAt,
+  rangeAtVisible,
   safeHref,
   setColor,
   setLink,
   splitListItem,
   textOffsets,
   toggleInline,
+  unfitElement,
+  visibleOffsets,
   withCaret,
 } from './deck-text-edit';
 
@@ -172,6 +176,7 @@ describe('setLink', () => {
     expect(safeHref(' https://a.test/x ')).toBe('https://a.test/x');
     expect(safeHref('mailto:a@b.test')).toBe('mailto:a@b.test');
     expect(safeHref('#slide-abc')).toBe('#slide-abc');
+    expect(safeHref('//cdn.test/a')).toBe('https://cdn.test/a');
     expect(safeHref('javascript:alert(1)')).toBeNull();
     expect(safeHref('data:text/html,x')).toBeNull();
     expect(safeHref('')).toBeNull();
@@ -325,6 +330,50 @@ describe('fitFontSize', () => {
     expect(fitFontSize(64, fits(5))).toBe(12);
     expect(fitFontSize(13, fits(5))).toBe(12);
   });
+
+  test('searches the 2px grid in a few probes, not one per step', () => {
+    let calls = 0;
+    const size = fitFontSize(96, (s) => (calls++, s <= 14));
+    expect(size).toBe(14);
+    expect(calls).toBeLessThanOrEqual(7);
+  });
+});
+
+describe('fitElement', () => {
+  /** A box 100px tall whose text is `k` × its font size tall. */
+  const box = (style: string) => {
+    const el = doc.createElement('p');
+    el.setAttribute('style', style);
+    el.setAttribute('data-fit', 'shrink');
+    doc.body.append(el);
+    const m = { k: 5 };
+    Object.defineProperty(el, 'clientHeight', { value: 100 });
+    Object.defineProperty(el, 'clientWidth', { value: 500 });
+    Object.defineProperty(el, 'scrollWidth', { value: 500 });
+    Object.defineProperty(el, 'scrollHeight', { get: () => parseFloat(el.style.fontSize) * m.k });
+    return { el, m };
+  };
+
+  test("starts from the author's inline size, marks what it wrote, and restores the author size", () => {
+    const { el, m } = box('font-size:40px');
+    expect(fitElement(el)).toBe(20);
+    expect(el.style.fontSize).toBe('20px');
+    expect(el.getAttribute('data-fit-size')).toBe('20');
+    expect(el.getAttribute('data-fit-base')).toBe('40px');
+    m.k = 1;
+    expect(fitElement(el)).toBeNull();
+    expect(el.style.fontSize).toBe('40px');
+    expect(el.hasAttribute('data-fit-size')).toBe(false);
+    expect(el.hasAttribute('data-fit-base')).toBe(false);
+  });
+
+  test('unfitElement puts the author size back', () => {
+    const { el } = box('font-size:40px');
+    fitElement(el);
+    unfitElement(el);
+    expect(el.style.fontSize).toBe('40px');
+    expect(el.hasAttribute('data-fit-size')).toBe(false);
+  });
 });
 
 describe('overflows', () => {
@@ -367,6 +416,19 @@ describe('withCaret', () => {
     withCaret(root, range, (r, rg) => toggleInline(r, rg, 'b'));
     expect(root.innerHTML).toBe('<b>ab</b>\u200B<b>cd</b>');
     expect(liveInnerHtml(root, '')).toBe('<b>abcd</b>');
+  });
+
+  test('saved offsets leave the caret mark out, and come back after it', () => {
+    const { root, range } = setup('<p>ab|cd</p>');
+    const next = withCaret(root, range, (r, rg) => toggleInline(r, rg, 'b'));
+    const saved = visibleOffsets(root, next);
+    expect(saved).toEqual({ start: 2, end: 2 });
+    // The saved HTML has no mark: the same offsets land between "ab" and "cd".
+    expect(textOffsets(root, rangeAt(root, 2, 2))).toEqual({ start: 2, end: 2 });
+    // In the live node the caret returns after the mark, inside the bold.
+    const back = rangeAtVisible(root, saved.start, saved.end);
+    expect(back.startContainer.parentElement?.localName).toBe('b');
+    expect(back.startOffset).toBe(1);
   });
 
   test('a selection is passed through unchanged', () => {

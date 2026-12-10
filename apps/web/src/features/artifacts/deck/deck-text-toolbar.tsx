@@ -48,6 +48,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -59,10 +60,10 @@ import {
 import { useTranslations } from '@/i18n/use-translations';
 
 import { Divider } from '../doc-chrome';
-import { useDeck, useDeckStore } from './deck-context';
+import { DeckSaveContext, useDeck, useDeckStore } from './deck-context';
 import { aabb } from './deck-geometry';
 import type { DeckStore } from './deck-store';
-import { isSafeColor } from './deck-text-edit';
+import { isSafeColor, safeHref } from './deck-text-edit';
 import {
   TextSession,
   type HAlign,
@@ -122,9 +123,12 @@ export function DeckTextTools({
   const base = useContext(DeckBaseContext);
   const baseRef = useRef(base);
   const scaleRef = useRef(scale);
+  const save = useContext(DeckSaveContext);
+  const saveRef = useRef(save);
   useLayoutEffect(() => {
     baseRef.current = base;
     scaleRef.current = scale;
+    saveRef.current = save;
   });
   const bar = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<TextSession | null>(null);
@@ -144,6 +148,8 @@ export function DeckTextTools({
           ?.querySelector<HTMLElement>('[data-deck-stage]')
           ?.focus({ preventScroll: true }),
       openLink: () => setLinkOpen(true),
+      onSave: () => saveRef.current?.(),
+      focusToolbar: () => focusBar(bar.current),
     });
     setSession(s);
     return () => s.dispose();
@@ -220,6 +226,17 @@ export function DeckTextTools({
   );
 }
 
+/** The toolbar's own buttons (not those in its menus, which portal elsewhere). */
+const barButtons = (bar: HTMLElement) =>
+  [...bar.querySelectorAll<HTMLButtonElement>('button')].filter((b) => !b.disabled);
+
+/** Focus the toolbar's one tab stop. */
+function focusBar(bar: HTMLElement | null): void {
+  if (!bar) return;
+  const buttons = barButtons(bar);
+  (buttons.find((b) => b.tabIndex === 0) ?? buttons[0])?.focus();
+}
+
 function TextToolbar({
   ref,
   session,
@@ -244,6 +261,43 @@ function TextToolbar({
     e.preventDefault();
     session.refocus();
   };
+  // One tab stop (roving tabindex): the arrow keys, Home and End move along the bar.
+  const stop = useRef(0);
+  useLayoutEffect(() => {
+    const bar = ref.current;
+    if (!bar) return;
+    const buttons = barButtons(bar);
+    stop.current = Math.min(stop.current, buttons.length - 1);
+    buttons.forEach((b, i) => (b.tabIndex = i === stop.current ? 0 : -1));
+  });
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const bar = ref.current;
+    // Keys from a menu or panel reach here through the React tree: they are not the bar's.
+    if (!bar || !bar.contains(e.target as Node)) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      session.refocus();
+      return;
+    }
+    const buttons = barButtons(bar);
+    const at = buttons.indexOf(e.target as HTMLButtonElement);
+    if (at < 0) return;
+    const next =
+      e.key === 'ArrowRight'
+        ? (at + 1) % buttons.length
+        : e.key === 'ArrowLeft'
+          ? (at - 1 + buttons.length) % buttons.length
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? buttons.length - 1
+              : -1;
+    if (next < 0) return;
+    e.preventDefault();
+    buttons.forEach((b, i) => (b.tabIndex = i === next ? 0 : -1));
+    stop.current = next;
+    buttons[next].focus();
+  };
   return (
     <div
       ref={ref}
@@ -258,6 +312,7 @@ function TextToolbar({
       }}
       onPointerDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
+      onKeyDown={onKeyDown}
     >
       <TextStyleMenu session={session} current={state.textStyle} onClose={back} />
       <ColorMenu session={session} store={store} current={inline.color} onClose={back} />
@@ -363,9 +418,11 @@ function Tool({
   active?: boolean;
   onClick: () => void;
 }) {
+  // Tooltips open where the panels do: away from the text being edited.
+  const side = useContext(PanelSide);
   return (
     <Hint
-      side="bottom"
+      side={side}
       label={
         keys ? (
           <span className="flex items-center gap-1.5">
@@ -409,7 +466,7 @@ function ToolMenu({
   const side = useContext(PanelSide);
   return (
     <DropdownMenu modal={false}>
-      <Hint label={label} side="bottom">
+      <Hint label={label} side={side}>
         <DropdownMenuTrigger asChild>
           <Button
             size="icon-sm"
@@ -451,7 +508,12 @@ function TextStyleMenu({
       }}
     >
       <DropdownMenuTrigger asChild>
-        <Button size="xs" variant="ghost" aria-label={t('text.textStyle')} data-testid="deck-text-style">
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-label={current ? t('text.textStyleCurrent', { style: titleCase(current) }) : t('text.textStyle')}
+          data-testid="deck-text-style"
+        >
           {current ? titleCase(current) : t('text.textStyle')}
           <CaretDownIcon aria-hidden className="text-muted-foreground" />
         </Button>
@@ -532,7 +594,7 @@ function ColorMenu({
         }
       }}
     >
-      <Hint label={t('text.color')} side="bottom">
+      <Hint label={t('text.color')} side={side}>
         <PopoverTrigger asChild>
           <Button size="icon-sm" variant="ghost" aria-label={t('text.color')} className="relative" data-testid="deck-text-color">
             <TextAUnderlineIcon aria-hidden />
@@ -660,7 +722,7 @@ function LinkTool({
   return (
     <Popover modal={false} open={open} onOpenChange={onOpenChange}>
       <Hint
-        side="bottom"
+        side={side}
         label={
           <span className="flex items-center gap-1.5">
             {label}
@@ -710,12 +772,19 @@ function LinkForm({
 }) {
   const t = useTranslations('artifacts.deck');
   const [value, setValue] = useState(href ?? '');
+  // A refused address (a script URL, an unknown scheme) keeps the field open with a reason.
+  const [invalid, setInvalid] = useState(false);
+  const errorId = useId();
   return (
     <>
       <form
         className="flex items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
+          if (value.trim() && safeHref(value) === null) {
+            setInvalid(true);
+            return;
+          }
           onApply(value);
         }}
       >
@@ -723,9 +792,14 @@ function LinkForm({
           size="sm"
           autoFocus
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setInvalid(false);
+          }}
           placeholder={t('text.linkPlaceholder')}
           aria-label={t('text.linkUrl')}
+          aria-invalid={invalid}
+          aria-describedby={invalid ? errorId : undefined}
           spellCheck={false}
           data-testid="deck-text-link-url"
         />
@@ -733,6 +807,11 @@ function LinkForm({
           {t('text.linkApply')}
         </Button>
       </form>
+      {invalid ? (
+        <p id={errorId} role="alert" className="text-destructive mt-2 text-xs" data-testid="deck-text-link-error">
+          {t('text.linkInvalid')}
+        </p>
+      ) : null}
       {href ? (
         <Button size="xs" variant="ghost" className="mt-2 justify-start" onClick={onRemove}>
           {t('text.linkRemove')}

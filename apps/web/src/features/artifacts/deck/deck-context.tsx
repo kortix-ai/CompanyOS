@@ -20,3 +20,6 @@ export function useDeckStore(): DeckStore {
 export function useDeck<T>(selector: (state: DeckState & DeckActions) => T): T {
   return useStore(useDeckStore(), selector);
 }
+
+/** Save now (⌘S): the editor's saver. A deck without one (read-only) gives null. */
+export const DeckSaveContext = createContext<(() => void) | null>(null);

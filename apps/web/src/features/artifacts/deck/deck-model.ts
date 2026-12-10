@@ -545,9 +545,12 @@ export function replaceElement(src: DeckSource, elId: string, outerHtml: string)
     const template = doc.createElement('template');
     template.innerHTML = outerHtml.trim();
     const content = template.content;
-    const next = content.firstElementChild;
-    if (!next || content.childNodes.length !== 1) return null;
+    const first = content.firstElementChild;
+    if (!first || content.childNodes.length !== 1) return null;
     sanitize(content);
+    // Read again: sanitizing removes a blocked root (a script, an iframe).
+    const next = content.firstElementChild;
+    if (next !== first || content.childNodes.length !== 1) return null;
     const taken = collectIds(doc);
     el.replaceWith(next);
     next.setAttribute('data-el', elId);

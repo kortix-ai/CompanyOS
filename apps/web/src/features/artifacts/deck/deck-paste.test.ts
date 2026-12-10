@@ -89,4 +89,9 @@ describe('pasteInto', () => {
     expect(html(pasteFragment(doc, data, true))).toBe('<b>rich</b>');
     expect(html(pasteFragment(doc, { text: 'only', html: '' }, true))).toBe('only');
   });
+
+  test('a plain paste from an HTML-only clipboard keeps its line breaks', () => {
+    const data = { text: '', html: 'a<br><b>b</b><p>c</p>' };
+    expect(html(pasteFragment(doc, data, false))).toBe('a<br>b<br>c');
+  });
 });

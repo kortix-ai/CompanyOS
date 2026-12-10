@@ -118,6 +118,14 @@ export function quietMedia(doc: Document, slideId: string | null, mute: boolean)
 // The HTML each stage node was last written from: a slide is replaced only when it changed.
 const written = new WeakMap<Node, string>();
 
+/**
+ * The slide's live nodes no longer match what was written (text edited in place): the next
+ * `syncStage` writes it from the deck, even when the deck HTML is the one it was written from.
+ */
+export function forgetStageSlide(slide: Node): void {
+  written.delete(slide);
+}
+
 const headKey = (head: Element) =>
   [...head.children]
     .filter(

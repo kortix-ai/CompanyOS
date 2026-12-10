@@ -5,6 +5,7 @@ import {
   clearFormatting,
   convertList,
   fitFontSize,
+  overflows,
   inlineState,
   insertLineBreak,
   isSafeColor,
@@ -237,6 +238,18 @@ describe('line breaks and lists', () => {
     expect(root.innerHTML).toBe('a<br>c');
   });
 
+  test('a space that starts the new line stays visible, so typed text keeps its word gap', () => {
+    const { root, range } = setup('<p>Q3| review</p>');
+    insertLineBreak(root, range);
+    expect(root.innerHTML).toBe('Q3<br>&nbsp;review');
+  });
+
+  test('a split list item keeps the space that starts its text', () => {
+    const { root, range } = setup('<ul><li>one| <b>two</b></li></ul>');
+    splitListItem(root, range);
+    expect(root.innerHTML).toBe('<li>one</li><li>&nbsp;<b>two</b></li>');
+  });
+
   test('Enter in a list item splits it into two items', () => {
     const { root, range } = setup('<ul><li>on|e</li><li>two</li></ul>');
     const next = splitListItem(root, range);
@@ -311,6 +324,29 @@ describe('fitFontSize', () => {
     expect(fitFontSize(64, fits(57))).toBe(56);
     expect(fitFontSize(64, fits(5))).toBe(12);
     expect(fitFontSize(13, fits(5))).toBe(12);
+  });
+});
+
+describe('overflows', () => {
+  const box = (font: number, scroll: [number, number], client: [number, number]) => {
+    const el = doc.createElement('p');
+    el.style.fontSize = `${font}px`;
+    doc.body.append(el);
+    const set = (k: string, v: number) => Object.defineProperty(el, k, { value: v });
+    set('scrollHeight', scroll[0]);
+    set('scrollWidth', scroll[1]);
+    set('clientHeight', client[0]);
+    set('clientWidth', client[1]);
+    return el;
+  };
+
+  test('glyphs that stick out of a tight line height are not overflow', () => {
+    expect(overflows(box(96, [103, 1640], [100, 1640]))).toBe(false);
+  });
+
+  test('a line more than the box holds is overflow', () => {
+    expect(overflows(box(32, [278, 560], [200, 560]))).toBe(true);
+    expect(overflows(box(32, [200, 600], [200, 560]))).toBe(true);
   });
 });
 

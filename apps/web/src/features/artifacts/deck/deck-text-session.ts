@@ -22,7 +22,7 @@ import {
 } from './deck-model';
 import { pasteFragment, pasteInto } from './deck-paste';
 import { measureBox, stageElement, stageSlide } from './deck-stage-dom';
-import { syncStage } from './deck-stage-sync';
+import { forgetStageSlide, syncStage } from './deck-stage-sync';
 import type { DeckStore } from './deck-store';
 import {
   clearFormatting,
@@ -511,9 +511,9 @@ export class TextSession {
     };
     const frag = pasteFragment(doc, data, !this.plainPaste);
     this.plainPaste = false;
-    this.select(pasteInto(el, this.range(el, doc), frag));
-    // A paste is its own undo step.
+    // A paste is its own undo step: the typing before it is saved first, apart from it.
     this.flushTyping();
+    this.select(pasteInto(el, this.range(el, doc), frag));
     this.changed('structural');
   };
 
@@ -565,6 +565,10 @@ export class TextSession {
     }
     // Write the slide from the deck, then edit the new node.
     const caret = this.saved;
+    // The live slide holds the typed text: an undo back to the HTML it was written from must
+    // still write it again.
+    const live = this.el?.closest('section.slide');
+    if (live) forgetStageSlide(live);
     syncStage(doc, s.deck, s.slideHtml, this.opts.base());
     const slide = stageSlide(doc, s.currentSlideId);
     const el = slide ? stageElement(slide, id) : null;
@@ -692,9 +696,15 @@ export class TextSession {
     this.notify();
   }
 
-  /** Put the keyboard back in the element (after a menu or a field took it). */
+  /** A menu or popover closed: the keyboard goes back to the text, or to the stage. */
   refocus(): void {
-    if (!this.id || !this.el || !this.doc) return;
+    if (!this.id || !this.el || !this.doc) {
+      // After the popup's own close: focus it holds now would be dropped with it.
+      setTimeout(() => {
+        if (!this.id) this.opts.focusStage();
+      }, 0);
+      return;
+    }
     this.el.focus({ preventScroll: true });
     if (this.saved) this.select(rangeAt(this.el, this.saved.start, this.saved.end));
   }

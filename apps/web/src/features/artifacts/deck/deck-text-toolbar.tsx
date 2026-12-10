@@ -45,6 +45,7 @@ import {
   type Icon,
 } from '@phosphor-icons/react';
 import {
+  createContext,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -76,6 +77,8 @@ const BAR_H = 32;
 const GAP = 8;
 const EDGE = 4;
 const UI = { 'data-deck-text-ui': '' };
+/** Menus and panels open away from the text: up when the toolbar sits above it. */
+const PanelSide = createContext<'top' | 'bottom'>('bottom');
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 
@@ -127,6 +130,7 @@ export function DeckTextTools({
   const [session, setSession] = useState<TextSession | null>(null);
   const [state, setState] = useState<TextToolState | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [side, setSide] = useState<'top' | 'bottom'>('top');
   const gesture = useDeck((s) => s.gesture);
 
   useEffect(() => {
@@ -174,6 +178,7 @@ export function DeckTextTools({
       }
       const left = Math.max(visLeft, Math.min(r.x * k, visRight - node.offsetWidth));
       node.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+      setSide(top < r.y * k ? 'top' : 'bottom');
     };
     place.current();
   });
@@ -202,14 +207,16 @@ export function DeckTextTools({
 
   if (!session || !state || gesture) return null;
   return (
-    <TextToolbar
-      ref={bar}
-      session={session}
-      state={state}
-      store={store}
-      linkOpen={linkOpen}
-      onLinkOpen={setLinkOpen}
-    />
+    <PanelSide value={side}>
+      <TextToolbar
+        ref={bar}
+        session={session}
+        state={state}
+        store={store}
+        linkOpen={linkOpen}
+        onLinkOpen={setLinkOpen}
+      />
+    </PanelSide>
   );
 }
 
@@ -399,6 +406,7 @@ function ToolMenu({
   onClose: (e: Event) => void;
   children: ReactNode;
 }) {
+  const side = useContext(PanelSide);
   return (
     <DropdownMenu modal={false}>
       <Hint label={label} side="bottom">
@@ -414,7 +422,7 @@ function ToolMenu({
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent {...UI} align={align} onCloseAutoFocus={onClose}>
+      <DropdownMenuContent {...UI} side={side} align={align} onCloseAutoFocus={onClose}>
         {children}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -430,6 +438,7 @@ function TextStyleMenu({
   current: string | null;
   onClose: (e: Event) => void;
 }) {
+  const side = useContext(PanelSide);
   const t = useTranslations('artifacts.deck');
   const deck = useDeck((s) => s.deck);
   const [previews, setPreviews] = useState<TextStylePreview[]>([]);
@@ -447,7 +456,7 @@ function TextStyleMenu({
           <CaretDownIcon aria-hidden className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent {...UI} align="start" className="max-h-96 min-w-60 overflow-y-auto" onCloseAutoFocus={onClose}>
+      <DropdownMenuContent {...UI} side={side} align="start" className="max-h-96 min-w-60 overflow-y-auto" onCloseAutoFocus={onClose}>
         <DropdownMenuRadioGroup
           value={current ?? ''}
           onValueChange={(v) => session.setTextStyle(v || null)}
@@ -489,13 +498,16 @@ function ColorMenu({
   current: string | null;
   onClose: (e: Event) => void;
 }) {
+  const side = useContext(PanelSide);
   const t = useTranslations('artifacts.deck');
   const deck = useDeck((s) => s.deck);
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeColor[]>([]);
   const [recent, setRecent] = useState<string[]>([]);
   const [hex, setHex] = useState('');
+  // A pick closes the panel, like the other menus; focus goes back to the text.
   const pick = (value: string | null) => {
+    setOpen(false);
     session.setColor(value);
     if (value) {
       const list = [value, ...(recentColors.get(store) ?? []).filter((c) => c !== value)].slice(0, 8);
@@ -504,6 +516,8 @@ function ColorMenu({
     }
   };
   const shown = (value: string) => theme.find((c) => `var(${c.name})` === value)?.display ?? value;
+  // Recent lists only custom colors: a theme color already has its swatch above.
+  const custom = recent.filter((c) => !c.startsWith('var('));
   const hexValue = `#${hex.replace(/^#/, '')}`;
   const hexOk = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hexValue) && isSafeColor(hexValue);
   return (
@@ -532,10 +546,16 @@ function ColorMenu({
       </Hint>
       <PopoverContent
         {...UI}
+        side={side}
         align="start"
         className="w-64"
         aria-label={t('text.color')}
-        onOpenAutoFocus={(e) => e.preventDefault()}
+        // The panel itself takes the keyboard, so Esc closes it (not the edit), and no swatch
+        // tooltip opens with it.
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          (e.target as HTMLElement).focus({ preventScroll: true });
+        }}
         onCloseAutoFocus={onClose}
       >
         <div className="flex flex-col gap-3">
@@ -547,10 +567,10 @@ function ColorMenu({
               onPick={pick}
             />
           ) : null}
-          {recent.length ? (
+          {custom.length ? (
             <Swatches
               label={t('text.colorRecent')}
-              colors={recent.map((c) => ({ value: c, display: shown(c), name: c }))}
+              colors={custom.map((c) => ({ value: c, display: c, name: c }))}
               current={current}
               onPick={pick}
             />
@@ -579,7 +599,7 @@ function ColorMenu({
               data-testid="deck-text-hex"
             />
           </form>
-          <Button size="xs" variant="ghost" className="justify-start" onClick={() => pick(null)}>
+          <Button size="xs" variant="ghost" className="-mx-2 justify-start" onClick={() => pick(null)}>
             {t('text.colorDefault')}
           </Button>
         </div>
@@ -634,6 +654,7 @@ function LinkTool({
   onOpenChange: (open: boolean) => void;
   onClose: (e: Event) => void;
 }) {
+  const side = useContext(PanelSide);
   const t = useTranslations('artifacts.deck');
   const label = t('text.link');
   return (
@@ -660,7 +681,7 @@ function LinkTool({
           </Button>
         </PopoverTrigger>
       </Hint>
-      <PopoverContent {...UI} align="start" className="w-80" aria-label={label} onCloseAutoFocus={onClose}>
+      <PopoverContent {...UI} side={side} align="start" className="w-80" aria-label={label} onCloseAutoFocus={onClose}>
         <LinkForm
           href={href}
           onApply={(value) => {

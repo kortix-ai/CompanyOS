@@ -3,6 +3,7 @@ import { Window } from 'happy-dom';
 
 import { addSlide, moveSlide, setElementHtml, setNotes, setSkip, setTheme } from './deck-model';
 import {
+  forgetStageSlide,
   presentCss,
   quietMedia,
   showPresentSlide,
@@ -76,6 +77,18 @@ describe('stage document', () => {
     expect(syncStage(doc, next.deck, next.slideHtml, BASE)).toEqual(['aaaaaaa']);
     expect(doc.querySelector('[data-el="e000001"]')).not.toBe(live);
     expect(doc.querySelector('[data-el="e000001"]')?.textContent).toBe('typed');
+  });
+
+  test('a forgotten slide is written again even when its deck HTML did not change', () => {
+    const doc = stageFor(DECK, 'aaaaaaa');
+    const d = deriveDeck(setElementHtml(DECK, 'e000001', 'saved').html);
+    expect(syncStage(doc, d.deck, d.slideHtml, BASE)).toEqual(['aaaaaaa']);
+    const live = doc.querySelector('[data-el="e000001"]')!;
+    live.textContent = 'typed, then undone';
+    expect(syncStage(doc, d.deck, d.slideHtml, BASE)).toEqual([]);
+    forgetStageSlide(live.closest('section.slide')!);
+    expect(syncStage(doc, d.deck, d.slideHtml, BASE)).toEqual(['aaaaaaa']);
+    expect(doc.querySelector('[data-el="e000001"]')?.textContent).toBe('saved');
   });
 
   test('a notes edit writes no slide: notes never show on the stage', () => {

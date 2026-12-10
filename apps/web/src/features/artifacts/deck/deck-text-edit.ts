@@ -476,6 +476,18 @@ function lastInBlock(node: Node, block: Element): boolean {
   return true;
 }
 
+/** `Node.DOCUMENT_POSITION_FOLLOWING`. */
+const FOLLOWING = 4;
+
+/**
+ * A space that now starts a line is not drawn, and the browser drops it when text is typed
+ * before it ("line2review"): it becomes a no-break space, which stays.
+ */
+function keepLeadingSpace(texts: Text[]): void {
+  const first = texts.find((t) => t.data.length);
+  if (first && /^[ \t\n]/.test(first.data)) first.data = `\u00a0${first.data.slice(1)}`;
+}
+
 /** Enter in a paragraph (and ⇧Enter anywhere): a `<br>`, and a placeholder one at a line's end. */
 export function insertLineBreak(root: Element, range: Range): Range {
   const doc = root.ownerDocument!;
@@ -483,6 +495,10 @@ export function insertLineBreak(root: Element, range: Range): Range {
   const br = doc.createElement('br');
   range.insertNode(br);
   if (lastInBlock(br, blockOf(br, root))) br.after(doc.createElement('br'));
+  else {
+    const block = blockOf(br, root);
+    keepLeadingSpace(texts(block).filter((t) => br.compareDocumentPosition(t) & FOLLOWING));
+  }
   const next = doc.createRange();
   next.setStartAfter(br);
   next.collapse(true);
@@ -507,6 +523,7 @@ export function splitListItem(root: Element, range: Range): Range {
     normalizeInline(part);
     if (!hasContent(part)) part.replaceChildren(doc.createElement('br'));
   }
+  keepLeadingSpace(texts(item));
   const next = doc.createRange();
   const first = texts(item).find((t) => t.data.length) ?? null;
   if (first) next.setStart(first, 0);
@@ -704,7 +721,11 @@ export function fitFontSize(
 /** True when the element's content is larger than its box. */
 export function overflows(el: Element): boolean {
   const h = el as HTMLElement;
-  return h.scrollHeight > h.clientHeight + 1 || h.scrollWidth > h.clientWidth + 1;
+  // Glyphs taller than a tight line height (a display title at 1.05) reach a few pixels past
+  // the box; a line that does not fit reaches a whole line past it.
+  const font = parseFloat(h.ownerDocument.defaultView?.getComputedStyle(h).fontSize ?? '') || 0;
+  const slack = Math.max(1, font / 4);
+  return h.scrollHeight > h.clientHeight + slack || h.scrollWidth > h.clientWidth + slack;
 }
 
 /**

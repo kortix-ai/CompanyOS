@@ -5,8 +5,11 @@
  * With `path_access` on, the Files tree's top folders `/Agents`, `/Skills`
  * and `/Config` show the workspace's config (projects/config-tree.ts). A
  * Drive folder of the same name would be hidden behind them, and a session
- * mounts a folder under its lowercased name (`folderMountName`,
- * drives/folders.ts), so `agents` and `Agents` collide too. So:
+ * mounts a folder under its folded name (`folderMountName`,
+ * drives/folders.ts: NFKD, lowercase, punctuation to `-`), so `agents`,
+ * `Agents.` and `/Ａgents` collide too. A name that only looks like one
+ * (`/Аgents` with a Cyrillic `А`, an invisible character inside) would list
+ * beside the real folder. So:
  * - the switch of `path_access` to on refuses with 409
  *   `files_reserved_name_taken`, naming the folders, while the Drive holds
  *   one at its top level (`refuseReservedDriveNames`, before the agent
@@ -16,33 +19,80 @@
  * The one switch is {@link reservedDriveName}.
  */
 import { CONFIG_TREE_FOLDERS } from '../iam/path-access';
+import { folderMountName } from './folders';
 import { findProjectDrive, listFolderGrants, readDriveVolume } from './service';
 import { listVolumeFiles } from './volumes';
 
 /** The code of every refusal of a reserved name. */
 export const FILES_RESERVED_NAME_CODE = 'files_reserved_name_taken';
 
-const RESERVED = new Set(CONFIG_TREE_FOLDERS.map((folder) => folder.slice(1).toLowerCase()));
+/** Default-ignorable code points (zero-width spaces and joiners, the soft hyphen, the BOM, variation selectors): invisible in a name. */
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
+
+/**
+ * Letters that look like the Latin letters of `agents`, `skills` and
+ * `config`, after NFKD and lowercase: Cyrillic and Greek lookalikes and the
+ * Latin script variants (UTS #39 confusables, those letters only).
+ */
+const LOOKALIKE: Record<string, string> = {
+  'а': 'a', 'α': 'a', 'ɑ': 'a',
+  'с': 'c', 'ϲ': 'c', 'ᴄ': 'c',
+  'е': 'e', 'ε': 'e',
+  'ɡ': 'g', 'ԍ': 'g', 'ց': 'g',
+  'і': 'i', 'ι': 'i', 'ı': 'i', 'ӏ': 'l',
+  'к': 'k', 'κ': 'k', 'ĸ': 'k',
+  'ո': 'n', 'η': 'n', 'ν': 'n',
+  'о': 'o', 'ο': 'o', 'σ': 'o', 'օ': 'o',
+  'ѕ': 's', 'ꜱ': 's',
+  'т': 't', 'τ': 't',
+  'ғ': 'f', 'ϝ': 'f',
+};
+
+/**
+ * The name a top-level folder name stands for: `folderMountName`'s fold
+ * (NFKD, lowercase, every run of other characters one `-`, none at either
+ * end) of the name without its invisible characters.
+ */
+function foldedName(name: string): string {
+  return folderMountName(`/${name.replace(INVISIBLE, '')}`);
+}
+
+/**
+ * The confusable skeleton of a top-level folder name: {@link foldedName}
+ * after each lookalike letter becomes its Latin letter, with `1`, `i` and
+ * `l` one letter and `0` the letter `o`, as they look alike.
+ */
+function skeletonOf(name: string): string {
+  const latin = [...name.replace(INVISIBLE, '').normalize('NFKD').toLowerCase()].map((ch) => LOOKALIKE[ch] ?? ch).join('');
+  return foldedName(latin).replace(/[1il]/g, 'l').replace(/0/g, 'o');
+}
+
+const RESERVED = new Set(CONFIG_TREE_FOLDERS.map((folder) => foldedName(folder.slice(1))));
+const RESERVED_SKELETONS = new Set(CONFIG_TREE_FOLDERS.map((folder) => skeletonOf(folder.slice(1))));
 
 /**
  * Decision AD30 (open; built as recommended): the Drive's top-level folder
- * that Files path `path` is in or names, when its name is one the config
- * tree takes while `path_access` is on (`agents`, `skills`, `config`, any
- * case): `/agents` for `/agents/notes.md`. Null for any other path. Every
- * refusal of a reserved name (the switch and the Drive routes) asks this
- * function alone: another answer of AD30 (e.g. allow the names and let the
- * config tree hide the Drive's folder) is a change here.
+ * that Files path `path` is in or names, when its name stands for one the
+ * config tree takes while `path_access` is on (`agents`, `skills`,
+ * `config`): in any case, with punctuation, spaces or invisible characters
+ * around or in it as a session's mount name folds them ({@link foldedName}),
+ * or spelled with letters that look like those ({@link skeletonOf}):
+ * `/agents` for `/agents/notes.md`. Null for any other path. Every refusal
+ * of a reserved name (the switch and the Drive routes) asks this function
+ * alone: another answer of AD30 (e.g. allow the names and let the config
+ * tree hide the Drive's folder) is a change here.
  */
 export function reservedDriveName(path: string): string | null {
   const top = path.split('/').filter(Boolean)[0];
-  return top && RESERVED.has(top.toLowerCase()) ? `/${top}` : null;
+  if (!top) return null;
+  return RESERVED.has(foldedName(top)) || RESERVED_SKELETONS.has(skeletonOf(top)) ? `/${top}` : null;
 }
 
 /** The answer of a Drive route that would create a reserved name: 409, naming the folder. */
 export function reservedNameMessage(folders: readonly string[]): string {
   const named = folders.join(', ');
   return (
-    `With Drive-style access on, the top folders ${CONFIG_TREE_FOLDERS.join(', ')} show the workspace's config, in any case of their names. ` +
+    `With Drive-style access on, the top folders ${CONFIG_TREE_FOLDERS.join(', ')} show the workspace's config, in any spelling of their names. ` +
     `Files cannot hold ${named} at its top level: use another name.`
   );
 }
@@ -53,7 +103,7 @@ export class FilesReservedNameError extends Error {
   readonly code = FILES_RESERVED_NAME_CODE;
   constructor(readonly folders: string[]) {
     super(
-      `Files holds ${folders.join(', ')} at its top level. With Drive-style access on, ${CONFIG_TREE_FOLDERS.join(', ')} show the workspace's config, in any case of their names. ` +
+      `Files holds ${folders.join(', ')} at its top level. With Drive-style access on, ${CONFIG_TREE_FOLDERS.join(', ')} show the workspace's config, in any spelling of their names. ` +
         'Rename or move those folders first, then turn path_access on again. Nothing was changed.',
     );
     this.name = 'FilesReservedNameError';

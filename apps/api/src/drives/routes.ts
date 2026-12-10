@@ -24,8 +24,12 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 import { listAccessible } from '../iam/authorize';
 import { visibleDirectory } from '../iam/directory-visibility';
 import {
+  agentSessionWorkspaceAllowsRepository,
+  assertAgentSessionWorkspaceAllowsRepository,
+  assertProjectCapability,
   configTreeShown,
   configTreeTopEntries,
+  configTreeWriter,
   isVolumeVersion,
   listConfigTreeFolder,
   loadConfigTree,
@@ -39,6 +43,7 @@ import {
   type ConfigTree,
   type ConfigTreeRequest,
   type ConfigTreeWrite,
+  type ConfigTreeWriter,
 } from '../projects/surface';
 import { CONFIG_TREE_FOLDERS, configTreeFolderOf, pathLevel } from '../iam/path-access';
 import { FILES_RESERVED_NAME_CODE, reservedDriveName, reservedNameMessage } from './reserved-names';
@@ -595,10 +600,39 @@ async function projectAgentNames(projectId: string): Promise<string[]> {
  */
 async function configTreeOf(c: DriveContext, caller: Caller): Promise<ConfigTree | null> {
   const { row, actor } = caller.project;
+  // IAM's answers as the raw config routes ask them: an agent session's repository gate runs for the repository actions.
+  const may = (action: string) => projectCapabilityAllowed(c, caller.userId, row.accountId, row.projectId, action);
   return loadConfigTree(row, {
     actor,
-    fileRead: () => projectCapabilityAllowed(c, caller.userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ),
+    fileRead: () => may(PROJECT_ACTIONS.PROJECT_FILE_READ),
+    may,
+    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId),
   });
+}
+
+/**
+ * A read in a config tree folder by an agent session whose workspace has no
+ * repository access: the raw config routes' 403
+ * `session_repository_access_denied`, with their body. Nothing for any other
+ * caller.
+ */
+async function configTreeReadGate(c: DriveContext, caller: Caller, tree: ConfigTree): Promise<void> {
+  if (!tree.repository) await assertAgentSessionWorkspaceAllowsRepository(c, caller.project.row.accountId, caller.project.row.projectId);
+}
+
+/**
+ * The writer of a config tree write, or the answer `POST /config/changes`
+ * gives where it refuses one (projects/routes/config-versions.ts
+ * `forWrite`), with its status and body: its read right
+ * (`project.file.read`, with an agent session's repository gate: 403), then
+ * a person's direct save without `project.gitops.push` (403). Asked before
+ * every check of the tree, as that route asks it before its own.
+ */
+async function configTreeWriterFor(c: DriveContext, caller: Caller, tree: ConfigTree): Promise<ConfigTreeWriter | Response> {
+  const { row } = caller.project;
+  await assertProjectCapability(c, caller.userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ);
+  const gate = await configTreeWriter(tree, configTreeRequest(c));
+  return gate.ok ? gate.writer : configTreeAnswer(c, gate.refused, () => notFound());
 }
 
 /** {@link configTreeOf} when Files path `path` is in a config tree folder (exact case); null for every other path, with no query. */
@@ -638,7 +672,9 @@ function configTreeAnswer(c: DriveContext, result: ConfigTreeWrite, saved: (vers
  * of the download: a path changed since then answers the write path's 409
  * `config_conflict`), else on the head this request read.
  */
-async function saveConfigTreeFile(c: DriveContext, tree: ConfigTree, path: string): Promise<Response> {
+async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigTree, path: string): Promise<Response> {
+  const writer = await configTreeWriterFor(c, caller, tree);
+  if (writer instanceof Response) return writer;
   const declared = Number(c.req.header('content-length') ?? NaN);
   if (Number.isFinite(declared) && declared > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(declared);
   const body = new Uint8Array(await c.req.arrayBuffer());
@@ -646,7 +682,7 @@ async function saveConfigTreeFile(c: DriveContext, tree: ConfigTree, path: strin
   const ifMatch = c.req.header('if-match');
   const base = ifMatch ? bareVersion(ifMatch) : undefined;
   if (base !== undefined && !isVolumeVersion(base)) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
-  const saved = await writeConfigTreeFile(tree, path, body, { request: configTreeRequest(c), ...(base ? { base } : {}), deadline: requestDeadlineSignal(c) });
+  const saved = await writeConfigTreeFile(tree, path, body, { writer, ...(base ? { base } : {}), deadline: requestDeadlineSignal(c) });
   return configTreeAnswer(c, saved, (version) => {
     c.header('etag', `"${version}"`);
     return c.json({ path, size: body.byteLength, version: `"${version}"` });
@@ -931,6 +967,7 @@ drivesApp.openapi(
     // With `path_access` on, the config tree folders list the config volume's head at the caller's level.
     const tree = path === '/' ? await configTreeOf(c, caller) : await configTreeAt(c, caller, path);
     if (tree && path !== '/') {
+      await configTreeReadGate(c, caller, tree);
       const listed = await withStorage(() => listConfigTreeFolder(tree, path));
       return listed ? c.json(listed) : notFound();
     }
@@ -1026,6 +1063,7 @@ drivesApp.openapi(
     const download = c.req.query('download');
     const tree = await configTreeAt(c, caller, path);
     if (tree) {
+      await configTreeReadGate(c, caller, tree);
       const bytes = await withStorage(() => readConfigTreeFile(tree, path));
       if (!bytes) return notFound();
       // The whole file at the head this request read; the ETag names that version, a save's `If-Match`.
@@ -1084,7 +1122,7 @@ drivesApp.openapi(
     if (parentOf(path) === '/' || parentOf(path) === USERS_DIR) fail(400, 'Put files in a folder');
     const tree = await configTreeAt(c, caller, path);
     // The write path's answers (a 202 held change, its refusals) are not this route's typed bodies.
-    if (tree) return (await saveConfigTreeFile(c, tree, path)) as never;
+    if (tree) return (await saveConfigTreeFile(c, caller, tree, path)) as never;
     await refuseReservedName(caller, path);
     need(caller, path, 'write');
     const declared = Number(c.req.header('content-length') ?? NaN);
@@ -1369,7 +1407,9 @@ drivesApp.openapi(
     await refuseMoveAcrossConfig(caller, from, to);
     const tree = await configTreeAt(c, caller, from);
     if (tree) {
-      const moved = await moveConfigTreePath(tree, from, to, { request: configTreeRequest(c), deadline: requestDeadlineSignal(c) });
+      const writer = await configTreeWriterFor(c, caller, tree);
+      if (writer instanceof Response) return writer as never;
+      const moved = await moveConfigTreePath(tree, from, to, { writer, deadline: requestDeadlineSignal(c) });
       // The write path's answers (a 202 held change, its refusals) are not this route's typed bodies.
       return configTreeAnswer(c, moved, () => c.json({ from, to })) as never;
     }
@@ -1426,7 +1466,9 @@ drivesApp.openapi(
     const recursive = c.req.query('recursive') === 'true' || c.req.query('recursive') === '1';
     const tree = await configTreeAt(c, caller, path);
     if (tree) {
-      const removed = await removeConfigTreePath(tree, path, recursive, { request: configTreeRequest(c), deadline: requestDeadlineSignal(c) });
+      const writer = await configTreeWriterFor(c, caller, tree);
+      if (writer instanceof Response) return writer as never;
+      const removed = await removeConfigTreePath(tree, path, recursive, { writer, deadline: requestDeadlineSignal(c) });
       return configTreeAnswer(c, removed, () => c.body(null, 204));
     }
     if (structural(path, caller)) fail(400, 'This folder cannot be deleted');

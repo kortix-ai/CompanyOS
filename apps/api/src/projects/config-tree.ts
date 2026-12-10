@@ -19,7 +19,12 @@
  * the principal), and the config grants that reach it. A top folder takes
  * the rule at its config folder and its grants (`configTreeTopLevel`). A path
  * at level none is absent from a listing and answers 404, naming nothing:
- * where a raw file route answers 404 too.
+ * where a raw file route answers 404 too. IAM's answers are the raw routes'
+ * (`projectCapabilityAllowed`, with an agent session's repository gate), and
+ * no write action counts without `project.file.read`: `/Skills` and
+ * `/Config` read only with it, unless a config grant opens the path. An
+ * agent session without repository access sees no config folder; a request
+ * into one gets the raw routes' 403 `session_repository_access_denied`.
  *
  * Reads: a listing lists the head's files once (at most
  * `CONFIG_LIST_MAX_PAGES` pages); a read serves the head's bytes. The head
@@ -32,7 +37,10 @@
  * refusal unchanged). The write path asks the caller's write scope, as
  * `POST /config/changes` asks it: a path the scope hides (an agent's or a
  * skill's IAM closes) opens to a write only with a config grant at write or
- * above. The base is the head this request read, or the version the caller
+ * above. Before any of it, a write is refused exactly where that route
+ * refuses it, with its status and body: its read right (the route asks it)
+ * and a person's direct save without `project.gitops.push`
+ * ({@link configTreeWriter}). The base is the head this request read, or the version the caller
  * names (`If-Match`). A version's message names no path: a reader of the
  * versions may not see every path.
  */
@@ -43,7 +51,6 @@ import { pathWithinFolder } from '../drives/folders';
 import { DriveStorageError } from '../drives/volumes';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import type { Actor } from '../iam/actor';
-import { authorize } from '../iam/authorize';
 import {
   CONFIG_TREE_FOLDERS,
   configPathOf,
@@ -51,13 +58,23 @@ import {
   configTreeTopLevel,
   loadConfigPrincipal,
   loadConfigTreeWrites,
+  NO_CONFIG_WRITES,
   treePath,
   type ConfigAccessFacts,
+  type ConfigWriteAction,
   type PathLevel,
 } from '../iam/path-access';
 import { isContentPath } from './config-source/config-paths';
 import { CONFIG_LIST_MAX_PAGES, readConfigFileBytes, readConfigTree, statConfigPath, type ConfigVolume } from './config-volume';
-import { storageRefusal, submitConfigChange, versionReadRefusal, type ConfigWriteAnswer, type ConfigWriter, type ScopeAt } from './config-versions/service';
+import {
+  directApplyRefusal,
+  storageRefusal,
+  submitConfigChange,
+  versionReadRefusal,
+  type ConfigWriteAnswer,
+  type ConfigWriter,
+  type ScopeAt,
+} from './config-versions/service';
 import { volumeReadUnavailable } from './config-source/volume';
 import { isRepoFileNotFoundError } from './git/files';
 import { configHoldRule } from './lib/config-save';
@@ -74,8 +91,10 @@ export interface ConfigTree {
   head: string;
   /** The caller's principal, its config grants, the root manifest and IAM's `project.file.read` answer (`fileRead`). */
   access: ConfigAccessFacts;
-  /** The config write actions IAM grants the caller (`loadConfigTreeWrites`). */
+  /** The config write actions IAM grants the caller (`loadConfigTreeWrites`); none without `project.file.read`. */
   writes: ReadonlySet<string>;
+  /** False for an agent session whose workspace has no repository access: it sees no config folder. */
+  repository: boolean;
   /** The read scope's level at a config path of the head (`configTreeLevels`). */
   level: (path: string, writes: ReadonlySet<string>) => PathLevel;
 }
@@ -86,6 +105,10 @@ export interface ConfigTreeCaller {
   actor: Actor;
   /** Whether the caller holds `project.file.read` as the raw config file routes ask it (a session also needs its repository access). */
   fileRead: () => Promise<boolean>;
+  /** Whether IAM grants a config write action, as the raw routes ask it (`projectCapabilityAllowed`: `project.file.write` needs a session's repository access). */
+  may: (action: ConfigWriteAction) => Promise<boolean>;
+  /** False for an agent session whose workspace has no repository access (`agentSessionWorkspaceAllowsRepository`); true for any other caller. */
+  repository: () => Promise<boolean>;
 }
 
 /** One entry of a config tree listing, in the shape of a Files entry. */
@@ -132,15 +155,14 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   const cv = await configTreeVolume(row);
   if (!cv?.head) return null;
   const projectId = row.projectId;
-  const [fileRead, writes, principal] = await Promise.all([
-    caller.fileRead(),
-    loadConfigTreeWrites(async (action) => (await authorize(caller.actor, action, { type: 'project', id: projectId })).allowed),
-    loadConfigPrincipal(caller.actor, projectId),
-  ]);
+  const [fileRead, repository, principal] = await Promise.all([caller.fileRead(), caller.repository(), loadConfigPrincipal(caller.actor, projectId)]);
+  // Every raw config write asks `project.file.read` first (`POST /config/changes`), and `/Skills` and `/Config` read
+  // only with it: without it, no write action counts (a config grant still opens its path).
+  const writes = fileRead ? await loadConfigTreeWrites(caller.may) : NO_CONFIG_WRITES;
   // The root manifest as the read scope names it (`readAccessOf`), so both trees map the same paths.
   const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead };
   const level = await configTreeLevels({ actor: caller.actor, projectId, row, access }, cv.head);
-  return { row, actor: caller.actor, cv, head: cv.head, access, writes, level };
+  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level };
 }
 
 /** The config volume the Files tree shows, or null: `path_access` is off (read from the row, no query) or the volume does not serve `row`. */
@@ -177,6 +199,7 @@ function configFileOf(tree: ConfigTree, path: string): string | null {
  * Reads nothing.
  */
 export function configTreeTopEntries(tree: ConfigTree): ConfigTreeEntry[] {
+  if (!tree.repository) return [];
   return CONFIG_TREE_FOLDERS.flatMap((top) => {
     const access = configTreeAccess(tree, top);
     const granted = tree.access.grants.some((g) => pathWithinFolder(g.path, top));
@@ -216,9 +239,11 @@ async function filesUnder(tree: ConfigTree, folder: string): Promise<TreeFile[]>
 /**
  * The listing of tree folder `folder`: its own level and the entries the
  * caller sees (a file above none; a folder that holds one), in byte order.
- * Null (404): no such folder at the head, or the caller sees nothing in it.
- * A top folder is always there; one the caller reaches only through a grant
- * below it lists empty until a file is there.
+ * Null (404): no such folder at the head, or the caller sees no file in it.
+ * The volume holds no empty folder, so a folder below a top folder whose
+ * every file is hidden answers as an absent one: it names nothing (a closed
+ * agent's prompt folder). A top folder is always there; one the caller
+ * reaches only through a grant below it lists empty until a file is there.
  */
 export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Promise<{ access: PathLevel; entries: ConfigTreeEntry[] } | null> {
   const files = await filesUnder(tree, folder);
@@ -226,8 +251,9 @@ export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Pr
   if (!top && files.length === 0) return null;
   const access = configTreeAccess(tree, folder);
   const visible = files.filter((f) => configTreeAccess(tree, f.tree) !== 'none');
+  if (!top && visible.length === 0) return null;
   const granted = tree.access.grants.some((g) => pathWithinFolder(g.path, folder));
-  if (access === 'none' && visible.length === 0 && !(top && granted)) return null;
+  if (access === 'none' && visible.length === 0 && !granted) return null;
   const entries = new Map<string, ConfigTreeEntry>();
   for (const f of visible) {
     const rest = f.tree.slice(folder.length + 1);
@@ -282,11 +308,29 @@ export interface ConfigTreeRequest {
   claimAnswer: () => boolean;
 }
 
-/** One write's options: the request, the version the caller read (default: the head), the request's deadline. */
+/** The writer of a config tree write ({@link configTreeWriter}): a writer of the config write path. */
+export type ConfigTreeWriter = ConfigWriter;
+
+/** One write's options: the writer ({@link configTreeWriter}), the version the caller read (default: the head), the request's deadline. */
 export interface ConfigTreeWriteOptions {
-  request: ConfigTreeRequest;
+  writer: ConfigTreeWriter;
   base?: string;
   deadline?: AbortSignal;
+}
+
+/**
+ * The writer of a config tree write, or the refusal `POST /config/changes`
+ * gives it after its read right (projects/routes/config-versions.ts
+ * `forWrite`), with that route's status and body: a person's direct save
+ * without `project.gitops.push` (`directApplyRefusal`). The writer's hold
+ * rule is every config writer's (an agent session's change may be held,
+ * 202; a person's never is), and its scope is the write scope
+ * ({@link writeScope}). The route asks the read right before this.
+ */
+export async function configTreeWriter(tree: ConfigTree, request: ConfigTreeRequest): Promise<{ ok: true; writer: ConfigWriter } | { ok: false; refused: ConfigTreeWrite }> {
+  const writer: ConfigWriter = { actor: tree.actor, ...request, hold: await configHoldRule({ actor: tree.actor, ...request }, tree.row), hiddenAt: writeScope(tree) };
+  const denied = await directApplyRefusal(writer, tree.row);
+  return denied ? { ok: false, refused: { ok: true, answer: { ok: false, ...denied } } } : { ok: true, writer };
 }
 
 const filesWord = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
@@ -309,9 +353,10 @@ export async function writeConfigTreeFile(tree: ConfigTree, path: string, bytes:
 /**
  * The config files a delete or a move of tree path `path` takes, at the
  * head: the file, or every file below the folder. 400 for a top folder; 404
- * when the head holds none there or the caller's level there is none; 403
+ * when the head holds none there, the caller's level there is none, or the
+ * caller sees none of the folder's files (as for an absent folder); 403
  * `config_tree_folder_partly_hidden` for a folder that holds a file the
- * caller cannot see (it is not theirs to empty).
+ * caller cannot see beside one they see (it is not theirs to empty).
  */
 async function filesAt(tree: ConfigTree, path: string): Promise<{ folder: boolean; files: TreeFile[] } | ConfigTreeWrite> {
   if (CONFIG_TREE_FOLDERS.includes(path)) return refuse(400, 'This folder holds the workspace config: it cannot be moved, renamed or deleted');
@@ -320,8 +365,9 @@ async function filesAt(tree: ConfigTree, path: string): Promise<{ folder: boolea
   const stat = await statConfigPath(tree.cv, configPath, tree.head);
   if (stat?.type === 'file') return { folder: false, files: [{ tree: path, path: configPath, size: stat.size }] };
   const files = stat?.type === 'dir' ? await filesUnder(tree, path) : [];
-  if (files.length === 0) return notFound();
-  if (files.some((f) => configTreeAccess(tree, f.tree) === 'none')) {
+  const hidden = files.filter((f) => configTreeAccess(tree, f.tree) === 'none').length;
+  if (files.length === hidden) return notFound();
+  if (hidden > 0) {
     return refuse(403, 'This folder holds config files you cannot see, so it cannot be moved or deleted as a whole. Move or delete the files you see one by one.', 'config_tree_folder_partly_hidden');
   }
   return { folder: true, files };
@@ -382,10 +428,8 @@ export async function moveConfigTreePath(tree: ConfigTree, from: string, to: str
  * volume outage 503 `config_volume_unavailable` (thrown).
  */
 async function submit(tree: ConfigTree, opts: ConfigTreeWriteOptions, change: { files: Array<{ path: string; content: string }>; removes: string[]; message: string }): Promise<ConfigTreeWrite> {
-  // The one hold rule of every config writer: an agent session's change may be held (202); a person's never is.
-  const writer: ConfigWriter = { actor: tree.actor, ...opts.request, hold: await configHoldRule({ actor: tree.actor, ...opts.request }, tree.row), hiddenAt: writeScope(tree) };
   try {
-    return { ok: true, answer: await submitConfigChange(writer, tree.row, { ...change, base: opts.base ?? tree.head }, opts.deadline) };
+    return { ok: true, answer: await submitConfigChange(opts.writer, tree.row, { ...change, base: opts.base ?? tree.head }, opts.deadline) };
   } catch (err) {
     const known = versionReadRefusal(err) ?? storageRefusal(err);
     if (known) return { ok: true, answer: { ok: false, ...known } };

@@ -224,7 +224,13 @@ export { sessionHoldsLiveTurn } from './session-lifecycle/inbox-admission';
 export { sandboxKeepsMessageIds } from './session-lifecycle/inbox-admission';
 
 // Project access, the route app and the secret envelope.
-export { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed } from './lib/access';
+export {
+  agentSessionWorkspaceAllowsRepository,
+  assertAgentSessionWorkspaceAllowsRepository,
+  assertProjectCapability,
+  loadProjectForUser,
+  projectCapabilityAllowed,
+} from './lib/access';
 
 // An App delete takes the triggers that name the App (consumed by ../apps routes and app-manifest).
 export { dropRetiredAppTriggers, runtimeTriggersNamingApp, withoutAppTriggers } from './lib/app-trigger-retire';
@@ -421,6 +427,7 @@ export {
   configTreeAccess,
   configTreeShown,
   configTreeTopEntries,
+  configTreeWriter,
   listConfigTreeFolder,
   loadConfigTree,
   moveConfigTreePath,
@@ -430,6 +437,7 @@ export {
   type ConfigTree,
   type ConfigTreeRequest,
   type ConfigTreeWrite,
+  type ConfigTreeWriter,
 } from './config-tree';
 
 // The transfer engine and the workspace split's data movement (consumed by workspaces/split).

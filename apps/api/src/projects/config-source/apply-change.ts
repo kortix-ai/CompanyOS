@@ -1074,7 +1074,10 @@ async function checkChange(actor: Actor, projectId: string, before: CompiledVers
   const afterText = after.manifest?.content ?? null;
   const grantsBefore = grantsOf(before);
   const grantsAfter = grantsOf(after);
-  const required = [...pathActions(planned, manifestFiles(before, after)), ...requiredManifestActions(beforeText, afterText)];
+  const required = [
+    ...pathActions(planned, manifestFiles(before, after)),
+    ...requiredManifestActions(beforeText, afterText, after.manifest?.path ?? before.manifest?.path ?? null),
+  ];
   if (grantNewlyHolds(grantsBefore, grantsAfter, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)) required.push(PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
   for (const action of new Set(required)) {
     const verdict = await authorize(actor, action, { type: 'project', id: projectId });

@@ -856,6 +856,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
     available: () => pathAccessSwitch() !== 'off',
     // Off unless the operator sets KORTIX_PATH_ACCESS=on. A project's own
     // choice still wins: `false` keeps that one project off.
+    // The switch `on` runs no split (agents into `agents/<name>.yaml`, projects/agent-split.ts):
+    // split a workspace first (the operator PUT) before the switch makes it the default, and the
+    // fold (A8.5) must run the split for every workspace first.
     platformDefault: () => pathAccessSwitch() === 'on',
     // The access rules apply to the config volume: on only while `config_volume` is on.
     requires: 'config_volume',
@@ -872,7 +875,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'into its own file `agents/<name>.yaml`, prompt inline, in one config volume version (projects/agent-split.ts; ' +
       'a refusal answers `agent_split_*` and nothing is written). While on, an agent the API creates gets its own ' +
       'file, a prompt edit writes the prompt inline, and a removed agent takes its file with it ' +
-      '(projects/agent-files.ts). Off moves nothing back. ' + GENERIC_SURFACES_NOTE +
+      '(projects/agent-files.ts). Off moves nothing back. The switch KORTIX_PATH_ACCESS=on runs no split: a workspace ' +
+      'must be split (the operator PUT) before the switch makes the flag its default, and the fold (A8.5) must run the ' +
+      'split for every workspace first. ' + GENERIC_SURFACES_NOTE +
       ' KORTIX_PATH_ACCESS=on makes it the default for every project without its own choice, KORTIX_PATH_ACCESS=off ' +
       'is the kill switch (the flag resolves off for every project, whatever is stored), unset leaves it to each ' +
       'project (default off).',

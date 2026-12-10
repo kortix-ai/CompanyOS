@@ -12,6 +12,10 @@
  * - While on, an agent the API creates gets its own file with its prompt
  *   inline, and the root is not written. With the flag off the same request
  *   writes the root and `agents/<name>.md`, as before.
+ * - A member with `project.agent.write` and no `project.settings.write`
+ *   creates the first agent: the root gains `imports: [agents/]`, an agent
+ *   write. Any other `imports` change by that member answers 403
+ *   `project.settings.write`.
  *
  * Every fixture is synthetic.
  */
@@ -22,8 +26,10 @@ const { call, writeRefusalFixtures } = await import('./helpers/config-volume-wri
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { browserSession } = await import('./helpers/browser-session');
 const { insertIntoView } = await import('./helpers/compat-views');
-const { and, eq } = await import('drizzle-orm');
-const { accountMembers, configVersionPaths, platformUserRoles, projects } = await import('@kortix/db');
+const { and, eq, sql } = await import('drizzle-orm');
+const { accountMembers, configVersionPaths, platformUserRoles, projectMembers, projects } = await import('@kortix/db');
+const { createAccountToken } = await import('../repositories/account-tokens');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -239,5 +245,64 @@ describe('while path_access is on, the agent writers keep one file per agent', (
     expect(after.get('agents/delta.md')).toBe('You are delta.\n');
     expect(after.get('kortix.yaml')).toContain('  delta:\n    description: Synthetic new agent.\n    prompt_file: agents/delta.md\n');
     expect(after.has('agents/delta.yaml')).toBe(false);
+  });
+});
+
+/**
+ * A project member of `w` whose custom project role adds only `project.agent.write`, `project.file.read`
+ * and `project.gitops.push` (the direct config write route asks the last two): no `project.settings.write`.
+ * Its request to `/v1/projects/<id><path>`: the status and the JSON body.
+ */
+async function agentWriter(w: Workspace) {
+  const userId = crypto.randomUUID();
+  const roleId = crypto.randomUUID();
+  await insertIntoView(db, accountMembers, { userId, accountId: w.accountId, accountRole: 'member', isSuperAdmin: false });
+  await insertIntoView(db, projectMembers, { accountId: w.accountId, projectId: w.projectId, userId, projectRole: 'member' });
+  await db.execute(sql`insert into kortix.roles (role_id, account_id, key, name, scope_type, is_system) values (${roleId}, ${w.accountId}, ${`agent-writer-${roleId.slice(0, 8)}`}, 'Agent writer', 'project', false)`);
+  for (const action of ['project.agent.write', 'project.file.read', 'project.gitops.push']) {
+    await db.execute(sql`insert into kortix.role_permissions (role_id, action) values (${roleId}, ${action})`);
+  }
+  await db.execute(sql`insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id) values (${w.accountId}, 'user', ${userId}, ${roleId}, 'project', ${w.projectId})`);
+  clearAuthorizeCaches();
+  const token = (await createAccountToken({ accountId: w.accountId, userId, projectId: w.projectId, name: 'synthetic-agent-writer' })).secretKey;
+  return async (method: string, path: string, body?: unknown) => {
+    const res = await app.request(`/v1/projects/${w.projectId}${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+}
+
+describe('a member who may write agents but not settings, path_access on', () => {
+  const ROOT = '# No agent yet.\nskills:\n  triage: skills/triage\n';
+
+  test('creates the first agent: 200, agents/<name>.yaml written, the root gains `imports: [agents/]`; another import entry: 403 project.settings.write', async () => {
+    const w = await workspace('on', { volume: { 'kortix.yaml': ROOT, 'skills/triage/SKILL.md': SPLIT_FIXTURE['skills/triage/SKILL.md']! } });
+    // No agent: the switch saves no version.
+    const base = headOf(w);
+    expect((await operatorPut(w.projectId, 'path_access', true)).status).toBe(200);
+    expect(headOf(w)).toBe(base);
+    const asWriter = await agentWriter(w);
+
+    const created = await asWriter('PUT', '/agents/delta/config', { tools: 'all', behavior: { prompt: 'You are delta.\n' } });
+    expect([created.status, created.body.agent]).toEqual([200, 'delta']);
+    const after = filesAt(w);
+    expect(after.get('kortix.yaml')).toBe(`${ROOT}imports:\n  - agents/\n`);
+    expect(after.get('agents/delta.yaml')).toBe('agents:\n  delta:\n    prompt: |\n      You are delta.\n    tools: "*"\n');
+    expect(await versionRecord(w, headOf(w))).toMatchObject({ kind: 'person' });
+
+    // Any other `imports` change stays a settings write: here an entry for a file the folder already imports.
+    const head = headOf(w);
+    const refused = await asWriter('POST', '/config/changes', {
+      base: head,
+      message: 'synthetic: one more import entry',
+      files: [{ path: 'kortix.yaml', content: `${ROOT}imports:\n  - agents/\n  - agents/delta.yaml\n` }],
+      removes: [],
+    });
+    expect(refused.status).toBe(403);
+    expect(refused.body).toMatchObject({ action: 'project.settings.write' });
+    expect(headOf(w)).toBe(head);
   });
 });

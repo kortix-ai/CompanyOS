@@ -7,13 +7,18 @@
  * Files routes (`/v1/drives/:driveId/…`) show three top folders over the
  * config volume's head: `/Agents` (one `<name>.yaml` per agent), `/Skills`
  * and `/Config` (every other config file, `kortix.yaml` included). Each path
- * answers at the caller's level (iam/path-access.ts): a path at level none
- * is absent from a listing and answers 404. Reads serve the head's bytes.
+ * answers at the caller's level: the one read rule of the raw config file
+ * routes (projects/lib/project-resources.ts `configTreeLevels`), so a path
+ * is none in the tree exactly where `GET /projects/:id/files/content`
+ * answers 404. A path at level none is absent from a listing and answers
+ * 404. Reads serve the head's bytes.
  * A write goes through the config write path as the caller: a person with
  * write saves a new config version (200), an agent session's change is held
  * for a person (202, the write path's body unchanged), a person below write
- * gets the write path's refusal. Nothing moves between the config tree and
- * the Drive (409 `files_move_crosses_config`).
+ * gets the write path's refusal. The write path asks the caller's write
+ * scope: a path of a skill IAM closes opens to a write only with a config
+ * grant at write. Nothing moves between the config tree and the Drive (409
+ * `files_move_crosses_config`).
  *
  * Reserved names (decision AD30): turning `path_access` on refuses with 409
  * `files_reserved_name_taken`, naming the folders, while the Drive holds a
@@ -34,7 +39,7 @@ const { browserSession } = await import('./helpers/browser-session');
 const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, drives, platformUserRoles, projects } = await import('@kortix/db');
+const { accountMembers, drives, iamRoleActions, iamRoles, platformUserRoles, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -103,8 +108,8 @@ const CONFIG: Record<string, string> = {
 };
 
 /** A workspace with `CONFIG` on git and its volume, `config_volume` on, `path_access` as given, automerge off (an agent's change is held). */
-async function treeWorkspace(pathAccess: boolean) {
-  const w = await fx.workspace('on', { main: CONFIG, volume: CONFIG });
+async function treeWorkspace(pathAccess: boolean, files: Record<string, string> = CONFIG) {
+  const w = await fx.workspace('on', { main: files, volume: files });
   await db
     .update(projects)
     .set({ metadata: { experimental: { config_volume: true, path_access: pathAccess } } })
@@ -122,13 +127,21 @@ async function driveOf(w: Workspace, files: Record<string, string>) {
   return { driveId: drive.driveId, volume };
 }
 
-/** A new account member of `w` with no project role (a member), and their bearer. */
-async function member(w: Workspace): Promise<{ userId: string; token: string }> {
+/** A new account member of `w` with no project role (a member), or a custom project role of `actions`, and their bearer. */
+async function member(w: Workspace, actions?: string[]): Promise<{ userId: string; token: string }> {
   const userId = crypto.randomUUID();
   await db.execute(sql`
     insert into auth.users (id, email, instance_id, aud, role)
     values (${userId}::uuid, ${`files-tree-${userId.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
   await insertIntoView(db, accountMembers, { userId, accountId: w.accountId, accountRole: 'member', isSuperAdmin: false });
+  if (actions) {
+    const roleId = crypto.randomUUID();
+    await db.insert(iamRoles).values({ roleId, accountId: w.accountId, key: `files-tree-${roleId.slice(0, 8)}`, name: 'Synthetic role', scopeType: 'project' });
+    await db.insert(iamRoleActions).values(actions.map((action) => ({ roleId, action })));
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+      values (${w.accountId}, 'user', ${userId}, ${roleId}, 'project', ${w.projectId})`);
+  }
   clearAuthorizeCaches();
   return { userId, token: (await createAccountToken({ accountId: w.accountId, userId, name: 'synthetic-files-member' })).secretKey };
 }
@@ -166,6 +179,32 @@ const q = encodeURIComponent;
 type Entry = { path: string; name: string; type: string; size: number; access: string };
 const entriesOf = (r: { json: Record<string, unknown> }) => (r.json.entries as Entry[]).map((e) => ({ path: e.path, type: e.type, access: e.access }));
 const configTops = (r: { json: Record<string, unknown> }) => entriesOf(r).filter((e) => ['/Agents', '/Skills', '/Config'].includes(e.path));
+
+/** One read of the raw project routes (`/v1/projects/:id/<read>`): its status, and the paths a JSON body lists. */
+async function rawRead(w: Workspace, token: string, read: string): Promise<{ status: number; paths: string[] }> {
+  const res = await app.request(`/v1/projects/${w.projectId}/${read}`, { headers: { Authorization: `Bearer ${token}` } });
+  const body: unknown = (res.headers.get('content-type') ?? '').includes('json') ? await res.json() : await res.text();
+  const paths = new Set<string>();
+  const walk = (value: unknown, key: string | null) => {
+    if (Array.isArray(value)) value.forEach((v) => walk(v, key));
+    else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) walk(v, k);
+    else if (key === 'path' && typeof value === 'string') paths.add(value);
+  };
+  walk(body, null);
+  return { status: res.status, paths: [...paths].sort() };
+}
+
+/** `CONFIG` with a second agent and a second skill: `closed` and `notes` are the owner's only (IAM closes them to every other member). */
+const SCOPED: Record<string, string> = {
+  ...CONFIG,
+  'kortix.yaml': ROOT.replace('  triage: skills/triage\n', '  triage: skills/triage\n  notes: skills/notes\n'),
+  'agents/closed.yaml': agentFile('closed', 'Synthetic closed.'),
+  'skills/notes/SKILL.md': SKILL_MD.replaceAll('triage', 'notes'),
+  'skills/notes/references/a.md': 'Synthetic reference.\n',
+};
+
+/** The Files path of config path `path` in the tree, for the root manifest `kortix.yaml` (iam/path-access.ts `treePath`). */
+const treeOf = (path: string) => (path.startsWith('agents/') ? `/Agents/${path.slice(7)}` : path.startsWith('skills/') ? `/Skills/${path.slice(7)}` : `/Config/${path}`);
 
 async function storedOverrides(projectId: string) {
   const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, projectId));
@@ -377,6 +416,107 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
     bustVolumeListCache(volume);
     expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200 });
     expect(await storedOverrides(w.projectId)).toMatchObject({ path_access: true });
+  });
+});
+
+describe('path_access on: one read rule, the Files tree and the raw file routes', () => {
+  test('the same level at every path for a member scoped out of an agent, a member with project.file.read, the owner and an agent session', async () => {
+    const w = await treeWorkspace(true, SCOPED);
+    const { driveId } = await driveOf(w, {});
+    for (const [resourceType, resourceId] of [['agent', 'closed'], ['skill', 'notes']] as const) {
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType, resourceId, principalType: 'member', principalId: w.owner, grantedBy: w.owner });
+    }
+    const m = await member(w);
+    const reader = await member(w, ['project.read', 'project.file.read']);
+    // Each member may use the agent `worker` and is scoped out of `closed`.
+    for (const who of [m, reader]) {
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'worker', principalType: 'member', principalId: who.userId, grantedBy: w.owner });
+    }
+    const session = await fx.agentSession(w, w.owner, AGENT_READS);
+    clearAuthorizeCaches();
+    const principals = { member: m.token, reader: reader.token, owner: w.token, agent: session.bearer.token } as const;
+    const paths = Object.keys(SCOPED).sort();
+
+    /** Per principal and config file: the tree's read, the level its folder lists it at, the raw content read. */
+    const rows: Array<{ who: string; path: string; tree: number; level: string; raw: number }> = [];
+    for (const [who, token] of Object.entries(principals)) {
+      for (const path of paths) {
+        const tree = treeOf(path);
+        const listing = await files(token, 'GET', `${driveId}/files?path=${q(tree.slice(0, tree.lastIndexOf('/')))}`);
+        const listed = listing.status === 200 ? entriesOf(listing).find((e) => e.path === tree) : undefined;
+        rows.push({
+          who,
+          path,
+          tree: (await files(token, 'GET', `${driveId}/files/content?path=${q(tree)}`)).status,
+          level: listed?.access ?? 'none',
+          raw: (await rawRead(w, token, `files/content?path=${q(path)}`)).status,
+        });
+      }
+    }
+    const of = (who: string) => rows.filter((r) => r.who === who);
+
+    // A principal that reads files: the tree reads a file exactly where the raw route does, and lists it where it reads it.
+    for (const who of ['reader', 'owner', 'agent']) {
+      for (const r of of(who)) {
+        expect([who, r.path, r.tree]).toEqual([who, r.path, r.raw]);
+        expect([who, r.path, r.level === 'none']).toEqual([who, r.path, r.tree === 404]);
+      }
+    }
+    // A member reads no file: the raw route's own gate (`project.file.read`) answers 403 first. In the tree,
+    // `/Agents` reads with `project.read`, as `GET /agents/<name>/config` does; `/Skills` and `/Config` stay none.
+    for (const r of of('member')) {
+      expect([r.path, r.raw]).toEqual([r.path, 403]);
+      const agent = /^agents\/([^/]+)\.yaml$/.exec(r.path);
+      const byName = agent ? (await rawRead(w, m.token, `agents/${agent[1]}/config`)).status : 404;
+      expect([r.path, r.tree, r.level === 'none']).toEqual([r.path, byName, byName === 404]);
+    }
+
+    // The table is not vacuous: what each principal reads, at which level.
+    const readable = (who: string) => of(who).filter((r) => r.tree === 200).map((r) => `${r.path}=${r.level}`);
+    expect(readable('owner')).toEqual(paths.map((path) => `${path}=${path.startsWith('agents/') ? 'manage' : 'write'}`));
+    expect(readable('agent')).toEqual(paths.map((path) => `${path}=read`));
+    expect(readable('reader')).toEqual(['agents/worker.yaml=read', 'kortix.yaml=read', 'skills/triage/SKILL.md=read', 'workflows/daily.md=read']);
+    expect(readable('member')).toEqual(['agents/worker.yaml=read']);
+
+    // The raw listings name the files the tree reads: `agents` and `skills` (listed with every file below) for the reader.
+    const treeReads = (prefix: string) => of('reader').filter((r) => r.tree === 200 && r.path.startsWith(prefix)).map((r) => r.path);
+    expect((await rawRead(w, reader.token, 'files?path=agents')).paths).toEqual(treeReads('agents/'));
+    expect((await rawRead(w, reader.token, 'files?path=skills')).paths).toEqual(treeReads('skills/'));
+    expect(entriesOf(await files(reader.token, 'GET', `${driveId}/files?path=/Agents`)).map((e) => e.path)).toEqual(treeReads('agents/').map(treeOf));
+  });
+
+  test('the write scope: a skill IAM closes opens to a read with a read grant, to a write only with a write grant, for a role that writes skills too', async () => {
+    const w = await treeWorkspace(true, SCOPED);
+    const { driveId } = await driveOf(w, {});
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'skill', resourceId: 'notes', principalType: 'member', principalId: w.owner, grantedBy: w.owner });
+    // `project.skill.write` writes every skill it may use; IAM closes `notes` to it.
+    const reader = await member(w, ['project.read', 'project.file.read', 'project.skill.write']);
+    expect(entriesOf(await files(reader.token, 'GET', `${driveId}/files?path=/Skills`))).toEqual([{ path: '/Skills/triage', type: 'dir', access: 'write' }]);
+    const tree = '/Skills/notes/SKILL.md';
+    const edited = `${SCOPED['skills/notes/SKILL.md']}\nEdited in Files.\n`;
+    expect((await files(reader.token, 'GET', `${driveId}/files/content?path=${q(tree)}`)).status).toBe(404);
+
+    // A read grant: the tree and the raw route read it; the write scope still hides it from a write (404, nothing saved),
+    // though the role's own action would write a skill it may use.
+    await storeConfigGrant(w, '/Skills/notes', reader.userId, 'read');
+    expect((await files(reader.token, 'GET', `${driveId}/files/content?path=${q(tree)}`)).text).toBe(SCOPED['skills/notes/SKILL.md']!);
+    expect((await rawRead(w, reader.token, `files/content?path=${q('skills/notes/SKILL.md')}`)).status).toBe(200);
+    expect(entriesOf(await files(reader.token, 'GET', `${driveId}/files?path=${q('/Skills/notes')}`))).toEqual([
+      { path: '/Skills/notes/SKILL.md', type: 'file', access: 'read' },
+      { path: '/Skills/notes/references', type: 'dir', access: 'read' },
+    ]);
+    const head = fx.headOf(w);
+    const refused = await files(reader.token, 'PUT', `${driveId}/files/content?path=${q(tree)}`, { body: edited });
+    expect([refused.status, refused.json.code]).toEqual([404, 'config_file_not_found']);
+    expect(fx.headOf(w)).toBe(head);
+
+    // A write grant: the tree lists it at write, and the save lands as a new version.
+    await storeConfigGrant(w, '/Skills/notes', reader.userId, 'write');
+    expect(entriesOf(await files(reader.token, 'GET', `${driveId}/files?path=${q('/Skills/notes')}`))[0]).toEqual({ path: tree, type: 'file', access: 'write' });
+    const saved = await files(reader.token, 'PUT', `${driveId}/files/content?path=${q(tree)}`, { body: edited });
+    expect(saved.status).toBe(200);
+    expect(fx.headOf(w)).not.toBe(head);
+    expect(fx.fileAtHead(w, 'skills/notes/SKILL.md')).toBe(edited);
   });
 });
 

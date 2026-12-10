@@ -17,7 +17,7 @@
  * config versions. Each answer is the same with the flag off and on (the
  * status and the paths and names the body lists) but one rule: with the flag
  * on, an agent file `agents/<name>.yaml` reads as none for a principal IAM
- * closes that agent to, as the Files tree reads it (`configTreeReadable`).
+ * closes that agent to, as the Files tree reads it (`configTreeLevels`).
  * Today the scope leaves a split agent's own file readable. Principals: the owner, a
  * manager, a viewer (reads files), a member (no file read), a service
  * account, a governed agent session, My Kortix (a session that acts as its

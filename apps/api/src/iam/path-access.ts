@@ -503,76 +503,32 @@ function agentFolderOf(root: string): string {
 }
 
 /**
- * What the read terms of the Files tree read for one principal (design §1
- * `roleRule` and `agentRule`, read side): `project.file.read` as the raw
- * config file routes ask it (a session also needs its repository access),
- * and the agents and skills IAM closes to the principal (today's member-tier
- * scope, `hiddenResourcesForRequest`; null where it does not apply).
+ * The config write actions IAM grants the principal of a Files tree request:
+ * asks (`ask`) each action that writes `/Agents`, `/Skills` or `/Config`
+ * once, at once. The tree's level reads them as `ConfigPathFacts.writes`.
  */
-export interface ConfigTreeReads {
-  fileRead: boolean;
-  closedAgent: ((name: string) => boolean) | null;
-  closedSkill: ((slug: string) => boolean) | null;
-}
-
-/**
- * Whether the principal's rule reads tree path `tree` (design §1): an agent
- * file, unless IAM closes that agent (`/Agents` itself needs no action:
- * `project.read` is every member's); `/Skills`, with
- * `project.skill.write` or `project.file.read`, unless IAM closes the skill;
- * `/Config`, with `project.file.read` (or `project.file.write`). Where it
- * does not, the rule is none; a config grant still opens the path.
- */
-export function configTreeReadable(tree: string, writes: ReadonlySet<string>, reads: ConfigTreeReads): boolean {
-  if (pathWithinFolder(tree, CONFIG_TREE.agents)) {
-    const name = tree.slice(CONFIG_TREE.agents.length + 1).replace(/\.ya?ml$/i, '');
-    return !name || !reads.closedAgent?.(name);
-  }
-  if (pathWithinFolder(tree, CONFIG_TREE.skills)) {
-    const slug = tree.split('/')[2];
-    return (reads.fileRead || writes.has(PROJECT_ACTIONS.PROJECT_SKILL_WRITE)) && !(slug && reads.closedSkill?.(slug));
-  }
-  return reads.fileRead || writes.has(PROJECT_ACTIONS.PROJECT_FILE_WRITE);
-}
-
-/** One principal's facts for the Files tree's config folders: loaded once per request. */
-export interface ConfigTreeFacts {
-  /** The write actions IAM grants, the read terms as `hidden`, and the principal and its config grants. */
-  config: ConfigPathFacts & { access: ConfigAccessFacts };
-  /** {@link configTreeReadable} of these facts. */
-  readable: (tree: string) => boolean;
-}
-
-/**
- * The Files tree's facts: asks IAM (`ask`) each of the three config write
- * actions once, at once; `hidden` is the read terms
- * ({@link configTreeReadable}) of a config path's tree path.
- */
-export async function loadConfigTreeFacts(ask: (action: ConfigWriteAction) => Promise<boolean>, reads: ConfigTreeReads, access: ConfigAccessFacts): Promise<ConfigTreeFacts> {
+export async function loadConfigTreeWrites(ask: (action: ConfigWriteAction) => Promise<boolean>): Promise<ReadonlySet<string>> {
   const actions = [...new Set(Object.values(CONFIG_FOLDER_WRITE))];
   const held = await Promise.all(actions.map(ask));
-  const writes = new Set<string>(actions.filter((_, i) => held[i]));
-  const readable = (tree: string) => configTreeReadable(tree, writes, reads);
-  return { config: { writes, hidden: (path) => !readable(treePath(path, access.root)), access }, readable };
+  return new Set<string>(actions.filter((_, i) => held[i]));
 }
 
 /**
- * The level at tree path `tree` of the Files tree: a path a config path maps
- * to ({@link configPathOf}, a file or a folder) takes {@link configAccessLevel}
- * of that path; a top folder takes the rule at its config folder (`/Agents`:
- * the agent folder, `/Skills`: `skills`, `/Config`: the config root, whose
- * action is `project.file.write`) and the grants on it. None for a tree path
- * no config path maps to.
+ * The level at a top folder of the config tree (`/Agents`, `/Skills`,
+ * `/Config`): the principal's rule ({@link roleRule}, {@link agentRule}) at
+ * the config folder it stands on ({@link configTreeSource}), with the
+ * write actions `writes` and the read term `access.fileRead`, and the config
+ * grants on it. The read scope never hides a top folder: it hides an agent's
+ * file or a skill's folder below one. A path below a top folder takes the
+ * read scope's level (projects/lib/project-resources.ts `configTreeLevels`).
  */
-export function configTreeLevel(tree: string, facts: ConfigTreeFacts): PathLevel {
-  const { access } = facts.config;
-  const path = configPathOf(tree, access.root);
-  if (path) return configAccessLevel(path, facts.config, access);
-  const folder = configTreeSource(tree, access.root);
-  if (folder === null) return 'none';
-  const may: ConfigMay = (action) => facts.config.writes.has(action);
-  const rule = !facts.readable(tree) ? 'none' : access.kind === 'agent' ? agentRule(may, folder, tree) : roleRule(may, folder, tree);
-  const granted = grantLevel(access.grants, tree);
+export function configTreeTopLevel(top: string, writes: ReadonlySet<string>, access: ConfigAccessFacts): PathLevel {
+  if (!CONFIG_TREE_FOLDERS.includes(top)) return 'none';
+  const folder = configTreeSource(top, access.root)!;
+  const may: ConfigMay = (action) => writes.has(action);
+  const fileRead = access.fileRead ?? true;
+  const rule = access.kind === 'agent' ? agentRule(may, folder, top, fileRead) : roleRule(may, folder, top, fileRead);
+  const granted = grantLevel(access.grants, top);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
 

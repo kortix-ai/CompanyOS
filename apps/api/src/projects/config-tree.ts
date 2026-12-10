@@ -10,13 +10,16 @@
  * serves: {@link loadConfigTree} answers null with no query, and the Files
  * tree is today's.
  *
- * Who sees what: each tree path's level (`configTreeLevel`, which is
- * `configAccessLevel` for a path a config path maps to): the principal's
- * rule, where the read terms of design §1 let it read (an agent file unless
- * IAM closes that agent; `/Skills` with `project.skill.write` or
- * `project.file.read`, unless IAM closes the skill; `/Config` with
- * `project.file.read`), and the config grants that reach it. A path at
- * level none is absent from a listing and answers 404, naming nothing.
+ * Who sees what: one read rule with the raw config file routes. A path a
+ * config path maps to takes the read scope's level at the head
+ * (projects/lib/project-resources.ts `configTreeLevels`): the principal's
+ * rule (`roleRule` / `agentRule`, with IAM's config write actions and its
+ * `project.file.read` answer as `fileRead`) where the scope does not hide
+ * the path (the file of an agent, or the folder of a skill, IAM closes to
+ * the principal), and the config grants that reach it. A top folder takes
+ * the rule at its config folder and its grants (`configTreeTopLevel`). A path
+ * at level none is absent from a listing and answers 404, naming nothing:
+ * where a raw file route answers 404 too.
  *
  * Reads: a listing lists the head's files once (at most
  * `CONFIG_LIST_MAX_PAGES` pages); a read serves the head's bytes. The head
@@ -26,12 +29,16 @@
  * tree) go through the one write path as the caller (`submitConfigChange` →
  * `applyConfigChange`): it saves (200 with the new version), holds an agent
  * session's change for a person (202, its body unchanged), or refuses (its
- * refusal unchanged). The base is the head this request read, or the version
- * the caller names (`If-Match`). A version's message names no path: a reader
- * of the versions may not see every path.
+ * refusal unchanged). The write path asks the caller's write scope, as
+ * `POST /config/changes` asks it: a path the scope hides (an agent's or a
+ * skill's IAM closes) opens to a write only with a config grant at write or
+ * above. The base is the head this request read, or the version the caller
+ * names (`If-Match`). A version's message names no path: a reader of the
+ * versions may not see every path.
  */
 import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_PATHS, CONFIG_FILE_NOT_TEXT_CODE } from '@kortix/api-contract';
 import type { AgentGrant } from '@kortix/db';
+import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import { pathWithinFolder } from '../drives/folders';
 import { DriveStorageError } from '../drives/volumes';
 import { resolveFeatureFlag } from '../feature-flags/registry';
@@ -40,22 +47,22 @@ import { authorize } from '../iam/authorize';
 import {
   CONFIG_TREE_FOLDERS,
   configPathOf,
-  configTreeLevel,
   configTreeSource,
+  configTreeTopLevel,
   loadConfigPrincipal,
-  loadConfigTreeFacts,
+  loadConfigTreeWrites,
   treePath,
-  type ConfigTreeFacts,
+  type ConfigAccessFacts,
   type PathLevel,
 } from '../iam/path-access';
 import { isContentPath } from './config-source/config-paths';
 import { CONFIG_LIST_MAX_PAGES, readConfigFileBytes, readConfigTree, statConfigPath, type ConfigVolume } from './config-volume';
-import { storageRefusal, submitConfigChange, versionReadRefusal, type ConfigWriteAnswer, type ConfigWriter } from './config-versions/service';
+import { storageRefusal, submitConfigChange, versionReadRefusal, type ConfigWriteAnswer, type ConfigWriter, type ScopeAt } from './config-versions/service';
 import { volumeReadUnavailable } from './config-source/volume';
 import { isRepoFileNotFoundError } from './git/files';
 import { configHoldRule } from './lib/config-save';
 import { servedConfigVolume } from './lib/config-volume-files';
-import { hiddenResourcesForRequest } from './lib/project-resources';
+import { configTreeLevels, resourceDeniersAtVersions, type ResourceDenier } from './lib/project-resources';
 import type { ProjectRow } from './lib/serializers';
 
 /** One workspace's config tree for one request, at the head it read. */
@@ -65,7 +72,12 @@ export interface ConfigTree {
   cv: ConfigVolume;
   /** The config version every listing and read of the request reads, and a write's base unless the caller names one. */
   head: string;
-  facts: ConfigTreeFacts;
+  /** The caller's principal, its config grants, the root manifest and IAM's `project.file.read` answer (`fileRead`). */
+  access: ConfigAccessFacts;
+  /** The config write actions IAM grants the caller (`loadConfigTreeWrites`). */
+  writes: ReadonlySet<string>;
+  /** The read scope's level at a config path of the head (`configTreeLevels`). */
+  level: (path: string, writes: ReadonlySet<string>) => PathLevel;
 }
 
 /** Who asks, as the route reads it. */
@@ -112,25 +124,23 @@ const pathInvalid = (path: string) =>
 /**
  * The config tree of `row` for `caller`, or null: `path_access` is off (read
  * from the row, no query) or the config volume does not serve the workspace.
- * Loads the caller's facts once: the three config write actions, the read
- * terms (`project.file.read`, the agents and skills IAM closes) and the
- * config grants that reach the caller.
+ * Loads the caller's facts once: `project.file.read`, the three config write
+ * actions, the principal and the config grants that reach it, and the read
+ * scope at the head (the agents and skills IAM closes).
  */
 export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller): Promise<ConfigTree | null> {
   const cv = await configTreeVolume(row);
   if (!cv?.head) return null;
   const projectId = row.projectId;
-  const [fileRead, closed, principal] = await Promise.all([
+  const [fileRead, writes, principal] = await Promise.all([
     caller.fileRead(),
-    hiddenResourcesForRequest({ actor: caller.actor, projectId }),
+    loadConfigTreeWrites(async (action) => (await authorize(caller.actor, action, { type: 'project', id: projectId })).allowed),
     loadConfigPrincipal(caller.actor, projectId),
   ]);
-  const facts = await loadConfigTreeFacts(
-    async (action) => (await authorize(caller.actor, action, { type: 'project', id: projectId })).allowed,
-    { fileRead, closedAgent: closed?.agent ?? null, closedSkill: closed?.skill ?? null },
-    { ...principal, root: row.manifestPath || 'kortix.yaml' },
-  );
-  return { row, actor: caller.actor, cv, head: cv.head, facts };
+  // The root manifest as the read scope names it (`readAccessOf`), so both trees map the same paths.
+  const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead };
+  const level = await configTreeLevels({ actor: caller.actor, projectId, row, access }, cv.head);
+  return { row, actor: caller.actor, cv, head: cv.head, access, writes, level };
 }
 
 /** The config volume the Files tree shows, or null: `path_access` is off (read from the row, no query) or the volume does not serve `row`. */
@@ -145,14 +155,19 @@ export async function configTreeShown(row: ProjectRow): Promise<boolean> {
   return (await configTreeVolume(row)) !== null;
 }
 
-/** The caller's level at tree path `path`. */
+/**
+ * The caller's level at tree path `path`: a top folder's (`configTreeTopLevel`),
+ * else the read scope's at the config path it maps to; none where none maps.
+ */
 export function configTreeAccess(tree: ConfigTree, path: string): PathLevel {
-  return configTreeLevel(path, tree.facts);
+  if (CONFIG_TREE_FOLDERS.includes(path)) return configTreeTopLevel(path, tree.writes, tree.access);
+  const configPath = configPathOf(path, tree.access.root);
+  return configPath ? tree.level(configPath, tree.writes) : 'none';
 }
 
 /** The config path of Files path `path`, or null: it names no config file (a top folder, `/Agents/notes.md`, workspace content). */
 function configFileOf(tree: ConfigTree, path: string): string | null {
-  const configPath = configPathOf(path, tree.facts.config.access.root);
+  const configPath = configPathOf(path, tree.access.root);
   return configPath && !isContentPath(configPath) ? configPath : null;
 }
 
@@ -164,7 +179,7 @@ function configFileOf(tree: ConfigTree, path: string): string | null {
 export function configTreeTopEntries(tree: ConfigTree): ConfigTreeEntry[] {
   return CONFIG_TREE_FOLDERS.flatMap((top) => {
     const access = configTreeAccess(tree, top);
-    const granted = tree.facts.config.access.grants.some((g) => pathWithinFolder(g.path, top));
+    const granted = tree.access.grants.some((g) => pathWithinFolder(g.path, top));
     return access !== 'none' || granted ? [{ path: top, name: top.slice(1), type: 'dir' as const, size: 0, mtime: 0, access }] : [];
   });
 }
@@ -182,7 +197,7 @@ interface TreeFile {
  * holds no such folder, or `folder` names a file.
  */
 async function filesUnder(tree: ConfigTree, folder: string): Promise<TreeFile[]> {
-  const root = tree.facts.config.access.root;
+  const root = tree.access.root;
   const prefix = configTreeSource(folder, root);
   if (prefix === null) return [];
   let listed;
@@ -211,7 +226,7 @@ export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Pr
   if (!top && files.length === 0) return null;
   const access = configTreeAccess(tree, folder);
   const visible = files.filter((f) => configTreeAccess(tree, f.tree) !== 'none');
-  const granted = tree.facts.config.access.grants.some((g) => pathWithinFolder(g.path, folder));
+  const granted = tree.access.grants.some((g) => pathWithinFolder(g.path, folder));
   if (access === 'none' && visible.length === 0 && !(top && granted)) return null;
   const entries = new Map<string, ConfigTreeEntry>();
   for (const f of visible) {
@@ -367,9 +382,8 @@ export async function moveConfigTreePath(tree: ConfigTree, from: string, to: str
  * volume outage 503 `config_volume_unavailable` (thrown).
  */
 async function submit(tree: ConfigTree, opts: ConfigTreeWriteOptions, change: { files: Array<{ path: string; content: string }>; removes: string[]; message: string }): Promise<ConfigTreeWrite> {
-  // The one hold rule of every config writer: an agent session's change may be held (202); a person's never is. The
-  // tree decided each path's level before (404 at none), so the write path's own scope check hides nothing more.
-  const writer: ConfigWriter = { actor: tree.actor, ...opts.request, hold: await configHoldRule({ actor: tree.actor, ...opts.request }, tree.row), hiddenAt: async () => null };
+  // The one hold rule of every config writer: an agent session's change may be held (202); a person's never is.
+  const writer: ConfigWriter = { actor: tree.actor, ...opts.request, hold: await configHoldRule({ actor: tree.actor, ...opts.request }, tree.row), hiddenAt: writeScope(tree) };
   try {
     return { ok: true, answer: await submitConfigChange(writer, tree.row, { ...change, base: opts.base ?? tree.head }, opts.deadline) };
   } catch (err) {
@@ -377,4 +391,24 @@ async function submit(tree: ConfigTree, opts: ConfigTreeWriteOptions, change: { 
     if (known) return { ok: true, answer: { ok: false, ...known } };
     throw volumeReadUnavailable(tree.row.projectId, err) ?? err;
   }
+}
+
+/**
+ * The caller's write scope at the head and at `refs` (the read scope with
+ * `need: 'write'`, as projects/routes/config-versions.ts `hiddenAt` asks it
+ * for `POST /config/changes`), failing closed: a path of an agent or a skill
+ * IAM closes to the caller is hidden unless a config grant opens it at write
+ * or above; when the config at the head or at one of `refs` cannot be read,
+ * every path is hidden. The write path answers a hidden path 404.
+ */
+function writeScope(tree: ConfigTree): ScopeAt {
+  const ctx = { actor: tree.actor, projectId: tree.row.projectId, row: tree.row, need: 'write' as const, access: tree.access };
+  return async (refs) => {
+    const deniers = await resourceDeniersAtVersions(ctx, tree.head, refs, refs.length);
+    if (!deniers) return null;
+    const atRefs = refs.map((ref) => deniers.at(ref));
+    if (deniers.head === undefined || atRefs.some((denier) => denier === undefined)) return () => true;
+    const all = [deniers.head, ...atRefs].filter((denier): denier is ResourceDenier => !!denier);
+    return all.length ? (path: string) => all.some((denier) => denier.isDenied(path)) : null;
+  };
 }

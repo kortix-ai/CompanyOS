@@ -7,14 +7,14 @@ import {
   type ConfigAccessFacts,
   configAccessLevel,
   configPathOf,
-  configTreeLevel,
+  configTreeTopLevel,
   type ConfigPathFacts,
   configPrincipalKind,
   configWriteAction,
   configWriteTargets,
   grantLevel,
   loadConfigAccessFacts,
-  loadConfigTreeFacts,
+  loadConfigTreeWrites,
   loadConfigWriteFacts,
   NO_CONFIG_WRITES,
   pathLevel,
@@ -471,67 +471,35 @@ describe('configPathOf: the inverse of treePath, for the Files tree', () => {
   });
 });
 
-describe('configTreeLevel: the Files tree reads only what the read terms let the principal read', () => {
-  const ROOT = 'kortix.yaml';
-  const load = (writes: string[], reads: { fileRead: boolean; closedAgent?: (name: string) => boolean; closedSkill?: (slug: string) => boolean }, grants: FolderGrant[] = [], kind: ConfigAccessFacts['kind'] = 'person') =>
-    loadConfigTreeFacts(async (action) => writes.includes(action), { fileRead: reads.fileRead, closedAgent: reads.closedAgent ?? null, closedSkill: reads.closedSkill ?? null }, { kind, root: ROOT, grants });
-  const levels = (facts: Awaited<ReturnType<typeof load>>, trees: string[]) => Object.fromEntries(trees.map((t) => [t, configTreeLevel(t, facts)]));
-  const TREES = ['/Agents', '/Agents/alpha.yaml', '/Agents/closed.yaml', '/Skills', '/Skills/triage/SKILL.md', '/Config', '/Config/kortix.yaml', '/Config/workflows/daily.md'];
+describe('configTreeTopLevel: a top folder of the Files tree takes the rule at its config folder and its grants', () => {
+  const access = (fileRead: boolean, grants: FolderGrant[] = [], kind: ConfigAccessFacts['kind'] = 'person'): ConfigAccessFacts => ({ kind, root: 'kortix.yaml', grants, fileRead });
+  const tops = (writes: string[], facts: ConfigAccessFacts) => Object.fromEntries(['/Agents', '/Skills', '/Config'].map((top) => [top, configTreeTopLevel(top, new Set(writes), facts)]));
 
-  test('an owner: the write rule at every path; a member: /Agents and the agents IAM opens, nothing else', async () => {
-    expect(levels(await load([AGENT, SKILL, FILE], { fileRead: true }), TREES)).toEqual({
-      '/Agents': 'manage',
-      '/Agents/alpha.yaml': 'manage',
-      '/Agents/closed.yaml': 'manage',
-      '/Skills': 'write',
-      '/Skills/triage/SKILL.md': 'write',
-      '/Config': 'write',
-      '/Config/kortix.yaml': 'write',
-      '/Config/workflows/daily.md': 'write',
-    });
-    expect(levels(await load([], { fileRead: false, closedAgent: (n) => n === 'closed' }), TREES)).toEqual({
-      '/Agents': 'read',
-      '/Agents/alpha.yaml': 'read',
-      '/Agents/closed.yaml': 'none',
-      '/Skills': 'none',
-      '/Skills/triage/SKILL.md': 'none',
-      '/Config': 'none',
-      '/Config/kortix.yaml': 'none',
-      '/Config/workflows/daily.md': 'none',
-    });
+  test('the read terms of roleRule: /Agents reads with no action, /Skills and /Config with project.file.read; a write action writes', () => {
+    expect(tops([AGENT, SKILL, FILE], access(true))).toEqual({ '/Agents': 'manage', '/Skills': 'write', '/Config': 'write' });
+    expect(tops([], access(false))).toEqual({ '/Agents': 'read', '/Skills': 'none', '/Config': 'none' });
+    expect(tops([], access(true))).toEqual({ '/Agents': 'read', '/Skills': 'read', '/Config': 'read' });
+    expect(tops([SKILL], access(false))).toEqual({ '/Agents': 'read', '/Skills': 'write', '/Config': 'none' });
+    // An agent's live rule is the same rule.
+    expect(tops([FILE], access(false, [], 'agent'))).toEqual({ '/Agents': 'read', '/Skills': 'none', '/Config': 'write' });
   });
 
-  test('project.file.read reads /Skills and /Config; project.skill.write writes /Skills without it; a closed skill is none', async () => {
-    const reader = await load([], { fileRead: true, closedSkill: (s) => s === 'closed' });
-    expect(levels(reader, ['/Skills/triage/SKILL.md', '/Skills/closed/SKILL.md', '/Config/kortix.yaml'])).toEqual({
-      '/Skills/triage/SKILL.md': 'read',
-      '/Skills/closed/SKILL.md': 'none',
-      '/Config/kortix.yaml': 'read',
-    });
-    expect(levels(await load([SKILL], { fileRead: false }), ['/Skills', '/Skills/triage/SKILL.md', '/Config/kortix.yaml'])).toEqual({
-      '/Skills': 'write',
-      '/Skills/triage/SKILL.md': 'write',
-      '/Config/kortix.yaml': 'none',
-    });
+  test('a grant on the top folder raises it; a grant below it does not; a path below a top folder is none here', () => {
+    const grants: FolderGrant[] = [
+      { path: '/Config', level: 'read', principalType: 'user', principalId: 'ana' },
+      { path: '/Skills/triage', level: 'write', principalType: 'user', principalId: 'ana' },
+    ];
+    expect(tops([], access(false, grants))).toEqual({ '/Agents': 'read', '/Skills': 'none', '/Config': 'read' });
+    expect(configTreeTopLevel('/Config/kortix.yaml', new Set([FILE]), access(true))).toBe('none');
   });
 
-  test('a config grant opens its path past the read terms; the folders above it stay none', async () => {
-    const grants: FolderGrant[] = [{ path: '/Config/workflows', level: 'read', principalType: 'user', principalId: 'ana' }];
-    expect(levels(await load([], { fileRead: false }, grants), ['/Config', '/Config/workflows', '/Config/workflows/daily.md', '/Config/kortix.yaml'])).toEqual({
-      '/Config': 'none',
-      '/Config/workflows': 'read',
-      '/Config/workflows/daily.md': 'read',
-      '/Config/kortix.yaml': 'none',
+  test('loadConfigTreeWrites asks each config write action once and keeps the ones IAM grants', async () => {
+    const asked: string[] = [];
+    const writes = await loadConfigTreeWrites(async (action) => {
+      asked.push(action);
+      return action !== SKILL;
     });
-  });
-
-  test('a tree path no config path maps to: none', async () => {
-    const owner = await load([AGENT, SKILL, FILE], { fileRead: true });
-    expect(levels(owner, ['/Agents/notes.md', '/Config/agents/alpha.yaml', '/Project', '/'])).toEqual({
-      '/Agents/notes.md': 'none',
-      '/Config/agents/alpha.yaml': 'none',
-      '/Project': 'none',
-      '/': 'none',
-    });
+    expect(asked.sort()).toEqual([AGENT, FILE, SKILL].sort());
+    expect([...writes].sort()).toEqual([AGENT, FILE].sort());
   });
 });

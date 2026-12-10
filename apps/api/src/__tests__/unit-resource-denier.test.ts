@@ -253,7 +253,7 @@ describe('buildResourceDenier — with path_access on, a config grant opens what
 });
 
 // With `path_access` on, an agent file reads as none while IAM closes the
-// agent its file name names (the Files tree's rule, `configTreeReadable`):
+// agent its file name names (the Files tree's rule, `configTreeLevels`):
 // a split agent's own file, which the scope leaves readable today.
 describe('buildResourceDenier — with path_access on, the agent file of a closed agent is hidden (A4.1)', () => {
   // A split config: each agent's block in its own file, no prompt file (`scopeDeclarations` gives no path).

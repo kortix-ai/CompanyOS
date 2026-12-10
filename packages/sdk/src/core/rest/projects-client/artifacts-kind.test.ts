@@ -83,3 +83,17 @@ test('keepalive saves share one budget: a second one over the limit while the fi
   await saveArtifact('p1', 'a1', body, { keepalive: true });
   expect(inits.map((i) => !!i.keepalive)).toEqual([true, false, true]);
 });
+
+test('a refused save rejects with the server code and leaves the message to the editor (no global error toast)', async () => {
+  const onError = mock(() => {});
+  configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError });
+  globalThis.fetch = mock(async () =>
+    new Response(JSON.stringify({ error: 'assets/a.png is larger than 16 MB', code: 'file_too_large' }), {
+      status: 413,
+      headers: { 'content-type': 'application/json' },
+    }),
+  ) as unknown as typeof fetch;
+  const err = await saveArtifact('p1', 'a1', { files: { 'assets/a.png': { content_base64: 'AA==' } } }).catch((e) => e);
+  expect(err).toMatchObject({ status: 413, code: 'file_too_large' });
+  expect(onError).not.toHaveBeenCalled();
+});

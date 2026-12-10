@@ -281,8 +281,13 @@ export async function saveArtifact(
   const keepalive = !!options?.keepalive && keepaliveBytes + bytes < KEEPALIVE_MAX_BYTES;
   if (keepalive) keepaliveBytes += bytes;
   try {
+    // The editor shows its own save state and refusals (a file too large, a conflict): no
+    // second, generic error toast from the host.
     return unwrap(
-      await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input, keepalive ? { keepalive } : undefined),
+      await backendApi.put<ArtifactDetail>(`${base(projectId)}/${artifactId}`, input, {
+        showErrors: false,
+        ...(keepalive ? { keepalive } : {}),
+      }),
     );
   } finally {
     if (keepalive) keepaliveBytes -= bytes;

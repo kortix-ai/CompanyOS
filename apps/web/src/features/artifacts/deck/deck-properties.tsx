@@ -36,6 +36,7 @@ import {
 import { Switch } from '@kortix/ui/switch';
 import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
 import {
+  ArrowClockwiseIcon,
   CaretRightIcon,
   CornersOutIcon,
   MinusIcon,
@@ -1527,7 +1528,7 @@ function LayoutSection({ reads, ids, write }: SectionCtx) {
         <NumberField label="W" name={t('props.width')} values={boxField('w')} unit="px" min={1} testId="deck-props-w" onChange={(ns, m, s) => setBox('w', ns, m, s)} />
         <NumberField label="H" name={t('props.height')} values={boxField('h')} unit="px" min={1} testId="deck-props-h" onChange={(ns, m, s) => setBox('h', ns, m, s)} />
         <NumberField
-          label="°"
+          label={<ArrowClockwiseIcon aria-hidden />}
           name={t('props.rotation')}
           values={boxField('rotate')}
           unit="deg"

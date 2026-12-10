@@ -24,7 +24,7 @@
  * `project.file.read`; and with the flag off, or on but unseeded, the
  * release ids are the ones of today. Every id, name and file is synthetic.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const helper = await import('./helpers/config-release-volume');
 const { V, store, workspace, archiveMembers, desired } = helper;
@@ -50,9 +50,10 @@ const { agentConfigEtag, manifestPiPackages, manifestWorkspaceSetup, resolveSele
 const { sessionGovernance } = await import('../projects/lib/session-governance');
 const { configReleaseEnvForSession } = await import('../config-releases/publish');
 const { configArchiveKey } = await import('../config-releases/store');
-const { loadProjectAgents } = await import('../projects/agents/parse');
+const rosterModule = await import('../projects/agents/parse');
+const { loadProjectAgents } = rosterModule;
 const { repositoryAccessFor } = await import('../projects/lib/session-repository-access');
-const { sessionWorkspaceAllowsRepositoryAccess } = await import('../projects/lib/session-workspace-access');
+const { sessionWorkspaceAllowsRepositoryAccess, SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE } = await import('../projects/lib/session-workspace-access');
 const { sessionPushGovernance } = await import('../projects/lib/sandbox-session-push');
 const { latestAgentConfigEtag } = await import('../projects/lib/session-reload');
 
@@ -453,6 +454,36 @@ describe("path_access on: a session keeps its agent (OQ2); the clone (OQ3); the 
     }
     const [alpha, beta] = await Promise.all([viewDesired(w, 'alpha'), viewDesired(w, 'beta')]);
     expect(alpha.descriptor.compiled_governance_etag).not.toBe(beta.descriptor.compiled_governance_etag);
+  });
+
+  test('a re-decision that fails in view mode fails closed for that request: 403, nothing stored; the next good read restores access (OQ3)', async () => {
+    const metadataOf = async (sessionId: string) =>
+      (await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.metadata;
+    const fresh = () => (__resetGitProxyAuthzMemoForTests(), __clearConfigViewsForTests(), clearAuthorizeCaches());
+    const git = () => authorizeGitProxy(w.alpha.token, w.projectId, 'read');
+    const gate = () => sessionWorkspaceAllowsRepositoryAccess({ sessionId: w.alpha.sessionId, accountId: w.accountId, projectId: w.projectId });
+    const STORED = { repository_access: true, repository_access_view: true };
+    await db.update(projectSessions).set({ metadata: STORED }).where(eq(projectSessions.sessionId, w.alpha.sessionId));
+    fresh();
+    expect([(await git()).ok, await gate()]).toEqual([true, true]);
+    // The roster read throws (a synthetic fault): the Git proxy and a repository route refuse; the stored value stays.
+    const roster = spyOn(rosterModule, 'loadProjectAgents').mockImplementation(async () => {
+      throw new Error('synthetic roster read fault');
+    });
+    try {
+      fresh();
+      const refused = await git();
+      expect([refused.ok, refused.ok ? null : refused.status, refused.ok ? null : refused.message.startsWith(SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE)]).toEqual([false, 403, true]);
+      expect(await gate()).toBe(false);
+      expect(roster).toHaveBeenCalled();
+    } finally {
+      roster.mockRestore();
+    }
+    expect(await metadataOf(w.alpha.sessionId)).toEqual(STORED);
+    // The fault clears: the next request is let through again.
+    fresh();
+    expect([(await git()).ok, await gate()]).toEqual([true, true]);
+    expect(await metadataOf(w.alpha.sessionId)).toEqual(STORED);
   });
 
   test('a narrowed view loses the clone: the next Git request is refused, and a repository route refuses a session view mode decided (OQ3)', async () => {

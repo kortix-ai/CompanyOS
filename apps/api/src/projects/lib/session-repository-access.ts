@@ -239,6 +239,11 @@ const gateDeps: RefreshRepositoryAccessDeps = { ...defaultDeps, loadAgents: load
  * mode comes from `project`, the project row the gate read (the Git proxy),
  * else from the session's marker ({@link REPOSITORY_ACCESS_BY_VIEW}). The
  * view's facts are memoized for 60 s (config-releases/view.ts).
+ *
+ * A failed read decides nothing: the stored value stands. In view mode a
+ * gate (`only: 'grant'`) fails closed instead: it answers `false` for this
+ * request and stores nothing, so the next good read restores access. A clone
+ * on a read that failed could bypass the view (OQ3).
  */
 export async function refreshSessionRepositoryAccess(
   session: SessionRepositoryAccessRow,
@@ -274,7 +279,15 @@ export async function refreshSessionRepositoryAccess(
       { launcherMayRead: deps.launcherMayRead },
     );
   } catch (error) {
-    // Never decide on a failed read: the stored value stands.
+    // Never decide on a failed read: nothing is stored.
+    if (opts.only === 'grant' && (viewed || byView)) {
+      logger.warn('[session-repository-access] could not decide repository access in view mode; this request is refused, the stored value stays', {
+        session_id: session.sessionId,
+        project_id: session.projectId,
+        error: errorMessage(error),
+      });
+      return false;
+    }
     logger.warn('[session-repository-access] could not decide repository access; the stored value stands', {
       session_id: session.sessionId,
       project_id: session.projectId,

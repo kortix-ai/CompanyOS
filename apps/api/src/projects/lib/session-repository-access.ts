@@ -29,6 +29,12 @@
  * It never widens on doubt: a manifest that cannot be read keeps the stored
  * value, and every repository route and the Git proxy still authorize the
  * session's actor (its owner's role ∩ its agent's grant) on every call.
+ *
+ * With `path_access` on and the config volume serving the workspace
+ * (Drive-style Access Plan A5.1, OQ3 / AD33, `CLONE_NEEDS_WHOLE_CONFIG_READ`
+ * in config-releases/view.ts), the agent must also read the whole config
+ * tree: the clone holds every config file, so it would bypass the session's
+ * view. The flag is read from the project row's metadata with no query.
  */
 import { projectSessions } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
@@ -36,6 +42,7 @@ import { logger } from '../../lib/logger';
 import { isServiceAccountActive } from '../../repositories/service-accounts';
 import { db } from '../../shared/db';
 import { errorMessage } from '../../shared/error-message';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 // Types only: the agents module loads the manifest stack, and the session
 // lifecycle modules that import this one must not pull it in at load time.
 import type { LoadedAgents } from '../agents';
@@ -61,14 +68,48 @@ export async function repositoryAccessFor(
     launcher: RepositoryLauncher;
     accountId: string;
     projectId: string;
+    /** The project row: its `metadata` decides `path_access` (OQ3). Absent: the rule as with the flag off. */
+    project?: ViewedProject;
   },
   deps: { launcherMayRead: typeof launcherMayReadRepository } = { launcherMayRead: launcherMayReadRepository },
 ): Promise<boolean> {
   const { agentGrantAllowsRepository } = await import('../agents');
   if (!agentGrantAllowsRepository(input.agentName, input.loadedAgents)) return false;
-  if (input.launcher.kind === 'service_account') return true;
-  if (!input.launcher.userId) return false;
-  return deps.launcherMayRead(input.launcher.userId, input.accountId, input.projectId);
+  if (input.launcher.kind === 'person') {
+    if (!input.launcher.userId) return false;
+    if (!(await deps.launcherMayRead(input.launcher.userId, input.accountId, input.projectId))) return false;
+  }
+  return input.project && resolveFeatureFlag(input.project.metadata, 'path_access') ? viewReadsWholeConfigFor({ ...input, project: input.project }) : true;
+}
+
+/** The project fields the view reads. */
+export interface ViewedProject {
+  projectId: string;
+  manifestPath?: string | null;
+  metadata?: unknown;
+}
+
+/**
+ * OQ3: does the session's view read the whole config tree? True when the
+ * switch is off or git serves the workspace (the rule as with the flag off).
+ * The principal is the session's agent; in a workspace that declares no
+ * agents, the launching person.
+ */
+async function viewReadsWholeConfigFor(input: {
+  agentName: string;
+  loadedAgents: LoadedAgents;
+  launcher: RepositoryLauncher;
+  project: ViewedProject;
+}): Promise<boolean> {
+  // Loaded on use: the config release modules must not load with the session lifecycle modules.
+  const view = await import('../../config-releases/view');
+  if (!view.CLONE_NEEDS_WHOLE_CONFIG_READ || !(await view.pathAccessVersion(input.project))) return true;
+  const { agentSpecFromLoadedAgents } = await import('../agents');
+  const spec = agentSpecFromLoadedAgents(input.agentName, input.loadedAgents);
+  const variant = input.loadedAgents.specs.length === 0 ? view.VIEW_OF_OWNER : (`view:${spec?.name ?? input.agentName}` as const);
+  const owner = input.launcher.kind === 'person' ? input.launcher.userId : null;
+  const loaded = await view.loadConfigView(input.project, variant, owner);
+  return !!loaded && view.viewReadsWholeConfig(loaded, input.project.manifestPath ?? 'kortix.yaml');
 }
 
 export interface SessionRepositoryAccessRow {
@@ -81,7 +122,8 @@ export interface SessionRepositoryAccessRow {
 }
 
 export interface RefreshRepositoryAccessDeps {
-  loadAgents: (projectId: string) => Promise<LoadedAgents | null>;
+  /** The agents, and the project row they were read for (`project`: its `metadata` decides `path_access`, OQ3). */
+  loadAgents: (projectId: string) => Promise<(LoadedAgents & { project?: ViewedProject }) | null>;
   isServiceAccount: (accountId: string, userId: string) => Promise<boolean>;
   launcherMayRead: typeof launcherMayReadRepository;
   /** Store the decided value; `projectId` is the session's project. */
@@ -94,13 +136,13 @@ export interface RefreshRepositoryAccessDeps {
  * each folder in at most that many pages, and past them the read fails, so
  * the stored value stands.
  */
-async function loadAgentsForProject(projectId: string, maxListPages?: number): Promise<LoadedAgents | null> {
+async function loadAgentsForProject(projectId: string, maxListPages?: number): Promise<(LoadedAgents & { project: ViewedProject }) | null> {
   const project = await loadGitProjectRow(projectId);
   if (!project?.defaultBranch) return null;
   const { loadProjectAgents } = await import('../agents');
   // The read session create makes: the default branch, no `ls-remote` when the
   // tip was proven inside the refresh interval, and a read error rethrown.
-  return loadProjectAgents(
+  const loaded = await loadProjectAgents(
     {
       projectId,
       repoUrl: project.repoUrl ?? '',
@@ -111,6 +153,8 @@ async function loadAgentsForProject(projectId: string, maxListPages?: number): P
     },
     { forceRefresh: 'tip-proof', rethrowReadErrors: true, ...(maxListPages !== undefined ? { maxListPages } : {}) },
   );
+  // A copy: the loaded agents may be a shared memo entry.
+  return { ...loaded, project: { projectId, manifestPath: project.manifestPath, metadata: project.metadata } };
 }
 
 /** The gate's read: the head compile a request may start is bounded as every compile on a request path (`CONFIG_LIST_MAX_PAGES` pages a listing, `CONFIG_COMPILE_MAX_LIST_PAGES` in all, `CONFIG_COMPILE_MAX_READ_BYTES` of files). */
@@ -197,6 +241,7 @@ export async function refreshSessionRepositoryAccess(
         launcher,
         accountId: session.accountId,
         projectId: session.projectId,
+        ...(loadedAgents.project ? { project: loadedAgents.project } : {}),
       },
       { launcherMayRead: deps.launcherMayRead },
     );

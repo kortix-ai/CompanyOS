@@ -44,6 +44,7 @@ import { isMyKortixAgentName } from '@kortix/shared';
 import { RUNTIME_BUILTIN_AGENTS } from '@kortix/manifest-schema';
 import { RUNTIME_BUILTIN_AGENT_NAMES } from '../projects/agents';
 import type { ConfigReleaseVariant } from './builder';
+import { VIEW_OF_OWNER } from './release-tree';
 
 /** The `default` sentinel: "whatever this project's default agent is". */
 export const DEFAULT_AGENT_SENTINEL = 'default';
@@ -137,4 +138,17 @@ export function releaseVariantFor(agent: string | null, repositoryAccess: boolea
   if (isMyKortixAgentName(agent)) return 'mykortix';
   if (repositoryAccess) return 'project';
   return agent ? `agent:${agent}` : 'none';
+}
+
+/**
+ * The release variant with `path_access` on (Drive-style Access Plan A5.1,
+ * `view.ts`): repository access no longer chooses it. A session's agent gets
+ * its view (`view:<agent>`); a session in a workspace that declares no
+ * agents (a readable manifest with none) gets its owner's (`view:*`). My
+ * Kortix keeps `mykortix`, and a session with no usable agent keeps `none`.
+ */
+export function viewVariantFor(agent: string | null, roster: Pick<DeclaredAgentRoster, 'readable' | 'governed'>): ConfigReleaseVariant {
+  if (isMyKortixAgentName(agent)) return 'mykortix';
+  if (roster.readable && !roster.governed) return VIEW_OF_OWNER;
+  return agent ? `view:${agent}` : 'none';
 }

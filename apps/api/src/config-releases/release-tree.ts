@@ -46,8 +46,25 @@ export const HEX40 = /^[0-9a-f]{40}$/;
  * `meta` is the platform coordinator: the platform's own governance and no
  * config dir. Its box holds no project checkout and its image has no `bun`,
  * so a project config dir with tool dependencies can never load there.
+ * `view:<name>` is a session's view with `path_access` on (Drive-style Access
+ * Plan A5.1, `view.ts`): the files its agent uses plus the files its agent
+ * may read, built from a config volume version only. `view:*` is the view of
+ * a session in a workspace that declares no agents: its owner's, at read.
  */
-export type ConfigReleaseVariant = 'project' | 'none' | 'mykortix' | `agent:${string}` | `repo-agent:${string}`;
+export type ConfigReleaseVariant = 'project' | 'none' | 'mykortix' | `agent:${string}` | `repo-agent:${string}` | `view:${string}`;
+
+/** The variant of a workspace that declares no agents, with `path_access` on: the session owner's view. */
+export const VIEW_OF_OWNER = 'view:*';
+
+/** A view variant (`view:<name>`, `view:*`): built for one session's principal, never a whole tree. */
+export function isViewVariant(variant: ConfigReleaseVariant): variant is `view:${string}` {
+  return variant.startsWith('view:');
+}
+
+/** The agent of a view variant; null for `view:*` (the owner's view) and for any other variant. */
+export function viewAgent(variant: ConfigReleaseVariant): string | null {
+  return isViewVariant(variant) && variant !== VIEW_OF_OWNER ? variant.slice('view:'.length) : null;
+}
 
 /**
  * The agent of a one-agent variant, or null. `agent:<name>` is the release of

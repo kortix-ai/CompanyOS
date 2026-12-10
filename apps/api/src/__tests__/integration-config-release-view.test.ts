@@ -1,0 +1,327 @@
+/**
+ * Integration test (in-process app, real Postgres, Platinum faked at `fetch`):
+ * a session's view release with `path_access` on (Drive-style Access Plan
+ * A5.1, PR7a, config-releases/view.ts).
+ *
+ * One workspace served from its config volume, `path_access` on and seeded
+ * (the `path_access_seed` marker PR6b writes): a seeded agent reads only its
+ * config grants, stored by hand as a share would store them (the parity
+ * suite's `kortix.object_policies` row for `config`). Two agents:
+ * - `alpha`: a file grant on `/Config/prompts/plan.md`; its own skill
+ *   `research`.
+ * - `beta`: read on `/Config`; its own skill `vault`.
+ *
+ * Proven: each session's release is its view (its use set plus what it
+ * reads); a lowered grant moves the tree id; a file the view hides is absent
+ * from the archive, the descriptor's `files` and the compiled config (the
+ * release's and the box env's); the archive route serves a box only its own
+ * view's tree (403 across views, 404 for a person); the descriptor route
+ * refuses a person; a flag-on session gets no published head; an agent
+ * switch is refused; and with the flag off the release ids are the ones of
+ * today. Every id, name and file is synthetic.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+
+const helper = await import('./helpers/config-release-volume');
+const { V, store, workspace, archiveMembers, desired } = helper;
+helper.useVolumeReleaseFixture('integration-config-release-view');
+const { eq, sql } = await import('drizzle-orm');
+const { accountMembers, projectMembers, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { config } = await import('../config');
+const { app } = await import('../index');
+const { insertIntoView } = await import('./helpers/compat-views');
+const { createAccountToken } = await import('../repositories/account-tokens');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
+const commits = await import('../projects/git/commits');
+const { buildConfigRelease, CONFIG_RELEASE_FORMAT_V3, __clearConfigReleaseCachesForTests } = await import('../config-releases/builder');
+const { resolveDesiredRelease } = await import('../config-releases/desired');
+const { loadAgentRosterAtCommit } = await import('../config-releases/agent-roster');
+const { servedConfigVolumeHead } = await import('../projects/lib/config-volume-head');
+const { MemoryConfigReleaseLedger } = await import('../config-releases/__tests__/fakes');
+const { agentSwitchRefusal, loadConfigView, viewReadsWholeConfig, __clearConfigViewsForTests } = await import('../config-releases/view');
+const { sessionGovernance } = await import('../projects/lib/session-governance');
+const { configReleaseEnvForSession } = await import('../config-releases/publish');
+const { agentConfigEtag } = await import('../projects/lib/compile-agent-config');
+const { configArchiveKey } = await import('../config-releases/store');
+
+const MANIFEST = `default_agent: alpha
+skills:
+  research: skills/research
+  vault: skills/vault
+agents:
+  alpha:
+    primary: true
+    description: Alpha agent.
+    prompt: You are alpha.
+    skills: [research]
+  beta:
+    description: Beta agent.
+    prompt: You are beta, BETA-PROMPT-MARKER.
+    skills: [vault]
+`;
+const VERSION = {
+  'kortix.yaml': MANIFEST,
+  'AGENTS.md': '# Rules\n',
+  'skills/research/SKILL.md': '---\nname: research\ndescription: Research.\n---\nResearch.\n',
+  'skills/vault/SKILL.md': '---\nname: vault\ndescription: Vault.\n---\nVAULT-MARKER\n',
+  'prompts/plan.md': 'The plan.\n',
+  'prompts/private.md': 'PRIVATE-MARKER\n',
+};
+const ON = { experimental: { config_volume: true, path_access: true }, path_access_seed: { version: 1, at: '2026-12-10T00:00:00.000Z' } };
+const OFF = { experimental: { config_volume: true, path_access: false } };
+const ALPHA_FILES = ['AGENTS.md', 'prompts/plan.md', 'skills/research/SKILL.md'];
+const BETA_FILES = ['AGENTS.md', 'kortix.yaml', 'prompts/plan.md', 'prompts/private.md', 'skills/vault/SKILL.md'];
+
+const saved = { pathAccess: config.KORTIX_PATH_ACCESS };
+beforeAll(async () => {
+  config.KORTIX_PATH_ACCESS = '';
+  // The config object type, as the migration that lets a share write config grants will add it.
+  await db.execute(sql`
+    insert into kortix.object_policies (object_type, unscoped_default_for_member, description)
+    values ('config', 'closed', 'Synthetic: a path of the config tree.') on conflict (object_type) do nothing`);
+});
+afterAll(() => {
+  config.KORTIX_PATH_ACCESS = saved.pathAccess;
+});
+
+type W = Awaited<ReturnType<typeof setUp>>;
+
+/** A seeded workspace with `path_access` as given, two agent service accounts, a person, and one running session per agent. */
+async function setUp(label: string, metadata: Record<string, unknown>) {
+  const w = await workspace(label, true, { [V(1)]: VERSION });
+  await db.update(projects).set({ metadata }).where(eq(projects.projectId, w.projectId));
+  const project = { ...w.project, metadata };
+  const [row] = await db.select({ accountId: projects.accountId }).from(projects).where(eq(projects.projectId, w.projectId));
+  const accountId = row!.accountId;
+  const person = crypto.randomUUID();
+  await db.execute(sql`
+    insert into auth.users (id, email, instance_id, aud, role, raw_user_meta_data)
+    values (${person}::uuid, ${`view-${person.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '{}'::jsonb)`);
+  await insertIntoView(db, accountMembers, [{ userId: person, accountId, accountRole: 'member' as const, isSuperAdmin: false }]);
+  await insertIntoView(db, projectMembers, [{ accountId, projectId: w.projectId, userId: person, projectRole: 'member' as const }]);
+  const sa = {
+    alpha: await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'alpha' }),
+    beta: await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'beta' }),
+  };
+  const session = async (agent: 'alpha' | 'beta') => {
+    const sessionId = crypto.randomUUID();
+    await db.insert(projectSessions).values({
+      sessionId,
+      accountId,
+      projectId: w.projectId,
+      branchName: sessionId,
+      agentName: agent,
+      createdBy: person,
+      status: 'running',
+      metadata: { repository_access: true },
+    });
+    await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId, projectId: w.projectId, externalId: `ext-${sessionId}`, status: 'active' });
+    const token = (await createAccountToken({ accountId, userId: person, projectId: w.projectId, name: `view-${agent}`, agentGrant: null as never, sessionId })).secretKey;
+    return { sessionId, token };
+  };
+  const personToken = (await createAccountToken({ accountId, userId: person, name: 'view-person', agentGrant: null as never })).secretKey;
+  clearAuthorizeCaches();
+  return { ...w, project, accountId, person, sa, personToken, alpha: await session('alpha'), beta: await session('beta') };
+}
+
+/** Store one config grant, as a share would. */
+async function grant(w: W, saId: string, path: string, level: 'read' | 'write') {
+  await db.execute(sql`
+    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
+    select ${w.accountId}, 'service_account', ${saId}, r.role_id, 'project', ${w.projectId}, 'config', ${path}, 'manual'
+      from kortix.roles r where r.account_id is null and r.key = ${`folder-${level === 'read' ? 'reader' : 'writer'}`}`);
+}
+
+async function dropGrants(w: W, saId: string) {
+  await db.execute(sql`delete from kortix.role_assignments where scope_id = ${w.projectId} and object_type = 'config' and principal_id = ${saId}`);
+}
+
+/** The desired release as the descriptor route resolves it, with the view loader and this suite's store. */
+function viewDesired(w: W, agent: string, repositoryAccess = true) {
+  return resolveDesiredRelease(
+    {
+      project: w.project,
+      baseRef: 'main',
+      sessionAgent: agent,
+      sessionOwner: w.person,
+      repositoryAccess,
+      format: CONFIG_RELEASE_FORMAT_V3,
+      recordAssignment: false,
+    },
+    {
+      ledger: new MemoryConfigReleaseLedger(),
+      build: (p, commit, variant, options) => buildConfigRelease(p, commit, variant, { ...options, store }),
+      resolveBase: commits.resolveCommitSha,
+      readBase: commits.readMirrorCommitSha,
+      checkBase: commits.resolveCommitSha,
+      loadRoster: loadAgentRosterAtCommit,
+      volumeHead: servedConfigVolumeHead,
+      loadView: loadConfigView,
+    },
+  );
+}
+
+const paths = (files: ReadonlyArray<readonly [string, string, string]> | null | undefined) => (files ?? []).map(([path]) => path);
+const archiveOf = (projectId: string, treeId: string) => store.objects.get(configArchiveKey(projectId, treeId)) ?? null;
+const getArchive = (w: W, treeId: string, token: string, query = '') =>
+  app.request(`/v1/projects/${w.projectId}/config-archives/${treeId}?version=${V(1)}${query}`, { headers: { Authorization: `Bearer ${token}` } });
+const postDescriptor = (w: W, sessionId: string, token: string) =>
+  app.request(`/v1/projects/${w.projectId}/sessions/${sessionId}/config-release`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accept: ['config-release-v3'] }),
+  });
+
+describe('path_access on, seeded: each session gets its own view', () => {
+  let w: W;
+  beforeAll(async () => {
+    w = await setUp('crv-on', ON);
+    await grant(w, w.sa.alpha, '/Config/prompts/plan.md', 'read');
+    await grant(w, w.sa.beta, '/Config', 'read');
+  });
+
+  test("two agents: each release is the agent's use set plus what it reads; a hidden file is in no archive, `files` or compiled config", async () => {
+    const alpha = await viewDesired(w, 'alpha');
+    const beta = await viewDesired(w, 'beta');
+    expect([alpha.variant, beta.variant]).toEqual(['view:alpha', 'view:beta']);
+    expect(alpha.view?.principal).toBe('agent:alpha');
+    expect(paths(alpha.descriptor.files)).toEqual(ALPHA_FILES);
+    expect(paths(beta.descriptor.files)).toEqual(BETA_FILES);
+    expect(alpha.descriptor.config_tree_id).not.toBe(beta.descriptor.config_tree_id);
+    expect(alpha.descriptor.source_version).toBe(V(1));
+
+    const members = await archiveMembers(archiveOf(w.projectId, alpha.descriptor.config_tree_id!)!);
+    expect([...members.keys()].sort()).toEqual(ALPHA_FILES);
+    const governance = alpha.descriptor.compiled_governance!;
+    expect(JSON.parse(governance).skills).toEqual({ research: 'skills/research' });
+    for (const hidden of ['prompts/private.md', 'PRIVATE-MARKER', 'vault', 'VAULT-MARKER', 'BETA-PROMPT-MARKER']) {
+      expect(JSON.stringify(alpha.descriptor)).not.toContain(hidden);
+    }
+    // U ships though the agent reads none of it (OQ1): `alpha` holds no grant on /Skills or on AGENTS.md.
+    expect(members.has('skills/research/SKILL.md')).toBe(true);
+    expect(members.has('AGENTS.md')).toBe(true);
+  });
+
+  test('a session without repository access gets the same view (trap T30: no longer its exact agent files)', async () => {
+    const withRepo = await viewDesired(w, 'alpha', true);
+    const without = await viewDesired(w, 'alpha', false);
+    expect(without.variant).toBe('view:alpha');
+    expect(paths(without.descriptor.files)).toEqual(ALPHA_FILES);
+    expect(without.descriptor.release_id).toBe(withRepo.descriptor.release_id);
+  });
+
+  test('a lowered grant gives a different tree id at the same version, and the release caches do not serve the old view', async () => {
+    const before = await viewDesired(w, 'beta');
+    await dropGrants(w, w.sa.beta);
+    await grant(w, w.sa.beta, '/Config/prompts', 'read');
+    __clearConfigViewsForTests();
+    const after = await viewDesired(w, 'beta');
+    expect(after.view!.key).not.toBe(before.view!.key);
+    expect(paths(after.descriptor.files)).toEqual(['AGENTS.md', 'prompts/plan.md', 'prompts/private.md', 'skills/vault/SKILL.md']);
+    expect(after.descriptor.config_tree_id).not.toBe(before.descriptor.config_tree_id);
+    expect(after.descriptor.release_id).not.toBe(before.descriptor.release_id);
+    expect(after.descriptor.source_version).toBe(before.descriptor.source_version);
+    // Back to read on /Config: the first view, the first tree.
+    await dropGrants(w, w.sa.beta);
+    await grant(w, w.sa.beta, '/Config', 'read');
+    expect((await viewDesired(w, 'beta')).descriptor.config_tree_id).toBe(before.descriptor.config_tree_id);
+  });
+
+  test("the box env carries the release's compiled config: one helper, equal bytes and etag (gap G1)", async () => {
+    const alpha = await viewDesired(w, 'alpha');
+    const env = await sessionGovernance(w.project, { sessionId: w.alpha.sessionId, agentName: 'alpha', repositoryAccess: true }, V(1));
+    expect(agentConfigEtag(env)).toBe(alpha.descriptor.compiled_governance_etag);
+    expect(env).not.toContain('BETA-PROMPT-MARKER');
+    expect(env).not.toContain('vault');
+  });
+
+  test('a flag-on session gets no published head: the box asks the descriptor route (gap G2)', async () => {
+    let scheduled = 0;
+    const env = await configReleaseEnvForSession(
+      { projectId: w.projectId, ref: 'main', agentName: 'alpha', tip: V(1), projectMetadata: ON },
+      { store: () => store, ledger: new MemoryConfigReleaseLedger(), now: () => new Date(), schedule: () => void scheduled++ },
+    );
+    expect([env, scheduled]).toEqual([null, 0]);
+  });
+
+  test("the archive route: a box gets its own view's tree, 403 for another view's, 404 for a person", async () => {
+    const alpha = (await viewDesired(w, 'alpha')).descriptor.config_tree_id!;
+    const beta = (await viewDesired(w, 'beta')).descriptor.config_tree_id!;
+    const own = await getArchive(w, alpha, w.alpha.token);
+    expect(own.status).toBe(200);
+    expect([...(await archiveMembers(Buffer.from(await own.arrayBuffer()))).keys()].sort()).toEqual(ALPHA_FILES);
+    for (const [tree, query] of [
+      [beta, ''],
+      [alpha, '&agent=alpha'],
+      [beta, '&agent=beta'],
+    ] as const) {
+      const res = await getArchive(w, tree, w.alpha.token, query);
+      expect([res.status, await res.json()]).toEqual([403, { error: "not this session's view" }]);
+    }
+    expect((await getArchive(w, beta, w.beta.token)).status).toBe(200);
+    const asPerson = await getArchive(w, alpha, w.personToken);
+    expect([asPerson.status, await asPerson.json()]).toEqual([404, { error: 'Not found' }]);
+  });
+
+  test("the descriptor route answers the session's own sandbox its view, and refuses a person", async () => {
+    const res = await postDescriptor(w, w.alpha.sessionId, w.alpha.token);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { files: Array<[string, string, string]>; source_version: string };
+    expect(paths(body.files)).toEqual(ALPHA_FILES);
+    expect(JSON.stringify(body)).not.toContain('PRIVATE-MARKER');
+    expect(JSON.stringify(body)).not.toContain('BETA-PROMPT-MARKER');
+    const asPerson = await postDescriptor(w, w.alpha.sessionId, w.personToken);
+    expect(asPerson.status).toBe(403);
+    expect(((await asPerson.json()) as { error: string }).error).toContain('GET /config');
+  });
+
+  test('a prompt that switches agent is refused (OQ2); a clone needs the whole config tree (OQ3)', async () => {
+    expect(await agentSwitchRefusal(w.project, 'alpha', 'beta')).toMatchObject({ code: 'agent_switch_needs_new_session' });
+    expect(await agentSwitchRefusal(w.project, 'alpha', 'alpha')).toBeNull();
+    const alpha = (await loadConfigView(w.project, 'view:alpha', w.person))!;
+    expect(viewReadsWholeConfig(alpha, 'kortix.yaml')).toBe(false);
+    await grant(w, w.sa.alpha, '/Agents', 'read');
+    await grant(w, w.sa.alpha, '/Skills', 'read');
+    await grant(w, w.sa.alpha, '/Config', 'read');
+    __clearConfigViewsForTests();
+    expect(viewReadsWholeConfig((await loadConfigView(w.project, 'view:alpha', w.person))!, 'kortix.yaml')).toBe(true);
+  });
+});
+
+describe('path_access off: today, byte for byte', () => {
+  test('the same release ids as before, for a session with and without repository access; no view, no refusal', async () => {
+    const w = await setUp('crv-off', OFF);
+    await grant(w, w.sa.alpha, '/Config/prompts/plan.md', 'read');
+    for (const repositoryAccess of [true, false]) {
+      __clearConfigReleaseCachesForTests();
+      const withLoader = await viewDesired(w, 'alpha', repositoryAccess);
+      __clearConfigReleaseCachesForTests();
+      const today = await resolveDesiredRelease(
+        { project: w.project, baseRef: 'main', sessionAgent: 'alpha', repositoryAccess, format: CONFIG_RELEASE_FORMAT_V3, recordAssignment: false },
+        {
+          ledger: new MemoryConfigReleaseLedger(),
+          build: (p, commit, variant) => buildConfigRelease(p, commit, variant, { store }),
+          resolveBase: commits.resolveCommitSha,
+          readBase: commits.readMirrorCommitSha,
+          checkBase: commits.resolveCommitSha,
+          loadRoster: loadAgentRosterAtCommit,
+          volumeHead: servedConfigVolumeHead,
+        },
+      );
+      expect(withLoader.view).toBeNull();
+      expect(withLoader.variant).toBe(repositoryAccess ? 'project' : 'agent:alpha');
+      expect(withLoader.descriptor.release_id).toBe(today.descriptor.release_id);
+      expect(withLoader.descriptor.config_tree_id).toBe(today.descriptor.config_tree_id);
+    }
+    const project = (await desired(w.project)).descriptor;
+    expect(paths(project.files)).toContain('prompts/private.md');
+    expect(await agentSwitchRefusal(w.project, 'alpha', 'beta')).toBeNull();
+    // The env compile is today's: the whole project for a session with repository access.
+    const env = await sessionGovernance(w.project, { sessionId: w.alpha.sessionId, agentName: 'alpha', repositoryAccess: true }, V(1));
+    expect(env).toContain('BETA-PROMPT-MARKER');
+    // A person still reads the descriptor.
+    expect((await postDescriptor(w, w.alpha.sessionId, w.personToken)).status).toBe(200);
+  });
+});

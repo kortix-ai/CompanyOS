@@ -859,6 +859,7 @@ async function resolveSessionAgent(params: {
         : { kind: 'person', userId: input.userId },
     accountId: project.accountId,
     projectId,
+    project: { projectId, manifestPath: project.manifestPath, metadata: project.metadata },
   });
 
   const configVersion = sessionConfigPin(project, loadedAgents);

@@ -25,7 +25,9 @@ import {
   type ConfigReleaseVariant,
 } from './builder';
 import { loadAgentRosterAtCommit } from './agent-roster';
-import { releaseVariantFor, resolveSessionReleaseAgent, type DeclaredAgentRoster } from './session-agent';
+import { releaseVariantFor, resolveSessionReleaseAgent, viewVariantFor, type DeclaredAgentRoster } from './session-agent';
+import { isViewVariant } from './release-tree';
+import { loadConfigView, pathAccessOn, type ConfigView } from './view';
 import { dbConfigReleaseLedger, PROJECT_QUARANTINE_SESSIONS, type ConfigReleaseLedger } from './quarantine';
 import { ConfigVolumeUnavailableError, servedConfigVolumeHead, VOLUME_VERSION_ID } from '../projects/surface';
 
@@ -43,7 +45,13 @@ export interface DesiredReleaseInput {
   baseRef: string;
   /** `project_sessions.agent_name` — the agent the session IS. */
   sessionAgent: string | null;
-  /** The descriptor carries an archive only with repository access. */
+  /**
+   * `project_sessions.created_by`: with `path_access` on, the principal of
+   * the view of a session in a workspace that declares no agents (`view:*`).
+   * Omitted: that view takes no person's grant.
+   */
+  sessionOwner?: string | null;
+  /** The descriptor carries an archive only with repository access. With `path_access` on, the session's view carries its files either way. */
   repositoryAccess: boolean;
   /** Record the assignment. Only the daemon's own request records it. */
   recordAssignment?: boolean;
@@ -99,6 +107,8 @@ export interface DesiredRelease {
   fallbackReason: string | null;
   /** The variant the release was built for, after the agent resolution. */
   variant: ConfigReleaseVariant;
+  /** The session's view (`view.ts`) when `path_access` is on and the variant is a view; null otherwise. */
+  view: ConfigView | null;
 }
 
 export interface DesiredReleaseDeps {
@@ -113,6 +123,8 @@ export interface DesiredReleaseDeps {
   loadRoster: (project: GitBackedProject, commit: string) => Promise<DeclaredAgentRoster>;
   /** The config volume head the workspace is served from, or null (`servedConfigVolumeHead`). Absent: none. */
   volumeHead?: (project: GitBackedProject & { metadata?: unknown }) => Promise<string | null>;
+  /** The view of a `view:` variant with `path_access` on (`loadConfigView`). Absent: no view, the variant is chosen as with the flag off. */
+  loadView?: (project: GitBackedProject & { metadata?: unknown }, variant: ConfigReleaseVariant, owner: string | null) => Promise<ConfigView | null>;
 }
 
 const defaultDeps: DesiredReleaseDeps = {
@@ -125,6 +137,7 @@ const defaultDeps: DesiredReleaseDeps = {
   checkBase: async (project, ref) => (await import('./base-tip')).sharedBaseTip(project, ref),
   loadRoster: loadAgentRosterAtCommit,
   volumeHead: servedConfigVolumeHead,
+  loadView: loadConfigView,
 };
 
 /**
@@ -148,7 +161,9 @@ export function governanceForDaemon<T extends { compiled_governance: string | nu
   return { ...descriptor, compiled_governance: null, compiled_governance_etag: null };
 }
 
-export function ledgerVariant(variant: ConfigReleaseVariant, repositoryAccess: boolean): string {
+export function ledgerVariant(variant: ConfigReleaseVariant, repositoryAccess: boolean, view?: Pick<ConfigView, 'key'> | null): string {
+  // A view's release depends on its key, never on repository access: the fallback serves only a release of the same view (T24).
+  if (view) return `${variant}#${view.key}`;
   return repositoryAccess ? variant : `${variant}#governance-only`;
 }
 
@@ -227,14 +242,24 @@ export async function resolveDesiredRelease(
           'an agent and holds no agent access. Ask a project manager for access to that agent.',
     };
   }
-  const variant = releaseVariantFor(agent, input.repositoryAccess);
+  let variant = releaseVariantFor(agent, input.repositoryAccess);
+  // `path_access` on and the config volume serves the workspace (Drive-style Access Plan A5.1): the
+  // session gets its view, whatever its repository access. Flag off: no read, today's variant.
+  let view: ConfigView | null = null;
+  if (head && deps.loadView && pathAccessOn(input.project)) {
+    const own = viewVariantFor(agent, roster);
+    view = isViewVariant(own) ? await deps.loadView(input.project, own, input.sessionOwner ?? null) : null;
+    // A view variant whose view did not load ships nothing rather than a whole tree.
+    variant = isViewVariant(own) && !view ? 'none' : own;
+  }
+  const buildOptions = view ? [{ view }] as const : ([] as const);
 
-  const base = await deps.build(input.project, baseSha, variant);
+  const base = await deps.build(input.project, baseSha, variant, ...buildOptions);
   const shape = { repositoryAccess: input.repositoryAccess, agentRepoint, format: input.format };
   let descriptor = toDescriptor(base, shape);
   let quarantinedReleaseId: string | null = null;
   let fallbackReason: string | null = null;
-  const variantKey = ledgerVariant(variant, input.repositoryAccess);
+  const variantKey = ledgerVariant(variant, input.repositoryAccess, view);
   const projectId = input.project.projectId;
   const tip = VOLUME_VERSION_ID.test(baseSha)
     ? `The latest config version (${baseSha})`
@@ -268,7 +293,7 @@ export async function resolveDesiredRelease(
         let rebuilt: Awaited<ReturnType<typeof buildConfigRelease>> | null = null;
         let notRebuilt: string | null = null;
         try {
-          rebuilt = await deps.build(input.project, fallback.sourceCommit, variant);
+          rebuilt = await deps.build(input.project, fallback.sourceCommit, variant, ...buildOptions);
         } catch (error) {
           if (!(error instanceof ConfigVolumeUnavailableError)) throw error;
           notRebuilt = error.message;
@@ -310,5 +335,5 @@ export async function resolveDesiredRelease(
         console.warn(`[config-releases] recording assignment failed for ${projectId}: ${error.message}`),
       );
   }
-  return { baseSha, descriptor, quarantinedReleaseId, fallbackReason, variant };
+  return { baseSha, descriptor, quarantinedReleaseId, fallbackReason, variant, view };
 }

@@ -12,11 +12,8 @@ import { errorMessage } from '../../shared/error-message';
 // would shadow the app config import inside those function bodies.
 import { config as appConfig } from '../../config';
 import { resolveLlmGatewayBaseUrl } from '../../llm-gateway/sandbox-base-url';
-import {
-  agentConfigEtag,
-  resolveCompiledAgentConfigForSession,
-  resolveSelectedAgentConfigForSession,
-} from './compile-agent-config';
+import { agentConfigEtag } from './compile-agent-config';
+import { sessionGovernance } from './session-governance';
 import { repositoryAccessFromSessionMetadata } from './session-sandbox-metadata';
 import { hasConfigReleaseCapability } from './session-config-release';
 import { resolveSandboxEnvSnapshot } from './sandbox-env-snapshot';
@@ -165,15 +162,16 @@ export async function pushSessionAgentConfigToSandbox(input: {
       gitAuthToken: null,
       ...(input.projectMetadata === undefined ? {} : { metadata: input.projectMetadata }),
     };
-    const compiled =
-      !repositoryAccessFromSessionMetadata(session?.metadata) &&
-      session?.agentName
-        ? await resolveSelectedAgentConfigForSession(
-            gitProject,
-            session.agentName,
-            input.baseRef,
-          )
-        : await resolveCompiledAgentConfigForSession(gitProject, input.baseRef);
+    // One helper with the env build and the reload (gap G1): with `path_access` on, the session's view.
+    const compiled = await sessionGovernance(
+      gitProject,
+      {
+        sessionId: input.sessionId,
+        agentName: session?.agentName || null,
+        repositoryAccess: repositoryAccessFromSessionMetadata(session?.metadata),
+      },
+      input.baseRef,
+    );
     // `null` is a project with no manifest file. Pushing an empty value would
     // DELETE the agent config the box is running. Leave the box as it is.
     if (!compiled) return { applied: false, reason: 'no compiled agent config' };

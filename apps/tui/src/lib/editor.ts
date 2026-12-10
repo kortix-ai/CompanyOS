@@ -6,7 +6,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -21,15 +21,18 @@ export async function editInEditor(
   renderer: { suspend(): void; resume(): void },
   run: (command: string[], file: string) => Promise<number> = runEditor,
 ): Promise<string> {
-  const file = join(tmpdir(), `kortix-prompt-${process.pid}-${Date.now()}.md`);
-  await writeFile(file, value);
+  // A fresh 0700 folder: another user of a shared /tmp can neither read the
+  // draft nor plant the file (or a link) before it is written.
+  const dir = await mkdtemp(join(tmpdir(), 'kortix-prompt-'));
+  const file = join(dir, 'prompt.md');
+  await writeFile(file, value, { flag: 'wx', mode: 0o600 });
   renderer.suspend();
   try {
     const code = await run(editorCommand(), file);
     if (code !== 0) throw new Error(`The editor exited with code ${code}; the draft is unchanged`);
     return (await readFile(file, 'utf8')).replace(/\n+$/, '');
   } finally {
-    await rm(file, { force: true }).catch(() => {});
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
     renderer.resume();
   }
 }

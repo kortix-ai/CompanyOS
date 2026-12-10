@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import { editInEditor, editorCommand } from './editor.ts';
 
@@ -26,4 +27,16 @@ test('an editor that fails leaves the draft as it was and the TUI resumed', asyn
   const renderer = { suspend: () => calls.push('suspend'), resume: () => calls.push('resume') };
   await expect(editInEditor('keep me', renderer, async () => 1)).rejects.toThrow('unchanged');
   expect(calls).toEqual(['suspend', 'resume']);
+});
+
+test('the draft sits in a private folder of its own, removed after the edit', async () => {
+  const renderer = { suspend: () => {}, resume: () => {} };
+  let seen = '';
+  await editInEditor('private', renderer, async (_command, file) => {
+    seen = file;
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(statSync(dirname(file)).mode & 0o777).toBe(0o700);
+    return 0;
+  });
+  expect(existsSync(dirname(seen))).toBe(false);
 });

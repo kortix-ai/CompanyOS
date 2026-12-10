@@ -1302,6 +1302,31 @@ export class PlatinumProvider implements SandboxProvider {
   }
 
   /**
+   * `POST /v1/sandboxes/:id/resize` with `cpu`, `ram_mb` and `disk_gb`, only
+   * the fields given. On a stopped box Platinum discards the stop's memory
+   * image and cold-boots the box at once at the new size (`starting`). A
+   * running template box takes only a bigger disk: Kortix stops it first.
+   * `400 no_change` (the box has that size) is a success. Every other refusal
+   * throws `PlatinumHttpError` with its `status` and `code`:
+   * `below_template_minimum`, `spec_over_tier_cap`, `disk_shrink_unsupported`,
+   * `insufficient_credits`, `operation_in_progress`, `sandbox_not_resizable`,
+   * `capacity`.
+   */
+  async resize(externalId: string, size: { cpuCores?: number; memoryGb?: number; diskGb?: number }): Promise<void> {
+    const body: Record<string, number> = {};
+    if (size.cpuCores !== undefined) body.cpu = size.cpuCores;
+    if (size.memoryGb !== undefined) body.ram_mb = Math.round(size.memoryGb * 1024);
+    if (size.diskGb !== undefined) body.disk_gb = size.diskGb;
+    try {
+      await platinumJson(`/v1/sandboxes/${externalId}/resize`, { method: 'POST', body: JSON.stringify(body) });
+    } catch (err) {
+      const http = platinumHttp(err);
+      if (http.status === 400 && http.code === 'no_change') return;
+      throw err;
+    }
+  }
+
+  /**
    * `GET /v1/sandboxes/:id/network/blocked` (Platinum #3878): the host's log of
    * refused destinations, newest kept, never a path, header or body. Null on a
    * Platinum that predates it (404) or a host that does not record it.

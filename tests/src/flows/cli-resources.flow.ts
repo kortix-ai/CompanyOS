@@ -250,6 +250,7 @@ flow(
       'GET /v1/workspaces/:projectId/sessions',
       'GET /v1/workspaces/:projectId/sessions/:sessionId',
       'POST /v1/workspaces/:projectId/sessions',
+      'POST /v1/workspaces/:projectId/sessions/:sessionId/resize',
       'POST /v1/workspaces/:projectId/sessions/:sessionId/restart',
       'DELETE /v1/workspaces/:projectId/sessions/:sessionId',
     ],
@@ -292,6 +293,13 @@ flow(
         if (!result.stdout.includes(`/sessions/${sessionId}`)) {
           throw new Error(`sessions open printed the wrong URL: ${result.stdout}`);
         }
+      });
+
+      await ctx.step('kortix sessions resize refuses a smaller disk and the computer keeps running', async () => {
+        // The disk only grows (every box has at least 8 GB): 400 disk_shrink_unsupported, nothing restarts.
+        const result = await sandbox.run(['sessions', 'resize', sessionId, '--disk', '1', '--project', project.id]);
+        requireExit(result, 1, 'kortix sessions resize --disk 1');
+        if (!result.all.includes('only grows')) throw new Error(`sessions resize named no disk refusal: ${result.all}`);
       });
 
       await ctx.step('kortix sessions restart calls the real restart route', async () => {

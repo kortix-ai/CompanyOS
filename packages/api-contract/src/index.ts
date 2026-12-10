@@ -2679,9 +2679,8 @@ export type SessionPrompt = z.infer<typeof SessionPromptSchema>;
  * A prompt the runtime accepted that the session log does not hold yet, or the session's
  * `initial_prompt`. It left the inbox (`prompts`) at delivery; the log holds it once the box
  * journals it (pi: every 5 s while a turn runs). Until then this is the only durable record
- * a client can draw it from. `message_id` is the id the log will hold it under. A prompt with
- * a `client_message_id` stays listed for a short grace after the log holds it, so a client
- * still pairs its send with the placed message.
+ * a client can draw it from. `message_id` is the id the log will hold it under. It leaves the
+ * list as soon as the log holds that id (a tombstone counts as held).
  */
 export const SessionSentPromptSchema = z.object({
   /** The placed message id: the id the log holds (or will hold) the prompt under. */
@@ -2699,10 +2698,28 @@ export const SessionSentPromptSchema = z.object({
 });
 export type SessionSentPrompt = z.infer<typeof SessionSentPromptSchema>;
 
+/**
+ * The ids of a prompt sent under a `client_message_id`, for a short grace (2 min) after its
+ * delivery, whether or not the log holds it yet. The server can re-mint a prompt's id at
+ * delivery; this pairs the client's id with the id the log holds. Ids only: a client never
+ * draws a message from it.
+ */
+export const SessionSentPairSchema = z.object({
+  /** The id the client named the send with. */
+  client_message_id: z.string(),
+  /** The placed message id: the id the log holds (or will hold) the prompt under. */
+  message_id: z.string(),
+  /** The id the prompt was sent under when the server re-minted it; else null. */
+  wire_message_id: z.string().nullable(),
+});
+export type SessionSentPair = z.infer<typeof SessionSentPairSchema>;
+
 export const SessionPromptListSchema = z.object({
   prompts: z.array(SessionPromptSchema),
   /** Accepted prompts the session log does not hold yet, oldest first. An older API omits it. */
   sent: z.array(SessionSentPromptSchema).optional(),
+  /** Id pairings of the sends delivered in the last 2 min, held by the log or not. An older API omits it. */
+  paired: z.array(SessionSentPairSchema).optional(),
   observed_at: z.string(),
 });
 export type SessionPromptList = z.infer<typeof SessionPromptListSchema>;

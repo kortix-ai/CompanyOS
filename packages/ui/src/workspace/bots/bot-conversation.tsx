@@ -176,7 +176,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // re-minted still finds its message in the log after its row leaves.
   // Learned during render: `learnSendIds` returns the same map when nothing is new, so it settles.
   const [sendIds, setSendIds] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map());
-  const learned = learnSendIds(sendIds, ownInbox.prompts, ownInbox.sent, [...outgoing, ...failures]);
+  // `paired` keeps a send's re-minted id for a grace after `sent` drops the row the log holds.
+  const learned = learnSendIds(sendIds, ownInbox.prompts, ownInbox.sent, [...outgoing, ...failures], inbox.paired);
   if (learned !== sendIds) setSendIds(learned);
   const held = useMemo(() => new Set(thread?.messages.map((m) => m.message_id) ?? []), [thread]);
   // A send is in the chat once the inbox lists it or the thread holds a message under one of its

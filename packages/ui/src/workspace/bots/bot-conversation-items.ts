@@ -453,23 +453,28 @@ const SENDER_TAGS = /<kortix_sender\b[^>]*\/>\n?/g;
 type InboxIds = { client_message_id: string; message_id: string; wire_message_id?: string | null };
 /** A delivered row's ids (`SessionSentPrompt`): the log's id, the id it was sent under, and the send's own name. */
 type SentIds = { message_id: string; wire_message_id?: string | null; client_message_id?: string | null };
+/** A recent send's id pairing (`useSessionPrompts().paired`): the send's own name, the log's id, the id it was sent under. */
+type PairIds = { client_message_id: string; message_id: string; wire_message_id?: string | null };
 
 /**
  * Every id each send has gone under, by its `clientMessageId`. Each send of
  * this view names its own wire id from the start (`sends`), so a send first
  * seen as delivered, or already in the log, still matches. The inbox row
  * names the wire id, and the id the log holds it under once the server places
- * it. A `sent` row pairs the send's `client_message_id` with the log's id, and
- * stays listed for a grace after the log holds it, so a send first seen after
- * the journal under a re-minted id still matches. An older API sends no client
- * id: the row then pairs by the wire id. The pairs are kept: they outlive the
- * rows. Returns `known` itself when nothing is new. Pure.
+ * it. A `sent` row pairs the send's `client_message_id` with the log's id
+ * until the log holds it. A `paired` row keeps that pairing for a grace after
+ * the log holds it, so a send first seen after the journal under a re-minted
+ * id still matches; it pairs only a send this view knows, never another
+ * person's. An older API sends no client id: a `sent` row then pairs by the
+ * wire id. The pairs are kept: they outlive the rows. Returns `known` itself
+ * when nothing is new. Pure.
  */
 export function learnSendIds(
   known: ReadonlyMap<string, ReadonlySet<string>>,
   prompts: readonly InboxIds[],
   sent: readonly SentIds[],
   sends: readonly { id: string; wire: string }[] = [],
+  paired: readonly PairIds[] = [],
 ): ReadonlyMap<string, ReadonlySet<string>> {
   let next: Map<string, Set<string>> | null = null;
   const add = (client: string, ids: readonly (string | null | undefined)[]) => {
@@ -486,6 +491,7 @@ export function learnSendIds(
     for (const [client, ids] of next ?? known)
       if (ids.has(s.message_id) || (s.wire_message_id && ids.has(s.wire_message_id))) add(client, [s.message_id, s.wire_message_id]);
   }
+  for (const p of paired) if ((next ?? known).has(p.client_message_id)) add(p.client_message_id, [p.message_id, p.wire_message_id]);
   return next ?? known;
 }
 

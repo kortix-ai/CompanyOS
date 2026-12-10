@@ -8,17 +8,20 @@
  * session without the user's message until the turn ended. The `initial_prompt` of a
  * session create was never an inbox row, so it was missing from the moment of the create.
  *
- * `listSentPrompts` is that window: every accepted inbox prompt of the last
+ * `readSentPrompts` `sent` is that window: every accepted inbox prompt of the last
  * `SENT_WINDOW_MS`, and the `initial_prompt`, whose message id the log does not hold
  * (a tombstone counts as held). Each carries the id the log will hold it under, so a client
  * replaces it by id, never by text or position.
  *
- * A prompt sent under a `client_message_id` stays listed for `SENT_HELD_GRACE_MS` after its
- * delivery even once the log holds it. The server can re-mint its id at delivery, and this row
- * is the only record that pairs the client's id with the log's: a client that polls first after
- * the journal still finds its send. A tombstoned prompt never stays.
+ * `paired` is the id pairing of each prompt sent under a `client_message_id` and delivered in
+ * the last `SENT_HELD_GRACE_MS`, held by the log or not. The server can re-mint a prompt's id at
+ * delivery, and the inbox row is the only record that pairs the client's id with the log's: a
+ * client that reads first after the journal still matches its send. The pairing is a separate
+ * list because every client draws each `sent` row its loaded log page lacks as a provisional
+ * user message: a held prompt kept in `sent` came back as the newest message on any client
+ * whose page no longer held it.
  */
-import type { SessionSentPrompt } from '@kortix/api-contract';
+import type { SessionSentPair, SessionSentPrompt } from '@kortix/api-contract';
 import { projectSessions, sessionLifecycleCommands, sessionLogMessages, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { and, asc, desc, eq, gt, inArray, isNotNull, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
@@ -27,22 +30,29 @@ import { inboxScope } from './inbox-rows';
 
 /** How far back an accepted prompt is looked for. A journal that has not posted by then is down. */
 export const SENT_WINDOW_MS = 30 * 60 * 1000;
-/** How long a delivered prompt stays listed after the log holds it, for its id pairing. */
+/** How long after its delivery a prompt sent under a client id stays in `paired`. */
 export const SENT_HELD_GRACE_MS = 2 * 60 * 1000;
 /** The most accepted inbox prompts listed: a burst of follow-ups during one turn. */
 const SENT_LIMIT = 20;
 
-/** Oldest first, as the log will order them. Empty when the log holds every accepted prompt. */
-export async function listSentPrompts(sessionId: string, nowMs = Date.now()): Promise<SessionSentPrompt[]> {
+/**
+ * `sent`: oldest first, as the log will order them; empty when the log holds every accepted
+ * prompt. `paired`: the id pairings of the sends delivered inside the grace. One read of the
+ * inbox rows serves both.
+ */
+export async function readSentPrompts(sessionId: string, nowMs = Date.now()): Promise<{ sent: SessionSentPrompt[]; paired: SessionSentPair[] }> {
   const since = new Date(nowMs - SENT_WINDOW_MS);
   const [delivered, initial] = await Promise.all([deliveredInboxPrompts(sessionId, since), initialPrompt(sessionId, since)]);
-  const candidates = [...(initial ? [initial] : []), ...delivered.map((d) => d.prompt)];
-  if (!candidates.length) return [];
   const graceSince = nowMs - SENT_HELD_GRACE_MS;
-  // Held, but kept for the grace: a client id to pair, delivered inside the grace.
-  const inGrace = new Set(delivered.filter((d) => d.prompt.client_message_id && d.deliveredAtMs > graceSince).map((d) => d.prompt.message_id));
+  const paired = delivered.flatMap(({ prompt, deliveredAtMs }) =>
+    prompt.client_message_id && deliveredAtMs > graceSince
+      ? [{ client_message_id: prompt.client_message_id, message_id: prompt.message_id, wire_message_id: prompt.wire_message_id }]
+      : [],
+  );
+  const candidates = [...(initial ? [initial] : []), ...delivered.map((d) => d.prompt)];
+  if (!candidates.length) return { sent: [], paired };
   const held = await db
-    .select({ messageId: sessionLogMessages.messageId, deletedAt: sessionLogMessages.deletedAt })
+    .select({ messageId: sessionLogMessages.messageId })
     .from(sessionLogMessages)
     .where(
       and(
@@ -53,11 +63,13 @@ export async function listSentPrompts(sessionId: string, nowMs = Date.now()): Pr
         ),
       ),
     );
-  const logged = new Set(held.filter((row) => row.deletedAt !== null || !inGrace.has(row.messageId)).map((row) => row.messageId));
+  // A tombstone counts as held: a prompt the user rewound away does not come back.
+  const logged = new Set(held.map((row) => row.messageId));
   const seen = new Set<string>();
-  return candidates
+  const sent = candidates
     .filter((c) => !logged.has(c.message_id) && !seen.has(c.message_id) && seen.add(c.message_id))
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return { sent, paired };
 }
 
 /** Inbox rows a turn consumed (`result.status = 'delivered'`) inside the window, with the delivery time. */

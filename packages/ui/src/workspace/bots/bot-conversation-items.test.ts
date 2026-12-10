@@ -547,10 +547,16 @@ describe('learnSendIds', () => {
 
   test('a send first seen after the log holds it under a re-minted id pairs by its client id', () => {
     const sends = [{ id: 'c1', wire: 'w1' }];
-    // The `sent` row kept for the grace names no wire id the view knows: only the client id links it.
-    const journaled = learnSendIds(new Map(), [], [{ message_id: 'm1', wire_message_id: null, client_message_id: 'c1' }], sends);
+    // The log holds it, so `sent` is empty; the `paired` row names no wire id the view knows: only the client id links it.
+    const journaled = learnSendIds(new Map(), [], [], sends, [{ client_message_id: 'c1', message_id: 'm1', wire_message_id: null }]);
     expect([...journaled.get('c1')!].sort()).toEqual(['m1', 'w1']);
-    // An older API sends no client id: nothing pairs, and nothing breaks.
+    expect(learnSendIds(journaled, [], [], sends, [{ client_message_id: 'c1', message_id: 'm1', wire_message_id: null }])).toBe(journaled);
+    // Another person's send: its pairing never enters this view.
+    expect(learnSendIds(journaled, [], [], sends, [{ client_message_id: 'c9', message_id: 'm9', wire_message_id: null }])).toBe(journaled);
+    // A `sent` row with the client id still pairs, before the log holds it.
+    const queued = learnSendIds(new Map(), [], [{ message_id: 'm1', wire_message_id: null, client_message_id: 'c1' }], sends);
+    expect([...queued.get('c1')!].sort()).toEqual(['m1', 'w1']);
+    // An older API sends no client id and no `paired`: nothing pairs, and nothing breaks.
     expect([...learnSendIds(new Map(), [], [{ message_id: 'm2' }], sends).get('c1')!]).toEqual(['w1']);
   });
 });

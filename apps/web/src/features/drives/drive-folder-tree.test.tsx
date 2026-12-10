@@ -66,7 +66,7 @@ async function render(items: DriveEntry[], state = status, client = new QueryCli
     root?.render(
       <QueryClientProvider client={client}>
         <FilesStoreProvider store={store}>
-          <DriveFolderTree drive={currentDrive} rootLabel="All files" path="/" onOpen={() => {}} repo={repo} />
+          <DriveFolderTree drive={currentDrive} path="/" onOpen={() => {}} repo={repo} />
         </FilesStoreProvider>
       </QueryClientProvider>,
     ),
@@ -158,4 +158,10 @@ test('Repo is an optional source in the same navigation and opens independently'
   if (!(row instanceof window.HTMLButtonElement)) throw new Error('Missing Repo button');
   await act(async () => row.click());
   expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+test('a private channel folder shows its name once, beside the channel glyph', async () => {
+  await render([{ ...entry('#synthetic-channel', 'dir'), path: '/Channels/synthetic-id' }]);
+  const names = [...document.querySelectorAll('nav button[title]')].map((b) => b.getAttribute('title'));
+  expect(names).toEqual(['synthetic-channel']);
 });

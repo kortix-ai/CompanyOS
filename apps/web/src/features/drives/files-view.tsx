@@ -137,7 +137,8 @@ function FilesBrowser({ drive, projectId }: { drive: Drive; projectId: string })
   const { user } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const canOpenRepo = useCan({ projectId, accountId: drive.accountId }, 'project.file.read').allowed === true;
+  // Repo shows where the sidebar shows it: to people who hold Settings access.
+  const canOpenRepo = useCan({ projectId, accountId: drive.accountId }, 'project.settings.write').allowed === true;
   const repoActive = canOpenRepo && searchParams.get('source') === 'repo';
   // All files is the default; old storage paths and the '~' shortcut still resolve.
   const [store] = useState(() => {
@@ -171,13 +172,12 @@ type RepoPlace = { active: boolean; onOpen: () => void };
 function DriveBrowserContent({ drive, projectId, repo, onOpen }: {
   drive: Drive; projectId: string; repo?: RepoPlace; onOpen: (path: string) => void;
 }) {
-  const t = useTranslations('drives');
   const path = toDrivePath(useFilesStore((s) => s.currentPath));
   const jump = <DriveJump drive={drive} repo={repo} onOpen={onOpen} />;
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <DriveTreeColumn>
-        <DriveFolderTree drive={drive} rootLabel={t('allFiles')} path={path} onOpen={onOpen} repo={repo} />
+        <DriveFolderTree drive={drive} path={path} onOpen={onOpen} repo={repo} />
       </DriveTreeColumn>
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         {repo?.active ? (
@@ -271,7 +271,7 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
   const holder = useDriveFolder(drive.driveId, heldDrive ? parentDrivePath(heldDrive) : PEOPLE_ROOT);
   const holderEntries = holder.data?.entries ?? [];
   const heldNames = new Map((heldDrive?.startsWith('/Users/') ? distinguishPeople(holderEntries) : holderEntries).map((e) => [e.path, e.name]));
-  const here = locateInDrive(path, drive, t, t('allFiles'), heldNames);
+  const here = locateInDrive(path, drive, t, heldNames);
   const HereGlyph = here.icon;
   const labelPath = (p: string) => p === PEOPLE_ROOT ? t('users') : heldNames.get(p) ?? (heldDrive === p ? t('driveLabel') : undefined);
   const location = {
@@ -435,7 +435,6 @@ function locateInDrive(
   path: string,
   drive: Drive,
   t: ReturnType<typeof useTranslations>,
-  rootLabel: string,
   heldNames: ReadonlyMap<string, string>,
 ): { icon: DriveGlyph; label: string; base?: string } {
   const personal = drive.personalFolder;
@@ -446,7 +445,7 @@ function locateInDrive(
   if (person) return { icon: UserIcon, label: nameOf(person), base: person };
   if (path === PEOPLE_ROOT) return { icon: UsersIcon, label: t('users'), base: path };
   if (held) return { icon: HardDriveIcon, label: nameOf(held), base: held };
-  return { icon: HardDrivesIcon, label: rootLabel };
+  return { icon: HardDrivesIcon, label: t('allFiles') };
 }
 
 function nameOfPath(path: string, here: { label: string; base?: string }): string {

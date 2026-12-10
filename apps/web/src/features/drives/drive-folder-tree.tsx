@@ -28,13 +28,11 @@ function ancestors(path: string): string[] {
 /** One navigation over the server-filtered Drive listings and the permitted Repo source. */
 export function DriveFolderTree({
   drive,
-  rootLabel,
   path,
   onOpen,
   repo,
 }: {
   drive: Drive;
-  rootLabel: string;
   repo?: { active: boolean; onOpen: () => void };
   path: string;
   onOpen: (path: string) => void;
@@ -88,7 +86,7 @@ export function DriveFolderTree({
         </ul>
       ) : null}
       <ul className="space-y-0.5">
-        <PlaceRow icon={HardDrivesIcon} label={rootLabel} active={!repo?.active && path === '/'} onClick={() => onOpen('/')} />
+        <PlaceRow icon={HardDrivesIcon} label={t('allFiles')} active={!repo?.active && path === '/'} onClick={() => onOpen('/')} />
         <TreeChildren {...tree} parent="/" />
         {repo ? <PlaceRow icon={GitBranchIcon} label={tSidebar('repo')} active={repo.active} onClick={repo.onOpen} /> : null}
       </ul>
@@ -192,7 +190,7 @@ function TreeChildren({ parent, ...tree }: TreeProps & { parent: string }) {
         const channel = e.name.startsWith('#');
         const icon = folderGlyph(e.path, { mine, channel, drive: tree.isDrive(e.path) });
         return (
-          <TreeRow key={e.path} {...tree} path={e.path} name={e.path === USERS ? t('users') : mine ? t('treeYou', { name: e.name }) : e.name} icon={icon}>
+          <TreeRow key={e.path} {...tree} path={e.path} name={e.path === USERS ? t('users') : mine ? t('treeYou', { name: e.name }) : channel ? e.name.slice(1) : e.name} icon={icon}>
             <TreeChildren {...tree} parent={e.path} />
           </TreeRow>
         );

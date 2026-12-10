@@ -27,7 +27,15 @@
  * `POST /v1/projects/link-repository`): a path no config read can open, or a
  * manifest inside a fixed config folder, answers 400 `manifest_path_invalid`
  * with a one-line reason, before any write and before any GitHub call. A
- * leading `./` is removed; the file name is free.
+ * leading `./` is removed; the file name is free. A path with a control
+ * character is refused, as a config change path is.
+ *
+ * A PATCH that changes `manifest_path` makes another file the root, a
+ * manifest no review saw: it needs every manifest write permission
+ * (`MANIFEST_WRITE_ACTIONS`), and the first one missing answers 403 before
+ * any write. The stored path sent again needs nothing more. So a top-level
+ * `kortix.yaml` that file write alone could plant beside a root in
+ * `config/` never becomes the root.
  *
  * Every fixture is synthetic.
  */
@@ -50,6 +58,7 @@ const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { upsertResourceGrant } = await import('../iam');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+const { MANIFEST_WRITE_ACTIONS } = await import('../projects/change-request-policy');
 
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('path-access-nested-root');
@@ -78,6 +87,7 @@ afterAll(() => {
 });
 
 const AGENT = 'project.agent.write';
+const SETTINGS = 'project.settings.write';
 const SKILL = 'project.skill.write';
 const FILE = 'project.file.write';
 /** What every custom role holds besides its config write actions: the reads and the push the routes ask. */
@@ -218,12 +228,17 @@ describe('a root in a folder: its config folders take their own write right', ()
 describe('manifest_path: every route that writes it refuses a path that breaks the config or loosens a write right', () => {
   const INVALID = 'manifest_path_invalid';
   const ABSOLUTE = 'manifest_path is relative to the repository root: it does not start with "/".';
+  const CONTROL = 'manifest_path holds no control character.';
   const IN_FOLDER = (folder: string) => `manifest_path is inside the config folder "${folder}/": put the manifest at the repository root or in a folder that is not a config folder.`;
   /** Each refused value and the one-line reason the 400 names. */
   const REFUSED: Array<[sent: string, reason: string]> = [
     ['/config/kortix.yaml', ABSOLUTE],
     ['config\\kortix.yaml', 'manifest_path separates folders with "/", never "\\".'],
-    ['config/\u0000kortix.yaml', 'manifest_path holds no NUL character.'],
+    ['config/\u0000kortix.yaml', CONTROL],
+    ['config/\tkortix.yaml', CONTROL],
+    ['config\n/kortix.yaml', CONTROL],
+    ['config/kortix\u0007.yaml', CONTROL],
+    ['config/kortix\u0085.yaml', CONTROL],
     ['../kortix.yaml', 'manifest_path holds no "..".'],
     ['config/../kortix.yaml', 'manifest_path holds no "..".'],
     ['config/', 'manifest_path names a file: it does not end with "/".'],
@@ -292,5 +307,66 @@ describe('manifest_path: every route that writes it refuses a path that breaks t
     } finally {
       globalThis.fetch = inner;
     }
+  });
+});
+
+describe('a change of manifest_path needs every manifest write permission: the new root lands with no review', () => {
+  const row = async (projectId: string) => (await db.select({ manifestPath: projects.manifestPath, name: projects.name }).from(projects).where(eq(projects.projectId, projectId)))[0]!;
+  const patch = (w: Workspace, token: string, route: string, body: Record<string, unknown>) => call({ ...w, token }, 'PATCH', route.replace(':id', w.projectId), body);
+  const ROUTES = ['/v1/workspaces/:id', '/v1/projects/:id'];
+  /** The code of the 403 when the caller's project role lacks the action. */
+  const DENIED = 'project_role_insufficient';
+
+  test('settings and file write, no agent write: a new path answers 403 naming project.agent.write before any write; the stored path re-sent answers 200; every manifest action moves the root', async () => {
+    const { w } = await nestedWorkspace(false);
+    const before = await row(w.projectId);
+    const settingsFile = await member(w, [SETTINGS, FILE]);
+    const allButSecret = await member(w, MANIFEST_WRITE_ACTIONS.filter((action) => action !== 'project.secret.write'));
+    const every = await member(w, [FILE, ...MANIFEST_WRITE_ACTIONS]);
+    const answers: unknown[] = [];
+    for (const route of ROUTES) {
+      for (const body of [{ manifest_path: 'kortix.yaml' }, { manifest_path: 'ops/kortix.yaml' }, { name: 'Synthetic rename', manifest_path: 'kortix.yaml' }]) {
+        const r = await patch(w, settingsFile, route, body);
+        answers.push([route, body, r.status, r.body.code, r.body.action]);
+      }
+      const r = await patch(w, allButSecret, route, { manifest_path: 'kortix.yaml' });
+      answers.push([route, 'all but secret write', r.status, r.body.code, r.body.action]);
+    }
+    expect(answers).toEqual(
+      ROUTES.flatMap((route) => [
+        [route, { manifest_path: 'kortix.yaml' }, 403, DENIED, AGENT],
+        [route, { manifest_path: 'ops/kortix.yaml' }, 403, DENIED, AGENT],
+        [route, { name: 'Synthetic rename', manifest_path: 'kortix.yaml' }, 403, DENIED, AGENT],
+        [route, 'all but secret write', 403, DENIED, 'project.secret.write'],
+      ]),
+    );
+    // Nothing was written: no rename commit, no new root.
+    expect(await row(w.projectId)).toEqual(before);
+    for (const route of ROUTES) {
+      for (const sent of [ROOT_PATH, `./${ROOT_PATH}`]) {
+        const r = await patch(w, settingsFile, route, { manifest_path: sent });
+        expect([route, sent, r.status, r.body.manifest_path]).toEqual([route, sent, 200, ROOT_PATH]);
+      }
+    }
+    expect(await row(w.projectId)).toEqual(before);
+    const moved = await patch(w, every, '/v1/workspaces/:id', { manifest_path: 'kortix.yaml' });
+    expect([moved.status, moved.body.manifest_path]).toEqual([200, 'kortix.yaml']);
+    expect((await row(w.projectId)).manifestPath).toBe('kortix.yaml');
+  });
+
+  test('a top-level kortix.yaml planted with file write alone never becomes the root through manifest_path', async () => {
+    const { w } = await nestedWorkspace(false);
+    const settingsFile = await member(w, [SETTINGS, FILE]);
+    // Check 2 asks file write for it: under config/kortix.yaml it is not the compiled manifest, so check 3 never reads it.
+    const planted = await call({ ...w, token: settingsFile }, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base: fx.headOf(w),
+      message: 'synthetic: plant a top-level manifest',
+      files: [{ path: 'kortix.yaml', content: ['default_agent: worker', 'imports:', '  - config/agents/', 'connectors:', KORTIX_AGENTS_RULE_ENTRY, ''].join('\n') }],
+      removes: [],
+    });
+    expect([planted.status, planted.body.status]).toEqual([200, 'applied']);
+    const switched = await call({ ...w, token: settingsFile }, 'PATCH', `/v1/workspaces/${w.projectId}`, { manifest_path: 'kortix.yaml' });
+    expect([switched.status, switched.body.code, switched.body.action]).toEqual([403, DENIED, AGENT]);
+    expect((await row(w.projectId)).manifestPath).toBe(ROOT_PATH);
   });
 });

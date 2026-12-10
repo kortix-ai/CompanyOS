@@ -7,6 +7,7 @@
  * already loaded — this helper costs one extra query.
  */
 import { eq } from 'drizzle-orm';
+import { peekRequestMemo, requestMemo } from '../lib/request-context';
 import { db } from '../shared/db';
 import { resolveFeatureFlag, type FeatureFlagKey } from './registry';
 import { projectsView } from '../workspaces/rows';
@@ -29,4 +30,20 @@ export async function projectMetadataOf(projectId: string): Promise<unknown> {
     .where(eq(projectsView.projectId, projectId))
     .limit(1);
   return row ? row.metadata : undefined;
+}
+
+const projectMetadataMemoKey = (projectId: string) => `project-metadata:${projectId}`;
+
+/** {@link projectMetadataOf}, read at most once per request. */
+export function requestProjectMetadata(projectId: string): Promise<unknown> {
+  return requestMemo(projectMetadataMemoKey(projectId), () => projectMetadataOf(projectId));
+}
+
+/**
+ * The project's metadata if this request read it already through
+ * {@link requestProjectMetadata}; undefined otherwise. It never queries: a
+ * check that must cost no statement asks this.
+ */
+export function loadedProjectMetadata(projectId: string): Promise<unknown> | undefined {
+  return peekRequestMemo(projectMetadataMemoKey(projectId));
 }

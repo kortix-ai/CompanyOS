@@ -14,6 +14,9 @@
  * - After the seed, an agent's `kortix_permissions` move no level (T10): a
  *   list that adds the write actions opens no path, a list that drops one
  *   closes none.
+ * - The gate lets only the config change, the restore and the revert through
+ *   a list on a seeded workspace (T9): a config write grant changes nothing
+ *   for `secrets.grant` or `connectors.agent_access.set`, which keep the list.
  * - The manifest validator warns, on a seeded workspace only, for a list
  *   that adds a path-deciding action.
  *
@@ -24,7 +27,8 @@ import type { Answer } from './helpers/path-access-seed-world';
 
 const { AGENT, AUTOMERGE, CHANGES, FILE, LISTS, READS, SKILL, agentFile, pathAccessSeedWorld } = await import('./helpers/path-access-seed-world');
 const { call } = await import('./helpers/config-volume-write-refusal');
-const { CONFIG_PATH_ACTION_WARNING } = await import('../iam/path-access');
+const { CONFIG_PATH_ACTION_WARNING, setConfigGrant, withConfigGrantLock } = await import('../iam/path-access');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 
 const world = pathAccessSeedWorld('kortix-path-seed-answers-');
 const { fx, workspaceAt, configRows, send } = world;
@@ -97,6 +101,36 @@ describe('after the seed, kortix_permissions move no level (T10)', () => {
     expect(await send(live, 'writer', 'skill', narrower)).toMatchObject({ status: 202, reason: 'agent_scope_insufficient' });
     // Off stays off: the gate refuses the list that holds nothing.
     expect(await send(seeded, 'writer', 'workflow', [])).toMatchObject({ status: 403 });
+  });
+});
+
+describe('after the seed, a config write grant opens only the config writes the gate names (T9)', () => {
+  test('drafter manages /Agents: secrets.grant and connectors.agent_access.set still answer 403 from the gate; the config change passes it', async () => {
+    const seeded = await workspaceAt('seeded');
+    const drafter = await ensureAgentServiceAccount({ accountId: seeded.accountId, projectId: seeded.projectId, agentName: 'drafter' });
+    await withConfigGrantLock(seeded.projectId, () =>
+      setConfigGrant({
+        accountId: seeded.accountId,
+        projectId: seeded.projectId,
+        path: '/Agents',
+        principal: { type: 'agent', id: drafter },
+        level: 'manage',
+        source: 'manual',
+        grantedBy: seeded.owner,
+      }),
+    );
+    expect((await configRows(seeded)).filter((r) => r.who === 'agent:drafter' && r.path === '/Agents')).toEqual([
+      { who: 'agent:drafter', path: '/Agents', level: 'manage', source: 'manual' },
+    ]);
+    // drafter's list: project.skill.write and project.file.write, no project.agent.write.
+    const { bearer } = await fx.agentSession(seeded, seeded.owner, LISTS.drafter!, 'drafter');
+    const secret = await call(bearer, 'POST', `/v1/projects/${seeded.projectId}/secrets/SYNTHETIC_KEY/grant`, { agent: 'drafter' });
+    expect(secret).toMatchObject({ status: 403, body: { code: 'agent_scope_insufficient', operation: 'secrets.grant', action: AGENT } });
+    const access = await call(bearer, 'PUT', `/v1/connectors/projects/${seeded.projectId}/agents/drafter/access/synthetic`, { accounts: [] });
+    expect(access).toMatchObject({ status: 403, body: { code: 'operation_not_for_agents', operation: 'connectors.agent_access.set' } });
+
+    // The same grant through a list without project.file.write: the config change passes the gate and meets the route's own read check.
+    expect(await send(seeded, 'drafter', 'workflow', ['project.read'])).toMatchObject({ status: 403, action: 'project.file.read' });
   });
 });
 

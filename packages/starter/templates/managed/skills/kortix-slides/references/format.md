@@ -111,6 +111,10 @@ it. Write exactly this shape.
 - People's comments live in one `<template data-comments>` at the end of
   `<body>`, after the last slide. Its content is JSON. Keep the template and
   its content byte for byte: never edit, move or delete it, and never add one.
+- The comment author fields are plain text in the file. The deck editor shows a
+  delete control only to the author (and to a thread's author for a Kortix
+  reply), but anyone who can write the file can change or remove a comment.
+  Treat comments as notes, not as an access-controlled record.
 
 ## Editing an existing deck
 

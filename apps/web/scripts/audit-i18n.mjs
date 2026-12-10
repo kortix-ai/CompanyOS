@@ -1132,11 +1132,6 @@ function scanFile(file) {
         // Section id ↔ old account-hub tab id maps (`help: 'help'`): route ids, never shown.
         (file === path.join(uiSrcDir, 'customize/project-settings/project-admin-sections.ts') &&
           ['ACCOUNT_TAB_FOR_SECTION', 'SECTION_FOR_ACCOUNT_TAB'].includes(catalogRoot));
-      const coveredPresentationCatalog =
-        (file === path.join(srcDir, 'app/[locale]/presentations/decks/security.tsx') &&
-          catalogRoot === 'ANSWERS') ||
-        (file === path.join(srcDir, 'app/[locale]/presentations/registry.ts') &&
-          catalogRoot === 'DECKS');
       const coveredLocalizedLeafCatalog =
         (file === path.join(srcDir, 'features/billing/billing-return.tsx') &&
           catalogRoot === 'RETURNS') ||
@@ -1215,7 +1210,6 @@ function scanFile(file) {
         !coveredWallpaperDownload &&
         !coveredDesignToken &&
         !coveredLocalizedSourceCatalog &&
-        !coveredPresentationCatalog &&
         !coveredLocalizedLeafCatalog &&
         !coveredTechnicalCatalog
       ) {

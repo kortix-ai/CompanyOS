@@ -1,6 +1,11 @@
+---
+name: kortix-film
+description: "Recipe: build, edit or render a Kortix film (launch and product videos as code: a Next.js route under /presentations/film in apps/web that renders to MP4) and the story share cards (/presentations/card). Load kortix-brand first. Load WHENEVER the user asks for a launch video, a product video, a story film for X or LinkedIn, or a share card; and whenever editing anything under apps/web/src/app/[locale]/presentations or apps/web/scripts/film."
+---
+
 # Kortix films — launch and product videos as code
 
-A Kortix film is a Next.js route, like a deck. Every frame is a pure function of
+A Kortix film is a Next.js route. Every frame is a pure function of
 the frame number. The same React tree plays live in the browser and renders to
 an MP4, frame by frame, through headless Chromium and ffmpeg. There is no video
 editor, no timeline file, and no second design system.
@@ -21,8 +26,8 @@ every good example are the same:
 5. **Every frame is deterministic.** A frame renders the same on every run.
 
 Kortix already has the design system, the fonts, the marks, the product UI, and
-a public, `noindex` route tree (`/presentations`) built to be recorded. A film
-lives there and imports all of it. Remotion would duplicate the token pipeline
+a public, `noindex` route tree (`/presentations/film`) built to be recorded. A
+film lives there and imports all of it. Remotion would duplicate the token pipeline
 and needs a paid company licence. HyperFrames would duplicate the components.
 The engine here is ~400 lines and has no dependency beyond what `apps/web` and
 the repo test runner already ship (Next.js, Playwright, ffmpeg).

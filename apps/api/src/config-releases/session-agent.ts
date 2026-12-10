@@ -152,3 +152,22 @@ export function viewVariantFor(agent: string | null, roster: Pick<DeclaredAgentR
   if (roster.readable && !roster.governed) return VIEW_OF_OWNER;
   return agent ? `view:${agent}` : 'none';
 }
+
+/**
+ * PURE. The agent whose view a `path_access` session gets, from its stored
+ * `agent_name` (AD32, `AGENT_SWITCH_NEEDS_NEW_SESSION` in view.ts: the agent
+ * of a session with a view never changes). Null, so the session gets
+ * `view:*` or `none` ({@link viewVariantFor}), when:
+ * - it is bound to `default`: it never follows the project's default agent,
+ *   which can change under a running session. Session create stores the
+ *   concrete default (`resolveSessionAgentName`), so only a session created
+ *   with no default declared, or before that rule, is bound to it;
+ * - the manifest dropped its agent: it is not re-pointed (the descriptor
+ *   route's re-point runs with the flag off only).
+ */
+export function viewSessionAgent(storedAgent: string | null | undefined, roster: DeclaredAgentRoster): string | null {
+  const name = storedAgent?.trim();
+  if (!name || name === DEFAULT_AGENT_SENTINEL) return null;
+  const decision = resolveSessionReleaseAgent(name, roster);
+  return decision.kind === 'declared' ? decision.agent : null;
+}

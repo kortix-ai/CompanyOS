@@ -13,6 +13,7 @@
  * make sessions unbootable nor read as up to date.
  */
 
+import { createHash } from 'node:crypto';
 import { COMPILED_AGENT_CONFIG_ENV, COMPILED_AGENT_CONFIG_GZ_CAPABILITY, fitsInEnvString } from '@kortix/api-contract/compiled-agent-config-env';
 import { readMirrorCommitSha, resolveCommitSha } from '../projects/git/commits';
 import type { GitBackedProject } from '../projects/git/types';
@@ -25,7 +26,7 @@ import {
   type ConfigReleaseVariant,
 } from './builder';
 import { loadAgentRosterAtCommit } from './agent-roster';
-import { releaseVariantFor, resolveSessionReleaseAgent, viewVariantFor, type DeclaredAgentRoster } from './session-agent';
+import { releaseVariantFor, resolveSessionReleaseAgent, viewSessionAgent, viewVariantFor, type DeclaredAgentRoster } from './session-agent';
 import { isViewVariant } from './release-tree';
 import { loadConfigView, pathAccessOn, type ConfigView } from './view';
 import { dbConfigReleaseLedger, PROJECT_QUARANTINE_SESSIONS, type ConfigReleaseLedger } from './quarantine';
@@ -161,9 +162,19 @@ export function governanceForDaemon<T extends { compiled_governance: string | nu
   return { ...descriptor, compiled_governance: null, compiled_governance_etag: null };
 }
 
+/** `kortix.config_releases.variant` is `varchar(255)`. */
+export const LEDGER_VARIANT_MAX_LENGTH = 255;
+
 export function ledgerVariant(variant: ConfigReleaseVariant, repositoryAccess: boolean, view?: Pick<ConfigView, 'key'> | null): string {
   // A view's release depends on its key, never on repository access: the fallback serves only a release of the same view (T24).
-  if (view) return `${variant}#${view.key}`;
+  if (view) {
+    const key = `${variant}#${view.key}`;
+    // A manifest agent name has at most 128 characters (`SLUG_RE`): `view:<name>#<64 hex>` is at most 198. A session
+    // keeps its stored `agent_name` (unbounded text) when the manifest cannot be read, so a longer name ships its
+    // sha256 instead. `:` is in no agent name, so the hashed form names no agent.
+    if (key.length <= LEDGER_VARIANT_MAX_LENGTH) return key;
+    return `view:sha256:${createHash('sha256').update(variant.slice('view:'.length)).digest('hex')}#${view.key}`;
+  }
   return repositoryAccess ? variant : `${variant}#governance-only`;
 }
 
@@ -211,6 +222,8 @@ export async function resolveDesiredRelease(
   // with `release_id: null` and no config at all.
   const roster = await deps.loadRoster(input.project, baseSha);
   const decision = resolveSessionReleaseAgent(input.sessionAgent, roster);
+  // `path_access` on and the config volume serves the workspace (Drive-style Access Plan A5.1).
+  const viewMode = Boolean(head && deps.loadView && pathAccessOn(input.project));
   let agent: string | null;
   let agentRepoint: ConfigReleaseAgentRepoint | null = null;
   if (decision.kind === 'declared') {
@@ -227,7 +240,8 @@ export async function resolveDesiredRelease(
         'access. Declare the agent again, or set a default agent for the project.',
     };
   } else {
-    const allowed = input.ownerMayUseAgent ? await input.ownerMayUseAgent(decision.agent) : false;
+    // With `path_access` on a session keeps its agent (AD32, `AGENT_SWITCH_NEEDS_NEW_SESSION`): no re-point.
+    const allowed = !viewMode && input.ownerMayUseAgent ? await input.ownerMayUseAgent(decision.agent) : false;
     if (allowed) await input.persistRepoint?.(decision.dropped, decision.agent);
     agent = allowed ? decision.agent : null;
     agentRepoint = {
@@ -237,17 +251,22 @@ export async function resolveDesiredRelease(
       reason: allowed
         ? `This project's configuration no longer declares the agent "${decision.dropped}" this session was created with. ` +
           `The session now runs the project's default agent, "${decision.agent}".`
-        : `This project's configuration no longer declares the agent "${decision.dropped}" this session was created with, ` +
-          `and this session's owner may not run the project's default agent, "${decision.agent}". The session runs without ` +
-          'an agent and holds no agent access. Ask a project manager for access to that agent.',
+        : viewMode
+          ? `This project's configuration no longer declares the agent "${decision.dropped}" this session was created with. ` +
+            'The session runs without an agent and holds no agent access, because a session keeps its agent. ' +
+            `Start a new session to run the project's default agent, "${decision.agent}".`
+          : `This project's configuration no longer declares the agent "${decision.dropped}" this session was created with, ` +
+            `and this session's owner may not run the project's default agent, "${decision.agent}". The session runs without ` +
+            'an agent and holds no agent access. Ask a project manager for access to that agent.',
     };
   }
   let variant = releaseVariantFor(agent, input.repositoryAccess);
   // `path_access` on and the config volume serves the workspace (Drive-style Access Plan A5.1): the
   // session gets its view, whatever its repository access. Flag off: no read, today's variant.
   let view: ConfigView | null = null;
-  if (head && deps.loadView && pathAccessOn(input.project)) {
-    const own = viewVariantFor(agent, roster);
+  if (viewMode && deps.loadView) {
+    // The stored agent decides (`viewSessionAgent`): a `default` binding never follows the project default.
+    const own = viewVariantFor(viewSessionAgent(input.sessionAgent, roster), roster);
     view = isViewVariant(own) ? await deps.loadView(input.project, own, input.sessionOwner ?? null) : null;
     // A view variant whose view did not load ships nothing rather than a whole tree.
     variant = isViewVariant(own) && !view ? 'none' : own;

@@ -6,18 +6,22 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { FolderGrant } from '../drives/folders';
+import { SLUG_RE } from '@kortix/manifest-schema';
+import { PromptDeliveryRefused, throwIfPromptRefused } from '../projects/session-lifecycle/prompt-delivery-refusal';
 import { cutViewGovernance } from './builder';
-import { viewVariantFor } from './session-agent';
+import { LEDGER_VARIANT_MAX_LENGTH, ledgerVariant } from './desired';
+import { viewSessionAgent, viewVariantFor, type DeclaredAgentRoster } from './session-agent';
 import {
-  agentSwitchRefusal,
   agentViewFacts,
   AGENT_SWITCH_NEEDS_NEW_SESSION,
+  AGENT_SWITCH_NEEDS_NEW_SESSION_CODE,
   CLONE_NEEDS_WHOLE_CONFIG_READ,
   pathAccessOn,
   VIEW_SHIPS_USE_SET,
   viewKey,
   viewOf,
   viewPrincipalOf,
+  viewAgentSwitchRefusal,
   viewReadsWholeConfig,
   type ConfigViewFacts,
 } from './view';
@@ -161,10 +165,31 @@ describe('the other named switches', () => {
     expect(AGENT_SWITCH_NEEDS_NEW_SESSION).toBe(true);
     const off = { projectId: AGENT_SA, metadata: { experimental: { config_volume: true, path_access: false } } };
     expect(pathAccessOn(off)).toBe(false);
-    expect(await agentSwitchRefusal(off, 'alpha', 'beta')).toBeNull();
+    expect(await viewAgentSwitchRefusal(off, 'alpha', 'beta')).toBeNull();
     const on = { projectId: AGENT_SA, metadata: { experimental: { config_volume: true, path_access: true }, default_agent: 'alpha' } };
-    for (const requested of [null, '', 'default', 'alpha', ' alpha ']) expect(await agentSwitchRefusal(on, 'alpha', requested)).toBeNull();
-    expect(await agentSwitchRefusal(on, null, 'alpha')).toBeNull();
+    for (const requested of [null, '', 'default', 'alpha', ' alpha ']) expect(await viewAgentSwitchRefusal(on, 'alpha', requested)).toBeNull();
+    // A session bound to `default` or to My Kortix holds no agent's view to keep.
+    for (const sessionAgent of [null, 'default', 'mykortix']) expect(await viewAgentSwitchRefusal(on, sessionAgent, 'beta')).toBeNull();
+  });
+
+  test('OQ2 / AD32: a session keeps the agent it is bound to; `default` never follows the project default, a dropped agent is not re-pointed', () => {
+    const roster: DeclaredAgentRoster = { enabled: ['alpha', 'beta'], defaultAgent: 'alpha', readable: true, governed: true, onlyDeclared: true };
+    expect(viewSessionAgent('beta', roster)).toBe('beta');
+    for (const bound of [null, undefined, '', 'default', ' default ']) expect(viewSessionAgent(bound, roster)).toBeNull();
+    // The manifest dropped `gamma`: the flag-off resolver would re-point it to `alpha`.
+    expect(viewSessionAgent('gamma', roster)).toBeNull();
+    expect(viewVariantFor(viewSessionAgent('default', roster), roster)).toBe('none');
+    // A workspace with no agents: the owner's view, whatever the binding.
+    const ungoverned: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: true, governed: false };
+    expect(viewVariantFor(viewSessionAgent('default', ungoverned), ungoverned)).toBe('view:*');
+  });
+
+  test("OQ2 / AD32: the proxy's agent-switch 409 fails a prompt delivery; any other 409 stays retryable", async () => {
+    const refusal = (body: unknown) => new Response(JSON.stringify(body), { status: 409, headers: { 'content-type': 'application/json' } });
+    const thrown = await throwIfPromptRefused(refusal({ error: 'Start a new session.', code: AGENT_SWITCH_NEEDS_NEW_SESSION_CODE })).catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(PromptDeliveryRefused);
+    expect([(thrown as PromptDeliveryRefused).status, (thrown as PromptDeliveryRefused).code]).toEqual([409, AGENT_SWITCH_NEEDS_NEW_SESSION_CODE]);
+    expect(await throwIfPromptRefused(refusal({ error: 'busy', code: 'SESSION_BUSY' }))).toBeUndefined();
   });
 
   test('OQ3 / AD33: a clone needs read on /Agents, /Skills and /Config', () => {
@@ -176,5 +201,31 @@ describe('the other named switches', () => {
     expect(viewReadsWholeConfig(viewOf(facts({ seeded: true, grants: [grant('/Agents', 'read'), grant('/Skills', 'read'), grant('/Config/notes', 'read')] })), 'kortix.yaml')).toBe(false);
     // A nested root: its agent folder sits beside it.
     expect(viewReadsWholeConfig(viewOf(facts({ seeded: true, root: 'config/kortix.yaml', grants: all })), 'config/kortix.yaml')).toBe(true);
+  });
+});
+
+describe('the ledger variant fits `config_releases.variant` (varchar 255)', () => {
+  const KEY = 'f'.repeat(64);
+  test('the longest legal agent name: `view:<128 characters>#<key>`, as is', () => {
+    const longest = `a${'b'.repeat(127)}`;
+    expect(SLUG_RE.test(longest)).toBe(true);
+    expect(SLUG_RE.test(`${longest}c`)).toBe(false);
+    const variant = ledgerVariant(`view:${longest}`, false, { key: KEY });
+    expect(variant).toBe(`view:${longest}#${KEY}`);
+    expect(variant.length).toBe(198);
+    expect(variant.length).toBeLessThanOrEqual(LEDGER_VARIANT_MAX_LENGTH);
+  });
+
+  test('a longer stored `agent_name` (no manifest rule binds it) ships its sha256: at most 255, one per name', () => {
+    const long = ledgerVariant(`view:${'x'.repeat(300)}`, true, { key: KEY });
+    expect(long).toMatch(/^view:sha256:[0-9a-f]{64}#f{64}$/);
+    expect(long.length).toBeLessThanOrEqual(LEDGER_VARIANT_MAX_LENGTH);
+    expect(ledgerVariant(`view:${'x'.repeat(300)}`, false, { key: KEY })).toBe(long);
+    expect(ledgerVariant(`view:${'y'.repeat(300)}`, true, { key: KEY })).not.toBe(long);
+  });
+
+  test('flag off: the variants of today', () => {
+    expect(ledgerVariant('project', true)).toBe('project');
+    expect(ledgerVariant(`agent:${'a'.repeat(128)}`, false)).toBe(`agent:${'a'.repeat(128)}#governance-only`);
   });
 });

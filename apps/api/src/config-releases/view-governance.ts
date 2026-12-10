@@ -12,7 +12,7 @@ import type { GitBackedProject } from '../projects/surface';
 import { loadAgentRosterAtCommit } from './agent-roster';
 import { buildConfigRelease, compileViewGovernance, EMPTY_GOVERNANCE, type ConfigRelease } from './builder';
 import { isViewVariant, VIEW_OF_OWNER } from './release-tree';
-import { resolveSessionReleaseAgent, viewVariantFor } from './session-agent';
+import { viewSessionAgent, viewVariantFor } from './session-agent';
 import { loadConfigView, pathAccessVersion, type ConfigView } from './view';
 
 type CompileRead = Parameters<typeof compileViewGovernance>[4];
@@ -22,11 +22,10 @@ type CompileRead = Parameters<typeof compileViewGovernance>[4];
  * session takes today's compile: the config volume does not serve the
  * workspace, or the session runs My Kortix.
  *
- * The agent is resolved as the descriptor route resolves it
- * (`resolveSessionReleaseAgent`). An agent the manifest dropped gets the
- * empty config here: only the route re-points a session, after its owner's
- * check, and the box takes the re-pointed agent's config from the release.
- * `owner` is read only for a workspace that declares no agents (`view:*`).
+ * The agent is resolved as the descriptor route resolves it with the flag
+ * on (`viewSessionAgent`): an agent the manifest dropped, or the `default`
+ * binding, gets no agent's view. `owner` is read only for a workspace that
+ * declares no agents (`view:*`).
  */
 export async function viewSessionGovernance(
   project: GitBackedProject & { metadata?: unknown },
@@ -37,8 +36,7 @@ export async function viewSessionGovernance(
   const version = await pathAccessVersion(project, ref);
   if (!version) return undefined;
   const roster = await loadAgentRosterAtCommit(project, version);
-  const decision = resolveSessionReleaseAgent(session.agentName, roster);
-  const variant = viewVariantFor(decision.kind === 'declared' ? decision.agent : null, roster);
+  const variant = viewVariantFor(viewSessionAgent(session.agentName, roster), roster);
   if (variant === 'mykortix') return undefined;
   if (!isViewVariant(variant)) return EMPTY_GOVERNANCE;
   const view = variant === VIEW_OF_OWNER ? await loadConfigView(project, variant, await session.owner()) : null;
@@ -52,8 +50,8 @@ export async function viewSessionGovernance(
  * `version`, its variant and its view; null when the session gets no view
  * (My Kortix, no usable agent, a view that did not load). The archive route's
  * check (gap G3, trap T25): a box downloads only the tree of its own view.
- * The agent is the session's stored one: the descriptor route persists a
- * re-point before the box asks for the archive.
+ * The agent is the session's stored one (`viewSessionAgent`), as for the
+ * descriptor.
  */
 export async function sessionViewRelease(
   project: GitBackedProject & { metadata?: unknown },
@@ -61,8 +59,7 @@ export async function sessionViewRelease(
   version: string,
 ): Promise<{ release: ConfigRelease; variant: `view:${string}`; view: ConfigView } | null> {
   const roster = await loadAgentRosterAtCommit(project, version);
-  const decision = resolveSessionReleaseAgent(session.agentName, roster);
-  const variant = viewVariantFor(decision.kind === 'declared' ? decision.agent : null, roster);
+  const variant = viewVariantFor(viewSessionAgent(session.agentName, roster), roster);
   if (!isViewVariant(variant)) return null;
   const view = await loadConfigView(project, variant, session.createdBy);
   if (!view) return null;

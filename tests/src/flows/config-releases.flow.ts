@@ -2744,6 +2744,8 @@ flow(
 // ── CFG-18 — path_access on: a session's release is its agent's view ───────
 const VIEW_IMPORT = 'POST /v1/admin/api/projects/:id/config-volume/import';
 const VIEW_FEATURES = 'PUT /v1/admin/api/projects/:id/features';
+const VIEW_AGENT_SWITCH = '/v1/workspaces/:projectId/sessions/:sessionId/agent';
+const VIEW_SESSION = '/v1/workspaces/:projectId/sessions/:sessionId';
 const VIEW_MANIFEST = [
   'project:',
   '  name: ke2e-config-view',
@@ -2779,7 +2781,7 @@ flow(
     domain: 'config-releases',
     requires: ['database', 'configVolume'],
     timeoutMs: 240_000,
-    routes: [MINT, DESCRIPTOR, ARCHIVE, VIEW_IMPORT, VIEW_FEATURES, ...GIT_PROXY],
+    routes: [MINT, DESCRIPTOR, ARCHIVE, VIEW_IMPORT, VIEW_FEATURES, `PUT ${VIEW_AGENT_SWITCH}`, `GET ${VIEW_SESSION}`, ...GIT_PROXY],
   },
   async (ctx) => {
     const fixture = await setup(ctx);
@@ -2865,6 +2867,13 @@ flow(
         const token = (ctx.P.OWNER.auth as { token?: string }).token ?? null;
         const r = await fixture.download(token, views.alpha.config_tree_id!, query(views.alpha));
         if (r.status !== 404) throw new Error(`a person's archive download: expected 404, got ${r.status}`);
+      });
+
+      await ctx.step("the OWNER switches alpha's session to beta with PUT …/agent → 409 agent_switch_needs_new_session; the session still runs alpha (OQ2)", async () => {
+        const params = { projectId: fixture.projectId, sessionId: alpha.sessionId };
+        const refused = await ctx.client.as(ctx.P.OWNER).put(VIEW_AGENT_SWITCH, { agent_name: 'beta' }, { params });
+        refused.status(409).body().has('$.code', 'agent_switch_needs_new_session');
+        (await ctx.client.as(ctx.P.OWNER).get(VIEW_SESSION, { params })).status(200).body().has('$.agent_name', 'alpha');
       });
 
       await ctx.step('a session without repository access gets the same view release (its exact agent files no longer decide it)', async () => {

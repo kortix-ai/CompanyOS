@@ -63,13 +63,21 @@ export { VIEW_OF_OWNER };
 export const VIEW_SHIPS_USE_SET = true;
 
 /**
- * OQ2 / AD32: a prompt that switches a `path_access` session to another
- * agent is refused `409 agent_switch_needs_new_session`: the box holds this
- * agent's view, and the other agent's would need a convergence before the
- * turn (per-agent release work, D1). False: the switch runs on this box's
- * view (trap T27).
+ * OQ2 / AD32: the agent of a `path_access` session never changes. A prompt
+ * or a request that switches it to another agent is refused
+ * `409 agent_switch_needs_new_session` ({@link viewAgentSwitchRefusal}): the
+ * box holds this agent's view, and the other agent's would need a
+ * convergence before the turn (per-agent release work, D1). The sites: the
+ * prompt route, `PUT …/sessions/:id/agent`, and every turn start the sandbox
+ * proxy forwards (every prompt delivery passes it). The descriptor route
+ * re-points no session, and a session bound to `default` never follows the
+ * project default (`viewSessionAgent`, session-agent.ts). False: the switch
+ * runs on this box's view (trap T27).
  */
 export const AGENT_SWITCH_NEEDS_NEW_SESSION = true;
+
+/** The refusal code of {@link AGENT_SWITCH_NEEDS_NEW_SESSION}. A prompt delivery that gets it fails, never retries. */
+export const AGENT_SWITCH_NEEDS_NEW_SESSION_CODE = 'agent_switch_needs_new_session';
 
 /**
  * OQ3 / AD33: a `path_access` session gets repository access (its git clone,
@@ -308,14 +316,15 @@ export async function loadConfigView(project: ViewProject, variant: ConfigReleas
 
 /**
  * A key that moves whenever a view a session of agent `agentName` and owner
- * `owner` may get moves: its agent's view (`agentName`, or for none or
- * `default` the mirrored `default_agent`) and its owner's (`view:*`). For a
+ * `owner` may get moves: its agent's view (none for `default`) and its
+ * owner's (`view:*`). For a
  * cache keyed before the session's variant is known: the turn gate's desired
  * release memo (trap T24). Null with the flag off (no query).
  */
 export async function sessionViewsKey(project: ViewProject, agentName: string | null, owner: string | null): Promise<string | null> {
   if (!pathAccessOn(project)) return null;
-  const agent = namedAgent(agentName) ?? namedAgent((project.metadata as { default_agent?: unknown } | null | undefined)?.default_agent);
+  // A session bound to `default` gets no agent's view (`viewSessionAgent`): only its owner's can apply.
+  const agent = namedAgent(agentName);
   const views = await Promise.all([agent ? loadConfigView(project, `view:${agent}`, owner) : null, loadConfigView(project, VIEW_OF_OWNER, owner)]);
   return views.map((view) => view?.key ?? '-').join(':');
 }
@@ -329,26 +338,25 @@ function namedAgent(value: unknown): string | null {
 }
 
 /**
- * The refusal of a prompt that switches a `path_access` session to another
- * agent ({@link AGENT_SWITCH_NEEDS_NEW_SESSION}), or null. A prompt that
- * names its session's own agent, `default`, or none is no switch. A
+ * The refusal of a request that switches a `path_access` session to another
+ * agent ({@link AGENT_SWITCH_NEEDS_NEW_SESSION}), or null. A request that
+ * names its session's own agent, `default`, or none is no switch. A session
+ * bound to `default` or to My Kortix has no agent's view to keep. A
  * workspace with the flag off, or one git serves, answers null (no query
  * while the flag is off).
  */
-export async function agentSwitchRefusal(
+export async function viewAgentSwitchRefusal(
   project: ViewProject,
   sessionAgent: string | null,
   requested: unknown,
-): Promise<{ error: string; code: 'agent_switch_needs_new_session' } | null> {
+): Promise<{ error: string; code: typeof AGENT_SWITCH_NEEDS_NEW_SESSION_CODE } | null> {
   if (!AGENT_SWITCH_NEEDS_NEW_SESSION) return null;
   const next = namedAgent(requested);
-  if (!next) return null;
-  const mirrored = namedAgent((project.metadata as { default_agent?: unknown } | null | undefined)?.default_agent);
-  const current = namedAgent(sessionAgent) ?? mirrored;
-  if (next === current || isMyKortixAgentName(current)) return null;
+  const current = namedAgent(sessionAgent);
+  if (!next || !current || next === current || isMyKortixAgentName(current)) return null;
   if (!(await pathAccessVersion(project))) return null;
   return {
-    error: `This session runs the agent "${current ?? 'default'}" with its own view of the config. Start a new session to run "${next}".`,
-    code: 'agent_switch_needs_new_session',
+    error: `This session runs the agent "${current}" with its own view of the config. Start a new session to run "${next}".`,
+    code: AGENT_SWITCH_NEEDS_NEW_SESSION_CODE,
   };
 }

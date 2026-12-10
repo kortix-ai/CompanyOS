@@ -21,6 +21,7 @@ import { DEFAULT_AGENT_SENTINEL, jsonProxyError } from '../pre-prompt-env-sync';
 import { classifyRuntimeRequest, stripInBoxProxyPrefix } from '../runtime-request';
 import { carriesSessionData } from '../session-data-ports';
 import { refusesNonComputerLink } from '../computer-link-path';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 
 // Who may reach a sandbox through the proxy: the caller's access kind, the
 // account/session ownership gates, the platform-only control paths that are
@@ -384,6 +385,28 @@ export async function agentSwitchRefusal(
     403,
     origin,
   );
+}
+
+/**
+ * The `409 agent_switch_needs_new_session` of a turn start that switches a
+ * `path_access` session to another agent (OQ2 / AD32,
+ * `AGENT_SWITCH_NEEDS_NEW_SESSION` in config-releases/view.ts), or null.
+ * Every prompt delivery to a box passes here: the inbox drain
+ * (`postPrompt`), a client's own turn start, and the box's own. `project` is
+ * the row the undeclared-agent check read for this switch: none, no switch.
+ * The flag is read off its metadata, so with `path_access` off this answers
+ * null with no query and no import.
+ */
+export async function viewSwitchRefusal(
+  project: { manifestPath?: string | null; metadata?: unknown } | undefined,
+  record: { projectId: string; agentName?: string | null },
+  requestedAgent: string | null,
+  origin?: string,
+): Promise<Response | null> {
+  if (!project || !requestedAgent || !resolveFeatureFlag(project.metadata, 'path_access')) return null;
+  const { viewAgentSwitchRefusal } = await import('../../config-releases/view');
+  const refusal = await viewAgentSwitchRefusal({ projectId: record.projectId, manifestPath: project.manifestPath, metadata: project.metadata }, record.agentName ?? null, requestedAgent);
+  return refusal ? jsonProxyError({ ...refusal, requested_agent: requestedAgent }, 409, origin) : null;
 }
 
 // A concrete agent different from the session's own is a SWITCH: authorize it

@@ -25,7 +25,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 const helper = await import('./helpers/config-release-volume');
 const { V, store, workspace, archiveMembers, desired } = helper;
 helper.useVolumeReleaseFixture('integration-config-release-view');
-const { eq, sql } = await import('drizzle-orm');
+const { eq, inArray, sql } = await import('drizzle-orm');
 const { accountMembers, projectMembers, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
@@ -40,11 +40,16 @@ const { resolveDesiredRelease } = await import('../config-releases/desired');
 const { loadAgentRosterAtCommit } = await import('../config-releases/agent-roster');
 const { servedConfigVolumeHead } = await import('../projects/lib/config-volume-head');
 const { MemoryConfigReleaseLedger } = await import('../config-releases/__tests__/fakes');
-const { agentSwitchRefusal, loadConfigView, viewReadsWholeConfig, __clearConfigViewsForTests } = await import('../config-releases/view');
+const { viewAgentSwitchRefusal, loadConfigView, viewReadsWholeConfig, __clearConfigViewsForTests } = await import('../config-releases/view');
 const { sessionGovernance } = await import('../projects/lib/session-governance');
 const { configReleaseEnvForSession } = await import('../config-releases/publish');
 const { agentConfigEtag } = await import('../projects/lib/compile-agent-config');
 const { configArchiveKey } = await import('../config-releases/store');
+const { loadProjectAgents } = await import('../projects/agents/parse');
+const { repositoryAccessFor } = await import('../projects/lib/session-repository-access');
+const { sessionWorkspaceAllowsRepositoryAccess } = await import('../projects/lib/session-workspace-access');
+const { sessionPushGovernance } = await import('../projects/lib/sandbox-session-push');
+const { latestAgentConfigEtag } = await import('../projects/lib/session-reload');
 
 const MANIFEST = `default_agent: alpha
 skills:
@@ -55,10 +60,12 @@ agents:
     primary: true
     description: Alpha agent.
     prompt: You are alpha.
+    kortix_permissions: [workspace.gitops.read]
     skills: [research]
   beta:
     description: Beta agent.
     prompt: You are beta, BETA-PROMPT-MARKER.
+    kortix_permissions: [workspace.gitops.read]
     skills: [vault]
 `;
 const VERSION = {
@@ -88,8 +95,11 @@ afterAll(() => {
 
 type W = Awaited<ReturnType<typeof setUp>>;
 
-/** A seeded workspace with `path_access` as given, two agent service accounts, a person, and one running session per agent. */
-async function setUp(label: string, metadata: Record<string, unknown>) {
+/**
+ * A seeded workspace with `path_access` as given, two agent service accounts, a person, and one running session per
+ * agent. `projectRole`: the person's role; a `manager` reads the workspace files and may run every agent.
+ */
+async function setUp(label: string, metadata: Record<string, unknown>, projectRole: 'member' | 'manager' = 'member') {
   const w = await workspace(label, true, { [V(1)]: VERSION });
   await db.update(projects).set({ metadata }).where(eq(projects.projectId, w.projectId));
   const project = { ...w.project, metadata };
@@ -100,7 +110,7 @@ async function setUp(label: string, metadata: Record<string, unknown>) {
     insert into auth.users (id, email, instance_id, aud, role, raw_user_meta_data)
     values (${person}::uuid, ${`view-${person.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', '{}'::jsonb)`);
   await insertIntoView(db, accountMembers, [{ userId: person, accountId, accountRole: 'member' as const, isSuperAdmin: false }]);
-  await insertIntoView(db, projectMembers, [{ accountId, projectId: w.projectId, userId: person, projectRole: 'member' as const }]);
+  await insertIntoView(db, projectMembers, [{ accountId, projectId: w.projectId, userId: person, projectRole }]);
   const sa = {
     alpha: await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'alpha' }),
     beta: await ensureAgentServiceAccount({ accountId, projectId: w.projectId, agentName: 'beta' }),
@@ -138,8 +148,10 @@ async function dropGrants(w: W, saId: string) {
   await db.execute(sql`delete from kortix.role_assignments where scope_id = ${w.projectId} and object_type = 'config' and principal_id = ${saId}`);
 }
 
+type DesiredInput = Parameters<typeof resolveDesiredRelease>[0];
+
 /** The desired release as the descriptor route resolves it, with the view loader and this suite's store. */
-function viewDesired(w: W, agent: string, repositoryAccess = true) {
+function viewDesired(w: W, agent: string, repositoryAccess = true, extra: Partial<DesiredInput> = {}) {
   return resolveDesiredRelease(
     {
       project: w.project,
@@ -149,6 +161,7 @@ function viewDesired(w: W, agent: string, repositoryAccess = true) {
       repositoryAccess,
       format: CONFIG_RELEASE_FORMAT_V3,
       recordAssignment: false,
+      ...extra,
     },
     {
       ledger: new MemoryConfigReleaseLedger(),
@@ -278,8 +291,8 @@ describe('path_access on, seeded: each session gets its own view', () => {
   });
 
   test('a prompt that switches agent is refused (OQ2); a clone needs the whole config tree (OQ3)', async () => {
-    expect(await agentSwitchRefusal(w.project, 'alpha', 'beta')).toMatchObject({ code: 'agent_switch_needs_new_session' });
-    expect(await agentSwitchRefusal(w.project, 'alpha', 'alpha')).toBeNull();
+    expect(await viewAgentSwitchRefusal(w.project, 'alpha', 'beta')).toMatchObject({ code: 'agent_switch_needs_new_session' });
+    expect(await viewAgentSwitchRefusal(w.project, 'alpha', 'alpha')).toBeNull();
     const alpha = (await loadConfigView(w.project, 'view:alpha', w.person))!;
     expect(viewReadsWholeConfig(alpha, 'kortix.yaml')).toBe(false);
     await grant(w, w.sa.alpha, '/Agents', 'read');
@@ -287,6 +300,104 @@ describe('path_access on, seeded: each session gets its own view', () => {
     await grant(w, w.sa.alpha, '/Config', 'read');
     __clearConfigViewsForTests();
     expect(viewReadsWholeConfig((await loadConfigView(w.project, 'view:alpha', w.person))!, 'kortix.yaml')).toBe(true);
+  });
+});
+
+const jsonRequest = (method: string, path: string, token: string, body: unknown) =>
+  app.request(path, { method, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const storedAgent = async (sessionId: string) =>
+  (await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)))[0]?.agentName;
+
+describe("path_access on: a session keeps its agent (OQ2); the clone (OQ3); the push and the reload carry the release's config (G1)", () => {
+  let w: W;
+  /** Re-point and owner-check spies: a call is a session moved onto another agent. */
+  const spies = () => {
+    const calls = { persisted: 0, asked: 0 };
+    return {
+      calls,
+      extra: {
+        ownerMayUseAgent: async () => (calls.asked++, true),
+        persistRepoint: async () => (calls.persisted++, true),
+      } satisfies Partial<DesiredInput>,
+    };
+  };
+  beforeAll(async () => {
+    // A manager: the person may read the files (the launcher half of repository access) and run both agents.
+    w = await setUp('crv-sites', ON, 'manager');
+    for (const root of ['/Agents', '/Skills', '/Config']) await grant(w, w.sa.alpha, root, 'read');
+    await grant(w, w.sa.beta, '/Config', 'read');
+  });
+
+  test('PUT …/sessions/:id/agent → 409 agent_switch_needs_new_session; the stored agent stays', async () => {
+    const res = await jsonRequest('PUT', `/v1/workspaces/${w.projectId}/sessions/${w.alpha.sessionId}/agent`, w.personToken, { agent_name: 'beta' });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { code: string }).code).toBe('agent_switch_needs_new_session');
+    expect(await storedAgent(w.alpha.sessionId)).toBe('alpha');
+  });
+
+  test('a turn start through the sandbox proxy that names another agent → 409 (every prompt delivery passes it)', async () => {
+    const prompt = (agent: string) =>
+      jsonRequest('POST', `/v1/p/ext-${w.alpha.sessionId}/8000/kortix/runtime/sessions/rt-view/prompt`, w.alpha.token, { agent, parts: [{ type: 'text', text: 'Hello.' }] });
+    const res = await prompt('beta');
+    expect(res.status).toBe(409);
+    expect((await res.json()) as Record<string, unknown>).toMatchObject({ code: 'agent_switch_needs_new_session', requested_agent: 'beta' });
+    expect(await storedAgent(w.alpha.sessionId)).toBe('alpha');
+  });
+
+  test('the descriptor re-points no session whose agent the manifest dropped, and a `default` binding follows no default', async () => {
+    const dropped = spies();
+    const gone = await viewDesired(w, 'gamma', true, dropped.extra);
+    expect([gone.variant, gone.descriptor.agent_repoint?.applied, gone.descriptor.agent_repoint?.to]).toEqual(['none', false, 'alpha']);
+    expect(gone.descriptor.agent_repoint?.reason).toContain('Start a new session');
+    expect(dropped.calls).toEqual({ persisted: 0, asked: 0 });
+    // `default` resolves to the project default (`alpha`) with the flag off; with it on, to no agent's view.
+    const bound = await viewDesired(w, 'default');
+    expect([bound.variant, bound.view]).toEqual(['none', null]);
+  });
+
+  test('session create: repository access (the clone) only for an agent that reads the whole config tree (OQ3)', async () => {
+    const loadedAgents = await loadProjectAgents(w.project, { rethrowReadErrors: true });
+    const decide = (agentName: string, flagRule = true) =>
+      repositoryAccessFor({
+        agentName,
+        loadedAgents,
+        launcher: { kind: 'person', userId: w.person },
+        accountId: w.accountId,
+        projectId: w.projectId,
+        ...(flagRule ? { project: { projectId: w.projectId, manifestPath: w.project.manifestPath, metadata: ON } } : {}),
+      });
+    // `alpha` reads /Agents, /Skills and /Config; `beta` reads /Config alone.
+    expect(await decide('alpha')).toBe(true);
+    expect(await decide('beta')).toBe(false);
+    // The rule as with the flag off: the agent's `workspace.gitops.read` and the person's file read.
+    expect(await decide('beta', false)).toBe(true);
+    // The clone gate (the git proxy and the repository routes) decides a stored `false` again by the same rule.
+    const sessions = [w.alpha.sessionId, w.beta.sessionId];
+    await db.update(projectSessions).set({ metadata: { repository_access: false } }).where(inArray(projectSessions.sessionId, sessions));
+    const gate = (sessionId: string) => sessionWorkspaceAllowsRepositoryAccess({ sessionId, accountId: w.accountId, projectId: w.projectId });
+    expect([await gate(w.alpha.sessionId), await gate(w.beta.sessionId)]).toEqual([true, false]);
+    const stored = await db.select({ sessionId: projectSessions.sessionId, metadata: projectSessions.metadata }).from(projectSessions).where(inArray(projectSessions.sessionId, sessions));
+    const access = Object.fromEntries(stored.map((row) => [row.sessionId, (row.metadata as { repository_access?: unknown }).repository_access]));
+    expect([access[w.alpha.sessionId], access[w.beta.sessionId]]).toEqual([true, false]);
+  });
+
+  test("the push and the reload carry the release's compiled config: one etag per view (gap G1)", async () => {
+    for (const [agent, session] of [['alpha', w.alpha], ['beta', w.beta]] as const) {
+      const release = (await viewDesired(w, agent)).descriptor.compiled_governance_etag;
+      const pushed = await sessionPushGovernance({
+        projectId: w.projectId,
+        sessionId: session.sessionId,
+        repoUrl: w.project.repoUrl,
+        defaultBranch: w.project.defaultBranch,
+        manifestPath: w.project.manifestPath,
+        baseRef: 'main',
+        projectMetadata: ON,
+      });
+      const reloaded = await latestAgentConfigEtag({ projectId: w.projectId, accountId: w.accountId, sessionId: session.sessionId, baseRef: 'main' });
+      expect([agentConfigEtag(pushed), reloaded]).toEqual([release, release]);
+    }
+    const [alpha, beta] = await Promise.all([viewDesired(w, 'alpha'), viewDesired(w, 'beta')]);
+    expect(alpha.descriptor.compiled_governance_etag).not.toBe(beta.descriptor.compiled_governance_etag);
   });
 });
 
@@ -317,7 +428,11 @@ describe('path_access off: today, byte for byte', () => {
     }
     const project = (await desired(w.project)).descriptor;
     expect(paths(project.files)).toContain('prompts/private.md');
-    expect(await agentSwitchRefusal(w.project, 'alpha', 'beta')).toBeNull();
+    expect(await viewAgentSwitchRefusal(w.project, 'alpha', 'beta')).toBeNull();
+    // The descriptor re-points a session whose agent the manifest dropped, after its owner's check, as before.
+    const calls = { persisted: 0, asked: 0 };
+    const repointed = await viewDesired(w, 'gamma', true, { ownerMayUseAgent: async () => (calls.asked++, true), persistRepoint: async () => (calls.persisted++, true) });
+    expect([repointed.variant, repointed.descriptor.agent_repoint?.applied, calls]).toEqual(['project', true, { persisted: 1, asked: 1 }]);
     // The env compile is today's: the whole project for a session with repository access.
     const env = await sessionGovernance(w.project, { sessionId: w.alpha.sessionId, agentName: 'alpha', repositoryAccess: true }, V(1));
     expect(env).toContain('BETA-PROMPT-MARKER');

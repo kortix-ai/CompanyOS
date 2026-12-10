@@ -110,6 +110,48 @@ async function daemonListsCapability(
 }
 
 /**
+ * The compiled config a push sends the session's box: the session row's
+ * agent and repository access, compiled at `baseRef` by the one helper the
+ * env build and the reload use (gap G1). With `path_access` on, the session's
+ * view: its etag is the one its release carries.
+ */
+export async function sessionPushGovernance(input: {
+  projectId: string;
+  sessionId: string;
+  repoUrl: string;
+  defaultBranch: string;
+  manifestPath?: string | null;
+  baseRef?: string | null;
+  projectMetadata?: unknown;
+}): Promise<string | null> {
+  const [session] = await db
+    .select({
+      agentName: projectSessions.agentName,
+      metadata: projectSessions.metadata,
+    })
+    .from(projectSessions)
+    .where(eq(projectSessions.sessionId, input.sessionId))
+    .limit(1);
+  const gitProject = {
+    projectId: input.projectId,
+    repoUrl: input.repoUrl,
+    defaultBranch: input.defaultBranch,
+    manifestPath: input.manifestPath ?? 'kortix.yaml',
+    gitAuthToken: null,
+    ...(input.projectMetadata === undefined ? {} : { metadata: input.projectMetadata }),
+  };
+  return sessionGovernance(
+    gitProject,
+    {
+      sessionId: input.sessionId,
+      agentName: session?.agentName || null,
+      repositoryAccess: repositoryAccessFromSessionMetadata(session?.metadata),
+    },
+    input.baseRef,
+  );
+}
+
+/**
  * Recompile this session's agent config from git and deliver it to the running box.
  *
  * The compiled agent config — agents, their prompts, permissions, model — is the
@@ -146,32 +188,7 @@ export async function pushSessionAgentConfigToSandbox(input: {
 }> {
   try {
     input.onPhase?.('compiling-config');
-    const [session] = await db
-      .select({
-        agentName: projectSessions.agentName,
-        metadata: projectSessions.metadata,
-      })
-      .from(projectSessions)
-      .where(eq(projectSessions.sessionId, input.sessionId))
-      .limit(1);
-    const gitProject = {
-      projectId: input.projectId,
-      repoUrl: input.repoUrl,
-      defaultBranch: input.defaultBranch,
-      manifestPath: input.manifestPath ?? 'kortix.yaml',
-      gitAuthToken: null,
-      ...(input.projectMetadata === undefined ? {} : { metadata: input.projectMetadata }),
-    };
-    // One helper with the env build and the reload (gap G1): with `path_access` on, the session's view.
-    const compiled = await sessionGovernance(
-      gitProject,
-      {
-        sessionId: input.sessionId,
-        agentName: session?.agentName || null,
-        repositoryAccess: repositoryAccessFromSessionMetadata(session?.metadata),
-      },
-      input.baseRef,
-    );
+    const compiled = await sessionPushGovernance(input);
     // `null` is a project with no manifest file. Pushing an empty value would
     // DELETE the agent config the box is running. Leave the box as it is.
     if (!compiled) return { applied: false, reason: 'no compiled agent config' };

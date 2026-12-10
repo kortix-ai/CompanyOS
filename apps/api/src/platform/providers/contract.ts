@@ -78,7 +78,10 @@ export interface CreateSandboxOpts {
    * `session_sandboxes` row.
    */
   workloadType?: SandboxWorkloadType;
-  /** Provider-normalized App machine limits. Session snapshots retain their existing limits. */
+  /**
+   * The box size apart from its image's: App machines, and a session whose size
+   * differs from its image's (`session-box-size.ts`). Absent: the image's size.
+   */
   resourceSpec?: {
     cpuCores: number;
     memoryGb: number;

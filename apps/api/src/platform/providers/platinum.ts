@@ -712,7 +712,8 @@ export class PlatinumProvider implements SandboxProvider {
       createBody.name = dedup.name;
     }
     if (opts.resourceSpec) {
-      // An App machine is sized at create, so a resize never rebuilds its image.
+      // Sized at create (an App machine, a session with its own size), so a
+      // size never rebuilds its image. A template's size is the floor.
       createBody.cpu = opts.resourceSpec.cpuCores;
       createBody.ram_mb = Math.round(opts.resourceSpec.memoryGb * 1024);
       createBody.disk_gb = opts.resourceSpec.diskGb;

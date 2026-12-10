@@ -52,10 +52,14 @@ import {
   CornersOutIcon,
   DotsThreeIcon,
   DownloadSimpleIcon,
+  FileHtmlIcon,
+  FileImageIcon,
   FilePdfIcon,
+  FilePptIcon,
   FileZipIcon,
   FolderOpenIcon,
   PencilSimpleIcon,
+  PencilSimpleLineIcon,
   PushPinIcon,
   PushPinSlashIcon,
   ShareNetworkIcon,
@@ -93,6 +97,7 @@ import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
 import { DeckEditor } from './deck/deck-editor';
+import { DECK_EXPORT_FORMATS, type DeckExportApi, type DeckExportFormat } from './deck/deck-export';
 import { hasActiveContent } from './deck/deck-sanitize';
 import { isKortixDeck } from './deck/deck-template';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
@@ -109,7 +114,18 @@ const HEADER_MARK =
 type DownloadChoice =
   | { kind: 'file'; path: string; format: ArtifactDownloadFormat }
   | { kind: 'print' }
-  | { kind: 'zip' };
+  | { kind: 'zip' }
+  | { kind: 'deck'; format: DeckExportFormat };
+
+/** The glyph of each deck download row. */
+const DECK_EXPORT_ICON: Record<DeckExportFormat | 'htmlZip', typeof FilePdfIcon> = {
+  pptx: FilePptIcon,
+  pdf: FilePdfIcon,
+  pdfNotes: FilePdfIcon,
+  png: FileImageIcon,
+  html: FileHtmlIcon,
+  htmlZip: FileZipIcon,
+};
 
 /** Saves closer than this show as one row of the history: an editing burst. */
 const BURST_MS = 5 * 60_000;
@@ -359,7 +375,13 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   // An HTML deck is laid out for 1920 × 1080: it shows scaled to fit, never clipped.
   const isDeck = (artifact ?? preview)?.type === 'html' && (artifact ?? preview)?.kind === 'slides';
   const fileBox = useRef<HTMLDivElement>(null);
-  const downloads: DownloadChoice[] = artifact
+  // The deck editor's own downloads (PowerPoint, PDF, PNG, HTML), handed up once the deck loads.
+  const [deckExport, setDeckExport] = useState<DeckExportApi | null>(null);
+  const downloads: DownloadChoice[] = isDeckEditor
+    ? deckExport
+      ? DECK_EXPORT_FORMATS.map((format) => ({ kind: 'deck', format }))
+      : []
+    : artifact
     ? [
         ...artifactDownloads({ entry: artifact.entry, files: artifact.version.files }).map(
           (row): DownloadChoice => ({ kind: 'file', ...row }),
@@ -371,6 +393,11 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const [zipping, setZipping] = useState(false);
   const runDownload = (choice: DownloadChoice) => {
     if (!artifact) return;
+    if (choice.kind === 'deck') {
+      // The export reads the deck on screen; a save that failed means the file and the screen differ.
+      if (notSaved) return errorToast(t('exportBlocked'));
+      return deckExport?.run(choice.format);
+    }
     if (choice.kind === 'print') return exportPdf();
     if (choice.kind === 'file') return downloadArtifactFile(artifact.version.view_url, choice.path);
     if (zipping) return;
@@ -386,9 +413,25 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
       .finally(() => setZipping(false));
   };
   const downloadLabel = (choice: DownloadChoice) =>
-    choice.kind === 'print' ? t('downloadAs.pdf') : choice.kind === 'zip' ? t('downloadZip') : t(`downloadAs.${choice.format}`);
+    choice.kind === 'deck'
+      ? t(`deck.export.menu.${choice.format === 'html' && deckExport?.htmlZip ? 'htmlZip' : choice.format}`)
+      : choice.kind === 'print'
+        ? t('downloadAs.pdf')
+        : choice.kind === 'zip'
+          ? t('downloadZip')
+          : t(`downloadAs.${choice.format}`);
   const DownloadGlyph = (choice: DownloadChoice) =>
-    choice.kind === 'print' ? FilePdfIcon : choice.kind === 'zip' ? FileZipIcon : DOWNLOAD_FORMAT_ICON[choice.format];
+    choice.kind === 'deck'
+      ? DECK_EXPORT_ICON[choice.format === 'html' && deckExport?.htmlZip ? 'htmlZip' : choice.format]
+      : choice.kind === 'print'
+        ? FilePdfIcon
+        : choice.kind === 'zip'
+          ? FileZipIcon
+          : DOWNLOAD_FORMAT_ICON[choice.format];
+  const downloadKey = (choice: DownloadChoice) =>
+    choice.kind === 'file' ? choice.path : choice.kind === 'deck' ? `deck-${choice.format}` : choice.kind;
+  const downloadDisabled = (choice: DownloadChoice) =>
+    (choice.kind === 'zip' && zipping) || (choice.kind === 'deck' && !!deckExport?.busy);
   // A read-only doc opens a new editor per file version: an editable one takes new text in place.
   const docKey = artifact
     ? `${artifact.artifact_id}:${artifact.version.id ?? 'now'}:${reloads}${canEdit || viewingOld ? '' : `:${artifact.entry_version}`}`
@@ -424,6 +467,11 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
     setAsking(true);
     // Unique across mounts: ask-agent-sheet remembers sent ids for the page's life.
     setAskRequest({ id: Date.now() + Math.random(), text });
+  };
+  // A PowerPoint file: Kortix rebuilds it as a deck the editor opens (the kortix-slides skill).
+  const canMakeEditable = editorsOn && isFile && !!artifact && /\.pptx$/i.test(artifact.entry) && canAsk;
+  const makeEditable = () => {
+    if (artifact) askKortix(t('makeEditablePrompt', { path: `${artifact.path.replace(/\/+$/, '')}/${artifact.entry}`, title: artifact.title }));
   };
   /** Asks whose turn the deck follows: each resolves with the answer's words when its turn ends. */
   const turns = useRef(new Map<number, (reply: string | null) => void>());
@@ -588,8 +636,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                     const Glyph = DownloadGlyph(choice);
                     return (
                       <DropdownMenuItem
-                        key={choice.kind === 'file' ? choice.path : choice.kind}
-                        disabled={choice.kind === 'zip' && zipping}
+                        key={downloadKey(choice)}
+                        disabled={downloadDisabled(choice)}
                         onSelect={() => runDownload(choice)}
                       >
                         <Glyph /> {downloadLabel(choice)}
@@ -605,6 +653,11 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
         {canAsk && compact ? (
           <DropdownMenuItem onSelect={() => setAsking(true)}>
             <SparkleIcon weight="fill" /> {t('askAgent')}
+          </DropdownMenuItem>
+        ) : null}
+        {canMakeEditable && compact ? (
+          <DropdownMenuItem onSelect={makeEditable}>
+            <PencilSimpleLineIcon /> {t('makeEditable')}
           </DropdownMenuItem>
         ) : null}
         {isPage ? null : (
@@ -873,6 +926,13 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                   <SparkleIcon weight="fill" className="size-3.5" aria-hidden /> {t('askAgent')}
                 </Button>
               ) : null}
+              {canMakeEditable && !compact ? (
+                <Hint label={t('makeEditableHint')} side="bottom">
+                  <Button size="xs" variant="secondary" onClick={makeEditable}>
+                    <PencilSimpleLineIcon className="size-3.5" aria-hidden /> {t('makeEditable')}
+                  </Button>
+                </Hint>
+              ) : null}
             </ButtonGroup>
             <ButtonGroup>
               {downloads.length === 1 ? (
@@ -904,8 +964,8 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                       const Glyph = DownloadGlyph(choice);
                       return (
                         <DropdownMenuItem
-                          key={choice.kind === 'file' ? choice.path : choice.kind}
-                          disabled={choice.kind === 'zip' && zipping}
+                          key={downloadKey(choice)}
+                          disabled={downloadDisabled(choice)}
                           onSelect={() => runDownload(choice)}
                         >
                           <Glyph /> {downloadLabel(choice)}
@@ -1072,6 +1132,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
                 onAsk={canAsk ? askTurn : undefined}
                 headerSlot={deckSlot}
                 deepLink={!embedded}
+                onExport={setDeckExport}
               />
             ) : isSheet ? (
               artifact ? (
@@ -1145,7 +1206,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
           <AskAgentSheet
             projectId={projectId}
             artifact={artifact}
-            request={isPage ? askRequest : null}
+            request={askRequest}
             onAsk={isPage ? askKortix : undefined}
             leading={chatBeside ? <SidebarToggle /> : undefined}
             onAgentWork={() => void query.refetch()}

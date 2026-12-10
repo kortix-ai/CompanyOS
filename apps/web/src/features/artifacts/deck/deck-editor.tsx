@@ -45,6 +45,7 @@ import { clearAssetPreviews, dropAssetPreview, setAssetPreview, settleAssetPrevi
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
 import { DeckAssetsContext, type DeckAssets } from './deck-insert-bar';
 import { createStageBridge, DeckSaveContext, DeckStageContext, DeckStoreProvider, useDeck } from './deck-context';
+import { useDeckExport, type DeckExportApi } from './deck-export';
 import { DeckProperties } from './deck-properties';
 import { DeckGrid, DeckRail } from './deck-rail';
 import { DeckPresent } from './deck-present';
@@ -90,6 +91,8 @@ export interface DeckEditorProps {
   headerSlot: HTMLElement | null;
   /** Keep `#slide-<id>` in the address bar (the full page; not the session panel). */
   deepLink?: boolean;
+  /** The deck's downloads (PowerPoint, PDF, PNG, HTML) for the viewer's Download menu; null while loading. */
+  onExport?: (api: DeckExportApi | null) => void;
 }
 
 export function DeckEditor({
@@ -101,6 +104,7 @@ export function DeckEditor({
   onAsk,
   headerSlot,
   deepLink = false,
+  onExport,
 }: DeckEditorProps) {
   const t = useTranslations('artifacts.deck');
   const scopeLabel = useScopeLabel();
@@ -483,6 +487,8 @@ export function DeckEditor({
       }
     });
   }, [store]);
+
+  useDeckExport(store, artifact, onExport);
 
   const root = useRef<HTMLDivElement>(null);
   const onCopyLink = useCallback(

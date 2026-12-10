@@ -26661,8 +26661,35 @@
         "send": "Send"
       },
       "undone": "Undone",
-      "redone": "Redone"
-    }
+      "redone": "Redone",
+      "export": {
+        "menu": {
+          "pptx": "PowerPoint (.pptx)",
+          "pdf": "PDF",
+          "pdfNotes": "PDF with speaker notes",
+          "png": "Current slide as PNG",
+          "html": "HTML (.html)",
+          "htmlZip": "HTML with files (.zip)"
+        },
+        "what": {
+          "pptx": "PowerPoint",
+          "pdf": "PDF",
+          "pdfNotes": "PDF",
+          "png": "image",
+          "html": "HTML"
+        },
+        "preparing": "Preparing {what}…",
+        "progress": "Preparing {what}… {done}/{total}",
+        "cancel": "Cancel",
+        "retry": "Retry",
+        "failed": "Could not export “{title}” as {what}.",
+        "notesPage": "Slide {n} notes",
+        "slideFile": "slide {n}"
+      }
+    },
+    "makeEditable": "Make editable",
+    "makeEditableHint": "Kortix rebuilds this file as a deck you can edit",
+    "makeEditablePrompt": "Use the kortix-slides skill to rebuild the PowerPoint file at {path} as an editable Kortix deck. Read every slide and recreate its text, images, tables, charts and speaker notes in the kortix-deck format, then publish it as a new slides artifact titled “{title}”. Keep the original file unchanged."
   },
   "emailConnect": {
     "homeTitle": "Wo das Postfach liegt",

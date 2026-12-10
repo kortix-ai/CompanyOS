@@ -415,6 +415,22 @@ export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
 export { notifyConfigSourceSwitched } from './lib/config-convergence-triggers';
+// The config in the Files tree while `path_access` is on (Drive-style Access Plan A2.1; consumed by drives/routes.ts).
+export {
+  CONFIG_TREE_PATH_INVALID_CODE,
+  configTreeAccess,
+  configTreeShown,
+  configTreeTopEntries,
+  listConfigTreeFolder,
+  loadConfigTree,
+  moveConfigTreePath,
+  readConfigTreeFile,
+  removeConfigTreePath,
+  writeConfigTreeFile,
+  type ConfigTree,
+  type ConfigTreeRequest,
+  type ConfigTreeWrite,
+} from './config-tree';
 
 // The transfer engine and the workspace split's data movement (consumed by workspaces/split).
 export {

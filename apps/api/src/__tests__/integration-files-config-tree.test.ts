@@ -1,0 +1,397 @@
+/**
+ * Integration test (real Postgres, the real app, Platinum faked at `fetch`,
+ * git from local bare repositories): the workspace config in its Files tree
+ * (Drive-style Access Plan A2.1, PR6a).
+ *
+ * With `path_access` on and the config volume serving the workspace, the
+ * Files routes (`/v1/drives/:driveId/…`) show three top folders over the
+ * config volume's head: `/Agents` (one `<name>.yaml` per agent), `/Skills`
+ * and `/Config` (every other config file, `kortix.yaml` included). Each path
+ * answers at the caller's level (iam/path-access.ts): a path at level none
+ * is absent from a listing and answers 404. Reads serve the head's bytes.
+ * A write goes through the config write path as the caller: a person with
+ * write saves a new config version (200), an agent session's change is held
+ * for a person (202, the write path's body unchanged), a person below write
+ * gets the write path's refusal. Nothing moves between the config tree and
+ * the Drive (409 `files_move_crosses_config`).
+ *
+ * Reserved names (decision AD30): turning `path_access` on refuses with 409
+ * `files_reserved_name_taken`, naming the folders, while the Drive holds a
+ * top-level `Agents`, `Skills` or `Config` in any case, and the flag stays
+ * off. While it is on, the Drive routes refuse to create, rename, move or
+ * share into those names. With the flag off, Files is the Drive's, as
+ * before.
+ *
+ * Every fixture is synthetic.
+ */
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import type { Workspace } from './helpers/config-volume-write-refusal';
+
+const { fakePlatinum } = await import('./helpers/fake-config-volume');
+const { createLocalGitUpstream } = await import('./helpers/local-git-upstream');
+const { heldChangeFixtures } = await import('./helpers/held-change-fixtures');
+const { browserSession } = await import('./helpers/browser-session');
+const { KORTIX_AGENTS_RULE_ENTRY } = await import('./helpers/agent-boundary-rule');
+const { insertIntoView } = await import('./helpers/compat-views');
+const { eq, sql } = await import('drizzle-orm');
+const { accountMembers, drives, platformUserRoles, projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
+const { config } = await import('../config');
+const { app } = await import('../index');
+const { clearAuthorizeCaches } = await import('../iam/authorize');
+const { createAccountToken } = await import('../repositories/account-tokens');
+const { ensureProjectDrive } = await import('../drives/service');
+const { bustVolumeListCache } = await import('../drives/volumes');
+const { upsertResourceGrant } = await import('../iam');
+const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
+
+const fake = fakePlatinum();
+const cache = createLocalGitUpstream('files-config-tree');
+const fx = heldChangeFixtures(fake, { prefix: 'kortix-files-config-' });
+const OPERATOR = crypto.randomUUID();
+const saved = { localDev: process.env.KORTIX_LOCAL_DEV, configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
+// The save retries wait 0.5 s and 1 s: a fake clock, no real sleep.
+const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => undefined);
+let operator: Awaited<ReturnType<typeof browserSession>>;
+
+beforeAll(async () => {
+  if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-files-config-tree');
+  fake.install();
+  // As Platinum: a listing names the folders too (the Files root lists the Drive's top folders).
+  fake.pagesListings = true;
+  process.env.KORTIX_LOCAL_DEV = '1';
+  config.KORTIX_CONFIG_VOLUMES = '';
+  config.KORTIX_PATH_ACCESS = '';
+  setNoticeBatchHoldForTests(60_000);
+  await db.insert(platformUserRoles).values({ accountId: OPERATOR, role: 'admin' });
+  operator = await browserSession(OPERATOR);
+  // The config object type, as the migration that lets a share write config grants will add it. This suite's database is its own.
+  await db.execute(sql`
+    insert into kortix.object_policies (object_type, unscoped_default_for_member, description)
+    values ('config', 'closed', 'Synthetic: a path of the config tree.') on conflict (object_type) do nothing`);
+});
+afterAll(async () => {
+  if (saved.localDev === undefined) delete process.env.KORTIX_LOCAL_DEV;
+  else process.env.KORTIX_LOCAL_DEV = saved.localDev;
+  config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+  config.KORTIX_PATH_ACCESS = saved.pathAccess;
+  await db.delete(platformUserRoles).where(eq(platformUserRoles.accountId, OPERATOR));
+  await operator?.dispose();
+  sleep.mockRestore();
+  fake.uninstall();
+  cache.remove();
+  fx.remove();
+});
+
+const FILE_WRITE = 'project.file.write';
+/** What every agent session reads with: the route asks `project.file.read`, the repository `project.gitops.read`. */
+const AGENT_READS = ['project.file.read', 'project.gitops.read'];
+
+const agentFile = (name: string, description: string) =>
+  `agents:\n  ${name}:\n    description: ${description}\n    tools: "*"\n    kortix_permissions: []\n    connectors: []\n    secrets: []\n`;
+
+const ROOT = ['default_agent: worker', 'imports:', '  - agents/', 'skills:', '  triage: skills/triage', 'connectors:', KORTIX_AGENTS_RULE_ENTRY, ''].join('\n');
+const SKILL_MD = '---\nname: triage\ndescription: synthetic\n---\n\n# triage\n';
+const DAILY = '# daily\n\nA synthetic workflow.\n';
+
+/** A split config: the root imports `agents/`, one agent file, one skill, one workflow. */
+const CONFIG: Record<string, string> = {
+  'kortix.yaml': ROOT,
+  'agents/worker.yaml': agentFile('worker', 'The sessions agent.').replace('kortix_permissions: []', `kortix_permissions: [project.agent.write, ${FILE_WRITE}]`),
+  'skills/triage/SKILL.md': SKILL_MD,
+  'workflows/daily.md': DAILY,
+};
+
+/** A workspace with `CONFIG` on git and its volume, `config_volume` on, `path_access` as given, automerge off (an agent's change is held). */
+async function treeWorkspace(pathAccess: boolean) {
+  const w = await fx.workspace('on', { main: CONFIG, volume: CONFIG });
+  await db
+    .update(projects)
+    .set({ metadata: { experimental: { config_volume: true, path_access: pathAccess } } })
+    .where(eq(projects.projectId, w.projectId));
+  return w;
+}
+
+/** The project's drive, its volume in the fake holding `files` (path → content, no leading `/`) at one version. */
+async function driveOf(w: Workspace, files: Record<string, string>) {
+  const drive = await ensureProjectDrive(w.accountId, w.projectId);
+  const volume = `vol_drive${w.label.replace(/[^a-z0-9]/g, '')}`;
+  await db.update(drives).set({ platinumVolumeName: volume, platinumVolumeId: volume }).where(eq(drives.driveId, drive.driveId));
+  // The Drive reads its head with no `at`: the fake keys that version as ''.
+  fake.volumes.set(volume, new Map([['', new Map(Object.entries(files))]]));
+  return { driveId: drive.driveId, volume };
+}
+
+/** A new account member of `w` with no project role (a member), and their bearer. */
+async function member(w: Workspace): Promise<{ userId: string; token: string }> {
+  const userId = crypto.randomUUID();
+  await db.execute(sql`
+    insert into auth.users (id, email, instance_id, aud, role)
+    values (${userId}::uuid, ${`files-tree-${userId.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+  await insertIntoView(db, accountMembers, { userId, accountId: w.accountId, accountRole: 'member', isSuperAdmin: false });
+  clearAuthorizeCaches();
+  return { userId, token: (await createAccountToken({ accountId: w.accountId, userId, name: 'synthetic-files-member' })).secretKey };
+}
+
+/** Store a config grant of `level` on tree path `path` for a person, as a share will. */
+async function storeConfigGrant(w: Workspace, path: string, userId: string, level: 'read' | 'write') {
+  await db.execute(sql`
+    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
+    select ${w.accountId}, 'user', ${userId}, r.role_id, 'project', ${w.projectId}, 'config', ${path}, 'manual'
+      from kortix.roles r where r.account_id is null and r.key = ${`folder-${level === 'read' ? 'reader' : 'writer'}`}`);
+}
+
+/** One Files request: status, headers and the body (JSON, else text). */
+async function files(token: string, method: string, path: string, init: { body?: string | Uint8Array; json?: unknown; headers?: Record<string, string> } = {}) {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, ...init.headers };
+  let body: BodyInit | undefined;
+  if (init.json !== undefined) {
+    headers['content-type'] = 'application/json';
+    body = JSON.stringify(init.json);
+  } else if (init.body !== undefined) {
+    body = init.body as BodyInit;
+  }
+  const res = await app.request(`/v1/drives/${path}`, { method, headers, ...(body !== undefined ? { body } : {}) });
+  const text = await res.text();
+  let json: Record<string, unknown> | null = null;
+  try {
+    json = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    json = null;
+  }
+  return { status: res.status, headers: res.headers, text, json: json ?? {} };
+}
+
+const q = encodeURIComponent;
+type Entry = { path: string; name: string; type: string; size: number; access: string };
+const entriesOf = (r: { json: Record<string, unknown> }) => (r.json.entries as Entry[]).map((e) => ({ path: e.path, type: e.type, access: e.access }));
+const configTops = (r: { json: Record<string, unknown> }) => entriesOf(r).filter((e) => ['/Agents', '/Skills', '/Config'].includes(e.path));
+
+async function storedOverrides(projectId: string) {
+  const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, projectId));
+  return (row?.metadata as { experimental?: Record<string, unknown> } | null)?.experimental;
+}
+
+async function operatorPut(projectId: string, feature: string, enabled: boolean | null) {
+  const res = await app.request(`/v1/admin/api/projects/${projectId}/features`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ feature, enabled }),
+  });
+  return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+}
+
+describe('path_access on: the config in the Files tree, at the caller\'s level', () => {
+  test('the owner sees /Agents, /Skills and /Config over the volume head, and reads its bytes', async () => {
+    const w = await treeWorkspace(true);
+    const { driveId } = await driveOf(w, { 'team/a.md': 'team notes\n' });
+
+    const root = await files(w.token, 'GET', `${driveId}/files?path=/`);
+    expect(root.status).toBe(200);
+    expect(configTops(root)).toEqual([
+      { path: '/Agents', type: 'dir', access: 'manage' },
+      { path: '/Skills', type: 'dir', access: 'write' },
+      { path: '/Config', type: 'dir', access: 'write' },
+    ]);
+    // The Drive's own folders stay beside them.
+    expect(entriesOf(root).map((e) => e.path)).toContain('/team');
+
+    expect(entriesOf(await files(w.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([{ path: '/Agents/worker.yaml', type: 'file', access: 'manage' }]);
+    expect(entriesOf(await files(w.token, 'GET', `${driveId}/files?path=/Skills`))).toEqual([{ path: '/Skills/triage', type: 'dir', access: 'write' }]);
+    expect(entriesOf(await files(w.token, 'GET', `${driveId}/files?path=/Config`))).toEqual([
+      { path: '/Config/kortix.yaml', type: 'file', access: 'write' },
+      { path: '/Config/workflows', type: 'dir', access: 'write' },
+    ]);
+
+    const head = fx.headOf(w);
+    for (const [tree, path] of [
+      ['/Agents/worker.yaml', 'agents/worker.yaml'],
+      ['/Skills/triage/SKILL.md', 'skills/triage/SKILL.md'],
+      ['/Config/kortix.yaml', 'kortix.yaml'],
+    ] as const) {
+      const read = await files(w.token, 'GET', `${driveId}/files/content?path=${q(tree)}`);
+      expect(read.status).toBe(200);
+      expect(read.text).toBe(fx.fileAtHead(w, path)!);
+      expect(read.headers.get('etag')).toBe(`"${head}"`);
+    }
+    // A path no config file maps to: 404.
+    expect((await files(w.token, 'GET', `${driveId}/files/content?path=${q('/Agents/missing.yaml')}`)).status).toBe(404);
+  });
+
+  test('a member sees only what their level allows; a hand-stored config grant opens a path', async () => {
+    const w = await treeWorkspace(true);
+    const { driveId } = await driveOf(w, {});
+    const m = await member(w);
+
+    // A member reads `/Agents` (`project.read`), and in it the agents IAM opens to them; `/Skills` and `/Config` need `project.file.read`.
+    const root = await files(m.token, 'GET', `${driveId}/files?path=/`);
+    expect(root.status).toBe(200);
+    expect(configTops(root)).toEqual([{ path: '/Agents', type: 'dir', access: 'read' }]);
+    expect(entriesOf(await files(m.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([]);
+    expect((await files(m.token, 'GET', `${driveId}/files/content?path=${q('/Agents/worker.yaml')}`)).status).toBe(404);
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'worker', principalType: 'member', principalId: m.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    expect(entriesOf(await files(m.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([{ path: '/Agents/worker.yaml', type: 'file', access: 'read' }]);
+    expect((await files(m.token, 'GET', `${driveId}/files/content?path=${q('/Agents/worker.yaml')}`)).text).toBe(CONFIG['agents/worker.yaml']!);
+    expect((await files(m.token, 'GET', `${driveId}/files?path=/Skills`)).status).toBe(404);
+    expect((await files(m.token, 'GET', `${driveId}/files?path=/Config`)).status).toBe(404);
+    expect((await files(m.token, 'GET', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`)).status).toBe(404);
+    expect((await files(m.token, 'GET', `${driveId}/files/content?path=${q('/Config/kortix.yaml')}`)).status).toBe(404);
+
+    await storeConfigGrant(w, '/Config/workflows', m.userId, 'read');
+    const granted = await files(m.token, 'GET', `${driveId}/files?path=/`);
+    expect(configTops(granted)).toEqual([
+      { path: '/Agents', type: 'dir', access: 'read' },
+      { path: '/Config', type: 'dir', access: 'none' },
+    ]);
+    // `/Config` lists only the way to the grant; the root manifest stays hidden.
+    expect(entriesOf(await files(m.token, 'GET', `${driveId}/files?path=/Config`))).toEqual([{ path: '/Config/workflows', type: 'dir', access: 'read' }]);
+    expect(entriesOf(await files(m.token, 'GET', `${driveId}/files?path=/Config/workflows`))).toEqual([{ path: '/Config/workflows/daily.md', type: 'file', access: 'read' }]);
+    const read = await files(m.token, 'GET', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`);
+    expect(read).toMatchObject({ status: 200, text: DAILY });
+    expect((await files(m.token, 'GET', `${driveId}/files/content?path=${q('/Config/kortix.yaml')}`)).status).toBe(404);
+
+    // A read grant writes nothing: the write path refuses a person below write, and the head stays.
+    const head = fx.headOf(w);
+    const write = await files(m.token, 'PUT', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`, { body: `${DAILY}\nBy a member.\n` });
+    expect(write.status).toBe(403);
+    expect(write.json).toMatchObject({ status: 'refused', http_status: 403 });
+    expect(fx.headOf(w)).toBe(head);
+  });
+
+  test('writes go through the config write path: a writer saves a version, an agent session\'s change is held (202, unchanged)', async () => {
+    const w = await treeWorkspace(true);
+    const { driveId } = await driveOf(w, { 'team/a.md': 'team notes\n' });
+
+    // The owner saves a file on the version they read: 200 and a new config version.
+    const read = await files(w.token, 'GET', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`);
+    const edited = `${DAILY}\nEdited in Files.\n`;
+    const save = await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/Config/workflows/daily.md')}`, { body: edited, headers: { 'if-match': read.headers.get('etag')! } });
+    expect(save.status).toBe(200);
+    const head = fx.headOf(w);
+    expect(head).not.toBe(read.headers.get('etag')!.replace(/"/g, ''));
+    expect(save.json).toEqual({ path: '/Config/workflows/daily.md', size: Buffer.byteLength(edited), version: `"${head}"` });
+    expect(save.headers.get('etag')).toBe(`"${head}"`);
+    expect(fx.fileAtHead(w, 'workflows/daily.md')).toBe(edited);
+
+    // A new agent file in /Agents lands at agents/<name>.yaml.
+    const scout = agentFile('scout', 'Synthetic.');
+    expect((await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/scout.yaml')}`, { body: scout })).status).toBe(200);
+    expect(fx.fileAtHead(w, 'agents/scout.yaml')).toBe(scout);
+    // A path no config path maps to: 400, nothing saved.
+    const before = fx.headOf(w);
+    expect((await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/notes.md')}`, { body: 'x' })).json).toMatchObject({ code: 'config_tree_path_invalid' });
+    expect(fx.headOf(w)).toBe(before);
+
+    // A rename inside the config tree is one version: the new path written, the old one removed.
+    const moved = await files(w.token, 'POST', `${driveId}/files/move`, { json: { from: '/Config/workflows/daily.md', to: '/Config/workflows/weekly.md' } });
+    expect(moved).toMatchObject({ status: 200, json: { from: '/Config/workflows/daily.md', to: '/Config/workflows/weekly.md' } });
+    expect(fx.fileAtHead(w, 'workflows/weekly.md')).toBe(edited);
+    expect(fx.fileAtHead(w, 'workflows/daily.md')).toBeNull();
+
+    // A delete is a version that removes the file.
+    expect((await files(w.token, 'DELETE', `${driveId}/files?path=${q('/Agents/scout.yaml')}`)).status).toBe(204);
+    expect(fx.fileAtHead(w, 'agents/scout.yaml')).toBeNull();
+
+    // An agent session: the write path holds its change for a person, and the 202 reaches the client unchanged.
+    const session = await fx.agentSession(w, w.owner, [...AGENT_READS, FILE_WRITE]);
+    const heldHead = fx.headOf(w);
+    const held = await files(session.bearer.token, 'PUT', `${driveId}/files/content?path=${q('/Config/workflows/weekly.md')}`, { body: `${edited}\nBy an agent.\n` });
+    expect(held.status).toBe(202);
+    expect(held.json).toMatchObject({ status: 'held', held: true, change_request: { number: expect.any(Number) } });
+    // The write path's own body: Files adds and drops nothing.
+    expect(Object.keys(held.json).sort()).toEqual(['change_request', 'held', 'message', 'reason', 'status']);
+    expect(fx.headOf(w)).toBe(heldHead);
+    const [request] = (await fx.requestsOf(w)).slice(-1);
+    expect(await fx.heldFiles(request!.crId)).toEqual([{ path: 'workflows/weekly.md', content: `${edited}\nBy an agent.\n`, mode: 0o644 }]);
+  });
+
+  test('nothing moves between the config tree and the Drive: 409 files_move_crosses_config', async () => {
+    const w = await treeWorkspace(true);
+    const { driveId, volume } = await driveOf(w, { 'team/a.md': 'team notes\n' });
+    const head = fx.headOf(w);
+    for (const [from, to] of [
+      ['/Config/workflows/daily.md', '/team/daily.md'],
+      ['/team/a.md', '/Config/a.md'],
+      ['/team', '/Skills/team'],
+    ] as const) {
+      const r = await files(w.token, 'POST', `${driveId}/files/move`, { json: { from, to } });
+      expect(r).toMatchObject({ status: 409, json: { code: 'files_move_crosses_config' } });
+    }
+    expect(fx.headOf(w)).toBe(head);
+    expect([...fake.volumes.get(volume)!.get('')!.keys()]).toEqual(['team/a.md']);
+  });
+
+  test('while on, the Drive routes refuse a reserved top-level name, in any case: 409 files_reserved_name_taken', async () => {
+    const w = await treeWorkspace(true);
+    const { driveId, volume } = await driveOf(w, { 'team/a.md': 'team notes\n' });
+    const refusals = [
+      await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path: '/Agents' } }),
+      await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path: '/skills' } }),
+      await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/config/notes.md')}`, { body: 'x' }),
+      await files(w.token, 'POST', `${driveId}/files/move`, { json: { from: '/team', to: '/AGENTS' } }),
+      await files(w.token, 'POST', `${driveId}/files/upload`, { json: { path: '/skills/x.md', size: 1, blocks: ['0'.repeat(64)] } }),
+      await files(w.token, 'PUT', `${driveId}/access`, { json: { path: '/agents', principalType: 'agent', principalId: 'worker', level: 'read' } }),
+    ];
+    expect(refusals.map((r) => [r.status, r.json.code, r.json.folders])).toEqual([
+      [409, 'files_reserved_name_taken', ['/Agents']],
+      [409, 'files_reserved_name_taken', ['/skills']],
+      [409, 'files_reserved_name_taken', ['/config']],
+      [409, 'files_reserved_name_taken', ['/AGENTS']],
+      [409, 'files_reserved_name_taken', ['/skills']],
+      [409, 'files_reserved_name_taken', ['/agents']],
+    ]);
+    // A config file is saved whole, never by the block upload: 400.
+    expect(await files(w.token, 'POST', `${driveId}/files/upload`, { json: { path: '/Skills/triage/x.md', size: 1, blocks: ['0'.repeat(64)] } })).toMatchObject({
+      status: 400,
+      json: { code: 'config_tree_block_upload' },
+    });
+    // An empty config folder is no config: 400.
+    expect(await files(w.token, 'POST', `${driveId}/files/mkdir`, { json: { path: '/Config/new' } })).toMatchObject({ status: 400, json: { code: 'config_tree_folder_needs_file' } });
+    expect([...fake.volumes.get(volume)!.get('')!.keys()]).toEqual(['team/a.md']);
+  });
+
+  test('the switch to on refuses while the Drive holds a reserved top-level name: 409, the folders named, the flag stays off', async () => {
+    const w = await treeWorkspace(false);
+    const { volume } = await driveOf(w, { 'agents/notes.md': 'a Drive folder\n', 'Config/x.md': 'another\n', 'team/a.md': 'team notes\n' });
+    const head = fx.headOf(w);
+
+    const refused = await operatorPut(w.projectId, 'path_access', true);
+    expect(refused).toMatchObject({ status: 409, body: { code: 'files_reserved_name_taken', folders: ['/Config', '/agents'] } });
+    expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true, path_access: false });
+    expect(fx.headOf(w)).toBe(head);
+
+    // The project route, as the operator acting in the workspace: the same refusal.
+    await insertIntoView(db, accountMembers, { userId: OPERATOR, accountId: w.accountId, accountRole: 'owner' });
+    const res = await app.request(`/v1/projects/${w.projectId}/features`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ feature: 'path_access', enabled: true }),
+    });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'files_reserved_name_taken', folders: ['/Config', '/agents'] });
+    expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true, path_access: false });
+
+    // Once the Drive holds none of those names, the switch goes through.
+    fake.volumes.set(volume, new Map([['', new Map([['team/a.md', 'team notes\n']])]]));
+    bustVolumeListCache(volume);
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200 });
+    expect(await storedOverrides(w.projectId)).toMatchObject({ path_access: true });
+  });
+});
+
+describe('path_access off: Files is the Drive\'s, as before', () => {
+  test('a Drive folder named Agents lists and reads as a Drive folder; no config folder shows', async () => {
+    const w = await treeWorkspace(false);
+    const { driveId } = await driveOf(w, { 'Agents/notes.md': 'a Drive file\n', 'team/a.md': 'team notes\n' });
+    const root = await files(w.token, 'GET', `${driveId}/files?path=/`);
+    expect(root.status).toBe(200);
+    expect(entriesOf(root).filter((e) => e.path !== '/Users')).toEqual([
+      { path: '/Agents', type: 'dir', access: 'manage' },
+      { path: '/team', type: 'dir', access: 'manage' },
+    ]);
+    expect(entriesOf(await files(w.token, 'GET', `${driveId}/files?path=/Agents`))).toEqual([{ path: '/Agents/notes.md', type: 'file', access: 'manage' }]);
+    expect((await files(w.token, 'GET', `${driveId}/files/content?path=${q('/Agents/notes.md')}`)).text).toBe('a Drive file\n');
+    expect((await files(w.token, 'GET', `${driveId}/files?path=/Config`)).status).toBe(404);
+  });
+});

@@ -16,6 +16,7 @@ import {
   settleConfigImportAfterSwitch,
   splitAgentsForPathAccess,
 } from '../projects/surface';
+import { refuseReservedDriveNames } from '../drives/reserved-names';
 import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
 import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
@@ -39,10 +40,12 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * ({@link FeatureFlagRequiresError}), and nothing is written.
  *
  * A write after which `path_access` resolves on, while it resolved off
- * before, first moves every agent into its own file
- * ({@link splitBeforePathAccessOn}); a split that refuses throws
- * (projects/agent-split.ts `agentSplitHttpAnswer` maps it), and nothing is
- * written.
+ * before, first refuses while the Drive holds a top-level folder named as a
+ * config tree folder (drives/reserved-names.ts `FilesReservedNameError`,
+ * mapped by `filesReservedNameHttpAnswer`), then moves every agent into its
+ * own file ({@link splitBeforePathAccessOn}); a split that refuses throws
+ * (projects/agent-split.ts `agentSplitHttpAnswer` maps it). Either refusal:
+ * nothing is written.
  */
 export async function writeProjectFeatureFlag(
   projectId: string,
@@ -135,6 +138,9 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * on under a stored `path_access` on splits the tree it just imported. The
  * split reads the project as it will be after the write (its `metadata`):
  * the volume serves it then. It throws its refusal, and nothing is written.
+ * Before the split: a Drive that holds a top-level `Agents`, `Skills` or
+ * `Config` (any case) refuses the switch (decision AD30,
+ * drives/reserved-names.ts), and nothing is split or written.
  * A write that turns `path_access` off moves nothing back.
  */
 async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
@@ -144,6 +150,7 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return;
   const metadata = metadataAfterWrite(row.metadata, feature, enabled);
   if (!resolveFeatureFlag(metadata, 'path_access')) return;
+  await refuseReservedDriveNames(projectId);
   await splitAgentsForPathAccess({ ...row, metadata });
 }
 

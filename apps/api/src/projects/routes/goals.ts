@@ -93,13 +93,26 @@ async function mayRead(goal: GoalRow, actor: GoalActor, folderReader: (goal: Goa
   return isGoalManager(goal, actor) || folderReader(goal);
 }
 
-/** Drive ACL read of each goal's folder, with the grants read once per drive. */
-function folderReaderFor(userId: string, accountId: string): (goal: GoalRow) => Promise<boolean> {
+/**
+ * Do shares with people count for this caller's folder reads? With
+ * `path_access` on, for a person; never for a session-bound credential
+ * (drives/folders.ts `grantReachesSessions`, decision AD12).
+ */
+function peopleGrantsFor(c: GoalContextC, scope: Scope): boolean {
+  return resolveFeatureFlag(scope.loaded.row.metadata, 'path_access') && !callerKortixSessionId(c);
+}
+
+/**
+ * Drive ACL read of each goal's folder, with the grants read once per drive.
+ * `peopleGrants` ({@link peopleGrantsFor}): a share with the person or a
+ * team of theirs counts (drives/service.ts `listFolderGrants`).
+ */
+function folderReaderFor(userId: string, accountId: string, peopleGrants: boolean): (goal: GoalRow) => Promise<boolean> {
   const grantsByDrive = new Map<string, Promise<Awaited<ReturnType<typeof listFolderGrants>> | null>>();
   let groups: Promise<Set<string>> | null = null;
   return async (goal) => {
     if (!grantsByDrive.has(goal.driveId)) {
-      grantsByDrive.set(goal.driveId, getDrive(goal.driveId).then((d) => (d ? listFolderGrants(d) : null)));
+      grantsByDrive.set(goal.driveId, getDrive(goal.driveId).then((d) => (d ? listFolderGrants(d, { people: peopleGrants }) : null)));
     }
     const grants = await grantsByDrive.get(goal.driveId)!;
     if (!grants) return false;
@@ -117,7 +130,7 @@ function errorResponse(c: GoalContextC, error: unknown, actor: GoalActor): Respo
 async function readableGoal(c: GoalContextC, scope: Scope): Promise<GoalRow | Response> {
   const goalId = c.req.param('goalId') ?? '';
   const goal = isUuid(goalId) ? await getGoal(scope.loaded.row.projectId, goalId) : null;
-  if (!goal || !(await mayRead(goal, scope.actor, folderReaderFor(scope.loaded.userId, scope.loaded.row.accountId)))) {
+  if (!goal || !(await mayRead(goal, scope.actor, folderReaderFor(scope.loaded.userId, scope.loaded.row.accountId, peopleGrantsFor(c, scope))))) {
     return c.json({ error: 'goal_not_found' as const, message: 'Goal not found.' }, 404);
   }
   // Flag off, a session reaches only the goal its chat owns (goal mode): a page goal's sessions stay gated.
@@ -207,7 +220,7 @@ export function registerGoalRoutes(): void {
       const ownerFilter = c.req.query('owner_session_id');
       const verifierFilter = c.req.query('verifier_session_id');
       const rows = await listGoals(scope.loaded.row.projectId);
-      const reader = folderReaderFor(scope.loaded.userId, scope.loaded.row.accountId);
+      const reader = folderReaderFor(scope.loaded.userId, scope.loaded.row.accountId, peopleGrantsFor(c, scope));
       const visible: GoalRow[] = [];
       for (const row of rows) {
         if (ownerFilter && row.ownerSessionId !== ownerFilter) continue;

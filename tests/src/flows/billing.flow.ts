@@ -311,6 +311,43 @@ flow(
 );
 
 /**
+ * BILL-24 — a first workspace on the signup trial (`POST /v1/workspaces/trial`).
+ * The local profile has no Stripe and no trial, and the OWNER's first
+ * workspace already has a project: the route answers `unavailable`, creates
+ * nothing, and the client creates the usual way. Input and caller checks hold.
+ */
+flow(
+  'BILL-24',
+  {
+    domain: 'billing',
+    routes: ['POST /v1/workspaces/trial', 'GET /v1/workspaces'],
+  },
+  async (ctx) => {
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const body = { name: 'Trial probe', success_url: 'https://example.com/w/{WORKSPACE_ID}?ok={ACCOUNT_ID}', cancel_url: 'https://example.com/cancel' };
+    const before = await owner.get('/v1/workspaces');
+    before.status(200);
+    const count = (before.json() as unknown[]).length;
+    await ctx.step('OWNER whose first workspace has a project asks for a trial workspace → 200 unavailable', async () => {
+      const r = await owner.post('/v1/workspaces/trial', body);
+      r.status(200).body().has('$.status', 'unavailable').has('$.checkout_url', undefined).has('$.workspace_id', undefined);
+    });
+    await ctx.step('nothing was created: the workspace list has the same rows', async () => {
+      const r = await owner.get('/v1/workspaces');
+      r.status(200);
+      if ((r.json() as unknown[]).length !== count) throw new Error(`workspace count changed: ${count} → ${(r.json() as unknown[]).length}`);
+    });
+    await ctx.step('no name → 400; no return URLs → 400', async () => {
+      (await owner.post('/v1/workspaces/trial', { ...body, name: ' ' })).status(400);
+      (await owner.post('/v1/workspaces/trial', { name: 'Trial probe' })).status(400);
+    });
+    await ctx.step('ANON → 401', async () => {
+      (await ctx.client.as(ctx.P.ANON).post('/v1/workspaces/trial', body)).status(401);
+    });
+  },
+);
+
+/**
  * BILL-4 — subscription lifecycle management against an UNFUNDED team account.
  * The team has no Stripe subscription, so every management op is a real negative:
  * the service throws `SubscriptionError('No active subscription'|…)` → 400. We do

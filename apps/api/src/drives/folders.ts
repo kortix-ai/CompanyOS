@@ -65,8 +65,10 @@ export const DESKTOP_MOUNT_PATH = '/drives/me';
 export const DRIVES_ROOT = '/drives';
 /**
  * Who a grant names: an agent (its service account), or a person or team.
- * People and teams get only Kortix's own grants (their folder, a private
- * channel's, an Agent Drive's); a grant anyone makes names an agent.
+ * People and teams get Kortix's own grants (their folder, a private
+ * channel's, an Agent Drive's); with `path_access` on, a share with them made
+ * on or after {@link PEOPLE_GRANTS_FROM} counts too, never for their sessions
+ * ({@link grantReachesSessions}).
  */
 export type FolderPrincipalType = 'user' | 'group' | 'agent';
 
@@ -230,6 +232,28 @@ export function grantableFolder(path: string, channels: PrivateChannelFolders): 
 export function grantCounts(grant: Pick<FolderGrant, 'path' | 'source'>, projectFolderMade: boolean, pathAccess = false): boolean {
   // With `path_access` on, every grant counts (A2.7): a share in /Project reaches its principal.
   return !projectFolderMade || pathAccess || grant.source === 'system' || !pathWithinFolder(grant.path, PROJECT_FOLDER_DIR);
+}
+
+/**
+ * The first day a share with a person or a team counts again (Drive-style
+ * Access Plan decision AD16), UTC: with `path_access` on, a `manual` grant to
+ * a person or a team made on or after it counts (`listFolderGrants`). One
+ * made before it never counts: Drive was agent-first from that day, and those
+ * shares stay inert until the switch deletes them (A2.8).
+ */
+export const PEOPLE_GRANTS_FROM = new Date('2026-11-03T00:00:00.000Z');
+
+/**
+ * May `grant` reach a session (decision AD12)? A session acts as its agent:
+ * a grant to a person or a team reaches it only when Kortix made it
+ * (`source: 'system'`: its person's own folder, a private channel's, a
+ * Space's), never a share with its person (trap T8). A grant to an agent
+ * always may. Every reader for a session asks it: the mount plan
+ * (`sessionMountCandidates`) and a session-bound credential's subject
+ * (`driveSubjectFor`).
+ */
+export function grantReachesSessions(grant: Pick<FolderGrant, 'principalType' | 'source'>): boolean {
+  return grant.principalType === 'agent' || grant.source === 'system';
 }
 
 export function grantReaches(grant: FolderGrant, subject: Pick<FolderSubject, 'userId' | 'groupIds' | 'agentId' | 'agentIds'>): boolean {
@@ -407,7 +431,8 @@ export function planFolderMounts(
  * The folders a session may mount, before {@link planFolderMounts} picks
  * them: each grant that reaches its agent (a shared Drive an admin added it
  * to), and (in the person's own session, `owner`) the grants Kortix made for
- * its person (their own folder). A grant on or
+ * its person (their own folder), never a share with the person
+ * (`grantReachesSessions`, decision AD12). A grant on or
  * inside a private channel's folder never counts, a member's included, nor
  * one on a folder that holds one (`/Channels` then: its mount would show
  * them): a private channel's folder reaches only its own threads, as
@@ -469,7 +494,7 @@ export function sessionMountCandidates(
   for (const g of grants) {
     if (touchesPrivateChannel(g.path, who.privateChannelFolders) || !grantCounts(g, who.projectFolderMade, who.pathAccess)) continue;
     const viaAgent = grantReaches(g, { agentId: who.agentId });
-    const viaPerson = !!who.owner && grantReaches(g, { userId: who.owner, groupIds: who.groupIds });
+    const viaPerson = !!who.owner && grantReachesSessions(g) && grantReaches(g, { userId: who.owner, groupIds: who.groupIds });
     if (!viaAgent && !viaPerson) continue;
     candidates.push({
       path: g.path,

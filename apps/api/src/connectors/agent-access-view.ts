@@ -17,6 +17,8 @@ import { agentMayUseConnector, agentPolicySet } from '../iam/agent-scope';
 import { listEntitledConnectorConnectionsBatch } from '../projects/surface';
 import { db } from '../shared/db';
 import { joinAgentConnectorAccess } from './agent-access';
+import { KORTIX_CONNECTOR_SLUG } from '../iam/kortix-rules';
+import { ensurePlatformConnectors, lacksKortixConnector } from './kortix-agent/ensure';
 import { manifestAgentGrantsFor } from './manifest-policies';
 
 export interface AccessAccount {
@@ -114,19 +116,27 @@ export interface AgentAccessView {
 export async function agentAccessView(projectId: string, accountId: string, viewerUserId: string): Promise<AgentAccessView | null> {
   const manifestGrants = await manifestAgentGrantsFor(projectId);
   if (!manifestGrants) return null;
-  const connectorRows = await db
-    .select({
-      connectorId: connectors.connectorId,
-      projectId: connectors.projectId,
-      slug: connectors.slug,
-      name: connectors.name,
-      providerType: connectors.providerType,
-      config: connectors.config,
-      enabled: connectors.enabled,
-      status: connectors.status,
-    })
-    .from(connectors)
-    .where(and(eq(connectors.projectId, projectId), eq(connectors.enabled, true)));
+  const readConnectorRows = () =>
+    db
+      .select({
+        connectorId: connectors.connectorId,
+        projectId: connectors.projectId,
+        slug: connectors.slug,
+        name: connectors.name,
+        providerType: connectors.providerType,
+        config: connectors.config,
+        enabled: connectors.enabled,
+        status: connectors.status,
+      })
+      .from(connectors)
+      .where(and(eq(connectors.projectId, projectId), eq(connectors.enabled, true)));
+  let connectorRows = await readConnectorRows();
+  // The agent page's Agents and Kortix API views edit the `kortix` rules: a
+  // project with no row for it yet gets it here (`kortix-agent/ensure.ts`).
+  if (lacksKortixConnector(connectorRows)) {
+    await ensurePlatformConnectors(projectId, [KORTIX_CONNECTOR_SLUG]);
+    connectorRows = await readConnectorRows();
+  }
   // Channels and the computer reach every agent through their own rules.
   const listed = connectorRows.filter((row) => row.providerType !== 'channel' && row.providerType !== 'computer');
   const ids = listed.map((row) => row.connectorId);

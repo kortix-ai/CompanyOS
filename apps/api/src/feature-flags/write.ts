@@ -19,6 +19,7 @@ import {
 } from '../projects/surface';
 import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
+import { deleteOldPeopleGrants } from '../drives/service';
 import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
 
 /**
@@ -43,7 +44,10 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * before, first moves every agent into its own file
  * ({@link splitBeforePathAccessOn}); a split that refuses throws
  * (projects/agent-split.ts `agentSplitHttpAnswer` maps it), and nothing is
- * written.
+ * written. Then it deletes the workspace's Drive shares with a person or a
+ * team made before 2026-11-03 (Drive-style Access Plan A2.8), which must
+ * never count once the flag is on; a delete that fails throws, and the flag
+ * stays off.
  */
 export async function writeProjectFeatureFlag(
   projectId: string,
@@ -138,8 +142,12 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * the volume serves it then. It throws its refusal, and nothing is written.
  * Then each agent's live config rule is written as config grants and the
  * project is marked seeded (projects/path-access-seed.ts, A2.3): a seed that
- * fails throws too, and the flag stays off. Every off→on seeds again. A
- * write that turns `path_access` off moves nothing back.
+ * fails throws too, and the flag stays off. Every off→on seeds again. Last,
+ * the workspace's Drive shares with a person or a team made before
+ * 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision AD16):
+ * with the flag on, a share with a person counts, and those must not. They
+ * go after the seed, so a seed that fails deletes nothing. A write that
+ * turns `path_access` off moves nothing back.
  */
 async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
   // Only these two keys decide what `path_access` resolves to (registry `requires`).
@@ -150,6 +158,7 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   if (!resolveFeatureFlag(metadata, 'path_access')) return;
   await splitAgentsForPathAccess({ ...row, metadata });
   await seedPathAccess({ ...row, metadata });
+  await deleteOldPeopleGrants(projectId);
 }
 
 /** `metadata` once `enabled` is written for `feature` (and its earlier keys cleared), as the SQL merge writes it. */

@@ -90,7 +90,8 @@ async function syncMissingPlatformConnectors(projectId: string, slugs: readonly 
   const wanted = slugs.filter((slug) => !have.has(slug));
   if (wanted.length === 0) return;
   const { syncProjectConnectors } = await import('../sync');
-  await syncProjectConnectors(projectId, '', { onlySlugs: new Set(wanted) });
+  // A read makes the row: create it and change nothing else (no removals).
+  await syncProjectConnectors(projectId, '', { onlySlugs: new Set(wanted), materializeOnly: true });
   const after = await present();
   if (wanted.some((slug) => !after.has(slug))) failedUntil.set(projectId, Date.now() + RETRY_AFTER_MS);
   else failedUntil.delete(projectId);

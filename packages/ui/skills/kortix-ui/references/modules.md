@@ -124,7 +124,7 @@ Source: `src/files/index.ts`. Browse and edit files. Workspace files are the git
 
 Mount: Workspace files: inside `ProjectFilesProvider` (`value`: `projectId`, the git `ref`, optional `defaultBranch`). Sandbox files: inside a mounted `useSession`. `FilePreviewHost`: once, on a page with no session side panel; a file open (`openPreview`) shows there. `SessionThread` mounts it already. `DriveUploadTray`: once per workspace shell; it lists the Drive uploads in flight and stays mounted across pages.
 
-Props: `ProjectFilesView` (`@kortix/ui/workspace`): `projectId`. It fills its parent (`h-full`): the parent sets the height, or only the header shows. `FileExplorerPage`: `embedded`. `SandboxFileExplorer`: `embedded`, `shareContext`, `leading`. `FilePreviewHost`: none.
+Props: `ProjectFilesView` (`@kortix/ui/workspace`): `projectId`, `headerStart` (a node at the start of its header). It fills its parent (`h-full`): the parent sets the height, or only the header shows. `FileExplorerPage`: `embedded`, `headerStart`. `SandboxFileExplorer`: `embedded`, `shareContext`, `leading`. `FilePreviewHost`: none.
 
 ```tsx
 import { FilePreviewHost } from '@kortix/ui/files';
@@ -286,7 +286,7 @@ Props:
 - `SessionLayout`: `sessionId` (runtime id), `projectId`, `projectSessionId`, `children` (the thread), `bootStage`, `transient`.
 - `ProjectHome`: `projectId`; `beforeSend` (runs first, throw to refuse); `onSend` + `busy` (replace the send); `onboarding` (opt in: a workspace not yet onboarded opens on the onboarding chat and sends "Onboard me" once a model is usable).
 - `useProjectHomeSend(projectId, { beforeSend })` returns `{ send, sending }`.
-- `ProjectSessionList`, `ProjectSessionsView`, `ProjectFilesView`: `projectId`. `ProjectSidebar`: `projectId`, `menu`, `onOpenSearch` (the header shows Search only with it); its Files, Apps and Customize rows read `projectId`, not the route.
+- `ProjectSessionList`, `ProjectSessionsView`: `projectId`. `ProjectFilesView`: `projectId`, `headerStart`. `ProjectSidebar`: `projectId`, `menu`, `onOpenSearch` (the header shows Search only with it); its Files, Apps and Customize rows read `projectId`, not the route.
 
 ```tsx
 import { useSession } from '@kortix/sdk/react';

@@ -134,6 +134,8 @@ export function DriveExplorer({
   rootIcon,
   location,
   pathBase,
+  pathLabel,
+  searchInToolbar,
   onOpenFolder,
   onTeamFolderCreated,
   listingAs,
@@ -168,6 +170,9 @@ export function DriveExplorer({
    * and the path below it.
    */
   location?: DriveLocation;
+  /** Display label for a crumb, without changing its storage path. */
+  pathLabel?: (path: string) => string | undefined;
+  searchInToolbar?: boolean;
   /** A folder whose crumb stands in for the chain above it (see `DrivePathBar`). */
   pathBase?: { path: string; label: string; icon?: ReactNode };
   /**
@@ -1335,7 +1340,7 @@ export function DriveExplorer({
           const viewMenu = (
             <DriveViewMenu
               variant="secondary"
-              showSearch={capabilities.search}
+              showSearch={capabilities.search && !searchInToolbar}
               showHiddenToggle={capabilities.hiddenToggle}
               onRefresh={() => refetchFiles()}
               isRefreshing={isFetching}
@@ -1362,7 +1367,7 @@ export function DriveExplorer({
       />
       )}
 
-      <DrivePathBar as="row" rootLabel={rootLabel} rootIcon={rootIcon} base={pathBase} />
+      <DrivePathBar as="row" rootLabel={rootLabel} rootIcon={rootIcon} base={pathBase} labelPath={pathLabel} />
 
       {/* Search overlay */}
       {capabilities.search && isSearchOpen && <FileSearch />}

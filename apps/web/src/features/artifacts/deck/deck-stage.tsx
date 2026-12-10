@@ -10,6 +10,7 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useDeck, useDeckStore } from './deck-context';
+import { useDeckFileDrop, useDeckImagePaste } from './deck-insert-bar';
 import { DeckOverlay } from './deck-overlay';
 import { stageElement, stageSlide } from './deck-stage-dom';
 import { showStageSlide, stageSrcdoc, syncStage } from './deck-stage-sync';
@@ -90,6 +91,10 @@ export function DeckStage({ title }: { title: string }) {
     paint.current?.();
   }, [loaded, current, store]);
 
+  // Images and videos dropped on the stage land where they are dropped; pasted images, centered.
+  const drop = useDeckFileDrop(box, scale);
+  useDeckImagePaste(scroller);
+
   const w = Math.round(SLIDE_W * scale);
   const h = Math.round(SLIDE_H * scale);
   return (
@@ -99,6 +104,7 @@ export function DeckStage({ title }: { title: string }) {
         zoom === 'fit' ? 'absolute inset-0 overflow-hidden' : 'absolute inset-0 overflow-auto'
       }
       data-testid="deck-stage"
+      {...drop.props}
       onPointerDown={(e) => {
         // A press on the canvas around the slide clears the element selection.
         // React bubbles portal events (the stage's context menu) here too: DOM targets only.
@@ -126,7 +132,11 @@ export function DeckStage({ title }: { title: string }) {
           className="relative shrink-0"
           style={{ width: w, height: h, visibility: loaded ? 'visible' : 'hidden' }}
         >
-          <div className="absolute inset-0 overflow-hidden shadow-md">
+          <div
+            className="absolute inset-0 overflow-hidden shadow-md"
+            style={drop.over ? { outline: '2px solid var(--ring)', outlineOffset: 2 } : undefined}
+            data-testid="deck-drop-target"
+          >
             <iframe
               ref={frame}
               title={title}

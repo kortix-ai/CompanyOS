@@ -39,6 +39,7 @@ import { createPortal } from 'react-dom';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { useDeck, useDeckStore } from './deck-context';
+import { PresentMedia } from './deck-present-media';
 import { DeckPresenter, openPresenterWindow } from './deck-presenter';
 import {
   PRESENT_FADE_MS,
@@ -411,7 +412,7 @@ function AudienceView({ controls, title }: { controls: PresentControls; title: s
       aria-label={title}
       role="region"
     >
-      <PresentFrame slideId={state.id} fade title={title} />
+      <PresentFrame slideId={state.id} fade title={title} media />
       <ScreenCover screen={state.screen} />
       <div
         data-present-controls
@@ -485,6 +486,7 @@ export function PresentFrame({
   title,
   slideClassName,
   mute = false,
+  media = false,
 }: {
   slideId: string | null;
   fade: boolean;
@@ -493,6 +495,8 @@ export function PresentFrame({
   mute?: boolean;
   /** Classes of the letterboxed slide box (a border, rounded corners). */
   slideClassName?: string;
+  /** Videos play over the slide (the audience view; the presenter shows posters). */
+  media?: boolean;
 }) {
   const store = useDeckStore();
   const base = useContext(DeckBaseContext);
@@ -564,6 +568,7 @@ export function PresentFrame({
           className="pointer-events-none absolute top-0 left-0 origin-top-left border-0"
           style={{ width: SLIDE_W, height: SLIDE_H, transform: `scale(${scale})` }}
         />
+        {media ? <PresentMedia frame={frame} loaded={loaded} slideId={slideId} scale={scale} /> : null}
       </div>
     </div>
   );

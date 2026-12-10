@@ -14,6 +14,8 @@ import {
 } from '@kortix/ui/context-menu';
 import {
   ArrowDownIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
   ArrowLineDownIcon,
   ArrowLineUpIcon,
   ArrowUpIcon,
@@ -24,12 +26,14 @@ import {
   SelectionAllIcon,
   SelectionSlashIcon,
   SparkleIcon,
+  TableIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
 import { useModKey } from '../doc-chrome';
+import type { TableOp } from './deck-insert';
 import type { ReorderDirection } from './deck-model';
 
 export interface ElementActions {
@@ -42,6 +46,8 @@ export interface ElementActions {
   group(): void;
   ungroup(): void;
   ask(): void;
+  /** A row or column edit at the cell under the pointer, or `delete` the whole table. */
+  table(op: TableOp | 'delete'): void;
 }
 
 export interface ElementMenuState {
@@ -51,6 +57,8 @@ export interface ElementMenuState {
   canGroup: boolean;
   /** A group is selected. */
   canUngroup: boolean;
+  /** One table is selected (or being edited). */
+  table: boolean;
   editable: boolean;
 }
 
@@ -70,10 +78,36 @@ export function ElementContextMenu({
     mac
       ? `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${key}`
       : `Ctrl+${shift ? 'Shift+' : ''}${alt ? 'Alt+' : ''}${key}`;
-  const { any, canGroup, canUngroup, editable } = state;
+  const { any, canGroup, canUngroup, editable, table } = state;
   const edit = editable && any;
   return (
     <ContextMenuContent className="min-w-56" onCloseAutoFocus={onCloseAutoFocus}>
+      {table && editable ? (
+        <>
+          <ContextMenuItem onClick={() => actions.table('rowAbove')}>
+            <ArrowUpIcon /> {t('tableRowAbove')}
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => actions.table('rowBelow')}>
+            <ArrowDownIcon /> {t('tableRowBelow')}
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => actions.table('colLeft')}>
+            <ArrowLeftIcon /> {t('tableColLeft')}
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => actions.table('colRight')}>
+            <ArrowRightIcon /> {t('tableColRight')}
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => actions.table('deleteRow')}>
+            <TrashIcon /> {t('tableDeleteRow')}
+          </ContextMenuItem>
+          <ContextMenuItem onClick={() => actions.table('deleteCol')}>
+            <TrashIcon /> {t('tableDeleteCol')}
+          </ContextMenuItem>
+          <ContextMenuItem variant="destructive" onClick={() => actions.table('delete')}>
+            <TableIcon /> {t('tableDelete')}
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+        </>
+      ) : null}
       <ContextMenuItem disabled={!edit} onClick={actions.cut}>
         <ScissorsIcon /> {t('cut')}
         <ContextMenuShortcut>{k('X')}</ContextMenuShortcut>

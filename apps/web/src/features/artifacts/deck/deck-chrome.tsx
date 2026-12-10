@@ -24,22 +24,17 @@ import {
   CaretDownIcon,
   CaretLeftIcon,
   CaretRightIcon,
-  ChatTeardropTextIcon,
-  ImageIcon,
   PlayIcon,
   PlusIcon,
-  ShapesIcon,
   SparkleIcon,
-  TableIcon,
-  TextTIcon,
-  VideoCameraIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
-import { Divider, ToolButton, useModKey } from '../doc-chrome';
+import { Divider, useModKey } from '../doc-chrome';
 import { useDeck, useDeckStore } from './deck-context';
+import { DeckInsertTools } from './deck-insert-bar';
 import { addSlideFrom } from './deck-rail';
 import { NOTES_MAX, NOTES_MIN, type DeckView } from './deck-store';
 import { effectiveScale, ZOOM_PRESETS, zoomLabel } from './deck-view';
@@ -139,11 +134,12 @@ export function DeckHeaderControls({ hasSlides }: { hasSlides: boolean }) {
 }
 
 /**
- * The floating bar over the stage: insert tools (wired by a later task), the slide position
+ * The floating bar over the stage: insert tools, Ask Kortix, the slide position
  * with previous and next, and the zoom menu with undo and redo.
  */
 export function DeckBottomBar({ onAsk }: { onAsk?: () => void }) {
   const t = useTranslations('artifacts.deck');
+  const store = useDeckStore();
   const editable = useDeck((s) => s.editable);
   const slides = useDeck((s) => s.slides);
   const current = useDeck((s) => s.currentSlideId);
@@ -159,27 +155,27 @@ export function DeckBottomBar({ onAsk }: { onAsk?: () => void }) {
       >
         {editable ? (
           <>
-            {/* A narrow stage keeps Ask and the slide controls; the insert tools step aside. */}
-            <div className="flex min-w-0 items-center gap-0.5 @max-xl:hidden">
-              <ToolButton icon={TextTIcon} label={t('insertText')} disabled onClick={() => {}} />
-              <ToolButton icon={ImageIcon} label={t('insertImage')} disabled onClick={() => {}} />
-              <ToolButton
-                icon={VideoCameraIcon}
-                label={t('insertVideo')}
-                disabled
-                onClick={() => {}}
-              />
-              <ToolButton icon={TableIcon} label={t('insertTable')} disabled onClick={() => {}} />
-              <ToolButton icon={ShapesIcon} label={t('insertShape')} disabled onClick={() => {}} />
-              <ToolButton
-                icon={ChatTeardropTextIcon}
-                label={t('comment')}
-                disabled
-                onClick={() => {}}
-              />
+            {/* A narrow stage folds the insert tools into one Insert menu. */}
+            <div
+              className="flex min-w-0 items-center gap-0.5 @max-xl:hidden"
+              data-testid="deck-insert-tools"
+            >
+              <DeckInsertTools />
+            </div>
+            <div className="hidden items-center @max-xl:flex" data-testid="deck-insert-compact">
+              <DeckInsertTools compact />
             </div>
             {onAsk ? (
-              <Button size="xs" variant="ghost" onClick={onAsk}>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => {
+                  // The chat opens about what is selected on the slide on screen.
+                  const s = store.getState();
+                  s.requestAsk({ slideId: s.currentSlideId, elementIds: s.selection.elements });
+                  onAsk();
+                }}
+              >
                 <SparkleIcon weight="fill" aria-hidden />
                 {t('askKortix')}
               </Button>

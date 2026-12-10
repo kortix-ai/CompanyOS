@@ -17,9 +17,9 @@ import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { ErrorState } from '@kortix/ui/error-state';
 import Loading from '@kortix/ui/loading';
-import { infoToast } from '@kortix/ui/toast';
+import { errorToast, infoToast } from '@kortix/ui/toast';
 import { SparkleIcon, WarningIcon } from '@phosphor-icons/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useTranslations } from '@/i18n/use-translations';
@@ -33,7 +33,9 @@ import {
   type Known,
 } from '../doc-autosave';
 import { useUpdatedElsewhere } from '../use-updated-elsewhere';
+import { createAssetUploads, isAssetFailure } from './deck-assets';
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
+import { DeckAssetsContext, type DeckAssets } from './deck-insert-bar';
 import { DeckSaveContext, DeckStoreProvider, useDeck } from './deck-context';
 import { DeckGrid, DeckRail } from './deck-rail';
 import { DeckPresent } from './deck-present';
@@ -170,6 +172,34 @@ export function DeckEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artifact.artifact_id, attempt]);
 
+  // ── Assets ───────────────────────────────────────────────────────────────
+  // Images and videos added in this editor. Each goes to the server with the save that writes
+  // the element pointing at it; a path the artifact has already is not sent again.
+  const uploads = useMemo(
+    () => createAssetUploads(artifact.version.files.map((f) => f.path)),
+    // One queue per artifact opened.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [artifact.artifact_id],
+  );
+  const assets = useMemo<DeckAssets>(() => ({ add: (path, bytes) => uploads.add(path, bytes) }), [uploads]);
+  const assetsFailedText = t('insert.uploadFailed');
+  const assetsFailed = useRef<(paths: string[]) => void>(() => {});
+  useEffect(() => {
+    assetsFailed.current = (paths) => {
+      // The server refused the files: the elements that point at them leave the slide, so the
+      // deck never shows a picture that is not there.
+      const deck = store?.getState().deck;
+      if (!deck || !store) return;
+      const ids: string[] = [];
+      for (const el of deck.doc.querySelectorAll('[data-el]')) {
+        const refs = ['src', 'poster', 'data-src'].map((a) => el.getAttribute(a));
+        if (refs.some((r) => !!r && paths.includes(r))) ids.push(el.getAttribute('data-el')!);
+      }
+      if (ids.length) store.getState().removeElements(ids);
+      errorToast(assetsFailedText);
+    };
+  });
+
   // ── Save ─────────────────────────────────────────────────────────────────
   const [conflict, setConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
@@ -179,13 +209,28 @@ export function DeckEditor({
     const deckSaver = createDocSaver(start, {
       artifactId: current.artifact_id,
       write: async (html, base, options) => {
-        const next = await latest.current.save.mutateAsync({
-          artifactId: current.artifact_id,
-          ...(base ? { base_version: base } : {}),
-          ...(options?.keepalive ? { keepalive: true } : {}),
-          files: { [current.entry]: { content: html } },
-        });
-        return next.entry_version;
+        // New assets the deck points at go first in the same save: the API writes them before
+        // the entry, so the saved deck never points at a missing file.
+        const files = uploads.filesFor(html);
+        const paths = Object.keys(files);
+        try {
+          const next = await latest.current.save.mutateAsync({
+            artifactId: current.artifact_id,
+            ...(base ? { base_version: base } : {}),
+            ...(options?.keepalive ? { keepalive: true } : {}),
+            files: { ...files, [current.entry]: { content: html } },
+          });
+          uploads.done(paths);
+          return next.entry_version;
+        } catch (err) {
+          if (paths.length && isAssetFailure(err)) {
+            uploads.fail(paths);
+            assetsFailed.current(paths);
+            // The deck without them saves after the gap, not after the error backoff.
+            setTimeout(() => saver.current?.flush(), 0);
+          }
+          throw err;
+        }
       },
       read: () => readNowRef.current(),
       text: () => store.getState().html,
@@ -208,7 +253,7 @@ export function DeckEditor({
       deckSaver.close();
       if (saver.current === deckSaver) saver.current = null;
     };
-  }, [editable, start, store]);
+  }, [editable, start, store, uploads]);
 
   // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version,
   // with a notice whose Undo restores the deck the person had (and saves).
@@ -345,6 +390,7 @@ export function DeckEditor({
   return (
     <DeckStoreProvider value={store}>
       <DeckSaveContext.Provider value={saveNow}>
+        <DeckAssetsContext.Provider value={assets}>
         <DeckBaseContext.Provider value={artifact.version.view_url}>
           <DeckFonts />
           <div
@@ -408,6 +454,7 @@ export function DeckEditor({
             }}
           />
         </DeckBaseContext.Provider>
+        </DeckAssetsContext.Provider>
       </DeckSaveContext.Provider>
     </DeckStoreProvider>
   );

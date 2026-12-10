@@ -379,3 +379,42 @@ describe('element selection and element actions', () => {
     expect(s().selection.elements[0]).not.toBe('el0aaaa');
   });
 });
+
+describe('insert and comment placement', () => {
+  test('insertElements adds to the current slide, selects the new element, saves at once', () => {
+    const { store, saved } = setup();
+    const s = () => store.getState();
+    s().goTo('slide1aa');
+    const ids = s().insertElements('<p class="ts-body" style="position:absolute;left:0px;top:0px;width:10px;height:10px">x</p>');
+    expect(ids).toHaveLength(1);
+    expect(s().selection.elements).toEqual(ids);
+    expect(s().deck.element(ids[0])!.closest('section')!.getAttribute('data-slide')).toBe('slide1aa');
+    expect(s().currentSlideId).toBe('slide1aa');
+    expect(saved).toHaveLength(1);
+    s().undo();
+    expect(s().deck.element(ids[0])).toBeNull();
+  });
+  test('insertElements with an edit caret starts editing the new text', () => {
+    const { store } = setup();
+    const ids = store.getState().insertElements('<p class="ts-body">x</p>', { edit: 'all' });
+    expect(store.getState().editingId).toBe(ids[0]);
+    expect(store.getState().editCaret).toBe('all');
+  });
+  test('insertElements on a read-only deck does nothing', () => {
+    const { store } = setup(3, { editable: false });
+    expect(store.getState().insertElements('<p>x</p>')).toEqual([]);
+  });
+  test('comment mode: placeComment records the point on the current slide and ends the mode', () => {
+    const { store } = setup();
+    const s = () => store.getState();
+    s().setCommentMode(true);
+    expect(s().commentMode).toBe(true);
+    s().placeComment({ x: 100, y: 200 });
+    expect(s().commentMode).toBe(false);
+    expect(s().comment).toEqual({ count: 1, slideId: 'slide0aa', x: 100, y: 200 });
+    s().goTo('slide1aa');
+    s().setCommentMode(true);
+    s().goTo('slide2aa');
+    expect(s().commentMode).toBe(false);
+  });
+});

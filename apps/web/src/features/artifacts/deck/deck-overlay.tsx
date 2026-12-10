@@ -11,6 +11,7 @@
  * one undo step); Esc puts the inline styles back exactly.
  */
 
+import { cn } from '@kortix/ui';
 import { ContextMenu, ContextMenuTrigger } from '@kortix/ui/context-menu';
 import { errorToast } from '@kortix/ui/toast';
 import {
@@ -29,6 +30,7 @@ import { useTranslations } from '@/i18n/use-translations';
 import { decodeElements, encodeElements } from './deck-clipboard';
 import { useDeck, useDeckStore } from './deck-context';
 import { ElementContextMenu, type ElementActions } from './deck-context-menu';
+import { cellOf, tableEdit, type Cell } from './deck-insert';
 import {
   aabb,
   angleAt,
@@ -164,6 +166,12 @@ interface Live {
 
 type Clip = { slide: string | null; elements: string[] };
 
+/** Elements edited in place: text, and a table (cell by cell). */
+const isEditable = (el: Element) => {
+  const kind = elementKind(el);
+  return kind === 'text' || kind === 'table';
+};
+
 interface OverlayActions extends ElementActions {
   nudge(dx: number, dy: number): void;
   /** Paste decoded elements (+16 px per repeat, or in place). */
@@ -194,6 +202,7 @@ export function DeckOverlay({
   const t = useTranslations('artifacts.deck');
   const store = useDeckStore();
   const editable = useDeck((s) => s.editable);
+  const commentMode = useDeck((s) => s.commentMode);
 
   const root = useRef<HTMLDivElement>(null);
   const hoverRef = useRef<HTMLDivElement>(null);
@@ -224,6 +233,16 @@ export function DeckOverlay({
   });
 
   const doc = () => frame.current?.contentDocument ?? null;
+  /** The table cell under the last right-click: the table menu's row and column edits act there. */
+  const menuCell = useRef<Cell | null>(null);
+  const cellAtPoint = (p: Point): Cell | null => {
+    const d = doc();
+    for (const hit of d?.elementsFromPoint(p.x, p.y) ?? []) {
+      const cell = hit.closest('td, th');
+      if (cell) return cellOf(cell);
+    }
+    return null;
+  };
   const slideOf = useCallback(() => {
     const d = frame.current?.contentDocument;
     return d ? stageSlide(d, store.getState().currentSlideId) : null;
@@ -462,6 +481,36 @@ export function DeckOverlay({
       }),
     [store, schedule],
   );
+
+  // A right-click in a table being edited lands in the frame (the edited element takes the
+  // pointer): the stage's menu opens there instead of the browser's, at that cell.
+  const editingId = useDeck((s) => s.editingId);
+  useEffect(() => {
+    const d = loaded ? frame.current?.contentDocument : null;
+    if (!d || !editingId) return;
+    const onMenu = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      const table = target?.closest?.('table[data-el]');
+      const iframe = frame.current;
+      if (!table || table.getAttribute('data-el') !== editingId || !iframe || !root.current) return;
+      e.preventDefault();
+      const cell = target!.closest('td, th');
+      menuCell.current = cell ? cellOf(cell) : null;
+      const r = iframe.getBoundingClientRect();
+      const k = scaleRef.current;
+      root.current.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: r.left + e.clientX * k,
+          clientY: r.top + e.clientY * k,
+        }),
+      );
+    };
+    d.addEventListener('contextmenu', onMenu);
+    return () => d.removeEventListener('contextmenu', onMenu);
+  }, [loaded, frame, editingId]);
 
   // Images and fonts that finish loading move the layout under the outlines.
   useEffect(() => {
@@ -871,8 +920,16 @@ export function DeckOverlay({
     el.focus({ preventScroll: true });
     const s = store.getState();
     const p = slidePoint(e);
+    if (s.commentMode) {
+      // The Comment tool: this click places the comment.
+      e.preventDefault();
+      if (e.button === 0) s.placeComment(p);
+      else s.setCommentMode(false);
+      return;
+    }
     if (e.button === 2) {
       // Right-click: the menu acts on the element under the pointer.
+      menuCell.current = cellAtPoint(p);
       const id = pick(slide, p, deepKey(e));
       if (!id) s.selectElements([]);
       else if (!s.selection.elements.includes(id)) s.selectElements([id]);
@@ -991,7 +1048,7 @@ export function DeckOverlay({
     if (!id) return;
     const el = s.deck.element(id);
     // The caret goes where the double-click was.
-    if (el && elementKind(el) === 'text') s.startTextEdit(id, slidePoint(e));
+    if (el && isEditable(el)) s.startTextEdit(id, slidePoint(e));
     else s.selectElements([id]);
   };
 
@@ -1126,6 +1183,15 @@ export function DeckOverlay({
         const s = store.getState();
         s.requestAsk({ slideId: s.currentSlideId, elementIds: s.selection.elements });
       },
+      table(op) {
+        const id = ids()[0];
+        if (!id || !store.getState().editable) return;
+        // The cell text being typed is committed first (one step), then the table edit.
+        store.getState().stopTextEdit();
+        const s = store.getState();
+        if (op === 'delete') return s.removeElements([id]);
+        s.applyElements(tableEdit(s.deck, id, op, menuCell.current ?? { row: 0, col: 0 }), [id]);
+      },
       nudge(dx, dy) {
         const slide = slideOf();
         const s = store.getState();
@@ -1180,6 +1246,7 @@ export function DeckOverlay({
       fn();
     };
     if (e.key === 'Escape') {
+      if (s.commentMode) return run(() => s.setCommentMode(false));
       if (cancelDrag()) return run(() => {});
       if (s.editingId) return run(s.stopTextEdit);
       if (!sel.length) return;
@@ -1220,7 +1287,7 @@ export function DeckOverlay({
     if (!mod && (e.key === 'Delete' || e.key === 'Backspace')) return run(actions.remove);
     if (!mod && e.key === 'Enter') {
       const el = sel.length === 1 ? s.deck.element(sel[0]) : null;
-      if (el && elementKind(el) === 'text') return run(() => s.startTextEdit(sel[0]));
+      if (el && isEditable(el)) return run(() => s.startTextEdit(sel[0]));
       return;
     }
     if (mod && e.code === 'KeyD' && !e.shiftKey && !e.altKey) return run(actions.duplicate);
@@ -1249,6 +1316,7 @@ export function DeckOverlay({
         any: sel.length > 0,
         canGroup: sel.length > 1 && els.every((el) => !!el && el.parentElement === parent),
         canUngroup: els.some((el) => !!el && elementKind(el) === 'group'),
+        table: els.length === 1 && !!els[0] && elementKind(els[0]) === 'table',
         editable: s.editable,
       };
     }),
@@ -1265,7 +1333,10 @@ export function DeckOverlay({
           aria-describedby={hintId}
           data-deck-stage=""
           data-testid="deck-overlay"
-          className="focus-visible:outline-ring absolute inset-0 touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid"
+          className={cn(
+            'focus-visible:outline-ring absolute inset-0 touch-none outline-none select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid',
+            commentMode && 'cursor-crosshair',
+          )}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}

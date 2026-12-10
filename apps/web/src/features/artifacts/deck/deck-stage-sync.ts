@@ -17,6 +17,8 @@ export function stageCss(slideId: string | null): string {
     'body>:not(section.slide){display:none!important}',
     'body>section.slide{margin:0!important}',
     'section.slide>aside.notes{display:none!important}',
+    // A frame without scripts makes Chrome draw a video's controls; the stage shows the poster.
+    'video::-webkit-media-controls{display:none!important}',
     slideId === null
       ? 'body>section.slide{display:none!important}'
       : `body>section.slide:not([data-slide="${escapeAttr(slideId)}"]){display:none!important}`,

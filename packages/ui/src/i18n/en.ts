@@ -9721,6 +9721,49 @@ const catalog = {
         "more": "More text options",
         "clearFormatting": "Clear formatting",
         "shrinkToFit": "Shrink text to fit"
+      },
+      "tableRowAbove": "Insert row above",
+      "tableRowBelow": "Insert row below",
+      "tableColLeft": "Insert column left",
+      "tableColRight": "Insert column right",
+      "tableDeleteRow": "Delete row",
+      "tableDeleteCol": "Delete column",
+      "tableDelete": "Delete table",
+      "insert": {
+        "textPlaceholder": "Add text",
+        "fileEmpty": "{name} is empty.",
+        "fileTooLarge": "{name} is larger than {max} MB.",
+        "fileNotImage": "{name} is not a PNG, JPEG, GIF, WebP or SVG image.",
+        "fileNotVideo": "{name} is not an MP4 or WebM video.",
+        "uploadFailed": "The file could not be uploaded. It was removed from the slide.",
+        "videoUpload": "Upload video…",
+        "videoEmbed": "Embed from URL…",
+        "embedLabel": "Video link",
+        "embedPlaceholder": "YouTube or Vimeo link",
+        "embedInsert": "Embed",
+        "embedInvalid": "Paste a YouTube or Vimeo link.",
+        "tablePicker": "Table size",
+        "tableSize": "{rows} × {cols}",
+        "chart": "Chart",
+        "chartSeries": "Series {n}",
+        "chartType": {
+          "bar": "Bar",
+          "column": "Column",
+          "line": "Line",
+          "pie": "Pie",
+          "donut": "Donut"
+        },
+        "shape": {
+          "rect": "Rectangle",
+          "rounded": "Rounded rectangle",
+          "ellipse": "Ellipse",
+          "triangle": "Triangle",
+          "line": "Line",
+          "arrow": "Arrow",
+          "star": "Star"
+        },
+        "commentActive": "Click the slide to place a comment",
+        "menu": "Insert"
       }
     }
   },

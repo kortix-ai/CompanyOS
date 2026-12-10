@@ -8,7 +8,23 @@
 const KEEP = /^(data:|blob:|#|[a-z][a-z0-9+.-]*:)/i;
 const URL_ATTRS = ['src', 'href', 'poster'] as const;
 
+/**
+ * Local previews of assets on their way to the server: asset path → object URL. The editor's
+ * copies (stage, thumbnails, Present) show the local bytes until the save lands; the deck HTML
+ * keeps the relative path. One browser tab; the path holds the content hash, so one path is one
+ * file in every deck.
+ */
+const previews = new Map<string, string>();
+const previewPaths = new Map<string, string>();
+
+export function setAssetPreview(path: string, url: string): void {
+  previews.set(path, url);
+  previewPaths.set(url, path);
+}
+
 export function absoluteUrl(value: string, base: string): string {
+  const preview = previews.get(value.trim());
+  if (preview) return preview;
   if (!base || KEEP.test(value.trim())) return value;
   try {
     return new URL(value, base).href;
@@ -62,7 +78,9 @@ export function relativizeTree(root: Element, base: string): void {
   for (const el of all) {
     for (const attr of URL_ATTRS) {
       const value = el.getAttribute(attr);
-      if (value?.startsWith(dir) && value.length > dir.length)
+      const local = value ? previewPaths.get(value) : undefined;
+      if (local) el.setAttribute(attr, local);
+      else if (value?.startsWith(dir) && value.length > dir.length)
         el.setAttribute(attr, value.slice(dir.length));
     }
     const style = el.getAttribute('style');

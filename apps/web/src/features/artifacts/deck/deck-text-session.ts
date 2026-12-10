@@ -20,6 +20,7 @@ import {
   type DeckOpResult,
   type ElementBox,
 } from './deck-model';
+import { appendTableRow, cellAt, cellOf, nextCell, tableShape } from './deck-insert';
 import { pasteFragment, pasteInto } from './deck-paste';
 import { measureBox, stageElement, stageSlide } from './deck-stage-dom';
 import { forgetStageSlide, syncStage } from './deck-stage-sync';
@@ -102,7 +103,21 @@ const FLUSH_MS = 400;
 const FLUSH_MAX_MS = 1500;
 const EDITING_ATTR = 'data-kx-editing';
 const EDITING_CSS_ID = 'kx-text-edit';
-const EDITING_CSS = `[${EDITING_ATTR}]{outline:none!important;cursor:text;-webkit-user-select:text;user-select:text}[${EDITING_ATTR}] ::selection,[${EDITING_ATTR}]::selection{background:rgba(59,91,253,.28)}`;
+const EDITING_CSS = `[${EDITING_ATTR}]{outline:none!important;cursor:text;-webkit-user-select:text;user-select:text}[${EDITING_ATTR}] ::selection,[${EDITING_ATTR}]::selection{background:rgba(59,91,253,.28)}[${EDITING_ATTR}] [contenteditable]{outline:none}[${EDITING_ATTR}] [contenteditable]:focus{box-shadow:inset 0 0 0 2px rgba(59,91,253,.55)}`;
+
+const isTable = (el: Element) => el.localName.toLowerCase() === 'table';
+
+/** The cells a table edit makes editable (its own, not those of a nested table). */
+function editableCells(table: Element): HTMLElement[] {
+  return [...table.querySelectorAll<HTMLElement>('td, th')].filter((c) => c.closest('table') === table);
+}
+
+/** The table cell holding `node`, inside `table`. */
+function cellHolding(table: Element, node: Node | null): HTMLElement | null {
+  const el = node ? (node.nodeType === 1 ? (node as Element) : node.parentElement) : null;
+  const cell = el?.closest<HTMLElement>('td, th') ?? null;
+  return cell && cell.closest('table') === table ? cell : null;
+}
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
 function caretAtPoint(doc: Document, x: number, y: number): Range | null {
@@ -234,8 +249,14 @@ export class TextSession {
   private start(id: string): void {
     const doc = this.stageDoc();
     const s = this.opts.store.getState();
-    const slide = doc ? stageSlide(doc, s.currentSlideId) : null;
-    const el = slide ? stageElement(slide, id) : null;
+    let slide = doc ? stageSlide(doc, s.currentSlideId) : null;
+    let el = slide ? stageElement(slide, id) : null;
+    if (doc && !el && s.deck.element(id)) {
+      // Just inserted: the stage has not drawn it yet. Write the slide from the deck now.
+      syncStage(doc, s.deck, s.slideHtml, this.opts.base());
+      slide = stageSlide(doc, s.currentSlideId);
+      el = slide ? stageElement(slide, id) : null;
+    }
     if (!doc || !el) {
       s.stopTextEdit();
       return;
@@ -250,7 +271,10 @@ export class TextSession {
   }
 
   /** Make `el` the editable element and put the caret in it. */
-  private attach(el: HTMLElement, caret: 'end' | { x: number; y: number } | TextOffsets): void {
+  private attach(
+    el: HTMLElement,
+    caret: 'end' | 'all' | { x: number; y: number } | TextOffsets,
+  ): void {
     const doc = el.ownerDocument;
     if (!doc.getElementById(EDITING_CSS_ID)) {
       const style = doc.createElement('style');
@@ -259,21 +283,32 @@ export class TextSession {
       doc.head.appendChild(style);
     }
     this.el = el;
-    el.setAttribute('contenteditable', 'true');
     el.setAttribute(EDITING_ATTR, '');
+    // A table is edited cell by cell: each cell is its own editable box, so typing never
+    // breaks the table's rows and columns.
+    if (isTable(el)) for (const cell of editableCells(el)) cell.setAttribute('contenteditable', 'true');
+    else el.setAttribute('contenteditable', 'true');
     el.focus({ preventScroll: true });
     let range: Range | null = null;
-    if (caret !== 'end' && 'x' in caret) {
+    if (caret === 'all') {
+      range = rangeAt(el, 0, (el.textContent ?? '').length);
+    } else if (caret !== 'end' && 'x' in caret) {
       const r = caretAtPoint(doc, caret.x, caret.y);
       if (r && el.contains(r.startContainer)) range = r;
     } else if (caret !== 'end') {
       const len = (el.textContent ?? '').length;
       range = rangeAtVisible(el, Math.min(caret.start, len), Math.min(caret.end, len));
     }
+    if (!range && isTable(el)) {
+      // A table opens in its first cell.
+      const first = cellAt(el, { row: 0, col: 0 });
+      if (first) range = this.cellRange(first, false);
+    }
     if (!range) {
       const len = (el.textContent ?? '').length;
       range = rangeAt(el, len, len);
     }
+    if (isTable(el)) cellHolding(el, range.startContainer)?.focus({ preventScroll: true });
     this.select(range);
     if (el.getAttribute('data-fit') === 'shrink') fitElement(el);
     this.opts.repaint();
@@ -303,6 +338,8 @@ export class TextSession {
     if (el) {
       el.removeAttribute('contenteditable');
       el.removeAttribute(EDITING_ATTR);
+      if (isTable(el)) for (const cell of editableCells(el)) cell.removeAttribute('contenteditable');
+      (el.ownerDocument.activeElement as HTMLElement | null)?.blur?.();
       el.blur();
     }
     if (this.doc) {
@@ -453,7 +490,11 @@ export class TextSession {
       this.finish();
       return;
     }
-    if (e.key === 'Tab') return stop();
+    if (e.key === 'Tab') {
+      stop();
+      if (!e.altKey && !(e.metaKey || e.ctrlKey)) this.tabCell(e.shiftKey);
+      return;
+    }
     if (e.altKey && e.key === 'F10') {
       stop();
       this.flushTyping();
@@ -618,6 +659,46 @@ export class TextSession {
     this.attach(el, caret ?? 'end');
   }
 
+  // ── Tables ────────────────────────────────────────────────────────────────
+
+  /** A range over a cell's text: all of it, or a caret at its end. */
+  private cellRange(cell: Element, all: boolean): Range {
+    const doc = cell.ownerDocument;
+    const r = doc.createRange();
+    r.selectNodeContents(cell);
+    if (!all) r.collapse(false);
+    return r;
+  }
+
+  /** Tab / ⇧Tab in a table: the next or previous cell, its text selected. Tab after the last cell adds a row. */
+  private tabCell(back: boolean): void {
+    const el = this.el;
+    const doc = this.doc;
+    if (!el || !doc || !isTable(el)) return;
+    const sel = doc.getSelection();
+    const from = cellHolding(el, sel?.anchorNode ?? null);
+    const at = from ? cellOf(from) : null;
+    const step = at ? nextCell(tableShape(el), at, back) : { row: 0, col: 0 };
+    if (step === null) return;
+    let target: Element | null;
+    let added = false;
+    if (step === 'add-row') {
+      this.flushTyping();
+      const row = appendTableRow(el);
+      for (const cell of row.children) cell.setAttribute('contenteditable', 'true');
+      target = row.firstElementChild;
+      added = true;
+    } else target = cellAt(el, step);
+    if (!target) return;
+    (target as HTMLElement).focus({ preventScroll: true });
+    this.select(this.cellRange(target, true));
+    if (added) this.changed('structural');
+    else {
+      this.opts.repaint();
+      this.notify();
+    }
+  }
+
   // ── Commands (the toolbar and the keys) ──────────────────────────────────
 
   /** Run a range command on the target, then save: typing-free, one step. */
@@ -758,7 +839,8 @@ export class TextSession {
 
   state(): TextToolState | null {
     const t = this.target();
-    if (!t) return null;
+    // A table being edited takes the text keys (⌘B, ⌘I, ⌘U) but not the text toolbar.
+    if (!t || isTable(t.el)) return null;
     const view = t.doc.defaultView;
     const cs = view?.getComputedStyle(t.el);
     const ta = cs?.textAlign ?? 'left';

@@ -19,6 +19,7 @@ import {
   duplicateElements as duplicateElementsOp,
   duplicateSlide as duplicateSlideOp,
   groupElements as groupElementsOp,
+  insertElement as insertElementOp,
   orderSlides as orderSlidesOp,
   parseDeck,
   pasteElements as pasteElementsOp,
@@ -91,9 +92,14 @@ export interface DeckState extends DeckDerived {
   gesture: boolean;
   /** Bumped by `requestAsk`: the chat opens about these elements of this slide. */
   ask: AskTarget & { count: number };
+  /** The Comment tool is on: the next click on the slide places a comment there. */
+  commentMode: boolean;
+  /** Bumped by `placeComment`: the comment composer opens at this slide point. */
+  comment: { count: number; slideId: string | null; x: number; y: number };
 }
 
-export type EditCaret = { x: number; y: number } | 'end';
+/** Where the caret goes: a slide point (a double-click), the end, or all the text selected. */
+export type EditCaret = { x: number; y: number } | 'end' | 'all';
 
 export interface AskTarget {
   slideId: string | null;
@@ -172,6 +178,14 @@ export interface DeckActions {
   pasteElements(htmls: string[], offset?: number): void;
   /** Apply an element op result and select `select` (default: the elements it created). */
   applyElements(result: DeckOpResult, select?: string[], coalesce?: string): boolean;
+  /**
+   * Add elements to the current slide (one undo step) and select them; `edit` starts editing
+   * the first one with that caret. Returns the new ids (none on a read-only deck).
+   */
+  insertElements(html: string, options?: { edit?: EditCaret }): string[];
+  setCommentMode(on: boolean): void;
+  /** Place a comment at a slide point of the current slide; the Comment tool turns off. */
+  placeComment(point: { x: number; y: number }): void;
 }
 
 export type DeckStore = StoreApi<DeckState & DeckActions>;
@@ -300,6 +314,8 @@ export function createDeckStore({
       editCaret: 'end',
       gesture: false,
       ask: { count: 0, slideId: null, elementIds: [] },
+      commentMode: false,
+      comment: { count: 0, slideId: null, x: 0, y: 0 },
 
       apply(result, options = {}) {
         if (!get().editable) return false;
@@ -326,6 +342,7 @@ export function createDeckStore({
           selection: { slides: [], elements: [] },
           hoverId: null,
           editingId: null,
+          commentMode: false,
         });
       },
       step(delta) {
@@ -478,6 +495,24 @@ export function createDeckStore({
           reorderElementsOp(get().deck, ids, direction, stage),
           get().selection.elements,
         );
+      },
+      insertElements(html, options = {}) {
+        const slide = get().currentSlideId;
+        if (!slide || !get().editable) return [];
+        const result = insertElementOp(get().deck, slide, html);
+        if (!get().applyElements(result)) return [];
+        const ids = result.elements ?? [];
+        if (options.edit && ids[0]) get().startTextEdit(ids[0], options.edit);
+        return ids;
+      },
+      setCommentMode(on) {
+        if (get().commentMode !== on) set({ commentMode: on && get().editable });
+      },
+      placeComment({ x, y }) {
+        set({
+          commentMode: false,
+          comment: { count: get().comment.count + 1, slideId: get().currentSlideId, x, y },
+        });
       },
       pasteElements(htmls, offset = 0) {
         const slide = get().currentSlideId;

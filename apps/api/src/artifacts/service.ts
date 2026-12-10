@@ -746,7 +746,7 @@ export async function updateArtifactMeta(
     if (!updated) throw new ArtifactError(404, 'Artifact not found', 'not_found');
     return updated;
   }).then(async (updated) => {
-    if (meta.title && updated.type === 'html' && resolveArtifactKind(updated) === 'slides') await writeDeckTitle(updated, meta.title);
+    if (meta.title && meta.title !== row.title && updated.type === 'html' && resolveArtifactKind(updated) === 'slides') await writeDeckTitle(updated, meta.title);
     return updated;
   });
 }

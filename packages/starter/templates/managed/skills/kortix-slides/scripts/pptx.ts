@@ -19,11 +19,23 @@ import { dirname, join, resolve } from 'node:path';
 import type PptxGenJS from 'pptxgenjs';
 import { deckToPptxPlan, writePptx, type MeasuredDeck, type MeasuredSlide } from './vendor/deck/deck-export-pptx';
 import type { DeckPageApi, SlideInfo } from './pptx-page';
-import { deckFilePath, fillSnapshots, screenshotClip, type Shot, type SnapRequest } from './pptx-shots';
+import { deckFilePath, fillSnapshots, padPlacement, screenshotClip, type Shot, type SnapRequest } from './pptx-shots';
 
 const W = 1920;
 const H = 1080;
+/** A page call that takes longer is stuck: the export stops with an error instead of hanging. */
+const MEASURE_TIMEOUT_MS = 90_000;
+const CALL_TIMEOUT_MS = 30_000;
 
+type Call = <T>(fn: (api: DeckPageApi, arg: any) => T, arg?: unknown, ms?: number) => Promise<Awaited<T>>;
+
+function withTimeout<T>(p: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${what} took longer than ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
 
 type Browser = { newContext: (o: Record<string, unknown>) => Promise<any>; close: () => Promise<void> };
 
@@ -72,8 +84,8 @@ export async function exportPptx(
   try {
     const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: 2 });
     const page = await context.newPage();
-    const call = <T>(fn: (api: DeckPageApi, arg: any) => T, arg?: unknown): Promise<Awaited<T>> =>
-      page.evaluate(`(${fn.toString()})(globalThis.__kxDeck, ${JSON.stringify(arg ?? null)})`);
+    const call: Call = (fn, arg, ms = CALL_TIMEOUT_MS) =>
+      withTimeout(page.evaluate(`(${fn.toString()})(globalThis.__kxDeck, ${JSON.stringify(arg ?? null)})`), ms, 'the export page');
 
     await page.goto(origin + BLANK);
     await page.evaluate(code);
@@ -89,7 +101,7 @@ export async function exportPptx(
         slides.push({ id: info.id, skip: true, notes: info.notes, background: {}, elements: [] });
         continue;
       }
-      const { slide, snaps } = (await call((api, a) => api.measure(a.info, a.view), { info, view: baseUrl })) as {
+      const { slide, snaps } = (await call((api, a) => api.measure(a.info, a.view), { info, view: baseUrl }, MEASURE_TIMEOUT_MS)) as {
         slide: MeasuredSlide | null;
         snaps: SnapRequest[];
       };
@@ -113,7 +125,7 @@ export async function exportPptx(
   }
 }
 
-async function shoot(page: any, call: (fn: (api: DeckPageApi, arg: any) => unknown, arg?: unknown) => Promise<unknown>, req: SnapRequest): Promise<Shot | null> {
+async function shoot(page: any, call: Call, req: SnapRequest): Promise<Shot | null> {
   const clip = screenshotClip(req.crop);
   if (!clip) return null;
   try {
@@ -125,8 +137,13 @@ async function shoot(page: any, call: (fn: (api: DeckPageApi, arg: any) => unkno
       scale: req.scale >= 2 ? 'device' : 'css',
       animations: 'disabled',
       caret: 'hide',
+      timeout: CALL_TIMEOUT_MS,
     });
-    return { src: `data:image/${req.format};base64,${bytes.toString('base64')}`, crop: req.crop, clip };
+    const src = `data:image/${req.format};base64,${bytes.toString('base64')}`;
+    // Cut at the slide edge: back into a transparent canvas the size of the measured box, so a
+    // rotated part keeps its center and the box needs no change.
+    const pad = req.format === 'png' ? padPlacement(req.crop, clip, req.scale >= 2 ? 2 : 1) : null;
+    return { src: pad ? await call((api, a) => api.pad(a), { src, ...pad }) : src };
   } catch {
     return null;
   } finally {

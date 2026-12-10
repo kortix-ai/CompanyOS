@@ -22,13 +22,10 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { exportPptx } from './pptx';
+import { PLAYWRIGHT_VERSION, PPTXGENJS_VERSION } from './pptx-shared';
 
 const W = 1920;
 const H = 1080;
-// The sandbox image's Chromium comes from this Playwright release (packages/shared runtime-versions.json).
-const PLAYWRIGHT_VERSION = '1.60.0';
-// The deck editor's pptxgenjs (apps/web package.json): the same writer as the editor's download.
-const PPTXGENJS_VERSION = '4.0.1';
 
 type Level = 'error' | 'warn' | 'note';
 interface Issue {

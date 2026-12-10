@@ -5,29 +5,13 @@
  */
 import { resolve, sep } from 'node:path';
 
-/** A snapshot `pptx-page.ts` asks for: `kxsnap:<n>` in a measured slide. */
-export const SNAP_TOKEN = 'kxsnap:';
+import { SNAP_TOKEN, type Crop } from './pptx-shared';
+
+export { SNAP_TOKEN };
+export type { Crop, SnapRequest } from './pptx-shared';
 
 const W = 1920;
 const H = 1080;
-
-export interface Crop {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface SnapRequest {
-  n: number;
-  format: 'png' | 'jpeg';
-  /** 2 for element snapshots, 1 for a slide background. */
-  scale: number;
-  /** The CSS color under a JPEG. */
-  base?: string;
-  /** Slide px; the slide sits at the page's top left. */
-  crop: Crop;
-}
 
 /** The parts of a measured slide (`deck-export-pptx.ts` MeasuredSlide) this file touches. */
 export interface SnapSlide {
@@ -44,9 +28,8 @@ export interface Clip {
 }
 
 export interface Shot {
+  /** A data URL of the whole crop (a shot cut at the slide edge is padded back, see `padPlacement`). */
   src: string;
-  crop: Crop;
-  clip: Clip;
 }
 
 /** The part of `crop` on the slide, as a Playwright screenshot clip; null when none of it is. */
@@ -59,13 +42,26 @@ export function screenshotClip(crop: Crop): Clip | null {
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
+/**
+ * Where a shot of `clip` goes in a transparent canvas the size of the whole `crop`, at `scale`;
+ * null when the shot is the whole crop. Padding keeps a rotated part turning about its own center.
+ */
+export function padPlacement(crop: Crop, clip: Clip, scale: number): { width: number; height: number; dx: number; dy: number } | null {
+  if (clip.x === crop.x && clip.y === crop.y && clip.width === crop.w && clip.height === crop.h) return null;
+  return {
+    width: Math.max(1, Math.round(crop.w * scale)),
+    height: Math.max(1, Math.round(crop.h * scale)),
+    dx: Math.round((clip.x - crop.x) * scale),
+    dy: Math.round((clip.y - crop.y) * scale),
+  };
+}
+
 const tokenOf = (src: string | undefined): number | null =>
   src?.startsWith(SNAP_TOKEN) ? Number(src.slice(SNAP_TOKEN.length)) : null;
 
 /**
  * Put the screenshots into a measured slide. A part without a shot is left out (the background
- * falls back to its color) and counted in `slide.missing`. A shot cut at the slide edge moves its
- * unrotated box to the part that was drawn. Returns the parts left out.
+ * falls back to its color) and counted in `slide.missing`. Returns the parts left out.
  */
 export function fillSnapshots(slide: SnapSlide, shots: ReadonlyMap<number, Shot | null>): number {
   let missing = 0;
@@ -88,11 +84,6 @@ export function fillSnapshots(slide: SnapSlide, shots: ReadonlyMap<number, Shot 
       return false;
     }
     el.src = shot.src;
-    const { crop, clip } = shot;
-    const cut = clip.x !== crop.x || clip.y !== crop.y || clip.width !== crop.w || clip.height !== crop.h;
-    if (cut && Math.abs(el.box.rotate % 360) < 0.01) {
-      el.box = { ...el.box, x: el.box.x + (clip.x - crop.x), y: el.box.y + (clip.y - crop.y), w: clip.width, h: clip.height };
-    }
     return true;
   });
   if (missing) slide.missing = (slide.missing ?? 0) + missing;

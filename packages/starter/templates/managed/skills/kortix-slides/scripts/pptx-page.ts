@@ -7,11 +7,11 @@
  * snapshots becomes a numbered request (`kxsnap:<n>`) that `pptx.ts` fills with a Playwright
  * screenshot of the marked page, at 2x.
  */
-import { createAssetReader, measureSlideElement, type AssetReader, type SnapshotMode, type Snapshotter } from './vendor/deck/deck-measure';
+import { createAssetReader, measureSlideElement, type SnapshotMode, type Snapshotter } from './vendor/deck/deck-measure';
 import type { MeasuredSlide } from './vendor/deck/deck-export-pptx';
 import { parseDeck } from './vendor/deck/deck-model';
 import { showStageSlide, stageSrcdoc } from './vendor/deck/deck-stage-sync';
-import { SNAP_TOKEN, type Crop, type SnapRequest } from './pptx-shots';
+import { SNAP_TOKEN, type Crop, type SnapRequest } from './pptx-shared';
 
 export interface SlideInfo {
   id: string;
@@ -32,11 +32,11 @@ const SNAP_CSS = `
 `;
 
 const FULL: Crop = { x: 0, y: 0, w: 1920, h: 1080 };
+const ASSET_TIMEOUT_MS = 20_000;
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const requests: { slide: Element; mode: SnapshotMode; format: 'png' | 'jpeg'; base?: string }[] = [];
 let undo: (() => void) | null = null;
-let assets: AssetReader | null = null;
 
 function deferredSnapshotter(out: SnapRequest[]): Snapshotter {
   const add = (slide: Element, mode: SnapshotMode, format: 'png' | 'jpeg', scale: number, base?: string) => {
@@ -76,7 +76,8 @@ const api = {
     const imgs = [...el.querySelectorAll('img')];
     await Promise.race([Promise.all(imgs.map((i) => i.decode().catch(() => undefined))), wait(15_000)]);
     await Promise.race([document.fonts.ready, wait(5_000)]);
-    assets ??= createAssetReader();
+    // A stalled asset fetch gives up after 20 s; the part becomes a snapshot or is left out.
+    const assets = createAssetReader(AbortSignal.timeout(ASSET_TIMEOUT_MS));
     const snaps: SnapRequest[] = [];
     const slide = await measureSlideElement(el, info, assets, deferredSnapshotter(snaps), undefined, viewUrl);
     return { slide, snaps };
@@ -112,6 +113,20 @@ const api = {
         if (t) h.style.setProperty('transform', t, priority);
       }
     };
+  },
+
+  /** `src` (a PNG data URL) drawn at (dx, dy) in a transparent PNG of width × height. */
+  async pad(a: { src: string; width: number; height: number; dx: number; dy: number }): Promise<string> {
+    const img = new Image();
+    img.src = a.src;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = a.width;
+    canvas.height = a.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('No 2D canvas');
+    ctx.drawImage(img, a.dx, a.dy);
+    return canvas.toDataURL('image/png');
   },
 
   unmark(): void {

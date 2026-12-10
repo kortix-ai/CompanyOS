@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PPTXGENJS_VERSION, SNAP_TOKEN } from '../../templates/managed/skills/kortix-slides/scripts/pptx-shared';
 import {
   deckFilePath,
   fillSnapshots,
+  padPlacement,
   screenshotClip,
-  SNAP_TOKEN,
   type SnapSlide,
 } from '../../templates/managed/skills/kortix-slides/scripts/pptx-shots';
 
@@ -46,15 +48,24 @@ describe('screenshotClip', () => {
   });
 });
 
+describe('padPlacement', () => {
+  test('a shot cut at the slide edge goes back into a transparent canvas the size of the crop', () => {
+    expect(padPlacement(box(-50, 900, 300, 300), { x: 0, y: 900, width: 250, height: 180 }, 2)).toEqual({ width: 600, height: 600, dx: 100, dy: 0 });
+  });
+  test('a shot inside the slide needs no padding', () => {
+    expect(padPlacement(box(100, 100, 400, 300), { x: 100, y: 100, width: 400, height: 300 }, 2)).toBeNull();
+  });
+});
+
 describe('fillSnapshots', () => {
-  test('puts each shot in place, cuts the box of a clipped shot and drops failed parts', () => {
+  test('puts each shot in place, keeps every measured box and drops failed parts', () => {
     const s = slide();
     const missing = fillSnapshots(
       s,
       new Map([
-        [0, { src: 'data:image/jpeg;base64,BG', crop: box(0, 0, 1920, 1080), clip: { x: 0, y: 0, width: 1920, height: 1080 } }],
-        [1, { src: 'data:image/png;base64,C', crop: box(100, 100, 400, 300), clip: { x: 100, y: 100, width: 400, height: 300 } }],
-        [2, { src: 'data:image/png;base64,B', crop: box(-50, 900, 300, 300), clip: { x: 0, y: 900, width: 250, height: 180 } }],
+        [0, { src: 'data:image/jpeg;base64,BG' }],
+        [1, { src: 'data:image/png;base64,C' }],
+        [2, { src: 'data:image/png;base64,B' }],
         [3, null],
       ]),
     );
@@ -63,7 +74,7 @@ describe('fillSnapshots', () => {
     expect(s.background.image).toBe('data:image/jpeg;base64,BG');
     expect(s.elements.map((e) => e.id)).toEqual(['chart', 'bleed', 'r']);
     expect(s.elements[0]).toMatchObject({ src: 'data:image/png;base64,C', box: box(100, 100, 400, 300) });
-    expect(s.elements[1]).toMatchObject({ src: 'data:image/png;base64,B', box: box(0, 900, 250, 180) });
+    expect(s.elements[1]).toMatchObject({ src: 'data:image/png;base64,B', box: box(-50, 900, 300, 300) });
   });
 
   test('a failed background falls back to the color and counts as missing', () => {
@@ -73,13 +84,12 @@ describe('fillSnapshots', () => {
     expect(s.background.image).toBeUndefined();
     expect(s.background.color).toBe('rgba(255, 255, 255, 1)');
   });
+});
 
-  test('a rotated snapshot keeps its measured box', () => {
-    const s = slide();
-    s.background = { color: 'rgba(0, 0, 0, 1)' };
-    s.elements = [{ kind: 'snapshot', id: 'rot', box: box(-50, 100, 300, 300, 10), z: 0, order: 0, opacity: 1, src: `${SNAP_TOKEN}5` }] as TestSlide['elements'];
-    fillSnapshots(s, new Map([[5, { src: 'data:x', crop: box(-50, 100, 300, 300), clip: { x: 0, y: 100, width: 250, height: 300 } }]]));
-    expect(s.elements[0].box).toEqual(box(-50, 100, 300, 300, 10));
+describe('pinned versions', () => {
+  test('pptxgenjs is the deck editor\'s version', () => {
+    const web = JSON.parse(readFileSync(join(import.meta.dir, '..', '..', '..', '..', 'apps', 'web', 'package.json'), 'utf8'));
+    expect(PPTXGENJS_VERSION).toBe(web.dependencies.pptxgenjs);
   });
 });
 

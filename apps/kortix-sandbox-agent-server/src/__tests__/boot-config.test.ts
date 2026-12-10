@@ -33,6 +33,7 @@ import {
   materializeRelease,
   pruneBootConfigs,
   purgeToView,
+  QUARANTINE_REASON_AFTER_VIEW_CUT,
   quarantineRelease,
   readBootConfigPointer,
   readQuarantine,
@@ -399,18 +400,28 @@ describe('purgeToView: a change of session view cuts every kept release', () => 
   }
 
   /** The release a narrower view gets: the hidden folder is not in it. */
-  function narrowed(): BuiltRelease {
+  function narrowed(governance: string | null = null): BuiltRelease {
     git(repo, 'rm', '-rq', HIDDEN)
-    return release('view B')
+    return release('view B', governance)
   }
+
+  /** Cut the store to view `key` with `next`'s file list and governance, as the daemon does. */
+  const cutTo = (key: string | null | undefined, next: BuiltRelease, running?: string) =>
+    purgeToView({
+      root: store,
+      view: typeof key === 'string' ? { key } : key,
+      files: next.descriptor.files!,
+      governanceEtag: next.descriptor.compiled_governance_etag,
+      running,
+    })
 
   test('a hidden file leaves every kept release; every listed file and manifest still verify', async () => {
     const kept = await threeReleases()
     const next = narrowed()
 
-    const result = await purgeToView({ root: store, view: { key: VIEW_B }, files: next.descriptor.files })
+    const result = await cutTo(VIEW_B, next)
 
-    expect(result).toEqual({ cut: 3, removed: 0, files: 6 })
+    expect(result).toEqual({ cut: 3, removed: 0, files: 6, governance: 0 })
     expect(storeEntries().filter((path) => path.includes('secret'))).toEqual([])
     for (const built of kept) {
       const id = built.descriptor.release_id!
@@ -445,13 +456,13 @@ describe('purgeToView: a change of session view cuts every kept release', () => 
       proven: true,
     })
     const next = narrowed()
-    await purgeToView({ root: store, view: { key: VIEW_B }, files: next.descriptor.files })
+    await cutTo(VIEW_B, next)
 
     // The reboot reads only the disk: the pointer, its manifest, and the same view again.
     const pointer = await readBootConfigPointer(store)
     const manifest = await readReleaseManifest(store, pointer!.release_id)
     expect(await verifyRelease({ dir: pointer!.dir, files: manifest!.files, configDir: REL, managedSkillsDir: overlay })).toBe(true)
-    expect(await purgeToView({ root: store, view: { key: VIEW_B }, files: next.descriptor.files })).toEqual({ cut: 0, removed: 0, files: 0 })
+    expect(await cutTo(VIEW_B, next)).toEqual({ cut: 0, removed: 0, files: 0, governance: 0 })
     for (const loop of ['triage-startup', 'infra-startup']) {
       for (const path of [helper, join(scriptsLink, 'bounded-job')]) {
         const run = spawnSync(path, [loop], { encoding: 'utf8' })
@@ -470,7 +481,7 @@ describe('purgeToView: a change of session view cuts every kept release', () => 
     git(repo, 'rm', '-q', 'notes/old.md')
     const newer = release('newer')
 
-    expect(await purgeToView({ root: store, view: { key: VIEW_A }, files: newer.descriptor.files })).toEqual({ cut: 0, removed: 0, files: 0 })
+    expect(await cutTo(VIEW_A, newer)).toEqual({ cut: 0, removed: 0, files: 0, governance: 0 })
     expect(readFileSync(join(releaseDir(store, older.descriptor.release_id!), 'notes/old.md'), 'utf8')).toBe('OLD\n')
     expect(readFileSync(`${releaseDir(store, older.descriptor.release_id!)}.json`, 'utf8')).toBe(before)
   })
@@ -481,7 +492,7 @@ describe('purgeToView: a change of session view cuts every kept release', () => 
     const before = storeEntries().map((path) => [path, path.endsWith('.json') ? readFileSync(join(store, path), 'utf8') : ''])
 
     for (const view of [undefined, null]) {
-      expect(await purgeToView({ root: store, view, files: next.descriptor.files })).toEqual({ cut: 0, removed: 0, files: 0 })
+      expect(await cutTo(view, next)).toEqual({ cut: 0, removed: 0, files: 0, governance: 0 })
     }
     expect(storeEntries().map((path) => [path, path.endsWith('.json') ? readFileSync(join(store, path), 'utf8') : ''])).toEqual(before)
     for (const built of kept) {
@@ -490,20 +501,56 @@ describe('purgeToView: a change of session view cuts every kept release', () => 
     }
   })
 
-  test('a release without a manifest loses its hidden files; a release that keeps no listed file is removed whole', async () => {
-    const [first, second] = await threeReleases()
+  test('a release without a manifest loses its hidden files; a release that keeps no listed file is removed whole, never the running one', async () => {
+    const [first, second, third] = await threeReleases()
     rmSync(`${releaseDir(store, second!.descriptor.release_id!)}.json`)
     const next = narrowed()
 
-    await purgeToView({ root: store, view: { key: VIEW_B }, files: next.descriptor.files })
+    await cutTo(VIEW_B, next)
     const orphan = releaseDir(store, second!.descriptor.release_id!)
     expect(existsSync(join(orphan, HIDDEN))).toBe(false)
     expect(existsSync(join(orphan, 'app.ts'))).toBe(true)
     expect(existsSync(`${orphan}.json`)).toBe(false)
 
-    // A governance-only release under a view: no path stays visible.
-    await purgeToView({ root: store, view: { key: VIEW_A }, files: null })
-    expect(readdirSync(store)).toEqual([])
+    // A view that shows none of these files: every kept release goes but the one the runtime runs.
+    const elsewhere: BuiltRelease = { ...next, descriptor: { ...next.descriptor, files: [['elsewhere/only.md', '100644', 'e'.repeat(40)]] } }
+    const running = third!.descriptor.release_id!
+    expect(await cutTo(VIEW_A, elsewhere, running)).toMatchObject({ cut: 1, removed: 2 })
     expect(existsSync(releaseDir(store, first!.descriptor.release_id!))).toBe(false)
+    expect(existsSync(`${releaseDir(store, first!.descriptor.release_id!)}.json`)).toBe(false)
+    expect(existsSync(orphan)).toBe(false)
+    expect(readdirSync(releaseDir(store, running))).toEqual([])
+    expect(existsSync(`${releaseDir(store, running)}.json`)).toBe(false)
+  })
+
+  test('a compiled governance other than the new release\'s leaves every kept manifest; no kept byte holds the hidden agent', async () => {
+    const SECRET = 'AGENT-B-SECRET-PROMPT'
+    const both = JSON.stringify({ agent: { a: { prompt: 'agent a prompt' }, b: { prompt: SECRET } } })
+    const aOnly = JSON.stringify({ agent: { a: { prompt: 'agent a prompt' } } })
+    write(repo, 'agents/b.md', `${SECRET}\n`)
+    const built: BuiltRelease[] = []
+    for (const [version, governance] of [['v1', both], ['v2', both], ['v3', aOnly]] as const) {
+      write(repo, `${REL}/agents/kortix.md`, `PROMPT ${version}\n`)
+      built.push(release(version, governance))
+      await materialize(built.at(-1)!)
+    }
+    await quarantineRelease(store, 'd'.repeat(64), `tools not loaded: agents/b.md said ${SECRET}`)
+    git(repo, 'rm', '-q', 'agents/b.md')
+    const next = release('view without b', aOnly)
+
+    expect(await cutTo(VIEW_B, next)).toEqual({ cut: 3, removed: 0, files: 3, governance: 2 })
+
+    const grep = spawnSync('grep', ['-r', '-l', SECRET, store], { encoding: 'utf8' })
+    expect(grep.stdout).toBe('')
+    expect(grep.status).toBe(1)
+    for (const [index, release] of built.entries()) {
+      const manifest = (await readReleaseManifest(store, release.descriptor.release_id!))!
+      const sameGovernance = index === 2
+      expect(manifest.compiled_governance).toBe(sameGovernance ? aOnly : null)
+      expect(manifest.compiled_governance_etag).toBe(sameGovernance ? next.descriptor.compiled_governance_etag : null)
+      expect(manifest.governance_removed).toBe(sameGovernance ? undefined : true)
+      expect(await verifyRelease({ dir: releaseDir(store, manifest.release_id), files: manifest.files, configDir: REL, managedSkillsDir: overlay })).toBe(true)
+    }
+    expect(await readQuarantine(store)).toEqual({ ['d'.repeat(64)]: { reason: QUARANTINE_REASON_AFTER_VIEW_CUT, at: expect.any(String) } })
   })
 })

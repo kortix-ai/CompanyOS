@@ -25,6 +25,7 @@ import {
   buildRelease,
   commitAll,
   git,
+  governanceEtag,
   initRepo,
   publishRelease,
   serveRelease,
@@ -849,6 +850,133 @@ describe('pi config releases: the session view (A5.2)', () => {
     expect(readFileSync(join(firstRoot, HIDDEN, 'SKILL.md'), 'utf8')).toContain('SECRET BODY')
     expect(await verifyRelease({ dir: firstRoot, files: one.descriptor.files!, configDir: null, managedSkillsDir: join(tmp, 'managed') })).toBe(true)
     expect((await readReleaseManifest(root, one.descriptor.release_id!))?.view_key).toBe(VIEW_A)
+  })
+
+  test('a view change leaves no byte of a hidden agent\'s prompt in the release store, even while the apply waits for a turn', async () => {
+    const SECRET = 'AGENT-B-SECRET-PROMPT'
+    const both = JSON.stringify({ schema: 3, default_agent: 'a', agent: { a: { prompt: 'agent a' }, b: { prompt: SECRET } } })
+    const aOnly = JSON.stringify({ schema: 3, default_agent: 'a', agent: { a: { prompt: 'agent a' } } })
+    write(repo, 'agents/a.md', 'agent a\n')
+    write(repo, 'agents/b.md', `${SECRET}\n`)
+    serveRelease(api, buildRelease(repo, commitAll(repo, 'both'), { projectId: 'proj-1', governance: both }))
+    const { releases, env } = create()
+    await releases.boot()
+    const runtime = fakeRuntime()
+    write(repo, 'README.md', 'second version\n')
+    const second = buildRelease(repo, commitAll(repo, 'both again'), { projectId: 'proj-1', governance: both })
+    serveRelease(api, second)
+    expect((await releases.converge(runtime)).outcome).toBe('applied')
+    const grepStore = () => spawnSync('grep', ['-r', '-l', SECRET, root], { encoding: 'utf8' })
+    expect(grepStore().stdout).not.toBe('')
+
+    git(repo, 'rm', '-q', 'agents/b.md')
+    const narrowed = inView(buildRelease(repo, commitAll(repo, 'a only'), { projectId: 'proj-1', governance: aOnly }), VIEW_A)
+    serveRelease(api, narrowed)
+    runtime.state.idle = false
+    expect((await releases.converge(runtime)).reason).toContain('a turn is running')
+    expect(releases.projectRoot()).toBe(releaseDir(root, second.descriptor.release_id!))
+    expect(grepStore()).toMatchObject({ status: 1, stdout: '' })
+
+    runtime.state.idle = true
+    expect((await releases.converge(runtime)).outcome).toBe('applied')
+    expect(env.KORTIX_COMPILED_AGENT_CONFIG).toBe(aOnly)
+    expect(grepStore()).toMatchObject({ status: 1, stdout: '' })
+  })
+
+  test('a kept release whose governance a view cut removed is not reapplied at boot; the next convergence applies a fresh descriptor', async () => {
+    const both = JSON.stringify({ schema: 3, default_agent: 'a', agent: { a: { prompt: 'agent a' }, b: { prompt: 'agent b' } } })
+    const aOnly = JSON.stringify({ schema: 3, default_agent: 'a', agent: { a: { prompt: 'agent a' } } })
+    write(repo, 'agents/a.md', 'agent a\n')
+    write(repo, 'agents/b.md', 'agent b\n')
+    const first = buildRelease(repo, commitAll(repo, 'both'), { projectId: 'proj-1', governance: both })
+    serveRelease(api, first)
+    await create().releases.boot()
+    git(repo, 'rm', '-q', 'agents/b.md')
+    const narrowed = inView(buildRelease(repo, commitAll(repo, 'a only'), { projectId: 'proj-1', governance: aOnly }), VIEW_A)
+    serveRelease(api, narrowed)
+    api.archiveOverride = { status: 503, json: { error: 'storage unavailable' } }
+
+    // The cut runs, the build does not: the pointer still names the first release, without its governance.
+    const { releases, env } = create()
+    await releases.boot()
+    expect((await readReleaseManifest(root, first.descriptor.release_id!))?.governance_removed).toBe(true)
+    expect(releases.report()).toMatchObject({ source: 'image-default', release_id: null, desired_release_id: narrowed.descriptor.release_id })
+    expect(releases.report().fallback_reason).toContain('was cut to a new session view and is not reapplied')
+    expect(env.KORTIX_COMPILED_AGENT_CONFIG).toBe(PROVISIONED)
+
+    api.archiveOverride = null
+    expect((await releases.converge(fakeRuntime())).outcome).toBe('applied')
+    expect(releases.report()).toMatchObject({ source: 'release', release_id: narrowed.descriptor.release_id })
+    expect(env.KORTIX_COMPILED_AGENT_CONFIG).toBe(aOnly)
+  })
+
+  /** A governance-only descriptor (`files: null`) under view `key`. */
+  const governanceOnly = (key: string, prompt: string) => ({
+    format: 'config-release-v2',
+    release_id: null,
+    mode: 'follow-base',
+    source_commit: null,
+    config_tree_id: null,
+    archive: null,
+    files: null,
+    compiled_governance: governance(prompt),
+    compiled_governance_etag: governanceEtag(governance(prompt)),
+    reason: null,
+    view: { key },
+  })
+
+  test('no file list under the view the kept releases hold: nothing is cut, and the governance applies', async () => {
+    withHiddenSkill()
+    const one = inView(release('deploy', 'one'), VIEW_A)
+    serveRelease(api, one)
+    await create().releases.boot()
+
+    // A reboot: no memo, so the kept releases' stamps decide.
+    api.respond({ status: 200, json: governanceOnly(VIEW_A, 'governance only') })
+    const { releases, env } = create()
+    await releases.boot()
+
+    expect(releases.report()).toMatchObject({ source: 'image-default', proven: true, fallback_reason: null })
+    expect(env.KORTIX_COMPILED_AGENT_CONFIG).toBe(governance('governance only'))
+    const dir = releaseDir(root, one.descriptor.release_id!)
+    expect(readFileSync(join(dir, HIDDEN, 'SKILL.md'), 'utf8')).toContain('SECRET BODY')
+    expect((await readReleaseManifest(root, one.descriptor.release_id!))?.files).toEqual(one.descriptor.files!)
+  })
+
+  test('no file list under a changed view is a protocol error: nothing is cut, the running release stays, at a convergence and at boot', async () => {
+    withHiddenSkill()
+    const one = inView(release('deploy', 'one'), VIEW_A)
+    serveRelease(api, one)
+    const { releases, env } = create()
+    await releases.boot()
+    const dir = releaseDir(root, one.descriptor.release_id!)
+    api.respond({ status: 200, json: governanceOnly(VIEW_B, 'governance only') })
+
+    for (const idle of [false, true]) {
+      const runtime = fakeRuntime()
+      runtime.state.idle = idle
+      const refused = await releases.converge(runtime)
+      expect(refused).toMatchObject({ ok: false, outcome: 'failed' })
+      expect(refused.reason).toContain('the API sent no file list')
+      expect(refused.config).toMatchObject({ release_id: one.descriptor.release_id, source: 'release' })
+      expect(runtime.state).toMatchObject({ reconfigures: 0, restarts: 0 })
+    }
+    expect(releases.projectRoot()).toBe(dir)
+    expect(env.KORTIX_COMPILED_AGENT_CONFIG).toBe(governance('one'))
+    expect(readFileSync(join(dir, HIDDEN, 'SKILL.md'), 'utf8')).toContain('SECRET BODY')
+    expect((await readBootConfigPointer(root))?.release_id).toBe(one.descriptor.release_id!)
+
+    // At boot the last proven release runs, and the reason says why.
+    const rebooted = create()
+    await rebooted.releases.boot()
+    expect(rebooted.releases.report()).toMatchObject({ release_id: one.descriptor.release_id, source: 'release' })
+    expect(rebooted.releases.report().fallback_reason).toContain('the API sent no file list')
+    expect(readFileSync(join(dir, HIDDEN, 'SKILL.md'), 'utf8')).toContain('SECRET BODY')
+
+    // A descriptor with files under the new view cuts and applies.
+    serveRelease(api, inView(narrowedRelease('one'), VIEW_B))
+    expect((await rebooted.releases.converge(fakeRuntime())).outcome).toBe('applied')
+    expect(existsSync(join(dir, HIDDEN))).toBe(false)
   })
 
   test('widening during a turn waits for idle, then applies', async () => {

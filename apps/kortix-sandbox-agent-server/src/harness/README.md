@@ -1100,17 +1100,40 @@ API's) is ignored: the release manifest records `config_dir: null`.
 - **Session view.** Under path access the descriptor carries `view: { key }`,
   and the descriptor request declares `config.view.v1`. When the key differs
   from the one a kept release was built under or last cut to,
-  `purgeToView` (`services/config-provider/boot-config.ts`) deletes from every
-  kept release each file the new release does not list, removes the folders
-  that leaves empty, and rewrites the release's `<id>.json` (stamped
-  `view_key`), so it still verifies. A release left with no listed file is
-  removed whole. Paths the view still shows keep working through their old
-  absolute paths. Within one view nothing is cut. The cut runs at boot and at
-  every convergence whose descriptor names a release, before the apply, so a
-  hidden file leaves the box even when the apply waits for idle. With no
-  `view` field, nothing is cut and every manifest stays as before.
-  `viewPurgeMode()` is the switch for design OQ4 (`'files'`, built; `'releases'`
-  removes kept releases whole).
+  `purgeToView` (`services/config-provider/boot-config.ts`) cuts every kept
+  release to the new view. After the cut, no byte from outside the view stays
+  in the release store:
+  - each file the new release does not list is deleted, and the folders that
+    leaves empty go;
+  - each `<id>.json` is rewritten to the files that stay (stamped `view_key`),
+    so the release still verifies;
+  - a compiled governance other than the new release's is removed from the
+    manifest, with its re-point sentence. Such a release is marked
+    `governance_removed` and is never applied from its manifest again: boot
+    falls back past it to the image default, and the next convergence applies
+    the release a fresh descriptor names;
+  - quarantine reasons become one fixed sentence (the daemon's own error text
+    can name a hidden path);
+  - a release left with no listed file is removed whole, except the one the
+    runtime runs: its folder stays, emptied.
+
+  Paths the view still shows keep working through their old absolute paths.
+  Within one view nothing is cut. The cut runs at boot and at every
+  convergence whose descriptor names a release, before the apply, so a hidden
+  file leaves the box even when the apply waits for idle. With no `view`
+  field, nothing is cut and every manifest stays as before.
+  `viewPurgeMode()` is the switch for design OQ4 (`'files'`, built;
+  `'releases'` removes kept releases whole).
+
+  Who guarantees what:
+  - **The API** sends `files` whenever the view key changes (PR7c). A
+    governance-only descriptor (`files: null`) names no path, so it can never
+    say what stays visible.
+  - **The daemon** cuts only to a file list. `files: null` under the view the
+    kept releases already hold changes nothing on disk. `files: null` under a
+    changed view is a protocol error: the convergence answers `failed`, boot
+    falls back to the last proven release, nothing is cut, the running release
+    stays, and the next convergence asks again.
 - **Boot.** The box never checks out the project repository. `/workspace`
   starts empty, and an agent that needs the files runs `kortix workspaces
   clone`. `lifecycle.start()` waits for the config only: the desired release

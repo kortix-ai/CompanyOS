@@ -15,6 +15,9 @@
  * `···` already uses (`ProjectScreen.tsx`'s `activeProjectSession`).
  */
 
+import type { ReactNode } from 'react';
+import { View } from 'react-native';
+
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { Text } from '@/components/ui/text';
 
@@ -24,6 +27,8 @@ interface SessionThreadTitleProps {
   onPress?: () => void;
   /** One muted line under the title; only "Last update … ago" today. */
   status?: string | null;
+  /** A mark before the title on its line: a Bot's pixel mark in a Bot chat. */
+  leading?: ReactNode;
 }
 
 /**
@@ -32,7 +37,7 @@ interface SessionThreadTitleProps {
  * as its text (`FloatingMenuButton` centres and shrinks it) and dims while
  * pressed.
  */
-export function SessionThreadTitle({ title, onPress, status }: SessionThreadTitleProps) {
+export function SessionThreadTitle({ title, onPress, status, leading }: SessionThreadTitleProps) {
   return (
     <PressableSurface
       disabled={!onPress}
@@ -45,11 +50,22 @@ export function SessionThreadTitle({ title, onPress, status }: SessionThreadTitl
       // it, and shrinks it so the title truncates. 40pt tall: the header row.
       className="min-h-10 items-center justify-center"
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
-      <Text
-        className={`max-w-full font-roobert-medium text-base text-foreground${status ? ' leading-5' : ''}`}
-        numberOfLines={1}>
-        {title}
-      </Text>
+      {leading ? (
+        <View className="max-w-full flex-row items-center gap-2">
+          <View pointerEvents="none">{leading}</View>
+          <Text
+            className={`shrink font-roobert-medium text-base text-foreground${status ? ' leading-5' : ''}`}
+            numberOfLines={1}>
+            {title}
+          </Text>
+        </View>
+      ) : (
+        <Text
+          className={`max-w-full font-roobert-medium text-base text-foreground${status ? ' leading-5' : ''}`}
+          numberOfLines={1}>
+          {title}
+        </Text>
+      )}
       {status ? (
         <Text variant="muted" className="max-w-full text-xs leading-4" numberOfLines={1}>
           {status}

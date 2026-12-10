@@ -423,7 +423,7 @@ Experimental, behind the workspace flag `kortix_bot`. Bots v1: a Bot is a primar
 
 ```ts
 const bots = kortix.workspace(workspaceId).bots;
-const list = await bots.list(); // My Kortix first; each with unread, last_message, needs_you_count, working_count
+const list = await bots.list(); // My Kortix first; each with unread, last_message, needs_you_count, working_count, chat_session_id
 const chat = await bots.chat('release-helper'); // { session_id, generation, previous_session_ids, member_count: 1 }
 await bots.read('release-helper'); // clears `unread`
 const runs = await bots.allRuns(); // the working sessions of all your Bot chats, newest first

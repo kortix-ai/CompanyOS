@@ -76,6 +76,8 @@ interface BotFacts extends BotAccessFactSet {
   /** Null: the prompt file could not be read (`botPrompts`). */
   prompts: Map<string, string | null>;
   personalFolder: string;
+  /** The chat sessions the request's credential may open (`visibleSessionsOf`). */
+  visibleChats: ReadonlySet<string>;
 }
 
 /** The caller's chats in the workspace, by agent slug. One query. */
@@ -182,7 +184,7 @@ async function loadBotDisplayFacts(project: ProjectRow, actor: BotActor, access:
     loadChatTails(currentSessions.filter((id) => visibleCurrent.has(id))),
     needsYouCounts(project.projectId, actor, chats),
   ]);
-  return { ...access, chats, tails, needsYou, prompts, personalFolder };
+  return { ...access, chats, tails, needsYou, prompts, personalFolder, visibleChats: visibleCurrent };
 }
 
 async function loadBotFacts(project: ProjectRow, actor: BotActor, roster: BotRoster): Promise<BotFacts> {
@@ -229,6 +231,7 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
     personal: !bot.builtin && profile.ownerUserId !== null && profile.ownerUserId === actor.userId,
     last_message: tail?.lastMessage ?? null,
     unread: tail ? chatUnread(tail, chat?.lastReadAt ?? null) : false,
+    chat_session_id: chat?.currentSessionId && facts.visibleChats.has(chat.currentSessionId) ? chat.currentSessionId : null,
     needs_you_count: needsYou,
     working_count: working,
     sessions_count: chat?.sessionsCount ?? 0,

@@ -683,10 +683,12 @@ describe('chat', () => {
     const project = await projectRow();
     const seesNone = { userId: A, iam: actorForUser(A, ACCOUNT), mayWriteAgents: false, sessionId: null, sessionBound: false, visibleSessions: async () => new Set<string>() };
     expect(await listAllAgentBotRuns(project, seesNone)).toEqual([]);
-    expect(await getAgentBot(project, seesNone, 'ledger')).toMatchObject({ working_count: 0, sessions_count: 0, last_message: null, unread: false });
+    expect(await getAgentBot(project, seesNone, 'ledger')).toMatchObject({ working_count: 0, sessions_count: 0, last_message: null, unread: false, chat_session_id: null });
     const seesAll = { ...seesNone, visibleSessions: async (ids: readonly string[]) => new Set(ids) };
     expect(await listAllAgentBotRuns(project, seesAll)).toHaveLength(1);
-    expect(await getAgentBot(project, seesAll, 'ledger')).toMatchObject({ working_count: 1, sessions_count: 1 });
+    const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, A)));
+    expect(chat?.currentSessionId).toBeTruthy();
+    expect(await getAgentBot(project, seesAll, 'ledger')).toMatchObject({ working_count: 1, sessions_count: 1, chat_session_id: chat!.currentSessionId });
   });
 
   test('runs: a Bot the caller may configure but not use lists no run', async () => {

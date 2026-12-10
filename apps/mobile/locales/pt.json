@@ -1487,5 +1487,13 @@
     "restoreFailed": "Não foi possível restaurar a versão",
     "revertFailed": "Não foi possível reverter a versão",
     "openReviewHint": "Abre o Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} item precisa de você",
+    "needsYouLabel_other": "{{name}}, {{count}} itens precisam de você",
+    "workingLabel": "{{name}}, trabalhando",
+    "askLabel": "{{title}}, precisa de você",
+    "openFailed": "Não foi possível abrir {{name}}. Tente novamente."
   }
 }

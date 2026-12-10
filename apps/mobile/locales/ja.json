@@ -1482,5 +1482,12 @@
     "restoreFailed": "バージョンを復元できませんでした",
     "revertFailed": "バージョンを元に戻せませんでした",
     "openReviewHint": "Review を開きます"
+  },
+  "bots": {
+    "section": "ボット",
+    "needsYouLabel_other": "{{name}}、対応が必要な項目 {{count}} 件",
+    "workingLabel": "{{name}}、作業中",
+    "askLabel": "{{title}}、対応が必要",
+    "openFailed": "{{name}} を開けませんでした。もう一度お試しください。"
   }
 }

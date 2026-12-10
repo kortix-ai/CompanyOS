@@ -1482,5 +1482,12 @@
     "restoreFailed": "无法恢复该版本",
     "revertFailed": "无法撤销该版本",
     "openReviewHint": "打开 Review"
+  },
+  "bots": {
+    "section": "机器人",
+    "needsYouLabel_other": "{{name}}，{{count}} 项需要你处理",
+    "workingLabel": "{{name}}，工作中",
+    "askLabel": "{{title}}，需要你处理",
+    "openFailed": "无法打开 {{name}}。请重试。"
   }
 }

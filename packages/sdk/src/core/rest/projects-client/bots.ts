@@ -107,6 +107,12 @@ export interface Bot {
   last_message?: BotLastMessage | null;
   /** The Bot wrote after the caller last read the chat (`markBotRead` clears it). */
   unread?: boolean;
+  /**
+   * The current session of the caller's chat with it (`BotChat.session_id`):
+   * a host can tell a Bot chat from any other session without opening it.
+   * Null before the first open, or when the request's credential may not open it.
+   */
+  chat_session_id?: string | null;
   /** Open "needs you" items from this Bot's sessions that the caller may decide. */
   needs_you_count?: number;
   /** Working sessions of the caller's chat that are still running. */

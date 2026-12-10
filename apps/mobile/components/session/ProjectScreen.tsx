@@ -117,7 +117,12 @@ import { useReviewNeedsYou } from '@/lib/review/use-review';
 import { needsYouBySession } from '@/lib/session/needs-you';
 import { runtimeSessionsOf, sessionParentId } from '@kortix/sdk';
 import { ArtifactViewerSheet } from '@/components/artifacts/ArtifactViewerSheet';
-import { KortixProjectProvider, useNotificationInbox, useSessionsNeedingInput } from '@kortix/sdk/react';
+import { KortixProjectProvider, useBots, useFeatureFlag, useNotificationInbox, useSessionsNeedingInput } from '@kortix/sdk/react';
+import type { Bot } from '@kortix/sdk';
+import { useTranslation } from 'react-i18next';
+import { BotChatOpener, BotThreadMark, useMarkBotReadWhileVisible } from '@/components/bots/bot-chat';
+import { useToast } from '@/components/kortix/toast-provider';
+import { botChatOpenMove, botIdForSession } from '@/lib/bots/bot-rows';
 import { NOTIFICATION_INBOX_LIMIT } from '@/lib/notifications/inbox';
 import { carryOverLegacyKinds } from '@/lib/notifications/registration';
 import { useSavedCopy } from '@/hooks/useSavedCopy';
@@ -325,6 +330,21 @@ export function ProjectScreen() {
     () => needsYouBySession(reviewNeedsYou.items, needsInput.data),
     [reviewNeedsYou.items, needsInput.data]
   );
+
+  // Kortix Bots (`kortix_bot`): off, nothing below loads (a null project id)
+  // and the screen is unchanged. A Bot chat is a normal session: a drawer row
+  // asks the server for the viewer's current chat (`BotChatOpener`, one mount
+  // per tap) and opens it through the same open path as any session. Which
+  // Bot a thread belongs to comes from the Bot list (`chat_session_id`), so a
+  // relaunch or a notification shows the same header as a drawer tap.
+  const { t } = useTranslation();
+  const toast = useToast();
+  const botsOn = useFeatureFlag(projectId, 'kortix_bot').enabled;
+  const botList = useBots(botsOn ? projectId : null).data;
+  const [botOpen, setBotOpen] = useState<{ bot: Bot; nonce: number } | null>(null);
+  // Project session id → Bot id, for the chats this screen opened: the header
+  // until the Bot list names the chat (a first chat, an older server).
+  const [botChatSessions, setBotChatSessions] = useState<Readonly<Record<string, string>>>({});
 
   // The caller's notifications across every project (KRTX-1742): the home bell's
   // Notifications count. The Notifications page reads the same query (same
@@ -540,6 +560,16 @@ export function ProjectScreen() {
   const shownRuntimeId = shownSessionId && !activePageId ? activeSessionId : null;
   const shownRuntimeIdRef = useRef(shownRuntimeId);
   shownRuntimeIdRef.current = shownRuntimeId;
+  // The Bot whose chat is on screen (its root thread, not a sub-agent of it).
+  // A thread whose row is not loaded (a Bot chat is never in the session
+  // lists) falls back to the project session id it was opened with.
+  const botLookupId =
+    shownSessionId ?? (activeSessionId && !activePageId ? (openedProjectSessionIdsRef.current[activeSessionId] ?? null) : null);
+  const shownBotId = botsOn ? botIdForSession(botList, botLookupId, botChatSessions) : null;
+  const shownBot = useMemo(
+    () => (shownBotId ? (botList?.find((bot) => bot.bot_id === shownBotId) ?? null) : null),
+    [shownBotId, botList]
+  );
 
   // Push (components/notifications/PushNotificationsBridge): the session on
   // screen suppresses its own notification banner while this project is on top.
@@ -661,6 +691,39 @@ export function ProjectScreen() {
     returnHome();
   }, [projectId, returnHome]);
 
+  // A Bot row: the drawer has closed; ask for the chat's current session.
+  const openBotFromDrawer = useCallback((bot: Bot) => {
+    setBotOpen((prev) => ({ bot, nonce: (prev?.nonce ?? 0) + 1 }));
+  }, []);
+  const handleBotChatOpen = useCallback(
+    (bot: Bot, sessionId: string) => {
+      setBotOpen(null);
+      setBotChatSessions((prev) => (prev[sessionId] === bot.bot_id ? prev : { ...prev, [sessionId]: bot.bot_id }));
+      if (botChatOpenMove(sessionId, shownSessionIdRef.current) === 'none') return;
+      haptics.tap();
+      drawerSwapRef.current = drawerRowSwapKey('open', sessionId);
+      handleOpenSessionById(sessionId);
+    },
+    [handleOpenSessionById]
+  );
+  const handleBotChatError = useCallback(
+    (bot: Bot) => {
+      setBotOpen(null);
+      toast.error(t('bots.openFailed', { name: bot.name }));
+    },
+    [toast, t]
+  );
+  // A Bot's ask in another session: open that session.
+  const openSessionIdFromDrawer = useCallback(
+    (sessionId: string) => {
+      if (sessionId === shownSessionIdRef.current) return;
+      haptics.tap();
+      drawerSwapRef.current = drawerRowSwapKey('open', sessionId);
+      handleOpenSessionById(sessionId);
+    },
+    [handleOpenSessionById]
+  );
+
   // The left drawer. It mounts through renderDrawerContent, so it stays mounted while visually closed.
   // The drawer's gear button is gone (COR-123/COR-160 Task 4): the project
   // Settings page is reached from Settings (drawer avatar) → project row.
@@ -674,6 +737,9 @@ export function ProjectScreen() {
           activeParentSessionId={activeParentSessionId}
           reviewNeedsYouCount={reviewNeedsYouCount}
           needsYouBySession={needsYouSessions}
+          activeBotId={shownBotId}
+          onOpenBot={openBotFromDrawer}
+          onOpenSessionById={openSessionIdFromDrawer}
           // New session opens project home: its composer starts the session.
           onNewSession={startNewSession}
           onOpenProjectSession={openSessionFromDrawer}
@@ -695,6 +761,9 @@ export function ProjectScreen() {
       drawerOpen,
       reviewNeedsYouCount,
       needsYouSessions,
+      shownBotId,
+      openBotFromDrawer,
+      openSessionIdFromDrawer,
       startNewSession,
       openSessionFromDrawer,
       openSubsessionFromDrawer,
@@ -796,11 +865,28 @@ export function ProjectScreen() {
   const canRenameSession = !!activeProjectSession && !showsSubsession;
   // Add people: web's rule, only a viewer the server lets change access.
   const canShareSession = canRenameSession && activeProjectSession.can_manage_sharing !== false;
+  // A Bot chat's header names the Bot and wears its mark, not the session title.
+  const threadBot = showsSubsession ? null : shownBot;
   const threadTitle = showsSubsession
     ? (activeSubsession ? subsessionTitle(activeSubsession) : undefined)
-    : activeProjectSession
-      ? sessionDisplayTitle(activeProjectSession)
-      : undefined;
+    : threadBot
+      ? threadBot.name
+      : activeProjectSession
+        ? sessionDisplayTitle(activeProjectSession)
+        : undefined;
+  const threadBotId = threadBot?.bot_id ?? null;
+  const threadBotBuiltin = threadBot?.builtin;
+  const threadTitleLeading = useMemo(
+    () => (threadBotId ? <BotThreadMark bot={{ bot_id: threadBotId, builtin: threadBotBuiltin }} /> : undefined),
+    [threadBotId, threadBotBuiltin]
+  );
+  const shownConnectingTitle = shownBot ? shownBot.name : connectingTitle;
+  // The open Bot chat marks itself read while it shows.
+  useMarkBotReadWhileVisible(
+    projectId,
+    threadBot,
+    !!threadBot && !!activeSessionId && threadReady && !activePageId && isFocused
+  );
   // The row's agent binds the root thread only; a sub-session runs its own.
   // `'default'` is the server's spelling of "no agent bound" (web's session page).
   const boundAgentName =
@@ -844,9 +930,11 @@ export function ProjectScreen() {
             onBack={handleBack}
             onOpenDrawer={openDrawer}
             onOpenRightDrawer={canOpenSessionActions ? openActiveSessionActions : undefined}
-            onRenamePress={canRenameSession ? renameActiveSession : undefined}
-            onAddPeople={canShareSession ? shareActiveSession : undefined}
+            onRenamePress={canRenameSession && !threadBot ? renameActiveSession : undefined}
+            // A Bot chat is one person and the Bot: no Share (web's Bot header).
+            onAddPeople={canShareSession && !threadBot ? shareActiveSession : undefined}
             sessionTitle={threadTitle}
+            sessionTitleLeading={threadTitleLeading}
             subAgentRelation={activeSubAgentRelation}
             subAgents={activeSubAgents}
             onOpenProjectSession={handleOpenProjectSession}
@@ -864,7 +952,7 @@ export function ProjectScreen() {
               onPress={openDrawer}
               // The thread's header gradient (`SessionPage` passes `fade` too).
               fade
-              title={<SessionThreadTitle title={connectingTitle} />}
+              title={<SessionThreadTitle title={shownConnectingTitle} leading={shownBot ? threadTitleLeading : undefined} />}
             />
             <DrawerAwareSessionConnecting
               firstMessage={connectingFirstPrompt?.text}
@@ -902,13 +990,16 @@ export function ProjectScreen() {
     canShareSession,
     shareActiveSession,
     threadTitle,
+    threadTitleLeading,
+    threadBot,
     activeSubAgentRelation,
     activeSubAgents,
     handleOpenProjectSession,
     createAgent,
     boundAgentName,
     connectingProjectSessionId,
-    connectingTitle,
+    shownConnectingTitle,
+    shownBot,
     connectingFirstPrompt,
     connectError,
     handleCancelConnect,
@@ -1193,6 +1284,16 @@ export function ProjectScreen() {
         openProjectRoute={replaceProject}
         onOpenWorkspaceSettings={openWorkspaceSettings}
       />
+
+      {botOpen ? (
+        <BotChatOpener
+          key={botOpen.nonce}
+          projectId={projectId}
+          botId={botOpen.bot.bot_id}
+          onOpen={(sessionId) => handleBotChatOpen(botOpen.bot, sessionId)}
+          onError={() => handleBotChatError(botOpen.bot)}
+        />
+      ) : null}
     </SessionActionsProvider>
   );
 }

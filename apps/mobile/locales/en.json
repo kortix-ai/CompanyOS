@@ -1488,5 +1488,13 @@
     "restoreFailed": "Could not restore the version",
     "revertFailed": "Could not revert the version",
     "openReviewHint": "Opens Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} item needs you",
+    "needsYouLabel_other": "{{name}}, {{count}} items need you",
+    "workingLabel": "{{name}}, working",
+    "askLabel": "{{title}}, needs you",
+    "openFailed": "Couldn't open {{name}}. Try again."
   }
 }

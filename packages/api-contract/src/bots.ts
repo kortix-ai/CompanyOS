@@ -165,6 +165,8 @@ export const BotSchema = z.object({
   last_message: BotLastMessageSchema.nullable().optional(),
   /** The Bot wrote after the caller last read the chat. */
   unread: z.boolean().optional(),
+  /** The current session of the caller's chat with it (`BotChat.session_id`); null before the first open, or when the request's credential may not open it. */
+  chat_session_id: z.string().nullable().optional(),
   /** Open "needs you" items from this Bot's sessions that the caller may decide. */
   needs_you_count: z.number().int().nonnegative().optional(),
   /** Working sessions of the caller's chat that are still running. */

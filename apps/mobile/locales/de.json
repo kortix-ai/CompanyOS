@@ -1487,5 +1487,13 @@
     "restoreFailed": "Version konnte nicht wiederhergestellt werden",
     "revertFailed": "Version konnte nicht rückgängig gemacht werden",
     "openReviewHint": "Öffnet Review"
+  },
+  "bots": {
+    "section": "Bots",
+    "needsYouLabel_one": "{{name}}, {{count}} Eintrag braucht dich",
+    "needsYouLabel_other": "{{name}}, {{count}} Einträge brauchen dich",
+    "workingLabel": "{{name}}, arbeitet",
+    "askLabel": "{{title}}, braucht dich",
+    "openFailed": "{{name}} konnte nicht geöffnet werden. Versuche es erneut."
   }
 }

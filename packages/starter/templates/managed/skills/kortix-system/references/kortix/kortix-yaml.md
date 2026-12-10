@@ -17,7 +17,7 @@ defaults keep today's behavior, so a valid file stays valid.
 | `imports` | Repository paths of more YAML files or folders (below). |
 | `env` | `required` and `optional` secret names. Values live in Kortix, never here. |
 | `environments` | The machines agents work on: name → image, size, network, repos, setup (below). |
-| `default_environment` | The environment of every agent that names none. Omitted: the Kortix image, open internet. |
+| `default_environment` | The environment of every agent that names none. Omitted: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`. |
 | `skills` | Registry: name → folder that holds `<name>/SKILL.md`. |
 | `tools` | Registry: name → `.ts`/`.js` module (`tools.md`). |
 | `commands` | Registry: name → `{ description, prompt \| prompt_file }`. |

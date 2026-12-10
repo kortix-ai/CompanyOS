@@ -111,14 +111,18 @@ each one. Fix and render again when you see:
 
     bun $DECK export decks/<slug>/index.html --pdf --pptx
 
-It writes `<Title>.pdf` (one page per slide, skipped slides left out)
-beside `index.html`, and `<Title>.pptx` when this box can build it. If it
-prints "pptx export lands with the editor's exporter" (exit 2), the PDF is
-still written: publish without the `.pptx`. People download PowerPoint from
-the deck editor.
+It writes `<Title>.pdf` (one page per slide, skipped slides left out) and
+`<Title>.pptx` beside `index.html`. The `.pptx` uses the deck editor's
+mapping: text stays editable text, tables stay tables, pictures and shapes
+stay native; charts, SVG and gradients become pictures. Speaker notes are
+kept and skipped slides are left out. A line "warning: N part(s) could not
+be drawn" means those parts are missing from the `.pptx`: render the slide
+and check it. If the tool exits 2 because it has no network for its
+one-time install, the PDF is already written (it comes first): publish
+without the `.pptx`; people download PowerPoint from the deck editor.
 
 **8. Publish.** One artifact, kind `slides`, holding the whole folder:
-`index.html`, `assets/`, `<Title>.pdf` and `<Title>.pptx` if it exists.
+`index.html`, `assets/`, `<Title>.pdf` and `<Title>.pptx`.
 The `.render/` folder is not uploaded (dot folders are skipped).
 
     kortix artifacts publish decks/<slug> --kind slides --title "Q3 board review" --description "Why retention, not acquisition, carries next year's growth."
@@ -178,15 +182,19 @@ The bar: a deck a good designer would present without changes.
 |---|---|
 | `bun $DECK validate <index.html> [--json]` | checks the deck; exit 0 = no errors, 1 = errors |
 | `bun $DECK render <index.html> [--out <dir>] [--scale 0.5] [--slide <id or n>]` | one PNG per slide (default `.render/` beside the deck) |
-| `bun $DECK export <index.html> --pdf [--pptx] [--out <dir>]` | `<Title>.pdf` (and `<Title>.pptx`) beside the deck |
+| `bun $DECK export <index.html> [--pdf] [--pptx] [--out <dir>]` | `<Title>.pdf` and/or `<Title>.pptx` beside the deck |
 | `kortix artifacts publish <folder> --kind slides --title "<name>"` | publish or update the deck artifact |
 | `kortix artifacts pull <id> <folder>` | get the current deck to edit |
 
-The tool loads `index.html` in headless Chromium with JavaScript off. It
-uses the box's Chromium and `playwright-core` 1.60.0: the copy baked into
-the image (`/opt/kortix/playwright-core`), else a private copy in
-`~/.cache/kortix-slides` that it installs once (this needs network; offline
-it exits 2 and says what to do). Set `KORTIX_SLIDES_CHROMIUM` to use another
+The tool loads `index.html` in headless Chromium with JavaScript off. The
+`--pptx` export serves the deck folder on 127.0.0.1 and runs the editor's
+measure code on a sanitized copy of the deck (no deck scripts run). It uses
+the box's Chromium, `playwright-core` 1.60.0 and, for `--pptx`, `pptxgenjs`
+4.0.1: the copies baked into the image (`/opt/kortix/playwright-core`,
+`/opt/kortix/pptxgenjs`), else private copies in `~/.cache/kortix-slides`
+and `~/.cache/kortix-slides-pptxgenjs` that it installs once (this needs
+network; offline it exits 2 and says what to do). `scripts/vendor/` holds
+copies of the deck editor's export code: never edit them. Set `KORTIX_SLIDES_CHROMIUM` to use another
 Chromium binary and `KORTIX_SLIDES_CACHE` to move the private copy.
 </commands>
 

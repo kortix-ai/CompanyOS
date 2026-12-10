@@ -4,12 +4,15 @@
  *
  *   bun deck.ts validate index.html [--json]
  *   bun deck.ts render   index.html [--out <dir>] [--scale 0.5] [--slide <id|n>]
- *   bun deck.ts export   index.html --pdf [--pptx] [--out <dir>]
+ *   bun deck.ts export   index.html [--pdf] [--pptx] [--out <dir>]
  *
  * validate  exit 0: no errors (warnings may remain). exit 1: errors. exit 2: bad usage or no browser.
  * render    one PNG per slide in <dir> (default: <deck folder>/.render, which publish skips).
  * export    --pdf writes "<Title>.pdf" beside the deck: one 1920x1080 page per slide, skipped
- *           slides left out. --pptx is not built here yet (exit 2).
+ *           slides left out. --pptx writes "<Title>.pptx" with the deck editor's mapping
+ *           (pptx.ts): native text, tables, pictures and shapes; charts, SVG and gradients as
+ *           2x pictures; speaker notes kept; skipped slides left out. exit 2: no network for the
+ *           one-time install of playwright-core or pptxgenjs.
  *
  * The deck page loads with JavaScript off. The tool reads the page; it never runs the deck's code.
  */
@@ -18,11 +21,14 @@ import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { exportPptx } from './pptx';
 
 const W = 1920;
 const H = 1080;
 // The sandbox image's Chromium comes from this Playwright release (packages/shared runtime-versions.json).
 const PLAYWRIGHT_VERSION = '1.60.0';
+// The deck editor's pptxgenjs (apps/web package.json): the same writer as the editor's download.
+const PPTXGENJS_VERSION = '4.0.1';
 
 type Level = 'error' | 'warn' | 'note';
 interface Issue {
@@ -41,7 +47,7 @@ function usage(code = 2): never {
       'usage:',
       '  bun deck.ts validate <index.html> [--json]',
       '  bun deck.ts render   <index.html> [--out <dir>] [--scale 0.5] [--slide <id|number>]',
-      '  bun deck.ts export   <index.html> --pdf [--pptx] [--out <dir>]',
+      '  bun deck.ts export   <index.html> [--pdf] [--pptx] [--out <dir>]',
       '',
     ].join('\n'),
   );
@@ -62,6 +68,7 @@ type Chromium = { launch: (o: Record<string, unknown>) => Promise<any> };
 
 /** An image-baked copy, checked first. */
 const BAKED_PLAYWRIGHT = '/opt/kortix/playwright-core';
+const BAKED_PPTXGENJS = '/opt/kortix/pptxgenjs';
 const INSTALL_TIMEOUT_MS = 90_000;
 const STALE_LOCK_MS = 120_000;
 
@@ -70,10 +77,10 @@ function fail2(msg: string): never {
   process.exit(2);
 }
 
-/** The playwright-core version installed under `root/node_modules`, or null. */
-function versionAt(root: string): string | null {
+/** The version of package `name` installed under `root/node_modules`, or null. */
+function versionAt(root: string, name: string): string | null {
   try {
-    return JSON.parse(readFileSync(join(root, 'node_modules', 'playwright-core', 'package.json'), 'utf8')).version ?? null;
+    return JSON.parse(readFileSync(join(root, 'node_modules', name, 'package.json'), 'utf8')).version ?? null;
   } catch {
     return null;
   }
@@ -82,7 +89,7 @@ function versionAt(root: string): string | null {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** mkdir is atomic: the first caller owns the lock. A lock older than STALE_LOCK_MS is taken over. */
-async function withLock<T>(lock: string, fn: () => Promise<T> | T): Promise<T> {
+async function withLock<T>(lock: string, name: string, fn: () => Promise<T> | T): Promise<T> {
   const deadline = Date.now() + INSTALL_TIMEOUT_MS + STALE_LOCK_MS;
   for (;;) {
     try {
@@ -98,7 +105,7 @@ async function withLock<T>(lock: string, fn: () => Promise<T> | T): Promise<T> {
       } catch {
         continue;
       }
-      if (Date.now() > deadline) fail2(`Timed out waiting for another install of playwright-core (lock ${lock}). Delete the lock folder and try again.`);
+      if (Date.now() > deadline) fail2(`Timed out waiting for another install of ${name} (lock ${lock}). Delete the lock folder and try again.`);
       await sleep(250);
     }
   }
@@ -109,36 +116,37 @@ async function withLock<T>(lock: string, fn: () => Promise<T> | T): Promise<T> {
   }
 }
 
+const cacheBase = () => process.env.KORTIX_SLIDES_CACHE || join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'kortix-slides');
+
 /**
- * playwright-core at exactly PLAYWRIGHT_VERSION. Order: the image-baked copy, the private cache
- * (~/.cache/kortix-slides, or KORTIX_SLIDES_CACHE), else install it there once. Bun 1.4 rejects a
- * versioned specifier and a bare import auto-installs the latest release, so the tool never falls
- * back to an unpinned import.
+ * Package `name` at exactly `version`, imported from `entry` inside it. Order: the image-baked
+ * copy, the private cache, else install it there once. Bun 1.4 rejects a versioned specifier and
+ * a bare import auto-installs the latest release, so the tool never falls back to an unpinned
+ * import.
  */
-async function loadChromium(): Promise<Chromium> {
-  const cache = process.env.KORTIX_SLIDES_CACHE || join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'kortix-slides');
-  let root = [BAKED_PLAYWRIGHT, cache].find((r) => versionAt(r) === PLAYWRIGHT_VERSION);
+async function loadPackage(name: string, version: string, baked: string, cache: string, entry: string): Promise<any> {
+  let root = [baked, cache].find((r) => versionAt(r, name) === version);
   if (!root) {
     mkdirSync(dirname(cache), { recursive: true });
     // The install returns an error text instead of exiting, so the lock is always released.
-    const failure = await withLock(`${cache}.lock`, (): string | null => {
-      if (versionAt(cache) === PLAYWRIGHT_VERSION) return null; // another run installed it while we waited
+    const failure = await withLock(`${cache}.lock`, name, (): string | null => {
+      if (versionAt(cache, name) === version) return null; // another run installed it while we waited
       const tmp = `${cache}.tmp-${process.pid}-${Date.now()}`;
       mkdirSync(tmp, { recursive: true });
       writeFileSync(join(tmp, 'package.json'), '{"private":true}');
-      process.stderr.write(`installing playwright-core@${PLAYWRIGHT_VERSION} into ${cache} (once)\n`);
-      const r = spawnSync(process.execPath, ['add', '--exact', `playwright-core@${PLAYWRIGHT_VERSION}`], {
+      process.stderr.write(`installing ${name}@${version} into ${cache} (once)\n`);
+      const r = spawnSync(process.execPath, ['add', '--exact', `${name}@${version}`], {
         cwd: tmp,
         stdio: ['ignore', 'ignore', 'pipe'],
         timeout: INSTALL_TIMEOUT_MS,
       });
-      if (r.status !== 0 || versionAt(tmp) !== PLAYWRIGHT_VERSION) {
+      if (r.status !== 0 || versionAt(tmp, name) !== version) {
         rmSync(tmp, { recursive: true, force: true });
         const why = r.error ? r.error.message : (r.stderr?.toString().trim().split('\n').pop() ?? `exit ${r.status}`);
         return (
-          `deck.ts needs network once to install playwright-core ${PLAYWRIGHT_VERSION} (${why}).\n` +
+          `deck.ts needs network once to install ${name} ${version} (${why}).\n` +
             `Connect to the network and run the command again, or install it by hand:\n` +
-            `  mkdir -p ${cache} && cd ${cache} && bun add --exact playwright-core@${PLAYWRIGHT_VERSION}`
+            `  mkdir -p ${cache} && cd ${cache} && bun add --exact ${name}@${version}`
         );
       }
       rmSync(cache, { recursive: true, force: true });
@@ -149,13 +157,25 @@ async function loadChromium(): Promise<Chromium> {
     root = cache;
   }
   try {
-    const mod = await import(join(root, 'node_modules', 'playwright-core', 'index.js'));
-    const chromium = mod.chromium ?? mod.default?.chromium;
-    if (!chromium) throw new Error('no chromium export');
-    return chromium;
+    return await import(join(root, 'node_modules', name, entry));
   } catch (err) {
-    fail2(`Cannot load playwright-core from ${root}: ${(err as Error).message.split('\n')[0]}. Delete ${root} and run the command again.`);
+    fail2(`Cannot load ${name} from ${root}: ${(err as Error).message.split('\n')[0]}. Delete ${root} and run the command again.`);
   }
+}
+
+async function loadChromium(): Promise<Chromium> {
+  const mod = await loadPackage('playwright-core', PLAYWRIGHT_VERSION, BAKED_PLAYWRIGHT, cacheBase(), 'index.js');
+  const chromium = mod.chromium ?? mod.default?.chromium;
+  if (!chromium) fail2(`Cannot load playwright-core: no chromium export. Delete ${cacheBase()} and run the command again.`);
+  return chromium;
+}
+
+/** pptxgenjs, pinned to the deck editor's version (apps/web package.json). */
+async function loadPptxGenJS(): Promise<any> {
+  const mod = await loadPackage('pptxgenjs', PPTXGENJS_VERSION, BAKED_PPTXGENJS, `${cacheBase()}-pptxgenjs`, 'dist/pptxgen.es.js');
+  const Pptx = mod.default ?? mod;
+  if (typeof Pptx !== 'function') fail2(`Cannot load pptxgenjs: no constructor. Delete ${cacheBase()}-pptxgenjs and run the command again.`);
+  return Pptx;
 }
 
 /** A Chromium the box already has (the sandbox image links one), else Playwright's own download. */
@@ -166,12 +186,11 @@ function chromiumPath(): string | undefined {
   return undefined;
 }
 
-async function openDeck(file: string, scale = 1) {
+async function launchBrowser() {
   const chromium = await loadChromium();
   const executablePath = chromiumPath();
-  let browser;
   try {
-    browser = await chromium.launch({
+    return await chromium.launch({
       headless: true,
       ...(executablePath ? { executablePath } : {}),
       args: ['--no-sandbox', '--disable-dev-shm-usage', '--allow-file-access-from-files'],
@@ -181,6 +200,10 @@ async function openDeck(file: string, scale = 1) {
     process.stderr.write('Set KORTIX_SLIDES_CHROMIUM to a Chromium binary, or run `bunx playwright-core install chromium`.\n');
     process.exit(2);
   }
+}
+
+async function openDeck(file: string, scale = 1) {
+  const browser = await launchBrowser();
   const context = await browser.newContext({ viewport: { width: W, height: H }, deviceScaleFactor: scale, javaScriptEnabled: false });
   const page = await context.newPage();
   await page.goto(pathToFileURL(file).href, { waitUntil: 'load', timeout: 60_000 });
@@ -519,6 +542,20 @@ async function exportPdf(file: string, outDir: string): Promise<string> {
   return path;
 }
 
+async function writePptxFile(file: string, outDir: string): Promise<string> {
+  const Pptx = await loadPptxGenJS();
+  const browser = await launchBrowser();
+  try {
+    const r = await exportPptx(file, outDir, browser, Pptx, fileNameOf);
+    if (!r.slides) throw new Error('every slide is skipped: nothing to export');
+    process.stdout.write(`${r.path} (${r.slides} slide(s))\n`);
+    if (r.missing) process.stderr.write(`warning: ${r.missing} part(s) could not be drawn and were left out of the .pptx\n`);
+    return r.path;
+  } finally {
+    await browser.close();
+  }
+}
+
 // ─── Main ──────────────────────────────────────────────────────────────────
 
 async function main() {
@@ -550,11 +587,7 @@ async function main() {
       const outDir = resolve(flag(rest, '--out') ?? deckDir);
       mkdirSync(outDir, { recursive: true });
       if (pdf) await exportPdf(file, outDir);
-      if (pptx) {
-        // TODO(kortix-slides): the .pptx mapping lands with the editor's exporter and is copied here.
-        process.stderr.write('pptx export lands with the editor\'s exporter\n');
-        process.exit(2);
-      }
+      if (pptx) await writePptxFile(file, outDir);
       process.exit(0);
     }
     default:

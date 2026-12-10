@@ -106,12 +106,19 @@ it. Write exactly this shape.
   treats it as part of the slide background. Do not rely on this: give
   everything an id.
 
+**Comments**
+
+- People's comments live in one `<template data-comments>` at the end of
+  `<body>`, after the last slide. Its content is JSON. Keep the template and
+  its content byte for byte: never edit, move or delete it, and never add one.
+
 ## Editing an existing deck
 
 1. Read `index.html`. Find the target by `data-slide`, `data-name` or
    `data-el`.
 2. Change only those nodes. Keep every other byte: ids, order, whitespace,
-   notes, the theme.
+   notes, the theme, the `<template data-comments>`. A request from the deck
+   editor names its scope (`scope:`, `slide:`, `elements:`): edit only that.
 3. A new slide or element gets a new id. A moved slide keeps its id.
 4. To restyle the whole deck, change the variables and `.ts-*` rules in
    `#deck-theme`, not each element.

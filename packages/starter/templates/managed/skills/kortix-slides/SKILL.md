@@ -133,6 +133,10 @@ command on the same folder: it saves into the same artifact and the link
 stays. If it refuses with `version_conflict`, a person saved since: run
 `kortix artifacts pull <id> decks/<slug>`, apply your change to the pulled
 `index.html`, and publish with `--id <id> --base-version <entry_version>`.
+A request sent from the deck editor ends with a context block (`scope:`,
+`slide:`, `elements:`): change only what it names, keep every other
+`data-slide` and `data-el` id and byte, and keep `<template data-comments>`
+unchanged.
 
 When the `<title>` changes, the export files get a new name. Before you
 export, delete the old `<Old title>.pdf` and `<Old title>.pptx` from

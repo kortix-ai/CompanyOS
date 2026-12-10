@@ -234,7 +234,7 @@ function inspectDeck(): Issue[] {
   });
   if (!slides.length) add('error', null, 'slides', 'no slides: every slide is a <section class="slide"> directly in <body>');
   Array.from(document.body.children).forEach((c) => {
-    if (!c.matches('section.slide')) add('warn', c, 'stray', 'content outside a slide: move it into a <section class="slide"> or delete it');
+    if (!c.matches('section.slide') && !c.matches('template[data-comments]')) add('warn', c, 'stray', 'content outside a slide: move it into a <section class="slide"> or delete it');
   });
 
   // Ids

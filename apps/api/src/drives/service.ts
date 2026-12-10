@@ -27,7 +27,7 @@ import { type SQL, and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, 
 import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { resolveProjectSandboxRegion } from '../platform/services/sandbox-region';
-import { SYSTEM_ACTOR, assignRole, revokeAssignment } from '../iam/assignments';
+import { SYSTEM_ACTOR, assignRole, revokeAssignment, type Writer } from '../iam/assignments';
 import { resolvePrincipal } from '../iam/authorize';
 import { config } from '../config';
 import { runAfterCommit } from '../shared/after-commit';
@@ -50,6 +50,7 @@ import {
   USERS_DIR,
   pathWithinFolder,
   personalFolderName,
+  personalFolderOf,
   planFolderMounts,
   privateChannelFolderOf,
   sessionMountCandidates,
@@ -352,20 +353,23 @@ function folderGrantRowsWhere(accountId: string, projectId: string): SQL | undef
  * after {@link PEOPLE_GRANTS_FROM} (decision AD16). Without it, Drive is
  * agent-first: a person reaches a folder only through an agent they may use,
  * and those rows stay in `role_assignments`, inert. A share with a person
- * never reaches their sessions (`grantReachesSessions`, decision AD12).
+ * never reaches their sessions (`grantReachesSessions`, decision AD12). With
+ * `opts.people`, an owner's takeover of a departed member's folder
+ * ({@link takeoverGrantIds}) counts whatever its date: Kortix made it.
  */
 export async function listFolderGrants(drive: DriveRow, opts: { people?: boolean } = {}): Promise<FolderGrant[]> {
   if (!drive.projectId) return [];
   const where = folderGrantRowsWhere(drive.accountId, drive.projectId);
-  // Flag off: the statement it always ran. With people grants, each row's age too.
-  const rows: Array<{ assignmentId: string; principalType: string; principalId: string; objectId: string | null; source: string; roleKey: string; createdAt?: Date }> = opts.people
+  // Flag off: the statement it always ran. With people grants, each row's age and granter too.
+  const rows: FolderGrantRow[] = opts.people
     ? await db
-        .select({ ...FOLDER_GRANT_COLUMNS, createdAt: roleAssignments.createdAt })
+        .select({ ...FOLDER_GRANT_COLUMNS, createdAt: roleAssignments.createdAt, grantedBy: roleAssignments.grantedBy })
         .from(roleAssignments)
         .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
         .where(where)
         .orderBy(asc(roleAssignments.createdAt))
     : await db.select(FOLDER_GRANT_COLUMNS).from(roleAssignments).innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId)).where(where).orderBy(asc(roleAssignments.createdAt));
+  const takeovers = opts.people ? takeoverGrantIds(rows) : null;
   return rows.flatMap((r) => {
     const level = LEVEL_BY_ROLE[r.roleKey];
     if (!level || !r.objectId) return [];
@@ -376,9 +380,55 @@ export async function listFolderGrants(drive: DriveRow, opts: { people?: boolean
           ? r.principalType
           : null;
     if (!principalType) return [];
-    if (principalType !== 'agent' && r.source !== 'system' && !(r.source === 'manual' && r.createdAt && r.createdAt >= PEOPLE_GRANTS_FROM)) return [];
+    if (principalType !== 'agent' && r.source !== 'system' && !(r.source === 'manual' && r.createdAt && r.createdAt >= PEOPLE_GRANTS_FROM) && !takeovers?.has(r.assignmentId)) return [];
     return [{ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source }];
   });
+}
+
+/** A folder grant row as {@link listFolderGrants} reads it; `createdAt` and `grantedBy` only with people grants. */
+type FolderGrantRow = { assignmentId: string; principalType: string; principalId: string; objectId: string | null; source: string; roleKey: string; createdAt?: Date; grantedBy?: string | null };
+
+/**
+ * The takeover grants among `rows` (one drive's folder grants): the grant
+ * {@link releaseMemberDrives} writes when a member leaves, `manage` on their
+ * own folder (`/Users/<name>`) to an owner, `manual`, with no granter, while
+ * the folder's own `system` grant still names the member. Kortix made it, so
+ * it counts whatever its date and the cleanup of old shares never deletes it
+ * ({@link oldPeopleGrants}); it is no share, and like one it never reaches a
+ * session (decision AD12).
+ */
+function takeoverGrantIds(rows: readonly FolderGrantRow[]): Set<string> {
+  const ownerOf = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (r.source === 'system' && r.principalType === 'user' && r.roleKey === ROLE_BY_LEVEL.manage && r.objectId && personalFolderOf(r.objectId) === r.objectId) {
+      ownerOf.set(r.objectId, (ownerOf.get(r.objectId) ?? new Set()).add(r.principalId));
+    }
+  }
+  const ids = new Set<string>();
+  for (const r of rows) {
+    if (r.source !== 'manual' || r.principalType !== 'user' || r.grantedBy !== null || r.roleKey !== ROLE_BY_LEVEL.manage || !r.objectId) continue;
+    if ([...(ownerOf.get(r.objectId) ?? [])].some((owner) => owner !== r.principalId)) ids.add(r.assignmentId);
+  }
+  return ids;
+}
+
+/** SQL: the `role_assignments` row is a takeover grant ({@link takeoverGrantIds}). */
+function isTakeoverGrantSql(): SQL {
+  return sql`(${qualifiedColumn(roleAssignments.principalType)} = 'user'
+    and ${qualifiedColumn(roleAssignments.grantedBy)} is null
+    and ${qualifiedColumn(roleAssignments.objectId)} ~ '^/Users/[^/]+$'
+    and ${qualifiedColumn(roleAssignments.roleId)} in (select tr.role_id from kortix.roles tr where tr.account_id is null and tr.key = ${ROLE_BY_LEVEL.manage})
+    and exists (
+      select 1 from kortix.role_assignments own
+        join kortix.roles orole on orole.role_id = own.role_id
+       where own.scope_id = ${qualifiedColumn(roleAssignments.scopeId)}
+         and own.object_type = 'folder'
+         and own.object_id = ${qualifiedColumn(roleAssignments.objectId)}
+         and own.source = 'system'
+         and own.principal_type = 'user'
+         and own.principal_id <> ${qualifiedColumn(roleAssignments.principalId)}
+         and orole.account_id is null
+         and orole.key = ${ROLE_BY_LEVEL.manage}))`;
 }
 
 /** A share with a person or a team made before {@link PEOPLE_GRANTS_FROM} (decision AD16): it never counts. */
@@ -394,7 +444,8 @@ export interface OldPeopleGrant {
  * (Drive-style Access Plan A2.8, decision AD16): `manual` folder rows to a
  * `user` or a `group`, live or expired, of `projectId` (or of every project).
  * Never a row Kortix made (`source = 'system'`: people's own folders, private
- * channels') and never a grant to an agent.
+ * channels'; an owner's takeover of a departed member's folder, `manual` but
+ * Kortix's: {@link takeoverGrantIds}) and never a grant to an agent.
  */
 export async function oldPeopleGrants(projectId: string | null): Promise<OldPeopleGrant[]> {
   const rows = await db
@@ -413,6 +464,7 @@ export async function oldPeopleGrants(projectId: string | null): Promise<OldPeop
         eq(roleAssignments.source, 'manual'),
         lt(roleAssignments.createdAt, PEOPLE_GRANTS_FROM),
         projectId ? eq(roleAssignments.scopeId, projectId) : undefined,
+        sql`not ${isTakeoverGrantSql()}`,
       ),
     )
     .orderBy(asc(roleAssignments.createdAt));
@@ -434,8 +486,45 @@ export async function deleteOldPeopleGrants(projectId: string | null): Promise<n
 }
 
 /**
+ * Revokes the manual Drive shares with person `userId` in `projectId`
+ * (`manual` folder rows to the user, of any date, live or expired), one
+ * audited revoke each (`iam.assignment.revoked`, by `writer`), as
+ * {@link deleteOldPeopleGrants} revokes. Never a row Kortix made (their own
+ * folder), never a share with a team. Removing a person from a project runs
+ * it while `path_access` is on (projects/routes/project-access.ts): a share
+ * with a person counts then, and must not count again when they are added
+ * back. Removing them from the account revokes every grant they hold already
+ * (accounts/core/offboard-member.ts). Returns the number revoked.
+ */
+export async function revokePersonShares(writer: Writer, accountId: string, projectId: string, userId: string): Promise<number> {
+  const rows = await db
+    .select({ assignmentId: roleAssignments.assignmentId })
+    .from(roleAssignments)
+    .where(
+      and(
+        eq(roleAssignments.accountId, accountId),
+        objectGrantScoped(),
+        eq(roleAssignments.scopeId, projectId),
+        eq(roleAssignments.objectType, 'folder'),
+        eq(roleAssignments.principalType, 'user'),
+        eq(roleAssignments.principalId, userId),
+        eq(roleAssignments.source, 'manual'),
+      ),
+    );
+  for (const row of rows) await revokeAssignment(writer, accountId, row.assignmentId, { skipWriterAuthz: true });
+  return rows.length;
+}
+
+/**
  * Give one principal one level on one folder, replacing what it had there.
- * The caller checked who may.
+ * The caller checked who may. The grant store's upsert keeps a row's
+ * `created_at`, so a grant made again keeps its first date. No route makes a
+ * `manual` grant to a person or a team: `PUT /drives/:id/access` names an
+ * agent, and the IAM assignment routes take no `folder` object. The two
+ * writers are Kortix's: the fold of the earlier drives (scripts/fold-drives.ts),
+ * whose shares were made before 2026-11-03 and keep that date (they never
+ * count, decision AD16), and an owner's takeover ({@link releaseMemberDrives}),
+ * which counts whatever its date ({@link takeoverGrantIds}).
  */
 export async function setFolderGrant(input: {
   drive: DriveRow;
@@ -3378,6 +3467,9 @@ export async function releaseMemberDrives(accountId: string, userId: string): Pr
       const grants = await listFolderGrants(drive);
       const own = personalFolderFor(grants, userId);
       if (own && owner) {
+        // `manual`, not `system`: a `system` grant to a person on a `/Users/<name>` folder is their own folder
+        // (`personalFolderFor`), and it reaches their sessions. The takeover counts with `path_access` on
+        // whatever its date (`takeoverGrantIds`), and the cleanup of old shares never deletes it.
         await setFolderGrant({ drive, path: own, principal: { type: 'user', id: owner.userId }, level: 'manage', grantedBy: null, source: 'manual' });
       } else if (own) {
         logger.warn(`[drives] no owner in account ${accountId} to take over ${own} of a removed member`);

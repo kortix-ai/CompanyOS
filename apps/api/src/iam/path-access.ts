@@ -223,8 +223,10 @@ export async function loadConfigWriteFacts(
  * - `agent`: a governed agent session or an agent key: it acts as its agent
  *   (its list ∩ ceiling, `authorize` step 5a);
  * - `borrowed`: a session that acts as the person who starts it (My Kortix,
- *   a session of a workspace with no agents). It resolves as that person; its
- *   cap at read comes with the write decision (A3).
+ *   a session of a workspace with no agents). It takes that person's rule and
+ *   no config grant to them or their teams (AD12, {@link loadConfigPrincipal});
+ *   an activated one (its service account has a role) takes its service
+ *   account's grants. Its cap at read comes with the write decision (A3).
  */
 export type ConfigPrincipalKind = 'person' | 'service_account' | 'agent' | 'borrowed';
 
@@ -418,20 +420,31 @@ export async function listConfigGrants(projectId: string): Promise<FolderGrant[]
 
 /**
  * The principal of `actor` with `path_access` on, and the config grants of
- * `projectId` that reach it: a person's (a borrowed session's person) to
- * them and to their teams, an agent's or a service account's to its service
- * account. Reads the project's config grants once; the token row (a PAT) and
- * the person's teams (only when a grant names a team) come from IAM's memos.
+ * `projectId` that reach it: a person's to them and to their teams, an
+ * agent's or a service account's to its service account. A session never
+ * reaches a grant to its person or their teams (decision AD12, as a Drive
+ * share): an activated agent session (its service account has a role, and
+ * it authorizes as the agent) reaches its service account's grants only; a
+ * session-bound PAT, My Kortix and an ungoverned agent session reach none,
+ * and their level is the live rule. Reads the project's config grants once
+ * (none for a session that reaches none); the token row (a PAT) and the
+ * person's teams (only when a grant names a team) come from IAM's memos.
  */
 export async function loadConfigPrincipal(actor: Actor, projectId: string): Promise<Omit<ConfigAccessFacts, 'root'>> {
   const credential = actor.credential;
   const binding = credential.kind === 'pat' ? (await actingTokenBinding(actor)).binding : null;
   const kind = configPrincipalKind(credential, binding);
+  const agentId =
+    credential.kind === 'service_account' || (credential.kind === 'agent_session' && (kind === 'agent' || kind === 'service_account' || credential.activated))
+      ? credential.serviceAccountId
+      : null;
+  // A session that acts for its person (`borrowed`) and is no activated agent: the live rule only.
+  if (kind === 'borrowed' && agentId === null) return { kind, grants: [] };
   const grants = await listConfigGrants(projectId);
   if (grants.length === 0) return { kind, grants };
   let subject: FolderSubject;
-  if (credential.kind === 'service_account' || (credential.kind === 'agent_session' && (kind === 'agent' || kind === 'service_account'))) {
-    subject = { agentId: credential.serviceAccountId, projectFolderMade: false };
+  if (agentId !== null) {
+    subject = { agentId, projectFolderMade: false };
   } else {
     const teams = grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
     subject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };

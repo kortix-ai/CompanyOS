@@ -640,7 +640,8 @@ export function registerAgentConfigRoutes(): void {
       }
 
       // The caller's file scope: the head config and the commit this manifest was read at, as the agent name check above reads.
-      const fileScope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row }, manifest.commit ?? loaded.row.defaultBranch);
+      // A write: a config grant opens a prompt file the scope hides only at write or above.
+      const fileScope = promptFileScope({ actor: loaded.actor, projectId, row: loaded.row, need: 'write' }, manifest.commit ?? loaded.row.defaultBranch);
       // Behavior, grants and prompt are one YAML block plus its prompt file.
       const edit = await prepareAgentConfigV3(
         loaded.row,

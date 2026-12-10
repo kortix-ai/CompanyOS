@@ -12,6 +12,12 @@
  *   - The cleanup deletes the manual shares with people and teams made before
  *     2026-11-03 and nothing else: never a row Kortix made, never a grant to an
  *     agent. Its dry run prints counts and deletes nothing.
+ *   - An owner's takeover of a departed member's folder is Kortix's: with the
+ *     flag on it counts whatever its date, and the cleanup keeps it.
+ *   - Removing a person from the project (flag on) or the account revokes the
+ *     shares with them, audited; added back, a share no longer counts.
+ *   - No route makes a share with a person: the Drive share names an agent,
+ *     and an IAM assignment takes no folder.
  *
  * Storage is faked at the volumes module (the only module that talks to it);
  * routes, authorization, grants and the DB are real. Every fixture is synthetic.
@@ -41,7 +47,7 @@ mock.module('../drives/volumes', () => ({
 
 const { app } = await import('../index');
 const { createAccountToken } = await import('../repositories/account-tokens');
-const { deleteOldPeopleGrants, ensurePersonalFolder, ensureProjectDrive, listFolderGrants, openVolumeFor, planSessionDrives, setFolderGrant } = await import('../drives/service');
+const { deleteOldPeopleGrants, ensurePersonalFolder, ensureProjectDrive, listFolderGrants, openVolumeFor, planSessionDrives, releaseMemberDrives, setFolderGrant } = await import('../drives/service');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 
 const ACCOUNT = crypto.randomUUID();
@@ -260,5 +266,129 @@ describe('the cleanup of shares made before 2026-11-03 (A2.8)', () => {
     expect(await otherLive()).toBe(false);
     await db.delete(projects).where(eq(projects.accountId, OTHER_ACCOUNT));
     await db.delete(accounts).where(eq(accounts.accountId, OTHER_ACCOUNT));
+  });
+});
+
+describe('removing a person ends the shares with them: added back, a share no longer counts', () => {
+  const revokedEvents = async (assignmentId: string) =>
+    ((await db.execute(sql`select resource_id from kortix.audit_events where account_id = ${ACCOUNT} and action = 'iam.assignment.revoked' and resource_id = ${assignmentId}`)) as unknown as Array<{ resource_id: string }>).length;
+  /** A new project member of the account, `label` its token. */
+  async function newMember(label: string): Promise<string> {
+    const userId = crypto.randomUUID();
+    await insertIntoView(db, accountMembers, { userId, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false });
+    await insertIntoView(db, projectMembers, { accountId: ACCOUNT, projectId: PROJECT, userId, projectRole: 'member' });
+    clearAuthorizeCaches();
+    tokens[label] = (await createAccountToken({ accountId: ACCOUNT, userId, name: `people-${label}` })).secretKey;
+    return userId;
+  }
+  async function shareWith(userId: string, path: string): Promise<string> {
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    return setFolderGrant({ drive, path, principal: { type: 'user', id: userId }, level: 'write', grantedBy: OWNER, source: 'manual' });
+  }
+  const ownerToken = async () => (tokens.owner ??= (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'people-owner' })).secretKey);
+  const asOwner = async (path: string, init: RequestInit = {}) =>
+    app.request(path, { ...init, headers: { ...(init.headers as Record<string, string>), Authorization: `Bearer ${await ownerToken()}`, 'content-type': 'application/json' } });
+
+  test('path_access on, removed from the project: the share is revoked (one audited revoke); added back, it does not count', async () => {
+    await setFlag(ON);
+    const cy = await newMember('cy');
+    const id = await shareWith(cy, '/Cy notes');
+    expect(await read('cy', '/Cy notes')).toBe(200);
+    expect((await asOwner(`/v1/projects/${PROJECT}/access/${cy}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await asOwner(`/v1/projects/${PROJECT}/access/${cy}`, { method: 'PUT', body: JSON.stringify({ role: 'member' }) })).status).toBe(200);
+    clearAuthorizeCaches();
+    expect([await read('cy', '/Cy notes'), await write('cy', '/Cy notes')]).toEqual([404, 404]);
+    expect(await sharedWithMe('cy')).toEqual([]);
+    expect((await liveIds()).has(id)).toBe(false);
+    expect(await revokedEvents(id)).toBe(1);
+    // The shares with other people and with teams stay.
+    const live = await liveIds();
+    expect([live.has(grantIds.shared!), live.has(grantIds.team!)]).toEqual([true, true]);
+  });
+
+  test('path_access off, removed from the project: the share row stays, as before (no share with a person counts while off)', async () => {
+    await setFlag(OFF);
+    const dee = await newMember('dee');
+    const id = await shareWith(dee, '/Dee notes');
+    expect((await asOwner(`/v1/projects/${PROJECT}/access/${dee}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await liveIds()).has(id)).toBe(true);
+    expect(await revokedEvents(id)).toBe(0);
+    await setFlag(ON);
+  });
+
+  test('path_access on, removed from the account: offboarding revokes the share (one audited revoke); added back, it does not count', async () => {
+    await setFlag(ON);
+    const eve = await newMember('eve');
+    const id = await shareWith(eve, '/Eve notes');
+    expect(await read('eve', '/Eve notes')).toBe(200);
+    expect((await asOwner(`/v1/accounts/${ACCOUNT}/members/${eve}`, { method: 'DELETE' })).status).toBe(200);
+    expect((await liveIds()).has(id)).toBe(false);
+    expect(await revokedEvents(id)).toBe(1);
+    // Added back: a new membership and a new token (the removal revoked the old one).
+    await insertIntoView(db, accountMembers, { userId: eve, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false });
+    await insertIntoView(db, projectMembers, { accountId: ACCOUNT, projectId: PROJECT, userId: eve, projectRole: 'member' });
+    clearAuthorizeCaches();
+    tokens.eve = (await createAccountToken({ accountId: ACCOUNT, userId: eve, name: 'people-eve-again' })).secretKey;
+    expect([await read('eve', '/Eve notes'), await write('eve', '/Eve notes')]).toEqual([404, 404]);
+    expect(await sharedWithMe('eve')).toEqual([]);
+  });
+});
+
+describe("an owner's takeover of a departed member's folder is Kortix's: it counts whatever its date, and the cleanup keeps it", () => {
+  test('a member left before 2026-11-03: path_access on, the owner reads and writes their folder; off, today\'s answer; --apply and the cleanup keep the takeover', async () => {
+    const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
+    const fay = crypto.randomUUID();
+    await insertIntoView(db, accountMembers, { userId: fay, accountId: ACCOUNT, accountRole: 'member', isSuperAdmin: false });
+    await insertIntoView(db, projectMembers, { accountId: ACCOUNT, projectId: PROJECT, userId: fay, projectRole: 'member' });
+    const fayFolder = await ensurePersonalFolder(drive, fay);
+    tokens.owner ??= (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'people-owner' })).secretKey;
+    clearAuthorizeCaches();
+    await setFlag(ON);
+    const ownerBefore = [await read('owner', fayFolder), await write('owner', fayFolder)];
+    // The owner has no oversight policy: another person's own folder is private from them.
+    expect(ownerBefore.every((status) => status >= 400)).toBe(true);
+    // The release as offboarding ran it before 2026-10-14, while the member's own grant still stood: the
+    // takeover (`manage`, `manual`, no granter, to the owner) is written, and dated before the cutoff.
+    await releaseMemberDrives(ACCOUNT, fay);
+    const [takeover] = await db
+      .select({ id: roleAssignments.assignmentId, source: roleAssignments.source, grantedBy: roleAssignments.grantedBy })
+      .from(roleAssignments)
+      .where(and(eq(roleAssignments.accountId, ACCOUNT), eq(roleAssignments.objectType, 'folder'), eq(roleAssignments.objectId, fayFolder), eq(roleAssignments.principalId, OWNER)));
+    expect([takeover?.source, takeover?.grantedBy]).toEqual(['manual', null]);
+    await backdate(takeover!.id);
+    clearAuthorizeCaches();
+    expect([await read('owner', fayFolder), await write('owner', fayFolder)]).toEqual([200, 200]);
+    expect((await listFolderGrants(drive, { people: true })).some((g) => g.grantId === takeover!.id)).toBe(true);
+    // Off: the statement and the answer of today (a manual row to a person never counts).
+    await setFlag(OFF);
+    expect((await listFolderGrants(drive)).some((g) => g.grantId === takeover!.id)).toBe(false);
+    expect([await read('owner', fayFolder), await write('owner', fayFolder)]).toEqual(ownerBefore);
+    await setFlag(ON);
+    // The cleanup: a manual share to a person made before the cutoff, Kortix's, never deleted.
+    const script = join(import.meta.dir, '..', '..', 'scripts', 'delete-old-people-folder-grants.ts');
+    const proc = Bun.spawn(['bun', '--env-file=scripts/test.env', 'run', script, '--apply', '--project', PROJECT], { cwd: join(import.meta.dir, '..', '..'), env: process.env, stdout: 'pipe', stderr: 'pipe' });
+    const [stdout, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    expect({ code, stderr: code ? stderr : '' }).toEqual({ code: 0, stderr: '' });
+    expect(stdout).toContain('deleted 0');
+    expect(await deleteOldPeopleGrants(PROJECT)).toBe(0);
+    expect((await liveIds()).has(takeover!.id)).toBe(true);
+    expect(await read('owner', fayFolder)).toBe(200);
+  });
+});
+
+describe('no route makes a share with a person: a re-share cannot carry an old date past the cutoff', () => {
+  test('the Drive share names an agent only (400 for a person or a team); an IAM assignment takes no folder (400); no row is written', async () => {
+    tokens.owner ??= (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, name: 'people-owner' })).secretKey;
+    const before = await liveIds();
+    const share = (principalType: string, principalId: string) =>
+      as('owner', `/v1/drives/${driveId}/access`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: OLD, principalType, principalId, level: 'write' }) });
+    expect([(await share('user', ANA)).status, (await share('group', TEAM)).status]).toEqual([400, 400]);
+    const assigned = await as('owner', `/v1/accounts/${ACCOUNT}/iam/assignments`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ principal_type: 'user', principal_id: ANA, scope_type: 'project', scope_id: PROJECT, role_key: 'folder-writer', object_type: 'folder', object_id: OLD }),
+    });
+    expect([assigned.status, ((await assigned.json()) as { error?: string }).error]).toEqual([400, 'object_type and object_id must be supplied together']);
+    expect(await liveIds()).toEqual(before);
   });
 });

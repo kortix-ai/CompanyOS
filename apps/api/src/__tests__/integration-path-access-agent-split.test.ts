@@ -363,6 +363,35 @@ describe('turning path_access on deletes the Drive shares with people made befor
     expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true });
   });
 
+  test('a delete that fails: an error answer on both routes, not 200; the flag stays off; the next switch deletes the old shares', async () => {
+    const w = await workspace('on', { volume: SPLIT_FIXTURE });
+    const ids = await shares(w);
+    // The failure, injected at the database: it refuses to delete the old share with the team.
+    await db.execute(sql.raw(`create or replace function public.split_suite_refuse_delete() returns trigger language plpgsql as $$ begin raise exception 'synthetic: delete refused'; end $$`));
+    await db.execute(sql.raw(`create trigger split_suite_refuse_delete before delete on kortix.role_assignments for each row when (old.assignment_id = '${ids.oldTeam}') execute function public.split_suite_refuse_delete()`));
+    try {
+      const refused = await operatorPut(w.projectId, 'path_access', true);
+      expect(refused.status).toBe(500);
+      expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true });
+      // The project route, as the operator acting in the workspace.
+      await insertIntoView(db, accountMembers, { userId: OPERATOR, accountId: w.accountId, accountRole: 'owner' });
+      const res = await app.request(`/v1/projects/${w.projectId}/features`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ feature: 'path_access', enabled: true }),
+      });
+      expect(res.status).toBe(500);
+      expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true });
+      expect(await live(ids)).toContain('oldTeam');
+    } finally {
+      await db.execute(sql.raw('drop trigger if exists split_suite_refuse_delete on kortix.role_assignments'));
+      await db.execute(sql.raw('drop function if exists public.split_suite_refuse_delete()'));
+    }
+    expect((await operatorPut(w.projectId, 'path_access', true)).status).toBe(200);
+    expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true, path_access: true });
+    expect(await live(ids)).toEqual(['newTeam', 'newUser', 'oldAgent', 'oldSystem']);
+  });
+
   test('a write that leaves path_access off deletes nothing', async () => {
     const w = await workspace('on', { volume: SPLIT_FIXTURE });
     const ids = await shares(w);

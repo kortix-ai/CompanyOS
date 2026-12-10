@@ -121,8 +121,11 @@ async function forRead(c: Context<AppEnv>) {
   return { projectId, loaded, cv };
 }
 
-/** The request context of the caller's agent and skill scope: the request's own actor, so a service account bearer stays a service account. */
-const scopeContext = (loaded: Loaded) => ({ actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row });
+/**
+ * The request context of the caller's agent and skill scope: the request's own actor, so a service account bearer stays
+ * a service account. `need: 'write'` for a write's scope: a config grant opens a path the scope hides only at write.
+ */
+const scopeContext = (loaded: Loaded, need: 'read' | 'write' = 'read') => ({ actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row, need });
 
 /**
  * The caller's scope at the head version `head` and at `refs` (a version and
@@ -131,9 +134,9 @@ const scopeContext = (loaded: Loaded) => ({ actor: loaded.actor, projectId: load
  * version's paths). Reads then show none of the version's files; a write
  * that touches a path answers 404, and a restore of every path restores none.
  */
-function hiddenAt(c: Context<AppEnv>, loaded: Loaded, head: string): ScopeAt {
+function hiddenAt(c: Context<AppEnv>, loaded: Loaded, head: string, need: 'read' | 'write' = 'read'): ScopeAt {
   return async (refs) => {
-    const deniers = await resourceDeniersAtVersions(scopeContext(loaded), head, refs, refs.length);
+    const deniers = await resourceDeniersAtVersions(scopeContext(loaded, need), head, refs, refs.length);
     if (!deniers) return null;
     const atRefs = refs.map((ref) => deniers.at(ref));
     if (deniers.head === undefined || atRefs.some((denier) => denier === undefined)) return () => true;
@@ -181,7 +184,8 @@ async function forWrite(c: Context<AppEnv>) {
     // A hold commits only while the request may still answer it (P4.4).
     claimAnswer: () => claimRequestAnswer(c),
   };
-  const writer: ConfigWriter = { ...caller, hold: await configHoldRule(caller, loaded.row), hiddenAt: hiddenAt(c, loaded, cv.head!) };
+  // The writer's scope gates its writes (a change, a restore, a revert): a read config grant opens no write.
+  const writer: ConfigWriter = { ...caller, hold: await configHoldRule(caller, loaded.row), hiddenAt: hiddenAt(c, loaded, cv.head!, 'write') };
   const denied = await directApplyRefusal(writer, loaded.row);
   if (denied) return { response: refuse(c, denied) };
   return { projectId, loaded, cv, writer };

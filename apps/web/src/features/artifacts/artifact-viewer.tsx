@@ -837,9 +837,11 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
         {/* The doc's save state, or that it is view only. It gives way before the actions: it
             truncates, and the actions never leave the header. A conflict's choice is above the doc. */}
         {statusText ? (
+          // Wide enough for the longest refusal ("Not saved. No edit access"); it shrinks first in a narrow header.
           <span
+            title={statusText}
             className={cn(
-              'max-w-40 min-w-0 shrink truncate px-2 text-xs',
+              'max-w-56 min-w-0 shrink truncate px-2 text-xs',
               notSaved
                 ? 'text-foreground'
                 : 'text-muted-foreground',

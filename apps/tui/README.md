@@ -445,7 +445,12 @@ a terminal, or with `KORTIX_TUI_COMPUTER_GATE=0`.
 `/computer` shows this computer's state for the host (the API it is paired
 with, the access mode, an allow in force, keep awake, its switches) and the
 open session's link (`GET /kortix/computer`), with `Enter` to connect while it
-is not connected. Connected, it is the desktop app's tray. Each key runs the
+is not connected. Below this computer it lists your other computers from the
+server (`GET /tunnel/connections`, live first: online or offline, access mode,
+a request waiting there). On a remote machine (a PTXP box: `PT_BOX`; SSH) it
+says so, lists your computers, and offers no `Enter`: a box is not your
+computer (`kortix computer connect` on it still pairs it, by hand).
+Connected, it is the desktop app's tray. Each key runs the
 same agent command the tray runs, so the TUI, `kortix computer` and the app
 change one agent and one set of files (`~/.agent-tunnel`, or
 `AGENT_TUNNEL_HOME`). The rows read those files again every second:
@@ -464,6 +469,11 @@ answer. While the TUI runs, a sheet shows the request over whatever is open:
 `y` allows for 24 h, `n` refuses for 10 minutes, `Esc` leaves it to the desktop
 app or to `kortix computer allow`. The same answers are
 `kortix computer allow [minutes]` and `kortix computer deny`.
+
+A request on another of your computers (your Mac, while the TUI runs on a PTXP
+box) shows as a toast once: "<computer> asks to use Files: answer in the Kortix
+app on <computer>". Only that computer can allow it: the API refuses a wider
+access from anywhere else (`409 computer_access_unconfirmed`).
 
 `kortix sessions shell` prints one dim line before an interactive attach when
 this computer is not connected: at most once a day per host, never in

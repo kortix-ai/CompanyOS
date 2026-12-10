@@ -87,7 +87,8 @@ import { config } from '../config';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { DriveStorageError, statVolumeFile } from '../drives/volumes';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { refusalActionOf } from '../iam/path-access';
+import { joinRequirements, loadSuggestionAccepter, readRequirements, refusalActionOf, requirementShortfall, treeWriteAction, type SuggestionRequirements } from '../iam/path-access';
+import { authorize } from '../iam/authorize';
 import type { Actor } from '../iam/actor';
 import { buildDenialError } from '../iam/denial-message';
 import { logger } from '../lib/logger';
@@ -154,6 +155,10 @@ export const HELD_FOR_AUTOMERGE = 'automerge';
  * or the code of the check that refused it (`detail`: that refusal's
  * sentence, {@link heldDetail}). A refusal reason stays when a later change of
  * the session needs no check. `version_id`: the version the merge saved.
+ * A person's suggestion (`path_access` on) also keeps `revision`, 1 when it is
+ * held and one more at each write that joins it (a merge may name the
+ * revision it read: `expected_revision`), and `requires`, what accepting it
+ * asks (AD17): its read and its merge test these.
  */
 export interface HeldChangeRecord {
   base: string;
@@ -161,6 +166,8 @@ export interface HeldChangeRecord {
   reason: string;
   detail: string | null;
   version_id?: string;
+  revision?: number;
+  requires?: SuggestionRequirements;
 }
 
 /**
@@ -188,8 +195,13 @@ export function heldChangeOf(row: Pick<ChangeRequestRow, 'headRef' | 'metadata'>
     reason: typeof raw.reason === 'string' ? raw.reason : HELD_FOR_AUTOMERGE,
     detail: typeof raw.detail === 'string' ? raw.detail : null,
     ...(typeof raw.version_id === 'string' ? { version_id: raw.version_id } : {}),
+    ...(typeof raw.revision === 'number' ? { revision: raw.revision } : {}),
+    ...(raw.requires !== undefined ? { requires: readRequirements(raw.requires) ?? FAIL_CLOSED_REQUIREMENTS } : {}),
   };
 }
+
+/** Requirements stored in a shape this code does not read: no person meets them (a path no tree holds). */
+const FAIL_CLOSED_REQUIREMENTS: SuggestionRequirements = { paths: [], actions: ['project.unreadable_requirements'], agents: ['*'], skills: ['*'] };
 
 /** The `head_ref` of the held change of `sessionId`. */
 export function heldHeadRef(sessionId: string): string {
@@ -351,40 +363,40 @@ export async function heldChangeHolds(projectId: string, key: HeldKey | string |
 }
 
 /**
- * The held paths of person suggestions in `projectId` (open or closed: a
- * merge deletes its files) that `reader` did not write, by request: what
- * decides whether `reader` may accept one (AD17, `acceptsHeldPaths`). One
- * query; `crId` narrows it to one request.
+ * The open person suggestions in `projectId` that `reader` did not write, with
+ * what accepting each asks (AD17, `metadata.held_change.requires`): one query
+ * of the request rows, never of their files. A suggestion with no readable
+ * requirements is left out (fail closed).
  */
-export async function personSuggestionPaths(
-  projectId: string,
-  reader: string,
-  crId?: string,
-): Promise<Map<string, Array<{ path: string; removed: boolean }>>> {
+export async function openSuggestionRequirements(projectId: string, reader: string): Promise<Map<string, SuggestionRequirements>> {
   const rows = await db
-    .select({ crId: configHeldFiles.crId, path: configHeldFiles.path, removed: sql<boolean>`${configHeldFiles.content} is null` })
-    .from(configHeldFiles)
-    .innerJoin(changeRequests, eq(changeRequests.crId, configHeldFiles.crId))
+    .select({ crId: changeRequests.crId, headRef: changeRequests.headRef, metadata: changeRequests.metadata })
+    .from(changeRequests)
     .where(
       and(
         eq(changeRequests.projectId, projectId),
         eq(changeRequests.headRef, PERSON_HELD_HEAD_REF),
         isNull(changeRequests.originSessionId),
+        eq(changeRequests.status, 'open'),
         ne(changeRequests.createdBy, reader),
-        crId ? eq(changeRequests.crId, crId) : undefined,
       ),
     );
-  const out = new Map<string, Array<{ path: string; removed: boolean }>>();
+  const out = new Map<string, SuggestionRequirements>();
   for (const row of rows) {
-    const paths = out.get(row.crId) ?? [];
-    paths.push({ path: row.path, removed: row.removed });
-    out.set(row.crId, paths);
+    const requires = heldChangeOf(row)?.requires;
+    if (requires) out.set(row.crId, requires);
   }
   return out;
 }
 
 /** `record`: the request's `metadata.held_change` as this hold wrote it (its reason may be an earlier check's). */
 export type HoldResult = { ok: true; cr: ChangeRequestRow; updated: boolean; record: HeldChangeRecord } | HoldRefusal;
+
+/** A person's suggestion's record fields after a hold: the next revision, and its requirements joined with the write's. */
+function suggestionFields(prior: HeldChangeRecord | null, held: ConfigChangeHeld): Pick<HeldChangeRecord, 'revision' | 'requires'> {
+  const requires = held.requires ? joinRequirements(prior?.requires ?? null, held.requires) : (prior?.requires ?? FAIL_CLOSED_REQUIREMENTS);
+  return { revision: (prior?.revision ?? 0) + 1, requires };
+}
 
 /**
  * Whether a person's change in `project` may become a suggestion (Drive-style
@@ -550,6 +562,8 @@ export async function holdConfigChange(input: {
           // A reason a check gave stays until another check gives one.
           reason: reason ?? prior?.reason ?? HELD_FOR_AUTOMERGE,
           detail: reason ? detail : (prior?.detail ?? null),
+          // A person's suggestion: each join is a new revision, and adds what accepting it asks.
+          ...('person' in key ? suggestionFields(prior, held) : {}),
         };
         const [updated] = await db
           .update(changeRequests)
@@ -564,7 +578,7 @@ export async function holdConfigChange(input: {
           .returning();
         row = updated!;
       } else {
-        record = { base: held.base, author: held.author, reason: reason ?? HELD_FOR_AUTOMERGE, detail };
+        record = { base: held.base, author: held.author, reason: reason ?? HELD_FOR_AUTOMERGE, detail, ...('person' in key ? suggestionFields(null, held) : {}) };
         // Inside this transaction: each number allocation is a savepoint.
         const inserted = await insertChangeRequest(
           {
@@ -1142,6 +1156,8 @@ export interface HeldMergeInput {
   mergedBy: string;
   /** The merging person's agent and skill scope, asked as the diff asks it ({@link hiddenInHeldChange}). */
   scope: HeldScope;
+  /** A person's suggestion: the revision the merging person read (`metadata.held_change.revision`); another answers 409 `suggestion_changed`. */
+  expectedRevision?: number;
 }
 
 /** {@link mergeHeldChange}'s answer: a merge's, or 404 when the merging person's scope hides a held path. */
@@ -1175,7 +1191,7 @@ export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { s
  */
 export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeResult> {
   const { cr, project } = input;
-  const record = heldChangeOf(cr);
+  let record = heldChangeOf(cr);
   if (!record) return filesGone(cr);
   const token = crypto.randomUUID();
   if (!(await claimHeldMerge(cr.crId, token, new Date()))) {
@@ -1185,6 +1201,15 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
     releaseHeldMerge(cr.crId, token).catch((error: unknown) =>
       logger.warn('[held-changes] could not release a merge claim; it expires by itself', { projectId: project.projectId, crId: cr.crId, error: error instanceof Error ? error.name : typeof error }),
     );
+  if (isPersonSuggestion(cr)) {
+    // The claim stops every join (`holdConfigChange`): the record read now is the one this merge lands.
+    const accepted = await acceptedSuggestion(input, project);
+    if (!accepted.ok) {
+      await release();
+      return accepted.refusal;
+    }
+    record = accepted.record;
+  }
   let outcome: ConfigChangeOutcome;
   let cv: ConfigVolume | null;
   let headBefore: string | null;
@@ -1292,6 +1317,43 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
       also_merged: [],
     },
   };
+}
+
+/**
+ * A person's suggestion under this merge's claim: its record read again,
+ * the revision the merging person read (409 `suggestion_changed` when a
+ * later write joined it since), and what accepting it asks (AD17,
+ * `requires`): a path below its need or a section action IAM refuses answers
+ * 403, as the save's own check (`config_level_insufficient`, or the action's
+ * refusal). A suggestion with no requirements stored is never accepted.
+ */
+async function acceptedSuggestion(
+  input: HeldMergeInput,
+  project: Pick<ProjectRow, 'projectId'>,
+): Promise<{ ok: true; record: HeldChangeRecord } | { ok: false; refusal: HeldMergeRefusal }> {
+  const { cr } = input;
+  const [row] = await db.select({ headRef: changeRequests.headRef, metadata: changeRequests.metadata }).from(changeRequests).where(eq(changeRequests.crId, cr.crId));
+  const record = row ? heldChangeOf(row) : null;
+  if (!record) return { ok: false, refusal: filesGone(cr) };
+  if (input.expectedRevision !== undefined && record.revision !== input.expectedRevision) {
+    return {
+      ok: false,
+      refusal: refuse(409, 'suggestion_changed', {
+        error: `Change request #${cr.number} changed since revision ${input.expectedRevision}: it is at revision ${record.revision ?? 'unknown'}. Nothing was merged. Read it again before you merge it.`,
+        revision: record.revision ?? null,
+      }),
+    };
+  }
+  const short = await requirementShortfall(record.requires ?? FAIL_CLOSED_REQUIREMENTS, await loadSuggestionAccepter(input.actor, project.projectId));
+  if (!short) return { ok: true, record };
+  if ('tree' in short) {
+    const error = `Accepting this suggestion needs ${short.need} on ${short.tree}; the merging person has ${short.level} there.`;
+    const action = treeWriteAction(short.tree);
+    return { ok: false, refusal: { ok: false, status: 403, code: 'config_level_insufficient', body: { error, code: 'config_level_insufficient', action }, rethrow: buildDenialError(action, 'config_level_insufficient', error) } };
+  }
+  const verdict = await authorize(input.actor, short.action, { type: 'project', id: project.projectId });
+  const denial = buildDenialError(short.action, verdict.reason);
+  return { ok: false, refusal: { ok: false, status: 403, code: verdict.reason, body: { error: denial.message, code: verdict.reason, action: short.action }, rethrow: denial } };
 }
 
 // ─── diff and merge preview ──────────────────────────────────────────────────

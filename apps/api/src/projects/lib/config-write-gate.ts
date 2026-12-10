@@ -12,6 +12,9 @@
  * iam/path-access.ts), and the save decides between a save and a suggestion
  * (`decideWrite`). A caller who reads no target gets the action's 403, as
  * before. The flag and the volume are read only after an action is refused.
+ * Only a role's refusal of a person or an agent session is open to the
+ * level ({@link LEVEL_DECIDES_REASONS}): a token's own scope, a workspace
+ * key bound elsewhere, a service account or a bot key keeps its 403.
  */
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -28,9 +31,34 @@ import {
 } from '../../iam/path-access';
 import type { AppEnv } from '../../types';
 import { personSuggests } from '../held-changes';
-import { assertProjectCapability, SESSION_REPOSITORY_ACCESS_DENIED } from './access';
+import { assertProjectCapability } from './access';
 import { servedConfigVolumeHead } from './config-volume-head';
 import type { ProjectRow } from './serializers';
+
+/**
+ * The refusals a level may lift: a role that lacks the action, for a person
+ * (their project or account role; `no_project_membership`: no system
+ * project role, and no custom role holds the action) or an agent session
+ * (its grant, the role bound to its service account). Every other refusal (a
+ * token's scope, `token_out_of_scope`, the repository gate of a session)
+ * stands.
+ */
+const LEVEL_DECIDES_REASONS: ReadonlySet<unknown> = new Set([
+  'project_role_insufficient',
+  'no_project_membership',
+  'account_role_insufficient',
+  'agent_scope_insufficient',
+  'agent_ceiling_insufficient',
+  'service_account_scope_insufficient',
+]);
+
+/** Whether `actor` is a person (a session token or a personal access token) or an agent session: who may suggest. */
+function suggests(actor: Actor): boolean {
+  const kind = actor.credential.kind;
+  if (kind === 'jwt' || kind === 'pat') return true;
+  // A bot key names a service account and no session.
+  return kind === 'agent_session' && !actor.credential.serviceAccountKey;
+}
 
 /** The `code` of a 403's body, read from a clone (reading `err.res` itself would leave the 403 unsendable). */
 async function refusalCode(err: HTTPException): Promise<unknown> {
@@ -70,11 +98,13 @@ export async function assertConfigWriteGate(
     try {
       await assertProjectCapability(c, loaded.userId, row.accountId, row.projectId, action);
     } catch (err) {
-      // Only IAM's refusal of the action is open to the level: an agent session's repository gate refuses as before.
-      if (!(err instanceof HTTPException) || err.status !== 403 || (await refusalCode(err)) === SESSION_REPOSITORY_ACCESS_DENIED) throw err;
+      // Only a role's refusal of a person or an agent session is open to the level (LEVEL_DECIDES_REASONS).
+      if (!(err instanceof HTTPException) || err.status !== 403 || !LEVEL_DECIDES_REASONS.has(await refusalCode(err))) throw err;
       if (!(await levelDecides(row))) throw err;
+      const actor = await actorOf(c, row.accountId);
+      if (!suggests(actor)) throw err;
       const trees = await targets();
-      if (!trees || !(await readsEveryTarget(await actorOf(c, row.accountId), row.projectId, trees))) throw err;
+      if (!trees || !(await readsEveryTarget(actor, row.projectId, trees))) throw err;
       // The level reads every target: the save decides. The later actions of the gate are not asked.
       return;
     }

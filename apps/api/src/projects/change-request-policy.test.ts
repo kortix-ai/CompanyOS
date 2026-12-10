@@ -5,6 +5,7 @@ import {
   MANIFEST_WRITE_ACTIONS,
   UNLISTED_SECTION_ACTION,
   agentsChangedByConfig,
+  bytesOutsideSectionsChanged,
   ownFileAgents,
   refusesSelfMerge,
   requiredManifestActions,
@@ -552,5 +553,33 @@ describe('requiredManifestActions, origin-aware (path_access on: Drive-style Acc
     expect([...ownFileAgents(origins, 'kortix.yaml')].sort()).toEqual(['alpha', 'delta']);
     expect([...ownFileAgents({ alpha: 'config/agents/alpha.yaml', beta: 'agents/beta.yaml' }, 'config/kortix.yaml')]).toEqual(['alpha']);
     expect([...ownFileAgents(undefined, 'kortix.yaml')]).toEqual([]);
+  });
+});
+
+describe('bytesOutsideSectionsChanged (AD29, security review 2): bytes no changed section accounts for', () => {
+  const root = '# Synthetic root\ndefault_agent: worker\nimports:\n  - agents/\n# the project\nproject:\n  name: Synthetic\n';
+
+  test('a comment, a quote or the formatting of an unchanged section, or of the text before the first: true', () => {
+    expect(bytesOutsideSectionsChanged(root, root.replace('# the project', '# edited by a reader'))).toBe(true);
+    expect(bytesOutsideSectionsChanged(root, root.replace('# Synthetic root', '# Edited'))).toBe(true);
+    expect(bytesOutsideSectionsChanged(root, root.replace('name: Synthetic', "name: 'Synthetic'"))).toBe(true);
+    expect(bytesOutsideSectionsChanged(root, root.replace('  - agents/', '    - agents/'))).toBe(true);
+    expect(bytesOutsideSectionsChanged(`# lead\n\n${root}`, `# other lead\n\n${root}`)).toBe(true);
+  });
+
+  test('a section whose data changes owns its bytes and the comment lines directly above it: false', () => {
+    expect(bytesOutsideSectionsChanged(root, root)).toBe(false);
+    expect(bytesOutsideSectionsChanged(root, root.replace('name: Synthetic', 'name: Renamed'))).toBe(false);
+    expect(bytesOutsideSectionsChanged(root, root.replace('name: Synthetic', 'name: Renamed').replace('# the project', '# renamed'))).toBe(false);
+    expect(bytesOutsideSectionsChanged(root, `${root}triggers: []\n`)).toBe(false);
+    expect(bytesOutsideSectionsChanged(`${root}triggers: []\n`, root)).toBe(false);
+    expect(bytesOutsideSectionsChanged(root, root.trimEnd())).toBe(false);
+    expect(bytesOutsideSectionsChanged(null, root)).toBe(false);
+  });
+
+  test('a data change does not cover a comment of another section; a side that is no block map or no YAML: true', () => {
+    expect(bytesOutsideSectionsChanged(root, root.replace('name: Synthetic', 'name: Renamed').replace('# Synthetic root', '# x'))).toBe(true);
+    expect(bytesOutsideSectionsChanged('{a: 1}\n', '{a: 1} # c\n')).toBe(true);
+    expect(bytesOutsideSectionsChanged(root, `${root}: [\n`)).toBe(true);
   });
 });

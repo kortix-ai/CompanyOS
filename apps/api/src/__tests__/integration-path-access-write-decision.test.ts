@@ -34,6 +34,9 @@ const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { createServiceAccount, ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 const { insertIntoView } = await import('./helpers/compat-views');
+const { FAKE_GITHUB_TOKEN } = await import('./helpers/automerge-world');
+const { upsertResourceGrant } = await import('../iam');
+const { createAccountToken } = await import('../repositories/account-tokens');
 
 const fake = fakePlatinum();
 const cache = createLocalGitUpstream('path-access-write-decision');
@@ -83,9 +86,10 @@ const CONFIG: Record<string, string> = {
   'skills/triage/SKILL.md': SKILL_MD,
 };
 
-/** A workspace with `CONFIG` on git and on its volume, automerge and `path_access` on. */
-async function workspace(): Promise<Workspace> {
-  const w = await fx.workspace('on', { main: CONFIG, volume: CONFIG });
+/** A workspace with `CONFIG` (and `extra`) on git and on its volume, automerge and `path_access` on. */
+async function workspace(extra: Record<string, string> = {}): Promise<Workspace> {
+  const files = { ...CONFIG, ...extra };
+  const w = await fx.workspace('on', { main: files, volume: files });
   await db
     .update(projects)
     .set({ metadata: { experimental: { config_volume: true, change_request_automerge: true, path_access: true } } })
@@ -310,5 +314,230 @@ describe('A3.2 (AD17): a person with write on every held path reads and merges a
     expect([(await detail(writer.bearer)).status, await listed(writer.bearer), (await detail(suggester.bearer)).status]).toEqual([200, true, 200]);
     const reader = await personWithId(w, { actions: GIT_READ }, 'latereader');
     expect([(await detail(reader.bearer)).status, await listed(reader.bearer)]).toEqual([404, false]);
+  });
+});
+
+/** The request's `metadata.held_change.revision`, as GET serves it to `token`. */
+async function revisionOf(w: Workspace, token: string, crId: string): Promise<unknown> {
+  const r = await call({ ...w, token }, 'GET', `/v1/projects/${w.projectId}/change-requests/${crId}`);
+  expect(r.status).toBe(200);
+  const cr = (r.body.change_request ?? r.body) as { metadata?: { held_change?: { revision?: unknown } } };
+  return cr.metadata?.held_change?.revision;
+}
+
+/** A service account of `w` with a project role of `actions`. */
+async function serviceAccountWith(w: Workspace, actions: string[]) {
+  const sa = await createServiceAccount({ accountId: w.accountId, name: `merge-${crypto.randomUUID().slice(0, 8)}`, createdBy: w.owner });
+  const roleId = crypto.randomUUID();
+  await db.insert(iamRoles).values({ roleId, accountId: w.accountId, key: `merge-sa-${roleId.slice(0, 8)}`, name: 'Synthetic service role', scopeType: 'project' });
+  await db.insert(iamRoleActions).values(actions.map((action) => ({ roleId, action })));
+  await insertIntoView(db, iamPolicies, { accountId: w.accountId, principalType: 'token', principalId: sa.serviceAccountId, roleId, scopeType: 'project', scopeId: w.projectId });
+  clearAuthorizeCaches();
+  return sa;
+}
+
+describe('security review 1 (AD13): an allowlist of content keys; every other key needs manage', () => {
+  test('a writer of the file changes run, permission, subagents or space: 202; a key no schema knows: refused, nothing saved; the prompt and the description: 200', async () => {
+    const w = await workspace();
+    const head = fx.headOf(w);
+    // A writer of the file, one per change: each suggestion is that person's own.
+    const writer = async () => {
+      const person = await personWithId(w, { actions: READS }, 'allowlist');
+      await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: person.userId }, 'write');
+      return person;
+    };
+    const withLine = (line: string) => ({ path: 'agents/alpha.yaml', content: `${agentFile('alpha', 'Before.')}    ${line}\n` });
+    for (const line of ['run: ./synthetic-deploy.sh', 'permission:\n      bash: allow', 'subagents: all', 'space: synthetic-ops']) {
+      const r = await change(w, (await writer()).bearer, [withLine(line)]);
+      expect([line, r.status, String((r.body.reason as { text?: string } | undefined)?.text ?? r.body.error)]).toEqual([line, 202, expect.stringContaining('needs manage on /Agents/alpha.yaml')]);
+    }
+    const unknown = await change(w, (await writer()).bearer, [withLine('not_a_key_yet: 1')]);
+    expect(unknown.status).toBe(422);
+    expect(fx.headOf(w)).toBe(head);
+    const content = await personWithId(w, { actions: READS }, 'content');
+    await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: content.userId }, 'write');
+    const saved = await change(w, content.bearer, [{ path: 'agents/alpha.yaml', content: `${agentFile('alpha', 'Described again.')}    prompt: A synthetic prompt.\n` }]);
+    expect([saved.status, saved.body.status]).toEqual([200, 'applied']);
+  });
+});
+
+describe('security review 2 (AD29): bytes outside the changed sections need write on /Config', () => {
+  test('a member with only project.file.read edits a comment of kortix.yaml: 202, not 200; with project.file.write: 200', async () => {
+    const w = await workspace();
+    const head = fx.headOf(w);
+    const root = fx.fileAtHead(w, 'kortix.yaml')!;
+    const commented = `# A comment a reader adds.\n${root}`;
+    const reader = await personWithId(w, { actions: READS }, 'commenter');
+    const held = await change(w, reader.bearer, [{ path: 'kortix.yaml', content: commented }]);
+    expect(held.status).toBe(202);
+    expect(String((held.body.reason as { text: string }).text)).toContain('outside the sections it changes');
+    expect(fx.headOf(w)).toBe(head);
+    // A section right alone does not cover the comment either.
+    const settings = await personWithId(w, { actions: [...READS, 'project.settings.write'] }, 'settingscomment');
+    expect((await change(w, settings.bearer, [{ path: 'kortix.yaml', content: commented.replace('  name: Synthetic\n', '  name: Renamed\n') }])).status).toBe(202);
+    const files = await personWithId(w, { actions: [...READS, FILE] }, 'filecomment');
+    expect((await change(w, files.bearer, [{ path: 'kortix.yaml', content: commented }])).status).toBe(200);
+  });
+});
+
+describe('security review 3 (AD17): a suggestion is read by who meets the requirements it stored', () => {
+  const GIT_READ = [...READS, 'project.gitops.read'];
+  const crPath = (w: Workspace, crId: string) => `/v1/projects/${w.projectId}/change-requests/${crId}`;
+  const seen = async (w: Workspace, token: string, crId: string) => {
+    const detail = await call({ ...w, token }, 'GET', crPath(w, crId));
+    const list = await call({ ...w, token }, 'GET', `/v1/projects/${w.projectId}/change-requests?status=all`);
+    return [detail.status, (list.body.change_requests as Array<{ cr_id: string }>).some((row) => row.cr_id === crId)];
+  };
+
+  test('a root connector section: a /Config writer without project.connector.write: 404; a section-only accepter reads and merges it', async () => {
+    const w = await workspace();
+    const suggester = await personWithId(w, { actions: GIT_READ }, 'rootsuggester');
+    const root = fx.fileAtHead(w, 'kortix.yaml')!.replace('project:\n', '  - slug: synthetic-crm\n    provider: mcp\n    url: https://crm.example.test/mcp\nproject:\n');
+    const held = await change(w, suggester.bearer, [{ path: 'kortix.yaml', content: root }]);
+    expect(held.status).toBe(202);
+    const cr = await heldRequest(w, held.body);
+    const fileWriter = await personWithId(w, { actions: [...GIT_READ, FILE] }, 'configwriter');
+    expect(await seen(w, fileWriter.bearer, cr.crId)).toEqual([404, false]);
+    const sectionOnly = await personWithId(w, { actions: [...GIT_READ, 'project.connector.write'] }, 'connectoronly');
+    expect(await seen(w, sectionOnly.bearer, cr.crId)).toEqual([200, true]);
+    const merged = await call({ ...w, token: sectionOnly.bearer }, 'POST', `${crPath(w, cr.crId)}/merge`, {});
+    expect(merged.status).toBe(200);
+    expect(fx.fileAtHead(w, 'kortix.yaml')).toContain('synthetic-crm');
+  });
+
+  test('a permission-line change: a writer of the file: 404; a manager of it (project.agent.write): 200', async () => {
+    const w = await workspace();
+    const suggester = await personWithId(w, { actions: GIT_READ }, 'linesuggester');
+    const held = await change(w, suggester.bearer, [{ path: 'agents/alpha.yaml', content: agentFile('alpha', 'Before.').replace('secrets: []', 'secrets: [ALPHA_KEY]') }]);
+    expect(held.status).toBe(202);
+    const cr = await heldRequest(w, held.body);
+    const writer = await personWithId(w, { actions: GIT_READ }, 'linewriter');
+    await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: writer.userId }, 'write');
+    expect(await seen(w, writer.bearer, cr.crId)).toEqual([404, false]);
+    expect((await call({ ...w, token: writer.bearer }, 'POST', `${crPath(w, cr.crId)}/merge`, {})).status).toBe(404);
+    const manager = await personWithId(w, { actions: [...GIT_READ, AGENT] }, 'linemanager');
+    expect(await seen(w, manager.bearer, cr.crId)).toEqual([200, true]);
+  });
+
+  test('the agent and skill scope: an accepter whose scope closes the agent whose prompt file it writes: 404; one granted the agent: 200', async () => {
+    const w = await workspace({
+      'agents/secretive.yaml': `${agentFile('secretive', 'A closed agent.')}    prompt_file: prompts/secretive.md\n`,
+      'prompts/secretive.md': 'Synthetic closed prompt v1.\n',
+    });
+    const suggester = await personWithId(w, { actions: GIT_READ }, 'scopesuggester');
+    const granted = await personWithId(w, { actions: [...GIT_READ, FILE] }, 'scopegranted');
+    const closed = await personWithId(w, { actions: [...GIT_READ, FILE] }, 'scopeclosed');
+    for (const principalId of [w.owner, suggester.userId, granted.userId]) {
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'secretive', principalType: 'member', principalId, grantedBy: w.owner });
+    }
+    clearAuthorizeCaches();
+    const held = await change(w, suggester.bearer, [{ path: 'prompts/secretive.md', content: 'Synthetic closed prompt v2.\n' }]);
+    expect(held.status).toBe(202);
+    const cr = await heldRequest(w, held.body);
+    expect(await seen(w, closed.bearer, cr.crId)).toEqual([404, false]);
+    expect(await seen(w, granted.bearer, cr.crId)).toEqual([200, true]);
+  });
+});
+
+describe('security review 4: a join is a new revision; a merge may name the revision it read', () => {
+  test('revision 1, a join makes 2; a merge that names 1: 409 suggestion_changed, nothing saved; one that names 2: 200; none: optional', async () => {
+    const w = await workspace();
+    const GIT_READ = [...READS, 'project.gitops.read'];
+    const suggester = await personWithId(w, { actions: GIT_READ }, 'revsuggester');
+    const first = await change(w, suggester.bearer, [{ path: 'workflows/rev.md', content: '# v1\n' }]);
+    const cr = await heldRequest(w, first.body);
+    expect(await revisionOf(w, suggester.bearer, cr.crId)).toBe(1);
+    const joined = await change(w, suggester.bearer, [{ path: 'workflows/rev-after-review.md', content: '# added after review\n' }]);
+    expect([joined.status, (joined.body.change_request as { cr_id: string }).cr_id]).toEqual([202, cr.crId]);
+    expect(await revisionOf(w, suggester.bearer, cr.crId)).toBe(2);
+    const accepter = await personWithId(w, { actions: [...GIT_READ, FILE] }, 'revaccepter');
+    const listed = await call({ ...w, token: accepter.bearer }, 'GET', `/v1/projects/${w.projectId}/change-requests?status=all`);
+    const row = (listed.body.change_requests as Array<{ cr_id: string; metadata: { held_change: { revision: number } } }>).find((r) => r.cr_id === cr.crId);
+    expect(row?.metadata.held_change.revision).toBe(2);
+    const head = fx.headOf(w);
+    const stale = await call({ ...w, token: accepter.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, { expected_revision: 1 });
+    expect([stale.status, stale.body.code, stale.body.revision]).toEqual([409, 'suggestion_changed', 2]);
+    expect(fx.headOf(w)).toBe(head);
+    const merged = await call({ ...w, token: accepter.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, { expected_revision: 2 });
+    expect(merged.status).toBe(200);
+    expect(fx.fileAtHead(w, 'workflows/rev-after-review.md')).toBe('# added after review\n');
+    // Without `expected_revision` a merge does not compare (optional until the web sends it).
+    const other = await personWithId(w, { actions: GIT_READ }, 'revother');
+    const next = await heldRequest(w, (await change(w, other.bearer, [{ path: 'workflows/rev2.md', content: '# x\n' }])).body);
+    expect((await call({ ...w, token: accepter.bearer }, 'POST', `/v1/projects/${w.projectId}/change-requests/${next.crId}/merge`, {})).status).toBe(200);
+  });
+});
+
+describe('security review 5: a write that joins a suggestion runs the checks of a fresh write; only access holds', () => {
+  test('a join built on the held copy with a secret: 422 config_secret_detected, nothing stored; a fresh suggestion with a secret: 422 too', async () => {
+    const w = await workspace();
+    const suggester = await personWithId(w, { actions: READS }, 'secretjoiner');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'alpha', principalType: 'member', principalId: suggester.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
+    const agentConfig = `/v1/projects/${w.projectId}/agents/alpha/config`;
+    const first = await call({ ...w, token: suggester.bearer }, 'PUT', agentConfig, { behavior: { description: 'Suggested first.' } });
+    expect(first.status).toBe(202);
+    const cr = await heldRequest(w, first.body);
+    const heldText = async () => (await fx.heldFiles(cr.crId)).map((f) => [f.path, f.content === null ? null : Buffer.from(f.content).toString('utf8')]);
+    const before = await heldText();
+    // The route reads the person's held copy of agents/alpha.yaml: this write joins the suggestion.
+    const joined = await call({ ...w, token: suggester.bearer }, 'PUT', agentConfig, { behavior: { description: 'Suggested first.', prompt: `token: ${FAKE_GITHUB_TOKEN}` } });
+    expect([joined.status, joined.body.code]).toEqual([422, 'config_secret_detected']);
+    expect(await heldText()).toEqual(before);
+    expect(await revisionOf(w, suggester.bearer, cr.crId)).toBe(1);
+    const fresh = await personWithId(w, { actions: READS }, 'secretfresh');
+    const refused = await change(w, fresh.bearer, [{ path: 'workflows/fresh.md', content: `token: ${FAKE_GITHUB_TOKEN}\n` }]);
+    expect([refused.status, refused.body.code]).toEqual([422, 'config_secret_detected']);
+    const [open] = await db.select().from(changeRequests).where(and(eq(changeRequests.projectId, w.projectId), eq(changeRequests.createdBy, fresh.userId)));
+    expect(open).toBeUndefined();
+  });
+});
+
+describe('security review 6: only a person accepts a person\'s suggestion', () => {
+  test('a service account bearer with project.gitops.merge and project.members.manage: 403 CR_HELD_NEEDS_PERSON, nothing saved', async () => {
+    const w = await workspace();
+    const suggester = await personWithId(w, { actions: READS }, 'sasuggester');
+    const cr = await heldRequest(w, (await change(w, suggester.bearer, [edit('alpha', 'Suggested to a service account.')])).body);
+    const sa = await serviceAccountWith(w, [...READS, 'project.gitops.read', 'project.gitops.merge', 'project.members.manage', AGENT, FILE]);
+    const head = fx.headOf(w);
+    const r = await call({ ...w, token: sa.secret }, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, {});
+    expect([r.status, r.body.code]).toEqual([403, 'CR_HELD_NEEDS_PERSON']);
+    expect(fx.headOf(w)).toBe(head);
+  });
+});
+
+describe('security review 7a: with path_access on, an agent file declares exactly its own agent', () => {
+  test('another agent, or two: 422 config_agent_file_invalid; a file that already declares another agent: 422 on edit and remove; flag off: saved as today', async () => {
+    const odd = `agents:\n  oddity:\n    description: Declared in another agent's file.\n    tools: "*"\n    kortix_permissions: []\n    connectors: []\n    secrets: []\n`;
+    const w = await workspace({ 'agents/odd.yaml': odd });
+    const head = fx.headOf(w);
+    const manager = await personWithId(w, { actions: [...READS, AGENT, FILE] }, 'declares');
+    const other = await change(w, manager.bearer, [{ path: 'agents/beta.yaml', content: agentFile('gamma', 'Declared in beta.') }]);
+    expect([other.status, other.body.code]).toEqual([422, 'config_agent_file_invalid']);
+    const two = await change(w, manager.bearer, [{ path: 'agents/beta.yaml', content: `${agentFile('beta', 'Beta.')}${agentFile('gamma', 'Gamma.').replace('agents:\n', '')}` }]);
+    expect([two.status, two.body.code]).toEqual([422, 'config_agent_file_invalid']);
+    expect((await change(w, manager.bearer, [{ path: 'agents/odd.yaml', content: odd.replace('Declared in', 'Edited in') }])).status).toBe(422);
+    expect((await change(w, manager.bearer, [], ['agents/odd.yaml'])).status).toBe(422);
+    expect(fx.headOf(w)).toBe(head);
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
+    const owner = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, { base: fx.headOf(w), message: 'synthetic: flag off', files: [{ path: 'agents/odd.yaml', content: odd.replace('Declared in', 'Edited in') }], removes: [] });
+    expect(owner.status).toBe(200);
+  });
+});
+
+describe('security review 7b: a token scope refusal is never a suggestion', () => {
+  test('a workspace key whose scope leaves out project.agent.write: 403 key_scope_insufficient at the route and at the save; the same person\'s full key suggests', async () => {
+    const w = await workspace();
+    const person = await personWithId(w, { actions: READS }, 'scopedkey');
+    await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: person.userId }, 'write');
+    const scoped = (await createAccountToken({ accountId: w.accountId, userId: person.userId, name: 'synthetic-scoped-key', projectId: w.projectId, scopes: { permissions: ['project.file.read', 'project.trigger.create'] } })).secretKey;
+    const route = await call({ ...w, token: scoped }, 'PUT', `/v1/projects/${w.projectId}/agents/alpha/config`, { behavior: { description: 'By a scoped key.' } });
+    expect([route.status, route.body.code]).toEqual([403, 'key_scope_insufficient']);
+    const save = await change(w, scoped, [edit('alpha', 'By a scoped key.')]);
+    expect([save.status, save.body.code]).toEqual([403, 'key_scope_insufficient']);
+    const [open] = await db.select().from(changeRequests).where(and(eq(changeRequests.projectId, w.projectId), eq(changeRequests.createdBy, person.userId)));
+    expect(open).toBeUndefined();
+    // The same person's full key: the grant saves it.
+    expect((await change(w, person.bearer, [edit('alpha', 'By the full key.')])).status).toBe(200);
   });
 });

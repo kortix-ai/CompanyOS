@@ -11,7 +11,8 @@ import { actorOf } from '../../iam/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { closeChangeRequest, getCrById, isHeldChangeRequest, reopenChangeRequest, serializeChangeRequest } from '../change-requests';
-import { actsAsPerson, heldChangeOf, mergeHeldChange, personSuggests } from '../held-changes';
+import { actsAsPerson, heldChangeOf, isPersonSuggestion, mergeHeldChange, personSuggests } from '../held-changes';
+import { mayAcceptSuggestion } from '../../iam/path-access';
 import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { mergeNoticeFilterFor } from '../lib/change-request-prompt';
@@ -41,6 +42,10 @@ export function registerChangeRequestActionsRoutes(): void {
             allow_secrets: z.boolean().optional().openapi({
               description:
                 'Merge although the secret check flags what the change adds (409 `CR_SECRET_DETECTED`). A person only: any other credential gets 403 `CR_SECRET_OVERRIDE_REFUSED`. A change the check could not read in full needs no override from a person; it is recorded in `metadata.secret_scan_skipped`.',
+            }),
+            expected_revision: z.number().int().min(1).optional().openapi({
+              description:
+                "A person's suggestion (`head_ref` `held:person`): the revision the caller read (`metadata.held_change.revision`). A later write of its author joins the suggestion as a new revision; when the suggestion is at another revision, 409 `suggestion_changed`, nothing merged. Ignored for any other request.",
             }),
           }) } } },
       },
@@ -93,6 +98,16 @@ export function registerChangeRequestActionsRoutes(): void {
       }
 
       const held = isHeldChangeRequest(cr);
+      // A person's suggestion is accepted by a person only (AD17): no session, service account or bot key merges it.
+      if (isPersonSuggestion(cr) && !mayAcceptSuggestion({ person: actsAsPerson(await actorOf(c, loaded.row.accountId)), session: isProjectSessionPrincipal(c) })) {
+        return c.json(
+          {
+            error: `Change request #${cr.number} holds a person's suggestion. A person accepts it.`,
+            code: 'CR_HELD_NEEDS_PERSON',
+          },
+          403,
+        );
+      }
       // An agent's held config change waits for a person (held-changes.ts): no session merges it, whatever its grant.
       if (held && isProjectSessionPrincipal(c)) {
         return c.json(
@@ -138,6 +153,7 @@ export function registerChangeRequestActionsRoutes(): void {
             allowSecrets: body.allow_secrets === true,
             mergedBy: loaded.userId,
             scope: heldChangeScope(loaded),
+            ...(typeof body.expected_revision === 'number' ? { expectedRevision: body.expected_revision } : {}),
           })
         : await mergeChangeRequest({
             caller: {

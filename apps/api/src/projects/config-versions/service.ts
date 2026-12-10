@@ -233,7 +233,7 @@ import {
 import { CONFIG_PATH_MAX_BYTES, versionPathLists, versionRecords, type ConfigPathChange } from '../config-volume/paths';
 import { normalizeTreePath } from '../git/mirror';
 import { heldChangeHolds, personSuggests, writerHeldKey } from '../held-changes';
-import { storeHeldChange, type ConfigSaveFailure, type ConfigSaveHeld } from '../lib/config-save';
+import { joiningHold, storeHeldChange, type ConfigSaveFailure, type ConfigSaveHeld } from '../lib/config-save';
 import { triggerSaveCheck } from '../lib/config-trigger-check';
 import type { ProjectRow } from '../lib/serializers';
 import { diffVersionFiles } from './detail-diff';
@@ -381,7 +381,7 @@ async function writeChange(writer: ConfigWriter, project: ProjectRow, change: Co
   const options: ApplyConfigChangeOptions = { ...writeOptions(writer, guard, deadline), check };
   if (!writer.hold) return answerOutcome(await applyConfigChange(writer.actor, project, change, options));
   const joins = await heldChangeHolds(project.projectId, writerHeldKey(writer, personSuggests(project)) ?? writer.sessionId, [...change.files.map((f) => f.path), ...change.removes]);
-  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? 'always' : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
+  const outcome = await applyOrHoldConfigChange(writer.actor, project, change, { ...options, hold: joins ? joiningHold(writer.hold) : writer.hold, ...(joins ? { joinsHeld: true } : {}) });
   if (outcome.status !== 'held') return answerOutcome(outcome);
   return heldAnswer(await storeHeldChange(writer, project, outcome, change.message));
 }

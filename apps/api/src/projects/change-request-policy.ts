@@ -10,6 +10,7 @@
  * branch SERVER-side, never passing through the proxy at all.
  */
 import { normalizeTriggerEntry, parseManifestText } from '@kortix/manifest-schema';
+import { isMap, isScalar, parseDocument } from 'yaml';
 import {
   CAPABILITY_EVENTS,
   capabilitiesSourceNeeds,
@@ -275,6 +276,72 @@ export function requiredManifestActions(
   }
   for (const key of was.keys()) if (!now.has(key)) required.add('project.trigger.delete');
   return MANIFEST_WRITE_ACTIONS.filter((action) => required.has(action));
+}
+
+/**
+ * The top-level entries of one manifest file's text, for
+ * {@link bytesOutsideSectionsChanged}: the text before the first entry
+ * (`lead`), and each entry's key and bytes. An entry's bytes run from the
+ * comment lines directly above its key (no blank line between) to the next
+ * entry's. Null when the text is no YAML, or no block map at its top: no
+ * byte of it can be told to a section. An empty text, or one of comments
+ * only, has no entry.
+ */
+function topLevelEntries(text: string): { lead: string; entries: Array<{ key: string; text: string }> } | null {
+  const doc = parseDocument(text);
+  if (doc.errors.length > 0) return null;
+  const contents = doc.contents;
+  if (contents === null) return { lead: text, entries: [] };
+  if (!isMap(contents) || contents.flow) return null;
+  const starts: Array<{ key: string; at: number }> = [];
+  for (const pair of contents.items) {
+    if (!isScalar(pair.key) || !pair.key.range) return null;
+    // The key's line, then each comment line directly above it.
+    let at = text.lastIndexOf('\n', pair.key.range[0] - 1) + 1;
+    while (at > 0) {
+      const above = text.lastIndexOf('\n', at - 2) + 1;
+      if (!text.slice(above, at - 1).trimStart().startsWith('#')) break;
+      at = above;
+    }
+    starts.push({ key: String(pair.key.value), at });
+  }
+  const lead = text.slice(0, starts[0]?.at ?? text.length);
+  return { lead, entries: starts.map((s, i) => ({ key: s.key, text: text.slice(s.at, starts[i + 1]?.at ?? text.length) })) };
+}
+
+/**
+ * Whether a change of one manifest file (the root, or a file it imports that
+ * is no agent file) changes bytes that no changed section accounts for
+ * (Drive-style Access Plan AD29, `path_access` on): a comment, a quote or
+ * the formatting of a section whose data does not change, or of the text
+ * before the first section. The bytes of a section whose data changes
+ * (`parseManifestText`, as {@link requiredManifestActions} compares it) are
+ * that section's, and its section action covers them. Trailing whitespace of
+ * a section, and of the text before it, does not count. A side that is no
+ * block map (`topLevelEntries`) or does not parse: any byte change counts. No
+ * text (null): an empty file.
+ */
+export function bytesOutsideSectionsChanged(baseText: string | null, headText: string | null): boolean {
+  const before = baseText ?? '';
+  const after = headText ?? '';
+  if (before === after) return false;
+  const was = topLevelEntries(before);
+  const now = topLevelEntries(after);
+  const data = (text: string): Record<string, unknown> | null => {
+    if (!text.trim()) return {};
+    try {
+      return parseManifestText(text);
+    } catch {
+      return null;
+    }
+  };
+  const wasData = data(before);
+  const nowData = data(after);
+  if (!was || !now || !wasData || !nowData) return true;
+  if (was.lead.trimEnd() !== now.lead.trimEnd()) return true;
+  const unchanged = (key: string) => canonicalJson(wasData[key]) === canonicalJson(nowData[key]);
+  const kept = (entries: Array<{ key: string; text: string }>) => entries.filter((e) => unchanged(e.key)).map((e) => [e.key, e.text.trimEnd()]);
+  return JSON.stringify(kept(was.entries)) !== JSON.stringify(kept(now.entries));
 }
 
 /**

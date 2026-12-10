@@ -205,6 +205,7 @@ import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
 import { authorize, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
 import {
+  agentFileDeclarationIssue,
   agentHoldsAgent,
   agentOfTree,
   agentPermissionLinesChanged,
@@ -220,8 +221,10 @@ import {
   treeLevel,
   treePath,
   treeWriteAction,
+  joinRequirements,
   writeLevel,
   type ConfigAccessFacts,
+  type SuggestionRequirements,
   type WriteLevelFacts,
   type WriteNeed,
   type WriteShortfall,
@@ -232,7 +235,7 @@ import { boundedIssues } from '../../openapi';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { grantNewlyHolds } from '../agents/automerge-grant';
 import { grantsOfManifestText, unreadManifestGrants } from '../agents/grants';
-import { ownFileAgents, requiredManifestActions } from '../change-request-policy';
+import { bytesOutsideSectionsChanged, ownFileAgents, requiredManifestActions } from '../change-request-policy';
 import {
   CONFIG_FILE_MAX_BYTES,
   CONFIG_LIST_MAX_PAGES,
@@ -374,9 +377,17 @@ export type ConfigChangeAppliedOutcome = ConfigChangeApplied & { noop?: boolean 
  * refuses it; `when_access_needed` (`path_access` on, a person: Drive-style
  * Access Plan A3.1), only when the write decision (the path levels) or a
  * section right (check 3) refuses it, at a level above none. Every other
- * refusal answers as without a hold.
+ * refusal answers as without a hold. `join_when_access_needed`: a person's
+ * write that joins their open suggestion (`path_access` on): held as
+ * `always`, and every refusal but the access decision's answers as without
+ * a hold, as for a write that joins nothing.
  */
-export type ConfigChangeHoldRule = 'always' | 'when_person_needed' | 'when_access_needed';
+export type ConfigChangeHoldRule = 'always' | 'when_person_needed' | 'when_access_needed' | 'join_when_access_needed';
+
+/** Whether rule `hold` holds a change that every check passes (`always`, and a person's join). */
+function holdsAlways(hold: ConfigChangeHoldRule | undefined): boolean {
+  return hold === 'always' || hold === 'join_when_access_needed';
+}
 
 /**
  * A change held for a person (P4.4): what the save would have sent, on
@@ -391,6 +402,8 @@ export interface ConfigChangeHeld {
   author: ConfigAuthor;
   files: Array<{ path: string; bytes: Uint8Array; mode: ConfigFileMode | null }>;
   removes: string[];
+  /** `path_access` on: what accepting it asks (AD17), for a person's suggestion to store (held-changes.ts). */
+  requires?: SuggestionRequirements;
 }
 
 type RefusalDetail = Omit<ConfigChangeRefused, 'status' | 'http_status' | 'code' | 'error'>;
@@ -574,25 +587,46 @@ async function checkAt(
   opts: ApplyConfigChangeOptions,
   scan: boolean,
   principal: ConfigPrincipalLoader,
-): Promise<{ denied: ConfigChangeRefused | null; needsPerson: ConfigChangeRefused | null; accessOnly: boolean; record: CompileRecord }> {
+): Promise<{
+  denied: ConfigChangeRefused | null;
+  needsPerson: ConfigChangeRefused | null;
+  accessOnly: boolean;
+  record: CompileRecord;
+  requires?: SuggestionRequirements;
+}> {
   const manifestPath = project.manifestPath ?? null;
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
-  // Check 1, with its folder check.
-  const pathRefusal = configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ?? (await folderRefusal(planned, on));
+  // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only.
+  const pathRefusal =
+    configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
+    (await folderRefusal(planned, on)) ??
+    (principal ? agentFileRefusal(planned, atBase, rootOf(before, compiled, manifestPath)) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
-  const personRefusal = async (): Promise<PersonRefusal | null> =>
-    (await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true)) ??
+  const otherRefusal = async (): Promise<PersonRefusal | null> =>
     other(opts.check ? await opts.check(before, compiled) : null) ??
     other(scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null);
+  // A person's hold (`path_access` on): an access refusal holds only when no other check refuses (a secret, a
+  // trigger's agent check): those answer as without a hold, so a suggestion never stores what a save refuses.
+  const personHold = opts.hold === 'when_access_needed' || opts.hold === 'join_when_access_needed';
+  const personRefusal = async (): Promise<PersonRefusal | null> => {
+    const access = await checkChange(actor, project, before, compiled, planned, principal, manifestPath, atBase, opts.accept === true);
+    if (access && !(personHold && access.holdable)) return access;
+    return (await otherRefusal()) ?? access;
+  };
   if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal())?.refused ?? validationRefusal(compiled), needsPerson: null, accessOnly: false, record: after.record };
   // Held (P4.4): checks 1 and 6 refuse, as a person cannot fix them by merging.
   const person = pathRefusal ? null : await personRefusal();
-  // A person's hold (`when_access_needed`): only the access decision holds; any other refusal answers as without a hold.
-  if (opts.hold === 'when_access_needed' && person && !person.holdable) return { denied: person.refused, needsPerson: null, accessOnly: false, record: after.record };
-  return { denied: pathRefusal ?? validationRefusal(compiled), needsPerson: person?.refused ?? null, accessOnly: person?.access === true, record: after.record };
+  // A person's hold (`when_access_needed`, or a join of their suggestion): only the access decision holds; any other
+  // refusal answers as without a hold.
+  if ((opts.hold === 'when_access_needed' || opts.hold === 'join_when_access_needed') && person && !person.holdable) {
+    return { denied: person.refused, needsPerson: null, accessOnly: false, record: after.record };
+  }
+  // `path_access` on: what accepting the held change asks (AD17), whoever wrote it.
+  const requires = principal && !pathRefusal ? await suggestionRequirements(before, compiled, planned, atBase, manifestPath) : undefined;
+  return { denied: pathRefusal ?? validationRefusal(compiled), needsPerson: person?.refused ?? null, accessOnly: person?.access === true, record: after.record, ...(requires ? { requires } : {}) };
 }
 
 /**
@@ -759,21 +793,21 @@ async function applyToVolume(
       if (tooLarge) return tooLarge;
       throw err;
     }
-    const { denied, needsPerson, accessOnly, record } = checked;
+    const { denied, needsPerson, accessOnly, record, requires } = checked;
     if (denied) return denied;
     // A request that answered already (its deadline) saves nothing, and holds nothing.
     opts.signal?.throwIfAborted();
     // A change that equals its base holds nothing: it answers as the save of it would (P4.4). `always` holds on the
     // first attempt only, so `on` is the base here. A file never read (over the size bound) is never the same. With
     // `path_access` on, a change held only by the access decision holds nothing either (the level replaced `always`).
-    const holdsNothing = opts.hold === 'always' ? !needsPerson : principal !== null && accessOnly;
+    const holdsNothing = holdsAlways(opts.hold) ? !needsPerson : principal !== null && accessOnly;
     if (opts.hold && holdsNothing && !opts.joinsHeld && unchanged(planned, atBase)) {
       return { status: 'applied', version: await configVersionAt(cv, on.id), noop: true };
     }
     // A retry's head can refuse what the base passed: the change is held then too, never saved past a check (P4.4).
-    if (opts.hold === 'always' || needsPerson) {
+    if (holdsAlways(opts.hold) || needsPerson) {
       const files = planned.files.map((f) => ({ path: f.path, bytes: f.bytes, mode: modes.get(f.path) ?? null }));
-      return { status: 'held', needs_person: needsPerson, base: change.base, author, files, removes: planned.removes };
+      return { status: 'held', needs_person: needsPerson, base: change.base, author, files, removes: planned.removes, ...(requires ? { requires } : {}) };
     }
     const result = await saveConfigVersionBytes(cv, {
       files: planned.files.map((f) => {
@@ -1183,7 +1217,22 @@ async function todaysAccessRefusal(
   return sectionRefusal(before, after, ask, verdicts, grantsBefore, grantsAfter, undefined);
 }
 
-/** Check 3: each section action the change needs (`requiredManifestActions`; `ownFile`: origin-aware, `path_access` on), and automerge newly held. */
+/** The section actions check 3 asks, once each, in order: `requiredManifestActions` (`ownFile`: origin-aware, `path_access` on), and automerge newly held. */
+function sectionActionsOf(
+  before: CompiledVersion,
+  after: CompiledVersion,
+  grantsBefore: ReturnType<typeof grantsOf>,
+  grantsAfter: ReturnType<typeof grantsOf>,
+  ownFile: { before: ReadonlySet<string>; after: ReadonlySet<string> } | undefined,
+): string[] {
+  const beforeText = before.manifest?.content ?? null;
+  const afterText = after.manifest?.content ?? null;
+  const required = [...requiredManifestActions(beforeText, afterText, after.manifest?.path ?? before.manifest?.path ?? null, ownFile)];
+  if (grantNewlyHolds(grantsBefore, grantsAfter, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)) required.push(PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
+  return [...new Set(required)];
+}
+
+/** Check 3: each section action the change needs ({@link sectionActionsOf}). `path_access` on (`scoped`): a token's scope refusal is no suggestion. */
 async function sectionRefusal(
   before: CompiledVersion,
   after: CompiledVersion,
@@ -1193,16 +1242,21 @@ async function sectionRefusal(
   grantsAfter: ReturnType<typeof grantsOf>,
   ownFile: { before: ReadonlySet<string>; after: ReadonlySet<string> } | undefined,
 ): Promise<PersonRefusal | null> {
-  const beforeText = before.manifest?.content ?? null;
-  const afterText = after.manifest?.content ?? null;
-  const required = [...requiredManifestActions(beforeText, afterText, after.manifest?.path ?? before.manifest?.path ?? null, ownFile)];
-  if (grantNewlyHolds(grantsBefore, grantsAfter, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)) required.push(PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
-  for (const action of new Set(required)) {
+  for (const action of sectionActionsOf(before, after, grantsBefore, grantsAfter, ownFile)) {
     const verdict = verdicts.get(action) ?? (await ask(action));
-    if (!verdict.allowed) return accessDenied(deny(action, verdict));
+    if (!verdict.allowed) return ownFile && TOKEN_SCOPE_REASONS.has(verdict.reason) ? scopeDenied(deny(action, verdict)) : accessDenied(deny(action, verdict));
   }
   return null;
 }
+
+/**
+ * The refusals of a token's own scope (`authorize`): a key whose scope leaves
+ * the action out, or a key bound to another workspace or account. No level
+ * and no grant lifts them, so with `path_access` on they are 403, never a
+ * suggestion.
+ */
+const TOKEN_SCOPE_REASONS: ReadonlySet<string> = new Set(['key_scope_insufficient', 'token_out_of_scope', 'token_account_shared', 'impersonation_scope']);
+const scopeDenied = (refusal: ConfigChangeRefused): PersonRefusal => ({ refused: refusal, access: true, holdable: false });
 
 /** What the write decision reads of one change on one head (`path_access` on). */
 interface AccessInput {
@@ -1223,8 +1277,10 @@ interface AccessInput {
  * Checks 2 and 3 with `path_access` on (Drive-style Access Plan A3.1, A7.1,
  * A2.4): the write decision. Every changed path takes its level
  * (`writeLevel`, iam/path-access.ts), agent files included (T4); the root
- * manifest and an imported non-agent file take section rights only
- * (`sectionFileLevel`, AD29). A path needs write, an agent file whose
+ * manifest and an imported non-agent file take section rights
+ * (`sectionFileLevel`, AD29), and their path level too when the change
+ * edits bytes outside the sections it changes ({@link sectionOnlyFiles}). A
+ * token's own scope refusal of a path's action is 403, never a suggestion. A path needs write, an agent file whose
  * permission lines change manage (AD13); a merge needs at least
  * `SUGGESTION_ACCEPT_LEVEL` (AD17). The first path below its need refuses
  * the change (`config_level_insufficient`, 403 naming the missing level and
@@ -1234,8 +1290,8 @@ interface AccessInput {
  */
 async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof grantsOf>, grantsAfter: ReturnType<typeof grantsOf>): Promise<PersonRefusal | null> {
   const { actor, before, after, planned, principal } = input;
-  const root = after.manifest?.path ?? before.manifest?.path ?? input.manifestPath ?? 'kortix.yaml';
-  const sections = sectionFiles(before, after, root);
+  const root = rootOf(before, after, input.manifestPath);
+  const sections = sectionOnlyFiles(before, after, root, planned, input.atBase);
   const tree = (path: string) => treePath(path, root);
   const needs = writeNeeds(planned, sections, root, input.atBase);
   // IAM: each write action the paths' rules ask, once.
@@ -1244,6 +1300,12 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
     if (!verdicts.has(action)) verdicts.set(action, await input.ask(action));
   };
   for (const { path } of needs) if (!sections.has(path)) await asked(treeWriteAction(tree(path)));
+  // A token's scope refusal is no suggestion: no level and no grant lifts it.
+  for (const { path } of needs) {
+    const action = treeWriteAction(tree(path));
+    const verdict = sections.has(path) ? undefined : verdicts.get(action);
+    if (verdict && !verdict.allowed && TOKEN_SCOPE_REASONS.has(verdict.reason)) return scopeDenied(deny(action, verdict));
+  }
   const credential = actor.credential;
   const agentGrant = credential.kind === 'agent_session' ? credential.agentGrant : null;
   const automerge = principal.kind === 'agent' ? await agentAutomerges(input.project, actor, agentGrant) : false;
@@ -1259,12 +1321,96 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   if (principal.kind === 'agent' && agentGrant) facts.holds = await agentsHeld(input, facts, agentGrant, grantsBefore, needs, asked);
   const levelOf = (path: string) => (sections.has(path) ? sectionFileLevel(principal.kind, automerge) : writeLevel(path, facts));
   const short = decideWrite(needs, levelOf, tree, input.accept ? SUGGESTION_ACCEPT_LEVEL : 'write');
-  if (short) return { refused: levelRefusal(short, facts, sections.has(short.path), needs), access: true, holdable: short.level !== 'none' };
-  const ownFile = {
+  if (short) return { refused: levelRefusal(short, facts, sections.has(short.path), needs, manifestFiles(before, after)), access: true, holdable: short.level !== 'none' };
+  return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFileOf(before, after, root));
+}
+
+/** The root manifest's path, from the compiled sides, else the project's, else `kortix.yaml`. */
+function rootOf(before: CompiledVersion, after: CompiledVersion, manifestPath: string | null): string {
+  return after.manifest?.path ?? before.manifest?.path ?? manifestPath ?? 'kortix.yaml';
+}
+
+/** The agents declared in their own files at each side (origin-aware check 3, `path_access` on). */
+function ownFileOf(before: CompiledVersion, after: CompiledVersion, root: string) {
+  return {
     before: ownFileAgents(before.manifest?.imports?.origins.agents, root),
     after: ownFileAgents(after.manifest?.imports?.origins.agents, root),
   };
-  return sectionRefusal(before, after, input.ask, verdicts, grantsBefore, grantsAfter, ownFile);
+}
+
+/**
+ * Flag on (AD29): the files that take section rights only ({@link
+ * sectionFiles}), less each the change writes or removes with bytes outside
+ * the sections it changes (`bytesOutsideSectionsChanged`: a comment, a quote
+ * or the formatting of an unchanged section), or whose text at the base was
+ * never read (over the size bound): those also take their path level, write
+ * on `/Config` (`project.file.write`, or a config grant).
+ */
+function sectionOnlyFiles(before: CompiledVersion, after: CompiledVersion, root: string, planned: PlannedChange, atBase: Map<string, FileState | null>): Set<string> {
+  const sections = sectionFiles(before, after, root);
+  const outside = (path: string, next: string | null) => {
+    const state = atBase.get(path) ?? null;
+    return (state !== null && state[0] === null) || bytesOutsideSectionsChanged(state?.[0] ?? null, next);
+  };
+  for (const f of planned.files) if (sections.has(f.path) && outside(f.path, f.content)) sections.delete(f.path);
+  for (const path of planned.removes) if (sections.has(path) && outside(path, null)) sections.delete(path);
+  return sections;
+}
+
+/**
+ * Flag on: 422 `config_agent_file_invalid` when a written agent file
+ * (`/Agents/<n>.yaml`) does not declare exactly agent `<n>`, after the change
+ * or at the base (`agentFileDeclarationIssue`): the level of an agent file is
+ * keyed on its name, so such a file would let a writer of one agent change
+ * another. A held change's merge refuses it the same way.
+ */
+function agentFileRefusal(planned: PlannedChange, atBase: Map<string, FileState | null>, root: string): ConfigChangeRefused | null {
+  const sides: Array<[string, string | null]> = [
+    ...planned.files.map((f): [string, string | null] => [f.path, f.content]),
+    ...[...planned.files.map((f) => f.path), ...planned.removes].map((path): [string, string | null] => [path, atBase.get(path)?.[0] ?? null]),
+  ];
+  for (const [path, text] of sides) {
+    const issue = agentFileDeclarationIssue(treePath(path, root), text);
+    if (issue) return refused(422, 'config_agent_file_invalid', `${issue} Nothing was saved.`, { paths: [path] });
+  }
+  return null;
+}
+
+/**
+ * Flag on: what accepting the change asks (AD17), whoever wrote it, for a
+ * person's suggestion to store: each changed path that takes its level and
+ * the level it needs ({@link writeNeeds}), the section actions
+ * ({@link sectionActionsOf}, origin-aware), and the agents and skills whose
+ * files it writes by the config at both sides (`resourcesWritten`). A side
+ * whose config cannot decide them names every agent and skill (`*`).
+ */
+async function suggestionRequirements(
+  before: CompiledVersion,
+  after: CompiledVersion,
+  planned: PlannedChange,
+  atBase: Map<string, FileState | null>,
+  manifestPath: string | null,
+): Promise<SuggestionRequirements> {
+  const root = rootOf(before, after, manifestPath);
+  const sections = sectionOnlyFiles(before, after, root, planned, atBase);
+  const paths = writeNeeds(planned, sections, root, atBase)
+    .filter((n) => !sections.has(n.path))
+    .map((n) => ({ tree: treePath(n.path, root), need: n.need }));
+  const actions = sectionActionsOf(before, after, grantsOf(before), grantsOf(after), ownFileOf(before, after, root));
+  const [{ resourcesWritten }, { declaredResourcesOf }] = await Promise.all([import('../lib/project-resources'), import('../lib/resource-config-at')]);
+  let declared: NonNullable<ReturnType<typeof declaredResourcesOf>>[] | null = [];
+  try {
+    for (const side of [before, after]) {
+      const one = declaredResourcesOf(side.manifest);
+      if (!one) declared = null;
+      else declared?.push(one);
+    }
+  } catch {
+    declared = null;
+  }
+  const resources = declared ? resourcesWritten(declared, changedPaths(planned)) : { agents: ['*'], skills: ['*'] };
+  // Joined onto none: each tree path once, at the most its changes need.
+  return joinRequirements({ paths: [], actions: [], agents: [], skills: [] }, { paths, actions, ...resources });
 }
 
 /**
@@ -1359,8 +1505,10 @@ async function agentsHeld(
 }
 
 /** 403 `config_level_insufficient`: the first path below its need, the level it needs and the level the writer has, and why. */
-function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: boolean, needs: readonly WriteNeed[]): ConfigChangeRefused {
+function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: boolean, needs: readonly WriteNeed[], manifest: ReadonlySet<string>): ConfigChangeRefused {
   const target = agentOfTree(short.tree);
+  // A manifest file that takes its path level: its bytes change outside the sections the change changes (AD29).
+  const outside = !section && target === null && manifest.has(short.path);
   const lines = needs.some((n) => n.path === short.path && n.need === 'manage');
   const why =
     facts.kind === 'borrowed'
@@ -1371,7 +1519,9 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
           ? ` Agent "${facts.agent}" does not hold every grant of agent "${target}".`
           : lines && short.need === 'manage'
             ? ` The change edits the permission lines of agent "${target}".`
-            : '';
+            : outside
+              ? ' The change edits the file outside the sections it changes (a comment, a quote or the formatting).'
+              : '';
   const what = section ? `${short.tree} (its sections)` : short.tree;
   return refused(403, 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}; the writer has ${short.level} there.${why}`, {
     action: treeWriteAction(short.tree),

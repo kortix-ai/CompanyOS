@@ -340,6 +340,17 @@ export async function storeHeldChange(
 }
 
 /**
+ * The hold rule of a write that joins its writer's open held change: a
+ * session's is `always` (P4.4); a person's (`when_access_needed`) is
+ * `join_when_access_needed`: held whole, and every refusal but the access
+ * decision's (a secret, a trigger's agent check) answers as for a write that
+ * joins nothing.
+ */
+export function joiningHold(hold: ConfigChangeHoldRule): ConfigChangeHoldRule {
+  return hold === 'when_access_needed' ? 'join_when_access_needed' : 'always';
+}
+
+/**
  * Save `change` on the config volume of `project` through `applyConfigChange`,
  * with each answer in the shape the writer answers today:
  * - applied: `ok` with the new version;
@@ -406,7 +417,7 @@ export async function saveConfigChange(
       const paths = [...change.files.map((f) => f.path), ...change.removes];
       const joins = !!change.heldRead || (await heldChangeHolds(project.projectId, writerHeldKey(writer, personSuggests(project)) ?? (writer.system ? null : writer.sessionId), paths));
       const refusedBefore = writer.system ? null : (writer.needsPerson ?? null);
-      outcome = await applyOrHoldConfigChange(writer.actor, project, sent, { ...options, hold: joins || refusedBefore ? 'always' : hold, ...(joins ? { joinsHeld: true } : {}) });
+      outcome = await applyOrHoldConfigChange(writer.actor, project, sent, { ...options, hold: joins || refusedBefore ? joiningHold(hold) : hold, ...(joins ? { joinsHeld: true } : {}) });
       if (outcome.status === 'held' && refusedBefore && !outcome.needs_person) outcome = { ...outcome, needs_person: refusedBefore };
       // A change equal to its base holds nothing: the refused check answers, as it did before.
       if (outcome.status === 'applied' && refusedBefore) throw routeRefusalOf(writerRef) ?? buildDenialError(refusalActionOf(refusedBefore.action), refusedBefore.code, refusedBefore.error);

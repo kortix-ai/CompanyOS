@@ -147,10 +147,11 @@ user, and remove both `GOOGLE_REVIEW_*` lines.
 - Keep the developer contacts on Branding current. Google sends recertification
   and policy notices there.
 - Google's Workspace AI Tools Addendum: from 2027-02-01, an external AI agent
-  that calls the Workspace REST APIs directly gets Standard Tier quotas only
-  (Google's "Workspace API and MCP server pricing and billing tiers" guide).
-  Higher quotas need Google's Workspace MCP servers or `gwscli`. The
-  connectors in `apps/api/src/connectors/google/` call the REST APIs.
+  that calls the Workspace REST APIs directly gets Standard Tier quotas only;
+  Google requires external AI agents to use its Workspace MCP servers or
+  `gwscli` (Google's "Workspace API and MCP server pricing and billing
+  tiers" guide). The connectors in `apps/api/src/connectors/google/` call
+  the REST APIs.
 
 ## Status log
 
@@ -189,9 +190,8 @@ recertification.
   factor in that sign-in. A password-only session or any API token gets HTTP
   403 admin_mfa_required."
 
-- 2026-12-04: CASA started at TAC Security, the lab Google prefers: plan AL1
-  Basic (two revalidations). Scan target: staging, the only environment with
-  the Google client.
+- 2026-12-04: CASA paid at TAC Security, the lab Google prefers. Scan target:
+  staging, the only environment with the Google client.
 - 2026-11-29: Google's email "[Action Needed] OAuth Verification Request
   Acknowledgement": the review needs an ADA-CASA AL1 (formerly Tier 2)
   assessment of `kortix-connectors`. Deadline: 2027-02-27. After the lab's

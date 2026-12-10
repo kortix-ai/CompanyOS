@@ -435,7 +435,8 @@ export function registerProjectFilesRoutes(): void {
         : ({ store: 'git', project: await withProjectGitAuth(loaded.row) } as const);
       if (target.store === 'git' && !(await remoteBranchExists(target.project, body.ref))) return c.json({ error: 'Branch not found' }, 404);
       // The paths are the head's and those of the branch written: a prompt file moved there is denied too.
-      const denier = await resourceDenierAtRef(denierContext(loaded, projectId), body.ref);
+      // A write: a config grant opens a path the scope hides only at write or above.
+      const denier = await resourceDenierAtRef({ ...denierContext(loaded, projectId), need: 'write' }, body.ref);
       if (denier?.isDenied(path)) return c.json({ error: 'File not found' }, 404);
       // The push gate's rule for an edit made here: the default branch never
       // gets a kortix.yaml that is not YAML (the git proxy checks pushes).

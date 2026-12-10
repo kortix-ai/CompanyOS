@@ -14,6 +14,7 @@
  */
 import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../../iam';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { agentListAllows, getAgentGrant } from '../../iam/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { privateChannelFoldersFor, sessionPrivateChannelFolder } from '../../drives/service';
@@ -45,6 +46,7 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
   ]);
   const viewer: Viewer = {
     userId: loaded.userId as string,
+    peopleGrants: resolveFeatureFlag(loaded.row.metadata, 'path_access'),
     projectWrite,
     manageAny,
     privateFolders: folders.visible,

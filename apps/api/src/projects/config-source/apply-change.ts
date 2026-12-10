@@ -1381,7 +1381,8 @@ function agentFileRefusal(planned: PlannedChange, atBase: Map<string, FileState 
  * person's suggestion to store: each changed path that takes its level and
  * the level it needs ({@link writeNeeds}), the section actions
  * ({@link sectionActionsOf}, origin-aware), and the agents and skills whose
- * files it writes by the config at both sides (`resourcesWritten`). A side
+ * files it writes by the config at both sides, and the agent of each agent
+ * file it writes (`resourcesWritten`, as PR5's read scope hides them). A side
  * whose config cannot decide them names every agent and skill (`*`).
  */
 async function suggestionRequirements(
@@ -1408,7 +1409,7 @@ async function suggestionRequirements(
   } catch {
     declared = null;
   }
-  const resources = declared ? resourcesWritten(declared, changedPaths(planned)) : { agents: ['*'], skills: ['*'] };
+  const resources = declared ? resourcesWritten(declared, changedPaths(planned), root) : { agents: ['*'], skills: ['*'] };
   // Joined onto none: each tree path once, at the most its changes need.
   return joinRequirements({ paths: [], actions: [], agents: [], skills: [] }, { paths, actions, ...resources });
 }

@@ -296,8 +296,14 @@ describe('A3.2 (AD17): a person with write on every held path reads and merges a
     await storeGrant(w, 'config', '/Config/workflows', { type: 'user', id: granted.userId }, 'write');
     expect([(await detail(granted.bearer)).status, await listed(granted.bearer)]).toEqual([200, true]);
 
-    // A writer of every held path, with neither project.members.manage nor project.gitops.merge: lists, reads, diffs and merges it.
+    // A writer of every held path whose agent scope closes alpha: PR5's read scope hides agents/alpha.yaml, so 404 and not listed.
+    const closed = await personWithId(w, { actions: [...GIT_READ, AGENT, FILE] }, 'closedaccepter');
+    expect([(await detail(closed.bearer)).status, (await merge(closed.bearer)).status, await listed(closed.bearer)]).toEqual([404, 404, false]);
+
+    // A writer of every held path who uses alpha, with neither project.members.manage nor project.gitops.merge: lists, reads, diffs and merges it.
     const writer = await personWithId(w, { actions: [...GIT_READ, AGENT, FILE] }, 'accepter');
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'alpha', principalType: 'member', principalId: writer.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
     expect([await listed(writer.bearer), (await detail(writer.bearer)).status]).toEqual([true, 200]);
     const changed = await diff(writer.bearer);
     expect(changed.status).toBe(200);
@@ -416,6 +422,10 @@ describe('security review 3 (AD17): a suggestion is read by who meets the requir
     expect(await seen(w, writer.bearer, cr.crId)).toEqual([404, false]);
     expect((await call({ ...w, token: writer.bearer }, 'POST', `${crPath(w, cr.crId)}/merge`, {})).status).toBe(404);
     const manager = await personWithId(w, { actions: [...GIT_READ, AGENT] }, 'linemanager');
+    // PR5's read scope: the manager reads agents/alpha.yaml only while alpha is open to them.
+    expect(await seen(w, manager.bearer, cr.crId)).toEqual([404, false]);
+    await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'alpha', principalType: 'member', principalId: manager.userId, grantedBy: w.owner });
+    clearAuthorizeCaches();
     expect(await seen(w, manager.bearer, cr.crId)).toEqual([200, true]);
   });
 

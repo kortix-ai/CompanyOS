@@ -105,13 +105,14 @@ interface Accepting {
 // replica-local: one entry per request, keyed by its context; released with it.
 const accepting = new WeakMap<Context, Promise<Accepting>>();
 
-/** The caller's {@link Accepting}, loaded once per request: their config grants, and IAM's object rules for agents and skills (no config read). */
+/** The caller's {@link Accepting}, loaded once per request: their config grants, and their read scope of agents and skills (IAM's object rules, opened by config grants; no config read). */
 function acceptingOf(c: Context, loaded: Loaded): Promise<Accepting> {
   let facts = accepting.get(c);
   if (!facts) {
     facts = (async () => ({
       accepter: await loadSuggestionAccepter(loaded.actor, loaded.row.projectId),
-      hidden: await hiddenResourcesForRequest({ actor: loaded.actor, projectId: loaded.row.projectId }),
+      // PR5's read scope (`path_access` on: a config grant that reaches the caller opens a name IAM closes).
+      hidden: await hiddenResourcesForRequest({ actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row }),
     }))();
     accepting.set(c, facts);
   }
@@ -148,9 +149,10 @@ async function acceptsSuggestion(c: Context, loaded: Loaded, view: ProjectReadVi
  * the diff leaves out and when the merge answers 404, with one rule for
  * both, so a merge never lands a path its diff hides.
  */
-export function heldChangeScope(loaded: Parameters<typeof projectReadView>[1]): HeldScope {
-  // The request's own actor: a service account bearer stays a service account.
-  const ctx = { actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row };
+export function heldChangeScope(loaded: Parameters<typeof projectReadView>[1], need: 'read' | 'write' = 'read'): HeldScope {
+  // The request's own actor: a service account bearer stays a service account. A merge is a
+  // write (`need`): a config grant opens a path the scope hides only at write or above.
+  const ctx = { actor: loaded.actor, projectId: loaded.row.projectId, row: loaded.row, need };
   return {
     applies: () => resourceScopeApplies(ctx),
     versions: (head, refs, max) => resourceDeniersAtVersions(ctx, head, refs, max),

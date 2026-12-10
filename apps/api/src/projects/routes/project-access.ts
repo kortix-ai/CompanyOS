@@ -4,6 +4,8 @@ import { invalidateIamCacheForUser } from '../../iam/cache-invalidation';
 import { actorOf } from '../../iam/actor';
 import { visibleDirectory, visibleProjectRoster } from '../../iam/directory-visibility';
 import { revokeProjectRole } from '../../iam/assignments';
+import { revokePersonShares } from '../../drives/service';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { parseAssignableProjectRole, PROJECT_ROLE_INPUT_ERROR } from '../../iam/roles';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { isAccountManager, type AccountRole } from '../access';
@@ -176,10 +178,14 @@ export function registerProjectAccessRoutes(): void {
       return c.json({ error: 'Owners and admins have implicit access to every project' }, 409);
     }
 
-    await revokeProjectRole(await actorOf(c, loaded.row.accountId), loaded.row.accountId, projectId, {
+    const writer = await actorOf(c, loaded.row.accountId);
+    await revokeProjectRole(writer, loaded.row.accountId, projectId, {
       type: 'user',
       id: targetUserId,
     });
+    // `path_access` on: a Drive share with a person counts, so their manual shares in this
+    // project go with them (Drive-style Access Plan A2.6). Off, they stay inert, as before.
+    if (resolveFeatureFlag(loaded.row.metadata, 'path_access')) await revokePersonShares(writer, loaded.row.accountId, projectId, targetUserId);
     invalidateIamCacheForUser(targetUserId);
 
     return c.json({ ok: true }, 200);

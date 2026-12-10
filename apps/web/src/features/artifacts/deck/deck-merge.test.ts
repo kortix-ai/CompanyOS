@@ -174,6 +174,25 @@ describe('mergeAgentEdit', () => {
     expect(ids).toEqual(['e2aaaaa', 'e1aaaaa']);
   });
 
+  test('a slide the person deleted goes, unless the agent changed it', () => {
+    const base = deck(s1() + s2());
+    const mine = deck(s1());
+    // The agent left slide 2 alone: it goes, with its elements.
+    const gone = mergeAgentEdit(base, mine, deck(s1('Hello') + s2()));
+    expect(parseDeck(gone.html).slides().map((s) => s.id)).toEqual(['s1aaaaa']);
+    expect(parseDeck(gone.html).element('e3bbbbb')).toBeNull();
+    // The agent changed slide 2: it stays whole.
+    const kept = mergeAgentEdit(base, mine, deck(s1('Hello') + s2('Agent body')));
+    expect(parseDeck(kept.html).slides().map((s) => s.id)).toEqual(['s1aaaaa', 's2bbbbb']);
+    expect(text(kept.html, 'e3bbbbb')).toBe('Agent body');
+  });
+
+  test('a theme both changed is reported, so the toast shows', () => {
+    const at = (theme: string) =>
+      `<!doctype html>\n<html data-kortix-deck="1"><head><title>T</title><style id="deck-theme">${theme}</style></head><body>${s1()}</body></html>`;
+    expect(mergeAgentEdit(at('a{}'), at('b{}'), at('c{}')).conflicts).toEqual(['deck-theme']);
+  });
+
   test('a comment the person deleted during the turn stays deleted when the agent also wrote comments', () => {
     const mk = (id: string, t = 'hi'): DeckComment => ({
       id, slideId: 's1aaaaa', elId: null, x: 1, y: 2, author: 'A', authorId: 'u', text: t,
@@ -224,6 +243,28 @@ describe('restoreElements', () => {
     expect(ids).toEqual(['e1aaaaa', 'e2aaaaa']);
     expect(text(r.html, 'e2aaaaa')).toBe('Mine sub');
     expect(text(r.html, 'e1aaaaa')).toBe('Hello');
+    expect(r.slides).toEqual(['s1aaaaa']);
+  });
+
+  test('the person position comes back too', () => {
+    const mine = deck(
+      `<section class="slide" data-slide="s1aaaaa"><h1 data-el="e1aaaaa">Title</h1><aside class="notes">n</aside></section>` +
+        `<section class="slide" data-slide="s2bbbbb"><p data-el="e3bbbbb">Body</p><p data-el="e2aaaaa">Mine sub</p></section>`,
+    );
+    const current = deck(s1('Title', 'Agent sub') + s2());
+    const r = restoreElements(current, mine, ['e2aaaaa']);
+    const d = parseDeck(r.html);
+    expect(d.element('e2aaaaa')?.closest('section')?.getAttribute('data-slide')).toBe('s2bbbbb');
+    expect(d.doc.querySelectorAll('[data-el="e2aaaaa"]').length).toBe(1);
+    expect(text(r.html, 'e2aaaaa')).toBe('Mine sub');
+    expect(r.slides.sort()).toEqual(['s1aaaaa', 's2bbbbb']);
+  });
+
+  test('the theme conflict puts the person theme back', () => {
+    const at = (theme: string) =>
+      `<!doctype html>\n<html data-kortix-deck="1"><head><title>T</title><style id="deck-theme">${theme}</style></head><body>${s1()}</body></html>`;
+    const r = restoreElements(at('agent{}'), at('mine{}'), ['deck-theme']);
+    expect(parseDeck(r.html).doc.querySelector('style#deck-theme')?.textContent).toBe('mine{}');
     expect(r.slides).toEqual(['s1aaaaa']);
   });
 

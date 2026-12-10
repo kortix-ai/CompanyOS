@@ -213,3 +213,42 @@ export function deleteReply(src: DeckSource, id: string, replyId: string): DeckO
       : null,
   );
 }
+
+// ---------------------------------------------------------------------------
+// Pin placement on the stage
+
+/** A pin's size on screen, in CSS pixels (avatar, number and padding). */
+export const PIN_H = 24;
+export const PIN_W = 48;
+/** Slide pixels between an element's edge and its pin. */
+export const PIN_GAP = 4;
+
+/**
+ * Where a pin goes, in screen pixels from the slide's top-left. An element pin (`box` given,
+ * `at` as fractions of it) sits above the element's top edge at the clicked x, so it never
+ * covers the element's text; with no room above it flips below the element. A point pin
+ * (`box` null, `at` in slide pixels) sits on its point. Either one stays inside the slide.
+ */
+export function pinPlace(
+  at: { x: number; y: number },
+  box: { x: number; y: number; w: number; h: number } | null,
+  slide: { w: number; h: number },
+  scale: number,
+): { left: number; top: number; below: boolean } {
+  const clamp = (v: number, max: number) => Math.round(Math.min(Math.max(0, v), Math.max(0, max)));
+  let x: number;
+  let top: number;
+  let below = false;
+  if (box) {
+    x = (box.x + Math.min(1, Math.max(0, at.x)) * box.w) * scale;
+    top = (box.y - PIN_GAP) * scale - PIN_H;
+    if (top < 0) {
+      top = (box.y + box.h + PIN_GAP) * scale;
+      below = true;
+    }
+  } else {
+    x = at.x * scale;
+    top = at.y * scale - PIN_H;
+  }
+  return { left: clamp(x, slide.w * scale - PIN_W), top: clamp(top, slide.h * scale - PIN_H), below };
+}

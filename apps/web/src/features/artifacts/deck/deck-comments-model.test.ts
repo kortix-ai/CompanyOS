@@ -10,8 +10,7 @@ import {
   replyTo,
   setResolved,
   writeComments,
-  type DeckComment,
-} from './deck-comments-model';
+  type DeckComment, pinPlace, PIN_H, PIN_W } from './deck-comments-model';
 import { parseDeck } from './deck-model';
 
 beforeAll(() => {
@@ -155,5 +154,25 @@ describe('comment ops', () => {
     expect(readComments(deleteReply(start, 'c1', 'r1').html)[0].replies).toEqual([]);
     expect(readComments(deleteComment(start, 'c1').html).map((c) => c.id)).toEqual(['c2']);
     expect(deleteComment(start, 'zz').slides).toEqual([]);
+  });
+});
+
+describe('pinPlace', () => {
+  const slide = { w: 1920, h: 1080 };
+  const box = { x: 100, y: 300, w: 800, h: 100 };
+  test('an element pin sits above the element at the clicked x', () => {
+    expect(pinPlace({ x: 0.5, y: 0.5 }, box, slide, 0.5)).toEqual({ left: 250, top: 148 - PIN_H, below: false });
+  });
+  test('no room above: the pin flips below the element', () => {
+    expect(pinPlace({ x: 0, y: 0 }, { ...box, y: 10 }, slide, 0.5)).toEqual({ left: 50, top: 57, below: true });
+  });
+  test('the pin stays inside the slide on the right and bottom', () => {
+    const p = pinPlace({ x: 1, y: 0 }, { x: 1800, y: 1000, w: 120, h: 80 }, slide, 0.5);
+    expect(p.left).toBe(960 - PIN_W);
+    expect(p.top).toBeLessThanOrEqual(540 - PIN_H);
+  });
+  test('a point pin sits on its point, kept inside the slide', () => {
+    expect(pinPlace({ x: 400, y: 200 }, null, slide, 0.5)).toEqual({ left: 200, top: 100 - PIN_H, below: false });
+    expect(pinPlace({ x: 1910, y: 5 }, null, slide, 0.5)).toEqual({ left: 960 - PIN_W, top: 0, below: false });
   });
 });

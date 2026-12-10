@@ -151,11 +151,16 @@ const shared = (a: Map<string, Element>, b: Map<string, Element>, c: Map<string,
 /** Three-way merge of one unit: `null` when the agent's version stands. */
 const pick = (b: string, m: string, t: string) => (m !== b && t === b ? m : null);
 
-function mergeHead(B: Document, M: Document, T: Document): boolean {
+/** The conflict id for `#deck-theme`: both sides changed it and the agent's version won. */
+export const THEME_CONFLICT = 'deck-theme';
+
+function mergeHead(B: Document, M: Document, T: Document, conflicts: string[]): boolean {
   let changed = false;
   // `#deck-theme`, whole.
   const theme = (d: Document) => d.querySelector('style#deck-theme');
-  const mTheme = pick(theme(B)?.outerHTML ?? '', theme(M)?.outerHTML ?? '', theme(T)?.outerHTML ?? '');
+  const [bt, mt, tt] = [B, M, T].map((d) => theme(d)?.outerHTML ?? '');
+  if (mt !== bt && tt !== bt && mt !== tt) conflicts.push(THEME_CONFLICT);
+  const mTheme = pick(bt, mt, tt);
   if (mTheme !== null) {
     const mine = theme(M);
     const t = theme(T);
@@ -212,13 +217,15 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
   const M = parseDeck(mine).doc;
   const T = parseDeck(theirs).doc;
   const conflicts: string[] = [];
-  let changed = mergeHead(B, M, T);
+  let changed = mergeHead(B, M, T, conflicts);
 
   // ── Slides ──
   const bSlides = byId(B, 'data-slide');
   const mSlides = byId(M, 'data-slide');
   const tSlides = () => byId(T, 'data-slide');
   const sharedSlides = shared(bSlides, mSlides, tSlides());
+  // The agent's slides as written, before this merge moves or deletes anything inside them.
+  const tSlideHtml = new Map([...tSlides()].map(([id, el]) => [id, el.outerHTML]));
   const tSlidePlaces = new Map([...tSlides()].map(([id, el]) => [id, placeSig(el, 'data-slide', sharedSlides)]));
   for (const m of slidesOf(M)) {
     const id = m.getAttribute('data-slide');
@@ -312,6 +319,9 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
   // still exist (kept by the person, or new from the agent) are lifted out first.
   for (const [id, b] of bEls) {
     if (mEls.has(id)) continue;
+    // In a slide the person deleted: the slide pass below decides for the whole slide.
+    const bSlide = b.closest('section.slide')?.getAttribute('data-slide');
+    if (bSlide && !mSlides.has(bSlide)) continue;
     const t = tEls().get(id);
     if (!t) continue;
     // A container compares by its own attributes: its children may have moved out already.
@@ -330,7 +340,7 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
   for (const [id, b] of bSlides) {
     if (mSlides.has(id)) continue;
     const t = tSlides().get(id);
-    if (t && slideSig(t) === slideSig(b) && t.outerHTML === b.outerHTML) {
+    if (t && tSlideHtml.get(id) === b.outerHTML) {
       t.remove();
       changed = true;
     }
@@ -349,9 +359,9 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
 }
 
 /**
- * Put `mine`'s version of `ids` back into `current` (the conflict toast's Undo): replaced where
- * both have it, re-inserted at the person's parent and sibling where the agent deleted it, and
- * removed where the person had deleted it.
+ * Put `mine`'s version of `ids` back into `current` (the conflict toast's Undo): each element as
+ * the person had it, at the person's parent and sibling; removed where the person deleted it.
+ * `THEME_CONFLICT` puts the person's `#deck-theme` back.
  */
 export function restoreElements(current: string, mine: string, ids: readonly string[]): DeckOpResult {
   const C = parseDeck(current).doc;
@@ -359,28 +369,37 @@ export function restoreElements(current: string, mine: string, ids: readonly str
   const mEls = byId(M, 'data-el');
   const slides = new Set<string>();
   const slideOf = (el: Element) => el.closest('section.slide')?.getAttribute('data-slide');
+  let theme = false;
   for (const id of ids) {
+    if (id === THEME_CONFLICT) {
+      const mt = M.querySelector('style#deck-theme');
+      const ct = C.querySelector('style#deck-theme');
+      if (mt && ct) ct.textContent = mt.textContent;
+      else if (mt) C.head.appendChild(C.importNode(mt, true));
+      else ct?.remove();
+      theme = true;
+      continue;
+    }
     const c = byId(C, 'data-el').get(id);
     const m = mEls.get(id);
-    if (c && m) {
+    if (c) {
       const slide = slideOf(c);
-      c.replaceWith(C.importNode(m, true));
       if (slide) slides.add(slide);
-    } else if (c) {
-      const slide = slideOf(c);
       c.remove();
-      if (slide) slides.add(slide);
-    } else if (m) {
-      const parent = parentIn(C, parentKey(m, 'data-el'));
-      if (!parent) continue;
-      const clone = C.importNode(m, true) as Element;
-      // One copy of each id: the person's inner elements replace any the agent kept elsewhere.
-      for (const inner of clone.querySelectorAll(EL)) byId(C, 'data-el').get(inner.getAttribute('data-el')!)?.remove();
-      insertLike(m, clone, parent, (eid) => byId(C, 'data-el').get(eid) ?? null, 'data-el');
-      const slide = slideOf(clone);
-      if (slide) slides.add(slide);
     }
+    if (!m) continue;
+    // The person's version, at the person's parent and next to the person's sibling.
+    const parent = parentIn(C, parentKey(m, 'data-el'));
+    if (!parent) continue;
+    const clone = C.importNode(m, true) as Element;
+    // One copy of each id: the person's inner elements replace any the agent kept elsewhere.
+    for (const inner of clone.querySelectorAll(EL)) byId(C, 'data-el').get(inner.getAttribute('data-el')!)?.remove();
+    insertLike(m, clone, parent, (eid) => byId(C, 'data-el').get(eid) ?? null, 'data-el');
+    const slide = slideOf(clone);
+    if (slide) slides.add(slide);
   }
+  // The theme reaches every slide: all of them change.
+  if (theme) for (const sl of slidesOf(C)) slides.add(sl.getAttribute('data-slide') ?? '');
   if (!slides.size) return { html: current, slides: [] };
   return { html: serializeDeck(C), slides: [...slides] };
 }

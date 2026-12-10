@@ -29,6 +29,7 @@ import {
   COMMENT_MAX,
   deleteComment,
   deleteReply,
+  pinPlace,
   readComments,
   replyTo,
   setResolved,
@@ -37,6 +38,7 @@ import {
 import { useDeck, useDeckStore } from './deck-context';
 import type { DeckOpResult } from './deck-model';
 import { hitChain, measureBox, stageElement, stageSlide } from './deck-stage-dom';
+import { SLIDE_H, SLIDE_W } from './deck-view';
 import { DeckStageContext } from './deck-context';
 
 /** The name Kortix replies carry. */
@@ -91,9 +93,6 @@ function Author({ name, kortix, email }: { name: string; kortix?: boolean; email
  * The comment layer over the stage: a pin per open thread on the slide on screen, and the
  * composer at the point the Comment tool placed. Pins follow their element.
  */
-/** Slide pixels between an element's top edge and the bottom of its pin. */
-const PIN_GAP = 4;
-
 export function DeckCommentLayer({ scale }: { scale: number }) {
   const t = useTranslations('artifacts.deck.comments');
   const store = useDeckStore();
@@ -107,12 +106,11 @@ export function DeckCommentLayer({ scale }: { scale: number }) {
     .filter(({ c }) => c.slideId === current && !c.resolved);
   const elIds = useMemo(() => [...new Set(onSlide.map(({ c }) => c.elId).filter((id): id is string => !!id))], [onSlide]);
   const boxes = useStageBoxes(elIds, scale);
+  const slide = { w: SLIDE_W, h: SLIDE_H };
   const place = (c: DeckComment) => {
-    if (!c.elId) return { x: c.x, y: c.y };
+    if (!c.elId) return pinPlace(c, null, slide, scale);
     const b = boxes.get(c.elId);
-    if (!b) return null;
-    // Above the element's top edge, at the clicked x: the pin never covers the element's text.
-    return { x: b.x + Math.min(1, Math.max(0, c.x)) * b.w, y: b.y - PIN_GAP };
+    return b ? pinPlace(c, b, slide, scale) : null;
   };
   return (
     <div className="pointer-events-none absolute inset-0" data-testid="deck-comment-layer">
@@ -128,10 +126,12 @@ export function DeckCommentLayer({ scale }: { scale: number }) {
               data-comment={c.id}
               aria-label={t('pinLabel', { n, author: c.author || t('someone') })}
               className={cn(
-                'bg-popover text-foreground pointer-events-auto absolute flex h-6 items-center gap-1 rounded-full rounded-bl-none border py-0.5 ps-0.5 pe-1.5 text-xs font-medium tabular-nums shadow-xs transition-colors',
+                'bg-popover text-foreground pointer-events-auto absolute flex h-6 items-center gap-1 rounded-full border py-0.5 ps-0.5 pe-1.5 text-xs font-medium tabular-nums shadow-xs transition-colors',
+                // The pointed corner faces the anchor: bottom-left above it, top-left below it.
+                at.below ? 'rounded-tl-none' : 'rounded-bl-none',
                 active && 'border-ring ring-ring/30 ring-2',
               )}
-              style={{ left: Math.round(at.x * scale), top: Math.round(at.y * scale) - 24 }}
+              style={{ left: at.left, top: at.top }}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={() => store.getState().openComment(c.id, c.slideId)}
             >
@@ -216,8 +216,8 @@ function CommentDraft({ scale }: { scale: number }) {
           maxLength={COMMENT_MAX}
           placeholder={t('placeholder')}
           aria-label={t('placeholder')}
-          // The popover is the box: the field draws none of its own.
-          className="border-0 bg-transparent px-1 focus:ring-0"
+          // The popover is the box: the field draws no border, only the focus halo.
+          className="border-0 bg-transparent px-1.5 focus-visible:ring-ring/30"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;

@@ -23,7 +23,7 @@ import type { GitBackedProject } from '../projects/git/types';
 import { extractAgents } from '../projects/agents';
 import { parseManifestString } from '../projects/triggers';
 import { ttlMemo } from '../shared/ttl-memo';
-import { rosterFromLoadedAgents, UNGOVERNED_ROSTER as UNGOVERNED, UNREADABLE_ROSTER as UNREADABLE, type DeclaredAgentRoster } from './session-agent';
+import { rosterFromLoadedAgents, UNAVAILABLE_ROSTER, UNGOVERNED_ROSTER as UNGOVERNED, UNREADABLE_ROSTER as UNREADABLE, type DeclaredAgentRoster } from './session-agent';
 
 const ROSTER_TTL_MS = 60_000;
 
@@ -33,7 +33,8 @@ async function readRoster(project: GitBackedProject, commit: string): Promise<De
     // A config volume version (`vc_…`) reads the volume at it, no git (Config Volume Plan P3.6); a commit reads git at it.
     found = await (await configReaderAt(project, commit, { gitAuth: 'none' })).readManifestFile({ strictRef: true });
   } catch {
-    return UNREADABLE;
+    // The read itself failed: nothing is known about the manifest (`viewSessionAgent`).
+    return UNAVAILABLE_ROSTER;
   }
   if (!found) return UNGOVERNED;
 

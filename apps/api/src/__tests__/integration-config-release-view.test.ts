@@ -27,7 +27,7 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 
 const helper = await import('./helpers/config-release-volume');
-const { V, store, workspace, archiveMembers, desired } = helper;
+const { V, fake, store, workspace, archiveMembers, desired } = helper;
 helper.useVolumeReleaseFixture('integration-config-release-view');
 const { eq, inArray, sql } = await import('drizzle-orm');
 const { accountMembers, configVolumes, projectMembers, projectSessions, projects, sessionSandboxes } = await import('@kortix/db');
@@ -667,6 +667,33 @@ describe("view mode: a view's compile failure names no cause, in the release, th
     });
     expect(pushed).toEqual({ applied: false, reason: NEUTRAL });
     expect(leaks(reloadDetail({ applied: false, reason: pushed.reason } as never))).toEqual([]);
+  });
+});
+
+describe("view mode, a roster read that fails (an outage): today's answer, never an empty config", () => {
+  test('the descriptor answers as with the flag off (503, the box retries) and builds no `{}` release; the fault cleared, the view serves', async () => {
+    const on = await setUp('crv-outage-on', ON);
+    const off = await setUp('crv-outage-off', OFF);
+    await grant(on, on.sa.alpha, '/Config/prompts/plan.md', 'read');
+    const ask = async (w: W) => {
+      __clearConfigReleaseCachesForTests();
+      // Every config volume call fails, the roster's read first (Platinum faked at `fetch`); the client's waits between retries are skipped.
+      const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+      fake.inject(/./, 503, 'unavailable', Number.MAX_SAFE_INTEGER);
+      try {
+        const res = await postDescriptor(w, w.alpha.sessionId, w.alpha.token);
+        const body = await res.text();
+        return { status: res.status, code: (JSON.parse(body) as { code?: string }).code, body };
+      } finally {
+        fake.clearFaults();
+        sleep.mockRestore();
+      }
+    };
+    const [seeded, today] = [await ask(on), await ask(off)];
+    expect([seeded.status, seeded.code]).toEqual([today.status, today.code]);
+    expect([seeded.status, seeded.code]).toEqual([503, 'config_volume_unavailable']);
+    expect(seeded.body).not.toContain('compiled_governance');
+    expect(await viewDesired(on, 'alpha').then((d) => d.variant)).toBe('view:alpha');
   });
 });
 

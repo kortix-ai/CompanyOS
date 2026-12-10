@@ -57,6 +57,13 @@ export interface DeclaredAgentRoster {
   defaultAgent: string | null;
   /** False when the manifest could not be read or parsed. Never decide on that. */
   readable: boolean;
+  /**
+   * Why `readable` is false. `invalid`: the manifest was read, but it or an
+   * agent entry does not parse. `unavailable`: the read itself failed (a
+   * config volume or database outage, a timeout), so nothing is known about
+   * the manifest. Absent on an unreadable roster: taken as `invalid`.
+   */
+  unreadable?: 'invalid' | 'unavailable';
   /** False when the project declares no agents at all — it adopted no governance. */
   governed: boolean;
   /** The runtime built-ins build/plan/general/explore run only when declared. Every roster read today sets it; a stored one may predate it. */
@@ -65,8 +72,10 @@ export interface DeclaredAgentRoster {
 
 /** A manifest with no enabled agent: it adopted no governance. */
 export const UNGOVERNED_ROSTER: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: true, governed: false };
-/** A manifest that could not be read or parsed: never decide on it. */
-export const UNREADABLE_ROSTER: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: false, governed: false };
+/** A manifest that was read but does not parse: never decide on it. */
+export const UNREADABLE_ROSTER: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: false, governed: false, unreadable: 'invalid' };
+/** A manifest read that failed: never decide on it. */
+export const UNAVAILABLE_ROSTER: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: false, governed: false, unreadable: 'unavailable' };
 
 /**
  * PURE. The roster of a manifest's loaded agents (`extractAgents`,
@@ -193,15 +202,20 @@ export function viewVariantFor(agent: string | null, roster: Pick<DeclaredAgentR
  *   with no default declared, or before that rule, is bound to it;
  * - the manifest dropped its agent: it is not re-pointed (the descriptor
  *   route's re-point runs with the flag off only);
- * - the roster cannot be read (a read that failed, an agent entry that does
- *   not parse): nothing proves the stored agent is still declared, so the
- *   session gets no agent's view, and no clone (fails closed). My Kortix
- *   keeps its own variant: it is the agent that repairs such a manifest.
+ * - the manifest was read, but it does not parse (`unreadable: 'invalid'`):
+ *   nothing proves the stored agent is still declared, so the session gets
+ *   no agent's view, and no clone (fails closed). My Kortix keeps its own
+ *   variant: it is the agent that repairs such a manifest.
+ *
+ * A read that failed (`unreadable: 'unavailable'`, an outage) decides
+ * nothing: the stored agent stands, as with the flag off, and the release's
+ * own read answers (an outage throws, and the descriptor route answers 503).
+ * It never yields an empty config.
  */
 export function viewSessionAgent(storedAgent: string | null | undefined, roster: DeclaredAgentRoster): string | null {
   const name = storedAgent?.trim();
   if (!name || name === DEFAULT_AGENT_SENTINEL) return null;
-  if (!roster.readable) return isMyKortixAgentName(name) ? name : null;
+  if (!roster.readable && roster.unreadable !== 'unavailable') return isMyKortixAgentName(name) ? name : null;
   const decision = resolveSessionReleaseAgent(name, roster);
   return decision.kind === 'declared' ? decision.agent : null;
 }

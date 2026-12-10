@@ -407,7 +407,9 @@ export function createSnapshotter(doc: Document, assets: AssetReader): Snapshott
       out.width = drawn.width;
       out.height = drawn.height;
       const ctx = out.getContext('2d')!;
+      // White first, then the base (it may be see-through), then the slide.
       ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, out.width, out.height);
       ctx.fillStyle = base;
       ctx.fillRect(0, 0, out.width, out.height);
       ctx.drawImage(drawn, 0, 0);
@@ -453,7 +455,7 @@ function transformText(text: string, cs: CSSStyleDeclaration): string {
   return text;
 }
 
-function runOf(text: string, parent: Element, root: Element): MeasuredRun {
+function runOf(text: string, parent: Element, root: Element, viewUrl: string): MeasuredRun {
   const cs = parent.ownerDocument.defaultView!.getComputedStyle(parent);
   const link = parent.closest('a[href]');
   const weight = parseInt(cs.fontWeight, 10);
@@ -470,7 +472,7 @@ function runOf(text: string, parent: Element, root: Element): MeasuredRun {
   // The written href, never `.href`: that resolves against the signed view URL and would carry
   // its token into the file.
   if (link && root.contains(link)) {
-    const href = safeLink(link.getAttribute('href'), parent.ownerDocument.baseURI);
+    const href = safeLink(link.getAttribute('href'), viewUrl);
     if (href) run.link = href;
   }
   return run;
@@ -512,7 +514,7 @@ function listIndent(li: Element, root: Element, level: number): number | undefin
  * The text of `root` as paragraphs of styled runs, split where the browser starts a block or a
  * line break. Run colors are the element's own: the plan applies the element's opacity, once.
  */
-export function paragraphsOf(root: Element): MeasuredParagraph[] {
+export function paragraphsOf(root: Element, viewUrl: string = root.ownerDocument.baseURI): MeasuredParagraph[] {
   const view = root.ownerDocument.defaultView!;
   const out: { block: Element; runs: MeasuredRun[]; pre: boolean }[] = [];
   let cur: (typeof out)[number] | null = null;
@@ -533,7 +535,7 @@ export function paragraphsOf(root: Element): MeasuredParagraph[] {
         lines.forEach((line, i) => {
           if (i > 0 || !cur || cur.block !== block) start(block);
           cur!.pre = pre;
-          if (line) cur!.runs.push(runOf(line, parent, root));
+          if (line) cur!.runs.push(runOf(line, parent, root, viewUrl));
         });
         continue;
       }
@@ -591,6 +593,8 @@ interface Ctx {
   order: number;
   /** Snapshots that failed: the parts left out. */
   missing: number;
+  /** The signed view URL: links on its host never leave (the frame's base may differ). */
+  viewUrl: string;
 }
 
 const rotationOf = (box: ElementBox) => Math.abs(box.rotate % 360) > 0.01;
@@ -671,7 +675,7 @@ async function snapshotOf(el: HTMLElement, ctx: Ctx, deco = false): Promise<stri
 
 async function measureText(el: HTMLElement, ctx: Ctx, box: ElementBox, cs: CSSStyleDeclaration, opacity: number, z: number): Promise<MeasuredElement[]> {
   const out: MeasuredElement[] = [];
-  const paragraphs = paragraphsOf(el);
+  const paragraphs = paragraphsOf(el, ctx.viewUrl);
   const deco = needsDecoration(cs);
   if (deco) {
     const src = await snapshotOf(el, ctx, true);
@@ -752,7 +756,7 @@ function measureTable(table: HTMLTableElement, ctx: Ctx, box: ElementBox, opacit
       for (let p: Element | null = td.parentElement; !fill && p && p !== table.parentElement; p = p.parentElement)
         fill = resolveColor(view.getComputedStyle(p).backgroundColor);
       return {
-        paragraphs: paragraphsOf(td),
+        paragraphs: paragraphsOf(td, ctx.viewUrl),
         colspan,
         rowspan,
         padding: sidesOf(cs, 'padding'),
@@ -949,10 +953,11 @@ export async function measureSlideElement(
   assets: AssetReader,
   snap: Snapshotter,
   signal?: AbortSignal,
+  viewUrl: string = slide.ownerDocument.baseURI,
 ): Promise<MeasuredSlide> {
   const doc = slide.ownerDocument;
   const view = doc.defaultView!;
-  const ctx: Ctx = { doc, slide, assets, snap, order: 0, missing: 0 };
+  const ctx: Ctx = { doc, slide, assets, snap, order: 0, missing: 0, viewUrl };
   const cs = view.getComputedStyle(slide);
   const color = resolveColor(cs.backgroundColor) || 'rgba(255, 255, 255, 1)';
   const background: MeasuredSlide['background'] = { color };
@@ -1002,7 +1007,7 @@ export async function measureDeck(html: string, options: MeasureOptions): Promis
       await frame.show(s.id);
       const el = frame.doc.querySelector<HTMLElement>(`body > section.slide[data-slide="${s.id}"]`);
       if (!el) continue;
-      out.push(await measureSlideElement(el, s, assets, snap, signal));
+      out.push(await measureSlideElement(el, s, assets, snap, signal, baseUrl));
       onProgress?.(++done, shown.length);
     }
     return { title: deck.title, slides: out };

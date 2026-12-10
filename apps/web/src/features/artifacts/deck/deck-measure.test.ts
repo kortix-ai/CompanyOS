@@ -70,6 +70,13 @@ describe('measure: links', () => {
     expect(runs.find((r) => r.text === 'a')?.link).toBeUndefined();
   });
 
+  test('the view URL given to the measure wins over the frame base', () => {
+    const slide = slideOf('<p data-el="e1aaaaa"><a href="https://cdn.example.test/x">a</a></p>');
+    // The frame's own base is the view in this test; the caller names another view host.
+    const runs = paragraphsOf(slide.querySelector('p')!, 'https://cdn.example.test/v1/artifacts/s/T/index.html')[0].runs;
+    expect(runs[0].link).toBeUndefined();
+  });
+
   test('safeLink drops an absolute URL under the view base', () => {
     expect(safeLink(`${VIEW.replace('index.html', '')}assets/a.pdf`, VIEW)).toBeUndefined();
     expect(safeLink('https://files.example.test/v1/artifacts/s/OTHER/x', VIEW)).toBeUndefined();

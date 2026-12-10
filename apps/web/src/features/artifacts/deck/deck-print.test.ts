@@ -85,6 +85,34 @@ describe('the signed view token never leaves in a file', () => {
   });
 });
 
+describe('no signed URL of any view leaves in a file', () => {
+  const VIEW = 'https://api.example.test/v1/artifacts/s/TOKEN123/index.html';
+  const OTHER = 'https://cdn.example.test/v1/artifacts/s/OTHER9/assets';
+  const DECK2 = `<!doctype html><html><head><title>T</title>
+<link rel="stylesheet" href="https://api.example.test/v1/artifacts/s/OLD777/theme.css">
+<style>.a{background:url("${OTHER}/bg.png") center/cover}.b{background:url(https://fonts.example.com/f.png)}</style></head><body>
+<section class="slide" data-slide="s1aaaaa">
+<img data-el="e1aaaaa" src="${OTHER}/p.png" srcset="${OTHER}/p2.png 2x, assets/p3.png 3x">
+<video data-el="e2aaaaa" poster="https://api.example.test/v1/other/poster.jpg"></video>
+<p data-el="e3aaaaa" style="background-image:url('${OTHER}/s.png')"><a href="${OTHER}/doc.pdf">o</a> <a href="https://example.com/ok">ok</a></p>
+<svg data-el="e4aaaaa"><a xlink:href="${OTHER}/x"><text>x</text></a><image href="https://api.example.test/i.png"/></svg>
+</section></body></html>`;
+
+  test('portableDeckHtml drops every same-host or signed value: links, pictures, srcset, posters, sheets, CSS urls', () => {
+    const html = portableDeckHtml(DECK2, VIEW);
+    expect(html).not.toContain('/artifacts/s/');
+    expect(html).not.toContain('api.example.test');
+    expect(html).toContain('href="https://example.com/ok"');
+    expect(html).toContain('assets/p3.png 3x');
+    expect(html).toContain('url(https://fonts.example.com/f.png)');
+  });
+
+  test('print: an svg xlink:href link goes through the same check', () => {
+    const out = deckPrintHtml(DECK2, VIEW, { notes: false, notesTitle: String });
+    expect(out).not.toContain('OTHER9/x');
+  });
+});
+
 describe('deckAssetPaths: paths', () => {
   test('a path that climbs out after decoding is refused; encoded names decode', () => {
     expect(deckAssetPaths('<html><body><img src="%2e%2e/x.png"><img src="a%2F..%2F..%2Fy.png"><img src="assets/%2E%2E/z.png"><img src="assets/my%20photo.png"></body></html>')).toEqual(['assets/my photo.png']);

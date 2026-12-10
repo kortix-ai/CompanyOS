@@ -53,9 +53,12 @@ export function deckPrintHtml(html: string, baseUrl: string, options: PrintOptio
   for (const img of doc.querySelectorAll('img[loading]')) img.removeAttribute('loading');
   // A link keeps its written target when it is safe to print; `absolutizeTree` would point a
   // relative one at the signed view (a PDF keeps its links, and that URL carries the token).
-  const links = [...doc.querySelectorAll('a[href]')].map((a) => [a, safeLink(a.getAttribute('href'), baseUrl)] as const);
+  const links = [...doc.querySelectorAll('a')]
+    .filter((a) => a.hasAttribute('href') || a.hasAttribute('xlink:href'))
+    .map((a) => [a, safeLink(a.getAttribute('href') ?? a.getAttribute('xlink:href'), baseUrl)] as const);
   absolutizeTree(doc, baseUrl);
   for (const [a, href] of links) {
+    a.removeAttribute('xlink:href');
     if (href) a.setAttribute('href', href);
     else a.removeAttribute('href');
   }
@@ -171,7 +174,51 @@ export function portableDeckHtml(html: string, viewUrl: string): string {
   } catch {
     return html;
   }
-  return html.replace(new RegExp(`${escapeRe(dir)}([^"'\\s)?#,]*)(\\?[^"'\\s)#,]*)?`, 'g'), (_, path: string) => path || './');
+  const relative = html.replace(new RegExp(`${escapeRe(dir)}([^"'\\s)?#,]*)(\\?[^"'\\s)#,]*)?`, 'g'), (_, path: string) => path || './');
+  return dropViewUrls(relative, viewUrl);
+}
+
+/** A value that points at the view's host or any signed artifact view: it must not leave. */
+function isViewUrl(value: string, viewUrl: string): boolean {
+  const v = value.trim().replace(/^['"]|['"]$/g, '');
+  if (!/^(https?:)?\/\//i.test(v)) return false;
+  try {
+    const u = new URL(v, viewUrl);
+    return u.host === new URL(viewUrl).host || /\/artifacts\/s\//.test(u.pathname);
+  } catch {
+    return /\/artifacts\/s\//.test(v);
+  }
+}
+
+/**
+ * Every value still pointing at the view's host or any signed view (an earlier version's, another
+ * artifact's) taken out: links through `safeLink`, pictures, srcset candidates, posters, sheets,
+ * svg images and CSS `url()`.
+ */
+function dropViewUrls(html: string, viewUrl: string): string {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const bad = (v: string | null) => !!v && isViewUrl(v, viewUrl);
+  const css = (text: string) => text.replace(URL_RE, (m, _q: string, u: string) => (bad(u) ? 'none' : m));
+  for (const a of doc.querySelectorAll('a')) {
+    for (const name of ['href', 'xlink:href']) {
+      const v = a.getAttribute(name);
+      if (v !== null && bad(v) && !safeLink(v, viewUrl)) a.removeAttribute(name);
+    }
+  }
+  for (const el of doc.querySelectorAll('*')) {
+    for (const name of ['src', 'poster', 'xlink:href']) if (bad(el.getAttribute(name))) el.removeAttribute(name);
+    if (el.localName !== 'a' && bad(el.getAttribute('href'))) el.removeAttribute('href');
+    const srcset = el.getAttribute('srcset');
+    if (srcset !== null) {
+      const kept = srcset.split(',').map((c) => c.trim()).filter((c) => c && !bad(c.split(/\s+/)[0]));
+      if (kept.length) el.setAttribute('srcset', kept.join(', '));
+      else el.removeAttribute('srcset');
+    }
+    const style = el.getAttribute('style');
+    if (style) el.setAttribute('style', css(style));
+  }
+  for (const s of doc.querySelectorAll('style')) s.textContent = css(s.textContent ?? '');
+  return `<!doctype html>\n${doc.documentElement.outerHTML}`;
 }
 
 /** A title as a file name: characters a file system refuses become dashes. */

@@ -9,6 +9,8 @@
 import { describe, expect, test } from 'bun:test';
 import { buildResourceDenier } from '../projects/lib/project-resources';
 import type { ProjectConfigSummary } from '../projects/git/types';
+import type { FolderGrant } from '../drives/folders';
+import type { ConfigAccessFacts } from '../iam/path-access';
 
 const CONFIG = {
   is_kortix_repo: true,
@@ -199,5 +201,53 @@ describe('buildResourceDenier — a path with `#` is a file; only the manifest p
     expect(denier.denied.filter((path) => path.includes('#'))).toEqual(['kortix.yaml#agents.someone-else', 'notes.md#agents.note-bot']);
     // The manifest of a folder stays readable, and the folder stays zippable: a pointer denies no file.
     expect([denier.isDenied('kortix.yaml'), denier.isDenied('team/kortix.toml'), denier.containsDenied('team')]).toEqual([false, false, false]);
+  });
+});
+
+// Drive-style Access Plan A4.1: with `path_access` on, the read scope asks the
+// path level. A config grant that reaches the caller opens a path the scope
+// hides; with none, the scope denies exactly what it denies today.
+describe('buildResourceDenier — with path_access on, a config grant opens what the scope hides (A4.1)', () => {
+  const declared = {
+    agents: [{ name: 'closed-bot', path: 'agents/closed-bot.yaml' }, { name: 'other-bot', path: 'agents/other-bot.yaml' }],
+    skills: [{ name: 'triage', path: 'skills/triage/SKILL.md' }, { name: 'billing', path: 'skills/billing/SKILL.md' }],
+  };
+  const grant = (path: string, principalType: FolderGrant['principalType'] = 'user'): FolderGrant => ({ path, level: 'read', principalType, principalId: 'ana' });
+  const access = (grants: FolderGrant[]): ConfigAccessFacts => ({ kind: 'person', root: 'kortix.yaml', grants });
+  const view = (denier: ReturnType<typeof buildResourceDenier>) =>
+    denier
+      ? {
+          denied: denier.denied,
+          files: ['agents/closed-bot.yaml', 'agents/other-bot.yaml', 'skills/triage/SKILL.md', 'skills/triage/references/a.md', 'skills/billing/SKILL.md'].filter((p) => denier.isDenied(p)),
+          archives: ['', 'agents', 'skills', 'skills/triage', 'skills/billing'].filter((p) => denier.containsDenied(p)),
+        }
+      : null;
+
+  test('no grant: the same denier as without path_access', () => {
+    expect(view(buildResourceDenier(declared, new Set(), new Set(), access([])))).toEqual(view(buildResourceDenier(declared, new Set(), new Set())));
+  });
+
+  test('a grant on an agent file opens that file only; the legacy prompt files of the agent stay closed (they are /Config paths)', () => {
+    const v = view(buildResourceDenier(declared, new Set(), new Set(), access([grant('/Agents/closed-bot.yaml')])))!;
+    expect(v.denied.filter((p) => !p.includes('opencode/'))).toEqual(['agents/other-bot.yaml', 'skills/triage/', 'skills/billing/']);
+    expect(v.denied).toContain('harnesses/opencode/agents/closed-bot.md');
+    expect(v.files).toEqual(['agents/other-bot.yaml', 'skills/triage/SKILL.md', 'skills/triage/references/a.md', 'skills/billing/SKILL.md']);
+  });
+
+  test('a grant on a skill folder opens the folder and its archive', () => {
+    const v = view(buildResourceDenier(declared, new Set(['closed-bot', 'other-bot']), new Set(), access([grant('/Skills/triage')])))!;
+    expect(v.denied).toEqual(['skills/billing/']);
+    expect(v.files).toEqual(['skills/billing/SKILL.md']);
+    expect(v.archives).toEqual(['', 'skills', 'skills/billing']);
+  });
+
+  test('a grant on one file of a skill opens that file; the folder and its archive stay closed', () => {
+    const v = view(buildResourceDenier(declared, new Set(['closed-bot', 'other-bot']), new Set(['billing']), access([grant('/Skills/triage/SKILL.md')])))!;
+    expect(v.files).toEqual(['skills/triage/references/a.md']);
+    expect(v.archives).toEqual(['', 'skills', 'skills/triage']);
+  });
+
+  test('grants that open every hidden path: no denier at all', () => {
+    expect(buildResourceDenier(declared, new Set(), new Set(), access([grant('/Agents'), grant('/Skills', 'group'), grant('/Config')]))).toBeNull();
   });
 });

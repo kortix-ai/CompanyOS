@@ -16,6 +16,9 @@
  *   creates the first agent: the root gains `imports: [agents/]`, an agent
  *   write. Any other `imports` change by that member answers 403
  *   `project.settings.write`.
+ * - The switch to on deletes the workspace's Drive shares with a person or a
+ *   team made before 2026-11-03 (A2.8): never a grant to an agent, never one
+ *   Kortix made. A refused switch deletes nothing.
  *
  * Every fixture is synthetic.
  */
@@ -26,8 +29,9 @@ const { call, writeRefusalFixtures } = await import('./helpers/config-volume-wri
 const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { browserSession } = await import('./helpers/browser-session');
 const { insertIntoView } = await import('./helpers/compat-views');
-const { and, eq, sql } = await import('drizzle-orm');
-const { accountMembers, configVersionPaths, platformUserRoles, projectMembers, projects } = await import('@kortix/db');
+const { and, eq, inArray, sql } = await import('drizzle-orm');
+const { accountGroups, accountMembers, configVersionPaths, platformUserRoles, projectMembers, projects, roleAssignments, serviceAccounts } = await import('@kortix/db');
+const drives = await import('../drives/service');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { db } = await import('../shared/db');
@@ -304,5 +308,65 @@ describe('a member who may write agents but not settings, path_access on', () =>
     expect(refused.status).toBe(403);
     expect(refused.body).toMatchObject({ action: 'project.settings.write' });
     expect(headOf(w)).toBe(head);
+  });
+});
+
+/**
+ * Drive shares with a person or a team made before 2026-11-03 never count
+ * (decision AD16). With `path_access` on a share with a person counts again,
+ * so the switch deletes those first (Drive-style Access Plan A2.8), after the
+ * split and before the flag is written.
+ */
+describe('turning path_access on deletes the Drive shares with people made before 2026-11-03', () => {
+  const { ensureProjectDrive, setFolderGrant } = drives;
+  const BEFORE = new Date('2026-10-01T12:00:00.000Z');
+
+  /** In `w`'s Drive: an old and a new manual share with a person and a team, an old agent grant, an old system grant. */
+  async function shares(w: Workspace) {
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    const teamId = crypto.randomUUID();
+    await db.insert(accountGroups).values({ groupId: teamId, accountId: w.accountId, name: 'Synthetic team' });
+    const agent = crypto.randomUUID();
+    await db.insert(serviceAccounts).values({ serviceAccountId: agent, accountId: w.accountId, projectId: w.projectId, agentName: 'alpha', name: 'alpha', secretHash: `split-${agent}`, publicPrefix: 'kortix_sa_split' });
+    const grant = (path: string, principal: { type: 'user' | 'group' | 'agent'; id: string }, source: 'manual' | 'system' = 'manual') =>
+      setFolderGrant({ drive, path, principal, level: 'read', grantedBy: w.owner, source });
+    const ids = {
+      oldUser: await grant('/Old/person', { type: 'user', id: w.owner }),
+      oldTeam: await grant('/Old/team', { type: 'group', id: teamId }),
+      oldAgent: await grant('/Old/agent', { type: 'agent', id: agent }),
+      oldSystem: await grant('/Old/system', { type: 'user', id: w.owner }, 'system'),
+      newUser: await grant('/New/person', { type: 'user', id: w.owner }),
+      newTeam: await grant('/New/team', { type: 'group', id: teamId }),
+    };
+    await db.update(roleAssignments).set({ createdAt: BEFORE }).where(inArray(roleAssignments.assignmentId, [ids.oldUser, ids.oldTeam, ids.oldAgent, ids.oldSystem]));
+    return ids;
+  }
+  async function live(ids: Record<string, string>): Promise<string[]> {
+    const rows = await db.select({ id: roleAssignments.assignmentId }).from(roleAssignments).where(inArray(roleAssignments.assignmentId, Object.values(ids)));
+    const alive = new Set(rows.map((r) => r.id));
+    return Object.entries(ids).filter(([, id]) => alive.has(id)).map(([name]) => name).sort();
+  }
+
+  test('the switch deletes the old shares with a person and a team; the agent grant, the system grant and the new shares stay', async () => {
+    const w = await workspace('on', { volume: SPLIT_FIXTURE });
+    const ids = await shares(w);
+    expect((await operatorPut(w.projectId, 'path_access', true)).status).toBe(200);
+    expect(await live(ids)).toEqual(['newTeam', 'newUser', 'oldAgent', 'oldSystem']);
+  });
+
+  test('a switch that refuses (no volume head) deletes nothing, and the flag stays off', async () => {
+    const w = await workspace('off');
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));
+    const ids = await shares(w);
+    expect((await operatorPut(w.projectId, 'path_access', true)).status).toBe(409);
+    expect(await live(ids)).toEqual(Object.keys(ids).sort());
+    expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true });
+  });
+
+  test('a write that leaves path_access off deletes nothing', async () => {
+    const w = await workspace('on', { volume: SPLIT_FIXTURE });
+    const ids = await shares(w);
+    expect((await operatorPut(w.projectId, 'path_access', false)).status).toBe(200);
+    expect(await live(ids)).toEqual(Object.keys(ids).sort());
   });
 });

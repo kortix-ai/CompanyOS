@@ -23,7 +23,7 @@ import { accountMembers, driveConflicts, driveMountRevocations, drives, iamRoles
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_MEMORY_DIR, SESSION_GROUPS_DIR, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
 import { groupFolderAccess, ownerSeesGroup, spaceFolderMountable } from '../shared/session-group-access';
 import { privateChannelAccess } from '../shared/space-access';
-import { type SQL, and, asc, count, desc, eq, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { type SQL, and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { resolveProjectSandboxRegion } from '../platform/services/sandbox-region';
@@ -43,10 +43,11 @@ import {
   type FolderPrincipalType,
   type FolderSubject,
   type PlannedFolderMount,
+  grantReachesSessions,
   MEMORY_DIR_NAME,
+  PEOPLE_GRANTS_FROM,
   type PrivateChannelFolders,
   USERS_DIR,
-  folderAccess,
   pathWithinFolder,
   personalFolderName,
   planFolderMounts,
@@ -98,6 +99,7 @@ import {
 } from './project-folder';
 import { projectsView } from '../workspaces/rows';
 import { objectGrantScoped } from '../iam/workspace-scope';
+import { pathLevel } from '../iam/path-access';
 
 export type DriveRow = typeof drives.$inferSelect;
 
@@ -319,38 +321,51 @@ function storePrincipalType(type: FolderPrincipalType): 'user' | 'group' | 'serv
   return type === 'agent' ? 'service_account' : type;
 }
 
+/** The columns of a folder grant row (`listFolderGrants`). */
+const FOLDER_GRANT_COLUMNS = {
+  assignmentId: roleAssignments.assignmentId,
+  principalType: roleAssignments.principalType,
+  principalId: roleAssignments.principalId,
+  objectId: roleAssignments.objectId,
+  source: roleAssignments.source,
+  roleKey: iamRoles.key,
+};
+
+/** The live folder grant rows of `projectId` in `accountId`: every principal, every source. */
+function folderGrantRowsWhere(accountId: string, projectId: string): SQL | undefined {
+  return and(
+    eq(roleAssignments.accountId, accountId),
+    objectGrantScoped(),
+    eq(roleAssignments.scopeId, projectId),
+    eq(roleAssignments.objectType, 'folder'),
+    isNull(iamRoles.accountId),
+    or(isNull(roleAssignments.expiresAt), sql`${roleAssignments.expiresAt} > now()`),
+  );
+}
+
 /**
  * Every live folder grant of a project's drive that counts: grants to agents,
  * and the ones Kortix made for people (their own folder, a private channel's
- * members). A grant to the whole project, or one a person made for another
- * person or team (before 2026-11-03), reaches nobody: Drive is agent-first,
- * so a person reaches a folder only through an agent they may use. Those rows
- * stay in `role_assignments`, inert, until a cleanup removes them.
+ * members). A grant to the whole project reaches nobody. A grant a person
+ * made for another person or team counts only with `opts.people`
+ * (`path_access` on, Drive-style Access Plan A2.6) and only when made on or
+ * after {@link PEOPLE_GRANTS_FROM} (decision AD16). Without it, Drive is
+ * agent-first: a person reaches a folder only through an agent they may use,
+ * and those rows stay in `role_assignments`, inert. A share with a person
+ * never reaches their sessions (`grantReachesSessions`, decision AD12).
  */
-export async function listFolderGrants(drive: DriveRow): Promise<FolderGrant[]> {
+export async function listFolderGrants(drive: DriveRow, opts: { people?: boolean } = {}): Promise<FolderGrant[]> {
   if (!drive.projectId) return [];
-  const rows = await db
-    .select({
-      assignmentId: roleAssignments.assignmentId,
-      principalType: roleAssignments.principalType,
-      principalId: roleAssignments.principalId,
-      objectId: roleAssignments.objectId,
-      source: roleAssignments.source,
-      roleKey: iamRoles.key,
-    })
-    .from(roleAssignments)
-    .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
-    .where(
-      and(
-        eq(roleAssignments.accountId, drive.accountId),
-        objectGrantScoped(),
-        eq(roleAssignments.scopeId, drive.projectId),
-        eq(roleAssignments.objectType, 'folder'),
-        isNull(iamRoles.accountId),
-        or(isNull(roleAssignments.expiresAt), sql`${roleAssignments.expiresAt} > now()`),
-      ),
-    )
-    .orderBy(asc(roleAssignments.createdAt));
+  const where = folderGrantRowsWhere(drive.accountId, drive.projectId);
+  // Flag off: the statement it always ran. With people grants, each row's age too.
+  const rows: Array<{ assignmentId: string; principalType: string; principalId: string; objectId: string | null; source: string; roleKey: string; createdAt?: Date }> = opts.people
+    ? await db
+        .select({ ...FOLDER_GRANT_COLUMNS, createdAt: roleAssignments.createdAt })
+        .from(roleAssignments)
+        .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+        .where(where)
+        .orderBy(asc(roleAssignments.createdAt))
+    : await db.select(FOLDER_GRANT_COLUMNS).from(roleAssignments).innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId)).where(where).orderBy(asc(roleAssignments.createdAt));
   return rows.flatMap((r) => {
     const level = LEVEL_BY_ROLE[r.roleKey];
     if (!level || !r.objectId) return [];
@@ -361,9 +376,61 @@ export async function listFolderGrants(drive: DriveRow): Promise<FolderGrant[]> 
           ? r.principalType
           : null;
     if (!principalType) return [];
-    if (principalType !== 'agent' && r.source !== 'system') return [];
+    if (principalType !== 'agent' && r.source !== 'system' && !(r.source === 'manual' && r.createdAt && r.createdAt >= PEOPLE_GRANTS_FROM)) return [];
     return [{ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source }];
   });
+}
+
+/** A share with a person or a team made before {@link PEOPLE_GRANTS_FROM} (decision AD16): it never counts. */
+export interface OldPeopleGrant {
+  assignmentId: string;
+  accountId: string;
+  projectId: string;
+  principalType: 'user' | 'group';
+}
+
+/**
+ * The shares with a person or a team made before {@link PEOPLE_GRANTS_FROM}
+ * (Drive-style Access Plan A2.8, decision AD16): `manual` folder rows to a
+ * `user` or a `group`, live or expired, of `projectId` (or of every project).
+ * Never a row Kortix made (`source = 'system'`: people's own folders, private
+ * channels') and never a grant to an agent.
+ */
+export async function oldPeopleGrants(projectId: string | null): Promise<OldPeopleGrant[]> {
+  const rows = await db
+    .select({
+      assignmentId: roleAssignments.assignmentId,
+      accountId: roleAssignments.accountId,
+      projectId: roleAssignments.scopeId,
+      principalType: roleAssignments.principalType,
+    })
+    .from(roleAssignments)
+    .where(
+      and(
+        objectGrantScoped(),
+        eq(roleAssignments.objectType, 'folder'),
+        inArray(roleAssignments.principalType, ['user', 'group']),
+        eq(roleAssignments.source, 'manual'),
+        lt(roleAssignments.createdAt, PEOPLE_GRANTS_FROM),
+        projectId ? eq(roleAssignments.scopeId, projectId) : undefined,
+      ),
+    )
+    .orderBy(asc(roleAssignments.createdAt));
+  return rows.flatMap((r) => (r.projectId && (r.principalType === 'user' || r.principalType === 'group') ? [{ ...r, projectId: r.projectId, principalType: r.principalType }] : []));
+}
+
+/**
+ * Deletes {@link oldPeopleGrants} of `projectId` (or of every project), one
+ * audited revoke each (`iam.assignment.revoked`, by Kortix). The
+ * `path_access` switch runs it for its workspace before it writes the flag
+ * (feature-flags/write.ts), so those shares never count; the operator script
+ * `apps/api/scripts/delete-old-people-folder-grants.ts` runs it for every
+ * workspace. Idempotent. Returns the number deleted.
+ */
+export async function deleteOldPeopleGrants(projectId: string | null): Promise<number> {
+  const rows = await oldPeopleGrants(projectId);
+  for (const row of rows) await revokeAssignment(SYSTEM_ACTOR, row.accountId, row.assignmentId, { skipWriterAuthz: true });
+  return rows.length;
 }
 
 /**
@@ -499,9 +566,12 @@ export async function driveSubjectFor(
     groupIdsOf(userId, drive.accountId),
     !shared ? [] : bound ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : usableAgents(),
   ]);
-  let grants = await listFolderGrants(drive);
+  // `path_access` on: a share with the person or a team of theirs counts (A2.6), never for a session-bound credential (AD12).
+  const people = { people: state.pathAccess };
+  let grants = await listFolderGrants(drive, people);
   const personalFolder = await ensurePersonalFolder(drive, userId, grants);
-  if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive);
+  if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive, people);
+  if (bound) grants = grants.filter(grantReachesSessions);
   const agentIds = await agentServiceAccountIds(drive.accountId, drive.projectId!, agents);
   // Membership is the key to a private channel's folder; its grant
   // (`syncPrivateChannelGrants`) only mirrors it. A grant whose channel the
@@ -856,9 +926,9 @@ export async function groupIdsOf(userId: string, accountId: string): Promise<Set
   return new Set(record?.groupIds ?? []);
 }
 
-/** What `subject` may do at `path`, for the routes. */
+/** What `subject` may do at `path`, for the routes: the Files level of `pathLevel` (iam/path-access.ts). */
 export function accessAt(path: string, grants: readonly FolderGrant[], subject: FolderSubject): FolderAccess {
-  return folderAccess(path, grants, subject);
+  return pathLevel({ files: { grants, subject } }, 'files', path);
 }
 
 // ─── Session mounts ────────────────────────────────────────────────────────

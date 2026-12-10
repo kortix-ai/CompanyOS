@@ -18,6 +18,7 @@ import {
 } from '../projects/surface';
 import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
+import { deleteOldPeopleGrants } from '../drives/service';
 import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
 
 /**
@@ -42,7 +43,10 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * before, first moves every agent into its own file
  * ({@link splitBeforePathAccessOn}); a split that refuses throws
  * (projects/agent-split.ts `agentSplitHttpAnswer` maps it), and nothing is
- * written.
+ * written. Then it deletes the workspace's Drive shares with a person or a
+ * team made before 2026-11-03 (Drive-style Access Plan A2.8), which must
+ * never count once the flag is on; a delete that fails throws, and the flag
+ * stays off.
  */
 export async function writeProjectFeatureFlag(
   projectId: string,
@@ -135,6 +139,9 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * on under a stored `path_access` on splits the tree it just imported. The
  * split reads the project as it will be after the write (its `metadata`):
  * the volume serves it then. It throws its refusal, and nothing is written.
+ * After the split, the workspace's Drive shares with a person or a team made
+ * before 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision
+ * AD16): with the flag on, a share with a person counts, and those must not.
  * A write that turns `path_access` off moves nothing back.
  */
 async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
@@ -145,6 +152,7 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   const metadata = metadataAfterWrite(row.metadata, feature, enabled);
   if (!resolveFeatureFlag(metadata, 'path_access')) return;
   await splitAgentsForPathAccess({ ...row, metadata });
+  await deleteOldPeopleGrants(projectId);
 }
 
 /** `metadata` once `enabled` is written for `feature` (and its earlier keys cleared), as the SQL merge writes it. */

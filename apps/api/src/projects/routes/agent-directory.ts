@@ -76,7 +76,7 @@ export function registerAgentDirectoryRoutes(): void {
       const known = agentDirectoryFromAgents(agents, new Map()).some((entry) => entry.name === name);
       // An agent outside the caller's agent scope answers as an unknown one. The route acts only on an agent its own read
       // declares, so the read rule (IAM closes it) gives the write rule's answer here, with no second config read.
-      const hidden = known ? await hiddenResourcesForRequest({ actor: loaded.actor, projectId }) : null;
+      const hidden = known ? await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row }) : null;
       if (!known || hidden?.agent(name)) return c.json({ error: `No agent "${name}" in this workspace.`, code: 'agent_not_found' }, 404);
       const { paused } = c.req.valid('json');
       const metadata = await setAgentPaused(projectId, name, paused);

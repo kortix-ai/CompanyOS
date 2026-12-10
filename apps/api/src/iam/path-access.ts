@@ -47,6 +47,12 @@
  * `project.agent.write`, else read ({@link roleRule}, {@link agentRule}). So
  * with no grant stored, every answer equals today's. Facts without `access`
  * answer by today's rule, unchanged.
+ *
+ * Reads with `path_access` on (A4.1): the read scope
+ * (projects/lib/project-resources.ts) asks {@link configAccessLevel} with its
+ * `hidden` test (the usable agents and skills) and the config grants. A path
+ * is none, and answers 404 naming no path, where the scope hides it and no
+ * grant opens it; with no grant stored, exactly where it hides it today.
  */
 import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
 import { iamRoles, roleAssignments } from '@kortix/db';
@@ -272,28 +278,31 @@ export type ConfigMay = (action: ConfigWriteAction) => boolean;
  * (live, per request, never stored). It equals today's check 2: write when
  * IAM grants the action that writes the path today
  * ({@link configWriteAction} of the config path), manage for an agent file
- * (`/Agents`) with `project.agent.write`, else read. Below write it answers
- * read: the read terms (`project.file.read`, the usable agents and skills)
- * decide no write and come with the read scope (A4).
+ * (`/Agents`) with `project.agent.write`. Below write, the read terms
+ * (Drive-style Access Plan A4.1): `/Agents` reads with no action
+ * (`project.read` reads every agent's view); `/Skills` and `/Config` read
+ * only with `project.file.read` (`fileRead`), else none. The usable agents
+ * and skills are the read scope's `hidden` ({@link configAccessLevel}).
  */
-export function roleRule(may: ConfigMay, configPath: string, tree: string): PathLevel {
-  return liveRule(may, configPath, tree);
+export function roleRule(may: ConfigMay, configPath: string, tree: string, fileRead = true): PathLevel {
+  return liveRule(may, configPath, tree, fileRead);
 }
 
 /**
  * An agent's level at a config path while no seeded grant decides it (the
- * live agent rule): the same as {@link roleRule}, where `may` is IAM's answer
- * for the agent, its list ∩ ceiling. The automerge term joins it with the
- * write decision (A3); the seed (A2.3) freezes it into grants.
+ * live agent rule): the same as {@link roleRule}, where `may` and `fileRead`
+ * are IAM's answers for the agent, its list ∩ ceiling. The automerge term
+ * joins it with the write decision (A3); the seed (A2.3) freezes it into
+ * grants.
  */
-export function agentRule(may: ConfigMay, configPath: string, tree: string): PathLevel {
-  return liveRule(may, configPath, tree);
+export function agentRule(may: ConfigMay, configPath: string, tree: string, fileRead = true): PathLevel {
+  return liveRule(may, configPath, tree, fileRead);
 }
 
-function liveRule(may: ConfigMay, configPath: string, tree: string): PathLevel {
+function liveRule(may: ConfigMay, configPath: string, tree: string, fileRead: boolean): PathLevel {
   const action = configWriteAction(configPath);
-  if (!may(action)) return 'read';
-  return action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
+  if (may(action)) return action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
+  return fileRead || pathWithinFolder(tree, CONFIG_TREE.agents) ? 'read' : 'none';
 }
 
 /**
@@ -314,18 +323,30 @@ export interface ConfigAccessFacts {
   root: string;
   /** The config grants that reach the principal ({@link loadConfigPrincipal}). */
   grants: readonly FolderGrant[];
+  /**
+   * The principal holds `project.file.read`, the read term of the rule at
+   * `/Skills` and `/Config` ({@link roleRule}). Absent: the decision point
+   * asked its own read right before it asks the level, and that right
+   * stands for the term. Every read of the read scope today does (the file
+   * and version routes ask `project.file.read`, a change request's diff
+   * `project.gitops.read`, a by-name route `project.read`), and so does
+   * check 2, which decides no read.
+   */
+  fileRead?: boolean;
 }
 
 /**
  * The level at config path `path` with `path_access` on: the best of the
  * principal's rule (an agent's live rule, else its role's; a borrowed
  * session's is its person's) and its config grants. A path the read scope
- * hides (`hidden`) takes no rule; a grant still opens it.
+ * hides (`hidden`: a file of an agent or a skill IAM closes to the
+ * principal) takes no rule; a grant still opens it.
  */
 export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'writes' | 'hidden'>, access: ConfigAccessFacts): PathLevel {
   const tree = treePath(path, access.root);
   const may: ConfigMay = (action) => facts.writes.has(action);
-  const rule = facts.hidden?.(path) ? 'none' : access.kind === 'agent' ? agentRule(may, path, tree) : roleRule(may, path, tree);
+  const fileRead = access.fileRead ?? true;
+  const rule = facts.hidden?.(path) ? 'none' : access.kind === 'agent' ? agentRule(may, path, tree, fileRead) : roleRule(may, path, tree, fileRead);
   const granted = grantLevel(access.grants, tree);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }

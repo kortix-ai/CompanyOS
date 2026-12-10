@@ -319,7 +319,7 @@ export function registerAgentConfigRoutes(): void {
 
       // An agent outside the caller's agent scope answers as an undeclared one,
       // and the declared list leaves it out (the file routes' rule).
-      const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId });
+      const hidden = await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row });
       if (!builtinKey && hidden?.agent(agentName)) return c.json(agentNotDeclaredError(manifest, agentName, hidden.agent), 404);
 
       const read = readAgentBlockV2(manifest, agentName);

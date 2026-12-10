@@ -14,7 +14,10 @@
 import type { ProjectConfigSummary } from '../git/types';
 import { filterAccessibleObjects, objectRuleFor, type ObjectRule } from '../../iam';
 import type { Actor } from '../../iam/actor';
-import { NO_CONFIG_WRITES, pathLevel, type PathFacts } from '../../iam/path-access';
+import { type ConfigAccessFacts, loadConfigPrincipal, NO_CONFIG_WRITES, pathLevel, type PathFacts } from '../../iam/path-access';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { agentFilePath } from '../agent-files';
+import { servedConfigVolumeHead } from './config-volume-head';
 import { loadProjectConfig } from '../git';
 import { configReaderAt } from '../config-source';
 import type { ProjectFileEntry } from '../git/types';
@@ -25,7 +28,7 @@ import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
-import { legacyAgentPromptFiles, manifestCandidatePaths } from '@kortix/manifest-schema';
+import { legacyAgentPromptFiles, MANIFEST_FILENAME, manifestCandidatePaths } from '@kortix/manifest-schema';
 
 /**
  * Load a project's config WITH its repo file list: a registered skill's
@@ -158,13 +161,16 @@ export function projectHasResource(
 
 /**
  * The request context every resource-access read carries: the request's own
- * actor (`loadProjectForUser`'s `actor`, from `actorOf`) and the project. The
- * actor keeps how the request authenticated: a service account bearer is a
- * service account, not a person.
+ * actor (`loadProjectForUser`'s `actor`, from `actorOf`), the project, and
+ * the project row the request loaded. The actor keeps how the request
+ * authenticated: a service account bearer is a service account, not a
+ * person. The row's flags decide whether the scope asks the Drive-style
+ * level ({@link readAccessOf}), with no query when `path_access` is off.
  */
 interface ResourceAccessContext {
   actor: Actor;
   projectId: string;
+  row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string };
 }
 
 /** An agent's grant id is its name; a skill's is its directory slug, as the grant store keys them. */
@@ -179,6 +185,15 @@ export async function filterConfigResourcesForUser(
   config: ProjectConfigSummary,
   ctx: ResourceAccessContext,
 ): Promise<ProjectConfigSummary> {
+  // `path_access` on: the by-name scope, where a config grant opens a name IAM closes (Drive-style Access Plan A4.1).
+  if (resolveFeatureFlag(ctx.row.metadata, 'path_access')) {
+    const hidden = await hiddenResourcesForRequest(ctx);
+    return {
+      ...config,
+      agents: (config.agents ?? []).filter((a) => !hidden?.agent(a.name)),
+      skills: (config.skills ?? []).filter((s) => !hidden?.skill(skillId(s))),
+    };
+  }
   const [agents, skills] = await Promise.all([
     filterAccessibleObjects(ctx.actor, ctx.projectId, 'agent', (config.agents ?? []).map((a) => a.name)),
     filterAccessibleObjects(ctx.actor, ctx.projectId, 'skill', (config.skills ?? []).map(skillId)),
@@ -236,6 +251,13 @@ export interface ResourceDenier {
 interface ScopeRules {
   agent: ObjectRule;
   skill: ObjectRule;
+  /**
+   * `path_access` on and the config volume serves the workspace: the
+   * caller's Drive-style config facts ({@link readAccessOf}). A path or a
+   * name the rules close is hidden only while its level is none: a config
+   * grant opens it. Absent: today's scope.
+   */
+  access?: ConfigAccessFacts;
 }
 
 /**
@@ -252,14 +274,32 @@ async function scopeRules(ctx: ResourceAccessContext): Promise<ScopeRules | null
     objectRuleFor(ctx.actor, ctx.projectId, 'agent'),
     objectRuleFor(ctx.actor, ctx.projectId, 'skill'),
   ]);
-  return agent.everyUsable && skill.everyUsable ? null : { agent, skill };
+  if (agent.everyUsable && skill.everyUsable) return null;
+  // Flag off: no further await, so the scope answers on the same turn as before.
+  if (!resolveFeatureFlag(ctx.row.metadata, 'path_access')) return { agent, skill };
+  const access = await readAccessOf(ctx);
+  return access ? { agent, skill, access } : { agent, skill };
 }
 
-/** The denier of `declared` under `rules`: the files of every declared agent and skill IAM closes to the caller. */
+/**
+ * The caller's Drive-style config facts for a read (Drive-style Access Plan
+ * A4.1), asked only when the scope applies and `path_access` is on (the
+ * request's row, no query; {@link scopeRules} asks it): with the config
+ * volume serving the workspace (one indexed read), the principal and the config grants that reach it
+ * (`loadConfigPrincipal`, one read). Null otherwise, and the scope is
+ * today's. The read decides nothing by `project.file.read`: every reader of
+ * the scope asked its own read right first (`ConfigAccessFacts.fileRead`).
+ */
+async function readAccessOf(ctx: ResourceAccessContext): Promise<ConfigAccessFacts | null> {
+  if (!(await servedConfigVolumeHead(ctx.row))) return null;
+  return { ...(await loadConfigPrincipal(ctx.actor, ctx.projectId)), root: ctx.row.manifestPath ?? MANIFEST_FILENAME };
+}
+
+/** The denier of `declared` under `rules`: the files of every declared agent and skill IAM closes to the caller, but those a config grant opens. */
 function deniedBy(declared: DeclaredResources, rules: ScopeRules): ResourceDenier | null {
   const okAgents = new Set((declared.agents ?? []).map((a) => a.name).filter((name) => rules.agent.usable(name)));
   const okSkills = new Set((declared.skills ?? []).map(skillId).filter((slug) => rules.skill.usable(slug)));
-  return buildResourceDenier(declared, okAgents, okSkills);
+  return buildResourceDenier(declared, okAgents, okSkills, rules.access);
 }
 
 /**
@@ -281,11 +321,18 @@ export async function denierFromConfig(
  * denier that blocks the files of everything NOT accessible. Returns null when
  * nothing is denied. Skill dirs are matched with a trailing-slash prefix so a
  * sibling whose slug merely prefixes a denied one (`lead-research-v2`) is safe.
+ *
+ * With `access` (`path_access` on, Drive-style Access Plan A4.1), a path is
+ * denied where its level is none (`pathLevel`): a config grant that reaches
+ * the caller opens a denied file, or a whole denied skill folder (a grant on
+ * it or above it). A grant on one file of a denied skill folder opens that
+ * file; the folder's archive stays refused.
  */
 export function buildResourceDenier(
   config: DeclaredResources,
   okAgent: Set<string>,
   okSkill: Set<string>,
+  access?: ConfigAccessFacts,
 ): ResourceDenier | null {
   // Denied agents → block their own prompt file (`prompt_file`), and every
   // file a legacy OpenCode folder can hold their prompt in
@@ -310,33 +357,46 @@ export function buildResourceDenier(
   }
 
   if (deniedExact.size === 0 && deniedPrefixes.length === 0) return null;
-  const isDenied = (path: string) => {
+  const hides = (path: string) => {
     const p = trimPath(path);
     if (deniedExact.has(p)) return true;
     return deniedPrefixes.some((pre) => p === pre.slice(0, -1) || p.startsWith(pre));
   };
+  const isDenied = levelNone(hides, access);
+  // A denied file, or skill folder, that a config grant opens is denied no more.
+  const exact = access ? [...deniedExact].filter((file) => isDenied(file)) : [...deniedExact];
+  const prefixes = access ? deniedPrefixes.filter((pre) => isDenied(pre.slice(0, -1))) : deniedPrefixes;
+  if (exact.length === 0 && prefixes.length === 0) return null;
   const containsDenied = (subtree: string) => {
     const root = trimPath(subtree || '');
     if (!root) return true; // whole-repo archive always includes the denied files
     if (isDenied(root)) return true; // the subtree root itself is/under a denied resource
     const under = root + '/';
-    for (const d of deniedExact) if (d.startsWith(under)) return true;
-    for (const pre of deniedPrefixes) if (pre.startsWith(under)) return true;
+    for (const d of exact) if (d.startsWith(under)) return true;
+    for (const pre of prefixes) if (pre.startsWith(under)) return true;
     return false;
   };
-  return scopeDenier(isDenied, containsDenied, [...deniedExact, ...deniedPrefixes]);
+  return { isDenied, containsDenied, denied: [...exact, ...prefixes] };
 }
 
 /**
- * The denier of a read scope: `hides` is the scope's fact, and `isDenied`
- * asks `pathLevel` (iam/path-access.ts) of the config with that fact and no
- * write action: a path is denied where its level is none. `containsDenied`
- * answers a subtree (an archive, a listing) from the scope itself, as
- * `pathLevel` answers one path.
+ * The test of a read scope: `hides` is the scope's fact, and a path is
+ * denied where `pathLevel` (iam/path-access.ts) of the config with that fact
+ * and no write action is none. With `access` (`path_access` on), the
+ * Drive-style level answers: a config grant opens a path the scope hides.
+ */
+function levelNone(hides: (path: string) => boolean, access?: ConfigAccessFacts): (path: string) => boolean {
+  const facts: PathFacts = { config: { writes: NO_CONFIG_WRITES, hidden: hides, ...(access ? { access } : {}) } };
+  return (path) => pathLevel(facts, 'config', path) === 'none';
+}
+
+/**
+ * The denier of a read scope: `hides` is the scope's fact ({@link levelNone}).
+ * `containsDenied` answers a subtree (an archive, a listing) from the scope
+ * itself, as `pathLevel` answers one path.
  */
 function scopeDenier(hides: (path: string) => boolean, containsDenied: (subtree: string) => boolean, denied: string[]): ResourceDenier {
-  const facts: PathFacts = { config: { writes: NO_CONFIG_WRITES, hidden: hides } };
-  return { isDenied: (path) => pathLevel(facts, 'config', path) === 'none', containsDenied, denied };
+  return { isDenied: levelNone(hides), containsDenied, denied };
 }
 
 /**
@@ -387,8 +447,6 @@ export async function headFileDenier(config: ProjectConfigSummary, ctx: Resource
   return deniedBy(declared, rules);
 }
 
-type ScopedRequest = ResourceAccessContext & { row: Parameters<typeof withProjectGitAuth>[0] & { defaultBranch: string } };
-
 /**
  * After {@link scopeRules}: the resources the head config declares, and the
  * version it was read at (`at`, null when unknown), or null when the head
@@ -398,7 +456,7 @@ type ScopedRequest = ResourceAccessContext & { row: Parameters<typeof withProjec
  * `forceRefresh`. The null answer logs its one warn line here, and the caller
  * fails closed.
  */
-async function headScope(ctx: ScopedRequest, opts: { forceRefresh?: boolean } = {}): Promise<{ declared: DeclaredResources; at: string | null } | null> {
+async function headScope(ctx: ResourceAccessContext, opts: { forceRefresh?: boolean } = {}): Promise<{ declared: DeclaredResources; at: string | null } | null> {
   try {
     const head = await loadHeadConfig(ctx.row, opts);
     return { declared: headDeclaredResources(head.config), at: head.at };
@@ -422,12 +480,22 @@ export interface HiddenResources {
  * answer never fails closed: an agent IAM opens to every member (My Kortix)
  * stays readable while the config cannot decide the file scope. A route that
  * writes by name uses {@link hiddenResourcesForWrite}. Null when the scope
- * does not apply to the caller.
+ * does not apply to the caller. With `path_access` on, a config grant that
+ * reaches the caller opens a name IAM closes: one on its agent file, its
+ * skill folder, or a folder above either.
  */
 export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Promise<HiddenResources | null> {
   const rules = await scopeRules(ctx);
   if (!rules) return null;
-  return { agent: (name) => !rules.agent.usable(name), skill: (slug) => !rules.skill.usable(slug) };
+  const { access } = rules;
+  if (!access) return { agent: (name) => !rules.agent.usable(name), skill: (slug) => !rules.skill.usable(slug) };
+  // `path_access` on: a name IAM closes stays hidden while its level is none, its agent file's
+  // (`/Agents/<name>.yaml`) or its skill folder's (`/Skills/<slug>`): a config grant opens it.
+  const closed = levelNone(() => true, access);
+  return {
+    agent: (name) => !rules.agent.usable(name) && closed(agentFilePath(access.root, name)),
+    skill: (slug) => !rules.skill.usable(slug) && closed(`skills/${slug}`),
+  };
 }
 
 /**
@@ -444,7 +512,7 @@ export async function hiddenResourcesForRequest(ctx: ResourceAccessContext): Pro
  * ({@link hiddenResourcesForRequest}). Null when the scope does not apply to
  * the caller.
  */
-export async function hiddenResourcesForWrite(ctx: ScopedRequest, written: { raw: Record<string, unknown> } | null): Promise<HiddenResources | null> {
+export async function hiddenResourcesForWrite(ctx: ResourceAccessContext, written: { raw: Record<string, unknown> } | null): Promise<HiddenResources | null> {
   const closed = await hiddenResourcesForRequest(ctx);
   if (!closed) return null;
   const head = (await headScope(ctx, { forceRefresh: written === null }))?.declared;
@@ -486,7 +554,7 @@ const MAX_VERSION_CONFIGS = 3;
  * line for the request.
  */
 export async function resourceDenierAtRef(
-  ctx: ScopedRequest,
+  ctx: ResourceAccessContext,
   refs: string | (() => Promise<Array<string | null | undefined>>),
 ): Promise<ResourceDenier | null> {
   const rules = await scopeRules(ctx);
@@ -545,7 +613,7 @@ const VERSION_CONFIG_READS_AT_ONCE = 4;
  * and hides them.
  */
 export async function resourceDeniersAtVersions(
-  ctx: ScopedRequest,
+  ctx: ResourceAccessContext,
   head: string,
   refs: string[],
   max: number,

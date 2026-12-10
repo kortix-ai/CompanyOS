@@ -182,6 +182,44 @@ skills:
     expect(filesAt(w)).toEqual(after);
   });
 
+  test('an agent file that declares another agent, or two: 409 agent_file_invalid naming each file, nothing saved, the flag stays off; fixed with the flag off, the switch splits', async () => {
+    const misfiled: Record<string, string> = {
+      'kortix.yaml': 'imports:\n  - agents/\nagents:\n  alpha:\n    description: Answers questions.\n',
+      'agents/b.yaml': 'agents:\n  c:\n    description: Declared in the file of b.\n',
+      'agents/pair.yaml': 'agents:\n  d:\n    description: One of two.\n  e:\n    description: Two of two.\n',
+    };
+    const w = await workspace('on', { volume: misfiled });
+    const base = headOf(w);
+
+    const refused = await operatorPut(w.projectId, 'path_access', true);
+    expect(refused).toMatchObject({ status: 409, body: { code: 'agent_file_invalid', paths: ['agents/b.yaml', 'agents/pair.yaml'] } });
+    expect(String(refused.body.error)).toContain('agents/b.yaml');
+    expect(String(refused.body.error)).toContain('agents/pair.yaml');
+    expect(headOf(w)).toBe(base);
+    expect(volumeOf(w).size).toBe(1);
+    expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true });
+
+    // The operator fixes the files with the flag off: each agent in the file of its name.
+    const fixed = await call(w, 'POST', `/v1/projects/${w.projectId}/config/changes`, {
+      base,
+      message: 'synthetic: one agent per file',
+      files: [
+        { path: 'agents/c.yaml', content: misfiled['agents/b.yaml']! },
+        { path: 'agents/d.yaml', content: 'agents:\n  d:\n    description: One of two.\n' },
+        { path: 'agents/e.yaml', content: 'agents:\n  e:\n    description: Two of two.\n' },
+      ],
+      removes: ['agents/b.yaml', 'agents/pair.yaml'],
+    });
+    expect(fixed.status).toBe(200);
+
+    const on = await operatorPut(w.projectId, 'path_access', true);
+    expect(on).toMatchObject({ status: 200, body: { feature: 'path_access', enabled: true } });
+    expect(await storedOverrides(w.projectId)).toEqual({ config_volume: true, path_access: true });
+    const files = filesAt(w);
+    for (const name of ['alpha', 'c', 'd', 'e']) expect(files.get(`agents/${name}.yaml`)).toContain(`  ${name}:\n`);
+    expect(files.has('agents/b.yaml')).toBe(false);
+  });
+
   test('no volume head: 409 agent_split_no_volume_head on both routes, and the flag stays off', async () => {
     const w = await workspace('off');
     await db.update(projects).set({ metadata: { experimental: { config_volume: true } } }).where(eq(projects.projectId, w.projectId));

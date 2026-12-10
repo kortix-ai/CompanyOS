@@ -2,37 +2,41 @@ import { describe, expect, test } from 'bun:test';
 import { reservedDriveName } from './reserved-names';
 
 /**
- * Decision AD30: a Drive top-level name that stands for `/Agents`, `/Skills`
- * or `/Config` is reserved while `path_access` is on. Each probe is written
- * with escapes, so the invisible and lookalike characters stay readable.
+ * Decision AD30: a Drive top-level name a person could take for `/Agents`,
+ * `/Skills` or `/Config` in a listing is reserved while `path_access` is on.
+ * Each probe is written with escapes, so the invisible and lookalike
+ * characters stay readable.
  */
-describe('reservedDriveName: the names the config tree takes, in any spelling', () => {
-  test('case, spaces and punctuation, as a session mount name folds them (folderMountName)', () => {
-    for (const path of ['/Agents', '/agents', '/AGENTS', '/Agents ', '/ Agents', '/Agents.', '/agents_', '/-config-', '/Skills!', '/skills/notes.md', '/Config/a/b.md']) {
-      expect([path, reservedDriveName(path)]).toEqual([path, `/${path.split('/').filter(Boolean)[0]}`]);
-    }
+const refused = (paths: string[]) => {
+  for (const path of paths) expect([path, reservedDriveName(path)]).toEqual([path, `/${path.split('/').filter(Boolean)[0]}`]);
+};
+
+describe('reservedDriveName: the names a person could take for the config folders', () => {
+  test('any case, whitespace at either end, punctuation and symbols at the end', () => {
+    refused(['/Agents', '/agents', '/AGENTS', '/Agents ', '/ Agents', '/Agents.', '/Agents...', '/agents_', '/Skills!', '/config-', '/skills/notes.md', '/Config/a/b.md']);
   });
 
   test('fullwidth and other compatibility forms (NFKD)', () => {
-    for (const path of ['/Ａgents', '/Ｃｏｎｆｉｇ', '/Ⓢkills']) {
-      expect([path, reservedDriveName(path)]).toEqual([path, path]);
-    }
+    refused(['/Ａgents', '/Ｃｏｎｆｉｇ', '/Ⓢkills']);
   });
 
   test('invisible characters around or inside the name (default-ignorable code points)', () => {
-    for (const path of ['/Agents​', '/Age​nts', '/Con­fig', '/﻿Skills', '/Ski‍lls', '/Agents️', '/Con⁠fig']) {
-      expect([path, reservedDriveName(path)]).toEqual([path, path]);
-    }
+    refused(['/Agents​', '/Age​nts', '/Con­fig', '/﻿Skills', '/Ski‍lls', '/Agents️', '/Con⁠fig']);
   });
 
-  test('letters that look like Latin ones (Cyrillic, Greek), and 1, I, l and 0 for one another', () => {
-    for (const path of ['/Аgents', '/Ѕkills', '/Сonfig', '/cоnfig', '/ΑGENTS', '/AGEΝTS', '/sкills', '/Skiіls', '/SkiIls', '/Skil1s', '/c0nfig', '/аgеnts']) {
-      expect([path, reservedDriveName(path)]).toEqual([path, path]);
-    }
+  test('combining marks on a letter', () => {
+    refused(['/Ag̣ents', '/Skílls', '/Config̈', '/ÀGENTS']);
   });
 
-  test('every other name is free', () => {
-    for (const path of ['/', '', '/team', '/Agents Archive', '/agentsx', '/my-skills', '/configs', '/Configuration', '/skill', '/agent', '/Users/agents', '/team/Agents']) {
+  test('letters that look like Latin ones: Cyrillic, Greek, small capitals, Cherokee; 1, I, l and 0', () => {
+    refused(['/Аgents', '/Ѕkills', '/Сonfig', '/cоnfig', '/ΑGENTS', '/AGEΝTS', '/sкills', '/Skiіls', '/аgеnts']);
+    refused(['/ᴀɢᴇɴᴛꜱ', '/ꜱᴋɪʟʟꜱ', '/ᴄᴏɴꜰɪɢ']);
+    refused(['/Ꭺgents', '/ᎪᏀᎬɴᎢᏚ', '/Ꮥkills', '/Ꮯonfig']);
+    refused(['/SkiIls', '/Skil1s', '/c0nfig']);
+  });
+
+  test('every other name is free: a leading dot or underscore keeps a name distinct', () => {
+    for (const path of ['/', '', '/.config', '/_skills', '/.agents', '/__config', '/-config', '/team', '/Agents Archive', '/agentsx', '/my-skills', '/configs', '/Configuration', '/skill', '/agent', '/Age.nts', '/Users/agents', '/team/Agents']) {
       expect([path, reservedDriveName(path)]).toEqual([path, null]);
     }
   });

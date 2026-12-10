@@ -192,11 +192,16 @@ export function viewVariantFor(agent: string | null, roster: Pick<DeclaredAgentR
  *   concrete default (`resolveSessionAgentName`), so only a session created
  *   with no default declared, or before that rule, is bound to it;
  * - the manifest dropped its agent: it is not re-pointed (the descriptor
- *   route's re-point runs with the flag off only).
+ *   route's re-point runs with the flag off only);
+ * - the roster cannot be read (a read that failed, an agent entry that does
+ *   not parse): nothing proves the stored agent is still declared, so the
+ *   session gets no agent's view, and no clone (fails closed). My Kortix
+ *   keeps its own variant: it is the agent that repairs such a manifest.
  */
 export function viewSessionAgent(storedAgent: string | null | undefined, roster: DeclaredAgentRoster): string | null {
   const name = storedAgent?.trim();
   if (!name || name === DEFAULT_AGENT_SENTINEL) return null;
+  if (!roster.readable) return isMyKortixAgentName(name) ? name : null;
   const decision = resolveSessionReleaseAgent(name, roster);
   return decision.kind === 'declared' ? decision.agent : null;
 }

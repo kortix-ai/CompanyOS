@@ -11,7 +11,7 @@
  */
 import { observeWorkspaceManifest, type GitBackedProject } from '../projects/surface';
 import { loadAgentRosterAtCommit } from './agent-roster';
-import { buildConfigRelease, compileViewGovernance, EMPTY_GOVERNANCE, type ConfigRelease } from './builder';
+import { buildConfigRelease, compileViewGovernance, EMPTY_GOVERNANCE, viewCompileError, type ConfigRelease } from './builder';
 import { isViewVariant, VIEW_OF_OWNER } from './release-tree';
 import { viewSessionAgent, viewVariantFor } from './session-agent';
 import { loadConfigView, viewReaderAt, viewVersion, type ConfigView } from './view';
@@ -30,6 +30,9 @@ type CompileRead = Parameters<typeof compileViewGovernance>[4];
  * that did not load) gets the empty config, and `read.onManifest` the
  * workspace's runtime parts alone (`observeWorkspaceManifest`): its default
  * environment's setup and the required secret names, never an agent's own.
+ * A compile error is thrown with the release's neutral text
+ * (`viewCompileError`): the box env build stores its message on the session,
+ * and the push returns it to the reload.
  */
 export async function viewSessionGovernance(
   project: GitBackedProject & { metadata?: unknown },
@@ -43,11 +46,15 @@ export async function viewSessionGovernance(
   const variant = viewVariantFor(viewSessionAgent(session.agentName, roster), roster);
   if (variant === 'mykortix') return undefined;
   const view = isViewVariant(variant) ? await loadConfigView(project, variant, variant === VIEW_OF_OWNER ? await session.owner() : null) : null;
-  if (!isViewVariant(variant) || !view) {
-    await observeWorkspaceManifest(project, version, read);
-    return EMPTY_GOVERNANCE;
+  try {
+    if (!isViewVariant(variant) || !view) {
+      await observeWorkspaceManifest(project, version, read);
+      return EMPTY_GOVERNANCE;
+    }
+    return await compileViewGovernance(project, version, variant, await viewReaderAt(project, view, version), read);
+  } catch (error) {
+    throw viewCompileError(project, version, variant, error);
   }
-  return compileViewGovernance(project, version, variant, await viewReaderAt(project, view, version), read);
 }
 
 /**

@@ -417,6 +417,8 @@ export { buildResourceDenier, skillId } from './lib/project-resources';
 export { declaredResourcesAt, type DeclaredResources } from './lib/resource-config-at';
 // The workspace-level part of a manifest, for a session that compiles no agent (consumed by config-releases/view-governance).
 export { observeWorkspaceManifest } from './lib/compile-agent-config';
+/** The file of a declared agent beside the root (`agents/<name>.yaml`): a view's issue cut asks whether its reader reads it. */
+export { agentFilePath } from './agent-files';
 export { heldBodyOf, isVolumeVersion, routeRefusalOf, saveConfigChange, systemConfigWriter, type ConfigSaveResult, type ConfigWriterContext, type ConfigWriterRef } from './lib/config-save';
 export { HELD_CHANGE_RESPONSE } from './lib/held-change-response';
 export { notifyConfigSourceSwitched } from './lib/config-convergence-triggers';

@@ -41,7 +41,8 @@ import { bumpBounded } from '../shared/ttl-memo';
 import { configArchiveKey, configArchiveProjectPrefix, getConfigArchiveStore, type ConfigArchiveStore } from './store';
 import type { AgentFileListInput, ConfigReleaseFile, ConfigReleaseVariant } from './release-tree';
 import { ConfigArchiveTooLargeError, ConfigListTimeoutError, HEX40, isViewVariant, MAX_CONFIG_ARCHIVE_BYTES, variantAgent, viewAgent } from './release-tree';
-import { ConfigVersionInvalidError, isVersionNotInVolume, rethrowConfigVolumeUnavailable, VOLUME_VERSION_ID } from '../projects/surface';
+import { agentFilePath, ConfigVersionInvalidError, isVersionNotInVolume, rethrowConfigVolumeUnavailable, VOLUME_VERSION_ID } from '../projects/surface';
+import { RUNTIME_BUILTIN_AGENTS } from '@kortix/manifest-schema';
 import { logger } from '../lib/logger';
 import {
   buildVolumeArchive,
@@ -506,8 +507,13 @@ const REGEXP_SPECIAL = /[.*+?^${}()|[\]\\]/g;
  *   set ships the files of the kept skills and tools and the root
  *   `AGENTS.md` / `CLAUDE.md`), and so is one whose message names an agent
  *   other than `self` that the cut set does not already name in `agent`
- *   (bare `agents` and `self`'s own issues included). An issue of a skill,
- *   tool, command or extension the set no longer names is dropped.
+ *   and the reader reads (bare `agents` and `self`'s own issues included).
+ *   An issue of a skill, tool, command or extension the set no longer names
+ *   is dropped.
+ * - `agent` of `view:*` (all its declared agents are off) holds no stub of a
+ *   declared agent whose file (`agents/<name>.yaml`) the reader cannot read:
+ *   its name is closed to them. A runtime built-in's stub stays: it keeps
+ *   the runtime's own agent of that name off.
  * While the use set ships (OQ1), an agent's sections never depend on
  * grants; its issues do: a grant change can move its compile's bytes. Pure.
  */
@@ -536,6 +542,12 @@ export function cutViewGovernance(
   };
   cut('skills', keepSkill);
   cut('project_tools', keepTool);
+  // A declared agent's name is the reader's only when they read its file.
+  const readsAgent = (name: string) => !issues || !issues.agents.has(name) || issues.readable(agentFilePath(issues.root, name));
+  if (!self && issues && set.agent) {
+    const builtin = new Set<string>(RUNTIME_BUILTIN_AGENTS);
+    out.agent = Object.fromEntries(Object.entries(set.agent).filter(([name]) => readsAgent(name) || builtin.has(name)));
+  }
   if (set.manifest_issues) {
     const named: Record<(typeof NAMED_SECTIONS)[number], ReadonlySet<string>> = {
       skills: new Set(Object.keys((out.skills as object | undefined) ?? {})),
@@ -543,8 +555,9 @@ export function cutViewGovernance(
       commands: new Set(Object.keys(set.commands ?? {})),
       extensions: new Set(Object.keys(set.extensions ?? {})),
     };
-    // A name the cut set already holds (`self`, a subagent it ships) tells nothing new.
-    const namesAnother = issues ? otherAgentMention(new Set(Object.keys(set.agent ?? {})).add(self ?? ''), issues.agents, set.manifest_issues) : null;
+    // A name the cut set already holds (`self`, a subagent it ships) and the reader reads tells nothing new.
+    const known = new Set(Object.keys((out.agent as object | undefined) ?? {}).filter(readsAgent)).add(self ?? '');
+    const namesAnother = issues ? otherAgentMention(known, issues.agents, set.manifest_issues) : null;
     const inUse = self && VIEW_SHIPS_USE_SET ? useSetTest(out) : () => false;
     const shown = set.manifest_issues.filter((issue) => {
       const [head, name] = String(issue.path).split('.');
@@ -1211,6 +1224,18 @@ function failureForReader(project: { projectId: string }, version: string, varia
   if (!isViewVariant(variant)) return message;
   logger.warn('[config-releases] a view release did not compile', { project_id: project.projectId, version, variant, error: message });
   return VIEW_COMPILE_FAILED;
+}
+
+/**
+ * The error a view's compile outside the release may throw (the box env, the
+ * push, the reload: config-releases/view-governance.ts). A compile error
+ * quotes manifest issues, another agent's and a source line included: it is
+ * thrown again with the release's neutral text, and the full error goes to
+ * the server log. Any other error is the same error.
+ */
+export function viewCompileError(project: { projectId: string }, version: string, variant: ConfigReleaseVariant, error: unknown): unknown {
+  if (!(error instanceof CompileAgentConfigError)) return error;
+  return new CompileAgentConfigError(`${COMPILED_GOVERNANCE_FAILED}: ${failureForReader(project, version, variant, error)}`, error.agent);
 }
 
 /** A view is built from a config volume version only (`path_access` runs on the config volume): a git commit has none. */

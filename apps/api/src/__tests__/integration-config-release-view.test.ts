@@ -55,8 +55,9 @@ const rosterModule = await import('../projects/agents/parse');
 const { loadProjectAgents } = rosterModule;
 const { repositoryAccessDecidedByView, repositoryAccessFor } = await import('../projects/lib/session-repository-access');
 const { sessionWorkspaceAllowsRepositoryAccess, SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE } = await import('../projects/lib/session-workspace-access');
-const { sessionPushGovernance } = await import('../projects/lib/sandbox-session-push');
-const { latestAgentConfigEtag } = await import('../projects/lib/session-reload');
+const { pushSessionAgentConfigToSandbox, sessionPushGovernance } = await import('../projects/lib/sandbox-session-push');
+const { buildSessionSandboxEnvVars } = await import('../projects/lib/session-sandbox-env-build');
+const { latestAgentConfigEtag, reloadDetail } = await import('../projects/lib/session-reload');
 
 const MANIFEST = `default_agent: alpha
 skills:
@@ -119,23 +120,40 @@ agents:
   'AGENTS.md': '# Rules\n',
 };
 /**
- * A roster no one can read (an agent entry that is not a map) and a session agent that is off: its compile fails, and
- * the error quotes every manifest error, another agent's included.
+ * A roster no one can read: an agent whose name is no valid name does not parse (`extractAgents`). The runtime keeps
+ * `alpha` on, with `workspace.gitops.read`: outside view mode its session may clone.
  */
 const UNREADABLE_ROSTER_VERSION = {
-  'kortix.yaml': `default_agent: beta
+  'kortix.yaml': `default_agent: alpha
 agents:
   alpha:
-    enabled: false
     description: Alpha agent.
     prompt: You are alpha.
-  beta:
-    description: Beta agent.
-    prompt: You are beta.
-  secret-billing: 42
+    kortix_permissions: [workspace.gitops.read]
+  Broken_Agent:
+    description: An agent with no valid name.
+    prompt: You are broken.
 `,
   'AGENTS.md': '# Rules\n',
 };
+/**
+ * A readable roster whose manifest has an error of another agent. A session stored on a runtime built-in the roster
+ * keeps (`compaction`) gets its view; its compile fails, and the error quotes every manifest error, that one included.
+ */
+const OTHER_AGENT_ERROR_VERSION = {
+  'kortix.yaml': `default_agent: alpha
+agents:
+  alpha:
+    description: Alpha agent.
+    prompt: You are alpha.
+  secret-billing:
+    description: Billing agent.
+    prompt: You are billing.
+    model: 42
+`,
+  'AGENTS.md': '# Rules\n',
+};
+const NEUTRAL = "compiled governance failed: this session's view of the config did not compile; the server log names the cause";
 /** A workspace that declares no agents: its sessions get their owner's view (`view:*`). */
 const NO_AGENTS_VERSION = {
   'kortix.yaml': 'skills:\n  research: skills/research\n  vault: skills/vault\nenv:\n  required: [SHARED_TOKEN]\n',
@@ -600,18 +618,79 @@ describe("view mode, a workspace with no agents: the owner's view reads by `proj
   });
 });
 
-describe("view mode: a view's compile failure names no cause (item 4)", () => {
-  test('an unreadable roster keeps the session on its agent; its compile fails, and the release says so without quoting another agent', async () => {
-    const w = await setUp('crv-compile-fail', ON, 'manager', UNREADABLE_ROSTER_VERSION);
-    const result = await viewDesired(w, 'alpha');
-    expect([result.variant, result.descriptor.release_id]).toEqual(['view:alpha', null]);
-    const text = JSON.stringify(result);
-    expect(text).toContain("compiled governance failed: this session's view of the config did not compile");
-    expect(text).not.toContain('secret-billing');
-    // Outside a view, the release names the cause, as today.
-    const today = await buildConfigRelease(w.project, V(1), 'agent:alpha', { store });
-    expect(today.reason).toContain('compiled governance failed: Agent "alpha"');
+describe("view mode: a view's compile failure names no cause, in the release, the box env and the push", () => {
+  let w: W;
+  beforeAll(async () => {
+    w = await setUp('crv-compile-fail', ON, 'manager', OTHER_AGENT_ERROR_VERSION);
+    // `beta`'s session row is stored on the runtime built-in `compaction`: the push reads the stored agent.
+    await db.update(projectSessions).set({ agentName: 'compaction' }).where(eq(projectSessions.sessionId, w.beta.sessionId));
+  });
+  const leaks = (text: string) => ['secret-billing', 'model', 'must be a string'].filter((word) => text.includes(word));
+
+  test('the release: a neutral reason; outside a view it names the cause, as today', async () => {
+    const result = await viewDesired(w, 'compaction');
+    expect([result.variant, result.descriptor.release_id]).toEqual(['view:compaction', null]);
+    expect(JSON.stringify(result)).toContain(NEUTRAL);
+    expect(leaks(JSON.stringify(result))).toEqual([]);
+    const today = await buildConfigRelease(w.project, V(1), 'agent:compaction', { store });
+    expect(today.reason).toContain('compiled governance failed: Agent "compaction" is not declared.');
     expect(today.reason).toContain('secret-billing');
+  });
+
+  test("the box env build fails with the neutral text (the session's stored error); the push and the reload return it as their reason", async () => {
+    const env = await buildSessionSandboxEnvVars({
+      accountId: w.accountId,
+      projectId: w.projectId,
+      sessionId: w.beta.sessionId,
+      userId: w.person,
+      repoUrl: w.project.repoUrl,
+      baseRef: 'main',
+      agentName: 'compaction',
+      defaultBranch: w.project.defaultBranch,
+      manifestPath: w.project.manifestPath,
+      projectMetadata: ON,
+      configPin: V(1),
+      repositoryAccess: true,
+    }).then(
+      () => 'built',
+      (error: Error) => error.message,
+    );
+    expect(env).toBe(NEUTRAL);
+    const pushed = await pushSessionAgentConfigToSandbox({
+      projectId: w.projectId,
+      sessionId: w.beta.sessionId,
+      repoUrl: w.project.repoUrl,
+      defaultBranch: w.project.defaultBranch,
+      manifestPath: w.project.manifestPath,
+      baseRef: V(1),
+      projectMetadata: ON,
+    });
+    expect(pushed).toEqual({ applied: false, reason: NEUTRAL });
+    expect(leaks(reloadDetail({ applied: false, reason: pushed.reason } as never))).toEqual([]);
+  });
+});
+
+describe('view mode, a roster no one can read: no view, no clone (fails closed)', () => {
+  test("the stored agent gets no view and no clone, though its grants read the whole tree; My Kortix keeps its own release", async () => {
+    const w = await setUp('crv-unreadable', ON, 'manager', UNREADABLE_ROSTER_VERSION);
+    for (const root of ['/Agents', '/Skills', '/Config']) await grant(w, w.sa.alpha, root, 'read');
+    const gone = await viewDesired(w, 'alpha');
+    expect([gone.variant, gone.view]).toEqual(['none', null]);
+    expect(await sessionGovernance(w.project, { sessionId: w.alpha.sessionId, agentName: 'alpha', repositoryAccess: true }, V(1))).toBe('{}');
+    const loadedAgents = await loadProjectAgents(w.project, { rethrowReadErrors: true });
+    expect(loadedAgents.errors.length).toBeGreaterThan(0);
+    const decide = (metadata: Record<string, unknown>) =>
+      repositoryAccessFor({
+        agentName: 'alpha',
+        loadedAgents,
+        launcher: { kind: 'person', userId: w.person },
+        accountId: w.accountId,
+        projectId: w.projectId,
+        project: { projectId: w.projectId, manifestPath: w.project.manifestPath, metadata },
+      });
+    // Outside view mode the agent's own grant decides, as today: it may clone.
+    expect([await decide(ON), await decide(OFF)]).toEqual([false, true]);
+    expect((await viewDesired(w, 'mykortix')).variant).toBe('mykortix');
   });
 });
 

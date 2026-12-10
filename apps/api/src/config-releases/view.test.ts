@@ -235,6 +235,23 @@ describe('the manifest issues of a view: only those in its files, none that name
     expect(JSON.stringify(cut)).not.toContain('secret-billing');
   });
 
+  test("the owner's view (`view:*`): no stub and no issue names a declared agent whose file the owner cannot read; a built-in's stub stays", () => {
+    const owner = JSON.stringify({
+      agent: { 'secret-billing': { disable: true }, open: { disable: true }, plan: { disable: true }, build: { disable: true } },
+      manifest_issues: [
+        { path: 'default_agent', message: '"secret-billing" has `enabled: false`; the default agent must be enabled.', severity: 'error' },
+        { path: 'project', message: 'see "open"', severity: 'warning' },
+        { path: 'project', message: 'see "plan"', severity: 'warning' },
+      ],
+    });
+    const closed = new Set(['agents/secret-billing.yaml', 'agents/plan.yaml']);
+    const readable = (path: string) => !closed.has(path);
+    const cut = JSON.parse(cutViewGovernance(owner, null, readable, { readable, root: 'kortix.yaml', agents: new Set(['secret-billing', 'open', 'plan']) })!);
+    expect(Object.keys(cut.agent).sort()).toEqual(['build', 'open', 'plan']);
+    expect(cut.manifest_issues.map((issue: { message: string }) => issue.message)).toEqual(['see "open"']);
+    expect(JSON.stringify(cut)).not.toContain('secret-billing');
+  });
+
   test("a file it reads keeps its issues; `beta-tools` is no mention of `beta`", () => {
     expect(kept(() => true)).toContain('tools: a module of beta-tools is missing');
     expect(kept(() => true)).toContain('tools: a module is missing');
@@ -279,6 +296,10 @@ describe('the other named switches', () => {
     // A workspace with no agents: the owner's view, whatever the binding.
     const ungoverned: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: true, governed: false };
     expect(viewVariantFor(viewSessionAgent('default', ungoverned), ungoverned)).toBe('view:*');
+    // A roster no one can read proves nothing: no agent's view (`none`); My Kortix keeps its own release.
+    const unreadable: DeclaredAgentRoster = { enabled: [], defaultAgent: null, readable: false, governed: false };
+    expect(viewVariantFor(viewSessionAgent('beta', unreadable), unreadable)).toBe('none');
+    expect(viewVariantFor(viewSessionAgent('mykortix', unreadable), unreadable)).toBe('mykortix');
   });
 
   test("OQ2 / AD32: the proxy's agent-switch 409 fails a prompt delivery; any other 409 stays retryable", async () => {

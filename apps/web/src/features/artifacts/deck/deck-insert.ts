@@ -5,6 +5,8 @@
  */
 import { newId } from './deck-ids';
 import {
+  isSafeCssValue,
+  parseDecls,
   parseDeck,
   replaceElement,
   serializeDeck,
@@ -393,4 +395,105 @@ export function shapeHtml(kind: ShapeKind): string {
       );
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// Shape and image properties (the properties panel)
+
+export interface ShapeProps {
+  /** CSS color, or `none`. */
+  fill: string | null;
+  stroke: string | null;
+  /** In px. */
+  strokeWidth: number | null;
+  /** Corner radius in px for a rectangle; null for other shapes or a square-cornered one. */
+  radius: number | null;
+}
+
+const DRAWN = 'rect, ellipse, circle, polygon, polyline, line, path';
+
+/** The parts a shape draws (not an arrowhead marker or a gradient). */
+function drawnParts(svg: Element): Element[] {
+  return [...svg.querySelectorAll(DRAWN)].filter((p) => !p.closest('marker, defs, pattern, clipPath, mask'));
+}
+
+const writeStyle = (el: Element, patch: Record<string, string | null>) => {
+  const decls = parseDecls(el.getAttribute('style') ?? '');
+  for (const [k, v] of Object.entries(patch)) {
+    if (v === null) decls.delete(k);
+    else decls.set(k, v);
+  }
+  if (decls.size) el.setAttribute('style', [...decls].map(([k, v]) => `${k}:${v}`).join(';'));
+  else el.removeAttribute('style');
+};
+
+/** The fill, stroke and radius of an inline-SVG shape, read from its first drawn part. Null for any other element. */
+export function shapeProps(el: Element): ShapeProps | null {
+  if (el.localName.toLowerCase() !== 'svg') return null;
+  const part = drawnParts(el)[0];
+  if (!part) return null;
+  const style = parseDecls(part.getAttribute('style') ?? '');
+  const width = parseFloat(style.get('stroke-width') ?? part.getAttribute('stroke-width') ?? '');
+  const radius = el.getAttribute('data-shape') === 'rect' && el.hasAttribute('data-radius')
+    ? Number(el.getAttribute('data-radius')) || 0
+    : null;
+  return {
+    fill: style.get('fill') ?? part.getAttribute('fill'),
+    stroke: style.get('stroke') ?? part.getAttribute('stroke'),
+    strokeWidth: Number.isFinite(width) ? width : null,
+    radius,
+  };
+}
+
+/**
+ * Write a shape's fill, stroke color and width on its drawn parts (the SVG, not CSS on the
+ * wrapper). Strokes keep their width when the box stretches (`vector-effect`). A line's arrowhead
+ * takes the stroke color. A radius turns a rectangle into a rounded one: it draws in percent
+ * units from then on, so the corners keep their size at any box.
+ */
+export function setShapeProps(src: DeckSource, id: string, props: Partial<ShapeProps>): DeckOpResult {
+  const deck = typeof src === 'string' ? parseDeck(src) : src;
+  const source = deck.element(id);
+  if (!source || source.localName.toLowerCase() !== 'svg') return unchanged(src);
+  for (const v of [props.fill, props.stroke]) if (v && !isSafeCssValue(v)) return unchanged(src);
+  const svg = source.cloneNode(true) as Element;
+  const parts = drawnParts(svg);
+  if (!parts.length) return unchanged(src);
+  for (const part of parts) {
+    const patch: Record<string, string | null> = {};
+    if (props.fill !== undefined) patch.fill = props.fill ?? 'none';
+    if (props.stroke !== undefined) patch.stroke = props.stroke ?? 'none';
+    if (props.strokeWidth !== undefined)
+      patch['stroke-width'] = props.strokeWidth === null ? null : `${Math.max(0, props.strokeWidth)}px`;
+    if (props.stroke !== undefined || props.strokeWidth !== undefined) patch['vector-effect'] = 'non-scaling-stroke';
+    writeStyle(part, patch);
+  }
+  if (props.stroke) for (const head of svg.querySelectorAll('marker path')) writeStyle(head, { fill: props.stroke });
+  if (props.radius !== undefined && svg.getAttribute('data-shape') === 'rect') {
+    const r = Math.max(0, Math.round((props.radius ?? 0) * 100) / 100);
+    const rect = svg.querySelector('rect');
+    if (rect) {
+      if (svg.hasAttribute('viewBox')) {
+        svg.removeAttribute('viewBox');
+        svg.removeAttribute('preserveAspectRatio');
+        rect.setAttribute('width', '100%');
+        rect.setAttribute('height', '100%');
+      }
+      rect.setAttribute('rx', String(r));
+      svg.setAttribute('data-radius', String(r));
+    }
+  }
+  return replaceElement(deck, id, svg.outerHTML);
+}
+
+/** `object-fit` of an image: on the element when it is an `<img>`, else on its first `<img>` (a frame). */
+export function setImageFit(src: DeckSource, id: string, fit: 'fill' | 'contain' | 'cover'): DeckOpResult {
+  const deck = typeof src === 'string' ? parseDeck(src) : src;
+  const source = deck.element(id);
+  if (!source) return unchanged(src);
+  const next = source.cloneNode(true) as Element;
+  const img = next.localName.toLowerCase() === 'img' ? next : next.querySelector('img');
+  if (!img) return unchanged(src);
+  writeStyle(img, { 'object-fit': fit });
+  return replaceElement(deck, id, next.outerHTML);
 }

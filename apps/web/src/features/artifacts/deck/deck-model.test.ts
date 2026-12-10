@@ -32,6 +32,10 @@ import {
   setElementClass,
   setElementHtml,
   setElementStyle,
+  setElementsStyle,
+  applyLayout,
+  ensureFontLink,
+  setSlideStyle,
   setNotes,
   setSkip,
   setTheme,
@@ -954,5 +958,82 @@ describe('text element ops', () => {
     expect(el(off.html, 'e2aaaaa')!.hasAttribute('data-fit')).toBe(false);
     expect(setElementAttrs(MINIMAL, 'e2aaaaa', { onclick: 'x()' }).slides).toEqual([]);
     expect(setElementAttrs(MINIMAL, 'e2aaaaa', { 'data-el': 'x' }).slides).toEqual([]);
+  });
+});
+
+describe('properties panel ops', () => {
+  test('setElementsStyle patches every element in one op and reports their slides', () => {
+    const r = setElementsStyle(MINIMAL, ['e1aaaaa', 'e3aaaaa', 'nope'], { opacity: '0.5' });
+    expect(el(r.html, 'e1aaaaa')!.getAttribute('style')).toBe('opacity:0.5');
+    expect(el(r.html, 'e3aaaaa')!.getAttribute('style')).toBe('opacity:0.5');
+    expect(r.slides).toEqual(['s1a2b3c', 's2b3c4d']);
+    expect(setElementsStyle(MINIMAL, ['nope'], { opacity: '1' }).slides).toEqual([]);
+  });
+
+  test('setElementsStyle refuses a value that could leave the declaration', () => {
+    expect(setElementsStyle(MINIMAL, ['e1aaaaa'], { color: 'red;position:fixed' }).slides).toEqual([]);
+    expect(setElementsStyle(MINIMAL, ['e1aaaaa'], { color: 'red}' }).slides).toEqual([]);
+    expect(setElementsStyle(MINIMAL, ['e1aaaaa'], { 'background-image': 'url("a;b.png")' }).slides).toEqual([
+      's1a2b3c',
+    ]);
+  });
+
+  test('setSlideStyle patches the slide section and removes properties', () => {
+    const r = setSlideStyle(MINIMAL, 's1a2b3c', { background: '#101010' });
+    expect(slideEl(r.html, 's1a2b3c')!.getAttribute('style')).toBe('background:#101010');
+    const r2 = setSlideStyle(r.html, 's1a2b3c', { background: null });
+    expect(slideEl(r2.html, 's1a2b3c')!.hasAttribute('style')).toBe(false);
+    expect(setSlideStyle(MINIMAL, 'nope', { background: 'red' }).slides).toEqual([]);
+  });
+
+  test('applyLayout keeps content where slots match and swaps the layout class', () => {
+    const layout = `<section class="slide l-title-body">
+  <h2 class="ts-heading" data-el="n1aaaaa">Title</h2>
+  <p class="ts-body" data-el="n2aaaaa">Add your point</p>
+</section>`;
+    const r = applyLayout(MINIMAL, 's1a2b3c', layout);
+    const slide = slideEl(r.html, 's1a2b3c')!;
+    expect(slide.classList.contains('l-title-body')).toBe(true);
+    expect(slide.classList.contains('l-title')).toBe(false);
+    // The title fills the title slot (same role), restyled as the layout's heading.
+    const title = el(r.html, 'e2aaaaa')!;
+    expect(title.textContent).toBe('Title');
+    expect(title.classList.contains('ts-heading')).toBe(true);
+    // The eyebrow has no slot here: it stays.
+    expect(el(r.html, 'e1aaaaa')!.textContent).toBe('Q3 review');
+    // The body slot was missing: the layout's placeholder is added.
+    const ids = [...slide.querySelectorAll(':scope > [data-el]')].map((e) => e.getAttribute('data-el'));
+    expect(ids).toHaveLength(3);
+    expect(slide.querySelector('.ts-body')!.textContent).toBe('Add your point');
+    // Notes stay last.
+    expect(slide.lastElementChild!.localName).toBe('aside');
+    expect(slide.getAttribute('data-name')).toBe('Cover');
+    expect(r.slides).toEqual(['s1a2b3c']);
+  });
+
+  test('applyLayout never deletes user content, and new ids are unique', () => {
+    const layout = `<section class="slide l-title"><h1 class="ts-title" data-el="e3aaaaa">Title</h1></section>`;
+    const r = applyLayout(MINIMAL, 's2b3c4d', layout);
+    const slide = slideEl(r.html, 's2b3c4d')!;
+    expect(el(r.html, 'e3aaaaa')!.textContent).toBe('Body');
+    expect(slide.querySelectorAll('[data-el]')).toHaveLength(2);
+    const all = [...parseDeck(r.html).doc.querySelectorAll('[data-el]')].map((e) => e.getAttribute('data-el'));
+    expect(new Set(all).size).toBe(all.length);
+    expect(slide.hasAttribute('data-skip')).toBe(true);
+  });
+
+  test('applyLayout to the same layout with every slot filled changes nothing', () => {
+    const layout = `<section class="slide l-title"><p class="ts-eyebrow" data-el="x1aaaaa">E</p><h1 class="ts-title" data-el="x2aaaaa">T</h1></section>`;
+    expect(applyLayout(MINIMAL, 's1a2b3c', layout).slides).toEqual([]);
+  });
+
+  test('ensureFontLink adds a font stylesheet once and refuses other hosts', () => {
+    const href = 'https://fonts.googleapis.com/css2?family=Lora:wght@400;600&display=swap';
+    const r = ensureFontLink(MINIMAL, href);
+    const links = parseDeck(r.html).doc.head.querySelectorAll('link[rel="stylesheet"]');
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute('href')).toBe(href);
+    expect(ensureFontLink(r.html, href).slides).toEqual([]);
+    expect(ensureFontLink(MINIMAL, 'https://evil.test/a.css').slides).toEqual([]);
   });
 });

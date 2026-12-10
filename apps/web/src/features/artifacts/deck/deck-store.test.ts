@@ -563,3 +563,26 @@ describe('replace image', () => {
     expect(el.getAttribute('style')).toBe(before);
   });
 });
+
+describe('properties panel', () => {
+  test('a held scrub is one undo step after pauses; it keeps the element selection', async () => {
+    const { setElementsStyle } = await import('./deck-model');
+    const { store, tick } = setup(1);
+    store.getState().selectElements(['el0aaaa']);
+    for (const v of ['1', '2', '3']) {
+      const r = setElementsStyle(store.getState().deck, ['el0aaaa'], { opacity: `0.${v}` });
+      store.getState().apply(r, { select: null, coalesce: 'prop:el0aaaa:opacity#1', hold: true });
+      tick(2000);
+    }
+    expect(store.getState().selection.elements).toEqual(['el0aaaa']);
+    store.getState().undo();
+    expect(store.getState().deck.element('el0aaaa')!.hasAttribute('style')).toBe(false);
+  });
+
+  test('focusNotes opens the notes and bumps the focus request', () => {
+    const { store } = setup(1);
+    store.getState().focusNotes();
+    expect(store.getState().notesOpen).toBe(true);
+    expect(store.getState().notesFocus).toBe(1);
+  });
+});

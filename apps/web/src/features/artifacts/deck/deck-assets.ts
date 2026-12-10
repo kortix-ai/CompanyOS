@@ -7,7 +7,7 @@
  * own, before the save of the deck (`createDeckWrite`): a saved deck never points at a file that
  * is not there, and one refused file never takes the others or the deck with it.
  */
-import { deleteElements, parseDeck, serializeDeck, type ElementBox } from './deck-model';
+import { deleteElements, parseDecls, parseDeck, serializeDeck, type ElementBox } from './deck-model';
 import { isScriptUrl, sanitize } from './deck-sanitize';
 import { SLIDE_H, SLIDE_W } from './deck-view';
 
@@ -194,6 +194,15 @@ export function elementsUsing(root: Document | Element, paths: readonly string[]
 export function stripAssets(html: string, paths: readonly string[]): string {
   if (!referencedAssets(html, paths).length) return html;
   const deck = parseDeck(html);
+  // A background image (a slide's, from the properties panel) loses only that declaration.
+  for (const el of deck.doc.querySelectorAll('[style*="url("]')) {
+    const decls = parseDecls(el.getAttribute('style') ?? '');
+    const bg = decls.get('background-image') ?? '';
+    if (!paths.some((p) => bg.includes(`(${p})`) || bg.includes(`"${p}"`))) continue;
+    decls.delete('background-image');
+    if (decls.size) el.setAttribute('style', [...decls].map(([k, v]) => `${k}:${v}`).join(';'));
+    else el.removeAttribute('style');
+  }
   // As a delete does: the element and its indent go, so the deck reads as before the insert.
   const ids = elementsUsing(deck.doc, paths);
   return ids.length ? deleteElements(deck, ids).html : serializeDeck(deck);

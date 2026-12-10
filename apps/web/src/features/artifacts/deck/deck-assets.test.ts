@@ -218,6 +218,13 @@ describe('stripAssets', () => {
     expect(out).toContain('assets/ok.png');
     expect(stripAssets(html, [])).toBe(html);
   });
+  test('a slide background that points at the paths loses its background image', () => {
+    const html = `<!doctype html><html data-kortix-deck="1"><head></head><body><section class="slide" data-slide="s1aaaaa" style="background-color:#000;background-image:url(assets/x.png);background-size:cover"><p data-el="p1">x</p></section></body></html>`;
+    const out = stripAssets(html, ['assets/x.png']);
+    expect(out).not.toContain('assets/x.png');
+    expect(out).toContain('style="background-color:#000;background-size:cover"');
+    expect(out).toContain('data-el="p1"');
+  });
 });
 
 describe('isAssetRefusal', () => {

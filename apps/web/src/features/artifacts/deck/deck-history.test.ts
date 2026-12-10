@@ -129,3 +129,27 @@ describe('rewrite', () => {
     expect(h.rewrite((t) => t)).toBe(false);
   });
 });
+
+describe('held coalescing (a scrub)', () => {
+  test('a held key joins the step after any pause', () => {
+    const c = clock();
+    const h = createHistory('a', { now: c.now });
+    h.push('s1', { coalesce: 'prop:e1:x', hold: true });
+    c.advance(5000);
+    h.push('s2', { coalesce: 'prop:e1:x', hold: true });
+    c.advance(5000);
+    h.push('s3', { coalesce: 'prop:e1:x', hold: true });
+    expect(h.current()).toBe('s3');
+    expect(h.undo()).toBe('a');
+  });
+
+  test('another key or an undo ends the held step', () => {
+    const c = clock();
+    const h = createHistory('a', { now: c.now });
+    h.push('s1', { coalesce: 'prop:e1:x', hold: true });
+    h.push('s2', { coalesce: 'prop:e1:y', hold: true });
+    expect(h.undo()).toBe('s1');
+    h.push('s3', { coalesce: 'prop:e1:x', hold: true });
+    expect(h.undo()).toBe('s1');
+  });
+});

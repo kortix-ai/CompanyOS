@@ -7,6 +7,7 @@
 import { aabb, boxCenter, rotateBoxes, unionRects } from './deck-geometry';
 import { newId, uniqueId } from './deck-ids';
 import { sanitize } from './deck-sanitize';
+import { isFontStylesheet } from './deck-thumb-css';
 
 export { isScriptUrl, sanitize } from './deck-sanitize';
 
@@ -487,6 +488,109 @@ export function setThumbnail(src: DeckSource, id: string | null): DeckOpResult {
   });
 }
 
+/** Patch the inline style of a slide (its background); null or '' removes a property. */
+export function setSlideStyle(src: DeckSource, id: string, patch: StylePatch): DeckOpResult {
+  if (!safePatch(patch)) return edit(src, () => null);
+  return slideEdit(src, id, (slide) => patchStyle(slide, patch));
+}
+
+/** What a layout child is for: its text style role or its structural class. */
+const ROLE_OF_CLASS: Record<string, string> = {
+  'ts-title': 'title',
+  'ts-heading': 'title',
+  'ts-eyebrow': 'eyebrow',
+  'ts-subtitle': 'subtitle',
+  'ts-body': 'body',
+  'ts-caption': 'caption',
+  'ts-stat': 'stat',
+  'ts-big-number': 'stat',
+  'ts-quote': 'quote',
+  media: 'media',
+  cols: 'cols',
+  col: 'col',
+  overlay: 'overlay',
+  steps: 'steps',
+  data: 'table',
+};
+
+function slotRole(el: Element): string | null {
+  for (const c of el.classList) if (ROLE_OF_CLASS[c]) return ROLE_OF_CLASS[c];
+  if (el.localName.toLowerCase() === 'table') return 'table';
+  if (elementKind(el) === 'image') return 'media';
+  return null;
+}
+
+/**
+ * Re-apply a layout (`layoutHtml`: a `section.slide` with an `l-<id>` class) to a slide. Each of
+ * the layout's slots takes the first in-flow element of the slide with the same role (title,
+ * body, image, columns…), which keeps its content and takes the slot's text style. Slots with no
+ * match get the layout's placeholder. Elements with no slot stay, after the slots. Nothing the
+ * slide holds is removed; name, skip, style and notes stay.
+ */
+export function applyLayout(src: DeckSource, id: string, layoutHtml: string): DeckOpResult {
+  return edit(src, (doc) => {
+    const slide = findSlide(doc, id);
+    if (!slide) return null;
+    const layout = slideFromHtml(doc, layoutHtml);
+    const layoutClass = [...layout.classList].find((c) => c.startsWith('l-')) ?? null;
+    const oldClasses = [...slide.classList].filter((c) => c.startsWith('l-'));
+    const content = [...slide.children].filter(
+      (c) => !isNotes(c) && !NON_CONTENT.has(c.localName.toLowerCase()),
+    );
+    const free = content.filter(
+      (c) => parseDecls(c.getAttribute('style') ?? '').get('position') !== 'absolute',
+    );
+    const used = new Set<Element>();
+    const taken = collectIds(doc);
+    const order: Element[] = [];
+    let changed = !(oldClasses.length === 1 && oldClasses[0] === layoutClass) && !!layoutClass;
+    for (const slot of [...layout.children]) {
+      const role = slotRole(slot);
+      const match = role ? free.find((c) => !used.has(c) && slotRole(c) === role) : undefined;
+      if (match) {
+        used.add(match);
+        const want = [...slot.classList].filter((c) => c.startsWith('ts-'));
+        const have = [...match.classList].filter((c) => c.startsWith('ts-'));
+        if (want.length && want.join(' ') !== have.join(' ')) {
+          for (const c of have) match.classList.remove(c);
+          for (const c of want) match.classList.add(c);
+          changed = true;
+        }
+        order.push(match);
+      } else {
+        reId(slot, taken, true);
+        idElement(slot, taken);
+        order.push(slot);
+        changed = true;
+      }
+    }
+    const rest = content.filter((c) => !used.has(c));
+    const next = [...order, ...rest];
+    if (!changed && next.every((c, i) => c === content[i])) return null;
+    if (layoutClass) {
+      for (const c of oldClasses) slide.classList.remove(c);
+      slide.classList.add(layoutClass);
+    }
+    // Rebuild the content run: kept and new elements in slot order, then the rest; head-like
+    // nodes (style, link) and the notes stay.
+    for (const c of content) detach(c);
+    const notes = notesOf(slide);
+    for (const c of next) {
+      if (notes) placeBefore(notes, c);
+      else {
+        slide.appendChild(doc.createTextNode('\n  '));
+        slide.appendChild(c);
+      }
+    }
+    if (!notes) {
+      const last = slide.lastChild;
+      if (!(last && last.nodeType === 3 && /\n\s*$/.test(last.textContent ?? '')))
+        slide.appendChild(doc.createTextNode('\n'));
+    }
+    return { slides: [id] };
+  });
+}
+
 /** Set `data-name`. A blank name removes it. */
 export function renameSlide(src: DeckSource, id: string, name: string): DeckOpResult {
   return slideEdit(src, id, (slide) => {
@@ -581,6 +685,49 @@ export function setElementAttrs(
 /** Patch inline style. Keys are CSS names (camelCase is converted); null or '' removes a property. */
 export function setElementStyle(src: DeckSource, elId: string, patch: StylePatch): DeckOpResult {
   return elementEdit(src, elId, (el) => patchStyle(el, patch));
+}
+
+/**
+ * True when `value` stays one CSS value inside a declaration: no `;` outside quotes and
+ * parentheses, and no `{`, `}` or `<` (a value written from a field cannot add a declaration).
+ */
+export function isSafeCssValue(value: string): boolean {
+  if (/[{}<]/.test(value)) return false;
+  let depth = 0;
+  let quote: string | null = null;
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i];
+    if (quote) {
+      if (c === '\\') i++;
+      else if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '(') depth++;
+    else if (c === ')') depth = Math.max(0, depth - 1);
+    else if (c === ';' && depth === 0) return false;
+  }
+  return !quote && depth === 0;
+}
+
+const safePatch = (patch: StylePatch) =>
+  Object.values(patch).every((v) => v === null || isSafeCssValue(v));
+
+/**
+ * Patch the inline style of several elements in one op (the properties panel: a field edits the
+ * whole selection). Unknown ids are skipped; a value that is not one CSS value refuses the op.
+ */
+export function setElementsStyle(src: DeckSource, ids: readonly string[], patch: StylePatch): DeckOpResult {
+  return edit(src, (doc) => {
+    if (!safePatch(patch)) return null;
+    const slides: string[] = [];
+    for (const id of ids) {
+      const el = findElement(doc, id);
+      if (!el) continue;
+      patchStyle(el, patch);
+      const slide = slideIdOf(el);
+      if (slide && !slides.includes(slide)) slides.push(slide);
+    }
+    return slides.length ? { slides } : null;
+  });
 }
 
 export function setElementClass(
@@ -996,6 +1143,29 @@ export function setTheme(src: DeckSource, vars: Record<string, string | null>): 
     }
     const rule = `:root{${writeDecls(decls)}}`;
     style.textContent = match ? css.replace(match[0], () => rule) : `\n${rule}${css}`;
+    return {
+      slides: slideElements(doc)
+        .map((s) => s.getAttribute('data-slide') ?? '')
+        .filter(Boolean),
+    };
+  });
+}
+
+/**
+ * Add `<link rel="stylesheet" href>` to the head for a web font. Only https stylesheets on the
+ * font hosts the thumbnails load (`isFontStylesheet`); a link already there is not added again.
+ */
+export function ensureFontLink(src: DeckSource, href: string): DeckOpResult {
+  return edit(src, (doc) => {
+    if (!isFontStylesheet(href)) return null;
+    const links = [...doc.head.querySelectorAll('link[rel~="stylesheet"]')];
+    if (links.some((l) => l.getAttribute('href') === href)) return null;
+    const link = doc.createElement('link');
+    link.setAttribute('rel', 'stylesheet');
+    link.setAttribute('href', href);
+    const theme = themeStyle(doc);
+    if (theme && theme.parentNode === doc.head) doc.head.insertBefore(link, theme);
+    else doc.head.appendChild(link);
     return {
       slides: slideElements(doc)
         .map((s) => s.getAttribute('data-slide') ?? '')

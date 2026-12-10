@@ -10,6 +10,11 @@ export interface HistoryOptions {
 export interface PushOptions {
   /** Pushes with the same key less than 800 ms apart are one undo step (a drag, a typing run). */
   coalesce?: string;
+  /**
+   * The key joins the step after any pause (a scrub held still): only another key, an undo or
+   * a push without a key ends it.
+   */
+  hold?: boolean;
 }
 
 export interface DeckHistory {
@@ -55,10 +60,11 @@ export function createHistory(initial: string, { limit = 200, now = Date.now }: 
   return {
     current: () => entries[index].html,
     label: () => entries[index].label,
-    push(html, { coalesce } = {}) {
+    push(html, { coalesce, hold } = {}) {
       if (html === entries[index].html) return;
       const at = now();
-      if (coalesce && coalesce === lastKey && at - lastAt < COALESCE_MS && index === entries.length - 1) {
+      const recent = hold || at - lastAt < COALESCE_MS;
+      if (coalesce && coalesce === lastKey && recent && index === entries.length - 1) {
         entries[index] = { html, label: null };
       } else {
         append({ html, label: null });

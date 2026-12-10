@@ -96,6 +96,10 @@ export interface DeckState extends DeckDerived {
   commentMode: boolean;
   /** Bumped by `placeComment`: the comment composer opens at this slide point. */
   comment: { count: number; slideId: string | null; x: number; y: number };
+  /** The properties panel is open beside the stage. */
+  propertiesOpen: boolean;
+  /** Bumped by `focusNotes`: the notes field takes the keyboard. */
+  notesFocus: number;
 }
 
 /** Where the caret goes: a slide point (a double-click), the end, or all the text selected. */
@@ -109,6 +113,8 @@ export interface AskTarget {
 export interface ApplyOptions {
   /** Edits with one key less than 800 ms apart are one undo step (typing in the notes). */
   coalesce?: string;
+  /** The coalesce key joins its step after any pause (a scrub held still). */
+  hold?: boolean;
   /** The slide to show after the edit. Default: the first slide the op created or touched. */
   select?: string | null;
 }
@@ -189,6 +195,9 @@ export interface DeckActions {
    */
   insertElements(html: string, options?: { edit?: EditCaret }): string[];
   setCommentMode(on: boolean): void;
+  setPropertiesOpen(open: boolean): void;
+  /** Open the notes and put the keyboard in them. */
+  focusNotes(): void;
   /** Place a comment at a slide point of the current slide; the Comment tool turns off. */
   placeComment(point: { x: number; y: number }): void;
 }
@@ -321,11 +330,13 @@ export function createDeckStore({
       ask: { count: 0, slideId: null, elementIds: [] },
       commentMode: false,
       comment: { count: 0, slideId: null, x: 0, y: 0 },
+      propertiesOpen: false,
+      notesFocus: 0,
 
       apply(result, options = {}) {
         if (!get().editable) return false;
         if (result.slides.length === 0 || result.html === get().html) return false;
-        hist.push(result.html, { coalesce: options.coalesce });
+        hist.push(result.html, { coalesce: options.coalesce, hold: options.hold });
         const select = options.select === undefined ? result.slides[0] : options.select;
         show(result.html, select);
         onChange?.(result.html, options.coalesce ? 'typing' : 'structural');
@@ -519,6 +530,12 @@ export function createDeckStore({
         const ids = result.elements ?? [];
         if (options.edit && ids[0]) get().startTextEdit(ids[0], options.edit);
         return ids;
+      },
+      setPropertiesOpen(open) {
+        if (get().propertiesOpen !== open) set({ propertiesOpen: open });
+      },
+      focusNotes() {
+        set({ notesOpen: true, view: 'slide', notesFocus: get().notesFocus + 1 });
       },
       setCommentMode(on) {
         if (get().commentMode !== on) set({ commentMode: on && get().editable });

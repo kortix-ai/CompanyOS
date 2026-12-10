@@ -11,7 +11,10 @@ import {
   NEUTRAL_POSTER,
   parseVideoUrl,
   SHAPES,
+  setImageFit,
+  setShapeProps,
   shapeHtml,
+  shapeProps,
   TABLE_MAX,
   tableEdit,
   tableHtml,
@@ -314,5 +317,62 @@ describe('fix round 1', () => {
     const ds = duplicateSlide(r.html, 's1aaaaa');
     const ids = [...parseDeck(ds.html).doc.querySelectorAll('marker')].map((m) => m.id);
     expect(new Set(ids).size).toBe(2);
+  });
+});
+
+describe('shape properties', () => {
+  test('setShapeProps writes fill, stroke and width on the drawn part, not the wrapper', () => {
+    const { r, el } = inserted(shapeHtml('rect'));
+    const id = el.getAttribute('data-el')!;
+    const next = setShapeProps(r.html, id, { fill: '#ff0000', stroke: 'var(--ink)', strokeWidth: 6 });
+    const svg = parseDeck(next.html).element(id)!;
+    const rect = svg.querySelector('rect')!;
+    expect(rect.getAttribute('style')).toContain('fill:#ff0000');
+    expect(rect.getAttribute('style')).toContain('stroke:var(--ink)');
+    expect(rect.getAttribute('style')).toContain('stroke-width:6px');
+    expect(rect.getAttribute('style')).toContain('vector-effect:non-scaling-stroke');
+    expect(svg.getAttribute('style')).toBe(el.getAttribute('style'));
+    expect(shapeProps(svg)).toEqual({ fill: '#ff0000', stroke: 'var(--ink)', strokeWidth: 6, radius: null });
+  });
+
+  test('fill none, and a rounded rectangle radius in rx and data-radius', () => {
+    const { r, el } = inserted(shapeHtml('rounded'));
+    const id = el.getAttribute('data-el')!;
+    const next = setShapeProps(r.html, id, { fill: 'none', radius: 12 });
+    const svg = parseDeck(next.html).element(id)!;
+    expect(svg.querySelector('rect')!.getAttribute('rx')).toBe('12');
+    expect(svg.getAttribute('data-radius')).toBe('12');
+    expect(shapeProps(svg)!.fill).toBe('none');
+    expect(shapeProps(svg)!.radius).toBe(12);
+  });
+
+  test('a line or arrow stroke color also colors the arrowhead', () => {
+    const { r, el } = inserted(shapeHtml('arrow'));
+    const id = el.getAttribute('data-el')!;
+    const svg = parseDeck(setShapeProps(r.html, id, { stroke: '#00ff00' }).html).element(id)!;
+    expect(svg.querySelector('line')!.getAttribute('style')).toContain('stroke:#00ff00');
+    expect(svg.querySelector('marker path')!.getAttribute('style')).toBe('fill:#00ff00');
+  });
+
+  test('refuses a value that could leave the declaration', () => {
+    const { r, el } = inserted(shapeHtml('rect'));
+    expect(setShapeProps(r.html, el.getAttribute('data-el')!, { fill: 'red;x:y' }).slides).toEqual([]);
+  });
+});
+
+describe('image fit', () => {
+  test('object-fit on an img element', () => {
+    const { r, el } = inserted(imageHtml({ src: 'assets/a.png', box: { x: 0, y: 0, w: 10, h: 10, rotate: 0 }, alt: '' }));
+    const id = el.getAttribute('data-el')!;
+    const next = parseDeck(setImageFit(r.html, id, 'contain').html).element(id)!;
+    expect(next.getAttribute('style')).toContain('object-fit:contain');
+  });
+
+  test('object-fit on the img inside a frame', () => {
+    const r = insertElement(DECK, 's1aaaaa', '<div class="media" data-kind="image"><img src="assets/a.png" alt=""></div>');
+    const id = r.elements![0];
+    const frame = parseDeck(setImageFit(r.html, id, 'fill').html).element(id)!;
+    expect(frame.querySelector('img')!.getAttribute('style')).toBe('object-fit:fill');
+    expect(frame.hasAttribute('style')).toBe(false);
   });
 });

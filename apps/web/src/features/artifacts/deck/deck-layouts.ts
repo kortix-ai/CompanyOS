@@ -66,8 +66,9 @@ function layout(id: LayoutId, label: string, body: (id: () => string) => string)
     className,
     body: makeBody,
     html: () => {
+      // Every slide carries its notes aside (empty until someone writes notes), as the skill's slides do.
       const inner = makeBody();
-      return `<section class="slide ${className}">${inner ? `\n${inner}\n` : ''}</section>`;
+      return `<section class="slide ${className}">\n${inner ? `${inner}\n` : ''}  <aside class="notes"></aside>\n</section>`;
     },
   };
 }
@@ -222,6 +223,7 @@ export function layoutById(id: string): SlideLayout | undefined {
  * It reads only theme variables, so it works with every style.
  */
 export const LAYOUT_CSS = `
+body{margin:0}
 .slide>.notes{display:none}
 .slide img{display:block;max-width:100%}
 .media{overflow:hidden;border-radius:var(--radius)}

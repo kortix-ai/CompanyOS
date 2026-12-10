@@ -78,6 +78,14 @@ describe('LAYOUTS', () => {
     }
   });
 
+  test('html() ends with an empty speaker-notes aside, as every slide of the skill does', () => {
+    for (const l of LAYOUTS) {
+      const last = fragment(l.html()).lastElementChild;
+      expect(last?.matches('aside.notes')).toBe(true);
+      expect(last?.textContent).toBe('');
+    }
+  });
+
   test('every element carries a 7-char data-el, unique within the slide', () => {
     for (const l of LAYOUTS) {
       const section = fragment(l.html());
@@ -102,7 +110,7 @@ describe('LAYOUTS', () => {
   });
 
   test('bodies use only .ts-* classes and the skill structural classes', () => {
-    const structural = new Set(['cols', 'col', 'media', 'overlay', 'list', 'data', 'steps', 'step', 'is-now', 'is-pick', 'num', 'is-total']);
+    const structural = new Set(['cols', 'col', 'media', 'overlay', 'list', 'data', 'steps', 'step', 'is-now', 'is-pick', 'num', 'is-total', 'notes']);
     for (const l of LAYOUTS) {
       for (const el of fragment(l.html()).querySelectorAll('[class]')) {
         for (const c of el.classList) expect(c.startsWith('ts-') || structural.has(c)).toBe(true);

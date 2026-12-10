@@ -24,6 +24,7 @@ it beats the style's `.slide` rule; a style that changes a layout uses the
 same selector and wins because it comes later.
 
 ```css
+body{margin:0}
 .slide>.notes{display:none}
 .slide img{display:block;max-width:100%}
 .media{overflow:hidden;border-radius:var(--radius)}

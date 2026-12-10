@@ -9,6 +9,7 @@ import {
   showPresentSlide,
   showStageSlide,
   STAGE_STYLE_ID,
+  stageReady,
   stageSrcdoc,
   syncStage,
 } from './deck-stage-sync';
@@ -184,5 +185,20 @@ describe('quietMedia', () => {
     const { doc } = setup();
     quietMedia(doc, 'bbbbbbb', true);
     expect([...doc.querySelectorAll<HTMLMediaElement>('video, audio')].every((m) => m.muted)).toBe(true);
+  });
+});
+
+describe('stageReady', () => {
+  const doc = (url: string, readyState: string) => ({ URL: url, readyState }) as unknown as Document;
+
+  test('is true once the srcdoc page is parsed, before its images and fonts load', () => {
+    expect(stageReady(doc('about:srcdoc', 'interactive'))).toBe(true);
+    expect(stageReady(doc('about:srcdoc', 'complete'))).toBe(true);
+  });
+
+  test('is false while the srcdoc page parses, for the first blank page, and with no document', () => {
+    expect(stageReady(doc('about:srcdoc', 'loading'))).toBe(false);
+    expect(stageReady(doc('about:blank', 'complete'))).toBe(false);
+    expect(stageReady(null)).toBe(false);
   });
 });

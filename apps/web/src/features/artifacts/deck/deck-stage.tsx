@@ -15,7 +15,7 @@ import { DeckAskShimmer } from './deck-ask';
 import { DeckCommentLayer } from './deck-comments';
 import { DeckOverlay } from './deck-overlay';
 import { stageElement, stageSlide } from './deck-stage-dom';
-import { showStageSlide, stageSrcdoc, syncStage } from './deck-stage-sync';
+import { showStageSlide, stageReady, stageSrcdoc, syncStage } from './deck-stage-sync';
 import { fitAll } from './deck-text-edit';
 import { DeckTextTools } from './deck-text-toolbar';
 import { DeckBaseContext } from './deck-thumb';
@@ -51,6 +51,14 @@ export function DeckStage({ title }: { title: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
   const bridge = useContext(DeckStageContext);
+  // Show the slide once its markup is parsed; images and fonts arrive after (see `stageReady`).
+  useEffect(() => {
+    if (loaded) return;
+    const id = window.setInterval(() => {
+      if (stageReady(frame.current?.contentDocument)) setLoaded(true);
+    }, 50);
+    return () => window.clearInterval(id);
+  }, [loaded]);
   useEffect(() => {
     if (!bridge || !loaded) return;
     bridge.setFrame(frame.current);
@@ -153,7 +161,16 @@ export function DeckStage({ title }: { title: string }) {
               sandbox="allow-same-origin"
               srcDoc={srcdoc}
               tabIndex={-1}
-              onLoad={() => setLoaded(true)}
+              onLoad={() => {
+                setLoaded(true);
+                // Images and fonts have arrived: measure the slide and the overlay again.
+                const doc = frame.current?.contentDocument;
+                if (!doc) return;
+                const s = store.getState();
+                fitSlide(doc, s.currentSlideId, s.editingId);
+                paint.current?.();
+                bridge?.changed();
+              }}
               className="pointer-events-none absolute top-0 left-0 origin-top-left border-0"
               style={{ width: SLIDE_W, height: SLIDE_H, transform: `scale(${scale})` }}
             />

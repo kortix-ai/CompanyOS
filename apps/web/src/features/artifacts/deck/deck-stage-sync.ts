@@ -44,6 +44,15 @@ export function stageSrcdoc(deck: Deck, baseUrl: string, slideId: string | null)
   return serializeDeck(doc);
 }
 
+/**
+ * The stage document is ready to show once the srcdoc page is parsed. Waiting for its load event
+ * also waits for every image and font, which keeps a heavy deck blank for seconds; the load event
+ * then only re-measures. The frame's first `about:blank` page is never the deck.
+ */
+export function stageReady(doc: Pick<Document, 'URL' | 'readyState'> | null | undefined): boolean {
+  return !!doc && doc.URL === 'about:srcdoc' && doc.readyState !== 'loading';
+}
+
 /** Show `slideId` in a stage document. */
 export function showStageSlide(doc: Document, slideId: string | null): void {
   let style = doc.getElementById(STAGE_STYLE_ID);

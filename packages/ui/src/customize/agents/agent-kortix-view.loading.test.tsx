@@ -19,7 +19,8 @@ notifyManager.setScheduler(queueMicrotask);
 /**
  * The agent page's Access → Agents view always leaves its loading rows: it
  * renders the rules, or an error with Retry when a read it needs fails. Each
- * case below kept the three loading rows on screen forever before (KRTX-5550).
+ * case below kept the three loading rows on screen forever before PR #14135
+ * (KRTX-5550).
  * The SDK reads are the boundary; synthetic data only.
  */
 
@@ -37,6 +38,7 @@ const reads = {
   access: ok({ agent: 'worker', connectors: [{ slug: 'kortix', name: 'Kortix', built_in: true, policy_sets: [], policy_set: null }] }),
   policies: ok({ policies: [], effective: [], default_mode: 'allow' }),
   assignments: ok([]),
+  connectors: ok({ connectors: [{ slug: 'kortix', name: 'Kortix', provider: 'kortix', actions: [] }] }),
 };
 const defaults = { ...reads };
 
@@ -47,7 +49,7 @@ mock.module('@kortix/sdk', () => ({
     project: { account_id: ACCOUNT },
     config: { agents: [{ name: 'worker' }, { name: 'sales' }] },
   }),
-  listConnectors: async () => ({ connectors: [{ slug: 'kortix', name: 'Kortix', provider: 'kortix', actions: [] }] }),
+  listConnectors: () => reads.connectors(),
   getAgentConnectorAccess: () => reads.access(),
   listAgentIdentities: () => reads.identities(),
   listAssignments: () => reads.assignments(),
@@ -153,6 +155,28 @@ describe('Access → Agents leaves its loading rows', () => {
     const root = await mountAgentsView();
     expect(loadingRows(root)).toBe(0);
     expect(rules(root)).toBe(1);
+  });
+
+  test('a workspace with no Kortix connector yet shows Retry, and Retry after the connector exists renders the rules', async () => {
+    reads.connectors = ok({ connectors: [] });
+    reads.access = ok({ agent: 'worker', connectors: [] });
+    const root = await mountAgentsView();
+    expect(loadingRows(root)).toBe(0);
+    expect(retryButton(root)).toBeDefined();
+
+    reads.connectors = defaults.connectors;
+    reads.access = defaults.access;
+    await retry(root);
+    expect(rules(root)).toBe(1);
+  });
+
+  test('a viewer the rules read refuses (403) is told who sets them', async () => {
+    reads.access = async () => {
+      throw Object.assign(new Error('forbidden'), { status: 403 });
+    };
+    const root = await mountAgentsView();
+    expect(loadingRows(root)).toBe(0);
+    expect(root.querySelectorAll('[data-testid="agent-rules-hidden"]').length).toBe(1);
   });
 
   test("a failed read of the agent's connector access shows Retry, and Retry after recovery renders the rules", async () => {

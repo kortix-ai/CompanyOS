@@ -44,6 +44,44 @@ export interface BotSessionAsk {
 }
 
 const SESSION_HREF = /^\/sessions\/([^/?#]+)$/;
+const BOT_HREF = /^\/bot\/([^/?#]+)$/;
+const REVIEW_HREF = /^\/review(?:[?#].*)?$/;
+
+/**
+ * Where an item's `href` is answered on mobile:
+ * - `/sessions/<id>` → that session (the ask's surface)
+ * - `/bot/<slug>` → the Bot's current chat (an ask its chat answers)
+ * - `/review…` → the Review page (it lists reviews, changes and connector calls;
+ *   it opens on its Needs you segment, not on the one item)
+ * - anything else (`/goals/<id>`: mobile has no goals surface) → null, the row
+ *   is not tappable
+ */
+export type NeedsYouTarget =
+  | { kind: 'session'; sessionId: string }
+  | { kind: 'bot'; botId: string }
+  | { kind: 'review' };
+
+function decodeSegment(segment: string): string | null {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return null;
+  }
+}
+
+export function needsYouTarget(href: string): NeedsYouTarget | null {
+  const session = SESSION_HREF.exec(href);
+  if (session) {
+    const sessionId = decodeSegment(session[1]);
+    return sessionId ? { kind: 'session', sessionId } : null;
+  }
+  const bot = BOT_HREF.exec(href);
+  if (bot) {
+    const botId = decodeSegment(bot[1]);
+    return botId ? { kind: 'bot', botId } : null;
+  }
+  return REVIEW_HREF.test(href) ? { kind: 'review' } : null;
+}
 
 /**
  * A Bot's open items that wait in a session other than its chat, one row per
@@ -63,9 +101,9 @@ export function botSessionAsks(
   const seen = new Set<string>();
   for (const item of items ?? []) {
     if (item.bot_id !== botId) continue;
-    const match = SESSION_HREF.exec(item.href);
-    if (!match) continue;
-    const sessionId = decodeURIComponent(match[1]);
+    const target = needsYouTarget(item.href);
+    if (target?.kind !== 'session') continue;
+    const { sessionId } = target;
     if (hide.has(sessionId) || seen.has(sessionId)) continue;
     seen.add(sessionId);
     rows.push({ sessionId, title: item.title });

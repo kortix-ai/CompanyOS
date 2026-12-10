@@ -1494,6 +1494,26 @@
     "needsYouLabel_other": "{{name}}, {{count}} éléments vous attendent",
     "workingLabel": "{{name}}, en cours",
     "askLabel": "{{title}}, vous attend",
-    "openFailed": "Impossible d'ouvrir {{name}}. Réessayez."
+    "openFailed": "Impossible d'ouvrir {{name}}. Réessayez.",
+    "needsYou": {
+      "title": "Vous attend",
+      "buttonLabel_one": "Vous attend, {{count}} élément",
+      "buttonLabel_other": "Vous attend, {{count}} éléments",
+      "empty": "Rien ne vous attend",
+      "partial": "Certains éléments n’ont pas pu être chargés",
+      "resolvedToday": "Résolu aujourd’hui",
+      "loadFailed": "Chargement impossible.",
+      "tryAgain": "Réessayer",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Question",
+        "permission": "Autorisation",
+        "approval": "Approuver l’action",
+        "access": "Accès",
+        "review": "Revue",
+        "change_request": "Demande de modification",
+        "goal": "Objectif"
+      }
+    }
   }
 }

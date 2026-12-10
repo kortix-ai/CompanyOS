@@ -1488,6 +1488,25 @@
     "needsYouLabel_other": "{{name}}，{{count}} 项需要你处理",
     "workingLabel": "{{name}}，工作中",
     "askLabel": "{{title}}，需要你处理",
-    "openFailed": "无法打开 {{name}}。请重试。"
+    "openFailed": "无法打开 {{name}}。请重试。",
+    "needsYou": {
+      "title": "需要你",
+      "buttonLabel_other": "需要你，{{count}} 项",
+      "empty": "暂无需要你处理的项目",
+      "partial": "部分项目未能加载",
+      "resolvedToday": "今天已解决",
+      "loadFailed": "无法加载。",
+      "tryAgain": "重试",
+      "rowLabel": "{{kind}}，{{title}}，{{time}}",
+      "kind": {
+        "question": "问题",
+        "permission": "权限",
+        "approval": "批准操作",
+        "access": "访问",
+        "review": "审阅",
+        "change_request": "变更请求",
+        "goal": "目标"
+      }
+    }
   }
 }

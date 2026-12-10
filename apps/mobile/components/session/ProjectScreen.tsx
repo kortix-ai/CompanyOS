@@ -47,6 +47,7 @@ import {
   PROJECT_FILES_ROUTE,
   PROJECT_HOME_ROUTE,
   PROJECT_INBOX_ROUTE,
+  PROJECT_NEEDS_YOU_ROUTE,
   PROJECT_PAGE_ROUTE,
   PROJECT_SESSIONS_ROUTE,
   PROJECT_VIEW_ROUTE,
@@ -341,7 +342,8 @@ export function ProjectScreen() {
   const toast = useToast();
   const botsOn = useFeatureFlag(projectId, 'kortix_bot').enabled;
   const botList = useBots(botsOn ? projectId : null).data;
-  const [botOpen, setBotOpen] = useState<{ bot: Bot; nonce: number } | null>(null);
+  // `swap`: a drawer row opened it, so the thread swaps in with no slide.
+  const [botOpen, setBotOpen] = useState<{ bot: Bot; nonce: number; swap: boolean } | null>(null);
   // Project session id → Bot id, for the chats this screen opened: the header
   // until the Bot list names the chat (a first chat, an older server).
   const [botChatSessions, setBotChatSessions] = useState<Readonly<Record<string, string>>>({});
@@ -693,15 +695,19 @@ export function ProjectScreen() {
 
   // A Bot row: the drawer has closed; ask for the chat's current session.
   const openBotFromDrawer = useCallback((bot: Bot) => {
-    setBotOpen((prev) => ({ bot, nonce: (prev?.nonce ?? 0) + 1 }));
+    setBotOpen((prev) => ({ bot, nonce: (prev?.nonce ?? 0) + 1, swap: true }));
+  }, []);
+  // A Needs you row that its Bot's chat answers (`ProjectRouteValue.openBotChat`): the same open, with the push slide.
+  const openBotChat = useCallback((bot: Bot) => {
+    setBotOpen((prev) => ({ bot, nonce: (prev?.nonce ?? 0) + 1, swap: false }));
   }, []);
   const handleBotChatOpen = useCallback(
-    (bot: Bot, sessionId: string) => {
+    (bot: Bot, sessionId: string, swap: boolean) => {
       setBotOpen(null);
       setBotChatSessions((prev) => (prev[sessionId] === bot.bot_id ? prev : { ...prev, [sessionId]: bot.bot_id }));
       if (botChatOpenMove(sessionId, shownSessionIdRef.current) === 'none') return;
       haptics.tap();
-      drawerSwapRef.current = drawerRowSwapKey('open', sessionId);
+      if (swap) drawerSwapRef.current = drawerRowSwapKey('open', sessionId);
       handleOpenSessionById(sessionId);
     },
     [handleOpenSessionById]
@@ -1090,6 +1096,9 @@ export function ProjectScreen() {
     () => ({ unreadCount: notificationsUnreadCount, onOpen: openNotifications }),
     [notificationsUnreadCount, openNotifications]
   );
+  // Needs you (`kortix_bot` only): a push of the Needs you page over home, the bell's move.
+  const openNeedsYou = useCallback(() => navigateProjectRoute(PROJECT_NEEDS_YOU_ROUTE), [navigateProjectRoute]);
+  const homeOpenNeedsYou = botsOn ? openNeedsYou : undefined;
   const homeContent = useMemo(
     () => (
       <View className="flex-1 bg-background">
@@ -1099,12 +1108,22 @@ export function ProjectScreen() {
           onSubmitNewSession={submitNewSession}
           onOpenDrawer={openDrawer}
           notifications={homeNotifications}
+          onOpenNeedsYou={homeOpenNeedsYou}
           initialDraft={initialDraft}
           consumeInitialDraft={consumeInitialDraft}
         />
       </View>
     ),
-    [projectId, isDashboardSending, submitNewSession, openDrawer, homeNotifications, initialDraft, consumeInitialDraft]
+    [
+      projectId,
+      isDashboardSending,
+      submitNewSession,
+      openDrawer,
+      homeNotifications,
+      homeOpenNeedsYou,
+      initialDraft,
+      consumeInitialDraft,
+    ]
   );
 
   // Memoized: a new value re-renders every project route that reads it.
@@ -1126,6 +1145,7 @@ export function ProjectScreen() {
       openSessionActions,
       openSubPage,
       renderSubPage,
+      openBotChat,
     }),
     [
       homeContent,
@@ -1143,6 +1163,7 @@ export function ProjectScreen() {
       openSessionActions,
       openSubPage,
       renderSubPage,
+      openBotChat,
     ]
   );
 
@@ -1198,6 +1219,7 @@ export function ProjectScreen() {
               It has its own stack inside, so its pages push in the sheet. */}
           <Stack.Screen name={PROJECT_ACCOUNT_ROUTE} options={SETTINGS_SHEET_OPTIONS} />
           <Stack.Screen name={PROJECT_INBOX_ROUTE} options={coveringRouteOptions} />
+          <Stack.Screen name={PROJECT_NEEDS_YOU_ROUTE} options={coveringRouteOptions} />
           <Stack.Screen name={PROJECT_PAGE_ROUTE} options={{ gestureEnabled: true }} />
         </Stack>
       </ProjectRouteProvider>
@@ -1290,7 +1312,7 @@ export function ProjectScreen() {
           key={botOpen.nonce}
           projectId={projectId}
           botId={botOpen.bot.bot_id}
-          onOpen={(sessionId) => handleBotChatOpen(botOpen.bot, sessionId)}
+          onOpen={(sessionId) => handleBotChatOpen(botOpen.bot, sessionId, botOpen.swap)}
           onError={() => handleBotChatError(botOpen.bot)}
         />
       ) : null}

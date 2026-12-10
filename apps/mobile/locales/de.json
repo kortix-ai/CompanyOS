@@ -1494,6 +1494,26 @@
     "needsYouLabel_other": "{{name}}, {{count}} Einträge brauchen dich",
     "workingLabel": "{{name}}, arbeitet",
     "askLabel": "{{title}}, braucht dich",
-    "openFailed": "{{name}} konnte nicht geöffnet werden. Versuche es erneut."
+    "openFailed": "{{name}} konnte nicht geöffnet werden. Versuche es erneut.",
+    "needsYou": {
+      "title": "Braucht dich",
+      "buttonLabel_one": "Braucht dich, {{count}} Eintrag",
+      "buttonLabel_other": "Braucht dich, {{count}} Einträge",
+      "empty": "Nichts braucht dich",
+      "partial": "Einige Einträge wurden nicht geladen",
+      "resolvedToday": "Heute erledigt",
+      "loadFailed": "Konnte nicht geladen werden.",
+      "tryAgain": "Erneut versuchen",
+      "rowLabel": "{{kind}}, {{title}}, {{time}}",
+      "kind": {
+        "question": "Frage",
+        "permission": "Berechtigung",
+        "approval": "Aktion freigeben",
+        "access": "Zugriff",
+        "review": "Prüfung",
+        "change_request": "Änderungsanfrage",
+        "goal": "Ziel"
+      }
+    }
   }
 }

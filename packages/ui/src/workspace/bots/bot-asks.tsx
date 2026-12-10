@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } fro
 import { useTranslations } from '../../i18n';
 import type { PermissionRequest, QuestionRequest } from '../../internal/session-types';
 import { cn } from '../../lib/utils';
-import { errorToast, infoToast } from '../../primitives/toast';
+import { errorToast } from '../../primitives/toast';
 import { useSteerSession } from '../../session/agents/steer-session';
 import { NeedsInputStatus } from '../../session/prompts/needs-input-status';
 import { QuestionPrompt, type QuestionAction, type QuestionPromptHandle } from '../../session/prompts/question-prompt';
@@ -33,8 +33,12 @@ const QUESTION_FADE_MS = 320;
 export interface BotAsk {
   /** The question on screen: the first open one, or the one just answered while it fades. */
   question: QuestionRequest | null;
-  /** The question can still be answered (it is in the live or the parked list). */
+  /** The question can still be answered (it is in the live or the parked list), and this viewer has not voted on it. */
   questionLive: boolean;
+  /** This viewer's vote on the question on screen (a quorum question): its tally, until quorum closes it. Null: no vote. */
+  vote: { votes?: number; quorum?: number } | null;
+  /** Record this viewer's vote on a quorum question: the card shows the tally and the composer unlocks. */
+  noteVote: (requestId: string, tally: { votes?: number; quorum?: number }) => void;
   questionRef: RefObject<QuestionPromptHandle | null>;
   /** The composer's send label for a multi-step question, or null. */
   actionLabel: string | null;
@@ -86,6 +90,12 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
       }),
     [],
   );
+  // Quorum questions this viewer voted on, with the tally the vote returned. Client only: a reload forgets it.
+  const [votes, setVotes] = useState<ReadonlyMap<string, { votes?: number; quorum?: number }>>(() => new Map());
+  const noteVote = useCallback(
+    (requestId: string, tally: { votes?: number; quorum?: number }) => setVotes((map) => new Map(map).set(requestId, tally)),
+    [],
+  );
   const liveQuestionIds = useMemo(() => new Set(session.questions.map((q) => q.id)), [session.questions]);
   const livePermissionIds = useMemo(() => new Set(session.permissions.map((p) => p.id)), [session.permissions]);
   const parkedIdByRequest = useMemo(
@@ -125,6 +135,9 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
   const noteClarification = useCallback(
     (text: string) => {
       if (clarifying.current) {
+        // This text goes back to the composer now. The clarification in flight gives nothing back
+        // if it fails, so it never replaces this later draft; its card shows that it failed.
+        clarification.current = null;
         onRestoreDraft?.(text);
         return false;
       }
@@ -162,9 +175,12 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
   const [approvalShown, setApprovalShown] = useState(false);
   const [accessShown, setAccessShown] = useState(false);
   const question = live ?? shown;
+  const vote = live ? (votes.get(live.id) ?? null) : null;
   return {
     question,
-    questionLive: !!live && question?.id === live.id,
+    questionLive: !!live && question?.id === live.id && !vote,
+    vote,
+    noteVote,
     questionRef,
     actionLabel: action.label,
     canAct: action.canAct,
@@ -198,7 +214,7 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
   const steer = useSteerSession(projectId);
   const answerParked = useAnswerSessionAsk(projectId);
   const queryClient = useQueryClient();
-  const { question, questionLive, parkedAskId, settleQuestion, unsettleQuestion, setClarifying, restoreClarification, permissions, accessAsks, setAccessShown } = ask;
+  const { question, questionLive, vote, noteVote, parkedAskId, settleQuestion, unsettleQuestion, setClarifying, restoreClarification, permissions, accessAsks, setAccessShown } = ask;
   // A decided ask leaves the Bot's counts (its row, its header) now, not on the next poll.
   const refreshCounts = useCallback(() => {
     void queryClient.invalidateQueries({ queryKey: qk.project.needsYou(projectId) });
@@ -219,17 +235,18 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
       const askId = parkedAskId(requestId);
       if (askId) {
         const result: { delivery: string; votes?: number; quorum?: number } = await answerParked.mutateAsync({ askId, answer: { answers } });
-        // A vote on a quorum question does not decide it: the question stays, answerable, with the tally.
+        // A vote on a quorum question does not decide it: the card stays with the tally, and the
+        // composer unlocks for this viewer. The question closes once enough people agree.
         if (result.delivery === 'voted') {
-          infoToast(result.votes !== undefined && result.quorum !== undefined ? tVotes('voted', { votes: result.votes, quorum: result.quorum }) : tVotes('voteCounted'));
-          setRetries((counts) => ({ ...counts, [requestId]: (counts[requestId] ?? 0) + 1 }));
+          noteVote(requestId, { votes: result.votes, quorum: result.quorum });
+          refreshCounts();
           return;
         }
       } else await answerQuestion(requestId, answers);
       settleQuestion(requestId);
       refreshCounts();
     },
-    [parkedAskId, answerParked, answerQuestion, settleQuestion, refreshCounts, tVotes],
+    [parkedAskId, answerParked, answerQuestion, settleQuestion, noteVote, refreshCounts],
   );
   const onReject = useCallback(
     (requestId: string) => {
@@ -283,14 +300,15 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
   const parkedPermissions = useMemo(() => permissions.filter((p) => !!parkedAskId(p.id)), [permissions, parkedAskId]);
   // Fade in on the next frame, out while the answered card waits to leave.
   const [visible, setVisible] = useState(false);
+  const open = questionLive || !!vote;
   useEffect(() => {
-    if (!questionLive) {
+    if (!open) {
       setVisible(false);
       return;
     }
     const frame = requestAnimationFrame(() => setVisible(true));
     return () => cancelAnimationFrame(frame);
-  }, [questionLive, question?.id]);
+  }, [open, question?.id]);
 
   return (
     <>
@@ -301,16 +319,28 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
             visible ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-1 opacity-0',
           )}
         >
-          <NeedsInputStatus />
-          <QuestionPrompt
-            key={`${question.id}:${retries[question.id] ?? 0}`}
-            ref={ask.questionRef}
-            request={question}
-            onReply={onReply}
-            onReject={onReject}
-            onDiscuss={onDiscuss}
-            onActionChange={ask.onActionChange}
-          />
+          {vote ? (
+            // Voted: the question and the tally in place of its actions, until quorum closes it.
+            <div className="bg-background w-full rounded-lg border px-4 py-3">
+              <p className="text-sm text-pretty">{question.questions.map((q) => q.question).join(' ')}</p>
+              <p className="text-muted-foreground mt-1 text-xs">
+                {vote.votes !== undefined && vote.quorum !== undefined ? tVotes('voted', { votes: vote.votes, quorum: vote.quorum }) : tVotes('voteCounted')}
+              </p>
+            </div>
+          ) : (
+            <>
+              <NeedsInputStatus />
+              <QuestionPrompt
+                key={`${question.id}:${retries[question.id] ?? 0}`}
+                ref={ask.questionRef}
+                request={question}
+                onReply={onReply}
+                onReject={onReject}
+                onDiscuss={onDiscuss}
+                onActionChange={ask.onActionChange}
+              />
+            </>
+          )}
         </div>
       ) : null}
       {/* The approval card stays mounted to report when it has an ask; its status line and frame show only then. */}

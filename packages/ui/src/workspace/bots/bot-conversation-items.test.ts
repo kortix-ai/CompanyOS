@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
 
-import { bubbleCorners, conversationItems, conversationRows, failureIsTransient, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
+import { bubbleCorners, conversationItems, conversationRows, failedTurnPrompt, failureIsTransient, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -222,6 +222,11 @@ describe('failureIsTransient', () => {
     expect(failureIsTransient({ code: 'unknown', text: 'Connection reset' })).toBe(true);
   });
 
+  test('a provider pool cooling down retries; a provider that needs setup does not', () => {
+    expect(failureIsTransient({ details: { code: 'provider_pool_rate_limited', upstreamStatus: 429 }, text: 'Your providers are cooling down.' })).toBe(true);
+    expect(failureIsTransient({ details: { code: 'provider_key_rejected' }, text: 'The provider refused the key' })).toBe(false);
+  });
+
   test('a key, credits, a plan limit or a long message does not', () => {
     expect(failureIsTransient({ code: 'auth', text: 'Unauthorized' })).toBe(false);
     expect(failureIsTransient({ code: 'context_length', text: 'Too long' })).toBe(false);
@@ -421,6 +426,24 @@ describe('lastPersonText', () => {
     ];
     expect(lastPersonText(theirs, jay.id)).toBeNull();
     expect(lastPersonText(theirs, sam.id)).toBe('From Sam');
+  });
+});
+
+describe('failedTurnPrompt', () => {
+  test('Retry on a failed reply sends the message that reply answers, not the newest one', () => {
+    const jay = { id: 'u-jay', name: 'Jay' };
+    const sam = { id: 'u-sam', name: 'Sam' };
+    const items: ConversationItem[] = [
+      { kind: 'person', key: 'p1', text: 'First ask', at: '2026-01-01T00:00:00Z', sender: jay },
+      { kind: 'failed', key: 'f1', at: '2026-01-01T00:00:01Z' },
+      { kind: 'person', key: 'p2', text: 'From Sam', at: '2026-01-01T00:00:02Z', sender: sam },
+      { kind: 'failed', key: 'f2', at: '2026-01-01T00:00:03Z' },
+      { kind: 'person', key: 'p3', text: 'Never sent', at: '2026-01-01T00:00:04Z', sender: jay, unsent: null },
+    ];
+    expect(failedTurnPrompt(items, 'f1', jay.id, true)).toBe('First ask');
+    // Someone else's message: the viewer has nothing to retry there.
+    expect(failedTurnPrompt(items, 'f2', jay.id, true)).toBeNull();
+    expect(failedTurnPrompt(items, 'missing', jay.id, true)).toBeNull();
   });
 });
 

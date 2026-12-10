@@ -243,9 +243,12 @@ function BotsHome({
   const activityPending = !runs.data && runs.isLoading;
   const activityFailed = (!needsYou.data && needsYou.isError) || (!runs.data && runs.isError);
   // The workspace's one Needs-you list heads the page once the feed has something to say:
-  // open items, or a store that did not read. The cards then show only each Bot's count.
+  // open items, items resolved today, or a store that did not read. The cards then show only each Bot's count.
   const needsYouShown =
-    ready && ((needsYou.data?.items.length ?? 0) > 0 || (needsYou.data?.failed_sources ?? []).length > 0);
+    ready &&
+    ((needsYou.data?.items.length ?? 0) > 0 ||
+      (needsYou.data?.resolved_today ?? []).length > 0 ||
+      (needsYou.data?.failed_sources ?? []).length > 0);
 
   const grid = (list: Bot[]) => (
     // Cards stretch to their row's height (the grid's default), so a row of cards is one height.
@@ -349,7 +352,8 @@ function BotsHome({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex min-h-full w-full max-w-7xl flex-col gap-4 px-4 py-6 pb-20 md:px-8">
           {needsYouShown ? (
-            <BotNeedsYouSection projectId={projectId} bots={bots} limit={HOME_NEEDS_YOU_ROWS} className="w-full max-w-2xl" />
+            // The grid's width: each row's Bot mark ends on the cards' right edge.
+            <BotNeedsYouSection projectId={projectId} bots={bots} limit={HOME_NEEDS_YOU_ROWS} className="w-full" />
           ) : null}
           <Tabs value={tab} onValueChange={(value) => setTab(value as BotsTab)} className="gap-4">
             <TabsList type="secondary" size="sm" aria-label={tHome('tabs')} className="justify-start">

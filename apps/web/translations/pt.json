@@ -29294,7 +29294,9 @@
       "replyingToYourself": "Respondendo a você mesmo",
       "cancelReply": "Cancelar resposta",
       "earlierFailed": "Não foi possível carregar as mensagens anteriores.",
-      "dismissFailed": "Não foi possível dispensar a pergunta. Tente novamente."
+      "dismissFailed": "Não foi possível dispensar a pergunta. Tente novamente.",
+      "waitsElsewhere": "{count, plural, one {# pedido aguarda em outra conversa} other {# pedidos aguardam em outras conversas}}",
+      "openAsk": "Abrir"
     },
     "panel": {
       "label": "Detalhes de {name}",

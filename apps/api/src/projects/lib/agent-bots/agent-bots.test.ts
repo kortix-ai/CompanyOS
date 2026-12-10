@@ -69,6 +69,12 @@ describe('agentChatNote', () => {
     expect(note).toContain('Never guess');
   });
 
+  test('a question shows in this chat and in Needs you, never in a Review inbox', () => {
+    const note = agentChatNote({ name: 'Ledger', driveEnabled: false });
+    expect(note).toContain('Your question shows in this chat and in the person\'s Needs you list.');
+    expect(note).toContain('Never point them to a Review inbox.');
+  });
+
   test('drive off: files stay in /workspace and the note says so; no memory folder', () => {
     const note = agentChatNote({ name: 'Ledger', driveEnabled: false });
     expect(note).toContain('`/workspace/`');

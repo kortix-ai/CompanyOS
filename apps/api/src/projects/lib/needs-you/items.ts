@@ -16,9 +16,10 @@ export function patternsText(patterns: unknown): string | null {
  * ask links to its surface session, which shows it. A connector approval is
  * `call:<execution_id>`, the id Review gives the same call. It links to Review
  * when the caller may read Review (`reviewRead`), else to the session that made
- * the call: its approval control reads the calls of that session only.
+ * the call: its approval control reads the calls of that session only. When the
+ * caller may not open that session (`openable`), it links to the surface session.
  */
-export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
+export function openAskItem(ask: SessionAsk, reviewRead = true, openable: (sessionId: string) => boolean = () => true): SourceItem {
   const base = {
     session_id: ask.session_id,
     created_at: isoOf(ask.asked_at),
@@ -37,7 +38,8 @@ export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
       const { answer_session_id: _surface, ...rest } = base;
       const call = { ...rest, id: NEEDS_YOU_ID.call(ask.request_id), kind: 'approval' as const, title: itemTitle(`Approve: ${ask.approval.action}`, 'Approve a connector call'), detail: null };
       if (reviewRead) return { ...call, href: NEEDS_YOU_HREF.review(call.id) };
-      return { ...call, href: NEEDS_YOU_HREF.session(ask.session_id), answer_session_id: ask.session_id };
+      const target = openable(ask.session_id) ? ask.session_id : ask.surface_session_id;
+      return { ...call, href: NEEDS_YOU_HREF.session(target), answer_session_id: target };
     }
   }
 }

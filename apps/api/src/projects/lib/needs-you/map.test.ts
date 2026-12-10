@@ -115,6 +115,27 @@ describe('items', () => {
     expect(out.answer_session_id).toBe('worker');
   });
 
+  test('a connector approval links to the surface session when the caller may not open the session that made the call', () => {
+    const out = openAskItem(
+      {
+        id: `approval:${CALL}`,
+        kind: 'approval',
+        session_id: 'worker',
+        surface_session_id: 'root',
+        agent_name: null,
+        request_id: CALL,
+        title: 'gmail.send',
+        asked_at: '2026-12-09T10:00:00.000Z',
+        expires_at: null,
+        approval: { action: 'gmail.send' },
+      },
+      false,
+      (sessionId) => sessionId === 'root',
+    );
+    expect(out.href).toBe('/sessions/root');
+    expect(out.answer_session_id).toBe('root');
+  });
+
   test('a permission ask lists its paths when it names more than one', () => {
     const out = openAskItem({
       id: `permission:${QID}`,

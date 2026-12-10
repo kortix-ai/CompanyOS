@@ -26,7 +26,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 2;
+const AGENT_CHAT_NOTE_REVISION = 3;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -82,6 +82,7 @@ export function agentChatNote(input: AgentChatNoteInput): string {
         ? ['- This workspace has no Drive storage: files stay in this session\'s `/workspace` only. Say so when you hand one over.']
         : ['- Your own Drive folder is turned off for this Bot: files stay in this session\'s `/workspace` only. Say so when you hand one over.']),
     '- When you need a decision, ask it with the `question` tool, with the options as short answers. One question at a time.',
+    '- Your question shows in this chat and in the person\'s Needs you list. Never point them to a Review inbox.',
     ...(mounted
       ? [`- Memory: one fact per Markdown file in \`${memory}/\`. Read it before work that needs it.`]
       : []),

@@ -93,7 +93,12 @@ interface AskLike {
 
 /** The asks of `rows` the caller may see and decide: the GET /asks filter, unchanged. */
 async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: readonly T[]): Promise<T[]> {
-  if (rows.length === 0) return [];
+  return (await decidableAsksOpenable(caller, rows)).rows;
+}
+
+/** {@link decidableAsks}, and the sessions of `rows` the caller may open. */
+async function decidableAsksOpenable<T extends AskLike>(caller: NeedsYouCaller, rows: readonly T[]): Promise<{ rows: T[]; openable: ReadonlySet<string> }> {
+  if (rows.length === 0) return { rows: [], openable: new Set() };
   const ids = rows.flatMap((row) => [row.session_id, row.surface_session_id]);
   const [approval, sessions, hidden, openable] = await Promise.all([
     caller.approvalCaller(),
@@ -101,12 +106,13 @@ async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: re
     hiddenSpaceIds(caller.projectId, caller.userId, caller.boundSessionId),
     visibleAskSessionIds(caller.loaded, ids, caller.visibility),
   ]);
-  return rows.filter((row) => {
+  const kept = rows.filter((row) => {
     const surfaceRow = sessions.get(row.surface_session_id) ?? sessions.get(row.session_id);
     if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
     if (!openable.has(row.session_id) && !openable.has(row.surface_session_id)) return false;
     return mayDecideAsk(approval, sessions, row);
   });
+  return { rows: kept, openable };
 }
 
 /**
@@ -199,14 +205,20 @@ async function decidableAskSessions(caller: NeedsYouCaller): Promise<AskLike[]> 
  * depends only on its session and surface (`decidableAsks`).
  */
 export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]> {
-  const toItem = (ask: SessionAsk) => openAskItem(ask, caller.reviewView !== null);
+  const opened = new Set<string>();
+  const toItem = (ask: SessionAsk) => openAskItem(ask, caller.reviewView !== null, (sessionId) => opened.has(sessionId));
+  const read = async (asks: readonly SessionAsk[]) => {
+    const { rows, openable } = await decidableAsksOpenable(caller, asks);
+    for (const id of openable) opened.add(id);
+    return rows;
+  };
   const first = await listOpenAsks({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT });
-  const decided = await decidableAsks(caller, first);
+  const decided = await read(first);
   if (first.length < OPEN_ASKS_READ_LIMIT) return decided.map(toItem);
   const sessions = await decidableAskSessions(caller);
   const sessionIds = [...new Set(sessions.map((row) => row.session_id))];
   if (sessionIds.length === 0) return decided.map(toItem);
-  const second = await decidableAsks(caller, await listOpenAsks({ projectId: caller.projectId, sessionIds, limit: OPEN_ASKS_READ_LIMIT }));
+  const second = await read(await listOpenAsks({ projectId: caller.projectId, sessionIds, limit: OPEN_ASKS_READ_LIMIT }));
   const seen = new Set(decided.map((ask) => ask.id));
   return [...decided, ...second.filter((ask) => !seen.has(ask.id))].map(toItem);
 }

@@ -33,6 +33,7 @@ import {
   capabilityListToStore,
   finishBotProfile,
   loadAgentProfiles,
+  releaseBotProfileOwner,
   reserveBotProfile,
   profileOf,
   setAgentProfileOwnerIfNone,
@@ -364,7 +365,11 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   if (visibility === 'workspace') await grantBotToWorkspace(grant);
   else await grantBotToPerson({ ...grant, userId: actor.userId });
   // Only this creator's reservation is finished: a Team Bot drops the creator as owner here.
-  if (!(await finishBotProfile(project.projectId, slug, ownerUserId, actor.userId))) createRaced();
+  // The agent block and the grant exist, so the Bot is created even when the finish fails.
+  // A failed finish means its profile was edited meanwhile (a capability switch): the edit is kept.
+  if (!(await finishBotProfile(project.projectId, slug, ownerUserId, actor.userId)) && ownerUserId === null) {
+    await releaseBotProfileOwner(project.projectId, slug, actor.userId);
+  }
   try {
     return await getAgentBot(project, actor, slug);
   } catch (error) {

@@ -426,8 +426,7 @@ function BotLayout({
 }
 
 /**
- * The Bot's mark and name, and what the Bot does now (only while it works or
- * waits). The name is a heading, not a control: the gear opens the Bot modal.
+ * The Bot's mark and name, and what the Bot does now (only while it works). The name is a heading, not a control: the gear opens the Bot modal.
  * A DM is one person and the Bot, so there are no faces, no lock and no
  * Share. At the right, in this order: "Needs you" with its count (while the
  * details are closed and an item waits), the gear, and the details panel
@@ -453,7 +452,8 @@ function BotHeader({
 }) {
   const t = useTranslations('botPage');
   const statusLabel = useBotStatusLabel(bot.status);
-  const liveStatus = bot.status === 'working' || bot.status === 'waiting' ? statusLabel : null;
+  // Only "working": a Bot that waits shows one "Needs you", the button with the feed's count.
+  const liveStatus = bot.status === 'working' ? statusLabel : null;
   const botsHref = uiRoutes().bots?.(projectId);
   const waiting = useNeedsYou(projectId).data?.by_bot[bot.bot_id] ?? 0;
   const sidebar = useOptionalSidebar();

@@ -127,6 +127,18 @@ export async function finishBotProfile(projectId: string, agentName: string, own
 }
 
 /**
+ * Drop `creatorUserId` as owner of a created Team Bot whose reservation could
+ * not be finished (its profile was edited meanwhile). Other fields are kept.
+ * An owner other than the creator is kept.
+ */
+export async function releaseBotProfileOwner(projectId: string, agentName: string, creatorUserId: string): Promise<void> {
+  await db
+    .update(agentProfiles)
+    .set({ ownerUserId: null, updatedAt: new Date() })
+    .where(and(eq(agentProfiles.projectId, projectId), eq(agentProfiles.agentName, agentName), eq(agentProfiles.ownerUserId, creatorUserId)));
+}
+
+/**
  * The capability list to store when a person sends `input` (the full list the
  * Capabilities switches show: capabilities whose workspace flag is on). A
  * capability of the stored list whose workspace flag is off now is not shown,

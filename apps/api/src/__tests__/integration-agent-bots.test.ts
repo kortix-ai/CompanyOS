@@ -33,7 +33,7 @@ import { app } from '../index';
 import { ensureAgentChat, type AgentChatDeps } from '../projects/lib/agent-bots/chat';
 import { writeBotBlock } from '../projects/lib/agent-bots/agent-write';
 import { grantBotToPerson } from '../projects/lib/agent-bots/grants';
-import { finishBotProfile, reserveBotProfile } from '../projects/lib/agent-bots/profiles';
+import { finishBotProfile, releaseBotProfileOwner, reserveBotProfile } from '../projects/lib/agent-bots/profiles';
 import { getAgentBot, listAgentBots, listAllAgentBotRuns, openAgentBotChat } from '../projects/lib/agent-bots/service';
 import { CAPABILITY_CHAIN_MAX_DEPTH, sessionWithheldCapabilities } from '../connectors/kortix-agent/agent-capabilities-db';
 import { actorForUser } from '../iam/actor';
@@ -300,6 +300,18 @@ describe('create', () => {
     expect(await finishBotProfile(PROJECT, 'race-desk', A, A)).toBe(true);
   });
 
+  test('a Team Bot whose profile was edited before the finish keeps the edit and drops the creator as owner', async () => {
+    expect(await reserveBotProfile(PROJECT, 'edit-desk', OWNER)).toBe(true);
+    await db.update(agentProfiles).set({ capabilities: ['vault'] }).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'edit-desk')));
+    expect(await finishBotProfile(PROJECT, 'edit-desk', null, OWNER)).toBe(false);
+    // Another person's release changes nothing.
+    await releaseBotProfileOwner(PROJECT, 'edit-desk', A);
+    expect((await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'edit-desk'))))[0]?.ownerUserId).toBe(OWNER);
+    await releaseBotProfileOwner(PROJECT, 'edit-desk', OWNER);
+    const [row] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'edit-desk')));
+    expect(row).toMatchObject({ ownerUserId: null, capabilities: ['vault'] });
+  });
+
   test('a retry never adopts an agent made outside Bots: no owner on its profile is no pending create', async () => {
     const project = await projectRow();
     // An agent writer made it in kortix.yaml and turned every capability off; it has no grant.
@@ -551,6 +563,33 @@ describe('chat', () => {
       const context = { [AGENT_CHAT_VERSION_CONTEXT_KEY]: CHAT_VERSION };
       await db.update(projectSessionRuntimeContexts).set({ context, byteSize: JSON.stringify(context).length }).where(eq(projectSessionRuntimeContexts.sessionId, sessionId));
     }
+  });
+
+  test('a switch that fails after the create never stops the created session; the next open reuses its create key', async () => {
+    const project = await projectRow();
+    const stopped: string[] = [];
+    const createKeys: string[] = [];
+    // A NUL byte is no valid text value: the generation switch fails after the create returned.
+    const broken = crypto.randomUUID() + '\u0000';
+    const deps: AgentChatDeps = {
+      createSession: (async (command: { idempotencyKey?: string | null }) => {
+        createKeys.push(command.idempotencyKey!);
+        return { row: { sessionId: broken } };
+      }) as unknown as NonNullable<AgentChatDeps['createSession']>,
+      stopSession: (async (input: { sessionId: string }) => {
+        stopped.push(input.sessionId);
+        return { status: 200 };
+      }) as never,
+      holdsLiveTurn: async () => false,
+    };
+    const switchBot = { slug: 'switch-desk', name: 'Switch Desk', version: CHAT_VERSION };
+    await expect(ensureAgentChat(project, B, switchBot, deps)).rejects.toThrow();
+    await expect(ensureAgentChat(project, B, switchBot, deps)).rejects.toThrow();
+    expect(stopped).toEqual([]);
+    expect(createKeys).toHaveLength(2);
+    expect(createKeys[1]).toBe(createKeys[0]);
+    const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'switch-desk'), eq(agentChats.userId, B)));
+    expect(chat).toMatchObject({ currentSessionId: null, generation: 0 });
   });
 
   test('the HTTP route passes a failed create through with its own status and body', async () => {

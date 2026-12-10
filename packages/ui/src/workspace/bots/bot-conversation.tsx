@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bot, SessionLogBlock } from '@kortix/sdk';
-import { classifySendError, useBotRuns, useMarkBotRead, useSessionLogThread, useSessionPrompts, type KortixSendError, type UseSessionResult } from '@kortix/sdk/react';
+import { classifySendError, useBotRuns, useMarkBotRead, useNeedsYou, useSessionLogThread, useSessionPrompts, type KortixSendError, type UseSessionResult } from '@kortix/sdk/react';
 import { CaretDownIcon } from '@phosphor-icons/react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -13,7 +13,8 @@ import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
-import { useUiViewerId } from '../../providers/ui-provider';
+import { randomUUID } from '../../internal/lib/utils/random-uuid';
+import { UiLink as Link, useUiViewerId } from '../../providers/ui-provider';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { BotAsks, useBotAsk } from './bot-asks';
@@ -21,10 +22,12 @@ import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } 
 import {
   conversationItems,
   conversationRows,
+  failedTurnPrompt,
   lastPersonText,
   parseReply,
   replyExcerpt,
   showSender,
+  sideOf,
   taskReports,
   withTasks,
   type BotSender,
@@ -33,6 +36,7 @@ import {
 import { BotConversationEmpty } from './bot-conversation-empty';
 import { BotGroup, RowView, UnreadLine } from './bot-conversation-rows';
 import { BotEarlierSessions } from './bot-earlier-sessions';
+import { needsYouHref } from './bot-needs-you-section';
 
 /**
  * The conversation column: the width of the session transcript. The stream
@@ -137,13 +141,30 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const canChat = bot.access.use;
   const { sendParts } = session;
 
-  // A message with files, drawn as sent while its uploads finish (see `fromComposer`).
-  const personCount = useMemo(() => items.filter((item) => item.kind === 'person').length, [items]);
-  const [outgoing, setOutgoing] = useState<{ key: string; text: string; files: SessionLogBlock[]; at: string; after: number }[]>([]);
+  // The viewer's own messages in the chat: a message from someone else never hides a bubble of the viewer's.
+  const shared = memberCount > 1;
+  const ownTexts = useMemo(
+    () => items.flatMap((item) => (item.kind === 'person' && sideOf(item, viewerId, shared) === 'person' ? [item.text] : [])),
+    [items, viewerId, shared],
+  );
+  const personCount = ownTexts.length;
+  // Each send drawn before its echo. `id` is its `clientMessageId`: the inbox row names it, and a
+  // Retry sends under it again, so the server keeps one prompt. `after` is the count of own
+  // messages at which its echo is in: one more for each send still waiting before it, so one
+  // echo never hides two sends. A message with files is drawn while its uploads finish (`fromComposer`).
+  const [outgoing, setOutgoing] = useState<{ id: string; key: string; text: string; files: SessionLogBlock[]; at: string; after: number }[]>([]);
 
   // Each send that failed, with its own typed error: a bubble with "Not sent" and the reason.
   // Tracked per send, so overlapping sends never hide one failure or pin it on another message.
-  const [failures, setFailures] = useState<{ key: string; text: string; at: string; error: KortixSendError }[]>([]);
+  const [failures, setFailures] = useState<{ id: string; key: string; text: string; at: string; after: number; error: KortixSendError }[]>([]);
+  // The sends the inbox lists: the thread draws each from its own row.
+  const listed = useMemo(() => new Set(ownInbox.prompts.map((p) => p.client_message_id).filter(Boolean)), [ownInbox.prompts]);
+  // A failed post can still reach the server (the response was lost): its row, or its text in the
+  // log after the send, means it was delivered, so its "Not sent" bubble goes.
+  const delivered = useCallback(
+    (failure: { id: string; text: string; after: number }) => listed.has(failure.id) || ownTexts.slice(failure.after).includes(failure.text),
+    [listed, ownTexts],
+  );
   // A prompt the server gave up delivering (dead-lettered): its bubble keeps "Not sent", and
   // Retry queues the same row again, so the chat never shows a message as sent that was not.
   // The thread skips a failed composer prompt (the session page lists it above its composer);
@@ -157,7 +178,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
     const out: ConversationItem[] = [...items];
     // Until its echo is in the log: one bubble, never two. A send that failed leaves `outgoing` for `failures`.
     for (const item of outgoing)
-      if ((item.text || item.files.length > 0) && personCount <= item.after)
+      if ((item.text || item.files.length > 0) && personCount <= item.after && !listed.has(item.id))
         out.push({
           kind: 'person',
           key: item.key,
@@ -166,15 +187,18 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
           sender: self,
           ...(item.files.length > 0 ? { blocks: item.files } : {}),
         });
-    for (const failure of failures) out.push({ kind: 'person', key: failure.key, text: failure.text, at: failure.at, sender: self, unsent: failure.error });
+    for (const failure of failures)
+      if (!delivered(failure)) out.push({ kind: 'person', key: failure.key, text: failure.text, at: failure.at, sender: self, unsent: failure.error });
     // A dead-lettered prompt has no typed error: its bubble says "Not sent" only.
-    if (failedPrompt && lastPersonText(out, viewerId, memberCount > 1) !== failedPrompt.text)
+    if (failedPrompt && lastPersonText(out, viewerId, shared) !== failedPrompt.text)
       out.push({ kind: 'person', key: FAILED_PROMPT_KEY, text: failedPrompt.text, at: failedPrompt.at, sender: self, unsent: null });
     return out;
-  }, [items, outgoing, personCount, failures, failedPrompt, self, viewerId, memberCount]);
+  }, [items, outgoing, personCount, listed, failures, delivered, failedPrompt, self, viewerId, shared]);
   // Typing dots while the Bot itself writes. Work it handed to background sessions shows
   // as task cards in the chat: each one its plan, live while the task runs.
-  const working = session.isBusy || outgoing.some((item) => personCount <= item.after);
+  // The sends still drawn before their echo.
+  const waitingCount = outgoing.filter((item) => personCount <= item.after && !listed.has(item.id)).length;
+  const working = session.isBusy || waitingCount > 0;
 
   const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
   // An example the person picked from the empty chat, or a clarification that failed to send:
@@ -202,19 +226,20 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // Every text goes to the session's durable prompt inbox at once, also while the Bot's
   // computer starts: the server delivers it when the computer is up. The chat draws it
   // until the inbox or the log does (`outgoing`). A post that fails moves it to `failures`
-  // with its own typed error.
+  // with its own typed error. A resend passes the failed send's `id`, so the server keeps one prompt.
   const submit = useCallback(
-    (text: string) => {
+    (text: string, id: string = randomUUID()) => {
       follow();
       const at = new Date().toISOString();
-      const key = `outgoing:${at}`;
-      setOutgoing((list) => [...list.filter((item) => personCount <= item.after), { key, text, files: [], at, after: personCount }]);
-      sendParts([{ type: 'text', text }]).catch((error: unknown) => {
+      const key = `outgoing:${id}`;
+      const after = personCount + waitingCount;
+      setOutgoing((list) => [...list.filter((item) => personCount <= item.after && !listed.has(item.id)), { id, key, text, files: [], at, after }]);
+      sendParts([{ type: 'text', text }], { clientMessageId: id }).catch((error: unknown) => {
         setOutgoing((list) => list.filter((item) => item.key !== key));
-        setFailures((list) => [...list, { key: `unsent:${at}`, text, at, error: classifySendError(error) }]);
+        setFailures((list) => [...list, { id, key: `unsent:${id}`, text, at, after, error: classifySendError(error) }]);
       });
     },
-    [sendParts, follow, personCount],
+    [sendParts, follow, personCount, waitingCount, listed],
   );
   const { retry: retryPrompt } = inbox;
   const resendUnsent = useCallback(
@@ -225,10 +250,11 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
         void retryPrompt(failedPrompt.id).catch(() => {});
         return;
       }
-      setFailures((list) => list.filter((failure) => failure.key !== item.key));
-      submit(item.text);
+      const failure = failures.find((entry) => entry.key === item.key);
+      setFailures((list) => list.filter((entry) => entry.key !== item.key));
+      submit(item.text, failure?.id);
     },
-    [failedPrompt, retryPrompt, follow, submit],
+    [failedPrompt, failures, retryPrompt, follow, submit],
   );
 
   // A message with files: drawn as sent at once, posted once its uploads are done. The
@@ -242,11 +268,13 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
       }
       follow();
       const at = new Date().toISOString();
-      const key = `outgoing:${at}`;
+      const id = randomUUID();
+      const key = `outgoing:${id}`;
       // Echoed ones are already hidden (`shown`); drop them here rather than in an effect.
       // Its files draw by name until the post lands; the delivered message draws the pictures.
       const blocks = files.map((file, i): SessionLogBlock => ({ type: 'attachment', id: `${key}:file:${i}`, name: file.filename, mime: file.mime }));
-      setOutgoing((list) => [...list.filter((item) => personCount <= item.after), { key, text, files: blocks, at, after: personCount }]);
+      const after = personCount + waitingCount;
+      setOutgoing((list) => [...list.filter((item) => personCount <= item.after && !listed.has(item.id)), { id, key, text, files: blocks, at, after }]);
       try {
         await deliver();
       } catch (error) {
@@ -254,7 +282,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
         throw error;
       }
     },
-    [submit, follow, personCount],
+    [submit, follow, personCount, waitingCount, listed],
   );
 
   // The message the next send replies to: Reply on a bubble sets it, the composer clears it.
@@ -277,11 +305,17 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   );
 
   // Memoized, so a streamed word re-renders only the rows it changes (`RowView` is memoized).
-  const rows = useMemo(() => conversationRows(shown, viewerId, memberCount > 1), [shown, viewerId, memberCount]);
-  const lastPerson = useMemo(() => lastPersonText(shown, viewerId, memberCount > 1), [shown, viewerId, memberCount]);
-  // Only the viewer's own last message: never resend someone else's under the viewer's name.
+  const rows = useMemo(() => conversationRows(shown, viewerId, shared), [shown, viewerId, shared]);
+  // Retry on a failed reply sends the message that turn answered (`failedTurnPrompt`), read from the
+  // log only: never a newer message, never one that did not send, never someone else's.
   // Nothing sends before the chat read confirms its session (`confirmed`): Retry neither.
-  const retry = useMemo(() => (canChat && confirmed && !working && lastPerson ? () => submit(lastPerson) : undefined), [canChat, confirmed, working, lastPerson, submit]);
+  const retry = useMemo(() => {
+    if (!canChat || !confirmed || working) return undefined;
+    return (item: ConversationItem) => {
+      const text = failedTurnPrompt(items, item.key, viewerId, shared);
+      return text ? () => submit(text) : undefined;
+    };
+  }, [canChat, confirmed, working, items, viewerId, shared, submit]);
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
   const groupProps = useMemo(
@@ -353,6 +387,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
               {typingAlone ? <BotGroup {...groupProps} items={[]} typing retry={undefined} unread={unread} /> : null}
               {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
               {canChat ? <BotAsks session={session} ask={ask} /> : null}
+              <ElsewhereAsks projectId={session.projectId} botId={bot.bot_id} />
             </div>
           )}
         </div>
@@ -424,6 +459,31 @@ function useMarkReadWhenSeen(
     return () => document.removeEventListener('visibilitychange', mark);
   }, [mark]);
   return mark;
+}
+
+/**
+ * One quiet line for the Bot's asks this chat cannot show: an ask of an
+ * earlier chat, or of a chat the viewer cannot answer here. The needs-you
+ * feed links each to the session that owns it (`/sessions/<id>`); an ask
+ * this chat answers links to the Bot and draws as its card. Open goes to the
+ * newest one. Nothing when there is none.
+ */
+function ElsewhereAsks({ projectId, botId }: { projectId: string; botId: string }) {
+  const t = useTranslations('botPage');
+  const items = useNeedsYou(projectId).data?.items;
+  const elsewhere = useMemo(() => (items ?? []).filter((item) => item.bot_id === botId && item.href.startsWith('/sessions/')), [items, botId]);
+  const first = elsewhere[0];
+  const href = first ? needsYouHref(projectId, first) : null;
+  if (!href) return null;
+  return (
+    <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+      <span className="text-pretty">{t('chat.waitsElsewhere', { count: elsewhere.length })}</span>
+      <span aria-hidden>·</span>
+      <Link href={href} className="text-foreground hover:underline">
+        {t('chat.openAsk')}
+      </Link>
+    </p>
+  );
 }
 
 /** The composer slot of a chat the viewer can no longer write to. */

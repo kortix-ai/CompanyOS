@@ -291,11 +291,9 @@ async function rotateAgentChat(
         : null;
     return { row, pointer };
   });
-  // The switch failed after the create: the new session is no chat's, so it is settled (its run removed, its box stopped).
-  const moved = await switched.catch(async (error: unknown) => {
-    await settleLostAgentChatCreate({ project, chatId: chat.chatId, sessionId, userId }, deps);
-    throw error;
-  });
+  // The switch failed after the create: the session is left as it is. A concurrent open with the same create key
+  // can adopt it, and the next open reuses that key (the generation did not move), so it adopts it then.
+  const moved = await switched;
   const latest = moved?.row ?? (await loadChat(chat.chatId)) ?? chat;
   // Lost the compare-and-set with a session of its own (a different create key): that session is not the chat.
   if (!moved && latest.currentSessionId !== sessionId) {

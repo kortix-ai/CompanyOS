@@ -352,6 +352,21 @@ export function lastPersonText(items: readonly ConversationItem[], viewerId?: st
   return null;
 }
 
+/**
+ * The text of the person message that the failed reply `failedKey` answers,
+ * or null: what Retry on that reply sends again. It is the nearest person
+ * message above the failed reply. Someone else's message gives null, and so
+ * does a message that never sent (`unsent`). Pure.
+ */
+export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: string, viewerId?: string | null, shared = false): string | null {
+  const at = items.findIndex((item) => item.key === failedKey);
+  for (let i = at - 1; i >= 0; i--) {
+    const item = items[i]!;
+    if (item.kind === 'person') return sideOf(item, viewerId, shared) === 'person' && item.unsent === undefined ? item.text : null;
+  }
+  return null;
+}
+
 // ── Replies ─────────────────────────────────────────────────────────────────
 //
 // A reply carries the message it answers as a leading `<reply_context>` block,
@@ -560,7 +575,8 @@ const LASTING_TEXT = /credit|free usage|subscri|budget|billing/i;
  */
 export function failureIsTransient({ code, details, text }: { code?: string; details?: Pick<GatewayErrorDetails, 'code' | 'upstreamStatus'>; text: string }): boolean {
   if (code && LASTING_CODES.has(code)) return false;
-  if (details?.code?.startsWith('provider_')) return false;
+  // Every provider code is a setup the person fixes, except a pool cooling down, which clears by itself.
+  if (details?.code?.startsWith('provider_') && details.code !== 'provider_pool_rate_limited') return false;
   const status = details?.upstreamStatus;
   if (status !== undefined && status !== 408 && status !== 429 && status < 500) return false;
   return !LASTING_TEXT.test(text);

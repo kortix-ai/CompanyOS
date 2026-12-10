@@ -65,8 +65,8 @@ export interface GroupProps {
   sessionId: string;
   /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
   typing: boolean;
-  /** Resend the person's last message (a reply that failed); offered only for a transient failure. */
-  retry?: () => void;
+  /** The Retry of a failed reply: it sends that turn's own message again. Undefined when there is none; offered only for a transient failure. */
+  retry?: (item: ConversationItem) => (() => void) | undefined;
   unread: UnreadMarker;
   /** Reply to a message (absent when the viewer cannot write). */
   onReply?: (item: ConversationItem) => void;
@@ -177,7 +177,7 @@ export function BotGroup({
             entering={enter.has(item.key)}
             workHref={workHref}
             runtimeSessionId={runtimeSessionId}
-            retry={item === last ? retry : undefined}
+            retry={item === last && item.kind === 'failed' ? retry?.(item) : undefined}
             onReply={onReply}
           />,
         ),

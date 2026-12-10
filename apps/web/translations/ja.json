@@ -29294,7 +29294,9 @@
       "replyingToYourself": "自分に返信",
       "cancelReply": "返信をキャンセル",
       "earlierFailed": "以前のメッセージを読み込めませんでした。",
-      "dismissFailed": "質問を閉じられませんでした。もう一度お試しください。"
+      "dismissFailed": "質問を閉じられませんでした。もう一度お試しください。",
+      "waitsElsewhere": "{count, plural, other {#件のリクエストが別のチャットで待っています}}",
+      "openAsk": "開く"
     },
     "panel": {
       "label": "{name} の詳細",

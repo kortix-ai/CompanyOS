@@ -29294,7 +29294,9 @@
       "replyingToYourself": "Risposta a te stesso",
       "cancelReply": "Annulla risposta",
       "earlierFailed": "Impossibile caricare i messaggi precedenti.",
-      "dismissFailed": "Impossibile ignorare la domanda. Riprova."
+      "dismissFailed": "Impossibile ignorare la domanda. Riprova.",
+      "waitsElsewhere": "{count, plural, one {# richiesta attende in un'altra chat} other {# richieste attendono in altre chat}}",
+      "openAsk": "Apri"
     },
     "panel": {
       "label": "Dettagli di {name}",

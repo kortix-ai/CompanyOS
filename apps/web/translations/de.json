@@ -29294,7 +29294,9 @@
       "replyingToYourself": "Antwort an dich selbst",
       "cancelReply": "Antwort abbrechen",
       "earlierFailed": "Frühere Nachrichten konnten nicht geladen werden.",
-      "dismissFailed": "Die Frage konnte nicht verworfen werden. Versuche es erneut."
+      "dismissFailed": "Die Frage konnte nicht verworfen werden. Versuche es erneut.",
+      "waitsElsewhere": "{count, plural, one {# Anfrage wartet in einem anderen Chat} other {# Anfragen warten in anderen Chats}}",
+      "openAsk": "Öffnen"
     },
     "panel": {
       "label": "Details zu {name}",

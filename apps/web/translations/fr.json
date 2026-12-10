@@ -29294,7 +29294,9 @@
       "replyingToYourself": "Réponse à vous-même",
       "cancelReply": "Annuler la réponse",
       "earlierFailed": "Impossible de charger les messages précédents.",
-      "dismissFailed": "Impossible d’ignorer la question. Réessaie."
+      "dismissFailed": "Impossible d’ignorer la question. Réessaie.",
+      "waitsElsewhere": "{count, plural, one {# demande attend dans une autre discussion} other {# demandes attendent dans d'autres discussions}}",
+      "openAsk": "Ouvrir"
     },
     "panel": {
       "label": "Détails de {name}",

@@ -12292,7 +12292,9 @@ const catalog = {
       "replyingToYourself": "Replying to yourself",
       "cancelReply": "Cancel reply",
       "earlierFailed": "Could not load earlier messages.",
-      "dismissFailed": "Could not dismiss the question. Try again."
+      "dismissFailed": "Could not dismiss the question. Try again.",
+      "waitsElsewhere": "{count, plural, one {# ask waits in another chat} other {# asks wait in other chats}}",
+      "openAsk": "Open"
     },
     "panel": {
       "label": "{name} details",

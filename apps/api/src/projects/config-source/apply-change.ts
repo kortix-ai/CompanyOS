@@ -209,6 +209,8 @@ import {
   loadConfigAccessFacts,
   loadConfigPrincipal,
   loadConfigWriteFacts,
+  configLevelAction,
+  pathAccessReconcilePending,
   pathAccessSeedOf,
   pathLevel,
   pathLevelAtLeast,
@@ -446,12 +448,19 @@ async function servingVolume(project: ConfigStoreProject): Promise<ConfigVolume 
  * Asked only once the config volume serves the workspace, so the flag never
  * decides a workspace git serves.
  */
-async function pathAccessState(project: ConfigStoreProject): Promise<{ on: boolean; seeded: boolean } | null> {
+async function pathAccessState(project: ConfigStoreProject): Promise<PathAccessState | null> {
   const metadata = 'metadata' in project ? project.metadata : featureFlagDef('path_access').available() ? await projectMetadataOf(project.projectId) : undefined;
   if (metadata === undefined) return null;
   const on = resolveFeatureFlag(metadata, 'path_access');
   const seeded = pathAccessSeedOf(metadata) !== null;
-  return on || seeded ? { on, seeded } : null;
+  return on || seeded ? { on, seeded, reconcile: pathAccessReconcilePending(metadata) } : null;
+}
+
+/** `path_access` of a workspace a save writes ({@link pathAccessState}); `reconcile`: an earlier save's grant upkeep failed. */
+interface PathAccessState {
+  on: boolean;
+  seeded: boolean;
+  reconcile: boolean;
 }
 
 /** The principal and its config grants with `path_access` on, read at most once per request; null: the flag is off. */
@@ -757,7 +766,7 @@ async function applyToVolume(
       if (result.version.id !== on.id) {
         await afterSave(cv, result, record, planned, manifestPath, opts);
         // `path_access` on, or a seeded workspace with it off: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
-        if (loadPrincipal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, loadPrincipal, access.seeded, { planned, atBase, before, compiled, manifestPath });
+        if (loadPrincipal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, loadPrincipal, access, { planned, atBase, before, compiled, manifestPath });
       }
       return { ...result, noop: result.version.id === on.id };
     }
@@ -1098,7 +1107,10 @@ function writeTargets(planned: PlannedChange, manifest: Set<string>): string[] {
  * saved there. With `path_access` on (`principal`), check 2 takes each path's
  * level from the Drive-style resolver (iam/path-access.ts): the same answer,
  * the same refused action and the same verdict as today while no config grant
- * is stored.
+ * is stored, except in the agents folder beside a root in a folder
+ * (`config/agents/<n>.yaml`), whose level `project.agent.write` decides as
+ * for `agents/<n>.yaml` (`configLevelAction`); today asks
+ * `project.file.write` there.
  */
 async function checkChange(
   actor: Actor,
@@ -1124,7 +1136,8 @@ async function checkChange(
   // The first path below write is the first whose action IAM refused (and, flag on, no config grant raised): the load
   // stopped there, so its verdict is held.
   if (below !== undefined) {
-    const action = configWriteAction(below);
+    // Flag on, the agents folder beside a root in a folder takes project.agent.write (`configLevelAction`).
+    const action = principal ? configLevelAction(below, root) : configWriteAction(below);
     const verdict = verdicts.get(action)!;
     if (!verdict.allowed) return deny(action, verdict);
     // IAM grants the action, yet the path is below write: a seeded agent's grants decide its paths, not its list (A2.3).
@@ -1258,28 +1271,41 @@ async function keepGrantsAfterSave(
   actor: Actor,
   opts: ApplyConfigChangeOptions,
   principal: NonNullable<ConfigPrincipalLoader>,
-  seeded: boolean,
+  access: PathAccessState,
   change: { planned: PlannedChange; atBase: Map<string, FileState | null>; before: CompiledVersion; compiled: CompiledVersion; manifestPath: string | null },
 ): Promise<void> {
   if (!('accountId' in project)) return;
   const { planned, atBase, before, compiled } = change;
+  const root = compiled.manifest?.path ?? before.manifest?.path ?? change.manifestPath ?? 'kortix.yaml';
+  const grantsAfter = grantsOf(compiled);
   try {
     await keepConfigGrantsInLine({
       project,
-      root: compiled.manifest?.path ?? before.manifest?.path ?? change.manifestPath ?? 'kortix.yaml',
+      root,
       added: planned.files.map((f) => f.path).filter((path) => (atBase.get(path) ?? null) === null),
       removed: planned.removes,
       exists: async (path) => (await statConfigPath(cv, path, version)) !== null,
       grantsBefore: grantsOf(before),
-      grantsAfter: grantsOf(compiled),
+      grantsAfter,
       creator: await creatorOf(actor, opts, principal),
-      seeded,
+      seeded: access.seeded,
     });
+    // An earlier save's upkeep failed: every stale grant goes now, after this save's own upkeep (so a rename in it
+    // still moves its grants), and the mark is cleared.
+    if (access.reconcile) await (await import('../path-access-seed')).reconcileConfigGrants(project, { version, root, agents: new Set(grantsAfter.keys()) });
   } catch (err) {
     logger.warn(`[config-change] keeping the config grants in line after saving config version ${version} of project ${project.projectId} failed`, {
       error: err instanceof Error ? err.name : typeof err,
       code: (err as { code?: unknown } | null)?.code ?? null,
     });
+    // A durable mark: the next save prunes what this one left (T16). A mark that fails to write is logged; the next switch still prunes.
+    try {
+      await (await import('../path-access-seed')).markConfigGrantsToReconcile(project.projectId);
+    } catch (markErr) {
+      logger.warn(`[config-change] marking project ${project.projectId} to reconcile its config grants failed`, {
+        error: markErr instanceof Error ? markErr.name : typeof markErr,
+      });
+    }
   }
 }
 

@@ -325,7 +325,7 @@ describe('operator-only flags: config_volume, change_request_automerge and chang
     const split = await import('../projects/agent-split');
     agentSplit = spyOn(split, 'splitAgentsForPathAccess').mockResolvedValue({ status: 'unchanged', agents: 0 });
     const seeding = await import('../projects/path-access-seed');
-    seed = spyOn(seeding, 'seedPathAccess').mockResolvedValue({ version: 'synthetic', agents: 0, inserted: 0, updated: 0, deleted: 0, kept: 0, pruned: 0, applied: true });
+    seed = spyOn(seeding, 'seedPathAccess').mockResolvedValue({ version: 'synthetic', agents: 0, inserted: 0, updated: 0, deleted: 0, kept: 0, pruned: 0, seededAt: '2026-11-01T00:00:00.000Z', reseed: false, applied: true });
   });
   afterAll(() => {
     config.PLATINUM_API_KEY = saved.platinumKey;

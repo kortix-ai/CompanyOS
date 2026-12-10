@@ -152,7 +152,9 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * in the project folder (`/Project`) that count for nothing with the flag
  * off (drives/service.ts `deleteInertProjectFolderGrants`): with it on,
  * every grant there counts (A2.7), and a share that was inert must not
- * start to count at the switch. One log line names what the switch deleted.
+ * start to count at the switch. Only those made before the first switch
+ * (`path_access_seed.at`): a share made while the flag was on before was
+ * made to count. One log line names what the switch deleted.
  * A write that turns `path_access` off moves nothing back.
  */
 async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
@@ -165,7 +167,8 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   await splitAgentsForPathAccess({ ...row, metadata });
   const seed = await seedPathAccess({ ...row, metadata });
   const oldPeople = await deleteOldPeopleGrants(projectId);
-  const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata));
+  // Only what was shared before the first switch: a share made while the flag was on before is the person's choice.
+  const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata), seed.reseed ? new Date(seed.seededAt) : null);
   logger.info(
     `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted`,
   );

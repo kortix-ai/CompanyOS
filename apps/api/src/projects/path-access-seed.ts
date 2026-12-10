@@ -48,6 +48,7 @@ import {
   CONFIG_TREE,
   configTreeSource,
   listConfigGrants,
+  PATH_ACCESS_RECONCILE_KEY,
   PATH_ACCESS_SEED_KEY,
   pathAccessSeedOf,
   pathDecidingActions,
@@ -56,8 +57,11 @@ import {
   treePath,
   withConfigGrantLock,
 } from '../iam/path-access';
+import type { FolderGrant } from '../drives/folders';
 import { logger } from '../lib/logger';
-import { activeAgentServiceAccountId, agentsOfServiceAccounts, ensureAgentServiceAccount } from '../repositories/service-accounts';
+import { activeAgentServiceAccountId, ensureAgentServiceAccount, serviceAccountsAmong } from '../repositories/service-accounts';
+import { groupRows } from '../iam/group-read';
+import { workspaceMembersAmong } from '../iam/membership-read';
 import { metadataMerge, projectsView, updateProjectRows } from '../workspaces/rows';
 import { agentFilePath } from './agent-files';
 import { AgentSplitRefusedError } from './agent-split';
@@ -87,6 +91,10 @@ export interface PathAccessSeedResult {
    * declares.
    */
   pruned: number;
+  /** When the workspace was first seeded: this seed's time, or the first seed's for a later one. */
+  seededAt: string;
+  /** The workspace was seeded before: this seed moved the version only. */
+  reseed: boolean;
   /** False for a dry run: nothing was written, no service account made. */
   applied: boolean;
 }
@@ -141,14 +149,20 @@ export async function seedPathAccess(project: ProjectRow, opts: { apply?: boolea
     const levels = await agentSeedLevelsOf(project, grant, serviceAccountId);
     seeds.push({ agent, serviceAccountId, levels, rows: agentSeedGrants(levels, treePath(agentFilePath(root, agent), root)) });
   }
-  const at = (opts.now ?? new Date()).toISOString();
+  // The first seed's time stays: a later seed moves only the version (the `/Project` prune keeps what was shared after it).
+  const first = pathAccessSeedOf(project.metadata);
+  const at = first?.at ?? (opts.now ?? new Date()).toISOString();
   const run = async (): Promise<PathAccessSeedResult> => {
+    // Checked before any write: a prune that cannot check refuses the switch, and nothing is written.
+    const stale = await staleConfigGrants(project, { version, root, agents: new Set(declared.keys()) });
     const counts = await writeSeedRows(project, seeds, apply);
-    const pruned = await pruneStaleConfigGrants(project, { version, root, agents: new Set(declared.keys()) }, apply);
     if (apply) {
-      await updateProjectRows(eq(projectsView.projectId, project.projectId), { metadata: metadataMerge({ [PATH_ACCESS_SEED_KEY]: { version, at } }) });
+      await removeGrants(project, stale);
+      await updateProjectRows(eq(projectsView.projectId, project.projectId), {
+        metadata: metadataMerge({ [PATH_ACCESS_SEED_KEY]: { version, at } }, [PATH_ACCESS_RECONCILE_KEY]),
+      });
     }
-    return { version, agents: seeds.length, ...counts, pruned, applied: apply };
+    return { version, agents: seeds.length, ...counts, pruned: stale.length, seededAt: at, reseed: first !== null, applied: apply };
   };
   const result = apply ? await withConfigGrantLock(project.projectId, run) : await run();
   logger.info(
@@ -201,43 +215,118 @@ async function writeSeedRows(project: ProjectRow, seeds: AgentSeed[], apply: boo
   return counts;
 }
 
-/**
- * Delete the config grants of `project`, of any source, that no longer hold
- * anything (trap T16), so the switch to on starts from what the config holds
- * at `at.version`:
- * - a grant on a tree path the config does not hold (not a top folder, and
- *   no file or folder at its config path): a path removed while the flag was
- *   off, or a remove whose cleanup failed;
- * - a grant to an agent's service account whose agent the manifest does not
- *   declare (or that is another workspace's): a name removed while the flag
- *   was off keeps no grant for the day it is used again. My Kortix is
- *   never declared and keeps its grants. A service account of no agent (a
- *   bot that created an agent file) keeps its grants.
- * Returns the number deleted, or (dry run) that would be.
- */
-export async function pruneStaleConfigGrants(
-  project: Pick<ProjectRow, 'accountId' | 'projectId'>,
-  at: { version: string; root: string; agents: ReadonlySet<string> },
-  apply: boolean,
-): Promise<number> {
-  const grants = await listConfigGrants(project.projectId);
-  if (grants.length === 0) return 0;
-  const tops = new Set<string>(Object.values(CONFIG_TREE));
-  const cv = await findConfigVolume(project.projectId);
-  const held = new Map<string, boolean>();
-  for (const path of new Set(grants.map((g) => g.path))) {
-    const source = tops.has(path) ? '' : configTreeSource(path, at.root);
-    // No config volume to ask: only a path no config file maps to is stale.
-    held.set(path, source === '' || (source !== null && (!cv || (await statConfigPath(cv, source, at.version)) !== null)));
+/** The prune could not check what the config holds: the switch, or the save that reconciles, writes nothing. */
+export class ConfigGrantPruneUnavailableError extends AgentSplitRefusedError {
+  constructor(cause: unknown) {
+    super(
+      'path_access_prune_unavailable',
+      503,
+      'Kortix could not read the config volume of this workspace to check which access grants still hold, so nothing changed. Try again in a minute.',
+    );
+    this.cause = cause;
   }
-  const agents = await agentsOfServiceAccounts(project.accountId, [...new Set(grants.filter((g) => g.principalType === 'agent').map((g) => g.principalId))]);
-  const undeclared = (id: string) => {
-    const agent = agents.get(id);
-    return !!agent && (agent.projectId !== project.projectId || (!at.agents.has(agent.agentName) && !isMyKortixAgentName(agent.agentName)));
+}
+
+/** The ground a prune decides on: the config at `version` (its root, the agents it declares). */
+export interface ConfigPruneGround {
+  version: string;
+  root: string;
+  agents: ReadonlySet<string>;
+}
+
+/**
+ * The config grants of `project`, of any source, that no longer hold
+ * anything (trap T16), so `path_access` on starts from what the config holds
+ * at `at.version`. Reads only. A grant is stale when:
+ * - its tree path is one the config does not hold (not a top folder, and no
+ *   file or folder at its config path): a path removed while the flag was
+ *   off, or a remove whose cleanup failed;
+ * - it is to a service account with no row, or to an agent's service account
+ *   whose agent the manifest does not declare (or that is another
+ *   workspace's): a name removed while the flag was off keeps no grant for
+ *   the day it is used again. My Kortix is never declared and keeps its
+ *   grants; so does a bot (a service account of no agent);
+ * - it is to a person who is no longer a person of the workspace (an
+ *   account owner or admin, a project role, a project group grant), or to a
+ *   team the account no longer has.
+ * Throws {@link ConfigGrantPruneUnavailableError} when it cannot check a path
+ * (no config volume, or a stat that fails): it never keeps a grant it could
+ * not check.
+ */
+export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, at: ConfigPruneGround): Promise<FolderGrant[]> {
+  const grants = await listConfigGrants(project.projectId);
+  if (grants.length === 0) return [];
+  const tops = new Set<string>(Object.values(CONFIG_TREE));
+  const held = new Map<string, boolean>();
+  const paths = [...new Set(grants.map((g) => g.path))].filter((path) => !tops.has(path));
+  const cv = paths.length > 0 ? await findConfigVolume(project.projectId) : null;
+  if (paths.length > 0 && !cv) throw new ConfigGrantPruneUnavailableError(new Error('no config volume'));
+  for (const path of paths) {
+    const source = configTreeSource(path, at.root);
+    try {
+      held.set(path, source !== null && (await statConfigPath(cv!, source, at.version)) !== null);
+    } catch (err) {
+      throw new ConfigGrantPruneUnavailableError(err);
+    }
+  }
+  const ids = (type: FolderGrant['principalType']) => [...new Set(grants.filter((g) => g.principalType === type).map((g) => g.principalId))];
+  const [accounts, people, teams] = await Promise.all([
+    serviceAccountsAmong(project.accountId, ids('agent')),
+    workspaceMembersAmong(project.accountId, project.projectId, ids('user')),
+    ids('group').length > 0 ? groupRows({ accountId: project.accountId, groupIds: ids('group') }) : Promise.resolve([]),
+  ]);
+  const members = new Set([...people].map((r) => r.user_id));
+  const groups = new Set(teams.map((t) => t.groupId));
+  const gonePrincipal = (g: FolderGrant) => {
+    if (g.principalType === 'user') return !members.has(g.principalId);
+    if (g.principalType === 'group') return !groups.has(g.principalId);
+    const account = accounts.get(g.principalId);
+    if (!account) return true;
+    if (account.agentName === null) return false;
+    return account.projectId !== project.projectId || (!at.agents.has(account.agentName) && !isMyKortixAgentName(account.agentName));
   };
-  const stale = grants.filter((g) => g.grantId && (!held.get(g.path) || (g.principalType === 'agent' && undeclared(g.principalId))));
-  if (apply) for (const g of stale) await removeConfigGrant(project.accountId, g.grantId!);
+  return grants.filter((g) => !!g.grantId && ((!tops.has(g.path) && !held.get(g.path)) || gonePrincipal(g)));
+}
+
+/**
+ * Delete the stale config grants of `project` ({@link staleConfigGrants}),
+ * one audited revoke each; `apply: false` counts them only. Returns the
+ * number deleted, or (dry run) that would be.
+ */
+export async function pruneStaleConfigGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, at: ConfigPruneGround, apply: boolean): Promise<number> {
+  const stale = await staleConfigGrants(project, at);
+  if (apply) await removeGrants(project, stale);
   return stale.length;
+}
+
+/**
+ * Mark `projectId`: the config grant upkeep after a save failed
+ * ({@link PATH_ACCESS_RECONCILE_KEY}), so a grant it should have moved or
+ * deleted may still stand. The next save reconciles
+ * ({@link reconcileConfigGrants}).
+ */
+export async function markConfigGrantsToReconcile(projectId: string): Promise<void> {
+  await updateProjectRows(eq(projectsView.projectId, projectId), { metadata: metadataMerge({ [PATH_ACCESS_RECONCILE_KEY]: true }) });
+}
+
+/**
+ * The save after a failed upkeep: delete every stale config grant at `at`
+ * ({@link pruneStaleConfigGrants}) under the grant lock, then clear the
+ * mark. Throws as the prune throws, and the mark stays. Returns the number
+ * deleted.
+ */
+export async function reconcileConfigGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, at: ConfigPruneGround): Promise<number> {
+  const pruned = await withConfigGrantLock(project.projectId, () => pruneStaleConfigGrants(project, at, true));
+  await updateProjectRows(eq(projectsView.projectId, project.projectId), { metadata: metadataMerge({}, [PATH_ACCESS_RECONCILE_KEY]) });
+  logger.info(`[path-access-reconcile] project ${project.projectId}: ${pruned} stale config grant(s) deleted at ${at.version}`);
+  return pruned;
+}
+
+/** Revoke `grants` that are still live (another write may have taken one already). */
+async function removeGrants(project: Pick<ProjectRow, 'accountId' | 'projectId'>, grants: readonly FolderGrant[]): Promise<void> {
+  if (grants.length === 0) return;
+  const live = new Set((await listConfigGrants(project.projectId)).map((g) => g.grantId));
+  for (const g of grants) if (live.has(g.grantId)) await removeConfigGrant(project.accountId, g.grantId!);
 }
 
 /**

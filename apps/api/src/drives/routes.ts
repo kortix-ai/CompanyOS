@@ -1500,6 +1500,28 @@ function shareBodyHook(result: { success: boolean; data?: unknown; error?: { iss
   return defaultHook(folder, c);
 }
 
+/**
+ * PUT access naming a person or a team: a config grant, only with
+ * `path_access` on and a config tree path. Any other outcome answers as the
+ * route answered before config shares: {@link FolderShareBody}'s 400. So does
+ * a Drive or a path the caller cannot load (a 4xx of `loadDrive` or of the
+ * path parse): that 400 came before any read, so it tells nothing new.
+ */
+async function sharePersonConfig(c: DriveContext, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
+  const folderOnly = () => new HTTPException(400, { res: defaultHook(FolderShareBody.safeParse(body), c) });
+  const clientError = (err: unknown) => err instanceof HTTPException && err.status < 500;
+  let caller: Caller;
+  let path: string;
+  try {
+    caller = await loadDrive(c);
+    path = drivePath(body.path, { allowRoot: false });
+  } catch (err) {
+    throw clientError(err) ? folderOnly() : err;
+  }
+  if (!caller.subject.pathAccess || !isConfigTreePath(path)) throw folderOnly();
+  return shareConfig(c, caller, path, body);
+}
+
 // PUT /v1/drives/:driveId/access
 drivesApp.openapi(
   createRoute({
@@ -1527,12 +1549,11 @@ drivesApp.openapi(
     },
   }),
   async (c) => {
-    const caller = await loadDrive(c);
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
+    if (body.principalType !== 'agent') return c.json(await sharePersonConfig(c, body));
+    const caller = await loadDrive(c);
     const path = drivePath(body.path, { allowRoot: false });
     if (caller.subject.pathAccess && isConfigTreePath(path)) return c.json(await shareConfig(c, caller, path, body));
-    // A person or a team on a config tree path with `path_access` off: the answer of `shareBodyHook`.
-    if (body.principalType !== 'agent') throw new HTTPException(400, { res: defaultHook(FolderShareBody.safeParse(body), c) });
     if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
     // Read only for a path in the project folder: sharing elsewhere runs no new query. With `path_access` on it is shared like any folder (A2.7).
     if (!caller.subject.pathAccess && (await projectFolderOwnsPath(caller.drive.projectId!, path))) {

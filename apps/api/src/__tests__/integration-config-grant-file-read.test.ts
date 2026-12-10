@@ -177,6 +177,51 @@ describe('a workspace key with a scope acts inside it: a grant never stands for 
   });
 });
 
+describe("an agent's key and a bot's key act inside their scope too: their config grants never raise a path the scope leaves out", () => {
+  /** A key of agent `agent` or of bot `bot`, made through the workspace key route by the owner; its bearer and service account. */
+  async function principalKey(w: Workspace, principal: { acts_as: 'agent'; agent: string } | { acts_as: 'bot'; bot: string }, permissions?: string[]) {
+    const r = await call(w, 'POST', `/v1/workspaces/${w.projectId}/keys`, { ...principal, name: 'synthetic-principal-key', ...(permissions ? { scopes: permissions } : {}) });
+    expect([r.status, r.body.code ?? null, r.status === 201 ? null : JSON.stringify(r.body)]).toEqual([201, null, null]);
+    const [row] = await db.execute<{ id: string }>(sql`
+      select sa.service_account_id::text as id from kortix.account_tokens t
+        join kortix.service_accounts sa on sa.service_account_id = t.user_id
+       where t.secret_key_hash is not null and t.account_id = ${w.accountId} and t.name = 'synthetic-principal-key'
+       order by t.created_at desc limit 1`);
+    return { as: { ...w, token: r.body.secret_key as string } as Workspace, serviceAccountId: row!.id };
+  }
+
+  test("an agent key scoped to file.read and automerge: the agent's seeded /Config write does not save workflows/x.md (held for a person, and a key names no session: 403, nothing saved); a key whose scope holds file.write saves", async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const narrow = await principalKey(w, { acts_as: 'agent', agent: 'writer' }, ['project.file.read', 'project.config.automerge']);
+    // Below write, a governed agent's change is held for a person to merge; a key has no session to hold it for.
+    expect(await save(narrow.as, w, { 'workflows/x.md': 'X2\n' })).toMatchObject({ status: 403, body: { code: 'config_hold_needs_session' } });
+    expect(await content(w, 'workflows/x.md')).toMatchObject({ status: 200, body: { content: 'X1\n' } });
+    const wide = await principalKey(w, { acts_as: 'agent', agent: 'writer' }, ['project.file.read', 'project.file.write', 'project.config.automerge']);
+    expect(await save(wide.as, w, { 'workflows/x.md': 'X3\n' })).toMatchObject({ status: 200, body: { status: 'applied' } });
+  });
+
+  test("a bot key: its creator grant (manage on /Agents/writer-edit.yaml) saves the agent's prompt with no key scope, and not with a scope that leaves project.agent.write out", async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const open = await principalKey(w, { acts_as: 'bot', bot: 'synthetic-bot' });
+    // A custom role for the bot: it reads and pushes config, and never writes agents by its role.
+    const roleId = crypto.randomUUID();
+    await db.insert(iamRoles).values({ roleId, accountId: w.accountId, key: `bot-${roleId.slice(0, 8)}`, name: 'Synthetic bot role', scopeType: 'project' });
+    await db.insert(iamRoleActions).values(['project.read', 'project.file.read', 'project.gitops.read', 'project.gitops.push'].map((action) => ({ roleId, action })));
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+      values (${w.accountId}, 'service_account', ${open.serviceAccountId}, ${roleId}, 'project', ${w.projectId})`);
+    clearAuthorizeCaches();
+    await withConfigGrantLock(w.projectId, () =>
+      setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path: '/Agents/writer-edit.yaml', principal: { type: 'agent', id: open.serviceAccountId }, level: 'manage', source: 'system', grantedBy: null }),
+    );
+    // The prompt beside the agent file takes its level (`levelTreePath`); a manifest part would also need check 3's section action.
+    const edit = (text: string) => ({ 'agents/writer-edit.md': `${text}\n` });
+    expect(await save(open.as, w, edit('By the bot.'))).toMatchObject({ status: 200, body: { status: 'applied' } });
+    const narrow = await principalKey(w, { acts_as: 'bot', bot: 'synthetic-bot' }, ['project.file.read', 'project.gitops.push']);
+    expect(await save(narrow.as, w, edit('Outside the scope.'))).toMatchObject({ status: 403, body: { status: 'refused', code: 'key_scope_insufficient', action: 'project.agent.write' } });
+  });
+});
+
 describe('a session of the person, and the flag off, get nothing from the grant', () => {
   test("the member's My Kortix session: 403 on read and save; path_access off: a stored grant opens nothing", async () => {
     const w = await workspaceAt('seeded', FILES);

@@ -202,20 +202,19 @@ export async function listAgentServiceAccounts(
 }
 
 /**
- * The agent each of `serviceAccountIds` in `accountId` stands for: its
- * project and agent name, by service account id. A service account of no
- * agent (a bot, a person's key) is absent, active or not.
+ * The rows of `serviceAccountIds` in `accountId`: each one's project and
+ * agent name (null for a bot). An id with no row is absent from the map.
  */
-export async function agentsOfServiceAccounts(
+export async function serviceAccountsAmong(
   accountId: string,
   serviceAccountIds: readonly string[],
-): Promise<Map<string, { projectId: string | null; agentName: string }>> {
+): Promise<Map<string, { projectId: string | null; agentName: string | null }>> {
   if (serviceAccountIds.length === 0) return new Map();
   const rows = await db
     .select({ id: serviceAccounts.serviceAccountId, projectId: serviceAccounts.projectId, agentName: serviceAccounts.agentName })
     .from(serviceAccounts)
-    .where(and(eq(serviceAccounts.accountId, accountId), inArray(serviceAccounts.serviceAccountId, [...serviceAccountIds]), isNotNull(serviceAccounts.agentName)));
-  return new Map(rows.flatMap((r) => (r.agentName ? [[r.id, { projectId: r.projectId, agentName: r.agentName }] as const] : [])));
+    .where(and(eq(serviceAccounts.accountId, accountId), inArray(serviceAccounts.serviceAccountId, [...serviceAccountIds])));
+  return new Map(rows.map((r) => [r.id, { projectId: r.projectId, agentName: r.agentName }] as const));
 }
 
 function agentIdentityWhere(

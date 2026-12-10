@@ -5,6 +5,7 @@ import { actorOf } from '../../iam/actor';
 import { visibleDirectory, visibleProjectRoster } from '../../iam/directory-visibility';
 import { revokeProjectRole } from '../../iam/assignments';
 import { revokePersonShares } from '../../drives/service';
+import { pathAccessSeedOf } from '../../iam/path-access';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { parseAssignableProjectRole, PROJECT_ROLE_INPUT_ERROR } from '../../iam/roles';
 import { auth, errors, json, lenientBody } from '../../openapi';
@@ -185,7 +186,12 @@ export function registerProjectAccessRoutes(): void {
     });
     // `path_access` on: a Drive share with a person counts, so their manual shares in this
     // project go with them (Drive-style Access Plan A2.6). Off, they stay inert, as before.
-    if (resolveFeatureFlag(loaded.row.metadata, 'path_access')) await revokePersonShares(writer, loaded.row.accountId, projectId, targetUserId);
+    // Their config grants go whatever the flag: only a seeded workspace (or one with the
+    // flag on) holds any, and they must not count again when the flag is on again.
+    const pathAccess = resolveFeatureFlag(loaded.row.metadata, 'path_access');
+    if (pathAccess || pathAccessSeedOf(loaded.row.metadata) !== null) {
+      await revokePersonShares(writer, loaded.row.accountId, projectId, targetUserId, { folderShares: pathAccess });
+    }
     invalidateIamCacheForUser(targetUserId);
 
     return c.json({ ok: true }, 200);

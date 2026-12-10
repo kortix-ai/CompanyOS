@@ -492,13 +492,23 @@ export async function deleteOldPeopleGrants(projectId: string | null): Promise<n
  * `/Agents`, `/Skills` or `/Config`, of any source), one audited revoke each
  * (`iam.assignment.revoked`, by `writer`), as {@link deleteOldPeopleGrants}
  * revokes. Never a folder row Kortix made (their own folder), never a share
- * with a team. Removing a person from a project runs it while `path_access`
- * is on (projects/routes/project-access.ts): a share with a person counts
- * then, and must not count again when they are added back. Removing them
- * from the account revokes every grant they hold already
- * (accounts/core/offboard-member.ts). Returns the number revoked.
+ * with a team. `folderShares: false` revokes the config grants only.
+ * Removing a person from a project runs it (projects/routes/project-access.ts):
+ * while `path_access` is on, both kinds, since a share with a person counts
+ * then and must not count again when they are added back; while it is off
+ * on a seeded workspace, the config grants only (a Drive share with a person
+ * stays inert, as before). Removing them from the account revokes every
+ * grant they hold already (accounts/core/offboard-member.ts). Returns the
+ * number revoked.
  */
-export async function revokePersonShares(writer: Writer, accountId: string, projectId: string, userId: string): Promise<number> {
+export async function revokePersonShares(
+  writer: Writer,
+  accountId: string,
+  projectId: string,
+  userId: string,
+  opts: { folderShares?: boolean } = {},
+): Promise<number> {
+  const folderShares = opts.folderShares !== false;
   const rows = await db
     .select({ assignmentId: roleAssignments.assignmentId })
     .from(roleAssignments)
@@ -509,7 +519,9 @@ export async function revokePersonShares(writer: Writer, accountId: string, proj
         eq(roleAssignments.scopeId, projectId),
         eq(roleAssignments.principalType, 'user'),
         eq(roleAssignments.principalId, userId),
-        or(and(eq(roleAssignments.objectType, 'folder'), eq(roleAssignments.source, 'manual')), eq(roleAssignments.objectType, 'config')),
+        folderShares
+          ? or(and(eq(roleAssignments.objectType, 'folder'), eq(roleAssignments.source, 'manual')), eq(roleAssignments.objectType, 'config'))
+          : eq(roleAssignments.objectType, 'config'),
       ),
     );
   for (const row of rows) await revokeAssignment(writer, accountId, row.assignmentId, { skipWriterAuthz: true });
@@ -521,13 +533,15 @@ export async function revokePersonShares(writer: Writer, accountId: string, proj
  * (`/Project` and below) that do not count with `path_access` off
  * (`grantCounts`, drives/folders.ts): once the import made the folder, a
  * grant anyone made there (not `system`) counts for nothing. With the flag
- * on every grant counts (A2.7), so the switch to on runs this first
- * (feature-flags/write.ts): a share made there before the folder was made,
- * or while the flag was on before, does not start counting at the switch.
- * Nothing while the folder is not made: every grant counts already. One
- * audited revoke each, by Kortix. Returns the number deleted.
+ * on every grant counts (A2.7), so the switch to on runs this
+ * (feature-flags/write.ts): a share made there before the switch does not
+ * start counting at it. `before`: the first switch's time on a workspace
+ * seeded before (`path_access_seed.at`); a share made after it, while the
+ * flag was on, was made to count and stays. Null on the first switch: every
+ * such grant goes. Nothing while the folder is not made: every grant counts
+ * already. One audited revoke each, by Kortix. Returns the number deleted.
  */
-export async function deleteInertProjectFolderGrants(projectId: string, folderMade: boolean): Promise<number> {
+export async function deleteInertProjectFolderGrants(projectId: string, folderMade: boolean, before: Date | null = null): Promise<number> {
   if (!folderMade) return 0;
   const rows = await db
     .select({ assignmentId: roleAssignments.assignmentId, accountId: roleAssignments.accountId })
@@ -539,6 +553,7 @@ export async function deleteInertProjectFolderGrants(projectId: string, folderMa
         eq(roleAssignments.objectType, 'folder'),
         ne(roleAssignments.source, 'system'),
         or(eq(roleAssignments.objectId, PROJECT_FOLDER_DIR), sql`${roleAssignments.objectId} like ${`${PROJECT_FOLDER_DIR}/%`}`),
+        ...(before ? [lt(roleAssignments.createdAt, before)] : []),
       ),
     );
   for (const row of rows) await revokeAssignment(SYSTEM_ACTOR, row.accountId, row.assignmentId, { skipWriterAuthz: true });

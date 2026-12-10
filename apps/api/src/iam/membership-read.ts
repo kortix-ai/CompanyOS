@@ -94,6 +94,33 @@ export function countWorkspaceMembers(accountId: string, projectId: string) {
        )`);
 }
 
+/**
+ * The users of `userIds` who are people of the workspace, as
+ * {@link countWorkspaceMembers} counts them: account owners and admins, and
+ * account members with an unexpired project role or a project group grant
+ * for a group they are in.
+ */
+export function workspaceMembersAmong(accountId: string, projectId: string, userIds: readonly string[]) {
+  if (userIds.length === 0) return Promise.resolve([] as Array<{ user_id: string }>);
+  return db.execute<{ user_id: string }>(sql`
+    select am.user_id::text as user_id
+      from kortix.account_members am
+     where am.account_id = ${accountId}::uuid
+       and am.user_id in (${sql.join(userIds.map((id) => sql`${id}::uuid`), sql`, `)})
+       and (
+         am.account_role in ('owner', 'admin')
+         or exists (
+           select 1 from kortix.project_members pm
+            where pm.project_id = ${projectId}::uuid and pm.user_id = am.user_id
+              and (pm.expires_at is null or pm.expires_at > now()))
+         or exists (
+           select 1 from kortix.project_group_grants pg
+             join kortix.group_members gm on gm.group_id = pg.group_id
+            where pg.project_id = ${projectId}::uuid and gm.user_id = am.user_id
+              and (pg.expires_at is null or pg.expires_at > now()))
+       )`);
+}
+
 /** The full `account_members` row when the user is in the account. */
 export function accountMemberRow(accountId: string, userId: string) {
   // A malformed account id (a slug, a truncated id, a stray path segment) is

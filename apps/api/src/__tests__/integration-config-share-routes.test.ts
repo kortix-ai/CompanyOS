@@ -33,7 +33,7 @@ const { setConfigGrant, withConfigGrantLock } = await import('../iam/path-access
 const { upsertResourceGrant } = await import('../iam');
 
 const world = pathAccessSeedWorld('kortix-config-share-');
-const { fx, workspaceAt, configRows } = world;
+const { fx, operatorPut, workspaceAt, configRows } = world;
 
 beforeAll(() => world.setup('integration-config-share-routes'));
 afterAll(() => world.teardown());
@@ -327,6 +327,21 @@ describe('path_access off: a share with a person answers as before config shares
     expect(await call(w, 'PUT', `/v1/drives/${crypto.randomUUID()}/access`, { ...body, principalType: 'group' })).toMatchObject({ status: 400 });
   });
 
+  test('a person outside the workspace (another account): the same 400 body, flag off or on, never the 404 of the Drive', async () => {
+    const off = await sharing('off');
+    const on = await sharing();
+    const stranger = await workspaceAt('off');
+    for (const { w, put } of [off, on]) {
+      const drive = await ensureProjectDrive(w.accountId, w.projectId);
+      for (const path of ['/Agents/writer.yaml', '/Config', '/Sales']) {
+        const body = { path, principalType: 'user', principalId: stranger.owner, level: 'read' };
+        expect(await call(stranger, 'PUT', `/v1/drives/${drive.driveId}/access`, body)).toMatchObject({ status: 400, body: BEFORE });
+      }
+      // A team too.
+      expect(await put(stranger, { path: '/Agents/writer.yaml', principalType: 'group', principalId: crypto.randomUUID(), level: 'read' })).toMatchObject({ status: 400 });
+    }
+  });
+
   test('a config tree path with the flag off: the same 400 body; on, a person on a Files folder: the same 400 too', async () => {
     const off = await sharing('off');
     const member = await person(off.w, { actions: READS_FILES });
@@ -334,5 +349,23 @@ describe('path_access off: a share with a person answers as before config shares
     const on = await sharing();
     const onMember = await person(on.w, { actions: READS_FILES });
     expect(await on.put(on.w, { path: '/Sales', principalType: 'user', principalId: onMember.userId, level: 'read' })).toMatchObject({ status: 400, body: BEFORE });
+  });
+});
+
+describe('removing a person while the flag is off takes their config grants too (a seeded workspace)', () => {
+  test('flag off: the config grant goes, the Drive share with them stays; added back with the flag on again, no manage on /Agents', async () => {
+    const { w, get } = await sharing();
+    const member = await person(w, { projectRole: 'member' });
+    await grant(w, '/Agents', { type: 'user', id: member.userId }, 'manage');
+    expect((await get(member.w, '/Agents')).body).toMatchObject({ access: 'manage' });
+    expect(await operatorPut(w.projectId, 'path_access', false)).toMatchObject({ status: 200 });
+
+    expect((await call(w, 'DELETE', `/v1/projects/${w.projectId}/access/${member.userId}`)).status).toBe(200);
+    expect((await configRows(w)).some((r) => r.who === `user:${member.userId}`)).toBe(false);
+
+    expect((await call(w, 'PUT', `/v1/projects/${w.projectId}/access/${member.userId}`, { role: 'member' })).status).toBe(200);
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    clearAuthorizeCaches();
+    expect((await get(member.w, '/Agents')).body).toMatchObject({ access: 'read' });
   });
 });

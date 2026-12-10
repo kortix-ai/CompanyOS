@@ -279,21 +279,54 @@ export function treePath(configPath: string, root: string): string {
 
 /**
  * The tree path whose level config path `configPath` takes: its own tree
- * path ({@link treePath}), except a path of the `agents` config folder,
- * which `project.agent.write` writes: `agents` itself takes `/Agents`, and
- * `agents/<n>` and every path below or beside it (`agents/<n>.md`,
- * `agents/<n>/prompt.md`) take the agent file `/Agents/<n>.yaml`. So the
- * level of an agent's prompt is its agent's: a `/Config` grant never opens
- * it, and the closed-agent scope hides it by the agent's name. Only the
- * level moves: the Files tree still shows the path where {@link treePath}
- * puts it.
+ * path ({@link treePath}), except a path of an agents folder: the one
+ * beside the root (`agents`, or `config/agents` for `config/kortix.yaml`)
+ * and the `agents` config folder of the repository root. The folder itself
+ * takes `/Agents`, and `<folder>/<n>` and every path below or beside it
+ * (`<folder>/<n>.md`, `<folder>/<n>/prompt.md`) take the agent file
+ * `/Agents/<n>.yaml`. So the level of an agent's prompt is its agent's: a
+ * `/Config` grant never opens it, and the closed-agent scope hides it by the
+ * agent's name. Only the level moves: the Files tree still shows the path
+ * where {@link treePath} puts it.
  */
 export function levelTreePath(configPath: string, root: string): string {
   const tree = treePath(configPath, root);
-  if (tree.startsWith(`${CONFIG_TREE.agents}/`) || configFolderOf(configPath) !== AGENT_FILES_DIR) return tree;
-  const path = configRelativePath(configPath) ?? configPath;
-  const name = path.slice(AGENT_FILES_DIR.length + 1).split('/')[0]!.split('.')[0]!;
+  if (tree.startsWith(`${CONFIG_TREE.agents}/`)) return tree;
+  const name = agentFolderEntry(configPath, root);
+  if (name === null) return tree;
   return name ? `${CONFIG_TREE.agents}/${name}.yaml` : CONFIG_TREE.agents;
+}
+
+/**
+ * The agent a path of an agents folder ({@link levelTreePath}) belongs to:
+ * the first name below the folder, up to its first dot; `''` for the folder
+ * itself; null for a path of no agents folder.
+ */
+function agentFolderEntry(configPath: string, root: string): string | null {
+  const path = configRelativePath(configPath) ?? configPath;
+  for (const folder of new Set([`${root.slice(0, root.lastIndexOf('/') + 1)}${AGENT_FILES_DIR}`, AGENT_FILES_DIR])) {
+    if (path === folder) return '';
+    if (path.startsWith(`${folder}/`)) return path.slice(folder.length + 1).split('/')[0]!.split('.')[0]!;
+  }
+  return null;
+}
+
+/**
+ * The action whose rule decides the level at config path `configPath` with
+ * `path_access` on: `project.agent.write` for every path whose level an
+ * agent file or `/Agents` decides ({@link levelTreePath}), the agents folder
+ * beside a root in a folder (`config/agents/<n>.yaml`) included; else the
+ * action that writes the path today ({@link configWriteAction}). So an
+ * agent's live rule and its seed rows agree at every path. Flag off, check 2
+ * still asks {@link configWriteAction}: `project.file.write` for
+ * `config/agents/<n>.yaml`.
+ */
+export function configLevelAction(configPath: string, root: string): ConfigWriteAction {
+  return levelAction(configPath, levelTreePath(configPath, root));
+}
+
+function levelAction(configPath: string, tree: string): ConfigWriteAction {
+  return pathWithinFolder(tree, CONFIG_TREE.agents) ? PROJECT_ACTIONS.PROJECT_AGENT_WRITE : configWriteAction(configPath);
 }
 
 /**
@@ -337,7 +370,7 @@ export function agentRule(may: ConfigMay, configPath: string, tree: string, file
 }
 
 function liveRule(may: ConfigMay, configPath: string, tree: string, fileRead: boolean): PathLevel {
-  const action = configWriteAction(configPath);
+  const action = levelAction(configPath, tree);
   if (may(action)) return action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
   return fileRead || pathWithinFolder(tree, CONFIG_TREE.agents) ? 'read' : 'none';
 }
@@ -411,15 +444,17 @@ export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'wr
   const seededAgent = access.kind === 'agent' && access.seeded === true;
   const rule =
     seededAgent || facts.hidden?.(path) ? 'none' : access.kind === 'agent' ? agentRule(may, path, tree, fileRead) : roleRule(may, path, tree, fileRead);
-  const granted = grantWithinScope(grantLevel(access.grants, tree), configWriteAction(path), access.keyScopes);
+  const granted = grantWithinScope(grantLevel(access.grants, tree), levelAction(path, tree), access.keyScopes);
   return RANK[granted] > RANK[rule] ? granted : rule;
 }
 
 /**
  * {@link loadConfigWriteFacts} with `path_access` on: asks IAM each path's
- * write action once, in the order of `targets`, and stops at the first path
- * below write by {@link configAccessLevel} (rule and grants). With no grant,
- * it asks what today's load asks and stops where it stops.
+ * level action ({@link configLevelAction}) once, in the order of `targets`,
+ * and stops at the first path below write by {@link configAccessLevel}
+ * (rule and grants). With no grant, it asks what today's load asks and stops
+ * where it stops, except in the agents folder beside a root in a folder,
+ * where it asks `project.agent.write`.
  */
 export async function loadConfigAccessFacts(
   targets: readonly string[],
@@ -430,7 +465,7 @@ export async function loadConfigAccessFacts(
   const writes = new Set<string>();
   const facts: ConfigPathFacts = { writes, hidden: null, access };
   for (const path of targets) {
-    const action = configWriteAction(path);
+    const action = configLevelAction(path, access.root);
     if (!verdicts.has(action)) {
       const verdict = await ask(action);
       verdicts.set(action, verdict);
@@ -489,13 +524,15 @@ export async function listConfigGrants(projectId: string): Promise<FolderGrant[]
  * it authorizes as the agent) reaches its service account's grants only; a
  * session-bound PAT, My Kortix and an ungoverned agent session reach none,
  * and their level is the live rule. Reads the project's config grants once
- * (none for a session that reaches none); the token row (a PAT) and the
+ * (none for a session that reaches none); the token row (a PAT, or an agent's or a bot's token) and the
  * person's teams (only when a grant names a team) come from IAM's memos.
  */
 export async function loadConfigPrincipal(actor: Actor, projectId: string): Promise<Omit<ConfigAccessFacts, 'root'>> {
   const credential = actor.credential;
-  const binding = credential.kind === 'pat' ? (await actingTokenBinding(actor)).binding : null;
-  const kind = configPrincipalKind(credential, binding);
+  // Every token credential: a PAT, and a key or a session token of an agent or a bot (`agent_session`), whose row
+  // may carry a key scope (accounts/core/workspace-keys.ts). The kind reads a PAT's binding only.
+  const binding = credential.kind === 'pat' || credential.kind === 'agent_session' ? (await actingTokenBinding(actor)).binding : null;
+  const kind = configPrincipalKind(credential, credential.kind === 'pat' ? binding : null);
   const agentId =
     credential.kind === 'service_account' || (credential.kind === 'agent_session' && (kind === 'agent' || kind === 'service_account' || credential.activated))
       ? credential.serviceAccountId
@@ -635,8 +672,24 @@ export function configRoleRuleLevel(tree: string): 'manage' | 'write' {
   return pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
 }
 
-/** The project metadata key of the seed marker: `{ version, at }` of the last seed (A2.3). */
+/**
+ * The project metadata key of the seed marker: `{ version, at }`, the
+ * version of the last seed and the time of the first (A2.3).
+ */
 export const PATH_ACCESS_SEED_KEY = 'path_access_seed';
+
+/**
+ * The project metadata key a save writes (`true`) when the config grant
+ * upkeep after it failed (projects/config-source/config-grant-upkeep.ts):
+ * the next save of the workspace prunes every stale config grant before its
+ * own upkeep, then clears it; so does the next seed.
+ */
+export const PATH_ACCESS_RECONCILE_KEY = 'path_access_reconcile_pending';
+
+/** Whether a save left `metadata`'s workspace to reconcile its config grants ({@link PATH_ACCESS_RECONCILE_KEY}). */
+export function pathAccessReconcilePending(metadata: unknown): boolean {
+  return !!metadata && typeof metadata === 'object' && (metadata as Record<string, unknown>)[PATH_ACCESS_RECONCILE_KEY] === true;
+}
 
 export interface PathAccessSeedMarker {
   /** The config volume version the agents were read at. */

@@ -16,7 +16,12 @@
  * - a seed that fails keeps the flag off and writes no marker;
  * - the switch deletes the config grants that hold nothing (a path the
  *   config does not hold, an agent it does not declare), of any source, and
- *   the `/Project` grants that count for nothing with the flag off (T16).
+ *   the `/Project` grants that count for nothing with the flag off and were
+ *   made before the first switch (T16); a person who is no longer in the
+ *   workspace, a team the account no longer has, and a service account with
+ *   no row keep no grant;
+ * - a prune that cannot check (the config volume does not answer) refuses
+ *   the switch (503) and writes nothing.
  *
  * The answers across the seed are in `integration-path-access-seed-answers`.
  * Every fixture is synthetic.
@@ -31,11 +36,13 @@ const { agentServiceAccountId } = await import('../drives/service');
 const { setConfigGrant, withConfigGrantLock } = await import('../iam/path-access');
 const { seedPathAccess } = await import('../projects/path-access-seed');
 const { loadProjectRow } = await import('../projects/lib/project-access');
-const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { createServiceAccount, ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { ensureProjectDrive, setFolderGrant } = await import('../drives/service');
 
 const world = pathAccessSeedWorld('kortix-path-seed-');
-const { fx, operatorPut, workspaceAt, metadataOf, configRows, rowsOf, send } = world;
+const { fake, fx, operatorPut, workspaceAt, metadataOf, configRows, rowsOf, send } = world;
+const { insertIntoView } = await import('./helpers/compat-views');
+const { accountGroups, accountMembers, projectMembers } = await import('@kortix/db');
 
 beforeAll(() => world.setup('integration-path-access-seed'));
 afterAll(() => world.teardown());
@@ -226,6 +233,14 @@ describe('the switch deletes what would start to count only because the flag is 
       select count(*)::int as n from kortix.audit_events
        where account_id = ${w.accountId} and action = 'iam.assignment.revoked' and resource_id::text in (${inert[0]!}, ${inert[1]!})`);
     expect(revoked!.n).toBe(2);
+
+    // A share made while the flag is on was made to count: off and on again, it stays; the marker keeps the first switch's time.
+    const first = (await metadataOf(w)).path_access_seed as { version: string; at: string };
+    const onPeriod = await folderGrant('/Project/notes', 'manual');
+    expect(await operatorPut(w.projectId, 'path_access', false)).toMatchObject({ status: 200 });
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    expect((await live()).has(onPeriod)).toBe(true);
+    expect(((await metadataOf(w)).path_access_seed as { at: string }).at).toBe(first.at);
   });
 
   test('the folder not made yet: every /Project grant counts with the flag off already, and the switch deletes none', async () => {
@@ -236,5 +251,59 @@ describe('the switch deletes what would start to count only because the flag is 
     expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
     const [row] = await db.execute<{ n: number }>(sql`select count(*)::int as n from kortix.role_assignments where assignment_id = ${id}::uuid`);
     expect(row!.n).toBe(1);
+  });
+});
+
+describe('the switch prunes what holds nothing any more, and refuses when it cannot check (T16)', () => {
+  const configGrant = (w: { accountId: string; projectId: string; owner: string }, path: string, principal: { type: 'user' | 'group' | 'agent'; id: string }) =>
+    withConfigGrantLock(w.projectId, () => setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path, principal, level: 'write', source: 'manual', grantedBy: w.owner }));
+
+  test('a person no longer in the workspace, a team the account no longer has, a service account with no row: their grants go; a member\'s, a team\'s and a bot-like service account\'s stay', async () => {
+    const w = await workspaceAt('off');
+    const person = async (inProject: boolean) => {
+      const userId = crypto.randomUUID();
+      await db.execute(sql`
+        insert into auth.users (id, email, instance_id, aud, role)
+        values (${userId}::uuid, ${`seed-${userId.slice(0, 8)}@example.test`}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated')`);
+      await insertIntoView(db, accountMembers, { userId, accountId: w.accountId, accountRole: 'member', isSuperAdmin: false });
+      if (inProject) await insertIntoView(db, projectMembers, { accountId: w.accountId, projectId: w.projectId, userId, projectRole: 'member' });
+      return userId;
+    };
+    const member = await person(true);
+    const left = await person(false);
+    const [team] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic team' }).returning({ groupId: accountGroups.groupId });
+    const [gone] = await db.insert(accountGroups).values({ accountId: w.accountId, name: 'Synthetic gone team' }).returning({ groupId: accountGroups.groupId });
+    await configGrant(w, '/Skills/triage', { type: 'user', id: member });
+    await configGrant(w, '/Skills/triage', { type: 'user', id: left });
+    await configGrant(w, '/Skills/triage', { type: 'group', id: team!.groupId });
+    await configGrant(w, '/Skills/triage', { type: 'group', id: gone!.groupId });
+    const orphan = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'orphan' });
+    await configGrant(w, '/Skills/triage', { type: 'agent', id: orphan });
+    // A bot: a service account of no agent (it may have created an agent file).
+    const bot = await createServiceAccount({ accountId: w.accountId, name: 'synthetic-seed-bot', createdBy: w.owner, issueBearer: false });
+    await configGrant(w, '/Skills/triage', { type: 'agent', id: bot.serviceAccountId });
+    // The team is deleted, and the service account row is gone.
+    await db.delete(accountGroups).where(eq(accountGroups.groupId, gone!.groupId));
+    await db.execute(sql`delete from kortix.service_accounts where service_account_id = ${orphan}::uuid`);
+
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    const manual = (await configRows(w)).filter((r) => r.source === 'manual').map((r) => r.who).sort();
+    expect(manual).toEqual([`group:${team!.groupId}`, `service_account:${bot.serviceAccountId}`, `user:${member}`].sort());
+  });
+
+  test('the config volume does not answer a stat: the switch answers 503 path_access_prune_unavailable; no flag, no marker, no seed row, the stale grant stays', async () => {
+    const w = await workspaceAt('off');
+    await configGrant(w, '/Skills/gone', { type: 'user', id: w.owner });
+    fake.inject(/^stat \/skills\/gone$/, 503, 'storage_unavailable', 50);
+    const refused = await operatorPut(w.projectId, 'path_access', true);
+    expect(refused).toMatchObject({ status: 503, body: { code: 'path_access_prune_unavailable' } });
+    const metadata = await metadataOf(w);
+    expect(metadata.path_access_seed).toBeUndefined();
+    expect((metadata.experimental as Record<string, unknown> | undefined)?.path_access).toBeUndefined();
+    expect((await configRows(w)).map((r) => [r.who, r.path, r.source])).toEqual([[`user:${w.owner}`, '/Skills/gone', 'manual']]);
+    // Once the volume answers, the switch prunes it.
+    fake.clearFaults();
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    expect((await configRows(w)).some((r) => r.path === '/Skills/gone')).toBe(false);
   });
 });

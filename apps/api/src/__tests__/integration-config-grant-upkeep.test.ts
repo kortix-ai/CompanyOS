@@ -18,6 +18,9 @@
  *   name removed while off keeps nothing for the day it is used again.
  * - A new agent whose service account (kept for its name) still holds
  *   config grants starts with nothing: they go before AD19 and AD27.
+ * - An upkeep that fails leaves the save applied and a durable mark
+ *   (`path_access_reconcile_pending`); the next save prunes every stale
+ *   grant and clears it.
  *
  * Every fixture is synthetic.
  */
@@ -203,5 +206,33 @@ describe('the grants of a name used again (T16)', () => {
       ['/Config', 'read'],
       ['/Skills', 'read'],
     ]);
+  });
+});
+
+describe('an upkeep that fails leaves a mark, and the next save reconciles (T16)', () => {
+  test('the database refuses the upkeep: the save stands, the mark is set, the removed agent keeps its rows; the next save deletes them and clears the mark', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    await db.execute(sql`
+      create or replace function kortix.synthetic_refuse_config_revoke() returns trigger language plpgsql as $$
+      begin
+        if old.object_type = 'config' then raise exception 'synthetic upkeep failure'; end if;
+        return coalesce(new, old);
+      end $$`);
+    await db.execute(sql`create trigger synthetic_refuse_config_revoke before update or delete on kortix.role_assignments for each row execute function kortix.synthetic_refuse_config_revoke()`);
+    try {
+      await save(w, [], ['agents/drafter.yaml']);
+      expect((await metadataOf(w)).path_access_reconcile_pending).toBe(true);
+      expect(rowsOf(await configRows(w), 'drafter').length).toBeGreaterThan(0);
+    } finally {
+      await db.execute(sql`drop trigger if exists synthetic_refuse_config_revoke on kortix.role_assignments`);
+    }
+
+    await save(w, [{ path: 'workflows/reconcile.md', content: '# reconcile\n' }]);
+    const rows = await configRows(w);
+    expect(rowsOf(rows, 'drafter')).toEqual([]);
+    expect(rowsAt(rows, '/Agents/drafter.yaml')).toEqual([]);
+    expect((await metadataOf(w)).path_access_reconcile_pending).toBeUndefined();
+    // The other agents keep their seed rows.
+    expect(rowsOf(rows, 'writer').length).toBeGreaterThan(0);
   });
 });

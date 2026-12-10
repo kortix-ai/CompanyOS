@@ -8,6 +8,7 @@ import {
   agentSeedLevels,
   type ConfigAccessFacts,
   configAccessLevel,
+  configLevelAction,
   configShareLevel,
   configWriteTargets as writeTargetsOf,
   type ConfigPathFacts,
@@ -219,10 +220,15 @@ describe('roleRule: today\'s write action decides, per top folder', () => {
     expect(roleRule(holds(FILE), 'agents/alpha.md', '/Config/agents/alpha.md')).toBe('read');
   });
 
-  test('root in a folder: an agent file there takes project.file.write, the action today\'s check 2 asks; write, not manage', () => {
+  test('root in a folder: an agent file beside it takes project.agent.write, as agents/<n>.yaml does; flag off, check 2 still asks project.file.write', () => {
     expect(configWriteAction('config/agents/alpha.yaml')).toBe(FILE);
-    expect(roleRule(holds(FILE), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('write');
-    expect(roleRule(holds(AGENT), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('read');
+    expect(configLevelAction('config/agents/alpha.yaml', 'config/kortix.yaml')).toBe(AGENT);
+    expect(configLevelAction('config/agents/alpha/prompt.md', 'config/kortix.yaml')).toBe(AGENT);
+    expect(configLevelAction('config/agents', 'config/kortix.yaml')).toBe(AGENT);
+    expect(configLevelAction('config/workflows/x.md', 'config/kortix.yaml')).toBe(FILE);
+    expect(configLevelAction('agents/alpha.md', 'kortix.yaml')).toBe(AGENT);
+    expect(roleRule(holds(AGENT), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('manage');
+    expect(roleRule(holds(FILE), 'config/agents/alpha.yaml', '/Agents/alpha.yaml')).toBe('read');
   });
 });
 
@@ -399,12 +405,15 @@ describe('flag off: today\'s function, untouched; flag on with no grant: the sam
     expect(pathLevel(config([]), 'config', 'agents/alpha.yaml')).toBe('read');
   });
 
-  test('for every principal kind, root and set of write actions, write or not is today\'s answer', () => {
+  test('for every principal kind, root and set of write actions, write or not is today\'s answer; the one exception is the agents folder beside a root in a folder', () => {
     for (const root of ['kortix.yaml', 'config/kortix.yaml']) {
       for (const kind of ['person', 'service_account', 'agent', 'borrowed'] as const) {
         for (const writes of subsets([AGENT, SKILL, FILE])) {
           for (const path of paths) {
-            const today = pathLevelAtLeast(pathLevel(config(writes), 'config', path), 'write');
+            // `config/agents/<n>.yaml` beside `config/kortix.yaml`: project.agent.write decides with the flag on, as for
+            // `agents/<n>.yaml`, so an agent's live rule equals its seed rows; today's check 2 asks project.file.write.
+            const nestedAgent = root === 'config/kortix.yaml' && path.startsWith('config/agents/');
+            const today = nestedAgent ? writes.includes(AGENT) : pathLevelAtLeast(pathLevel(config(writes), 'config', path), 'write');
             const on = pathLevelAtLeast(pathLevel({ config: { writes: new Set(writes), hidden: null, access: { kind, root, grants: [] } } }, 'config', path), 'write');
             expect([root, kind, writes, path, on]).toEqual([root, kind, writes, path, today]);
           }
@@ -486,42 +495,80 @@ describe('levelTreePath: a path of the agents folder takes its agent file\'s lev
 
 describe('the seed invariant: a seeded agent\'s level equals its live level, at every path, for every action set', () => {
   const READ = 'project.file.read';
-  const ROOT = 'kortix.yaml';
   // The agent is `alpha`. A skill remove also needs write on `agents` (configWriteTargets): the skill-remove target.
-  const paths = [
-    'agents',
-    'agents/alpha.yaml',
-    'agents/alpha.md',
-    'agents/alpha/prompt.md',
-    'agents/beta.yaml',
-    'agents/beta.md',
-    ...writeTargetsOf('skills/triage/SKILL.md', 'remove'),
-    'skills/triage',
-    'skills',
-    'prompts/x.md',
-    'workflows/daily.md',
-    'kortix.yaml',
+  const layouts: Array<{ root: string; agentFile: string; paths: string[] }> = [
+    {
+      root: 'kortix.yaml',
+      agentFile: 'agents/alpha.yaml',
+      paths: [
+        'agents',
+        'agents/alpha.yaml',
+        'agents/alpha.md',
+        'agents/alpha/prompt.md',
+        'agents/beta.yaml',
+        'agents/beta.md',
+        ...writeTargetsOf('skills/triage/SKILL.md', 'remove'),
+        'skills/triage',
+        'skills',
+        'prompts/x.md',
+        'workflows/daily.md',
+        'kortix.yaml',
+      ],
+    },
+    {
+      // A root in a folder: its agents folder is `config/agents`; the repository root's `agents` folder stays an agents folder too.
+      root: 'config/kortix.yaml',
+      agentFile: 'config/agents/alpha.yaml',
+      paths: [
+        'config/agents',
+        'config/agents/alpha.yaml',
+        'config/agents/alpha.md',
+        'config/agents/alpha/prompt.md',
+        'config/agents/beta.yaml',
+        'config/agents/notes/x.yaml',
+        'agents',
+        'agents/alpha.md',
+        ...writeTargetsOf('skills/triage/SKILL.md', 'remove'),
+        'skills/triage',
+        'config/skills/x.md',
+        'config/workflows/daily.md',
+        'prompts/x.md',
+        'config/kortix.yaml',
+      ],
+    },
   ];
   const combos = subsets([AGENT, SKILL, FILE, READ, 'automerge']);
 
-  test(`${paths.length} paths × ${combos.length} action sets (agent.write, skill.write, file.write, file.read, automerge)`, () => {
-    expect(paths).toContain('agents');
-    for (const held of combos) {
-      const may = (action: string) => held.includes(action);
-      const automerge = held.includes('automerge');
-      const seededGrants = agentSeedGrants(agentSeedLevels(may, automerge), levelTreePath('agents/alpha.yaml', ROOT)).map(
-        (g): FolderGrant => ({ ...g, principalType: 'agent', principalId: 'sa-alpha' }),
-      );
-      const seeded: ConfigAccessFacts = { kind: 'agent', root: ROOT, grants: seededGrants, seeded: true };
-      // The live agent rule, the automerge term included (agentSeedLevels): a write action counts with automerge only.
-      const live: ConfigAccessFacts = { kind: 'agent', root: ROOT, grants: [], fileRead: may(READ) };
-      const liveWrites = new Set([AGENT, SKILL, FILE].filter((a) => may(a) && automerge));
-      for (const path of paths) {
-        const atSeed = configAccessLevel(path, { writes: new Set(held), hidden: null }, seeded);
-        const atLive = configAccessLevel(path, { writes: liveWrites, hidden: null }, live);
-        expect([path, held, atSeed]).toEqual([path, held, atLive]);
+  for (const { root, agentFile, paths } of layouts) {
+    test(`root ${root}: ${paths.length} paths × ${combos.length} action sets (agent.write, skill.write, file.write, file.read, automerge)`, () => {
+      expect(levelTreePath(agentFile, root)).toBe('/Agents/alpha.yaml');
+      for (const held of combos) {
+        const may = (action: string) => held.includes(action);
+        const automerge = held.includes('automerge');
+        const seededGrants = agentSeedGrants(agentSeedLevels(may, automerge), levelTreePath(agentFile, root)).map(
+          (g): FolderGrant => ({ ...g, principalType: 'agent', principalId: 'sa-alpha' }),
+        );
+        const seeded: ConfigAccessFacts = { kind: 'agent', root, grants: seededGrants, seeded: true };
+        // The live agent rule, the automerge term included (agentSeedLevels): a write action counts with automerge only.
+        const live: ConfigAccessFacts = { kind: 'agent', root, grants: [], fileRead: may(READ) };
+        const liveWrites = new Set([AGENT, SKILL, FILE].filter((a) => may(a) && automerge));
+        for (const path of paths) {
+          const atSeed = configAccessLevel(path, { writes: new Set(held), hidden: null }, seeded);
+          const atLive = configAccessLevel(path, { writes: liveWrites, hidden: null }, live);
+          expect([root, path, held, atSeed]).toEqual([root, path, held, atLive]);
+        }
       }
-    }
+    });
+  }
+
+  test('root in a folder: its agents folder takes its agent files\' level, as `agents` does beside kortix.yaml', () => {
+    const root = 'config/kortix.yaml';
+    expect(levelTreePath('config/agents', root)).toBe('/Agents');
+    expect(levelTreePath('config/agents/alpha.md', root)).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('config/agents/alpha/prompt.md', root)).toBe('/Agents/alpha.yaml');
+    expect(levelTreePath('config/agentsmith/a.md', root)).toBe('/Config/config/agentsmith/a.md');
+    expect(levelTreeOf('/Config/config/agents/alpha.md', root)).toBe('/Agents/alpha.yaml');
+    expect(treePath('config/agents/alpha.md', root)).toBe('/Config/config/agents/alpha.md');
   });
 });
 

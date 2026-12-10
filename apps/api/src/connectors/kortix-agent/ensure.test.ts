@@ -8,20 +8,34 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 
 const synced: Array<{ projectId: string; slugs: string[] }> = [];
+// The connector rows of the project under test, as the platform-row read sees them. One project per test.
+let rows: string[] = [];
+let syncFails = false;
+let registryInstalled = true;
 mock.module('../sync', () => ({
   syncProjectConnectors: async (projectId: string, _accountId: string, opts: { onlySlugs?: ReadonlySet<string> }) => {
-    synced.push({ projectId, slugs: [...(opts.onlySlugs ?? [])].sort() });
+    const slugs = [...(opts.onlySlugs ?? [])].sort();
+    synced.push({ projectId, slugs });
+    await Promise.resolve();
+    if (syncFails) throw new Error('git read timed out');
+    rows = [...rows, ...slugs];
     return { synced: 1, errors: [] };
   },
 }));
+mock.module('./kortix', () => ({ kortixToolsReady: () => registryInstalled }));
+mock.module('../../shared/db', () => ({
+  db: { select: () => ({ from: () => ({ where: async () => rows.map((slug) => ({ slug })) }) }) },
+}));
 
-const { withPlatformConnector } = await import('./ensure');
+const { ensurePlatformConnectors, lacksKortixConnector, withPlatformConnector } = await import('./ensure');
 
 const missing = { status: 'denied', reason: 'action_not_found', message: 'no such action' } as const;
 const ok = { status: 'ok', data: { done: true } } as never;
 
 beforeEach(() => {
   synced.length = 0;
+  syncFails = false;
+  registryInstalled = true;
 });
 
 test('a Kortix agent connector missing a new action syncs that connector once and calls again', async () => {
@@ -51,4 +65,34 @@ test('a connector whose sync left the action missing is not synced again for 5 m
   expect(await withPlatformConnector('p3', 'a1', 'kortix-browser', async () => notFound, 'status')).toBe(notFound);
   expect(await withPlatformConnector('p3', 'a1', 'kortix-browser', async () => ok, 'status')).toBe(ok);
   expect(synced).toHaveLength(1);
+});
+
+// Prod 2026-12-10: the worker's connector sweep cannot make the `kortix` row, so
+// 4 of 6 workspaces had none and the agent page's Agents view loaded forever.
+// The connector list and the agent access view now make it on read.
+test('a read makes a missing kortix row once; concurrent reads share that one sync', async () => {
+  rows = ['kortix_toolbox'];
+  expect(lacksKortixConnector([{ slug: 'kortix_toolbox' }])).toBe(true);
+  await Promise.all([ensurePlatformConnectors('p4', ['kortix']), ensurePlatformConnectors('p4', ['kortix'])]);
+  expect(synced).toEqual([{ projectId: 'p4', slugs: ['kortix'] }]);
+  expect(lacksKortixConnector(rows.map((slug) => ({ slug })))).toBe(false);
+
+  // The row is there: the next read syncs nothing.
+  await ensurePlatformConnectors('p4', ['kortix']);
+  expect(synced).toHaveLength(1);
+});
+
+test('a process without the route registry (the worker) never tries to make the kortix row', async () => {
+  registryInstalled = false;
+  rows = [];
+  await ensurePlatformConnectors('p5', ['kortix']);
+  expect(synced).toEqual([]);
+});
+
+test('a sync that throws does not fail the read, and the project is not synced again for 5 minutes', async () => {
+  syncFails = true;
+  rows = [];
+  await ensurePlatformConnectors('p6', ['kortix']);
+  await ensurePlatformConnectors('p6', ['kortix']);
+  expect(synced).toEqual([{ projectId: 'p6', slugs: ['kortix'] }]);
 });

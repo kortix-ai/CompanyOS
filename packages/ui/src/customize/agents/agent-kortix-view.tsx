@@ -25,6 +25,8 @@ import { useAgentRoles } from '../../access/access/agent-role';
 import { RoleSelect, builtinRoleLabel, type RoleValue } from '../../access/access/role-select';
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { Badge } from '../../primitives/badge';
+import { Button } from '../../primitives/button';
+import { ErrorState } from '../../primitives/error-state';
 import { Skeleton } from '../../primitives/skeleton';
 import { Switch } from '../../primitives/switch';
 import { errorToast, successToast } from '../../primitives/toast';
@@ -118,7 +120,27 @@ export function AgentKortixView({
   const kortix = connectors.data?.connectors.find((c) => c.slug === KORTIX_CONNECTOR_SLUG);
   const access = useAgentConnectorAccess(projectId, agentName);
   const kortixCell = access.data?.connectors.find((c) => c.slug === KORTIX_CONNECTOR_SLUG);
-  const roleReady = mine?.value.kind === 'none' || rolePermissions.isSuccess || rolePermissions.isError;
+  // Every way the role read can end: no identity yet or hidden (no role to
+  // lock by), no role bound, the role's actions, or a failed read. Each one
+  // settles; only a read in flight waits.
+  const roleReady =
+    !detail.isPending &&
+    !isLoading &&
+    (!mine ||
+      mine.value.kind === 'none' ||
+      rolePermissions.isSuccess ||
+      rolePermissions.isError ||
+      roleList.isError ||
+      (roleList.isSuccess && !roleId));
+  // The rules are gated on the server (`project.connector.write`): a viewer
+  // who may not edit them, or whose read answers 403, is told who sets them.
+  // A 403 is an answer, not a load to wait for.
+  const rulesHidden = !canEditRules || (access.error as { status?: number } | null)?.status === 403;
+  // Both reads answered and the `kortix` rules are still not there: say so,
+  // never a skeleton that waits forever (prod 2026-12-10).
+  const rulesFailed =
+    !rulesHidden &&
+    (connectors.isError || access.isError || (connectors.isSuccess && access.isSuccess && (!kortix || !kortixCell)));
   // The agents kortix.yaml declares, for "Configure other agents".
   const otherAgents = useMemo(
     () =>
@@ -129,7 +151,22 @@ export function AgentKortixView({
   );
 
   const rulesEditor = (editorPart: 'agents' | 'operations') =>
-    !kortix || !kortixCell || !roleReady ? (
+    rulesHidden ? (
+      <p className="text-muted-foreground text-sm text-pretty" data-testid="agent-rules-hidden">
+        {tI18nComplete.raw('textdb7d057a2f68')} {kortix?.name ?? 'Kortix'} {tI18nComplete.raw('text24984f203fd7')}
+      </p>
+    ) : rulesFailed ? (
+      <ErrorState
+        size="sm"
+        title={tI18nComplete.raw('textff6065190563')}
+        description={(access.error as Error | null)?.message || tI18nComplete.raw('texta47c08d35337')}
+        action={
+          <Button variant="outline" size="sm" onClick={() => void Promise.all([connectors.refetch(), access.refetch()])}>
+            {tI18nComplete.raw('text942087cc2d41')}
+          </Button>
+        }
+      />
+    ) : !kortix || !kortixCell || !roleReady ? (
       <div className="space-y-2">
         {[0, 1, 2].map((row) => (
           <Skeleton key={row} className="h-12 rounded-md" />
@@ -172,9 +209,9 @@ export function AgentKortixView({
         </SettingRow>
         <SettingRow label={t('role')} help={t('roleHelp')}>
           <div className="sm:w-64" data-testid="agent-role-select">
-            {isLoading || !accountId ? (
+            {isLoading || detail.isPending ? (
               <Skeleton className="h-9 w-full rounded-lg" />
-            ) : hidden ? (
+            ) : hidden || !accountId ? (
               <span className="text-muted-foreground text-sm">{t('roleHidden')}</span>
             ) : !mine ? (
               <span className="text-muted-foreground text-sm">{t('noIdentity')}</span>

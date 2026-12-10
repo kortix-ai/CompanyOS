@@ -3014,6 +3014,15 @@
     },
     "pricing": {
       "plans": {
+        "trial": {
+          "name": "Essai gratuit",
+          "note": "Essayez Kortix pendant 7 jours. Une carte est requise.",
+          "unit": "pendant 7 jours",
+          "f1": "500 crédits pendant 7 jours",
+          "f2": "Aucun prélèvement aujourd'hui. Ensuite 50 $ par mois sur Credits",
+          "f3": "Annulez dans Facturation avant le jour 7 et ne payez rien",
+          "f4": "Modèles gérés inclus"
+        },
         "free": {
           "name": "Free",
           "note": "Démarrez avec de vrais crédits sandbox.",
@@ -3026,14 +3035,13 @@
           "name": "Crédits",
           "note": "À partir de 50 $ par mois. Choisissez les crédits dont votre équipe a besoin.",
           "unit": "/ mois et plus",
-          "f1": "Tout ce qui est dans Free",
-          "f2": "Modèles gérés : DeepSeek, GLM. Zéro conservation des données",
-          "f3": "Membres illimités, un seul pool de crédits partagé",
-          "f4": "Les crédits inutilisés sont reportés d'un mois",
-          "f5": "Passez au palier supérieur à tout moment. Les nouveaux crédits arrivent aussitôt",
-          "f6": "Des limites de débit plus élevées",
-          "f7": "Support par e-mail",
-          "f8": "Jusqu'à 30 % de crédits bonus sur les paliers élevés"
+          "f1": "Modèles gérés : DeepSeek, GLM. Zéro conservation des données",
+          "f2": "Membres illimités, un seul pool de crédits partagé",
+          "f3": "Les crédits inutilisés sont reportés d'un mois",
+          "f4": "Passez au palier supérieur à tout moment. Les nouveaux crédits arrivent aussitôt",
+          "f5": "Des limites de débit plus élevées",
+          "f6": "Support par e-mail",
+          "f7": "Jusqu'à 30 % de crédits bonus sur les paliers élevés"
         },
         "enterprise": {
           "name": "Enterprise",
@@ -3049,8 +3057,8 @@
       },
       "faq": {
         "free": {
-          "question": "Que comprend Free ?",
-          "answer": "Free inclut {freeCredits} crédits par mois sur votre premier espace de travail, toutes les fonctionnalités et aucune carte. Les autres espaces de travail démarrent avec 0 crédit et peuvent ajouter des crédits ou choisir un forfait. Utilisez votre propre clé API ou votre abonnement ChatGPT pour les modèles. Les modèles gérés par Kortix nécessitent Credits."
+          "question": "Comment fonctionne l'essai gratuit ?",
+          "answer": "Un nouvel espace de travail démarre avec un essai gratuit de {trialDays} jours : {trialCredits} crédits et les modèles gérés. Une carte est requise, et rien n'est prélevé avant la fin de l'essai. Ensuite, il passe au forfait Credits à {minUsd} par mois jusqu'à ce que vous l'annuliez dans Facturation. Un espace de travail déjà sur Free garde ses {freeCredits} crédits mensuels. Vous pouvez utiliser votre propre clé API ou votre abonnement ChatGPT pour les modèles à tout moment."
         },
         "credit": {
           "question": "Que permet d'acheter un crédit ?",
@@ -3103,7 +3111,7 @@
         "b1": "{credits} crédits gratuits chaque mois",
         "b2": "Sans carte bancaire",
         "b3": "Membres illimités, un seul pool de crédits",
-        "cta": "Commencer gratuitement"
+        "cta": "S'inscrire"
       },
       "hours": {
         "eyebrow": "Heures d'agent",
@@ -3206,7 +3214,8 @@
     "freeGrant": {
       "elsewhere": "Cet espace de travail n’a pas de crédits gratuits. Vos crédits gratuits mensuels sont sur {workspace}.",
       "firstOnly": "Cet espace de travail n’a pas de crédits gratuits. Seul votre premier espace de travail reçoit les crédits gratuits mensuels.",
-      "action": "Ajoutez des crédits ou choisissez un forfait pour lancer des sessions ici."
+      "action": "Ajoutez des crédits ou choisissez un forfait pour lancer des sessions ici.",
+      "here": "Cet espace de travail n'a pas de crédits gratuits."
     },
     "costs": {
       "billedElsewhere": "{amount} crédits de ce coût ont été facturés à l’espace de travail d’où il a été déplacé.",
@@ -4153,7 +4162,7 @@
     },
     "finish": {
       "title": "Créez votre compte",
-      "description": "Commencez avec 500 crédits sur votre premier workspace."
+      "description": "Démarrez un essai gratuit de 7 jours avec 500 crédits. Une carte est requise."
     },
     "art": {
       "workspace": "Votre workspace",
@@ -14285,7 +14294,6 @@
       "text655d15facaf2": "Tous les membres de l’espace de travail peuvent ouvrir ces sessions.",
       "text6562d4f7e6fb": "Le rôle de base de l’espace de travail. Aucun accès implicite — il ne voit que ce qui lui a été accordé, directement ou via un groupe.",
       "text6568e46c8eb2": "Illustration. Acme est un espace réservé, pas un client.",
-      "text656db1b39511": "Commencez gratuitement, connectez un outil et observez la première barrière d’approbation arrêter un agent en pleine exécution. Auto-hébergez-le si vous préférez que tout reste dans votre propre environnement.",
       "text65716e73a7c3": "Configurez d’abord le SSO SAML",
       "text65837ce7a4be": "Erreur d’analyse",
       "text6588df7e32c9": "Sélectionnez au moins un accès à approuver. Une connexion sans accès ne peut rien faire, et toute modification ultérieure nécessite une nouvelle demande.",
@@ -20811,7 +20819,6 @@
       "text146aaf3c71fa": "Maintient SSO, SCIM, RBAC et audit activés pour un espace de travail Enterprise signé également facturé via un forfait payant, afin que le rapprochement Stripe ne les retire pas.",
       "text517105fd13ce": "Les crédits financent le calcul en sandbox : même un essai BYOK nécessite un solde de portefeuille pour exécuter des sessions. Le crédit de bienvenue gratuit est de 2 $.",
       "text2f1d17f50af8": "Enterprise débloque SAML SSO, la synchronisation d'annuaire SCIM, RBAC et l'accès à l'audit pour cet espace de travail. Le forfait facturé ne change pas.",
-      "text1554fd387f25": "Free coûte 0 $ : 500 crédits par mois sur votre premier espace de travail et toutes les fonctionnalités, avec votre propre clé ou votre abonnement ChatGPT pour les modèles. Les modèles gérés par Kortix nécessitent un forfait payant. Les forfaits payants sont des crédits : choisissez un montant mensuel, les membres sont gratuits et illimités, et une seule réserve couvre tout l’espace de travail. En auto-hébergement, vous exploitez l’infrastructure et payez votre propre calcul et vos modèles.",
       "text5dffd4db88c5": "Votre forfait, vos crédits et la facturation de cet espace de travail.",
       "text49fd64c206dd": "Votre forfait est actif. Les crédits sont prêts.",
       "textad828837ddd8": "membres membre accès à l’espace de travail collaborateurs personnes coéquipiers liste qui peut voir permissions accorder partager",
@@ -21454,7 +21461,6 @@
       "textd355d4fd2a9c": "Travaux récents",
       "text5461243c8731": "Réserver un appel",
       "text26c87bb51e69": "Pied de page",
-      "textffbda9db2206": "Commencer gratuitement",
       "text9ef9267ca343": "Questions d'équipe.",
       "texta31c526d967c": "Règle Gmail : Demander",
       "text6b7396fbb5d0": "Lien public : lecture seule, sans connexion.",
@@ -21803,7 +21809,10 @@
       "text2b938243440a": "Espace de travail · DPA",
       "connectorEventsTab": "Événements",
       "text1fcd222d44e6": "Personnes et agents ayant accès à cet espace de travail.",
-      "textae145ed161d9": "API Kortix"
+      "textae145ed161d9": "API Kortix",
+      "text5e2b8e96503d": "S'inscrire",
+      "text13264d868d92": "Inscrivez-vous, connectez un outil et regardez la première étape d'approbation arrêter un agent en pleine exécution. Hébergez-le vous-même si vous préférez que tout reste dans votre propre environnement.",
+      "text78b4910d7a6a": "Un nouvel espace de travail démarre avec un essai gratuit de 7 jours : 500 crédits et les modèles gérés. Une carte est requise, et rien n'est prélevé avant la fin de l'essai. Ensuite, l'essai devient le forfait Credits jusqu'à ce que vous l'annuliez. Les forfaits payants sont des crédits : choisissez un montant mensuel, les membres sont gratuits et illimités, et une seule réserve couvre tout l'espace de travail. En auto-hébergement, vous gérez l'infrastructure et payez votre propre calcul et vos modèles."
     },
     "publicShareConfirm": {
       "title": "Créer un lien public ?",
@@ -29733,7 +29742,10 @@
     "canceledDescription": "Rien n’a été prélevé. Lancez l’essai gratuit de 7 jours quand vous voulez.",
     "startAction": "Commencer l’essai gratuit",
     "retryAction": "Réessayer",
-    "onboardingFailed": "Impossible d’ouvrir votre premier chat. Lancez-en un depuis la barre latérale."
+    "onboardingFailed": "Impossible d’ouvrir votre premier chat. Lancez-en un depuis la barre latérale.",
+    "offerTitle": "Démarrez votre essai gratuit de {days} jours",
+    "offerDescription": "Obtenez {credits} crédits et les modèles gérés. Une carte est requise. Aucun prélèvement aujourd'hui ; après {days} jours, {price} par mois jusqu'à l'annulation.",
+    "offerFailed": "Impossible d'ouvrir le paiement de l'essai. Réessayez."
   },
   "connectorRulesDraft": {
     "unsaved": "Non enregistré",

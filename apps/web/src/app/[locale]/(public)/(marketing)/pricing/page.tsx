@@ -1,7 +1,7 @@
 'use client';
 
 import Link from '@/components/site-link';
-import type { PricingPlan, PricingPlanId } from '@/features/billing/pricing-plans';
+import { SIGNUP_TRIAL_TERMS, type PricingPlan, type PricingPlanId } from '@/features/billing/pricing-plans';
 import { usePricingPlans } from '@/features/billing/use-pricing-plans';
 import { useRequestDemo } from '@/features/contact/request-demo-provider';
 import { useEnglishOnly } from '@/features/marketing/kit/english-only';
@@ -39,6 +39,7 @@ const START_URL = '/signup';
 // Keyed by MARKETING plan id (display-only — see pricing-plans.ts). Never an
 // API tier key.
 const PLAN_CTAS: Record<PricingPlanId, { cta: string; href: string }> = {
+  trial: { cta: 'Sign up', href: START_URL },
   free: { cta: 'Get started', href: START_URL },
   credits: { cta: 'Get started', href: START_URL },
   enterprise: { cta: 'Request demo', href: '/enterprise' },
@@ -216,6 +217,8 @@ export default function PricingPage() {
   const count = (credits: number) => new Intl.NumberFormat(locale).format(credits);
   const facts = {
     freeCredits: new Intl.NumberFormat(locale).format(FREE_MONTHLY_CREDITS),
+    trialDays: SIGNUP_TRIAL_TERMS.days,
+    trialCredits: new Intl.NumberFormat(locale).format(SIGNUP_TRIAL_TERMS.credits),
     creditsPerHour: DEFAULT_COMPUTE_CREDITS_PER_HOUR,
     rate: formatRateUsd(DEFAULT_COMPUTE_HOURLY_PRICE_USD, locale),
     credits: DEFAULT_COMPUTE_CREDITS_PER_HOUR,

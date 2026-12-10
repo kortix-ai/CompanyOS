@@ -133,7 +133,7 @@ export function getStory(slug: StorySlug): Story {
 
 /** The call to action every story shares: the bar and the last frame. */
 export const storyActions = {
-  start: 'Start for free',
+  start: 'Sign up',
   call: 'Book a call',
 } as const;
 

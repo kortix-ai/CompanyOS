@@ -3014,6 +3014,15 @@
     },
     "pricing": {
       "plans": {
+        "trial": {
+          "name": "Free trial",
+          "note": "Try Kortix for 7 days. A card is required.",
+          "unit": "for 7 days",
+          "f1": "500 credits for 7 days",
+          "f2": "No charge today. Then $50 a month on Credits",
+          "f3": "Cancel in Billing before day 7 and pay nothing",
+          "f4": "Managed models included"
+        },
         "free": {
           "name": "Free",
           "note": "Start with real sandbox credits.",
@@ -3026,14 +3035,13 @@
           "name": "Credits",
           "note": "From $50 a month. Pick the credits your team needs.",
           "unit": "/ month and up",
-          "f1": "Everything in Free",
-          "f2": "Managed models: DeepSeek, GLM. Zero data retention",
-          "f3": "Unlimited members, one shared credit pool",
-          "f4": "Unused credits roll over one month",
-          "f5": "Raise your tier any time. The new credits land at once",
-          "f6": "Higher model rate limits",
-          "f7": "Support via email",
-          "f8": "Up to 30% bonus credits on bigger tiers"
+          "f1": "Managed models: DeepSeek, GLM. Zero data retention",
+          "f2": "Unlimited members, one shared credit pool",
+          "f3": "Unused credits roll over one month",
+          "f4": "Raise your tier any time. The new credits land at once",
+          "f5": "Higher model rate limits",
+          "f6": "Support via email",
+          "f7": "Up to 30% bonus credits on bigger tiers"
         },
         "enterprise": {
           "name": "Enterprise",
@@ -3049,8 +3057,8 @@
       },
       "faq": {
         "free": {
-          "question": "What does Free include?",
-          "answer": "Free includes {freeCredits} credits a month on your first workspace, every feature, and no card. Later workspaces start with 0 credits and can add credits or pick a plan. Use your own API key or your ChatGPT subscription for models. Kortix-managed models need Credits."
+          "question": "How does the free trial work?",
+          "answer": "A new workspace starts with a {trialDays}-day free trial: {trialCredits} credits and managed models. A card is required, and nothing is charged until the trial ends. Then it becomes the Credits plan at {minUsd} a month until you cancel in Billing. A workspace already on Free keeps its {freeCredits} monthly credits. Use your own API key or your ChatGPT subscription for models at any time."
         },
         "credit": {
           "question": "What does a credit buy?",
@@ -3103,7 +3111,7 @@
         "b1": "{credits} free credits every month",
         "b2": "No credit card",
         "b3": "Unlimited members, one shared credit pool",
-        "cta": "Get started for free"
+        "cta": "Sign up"
       },
       "hours": {
         "eyebrow": "Agent hours",
@@ -3206,7 +3214,8 @@
     "freeGrant": {
       "elsewhere": "This workspace has no free credits. Your monthly free credits are on {workspace}.",
       "firstOnly": "This workspace has no free credits. Each person gets monthly free credits in one workspace: the first one they create.",
-      "action": "Add credits or pick a plan to run sessions here."
+      "action": "Add credits or pick a plan to run sessions here.",
+      "here": "This workspace has no free credits."
     },
     "costs": {
       "billedElsewhere": "{amount} credits of this cost were billed to the workspace it moved from.",
@@ -4199,7 +4208,7 @@
     },
     "finish": {
       "title": "Create your account",
-      "description": "Start with 500 credits on your first workspace."
+      "description": "Start a 7-day free trial with 500 credits. A card is required."
     },
     "art": {
       "workspace": "Your workspace",
@@ -14331,7 +14340,6 @@
       "text655d15facaf2": "Every workspace member can open these sessions.",
       "text6562d4f7e6fb": "The floor role for the workspace. No implicit access — they see only what they've been granted, directly or through a group.",
       "text6568e46c8eb2": "Illustration. Acme is a placeholder, not a customer.",
-      "text656db1b39511": "Start free, connect a tool, and watch the first approval gate stop an agent mid-run. Self-host it if you would rather the whole thing lived in your own environment.",
       "text65716e73a7c3": "Set up SAML SSO first",
       "text65837ce7a4be": "Parse error",
       "text6588df7e32c9": "Select at least one access to approve. A connection with no access cannot do anything, and changing it later needs a new request.",
@@ -20857,7 +20865,6 @@
       "text146aaf3c71fa": "Keeps SSO, SCIM, RBAC, and audit entitled for a signed Enterprise workspace that is also billed through a paid plan, so the Stripe reconciliation cannot strip them.",
       "text517105fd13ce": "Credits fund sandbox compute — even a BYOK trial needs wallet balance to run sessions. The free welcome grant is $2.",
       "text2f1d17f50af8": "Enterprise unlocks SAML SSO, SCIM directory sync, RBAC and audit access for this workspace. The billed plan is unchanged.",
-      "text1554fd387f25": "Free is $0: 500 credits a month on your first workspace and every feature, with your own key or ChatGPT subscription for models. Kortix-managed models need a paid plan. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models.",
       "text5dffd4db88c5": "Your plan, credits, and billing for this workspace.",
       "text49fd64c206dd": "Your plan is active. Credits are ready.",
       "textad828837ddd8": "members member workspace access collaborators people teammates roster who can see permissions grant share",
@@ -21433,7 +21440,6 @@
       "text09582e9a6cd0": "Type / for skills, commands, and files",
       "textbcf7fc48b931": "One shared session, step by step",
       "textea9df23bdcb8": "Read the Teams guide",
-      "textffbda9db2206": "Start for free",
       "text9ef9267ca343": "Team questions.",
       "texta31c526d967c": "Gmail rule: Ask",
       "text6b7396fbb5d0": "Public link: read-only, no sign-in.",
@@ -21849,7 +21855,10 @@
       "text2b938243440a": "Workspace · DPA",
       "connectorEventsTab": "Events",
       "text1fcd222d44e6": "People and agents with access to this workspace.",
-      "textae145ed161d9": "Kortix API"
+      "textae145ed161d9": "Kortix API",
+      "text5e2b8e96503d": "Sign up",
+      "text13264d868d92": "Sign up, connect a tool, and watch the first approval gate stop an agent mid-run. Self-host it if you would rather the whole thing lived in your own environment.",
+      "text78b4910d7a6a": "A new workspace starts with a 7-day free trial: 500 credits and managed models. A card is required, and nothing is charged until the trial ends. Then the trial becomes the Credits plan until you cancel. Paid plans are credits: pick a monthly amount, members are free and unlimited, and one pool covers the whole workspace. With self-hosting, you run the infrastructure and pay for your own compute and models."
     },
     "publicShareConfirm": {
       "title": "Create a public link?",
@@ -29733,7 +29742,10 @@
     "canceledDescription": "Nothing was charged. Start the 7-day free trial whenever you are ready.",
     "startAction": "Start free trial",
     "retryAction": "Try again",
-    "onboardingFailed": "Could not open your first chat. Start one from the sidebar."
+    "onboardingFailed": "Could not open your first chat. Start one from the sidebar.",
+    "offerTitle": "Start your {days}-day free trial",
+    "offerDescription": "Get {credits} credits and managed models. A card is required. No charge today; after {days} days, {price} a month until you cancel.",
+    "offerFailed": "Could not open the trial checkout. Try again."
   },
   "connectorRulesDraft": {
     "unsaved": "Unsaved",

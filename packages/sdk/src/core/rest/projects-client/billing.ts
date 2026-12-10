@@ -101,9 +101,12 @@ export interface AccountState {
      * `tier.monthly_credits` 0 and no reset date. `claimed_workspace_id` is
      * the workspace that holds the caller's free credits; the API sets it
      * only on a workspace that is not eligible, and only when the caller is a
-     * member of the workspace that holds them. Absent on older APIs.
+     * member of the workspace that holds them. `here: true` marks the
+     * caller's first workspace created while the card-backed signup trial was
+     * on: it gets no Free credits, its credits come from the trial
+     * (`signup_trial`). Absent on older APIs.
      */
-    free_grant?: { eligible: boolean; claimed_workspace_id: string | null };
+    free_grant?: { eligible: boolean; claimed_workspace_id: string | null; here?: boolean };
     /** Lifetime rollups derived from credit_ledger, server-side. Present once
      *  the API is updated; absent on older responses. */
     lifetime_granted?: number;
@@ -118,6 +121,14 @@ export interface AccountState {
       seconds_until_refresh?: number;
     } | null;
   };
+  /**
+   * The card-backed signup trial the caller may start on this account now
+   * ({@link startSignupTrial}): its length, its credits (1 credit = $0.01) and
+   * the monthly plan it renews into. Null when the caller may not start one
+   * (the trial is off, not their first workspace, ever subscribed, or no
+   * billing.write). Absent on older APIs.
+   */
+  signup_trial?: { days: number; credits: number; monthly_usd: number } | null;
   /** Present once the API is updated; absent → derive client-side. */
   billing_state?: BillingState;
   /** True when a Stripe subscription is currently providing service (distinct

@@ -270,6 +270,25 @@ async function signupTrialEligible(accountId: string, userId: string): Promise<b
   return claimed === accountId && account?.tier === 'free' && !account.stripeSubscriptionId;
 }
 
+/** The signup trial's terms, as the account state reports them (`signup_trial`). */
+export interface SignupTrialOffer {
+  days: number;
+  /** Trial credits (1 credit = $0.01). */
+  credits: number;
+  /** The plan the trial renews into, in USD a month. */
+  monthly_usd: number;
+}
+
+/**
+ * The trial `userId` may start on `accountId` now, or null. The account state
+ * reports it so a client offers the trial instead of a paid plan; the same
+ * check guards `startSignupTrial`.
+ */
+export async function signupTrialOffer(accountId: string, userId: string): Promise<SignupTrialOffer | null> {
+  if (!(await signupTrialEligible(accountId, userId))) return null;
+  return { days: SIGNUP_TRIAL.days, credits: Math.round(SIGNUP_TRIAL.creditsUsd * 100), monthly_usd: SIGNUP_TRIAL.monthlyUsd };
+}
+
 /**
  * THE signup trial: hosted Checkout for the smallest plan with a
  * `SIGNUP_TRIAL.days`-day trial. The card is required; nothing is charged

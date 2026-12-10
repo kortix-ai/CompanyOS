@@ -3014,6 +3014,15 @@
     },
     "pricing": {
       "plans": {
+        "trial": {
+          "name": "Prueba gratis",
+          "note": "Prueba Kortix durante 7 días. Se requiere tarjeta.",
+          "unit": "durante 7 días",
+          "f1": "500 créditos durante 7 días",
+          "f2": "Sin cargo hoy. Después, 50 $ al mes con Credits",
+          "f3": "Cancela en Facturación antes del día 7 y no pagas nada",
+          "f4": "Modelos gestionados incluidos"
+        },
         "free": {
           "name": "Free",
           "note": "Empieza con créditos reales de sandbox.",
@@ -3026,14 +3035,13 @@
           "name": "Créditos",
           "note": "Desde 50 $ al mes. Elige los créditos que tu equipo necesita.",
           "unit": "/ mes y más",
-          "f1": "Todo lo de Free",
-          "f2": "Modelos gestionados: DeepSeek, GLM. Retención de datos cero",
-          "f3": "Miembros ilimitados, un único fondo de créditos compartido",
-          "f4": "Los créditos sin usar se trasladan un mes",
-          "f5": "Sube de nivel cuando quieras. Los nuevos créditos llegan al momento",
-          "f6": "Límites de uso de modelos más altos",
-          "f7": "Soporte por correo electrónico",
-          "f8": "Hasta un 30 % de créditos extra en niveles más altos"
+          "f1": "Modelos gestionados: DeepSeek, GLM. Retención de datos cero",
+          "f2": "Miembros ilimitados, un único fondo de créditos compartido",
+          "f3": "Los créditos sin usar se trasladan un mes",
+          "f4": "Sube de nivel cuando quieras. Los nuevos créditos llegan al momento",
+          "f5": "Límites de uso de modelos más altos",
+          "f6": "Soporte por correo electrónico",
+          "f7": "Hasta un 30 % de créditos extra en niveles más altos"
         },
         "enterprise": {
           "name": "Enterprise",
@@ -3049,8 +3057,8 @@
       },
       "faq": {
         "free": {
-          "question": "¿Qué incluye Free?",
-          "answer": "Free incluye {freeCredits} créditos al mes en tu primer espacio de trabajo, todas las funciones y sin tarjeta. Los demás espacios de trabajo empiezan con 0 créditos y pueden añadir créditos o elegir un plan. Usa tu propia clave de API o tu suscripción de ChatGPT para los modelos. Los modelos gestionados por Kortix requieren Credits."
+          "question": "¿Cómo funciona la prueba gratis?",
+          "answer": "Un nuevo espacio de trabajo empieza con una prueba gratis de {trialDays} días: {trialCredits} créditos y modelos gestionados. Se requiere tarjeta y no se cobra nada hasta que termina la prueba. Después pasa al plan Credits por {minUsd} al mes hasta que lo canceles en Facturación. Un espacio de trabajo que ya está en Free conserva sus {freeCredits} créditos mensuales. Puedes usar tu propia clave de API o tu suscripción de ChatGPT para los modelos en cualquier momento."
         },
         "credit": {
           "question": "¿Qué se puede comprar con un crédito?",
@@ -3103,7 +3111,7 @@
         "b1": "{credits} créditos gratis cada mes",
         "b2": "Sin tarjeta de crédito",
         "b3": "Miembros ilimitados, un único fondo de créditos",
-        "cta": "Empieza gratis"
+        "cta": "Regístrate"
       },
       "hours": {
         "eyebrow": "Horas de agente",
@@ -3206,7 +3214,8 @@
     "freeGrant": {
       "elsewhere": "Este espacio de trabajo no tiene créditos gratuitos. Tus créditos gratuitos mensuales están en {workspace}.",
       "firstOnly": "Este espacio de trabajo no tiene créditos gratuitos. Solo tu primer espacio de trabajo recibe los créditos gratuitos mensuales.",
-      "action": "Añade créditos o elige un plan para ejecutar sesiones aquí."
+      "action": "Añade créditos o elige un plan para ejecutar sesiones aquí.",
+      "here": "Este espacio de trabajo no tiene créditos gratis."
     },
     "costs": {
       "billedElsewhere": "{amount} créditos de este coste se cobraron al espacio de trabajo del que se movió.",
@@ -4153,7 +4162,7 @@
     },
     "finish": {
       "title": "Crea tu cuenta",
-      "description": "Empieza con 500 créditos en tu primer workspace."
+      "description": "Empieza una prueba gratis de 7 días con 500 créditos. Se requiere tarjeta."
     },
     "art": {
       "workspace": "Tu workspace",
@@ -14285,7 +14294,6 @@
       "text655d15facaf2": "Todos los miembros del espacio de trabajo pueden abrir estas sesiones.",
       "text6562d4f7e6fb": "El rol básico del espacio de trabajo. Sin acceso implícito: solo ve lo que se le haya concedido, directamente o mediante un grupo.",
       "text6568e46c8eb2": "Ilustración. Acme es un marcador de posición, no un cliente.",
-      "text656db1b39511": "Empieza gratis, conecta una herramienta y observa cómo la primera barrera de aprobación detiene a un agente en plena ejecución. Hospédalo tú mismo si prefieres que todo viva en tu propio entorno.",
       "text65716e73a7c3": "Configura primero SAML SSO",
       "text65837ce7a4be": "Error de análisis",
       "text6588df7e32c9": "Selecciona al menos un permiso de acceso para aprobar. Una conexión sin acceso no puede hacer nada, y cambiarla después requiere una nueva solicitud.",
@@ -20811,7 +20819,6 @@
       "text146aaf3c71fa": "Mantiene habilitados SSO, SCIM, RBAC y auditoría en un espacio de trabajo Enterprise firmado que también se factura mediante un plan de pago, para que la conciliación de Stripe no los retire.",
       "text517105fd13ce": "Los créditos financian el cómputo en sandbox: incluso una prueba BYOK necesita saldo en el monedero para ejecutar sesiones. La concesión de bienvenida gratuita es de 2 $.",
       "text2f1d17f50af8": "Enterprise desbloquea SAML SSO, sincronización de directorio SCIM, RBAC y acceso a auditoría para este espacio de trabajo. El plan facturado no cambia.",
-      "text1554fd387f25": "Free cuesta 0 $: 500 créditos al mes en tu primer espacio de trabajo y todas las funciones, con tu propia clave o tu suscripción de ChatGPT para los modelos. Los modelos gestionados por Kortix requieren un plan de pago. Los planes de pago son créditos: elige un importe mensual, los miembros son gratuitos e ilimitados y un solo fondo cubre todo el espacio de trabajo. Con el autoalojamiento, tú ejecutas la infraestructura y pagas tu propio cómputo y tus modelos.",
       "text5dffd4db88c5": "Tu plan, tus créditos y la facturación de este espacio de trabajo.",
       "text49fd64c206dd": "Tu plan está activo. Los créditos están listos.",
       "textad828837ddd8": "miembros miembro acceso al espacio de trabajo colaboradores personas compañeros lista quién puede ver permisos conceder compartir",
@@ -21306,7 +21313,6 @@
       "text67056b928ea5": "Un espacio de trabajo para toda la empresa.",
       "text5bbbe53187ad": "Inicio de sesión",
       "textc8f84c3c5378": "Directorio",
-      "textffbda9db2206": "Empieza gratis",
       "text9ef9267ca343": "Preguntas del equipo.",
       "texta31c526d967c": "Regla de Gmail: Preguntar",
       "text6b7396fbb5d0": "Enlace público: solo lectura, sin iniciar sesión.",
@@ -21803,7 +21809,10 @@
       "text2b938243440a": "Espacio de trabajo · DPA",
       "connectorEventsTab": "Eventos",
       "text1fcd222d44e6": "Personas y agentes con acceso a este espacio de trabajo.",
-      "textae145ed161d9": "API de Kortix"
+      "textae145ed161d9": "API de Kortix",
+      "text5e2b8e96503d": "Regístrate",
+      "text13264d868d92": "Regístrate, conecta una herramienta y mira cómo la primera puerta de aprobación detiene a un agente a mitad de ejecución. Alójalo tú mismo si prefieres que todo viva en tu propio entorno.",
+      "text78b4910d7a6a": "Un nuevo espacio de trabajo empieza con una prueba gratis de 7 días: 500 créditos y modelos gestionados. Se requiere tarjeta y no se cobra nada hasta que termina la prueba. Después, la prueba pasa al plan Credits hasta que la canceles. Los planes de pago son créditos: elige un importe mensual, los miembros son gratis e ilimitados y un único fondo cubre todo el espacio de trabajo. Con el autoalojamiento, tú gestionas la infraestructura y pagas tu propio cómputo y modelos."
     },
     "publicShareConfirm": {
       "title": "¿Crear un enlace público?",
@@ -29733,7 +29742,10 @@
     "canceledDescription": "No se ha cobrado nada. Empieza la prueba gratis de 7 días cuando quieras.",
     "startAction": "Empezar prueba gratis",
     "retryAction": "Reintentar",
-    "onboardingFailed": "No se pudo abrir tu primer chat. Empieza uno desde la barra lateral."
+    "onboardingFailed": "No se pudo abrir tu primer chat. Empieza uno desde la barra lateral.",
+    "offerTitle": "Empieza tu prueba gratis de {days} días",
+    "offerDescription": "Obtén {credits} créditos y modelos gestionados. Se requiere tarjeta. Sin cargo hoy; después de {days} días, {price} al mes hasta que canceles.",
+    "offerFailed": "No se pudo abrir el pago de la prueba. Inténtalo de nuevo."
   },
   "connectorRulesDraft": {
     "unsaved": "Sin guardar",

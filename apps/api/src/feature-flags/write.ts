@@ -8,7 +8,7 @@ import type { FeatureFlagKey } from '@kortix/api-contract';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { flushConfigExportBeforeOff, importConfigForSwitch, metadataClearSubtreeKey, metadataMergeSubtree, settleConfigImportAfterSwitch } from '../projects/surface';
-import { RENAMED_FROM, resolveFeatureFlag } from './registry';
+import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
 import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
 
@@ -25,6 +25,10 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * ({@link importBeforeConfigVolumeOn}); an import that refuses throws its
  * error (projects/config-volume/import.ts `configImportHttpAnswer` maps it),
  * and nothing is written. `actorUserId` names the operator in its audit event.
+ *
+ * A flag that builds on another (registry `requires`: `path_access` on
+ * `config_volume`) is refused on while that flag resolves off
+ * ({@link FeatureFlagRequiresError}), and nothing is written.
  */
 export async function writeProjectFeatureFlag(
   projectId: string,
@@ -33,6 +37,7 @@ export async function writeProjectFeatureFlag(
   opts: { actorUserId?: string | null } = {},
 ) {
   const actorUserId = opts.actorUserId ?? null;
+  await refuseWithoutRequiredFlag(projectId, feature, enabled);
   if (feature === 'config_volume') await flushBeforeConfigVolumeOff(projectId, enabled);
   const switchImport = feature === 'config_volume' ? await importBeforeConfigVolumeOn(projectId, enabled, actorUserId) : null;
   // A flag's earlier keys go with every write, so a reset returns it to its default (registry.ts RENAMED_FROM).
@@ -114,4 +119,25 @@ function configVolumeAfterWrite(metadata: unknown, enabled: boolean | null): boo
   if (enabled === null) delete experimental.config_volume;
   else experimental.config_volume = enabled;
   return resolveFeatureFlag({ ...base, experimental }, 'config_volume');
+}
+
+/** A flag turned on while the flag it builds on resolves off: the route answers 409 `feature_requires_flag`. */
+export class FeatureFlagRequiresError extends Error {
+  readonly status = 409 as const;
+  readonly code = 'feature_requires_flag' as const;
+  constructor(
+    readonly feature: FeatureFlagKey,
+    readonly requires: FeatureFlagKey,
+  ) {
+    super(`'${feature}' needs '${requires}' on first.`);
+    this.name = 'FeatureFlagRequiresError';
+  }
+}
+
+/** Throws {@link FeatureFlagRequiresError} when `enabled` is true and the flag `feature` builds on resolves off. */
+async function refuseWithoutRequiredFlag(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
+  const requires = requiredFeatureFlag(feature);
+  if (!requires || enabled !== true) return;
+  const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).limit(1);
+  if (row && !resolveFeatureFlag(row.metadata, requires)) throw new FeatureFlagRequiresError(feature, requires);
 }

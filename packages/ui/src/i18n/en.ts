@@ -916,6 +916,10 @@ const catalog = {
           "name": "Change request lifecycle",
           "description": "Kortix refuses a change request from an agent when its kortix.yaml does not validate or its branch conflicts with the base branch. An agent session keeps one open change request: opening it again updates it, and Kortix closes it after 7 days without activity. Kortix turns it on, one workspace at a time."
         },
+        "path_access": {
+          "name": "Drive-style access",
+          "description": "People, teams and agents get read, write or manage on single files and folders of this workspace's config and Files, as in Google Drive. Needs Config volume. Kortix turns it on, one workspace at a time."
+        },
         "agent_rail": {
           "name": "Agent rail",
           "description": "On desktop, the rail lists the workspace, My Kortix and the primary agents, the shared pages (Review, All sessions, Drive, Apps, Goals) and Customize. An agent opens its own sidebar: New session, its settings right under it (Instructions, Triggers, Connectors, Skills, More) and its sessions."

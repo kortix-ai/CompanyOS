@@ -511,8 +511,8 @@ adminApp.openapi(
 
 // ── Set a project's feature flag (operator) ─────────────────────────────────
 // The operator lever for internal-only flags (`config_volume`,
-// `change_request_automerge` and `change_request_lifecycle`; `workspace_volume`
-// graduated on 2026-11-23):
+// `change_request_automerge`, `change_request_lifecycle` and `path_access`;
+// `workspace_volume` graduated on 2026-11-23):
 // Kortix turns them on per project on request.
 // `PATCH /v1/projects/:id/features` refuses those flags for everyone but a
 // platform operator, and this route needs no project membership. Any flag key
@@ -564,11 +564,15 @@ adminApp.openapi(
     if (!isUuid(projectId)) return c.json({ error: 'Not found' }, 404);
     const before = await findProject(projectId);
     if (!before || before.status === 'archived') return c.json({ error: 'Not found' }, 404);
-    const { writeProjectFeatureFlag } = await import('../feature-flags/write');
+    const { writeProjectFeatureFlag, FeatureFlagRequiresError } = await import('../feature-flags/write');
     let row: Awaited<ReturnType<typeof writeProjectFeatureFlag>>;
     try {
       row = await writeProjectFeatureFlag(projectId, feature, enabled, { actorUserId: c.get('userId') ?? null });
     } catch (err) {
+      // A flag that builds on another (`path_access` on `config_volume`) is refused while that one is off.
+      if (err instanceof FeatureFlagRequiresError) {
+        return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
+      }
       // `config_volume` to on imports first: its refusal is the answer, and the flag stays as it was.
       const { loadConfigImport } = await import('../projects/surface');
       const answer = (await loadConfigImport()).configImportHttpAnswer(err, projectId);

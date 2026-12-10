@@ -45,7 +45,7 @@ import {
 } from '../../feature-flags/registry';
 import { FEATURE_OPERATOR_ONLY_CODE } from '../../feature-flags/gate';
 import type { AppEnv } from '../../types';
-import { writeProjectFeatureFlag } from '../../feature-flags/write';
+import { FeatureFlagRequiresError, writeProjectFeatureFlag } from '../../feature-flags/write';
 import { adminMfaRequiredError, platformAdminStanding } from '../../middleware/require-admin';
 import { deleteManagedProjectRepo, purgeProjectConnectors } from '../lib/project-deletion';
 import { assertGitHostingSourceDeletable } from '../../shared/git-hosting-dependency';
@@ -212,7 +212,14 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
       );
     }
   }
-  const row = await writeProjectFeatureFlag(projectId, feature, enabled);
+  let row: Awaited<ReturnType<typeof writeProjectFeatureFlag>>;
+  try {
+    row = await writeProjectFeatureFlag(projectId, feature, enabled);
+  } catch (err) {
+    // A flag that builds on another is refused while that one is off (registry `requires`).
+    if (!(err instanceof FeatureFlagRequiresError)) throw err;
+    return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
+  }
   if (!row) return c.json({ error: 'Not found' }, 404);
   // Kortix Vault needs no install step: turning its flag on adds it for every agent.
   if (feature === 'agent_vault' && enabled === true) await installKortixVault(projectId, loaded.row.accountId);

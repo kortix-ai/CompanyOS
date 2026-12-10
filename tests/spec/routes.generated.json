@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2061,
+  "count": 2062,
   "aliases": 818,
   "routes": [
     {
@@ -9064,6 +9064,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/managed-git/status"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/trial"
     }
   ]
 }

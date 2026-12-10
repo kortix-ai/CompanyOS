@@ -29735,17 +29735,20 @@
   },
   "signupTrial": {
     "startedTitle": "Seu teste grátis começou",
-    "startedDescription": "Abrindo seu primeiro chat com o Kortix.",
+    "startedDescription": "Seu workspace está pronto. Digite seu primeiro prompt.",
     "pendingTitle": "Seu teste ainda está sendo configurado",
-    "pendingDescription": "Isso pode levar um minuto. Tente de novo para abrir seu primeiro chat.",
+    "pendingDescription": "Isso pode levar um minuto. Tente novamente.",
     "canceledTitle": "Seu teste não começou",
     "canceledDescription": "Nada foi cobrado. Comece o teste grátis de 7 dias quando quiser.",
     "startAction": "Começar teste grátis",
     "retryAction": "Tentar de novo",
-    "onboardingFailed": "Não foi possível abrir seu primeiro chat. Comece um pela barra lateral.",
     "offerTitle": "Comece seu teste grátis de {days} dias",
     "offerDescription": "Receba {credits} créditos e modelos gerenciados. É necessário um cartão. Nenhuma cobrança hoje; depois de {days} dias, {price} por mês até você cancelar.",
-    "offerFailed": "Não foi possível abrir o pagamento do teste. Tente novamente."
+    "offerFailed": "Não foi possível abrir o pagamento do teste. Tente novamente.",
+    "setupTitle": "Configurando seu workspace",
+    "setupDescription": "Seu teste de 7 dias começou. Isso leva alguns segundos.",
+    "setupFailedTitle": "Seu workspace ainda não está pronto",
+    "setupFailedDescription": "Seu teste está ativo e nada foi perdido. Tente novamente para concluir a configuração."
   },
   "connectorRulesDraft": {
     "unsaved": "Não salvo",

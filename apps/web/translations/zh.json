@@ -29735,17 +29735,20 @@
   },
   "signupTrial": {
     "startedTitle": "你的免费试用已开始",
-    "startedDescription": "正在打开你与 Kortix 的第一次对话。",
+    "startedDescription": "你的工作区已就绪。输入你的第一个提示。",
     "pendingTitle": "你的试用仍在设置中",
-    "pendingDescription": "可能需要一分钟。请重试以打开你的第一次对话。",
+    "pendingDescription": "可能需要一分钟。请重试。",
     "canceledTitle": "你的试用尚未开始",
     "canceledDescription": "未产生任何扣款。准备好后随时开始 7 天免费试用。",
     "startAction": "开始免费试用",
     "retryAction": "重试",
-    "onboardingFailed": "无法打开你的第一次对话。请从侧边栏开始一个。",
     "offerTitle": "开始你的 {days} 天免费试用",
     "offerDescription": "获得 {credits} 积分和托管模型。需要绑定银行卡。今天不扣款；{days} 天后每月 {price}，直到你取消。",
-    "offerFailed": "无法打开试用结账页面，请重试。"
+    "offerFailed": "无法打开试用结账页面，请重试。",
+    "setupTitle": "正在设置你的工作区",
+    "setupDescription": "你的 7 天免费试用已开始。只需几秒钟。",
+    "setupFailedTitle": "你的工作区尚未就绪",
+    "setupFailedDescription": "你的试用已生效，没有任何内容丢失。请重试以完成设置。"
   },
   "connectorRulesDraft": {
     "unsaved": "未保存",

@@ -28,7 +28,7 @@ import {
 } from '@kortix/api-contract';
 import type { Context } from 'hono';
 import { requireFeatureFlag } from '../../feature-flags/gate';
-import { PROJECT_ACTIONS } from '../../iam';
+import { mayWriteConfigPath } from '../../iam/path-access';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { auth, errors, json, lenientBody } from '../../openapi';
@@ -63,7 +63,7 @@ async function scopeOf(c: BotContextC): Promise<Scope | Response> {
   if (gate) return gate;
   const bound = callerKortixSessionId(c);
   const sessionId = isProjectSessionPrincipal(c) && bound ? bound : null;
-  const mayWriteAgents = await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE);
+  const mayWriteAgents = await mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, action));
   let byBot: Promise<Readonly<Record<string, number>>> | null = null;
   // Read once, and only by the reads that show counts: the same items the Needs you feed lists.
   const needsYouByBotOf = () => (byBot ??= needsYouCallerOf(c, loaded).then((caller) => needsYouByBot(loaded.row, { ...caller, actor: loaded.actor })));

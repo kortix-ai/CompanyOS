@@ -1803,6 +1803,7 @@
     "startSessionWithToken",
     "startSignupTrial",
     "startTask",
+    "startTrialWorkspace",
     "startWorkspaceEvalJob",
     "startWorkspaceProviderOAuth",
     "startWorkspaceSession",

@@ -29735,17 +29735,20 @@
   },
   "signupTrial": {
     "startedTitle": "無料トライアルが始まりました",
-    "startedDescription": "Kortix との最初のチャットを開いています。",
+    "startedDescription": "ワークスペースの準備ができました。最初のプロンプトを入力してください。",
     "pendingTitle": "トライアルを準備しています",
-    "pendingDescription": "1分ほどかかることがあります。もう一度試して最初のチャットを開いてください。",
+    "pendingDescription": "1分ほどかかる場合があります。もう一度お試しください。",
     "canceledTitle": "トライアルは開始されていません",
     "canceledDescription": "請求は発生していません。準備ができたら 7 日間の無料トライアルを開始してください。",
     "startAction": "無料トライアルを開始",
     "retryAction": "再試行",
-    "onboardingFailed": "最初のチャットを開けませんでした。サイドバーから開始してください。",
     "offerTitle": "{days} 日間の無料トライアルを開始",
     "offerDescription": "{credits} クレジットとマネージドモデルを利用できます。カードが必要です。本日の請求はなく、{days} 日後からキャンセルするまで月額 {price} です。",
-    "offerFailed": "トライアルの決済ページを開けませんでした。もう一度お試しください。"
+    "offerFailed": "トライアルの決済ページを開けませんでした。もう一度お試しください。",
+    "setupTitle": "ワークスペースを準備しています",
+    "setupDescription": "7日間の無料トライアルが始まりました。数秒で完了します。",
+    "setupFailedTitle": "ワークスペースの準備がまだ完了していません",
+    "setupFailedDescription": "トライアルは有効で、失われたものはありません。もう一度試して設定を完了してください。"
   },
   "connectorRulesDraft": {
     "unsaved": "未保存",

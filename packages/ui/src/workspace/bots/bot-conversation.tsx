@@ -16,6 +16,7 @@ import Loading from '../../primitives/loading';
 import { useUiViewerId } from '../../providers/ui-provider';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
 import { markdownToPlainText } from '../spaces/space-timeline';
+import { BotAsks, useBotAsk } from './bot-asks';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
 import {
   conversationItems,
@@ -178,6 +179,12 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
   const working = session.isBusy || waiting.length > 0 || outgoing.some((item) => personCount <= item.after);
 
   const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
+  const ask = useBotAsk(session);
+  // A new ask brings the end into view once, as on the session page.
+  const askKey = ask.questionLive ? ask.question?.id : ask.waiting ? 'decision' : null;
+  useEffect(() => {
+    if (askKey) jump();
+  }, [askKey, jump]);
   const enter = useEnteringKeys(shown, thread !== null);
   const unread = useUnreadMarker(shown, thread !== null, atEnd);
 
@@ -280,8 +287,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
   }
 
   const lastItem = shown[shown.length - 1];
-  // Three dots in the Bot's lane while it works and no reply streams in.
-  const typing = working && !(lastItem?.kind === 'bot' && lastItem.streaming);
+  // Three dots in the Bot's lane while it works and no reply streams in. A turn held on
+  // the person (a question, an approval) shows the ask's own "needs you" line instead.
+  const typing = working && !ask.waiting && !(lastItem?.kind === 'bot' && lastItem.streaming);
   const lastRow = rows[rows.length - 1];
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
   const history = previousSessionIds.length > 0;
@@ -315,6 +323,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
                 </Fragment>
               ))}
               {typingAlone ? <BotGroup {...groupProps} items={[]} typing retry={undefined} unread={unread} /> : null}
+              {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
+              {canChat ? <BotAsks session={session} ask={ask} /> : null}
             </div>
           )}
         </div>
@@ -337,6 +347,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
               onReplyChange={setReplyTo}
               messages={thread?.messages.length ? thread.messages : undefined}
               onStop={session.isBusy && session.canStop ? () => void session.cancel() : undefined}
+              ask={ask}
             />
           ) : (
             <ClosedComposer />

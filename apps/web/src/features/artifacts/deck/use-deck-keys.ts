@@ -130,6 +130,9 @@ export function useDeckKeys(
         }
         return;
       }
+      // ⌥⌘P: the properties panel. `code`, since ⌥ changes the key's character on a Mac.
+      if (mod && e.altKey && e.code === 'KeyP' && s.editable)
+        return run(() => s.setPropertiesOpen(!s.propertiesOpen));
       // ⌥⌘L: a link to the current slide. `code`, since ⌥ changes the key's character on a Mac.
       if (mod && e.altKey && e.code === 'KeyL' && inList && s.currentSlideId) {
         const id = s.currentSlideId;

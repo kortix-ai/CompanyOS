@@ -20,12 +20,14 @@ import {
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import Hint from '@kortix/ui/hint';
+import { Kbd } from '@kortix/ui/kbd';
 import {
   CaretDownIcon,
   CaretLeftIcon,
   CaretRightIcon,
   PlayIcon,
   PlusIcon,
+  SlidersHorizontalIcon,
   SparkleIcon,
 } from '@phosphor-icons/react';
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -52,6 +54,8 @@ export function DeckHeaderControls({ hasSlides }: { hasSlides: boolean }) {
   const currentSlideId = useDeck((s) => s.currentSlideId);
   const store = useDeckStore();
   const requestPresent = useDeck((s) => s.requestPresent);
+  const propertiesOpen = useDeck((s) => s.propertiesOpen);
+  const setPropertiesOpen = useDeck((s) => s.setPropertiesOpen);
   const mod = useModKey();
   return (
     <div className="flex items-center gap-1">
@@ -99,6 +103,30 @@ export function DeckHeaderControls({ hasSlides }: { hasSlides: boolean }) {
             onClick={(e) => addSlideFrom(store, e, currentSlideId)}
           >
             <PlusIcon />
+          </Button>
+        </Hint>
+      ) : null}
+      {editable ? (
+        <Hint
+          side="bottom"
+          label={
+            <span className="flex items-center gap-1.5">
+              {t('props.title')}
+              <Kbd>{mod === '⌘' ? '⌥⌘P' : 'Ctrl+Alt+P'}</Kbd>
+            </span>
+          }
+        >
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={t('props.title')}
+            aria-pressed={propertiesOpen}
+            disabled={!hasSlides || view !== 'slide'}
+            className="aria-pressed:bg-accent"
+            onClick={() => setPropertiesOpen(!propertiesOpen)}
+            data-testid="deck-properties-toggle"
+          >
+            <SlidersHorizontalIcon />
           </Button>
         </Hint>
       ) : null}
@@ -303,6 +331,11 @@ export function DeckNotes() {
   const setHeight = useDeck((s) => s.setNotesHeight);
   const setNotes = useDeck((s) => s.setNotes);
   const field = useRef<HTMLTextAreaElement>(null);
+  // The properties panel's Notes link: the field takes the keyboard (also when it just opened).
+  const notesFocus = useDeck((s) => s.notesFocus);
+  useEffect(() => {
+    if (notesFocus) field.current?.focus({ preventScroll: true });
+  }, [notesFocus]);
   const [text, setText] = useState(saved);
   // The notes this field wrote last. Any other value (another slide, an undo, an agent's
   // write) replaces the field's text.

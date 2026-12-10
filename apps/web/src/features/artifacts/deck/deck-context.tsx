@@ -23,3 +23,40 @@ export function useDeck<T>(selector: (state: DeckState & DeckActions) => T): T {
 
 /** Save now (⌘S): the editor's saver. A deck without one (read-only) gives null. */
 export const DeckSaveContext = createContext<(() => void) | null>(null);
+
+/**
+ * The stage's frame, for panels outside the stage that read the rendered slide (computed
+ * styles, measured boxes). `changed()` runs after the stage document matches the deck.
+ */
+export interface DeckStageBridge {
+  frame(): HTMLIFrameElement | null;
+  setFrame(frame: HTMLIFrameElement | null): void;
+  changed(): void;
+  subscribe(fn: () => void): () => void;
+  /** Bumped by `changed`; a snapshot for `useSyncExternalStore`. */
+  version(): number;
+}
+
+export function createStageBridge(): DeckStageBridge {
+  let frame: HTMLIFrameElement | null = null;
+  let version = 0;
+  const listeners = new Set<() => void>();
+  return {
+    frame: () => frame,
+    setFrame(next) {
+      frame = next;
+      this.changed();
+    },
+    changed() {
+      version += 1;
+      for (const fn of listeners) fn();
+    },
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    version: () => version,
+  };
+}
+
+export const DeckStageContext = createContext<DeckStageBridge | null>(null);

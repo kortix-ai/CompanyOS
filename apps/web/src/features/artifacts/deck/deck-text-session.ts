@@ -891,52 +891,12 @@ export class TextSession {
   textStyles(names: string[]): TextStylePreview[] {
     const t = this.target();
     const doc = t?.doc ?? this.stageDoc();
-    const s = this.opts.store.getState();
-    const slide = doc ? stageSlide(doc, s.currentSlideId) : null;
-    const view = doc?.defaultView;
-    if (!doc || !slide || !view) return names.map((name) => ({ name, family: '', size: 0, style: {} }));
-    const probe = doc.createElement('p');
-    probe.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;margin:0';
-    probe.textContent = 'Aa';
-    slide.appendChild(probe);
-    const out = names.map((name) => {
-      probe.className = `ts-${name}`;
-      const cs = view.getComputedStyle(probe);
-      return {
-        name,
-        family: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
-        size: Math.round(parseFloat(cs.fontSize) || 0),
-        style: {
-          fontFamily: cs.fontFamily,
-          fontWeight: cs.fontWeight,
-          fontStyle: cs.fontStyle,
-          letterSpacing: cs.letterSpacing === 'normal' ? 'normal' : `${(parseFloat(cs.letterSpacing) || 0) / (parseFloat(cs.fontSize) || 1)}em`,
-          textTransform: cs.textTransform,
-        },
-      };
-    });
-    probe.remove();
-    return out;
+    return readTextStyles(doc, this.opts.store.getState().currentSlideId, names);
   }
 
   /** The theme's color custom properties with the color each one shows. */
   themeColors(vars: Record<string, string>): ThemeColor[] {
-    const doc = this.stageDoc();
-    const view = doc?.defaultView;
-    if (!doc || !view) return [];
-    const probe = doc.createElement('span');
-    doc.body.appendChild(probe);
-    const out: ThemeColor[] = [];
-    for (const [name, value] of Object.entries(vars)) {
-      if (/font|size|radius|space|gap|shadow/i.test(name)) continue;
-      if (typeof CSS !== 'undefined' && !CSS.supports('color', value)) continue;
-      probe.style.color = '';
-      probe.style.color = `var(${name})`;
-      const display = view.getComputedStyle(probe).color;
-      if (display) out.push({ name, display });
-    }
-    probe.remove();
-    return out;
+    return readThemeColors(this.stageDoc(), vars);
   }
 
   /** True when the selected text element's content is larger than its box. */
@@ -944,4 +904,52 @@ export class TextSession {
     const t = this.target();
     return !!t && overflows(t.el);
   }
+}
+
+/** The deck's text styles, each with the type it renders in, read from a stage document. */
+export function readTextStyles(doc: Document | null, slideId: string | null, names: string[]): TextStylePreview[] {
+  const slide = doc ? stageSlide(doc, slideId) : null;
+  const view = doc?.defaultView;
+  if (!doc || !slide || !view) return names.map((name) => ({ name, family: '', size: 0, style: {} }));
+  const probe = doc.createElement('p');
+  probe.style.cssText = 'position:absolute;visibility:hidden;left:0;top:0;margin:0';
+  probe.textContent = 'Aa';
+  slide.appendChild(probe);
+  const out = names.map((name) => {
+    probe.className = `ts-${name}`;
+    const cs = view.getComputedStyle(probe);
+    return {
+      name,
+      family: cs.fontFamily.split(',')[0].replace(/["']/g, '').trim(),
+      size: Math.round(parseFloat(cs.fontSize) || 0),
+      style: {
+        fontFamily: cs.fontFamily,
+        fontWeight: cs.fontWeight,
+        fontStyle: cs.fontStyle,
+        letterSpacing: cs.letterSpacing === 'normal' ? 'normal' : `${(parseFloat(cs.letterSpacing) || 0) / (parseFloat(cs.fontSize) || 1)}em`,
+        textTransform: cs.textTransform,
+      },
+    };
+  });
+  probe.remove();
+  return out;
+}
+
+/** The theme's color custom properties with the color each one shows, read from a stage document. */
+export function readThemeColors(doc: Document | null, vars: Record<string, string>): ThemeColor[] {
+  const view = doc?.defaultView;
+  if (!doc || !view) return [];
+  const probe = doc.createElement('span');
+  doc.body.appendChild(probe);
+  const out: ThemeColor[] = [];
+  for (const [name, value] of Object.entries(vars)) {
+    if (/font|size|radius|space|gap|shadow/i.test(name)) continue;
+    if (typeof CSS !== 'undefined' && !CSS.supports('color', value)) continue;
+    probe.style.color = '';
+    probe.style.color = `var(${name})`;
+    const display = view.getComputedStyle(probe).color;
+    if (display) out.push({ name, display });
+  }
+  probe.remove();
+  return out;
 }

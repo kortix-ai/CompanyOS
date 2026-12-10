@@ -9,7 +9,7 @@
 
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { useDeck, useDeckStore } from './deck-context';
+import { DeckStageContext, useDeck, useDeckStore } from './deck-context';
 import { useDeckFileDrop, useDeckImagePaste } from './deck-insert-bar';
 import { DeckOverlay } from './deck-overlay';
 import { stageElement, stageSlide } from './deck-stage-dom';
@@ -48,6 +48,12 @@ export function DeckStage({ title }: { title: string }) {
   const paint = useRef<(() => void) | null>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const [loaded, setLoaded] = useState(false);
+  const bridge = useContext(DeckStageContext);
+  useEffect(() => {
+    if (!bridge || !loaded) return;
+    bridge.setFrame(frame.current);
+    return () => bridge.setFrame(null);
+  }, [bridge, loaded]);
   // Written once: later changes reach the frame through `syncStage`, not a new srcdoc.
   const [srcdoc] = useState(() => {
     const s = store.getState();
@@ -81,7 +87,8 @@ export function DeckStage({ title }: { title: string }) {
     syncStage(doc, deck, slideHtml, base, editingId);
     fitSlide(doc, store.getState().currentSlideId, editingId);
     paint.current?.();
-  }, [loaded, deck, slideHtml, base, editingId, store]);
+    bridge?.changed();
+  }, [loaded, deck, slideHtml, base, editingId, store, bridge]);
 
   useEffect(() => {
     const doc = frame.current?.contentDocument;
@@ -89,7 +96,8 @@ export function DeckStage({ title }: { title: string }) {
     showStageSlide(doc, current);
     fitSlide(doc, current, store.getState().editingId);
     paint.current?.();
-  }, [loaded, current, store]);
+    bridge?.changed();
+  }, [loaded, current, store, bridge]);
 
   // Images and videos dropped on the stage land where they are dropped; pasted images, centered.
   const drop = useDeckFileDrop(box, scale);

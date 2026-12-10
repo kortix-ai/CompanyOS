@@ -19,7 +19,7 @@ import { ErrorState } from '@kortix/ui/error-state';
 import Loading from '@kortix/ui/loading';
 import { errorToast, infoToast } from '@kortix/ui/toast';
 import { SparkleIcon, WarningIcon } from '@phosphor-icons/react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { useTranslations } from '@/i18n/use-translations';
@@ -37,7 +37,8 @@ import { createAssetUploads, createDeckWrite, stripAssets } from './deck-assets'
 import { clearAssetPreviews, dropAssetPreview, setAssetPreview, settleAssetPreview } from './deck-urls';
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
 import { DeckAssetsContext, type DeckAssets } from './deck-insert-bar';
-import { DeckSaveContext, DeckStoreProvider, useDeck } from './deck-context';
+import { createStageBridge, DeckSaveContext, DeckStageContext, DeckStoreProvider, useDeck } from './deck-context';
+import { DeckProperties, PANEL_W } from './deck-properties';
 import { DeckGrid, DeckRail } from './deck-rail';
 import { DeckPresent } from './deck-present';
 import { DeckStage } from './deck-stage';
@@ -49,6 +50,10 @@ import { DeckLayoutDialog } from './deck-layout-dialog';
 import { copySlideLink } from './deck-slide-menu';
 import { useDeckClipboard } from './use-deck-clipboard';
 import { useDeckKeys } from './use-deck-keys';
+
+const PROPERTIES_KEY = 'kortix.deck.propertiesOpen';
+/** Below this editor width the properties panel lies over the stage instead of beside it. */
+const PANEL_OVERLAY_BELOW = 1100;
 
 const isConflict = (err: unknown) =>
   (err as { status?: number }).status === 409 &&
@@ -321,6 +326,25 @@ export function DeckEditor({
     };
   }, [deepLink, store]);
 
+  // The properties panel: open or closed as this browser left it last.
+  const [stageBridge] = useState(createStageBridge);
+  useEffect(() => {
+    if (!store) return;
+    try {
+      if (localStorage.getItem(PROPERTIES_KEY) === '1') store.getState().setPropertiesOpen(true);
+    } catch {
+      // Storage blocked: the panel starts closed.
+    }
+    return store.subscribe((s, prev) => {
+      if (s.propertiesOpen === prev.propertiesOpen) return;
+      try {
+        localStorage.setItem(PROPERTIES_KEY, s.propertiesOpen ? '1' : '0');
+      } catch {
+        // Storage blocked: the choice lasts until the page closes.
+      }
+    });
+  }, [store]);
+
   const root = useRef<HTMLDivElement>(null);
   const onCopyLink = useCallback(
     (id: string) => void copySlideLink(id, { copied: t('linkCopied'), failed: t('copyFailed') }),
@@ -388,6 +412,7 @@ export function DeckEditor({
   return (
     <DeckStoreProvider value={store}>
       <DeckSaveContext.Provider value={saveNow}>
+        <DeckStageContext.Provider value={stageBridge}>
         <DeckAssetsContext.Provider value={assets}>
         <DeckBaseContext.Provider value={artifact.version.view_url}>
           <DeckFonts />
@@ -453,6 +478,7 @@ export function DeckEditor({
           />
         </DeckBaseContext.Provider>
         </DeckAssetsContext.Provider>
+        </DeckStageContext.Provider>
       </DeckSaveContext.Provider>
     </DeckStoreProvider>
   );
@@ -472,10 +498,23 @@ function DeckBody({ title, onAsk }: { title: string; onAsk?: () => void }) {
   const editable = useDeck((s) => s.editable);
   const empty = useDeck((s) => s.slides.length === 0);
   const addSlide = useDeck((s) => s.addSlide);
+  const propertiesOpen = useDeck((s) => s.propertiesOpen) && editable && !empty;
+  // The panel squeezes the stage only while the editor is wide enough to keep it readable.
+  const body = useRef<HTMLDivElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const measure = () => setNarrow(el.clientWidth < PANEL_OVERLAY_BELOW);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [view]);
 
   if (view === 'grid' && !empty) return <DeckGrid />;
   return (
-    <div className="flex min-h-0 flex-1">
+    <div ref={body} className="relative flex min-h-0 flex-1">
       {railOpen && !empty ? <DeckRail /> : null}
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="bg-muted @container relative min-h-0 flex-1">
@@ -505,6 +544,7 @@ function DeckBody({ title, onAsk }: { title: string; onAsk?: () => void }) {
         </div>
         {notesOpen && !empty ? <DeckNotes /> : null}
       </div>
+      {propertiesOpen ? <DeckProperties overlay={narrow} /> : null}
     </div>
   );
 }

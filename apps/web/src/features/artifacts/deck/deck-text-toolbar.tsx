@@ -496,32 +496,70 @@ function TextStyleMenu({
   onClose: (e: Event) => void;
 }) {
   const side = useContext(PanelSide);
-  const t = useTranslations('artifacts.deck');
   const deck = useDeck((s) => s.deck);
-  const [previews, setPreviews] = useState<TextStylePreview[]>([]);
   const names = deck.theme().textStyles.map((s) => s.name);
+  return (
+    <TextStylePicker
+      current={current}
+      read={() => session.textStyles(names)}
+      onPick={(name) => session.setTextStyle(name)}
+      onClose={onClose}
+      side={side}
+      contentProps={UI}
+    />
+  );
+}
+
+/**
+ * The Text style menu: every `.ts-*` style, its label drawn in that style's family, weight,
+ * tracking and case, with "Family · size" below. Shared by the text toolbar and the properties
+ * panel (`field`: a full-width field trigger; `mixed`: the selection has several styles).
+ */
+export function TextStylePicker({
+  current,
+  read,
+  onPick,
+  onClose,
+  side = 'bottom',
+  contentProps,
+  field = false,
+  mixed = false,
+}: {
+  current: string | null;
+  read: () => TextStylePreview[];
+  onPick: (name: string | null) => void;
+  onClose?: (e: Event) => void;
+  side?: 'top' | 'bottom' | 'left' | 'right';
+  contentProps?: Record<string, string>;
+  field?: boolean;
+  mixed?: boolean;
+}) {
+  const t = useTranslations('artifacts.deck');
+  const [previews, setPreviews] = useState<TextStylePreview[]>([]);
+  const label = mixed ? t('props.mixed') : current ? titleCase(current) : t('text.textStyle');
   return (
     <DropdownMenu
       modal={false}
       onOpenChange={(open) => {
-        if (open) setPreviews(session.textStyles(names));
+        if (open) setPreviews(read());
       }}
     >
       <DropdownMenuTrigger asChild>
         <Button
           size="xs"
-          variant="ghost"
-          aria-label={current ? t('text.textStyleCurrent', { style: titleCase(current) }) : t('text.textStyle')}
-          data-testid="deck-text-style"
+          variant={field ? 'outline' : 'ghost'}
+          className={field ? 'w-full justify-between font-normal' : undefined}
+          aria-label={current && !mixed ? t('text.textStyleCurrent', { style: titleCase(current) }) : t('text.textStyle')}
+          data-testid={field ? 'deck-props-text-style' : 'deck-text-style'}
         >
-          {current ? titleCase(current) : t('text.textStyle')}
+          <span className={field && mixed ? 'text-muted-foreground' : undefined}>{label}</span>
           <CaretDownIcon aria-hidden className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent {...UI} side={side} align="start" className="max-h-96 min-w-60 overflow-y-auto" onCloseAutoFocus={onClose}>
+      <DropdownMenuContent {...contentProps} side={side} align="start" className="max-h-96 min-w-60 overflow-y-auto" onCloseAutoFocus={onClose}>
         <DropdownMenuRadioGroup
-          value={current ?? ''}
-          onValueChange={(v) => session.setTextStyle(v || null)}
+          value={mixed ? '' : (current ?? '')}
+          onValueChange={(v) => onPick(v || null)}
         >
           {previews.map((p) => (
             <DropdownMenuRadioItem key={p.name} value={p.name} className="items-start py-1.5">
@@ -549,6 +587,17 @@ function TextStyleMenu({
   );
 }
 
+/** Recent custom colors of a deck editor, newest first (8 at most). */
+export function recentColorsOf(store: DeckStore): string[] {
+  return recentColors.get(store) ?? [];
+}
+
+export function rememberColor(store: DeckStore, value: string): string[] {
+  const list = [value, ...recentColorsOf(store).filter((c) => c !== value)].slice(0, 8);
+  recentColors.set(store, list);
+  return list;
+}
+
 function ColorMenu({
   session,
   store,
@@ -565,33 +614,19 @@ function ColorMenu({
   const deck = useDeck((s) => s.deck);
   const [open, setOpen] = useState(false);
   const [theme, setTheme] = useState<ThemeColor[]>([]);
-  const [recent, setRecent] = useState<string[]>([]);
-  const [hex, setHex] = useState('');
   // A pick closes the panel, like the other menus; focus goes back to the text.
   const pick = (value: string | null) => {
     setOpen(false);
     session.setColor(value);
-    if (value) {
-      const list = [value, ...(recentColors.get(store) ?? []).filter((c) => c !== value)].slice(0, 8);
-      recentColors.set(store, list);
-      setRecent(list);
-    }
   };
   const shown = (value: string) => theme.find((c) => `var(${c.name})` === value)?.display ?? value;
-  // Recent lists only custom colors: a theme color already has its swatch above.
-  const custom = recent.filter((c) => !c.startsWith('var('));
-  const hexValue = `#${hex.replace(/^#/, '')}`;
-  const hexOk = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hexValue) && isSafeColor(hexValue);
   return (
     <Popover
       modal={false}
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) {
-          setTheme(session.themeColors(deck.theme().vars));
-          setRecent(recentColors.get(store) ?? []);
-        }
+        if (next) setTheme(session.themeColors(deck.theme().vars));
       }}
     >
       <Hint label={t('text.color')} side={side}>
@@ -620,53 +655,87 @@ function ColorMenu({
         }}
         onCloseAutoFocus={onClose}
       >
-        <div className="flex flex-col gap-3">
-          {theme.length ? (
-            <Swatches
-              label={t('text.colorTheme')}
-              colors={theme.map((c) => ({ value: `var(${c.name})`, display: c.display, name: c.name.slice(2) }))}
-              current={current}
-              onPick={pick}
-            />
-          ) : null}
-          {custom.length ? (
-            <Swatches
-              label={t('text.colorRecent')}
-              colors={custom.map((c) => ({ value: c, display: c, name: c }))}
-              current={current}
-              onPick={pick}
-            />
-          ) : null}
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (hexOk) pick(hexValue.toLowerCase());
-            }}
-          >
-            <span
-              aria-hidden
-              className="size-5 shrink-0 rounded-full border"
-              style={{ background: hexOk ? hexValue : 'transparent' }}
-            />
-            <Input
-              size="sm"
-              value={hex}
-              onChange={(e) => setHex(e.target.value.replace(/[^#0-9a-f]/gi, '').slice(0, 7))}
-              placeholder="#RRGGBB"
-              aria-label={t('text.colorCustom')}
-              aria-invalid={hex !== '' && !hexOk}
-              spellCheck={false}
-              className="font-mono"
-              data-testid="deck-text-hex"
-            />
-          </form>
-          <Button size="xs" variant="ghost" className="-mx-2 justify-start" onClick={() => pick(null)}>
-            {t('text.colorDefault')}
-          </Button>
-        </div>
+        <ColorPanel store={store} theme={theme} current={current} onPick={pick} />
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * The color picker's body: theme swatches (written as `var(--name)`), recent custom colors, a
+ * hex field and Default. Shared by the text toolbar and the properties panel. `onPick(null)`:
+ * Default (or None, with `noneLabel`).
+ */
+export function ColorPanel({
+  store,
+  theme,
+  current,
+  onPick,
+  noneLabel,
+}: {
+  store: DeckStore;
+  theme: ThemeColor[];
+  current: string | null;
+  onPick: (value: string | null) => void;
+  noneLabel?: string;
+}) {
+  const t = useTranslations('artifacts.deck');
+  const [recent, setRecent] = useState<string[]>(() => recentColorsOf(store));
+  const [hex, setHex] = useState('');
+  const pick = (value: string | null) => {
+    if (value && !value.startsWith('var(')) setRecent(rememberColor(store, value));
+    onPick(value);
+  };
+  // Recent lists only custom colors: a theme color already has its swatch above.
+  const custom = recent.filter((c) => !c.startsWith('var('));
+  const hexValue = `#${hex.replace(/^#/, '')}`;
+  const hexOk = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(hexValue) && isSafeColor(hexValue);
+  return (
+    <div className="flex flex-col gap-3">
+      {theme.length ? (
+        <Swatches
+          label={t('text.colorTheme')}
+          colors={theme.map((c) => ({ value: `var(${c.name})`, display: c.display, name: c.name.slice(2) }))}
+          current={current}
+          onPick={pick}
+        />
+      ) : null}
+      {custom.length ? (
+        <Swatches
+          label={t('text.colorRecent')}
+          colors={custom.map((c) => ({ value: c, display: c, name: c }))}
+          current={current}
+          onPick={pick}
+        />
+      ) : null}
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (hexOk) pick(hexValue.toLowerCase());
+        }}
+      >
+        <span
+          aria-hidden
+          className="size-5 shrink-0 rounded-full border"
+          style={{ background: hexOk ? hexValue : 'transparent' }}
+        />
+        <Input
+          size="sm"
+          value={hex}
+          onChange={(e) => setHex(e.target.value.replace(/[^#0-9a-f]/gi, '').slice(0, 7))}
+          placeholder="#RRGGBB"
+          aria-label={t('text.colorCustom')}
+          aria-invalid={hex !== '' && !hexOk}
+          spellCheck={false}
+          className="font-mono"
+          data-testid="deck-text-hex"
+        />
+      </form>
+      <Button size="xs" variant="ghost" className="-mx-2 justify-start" onClick={() => pick(null)}>
+        {noneLabel ?? t('text.colorDefault')}
+      </Button>
+    </div>
   );
 }
 

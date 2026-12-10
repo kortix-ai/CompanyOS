@@ -302,7 +302,7 @@ export function useDeckInsert() {
     [insertImage, insertVideo],
   );
 
-  return { insertImage, insertVideo, insertFiles, replaceImage: replaceImageFile };
+  return { insertImage, insertVideo, insertFiles, replaceImage: replaceImageFile, stageFile: stage };
 }
 
 /** Files dragged from the desktop onto the stage: inserted where they are dropped. */

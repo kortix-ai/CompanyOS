@@ -9967,7 +9967,8 @@ const catalog = {
         "retry": "Retry",
         "failed": "Could not export “{title}” as {what}.",
         "notesPage": "Slide {n} notes",
-        "slideFile": "slide {n}"
+        "slideFile": "slide {n}",
+        "missing": "{n, plural, one {# item could not be drawn and was left out.} other {# items could not be drawn and were left out.}}"
       }
     },
     "makeEditable": "Make editable",

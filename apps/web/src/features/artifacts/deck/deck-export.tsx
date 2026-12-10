@@ -6,27 +6,18 @@
  * as the editor holds it now. A progress toast names the work and can cancel it; a failure says
  * so with Retry. The viewer's Download menu calls `run` through the api `useDeckExport` hands it.
  */
-import { dismissToast, errorToast, progressToast } from '@kortix/ui/toast';
+import { dismissToast, errorToast, progressToast, warningToast } from '@kortix/ui/toast';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
-import { deckToPptxPlan, writePptx } from './deck-export-pptx';
-import { ExportAborted, measureDeck, renderSlideCanvas } from './deck-measure';
-import { deckAssetPaths, deckPrintHtml, safeFileName } from './deck-print';
+import type { DeckExportApi, DeckExportFormat } from './deck-export-formats';
+import { deckToPptxPlan, missingParts, writePptx } from './deck-export-pptx';
+import { ExportAborted, loadFrame, measureDeck, renderSlideCanvas } from './deck-measure';
+import { deckAssetPaths, deckPrintHtml, portableDeckHtml, safeFileName } from './deck-print';
 import type { DeckStore } from './deck-store';
 import { absoluteUrl } from './deck-urls';
 
-export type DeckExportFormat = 'pptx' | 'pdf' | 'pdfNotes' | 'png' | 'html';
-export const DECK_EXPORT_FORMATS: readonly DeckExportFormat[] = ['pptx', 'pdf', 'pdfNotes', 'png', 'html'];
-
-export interface DeckExportApi {
-  run(format: DeckExportFormat): void;
-  /** An export is running: the menu rows wait for it. */
-  busy: boolean;
-  /** The HTML download is a zip (the deck uses files of its folder). */
-  htmlZip: boolean;
-}
 
 function saveBlob(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
@@ -43,20 +34,20 @@ const aborted = (signal: AbortSignal) => {
   if (signal.aborted) throw new ExportAborted();
 };
 
-/** The deck as a .pptx file. */
+/** The deck as a .pptx file, and how many parts could not be drawn into it. */
 export async function exportPptx(
   html: string,
   baseUrl: string,
   signal: AbortSignal,
   onProgress: (done: number, total: number) => void,
-): Promise<Blob> {
+): Promise<{ blob: Blob; missing: number }> {
   const measured = await measureDeck(html, { baseUrl, signal, onProgress });
   aborted(signal);
   const { default: Pptx } = await import('pptxgenjs');
   const pres = writePptx(deckToPptxPlan(measured), Pptx);
   const blob = (await pres.write({ outputType: 'blob', compression: true })) as Blob;
   aborted(signal);
-  return blob;
+  return { blob, missing: missingParts(measured) };
 }
 
 /**
@@ -72,15 +63,7 @@ export async function printDeck(html: string, baseUrl: string, notes: boolean, n
   frame.srcdoc = deckPrintHtml(html, baseUrl, { notes, notesTitle });
   frame.dataset.kxPrint = '';
   try {
-    await new Promise<void>((resolve, reject) => {
-      const timer = window.setTimeout(() => reject(new Error('The print document did not load')), 30_000);
-      frame.addEventListener('load', () => {
-        window.clearTimeout(timer);
-        resolve();
-      }, { once: true });
-      signal.addEventListener('abort', () => reject(new ExportAborted()), { once: true });
-      document.body.appendChild(frame);
-    });
+    await loadFrame(frame, signal, 'The print document did not load');
     const doc = frame.contentDocument;
     const win = frame.contentWindow;
     if (!doc || !win) throw new Error('No print document');
@@ -98,7 +81,9 @@ export async function printDeck(html: string, baseUrl: string, notes: boolean, n
 }
 
 /** The deck file, or a zip of it and the files it uses. */
-export async function exportHtml(html: string, baseUrl: string, entry: string, signal: AbortSignal): Promise<{ blob: Blob; zip: boolean }> {
+export async function exportHtml(deckHtml: string, baseUrl: string, entry: string, signal: AbortSignal): Promise<{ blob: Blob; zip: boolean }> {
+  // Never the signed view URL in the file: its token opens the artifact.
+  const html = portableDeckHtml(deckHtml, baseUrl);
   const paths = deckAssetPaths(html);
   if (!paths.length) return { blob: new Blob([html], { type: 'text/html' }), zip: false };
   const { default: JSZip } = await import('jszip');
@@ -169,10 +154,11 @@ export function useDeckExport(
       const work = async () => {
         switch (format) {
           case 'pptx': {
-            const blob = await exportPptx(deckHtml, base, ctrl.signal, (done, total) =>
+            const { blob, missing } = await exportPptx(deckHtml, base, ctrl.signal, (done, total) =>
               show(t('progress', { what, done, total })),
             );
             saveBlob(blob, `${name}.pptx`);
+            if (missing) warningToast(t('missing', { n: missing }), { duration: 10_000 });
             return;
           }
           case 'pdf':

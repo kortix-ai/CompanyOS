@@ -148,12 +148,17 @@ export interface MeasuredSlide {
   /** `image`: the slide drawn without its elements (a gradient, a photo, unknown content). */
   background: { color?: string; image?: string };
   elements: MeasuredElement[];
+  /** Parts that could not be drawn (a snapshot the browser refused) and were left out. */
+  missing?: number;
 }
 
 export interface MeasuredDeck {
   title: string;
   slides: MeasuredSlide[];
 }
+
+/** How many parts of the deck could not be drawn, over every slide. */
+export const missingParts = (deck: MeasuredDeck) => deck.slides.reduce((n, s) => n + (s.missing ?? 0), 0);
 
 // ---------------------------------------------------------------------------
 // Colors and fonts
@@ -252,7 +257,20 @@ function mergeRuns(runs: MeasuredRun[]): MeasuredRun[] {
   return out;
 }
 
-function runOptions(r: MeasuredRun, opacity: number): PptxGenJS.TextPropsOptions {
+/** The slide number (1-based, in the file) of a shown slide id: in-deck `#slide-<id>` links. */
+export type SlideNumbers = ReadonlyMap<string, number>;
+
+function hyperlinkOf(link: string | undefined, slides: SlideNumbers): PptxGenJS.HyperlinkProps | undefined {
+  if (!link) return undefined;
+  const inDeck = /^#slide-([\w-]+)$/.exec(link);
+  if (inDeck) {
+    const n = slides.get(inDeck[1]);
+    return n ? { slide: n } : undefined;
+  }
+  return SAFE_LINK.test(link) ? { url: link } : undefined;
+}
+
+function runOptions(r: MeasuredRun, opacity: number, slides: SlideNumbers): PptxGenJS.TextPropsOptions {
   const color = cssColor(r.color, opacity);
   const o: PptxGenJS.TextPropsOptions = {
     fontFace: fontFace(r.font),
@@ -267,7 +285,8 @@ function runOptions(r: MeasuredRun, opacity: number): PptxGenJS.TextPropsOptions
   if (r.underline) o.underline = { style: 'sng' };
   if (r.strike) o.strike = 'sngStrike';
   if (r.letterSpacing) o.charSpacing = pxToPt(r.letterSpacing);
-  if (r.link && SAFE_LINK.test(r.link)) o.hyperlink = { url: r.link };
+  const hyperlink = hyperlinkOf(r.link, slides);
+  if (hyperlink) o.hyperlink = hyperlink;
   return o;
 }
 
@@ -287,13 +306,13 @@ function paragraphOptions(p: MeasuredParagraph): PptxGenJS.TextPropsOptions {
  * Paragraphs as pptxgenjs text runs: equal neighbors merge, empty runs drop, every run of a
  * paragraph carries the paragraph's options, and each paragraph but the last ends with `breakLine`.
  */
-export function textRuns(paragraphs: MeasuredParagraph[], opacity = 1): PlanRun[] {
+export function textRuns(paragraphs: MeasuredParagraph[], opacity = 1, slides: SlideNumbers = new Map()): PlanRun[] {
   const kept = paragraphs.map((p) => ({ p, runs: mergeRuns(p.runs) })).filter((x) => x.runs.length);
   const out: PlanRun[] = [];
   kept.forEach(({ p, runs }, i) => {
     const para = paragraphOptions(p);
     runs.forEach((r, j) => {
-      const options = { ...para, ...runOptions(r, opacity) };
+      const options = { ...para, ...runOptions(r, opacity, slides) };
       if (j === runs.length - 1 && i < kept.length - 1) options.breakLine = true;
       out.push({ text: r.text, options });
     });
@@ -340,7 +359,7 @@ export interface PptxPlan {
   slides: PlanSlide[];
 }
 
-function textItem(el: MeasuredText): PlanItem {
+function textItem(el: MeasuredText, slides: SlideNumbers): PlanItem {
   const pad = el.padding;
   const options: PptxGenJS.TextPropsOptions = withRotate(
     {
@@ -361,7 +380,7 @@ function textItem(el: MeasuredText): PlanItem {
     options.shape = 'roundRect' as PptxGenJS.ShapeType;
     options.rectRadius = pxToIn(Math.min(el.radius, el.box.w / 2, el.box.h / 2));
   }
-  return { type: 'text', id: el.id, runs: textRuns(el.paragraphs, el.opacity), options };
+  return { type: 'text', id: el.id, runs: textRuns(el.paragraphs, el.opacity, slides), options };
 }
 
 function borderOf(b: MeasuredBorder | null, opacity: number): PptxGenJS.BorderProps {
@@ -372,7 +391,7 @@ function borderOf(b: MeasuredBorder | null, opacity: number): PptxGenJS.BorderPr
 /** pptxgenjs reads a cell margin below 1 as inches, at 1 or more as points: keep it inches. */
 const cellIn = (px: number) => Math.min(pxToIn(px), 0.99);
 
-function tableItem(el: MeasuredTable): PlanItem {
+function tableItem(el: MeasuredTable, slides: SlideNumbers): PlanItem {
   const rows = el.rows.map((row) =>
     row.cells.map((cell) => {
       const options: PptxGenJS.TableCellProps = {
@@ -384,7 +403,7 @@ function tableItem(el: MeasuredTable): PlanItem {
       if (cell.rowspan > 1) options.rowspan = cell.rowspan;
       const fill = fillOf(cell.fill, el.opacity);
       if (fill) options.fill = fill;
-      return { text: textRuns(cell.paragraphs, el.opacity), options };
+      return { text: textRuns(cell.paragraphs, el.opacity, slides), options };
     }),
   );
   const p = pos(el.box);
@@ -454,12 +473,12 @@ function shapeItem(el: MeasuredShape): PlanItem {
   return { type: 'shape', id: el.id, shape, options };
 }
 
-function itemOf(el: MeasuredElement): PlanItem {
+function itemOf(el: MeasuredElement, slides: SlideNumbers): PlanItem {
   switch (el.kind) {
     case 'text':
-      return textItem(el);
+      return textItem(el, slides);
     case 'table':
-      return tableItem(el);
+      return tableItem(el, slides);
     case 'image':
       return imageItem(el);
     case 'shape':
@@ -471,14 +490,14 @@ function itemOf(el: MeasuredElement): PlanItem {
 
 /** The measured deck as a pptx plan: skipped slides left out, items in paint order. */
 export function deckToPptxPlan(deck: MeasuredDeck): PptxPlan {
+  const shown = deck.slides.filter((s) => !s.skip);
+  const numbers: SlideNumbers = new Map(shown.map((s, i) => [s.id, i + 1]));
   return {
     title: deck.title,
-    slides: deck.slides
-      .filter((s) => !s.skip)
-      .map((s) => {
+    slides: shown.map((s) => {
         const color = cssColor(s.background.color);
         const background = s.background.image ? { data: s.background.image } : { color: color?.hex ?? 'FFFFFF' };
-        const items = [...s.elements].sort((a, b) => a.z - b.z || a.order - b.order).map(itemOf);
+        const items = [...s.elements].sort((a, b) => a.z - b.z || a.order - b.order).map((el) => itemOf(el, numbers));
         return { id: s.id, background, items, notes: s.notes };
       }),
   };

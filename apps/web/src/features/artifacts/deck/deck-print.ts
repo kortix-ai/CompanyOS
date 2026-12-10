@@ -51,7 +51,16 @@ export function deckPrintHtml(html: string, baseUrl: string, options: PrintOptio
     slide.after(page);
   });
   for (const img of doc.querySelectorAll('img[loading]')) img.removeAttribute('loading');
+  // A link keeps its written target when it is safe to print; `absolutizeTree` would point a
+  // relative one at the signed view (a PDF keeps its links, and that URL carries the token).
+  const links = [...doc.querySelectorAll('a[href]')].map((a) => [a, safeLink(a.getAttribute('href'), baseUrl)] as const);
   absolutizeTree(doc, baseUrl);
+  for (const [a, href] of links) {
+    if (href) a.setAttribute('href', href);
+    else a.removeAttribute('href');
+  }
+  // In-deck links land on their slide's page.
+  for (const slide of doc.querySelectorAll('body > section.slide[data-slide]')) slide.id ||= `slide-${slide.getAttribute('data-slide')}`;
   const style = doc.createElement('style');
   style.id = PRINT_STYLE_ID;
   style.textContent = PRINT_CSS;
@@ -64,19 +73,58 @@ export function deckPrintHtml(html: string, baseUrl: string, options: PrintOptio
   return serializeDeck(doc);
 }
 
+/** A link to a slide of the same deck, as the deck writes it. */
+export const SLIDE_LINK = /^#slide-([\w-]+)$/;
+
+/**
+ * A link that may leave the editor in an exported file: an in-deck `#slide-<id>`, a `mailto:`,
+ * or an absolute http(s) URL off the view's host. The view URL is signed (its token opens the
+ * artifact), so nothing on its host — a relative path resolved against it, another artifact's
+ * view — is ever written out.
+ */
+export function safeLink(href: string | null | undefined, viewUrl: string): string | undefined {
+  const h = (href ?? '').trim();
+  if (SLIDE_LINK.test(h)) return h;
+  if (/^mailto:[^\s]+$/i.test(h)) return h;
+  if (!/^https?:\/\//i.test(h)) return undefined;
+  let url: URL;
+  try {
+    url = new URL(h);
+  } catch {
+    return undefined;
+  }
+  let host = '';
+  try {
+    host = new URL(viewUrl).host;
+  } catch {
+    // No view: only the signed-path check below applies.
+  }
+  if ((host && url.host === host) || /\/artifacts\/s\//.test(url.pathname)) return undefined;
+  return h;
+}
+
 const URL_RE = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
 
-/** A path inside the deck's folder: relative, no scheme, never `..` out of it. */
+/** A path inside the deck's folder: relative, no scheme, never `..` out of it (checked after decoding). */
 function localPath(value: string): string | null {
-  const v = value.trim().split(/[?#]/)[0];
-  if (!v || /^[a-z][a-z0-9+.-]*:/i.test(v) || v.startsWith('/') || v.startsWith('#')) return null;
+  const raw = value.trim().split(/[?#]/)[0];
+  if (!raw || raw.startsWith('#')) return null;
+  const v = decodeURIComponentSafe(raw).replace(/\\/g, '/');
+  if (/^[a-z][a-z0-9+.-]*:/i.test(v) || v.startsWith('/')) return null;
   const parts: string[] = [];
-  for (const part of v.replace(/^\.\//, '').split('/')) {
+  for (const part of v.split('/')) {
     if (part === '..') return null;
     if (part && part !== '.') parts.push(part);
   }
-  return parts.length ? decodeURIComponentSafe(parts.join('/')) : null;
+  return parts.length ? parts.join('/') : null;
 }
+
+/** The URLs of a `srcset`: each candidate's first token. */
+const srcsetUrls = (value: string) =>
+  value
+    .split(',')
+    .map((c) => c.trim().split(/\s+/)[0])
+    .filter(Boolean);
 
 const decodeURIComponentSafe = (s: string) => {
   try {
@@ -94,9 +142,10 @@ export function deckAssetPaths(html: string | Document): string[] {
     const p = v ? localPath(v) : null;
     if (p) found.add(p);
   };
-  for (const el of doc.querySelectorAll('[src],[poster]')) {
+  for (const el of doc.querySelectorAll('[src],[poster],[srcset]')) {
     add(el.getAttribute('src'));
     add(el.getAttribute('poster'));
+    for (const u of srcsetUrls(el.getAttribute('srcset') ?? '')) add(u);
   }
   // `href` only where it loads a file into the deck (a stylesheet or an svg `<image>`), not a link.
   for (const el of doc.querySelectorAll('link[rel~="stylesheet"][href], image[href]')) add(el.getAttribute('href'));
@@ -106,6 +155,23 @@ export function deckAssetPaths(html: string | Document): string[] {
   ].join('\n');
   for (const m of css.matchAll(URL_RE)) add(m[2]);
   return [...found];
+}
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The deck HTML to download: any absolute URL under the signed view folder (with the view's
+ * query) turned back into the relative path it stands for, so the file never carries the token.
+ */
+export function portableDeckHtml(html: string, viewUrl: string): string {
+  let dir: string;
+  try {
+    const u = new URL('.', viewUrl);
+    dir = u.origin + u.pathname;
+  } catch {
+    return html;
+  }
+  return html.replace(new RegExp(`${escapeRe(dir)}([^"'\\s)?#,]*)(\\?[^"'\\s)#,]*)?`, 'g'), (_, path: string) => path || './');
 }
 
 /** A title as a file name: characters a file system refuses become dashes. */

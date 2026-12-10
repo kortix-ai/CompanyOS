@@ -15,6 +15,8 @@ import {
   type MeasuredParagraph,
   type MeasuredRun,
   type MeasuredShape,
+  type MeasuredText,
+  type PlanRun,
   type MeasuredSlide,
 } from './deck-export-pptx';
 
@@ -159,6 +161,23 @@ describe('textRuns', () => {
 });
 
 describe('deckToPptxPlan', () => {
+  test('an in-deck link points at the slide it names, counted without skipped slides; a link to a skipped slide drops', () => {
+    const text = (link: string): MeasuredText => ({
+      kind: 'text', id: 'e1aaaaa', box, z: 0, order: 0, opacity: 1,
+      paragraphs: [para([run('go', { link })])], padding: { t: 0, r: 0, b: 0, l: 0 }, valign: 'top', singleLine: true,
+    });
+    const plan = deckToPptxPlan({
+      title: 'T',
+      slides: [
+        slide({ id: 's1aaaaa', elements: [text('#slide-s3aaaaa'), { ...text('#slide-s2aaaaa'), order: 1 }, { ...text('https://example.com/a'), order: 2 }] }),
+        slide({ id: 's2aaaaa', skip: true }),
+        slide({ id: 's3aaaaa' }),
+      ],
+    });
+    const links = plan.slides[0].items.map((i) => (i as { runs: PlanRun[] }).runs[0].options.hyperlink);
+    expect(links).toEqual([{ slide: 2 }, undefined, { url: 'https://example.com/a' }]);
+  });
+
   const deck = (slides: MeasuredSlide[]): MeasuredDeck => ({ title: 'Q3 review', slides });
 
   test('skipped slides are left out; the title is kept', () => {

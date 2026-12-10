@@ -23,6 +23,7 @@ import type {
 } from './deck-export-pptx';
 import { SLIDE_H_PX, SLIDE_W_PX } from './deck-export-pptx';
 import { elementKind, parseDeck, type ElementBox } from './deck-model';
+import { safeLink } from './deck-print';
 import { measureBox, levelElements } from './deck-stage-dom';
 import { showStageSlide, stageSrcdoc } from './deck-stage-sync';
 
@@ -65,12 +66,19 @@ export function resolveColor(value: string): string {
     if (ctx) {
       ctx.canvas.width = 1;
       ctx.canvas.height = 1;
-      ctx.clearRect(0, 0, 1, 1);
+      // A value the canvas refuses leaves fillStyle as it was: two different starting colors
+      // tell a refused value (each keeps its own) from a real one (both become it).
       ctx.fillStyle = '#000';
       ctx.fillStyle = v;
-      ctx.fillRect(0, 0, 1, 1);
-      const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
-      out = a === 0 ? '' : `rgba(${r}, ${g}, ${b}, ${Math.round((a / 255) * 1000) / 1000})`;
+      const fromBlack = ctx.fillStyle;
+      ctx.fillStyle = '#fff';
+      ctx.fillStyle = v;
+      if (ctx.fillStyle === fromBlack) {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillRect(0, 0, 1, 1);
+        const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+        out = a === 0 ? '' : `rgba(${r}, ${g}, ${b}, ${Math.round((a / 255) * 1000) / 1000})`;
+      }
     }
   }
   colorCache.set(v, out);
@@ -188,15 +196,7 @@ export async function openMeasureFrame(html: string, baseUrl: string, signal?: A
   frame.srcdoc = stageSrcdoc(deck, baseUrl, first);
   const close = () => frame.remove();
   try {
-    await new Promise<void>((resolve, reject) => {
-      const timer = window.setTimeout(() => reject(new Error('The deck did not load')), 30_000);
-      frame.addEventListener('load', () => {
-        window.clearTimeout(timer);
-        resolve();
-      }, { once: true });
-      signal?.addEventListener('abort', () => reject(new ExportAborted()), { once: true });
-      document.body.appendChild(frame);
-    });
+    await loadFrame(frame, signal, 'The deck did not load');
     const doc = frame.contentDocument;
     if (!doc) throw new Error('The deck frame has no document');
     // Pictures load at once: the frame is off screen, where lazy pictures would wait forever.
@@ -217,6 +217,39 @@ export async function openMeasureFrame(html: string, baseUrl: string, signal?: A
     close();
     throw err;
   }
+}
+
+/**
+ * Append `frame` and wait for its load, at most 30 s. An aborted `signal` rejects with
+ * `ExportAborted`, before the frame is appended when it already is; every listener comes off.
+ */
+export function loadFrame(frame: HTMLIFrameElement, signal: AbortSignal | undefined, timeoutMessage: string): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new ExportAborted());
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      frame.removeEventListener('load', onLoad);
+      signal?.removeEventListener('abort', onAbort);
+    };
+    const onLoad = () => {
+      done();
+      resolve();
+    };
+    const onAbort = () => {
+      done();
+      reject(new ExportAborted());
+    };
+    const timer = setTimeout(() => {
+      done();
+      reject(new Error(timeoutMessage));
+    }, 30_000);
+    frame.addEventListener('load', onLoad);
+    signal?.addEventListener('abort', onAbort);
+    document.body.appendChild(frame);
+  });
 }
 
 const wait = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
@@ -272,8 +305,8 @@ async function linkedFontCss(doc: Document, assets: AssetReader): Promise<string
 export interface Snapshotter {
   /** A PNG data URL at `scale` × the CSS size. */
   png(slide: Element, mode: SnapshotMode, scale?: number): Promise<string>;
-  /** A JPEG data URL (an opaque picture: a slide background). */
-  jpeg(slide: Element, mode: SnapshotMode, scale?: number): Promise<string>;
+  /** A JPEG data URL (an opaque picture: a slide background) over `base` (a CSS color, default white). */
+  jpeg(slide: Element, mode: SnapshotMode, scale?: number, base?: string): Promise<string>;
   canvas(slide: Element, mode: SnapshotMode, scale?: number): Promise<HTMLCanvasElement>;
 }
 
@@ -367,8 +400,18 @@ export function createSnapshotter(doc: Document, assets: AssetReader): Snapshott
     async png(slide, mode, scale = 2) {
       return (await canvas(slide, mode, scale)).toDataURL('image/png');
     },
-    async jpeg(slide, mode, scale = 1) {
-      return (await canvas(slide, mode, scale)).toDataURL('image/jpeg', 0.92);
+    async jpeg(slide, mode, scale = 1, base = '#fff') {
+      // JPEG has no alpha: what the slide leaves clear would come out black.
+      const drawn = await canvas(slide, mode, scale);
+      const out = slide.ownerDocument.createElement('canvas');
+      out.width = drawn.width;
+      out.height = drawn.height;
+      const ctx = out.getContext('2d')!;
+      ctx.fillStyle = '#fff';
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.drawImage(drawn, 0, 0);
+      return out.toDataURL('image/jpeg', 0.92);
     },
   };
 }
@@ -410,7 +453,7 @@ function transformText(text: string, cs: CSSStyleDeclaration): string {
   return text;
 }
 
-function runOf(text: string, parent: Element, root: Element, opacity: number): MeasuredRun {
+function runOf(text: string, parent: Element, root: Element): MeasuredRun {
   const cs = parent.ownerDocument.defaultView!.getComputedStyle(parent);
   const link = parent.closest('a[href]');
   const weight = parseInt(cs.fontWeight, 10);
@@ -421,10 +464,15 @@ function runOf(text: string, parent: Element, root: Element, opacity: number): M
     bold: Number.isFinite(weight) ? weight >= 600 : cs.fontWeight === 'bold',
     italic: cs.fontStyle === 'italic' || cs.fontStyle.startsWith('oblique'),
     ...decorations(parent, root),
-    color: fade(resolveColor(cs.color), opacity),
+    color: resolveColor(cs.color),
     letterSpacing: cs.letterSpacing === 'normal' ? 0 : px(cs.letterSpacing),
   };
-  if (link && root.contains(link)) run.link = (link as HTMLAnchorElement).href;
+  // The written href, never `.href`: that resolves against the signed view URL and would carry
+  // its token into the file.
+  if (link && root.contains(link)) {
+    const href = safeLink(link.getAttribute('href'), parent.ownerDocument.baseURI);
+    if (href) run.link = href;
+  }
   return run;
 }
 
@@ -460,8 +508,11 @@ function listIndent(li: Element, root: Element, level: number): number | undefin
   return per > 0 ? per : undefined;
 }
 
-/** The text of `root` as paragraphs of styled runs, split where the browser starts a block or a line break. */
-export function paragraphsOf(root: Element, opacity = 1): MeasuredParagraph[] {
+/**
+ * The text of `root` as paragraphs of styled runs, split where the browser starts a block or a
+ * line break. Run colors are the element's own: the plan applies the element's opacity, once.
+ */
+export function paragraphsOf(root: Element): MeasuredParagraph[] {
   const view = root.ownerDocument.defaultView!;
   const out: { block: Element; runs: MeasuredRun[]; pre: boolean }[] = [];
   let cur: (typeof out)[number] | null = null;
@@ -482,7 +533,7 @@ export function paragraphsOf(root: Element, opacity = 1): MeasuredParagraph[] {
         lines.forEach((line, i) => {
           if (i > 0 || !cur || cur.block !== block) start(block);
           cur!.pre = pre;
-          if (line) cur!.runs.push(runOf(line, parent, root, opacity));
+          if (line) cur!.runs.push(runOf(line, parent, root));
         });
         continue;
       }
@@ -504,6 +555,7 @@ export function paragraphsOf(root: Element, opacity = 1): MeasuredParagraph[] {
   };
   walk(root, root);
   const paras: MeasuredParagraph[] = [];
+  const blocks: Element[] = [];
   for (const p of out as { block: Element; runs: MeasuredRun[]; pre: boolean }[]) {
     const runs = p.runs.map((r) => ({ ...r }));
     if (!p.pre && runs.length) {
@@ -518,7 +570,13 @@ export function paragraphsOf(root: Element, opacity = 1): MeasuredParagraph[] {
       if (indent) props.indent = indent;
     }
     paras.push({ ...props, runs: kept });
+    blocks.push(p.block);
   }
+  // Lines a <br> splits off one block: its margins sit above its first line and below its last.
+  paras.forEach((p, i) => {
+    if (i > 0 && blocks[i - 1] === blocks[i]) p.spaceBefore = 0;
+    if (i < paras.length - 1 && blocks[i + 1] === blocks[i]) p.spaceAfter = 0;
+  });
   return paras;
 }
 
@@ -531,6 +589,8 @@ interface Ctx {
   assets: AssetReader;
   snap: Snapshotter;
   order: number;
+  /** Snapshots that failed: the parts left out. */
+  missing: number;
 }
 
 const rotationOf = (box: ElementBox) => Math.abs(box.rotate % 360) > 0.01;
@@ -538,7 +598,10 @@ const rotationOf = (box: ElementBox) => Math.abs(box.rotate % 360) > 0.01;
 function opacityOf(el: Element, slide: Element): number {
   let o = 1;
   const view = el.ownerDocument.defaultView!;
-  for (let p: Element | null = el; p && p !== slide; p = p.parentElement) o *= parseFloat(view.getComputedStyle(p).opacity) || 0;
+  for (let p: Element | null = el; p && p !== slide; p = p.parentElement) {
+    const v = parseFloat(view.getComputedStyle(p).opacity);
+    o *= Number.isFinite(v) ? v : 1;
+  }
   return o;
 }
 
@@ -579,17 +642,17 @@ const needsDecoration = (cs: CSSStyleDeclaration) =>
 
 /** The unrotated box of `el` in slide px, with the element's transform taken off for the crop. */
 function cropOf(el: HTMLElement, slide: Element): { x: number; y: number; w: number; h: number } {
-  const chain: [HTMLElement, string][] = [];
+  const chain: [HTMLElement, string, string][] = [];
   for (let p: Element | null = el; p && p !== slide; p = p.parentElement) {
     const h = p as HTMLElement;
-    chain.push([h, h.style.getPropertyValue('transform')]);
+    chain.push([h, h.style.getPropertyValue('transform'), h.style.getPropertyPriority('transform')]);
     h.style.setProperty('transform', 'none', 'important');
   }
   const r = el.getBoundingClientRect();
   const s = slide.getBoundingClientRect();
-  for (const [h, t] of chain) {
+  for (const [h, t, priority] of chain) {
     h.style.removeProperty('transform');
-    if (t) h.style.setProperty('transform', t);
+    if (t) h.style.setProperty('transform', t, priority);
   }
   return { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height };
 }
@@ -601,13 +664,14 @@ async function snapshotOf(el: HTMLElement, ctx: Ctx, deco = false): Promise<stri
   try {
     return await ctx.snap.png(ctx.slide, deco ? { kind: 'decoration', el, crop } : { kind: 'element', el, crop }, 2);
   } catch {
+    ctx.missing++;
     return null;
   }
 }
 
 async function measureText(el: HTMLElement, ctx: Ctx, box: ElementBox, cs: CSSStyleDeclaration, opacity: number, z: number): Promise<MeasuredElement[]> {
   const out: MeasuredElement[] = [];
-  const paragraphs = paragraphsOf(el, 1);
+  const paragraphs = paragraphsOf(el);
   const deco = needsDecoration(cs);
   if (deco) {
     const src = await snapshotOf(el, ctx, true);
@@ -648,7 +712,7 @@ async function measureText(el: HTMLElement, ctx: Ctx, box: ElementBox, cs: CSSSt
     z,
     order: ctx.order++,
     opacity,
-    paragraphs: paragraphs.map((p) => ({ ...p, runs: p.runs.map((r) => ({ ...r, color: fade(r.color, opacity) })) })),
+    paragraphs,
     // A list's own left padding is its bullets' indent (`listIndent`), not the box inset.
     padding: { t: top, r: pad.r + brd.r, b: pad.b + brd.b, l: (listRoot ? 0 : pad.l) + brd.l },
     valign: 'top',
@@ -688,7 +752,7 @@ function measureTable(table: HTMLTableElement, ctx: Ctx, box: ElementBox, opacit
       for (let p: Element | null = td.parentElement; !fill && p && p !== table.parentElement; p = p.parentElement)
         fill = resolveColor(view.getComputedStyle(p).backgroundColor);
       return {
-        paragraphs: paragraphsOf(td, 1).map((p) => ({ ...p, runs: p.runs.map((r) => ({ ...r, color: fade(r.color, opacity) })) })),
+        paragraphs: paragraphsOf(td),
         colspan,
         rowspan,
         padding: sidesOf(cs, 'padding'),
@@ -888,15 +952,17 @@ export async function measureSlideElement(
 ): Promise<MeasuredSlide> {
   const doc = slide.ownerDocument;
   const view = doc.defaultView!;
-  const ctx: Ctx = { doc, slide, assets, snap, order: 0 };
+  const ctx: Ctx = { doc, slide, assets, snap, order: 0, missing: 0 };
   const cs = view.getComputedStyle(slide);
   const color = resolveColor(cs.backgroundColor) || 'rgba(255, 255, 255, 1)';
   const background: MeasuredSlide['background'] = { color };
   if (slideBackgroundNeedsImage(slide)) {
     try {
-      background.image = await snap.jpeg(slide, { kind: 'background' }, 1);
+      // The measured color (opaque) or white under it.
+      background.image = await snap.jpeg(slide, { kind: 'background' }, 1, resolveColor(cs.backgroundColor) ? cs.backgroundColor : '#fff');
     } catch {
       // The color stands in for it.
+      ctx.missing++;
     }
   }
   const elements: MeasuredElement[] = [];
@@ -904,7 +970,7 @@ export async function measureSlideElement(
     check(signal);
     elements.push(...(await measureElement(el, ctx, null)));
   }
-  return { id: info.id, skip: info.skip, notes: info.notes, background, elements };
+  return { id: info.id, skip: info.skip, notes: info.notes, background, elements, ...(ctx.missing ? { missing: ctx.missing } : {}) };
 }
 
 export interface MeasureOptions {

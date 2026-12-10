@@ -97,7 +97,7 @@ import { AskAgentSheet, type AskRequest } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
 import { DeckEditor } from './deck/deck-editor';
-import { DECK_EXPORT_FORMATS, type DeckExportApi, type DeckExportFormat } from './deck/deck-export';
+import { DECK_EXPORT_FORMATS, type DeckExportApi, type DeckExportFormat } from './deck/deck-export-formats';
 import { hasActiveContent } from './deck/deck-sanitize';
 import { isKortixDeck } from './deck/deck-template';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';

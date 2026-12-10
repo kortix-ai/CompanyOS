@@ -45,7 +45,8 @@ import { clearAssetPreviews, dropAssetPreview, setAssetPreview, settleAssetPrevi
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
 import { DeckAssetsContext, type DeckAssets } from './deck-insert-bar';
 import { createStageBridge, DeckSaveContext, DeckStageContext, DeckStoreProvider, useDeck } from './deck-context';
-import { useDeckExport, type DeckExportApi } from './deck-export';
+import { useDeckExport } from './deck-export';
+import type { DeckExportApi } from './deck-export-formats';
 import { DeckProperties } from './deck-properties';
 import { DeckGrid, DeckRail } from './deck-rail';
 import { DeckPresent } from './deck-present';

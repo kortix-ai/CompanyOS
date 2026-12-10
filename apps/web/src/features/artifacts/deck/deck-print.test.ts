@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
 
-import { deckAssetPaths, deckPrintHtml, safeFileName } from './deck-print';
+import { deckAssetPaths, deckPrintHtml, portableDeckHtml, safeFileName } from './deck-print';
 
 beforeAll(() => {
   const win = new Window({ url: 'http://localhost' });
@@ -60,5 +60,39 @@ describe('safeFileName', () => {
   test('characters a file system refuses become dashes', () => {
     expect(safeFileName('Q3: board / review?')).toBe('Q3- board - review-');
     expect(safeFileName('   ')).toBe('deck');
+  });
+});
+
+describe('the signed view token never leaves in a file', () => {
+  const VIEW = 'https://api.example.test/v1/artifacts/s/TOKEN123/index.html';
+  const LINKS = `<!doctype html><html><head><title>T</title></head><body>
+<section class="slide" data-slide="s1aaaaa"><p data-el="e1aaaaa"><a href="https://example.com/r">out</a> <a href="assets/brief.pdf">file</a> <a href="#slide-s2aaaaa">next</a> <a href="https://api.example.test/v1/artifacts/s/OTHER/index.html">other</a> <a href="mailto:a@example.com">mail</a></p></section>
+<section class="slide" data-slide="s2aaaaa"><img data-el="e2aaaaa" src="https://api.example.test/v1/artifacts/s/TOKEN123/assets/a.png"></section>
+</body></html>`;
+
+  test('print: links keep only safe targets, never the view host; in-deck links point at the slide', () => {
+    const out = new DOMParser().parseFromString(deckPrintHtml(LINKS, VIEW, { notes: false, notesTitle: String }), 'text/html');
+    const hrefs = [...out.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    expect(hrefs).toEqual(['https://example.com/r', null, '#slide-s2aaaaa', null, 'mailto:a@example.com']);
+    expect(out.querySelector('section[data-slide="s2aaaaa"]')?.id).toBe('slide-s2aaaaa');
+  });
+
+  test('portableDeckHtml: absolute URLs under the view become relative paths again', () => {
+    const html = portableDeckHtml(LINKS, VIEW);
+    expect(html).not.toContain('TOKEN123');
+    expect(html).toContain('src="assets/a.png"');
+    expect(html).toContain('href="https://example.com/r"');
+  });
+});
+
+describe('deckAssetPaths: paths', () => {
+  test('a path that climbs out after decoding is refused; encoded names decode', () => {
+    expect(deckAssetPaths('<html><body><img src="%2e%2e/x.png"><img src="a%2F..%2F..%2Fy.png"><img src="assets/%2E%2E/z.png"><img src="assets/my%20photo.png"></body></html>')).toEqual(['assets/my photo.png']);
+  });
+
+  test('srcset candidates are files of the deck too', () => {
+    expect(deckAssetPaths('<html><body><img src="assets/a.png" srcset="assets/a@2x.png 2x, assets/a@3x.png 3x"><picture><source srcset="assets/b.webp 1x"></picture></body></html>').sort()).toEqual(
+      ['assets/a.png', 'assets/a@2x.png', 'assets/a@3x.png', 'assets/b.webp'],
+    );
   });
 });

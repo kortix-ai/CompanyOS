@@ -252,3 +252,24 @@ export function pinPlace(
   }
   return { left: clamp(x, slide.w * scale - PIN_W), top: clamp(top, slide.h * scale - PIN_H), below };
 }
+
+type Rect = { left: number; top: number; w: number; h: number };
+
+/**
+ * The top for a floating bar (the text toolbar) that covers no comment pin: it moves up above each
+ * pin it meets, `gap` clear. Null when that would leave the view (`minTop`): the caller puts it elsewhere.
+ */
+export function clearOfPins(bar: Rect, pins: readonly Rect[], minTop: number, gap: number): number | null {
+  const hits = (top: number) =>
+    pins.filter(
+      (p) => p.left < bar.left + bar.w && p.left + p.w > bar.left && p.top < top + bar.h && p.top + p.h > top,
+    );
+  let top = bar.top;
+  for (let i = 0; i <= pins.length; i++) {
+    const over = hits(top);
+    if (!over.length) return top;
+    top = Math.min(...over.map((p) => p.top)) - gap - bar.h;
+    if (top < minTop) return null;
+  }
+  return null;
+}

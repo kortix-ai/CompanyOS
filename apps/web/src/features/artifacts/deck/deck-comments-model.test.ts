@@ -10,7 +10,7 @@ import {
   replyTo,
   setResolved,
   writeComments,
-  type DeckComment, pinPlace, PIN_H, PIN_W } from './deck-comments-model';
+  type DeckComment, clearOfPins, pinPlace, PIN_H, PIN_W } from './deck-comments-model';
 import { parseDeck } from './deck-model';
 
 beforeAll(() => {
@@ -174,5 +174,25 @@ describe('pinPlace', () => {
   test('a point pin sits on its point, kept inside the slide', () => {
     expect(pinPlace({ x: 400, y: 200 }, null, slide, 0.5)).toEqual({ left: 200, top: 100 - PIN_H, below: false });
     expect(pinPlace({ x: 1910, y: 5 }, null, slide, 0.5)).toEqual({ left: 960 - PIN_W, top: 0, below: false });
+  });
+});
+
+describe('clearOfPins', () => {
+  const bar = { left: 100, top: 60, w: 300, h: 32 };
+  test('a bar that covers no pin stays where it is', () => {
+    expect(clearOfPins(bar, [{ left: 500, top: 70, w: 40, h: 24 }], 0, 8)).toBe(60);
+  });
+  test('a bar over a pin moves above it, with the gap', () => {
+    expect(clearOfPins(bar, [{ left: 200, top: 70, w: 40, h: 24 }], 0, 8)).toBe(70 - 8 - 32);
+  });
+  test('it clears every pin it then meets', () => {
+    const pins = [
+      { left: 200, top: 70, w: 40, h: 24 },
+      { left: 300, top: 40, w: 40, h: 24 },
+    ];
+    expect(clearOfPins(bar, pins, -100, 8)).toBe(40 - 8 - 32);
+  });
+  test('no room above the pins: null', () => {
+    expect(clearOfPins(bar, [{ left: 200, top: 70, w: 40, h: 24 }], 40, 8)).toBeNull();
   });
 });

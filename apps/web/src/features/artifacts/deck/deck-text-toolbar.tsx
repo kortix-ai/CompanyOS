@@ -61,6 +61,7 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { Divider } from '../doc-chrome';
 import { DeckSaveContext, useDeck, useDeckStore } from './deck-context';
+import { clearOfPins } from './deck-comments-model';
 import { aabb } from './deck-geometry';
 import type { DeckStore } from './deck-store';
 import { isSafeColor, safeHref } from './deck-text-edit';
@@ -183,6 +184,14 @@ export function DeckTextTools({
         }
       }
       const left = Math.max(visLeft, Math.min(r.x * k, visRight - node.offsetWidth));
+      // Comment pins sit above their element too: the bar moves up past them, never over them.
+      if (top === above) {
+        const pins = [...(container.current?.querySelectorAll<HTMLElement>('[data-testid=deck-comment-pin]') ?? [])]
+          .map((p) => ({ left: p.offsetLeft, top: p.offsetTop, w: p.offsetWidth, h: p.offsetHeight }));
+        // No room above them: under the element, when it fits there.
+        top = clearOfPins({ left, top, w: node.offsetWidth, h: BAR_H }, pins, visTop, GAP / 2)
+          ?? (below + BAR_H <= visBottom ? below : above);
+      }
       node.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
       setSide(top < r.y * k ? 'top' : 'bottom');
     };

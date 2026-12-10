@@ -11,16 +11,29 @@
  * the file, commit and eval routes read a branch of a session the caller may
  * not open as a ref that does not exist, and session create refuses it as a base.
  *
+ * With `path_access` on (Drive-style Access Plan AD17), a person's
+ * suggestion (held-changes.ts, `held:person`) is read also by every person who
+ * may accept it: write on every held path (`acceptsHeldPaths`), or who merged
+ * it. Everyone else gets 404, as for a request that does not exist. Flag off,
+ * the read test and its queries are today's.
+ *
  * Its own module, not a route file: both change request route files call it,
  * and a route module never imports another route module.
  */
-import type { SQL } from 'drizzle-orm';
+import { changeRequests } from '@kortix/db';
+import { and, eq, inArray, isNull, or, type SQL } from 'drizzle-orm';
+import type { Context } from 'hono';
 import { PROJECT_ACTIONS } from '../../iam/actions';
+import { acceptsHeldPaths, loadSuggestionAccepter, type SuggestionAccepter } from '../../iam/path-access';
+import { isProjectSessionPrincipal } from '../../middleware/agent-scope';
 import { changeRequestRowsVisible, getCrById } from '../change-requests';
-import type { HeldScope } from '../held-changes';
+import { actsAsPerson, isPersonSuggestion, PERSON_HELD_HEAD_REF, personSuggestionPaths, personSuggests, type HeldScope } from '../held-changes';
 import { assertProjectCapability } from './access';
 import { denierFromConfig, resourceDeniersAtVersions, resourceScopeApplies } from './project-resources';
-import { projectReadView } from './project-read-view';
+import { projectReadView, type ProjectReadView } from './project-read-view';
+
+type Loaded = Parameters<typeof projectReadView>[1];
+type ChangeRequestRow = typeof changeRequests.$inferSelect;
 
 /**
  * A change request this caller may read: `project.gitops.read`, and for a
@@ -38,7 +51,7 @@ export async function readableCr(
   const cr = await getCrById(crId, projectId);
   if (!cr) return null;
   const view = await projectReadView(c, loaded);
-  if (!(await view.allows({ sessionId: cr.originSessionId, createdBy: cr.createdBy }))) return null;
+  if (!(await view.allows({ sessionId: cr.originSessionId, createdBy: cr.createdBy })) && !(await acceptsSuggestion(c, loaded, view, cr))) return null;
   return (await view.refsVisible(cr.baseRef, cr.headRef)) ? cr : null;
 }
 
@@ -50,7 +63,54 @@ export async function changeRequestReadFilter(
   c: Parameters<typeof projectReadView>[0],
   loaded: Parameters<typeof projectReadView>[1],
 ): Promise<SQL | undefined> {
-  return changeRequestRowsVisible(await projectReadView(c, loaded));
+  return changeRequestVisibleTo(c, loaded, await projectReadView(c, loaded));
+}
+
+/**
+ * The requests the caller reads, as SQL, under `view` (`changeRequestRowsVisible`):
+ * with `path_access` on, a person outside the full view also reads the
+ * suggestions they may accept or merged. One query for the held paths of the
+ * project's suggestions and the caller's facts once, never one per request.
+ * Undefined: the full view.
+ */
+export async function changeRequestVisibleTo(c: Context, loaded: Loaded, view: ProjectReadView): Promise<SQL | undefined> {
+  const visible = changeRequestRowsVisible(view);
+  if (!visible || !readsSuggestions(c, loaded, view)) return visible;
+  const held = await personSuggestionPaths(loaded.row.projectId, loaded.userId);
+  const accepter = held.size > 0 ? await accepterOf(c, loaded) : null;
+  const accepted = accepter ? [...held].filter(([, paths]) => acceptsHeldPaths(paths, accepter)).map(([crId]) => crId) : [];
+  const mine = eq(changeRequests.mergedBy, loaded.userId);
+  const suggestion = and(eq(changeRequests.headRef, PERSON_HELD_HEAD_REF), isNull(changeRequests.originSessionId));
+  return or(visible, and(suggestion, accepted.length > 0 ? or(mine, inArray(changeRequests.crId, accepted)) : mine));
+}
+
+/**
+ * Whether the AD17 read applies to the caller: `path_access` on (no query), a
+ * person (a session token or a PAT no session binds), outside the full view.
+ */
+function readsSuggestions(c: Context, loaded: Loaded, view: Pick<ProjectReadView, 'full'>): boolean {
+  return !view.full && personSuggests(loaded.row) && actsAsPerson(loaded.actor) && !isProjectSessionPrincipal(c);
+}
+
+// replica-local: one entry per request, keyed by its context; released with it.
+const accepters = new WeakMap<Context, Promise<SuggestionAccepter>>();
+
+/** The caller's {@link SuggestionAccepter}, loaded once per request. */
+function accepterOf(c: Context, loaded: Loaded): Promise<SuggestionAccepter> {
+  let accepter = accepters.get(c);
+  if (!accepter) {
+    accepter = loadSuggestionAccepter(loaded.actor, loaded.row.projectId, loaded.row.manifestPath || 'kortix.yaml');
+    accepters.set(c, accepter);
+  }
+  return accepter;
+}
+
+/** Whether the caller reads person suggestion `cr` because they may accept it (AD17) or merged it. Flag off, or any other request: false, no query. */
+async function acceptsSuggestion(c: Context, loaded: Loaded, view: ProjectReadView, cr: ChangeRequestRow): Promise<boolean> {
+  if (!isPersonSuggestion(cr) || !readsSuggestions(c, loaded, view)) return false;
+  if (cr.mergedBy === loaded.userId) return true;
+  const paths = (await personSuggestionPaths(loaded.row.projectId, loaded.userId, cr.crId)).get(cr.crId) ?? [];
+  return paths.length > 0 && acceptsHeldPaths(paths, await accepterOf(c, loaded));
 }
 
 /**

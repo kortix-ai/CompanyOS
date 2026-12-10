@@ -251,28 +251,53 @@ describe('A2.4 (AD20 + AD28): an agent writes another agent\'s file only when it
   });
 });
 
-describe('A3.2 (AD17): a person with write on every held path merges a suggestion', () => {
-  test('reader 403, session 403, writer (no project.gitops.merge) merges 200: the version is the suggester\'s, the request records the merger', async () => {
+describe('A3.2 (AD17): a person with write on every held path reads and merges a suggestion', () => {
+  test('author, accepter (no project.members.manage, no project.gitops.merge) and manager read it; a reader, or a writer of one path only, gets 404 on detail, diff, merge and the list', async () => {
     const w = await workspace();
-    const suggester = await personWithId(w, { actions: READS }, 'suggester');
-    const held = await change(w, suggester.bearer, [edit('alpha', 'Suggested, then accepted.')]);
+    const GIT_READ = [...READS, 'project.gitops.read'];
+    const suggester = await personWithId(w, { actions: GIT_READ }, 'suggester');
+    const held = await change(w, suggester.bearer, [edit('alpha', 'Suggested, then accepted.'), { path: 'workflows/suggested.md', content: '# suggested\n' }]);
     expect(held.status).toBe(202);
     const cr = await heldRequest(w, held.body);
-    const merge = (token: string) => call({ ...w, token }, 'POST', `/v1/projects/${w.projectId}/change-requests/${cr.crId}/merge`, {});
+    const base = `/v1/projects/${w.projectId}/change-requests`;
+    const detail = (token: string) => call({ ...w, token }, 'GET', `${base}/${cr.crId}`);
+    const diff = (token: string) => call({ ...w, token }, 'GET', `${base}/${cr.crId}/diff`);
+    const merge = (token: string) => call({ ...w, token }, 'POST', `${base}/${cr.crId}/merge`, {});
+    const listed = async (token: string) => {
+      const r = await call({ ...w, token }, 'GET', `${base}?status=all`);
+      expect(r.status).toBe(200);
+      return (r.body.change_requests as Array<{ cr_id: string }>).some((row) => row.cr_id === cr.crId);
+    };
 
-    // A request no session names is read by its author and by people who manage members (lib/project-read-view.ts):
-    // both reviewers below read it; only the level on its paths decides the merge, never project.gitops.merge.
-    const REVIEW = [...READS, 'project.gitops.read', 'project.members.manage'];
-    const reader = await personWithId(w, { actions: REVIEW }, 'otherreader');
-    const refused = await merge(reader.bearer);
+    // The author reads it.
+    expect([(await detail(suggester.bearer)).status, await listed(suggester.bearer)]).toEqual([200, true]);
+    // A reader of its paths, and a person who writes agents but not workflows: 404 everywhere, absent from the list.
+    for (const [label, actions] of [['reader', GIT_READ], ['agentwriter', [...GIT_READ, AGENT]]] as const) {
+      const other = await personWithId(w, { actions: [...actions] }, label);
+      expect([(await detail(other.bearer)).status, (await diff(other.bearer)).status, (await merge(other.bearer)).status, await listed(other.bearer)]).toEqual([404, 404, 404, false]);
+    }
+    // A manager reads every request; without write on its paths their merge is refused by the level.
+    const manager = await personWithId(w, { actions: [...GIT_READ, 'project.members.manage'] }, 'manager');
+    expect((await detail(manager.bearer)).status).toBe(200);
+    const refused = await merge(manager.bearer);
     expect([refused.status, refused.body.code, refused.body.action]).toEqual([403, 'config_level_insufficient', AGENT]);
     // A session that reads the request (its launcher wrote it) and holds project.gitops.merge: no session merges a suggestion.
     const session = await fx.agentSession(w, suggester.userId, [...AGENT_READS, AGENT, FILE, AUTOMERGE, 'project.gitops.merge']);
     const bySession = await merge(session.bearer.token);
     expect([bySession.status, bySession.body.code]).toEqual([403, 'CR_HELD_NEEDS_PERSON']);
     expect(fx.fileAtHead(w, 'agents/alpha.yaml')).toContain('Before.');
+    // Config grants of write on both paths make an accepter too.
+    const granted = await personWithId(w, { actions: GIT_READ }, 'granted');
+    await storeGrant(w, 'config', '/Agents/alpha.yaml', { type: 'user', id: granted.userId }, 'write');
+    await storeGrant(w, 'config', '/Config/workflows', { type: 'user', id: granted.userId }, 'write');
+    expect([(await detail(granted.bearer)).status, await listed(granted.bearer)]).toEqual([200, true]);
 
-    const writer = await personWithId(w, { actions: [...REVIEW, AGENT] }, 'accepter');
+    // A writer of every held path, with neither project.members.manage nor project.gitops.merge: lists, reads, diffs and merges it.
+    const writer = await personWithId(w, { actions: [...GIT_READ, AGENT, FILE] }, 'accepter');
+    expect([await listed(writer.bearer), (await detail(writer.bearer)).status]).toEqual([true, 200]);
+    const changed = await diff(writer.bearer);
+    expect(changed.status).toBe(200);
+    expect((changed.body.files as Array<{ path: string }>).map((f) => f.path).sort()).toEqual(['agents/alpha.yaml', 'workflows/suggested.md']);
     const merged = await merge(writer.bearer);
     expect(merged.status).toBe(200);
     const versionId = (merged.body.merge as { merge_commit_sha: string }).merge_commit_sha;
@@ -281,5 +306,9 @@ describe('A3.2 (AD17): a person with write on every held path merges a suggestio
     expect(await fx.authorOf(w, versionId)).toMatchObject({ kind: 'person', id: suggester.userId });
     const [row] = await db.select().from(changeRequests).where(eq(changeRequests.crId, cr.crId));
     expect([row!.status, row!.mergedBy]).toEqual(['merged', writer.userId]);
+    // Merged: its author and its merger still read it; a reader does not.
+    expect([(await detail(writer.bearer)).status, await listed(writer.bearer), (await detail(suggester.bearer)).status]).toEqual([200, true, 200]);
+    const reader = await personWithId(w, { actions: GIT_READ }, 'latereader');
+    expect([(await detail(reader.bearer)).status, await listed(reader.bearer)]).toEqual([404, false]);
   });
 });

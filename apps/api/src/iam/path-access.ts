@@ -95,7 +95,7 @@ import type { TokenBinding } from '../types';
 import { PROJECT_ACTIONS } from './actions';
 import { actingTokenBinding, type Actor, type Credential } from './actor';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
-import { resolvePrincipal, type Verdict } from './authorize';
+import { authorize, resolvePrincipal, type Verdict } from './authorize';
 import { findGrantEscalation } from './grant-escalation';
 import { objectGrantScoped } from './workspace-scope';
 
@@ -705,6 +705,51 @@ export async function agentHoldsAgent(input: {
   return target.configGrants.every((g) => pathLevelAtLeast(input.writerLevel(g.path), g.level));
 }
 
+// ─── Who reads a person's suggestion (AD17) ──────────────────────────────────
+
+/**
+ * A person's facts for the suggestions they may accept (AD17), loaded once
+ * per request ({@link loadSuggestionAccepter}): their config grants and IAM's
+ * answer for each config write action a tree path's rule asks.
+ */
+export interface SuggestionAccepter {
+  /** The root manifest's path: its agent folder holds the agent files. */
+  root: string;
+  grants: readonly Pick<FolderGrant, 'path' | 'level'>[];
+  may: ConfigMay;
+}
+
+/** Every action {@link treeWriteAction} answers: one IAM question each. */
+const TREE_WRITE_ACTIONS: readonly ConfigWriteAction[] = [
+  ...new Set<ConfigWriteAction>([PROJECT_ACTIONS.PROJECT_AGENT_WRITE, PROJECT_ACTIONS.PROJECT_SKILL_WRITE, PROJECT_ACTIONS.PROJECT_FILE_WRITE, ...Object.values(CONFIG_FOLDER_WRITE)]),
+];
+
+/** {@link SuggestionAccepter} of `actor` (a person) in `projectId`: the project's config grants once, and one IAM question per tree write action. */
+export async function loadSuggestionAccepter(actor: Actor, projectId: string, root: string): Promise<SuggestionAccepter> {
+  const { grants } = await loadConfigPrincipal(actor, projectId);
+  const allowed = new Set<string>();
+  for (const action of TREE_WRITE_ACTIONS) if ((await authorize(actor, action, { type: 'project', id: projectId })).allowed) allowed.add(action);
+  return { root, grants, may: (action) => allowed.has(action) };
+}
+
+/**
+ * Decision AD17 for a reader of a person's suggestion: whether a person at
+ * `f` may accept a held change of `paths`: at least
+ * {@link SUGGESTION_ACCEPT_LEVEL} ({@link treeLevel}: their rule and grants)
+ * on every path its write or remove needs ({@link configWriteTargets}). No
+ * held path (a merged suggestion): no. The root manifest and a file it
+ * imports count at their `/Config` level here: their section rights (AD29)
+ * need the change's text, which only the merge reads. A path whose agent
+ * permission lines change needs manage at the merge (AD13), not here.
+ */
+export function acceptsHeldPaths(paths: readonly { path: string; removed: boolean }[], f: SuggestionAccepter): boolean {
+  if (paths.length === 0) return false;
+  const facts = { kind: 'person' as const, grants: f.grants, may: f.may, automerge: false };
+  return paths.every(({ path, removed }) =>
+    configWriteTargets(path, removed ? 'remove' : 'write').every((target) => pathLevelAtLeast(treeLevel(treePath(target, f.root), facts), SUGGESTION_ACCEPT_LEVEL)),
+  );
+}
+
 // ─── Route write gates with path_access on (PR4) ─────────────────────────────
 
 /** A config route's write gate: what it writes. */
@@ -734,7 +779,8 @@ export function configRouteGateActions(gate: ConfigRouteGate): readonly string[]
 /**
  * The action whose holder manages every agent file (the role rule's manage
  * term at `/Agents`): what a write of an agent's permission lines outside its
- * file asks (the connector access route, AD13).
+ * file asks (the connector access route, AD13). A config grant does not
+ * open that route: it never reads the project, so `path_access` is not known there.
  */
 export const AGENT_FILE_MANAGE_ACTION = PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
 
@@ -749,16 +795,6 @@ export const AGENT_FILE_MANAGE_ACTION = PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
 export function routeReadLevel(tree: string, readsFiles: boolean, grants: readonly Pick<FolderGrant, 'path' | 'level'>[]): PathLevel {
   const rule: PathLevel = pathWithinFolder(tree, CONFIG_TREE.agents) || readsFiles ? 'read' : 'none';
   return maxLevel(rule, grantLevel(grants, tree));
-}
-
-/**
- * A person's level at agent `name`'s file from `project.agent.write` (manage)
- * and their config grants: the gate of a write that changes the agent's
- * permission lines outside its file (AD13; the connector access route).
- */
-export function agentFileLevel(name: string, mayWriteAgents: boolean, grants: readonly Pick<FolderGrant, 'path' | 'level'>[]): PathLevel {
-  const tree = agentTreePath(name);
-  return maxLevel(mayWriteAgents ? 'manage' : 'read', grantLevel(grants, tree));
 }
 
 /** The action a config write refusal is denied as when it names none: the files route's, `project.file.write`. */

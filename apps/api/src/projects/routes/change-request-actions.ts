@@ -85,7 +85,8 @@ export function registerChangeRequestActionsRoutes(): void {
       // CLI) pass through.
 
       const cr = await readableCr(c, loaded, crId);
-      if (mergeGate && (!cr || !isHeldChangeRequest(cr))) throw mergeGate;
+      // A request the caller does not read answers 404 (a suggestion they may not accept, AD17); any other the gate's 403.
+      if (mergeGate && cr && !isHeldChangeRequest(cr)) throw mergeGate;
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
       if (cr.status !== 'open') {
         return c.json({ error: `Change request is ${cr.status}` }, 409);

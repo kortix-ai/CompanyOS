@@ -81,7 +81,7 @@ import {
 import { changeRequests, configHeldFiles } from '@kortix/db';
 import { manifestCandidatePaths } from '@kortix/manifest-schema';
 import { changeRequestReviewPath } from '@kortix/shared/change-request-links';
-import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import { config } from '../config';
 import { resolveFeatureFlag } from '../feature-flags/registry';
@@ -348,6 +348,39 @@ export async function heldChangeHolds(projectId: string, key: HeldKey | string |
     .where(and(eq(changeRequests.projectId, projectId), ...heldKeyWhere(keyOf(key)), eq(changeRequests.status, 'open'), inArray(configHeldFiles.path, named)))
     .limit(1);
   return rows.length > 0;
+}
+
+/**
+ * The held paths of person suggestions in `projectId` (open or closed: a
+ * merge deletes its files) that `reader` did not write, by request: what
+ * decides whether `reader` may accept one (AD17, `acceptsHeldPaths`). One
+ * query; `crId` narrows it to one request.
+ */
+export async function personSuggestionPaths(
+  projectId: string,
+  reader: string,
+  crId?: string,
+): Promise<Map<string, Array<{ path: string; removed: boolean }>>> {
+  const rows = await db
+    .select({ crId: configHeldFiles.crId, path: configHeldFiles.path, removed: sql<boolean>`${configHeldFiles.content} is null` })
+    .from(configHeldFiles)
+    .innerJoin(changeRequests, eq(changeRequests.crId, configHeldFiles.crId))
+    .where(
+      and(
+        eq(changeRequests.projectId, projectId),
+        eq(changeRequests.headRef, PERSON_HELD_HEAD_REF),
+        isNull(changeRequests.originSessionId),
+        ne(changeRequests.createdBy, reader),
+        crId ? eq(changeRequests.crId, crId) : undefined,
+      ),
+    );
+  const out = new Map<string, Array<{ path: string; removed: boolean }>>();
+  for (const row of rows) {
+    const paths = out.get(row.crId) ?? [];
+    paths.push({ path: row.path, removed: row.removed });
+    out.set(row.crId, paths);
+  }
+  return out;
 }
 
 /** `record`: the request's `metadata.held_change` as this hold wrote it (its reason may be an earlier check's). */

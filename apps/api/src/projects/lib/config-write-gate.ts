@@ -19,7 +19,6 @@ import { PROJECT_ACTIONS } from '../../iam/actions';
 import { actorOf, type Actor } from '../../iam/actor';
 import { authorize } from '../../iam/authorize';
 import {
-  agentFileLevel,
   configRouteGateActions,
   loadConfigPrincipal,
   pathLevelAtLeast,
@@ -31,7 +30,6 @@ import type { AppEnv } from '../../types';
 import { personSuggests } from '../held-changes';
 import { assertProjectCapability, SESSION_REPOSITORY_ACCESS_DENIED } from './access';
 import { servedConfigVolumeHead } from './config-volume-head';
-import { loadProjectRow } from './project-access';
 import type { ProjectRow } from './serializers';
 
 /** The `code` of a 403's body, read from a clone (reading `err.res` itself would leave the 403 unsendable). */
@@ -86,19 +84,4 @@ export async function assertConfigWriteGate(
 /** The tree path of config path `configPath` in `project` (`treePath`, its root manifest's folder). */
 export function configTreeOf(project: Pick<ProjectRow, 'manifestPath'>, configPath: string): string {
   return treePath(configPath, project.manifestPath || 'kortix.yaml');
-}
-
-/**
- * The connector access gate of agent `agentName` (a change of its permission
- * lines outside its file, AD13), after the route's own assert of
- * `AGENT_FILE_MANAGE_ACTION` refused with 403: with `path_access` on and the
- * config volume serving the workspace, a config grant of manage on
- * `/Agents/<agentName>.yaml` passes it (`agentFileLevel`). Anything else: the
- * 403 stands. The project row and the grants are read only on that 403.
- */
-export async function managesAgentFileByGrant(actorIn: (accountId: string) => Promise<Actor>, projectId: string, agentName: string): Promise<boolean> {
-  const row = await loadProjectRow(projectId);
-  if (!row || !(await levelDecides(row))) return false;
-  const { grants } = await loadConfigPrincipal(await actorIn(row.accountId), projectId);
-  return agentFileLevel(agentName, false, grants) === 'manage';
 }

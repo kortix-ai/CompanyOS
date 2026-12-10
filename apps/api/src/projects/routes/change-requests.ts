@@ -7,7 +7,6 @@ import { db } from '../../shared/db';
 import {
   CHANGE_REQUEST_LIST_DEFAULT_LIMIT,
   CHANGE_REQUEST_LIST_MAX_LIMIT,
-  changeRequestRowsVisible,
   decodeChangeRequestCursor,
   getCrById,
   insertChangeRequest,
@@ -48,7 +47,7 @@ import { requestDeadlineAt } from '../../middleware/request-deadline';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { ChangeRequestListSchema, ChangeRequestSchema, projectsApp } from '../lib/app';
 import { mayPromptSession } from '../lib/change-request-prompt';
-import { heldChangeScope, readableCr } from '../lib/change-request-read';
+import { changeRequestVisibleTo, heldChangeScope, readableCr } from '../lib/change-request-read';
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
 import { resourceDenierAtRef } from '../lib/project-resources';
@@ -194,7 +193,7 @@ export function registerChangeRequestsRoutes(): void {
           originSessionId: originSessionId ?? undefined,
           limit,
           cursor: cursor ?? undefined,
-          visibleTo: changeRequestRowsVisible(view),
+          visibleTo: await changeRequestVisibleTo(c, loaded, view),
         }),
       );
     },
@@ -686,7 +685,7 @@ export function registerChangeRequestsRoutes(): void {
         cr = (await getCrById(crId, projectId))!;
       }
       const view = await projectReadView(c, loaded);
-      const replaced = await supersededByFor(projectId, [cr], changeRequestRowsVisible(view));
+      const replaced = await supersededByFor(projectId, [cr], await changeRequestVisibleTo(c, loaded, view));
 
       return c.json({ change_request: serializeChangeRequest(cr, replaced.get(cr.crId) ?? null) });
     },

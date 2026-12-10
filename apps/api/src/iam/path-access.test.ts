@@ -4,8 +4,8 @@ import type { Verdict } from './authorize';
 import type { Credential } from './actor';
 import type { AgentGrant } from '@kortix/db';
 import {
+  acceptsHeldPaths,
   AD20_COMPARES_PATH_GRANTS,
-  agentFileLevel,
   agentHoldsAgent,
   agentPermissionLinesChanged,
   BORROWED_CONFIG_LEVEL_CAP,
@@ -567,11 +567,29 @@ describe('PR4 route gates: today\'s actions with the flag off; read on the targe
     expect(routeReadLevel('/Skills/triage/SKILL.md', true, [])).toBe('read');
     expect(routeReadLevel('/Config/workflows/daily.md', false, [{ path: '/Config/workflows', level: 'write' }])).toBe('write');
   });
+});
 
-  test('agentFileLevel: manage with project.agent.write or a manage grant on the file', () => {
-    expect(agentFileLevel('alpha', true, [])).toBe('manage');
-    expect(agentFileLevel('alpha', false, [])).toBe('read');
-    expect(agentFileLevel('alpha', false, [{ path: '/Agents/alpha.yaml', level: 'manage' }])).toBe('manage');
-    expect(agentFileLevel('alpha', false, [{ path: '/Agents/alpha.yaml', level: 'write' }])).toBe('write');
+describe('AD17: who may accept a person\'s suggestion (acceptsHeldPaths)', () => {
+  const allow = (...actions: string[]) => (action: string) => actions.includes(action);
+  const held = (...paths: string[]) => paths.map((path) => ({ path, removed: false }));
+
+  test('write on every held path by the rule: yes; one path below write: no; no held path: no', () => {
+    expect(acceptsHeldPaths(held('agents/alpha.yaml', 'workflows/a.md'), { root: 'kortix.yaml', grants: [], may: allow(AGENT, FILE) })).toBe(true);
+    expect(acceptsHeldPaths(held('agents/alpha.yaml', 'workflows/a.md'), { root: 'kortix.yaml', grants: [], may: allow(AGENT) })).toBe(false);
+    expect(acceptsHeldPaths([], { root: 'kortix.yaml', grants: [], may: allow(AGENT, FILE, SKILL) })).toBe(false);
+  });
+
+  test('config grants raise a reader; a read grant does not', () => {
+    const grants = [{ path: '/Agents/alpha.yaml', level: 'write' as const }, { path: '/Config/workflows', level: 'manage' as const }];
+    expect(acceptsHeldPaths(held('agents/alpha.yaml', 'workflows/a.md'), { root: 'kortix.yaml', grants, may: allow() })).toBe(true);
+    expect(acceptsHeldPaths(held('agents/alpha.yaml'), { root: 'kortix.yaml', grants: [{ path: '/Agents', level: 'read' }], may: allow() })).toBe(false);
+  });
+
+  test('a skill removed also needs the agents that name it; the root manifest counts at its /Config level', () => {
+    const removed = [{ path: 'skills/triage/SKILL.md', removed: true }];
+    expect(acceptsHeldPaths(removed, { root: 'kortix.yaml', grants: [], may: allow(SKILL) })).toBe(false);
+    expect(acceptsHeldPaths(removed, { root: 'kortix.yaml', grants: [], may: allow(SKILL, AGENT) })).toBe(true);
+    expect(acceptsHeldPaths(held('kortix.yaml'), { root: 'kortix.yaml', grants: [], may: allow('project.settings.write') })).toBe(false);
+    expect(acceptsHeldPaths(held('kortix.yaml'), { root: 'kortix.yaml', grants: [], may: allow(FILE) })).toBe(true);
   });
 });

@@ -484,6 +484,23 @@ export function ConnectorTools({
   }
 
   const hasTools = connector.actions.length > 0;
+  // The rules could not be read: both the tool list and the Agents view say so, with Retry.
+  const listError = (
+    <ErrorState
+      size="sm"
+      title={tI18nComplete.raw('textff6065190563')}
+      description={
+        listQuery.error instanceof Error
+          ? listQuery.error.message
+          : tI18nComplete.raw('texta47c08d35337')
+      }
+      action={
+        <Button variant="outline" size="sm" onClick={() => void listQuery.refetch()}>
+          {tI18nComplete.raw('text942087cc2d41')}
+        </Button>
+      }
+    />
+  );
   // What a tool on its default decides: the base rules under a set, else the workspace's default.
   const defaultDecision = (path: string, choice: PolicyChoice, action: ConnectorAction) =>
     inheritedAction(path, choice, effective, baseEffective, scope, fallback(action));
@@ -557,11 +574,15 @@ export function ConnectorTools({
       ) : null}
 
       {isKortix && agent?.otherAgents && part === 'agents' && !loaded ? (
+        listQuery.isError ? (
+          listError
+        ) : (
         <div className="space-y-2">
           {[0, 1, 2].map((row) => (
             <Skeleton key={row} className="h-12 rounded-md" />
           ))}
         </div>
+        )
       ) : null}
 
       {isKortix && agent?.otherAgents && loaded && part !== 'operations' ? (
@@ -601,20 +622,7 @@ export function ConnectorTools({
           ))}
         </div>
       ) : listQuery.isError ? (
-        <ErrorState
-          size="sm"
-          title={tI18nComplete.raw('textff6065190563')}
-          description={
-            listQuery.error instanceof Error
-              ? listQuery.error.message
-              : tI18nComplete.raw('texta47c08d35337')
-          }
-          action={
-            <Button variant="outline" size="sm" onClick={() => void listQuery.refetch()}>
-              {tI18nComplete.raw('text942087cc2d41')}
-            </Button>
-          }
-        />
+        listError
       ) : !hasTools ? (
         // The connector exists but has reported no tools — a failed or pending
         // sync. That is a different statement from "nothing matched your

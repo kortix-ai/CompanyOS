@@ -25,6 +25,8 @@ import { useAgentRoles } from '../../access/access/agent-role';
 import { RoleSelect, builtinRoleLabel, type RoleValue } from '../../access/access/role-select';
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { Badge } from '../../primitives/badge';
+import { Button } from '../../primitives/button';
+import { ErrorState } from '../../primitives/error-state';
 import { Skeleton } from '../../primitives/skeleton';
 import { Switch } from '../../primitives/switch';
 import { errorToast, successToast } from '../../primitives/toast';
@@ -118,7 +120,12 @@ export function AgentKortixView({
   const kortix = connectors.data?.connectors.find((c) => c.slug === KORTIX_CONNECTOR_SLUG);
   const access = useAgentConnectorAccess(projectId, agentName);
   const kortixCell = access.data?.connectors.find((c) => c.slug === KORTIX_CONNECTOR_SLUG);
-  const roleReady = mine?.value.kind === 'none' || rolePermissions.isSuccess || rolePermissions.isError;
+  // A role read that never starts (no identity yet, IAM this viewer may not
+  // read, a role the list does not name) is not loading: the rules render
+  // without the role's locks. A failed or empty connector read offers Retry.
+  const roleReady = !detail.isLoading && !isLoading && !roleList.isLoading && !rolePermissions.isLoading;
+  const rulesUnavailable =
+    connectors.isError || access.isError || (connectors.isSuccess && access.isSuccess && (!kortix || !kortixCell));
   // The agents kortix.yaml declares, for "Configure other agents".
   const otherAgents = useMemo(
     () =>
@@ -129,7 +136,25 @@ export function AgentKortixView({
   );
 
   const rulesEditor = (editorPart: 'agents' | 'operations') =>
-    !kortix || !kortixCell || !roleReady ? (
+    rulesUnavailable ? (
+      <ErrorState
+        size="sm"
+        title={tI18nComplete.raw('textff6065190563')}
+        description={(connectors.error ?? access.error)?.message ?? tI18nComplete.raw('texta47c08d35337')}
+        action={
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              void connectors.refetch();
+              void access.refetch();
+            }}
+          >
+            {tI18nComplete.raw('text942087cc2d41')}
+          </Button>
+        }
+      />
+    ) : !kortix || !kortixCell || !roleReady ? (
       <div className="space-y-2">
         {[0, 1, 2].map((row) => (
           <Skeleton key={row} className="h-12 rounded-md" />

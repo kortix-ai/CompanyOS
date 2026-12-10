@@ -33,9 +33,9 @@ import {
   type DocSaveStatus,
   type Known,
 } from '../doc-autosave';
-import { askMarker } from '../ask-turn';
+import { askMarker, plainReply } from '../ask-turn';
 import { useUpdatedElsewhere } from '../use-updated-elsewhere';
-import { DeckAskComposer, DeckAskContext, type DeckAskApi } from './deck-ask';
+import { announceDeck, DeckAnnouncer, useScopeLabel, DeckAskComposer, DeckAskContext, type DeckAskApi } from './deck-ask';
 import { askContext, askScope } from './deck-ask-model';
 import { KORTIX_AUTHOR } from './deck-comments';
 import { replyTo } from './deck-comments-model';
@@ -63,9 +63,8 @@ const PROPERTIES_KEY = 'kortix.deck.propertiesOpen';
 const PANEL_OVERLAY_BELOW = 1100;
 
 /** Agent writes this long after its Ask turn ended still merge as part of it (the last poll lands late). */
-const ASK_GRACE_MS = 15_000;
-/** A comment shows plain text: drop the reply's markdown emphasis and code marks. */
-const plainReply = (text: string) => text.replace(/\*\*|__|`/g, '').trim();
+/** After the turn ends, one poll's time in which the agent's last write still merges quietly. */
+const ASK_GRACE_MS = 5_000;
 /** How long "Kortix changed an element you edited" stays: long enough to read and reach Undo. */
 const ASK_CONFLICT_MS = 8_000;
 
@@ -104,6 +103,11 @@ export function DeckEditor({
   deepLink = false,
 }: DeckEditorProps) {
   const t = useTranslations('artifacts.deck');
+  const scopeLabel = useScopeLabel();
+  const scopeLabelRef = useRef(scopeLabel);
+  useEffect(() => {
+    scopeLabelRef.current = scopeLabel;
+  });
   const { save: saveMutation } = useArtifactMutations(projectId);
   const latest = useRef({ save: saveMutation, onStatus, artifact });
   useEffect(() => {
@@ -257,7 +261,11 @@ export function DeckEditor({
       text: () => store.getState().html,
       onStatus: (status) => latest.current.onStatus(status),
       // During an Ask turn the agent's write is expected: merge it instead of asking.
-      onConflict: () => void askConflict.current().then((merged) => merged || setConflict(true)),
+      onConflict: () =>
+        void askConflict
+          .current()
+          .catch(() => false)
+          .then((merged) => merged || setConflict(true)),
       isConflict,
     });
     saver.current = deckSaver;
@@ -283,7 +291,10 @@ export function DeckEditor({
   // so the agent's write merges with what the person changed meanwhile (`deck-merge.ts`).
   const askRun = useRef<{ id: number; base: string; join: string; endedAt: number | null } | null>(null);
   const conflictText = t('ask.conflict');
+  // After the turn the write may be anyone's: the toast does not name Kortix.
+  const conflictElsewhereText = t('ask.conflictElsewhere');
   const undoText = t('ask.keepMine');
+  const undoneText = t('undone');
   const askLive = () => {
     const run = askRun.current;
     return run && (run.endedAt === null || Date.now() - run.endedAt < ASK_GRACE_MS) ? run : null;
@@ -297,11 +308,14 @@ export function DeckEditor({
     store.getState().loadExternal(merged.html, { join: run.join });
     if (merged.conflicts.length) {
       const ids = merged.conflicts;
-      undoToast(conflictText, {
+      undoToast(run.endedAt === null ? conflictText : conflictElsewhereText, {
         id: `deck-ask-conflict-${run.id}`,
         duration: ASK_CONFLICT_MS,
         undoLabel: undoText,
-        onUndo: () => store.getState().apply(restoreElements(store.getState().html, mine, ids), { select: null }),
+        onUndo: () => {
+          store.getState().apply(restoreElements(store.getState().html, mine, ids), { select: null });
+          announceDeck(undoneText);
+        },
       });
     }
     return merged;
@@ -352,7 +366,7 @@ export function DeckEditor({
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [store, conflictText, undoText],
+    [store, conflictText, conflictElsewhereText, undoText, undoneText],
   );
 
   // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.
@@ -379,12 +393,19 @@ export function DeckEditor({
         const scope = askScope(s.deck, target);
         const prompt = askContext({
           text,
+          label: scopeLabelRef.current(scope),
+          ...(commentId ? { reply: 'comment' as const } : {}),
           artifactId: latest.current.artifact.artifact_id,
           entry: latest.current.artifact.entry,
           scope,
           marker,
         });
-        askRun.current = { id, base: s.html, join: `ask:${id}`, endedAt: null };
+        // The base is the saved file the agent will read: edits not saved yet count as the
+        // person's, so the merge keeps them. They are saved now too.
+        const deckSaver = saver.current;
+        const base = deckSaver?.known().text ?? s.html;
+        deckSaver?.flush();
+        askRun.current = { id, base, join: `ask:${id}`, endedAt: null };
         s.setAskRun(
           scope.kind === 'deck'
             ? { slideId: null, elementIds: [] }
@@ -667,6 +688,7 @@ function DeckBody({ title, canAsk }: { title: string; canAsk: boolean }) {
             </>
           )}
           <DeckAskComposer />
+          <DeckAnnouncer />
         </div>
         {notesOpen && !empty ? <DeckNotes /> : null}
       </div>

@@ -128,7 +128,8 @@ export function DeckAskComposer() {
             rows={1}
             placeholder={t('ask.placeholder')}
             aria-label={t('ask.placeholder')}
-            className="min-w-0 flex-1"
+            // The popover is the box: the field draws none of its own.
+            className="min-w-0 flex-1 border-0 bg-transparent px-1 focus:ring-0"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -216,6 +217,37 @@ export function DeckAskShimmer({ scale }: { scale: number }) {
           }}
         />
       ))}
+    </div>
+  );
+}
+
+// ── Announcements ──
+// One polite live region for the deck's own notices: "Kortix is editing", and the words of an
+// undo or redo chosen from a menu or a toast (the keyboard's ⌘Z needs none).
+let said = '';
+const listeners = new Set<() => void>();
+/** Say `text` to a screen reader through the deck's live region. */
+export function announceDeck(text: string) {
+  // The same words twice are read twice: clear first, then say them on the next frame.
+  said = '';
+  listeners.forEach((l) => l());
+  requestAnimationFrame(() => {
+    said = text;
+    listeners.forEach((l) => l());
+  });
+}
+const subscribe = (l: () => void) => {
+  listeners.add(l);
+  return () => void listeners.delete(l);
+};
+
+export function DeckAnnouncer() {
+  const t = useTranslations('artifacts.deck');
+  const running = useDeck((s) => !!s.askRun);
+  const text = useSyncExternalStore(subscribe, () => said, () => '');
+  return (
+    <div className="sr-only" aria-live="polite" data-testid="deck-announcer">
+      {running ? t('ask.editing') : text}
     </div>
   );
 }

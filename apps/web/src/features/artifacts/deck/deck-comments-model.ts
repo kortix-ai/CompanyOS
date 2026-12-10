@@ -123,7 +123,7 @@ export function setCommentsIn(doc: Document, list: readonly DeckComment[]): void
     el.setAttribute('data-comments', '');
     doc.body.appendChild(el);
   }
-  // `<` as `<` keeps a `</template>` in a comment from ending the template on any parser.
+  // `<` written as `\u003c` keeps a `</template>` in a comment from ending the template on any parser.
   const json = JSON.stringify(list).replace(/</g, '\\u003c');
   const content = el.content;
   while (content.firstChild) content.removeChild(content.firstChild);

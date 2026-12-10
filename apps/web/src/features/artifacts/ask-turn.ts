@@ -8,7 +8,7 @@
 export const askMarker = (id: number | string) => `kortix-ask:${id}`;
 
 interface LooseMessage {
-  info?: { role?: string; time?: { completed?: number } } | null;
+  info?: { role?: string; time?: { completed?: number }; error?: unknown } | null;
   parts?: readonly unknown[] | null;
 }
 
@@ -37,7 +37,17 @@ export interface TurnOutcome {
   reply: string | null;
 }
 
-export function turnOutcome(messages: readonly unknown[], marker: string, busy: boolean): TurnOutcome {
+/**
+ * `sawBusy`: the session was busy after the message was sent. Idle after busy with no answer is
+ * a turn stopped before it answered. An answer with `info.error` (failed, aborted) ends the turn
+ * with no reply.
+ */
+export function turnOutcome(
+  messages: readonly unknown[],
+  marker: string,
+  busy: boolean,
+  sawBusy = false,
+): TurnOutcome {
   const list = messages as readonly LooseMessage[];
   let at = -1;
   for (let i = list.length - 1; i >= 0; i--) {
@@ -59,6 +69,18 @@ export function turnOutcome(messages: readonly unknown[], marker: string, busy: 
     const words = wordsOf(m);
     if (words) reply = words;
   }
-  const done = !busy && !!last && typeof last.info?.time?.completed === 'number';
-  return { sent: true, done, reply };
+  if (busy) return { sent: true, done: false, reply };
+  if (!last) return { sent: true, done: sawBusy, reply: null };
+  if (last.info?.error) return { sent: true, done: true, reply: null };
+  return { sent: true, done: typeof last.info?.time?.completed === 'number', reply };
+}
+
+/** A reply as plain text for a comment thread: no markdown emphasis, code marks, headings or link targets. */
+export function plainReply(text: string): string {
+  return text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/(^|[\s(])[*_]([^*_\n]+)[*_](?=[\s).,!?:;]|$)/g, '$1$2')
+    .trim();
 }

@@ -91,6 +91,9 @@ function Author({ name, kortix, email }: { name: string; kortix?: boolean; email
  * The comment layer over the stage: a pin per open thread on the slide on screen, and the
  * composer at the point the Comment tool placed. Pins follow their element.
  */
+/** Slide pixels between an element's top edge and the bottom of its pin. */
+const PIN_GAP = 4;
+
 export function DeckCommentLayer({ scale }: { scale: number }) {
   const t = useTranslations('artifacts.deck.comments');
   const store = useDeckStore();
@@ -108,7 +111,8 @@ export function DeckCommentLayer({ scale }: { scale: number }) {
     if (!c.elId) return { x: c.x, y: c.y };
     const b = boxes.get(c.elId);
     if (!b) return null;
-    return { x: b.x + Math.min(1, Math.max(0, c.x)) * b.w, y: b.y + Math.min(1, Math.max(0, c.y)) * b.h };
+    // Above the element's top edge, at the clicked x: the pin never covers the element's text.
+    return { x: b.x + Math.min(1, Math.max(0, c.x)) * b.w, y: b.y - PIN_GAP };
   };
   return (
     <div className="pointer-events-none absolute inset-0" data-testid="deck-comment-layer">
@@ -172,6 +176,7 @@ function CommentDraft({ scale }: { scale: number }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setDraft({ slideId: comment.slideId, ...anchor, px: comment.x, py: comment.y });
     setText('');
+    setToKortix(false);
   }, [comment, bridge]);
   const submit = () => {
     if (!draft || !text.trim()) return;
@@ -211,6 +216,8 @@ function CommentDraft({ scale }: { scale: number }) {
           maxLength={COMMENT_MAX}
           placeholder={t('placeholder')}
           aria-label={t('placeholder')}
+          // The popover is the box: the field draws none of its own.
+          className="border-0 bg-transparent px-1 focus:ring-0"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing) return;
@@ -370,7 +377,7 @@ function Thread({ comment: c, n, focused, slideLabel }: { comment: DeckComment; 
             <div className="flex items-center gap-2">
               <Author name={r.author} kortix={kortix} />
               <span className="min-w-0 flex-1 truncate text-xs font-medium">{r.author}</span>
-              {own && editable ? (
+              {(own || (kortix && mine)) && editable ? (
                 <Button size="xs" variant="ghost" className="-me-2" onClick={() => ops.removeReply(c.id, r.id)}>
                   {t('delete')}
                 </Button>

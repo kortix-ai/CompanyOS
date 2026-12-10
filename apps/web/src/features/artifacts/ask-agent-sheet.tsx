@@ -103,6 +103,8 @@ function useMadeInSession(projectId: string, artifact: ArtifactDetail, enabled: 
  */
 /** While the agent works, the artifact is read this often, so its edits show as they land. */
 const AGENT_WORK_POLL_MS = 4_000;
+/** A followed turn that never reports its end is let go after this long. */
+const TURN_CAP_MS = 10 * 60_000;
 
 /**
  * A message for the chat from outside it. A new `id` sends again. With `marker` (a line of
@@ -127,9 +129,12 @@ function useTurnWatch(
     end.current = onEnd;
   });
   const { messages, isBusy } = session;
+  // The watch the session was seen busy for, after its message was sent.
+  const sawBusy = useRef<number | null>(null);
   useEffect(() => {
     if (!watch) return;
-    const outcome = turnOutcome(messages, watch.marker, isBusy);
+    const outcome = turnOutcome(messages, watch.marker, isBusy, sawBusy.current === watch.id);
+    if (outcome.sent && isBusy) sawBusy.current = watch.id;
     if (outcome.done) end.current(watch.id, outcome.reply);
   }, [messages, isBusy, watch]);
 }
@@ -237,13 +242,33 @@ export function AskAgentSheet({
     // A newer Ask replaces the one followed: the older one ends here, without words.
     if (prev) onTurnEndRef.current?.(prev.id, null);
   }, [request]);
+  /** The chat the followed Ask went to (null until a new chat exists). */
+  const watchSession = useRef<string | null>(null);
   /** Once per followed Ask. */
   const endTurn = (id: number, reply: string | null) => {
     if (watchRef.current?.id !== id) return;
     watchRef.current = null;
+    watchSession.current = null;
     setWatch(null);
     onTurnEnd?.(id, reply);
   };
+  const endRef = useRef(endTurn);
+  useEffect(() => {
+    endRef.current = endTurn;
+  });
+  // A turn that never reports its end (a lost stream, a stuck session) is let go.
+  useEffect(() => {
+    if (!watch) return;
+    const timer = window.setTimeout(() => endRef.current(watch.id, null), TURN_CAP_MS);
+    return () => window.clearTimeout(timer);
+  }, [watch]);
+  // The person switched to another chat: the followed turn is not in it, so it ends here.
+  useEffect(() => {
+    const id = watchRef.current?.id;
+    if (id === undefined) return;
+    if (watchSession.current === null) watchSession.current = sessionId;
+    else if (watchSession.current !== sessionId) endRef.current(id, null);
+  }, [sessionId, watch]);
 
   return (
     // The page background, not the sheet's `bg-surface`: the column reads as part of the artifact page.

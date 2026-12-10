@@ -35,6 +35,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { useTranslations } from '@/i18n/use-translations';
 
 import { Divider, useModKey } from '../doc-chrome';
+import { announceDeck } from './deck-ask';
 import { useDeck, useDeckStore } from './deck-context';
 import { DeckInsertTools } from './deck-insert-bar';
 import { addSlideFrom } from './deck-rail';
@@ -306,11 +307,23 @@ function ZoomMenu() {
         {editable ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={!canUndo} onSelect={undo}>
+            <DropdownMenuItem
+              disabled={!canUndo}
+              onSelect={() => {
+                undo();
+                announceDeck(t('undone'));
+              }}
+            >
               {t('undo')}
               <DropdownMenuShortcut>{mod}Z</DropdownMenuShortcut>
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!canRedo} onSelect={redo}>
+            <DropdownMenuItem
+              disabled={!canRedo}
+              onSelect={() => {
+                redo();
+                announceDeck(t('redone'));
+              }}
+            >
               {t('redo')}
               <DropdownMenuShortcut>⇧{mod}Z</DropdownMenuShortcut>
             </DropdownMenuItem>

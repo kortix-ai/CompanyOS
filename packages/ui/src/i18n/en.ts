@@ -9920,7 +9920,9 @@ const catalog = {
         "placeholder": "Describe a change",
         "send": "Send",
         "conflict": "Kortix changed an element you edited",
-        "keepMine": "Undo"
+        "keepMine": "Undo",
+        "conflictElsewhere": "An element you edited changed elsewhere",
+        "editing": "Kortix is editing the deck"
       },
       "comments": {
         "tab": "Comments",
@@ -9940,7 +9942,9 @@ const catalog = {
         "delete": "Delete",
         "reply": "Reply",
         "send": "Send"
-      }
+      },
+      "undone": "Undone",
+      "redone": "Redone"
     }
   },
   "emailConnect": {

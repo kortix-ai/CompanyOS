@@ -11,9 +11,13 @@
  * An element is compared whole when it holds no other element, and by its own attributes when
  * it does (a group: its box), so a moved group and an agent edit inside it both stay. Elements
  * and slides the person added stay; ones the person deleted go unless the agent changed them.
- * Slide attributes and speaker notes, and the comments template, follow the same rule.
+ * Placement is a second property with the same rule: the parent (slide or group) and the
+ * previous sibling among the ids all three decks share. So a slide reorder, an element moved
+ * to another slide or within one, and an ungroup (children lifted out, group deleted) stay.
+ * Slide attributes and speaker notes, `#deck-theme`, the `<html>` attributes and `<title>`
+ * follow the same rule as units; the comments template is merged per comment id.
  */
-import { commentsText, parseComments, setCommentsIn } from './deck-comments-model';
+import { commentsText, parseComments, setCommentsIn, type DeckComment } from './deck-comments-model';
 import { parseDeck, serializeDeck, type DeckOpResult } from './deck-model';
 
 export interface MergeResult {
@@ -87,17 +91,135 @@ function insertLike(source: Element, clone: Element, parent: Element, find: (id:
   else parent.appendChild(clone);
 }
 
+type Attr = 'data-el' | 'data-slide';
+
+/** The parent key of a node: `s:<slide>` / `e:<element>` for elements, `body` for slides. */
+function parentKey(el: Element, attr: Attr): string {
+  if (attr === 'data-slide') return 'body';
+  const p = el.parentElement?.closest('[data-el], section.slide');
+  if (!p) return '';
+  return p.hasAttribute('data-el') ? `e:${p.getAttribute('data-el')}` : `s:${p.getAttribute('data-slide')}`;
+}
+
+/** The nearest previous sibling (same parent) whose id is in `shared`, or ''. */
+function prevShared(el: Element, attr: Attr, shared: Set<string>): string {
+  let prev = el.previousElementSibling;
+  while (prev) {
+    const id = prev.getAttribute(attr);
+    if (id && shared.has(id)) return id;
+    prev = prev.previousElementSibling;
+  }
+  return '';
+}
+
+const placeSig = (el: Element, attr: Attr, shared: Set<string>) => `${parentKey(el, attr)}|${prevShared(el, attr, shared)}`;
+
+/** The parent in `doc` for a parent key, or null. */
+function parentIn(doc: Document, key: string): Element | null {
+  if (key === 'body') return doc.body;
+  if (key.startsWith('e:')) return byId(doc, 'data-el').get(key.slice(2)) ?? null;
+  if (key.startsWith('s:')) return byId(doc, 'data-slide').get(key.slice(2)) ?? null;
+  return null;
+}
+
+/** The end of a parent's content: before a slide's notes, or the comments at the end of the body. */
+function appendInto(parent: Element, node: Element) {
+  const last = parent.matches('section.slide')
+    ? notesOf(parent)
+    : parent.querySelector(':scope > template[data-comments]');
+  if (last) last.before(node);
+  else parent.appendChild(node);
+}
+
+/** Put `node` into `parent` right after the sibling `prevId`, or first among the ids of `attr`. */
+function placeAt(node: Element, parent: Element, prevId: string, attr: Attr) {
+  const prev = prevId
+    ? [...parent.children].find((c) => c !== node && c.getAttribute(attr) === prevId)
+    : null;
+  if (prev) {
+    prev.after(node);
+    return;
+  }
+  const first = [...parent.children].find((c) => c !== node && c.hasAttribute(attr));
+  if (first) first.before(node);
+  else appendInto(parent, node);
+}
+
+const shared = (a: Map<string, Element>, b: Map<string, Element>, c: Map<string, Element>) =>
+  new Set([...a.keys()].filter((id) => b.has(id) && c.has(id)));
+
+/** Three-way merge of one unit: `null` when the agent's version stands. */
+const pick = (b: string, m: string, t: string) => (m !== b && t === b ? m : null);
+
+function mergeHead(B: Document, M: Document, T: Document): boolean {
+  let changed = false;
+  // `#deck-theme`, whole.
+  const theme = (d: Document) => d.querySelector('style#deck-theme');
+  const mTheme = pick(theme(B)?.outerHTML ?? '', theme(M)?.outerHTML ?? '', theme(T)?.outerHTML ?? '');
+  if (mTheme !== null) {
+    const mine = theme(M);
+    const t = theme(T);
+    if (mine && t) t.textContent = mine.textContent;
+    else if (mine) T.head.appendChild(T.importNode(mine, true));
+    else t?.remove();
+    changed = true;
+  }
+  // The `<html>` attributes.
+  if (pick(ownSig(B.documentElement), ownSig(M.documentElement), ownSig(T.documentElement)) !== null) {
+    copyAttributes(M.documentElement, T.documentElement);
+    changed = true;
+  }
+  // `<title>`.
+  const title = pick(B.title, M.title, T.title);
+  if (title !== null) {
+    T.title = title;
+    changed = true;
+  }
+  return changed;
+}
+
+const commentKey = (c: DeckComment) => JSON.stringify(c);
+
+/** Per comment id: a side's change stands over an unchanged copy; both changed, the person's. */
+function mergeComments(bText: string | null, mText: string | null, tText: string | null): DeckComment[] {
+  const b = new Map(parseComments(bText).map((c) => [c.id, c]));
+  const m = new Map(parseComments(mText).map((c) => [c.id, c]));
+  const t = new Map(parseComments(tText).map((c) => [c.id, c]));
+  const out: DeckComment[] = [];
+  const keep = (id: string) => {
+    const bc = b.get(id);
+    const mc = m.get(id);
+    const tc = t.get(id);
+    const same = (x?: DeckComment, y?: DeckComment) => !!x && !!y && commentKey(x) === commentKey(y);
+    if (!bc) return mc ?? tc ?? null;
+    if (!mc) return tc && !same(tc, bc) ? tc : null; // the person deleted it
+    if (!tc) return same(mc, bc) ? null : mc; // the agent deleted it
+    return same(mc, bc) ? tc : mc;
+  };
+  const seen = new Set<string>();
+  for (const id of [...t.keys(), ...m.keys()]) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const c = keep(id);
+    if (c) out.push(c);
+  }
+  return out;
+}
+
 export function mergeAgentEdit(base: string, mine: string, theirs: string): MergeResult {
   if (mine === base || mine === theirs) return { html: theirs, conflicts: [] };
   const B = parseDeck(base).doc;
   const M = parseDeck(mine).doc;
   const T = parseDeck(theirs).doc;
   const conflicts: string[] = [];
-  let changed = false;
+  let changed = mergeHead(B, M, T);
 
   // ── Slides ──
   const bSlides = byId(B, 'data-slide');
+  const mSlides = byId(M, 'data-slide');
   const tSlides = () => byId(T, 'data-slide');
+  const sharedSlides = shared(bSlides, mSlides, tSlides());
+  const tSlidePlaces = new Map([...tSlides()].map(([id, el]) => [id, placeSig(el, 'data-slide', sharedSlides)]));
   for (const m of slidesOf(M)) {
     const id = m.getAttribute('data-slide');
     if (!id) continue;
@@ -115,7 +237,14 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
       changed = true;
       continue;
     }
-    if (!t || slideSig(m) === slideSig(b) || slideSig(t) !== slideSig(b)) continue;
+    if (!t) continue;
+    // Order: the person moved it and the agent did not.
+    const mPlace = placeSig(m, 'data-slide', sharedSlides);
+    if (pick(placeSig(b, 'data-slide', sharedSlides), mPlace, tSlidePlaces.get(id) ?? '') !== null) {
+      placeAt(t, T.body, prevShared(m, 'data-slide', sharedSlides), 'data-slide');
+      changed = true;
+    }
+    if (slideSig(m) === slideSig(b) || slideSig(t) !== slideSig(b)) continue;
     copyAttributes(m, t);
     const mNotes = notesOf(m);
     const tNotes = notesOf(t);
@@ -124,19 +253,14 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
     else tNotes?.remove();
     changed = true;
   }
-  const mSlides = byId(M, 'data-slide');
-  for (const [id, b] of bSlides) {
-    if (mSlides.has(id)) continue;
-    const t = tSlides().get(id);
-    if (t && t.outerHTML === b.outerHTML) {
-      t.remove();
-      changed = true;
-    }
-  }
 
   // ── Elements ──
   const bEls = byId(B, 'data-el');
+  const mEls = byId(M, 'data-el');
   const tEls = () => byId(T, 'data-el');
+  const sharedEls = shared(bEls, mEls, tEls());
+  // The agent's placements before this merge moves anything.
+  const tPlaces = new Map([...tEls()].map(([id, el]) => [id, placeSig(el, 'data-el', sharedEls)]));
   const handled = new Set<string>();
   for (const m of M.querySelectorAll(EL)) {
     const id = m.getAttribute('data-el')!;
@@ -146,10 +270,7 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
     if (!b) {
       if (t) continue;
       // Added by the person: placed in the same parent, next to the same sibling.
-      const parentSrc = m.parentElement?.closest('[data-el], section.slide');
-      if (!parentSrc) continue;
-      const parentId = parentSrc.getAttribute('data-el') ?? parentSrc.getAttribute('data-slide');
-      const parent = parentSrc.hasAttribute('data-el') ? tEls().get(parentId!) : tSlides().get(parentId!);
+      const parent = parentIn(T, parentKey(m, 'data-el'));
       if (!parent) continue;
       const clone = T.importNode(m, true) as Element;
       for (const inner of clone.querySelectorAll(EL)) {
@@ -161,29 +282,58 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
       changed = true;
       continue;
     }
-    if (elSig(m) === elSig(b) && isLeaf(m) === isLeaf(b)) continue;
+    const contentChanged = !(elSig(m) === elSig(b) && isLeaf(m) === isLeaf(b));
     if (!t) {
-      conflicts.push(id);
+      if (contentChanged) conflicts.push(id);
       continue;
     }
+    // Placement: the parent and the previous shared sibling.
+    const bPlace = placeSig(b, 'data-el', sharedEls);
+    const mPlace = placeSig(m, 'data-el', sharedEls);
+    const tPlace = tPlaces.get(id) ?? '';
+    if (pick(bPlace, mPlace, tPlace) !== null) {
+      const parent = parentIn(T, parentKey(m, 'data-el'));
+      if (parent && !t.contains(parent)) {
+        placeAt(t, parent, prevShared(m, 'data-el', sharedEls), 'data-el');
+        changed = true;
+      }
+    } else if (mPlace !== bPlace && tPlace !== bPlace && mPlace !== tPlace) conflicts.push(id);
+    if (!contentChanged) continue;
     if (elSig(t) === elSig(m)) continue;
     if (elSig(t) !== elSig(b) || isLeaf(t) !== isLeaf(b)) {
-      conflicts.push(id);
+      if (!conflicts.includes(id)) conflicts.push(id);
       continue;
     }
     if (isLeaf(m)) t.replaceWith(T.importNode(m, true));
     else copyAttributes(m, t);
     changed = true;
   }
-  const mEls = byId(M, 'data-el');
+  // Deleted by the person: gone unless the agent changed it. A container's descendants that
+  // still exist (kept by the person, or new from the agent) are lifted out first.
   for (const [id, b] of bEls) {
     if (mEls.has(id)) continue;
     const t = tEls().get(id);
     if (!t) continue;
-    if (t.outerHTML === b.outerHTML) {
+    // A container compares by its own attributes: its children may have moved out already.
+    if (isLeaf(b) ? t.outerHTML !== b.outerHTML : ownSig(t) !== ownSig(b)) {
+      conflicts.push(id);
+      continue;
+    }
+    for (const child of [...t.children]) {
+      const cid = child.getAttribute('data-el');
+      if (cid && (mEls.has(cid) || !bEls.has(cid))) t.before(child);
+    }
+    t.remove();
+    changed = true;
+  }
+  // Slides deleted by the person: gone unless the agent changed them.
+  for (const [id, b] of bSlides) {
+    if (mSlides.has(id)) continue;
+    const t = tSlides().get(id);
+    if (t && slideSig(t) === slideSig(b) && t.outerHTML === b.outerHTML) {
       t.remove();
       changed = true;
-    } else conflicts.push(id);
+    }
   }
 
   // ── Comments ──
@@ -191,33 +341,45 @@ export function mergeAgentEdit(base: string, mine: string, theirs: string): Merg
   const mText = commentsText(M);
   const tText = commentsText(T);
   if (mText !== bText && mText !== tText) {
-    const mine = parseComments(mText);
-    if (tText === bText) setCommentsIn(T, mine);
-    else {
-      // Both changed: every comment of either side, the person's copy where both have one.
-      const ids = new Set(mine.map((c) => c.id));
-      setCommentsIn(T, [...parseComments(tText).filter((c) => !ids.has(c.id)), ...mine]);
-    }
+    setCommentsIn(T, tText === bText ? parseComments(mText) : mergeComments(bText, mText, tText));
     changed = true;
   }
 
   return { html: changed ? serializeDeck(T) : theirs, conflicts };
 }
 
-/** Put `mine`'s version of `ids` back into `current` (the conflict toast's Undo). */
+/**
+ * Put `mine`'s version of `ids` back into `current` (the conflict toast's Undo): replaced where
+ * both have it, re-inserted at the person's parent and sibling where the agent deleted it, and
+ * removed where the person had deleted it.
+ */
 export function restoreElements(current: string, mine: string, ids: readonly string[]): DeckOpResult {
   const C = parseDeck(current).doc;
   const M = parseDeck(mine).doc;
-  const cEls = byId(C, 'data-el');
   const mEls = byId(M, 'data-el');
   const slides = new Set<string>();
+  const slideOf = (el: Element) => el.closest('section.slide')?.getAttribute('data-slide');
   for (const id of ids) {
-    const c = cEls.get(id);
+    const c = byId(C, 'data-el').get(id);
     const m = mEls.get(id);
-    if (!c || !m || !c.isConnected) continue;
-    const slide = c.closest('section.slide')?.getAttribute('data-slide');
-    c.replaceWith(C.importNode(m, true));
-    if (slide) slides.add(slide);
+    if (c && m) {
+      const slide = slideOf(c);
+      c.replaceWith(C.importNode(m, true));
+      if (slide) slides.add(slide);
+    } else if (c) {
+      const slide = slideOf(c);
+      c.remove();
+      if (slide) slides.add(slide);
+    } else if (m) {
+      const parent = parentIn(C, parentKey(m, 'data-el'));
+      if (!parent) continue;
+      const clone = C.importNode(m, true) as Element;
+      // One copy of each id: the person's inner elements replace any the agent kept elsewhere.
+      for (const inner of clone.querySelectorAll(EL)) byId(C, 'data-el').get(inner.getAttribute('data-el')!)?.remove();
+      insertLike(m, clone, parent, (eid) => byId(C, 'data-el').get(eid) ?? null, 'data-el');
+      const slide = slideOf(clone);
+      if (slide) slides.add(slide);
+    }
   }
   if (!slides.size) return { html: current, slides: [] };
   return { html: serializeDeck(C), slides: [...slides] };

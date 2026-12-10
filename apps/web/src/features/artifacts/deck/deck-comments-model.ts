@@ -256,10 +256,18 @@ export function pinPlace(
 type Rect = { left: number; top: number; w: number; h: number };
 
 /**
- * The top for a floating bar (the text toolbar) that covers no comment pin: it moves up above each
- * pin it meets, `gap` clear. Null when that would leave the view (`minTop`): the caller puts it elsewhere.
+ * The top for a floating bar (the text toolbar) that covers no comment pin. Going `up`, it moves
+ * above each pin it meets, `gap` clear, and `limit` is the lowest allowed top; going `down`, it
+ * moves below each pin, and `limit` is the highest allowed bottom. Null when that would leave the
+ * view: the caller puts it elsewhere.
  */
-export function clearOfPins(bar: Rect, pins: readonly Rect[], minTop: number, gap: number): number | null {
+export function clearOfPins(
+  bar: Rect,
+  pins: readonly Rect[],
+  limit: number,
+  gap: number,
+  dir: 'up' | 'down' = 'up',
+): number | null {
   const hits = (top: number) =>
     pins.filter(
       (p) => p.left < bar.left + bar.w && p.left + p.w > bar.left && p.top < top + bar.h && p.top + p.h > top,
@@ -268,8 +276,10 @@ export function clearOfPins(bar: Rect, pins: readonly Rect[], minTop: number, ga
   for (let i = 0; i <= pins.length; i++) {
     const over = hits(top);
     if (!over.length) return top;
-    top = Math.min(...over.map((p) => p.top)) - gap - bar.h;
-    if (top < minTop) return null;
+    top = dir === 'up'
+      ? Math.min(...over.map((p) => p.top)) - gap - bar.h
+      : Math.max(...over.map((p) => p.top + p.h)) + gap;
+    if (dir === 'up' ? top < limit : top + bar.h > limit) return null;
   }
   return null;
 }

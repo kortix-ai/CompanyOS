@@ -179,6 +179,12 @@ describe('pinPlace', () => {
 
 describe('clearOfPins', () => {
   const bar = { left: 100, top: 60, w: 300, h: 32 };
+  test('moving down, a bar over a pin moves below it; null past the bottom limit', () => {
+    const low = { left: 100, top: 300, w: 300, h: 32 };
+    expect(clearOfPins(low, [{ left: 500, top: 300, w: 40, h: 24 }], 900, 8, 'down')).toBe(300);
+    expect(clearOfPins(low, [{ left: 200, top: 310, w: 40, h: 24 }], 900, 8, 'down')).toBe(310 + 24 + 8);
+    expect(clearOfPins(low, [{ left: 200, top: 310, w: 40, h: 24 }], 360, 8, 'down')).toBeNull();
+  });
   test('a bar that covers no pin stays where it is', () => {
     expect(clearOfPins(bar, [{ left: 500, top: 70, w: 40, h: 24 }], 0, 8)).toBe(60);
   });

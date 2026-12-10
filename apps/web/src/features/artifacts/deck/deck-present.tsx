@@ -38,7 +38,7 @@ import { createPortal } from 'react-dom';
 
 import { useTranslations } from '@/i18n/use-translations';
 
-import { useDeck, useDeckStore } from './deck-context';
+import { DeckStageContext, useDeck, useDeckStore } from './deck-context';
 import { PresentMedia } from './deck-present-media';
 import { DeckPresenter, openPresenterWindow } from './deck-presenter';
 import {
@@ -106,15 +106,16 @@ export interface PresentControls {
 const prefersReducedMotion = (win: Window) =>
   win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
-/** Pause every video and audio in `root` and in the same-origin frames inside it (the editor's stage). */
-function quietPage(root: Element): void {
-  const media = [...root.querySelectorAll<HTMLMediaElement>('video, audio')];
-  for (const frame of root.querySelectorAll('iframe')) {
-    try {
-      media.push(...(frame.contentDocument?.querySelectorAll<HTMLMediaElement>('video, audio') ?? []));
-    } catch {
-      // A cross-origin frame (an embedded player) is not ours to reach.
-    }
+/**
+ * Pause every video and audio on this editor's stage. Only the stage: other media on the page
+ * (a chat attachment, another tab's player) is not the deck's to stop.
+ */
+function quietStage(frame: HTMLIFrameElement | null): void {
+  let media: HTMLMediaElement[] = [];
+  try {
+    media = [...(frame?.contentDocument?.querySelectorAll<HTMLMediaElement>('video, audio') ?? [])];
+  } catch {
+    // The stage is same-origin by design; a refused read leaves it playing.
   }
   for (const el of media) el.pause();
 }
@@ -136,6 +137,7 @@ export function DeckPresent({
 }) {
   const t = useTranslations('artifacts.deck');
   const store = useDeckStore();
+  const stage = useContext(DeckStageContext);
   const slides = useDeck((s) => s.slides);
   const order = useMemo(() => presentableSlides(slides), [slides]);
   const orderRef = useRef(order);
@@ -198,8 +200,8 @@ export function DeckPresent({
         (el) => el !== root && !el.hasAttribute('inert'),
       );
       for (const el of inerted) el.setAttribute('inert', '');
-      // A video playing in the editor behind stops: only the presentation plays sound.
-      for (const el of inerted) quietPage(el);
+      // A video playing on the editor's stage behind stops: only the presentation plays sound.
+      quietStage(stage?.frame() ?? null);
       // Refused (no gesture left after the popup, or no permission): the root stays a fixed
       // overlay over the whole viewport.
       try {
@@ -211,7 +213,7 @@ export function DeckPresent({
       setState(initialPresent(ids, startIndex(s.slides, ids, s.currentSlideId)));
       setSession({ sid, root, popup, inerted });
     });
-  }, [store, artifactId, title]);
+  }, [store, artifactId, title, stage]);
 
   // The deck changed while presenting (an agent's write): stay on the same slide.
   useEffect(() => {

@@ -188,9 +188,11 @@ export function DeckTextTools({
       if (top === above) {
         const pins = [...(container.current?.querySelectorAll<HTMLElement>('[data-testid=deck-comment-pin]') ?? [])]
           .map((p) => ({ left: p.offsetLeft, top: p.offsetTop, w: p.offsetWidth, h: p.offsetHeight }));
-        // No room above them: under the element, when it fits there.
-        top = clearOfPins({ left, top, w: node.offsetWidth, h: BAR_H }, pins, visTop, GAP / 2)
-          ?? (below + BAR_H <= visBottom ? below : above);
+        // No room above them: under the element, clear of any pin there too, when it fits.
+        const bar = { left, top, w: node.offsetWidth, h: BAR_H };
+        top = clearOfPins(bar, pins, visTop, GAP / 2)
+          ?? clearOfPins({ ...bar, top: below }, pins, visBottom, GAP / 2, 'down')
+          ?? above;
       }
       node.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
       setSide(top < r.y * k ? 'top' : 'bottom');

@@ -935,7 +935,8 @@ export function ProjectScreen() {
             projectSessionId={threadProjectSessionId}
             onBack={handleBack}
             onOpenDrawer={openDrawer}
-            onOpenRightDrawer={canOpenSessionActions ? openActiveSessionActions : undefined}
+            // A Bot chat has no session actions (pin, archive, delete): web's Bot header has none.
+            onOpenRightDrawer={canOpenSessionActions && !threadBot ? openActiveSessionActions : undefined}
             onRenamePress={canRenameSession && !threadBot ? renameActiveSession : undefined}
             // A Bot chat is one person and the Bot: no Share (web's Bot header).
             onAddPeople={canShareSession && !threadBot ? shareActiveSession : undefined}

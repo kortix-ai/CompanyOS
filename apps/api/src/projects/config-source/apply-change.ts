@@ -68,7 +68,11 @@
  *    `project.agent.write` alone. A change never exempts a file by importing
  *    it: a file it adds to the import set (present at `base` or not) and a
  *    file it drops from it take their path right. 403 naming the action,
- *    with the route's code.
+ *    with the route's code. With `path_access` on (and the volume serving
+ *    the workspace), each path's level comes from the Drive-style resolver
+ *    of iam/path-access.ts (its tree path, the principal's rule, the config
+ *    grants that reach it). While no config grant is stored, it answers as
+ *    above: the same refused action and the same verdict.
  * 3. Section permissions: each `kortix.yaml` section the change moves needs
  *    the action its direct route asserts (`requiredManifestActions`); a change
  *    after which an agent newly holds `project.config.automerge` needs a
@@ -191,13 +195,24 @@ import { parseManifestText, validateManifest, type ManifestIssue } from '@kortix
 import { structuredPatch } from 'diff';
 import { createHash } from 'node:crypto';
 import { HTTPException } from 'hono/http-exception';
+import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
+import { featureFlagDef, resolveFeatureFlag } from '../../feature-flags/registry';
 import { DriveStorageError, VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { assertNoGrantEscalationBy } from '../../iam/agent-grant-ceiling';
 import { authorize, type Verdict } from '../../iam/authorize';
 import { buildDenialError } from '../../iam/denial-message';
-import { configWriteAction, configWriteTargets, loadConfigWriteFacts, pathLevel, pathLevelAtLeast } from '../../iam/path-access';
+import {
+  configWriteAction,
+  configWriteTargets,
+  loadConfigAccessFacts,
+  loadConfigPrincipal,
+  loadConfigWriteFacts,
+  pathLevel,
+  pathLevelAtLeast,
+  type ConfigAccessFacts,
+} from '../../iam/path-access';
 import { actsAsFullIdentity } from '../../iam/person-credential';
 import { logger } from '../../lib/logger';
 import { boundedIssues } from '../../openapi';
@@ -416,6 +431,20 @@ async function servingVolume(project: ConfigStoreProject): Promise<ConfigVolume 
 }
 
 /**
+ * Whether `path_access` is on for `project` (Drive-style Access Plan A2.2):
+ * from a `ProjectRow`'s metadata with no query; a bare git project reads its
+ * row. Asked only once the config volume serves the workspace, so the flag
+ * never decides a workspace git serves.
+ */
+async function pathAccessFlag(project: ConfigStoreProject): Promise<boolean> {
+  if ('metadata' in project) return resolveFeatureFlag(project.metadata, 'path_access');
+  return featureFlagDef('path_access').available() && (await projectFeatureFlagEnabled(project.projectId, 'path_access'));
+}
+
+/** The principal and its config grants with `path_access` on, read at most once per request; null: the flag is off. */
+type ConfigPrincipalLoader = (() => Promise<Omit<ConfigAccessFacts, 'root'>>) | null;
+
+/**
  * 400 `config_change_too_large` for a change past one of its 3 bounds, null
  * when it fits: at most {@link CONFIG_CHANGE_MAX_PATHS} paths, a message of
  * at most {@link CONFIG_CHANGE_MAX_MESSAGE_BYTES} bytes (it is recorded for
@@ -513,6 +542,7 @@ async function checkAt(
   on: VersionView,
   opts: ApplyConfigChangeOptions,
   scan: boolean,
+  principal: ConfigPrincipalLoader,
 ): Promise<{ denied: ConfigChangeRefused | null; needsPerson: ConfigChangeRefused | null; record: CompileRecord }> {
   const manifestPath = project.manifestPath ?? null;
   const before = await compileFromReader(on.reader, on.id, manifestPath);
@@ -522,7 +552,7 @@ async function checkAt(
   const pathRefusal = configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ?? (await folderRefusal(planned, on));
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const personRefusal = async () =>
-    (await checkChange(actor, project.projectId, before, compiled, planned)) ??
+    (await checkChange(actor, project.projectId, before, compiled, planned, principal, manifestPath)) ??
     (opts.check ? await opts.check(before, compiled) : null) ??
     (scan ? secretRefusal(scanChange(planned, atBase), !opts.sessionPrincipal && actsAsFullIdentity(opts.authType, actor), change.allowSecrets === true) : null);
   if (!opts.hold) return { denied: pathRefusal ?? (await personRefusal()) ?? validationRefusal(compiled), needsPerson: null, record: after.record };
@@ -556,7 +586,7 @@ async function applyToGit(
   if (!base) return refused(400, 'config_base_unknown', `The config has no version "${change.base}".`, { base: change.base });
   const atBase = await statesAt(base, changedPaths(planned));
   // A git-served workspace holds nothing (P4.4): every check refuses as before.
-  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, { ...opts, hold: undefined }, true)).denied;
+  const denied = missingRemoves(planned, atBase, change.base) ?? (await checkAt(actor, project, change, planned, atBase, base, { ...opts, hold: undefined }, true, null)).denied;
   if (denied) return denied;
   return configWriterFor(git).applyChange({
     files: planned.files.map(({ path, content }) => ({ path, content })),
@@ -667,13 +697,17 @@ async function applyToVolume(
   const modes = new Map(planned.files.map((f) => [f.path, modeToSend(atBase.get(f.path) ?? null)]));
 
   const author = await authorOf(actor, opts);
+  // `path_access` on (the volume serves the workspace): check 2 asks the Drive-style resolver. The principal and the
+  // config grants that reach it are read once per request, by the first check with a path to decide.
+  let loading: ReturnType<NonNullable<ConfigPrincipalLoader>> | undefined;
+  const principal: ConfigPrincipalLoader = (await pathAccessFlag(project)) ? () => (loading ??= loadConfigPrincipal(actor, project.projectId)) : null;
   let on: VersionView = base;
   let mergeWaitLeft = MERGE_WAIT_MS;
   for (let save = 1; ; save++) {
     // The secret scan reads only the changed files, which hold the same bytes at every head a retry saves on.
     let checked: Awaited<ReturnType<typeof checkAt>>;
     try {
-      checked = await checkAt(actor, project, change, planned, atBase, on, opts, save === 1);
+      checked = await checkAt(actor, project, change, planned, atBase, on, opts, save === 1, principal);
     } catch (err) {
       const tooLarge = listingRefusal(err);
       if (tooLarge) return tooLarge;
@@ -1040,26 +1074,43 @@ function writeTargets(planned: PlannedChange, manifest: Set<string>): string[] {
   return targets;
 }
 
-/** Checks 2 to 4 of the header, against one head; null when the change may be saved there. */
-async function checkChange(actor: Actor, projectId: string, before: CompiledVersion, after: CompiledVersion, planned: PlannedChange): Promise<ConfigChangeRefused | null> {
+/**
+ * Checks 2 to 4 of the header, against one head; null when the change may be
+ * saved there. With `path_access` on (`principal`), check 2 takes each path's
+ * level from the Drive-style resolver (iam/path-access.ts): the same answer,
+ * the same refused action and the same verdict as today while no config grant
+ * is stored.
+ */
+async function checkChange(
+  actor: Actor,
+  projectId: string,
+  before: CompiledVersion,
+  after: CompiledVersion,
+  planned: PlannedChange,
+  principal: ConfigPrincipalLoader,
+  manifestPath: string | null,
+): Promise<ConfigChangeRefused | null> {
   const beforeText = before.manifest?.content ?? null;
   const afterText = after.manifest?.content ?? null;
   const grantsBefore = grantsOf(before);
   const grantsAfter = grantsOf(after);
   const ask = (action: string) => authorize(actor, action, { type: 'project', id: projectId });
   const deny = (action: string, verdict: Verdict) => refused(403, verdict.reason ?? 'forbidden', buildDenialError(action, verdict.reason).message, { action });
-  // Check 2: every path at write (`pathLevel`). IAM is asked each path's action once, in order, up to the first refusal.
+  // Check 2: every path at write (`pathLevel`). IAM is asked each path's action once, in order, up to the first path below write.
   const targets = writeTargets(planned, manifestFiles(before, after));
-  const { facts, verdicts } = await loadConfigWriteFacts(targets, ask);
+  const root = after.manifest?.path ?? before.manifest?.path ?? manifestPath ?? 'kortix.yaml';
+  const { facts, verdicts } =
+    principal && targets.length > 0 ? await loadConfigAccessFacts(targets, ask, { ...(await principal()), root }) : await loadConfigWriteFacts(targets, ask);
   const below = targets.find((path) => !pathLevelAtLeast(pathLevel({ config: facts }, 'config', path), 'write'));
-  // The first path below write is the first whose action IAM refused: the load stopped there, so its verdict is held.
+  // The first path below write is the first whose action IAM refused (and, flag on, no config grant raised): the load
+  // stopped there, so its verdict is held.
   if (below !== undefined) return deny(configWriteAction(below), verdicts.get(configWriteAction(below))!);
-  // Check 3: each action the paths did not ask already.
+  // Check 3: each action the paths did not ask already. Past check 2 a verdict it holds is allowed, unless a config
+  // grant raised a path its action refused (`path_access` on): that refusal stands here.
   const required = [...requiredManifestActions(beforeText, afterText, after.manifest?.path ?? before.manifest?.path ?? null)];
   if (grantNewlyHolds(grantsBefore, grantsAfter, PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE)) required.push(PROJECT_ACTIONS.PROJECT_CONFIG_AUTOMERGE);
   for (const action of new Set(required)) {
-    if (verdicts.has(action)) continue;
-    const verdict = await ask(action);
+    const verdict = verdicts.get(action) ?? (await ask(action));
     if (!verdict.allowed) return deny(action, verdict);
   }
   const credential = actor.credential;

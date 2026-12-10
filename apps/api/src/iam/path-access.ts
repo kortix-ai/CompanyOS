@@ -35,20 +35,41 @@
  * (projects/config-source/apply-change.ts), the resource denier
  * (projects/lib/project-resources.ts), `folderAccess` (drives/folders.ts)
  * and a person's `/Project` level (drives/project-folder.ts).
+ *
+ * Config with `path_access` on (Drive-style Access Plan A2.2, parity): facts
+ * with an `access` block ({@link ConfigAccessFacts}) answer through the
+ * Drive-style resolver. A config path has a tree path ({@link treePath}:
+ * `/Agents/<n>.yaml`, `/Skills/…`, `/Config/…`). Its level is the best of
+ * the principal's rule and the config grants that reach it
+ * ({@link listConfigGrants}, `object_type = 'config'`, never `folder`). The
+ * rule is today's answer: write when IAM grants the path's write action
+ * (for an agent: its list ∩ ceiling), manage for an agent file with
+ * `project.agent.write`, else read ({@link roleRule}, {@link agentRule}). So
+ * with no grant stored, every answer equals today's. Facts without `access`
+ * answer by today's rule, unchanged.
  */
+import { and, asc, eq, isNull, or, sql } from 'drizzle-orm';
+import { iamRoles, roleAssignments } from '@kortix/db';
+import { AGENT_FILES_DIR } from '@kortix/manifest-schema';
 import {
   adminReaches,
   type FolderGrant,
+  type FolderLevel,
   type FolderSubject,
   grantCounts,
   grantCovers,
   grantReaches,
   maxFolderAccess,
   NO_PRIVATE_CHANNEL_FOLDERS,
+  pathWithinFolder,
 } from '../drives/folders';
-import { type ConfigFolder, configFolderOf } from '../shared/config-folders';
+import { type ConfigFolder, configFolderOf, configRelativePath } from '../shared/config-folders';
+import { db } from '../shared/db';
+import type { TokenBinding } from '../types';
 import { PROJECT_ACTIONS } from './actions';
-import type { Verdict } from './authorize';
+import { actingTokenBinding, type Actor, type Credential } from './actor';
+import { resolvePrincipal, type Verdict } from './authorize';
+import { objectGrantScoped } from './workspace-scope';
 
 export type PathLevel = 'none' | 'read' | 'write' | 'manage';
 
@@ -115,6 +136,12 @@ export interface ConfigPathFacts {
    * apply-change today, whose routes hide agents and skills by name).
    */
   hidden: ((path: string) => boolean) | null;
+  /**
+   * `path_access` on, and the config volume serves the workspace: the
+   * Drive-style resolver answers ({@link configAccessLevel}). Absent: today's
+   * rule.
+   */
+  access?: ConfigAccessFacts;
 }
 
 /** One principal's Files facts for one request: what `driveSubjectFor` loads. */
@@ -139,6 +166,7 @@ export function pathLevel(facts: PathFacts, store: PathStore, path: string): Pat
 }
 
 function configLevel(path: string, facts: ConfigPathFacts): PathLevel {
+  if (facts.access) return configAccessLevel(path, facts, facts.access);
   if (facts.hidden?.(path)) return 'none';
   if (facts.writes.size === 0) return 'read';
   return facts.writes.has(configWriteAction(path)) ? 'write' : 'read';
@@ -176,6 +204,218 @@ export async function loadConfigWriteFacts(
     writes.add(action);
   }
   return { facts: { writes, hidden: null }, verdicts };
+}
+
+// ─── Config with path_access on (Drive-style Access Plan A2.2) ─────────────
+
+/**
+ * Who a config write is decided for while `path_access` is on:
+ * - `person`: a browser login, an OAuth token, a PAT with no session, Kortix
+ *   itself (it writes as the account's earliest owner);
+ * - `service_account`: a `kortix_sa_` bearer, and a bot key (a workspace key
+ *   of a service account, with no governed agent grant);
+ * - `agent`: a governed agent session or an agent key: it acts as its agent
+ *   (its list ∩ ceiling, `authorize` step 5a);
+ * - `borrowed`: a session that acts as the person who starts it (My Kortix,
+ *   a session of a workspace with no agents). It resolves as that person; its
+ *   cap at read comes with the write decision (A3).
+ */
+export type ConfigPrincipalKind = 'person' | 'service_account' | 'agent' | 'borrowed';
+
+/**
+ * The kind of the principal behind `credential`. `binding`: the PAT's token
+ * row (`actingTokenBinding`); a PAT bound to a session or an agent grant is a
+ * session (`isAgentSessionToken`). A sandbox token has no IAM identity: a
+ * person whom IAM refuses every action.
+ */
+export function configPrincipalKind(credential: Credential, binding: Pick<TokenBinding, 'sessionId' | 'agentGrant'> | null): ConfigPrincipalKind {
+  switch (credential.kind) {
+    case 'service_account':
+      return 'service_account';
+    case 'agent_session':
+      if (credential.agentPrincipal) return 'agent';
+      return credential.serviceAccountKey ? 'service_account' : 'borrowed';
+    case 'pat':
+      return binding && (binding.sessionId != null || binding.agentGrant != null) ? 'borrowed' : 'person';
+    default:
+      return 'person';
+  }
+}
+
+/** The top folders of the config tree. */
+const CONFIG_TREE = { agents: '/Agents', skills: '/Skills', config: '/Config' } as const;
+
+/** An agent file's name: one file of the agent folder, `<name>.yaml` or `.yml` (`agentFileIssues`, manifest-schema). */
+const AGENT_FILE_NAME = /^[^/]+\.ya?ml$/i;
+
+/**
+ * The tree path of config path `configPath`, for a root manifest at `root`
+ * (`kortix.yaml`, or `config/kortix.yaml`): a file of the agent folder beside
+ * the root (`agents/<n>.yaml`) is `/Agents/<n>.yaml`; a path in the `skills`
+ * config folder is `/Skills/<rest>` (a file named `skills`: `/Skills`); any
+ * other path is `/Config/<path>`, the root and the agent folder's other files
+ * included.
+ */
+export function treePath(configPath: string, root: string): string {
+  const path = configRelativePath(configPath) ?? configPath;
+  const agents = `${root.slice(0, root.lastIndexOf('/') + 1)}${AGENT_FILES_DIR}/`;
+  if (path.startsWith(agents) && AGENT_FILE_NAME.test(path.slice(agents.length))) return `${CONFIG_TREE.agents}/${path.slice(agents.length)}`;
+  if (configFolderOf(path) === 'skills') return path === 'skills' ? CONFIG_TREE.skills : `${CONFIG_TREE.skills}/${path.slice('skills/'.length)}`;
+  return `${CONFIG_TREE.config}/${path}`;
+}
+
+/** What a principal may do, as IAM answers it for this request: `authorize` of each config write action asked. */
+export type ConfigMay = (action: ConfigWriteAction) => boolean;
+
+/**
+ * A person's or a service account's level at a config path from its role
+ * (live, per request, never stored). It equals today's check 2: write when
+ * IAM grants the action that writes the path today
+ * ({@link configWriteAction} of the config path), manage for an agent file
+ * (`/Agents`) with `project.agent.write`, else read. Below write it answers
+ * read: the read terms (`project.file.read`, the usable agents and skills)
+ * decide no write and come with the read scope (A4).
+ */
+export function roleRule(may: ConfigMay, configPath: string, tree: string): PathLevel {
+  return liveRule(may, configPath, tree);
+}
+
+/**
+ * An agent's level at a config path while no seeded grant decides it (the
+ * live agent rule): the same as {@link roleRule}, where `may` is IAM's answer
+ * for the agent, its list ∩ ceiling. The automerge term joins it with the
+ * write decision (A3); the seed (A2.3) freezes it into grants.
+ */
+export function agentRule(may: ConfigMay, configPath: string, tree: string): PathLevel {
+  return liveRule(may, configPath, tree);
+}
+
+function liveRule(may: ConfigMay, configPath: string, tree: string): PathLevel {
+  const action = configWriteAction(configPath);
+  if (!may(action)) return 'read';
+  return action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
+}
+
+/**
+ * The best level of `grants` at tree path `tree`: a grant covers its path
+ * and everything below it (`pathWithinFolder`); a grant on a file covers that
+ * file alone. None: no grant covers it.
+ */
+export function grantLevel(grants: readonly Pick<FolderGrant, 'path' | 'level'>[], tree: string): PathLevel {
+  let best: PathLevel = 'none';
+  for (const g of grants) if (RANK[g.level] > RANK[best] && pathWithinFolder(tree, g.path)) best = g.level;
+  return best;
+}
+
+/** The config facts of one principal with `path_access` on: loaded once per request. */
+export interface ConfigAccessFacts {
+  kind: ConfigPrincipalKind;
+  /** The root manifest's path: its agent folder holds the agent files. */
+  root: string;
+  /** The config grants that reach the principal ({@link loadConfigPrincipal}). */
+  grants: readonly FolderGrant[];
+}
+
+/**
+ * The level at config path `path` with `path_access` on: the best of the
+ * principal's rule (an agent's live rule, else its role's; a borrowed
+ * session's is its person's) and its config grants. A path the read scope
+ * hides (`hidden`) takes no rule; a grant still opens it.
+ */
+export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'writes' | 'hidden'>, access: ConfigAccessFacts): PathLevel {
+  const tree = treePath(path, access.root);
+  const may: ConfigMay = (action) => facts.writes.has(action);
+  const rule = facts.hidden?.(path) ? 'none' : access.kind === 'agent' ? agentRule(may, path, tree) : roleRule(may, path, tree);
+  const granted = grantLevel(access.grants, tree);
+  return RANK[granted] > RANK[rule] ? granted : rule;
+}
+
+/**
+ * {@link loadConfigWriteFacts} with `path_access` on: asks IAM each path's
+ * write action once, in the order of `targets`, and stops at the first path
+ * below write by {@link configAccessLevel} (rule and grants). With no grant,
+ * it asks what today's load asks and stops where it stops.
+ */
+export async function loadConfigAccessFacts(
+  targets: readonly string[],
+  ask: (action: ConfigWriteAction) => Promise<Verdict>,
+  access: ConfigAccessFacts,
+): Promise<{ facts: ConfigPathFacts; verdicts: ReadonlyMap<string, Verdict> }> {
+  const verdicts = new Map<string, Verdict>();
+  const writes = new Set<string>();
+  const facts: ConfigPathFacts = { writes, hidden: null, access };
+  for (const path of targets) {
+    const action = configWriteAction(path);
+    if (!verdicts.has(action)) {
+      const verdict = await ask(action);
+      verdicts.set(action, verdict);
+      if (verdict.allowed) writes.add(action);
+    }
+    if (!pathLevelAtLeast(configAccessLevel(path, facts, access), 'write')) break;
+  }
+  return { facts, verdicts };
+}
+
+const LEVEL_BY_ROLE: Record<string, FolderLevel> = { 'folder-reader': 'read', 'folder-writer': 'write', 'folder-manager': 'manage' };
+
+/**
+ * Every live config grant of a project: `kortix.role_assignments` rows with
+ * `object_type = 'config'` and a tree path as the object id, at the levels of
+ * the folder roles. Never a `folder` row: those are the Files grants, which
+ * mounts, Drive listings and search read. A grant to a person or a team
+ * counts here, unlike in Files.
+ */
+export async function listConfigGrants(projectId: string): Promise<FolderGrant[]> {
+  const rows = await db
+    .select({
+      assignmentId: roleAssignments.assignmentId,
+      principalType: roleAssignments.principalType,
+      principalId: roleAssignments.principalId,
+      objectId: roleAssignments.objectId,
+      source: roleAssignments.source,
+      roleKey: iamRoles.key,
+    })
+    .from(roleAssignments)
+    .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+    .where(
+      and(
+        objectGrantScoped(),
+        eq(roleAssignments.scopeId, projectId),
+        eq(roleAssignments.objectType, 'config'),
+        isNull(iamRoles.accountId),
+        or(isNull(roleAssignments.expiresAt), sql`${roleAssignments.expiresAt} > now()`),
+      ),
+    )
+    .orderBy(asc(roleAssignments.createdAt));
+  return rows.flatMap((r) => {
+    const level = LEVEL_BY_ROLE[r.roleKey];
+    const principalType = r.principalType === 'service_account' ? 'agent' : r.principalType === 'user' || r.principalType === 'group' ? r.principalType : null;
+    if (!level || !r.objectId || !principalType) return [];
+    return [{ grantId: r.assignmentId, path: r.objectId, level, principalType, principalId: r.principalId, source: r.source }];
+  });
+}
+
+/**
+ * The principal of `actor` with `path_access` on, and the config grants of
+ * `projectId` that reach it: a person's (a borrowed session's person) to
+ * them and to their teams, an agent's or a service account's to its service
+ * account. Reads the project's config grants once; the token row (a PAT) and
+ * the person's teams (only when a grant names a team) come from IAM's memos.
+ */
+export async function loadConfigPrincipal(actor: Actor, projectId: string): Promise<Omit<ConfigAccessFacts, 'root'>> {
+  const credential = actor.credential;
+  const binding = credential.kind === 'pat' ? (await actingTokenBinding(actor)).binding : null;
+  const kind = configPrincipalKind(credential, binding);
+  const grants = await listConfigGrants(projectId);
+  if (grants.length === 0) return { kind, grants };
+  let subject: FolderSubject;
+  if (credential.kind === 'service_account' || (credential.kind === 'agent_session' && (kind === 'agent' || kind === 'service_account'))) {
+    subject = { agentId: credential.serviceAccountId, projectFolderMade: false };
+  } else {
+    const teams = grants.some((g) => g.principalType === 'group') ? await resolvePrincipal({ type: 'user', id: actor.userId }, actor.accountId) : null;
+    subject = { userId: actor.userId, groupIds: new Set(teams?.groupIds ?? []), projectFolderMade: false };
+  }
+  return { kind, grants: grants.filter((g) => grantReaches(g, subject)) };
 }
 
 /**

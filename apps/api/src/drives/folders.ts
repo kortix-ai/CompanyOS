@@ -32,6 +32,7 @@
 // reaches it (`FolderSubject.agentIds`). Off, people have only their own folder.
 
 import { PRIVATE_CHANNELS_DIR, PROJECT_FOLDER_DIR, SESSION_GROUPS_DIR, isMyKortixAgentName, spaceDriveFolders } from '@kortix/shared';
+import { pathLevel } from '../iam/path-access';
 
 export { PRIVATE_CHANNELS_DIR };
 
@@ -187,7 +188,7 @@ function protectedFolderOf(path: string, channels: PrivateChannelFolders): strin
  * learns that a private channel exists from an empty `/Channels`); and not
  * the project folder the import made (`projectFolderMade`).
  */
-function adminReaches(path: string, channels: PrivateChannelFolders, subject: Pick<FolderSubject, 'adminPeople' | 'projectFolderMade'>): boolean {
+export function adminReaches(path: string, channels: PrivateChannelFolders, subject: Pick<FolderSubject, 'adminPeople' | 'projectFolderMade'>): boolean {
   if (reservedRootInUse(path, channels)) return false;
   if (subject.projectFolderMade && pathWithinFolder(path, PROJECT_FOLDER_DIR)) return false;
   return (!!subject.adminPeople || !personalFolderOf(path)) && !privateChannelFolderOf(path, channels);
@@ -236,21 +237,19 @@ export function grantReaches(grant: FolderGrant, subject: Pick<FolderSubject, 'u
 }
 
 /** A grant on `grant.path` covers `path`: it is at or above it, and no person's or private channel's folder lies between. */
-function grantCovers(grantPath: string, path: string, channels: PrivateChannelFolders): boolean {
+export function grantCovers(grantPath: string, path: string, channels: PrivateChannelFolders): boolean {
   if (!pathWithinFolder(path, grantPath)) return false;
   const guarded = protectedFolderOf(path, channels);
   return !guarded || pathWithinFolder(grantPath, guarded);
 }
 
-/** What `subject` may do at `path`. */
+/**
+ * What `subject` may do at `path`: the Files level of `pathLevel`
+ * (iam/path-access.ts), which holds the rule (the admin reach, the grants that
+ * count, cover the path and reach the subject, the best of their levels).
+ */
 export function folderAccess(path: string, grants: readonly FolderGrant[], subject: FolderSubject): FolderAccess {
-  const channels = subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS;
-  let best: FolderAccess = subject.admin && adminReaches(path, channels, subject) ? 'manage' : 'none';
-  for (const g of grants) {
-    if (best === 'manage') break;
-    if (grantCounts(g, subject.projectFolderMade) && grantCovers(g.path, path, channels) && grantReaches(g, subject)) best = maxFolderAccess(best, g.level);
-  }
-  return best;
+  return pathLevel({ files: { grants, subject } }, 'files', path);
 }
 
 /**

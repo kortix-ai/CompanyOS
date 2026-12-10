@@ -356,6 +356,7 @@ describe('this computer for a host, from the agent files only', () => {
     expect(read(PAIRED_FILES)).toEqual({
       kind: 'connected',
       apiUrl: 'https://api.example.test/v1/tunnel',
+      tunnelId: 'tun-1',
       state: 'online',
       access: 'ask',
       grantedUntil: null,

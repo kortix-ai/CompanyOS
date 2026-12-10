@@ -78,7 +78,10 @@ export interface CreateSandboxOpts {
    * `session_sandboxes` row.
    */
   workloadType?: SandboxWorkloadType;
-  /** Provider-normalized App machine limits. Session snapshots retain their existing limits. */
+  /**
+   * The box size apart from its image's: App machines, and a session whose size
+   * differs from its image's (`session-box-size.ts`). Absent: the image's size.
+   */
   resourceSpec?: {
     cpuCores: number;
     memoryGb: number;
@@ -355,6 +358,14 @@ export interface SandboxProvider {
    * Null when the provider does not report them.
    */
   getBlockedConnections?(externalId: string): Promise<BlockedConnection[] | null>;
+  /**
+   * Change the size of a STOPPED box: only the fields given (GB for memory
+   * and disk). The provider boots the box at once at the new size, cold: its
+   * files and volumes stay, its processes do not. A size it already has is a
+   * success. Throws the provider's refusal otherwise (below the template, over
+   * a cap, a smaller disk, no capacity). Absent on a provider that cannot resize.
+   */
+  resize?(externalId: string, size: { cpuCores?: number; memoryGb?: number; diskGb?: number }): Promise<void>;
   stop(externalId: string, opts?: SandboxStopOptions): Promise<void>;
   remove(externalId: string): Promise<void>;
   getStatus(externalId: string): Promise<SandboxStatus>;

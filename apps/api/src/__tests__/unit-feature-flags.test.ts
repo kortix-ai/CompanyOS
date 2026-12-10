@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { FEATURE_FLAG_KEYS } from '@kortix/api-contract';
 
 import { config } from '../config';
@@ -9,6 +9,8 @@ import {
   configVolumesSwitch,
   isFeatureFlagKey,
   isOperatorOnlyFeatureFlag,
+  pathAccessSwitch,
+  requiredFeatureFlag,
   resolveFeatureFlag,
   resolveFeatureFlags,
 } from '../feature-flags/registry';
@@ -425,17 +427,21 @@ describe('buildFeatureFlagCatalog', () => {
  * break (d) and take the operator lever with it.
  */
 describe('catalogHidden', () => {
-  test('three flags are hidden today: hiding one is a dated, reviewed decision', () => {
+  test('four flags are hidden today: hiding one is a dated, reviewed decision', () => {
     // `apps` graduated (2026-10-14), `session_log` (2026-10-22), `session_log_restore` (2026-11-05),
     // `workspace_volume` (2026-11-23) and `meta_agent` was removed (2026-11-02): none is a flag.
     // The Config Volume Plan adds `config_volume`, `change_request_automerge` and
     // `change_request_lifecycle`: operator-only until the plan graduates them.
-    expect([...HIDDEN_KEYS].sort()).toEqual(['change_request_automerge', 'change_request_lifecycle', 'config_volume']);
+    // The Drive-style Access Plan adds `path_access` until A8.5 folds it into `config_volume`.
+    expect([...HIDDEN_KEYS].sort()).toEqual(['change_request_automerge', 'change_request_lifecycle', 'config_volume', 'path_access']);
   });
 
   for (const key of HIDDEN_KEYS) {
     const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === key);
     if (!def) throw new Error(`Missing registered flag: ${key}`);
+    // A flag that builds on another (`requires`) is checked with that one on.
+    const required = def.requires ? { [def.requires]: true } : {};
+    const requiredOn = def.requires ? resolveFeatureFlag({ experimental: required }, def.requires) : true;
 
     test(`${key}: (a) still resolves to its platform default`, () => {
       // Hidden means "not offered", never "forced off".
@@ -444,8 +450,8 @@ describe('catalogHidden', () => {
     });
 
     test(`${key}: (b) still honours an explicit project override`, () => {
-      expect(resolveFeatureFlag({ experimental: { [key]: false } }, key)).toBe(false);
-      expect(resolveFeatureFlag({ experimental: { [key]: true } }, key)).toBe(def.available());
+      expect(resolveFeatureFlag({ experimental: { ...required, [key]: false } }, key)).toBe(false);
+      expect(resolveFeatureFlag({ experimental: { ...required, [key]: true } }, key)).toBe(def.available() && requiredOn);
     });
 
     test(`${key}: (c) is absent from the catalog while off`, () => {
@@ -455,8 +461,8 @@ describe('catalogHidden', () => {
     });
 
     test(`${key}: (c2) is listed read-only (operator_only) while on, so agents see it`, () => {
-      const row = buildFeatureFlagCatalog({ experimental: { [key]: true } }).find((f) => f.key === key);
-      if (!def.available()) {
+      const row = buildFeatureFlagCatalog({ experimental: { ...required, [key]: true } }).find((f) => f.key === key);
+      if (!def.available() || !requiredOn) {
         // Unavailable on this host: it resolves off, so it stays unlisted.
         expect(row).toBeUndefined();
         return;
@@ -481,6 +487,83 @@ describe('catalogHidden', () => {
       expect(f.operator_only).toBe(hidden);
       expect(isOperatorOnlyFeatureFlag(f.key)).toBe(hidden);
     }
+  });
+});
+
+describe('path_access and KORTIX_PATH_ACCESS', () => {
+  const saved = { pathAccess: config.KORTIX_PATH_ACCESS, configVolumes: config.KORTIX_CONFIG_VOLUMES, platinumKey: config.PLATINUM_API_KEY };
+  beforeEach(() => {
+    // `config_volume` is available only with a Platinum key and without its kill switch.
+    config.PLATINUM_API_KEY = 'pt_synthetic_path_access';
+    config.KORTIX_CONFIG_VOLUMES = '';
+  });
+  afterEach(() => {
+    config.KORTIX_PATH_ACCESS = saved.pathAccess;
+    config.KORTIX_CONFIG_VOLUMES = saved.configVolumes;
+    config.PLATINUM_API_KEY = saved.platinumKey;
+  });
+  const withSwitch = (value: string | undefined, run: () => void) => {
+    config.KORTIX_PATH_ACCESS = value ?? '';
+    run();
+  };
+  const stored = (pathAccess: boolean | undefined, configVolume: boolean | undefined) => ({
+    experimental: {
+      ...(pathAccess === undefined ? {} : { path_access: pathAccess }),
+      ...(configVolume === undefined ? {} : { config_volume: configVolume }),
+    },
+  });
+
+  test('is an operator-only, hidden, experimental flag that builds on config_volume', () => {
+    const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'path_access')!;
+    expect(def.catalogHidden).toBe(true);
+    expect(def.stability).toBe('experimental');
+    expect(def.enforcement).toBe('behavioral');
+    expect(def.requires).toBe('config_volume');
+    expect(requiredFeatureFlag('path_access')).toBe('config_volume');
+    expect(requiredFeatureFlag('config_volume')).toBeNull();
+    expect(isOperatorOnlyFeatureFlag('path_access')).toBe(true);
+  });
+
+  test('unset: the project decides, default off; on only while config_volume is on', () => {
+    for (const value of [undefined, '', '  ', 'maybe']) {
+      withSwitch(value, () => {
+        expect(pathAccessSwitch()).toBeNull();
+        expect(resolveFeatureFlag({}, 'path_access')).toBe(false);
+        expect(resolveFeatureFlag(stored(true, true), 'path_access')).toBe(true);
+        expect(resolveFeatureFlag(stored(true, false), 'path_access')).toBe(false);
+        expect(resolveFeatureFlag(stored(true, undefined), 'path_access')).toBe(false);
+        expect(resolveFeatureFlag(stored(false, true), 'path_access')).toBe(false);
+        expect(resolveFeatureFlags(stored(true, true)).path_access).toBe(true);
+      });
+    }
+  });
+
+  test('on (or 1/true/yes): the default is on where config_volume is on, and an explicit false keeps one project off', () => {
+    for (const value of ['on', 'ON', ' on ', '1', 'true', 'yes']) {
+      withSwitch(value, () => {
+        expect(pathAccessSwitch()).toBe('on');
+        expect(resolveFeatureFlag(stored(undefined, true), 'path_access')).toBe(true);
+        expect(resolveFeatureFlag(stored(undefined, undefined), 'path_access')).toBe(false);
+        expect(resolveFeatureFlag(stored(false, true), 'path_access')).toBe(false);
+      });
+    }
+  });
+
+  test('off (or 0/false/no): the kill switch, off for every project whatever is stored', () => {
+    for (const value of ['off', 'OFF', '0', 'false', 'no']) {
+      withSwitch(value, () => {
+        expect(pathAccessSwitch()).toBe('off');
+        expect(resolveFeatureFlag(stored(true, true), 'path_access')).toBe(false);
+        expect(buildFeatureFlagCatalog(stored(true, true)).map((f) => f.key)).not.toContain('path_access');
+      });
+    }
+  });
+
+  test('the config_volume kill switch turns path_access off too', () => {
+    withSwitch(undefined, () => {
+      config.KORTIX_CONFIG_VOLUMES = 'off';
+      expect(resolveFeatureFlag(stored(true, true), 'path_access')).toBe(false);
+    });
   });
 });
 

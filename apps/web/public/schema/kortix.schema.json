@@ -523,7 +523,7 @@
     "default_environment": {
       "type": "string",
       "pattern": "\\S",
-      "description": "The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet."
+      "description": "The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`."
     },
     "triggers": {
       "type": "array",

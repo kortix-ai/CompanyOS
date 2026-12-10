@@ -1416,6 +1416,10 @@
           "name": "Ciclo de vida das solicitações de alteração",
           "description": "A Kortix recusa uma solicitação de alteração de um agente quando o kortix.yaml dela não é válido ou o branch dela entra em conflito com o branch base. Uma sessão de agente mantém uma única solicitação de alteração aberta: abri-la de novo a atualiza, e a Kortix a fecha após 7 dias sem atividade. A Kortix ativa, um espaço de trabalho por vez."
         },
+        "path_access": {
+          "name": "Acesso estilo Drive",
+          "description": "Pessoas, equipes e agentes recebem leitura, escrita ou gestão em arquivos e pastas específicos da configuração e dos Arquivos deste workspace, como no Google Drive. Requer o volume de configuração. A Kortix ativa, um workspace por vez."
+        },
         "agent_rail": {
           "name": "Barra de agentes",
           "description": "No desktop, a barra lista o espaço de trabalho, My Kortix e os agentes principais, as páginas compartilhadas (Revisão, Todas as sessões, Drive, Apps, Metas) e Personalizar. Um agente abre sua própria barra lateral: Nova sessão, logo abaixo suas configurações (Instruções, Gatilhos, Conectores, Habilidades, Mais) e suas sessões."

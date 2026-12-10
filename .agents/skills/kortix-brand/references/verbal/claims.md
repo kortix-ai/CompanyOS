@@ -3,7 +3,7 @@
 What Kortix may say about itself, in what words, and what it must never say. Read this before you
 write a proof point, a security line, a comparison, a number, a store listing, a deck slide or a
 sales email. This file is the single home of the accuracy gates that 20 marketing source files
-carried as separate `ACCURACY GATE` comments, and of the standing traps in `kortix-presentation`.
+carried as separate `ACCURACY GATE` comments, and of the standing traps of the old deck skill.
 
 Rule format: **Rule.** — *Why:* — *Where:* — *When silent:*. Tables list facts.
 
@@ -16,7 +16,7 @@ otherwise. Re-verify a row before you reuse it in a new launch.
 
 **Rule.** Use a row's sentence word for word, qualifiers included ("today", "per workspace", "plain files today"). Shorten by deletion only. Never merge two rows into one new sentence, and never drop a qualifier. — *Why:* runs merged "Roles, groups" and "audit trail" rows into a new sentence, dropped "today" from the memory row, and wrote "an agent is a markdown file" without its `kortix.yaml` block. Each is a claim no row makes (Q36). — *Where:* every surface. — *When silent:* the row's own sentence, or no claim.
 
-**Rule.** Import marketing copy from `apps/web/src/features/marketing/*/content.ts`. Never retype it into a deck, an email or a store listing. — *Why:* A retyped claim keeps saying the old thing after the product stops doing it (kortix-presentation, "Copy accuracy"). — *Where:* deck | email | store listing. — *When silent:* link to the page instead of copying the sentence.
+**Rule.** Import marketing copy from `apps/web/src/features/marketing/*/content.ts`. Never retype it into a deck, an email or a store listing. — *Why:* A retyped claim keeps saying the old thing after the product stops doing it. — *Where:* deck | email | store listing. — *When silent:* link to the page instead of copying the sentence.
 
 **Rule.** When code and a doc disagree, the code wins and you open an issue for the doc. — *Why:* Docs go stale. The secrets page and the registry disagreed on 2026-10-01 (section 5). — *Where:* every surface. — *When silent:* cite the file and line you read.
 

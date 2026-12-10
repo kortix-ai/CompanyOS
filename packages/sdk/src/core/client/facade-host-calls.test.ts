@@ -142,6 +142,11 @@ test('session(pid, sid).recover continues a lost session on a new computer', asy
   expect(calls).toEqual([{ method: 'POST', url: 'http://test.local/workspaces/P1/sessions/S1/recover', body: {} }]);
 });
 
+test('session(pid, sid).resize gives the session computer another size', async () => {
+  await kortix.session('P1', 'S1').resize({ cpu: 8, memory: 16 });
+  expect(calls).toEqual([{ method: 'POST', url: 'http://test.local/workspaces/P1/sessions/S1/resize', body: { cpu: 8, memory: 16 } }]);
+});
+
 test('the root builds a sandbox proxy URL from an external id (mobile: no SandboxInfo in hand)', async () => {
   const root = await import('../../index');
   expect(root.getSandboxUrlForExternalId('ext-1', 6080)).toBe('http://test.local/p/ext-1/6080');

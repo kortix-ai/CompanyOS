@@ -48,6 +48,8 @@ export type SessionInvocationSource =
    *  initial prompt, or an unattended session's row that could not be requeued
    *  (`sandbox-state-sync.ts` `enqueueTurnContinuation`). */
   | 'system:auto-recovery'
+  /** A resize restarted the session's computer while a turn ran: one message to continue (`session-lifecycle/resize.ts`). */
+  | 'system:session-resize'
   /** Kortix started a thread in the person's chat (`projects/routes/chat-threads.ts`, flag `chat`). */
   | 'system:chat-post'
   /** A space's watcher (`projects/lib/space-watch/`, flag `spaces_proactive`): one hidden session per space. */

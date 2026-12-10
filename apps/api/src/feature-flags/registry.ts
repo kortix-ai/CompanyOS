@@ -108,7 +108,8 @@
  * Their 403 says "contact Kortix" instead of naming a toggle the caller cannot
  * see (gate.ts). `config_volume`, `change_request_automerge` and
  * `change_request_lifecycle` are hidden today (the Config Volume Plan,
- * `.agents/skills/learnings/work/config-volume/README.md`);
+ * `.agents/skills/learnings/work/config-volume/README.md`), and `path_access`
+ * (the Drive-style Access Plan, `.agents/skills/learnings/work/drive-access/README.md`);
  * the last one before them, `workspace_volume` (stateless sandboxes), graduated
  * on 2026-11-23.
  */
@@ -175,6 +176,13 @@ export interface FeatureFlagDef {
    * account has the flag on ({@link hiddenIamActions}).
    */
   iamActions?: readonly string[];
+  /**
+   * A flag that builds on another: it resolves on only while that flag
+   * resolves on, whatever it stored itself ({@link resolveFeatureFlag}). The
+   * write path refuses to turn it on while the other is off
+   * (feature-flags/write.ts, 409 `feature_requires_flag`).
+   */
+  requires?: FeatureFlagKey;
 }
 
 /** What every flag carries with no feature code: the surfaces that read the resolved value generically. */
@@ -829,6 +837,43 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'never expires, also one that names a session. Off: none of this runs.',
   },
   {
+    key: 'path_access',
+    name: 'Drive-style access',
+    description:
+      "People, teams and agents get read, write or manage on single files and folders of this workspace's config and Files, as in Google Drive. Needs Config volume. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    // KORTIX_PATH_ACCESS=off is the kill switch: unavailable, so it resolves
+    // off for every project whatever it stored.
+    available: () => pathAccessSwitch() !== 'off',
+    // Off unless the operator sets KORTIX_PATH_ACCESS=on. A project's own
+    // choice still wins: `false` keeps that one project off.
+    // The switch `on` runs no split (agents into `agents/<name>.yaml`, projects/agent-split.ts):
+    // split a workspace first (the operator PUT) before the switch makes it the default, and the
+    // fold (A8.5) must run the split for every workspace first.
+    platformDefault: () => pathAccessSwitch() === 'on',
+    // The access rules apply to the config volume: on only while `config_volume` is on.
+    requires: 'config_volume',
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for the
+    // length of the Drive-style Access Plan (.agents/skills/learnings/work/drive-access/README.md).
+    // Its last task (A8.5) folds it into `config_volume`.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL: the Drive-style Access Plan adds the flag (task A0.3) before the access rules it switches. ' +
+      'It resolves on only while `config_volume` resolves on (`requires`); the operator route refuses to turn it on ' +
+      'while `config_volume` is off (409 `feature_requires_flag`). A write that turns it on first moves every agent ' +
+      'into its own file `agents/<name>.yaml`, prompt inline, in one config volume version (projects/agent-split.ts; ' +
+      'a refusal answers `agent_split_*` and nothing is written). While on, an agent the API creates gets its own ' +
+      'file, a prompt edit writes the prompt inline, and a removed agent takes its file with it ' +
+      '(projects/agent-files.ts). Off moves nothing back. The switch KORTIX_PATH_ACCESS=on runs no split: a workspace ' +
+      'must be split (the operator PUT) before the switch makes the flag its default, and the fold (A8.5) must run the ' +
+      'split for every workspace first. ' + GENERIC_SURFACES_NOTE +
+      ' KORTIX_PATH_ACCESS=on makes it the default for every project without its own choice, KORTIX_PATH_ACCESS=off ' +
+      'is the kill switch (the flag resolves off for every project, whatever is stored), unset leaves it to each ' +
+      'project (default off).',
+  },
+  {
     key: 'agent_vault',
     name: 'Kortix Vault',
     description:
@@ -1000,6 +1045,7 @@ export function resolveFeatureFlag(metadata: unknown, key: FeatureFlagKey): bool
   if (def.withdrawn === 'off') return false;
   // Withdrawn into `channels`: exactly its value. The flag's own stored override no longer counts.
   if (def.withdrawn === 'channels') return resolveFeatureFlag(metadata, 'channels');
+  if (def.requires && !resolveFeatureFlag(metadata, def.requires)) return false;
   return explicitOverride(metadata, key) ?? def.platformDefault();
 }
 
@@ -1088,6 +1134,25 @@ export function configVolumesSwitch(): 'on' | 'off' | null {
   if (/^(1|on|true|yes)$/.test(value)) return 'on';
   if (/^(0|off|false|no)$/.test(value)) return 'off';
   return null;
+}
+
+/**
+ * KORTIX_PATH_ACCESS: `on` (or 1/true/yes) makes `path_access` the default for
+ * a project without its own choice; `off` (or 0/false/no) is the kill switch:
+ * the flag resolves off for every project; unset or anything else leaves it to
+ * each project (default off). In every case it resolves on only while
+ * `config_volume` does.
+ */
+export function pathAccessSwitch(): 'on' | 'off' | null {
+  const value = (config.KORTIX_PATH_ACCESS ?? '').trim().toLowerCase();
+  if (/^(1|on|true|yes)$/.test(value)) return 'on';
+  if (/^(0|off|false|no)$/.test(value)) return 'off';
+  return null;
+}
+
+/** The flag `key` builds on ({@link FeatureFlagDef.requires}), or null. */
+export function requiredFeatureFlag(key: FeatureFlagKey): FeatureFlagKey | null {
+  return FLAG_BY_KEY[key]?.requires ?? null;
 }
 
 /** True when only a platform operator may write this flag. */

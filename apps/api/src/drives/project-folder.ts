@@ -52,6 +52,7 @@ import { type Actor, actorForToken } from '../iam/actor';
 import { agentListAllows } from '../iam/agent-scope';
 import { authorize } from '../iam/authorize';
 import { accountMemberRow } from '../iam/membership-read';
+import { projectFolderLevelOf } from '../iam/path-access';
 import { db } from '../shared/db';
 import { metadataMerge, projectsView, updateProjectRows } from '../workspaces/rows';
 import { type FolderGrant, type FolderLevel, pathWithinFolder } from './folders';
@@ -341,15 +342,14 @@ export async function sessionProjectFolderLevel(input: {
 /** The project actions a person's project folder grant follows (`PUT files/content` asks the last two). */
 export type ProjectFolderRight = typeof PROJECT_ACTIONS.PROJECT_FILE_READ | typeof PROJECT_ACTIONS.PROJECT_FILE_WRITE | typeof PROJECT_ACTIONS.PROJECT_GITOPS_PUSH;
 
-/** A person's level on the project folder: `write` with file write and git push, `read` with file read, else none. */
+/** A person's level on the project folder: the three rights it follows, asked at once, decided by `projectFolderLevelOf` (iam/path-access.ts). */
 export async function personProjectFolderLevel(may: (action: ProjectFolderRight) => Promise<boolean>): Promise<FolderLevel | null> {
   const [read, write, push] = await Promise.all([
     may(PROJECT_ACTIONS.PROJECT_FILE_READ),
     may(PROJECT_ACTIONS.PROJECT_FILE_WRITE),
     may(PROJECT_ACTIONS.PROJECT_GITOPS_PUSH),
   ]);
-  if (write && push) return 'write';
-  return read ? 'read' : null;
+  return projectFolderLevelOf({ read, write, push });
 }
 
 /** The grant Kortix computes for one request and never stores (the Spaces pattern of `driveSubjectFor`). */

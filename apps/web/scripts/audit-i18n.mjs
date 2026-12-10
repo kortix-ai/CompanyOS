@@ -170,6 +170,9 @@ const ignoredPathParts = [
   '/src/app/[locale]/(public)/loopmaxxing/',
   '/src/features/marketing/one-prompt/',
   '/src/features/marketing/kit/announcement-bar.tsx',
+  // A talk deck presented in English (/talk): the slides are the speaker's words.
+  '/src/app/[locale]/talk/',
+  '/src/features/marketing/talk/',
   // Legal texts are English only by design: one authoritative version, like
   // the Terms of Service PDF (#8315). Their page chrome still uses i18n keys.
   '/src/app/[locale]/(public)/(seo)/legal/',

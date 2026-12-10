@@ -26,8 +26,10 @@
  * (an agent removed, a level gone), and never touches a (principal, path)
  * that holds a row of another source: a person's share (`manual`) or a row
  * Kortix wrote for an agent's creator (`system`) (T20). A second run changes
- * nothing. Then it writes the project marker `path_access_seed = { version,
- * at }`: without it the live agent rule stays (T12).
+ * nothing. It deletes the grants of any source that hold nothing any more
+ * ({@link pruneStaleConfigGrants}). Then it writes the project marker
+ * `path_access_seed = { version, at }`: without it the live agent rule
+ * stays (T12).
  *
  * My Kortix is not seeded: it acts as its person, capped at read (OQ1).
  */
@@ -43,6 +45,8 @@ import {
   agentSeedGrants,
   agentSeedLevels,
   CONFIG_PATH_ACTION_WARNING,
+  CONFIG_TREE,
+  configTreeSource,
   listConfigGrants,
   PATH_ACCESS_SEED_KEY,
   pathAccessSeedOf,
@@ -53,13 +57,14 @@ import {
   withConfigGrantLock,
 } from '../iam/path-access';
 import { logger } from '../lib/logger';
-import { activeAgentServiceAccountId, ensureAgentServiceAccount } from '../repositories/service-accounts';
+import { activeAgentServiceAccountId, agentsOfServiceAccounts, ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { metadataMerge, projectsView, updateProjectRows } from '../workspaces/rows';
 import { agentFilePath } from './agent-files';
 import { AgentSplitRefusedError } from './agent-split';
 import { grantsByAgent, grantsOfManifestText } from './agents/grants';
 import { loadProjectAgents } from './agents/parse';
 import { configReaderAt } from './config-source';
+import { findConfigVolume, statConfigPath } from './config-volume';
 import { servedConfigVolumeHead } from './lib/config-volume-head';
 import type { ProjectRow } from './lib/serializers';
 
@@ -76,6 +81,12 @@ export interface PathAccessSeedResult {
   deleted: number;
   /** (agent, path) pairs a row of another source holds: left as they are (T20). */
   kept: number;
+  /**
+   * Grants of any source deleted as stale ({@link pruneStaleConfigGrants}):
+   * on a path the config no longer holds, or to an agent it no longer
+   * declares.
+   */
+  pruned: number;
   /** False for a dry run: nothing was written, no service account made. */
   applied: boolean;
 }
@@ -122,7 +133,8 @@ export async function seedPathAccess(project: ProjectRow, opts: { apply?: boolea
   const found = await (await configReaderAt(project, version, { gitAuth: 'none' })).readManifestFile({ strictRef: true });
   const root = found?.path ?? 'kortix.yaml';
   const seeds: AgentSeed[] = [];
-  for (const [agent, grant] of grantsOfManifestText(found?.content ?? null)) {
+  const declared = grantsOfManifestText(found?.content ?? null);
+  for (const [agent, grant] of declared) {
     if (isMyKortixAgentName(agent)) continue;
     const ids = { accountId: project.accountId, projectId: project.projectId, agentName: agent };
     const serviceAccountId = apply ? await ensureAgentServiceAccount(ids) : await activeAgentServiceAccountId(ids);
@@ -132,14 +144,15 @@ export async function seedPathAccess(project: ProjectRow, opts: { apply?: boolea
   const at = (opts.now ?? new Date()).toISOString();
   const run = async (): Promise<PathAccessSeedResult> => {
     const counts = await writeSeedRows(project, seeds, apply);
+    const pruned = await pruneStaleConfigGrants(project, { version, root, agents: new Set(declared.keys()) }, apply);
     if (apply) {
       await updateProjectRows(eq(projectsView.projectId, project.projectId), { metadata: metadataMerge({ [PATH_ACCESS_SEED_KEY]: { version, at } }) });
     }
-    return { version, agents: seeds.length, ...counts, applied: apply };
+    return { version, agents: seeds.length, ...counts, pruned, applied: apply };
   };
   const result = apply ? await withConfigGrantLock(project.projectId, run) : await run();
   logger.info(
-    `[path-access-seed] project ${project.projectId}${apply ? '' : ' (dry run)'}: ${result.agents} agent(s) at ${version}; ${result.inserted} grant(s) added, ${result.updated} changed, ${result.deleted} removed, ${result.kept} kept as a person set them`,
+    `[path-access-seed] project ${project.projectId}${apply ? '' : ' (dry run)'}: ${result.agents} agent(s) at ${version}; ${result.inserted} grant(s) added, ${result.updated} changed, ${result.deleted} removed, ${result.kept} kept as a person set them, ${result.pruned} stale grant(s) pruned`,
   );
   return result;
 }
@@ -186,6 +199,45 @@ async function writeSeedRows(project: ProjectRow, seeds: AgentSeed[], apply: boo
     if (apply && g.grantId) await removeConfigGrant(project.accountId, g.grantId);
   }
   return counts;
+}
+
+/**
+ * Delete the config grants of `project`, of any source, that no longer hold
+ * anything (trap T16), so the switch to on starts from what the config holds
+ * at `at.version`:
+ * - a grant on a tree path the config does not hold (not a top folder, and
+ *   no file or folder at its config path): a path removed while the flag was
+ *   off, or a remove whose cleanup failed;
+ * - a grant to an agent's service account whose agent the manifest does not
+ *   declare (or that is another workspace's): a name removed while the flag
+ *   was off keeps no grant for the day it is used again. My Kortix is
+ *   never declared and keeps its grants. A service account of no agent (a
+ *   bot that created an agent file) keeps its grants.
+ * Returns the number deleted, or (dry run) that would be.
+ */
+export async function pruneStaleConfigGrants(
+  project: Pick<ProjectRow, 'accountId' | 'projectId'>,
+  at: { version: string; root: string; agents: ReadonlySet<string> },
+  apply: boolean,
+): Promise<number> {
+  const grants = await listConfigGrants(project.projectId);
+  if (grants.length === 0) return 0;
+  const tops = new Set<string>(Object.values(CONFIG_TREE));
+  const cv = await findConfigVolume(project.projectId);
+  const held = new Map<string, boolean>();
+  for (const path of new Set(grants.map((g) => g.path))) {
+    const source = tops.has(path) ? '' : configTreeSource(path, at.root);
+    // No config volume to ask: only a path no config file maps to is stale.
+    held.set(path, source === '' || (source !== null && (!cv || (await statConfigPath(cv, source, at.version)) !== null)));
+  }
+  const agents = await agentsOfServiceAccounts(project.accountId, [...new Set(grants.filter((g) => g.principalType === 'agent').map((g) => g.principalId))]);
+  const undeclared = (id: string) => {
+    const agent = agents.get(id);
+    return !!agent && (agent.projectId !== project.projectId || (!at.agents.has(agent.agentName) && !isMyKortixAgentName(agent.agentName)));
+  };
+  const stale = grants.filter((g) => g.grantId && (!held.get(g.path) || (g.principalType === 'agent' && undeclared(g.principalId))));
+  if (apply) for (const g of stale) await removeConfigGrant(project.accountId, g.grantId!);
+  return stale.length;
 }
 
 /**

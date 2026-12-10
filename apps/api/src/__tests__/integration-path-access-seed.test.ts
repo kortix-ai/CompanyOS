@@ -13,7 +13,10 @@
  *   carries (open check 11);
  * - a second run changes nothing; a switch off and on again keeps the rows a
  *   person set and re-creates no seed row there (T20);
- * - a seed that fails keeps the flag off and writes no marker.
+ * - a seed that fails keeps the flag off and writes no marker;
+ * - the switch deletes the config grants that hold nothing (a path the
+ *   config does not hold, an agent it does not declare), of any source, and
+ *   the `/Project` grants that count for nothing with the flag off (T16).
  *
  * The answers across the seed are in `integration-path-access-seed-answers`.
  * Every fixture is synthetic.
@@ -28,6 +31,8 @@ const { agentServiceAccountId } = await import('../drives/service');
 const { setConfigGrant, withConfigGrantLock } = await import('../iam/path-access');
 const { seedPathAccess } = await import('../projects/path-access-seed');
 const { loadProjectRow } = await import('../projects/lib/project-access');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { ensureProjectDrive, setFolderGrant } = await import('../drives/service');
 
 const world = pathAccessSeedWorld('kortix-path-seed-');
 const { fx, operatorPut, workspaceAt, metadataOf, configRows, rowsOf, send } = world;
@@ -153,5 +158,83 @@ describe('a seed that fails keeps the flag off', () => {
     const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));
     expect((row!.metadata as Record<string, unknown>).path_access_seed).toBeDefined();
     expect((await configRows(w)).length).toBeGreaterThan(0);
+  });
+});
+
+describe('the switch deletes what would start to count only because the flag is on (T16, A2.7)', () => {
+  /** A config grant stored as the share route stores it. */
+  const configGrant = (w: { accountId: string; projectId: string; owner: string }, path: string, principal: { type: 'user' | 'agent'; id: string }, level: 'read' | 'write' | 'manage', source: 'manual' | 'system' | 'seed') =>
+    withConfigGrantLock(w.projectId, () => setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path, principal, level, source, grantedBy: w.owner }));
+
+  test('a config grant on a path the config does not hold, or to an agent it does not declare, goes whatever its source; the others stay', async () => {
+    const w = await workspaceAt('off');
+    const ids = (agentName: string) => ({ accountId: w.accountId, projectId: w.projectId, agentName });
+    const ghost = await ensureAgentServiceAccount(ids('ghost'));
+    const writer = await ensureAgentServiceAccount(ids('writer'));
+    // Removed while the flag was off: a skill folder, and the agent `ghost`.
+    await configGrant(w, '/Skills/gone', { type: 'user', id: w.owner }, 'write', 'manual');
+    await configGrant(w, '/Agents/writer.yaml', { type: 'agent', id: ghost }, 'manage', 'system');
+    await configGrant(w, '/Skills', { type: 'agent', id: ghost }, 'write', 'seed');
+    // Held by the config: they stay.
+    await configGrant(w, '/Skills/triage', { type: 'user', id: w.owner }, 'read', 'manual');
+    await configGrant(w, '/Skills/triage', { type: 'agent', id: writer }, 'write', 'manual');
+
+    const dry = await seedPathAccess((await loadProjectRow(w.projectId))!, { apply: false });
+    expect(dry).toMatchObject({ pruned: 3, applied: false });
+    expect((await configRows(w)).length).toBe(5);
+
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    const rows = await configRows(w);
+    expect(rows.some((r) => r.path === '/Skills/gone')).toBe(false);
+    expect(rows.some((r) => r.who.includes(ghost) || r.who === 'agent:ghost')).toBe(false);
+    expect(rows.filter((r) => r.source === 'manual').map((r) => [r.who, r.path, r.level])).toEqual([
+      ['agent:writer', '/Skills/triage', 'write'],
+      [`user:${w.owner}`, '/Skills/triage', 'read'],
+    ]);
+    // The seed itself is the first test's.
+    expect(rowsOf(rows, 'writer')).toEqual([
+      ['/Agents', 'manage'],
+      ['/Agents/writer.yaml', 'read'],
+      ['/Config', 'write'],
+      ['/Skills', 'write'],
+      ['/Skills/triage', 'write'],
+    ]);
+  });
+
+  test('a /Project grant that counts for nothing with the flag off (made by a person once the import made the folder) goes; a grant Kortix made stays', async () => {
+    const w = await workspaceAt('off');
+    await db.update(projects).set({ metadata: { ...(await metadataOf(w)), project_folder: { made_at: new Date().toISOString() } } }).where(eq(projects.projectId, w.projectId));
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    const agent = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'writer' });
+    const folderGrant = (path: string, source: 'manual' | 'system') =>
+      setFolderGrant({ drive, path, principal: { type: 'agent', id: agent }, level: 'write', grantedBy: source === 'manual' ? w.owner : null, source });
+    const inert = [await folderGrant('/Project', 'manual'), await folderGrant('/Project/docs', 'manual')];
+    const kept = [await folderGrant('/Project/memory', 'system'), await folderGrant('/Projects', 'manual'), await folderGrant('/Sales', 'manual')];
+    const live = async () =>
+      new Set(
+        ((await db.execute(sql`
+          select assignment_id::text as id from kortix.role_assignments
+           where object_type = 'folder' and scope_id::text = ${w.projectId}`)) as unknown as Array<{ id: string }>).map((r) => r.id),
+      );
+    expect([...inert, ...kept].every((id) => id)).toBe(true);
+
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    const after = await live();
+    expect(inert.map((id) => after.has(id))).toEqual([false, false]);
+    expect(kept.map((id) => after.has(id))).toEqual([true, true, true]);
+    const [revoked] = await db.execute<{ n: number }>(sql`
+      select count(*)::int as n from kortix.audit_events
+       where account_id = ${w.accountId} and action = 'iam.assignment.revoked' and resource_id::text in (${inert[0]!}, ${inert[1]!})`);
+    expect(revoked!.n).toBe(2);
+  });
+
+  test('the folder not made yet: every /Project grant counts with the flag off already, and the switch deletes none', async () => {
+    const w = await workspaceAt('off');
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    const agent = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'writer' });
+    const id = await setFolderGrant({ drive, path: '/Project/docs', principal: { type: 'agent', id: agent }, level: 'write', grantedBy: w.owner, source: 'manual' });
+    expect(await operatorPut(w.projectId, 'path_access', true)).toMatchObject({ status: 200, body: { enabled: true } });
+    const [row] = await db.execute<{ n: number }>(sql`select count(*)::int as n from kortix.role_assignments where assignment_id = ${id}::uuid`);
+    expect(row!.n).toBe(1);
   });
 });

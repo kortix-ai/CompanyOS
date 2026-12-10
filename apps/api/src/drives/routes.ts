@@ -15,7 +15,7 @@ import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { rejectSandboxTokens } from '../middleware/reject-sandbox-tokens';
-import { auth, errors, json, makeOpenApiApp } from '../openapi';
+import { auth, defaultHook, errors, json, makeOpenApiApp } from '../openapi';
 import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { listAccessible } from '../iam/authorize';
@@ -1315,17 +1315,24 @@ async function configAccessOf(c: DriveContext, caller: Caller, path: string) {
   };
 }
 
-/** The caller may change who reaches config tree path `path`: manage there, or a workspace owner or admin (AD18). */
+/**
+ * The caller may change who reaches config tree path `path`: manage there, or a workspace owner or admin (AD18),
+ * inside the scope of the workspace key it acts with. A path at none for it (the read scope hides it) answers 404.
+ */
 async function mayShareConfig(c: DriveContext, caller: Caller, path: string) {
   const actor = await refuseSessionShare(c, caller);
   const view = await configShareView(actor, caller.drive.projectId!, path);
   if (!view.exists || (view.level === 'none' && !view.ownerOrAdmin)) fail(404, 'File or folder not found');
-  if (view.level !== 'manage' && !view.ownerOrAdmin) fail(403, 'You cannot change who has access to this path');
+  if (view.outOfKeyScope) fail(403, `This key's scope does not hold ${view.general.action}, so it cannot change who has access to this path`, 'key_scope_insufficient');
+  if (!view.mayShare) fail(403, 'You cannot change who has access to this path');
+  return view;
 }
 
 /** PUT access for a config tree path: a config grant to a person, a team or an agent. */
 async function shareConfig(c: DriveContext, caller: Caller, path: string, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
-  await mayShareConfig(c, caller, path);
+  const view = await mayShareConfig(c, caller, path);
+  // A path whose level its agent's file decides (`/Config/agents/<n>.md`): a grant on it would open nothing.
+  if (view.decidedAt !== path) fail(400, `Access to ${path} follows ${view.decidedAt}: share that instead.`, 'config_path_follows_agent');
   const { drive } = caller;
   const projectId = drive.projectId!;
   const id = body.principalId.trim();
@@ -1474,6 +1481,25 @@ const ShareBody = z.object({
   level: LevelSchema,
 });
 
+/** The body a share of a Files folder takes (an agent only): the route's whole schema before config shares. */
+const FolderShareBody = ShareBody.extend({ principalType: z.literal('agent') });
+
+/**
+ * The validation of `PUT access`. The schema names every principal a config
+ * share takes, but only a config tree path takes a person or a team, and
+ * only with `path_access` on. Any other body answers as the route answered
+ * before config shares, with no read: {@link FolderShareBody}'s 400. A body
+ * with a person or a team on a config tree path goes on: the handler knows
+ * the flag, and answers that same 400 while it is off.
+ */
+function shareBodyHook(result: { success: boolean; data?: unknown; error?: { issues: readonly unknown[] }; target?: string }, c: DriveContext) {
+  if (result.target !== 'json') return defaultHook(result, c);
+  const folder = FolderShareBody.safeParse(result.data);
+  if (folder.success) return undefined;
+  if (result.success && isConfigTreePath(normalizeDrivePath((result.data as { path: string }).path) ?? '')) return undefined;
+  return defaultHook(folder, c);
+}
+
 // PUT /v1/drives/:driveId/access
 drivesApp.openapi(
   createRoute({
@@ -1489,7 +1515,10 @@ drivesApp.openapi(
       'Sharing again changes the level. Running sessions pick the change up at once. A Files folder is not shared with a person, a team or the whole project (400). ' +
       '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on and `path_access` is off: its access follows repository access. ' +
       'With `path_access` on, a path of the config tree (`/Agents`, `/Skills`, `/Config` and below) is shared with a person, a team or an agent: it must exist in the served config (404), ' +
-      'the caller needs manage there or must be a workspace owner or admin (403), and a session never shares (403 `session_cannot_share`).',
+      'the caller needs manage there or must be a workspace owner or admin (403), a workspace key shares only where its scope holds the path\'s write action (403 `key_scope_insufficient`), ' +
+      'and a session never shares (403 `session_cannot_share`). A path of an agent or a skill the caller cannot see answers 404. ' +
+      'A path in `/Config/agents` takes the access of its agent\'s file (`/Agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
+      'Any other person or team share answers the 400 validation error, as a Files folder takes an agent only.',
     ...auth,
     request: { params: DriveParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: {
@@ -1502,7 +1531,8 @@ drivesApp.openapi(
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
     const path = drivePath(body.path, { allowRoot: false });
     if (caller.subject.pathAccess && isConfigTreePath(path)) return c.json(await shareConfig(c, caller, path, body));
-    if (body.principalType !== 'agent') fail(400, 'A folder in Files is shared with an agent: everyone who may use the agent reaches it.');
+    // A person or a team on a config tree path with `path_access` off: the answer of `shareBodyHook`.
+    if (body.principalType !== 'agent') throw new HTTPException(400, { res: defaultHook(FolderShareBody.safeParse(body), c) });
     if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
     // Read only for a path in the project folder: sharing elsewhere runs no new query. With `path_access` on it is shared like any folder (A2.7).
     if (!caller.subject.pathAccess && (await projectFolderOwnsPath(caller.drive.projectId!, path))) {
@@ -1534,6 +1564,7 @@ drivesApp.openapi(
     const pendingSessions = await enforceProjectMounts(drive);
     return c.json({ grantId, ...(pendingSessions ? { pendingSessions } : {}) });
   },
+  (result, c) => shareBodyHook(result, c),
 );
 
 // DELETE /v1/drives/:driveId/access/:grantId

@@ -12,6 +12,7 @@ import { HTTPException } from 'hono/http-exception';
 // imported from it is a name those stubs must also declare.
 import { authorize, assertAuthorized } from '../../iam/authorize';
 import { actorOf, type Actor } from '../../iam/actor';
+import { buildDenialError } from '../../iam/denial-message';
 import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import type { ProjectAccessAction } from '../access';
 import { authorizeProjectAccess, loadProjectRow, resolveRequestedProjectAccount } from './project-access';
@@ -68,16 +69,15 @@ export async function assertProjectCapability(
     await assertAgentSessionWorkspaceAllowsRepository(c, accountId, projectId);
   }
   const actor = await actorOf(c, accountId);
-  try {
-    await assertAuthorized(actor, action, {
-      type: 'project',
-      id: projectId,
-      ...(resource ? { resource } : {}),
-    });
-  } catch (err) {
-    if (configPaths && action === 'project.file.read' && err instanceof HTTPException && err.status === 403 && (await configGrantsReadEvery(actor, projectId, configPaths))) return;
-    throw err;
+  const obj = { type: 'project' as const, id: projectId, ...(resource ? { resource } : {}) };
+  if (configPaths && action === 'project.file.read') {
+    // `assertAuthorized`, keeping the verdict's reason: only a role that lacks the read may take a grant for it.
+    const verdict = await authorize(actor, action, obj);
+    if (verdict.allowed) return;
+    if (verdict.reason === 'project_role_insufficient' && (await configGrantsReadEvery(actor, projectId, configPaths))) return;
+    throw buildDenialError(action, verdict.reason);
   }
+  await assertAuthorized(actor, action, obj);
 }
 
 /**
@@ -91,7 +91,10 @@ export async function assertProjectCapability(
  * with the flag off (read from `row`, no query), or for a request that names
  * no path, the gate answers as before. Only a person's grants count: a
  * session never reaches its person's, and an agent keeps its own read right
- * (iam/path-access.ts `configGrantsReadEvery`).
+ * (iam/path-access.ts `configGrantsReadEvery`). Only where IAM refused for
+ * the role (`project_role_insufficient`), and only for a credential with no
+ * key scope (a browser login, an unscoped PAT): a workspace key whose scope
+ * leaves the read out, or any other refusal, answers as before.
  */
 export interface ConfigRequestPaths {
   row: { metadata: unknown; manifestPath: string | null };

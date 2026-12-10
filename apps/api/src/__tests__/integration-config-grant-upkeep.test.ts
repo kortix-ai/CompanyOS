@@ -14,6 +14,10 @@
  * - A renamed agent (one file out, one in, the old agent gone, the new one
  *   new): the grants on the file move to the new file and the old agent's
  *   grants move to the new agent.
+ * - A seeded workspace with the flag turned off keeps all of this (T16): a
+ *   name removed while off keeps nothing for the day it is used again.
+ * - A new agent whose service account (kept for its name) still holds
+ *   config grants starts with nothing: they go before AD19 and AD27.
  *
  * Every fixture is synthetic.
  */
@@ -27,9 +31,10 @@ const { sql } = await import('drizzle-orm');
 const { accountMembers } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { setConfigGrant, withConfigGrantLock } = await import('../iam/path-access');
+const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 
 const world = pathAccessSeedWorld('kortix-config-grant-upkeep-');
-const { fx, workspaceAt, configRows, rowsOf } = world;
+const { fx, operatorPut, workspaceAt, metadataOf, configRows, rowsOf } = world;
 
 beforeAll(() => world.setup('integration-config-grant-upkeep'));
 afterAll(() => world.teardown());
@@ -149,6 +154,54 @@ describe('a renamed agent (T16)', () => {
     expect(rowsOf(rows, 'scribe')).toEqual([
       ['/Agents', 'read'],
       ['/Agents/scribe.yaml', 'read'],
+    ]);
+  });
+});
+
+describe('the grants of a name used again (T16)', () => {
+  test('seeded, the flag turned off: a removed agent still takes its grants; created again, it starts with AD19 and the read-only seed rule only', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const someone = await person(w);
+    await share(w, '/Agents/drafter.yaml', someone, 'write');
+    expect(await operatorPut(w.projectId, 'path_access', false)).toMatchObject({ status: 200 });
+    expect((await metadataOf(w)).path_access_seed).toBeDefined();
+
+    await save(w, [], ['agents/drafter.yaml']);
+    let rows = await configRows(w);
+    expect(rowsOf(rows, 'drafter')).toEqual([]);
+    expect(rowsAt(rows, '/Agents/drafter.yaml')).toEqual([]);
+
+    await save(w, [{ path: 'agents/drafter.yaml', content: agentFile('drafter', LISTS.writer!) }]);
+    rows = await configRows(w);
+    expect(rowsAt(rows, '/Agents/drafter.yaml')).toEqual([
+      ['agent:drafter', 'read', 'system'],
+      [`user:${w.owner}`, 'manage', 'system'],
+    ]);
+    expect(rowsOf(rows, 'drafter')).toEqual([
+      ['/Agents', 'read'],
+      ['/Agents/drafter.yaml', 'read'],
+      ['/Config', 'read'],
+      ['/Skills', 'read'],
+    ]);
+  });
+
+  test('a new agent whose service account still holds config grants (a cleanup that failed): they go first, whatever their source', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const scout = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'scout' });
+    const old = (path: string, level: 'read' | 'write' | 'manage', source: 'manual' | 'system' | 'seed') =>
+      withConfigGrantLock(w.projectId, () =>
+        setConfigGrant({ accountId: w.accountId, projectId: w.projectId, path, principal: { type: 'agent', id: scout }, level, source, grantedBy: null }),
+      );
+    await old('/Skills', 'write', 'manual');
+    await old('/Config', 'write', 'seed');
+    await old('/Agents', 'manage', 'seed');
+    await old('/Skills/triage', 'manage', 'system');
+    await save(w, [{ path: 'agents/scout.yaml', content: agentFile('scout', LISTS.writer!) }]);
+    expect(rowsOf(await configRows(w), 'scout')).toEqual([
+      ['/Agents', 'read'],
+      ['/Agents/scout.yaml', 'read'],
+      ['/Config', 'read'],
+      ['/Skills', 'read'],
     ]);
   });
 });

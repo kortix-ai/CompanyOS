@@ -7,7 +7,17 @@
  *   `setConfigGrant`), to a person, a team or an agent, at read, write or
  *   manage. Never a Files grant (T7).
  * - Who may share: a principal with manage at the path, or a workspace owner
- *   or admin. A session never shares (the route refuses it first).
+ *   or admin. A session never shares (the route refuses it first). A
+ *   workspace key shares only where its scope holds the path's write action
+ *   (a key never exceeds its scope; the owner's role does not widen it).
+ * - A path takes the level of its level tree path (iam/path-access.ts
+ *   `levelTreeOf`): `/Config/agents/<n>.md` is decided at
+ *   `/Agents/<n>.yaml`, so it is shared there, never on its own path.
+ * - The agent and skill read scope applies: a path of an agent or a skill
+ *   IAM closes to the caller, with no grant that opens it, is at none and
+ *   answers 404, owner and admin aside (IAM closes nothing to them). A
+ *   caller to whom IAM closes an agent never manages `/Agents` by its
+ *   role: a share of it would open that agent.
  * - The path must exist at the config head: a file or a folder the served
  *   version holds, or a top folder of the tree.
  * - The listing shows the grants on the path and on every folder above it,
@@ -20,7 +30,8 @@
  */
 import type { Actor } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
-import { authorize, workspaceRoleFor } from '../iam/authorize';
+import { authorize, objectRuleFor, workspaceRoleFor } from '../iam/authorize';
+import { keyScopeAllows } from '../iam/key-scope';
 import {
   CONFIG_TREE,
   type ConfigGrantRow,
@@ -30,6 +41,7 @@ import {
   configShareLevel,
   configTreeWriteAction,
   grantLevel,
+  levelTreeOf,
   listConfigGrants,
   loadConfigPrincipal,
   pathAccessSeedOf,
@@ -47,11 +59,17 @@ import { loadProjectRow } from './lib/project-access';
 export interface ConfigShareView {
   /** The served config holds the path (a top folder always). */
   exists: boolean;
-  /** The caller's level there: its rule and its grants. */
+  /** The tree path whose grants decide the path (`levelTreeOf`): the path itself, or its agent's file. */
+  decidedAt: string;
+  /** The caller's level there: its rule and its grants, at `decidedAt`. */
   level: PathLevel;
-  /** A workspace owner or admin: shares every config path (AD18). */
+  /** A workspace owner or admin: sees every config path (AD18). */
   ownerOrAdmin: boolean;
-  /** The config grants on the path and on every folder above it. */
+  /** The caller may change who reaches the path: manage there, or an owner or admin, inside its key's scope. */
+  mayShare: boolean;
+  /** The acting workspace key's scope does not hold the path's write action: it shares nothing there. */
+  outOfKeyScope: boolean;
+  /** The config grants on `decidedAt` and on every folder above it. */
   grants: ConfigGrantRow[];
   /** The role rule at the path: who holds `action` has `level`; everyone else with project access reads. */
   general: { action: ConfigWriteAction; level: 'manage' | 'write' };
@@ -61,30 +79,53 @@ export interface ConfigShareView {
 export async function configShareView(actor: Actor, projectId: string, tree: string): Promise<ConfigShareView> {
   const row = await loadProjectRow(projectId);
   const root = row?.manifestPath ?? 'kortix.yaml';
-  const action = configTreeWriteAction(tree, root);
-  const general = { action, level: configRoleRuleLevel(tree) };
-  if (!row) return { exists: false, level: 'none', ownerOrAdmin: false, grants: [], general };
+  const at = levelTreeOf(tree, root);
+  const action = configTreeWriteAction(at, root);
+  const general = { action, level: configRoleRuleLevel(at) };
+  if (!row) return { exists: false, decidedAt: at, level: 'none', ownerOrAdmin: false, mayShare: false, outOfKeyScope: false, grants: [], general };
   const project = { type: 'project' as const, id: projectId };
-  const [exists, principal, writes, reads, role, all] = await Promise.all([
+  const [exists, principal, writes, reads, role, all, agents, skills] = await Promise.all([
     configTreeExists(row, tree, root),
     loadConfigPrincipal(actor, projectId),
     authorize(actor, action, project),
     authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, project),
     workspaceRoleFor(actor, projectId),
     listConfigGrants(projectId),
+    objectRuleFor(actor, projectId, 'agent'),
+    objectRuleFor(actor, projectId, 'skill'),
   ]);
   const seeded = pathAccessSeedOf(row.metadata) !== null;
   const may = (a: string) => (a === action && writes.allowed) || (a === PROJECT_ACTIONS.PROJECT_FILE_READ && reads.allowed);
-  const raw = configShareLevel(tree, root, may, { ...principal, seeded });
+  // The read scope (projects/lib/project-resources.ts): the agent or the skill a path belongs to, by name.
+  const closed = closedName(at, (name) => !agents.usable(name), (slug) => !skills.usable(slug));
+  const raw = configShareLevel(at, root, may, { ...principal, seeded }, { closed, holdsClosed: at === CONFIG_TREE.agents && !agents.everyUsable });
   // A session that acts as its person (My Kortix) reads at most (OQ1).
   const level: PathLevel = principal.kind === 'borrowed' && raw !== 'none' ? 'read' : raw;
+  const ownerOrAdmin = role === 'owner' || role === 'admin';
+  // A workspace key changes who reaches a path only where its scope holds the path's write action.
+  const inScope = !principal.keyScopes || keyScopeAllows(principal.keyScopes, action);
   return {
     exists,
+    decidedAt: at,
     level,
-    ownerOrAdmin: role === 'owner' || role === 'admin',
-    grants: all.filter((g): g is ConfigGrantRow => g.grantId !== undefined && g.source !== undefined && pathWithinFolder(tree, g.path)),
+    ownerOrAdmin,
+    mayShare: inScope && (level === 'manage' || ownerOrAdmin),
+    outOfKeyScope: !inScope,
+    grants: all.filter((g): g is ConfigGrantRow => g.grantId !== undefined && g.source !== undefined && pathWithinFolder(at, g.path)),
     general,
   };
+}
+
+/**
+ * Whether level tree path `at` belongs to an agent or a skill the read scope
+ * closes: `/Agents/<name>.yaml` (or `.yml`) of a closed agent name, and
+ * `/Skills/<slug>` or a path below it of a closed skill slug. A top folder
+ * belongs to none.
+ */
+function closedName(at: string, closedAgent: (name: string) => boolean, closedSkill: (slug: string) => boolean): boolean {
+  if (at.startsWith(`${CONFIG_TREE.agents}/`)) return closedAgent(at.slice(CONFIG_TREE.agents.length + 1).replace(/\.ya?ml$/i, ''));
+  if (at.startsWith(`${CONFIG_TREE.skills}/`)) return closedSkill(at.slice(CONFIG_TREE.skills.length + 1).split('/')[0]!);
+  return false;
 }
 
 /** A top folder of the tree, or a file or folder the served config version holds. */

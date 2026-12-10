@@ -13,13 +13,19 @@
  *   grants on each folder above it that the new version no longer holds (a
  *   skill folder whose last file went); a removed agent's own grants go with
  *   it (its service account's, anywhere). A name used again later starts
- *   with nothing (T16).
+ *   with nothing (T16): a new agent's service account (the name's, kept
+ *   for it) loses every config grant it still holds before AD19 and AD27
+ *   run.
  * - An agent renamed (one agent file removed and one added in the change,
  *   the old agent declared before only, the new one after only): the grants
  *   on its file move to the new file, and the old agent's grants move to the
  *   new agent. Neither AD19 nor AD27 runs for it.
  *
- * A failure is logged by the caller and never undoes the save.
+ * Runs while `path_access` is on, and on a seeded workspace while it is off
+ * (apply-change.ts `pathAccessState`): the grants stay in line for the day
+ * the flag is on again. A failure is logged by the caller and never undoes
+ * the save; the next switch to on deletes what it left behind
+ * (projects/path-access-seed.ts `pruneStaleConfigGrants`).
  */
 import type { AgentGrantMap } from '../../iam/agent-grant-map';
 import {
@@ -99,7 +105,9 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
       .map(async (path) => {
         const name = stemOf(path)!;
         const grant = input.grantsAfter.get(name) ?? null;
-        return { tree: treePath(path, root), grant, serviceAccountId: grant ? await ensureAgentServiceAccount(ids(name)) : null };
+        // A new agent: declared after and not before. An agent that only moved into its own file keeps its grants.
+        const created = grant !== null && !input.grantsBefore.has(name);
+        return { tree: treePath(path, root), grant, created, serviceAccountId: grant ? await ensureAgentServiceAccount(ids(name)) : null };
       }),
   );
   const seedLevels =
@@ -128,6 +136,10 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
         }
       }
     }
+    // T16: a new agent starts with nothing. Its name may have been used before, and the service account of the name
+    // (kept for it) may still hold grants: a remove whose cleanup failed, or one made before the workspace was seeded.
+    const created = fresh.flatMap((f) => (f.created && f.serviceAccountId ? [f.serviceAccountId] : []));
+    if (created.length > 0) for (const g of await configGrantsOf(project.projectId, { principals: created })) await removeConfigGrant(project.accountId, g.grantId);
     const held = await listConfigGrants(project.projectId);
     for (const [i, f] of fresh.entries()) {
       // AD19: the creator manages the new file; the agent reads its own file.

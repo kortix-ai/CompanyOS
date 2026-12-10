@@ -14,7 +14,7 @@
 import type { ProjectConfigSummary } from '../git/types';
 import { filterAccessibleObjects, objectRuleFor, type ObjectRule } from '../../iam';
 import type { Actor } from '../../iam/actor';
-import { type ConfigAccessFacts, loadConfigPrincipal, NO_CONFIG_WRITES, pathLevel, pathLevelAtLeast, type PathFacts, treePath } from '../../iam/path-access';
+import { type ConfigAccessFacts, levelTreePath, loadConfigPrincipal, NO_CONFIG_WRITES, pathLevel, pathLevelAtLeast, type PathFacts } from '../../iam/path-access';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { agentFilePath } from '../agent-files';
 import { servedConfigVolumeHead } from './config-volume-head';
@@ -28,7 +28,7 @@ import { savedProjectConfig } from '../config-summary/service';
 import { ttlMemo } from '../../shared/ttl-memo';
 import { errorMessage } from '../../shared/error-message';
 import { logger } from '../../lib/logger';
-import { legacyAgentPromptFiles, MANIFEST_FILENAME, manifestCandidatePaths } from '@kortix/manifest-schema';
+import { AGENT_FILES_DIR, legacyAgentPromptFiles, MANIFEST_FILENAME, manifestCandidatePaths } from '@kortix/manifest-schema';
 
 /**
  * Load a project's config WITH its repo file list: a registered skill's
@@ -248,14 +248,17 @@ function isManifestPointer(file: string, name: string): boolean {
 const AGENTS_TREE = '/Agents/';
 
 /**
- * `path_access` on: whether repo path `path` is an agent file
- * (`/Agents/<name>.yaml`, `treePath` for root manifest `root`) of an agent
- * IAM closes to the caller. The file name names the agent, as in the Files
- * tree's read term (`configTreeReadable`, Drive-style Access Plan PR6a).
+ * `path_access` on: whether repo path `path` belongs to an agent IAM closes
+ * to the caller: its level tree path (`levelTreePath` for root manifest
+ * `root`) is that agent's file `/Agents/<name>.yaml`. So are the agent file
+ * itself and every path of the `agents` folder that names the agent
+ * (`agents/<name>.md`, `agents/<name>/prompt.md`). The file name names the
+ * agent, as in the Files tree's read term (`configTreeReadable`,
+ * Drive-style Access Plan PR6a).
  */
 function closedAgentFile(root: string, closedAgent: (name: string) => boolean): (path: string) => boolean {
   return (path) => {
-    const tree = treePath(path, root);
+    const tree = levelTreePath(path, root);
     return tree.startsWith(AGENTS_TREE) && closedAgent(tree.slice(AGENTS_TREE.length).replace(/\.ya?ml$/i, ''));
   };
 }
@@ -382,11 +385,17 @@ export function buildResourceDenier(
   // (`legacyAgentPromptFiles`), whether the conversion read it or not. The
   // block of an agent stays in the shared manifest, which stays readable.
   const deniedExact = new Set<string>();
+  // With `access`: a denied agent's prompt file takes the level of its agent's file (`agents/<name>.yaml`), where
+  // ever it is (`prompt_file`, a legacy OpenCode folder): a grant that opens the agent opens its prompt, and a
+  // `/Config` grant opens neither.
+  const agentLevelFile = new Map<string, string>();
   for (const a of config.agents ?? []) {
     if (okAgent.has(a.name)) continue;
     for (const path of [a.path, ...legacyAgentPromptFiles(a.name, config.opencodeDir)]) {
       const file = agentFile(a.name, path);
-      if (file) deniedExact.add(file);
+      if (!file) continue;
+      deniedExact.add(file);
+      if (access) agentLevelFile.set(file, agentFilePath(access.root, a.name));
     }
   }
   // Denied skills → block the whole skill directory (SKILL.md + references/…).
@@ -419,10 +428,13 @@ export function buildResourceDenier(
     if (deniedExact.has(p) || agentFileClosed?.(p)) return true;
     return deniedPrefixes.some((pre) => p === pre.slice(0, -1) || p.startsWith(pre));
   };
-  // The path a level is asked at: a denied skill's file outside `skills/` at its `skills/<slug>/` path.
+  // The path a level is asked at: a denied agent's prompt file at its agent's file; a denied skill's file outside
+  // `skills/` at its `skills/<slug>/` path.
   const levelPath =
-    access && skillLevelFolder.size > 0
+    access && (skillLevelFolder.size > 0 || agentLevelFile.size > 0)
       ? (p: string) => {
+          const agentAt = agentLevelFile.get(p);
+          if (agentAt) return agentAt;
           for (const [dir, named] of skillLevelFolder) {
             if (p === dir.slice(0, -1)) return named.slice(0, -1);
             if (p.startsWith(dir)) return named + p.slice(dir.length);
@@ -435,13 +447,14 @@ export function buildResourceDenier(
   const exact = access ? [...deniedExact].filter((file) => isDenied(file)) : [...deniedExact];
   const prefixes = access ? deniedPrefixes.filter((pre) => isDenied(pre.slice(0, -1))) : deniedPrefixes;
   if (exact.length === 0 && prefixes.length === 0 && !agentFileClosed) return null;
-  // `path_access` on, with a closed agent name: the agent folder beside the root. Any `<name>.yaml` in it may be a
-  // closed agent's file, declared or not (an undeclared one is never listed here), so an archive that holds it is refused.
-  const agentFolder = access && agentFileClosed ? agentFilePath(access.root, 'x').replace(/\/[^/]*$/, '') : null;
+  // `path_access` on, with a closed agent name: the agent folder beside the root, and the `agents` config folder (an
+  // agent's prompt, `agents/<name>.md`, takes its agent's level). Any file in either may be a closed agent's, declared or
+  // not (an undeclared one is never listed here), so an archive that holds either is refused.
+  const agentFolders = access && agentFileClosed ? [...new Set([agentFilePath(access.root, 'x').replace(/\/[^/]*$/, ''), AGENT_FILES_DIR])] : [];
   const containsDenied = (subtree: string) => {
     const root = trimPath(subtree || '');
     if (!root) return true; // whole-repo archive always includes the denied files
-    if (agentFolder !== null && (root === agentFolder || agentFolder.startsWith(`${root}/`))) return true;
+    if (agentFolders.some((folder) => root === folder || folder.startsWith(`${root}/`))) return true;
     if (isDenied(root)) return true; // the subtree root itself is/under a denied resource
     const under = root + '/';
     for (const d of exact) if (d.startsWith(under)) return true;

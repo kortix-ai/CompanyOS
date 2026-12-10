@@ -41,6 +41,18 @@ const FILE_READ = 'project.file.read';
 
 /** A person of `w`'s account: the built-in project member role, or a custom project role of `actions`. Their id and a bearer. */
 async function person(w: Workspace, role: 'member' | { actions: string[] }) {
+  const made = await personRow(w, role);
+  const token = (await createAccountToken({ accountId: w.accountId, userId: made.userId, name: 'synthetic-file-read' })).secretKey;
+  return { userId: made.userId, as: { ...w, token } as Workspace };
+}
+
+/** A workspace key of `userId` in `w`, scoped to `permissions` (a custom key scope). */
+async function scopedKey(w: Workspace, userId: string, permissions: string[]): Promise<Workspace> {
+  const token = (await createAccountToken({ accountId: w.accountId, userId, projectId: w.projectId, name: 'synthetic-scoped-key', scopes: { permissions } })).secretKey;
+  return { ...w, token };
+}
+
+async function personRow(w: Workspace, role: 'member' | { actions: string[] }) {
   const userId = crypto.randomUUID();
   await db.execute(sql`
     insert into auth.users (id, email, instance_id, aud, role)
@@ -56,8 +68,7 @@ async function person(w: Workspace, role: 'member' | { actions: string[] }) {
       values (${w.accountId}, 'user', ${userId}, ${roleId}, 'project', ${w.projectId})`);
   }
   clearAuthorizeCaches();
-  const token = (await createAccountToken({ accountId: w.accountId, userId, name: 'synthetic-file-read' })).secretKey;
-  return { userId, as: { ...w, token } as Workspace };
+  return { userId };
 }
 
 /** The owner shares tree path `path` with person `userId` at `level` through the Drive access route. */
@@ -120,6 +131,49 @@ describe('a write grant on /Config/workflows: saves there, refused elsewhere', (
     const member = await person(w, 'member');
     await share(w, '/Config/workflows', member.userId, 'write');
     expect(await save(member.as, w, { 'workflows/x.md': 'X4\n' })).toMatchObject({ status: 403, body: { status: 'refused', action: 'project.gitops.push' } });
+  });
+});
+
+describe('a workspace key with a scope acts inside it: a grant never stands for what the scope leaves out', () => {
+  test('the read gate: a scoped key of a granted member gets 403 key_scope_insufficient, or 403 for the role, never the grant', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const member = await person(w, 'member');
+    await share(w, '/Config/workflows', member.userId, 'read');
+    expect((await content(member.as, 'workflows/x.md')).status).toBe(200);
+    // The scope leaves project.file.read out: IAM refuses for the key, and the grant does not stand for it.
+    const workspaceRead = await scopedKey(w, member.userId, ['workspace.read']);
+    expect(await content(workspaceRead, 'workflows/x.md')).toMatchObject({ status: 403, body: { code: 'key_scope_insufficient', action: FILE_READ } });
+    // The scope holds the read, the role does not: still no fallback for a scoped key.
+    const fileRead = await scopedKey(w, member.userId, ['project.file.read']);
+    expect(await content(fileRead, 'workflows/x.md')).toMatchObject({ status: 403, body: { code: 'project_role_insufficient', action: FILE_READ } });
+  });
+
+  test('check 2: a write grant raises a path only where the key scope holds its write action', async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const writer = await person(w, { actions: ['project.read', 'project.file.read', 'project.gitops.push'] });
+    await share(w, '/Config/workflows', writer.userId, 'write');
+    // No key scope: the grant raises workflows/x.md to write, past the role's missing project.file.write.
+    expect(await save(writer.as, w, { 'workflows/x.md': 'X2\n' })).toMatchObject({ status: 200, body: { status: 'applied' } });
+    const noWrite = await scopedKey(w, writer.userId, ['project.file.read', 'project.gitops.push']);
+    expect(await save(noWrite, w, { 'workflows/x.md': 'X3\n' })).toMatchObject({ status: 403, body: { status: 'refused', code: 'key_scope_insufficient', action: 'project.file.write' } });
+    expect(await content(w, 'workflows/x.md')).toMatchObject({ status: 200, body: { content: 'X2\n' } });
+    const withWrite = await scopedKey(w, writer.userId, ['project.file.read', 'project.file.write', 'project.gitops.push']);
+    expect(await save(withWrite, w, { 'workflows/x.md': 'X4\n' })).toMatchObject({ status: 200, body: { status: 'applied' } });
+  });
+
+  test("sharing: the owner's key shares only where its scope holds the path's write action", async () => {
+    const w = await workspaceAt('seeded', FILES);
+    const member = await person(w, 'member');
+    const drive = await ensureProjectDrive(w.accountId, w.projectId);
+    const put = (as: Workspace) => call(as, 'PUT', `/v1/drives/${drive.driveId}/access`, { path: '/Config/workflows', principalType: 'user', principalId: member.userId, level: 'read' });
+    // A key whose scope holds only reads makes no PUT at all (the key middleware).
+    expect(await put(await scopedKey(w, w.owner, ['workspace.read']))).toMatchObject({ status: 403, body: { code: 'key_scope_read_only' } });
+    // A key with a write in scope, but not the path's write action (project.file.write for /Config/workflows): the owner's role does not widen it.
+    expect(await put(await scopedKey(w, w.owner, ['project.file.read', 'project.gitops.push']))).toMatchObject({ status: 403, body: { code: 'key_scope_insufficient' } });
+    expect((await put(await scopedKey(w, w.owner, ['project.file.write']))).status).toBe(200);
+    // The listing stays a read: the read key of the owner lists the path.
+    const list = await call(await scopedKey(w, w.owner, ['workspace.read']), 'GET', `/v1/drives/${drive.driveId}/access?path=${encodeURIComponent('/Config/workflows')}`);
+    expect(list.status).toBe(200);
   });
 });
 

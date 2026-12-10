@@ -19,7 +19,9 @@ import {
 } from '../projects/surface';
 import { RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
-import { deleteOldPeopleGrants } from '../drives/service';
+import { deleteInertProjectFolderGrants, deleteOldPeopleGrants } from '../drives/service';
+import { projectFolderMade } from '../drives/project-folder';
+import { logger } from '../lib/logger';
 import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
 
 /**
@@ -146,8 +148,12 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * the workspace's Drive shares with a person or a team made before
  * 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision AD16):
  * with the flag on, a share with a person counts, and those must not. They
- * go after the seed, so a seed that fails deletes nothing. A write that
- * turns `path_access` off moves nothing back.
+ * go after the seed, so a seed that fails deletes nothing. So do the grants
+ * in the project folder (`/Project`) that count for nothing with the flag
+ * off (drives/service.ts `deleteInertProjectFolderGrants`): with it on,
+ * every grant there counts (A2.7), and a share that was inert must not
+ * start to count at the switch. One log line names what the switch deleted.
+ * A write that turns `path_access` off moves nothing back.
  */
 async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
   // Only these two keys decide what `path_access` resolves to (registry `requires`).
@@ -157,8 +163,12 @@ async function splitBeforePathAccessOn(projectId: string, feature: FeatureFlagKe
   const metadata = metadataAfterWrite(row.metadata, feature, enabled);
   if (!resolveFeatureFlag(metadata, 'path_access')) return;
   await splitAgentsForPathAccess({ ...row, metadata });
-  await seedPathAccess({ ...row, metadata });
-  await deleteOldPeopleGrants(projectId);
+  const seed = await seedPathAccess({ ...row, metadata });
+  const oldPeople = await deleteOldPeopleGrants(projectId);
+  const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata));
+  logger.info(
+    `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted`,
+  );
 }
 
 /** `metadata` once `enabled` is written for `feature` (and its earlier keys cleared), as the SQL merge writes it. */

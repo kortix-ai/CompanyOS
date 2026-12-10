@@ -212,6 +212,7 @@ import {
   pathAccessSeedOf,
   pathLevel,
   pathLevelAtLeast,
+  levelTreePath,
   treePath,
   type ConfigAccessFacts,
 } from '../../iam/path-access';
@@ -434,17 +435,23 @@ async function servingVolume(project: ConfigStoreProject): Promise<ConfigVolume 
 }
 
 /**
- * `path_access` for `project` (Drive-style Access Plan A2.2): null while it
- * is off; on, whether the workspace was seeded (A2.3, `path_access_seed`).
- * From a `ProjectRow`'s metadata with no query; a bare git project reads its
- * row (the one query `projectFeatureFlagEnabled` runs). Asked only once the
- * config volume serves the workspace, so the flag never decides a workspace
- * git serves.
+ * `path_access` for `project` (Drive-style Access Plan A2.2): whether it is
+ * on, and whether the workspace was seeded (A2.3, `path_access_seed`). Null
+ * while it is off on a workspace never seeded: nothing of Drive-style access
+ * runs. Off on a seeded workspace (turned off after the switch), check 2 is
+ * today's, but the config grants still follow what a change removes or
+ * creates (T16), so a name used again while off starts with nothing when the
+ * flag is on again. From a `ProjectRow`'s metadata with no query; a bare git
+ * project reads its row (the one query `projectFeatureFlagEnabled` runs).
+ * Asked only once the config volume serves the workspace, so the flag never
+ * decides a workspace git serves.
  */
-async function pathAccessState(project: ConfigStoreProject): Promise<{ seeded: boolean } | null> {
+async function pathAccessState(project: ConfigStoreProject): Promise<{ on: boolean; seeded: boolean } | null> {
   const metadata = 'metadata' in project ? project.metadata : featureFlagDef('path_access').available() ? await projectMetadataOf(project.projectId) : undefined;
-  if (metadata === undefined || !resolveFeatureFlag(metadata, 'path_access')) return null;
-  return { seeded: pathAccessSeedOf(metadata) !== null };
+  if (metadata === undefined) return null;
+  const on = resolveFeatureFlag(metadata, 'path_access');
+  const seeded = pathAccessSeedOf(metadata) !== null;
+  return on || seeded ? { on, seeded } : null;
 }
 
 /** The principal and its config grants with `path_access` on, read at most once per request; null: the flag is off. */
@@ -707,9 +714,8 @@ async function applyToVolume(
   // config grants that reach it are read once per request, by the first check with a path to decide.
   let loading: ReturnType<NonNullable<ConfigPrincipalLoader>> | undefined;
   const access = await pathAccessState(project);
-  const principal: ConfigPrincipalLoader = access
-    ? () => (loading ??= loadConfigPrincipal(actor, project.projectId).then((p) => ({ ...p, seeded: access.seeded })))
-    : null;
+  const loadPrincipal = access ? () => (loading ??= loadConfigPrincipal(actor, project.projectId).then((p) => ({ ...p, seeded: access.seeded }))) : null;
+  const principal: ConfigPrincipalLoader = access?.on ? loadPrincipal : null;
   let on: VersionView = base;
   let mergeWaitLeft = MERGE_WAIT_MS;
   for (let save = 1; ; save++) {
@@ -750,8 +756,8 @@ async function applyToVolume(
       // `noop`: Platinum kept the head, which equals the change; nothing new to record.
       if (result.version.id !== on.id) {
         await afterSave(cv, result, record, planned, manifestPath, opts);
-        // `path_access` on: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
-        if (principal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, principal, access.seeded, { planned, atBase, before, compiled, manifestPath });
+        // `path_access` on, or a seeded workspace with it off: the config grants follow what the change added, removed or renamed (A2.3, AD19, T16).
+        if (loadPrincipal && access) await keepGrantsAfterSave(cv, result.version.id, project, actor, opts, loadPrincipal, access.seeded, { planned, atBase, before, compiled, manifestPath });
       }
       return { ...result, noop: result.version.id === on.id };
     }
@@ -1124,7 +1130,8 @@ async function checkChange(
     // IAM grants the action, yet the path is below write: a seeded agent's grants decide its paths, not its list (A2.3).
     const level = pathLevel({ config: facts }, 'config', below);
     const tree = treePath(below, root);
-    return refused(403, 'config_path_level', `Saving ${tree} needs write access; the access here is ${level}. Someone who manages ${tree} can share write access.`, {
+    const decides = levelTreePath(below, root);
+    return refused(403, 'config_path_level', `Saving ${tree} needs write access; the access here is ${level}. Someone who manages ${decides} can share write access.`, {
       action,
       paths: [below],
     });

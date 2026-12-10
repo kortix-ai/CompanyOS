@@ -94,6 +94,25 @@ describe('items', () => {
     expect(out.href).toBe(`/review?id=call%3A${CALL}`);
   });
 
+  test('a connector approval links to its session when the caller may not read Review', () => {
+    const out = openAskItem(
+      {
+        id: `approval:${CALL}`,
+        kind: 'approval',
+        session_id: 'worker',
+        surface_session_id: 'root',
+        agent_name: null,
+        request_id: CALL,
+        title: 'gmail.send',
+        asked_at: '2026-12-09T10:00:00.000Z',
+        expires_at: null,
+        approval: { action: 'gmail.send' },
+      },
+      false,
+    );
+    expect(out.href).toBe('/sessions/root');
+  });
+
   test('a permission ask lists its paths when it names more than one', () => {
     const out = openAskItem({
       id: `permission:${QID}`,
@@ -159,6 +178,39 @@ describe('assembleNeedsYou', () => {
     expect(out.items.map((i) => i.id)).toEqual(['a']);
     expect(out.resolved_today.map((i) => i.id)).toEqual(['r1']);
     expect(out.by_bot).toEqual({ support: 1, research: 1 });
+  });
+
+  test('a session ask in a Bot chat tree links to the Bot; Review, goals and other asks keep their link', () => {
+    const chat = new Map([
+      ['dm', { agentName: 'support', botId: 'support', chatBot: 'support' }],
+      ['task', { agentName: 'viewer', botId: 'support', chatBot: 'support' }],
+      ['plain', { agentName: 'support', botId: 'support' }],
+    ]);
+    const out = assembleNeedsYou({
+      open: [
+        item('ask:question:q1', { session_id: 'dm', href: '/sessions/dm' }),
+        item(`call:${CALL}`, { kind: 'approval', session_id: 'task', href: `/review?id=call%3A${CALL}` }),
+        item('ask:permission:p1', { session_id: 'plain', href: '/sessions/plain' }),
+        item(`review:${NATIVE}`, { kind: 'review', session_id: 'dm', href: `/review?id=${NATIVE}` }),
+        item('goal:g1', { kind: 'goal', session_id: 'task', href: '/goals/g1' }),
+      ],
+      resolved: [item('ask:question:q0', { session_id: 'task', href: '/sessions/dm', resolved_at: '2026-12-09T01:00:00.000Z' })],
+      attribution: chat,
+      bot: null,
+    });
+    const href = Object.fromEntries(out.items.map((i) => [i.id, i.href]));
+    expect(href['ask:question:q1']).toBe('/bot/support');
+    expect(href[`call:${CALL}`]).toBe('/bot/support');
+    expect(href['ask:permission:p1']).toBe('/sessions/plain');
+    expect(href[`review:${NATIVE}`]).toBe(`/review?id=${NATIVE}`);
+    expect(href['goal:g1']).toBe('/goals/g1');
+    expect(out.resolved_today[0]?.href).toBe('/bot/support');
+  });
+
+  test('names each failed store once', () => {
+    const out = assembleNeedsYou({ open: [], resolved: [], attribution, bot: null, failed: ['asks', 'asks', 'goals'] });
+    expect(out.failed_sources).toEqual(['asks', 'goals']);
+    expect(assembleNeedsYou({ open: [], resolved: [], attribution, bot: null }).failed_sources).toEqual([]);
   });
 
   test('caps items and resolved_today at the contract limits', () => {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
   AGENT_CAPABILITY_FLAGS,
+  anyCapabilityFlagOn,
   capabilityOfConnectorSlug,
   capabilityOfService,
   resolveAgentCapabilities,
@@ -14,11 +15,11 @@ const flags = (...on: string[]) => ({ experimental: Object.fromEntries(on.map((k
 const ALL_CAPABILITY_FLAGS = ['agent_vault', 'agent_payments', 'platinum_browser'];
 
 describe('resolveAgentCapabilities', () => {
-  test('kortix_bot off: every capability whose workspace flag is on, whatever the profile says', () => {
+  test('kortix_bot off: a stored list still narrows; no list means every capability whose flag is on', () => {
     const metadata = flags('agent_vault', 'agent_payments');
     expect(resolveAgentCapabilities(metadata, null)).toEqual(['vault', 'payments']);
-    expect(resolveAgentCapabilities(metadata, [])).toEqual(['vault', 'payments']);
-    expect(resolveAgentCapabilities(metadata, ['browser'])).toEqual(['vault', 'payments']);
+    expect(resolveAgentCapabilities(metadata, [])).toEqual([]);
+    expect(resolveAgentCapabilities(metadata, ['payments'])).toEqual(['payments']);
   });
 
   test('kortix_bot on, no per-agent list (null or no row): today\'s behavior', () => {
@@ -52,10 +53,20 @@ describe('withheld capabilities and flags', () => {
     expect([...withheldCapabilityFlags(metadata, ['vault'])].sort()).toEqual(['agent_payments']);
   });
 
-  test('nothing is withheld without a list or with kortix_bot off', () => {
+  test('nothing is withheld without a list', () => {
     expect(withheldAgentCapabilities(flags('kortix_bot', ...ALL_CAPABILITY_FLAGS), null)).toEqual([]);
-    expect(withheldAgentCapabilities(flags(...ALL_CAPABILITY_FLAGS), [])).toEqual([]);
-    expect(withheldCapabilityFlags(flags(...ALL_CAPABILITY_FLAGS), []).size).toBe(0);
+    expect(withheldAgentCapabilities(flags(...ALL_CAPABILITY_FLAGS), null)).toEqual([]);
+  });
+
+  test('kortix_bot off: a stored list is still enforced', () => {
+    expect(withheldAgentCapabilities(flags('agent_vault', 'agent_payments'), ['vault'])).toEqual(['payments']);
+    expect([...withheldCapabilityFlags(flags('agent_vault', 'agent_payments'), [])].sort()).toEqual(['agent_payments', 'agent_vault']);
+  });
+
+  test('anyCapabilityFlagOn: false when no capability flag is on (the read can be skipped)', () => {
+    expect(anyCapabilityFlagOn(flags('kortix_bot', 'email_channel'))).toBe(false);
+    expect(anyCapabilityFlagOn(null)).toBe(false);
+    expect(anyCapabilityFlagOn(flags('agent_payments'))).toBe(true);
   });
 
   test('a capability whose workspace flag is off is never listed as withheld', () => {

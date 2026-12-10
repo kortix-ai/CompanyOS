@@ -3,10 +3,17 @@
  * names every agent-bots module shares: who calls (`BotActor`) and the errors
  * the routes answer. Pure: no I/O.
  */
+import type { Actor } from '../../../iam/actor';
 
 /** Who calls a Bot route. Built by `routes/bots.ts` from the credential. */
 export interface BotActor {
   userId: string;
+  /**
+   * The request's IAM actor (`actorOf`), with the credential that authenticated it. Every agent
+   * gate, file scope and writer check asks about this actor, never a rebuilt JWT actor: a scoped
+   * token or a session credential keeps its own limits.
+   */
+  iam: Actor;
   /** The caller holds `project.agent.write` in this workspace: configures and shares every Bot, creates Team Bots. */
   mayWriteAgents: boolean;
   /** The session of a session-bound credential that acts as that session (a box token); null for a person. */

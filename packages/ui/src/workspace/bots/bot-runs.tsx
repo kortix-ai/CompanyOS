@@ -47,7 +47,7 @@ export function workRuns(runs: readonly BotRun[]): BotRun[] {
 }
 
 /**
- * "Work": the Bot's working sessions in three groups, newest first in each:
+ * "Tasks": the Bot's working sessions in three groups, newest first in each:
  * Running, Needs you (a session with an open item in the workspace's Needs
  * you feed), Done. An empty group is not drawn. Each row opens the session:
  * the Work tab is the one place a Bot page links to its sessions; the chat
@@ -127,7 +127,7 @@ function runMarkStatus(run: BotRun, needsYou: boolean): SessionDisplayStatus {
 
 /**
  * One run on one `h-8` line, as a sidebar session row: the session status
- * glyph, the title, what started it when that is not the chat, and a time.
+ * glyph, the title, what started it when that is a schedule or a channel, and a time.
  * A running row shows how long it has run; any other row how long ago it
  * ended, with the exact time on hover. Name ink only where the viewer acts
  * (Needs you, Failed); a running or done row reads in meta ink.
@@ -153,7 +153,8 @@ function RunRow({ projectId, run, needsYou, now }: { projectId: string; run: Bot
         <span className={cn('min-w-0 truncate text-sm', attention ? 'text-foreground' : 'text-muted-foreground')}>
           {run.title || t('untitled')}
         </span>
-        {run.trigger === 'chat' ? null : (
+        {/* Every row is a task the chat started: only a schedule or a channel is worth a word. */}
+        {run.trigger === 'chat' || run.trigger === 'child' ? null : (
           <span className="text-muted-foreground shrink-0 text-xs">{t(`trigger.${run.trigger}`)}</span>
         )}
       </Link>

@@ -53,6 +53,8 @@ export interface ChainNode {
 export interface Attribution {
   agentName: string | null;
   botId: string | null;
+  /** Set when the session is in the Bot's chat tree (its DM or a run of it): the DM answers the ask. */
+  chatBot?: string;
 }
 
 export const NO_ATTRIBUTION: Attribution = Object.freeze({ agentName: null, botId: null });
@@ -94,10 +96,12 @@ export function attributeChains(nodes: readonly ChainNode[], roster: AgentRoster
     const self = chain.find((node) => node.depth === 0);
     const agentName = self ? resolveAgentName(self.agentName, roster) : null;
     let botId: string | null = null;
+    let inChat = false;
     for (const node of chain) {
       if (node.depth > ATTRIBUTION_MAX_DEPTH) break;
       if (node.chatAgent) {
         botId = canonicalAgentName(node.chatAgent);
+        inChat = true;
         break;
       }
       const agent = resolveAgentName(node.agentName, roster);
@@ -106,7 +110,8 @@ export function attributeChains(nodes: readonly ChainNode[], roster: AgentRoster
         break;
       }
     }
-    out.set(startId, { agentName, botId: botId && usable.has(botId) ? botId : null });
+    const usableBot = botId && usable.has(botId) ? botId : null;
+    out.set(startId, { agentName, botId: usableBot, ...(usableBot && inChat ? { chatBot: usableBot } : {}) });
   }
   return out;
 }

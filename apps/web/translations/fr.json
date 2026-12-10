@@ -29204,7 +29204,7 @@
     "botLoadFailed": "Impossible de charger ce bot",
     "botLoadFailedDescription": "Le bot continue de travailler en arrière-plan.",
     "notFoundTitle": "Ce bot n’existe plus",
-    "notFoundDescription": "Quelqu’un l’a archivé, ou vous ne pouvez pas l’utiliser.",
+    "notFoundDescription": "Il a été supprimé, ou vous ne pouvez pas l’utiliser.",
     "backToBots": "Retour aux bots",
     "tryAgain": "Réessayer",
     "archivedGroup": "Archivés",
@@ -29259,7 +29259,7 @@
       "openFailed": "Impossible d’ouvrir le chat",
       "openFailedDescription": "Le bot conserve son travail et sa mémoire.",
       "startFailed": "Impossible de démarrer le bot",
-      "viewWork": "Voir le travail",
+      "viewWork": "Voir les tâches",
       "newMessages": "Nouveaux messages",
       "earlier": "Afficher les messages précédents",
       "today": "Aujourd’hui {time}",
@@ -29293,7 +29293,8 @@
       "replyingTo": "Réponse à {name}",
       "replyingToYourself": "Réponse à vous-même",
       "cancelReply": "Annuler la réponse",
-      "earlierFailed": "Impossible de charger les messages précédents."
+      "earlierFailed": "Impossible de charger les messages précédents.",
+      "dismissFailed": "Impossible d’ignorer la question. Réessaie."
     },
     "panel": {
       "label": "Détails de {name}",
@@ -29309,7 +29310,7 @@
     },
     "tabs": {
       "needsYou": "Pour vous",
-      "work": "Travail",
+      "work": "Tâches",
       "settings": "Paramètres",
       "media": "Médias",
       "apps": "Apps"
@@ -29447,7 +29448,6 @@
       "loadFailed": "Impossible de charger les bots",
       "archived": "Archivés",
       "allBots": "Tous les bots",
-      "moreOptions": "Plus d’options",
       "showArchived": "Afficher les archivés"
     },
     "home": {
@@ -29471,10 +29471,10 @@
       "textFromPhone": "Écrire depuis votre téléphone"
     },
     "work": {
-      "emptyTitle": "Aucun travail pour l’instant",
-      "emptyDescription": "Les exécutions apparaissent ici quand {name} commence à travailler.",
-      "loadFailed": "Le travail n’a pas été chargé",
-      "untitled": "Exécution sans titre",
+      "emptyTitle": "Aucune tâche pour l’instant",
+      "emptyDescription": "Les tâches s’affichent ici quand {name} en lance une.",
+      "loadFailed": "Les tâches n’ont pas pu être chargées",
+      "untitled": "Tâche sans titre",
       "group": {
         "running": "En cours",
         "needs": "Vous attend",
@@ -29963,16 +29963,7 @@
       "working": "Au travail",
       "needsYou": "Vous attend",
       "resolvedToday": "Résolu aujourd’hui",
-      "kinds": {
-        "question": "Questions",
-        "permission": "Autorisations",
-        "approval": "Approbations",
-        "access": "Demandes d’accès",
-        "review": "Revues",
-        "change_request": "Demandes de modification",
-        "goal": "Objectifs"
-      },
-      "sessions": "Sessions",
+      "sessions": "Tâches",
       "workingFor": "Au travail · {duration}",
       "minutes": "{minutes} min",
       "hours": "{hours} h {minutes} min",
@@ -29989,15 +29980,14 @@
       "tabs": "Groupes de bots",
       "personal": "Personnels",
       "team": "Équipe",
-      "createBot": "Créer un bot",
+      "createBot": "Nouveau bot",
       "needsYou": "Vous attend",
-      "sessions": "Sessions",
+      "sessions": "Tâches",
       "emptyPersonalTitle": "Aucun bot personnel",
       "emptyPersonalDescription": "Créez un bot que vous seul pouvez utiliser.",
       "emptyTeamTitle": "Aucun bot d’équipe",
       "emptyTeamDescription": "Les bots partagés avec le workspace s’affichent ici.",
-      "more": "+{count} de plus",
-      "activityLoadFailed": "Impossible de charger Vous attend et Sessions"
+      "activityLoadFailed": "Impossible de charger Vous attend et Tâches"
     },
     "create": {
       "nameTaken": "Un autre bot ou agent porte déjà ce nom. Choisissez-en un autre.",
@@ -30009,8 +29999,6 @@
         "label": "Vous attend",
         "loadFailed": "« Vous attend » n’a pas pu être chargé",
         "empty": "Rien ne vous attend",
-        "resolvedToday": "Résolu aujourd’hui",
-        "resolved": "Résolu",
         "kind": {
           "question": "Question",
           "permission": "Autorisation",
@@ -30022,9 +30010,9 @@
         }
       },
       "files": {
-        "tab": "Fichiers",
+        "tab": "Dossier",
         "label": "Fichiers du bot",
-        "off": "Le dossier de {name} est désactivé. Activez-le dans Drive, dans ses réglages.",
+        "off": "Le dossier de {name} est désactivé. Activez-le dans ses réglages.",
         "loadFailed": "Les fichiers n’ont pas pu être chargés",
         "empty": "{name} n’a encore enregistré aucun fichier.",
         "open": "Ouvrir dans Fichiers",
@@ -30053,14 +30041,11 @@
       "builtinNote": "Kortix gère les instructions et le modèle de {name}.",
       "nav": {
         "access": "Accès",
-        "drive": "Drive",
-        "capabilities": "Capacités",
-        "advanced": "Avancé"
+        "capabilities": "Capacités"
       },
       "subtitle": {
         "access": "Qui peut utiliser {name}. Chaque personne a sa propre discussion.",
         "apps": "Les apps que {name} peut utiliser dans chaque session.",
-        "drive": "Le dossier propre de {name} dans Drive.",
         "capabilities": "Ce que {name} peut utiliser en plus des apps. Chacune exige aussi son réglage d’espace."
       },
       "advanced": {

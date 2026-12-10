@@ -200,7 +200,7 @@ describe('conversationItems', () => {
         error: { code: 'x', message: 'Synthetic failure' },
       }),
     ]);
-    expect(items).toEqual([{ kind: 'failed', key: 'a2:failed', at: '2026-01-01T00:00:30Z' }]);
+    expect(items).toEqual([{ kind: 'failed', key: 'a2:failed', at: '2026-01-01T00:00:30Z', reason: 'Synthetic failure' }]);
   });
 });
 

@@ -29204,14 +29204,14 @@
     "botLoadFailed": "无法加载此机器人",
     "botLoadFailedDescription": "机器人会继续在后台工作。",
     "notFoundTitle": "此机器人已不存在",
-    "notFoundDescription": "有人归档了它，或你无权使用它。",
+    "notFoundDescription": "它已被删除，或你无权使用。",
     "backToBots": "返回机器人",
     "tryAgain": "重试",
     "archivedGroup": "已归档",
     "needsYouCount": "{count, plural, other {# 项需要你处理}}",
     "status": {
       "working": "工作中",
-      "waiting": "等待你处理",
+      "waiting": "需要你",
       "archived": "已归档"
     },
     "create": {
@@ -29259,7 +29259,7 @@
       "openFailed": "无法打开聊天",
       "openFailedDescription": "机器人会保留它的工作和记忆。",
       "startFailed": "无法启动机器人",
-      "viewWork": "查看工作",
+      "viewWork": "查看任务",
       "newMessages": "新消息",
       "earlier": "显示更早的消息",
       "today": "今天 {time}",
@@ -29293,7 +29293,8 @@
       "replyingTo": "回复 {name}",
       "replyingToYourself": "回复自己",
       "cancelReply": "取消回复",
-      "earlierFailed": "无法加载更早的消息。"
+      "earlierFailed": "无法加载更早的消息。",
+      "dismissFailed": "无法关闭此问题。请重试。"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -29309,7 +29310,7 @@
     },
     "tabs": {
       "needsYou": "需要你处理",
-      "work": "工作",
+      "work": "任务",
       "settings": "设置",
       "media": "媒体",
       "apps": "应用"
@@ -29447,7 +29448,6 @@
       "loadFailed": "无法加载机器人",
       "archived": "已归档",
       "allBots": "所有机器人",
-      "moreOptions": "更多选项",
       "showArchived": "显示已归档"
     },
     "home": {
@@ -29471,10 +29471,10 @@
       "textFromPhone": "用手机发消息"
     },
     "work": {
-      "emptyTitle": "暂无工作",
-      "emptyDescription": "{name} 开始工作后，运行会显示在这里。",
-      "loadFailed": "工作未加载",
-      "untitled": "未命名运行",
+      "emptyTitle": "还没有任务",
+      "emptyDescription": "{name} 开始任务后会显示在这里。",
+      "loadFailed": "无法加载任务",
+      "untitled": "未命名任务",
       "group": {
         "running": "运行中",
         "needs": "需要你",
@@ -29963,16 +29963,7 @@
       "working": "工作中",
       "needsYou": "需要你",
       "resolvedToday": "今天已解决",
-      "kinds": {
-        "question": "问题",
-        "permission": "权限",
-        "approval": "审批",
-        "access": "访问请求",
-        "review": "审阅",
-        "change_request": "变更请求",
-        "goal": "目标"
-      },
-      "sessions": "会话",
+      "sessions": "任务",
       "workingFor": "工作中 · {duration}",
       "minutes": "{minutes} 分钟",
       "hours": "{hours} 小时 {minutes} 分钟",
@@ -29989,15 +29980,14 @@
       "tabs": "机器人分组",
       "personal": "个人",
       "team": "团队",
-      "createBot": "创建机器人",
+      "createBot": "新建机器人",
       "needsYou": "需要你",
-      "sessions": "会话",
+      "sessions": "任务",
       "emptyPersonalTitle": "还没有个人机器人",
       "emptyPersonalDescription": "创建一个只有你能使用的机器人。",
       "emptyTeamTitle": "还没有团队机器人",
       "emptyTeamDescription": "与工作区共享的机器人会显示在这里。",
-      "more": "另外 {count} 项",
-      "activityLoadFailed": "无法加载“需要你”和会话"
+      "activityLoadFailed": "无法加载“需要你”和任务"
     },
     "create": {
       "nameTaken": "已有其他机器人或代理使用此名称。请换一个。",
@@ -30009,8 +29999,6 @@
         "label": "需要你处理",
         "loadFailed": "“需要你处理”未加载",
         "empty": "没有需要你处理的事项",
-        "resolvedToday": "今天已解决",
-        "resolved": "已解决",
         "kind": {
           "question": "问题",
           "permission": "权限",
@@ -30022,9 +30010,9 @@
         }
       },
       "files": {
-        "tab": "文件",
+        "tab": "文件夹",
         "label": "机器人文件",
-        "off": "{name} 的文件夹已关闭。请在其设置的 Drive 中开启。",
+        "off": "{name} 的文件夹已关闭。请在其设置中开启。",
         "loadFailed": "文件未加载",
         "empty": "{name} 还没有保存任何文件。",
         "open": "在文件中打开",
@@ -30053,14 +30041,11 @@
       "builtinNote": "{name} 的指令和模型由 Kortix 管理。",
       "nav": {
         "access": "访问",
-        "drive": "Drive",
-        "capabilities": "能力",
-        "advanced": "高级"
+        "capabilities": "能力"
       },
       "subtitle": {
         "access": "谁可以使用 {name}。每个人都有自己的聊天。",
         "apps": "{name} 在每个会话中可使用的应用。",
-        "drive": "{name} 在 Drive 中的专属文件夹。",
         "capabilities": "{name} 在应用之外可使用的能力。每项还需要开启对应的工作区设置。"
       },
       "advanced": {

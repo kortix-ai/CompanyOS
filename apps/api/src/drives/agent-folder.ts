@@ -6,7 +6,10 @@
  * - A session mounts the folder of the nearest primary agent on its spawn
  *   chain (its own agent first; a Bot chat session runs its Bot), else of
  *   its Bot chat's agent,
- *   unless that agent's switch (`agent_profiles.drive_enabled`) is off.
+ *   unless that agent's switch (`agent_profiles.drive_enabled`) is off, or
+ *   the session's person may no longer run that agent (asked on every
+ *   resolve, so a grant taken away closes the folder at the next request and
+ *   the next mount reconcile).
  * - A person reads the folder of each primary agent they may run, and writes
  *   it when they own the agent (Personal Bot) or may write agents.
  *
@@ -15,6 +18,8 @@
  */
 import { schema } from '@kortix/db';
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { actorForUser } from '../iam/actor';
+import { filterAccessibleObjects } from '../iam/authorize';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import { projectPrimaryAgents } from './agent-drives';
@@ -28,6 +33,8 @@ interface ChainRow {
   depth: number;
   agent_name: string | null;
   chat_agent: string | null;
+  account_id: string;
+  created_by: string | null;
 }
 
 /**
@@ -41,15 +48,15 @@ interface ChainRow {
 async function sessionChain(projectId: string, sessionId: string): Promise<ChainRow[]> {
   return (await db.execute(sql`
     WITH RECURSIVE chain AS (
-      SELECT session_id, parent_session_id, project_id, metadata, agent_name, 0 AS depth
+      SELECT session_id, parent_session_id, project_id, metadata, agent_name, account_id, created_by, 0 AS depth
         FROM kortix.project_sessions WHERE session_id = ${sessionId} AND project_id = ${projectId}
       UNION ALL
-      SELECT p.session_id, p.parent_session_id, p.project_id, p.metadata, p.agent_name, c.depth + 1
+      SELECT p.session_id, p.parent_session_id, p.project_id, p.metadata, p.agent_name, p.account_id, p.created_by, c.depth + 1
         FROM kortix.project_sessions p JOIN chain c ON p.session_id = c.parent_session_id
        WHERE c.depth < ${MAX_CHAIN_DEPTH} AND p.project_id = c.project_id
          AND c.metadata ->> 'spawned_by_session' = c.parent_session_id
     )
-    SELECT c.depth, c.agent_name,
+    SELECT c.depth, c.agent_name, c.account_id, c.created_by,
            COALESCE(
              (SELECT ch.agent_name FROM kortix.agent_chat_runs r JOIN kortix.agent_chats ch ON ch.chat_id = r.chat_id
                WHERE r.session_id = c.session_id AND ch.project_id = c.project_id LIMIT 1),
@@ -79,7 +86,9 @@ async function agentsWithDriveOff(projectId: string, agentNames: readonly string
 
 /**
  * The agent folder a session mounts at /drives/agent (`agentFolderOwner`), or
- * null. The caller checks `kortix_bot`. An unknown session mounts none.
+ * null. The caller checks `kortix_bot`. An unknown session mounts none. The
+ * session's person (`created_by`) must still be able to run the agent now:
+ * both the mount plan and a session token's Drive grant read this answer.
  */
 export async function sessionAgentFolder(projectId: string, sessionId: string): Promise<string | null> {
   const chain = await sessionChain(projectId, sessionId);
@@ -91,7 +100,15 @@ export async function sessionAgentFolder(projectId: string, sessionId: string): 
   const candidate = lineAgents.find((name) => agentFolderEligible(name, primary)) ?? chatAgent ?? null;
   if (!candidate) return null;
   const owner = agentFolderOwner({ lineAgents, chatAgent, primary, driveOff: await agentsWithDriveOff(projectId, [candidate]) });
-  return owner ? agentFolder(owner) : null;
+  if (!owner) return null;
+  const person = chain[0]!.created_by;
+  if (person && !(await personMayRunAgent(projectId, chain[0]!.account_id, person, owner))) return null;
+  return agentFolder(owner);
+}
+
+/** The agent gate a session create asks (`filterAccessibleObjects` on object `agent`), for a person now. */
+async function personMayRunAgent(projectId: string, accountId: string, userId: string, agentName: string): Promise<boolean> {
+  return (await filterAccessibleObjects(actorForUser(userId, accountId), projectId, 'agent', [agentName])).length > 0;
 }
 
 /**

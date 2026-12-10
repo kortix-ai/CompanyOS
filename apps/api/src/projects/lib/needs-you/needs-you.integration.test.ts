@@ -93,9 +93,9 @@ describe('attribution: one recursive read for the batch', () => {
       .returning({ chatId: agentChats.chatId });
     await db.insert(agentChatRuns).values({ chatId: chat!.chatId, sessionId: runOnly, trigger: 'child' });
     const out = attributeChains(await loadSessionChains(project.project_id, [child, runOnly, chatSession]), roster, ALL);
-    expect(out.get(chatSession)).toEqual({ agentName: 'viewer', botId: 'research' });
-    expect(out.get(child)).toEqual({ agentName: 'viewer', botId: 'research' });
-    expect(out.get(runOnly)).toEqual({ agentName: 'viewer', botId: 'research' });
+    expect(out.get(chatSession)).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research' });
+    expect(out.get(child)).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research' });
+    expect(out.get(runOnly)).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research' });
   });
 
   test('the default sentinel and the legacy My Kortix slug resolve', async () => {

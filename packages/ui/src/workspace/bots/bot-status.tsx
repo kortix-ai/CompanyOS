@@ -25,7 +25,7 @@ export function botMarkSlug(bot: Pick<Bot, 'bot_id'>): string {
 }
 
 /** Mark size to tile edge in px, as `AgentMark` pairs them (whole-pixel cells). */
-const BOT_TILE = { 14: 20, 21: 28 } as const;
+const BOT_TILE = { 14: 20, 21: 28, 28: 40, 42: 56 } as const;
 
 /** A `#rgb` or `#rrggbb` color from kortix.yaml; anything else is ignored. */
 const HEX_COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
@@ -82,8 +82,9 @@ export function PixelMarkTile({
 
 /**
  * The Bot's mark on its tile, without the hover hint: for a control that
- * already names the Bot (a rail button, a sidebar row). 14px on a 20px tile
- * by default; 21px on a 28px tile, or on `tile` px when it is set. My Kortix
+ * already names the Bot (a rail button, a sidebar row, a card, the settings
+ * hero): the one Bot face on every surface. 14px on a 20px tile by default;
+ * 21px on 28px, 28px on 40px, 42px on 56px, or on `tile` px when it is set. My Kortix
  * shows the Kortix logo on the sidebar-accent tile, as the agent rail draws it;
  * every other Bot shows its pixel mark in its own color.
  */
@@ -100,6 +101,7 @@ export function BotMarkTile({
 }) {
   const edge = tile ?? BOT_TILE[size];
   if (isMyKortixBot(bot)) {
+    const glyph = edge >= 56 ? 24 : edge >= 28 ? 14 : 10;
     return (
       <span
         aria-hidden
@@ -111,7 +113,10 @@ export function BotMarkTile({
           className,
         )}
       >
-        <KortixLogo variant="icon" size={edge >= 28 ? 14 : 10} />
+        {/* Rows force every svg to their icon size (`[&_svg]:size-4!`); the doubled class outranks it, so the glyph keeps its size. */}
+        <span className="inline-flex [&&_svg]:size-(--glyph)!" style={{ '--glyph': `${glyph}px` } as CSSProperties}>
+          <KortixLogo variant="icon" size={glyph} />
+        </span>
       </span>
     );
   }

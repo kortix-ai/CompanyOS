@@ -2,20 +2,11 @@
 
 import type { Bot, BotUpdateInput } from '@kortix/sdk';
 import { useUpdateBot } from '@kortix/sdk/react';
-import {
-  FolderSimpleIcon,
-  GearSixIcon,
-  LightningIcon,
-  PencilSimpleIcon,
-  SlidersHorizontalIcon,
-  SquaresFourIcon,
-  UsersThreeIcon,
-} from '@phosphor-icons/react';
+import { GearSixIcon, LightningIcon, PencilSimpleIcon, SquaresFourIcon, UsersThreeIcon } from '@phosphor-icons/react';
 import { type ComponentType, type KeyboardEvent, type ReactNode, type Ref, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { useTranslations } from '../../i18n';
-import { AgentMark } from '../../internal/components/agent-mark';
 import { uiRoutes } from '../../lib/routes';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { cn } from '../../lib/utils';
@@ -30,12 +21,12 @@ import { errorToast } from '../../primitives/toast';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { BotApps } from './bot-apps';
 import { BotAccessPane } from './bot-modal-access';
-import { BotCapabilitiesPane } from './bot-modal-capabilities';
-import { BotDrivePane } from './bot-modal-drive';
+import { BotCapabilitiesPane, useAvailableCapabilities } from './bot-modal-capabilities';
+import { BotDriveRows } from './bot-modal-drive';
 import { BotGeneralRows } from './bot-modal-general';
 import { BotInstructionsField } from './bot-settings';
 import { BOT_SETTINGS_CARD, BotSettingsRow } from './bot-settings-section';
-import { BotMarkTile, botMarkSlug } from './bot-status';
+import { BotMarkTile } from './bot-status';
 
 /** `BOT_LIMITS` in `@kortix/api-contract` bots.ts. */
 const NAME_MAX = 80;
@@ -49,13 +40,12 @@ export function detailsChanges(bot: Pick<Bot, 'name' | 'description'>, draft: { 
   };
 }
 
-export const BOT_SETTINGS_PANES = ['general', 'access', 'apps', 'drive', 'capabilities', 'advanced'] as const;
+export const BOT_SETTINGS_PANES = ['general', 'access', 'apps', 'capabilities'] as const;
 export type BotSettingsPane = (typeof BOT_SETTINGS_PANES)[number];
 
 /**
  * The panes of the built-in My Kortix: its prompt and model belong to the
- * platform, so General only shows them. No Drive: it has no folder of its own
- * (the API sends no `drive_path` for it).
+ * platform, so General only shows them.
  */
 const BUILTIN_PANES: readonly BotSettingsPane[] = ['general', 'capabilities'];
 
@@ -63,11 +53,17 @@ const BUILTIN_PANES: readonly BotSettingsPane[] = ['general', 'capabilities'];
  * The panes a viewer may open, in `BOT_SETTINGS_PANES` order. Every pane needs
  * `configure` (the Personal Bot's owner, or a person who may write agents);
  * without it there is none and the page shows no gear. The built-in My Kortix
- * offers General (read only) and Capabilities. Pure.
+ * offers General (read only) and Capabilities. Capabilities shows only while
+ * a capability flag is on in the workspace (`capabilities`, default on). The
+ * Drive folder and the link to the full agent page are rows of General. Pure.
  */
-export function botSettingsPanes(bot: Pick<Bot, 'access' | 'builtin'>): BotSettingsPane[] {
+export function botSettingsPanes(
+  bot: Pick<Bot, 'access' | 'builtin'>,
+  { capabilities = true }: { capabilities?: boolean } = {},
+): BotSettingsPane[] {
   if (!bot.access.configure) return [];
-  return bot.builtin ? BOT_SETTINGS_PANES.filter((pane) => BUILTIN_PANES.includes(pane)) : [...BOT_SETTINGS_PANES];
+  const panes = bot.builtin ? BOT_SETTINGS_PANES.filter((pane) => BUILTIN_PANES.includes(pane)) : [...BOT_SETTINGS_PANES];
+  return capabilities ? panes : panes.filter((pane) => pane !== 'capabilities');
 }
 
 /**
@@ -85,16 +81,16 @@ type Icon = ComponentType<{ className?: string }>;
  * on the left, the open pane on the right.
  *
  * - General: the mark, name and description (each edited in place, saved at
- *   once), color and model (saved at once), and the instructions, which are
- *   the agent's own prompt. The instructions draft lives here, above the
+ *   once), color and model (saved at once), the instructions, which are
+ *   the agent's own prompt, then the Bot's Drive folder (`BotDriveRows`) and
+ *   the link to the full agent page. The instructions draft lives here, above the
  *   panes, so a pane switch keeps it; while it differs from the saved Bot a
  *   floating bar offers Discard and Save (⌘Enter in the field saves too), and
  *   closing asks before the draft is lost.
  * - Access: Personal or Team, and sharing (`BotAccessPane`).
  * - Apps: the agent's connector grant (`BotApps`).
- * - Drive: the Bot's own folder (`BotDrivePane`).
- * - Capabilities: per-Bot switches behind workspace flags (`BotCapabilitiesPane`).
- * - Advanced: the full agent page in workspace settings.
+ * - Capabilities: per-Bot switches behind workspace flags (`BotCapabilitiesPane`),
+ *   only while one of those flags is on.
  *
  * My Kortix (`builtin`): General shows its identity without a field, and only
  * Capabilities changes anything.
@@ -119,7 +115,9 @@ export function BotSettingsModal({
   const update = useUpdateBot(projectId);
   const instructionsId = useId();
   const open = pane !== null;
-  const allowed = botSettingsPanes(bot);
+  // While the flags load the pane stays, so the rail does not drop a row and add it back.
+  const capabilities = useAvailableCapabilities(projectId);
+  const allowed = botSettingsPanes(bot, { capabilities: capabilities.loading || capabilities.available.length > 0 });
   const shown: BotSettingsPane = pane && allowed.includes(pane) ? pane : (allowed[0] ?? 'general');
   const builtin = !!bot.builtin;
 
@@ -157,9 +155,7 @@ export function BotSettingsModal({
     { id: 'general', label: t('navGeneral'), icon: GearSixIcon },
     { id: 'access', label: tModal('nav.access'), icon: UsersThreeIcon },
     { id: 'apps', label: t('navApps'), icon: SquaresFourIcon },
-    { id: 'drive', label: tModal('nav.drive'), icon: FolderSimpleIcon },
     { id: 'capabilities', label: tModal('nav.capabilities'), icon: LightningIcon },
-    { id: 'advanced', label: tModal('nav.advanced'), icon: SlidersHorizontalIcon },
   ];
   const panes = allPanes.filter((entry) => allowed.includes(entry.id));
 
@@ -167,7 +163,6 @@ export function BotSettingsModal({
   const subtitles: Partial<Record<BotSettingsPane, string>> = {
     access: tModal('subtitle.access', { name: bot.name }),
     apps: tModal('subtitle.apps', { name: bot.name }),
-    drive: tModal('subtitle.drive', { name: bot.name }),
     capabilities: tModal('subtitle.capabilities', { name: bot.name }),
   };
   const subtitle = subtitles[shown];
@@ -256,6 +251,16 @@ export function BotSettingsModal({
                             <p className="text-muted-foreground text-xs text-pretty">{t('instructionsUnavailable')}</p>
                           ) : null}
                         </section>
+                        <div className={BOT_SETTINGS_CARD}>
+                          <BotDriveRows projectId={projectId} bot={bot} />
+                          <BotSettingsRow label={tModal('advanced.title')} description={tModal('advanced.hint', { name: bot.name })}>
+                            {agentHref ? (
+                              <Button asChild variant="secondary" size="sm">
+                                <Link href={agentHref}>{tModal('advanced.open')}</Link>
+                              </Button>
+                            ) : null}
+                          </BotSettingsRow>
+                        </div>
                       </>
                     )}
                   </div>
@@ -271,27 +276,9 @@ export function BotSettingsModal({
                   <BotApps projectId={projectId} bot={bot} />
                 </PaneContent>
               ) : null}
-              {allowed.includes('drive') ? (
-                <PaneContent value="drive">
-                  <BotDrivePane projectId={projectId} bot={bot} />
-                </PaneContent>
-              ) : null}
               {allowed.includes('capabilities') ? (
                 <PaneContent value="capabilities">
                   <BotCapabilitiesPane projectId={projectId} bot={bot} />
-                </PaneContent>
-              ) : null}
-              {allowed.includes('advanced') ? (
-                <PaneContent value="advanced">
-                  <div className={BOT_SETTINGS_CARD}>
-                    <BotSettingsRow label={tModal('advanced.title')} description={tModal('advanced.hint', { name: bot.name })}>
-                      {agentHref ? (
-                        <Button asChild variant="secondary" size="sm">
-                          <Link href={agentHref}>{tModal('advanced.open')}</Link>
-                        </Button>
-                      ) : null}
-                    </BotSettingsRow>
-                  </div>
                 </PaneContent>
               ) : null}
 
@@ -391,7 +378,7 @@ function IdentityHero({
 
   return (
     <div className="bg-muted flex flex-col items-center gap-3 rounded-md px-6 pt-6 pb-5 text-center">
-      <AgentMark slug={botMarkSlug(bot)} size={42} label={bot.name} />
+      <BotMarkTile bot={bot} size={42} />
       <div className="flex w-full max-w-md min-w-0 flex-col items-center gap-1">
         {editing === 'name' ? (
           <InlineField

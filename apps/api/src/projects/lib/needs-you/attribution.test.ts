@@ -73,9 +73,13 @@ describe('attributeChains', () => {
 
   test('a v1 Bot chat or chat run belongs to the chat agent, before its own agent is read', () => {
     const out = attributeChains(chain('c1', ['c1', 'viewer'], ['chat', 'support', 'research']), roster, ALL);
-    expect(out.get('c1')).toEqual({ agentName: 'viewer', botId: 'research' });
+    expect(out.get('c1')).toEqual({ agentName: 'viewer', botId: 'research', chatBot: 'research' });
     const own = attributeChains(chain('run', ['run', 'viewer', 'support']), roster, ALL);
-    expect(own.get('run')).toEqual({ agentName: 'viewer', botId: 'support' });
+    expect(own.get('run')).toEqual({ agentName: 'viewer', botId: 'support', chatBot: 'support' });
+  });
+
+  test('a primary agent session outside a Bot chat names the Bot but no chat', () => {
+    expect(attributeChains(chain('s1', ['s1', 'support']), roster, ALL).get('s1')?.chatBot).toBeUndefined();
   });
 
   test('the default sentinel and the legacy slug attribute to the agent they name', () => {

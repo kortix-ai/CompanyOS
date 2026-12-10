@@ -15,6 +15,7 @@
  * Imports no session-lifecycle code: session create reads it (`session-hooks.ts`).
  */
 import { MY_KORTIX_AGENT_NAME, MY_KORTIX_DISPLAY_NAME, agentDisplayName } from '@kortix/shared';
+import type { Actor } from '../../../iam/actor';
 import { logger } from '../../../lib/logger';
 import { extractAgents } from '../../agents';
 import { configReaderAt, type ConfigStoreProject } from '../../config-source';
@@ -23,6 +24,8 @@ import { runtimeManifest, synthesizeBlankManifest } from '../../manifest-io';
 import type { ParsedManifest } from '../../trigger-types';
 import { readAccessManifest } from '../config-volume-head';
 import { MY_KORTIX_DESCRIPTION, projectBuiltinAgents } from '../my-kortix-agent';
+import { resourceDenierAtRef, type ResourceDenier } from '../project-resources';
+import type { ProjectRow } from '../serializers';
 
 /** One Bot as the roster knows it: a primary agent, or My Kortix. */
 export interface BotAgent {
@@ -117,23 +120,49 @@ export async function loadBotRoster(project: ConfigStoreProject & { name?: strin
   return botRosterOf(manifest, project);
 }
 
+/** The caller's file scope (`resourceDenierAtRef`), read at most once; null hides nothing. */
+export type BotPromptScope = () => Promise<ResourceDenier | null>;
+
+/**
+ * The file scope of `actor` at the version `manifest` was read at, the rule
+ * `GET/PUT agents/:name/config` applies to a prompt file. Read lazily: a
+ * roster with no prompt file reads no scope.
+ */
+export function botPromptScope(project: ProjectRow, actor: Actor, manifest: ParsedManifest | null): BotPromptScope {
+  let denier: Promise<ResourceDenier | null> | undefined;
+  return () => (denier ??= resourceDenierAtRef({ actor, projectId: project.projectId, row: project }, manifest?.commit ?? project.defaultBranch));
+}
+
 /**
  * The prompt text of each Bot in `bots`, by slug: the inline prompt, or its
  * `prompt_file` read at the version `manifest` was read at. Files are fetched
  * in one batch. A file that is gone reads as `''`. A read that fails reads as
  * `null` (logged): the prompt is unknown, not empty, so no caller may stamp,
  * show or save it as `''`. My Kortix's prompt is platform-owned: always `''`.
+ * With `scope`, a file the caller's file scope hides is never read: `null`,
+ * so it is neither shown nor saved.
  */
 export async function botPrompts(
   project: ConfigStoreProject,
   manifest: ParsedManifest | null,
   bots: readonly BotAgent[],
+  scope?: BotPromptScope,
 ): Promise<Map<string, string | null>> {
   const prompts = new Map<string, string | null>();
-  const withFile = bots.filter((bot) => !bot.builtin && bot.promptFile);
   // A prompt file stays unknown (null) until it is read or known to be gone.
   for (const bot of bots) prompts.set(bot.slug, bot.builtin ? '' : bot.promptFile ? null : (bot.inlinePrompt ?? ''));
+  let withFile = bots.filter((bot) => !bot.builtin && bot.promptFile);
   if (withFile.length === 0) return prompts;
+  if (scope) {
+    // A scope that cannot be read hides every file: each prompt stays unknown.
+    const denier = await scope().catch((error: unknown) => {
+      logger.warn('[agent-bots] prompt file scope not read', { project_id: project.projectId, error: error instanceof Error ? error.message : String(error) });
+      return 'unread' as const;
+    });
+    if (denier === 'unread') return prompts;
+    if (denier) withFile = withFile.filter((bot) => !denier.isDenied(bot.promptFile!));
+    if (withFile.length === 0) return prompts;
+  }
   try {
     const reader = await configReaderAt(project, manifest?.commit ?? project.defaultBranch, { gitAuth: 'none' });
     await reader.prefetchFiles(withFile.map((bot) => bot.promptFile!));

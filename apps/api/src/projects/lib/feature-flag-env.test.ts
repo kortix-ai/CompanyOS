@@ -144,12 +144,12 @@ describe('per-agent capabilities (Bots, kortix_bot)', () => {
     });
   });
 
-  test('kortix_bot off: a stored list changes nothing', () => {
+  test('kortix_bot off: a stored list still withholds (turning the Bots UI off lifts no restriction)', () => {
     withPlatinum(() => {
       const metadata = { experimental: every };
-      const withheld = withheldCapabilityFlags(metadata, []);
-      expect(withheld.size).toBe(0);
-      expect(featureFlagsEnvValue(metadata, withheld)).toBe(featureFlagsEnvValue(metadata));
+      const withheld = withheldCapabilityFlags(metadata, ['vault']);
+      expect([...withheld].sort()).toEqual(['agent_payments', 'platinum_browser']);
+      expect(featureFlagsEnvValue(metadata, withheld).split(',')).not.toContain('agent_payments');
     });
   });
 

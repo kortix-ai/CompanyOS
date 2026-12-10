@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bot, SessionLogBlock } from '@kortix/sdk';
-import { useBotRuns, useSessionLogThread, useSessionPrompts, type UseSessionResult } from '@kortix/sdk/react';
+import { useBotRuns, useMarkBotRead, useSessionLogThread, useSessionPrompts, type UseSessionResult } from '@kortix/sdk/react';
 import { CaretDownIcon } from '@phosphor-icons/react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -54,6 +54,8 @@ interface ChatScope {
   previousSessionIds: readonly string[];
   /** People in the chat (`BotChat.member_count`): more than one draws sender names. */
   memberCount: number;
+  /** The chat read confirmed this session is the current one: until then nothing sends. */
+  confirmed: boolean;
 }
 
 /**
@@ -65,7 +67,7 @@ interface ChatScope {
  * The session behind it keeps every tool call and step; "View work" in a
  * reply's More menu opens it.
  */
-export function BotConversation({ bot, session, previousSessionIds, memberCount }: { bot: Bot; session: UseSessionResult } & ChatScope) {
+export function BotConversation({ bot, session, previousSessionIds, memberCount, confirmed }: { bot: Bot; session: UseSessionResult } & ChatScope) {
   const { projectId, sessionId, runtimeSessionId } = session;
   return (
     <ProjectScope projectId={projectId} sessionId={sessionId}>
@@ -73,7 +75,7 @@ export function BotConversation({ bot, session, previousSessionIds, memberCount 
           downloads read them through the drive API, as on the session page. */}
       <SessionDriveFilesScope projectId={projectId} sessionId={sessionId} />
       <div className="@container/botchat relative flex min-h-0 flex-1 flex-col">
-        <ConversationBody bot={bot} session={session} previousSessionIds={previousSessionIds} memberCount={memberCount} />
+        <ConversationBody bot={bot} session={session} previousSessionIds={previousSessionIds} memberCount={memberCount} confirmed={confirmed} />
         {/* Renders nothing once the bot view's side panel is mounted; it covers the window before the runtime is up. */}
         <SessionPanelFallback projectId={projectId} projectSessionId={sessionId} runtimeSessionId={runtimeSessionId} />
       </div>
@@ -81,7 +83,7 @@ export function BotConversation({ bot, session, previousSessionIds, memberCount 
   );
 }
 
-function ConversationBody({ bot, session, previousSessionIds, memberCount }: { bot: Bot; session: UseSessionResult } & ChatScope) {
+function ConversationBody({ bot, session, previousSessionIds, memberCount, confirmed }: { bot: Bot; session: UseSessionResult } & ChatScope) {
   const t = useTranslations('botPage');
   const viewerId = useUiViewerId();
   // The viewer's own message before its echo: the same sender as the echo, so the run does not split.
@@ -130,17 +132,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
     return withTasks(settled, runList ?? [], session.sessionId, taskReports(thread?.messages ?? []));
   }, [thread, busy, runList, session.sessionId]);
   const workHref = uiRoutes().session(session.projectId, session.sessionId);
-  const ready = session.switched && !!session.runtimeSessionId;
   const canChat = bot.access.use;
-
-  // A message sent before the bot's computer is up waits here, drawn as sent, and goes out once it is.
-  const [waiting, setWaiting] = useState<{ text: string; at: string }[]>([]);
   const { send } = session;
-  useEffect(() => {
-    if (!ready || waiting.length === 0) return;
-    for (const item of waiting) send(item.text);
-    setWaiting([]);
-  }, [ready, waiting, send]);
 
   // A message with files, drawn as sent while its uploads finish (see `fromComposer`).
   const personCount = useMemo(() => items.filter((item) => item.kind === 'person').length, [items]);
@@ -149,20 +142,22 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
   // The last message sent, so a send that failed keeps its bubble and offers Retry.
   const [lastSent, setLastSent] = useState<{ text: string; at: string } | null>(null);
   const unsent = session.sendError && lastSent ? lastSent : null;
+  // A prompt the server gave up delivering (dead-lettered): its bubble keeps "Not sent", and
+  // Retry queues the same row again, so the chat never shows a message as sent that was not.
+  // The thread skips a failed composer prompt (the session page lists it above its composer);
+  // the chat has no such list, so it draws the bubble here.
+  const failedPrompt = useMemo(() => {
+    const prompt = ownInbox.prompts.filter((p) => p.state === 'failed').at(-1);
+    return prompt ? { id: prompt.prompt_id, text: prompt.full_text ?? prompt.text, at: prompt.created_at } : null;
+  }, [ownInbox.prompts]);
+  const unsentItem = useMemo(() => unsent ?? (failedPrompt ? { text: failedPrompt.text, at: failedPrompt.at } : null), [unsent, failedPrompt]);
+  const unsentText = unsentItem?.text ?? null;
 
   const shown = useMemo<ConversationItem[]>(() => {
-    const out: ConversationItem[] = [
-      ...items,
-      ...waiting.map((item, i) => ({
-        kind: 'person' as const,
-        key: `waiting:${i}`,
-        ...item,
-        sender: self,
-      })),
-    ];
-    // Until its echo is in the log: one bubble, never two.
+    const out: ConversationItem[] = [...items];
+    // Until its echo is in the log: one bubble, never two. A send that failed draws as `unsent` below.
     for (const item of outgoing)
-      if ((item.text || item.files.length > 0) && personCount <= item.after)
+      if ((item.text || item.files.length > 0) && personCount <= item.after && item.at !== unsent?.at)
         out.push({
           kind: 'person',
           key: item.key,
@@ -171,15 +166,19 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
           sender: self,
           ...(item.files.length > 0 ? { blocks: item.files } : {}),
         });
-    if (unsent && lastPersonText(out, viewerId, memberCount > 1) !== unsent.text) out.push({ kind: 'person', key: 'unsent', ...unsent, sender: self });
+    if (unsentItem && lastPersonText(out, viewerId, memberCount > 1) !== unsentItem.text) out.push({ kind: 'person', key: 'unsent', ...unsentItem, sender: self });
     return out;
-  }, [items, waiting, outgoing, personCount, unsent, self, viewerId, memberCount]);
+  }, [items, outgoing, personCount, unsent, unsentItem, self, viewerId, memberCount]);
   // Typing dots while the Bot itself writes. Work it handed to background sessions shows
   // as task cards in the chat: each one its plan, live while the task runs.
-  const working = session.isBusy || waiting.length > 0 || outgoing.some((item) => personCount <= item.after);
+  const working = session.isBusy || outgoing.some((item) => personCount <= item.after && item.at !== unsent?.at);
 
   const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
-  const ask = useBotAsk(session);
+  // An example the person picked from the empty chat, or a clarification that failed to send:
+  // it fills the composer, it does not send.
+  const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
+  const pick = useCallback((text: string) => setDraft((prev) => ({ id: (prev?.id ?? 0) + 1, text })), []);
+  const ask = useBotAsk(session, { onRestoreDraft: pick });
   // A new ask brings the end into view once, as on the session page.
   const askKey = ask.questionLive ? ask.question?.id : ask.waiting ? 'decision' : null;
   useEffect(() => {
@@ -187,16 +186,43 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
   }, [askKey, jump]);
   const enter = useEnteringKeys(shown, thread !== null);
   const unread = useUnreadMarker(shown, thread !== null, atEnd);
+  const lastReplyKey = useMemo(() => {
+    for (let i = shown.length - 1; i >= 0; i -= 1) if (shown[i]?.kind !== 'person') return shown[i]?.key ?? null;
+    return null;
+  }, [shown]);
+  const markSeen = useMarkReadWhenSeen(session.projectId, bot, lastReplyKey, thread !== null, atEnd);
+  const onScrollAndSee = useCallback(() => {
+    onScroll();
+    markSeen();
+  }, [onScroll, markSeen]);
 
+  // Every text goes to the session's durable prompt inbox at once, also while the Bot's
+  // computer starts: the server delivers it when the computer is up. Before the runtime
+  // is known the session draws no copy of it, so the chat draws it until the inbox or
+  // the log does (`outgoing`).
   const submit = useCallback(
     (text: string) => {
       follow();
       const at = new Date().toISOString();
       setLastSent({ text, at });
-      if (ready) send(text);
-      else setWaiting((queue) => [...queue, { text, at }]);
+      if (!session.runtimeSessionId) {
+        setOutgoing((list) => [...list.filter((item) => personCount <= item.after), { key: `outgoing:${at}`, text, files: [], at, after: personCount }]);
+      }
+      send(text);
     },
-    [ready, send, follow],
+    [send, follow, session.runtimeSessionId, personCount],
+  );
+  const { retry: retryPrompt } = inbox;
+  const resendUnsent = useCallback(
+    (text: string) => {
+      if (failedPrompt && !unsent && text === failedPrompt.text) {
+        follow();
+        void retryPrompt(failedPrompt.id).catch(() => {});
+        return;
+      }
+      submit(text);
+    },
+    [failedPrompt, unsent, retryPrompt, follow, submit],
   );
 
   // A message with files: drawn as sent at once, posted once its uploads are done. The
@@ -243,10 +269,6 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
     },
     [bot.name, viewerId],
   );
-
-  // An example the person picked from the empty chat: it fills the composer, it does not send.
-  const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
-  const pick = useCallback((text: string) => setDraft((prev) => ({ id: (prev?.id ?? 0) + 1, text })), []);
 
   // Memoized, so a streamed word re-renders only the rows it changes (`RowView` is memoized).
   const rows = useMemo(() => conversationRows(shown, viewerId, memberCount > 1), [shown, viewerId, memberCount]);
@@ -298,7 +320,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
   // messages scroll under it, and the column's bottom padding keeps the last one clear.
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-        <div ref={scrollRef} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto">
+        <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
             <div className={cn(COLUMN, 'pt-6 pb-40')}>
               <BotConversationEmpty bot={bot} onPick={canChat ? pick : undefined} />
@@ -316,8 +338,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
                     {...groupProps}
                     typing={typing && index === rows.length - 1}
                     retry={retry}
-                    resend={canChat ? submit : undefined}
-                    unsent={unsent && row.type === 'group' && row.side === 'person' && index === rows.length - 1 ? unsent.text : null}
+                    resend={canChat ? resendUnsent : undefined}
+                    unsent={unsentText && row.type === 'group' && row.side === 'person' && index === rows.length - 1 ? unsentText : null}
                     unread={unread}
                   />
                 </Fragment>
@@ -340,6 +362,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
           {canChat ? (
             <BotComposer
               session={session}
+              agentName={bot.bot_id}
+              disabled={!confirmed}
               placeholder={t('chat.placeholder', { name: bot.name })}
               onSend={fromComposer}
               prefill={draft}
@@ -356,6 +380,44 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount }: { b
       </div>
     </div>
   );
+}
+
+/**
+ * Marks the chat read once its last reply is on screen: the thread has
+ * loaded, the reader is at its end, and the tab is visible. It checks when the
+ * chat opens, when a new reply renders, when the Bot reads as unread, when the
+ * reader scrolls (the returned function) and when the tab comes back. A tab in
+ * the background, or a reader scrolled up, marks nothing. `useMarkBotRead`
+ * clears the unread dot at once and puts it back if the server refuses.
+ */
+function useMarkReadWhenSeen(
+  projectId: string,
+  bot: Pick<Bot, 'bot_id' | 'unread'>,
+  lastReplyKey: string | null,
+  loaded: boolean,
+  atEnd: { readonly current: boolean },
+): () => void {
+  const { mutate } = useMarkBotRead(projectId);
+  const botId = bot.bot_id;
+  const unread = bot.unread === true;
+  // The last reply this view marked read through, and whether the Bot read as unread then; a Bot switch starts over.
+  const marked = useRef<{ botId: string; key: string | null; unread: boolean } | null>(null);
+  const mark = useCallback(() => {
+    if (!loaded || !atEnd.current) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    const fresh = marked.current?.botId !== botId || marked.current.key !== lastReplyKey;
+    // Unread again with no new reply drawn: one more mark, never a loop on a refusal.
+    const again = unread && !marked.current?.unread;
+    if (!fresh && !again) return;
+    marked.current = { botId, key: lastReplyKey, unread };
+    mutate(botId);
+  }, [loaded, atEnd, botId, lastReplyKey, unread, mutate]);
+  useEffect(() => {
+    mark();
+    document.addEventListener('visibilitychange', mark);
+    return () => document.removeEventListener('visibilitychange', mark);
+  }, [mark]);
+  return mark;
 }
 
 /** The composer slot of a chat the viewer can no longer write to. */
@@ -569,7 +631,7 @@ function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEnd: { re
  * above it, appear at once. A key that entered keeps its class: the
  * animation runs once, on mount.
  *
- * A person message drawn before its echo (`waiting:`, `outgoing:`, the
+ * A person message drawn before its echo (`outgoing:`, the
  * thread's own copy at Enter) is replaced by the server's copy under a new
  * key. That copy takes the place of one that left and does not fade in a
  * second time: each person message that leaves lets the next new one in

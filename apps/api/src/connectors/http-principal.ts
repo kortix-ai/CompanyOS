@@ -215,7 +215,7 @@ export async function resolveProjectPrincipal(
     channelConnectorSlugs: lineage.channelSlugs,
     inheritedGrants: ancestorGrants,
     // Bots v1: a capability this session's agent is not given (agent_profiles.capabilities).
-    withheldCapabilities: sessionIdentity.sessionId ? await sessionWithheldCapabilities(projectId, sessionIdentity.sessionId) : [],
+    withheldCapabilities: sessionIdentity.sessionId ? await sessionWithheldCapabilities(projectId, sessionIdentity.sessionId, projectRow?.metadata) : [],
     // Only a project-scoped (session) token can be an agent principal; a
     // human JWT/PAT keeps the legacy rule. The fresh on_behalf_of comes from
     // the auth middleware, so a clear by a foreign prompt applies at once.

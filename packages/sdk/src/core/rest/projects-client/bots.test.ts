@@ -328,6 +328,17 @@ describe('bots client v1 (Bots = Agents)', () => {
     ]);
   });
 
+  test('getNeedsYou sends the caller\'s time zone as ?tz= when given', async () => {
+    routes['GET /workspaces/p1/needs-you?tz=Asia%2FKolkata'] = { status: 200, body: NEEDS_YOU };
+    routes['GET /workspaces/p1/needs-you?bot=ops&tz=America%2FNew_York'] = { status: 200, body: NEEDS_YOU };
+    await getNeedsYou('p1', { tz: 'Asia/Kolkata' });
+    await getNeedsYou('p1', { bot: 'ops', tz: 'America/New_York' });
+    expect(calls.map((c) => c.key)).toEqual([
+      'GET /workspaces/p1/needs-you?tz=Asia%2FKolkata',
+      'GET /workspaces/p1/needs-you?bot=ops&tz=America%2FNew_York',
+    ]);
+  });
+
   test('create and update send the v1 agent fields as given', async () => {
     routes['POST /workspaces/p1/bots'] = { status: 201, body: BOT };
     routes['PATCH /workspaces/p1/bots/ops'] = { status: 200, body: BOT };

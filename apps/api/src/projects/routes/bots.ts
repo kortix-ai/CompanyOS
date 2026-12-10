@@ -65,8 +65,8 @@ async function scopeOf(c: BotContextC): Promise<Scope | Response> {
   const mayWriteAgents = await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, loaded.row.projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE);
   let byBot: Promise<Readonly<Record<string, number>>> | null = null;
   // Read once, and only by the reads that show counts: the same items the Needs you feed lists.
-  const needsYouByBotOf = () => (byBot ??= needsYouCallerOf(c, loaded).then((caller) => needsYouByBot(loaded.row, caller)));
-  return { project: loaded.row, actor: { userId: loaded.userId, mayWriteAgents, sessionId, sessionBound: bound !== null, needsYouByBot: needsYouByBotOf } };
+  const needsYouByBotOf = () => (byBot ??= needsYouCallerOf(c, loaded).then((caller) => needsYouByBot(loaded.row, { ...caller, actor: loaded.actor })));
+  return { project: loaded.row, actor: { userId: loaded.userId, iam: loaded.actor, mayWriteAgents, sessionId, sessionBound: bound !== null, needsYouByBot: needsYouByBotOf } };
 }
 
 async function parseBody<T>(c: BotContextC, schema: z.ZodType<T>): Promise<T | Response> {

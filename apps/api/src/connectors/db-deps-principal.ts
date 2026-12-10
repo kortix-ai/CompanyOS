@@ -203,7 +203,7 @@ export async function resolveTokenPrincipal(
     requestedSessionId,
   );
   if (!sessionIdentity.ok) return null;
-  const [reconciled, lineage] = await Promise.all([
+  const [reconciled, lineage, withheldCapabilities] = await Promise.all([
     sessionIdentity.sessionId
       ? reconcileStoredSessionAgentGrant({
           projectId: result.projectId,
@@ -215,6 +215,8 @@ export async function resolveTokenPrincipal(
         })
       : Promise.resolve(result.agentGrant ?? null),
     sessionConnectorLineage(result.projectId, sessionIdentity.sessionId),
+    // Bots v1: a capability this session's agent chain is not given (agent_profiles.capabilities).
+    sessionIdentity.sessionId ? sessionWithheldCapabilities(result.projectId, sessionIdentity.sessionId) : Promise.resolve([]),
   ]);
   const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(result.projectId, reconciled, lineage.ancestorGrants);
   return {
@@ -227,8 +229,7 @@ export async function resolveTokenPrincipal(
     agentGrant,
     channelConnectorSlugs: lineage.channelSlugs,
     inheritedGrants: ancestorGrants,
-    // Bots v1: a capability this session's agent is not given (agent_profiles.capabilities).
-    withheldCapabilities: sessionIdentity.sessionId ? await sessionWithheldCapabilities(result.projectId, sessionIdentity.sessionId) : [],
+    withheldCapabilities,
     agentPrincipal: await tokenAgentPrincipalScope({
       projectId: result.projectId,
       tokenId: result.tokenId ?? null,
@@ -295,14 +296,14 @@ export async function rebuildHeldCallPrincipal(held: HeldCallInput): Promise<Hel
   // that gap for a held run.
   if (!member && !serviceAccountActive) return { ok: false, reason: 'caller_revoked' };
 
-  const [reconciled, lineage] = await Promise.all([
+  const [reconciled, lineage, withheldCapabilities] = await Promise.all([
     sessionId
       ? reconcileStoredSessionAgentGrant({ projectId, sessionId, storedGrant: token.agentGrant ?? null })
       : Promise.resolve(token.agentGrant ?? null),
     sessionConnectorLineage(projectId, sessionId),
+    sessionId ? sessionWithheldCapabilities(projectId, sessionId) : Promise.resolve([]),
   ]);
   const { agentGrant, ancestorGrants } = await joinAgentConnectorAccess(projectId, reconciled, lineage.ancestorGrants);
-  const withheldCapabilities = sessionId ? await sessionWithheldCapabilities(projectId, sessionId) : [];
   const slug = canonicalConnectorAlias(held.connector_slug);
   if (
     !principalMayUseConnector({ agentGrant: held.agent_grant, channelConnectorSlugs: lineage.channelSlugs, inheritedGrants: ancestorGrants, withheldCapabilities }, slug) ||

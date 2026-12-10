@@ -11,8 +11,13 @@ export function patternsText(patterns: unknown): string | null {
   return list.length > 1 ? list.join(', ') : null;
 }
 
-/** One open session ask as a Needs you item. A connector approval is `call:<execution_id>`, the id Review gives the same call. */
-export function openAskItem(ask: SessionAsk): SourceItem {
+/**
+ * One open session ask as a Needs you item. A connector approval is
+ * `call:<execution_id>`, the id Review gives the same call. It links to Review
+ * when the caller may read Review (`reviewRead`), else to the session, whose
+ * approval control the caller may use.
+ */
+export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
   const base = {
     session_id: ask.session_id,
     created_at: isoOf(ask.asked_at),
@@ -27,7 +32,7 @@ export function openAskItem(ask: SessionAsk): SourceItem {
     case 'access':
       return { ...base, id: NEEDS_YOU_ID.ask('access', rowIdOf(ask.id)), kind: 'access', title: itemTitle(ask.title, 'A colleague needs access'), detail: null };
     case 'approval':
-      return { ...base, id: NEEDS_YOU_ID.call(ask.request_id), kind: 'approval', title: itemTitle(`Approve: ${ask.approval.action}`, 'Approve a connector call'), detail: null, href: NEEDS_YOU_HREF.review(NEEDS_YOU_ID.call(ask.request_id)) };
+      return { ...base, id: NEEDS_YOU_ID.call(ask.request_id), kind: 'approval', title: itemTitle(`Approve: ${ask.approval.action}`, 'Approve a connector call'), detail: null, href: reviewRead ? NEEDS_YOU_HREF.review(NEEDS_YOU_ID.call(ask.request_id)) : base.href };
   }
 }
 

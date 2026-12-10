@@ -9,7 +9,10 @@
  * commit (`commitMultipleFilesToBranch`) with the read revision as the
  * expected one. The Bot service authorizes before it calls this file, so the
  * volume write is saved as Kortix (`systemConfigWriter`): the store's own
- * checks would refuse a member who creates a Personal Bot.
+ * checks would refuse a member who creates a Personal Bot. The delegated
+ * write is bounded here instead: the escalation rule asks about the
+ * request's own actor, and a prompt file outside the caller's file scope is
+ * never written (the rule of `PUT agents/:name/config`).
  *
  * Only identity keys are written: `title`, `description`, the prompt (into
  * the agent's `prompt_file` when it has one, else inline `prompt`), `model`,
@@ -20,7 +23,7 @@
 import { EVERY_GRANT } from '@kortix/manifest-schema';
 import type { AgentGrant } from '@kortix/db';
 import { authorize } from '../../../iam/authorize';
-import { actorForUser } from '../../../iam/actor';
+import type { Actor } from '../../../iam/actor';
 import { AGENT_DEFAULT_CEILING } from '../../../iam/agent-principal';
 import { findGrantEscalation } from '../../../iam/grant-escalation';
 import { extractAgents, grantsByAgent } from '../../agents';
@@ -35,6 +38,7 @@ import { isVolumeVersion, saveConfigChange, systemConfigWriter } from '../config
 import { withProjectGitAuth } from '../git';
 import type { ProjectRow } from '../serializers';
 import { loadManifestForEdit, manifestReadRefusal } from '../triggers';
+import { botPromptScope } from './roster';
 import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid } from './types';
 
 /** The identity keys of a Bot write. `undefined`: leave the key as it is. */
@@ -97,7 +101,7 @@ function personWriterGrant(userId: string): AgentGrant {
 
 /**
  * Create (`create: true`, the slug must be free) or edit the block of agent
- * `slug`, as `userId`. Throws {@link AgentBotError} (`bot_exists` when a
+ * `slug`, as `actor` (the request's IAM actor). Throws {@link AgentBotError} (`bot_exists` when a
  * create finds the slug taken, `bot_forbidden` on a grant escalation,
  * `bot_invalid` for a block the runtime would refuse) or
  * {@link AgentBotPassthroughError} for a store refusal (a read-only config,
@@ -105,7 +109,7 @@ function personWriterGrant(userId: string): AgentGrant {
  */
 export async function writeBotBlock(input: {
   project: ProjectRow;
-  userId: string;
+  actor: Actor;
   slug: string;
   create: boolean;
   block: BotBlockInput;
@@ -123,13 +127,17 @@ export async function writeBotBlock(input: {
   agents[slug] = block;
   const extraWrite = applyBotBlock(block, input.block);
   if (input.create && block.tools === undefined) block.tools = EVERY_GRANT;
+  // The prompt file this manifest names, checked at the version it was read at: the roster's check may have read an older one.
+  if (extraWrite && (await botPromptScope(project, input.actor, manifest)())?.isDenied(extraWrite.path)) {
+    throw botForbidden("The Bot's instructions file is outside the files you may change.");
+  }
 
   const parsed = extractAgents({ ...manifest, raw });
   const problem = parsed.errors.find((error) => error.name === slug);
   if (problem) throw botInvalid(problem.error);
   const escalation = await findGrantEscalation({
-    writer: personWriterGrant(input.userId),
-    writerMayPerform: async (action) => (await authorize(actorForUser(input.userId, project.accountId), action, { type: 'project', id: project.projectId })).allowed,
+    writer: personWriterGrant(input.actor.userId),
+    writerMayPerform: async (action) => (await authorize(input.actor, action, { type: 'project', id: project.projectId })).allowed,
     allPermissions: AGENT_DEFAULT_CEILING,
     before,
     after: grantsByAgent(parsed),

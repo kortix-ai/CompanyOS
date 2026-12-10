@@ -5,57 +5,28 @@ import { useId, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { relativeTime } from '../../internal/lib/relative-time';
-import { cn } from '../../lib/utils';
 import { uiRoutes } from '../../lib/routes';
 import { CountBadge } from '../../primitives/count-badge';
 import Loading from '../../primitives/loading';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { useBotOpenIntent } from './bot-sidebar-list';
-import { BOT_NAV_LIST, BOT_NAV_ROW, NeedsYouRow } from './bot-needs-you-section';
+import { BOT_NAV_LIST, NeedsYouRow } from './bot-needs-you-section';
 import { BotRunRow } from './bot-sessions-section';
 import { BotMarkTile, BotRowState } from './bot-status';
 
-/** A card lists at most this many items per section; the Bots column lists them all. */
+/** A card lists at most this many items per section; the count beside the label says how many there are. */
 const CARD_ROWS = 3;
 
-/**
- * A card section: a small label with its count, then up to three rows. Past
- * three, a quiet "+N more" row opens the Bot's page, which lists them all.
- */
-function CardSection({
-  label,
-  count,
-  moreHref,
-  children,
-}: {
-  label: string;
-  count: number;
-  moreHref: string;
-  children: ReactNode;
-}) {
-  const t = useTranslations('bots.home');
+/** A card section: a small label with its count, then up to three rows. */
+function CardSection({ label, count, children }: { label: string; count: number; children: ReactNode }) {
   const id = useId();
-  const more = count - CARD_ROWS;
   return (
     <section aria-labelledby={id} className="flex flex-col gap-0.5">
       <h3 id={id} className="text-muted-foreground flex h-7 items-center gap-1.5 px-2 text-xs">
         {label}
         <CountBadge count={count} />
       </h3>
-      <ul className={BOT_NAV_LIST}>
-        {children}
-        {more > 0 ? (
-          <li>
-            <Link
-              href={moreHref}
-              prefetch
-              className={cn(BOT_NAV_ROW, 'text-muted-foreground hover:text-foreground h-7 text-xs transition-colors duration-fast')}
-            >
-              {t('more', { count: more })}
-            </Link>
-          </li>
-        ) : null}
-      </ul>
+      <ul className={BOT_NAV_LIST}>{children}</ul>
     </section>
   );
 }
@@ -63,11 +34,13 @@ function CardSection({
 /**
  * One Bot on the All bots page: its mark, its name and when its chat last
  * moved (one link to the chat), then what it holds for the caller: "Needs
- * you N" and "Sessions N", three rows each, every row a link of its own, and
- * "+N more" to the Bot's page past three. A Bot with neither shows its
+ * you N" and "Tasks N", three rows each, every row a link of its own. The
+ * Bot's page lists the rest. A Bot with neither shows its
  * description instead; while those reads load, the spinner. When one of
  * them failed (`activityFailed`) the card shows neither: it cannot say the
- * Bot is quiet, and the page's banner offers the retry.
+ * Bot is quiet, and the page's banner offers the retry. Every card in a grid
+ * row stretches to the row's height, and the header row has one fixed
+ * height, so the descriptions of a row start on one line.
  */
 export function BotHomeCard({
   projectId,
@@ -98,12 +71,12 @@ export function BotHomeCard({
   const lastAt = bot.last_message?.at ?? null;
   const quiet = !activityPending && !activityFailed && needsYou.length === 0 && runs.length === 0;
   return (
-    <article className="bg-card border-border flex min-w-0 flex-col gap-2 rounded-md border p-2">
+    <article className="bg-card border-border flex h-full min-w-0 flex-col gap-2 rounded-md border p-2">
       <Link
         {...intent}
         href={href}
         prefetch
-        className="hover:bg-hover focus-visible:ring-ring flex min-w-0 items-center gap-3 rounded-md p-2 outline-none transition-colors duration-fast focus-visible:ring-2"
+        className="hover:bg-hover focus-visible:ring-ring flex h-13 min-w-0 shrink-0 items-center gap-3 rounded-md px-2 outline-none transition-colors duration-fast focus-visible:ring-2"
       >
         <BotMarkTile bot={bot} size={21} tile={32} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -119,14 +92,14 @@ export function BotHomeCard({
         </span>
       </Link>
       {needsYou.length > 0 ? (
-        <CardSection label={t('needsYou')} count={needsYou.length} moreHref={href}>
+        <CardSection label={t('needsYou')} count={needsYou.length}>
           {needsYou.slice(0, CARD_ROWS).map((item) => (
             <NeedsYouRow key={item.id} projectId={projectId} item={item} bot={bot} showBot={false} />
           ))}
         </CardSection>
       ) : null}
       {runs.length > 0 ? (
-        <CardSection label={t('sessions')} count={runs.length} moreHref={href}>
+        <CardSection label={t('sessions')} count={runs.length}>
           {runs.slice(0, CARD_ROWS).map((run) => (
             <BotRunRow key={run.run_id} projectId={projectId} run={run} now={now} />
           ))}

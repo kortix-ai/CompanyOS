@@ -82,6 +82,30 @@ export async function upsertAgentProfileSwitches(
 }
 
 /**
+ * Reserve the profile of a Bot being created, before its agent block is
+ * written: its owner (Personal; null for Team), Drive folder on, an empty
+ * capability list. The agent never exists without its owner or with every
+ * workspace capability. A row in that same create-time shape is taken over
+ * only when it has no owner or names this owner (an earlier failed create);
+ * any other row is kept: a stale create never narrows or re-owns another
+ * agent's profile.
+ */
+export async function reserveBotProfile(projectId: string, agentName: string, ownerUserId: string | null): Promise<void> {
+  await db
+    .insert(agentProfiles)
+    .values({ projectId, agentName, ownerUserId, driveEnabled: true, capabilities: [] })
+    .onConflictDoUpdate({
+      target: [agentProfiles.projectId, agentProfiles.agentName],
+      set: { ownerUserId, updatedAt: new Date() },
+      setWhere: and(
+        sql`${agentProfiles.capabilities} = '[]'::jsonb`,
+        eq(agentProfiles.driveEnabled, true),
+        ownerUserId === null ? isNull(agentProfiles.ownerUserId) : sql`(${agentProfiles.ownerUserId} is null or ${agentProfiles.ownerUserId} = ${ownerUserId}::uuid)`,
+      ),
+    });
+}
+
+/**
  * The profile of a Bot created in the Bots area: its owner (Personal; null
  * for Team), Drive folder on, and an empty capability list (D11: a new Bot
  * starts with none). A row left by an earlier agent of the same name is

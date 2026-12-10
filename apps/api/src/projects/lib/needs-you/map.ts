@@ -3,7 +3,7 @@
  * item ids and links, and the assembly of one response from the store reads.
  * Wire contract: @kortix/api-contract needs-you.ts.
  */
-import { NEEDS_YOU_LIMITS, type NeedsYouItem, type NeedsYouResponse } from '@kortix/api-contract';
+import { NEEDS_YOU_LIMITS, type NeedsYouItem, type NeedsYouResponse, type NeedsYouSource } from '@kortix/api-contract';
 import { NO_ATTRIBUTION, type Attribution } from './attribution';
 
 /** An item before attribution: what one store read gives. */
@@ -75,7 +75,11 @@ export const NEEDS_YOU_HREF = {
   session: (sessionId: string) => `/sessions/${encodeURIComponent(sessionId)}`,
   review: (inboxId: string) => `/review?id=${encodeURIComponent(inboxId)}`,
   goal: (goalId: string) => `/goals/${encodeURIComponent(goalId)}`,
+  bot: (slug: string) => `/bot/${encodeURIComponent(slug)}`,
 } as const;
+
+/** An item a session asked (a question, a permission or access ask, a connector call held for approval): the DM of a Bot answers it. */
+const isSessionAsk = (item: SourceItem): boolean => item.id.startsWith('ask:') || item.id.startsWith('call:');
 
 export const NEEDS_YOU_ID = {
   ask: (kind: 'question' | 'permission' | 'access', rowId: string) => `ask:${kind}:${rowId}`,
@@ -108,16 +112,21 @@ function unique(items: readonly SourceItem[]): SourceItem[] {
  * first, capped at `NEEDS_YOU_LIMITS`. `by_bot` counts every open item of a
  * Bot, before the `bot` filter and the cap, so a sidebar can show each Bot's
  * count from one read. `bot` keeps one Bot's items in `items` and `resolved_today`.
+ * A session ask in a Bot's chat tree links to the Bot (`/bot/<slug>`), where
+ * the DM answers it; every other item keeps its store's link. `failed` names
+ * the stores that did not read.
  */
 export function assembleNeedsYou(input: {
   open: readonly SourceItem[];
   resolved: readonly SourceItem[];
   attribution: ReadonlyMap<string, Attribution>;
   bot: string | null;
+  failed?: readonly NeedsYouSource[];
 }): NeedsYouResponse {
   const attributed = (item: SourceItem): NeedsYouItem => {
     const who = (item.session_id ? input.attribution.get(item.session_id) : undefined) ?? NO_ATTRIBUTION;
-    return { ...item, agent_name: who.agentName, bot_id: who.botId };
+    const href = who.chatBot && isSessionAsk(item) ? NEEDS_YOU_HREF.bot(who.chatBot) : item.href;
+    return { ...item, href, agent_name: who.agentName, bot_id: who.botId };
   };
   const open = unique(input.open).sort(newestFirst('created_at')).map(attributed);
   const resolved = unique(input.resolved).sort(newestFirst('resolved_at')).map(attributed);
@@ -128,6 +137,7 @@ export function assembleNeedsYou(input: {
     items: open.filter(keep).slice(0, NEEDS_YOU_LIMITS.items_max),
     resolved_today: resolved.filter(keep).slice(0, NEEDS_YOU_LIMITS.resolved_max),
     by_bot: byBot,
+    failed_sources: [...new Set(input.failed ?? [])],
   };
 }
 

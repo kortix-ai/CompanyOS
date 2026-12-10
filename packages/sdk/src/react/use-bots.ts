@@ -44,6 +44,8 @@ type Id = string | null | undefined;
 type ReadOptions = { enabled?: boolean };
 
 const inventory = contract('inventory');
+/** How often the needs-you feed and the Bot reads re-read (`useNeedsYou`, `useBots`, `useBot`). */
+const NEEDS_YOU_POLL_MS = 15_000;
 const on = (options: ReadOptions | undefined, ...ids: Id[]) => options?.enabled !== false && ids.every((id) => !!id);
 /** A missing or forbidden Bot does not appear on a retry. */
 const retryUnlessRefused = (count: number, error: unknown) =>
@@ -84,7 +86,10 @@ const refresh = (queryClient: QueryClient, ...keys: (readonly unknown[])[]) => {
   for (const queryKey of keys) void queryClient.invalidateQueries({ queryKey });
 };
 
-/** The Bots the caller can use (`GET /projects/:id/bots`). `archived: true` adds the archived ones the caller can configure. */
+/**
+ * The Bots the caller can use (`GET /projects/:id/bots`). `archived: true` adds the archived ones the caller can configure.
+ * Re-reads on the needs-you poll while the page is in front, so each row's unread dot, count and status stay current.
+ */
 export function useBots(projectId: Id, options?: ReadOptions & { archived?: boolean }) {
   const archived = options?.archived === true;
   return useQuery({
@@ -92,6 +97,7 @@ export function useBots(projectId: Id, options?: ReadOptions & { archived?: bool
     queryFn: () => listBots(projectId as string, { archived }),
     enabled: on(options, projectId),
     ...inventory,
+    refetchInterval: NEEDS_YOU_POLL_MS,
   });
 }
 
@@ -103,6 +109,7 @@ export function useBot(projectId: Id, botId: Id, options?: ReadOptions) {
     queryFn: () => getBot(projectId as string, botId as string),
     enabled: on(options, projectId, botId),
     ...inventory,
+    refetchInterval: NEEDS_YOU_POLL_MS,
     retry: retryUnlessRefused,
     // Opened from a list or the sidebar, the Bot shows at once; its own read replaces it.
     placeholderData: () =>
@@ -223,9 +230,6 @@ export function useAllBotRuns(projectId: Id, options?: ReadOptions) {
   });
 }
 
-/** How often the needs-you feed re-reads (`useNeedsYou`). */
-const NEEDS_YOU_POLL_MS = 15_000;
-
 /**
  * What waits on the caller across the workspace (`GET /workspaces/:id/needs-you`):
  * `{ items, resolved_today, by_bot }`. `bot` keeps one Bot's items (its slug).
@@ -236,11 +240,22 @@ export function useNeedsYou(projectId: Id, options?: ReadOptions & { bot?: strin
   const bot = options?.bot || undefined;
   return useQuery({
     queryKey: qk.project.needsYou(projectId ?? '', bot),
-    queryFn: () => getNeedsYou(projectId as string, bot ? { bot } : undefined),
+    // The caller's IANA zone: "Resolved today" starts at their midnight, not UTC's.
+    queryFn: () => getNeedsYou(projectId as string, { ...(bot ? { bot } : {}), ...localTimeZone() }),
     enabled: on(options, projectId),
     ...inventory,
     refetchInterval: NEEDS_YOU_POLL_MS,
   });
+}
+
+/** The runtime's IANA time zone, when it reports one. */
+function localTimeZone(): { tz?: string } {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return tz ? { tz } : {};
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -289,17 +304,23 @@ function useBotWritten(projectId: string) {
 /**
  * Mark the caller's chat with a Bot read, by Bot id (its slug). Optimistic:
  * the Bot's `unread` turns false in its entry and in every list at once, and
- * a refusal puts the old value back. Nothing reads again on success.
+ * a refusal puts the old value back. A read of the Bot or a list already in
+ * flight is stopped first, so it cannot bring the dot back; the lists read
+ * again when the write settles.
  */
 export function useMarkBotRead(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation<void, unknown, string, Snapshot>({
     mutationFn: (botId) => markBotRead(projectId, botId),
     onMutate: async (botId) => {
-      await queryClient.cancelQueries({ queryKey: qk.project.bot(projectId, botId) });
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: qk.project.bot(projectId, botId) }),
+        queryClient.cancelQueries({ queryKey: qk.project.botLists(projectId) }),
+      ]);
       return patchBot(queryClient, projectId, botId, (bot) => ({ ...bot, unread: false }));
     },
     onError: (_error, _botId, snapshot) => restore(queryClient, snapshot),
+    onSettled: (): void => refresh(queryClient, qk.project.botLists(projectId)),
   });
 }
 
@@ -311,8 +332,13 @@ export function useCreateBot(projectId: string) {
     mutationFn: (input: BotCreateInput) => createBot(projectId, input),
     onError: callerShowsError,
     onSuccess: (bot: Bot) => {
-      // The new Bot heads the active list at once (newest first).
-      queryClient.setQueryData<Bot[]>(qk.project.botList(projectId, false), (list) => (list ? [bot, ...list.filter((b) => b.bot_id !== bot.bot_id)] : list));
+      // The new Bot joins every cached list at once (newest first), after My Kortix, which the server lists first.
+      queryClient.setQueriesData<Bot[]>({ queryKey: qk.project.botLists(projectId) }, (list) => {
+        if (!list) return list;
+        const rest = list.filter((b) => b.bot_id !== bot.bot_id);
+        const at = rest.findIndex((b) => !b.builtin);
+        return at < 0 ? [...rest, bot] : [...rest.slice(0, at), bot, ...rest.slice(at)];
+      });
       written(bot);
     },
   });
@@ -323,7 +349,9 @@ export function useCreateBot(projectId: string) {
  * shows the change at once, and a refusal puts the old values back.
  * `visibility` needs `access.share`; the server derives `access` and
  * `member_count` from it, so that change waits for the answer and also
- * refreshes the chat.
+ * refreshes the chat. A change to the name, instructions, model or Drive
+ * also refreshes the chat: the server may replace its session (a new
+ * `generation`), and a send must never go to the replaced one.
  */
 export function useUpdateBot(projectId: string) {
   const queryClient = useQueryClient();
@@ -345,11 +373,14 @@ export function useUpdateBot(projectId: string) {
       else refresh(queryClient, qk.project.botLists(projectId));
     },
     onSuccess: (bot, args, context) => {
-      if (!context || isLatestEdit(projectId, args.botId, context.seq)) written(bot, args.input.visibility !== undefined);
+      if (!context || isLatestEdit(projectId, args.botId, context.seq)) written(bot, CHAT_FIELDS.some((field) => args.input[field] !== undefined));
       else refresh(queryClient, qk.project.botLists(projectId));
     },
   });
 }
+
+/** The fields whose change can replace the chat's session or change who is in it. */
+const CHAT_FIELDS = ['visibility', 'name', 'instructions', 'model', 'drive_enabled'] as const satisfies readonly (keyof BotUpdateInput)[];
 
 /** The order of edits to each Bot in this page, so an older answer never overwrites a newer edit. */
 const editSeq = new Map<string, number>();

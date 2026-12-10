@@ -44,8 +44,8 @@ function parentPath(path: string): string {
 }
 
 /**
- * The Bot's details, on the right of its DM: what the Bot is for, then Work
- * (its working sessions), Files (its own Drive folder) and Needs you (what
+ * The Bot's details, on the right of its DM: what the Bot is for, then Tasks
+ * (its working sessions), Folder (its own Drive folder) and Needs you (what
  * its sessions wait on the viewer for). The header opens the chat's Browser,
  * Files and Terminal here. The Bot's configuration lives in the Bot modal the
  * header's gear opens, not here.

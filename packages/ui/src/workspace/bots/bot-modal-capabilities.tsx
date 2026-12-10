@@ -37,7 +37,7 @@ export function toggleCapability(current: readonly BotCapability[], capability: 
 }
 
 /** The capabilities whose workspace flag is on, in `BOT_CAPABILITIES` order. Hooks in a fixed order, one per capability. */
-function useAvailableCapabilities(projectId: string): { available: BotCapability[]; loading: boolean } {
+export function useAvailableCapabilities(projectId: string): { available: BotCapability[]; loading: boolean } {
   const flags = {
     vault: useFeatureFlag(projectId, BOT_CAPABILITY_FLAGS.vault),
     payments: useFeatureFlag(projectId, BOT_CAPABILITY_FLAGS.payments),

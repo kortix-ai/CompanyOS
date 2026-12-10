@@ -709,27 +709,18 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'kortix_bot',
     name: 'Kortix Bot',
     description:
-      'Bots: the point of contact you chat with. Each Bot has one chat, shared by everyone who uses it; the Bot runs on an agent, does the work in background ' +
-      'sessions, checks their results, asks you in its inbox when it needs a decision, and joins channels. ' +
-      'v0, not ready yet: it still needs testing across different use cases before it is turned on for a workspace.',
+      'Bots: a Bot is a primary agent you chat with. Each person has their own one-to-one chat with each Bot, in the sidebar. The Bot does the work in ' +
+      'background tasks, lists what waits on you under Needs you, and keeps its files in its own Drive folder. ' +
+      'Not ready yet: it still needs testing across different use cases before it is turned on for a workspace.',
     stability: 'experimental',
     wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',
     enforcementNote:
-      'API: every /bots route (routes/bots.ts) answers 403 feature_disabled while off. Tables bots (current_session_id, generation), bot_members, bot_runs, ' +
-      'bot_inbox_items, bot_channels (migration 20261203165408000_bots.sql); turning it off hides them and loses no data. POST /bots/:id/chat gets or creates the Bot\'s one chat session ' +
-      '(source `bot`, lib/bots/service.ts ensureBotChat), and session create gives it the `kortix.bot.*` runtime_context keys (lib/bots/context.ts), ' +
-      'which the box reads whatever the flag says: they exist only on Bot chat sessions. A child of a Bot session is recorded as a run ' +
-      '(lib/bots/runs.ts) and settles on its turn end (subagent-notice.ts). BOX: the API writes the whole Bot prompt into `kortix.agent.instructions` ' +
-      '(lib/bots/prompt.ts), which every released kortixd reads at boot; a changed prompt replaces the chat session (`kortix.bot.version`, generation + 1). ' +
-      'WEB: the icon rail shows a Bots button under Home and /workspaces/:id/bot renders while this is on. ' +
-      'iMessage has no flag of its own: it is on when this flag is on and the server has an iMessage provider (imessageConfigured(): ' +
-      'IMESSAGE_PROVIDER, IMESSAGE_WEBHOOK_SECRET and IMESSAGE_LINE_HANDLE set, IMESSAGE_PROVIDER_API_KEY for linq, never the local provider in prod). ' +
-      'Without one, POST /bots/:botId/imessage/pairing and DELETE /bots/:botId/imessage/handles/:handle answer 404 imessage_unavailable and ' +
-      'GET /bots/:botId/imessage/handles answers available: false. POST /v1/webhooks/imessage re-checks both per text (imessageBotGate). ' +
-      'Tables bot_handles, bot_pairing_codes, bot_handle_throttle (migration 20261203201534235_bot_imessage.sql).',
+      'API: every /bots, /bot-runs and /needs-you route answers 403 feature_disabled while off. A Bot is a primary agent in kortix.yaml; ' +
+      'tables agent_profiles, agent_chats, agent_chat_runs (migration 20261210094330822_agent_bots.sql) hold its owner, switches, per-person chat and tasks. ' +
+      'Turning it off hides the Bots surfaces and the /Agents/<slug> Drive mount; a stored per-Bot capability list stays enforced. No data is lost.',
   },
   {
     key: 'agent_rail',

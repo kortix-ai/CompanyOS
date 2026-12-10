@@ -50,10 +50,14 @@ export const NeedsYouItemSchema = z.object({
   session_id: z.string().nullable(),
   created_at: z.string(),
   resolved_at: z.string().nullable(),
-  /** Where the web app resolves it, relative to the workspace (`/review?item=…`, `/sessions/<id>`). */
+  /** Where the web app resolves it, relative to the workspace (`/review?id=…`, `/sessions/<id>`, `/bot/<slug>` for an ask in a Bot chat). */
   href: z.string(),
 });
 export type NeedsYouItem = z.infer<typeof NeedsYouItemSchema>;
+
+/** The stores Needs you reads. A store that fails to read is named in `failed_sources`. */
+export const NeedsYouSourceSchema = z.enum(['asks', 'review', 'goals']);
+export type NeedsYouSource = z.infer<typeof NeedsYouSourceSchema>;
 
 export const NeedsYouResponseSchema = z.object({
   /** Open items, newest first, at most `NEEDS_YOU_LIMITS.items_max`. */
@@ -62,6 +66,8 @@ export const NeedsYouResponseSchema = z.object({
   resolved_today: z.array(NeedsYouItemSchema),
   /** Open items per Bot slug (items with no Bot are not counted here). */
   by_bot: z.record(z.string(), z.number().int().nonnegative()),
+  /** Stores that failed to read: their items are missing, so the list is partial. Absent or empty: complete. */
+  failed_sources: z.array(NeedsYouSourceSchema).optional(),
 });
 export type NeedsYouResponse = z.infer<typeof NeedsYouResponseSchema>;
 

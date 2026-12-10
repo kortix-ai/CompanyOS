@@ -29204,14 +29204,14 @@
     "botLoadFailed": "No se pudo cargar este bot",
     "botLoadFailedDescription": "El bot sigue trabajando en segundo plano.",
     "notFoundTitle": "Este bot ya no existe",
-    "notFoundDescription": "Alguien lo archivó, o no puedes usarlo.",
+    "notFoundDescription": "Se eliminó o no puedes usarlo.",
     "backToBots": "Volver a los bots",
     "tryAgain": "Intentar de nuevo",
     "archivedGroup": "Archivados",
     "needsYouCount": "{count, plural, one {# elemento te necesita} other {# elementos te necesitan}}",
     "status": {
       "working": "Trabajando",
-      "waiting": "Esperándote",
+      "waiting": "Te necesita",
       "archived": "Archivado"
     },
     "create": {
@@ -29259,7 +29259,7 @@
       "openFailed": "No se pudo abrir el chat",
       "openFailedDescription": "El bot conserva su trabajo y su memoria.",
       "startFailed": "No se pudo iniciar el bot",
-      "viewWork": "Ver el trabajo",
+      "viewWork": "Ver tareas",
       "newMessages": "Mensajes nuevos",
       "earlier": "Mostrar mensajes anteriores",
       "today": "Hoy {time}",
@@ -29293,7 +29293,8 @@
       "replyingTo": "Respondiendo a {name}",
       "replyingToYourself": "Respondiéndote a ti",
       "cancelReply": "Cancelar respuesta",
-      "earlierFailed": "No se pudieron cargar los mensajes anteriores."
+      "earlierFailed": "No se pudieron cargar los mensajes anteriores.",
+      "dismissFailed": "No se pudo descartar la pregunta. Inténtalo de nuevo."
     },
     "panel": {
       "label": "Detalles de {name}",
@@ -29309,7 +29310,7 @@
     },
     "tabs": {
       "needsYou": "Te necesita",
-      "work": "Trabajo",
+      "work": "Tareas",
       "settings": "Ajustes",
       "media": "Multimedia",
       "apps": "Apps"
@@ -29447,7 +29448,6 @@
       "loadFailed": "No se pudieron cargar los bots",
       "archived": "Archivados",
       "allBots": "Todos los bots",
-      "moreOptions": "Más opciones",
       "showArchived": "Mostrar archivados"
     },
     "home": {
@@ -29471,10 +29471,10 @@
       "textFromPhone": "Escribe desde tu teléfono"
     },
     "work": {
-      "emptyTitle": "Aún no hay trabajo",
-      "emptyDescription": "Las ejecuciones aparecen aquí cuando {name} empieza a trabajar.",
-      "loadFailed": "El trabajo no se cargó",
-      "untitled": "Ejecución sin título",
+      "emptyTitle": "Aún no hay tareas",
+      "emptyDescription": "Las tareas aparecen aquí cuando {name} inicia una.",
+      "loadFailed": "No se cargaron las tareas",
+      "untitled": "Tarea sin título",
       "group": {
         "running": "En curso",
         "needs": "Te necesita",
@@ -29963,16 +29963,7 @@
       "working": "Trabajando",
       "needsYou": "Te necesita",
       "resolvedToday": "Resuelto hoy",
-      "kinds": {
-        "question": "Preguntas",
-        "permission": "Permisos",
-        "approval": "Aprobaciones",
-        "access": "Solicitudes de acceso",
-        "review": "Revisiones",
-        "change_request": "Solicitudes de cambio",
-        "goal": "Objetivos"
-      },
-      "sessions": "Sesiones",
+      "sessions": "Tareas",
       "workingFor": "Trabajando · {duration}",
       "minutes": "{minutes} min",
       "hours": "{hours} h {minutes} min",
@@ -29989,15 +29980,14 @@
       "tabs": "Grupos de bots",
       "personal": "Personales",
       "team": "Equipo",
-      "createBot": "Crear bot",
+      "createBot": "Nuevo bot",
       "needsYou": "Te necesita",
-      "sessions": "Sesiones",
+      "sessions": "Tareas",
       "emptyPersonalTitle": "Aún no hay bots personales",
       "emptyPersonalDescription": "Crea un bot que solo tú puedes usar.",
       "emptyTeamTitle": "Aún no hay bots de equipo",
       "emptyTeamDescription": "Aquí aparecen los bots compartidos con el workspace.",
-      "more": "+{count} más",
-      "activityLoadFailed": "No se pudieron cargar Te necesita y Sesiones"
+      "activityLoadFailed": "No se pudieron cargar Te necesita y Tareas"
     },
     "create": {
       "nameTaken": "Otro bot o agente ya tiene este nombre. Elige otro.",
@@ -30009,8 +29999,6 @@
         "label": "Te necesita",
         "loadFailed": "No se cargó «Te necesita»",
         "empty": "Nada te necesita",
-        "resolvedToday": "Resuelto hoy",
-        "resolved": "Resuelto",
         "kind": {
           "question": "Pregunta",
           "permission": "Permiso",
@@ -30022,9 +30010,9 @@
         }
       },
       "files": {
-        "tab": "Archivos",
+        "tab": "Carpeta",
         "label": "Archivos del bot",
-        "off": "La carpeta de {name} está desactivada. Actívala en Drive, en su configuración.",
+        "off": "La carpeta de {name} está desactivada. Actívala en su configuración.",
         "loadFailed": "No se cargaron los archivos",
         "empty": "{name} aún no ha guardado ningún archivo.",
         "open": "Abrir en Archivos",
@@ -30053,14 +30041,11 @@
       "builtinNote": "Kortix gestiona las instrucciones y el modelo de {name}.",
       "nav": {
         "access": "Acceso",
-        "drive": "Drive",
-        "capabilities": "Capacidades",
-        "advanced": "Avanzado"
+        "capabilities": "Capacidades"
       },
       "subtitle": {
         "access": "Quién puede usar {name}. Cada persona tiene su propio chat.",
         "apps": "Las apps que {name} puede usar en cada sesión.",
-        "drive": "La carpeta propia de {name} en Drive.",
         "capabilities": "Lo que {name} puede usar además de las apps. Cada una necesita también su ajuste del espacio."
       },
       "advanced": {

@@ -29204,14 +29204,14 @@
     "botLoadFailed": "Dieser Bot konnte nicht geladen werden",
     "botLoadFailedDescription": "Der Bot arbeitet im Hintergrund weiter.",
     "notFoundTitle": "Dieser Bot ist nicht mehr da",
-    "notFoundDescription": "Jemand hat ihn archiviert, oder du kannst ihn nicht nutzen.",
+    "notFoundDescription": "Er wurde entfernt, oder du kannst ihn nicht nutzen.",
     "backToBots": "Zurück zu den Bots",
     "tryAgain": "Erneut versuchen",
     "archivedGroup": "Archiviert",
     "needsYouCount": "{count, plural, one {# Eintrag braucht dich} other {# Einträge brauchen dich}}",
     "status": {
       "working": "Arbeitet",
-      "waiting": "Wartet auf dich",
+      "waiting": "Braucht dich",
       "archived": "Archiviert"
     },
     "create": {
@@ -29259,7 +29259,7 @@
       "openFailed": "Der Chat konnte nicht geöffnet werden",
       "openFailedDescription": "Der Bot behält seine Arbeit und sein Gedächtnis.",
       "startFailed": "Der Bot konnte nicht starten",
-      "viewWork": "Arbeit ansehen",
+      "viewWork": "Aufgaben ansehen",
       "newMessages": "Neue Nachrichten",
       "earlier": "Frühere Nachrichten anzeigen",
       "today": "Heute {time}",
@@ -29293,7 +29293,8 @@
       "replyingTo": "Antwort an {name}",
       "replyingToYourself": "Antwort an dich selbst",
       "cancelReply": "Antwort abbrechen",
-      "earlierFailed": "Frühere Nachrichten konnten nicht geladen werden."
+      "earlierFailed": "Frühere Nachrichten konnten nicht geladen werden.",
+      "dismissFailed": "Die Frage konnte nicht verworfen werden. Versuche es erneut."
     },
     "panel": {
       "label": "Details zu {name}",
@@ -29309,7 +29310,7 @@
     },
     "tabs": {
       "needsYou": "Braucht dich",
-      "work": "Arbeit",
+      "work": "Aufgaben",
       "settings": "Einstellungen",
       "media": "Medien",
       "apps": "Apps"
@@ -29447,7 +29448,6 @@
       "loadFailed": "Bots konnten nicht geladen werden",
       "archived": "Archiviert",
       "allBots": "Alle Bots",
-      "moreOptions": "Weitere Optionen",
       "showArchived": "Archivierte anzeigen"
     },
     "home": {
@@ -29471,10 +29471,10 @@
       "textFromPhone": "Vom Handy schreiben"
     },
     "work": {
-      "emptyTitle": "Noch keine Arbeit",
-      "emptyDescription": "Läufe erscheinen hier, sobald {name} mit der Arbeit beginnt.",
-      "loadFailed": "Arbeit wurde nicht geladen",
-      "untitled": "Lauf ohne Titel",
+      "emptyTitle": "Noch keine Aufgaben",
+      "emptyDescription": "Aufgaben erscheinen hier, sobald {name} eine startet.",
+      "loadFailed": "Aufgaben wurden nicht geladen",
+      "untitled": "Aufgabe ohne Titel",
       "group": {
         "running": "Läuft",
         "needs": "Braucht dich",
@@ -29963,16 +29963,7 @@
       "working": "Arbeitet",
       "needsYou": "Braucht dich",
       "resolvedToday": "Heute erledigt",
-      "kinds": {
-        "question": "Fragen",
-        "permission": "Berechtigungen",
-        "approval": "Freigaben",
-        "access": "Zugriffsanfragen",
-        "review": "Reviews",
-        "change_request": "Änderungsanfragen",
-        "goal": "Ziele"
-      },
-      "sessions": "Sitzungen",
+      "sessions": "Aufgaben",
       "workingFor": "Arbeitet · {duration}",
       "minutes": "{minutes} Min.",
       "hours": "{hours} Std. {minutes} Min.",
@@ -29989,15 +29980,14 @@
       "tabs": "Bot-Gruppen",
       "personal": "Persönlich",
       "team": "Team",
-      "createBot": "Bot erstellen",
+      "createBot": "Neuer Bot",
       "needsYou": "Braucht dich",
-      "sessions": "Sitzungen",
+      "sessions": "Aufgaben",
       "emptyPersonalTitle": "Noch keine persönlichen Bots",
       "emptyPersonalDescription": "Erstelle einen Bot, den nur du nutzen kannst.",
       "emptyTeamTitle": "Noch keine Team-Bots",
       "emptyTeamDescription": "Bots, die mit dem Workspace geteilt sind, erscheinen hier.",
-      "more": "+{count} weitere",
-      "activityLoadFailed": "„Braucht dich“ und Sitzungen konnten nicht geladen werden"
+      "activityLoadFailed": "„Braucht dich“ und Aufgaben konnten nicht geladen werden"
     },
     "create": {
       "nameTaken": "Ein anderer Bot oder Agent hat diesen Namen schon. Wähle einen anderen.",
@@ -30009,8 +29999,6 @@
         "label": "Braucht dich",
         "loadFailed": "„Braucht dich“ wurde nicht geladen",
         "empty": "Nichts braucht dich",
-        "resolvedToday": "Heute erledigt",
-        "resolved": "Erledigt",
         "kind": {
           "question": "Frage",
           "permission": "Berechtigung",
@@ -30022,9 +30010,9 @@
         }
       },
       "files": {
-        "tab": "Dateien",
+        "tab": "Ordner",
         "label": "Bot-Dateien",
-        "off": "Der Ordner von {name} ist aus. Schalte ihn in den Einstellungen unter Drive ein.",
+        "off": "Der Ordner von {name} ist aus. Schalte ihn in den Einstellungen ein.",
         "loadFailed": "Dateien wurden nicht geladen",
         "empty": "{name} hat noch keine Datei gespeichert.",
         "open": "In Dateien öffnen",
@@ -30053,14 +30041,11 @@
       "builtinNote": "Kortix verwaltet die Anweisungen und das Modell von {name}.",
       "nav": {
         "access": "Zugriff",
-        "drive": "Drive",
-        "capabilities": "Fähigkeiten",
-        "advanced": "Erweitert"
+        "capabilities": "Fähigkeiten"
       },
       "subtitle": {
         "access": "Wer {name} nutzen kann. Jede Person hat ihren eigenen Chat.",
         "apps": "Die Apps, die {name} in jeder Sitzung nutzen darf.",
-        "drive": "Der eigene Ordner von {name} in Drive.",
         "capabilities": "Was {name} über Apps hinaus nutzen darf. Jede braucht auch ihre Workspace-Einstellung."
       },
       "advanced": {

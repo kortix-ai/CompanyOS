@@ -3,10 +3,12 @@
  *
  * A workspace flag decides whether a capability exists in the workspace at
  * all (`agent_vault`, `agent_payments`, `platinum_browser`). Email and phone
- * are channel features, not capabilities. With `kortix_bot` on, `agent_profiles.capabilities`
- * decides which of those one agent may use. A null list (no row, or a row
- * that sets none) means no per-agent limit: every capability whose workspace
- * flag is on, which is the behavior without Bots.
+ * are channel features, not capabilities. `agent_profiles.capabilities`
+ * decides which of those one agent may use, with `kortix_bot` on or off: a
+ * stored list is a restriction, and turning the Bots UI off does not lift it.
+ * A null list (no row, or a row that sets none) means no per-agent limit:
+ * every capability whose workspace flag is on, which is the behavior without
+ * Bots.
  *
  * Three places apply the result: the box flag env
  * (projects/lib/feature-flag-env.ts, so kortixd withholds the managed skill),
@@ -47,6 +49,11 @@ export function capabilityOfConnectorSlug(slug: string): BotCapability | null {
   return service ? capabilityOfService(service) : null;
 }
 
+/** Is any capability's workspace flag on? When none is, no per-agent list can withhold anything. */
+export function anyCapabilityFlagOn(metadata: unknown): boolean {
+  return BOT_CAPABILITIES.some((capability) => resolveFeatureFlag(metadata, AGENT_CAPABILITY_FLAGS[capability]));
+}
+
 /**
  * The per-agent list as `agent_profiles.capabilities` stores it: null when
  * there is none, else the known capabilities in it. An unknown value is
@@ -59,13 +66,13 @@ export function storedCapabilityList(value: unknown): BotCapability[] | null {
 
 /**
  * The capabilities an agent may use now, in `BOT_CAPABILITIES` order: those
- * whose workspace flag is on and, with `kortix_bot` on and a per-agent list
- * (`profileCapabilities` not null), that the list names. With `kortix_bot` off
- * or no list: every capability whose workspace flag is on.
+ * whose workspace flag is on and, with a per-agent list (`profileCapabilities`
+ * not null), that the list names. No list: every capability whose workspace
+ * flag is on. `kortix_bot` does not change the result.
  */
 export function resolveAgentCapabilities(metadata: unknown, profileCapabilities: readonly string[] | null | undefined): BotCapability[] {
   const available = BOT_CAPABILITIES.filter((capability) => resolveFeatureFlag(metadata, AGENT_CAPABILITY_FLAGS[capability]));
-  const own = profileCapabilities == null || !resolveFeatureFlag(metadata, 'kortix_bot') ? null : storedCapabilityList(profileCapabilities);
+  const own = profileCapabilities == null ? null : storedCapabilityList(profileCapabilities);
   return own === null ? available : available.filter((capability) => own.includes(capability));
 }
 

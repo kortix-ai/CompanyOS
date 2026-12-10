@@ -1,6 +1,6 @@
 'use client';
 
-import { useBots, useFeatureFlag } from '@kortix/sdk/react';
+import { useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
 import { CirclesThreePlusIcon, DotsThreeIcon, MagnifyingGlassIcon, PushPinSlashIcon, RobotIcon } from '@phosphor-icons/react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 
@@ -18,7 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popove
 import { SidebarMenu, useSidebar } from '../../primitives/sidebar';
 import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { botIdFromPath } from '../bots/bot-sidebar-list';
-import { BotMarkTile, BotNeedsYouBadge, botsNeedingYou } from '../bots/bot-status';
+import { BotMarkTile, BotNeedsYouBadge } from '../bots/bot-status';
 import { ProjectNavItems } from './project-nav-items';
 import { isRailPanelPage, type RailPanelPage } from './rail-page-panel';
 import { PinnedRailItem, useRailPins, type PinnablePage } from './rail-pins';
@@ -107,7 +107,8 @@ export function ProjectRail({
       (!!botTemplatesHref && pathname === botTemplatesHref));
   // The Bots page's cache entry (archived included): the rail adds no request of its own.
   const bots = useBots(botHref ? projectId : null, { archived: true });
-  const needsYou = botsNeedingYou(bots.data ?? []);
+  // The same number as the Needs you heading: every open item of the polled feed.
+  const needsYou = useNeedsYou(botHref ? projectId : null).data?.items.length ?? 0;
   // On `/bot/<botId>` the open Bot gets its own rail item under Bots, until the route leaves it.
   const openBotId = botIdFromPath(projectId, pathname);
   const openBot = openBotId ? (bots.data ?? []).find((bot) => bot.bot_id === openBotId) : undefined;

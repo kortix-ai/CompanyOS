@@ -23,7 +23,7 @@ export type ConversationItem =
   | { kind: 'person'; key: string; text: string; at: string; sender: BotSender | null; blocks?: readonly SessionLogBlock[] }
   | { kind: 'bot'; key: string; text: string; at: string; streaming: boolean }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
-  | { kind: 'failed'; key: string; at: string }
+  | { kind: 'failed'; key: string; at: string; /** The run's own error text, when it gave one. */ reason?: string }
   | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number };
 
 /**
@@ -241,10 +241,10 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
       unanswered = false;
       failedSince = null;
     }
-    if (!said && message.status === 'error') items.push({ kind: 'failed', key: `${message.message_id}:failed`, at });
+    if (!said && message.status === 'error') items.push({ kind: 'failed', key: `${message.message_id}:failed`, at, reason: failureReason(message) });
   }
   if (unanswered && failedSince && items[items.length - 1]?.kind !== 'failed')
-    items.push({ kind: 'failed', key: `${failedSince.message_id}:failed`, at: messageTime(failedSince.completed_at, failedSince.created_at) });
+    items.push({ kind: 'failed', key: `${failedSince.message_id}:failed`, at: messageTime(failedSince.completed_at, failedSince.created_at), reason: failureReason(failedSince) });
   return items;
 }
 
@@ -500,4 +500,11 @@ export function taskReports(messages: readonly SessionLogMessage[]): Map<string,
     }
   }
   return reports;
+}
+
+/** The first line of a failed message's error, for the line under it. An aborted turn gives none. */
+function failureReason(message: SessionLogMessage): string | undefined {
+  const text = message.error?.message?.split('\n')[0]?.trim();
+  if (!text || /abort/i.test(message.error?.code ?? '')) return undefined;
+  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
 }

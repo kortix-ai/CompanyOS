@@ -1,7 +1,7 @@
 'use client';
 
 import type { SessionLogMessage } from '@kortix/sdk';
-import type { UseSessionResult } from '@kortix/sdk/react';
+import { useRuntimeAgents, useRuntimeConfig, useRuntimeProviders, useSessionModelSelection, type UseSessionResult } from '@kortix/sdk/react';
 import { useCallback, useMemo, type KeyboardEvent, type MouseEvent } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -73,9 +73,15 @@ export function focusBotComposer(): void {
  * Esc in an empty field cancels a reply first; otherwise Esc stops a running
  * turn. Text typed with nothing focused goes to the field (the composer's own
  * `useComposerFocus`).
+ *
+ * The Bot's model is resolved as the session page resolves it (its pin, else
+ * the workspace default). With no usable model the send is refused the same
+ * way: Send opens the provider setup or the plan upgrade instead (`modelRequired`).
  */
 export function BotComposer({
   session,
+  agentName,
+  disabled = false,
   placeholder,
   onSend,
   onStop,
@@ -86,6 +92,10 @@ export function BotComposer({
   ask,
 }: {
   session: UseSessionResult;
+  /** The Bot's agent (its slug): its model pin decides whether a model is ready. */
+  agentName: string;
+  /** Nothing sends: the chat's current session is not confirmed yet. */
+  disabled?: boolean;
   /** What the Bot waits on (`useBotAsk`): the composer locks to its question. */
   ask: BotAsk;
   /** The chat's messages: Up and Down in an empty field walk back through what the person sent. */
@@ -109,6 +119,18 @@ export function BotComposer({
   // the upload handles, then the words. It needs no runtime, so a file sent while
   // the Bot's computer starts is not held back.
   const steer = useSteerSession(projectId);
+  const { data: agents } = useRuntimeAgents({ projectId });
+  const { data: providers, isLoading: providersLoading, isError: providersFailed, refetch: refetchProviders } = useRuntimeProviders();
+  const { data: config } = useRuntimeConfig();
+  const local = useSessionModelSelection({
+    agents,
+    providers,
+    config,
+    sessionId,
+    projectSessionId: sessionId,
+    boundAgentName: agentName,
+    defaultAgentName: agentName,
+  });
 
   // The words and the files as one post: a text-only message the host sends itself.
   const post = useCallback(
@@ -184,6 +206,15 @@ export function BotComposer({
         hideAgentPicker
         hideModelPicker
         hideContextMeter
+        disabled={disabled}
+        providers={providers}
+        agents={local.agent.list}
+        selectedAgent={agentName}
+        models={local.model.list}
+        selectedModel={local.model.currentKey ?? null}
+        modelRequired
+        modelsLoading={providersLoading}
+        onRetryModels={providersFailed && !providers ? () => void refetchProviders() : undefined}
         messages={messages}
         underbarPlacement="inline"
         slashMenuPlacement="above"
@@ -202,7 +233,11 @@ export function BotComposer({
         lockForQuestion={ask.questionLive}
         questionPlaceholder={ask.questionLive ? tQuestion('clarifyPlaceholder') : null}
         lockForApproval={session.permissions.length > 0 && session.isBusy}
-        onCustomAnswer={(text) => ask.questionRef.current?.submitCustomAnswer(text)}
+        onCustomAnswer={(text) => {
+          // The field clears on send; a clarification that fails to send gets its text back (`BotAsks`).
+          ask.noteClarification(text);
+          ask.questionRef.current?.submitCustomAnswer(text);
+        }}
         questionButtonLabel={ask.question ? ask.actionLabel : null}
         questionCanAct={ask.canAct}
         onQuestionAction={() => ask.questionRef.current?.performAction()}

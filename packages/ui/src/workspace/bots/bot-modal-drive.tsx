@@ -10,16 +10,17 @@ import { Switch } from '../../primitives/switch';
 import { errorToast } from '../../primitives/toast';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { botDriveHref } from './bot-panel';
-import { BOT_SETTINGS_CARD, BotSettingsRow } from './bot-settings-section';
+import { BotSettingsRow } from './bot-settings-section';
 
 /**
- * The Bot's own Drive folder (`drive_path`, `/Agents/<slug>`): one switch
+ * The Bot's own Drive folder (`drive_path`, `/Agents/<slug>`), as rows of the
+ * General pane's card: one switch
  * (`drive_enabled`, saved at once, mounted at `/drives/agent` in every session
  * the Bot runs), then the folder's path and "Open folder" (the Files page at
  * that folder). The folder and its files stay when the switch goes off; the
  * Bot's sessions only stop mounting it.
  */
-export function BotDrivePane({ projectId, bot }: { projectId: string; bot: Bot }) {
+export function BotDriveRows({ projectId, bot }: { projectId: string; bot: Bot }) {
   const t = useTranslations('bots.modal.drive');
   const switchId = useId();
   const update = useUpdateBot(projectId);
@@ -28,7 +29,7 @@ export function BotDrivePane({ projectId, bot }: { projectId: string; bot: Bot }
   const href = path ? botDriveHref(projectId, path) : null;
 
   return (
-    <div className={BOT_SETTINGS_CARD}>
+    <>
       <BotSettingsRow label={t('folder')} description={t('folderHint', { name: bot.name })} htmlFor={switchId}>
         <Switch
           id={switchId}
@@ -47,6 +48,6 @@ export function BotDrivePane({ projectId, bot }: { projectId: string; bot: Bot }
           ) : null}
         </BotSettingsRow>
       ) : null}
-    </div>
+    </>
   );
 }

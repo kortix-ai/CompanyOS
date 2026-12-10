@@ -233,7 +233,7 @@ function BotItem({
   }
   if (item.kind === 'task') return <TaskCard item={item} shape={shape} entering={entering} />;
   if (item.kind === 'failed') {
-    return <FailedLine className={cn(entering && ENTER)} label={t('chat.replyFailed')} retry={retry} />;
+    return <FailedLine className={cn(entering && ENTER)} label={item.reason ? `${t('chat.replyFailed')} ${item.reason}` : t('chat.replyFailed')} retry={retry} />;
   }
   if (item.kind !== 'bot') return null;
   return (
@@ -556,7 +556,9 @@ function FailedLine({ label, retry, className }: { label: string; retry?: () => 
   return (
     <p className={cn('text-muted-foreground flex items-center gap-1.5 text-xs', className)}>
       <XCircleIcon className={cn('size-3.5 shrink-0', STATUS_TEXT.destructive)} />
-      {label}
+      <span className="min-w-0 truncate" title={label}>
+        {label}
+      </span>
       {retry ? (
         <Button variant="link" size="sm" className="text-foreground h-auto px-0 text-xs" onClick={retry}>
           {t('chat.retry')}

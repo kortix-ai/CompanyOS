@@ -56,8 +56,8 @@ export function needsYouHref(projectId: string, item: Pick<NeedsYouItem, 'href'>
 /**
  * One item: its kind glyph, its title, and the small mark of the Bot it
  * belongs to. A resolved item (`muted`) draws a check and meta ink. The link
- * goes where the item is decided (`href`). Shared by the sidebar section and
- * the Bot card, so both read the same.
+ * goes where the item is decided (`href`). Shared by the sidebar section, the
+ * Bot card and the Bot panel's Needs-you tab, so all three read the same.
  */
 export function NeedsYouRow({
   projectId,
@@ -75,13 +75,13 @@ export function NeedsYouRow({
   showBot?: boolean;
   onNavigate?: () => void;
 }) {
-  const t = useTranslations('bots.nav');
+  const tKind = useTranslations('bots.page.needsYou.kind');
   const href = needsYouHref(projectId, item);
   const KindIcon = muted ? CheckCircleIcon : NEEDS_YOU_KIND_ICON[item.kind];
   const body = (
     <>
       <KindIcon aria-hidden className="text-muted-foreground" />
-      <span className="sr-only">{t(`kinds.${item.kind}`)}: </span>
+      <span className="sr-only">{tKind(item.kind)}: </span>
       <span className={cn('min-w-0 flex-1 truncate', muted ? 'text-muted-foreground' : 'text-foreground')}>
         {item.title}
       </span>
@@ -151,7 +151,6 @@ export function BotNeedsYouSection({ projectId, bots }: { projectId: string; bot
   const headingId = useId();
   const sidebar = useOptionalSidebar();
   const feed = useNeedsYou(projectId);
-  const [resolvedOpen, setResolvedOpen] = useState(false);
   if (!feed.data) {
     if (!feed.isLoading && !feed.isError) return null;
     return (
@@ -184,35 +183,60 @@ export function BotNeedsYouSection({ projectId, bots }: { projectId: string; bot
           ))}
         </ul>
       ) : null}
-      {resolved.length > 0 ? (
-        <>
-          {/* The badge and `aria-expanded` carry the fold's state: no caret beside a count. */}
-          <Button
-            variant="ghost"
-            size="xs"
-            aria-expanded={resolvedOpen}
-            onClick={() => setResolvedOpen((open) => !open)}
-            className="text-muted-foreground hover:text-foreground w-fit gap-1.5"
-          >
-            {t('resolvedToday')}
-            <CountBadge count={resolved.length} />
-          </Button>
-          {resolvedOpen ? (
-            <ul className={BOT_NAV_LIST}>
-              {resolved.map((item) => (
-                <NeedsYouRow
-                  key={item.id}
-                  projectId={projectId}
-                  item={item}
-                  bot={item.bot_id ? botsById.get(item.bot_id) : undefined}
-                  muted
-                  onNavigate={close}
-                />
-              ))}
-            </ul>
-          ) : null}
-        </>
-      ) : null}
+      <NeedsYouResolvedFold projectId={projectId} items={resolved} botsById={botsById} onNavigate={close} />
     </section>
+  );
+}
+
+/**
+ * "Resolved today N", folded: open, it lists what was resolved today in meta
+ * ink. The badge and `aria-expanded` carry the fold's state: no caret beside
+ * a count. Nothing when nothing was resolved. `botsById` absent: the rows
+ * leave out the Bot's mark (one Bot's own list).
+ */
+export function NeedsYouResolvedFold({
+  projectId,
+  items,
+  botsById,
+  onNavigate,
+}: {
+  projectId: string;
+  items: readonly NeedsYouItem[];
+  botsById?: ReadonlyMap<string, Bot>;
+  onNavigate?: () => void;
+}) {
+  const t = useTranslations('bots.nav');
+  const [open, setOpen] = useState(false);
+  const listId = useId();
+  if (items.length === 0) return null;
+  return (
+    <>
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-expanded={open}
+        aria-controls={listId}
+        onClick={() => setOpen((value) => !value)}
+        className="text-muted-foreground hover:text-foreground w-fit gap-1.5"
+      >
+        {t('resolvedToday')}
+        <CountBadge count={items.length} />
+      </Button>
+      {open ? (
+        <ul id={listId} className={BOT_NAV_LIST}>
+          {items.map((item) => (
+            <NeedsYouRow
+              key={item.id}
+              projectId={projectId}
+              item={item}
+              bot={item.bot_id ? botsById?.get(item.bot_id) : undefined}
+              showBot={!!botsById}
+              muted
+              onNavigate={onNavigate}
+            />
+          ))}
+        </ul>
+      ) : null}
+    </>
   );
 }

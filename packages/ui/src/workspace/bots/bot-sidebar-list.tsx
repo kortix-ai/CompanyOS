@@ -2,19 +2,14 @@
 
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, usePrefetchBot } from '@kortix/sdk/react';
-import { DotsThreeIcon, MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
+import { MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import { uiRoutes } from '../../lib/routes';
+import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '../../primitives/dropdown-menu';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
@@ -80,7 +75,8 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>) {
  * 3. "Sessions": the working sessions grouped by Bot (`BotSessionsSection`).
  *
  * One column, two hosts: the sidebar panel beside the rail, and the Bots
- * page's own column where the rail is off. It reads the same `useBots` cache
+ * page's own column under the agent rail. The plain sidebar draws the same
+ * rows, one line each (`BotSidebarRow compact`, project-bots-nav.tsx). It reads the same `useBots` cache
  * entry as the page and the rail. ArrowUp and ArrowDown move between the Bot rows.
  */
 export function BotSidebarList({ projectId }: { projectId: string }) {
@@ -99,8 +95,11 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
   // A row click never marks a Bot read: a Cmd/Ctrl-click opens it in a background tab nobody reads yet.
   // The open Bot's chat marks itself read while it is visible (`BotView`).
 
+  // The flag answered no: nothing to list (a spinner here would never stop).
+  if (!flag.isLoading && !flag.enabled) return null;
+
   let body;
-  if (!flag.enabled || bots.isLoading) {
+  if (flag.isLoading || bots.isLoading) {
     body = (
       <li aria-busy className="flex h-8 items-center px-2">
         <Loading className="size-4" />
@@ -169,15 +168,21 @@ export function BotSidebarList({ projectId }: { projectId: string }) {
  * rhythm; a name alone sits centred on the mark. The open row is the soft
  * `bg-active` fill. The mark's left edge is the row's `pl-2`, the same x as
  * the panel title above it.
+ *
+ * `compact`: one line in the main sidebar's nav rhythm (the plain sidebar's
+ * Bots section): the 18px mark on the nav icons' lane, the name, the same
+ * trailing lane. No second line.
  */
-function BotSidebarRow({
+export function BotSidebarRow({
   projectId,
   bot,
   open,
+  compact = false,
 }: {
   projectId: string;
   bot: Bot;
   open: boolean;
+  compact?: boolean;
 }) {
   const sidebar = useOptionalSidebar();
   const preview = useBotRowPreview(bot);
@@ -189,7 +194,11 @@ function BotSidebarRow({
       <SidebarMenuButton
         asChild
         isActive={open}
-        className="text-sidebar-foreground h-13 gap-3 rounded-lg px-2 [&_[data-slot=agent-mark]>svg]:size-auto!"
+        tooltip={compact ? bot.name : undefined}
+        className={cn(
+          'text-sidebar-foreground [&_[data-slot=agent-mark]>svg]:size-auto!',
+          compact ? 'gap-2' : 'h-13 gap-3 rounded-lg px-2',
+        )}
       >
         <HoverPrefetchLink
           {...intent}
@@ -201,13 +210,18 @@ function BotSidebarRow({
             if (sidebar?.isMobile) sidebar.setOpenMobile(false);
           }}
         >
-          <BotMarkTile bot={bot} size={21} tile={32} />
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-foreground truncate text-sm leading-tight font-medium">{bot.name}</span>
-            {preview ? (
-              <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
-            ) : null}
-          </span>
+          {/* The nav icons above are `size-4`: the tile is 2px wider, and `-mx-px` puts it on the same 1rem lane, so marks and names line up. */}
+          {compact ? <BotMarkTile bot={bot} tile={18} className="-mx-px size-[calc(var(--spacing)*4+2px)]!" /> : <BotMarkTile bot={bot} size={21} tile={32} />}
+          {compact ? (
+            <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+          ) : (
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-foreground truncate text-sm leading-tight font-medium">{bot.name}</span>
+              {preview ? (
+                <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
+              ) : null}
+            </span>
+          )}
           {/* A fixed lane at the row's end, so every name ends on one x whether or not it has a state. */}
           <span className="flex w-6 shrink-0 items-center justify-end">
             <BotRowState bot={bot} />
@@ -219,9 +233,9 @@ function BotSidebarRow({
 }
 
 /**
- * The Bots title row's actions, at the row's right edge: New bot (+), All
- * bots (the grid, to the Bots page), then the ⋯ menu (View templates). Any
- * workspace member may create a Bot (the API's rule).
+ * The Bots title row's actions, at the row's right edge: New Bot (+), then
+ * All bots (the grid, to the Bots page, whose header links the templates).
+ * Any workspace member may create a Bot (the API's rule).
  *
  * `onCreate`: the host's own create dialog (the Bots page). Without it, +
  * opens a dialog here and then the new Bot.
@@ -232,7 +246,6 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
   const [creating, setCreating] = useState(false);
   const href = uiRoutes().bots?.(projectId);
   if (!href) return null;
-  const templatesHref = uiRoutes().botTemplates?.(projectId) ?? null;
   const control = 'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground';
   return (
     // `-mr-1.75` cancels the `icon-sm` button's inset: the last glyph ends on the row's edge.
@@ -255,24 +268,6 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
           </Link>
         </Button>
       </Hint>
-      {templatesHref ? (
-        <DropdownMenu>
-          <Hint label={t('sidebar.moreOptions')} side="bottom">
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className={control} aria-label={t('sidebar.moreOptions')}>
-                <DotsThreeIcon weight="bold" />
-              </Button>
-            </DropdownMenuTrigger>
-          </Hint>
-          <DropdownMenuContent align="end" className="min-w-48">
-            <DropdownMenuItem asChild className="cursor-pointer">
-              <Link href={templatesHref} prefetch>
-                {t('viewTemplates')}
-              </Link>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : null}
       {onCreate ? null : (
         <CreateBotDialog
           projectId={projectId}

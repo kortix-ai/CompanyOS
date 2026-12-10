@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, mock, test } from 'bun:test';
 // Same harness as `./use-project-memory.test.ts`: `useQuery`/`useMutation`
 // return their config so the wiring is asserted without a render tree.
 let invalidated: unknown[][] = [];
+let cancelled: unknown[][] = [];
 let prefetched: { queryKey: readonly unknown[]; queryFn: () => unknown }[] = [];
 let cached: { key: unknown[]; data: unknown }[] = [];
 // A small cache, so optimistic patches and their rollback are asserted on data.
@@ -16,7 +17,9 @@ const client = {
     invalidated.push(opts.queryKey);
     return new Promise(() => {}); // a refetch that never ends: a write must not wait on it
   },
-  cancelQueries: async () => {},
+  cancelQueries: async (opts: { queryKey: unknown[] }) => {
+    cancelled.push(opts.queryKey);
+  },
   prefetchQuery: async (opts: { queryKey: readonly unknown[]; queryFn: () => unknown }) => {
     prefetched.push(opts);
   },
@@ -77,6 +80,7 @@ let calls: { url: string; method: string; body: unknown }[] = [];
 let response: unknown = {};
 beforeEach(() => {
   invalidated = [];
+  cancelled = [];
   prefetched = [];
   cached = [];
   store = new Map();
@@ -184,7 +188,7 @@ describe('bot mutations', () => {
   test('update, archive and unarchive store the returned Bot, refresh the lists, and never re-read the Bot they just got', async () => {
     response = BOT;
     const runs = [
-      [useUpdateBot('P1'), { botId: 'B1', input: { name: 'Ops' } }, { method: 'PATCH', url: `${base}/B1`, body: { name: 'Ops' } }, false],
+      [useUpdateBot('P1'), { botId: 'B1', input: { description: 'Ops' } }, { method: 'PATCH', url: `${base}/B1`, body: { description: 'Ops' } }, false],
       [useArchiveBot('P1'), 'B1', { method: 'POST', url: `${base}/B1/archive`, body: {} }, true],
       [useUnarchiveBot('P1'), 'B1', { method: 'POST', url: `${base}/B1/unarchive`, body: {} }, true],
     ] as const;
@@ -484,7 +488,9 @@ describe('Bots v1 (Bots = Agents)', () => {
     expect([all.refetchInterval, one.refetchInterval]).toEqual([15_000, 15_000]);
     expect(await all.queryFn()).toEqual({ items: [], resolved_today: [], by_bot: {} });
     await one.queryFn();
-    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET ${ws}/needs-you`, `GET ${ws}/needs-you?bot=ops`]);
+    // The browser's IANA zone rides along, so "Resolved today" starts at the caller's midnight.
+    const tz = encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    expect(calls.map((c) => `${c.method} ${c.url}`)).toEqual([`GET ${ws}/needs-you?tz=${tz}`, `GET ${ws}/needs-you?bot=ops&tz=${tz}`]);
     expect((useNeedsYou(undefined) as any).enabled).toBe(false);
     expect((useNeedsYou('P1', { enabled: false }) as any).enabled).toBe(false);
   });
@@ -517,5 +523,49 @@ describe('Bots v1 (Bots = Agents)', () => {
       { method: 'POST', url: base, body: { name: 'Ops', color: '#1f6feb', model: null } },
       { method: 'PATCH', url: `${base}/B1`, body: { drive_enabled: true, capabilities: ['browser'] } },
     ]);
+  });
+
+  test('the Bot list and one Bot re-read on the needs-you poll, so rows, dots and counts stay current', () => {
+    expect((useBots('P1') as any).refetchInterval).toBe(15_000);
+    expect((useBots('P1', { archived: true }) as any).refetchInterval).toBe(15_000);
+    expect((useBot('P1', 'B1') as any).refetchInterval).toBe(15_000);
+    // Polls only while the tab is in front.
+    expect((useBots('P1') as any).refetchIntervalInBackground).not.toBe(true);
+  });
+
+  test('useMarkBotRead stops a list read in flight before its patch, and reads the lists again when it settles', async () => {
+    const mark = useMarkBotRead('P1') as any;
+    await mark.onMutate('ops');
+    expect(cancelled).toContainEqual([...qk.project.bot('P1', 'ops')]);
+    expect(cancelled).toContainEqual([...qk.project.botLists('P1')]);
+    mark.onSettled();
+    expect(invalidated).toEqual([[...qk.project.botLists('P1')]]);
+  });
+
+  test('a new Bot lands after My Kortix (builtin) in every cached list, never above it', async () => {
+    const mine = { ...BOT, bot_id: 'kortix', builtin: true };
+    const old = { ...BOT, bot_id: 'B0', name: 'Old' };
+    seed(qk.project.botList('P1', false), [mine, old]);
+    seed(qk.project.botList('P1', true), [mine, old]);
+    const fresh = { ...BOT, bot_id: 'B9' };
+    (useCreateBot('P1') as any).onSuccess(fresh);
+    const ids = (archived: boolean) => (read(qk.project.botList('P1', archived)) as any[]).map((b) => b.bot_id);
+    expect(ids(false)).toEqual(['kortix', 'B9', 'B0']);
+    expect(ids(true)).toEqual(['kortix', 'B9', 'B0']);
+  });
+
+  test('a save that changes name, instructions, model or Drive refreshes the chat (its generation can change); other saves do not', async () => {
+    response = BOT;
+    const update = useUpdateBot('P1') as any;
+    for (const input of [{ name: 'X' }, { instructions: 'Do it' }, { model: 'a/b' }, { drive_enabled: false }]) {
+      invalidated = [];
+      const args = { botId: 'B1', input };
+      update.onSuccess(await update.mutationFn(args), args, undefined);
+      expect(invalidated).toContainEqual([...qk.project.botChat('P1', 'B1')]);
+    }
+    invalidated = [];
+    const color = { botId: 'B1', input: { color: '#000000' } };
+    update.onSuccess(await update.mutationFn(color), color, undefined);
+    expect(invalidated).toEqual([[...qk.project.botLists('P1')]]);
   });
 });

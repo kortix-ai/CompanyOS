@@ -12,7 +12,7 @@ import { CountBadge } from '../../primitives/count-badge';
 import { StatusDot } from '../../primitives/status';
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { UiLink as Link } from '../../providers/ui-provider';
-import { elapsedMinutes, groupRunsByBot, runProgress } from './bot-nav-model';
+import { elapsedMinutes, groupRunsOfBots, runProgress } from './bot-nav-model';
 import { BOT_NAV_LIST, BOT_NAV_ROW, BotColumnHeading, BotSectionPending } from './bot-needs-you-section';
 import { BotMarkTile } from './bot-status';
 
@@ -96,14 +96,12 @@ export function BotRunRow({
 function BotRunGroupBlock({
   projectId,
   bot,
-  botId,
   runs,
   now,
   onNavigate,
 }: {
   projectId: string;
-  bot: Bot | undefined;
-  botId: string;
+  bot: Bot;
   runs: BotRun[];
   now: number;
   onNavigate: () => void;
@@ -114,8 +112,8 @@ function BotRunGroupBlock({
   return (
     <div className="flex flex-col">
       <p className="text-muted-foreground flex h-7 min-w-0 items-center gap-1.5 px-2 text-xs">
-        <BotMarkTile bot={bot ?? { bot_id: botId }} tile={18} />
-        <span className="truncate">{bot?.name ?? botId}</span>
+        <BotMarkTile bot={bot} tile={18} />
+        <span className="truncate">{bot.name}</span>
         <CountBadge count={runs.length} />
       </p>
       <ul className={BOT_NAV_LIST}>
@@ -159,7 +157,9 @@ export function BotSessionsSection({ projectId, bots }: { projectId: string; bot
       </section>
     );
   }
-  if (list.length === 0) return null;
+  // Only the Bots the list holds: a disabled agent's sessions never show under a raw slug.
+  const groups = groupRunsOfBots(list, bots);
+  if (groups.length === 0) return null;
   const botsById = new Map(bots.map((bot) => [bot.bot_id, bot]));
   const close = () => {
     if (sidebar?.isMobile) sidebar.setOpenMobile(false);
@@ -168,17 +168,19 @@ export function BotSessionsSection({ projectId, bots }: { projectId: string; bot
     <section aria-labelledby={headingId} className="flex flex-col">
       <BotColumnHeading id={headingId} label={t('sessions')} />
       <div className="flex flex-col gap-1">
-        {groupRunsByBot(list).map((group) => (
-          <BotRunGroupBlock
-            key={group.botId}
-            projectId={projectId}
-            bot={botsById.get(group.botId)}
-            botId={group.botId}
-            runs={group.runs}
-            now={now}
-            onNavigate={close}
-          />
-        ))}
+        {groups.map((group) => {
+          const bot = botsById.get(group.botId);
+          return bot ? (
+            <BotRunGroupBlock
+              key={group.botId}
+              projectId={projectId}
+              bot={bot}
+              runs={group.runs}
+              now={now}
+              onNavigate={close}
+            />
+          ) : null;
+        })}
       </div>
     </section>
   );

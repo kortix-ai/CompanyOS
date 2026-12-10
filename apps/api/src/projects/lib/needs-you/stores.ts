@@ -28,6 +28,7 @@ import {
   sessionPendingQuestions,
 } from '@kortix/db';
 import { and, desc, eq, getTableColumns, gte, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import type { Actor } from '../../../iam/actor';
 import { db } from '../../../shared/db';
 import { hiddenSpaceIds } from '../../../shared/space-access';
 import { changeRequestRowsVisible } from '../../change-requests';
@@ -39,7 +40,7 @@ import { describeColleagueAccess } from '../colleague-access';
 import type { ProjectReadView } from '../project-read-view';
 import { mayDecideAsk } from '../question-answer';
 import { readAskSessions } from '../session-ask-sessions';
-import { listOpenAsks, permissionTitle } from '../session-asks';
+import { type SessionAsk, listOpenAsks, permissionTitle, surfaceSessionIdOf } from '../session-asks';
 import { inboxItem, openAskItem, patternsText, questionHeadline } from './items';
 import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, isoOf, itemDetail, itemTitle } from './map';
 
@@ -48,6 +49,9 @@ const RESOLVED_READ_LIMIT = 200;
 
 /** Open asks read before the caller's filter: the GET /asks ceiling. */
 const OPEN_ASKS_READ_LIMIT = 500;
+
+/** Sessions with an open ask read for the second page (`readOpenAsks`), newest ask first. */
+const OPEN_ASK_SESSIONS_LIMIT = 2_000;
 
 type VisibleSessionRequest = Parameters<typeof visibleAskSessionIds>[0];
 
@@ -68,6 +72,8 @@ export interface NeedsYouCaller {
   reviewAct: boolean;
   /** The person who may answer goals; null when goals are off or the caller is a session. */
   goalUserId: string | null;
+  /** The request's actor, for the agent gate of the Bots; absent: the person's own JWT actor. */
+  actor?: Actor;
 }
 
 // ── Session asks ─────────────────────────────────────────────────────────────
@@ -96,10 +102,70 @@ async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: re
   });
 }
 
-/** Open asks the caller may decide. */
+/**
+ * The sessions with an open ask, as (session, surface) pairs, newest ask
+ * first. A connector call stores only its session: its surface is resolved
+ * the way `listOpenAsks` resolves it. Expiry is not checked here; the ask
+ * read that follows checks it.
+ */
+async function openAskSessions(projectId: string): Promise<AskLike[]> {
+  const newest = sql<string>`max(${sessionPendingQuestions.askedAt})`;
+  const [questions, permissions, access, calls] = await Promise.all([
+    db
+      .select({ sessionId: sessionPendingQuestions.sessionId, surface: sessionPendingQuestions.surfaceSessionId, at: newest })
+      .from(sessionPendingQuestions)
+      .where(and(eq(sessionPendingQuestions.projectId, projectId), isNull(sessionPendingQuestions.answeredAt)))
+      .groupBy(sessionPendingQuestions.sessionId, sessionPendingQuestions.surfaceSessionId)
+      .orderBy(desc(newest))
+      .limit(OPEN_ASK_SESSIONS_LIMIT),
+    db
+      .select({ sessionId: sessionPendingPermissions.sessionId, surface: sessionPendingPermissions.surfaceSessionId, at: sql<string>`max(${sessionPendingPermissions.askedAt})` })
+      .from(sessionPendingPermissions)
+      .where(and(eq(sessionPendingPermissions.projectId, projectId), isNull(sessionPendingPermissions.decidedAt)))
+      .groupBy(sessionPendingPermissions.sessionId, sessionPendingPermissions.surfaceSessionId)
+      .orderBy(desc(sql`max(${sessionPendingPermissions.askedAt})`))
+      .limit(OPEN_ASK_SESSIONS_LIMIT),
+    db
+      .select({ sessionId: sessionColleagueAccess.sessionId, surface: sessionColleagueAccess.surfaceSessionId, at: sql<string>`max(${sessionColleagueAccess.askedAt})` })
+      .from(sessionColleagueAccess)
+      .where(and(eq(sessionColleagueAccess.projectId, projectId), isNull(sessionColleagueAccess.decidedAt)))
+      .groupBy(sessionColleagueAccess.sessionId, sessionColleagueAccess.surfaceSessionId)
+      .orderBy(desc(sql`max(${sessionColleagueAccess.askedAt})`))
+      .limit(OPEN_ASK_SESSIONS_LIMIT),
+    db
+      .select({ sessionId: sql<string>`${connectorCalls.sessionId}::text`, at: sql<string>`max(${connectorCalls.createdAt})` })
+      .from(connectorCalls)
+      .where(and(eq(connectorCalls.projectId, projectId), eq(connectorCalls.status, 'pending_approval'), isNotNull(connectorCalls.sessionId)))
+      .groupBy(connectorCalls.sessionId)
+      .orderBy(desc(sql`max(${connectorCalls.createdAt})`))
+      .limit(OPEN_ASK_SESSIONS_LIMIT),
+  ]);
+  const rows = [
+    ...[...questions, ...permissions, ...access].map((row) => ({ session_id: row.sessionId, surface_session_id: row.surface ?? row.sessionId, at: isoOf(row.at) })),
+    ...(await Promise.all(calls.map(async (row) => ({ session_id: row.sessionId, surface_session_id: await surfaceSessionIdOf(row.sessionId), at: isoOf(row.at) })))),
+  ];
+  rows.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+  return rows.slice(0, OPEN_ASK_SESSIONS_LIMIT).map(({ session_id, surface_session_id }) => ({ session_id, surface_session_id }));
+}
+
+/**
+ * Open asks the caller may decide. The first read takes the newest asks of the
+ * project. When it is full, asks the caller may not decide can fill it and
+ * hide older ones the caller may decide, so a second read takes the newest
+ * asks of only the sessions the caller may decide in. Who may decide an ask
+ * depends only on its session and surface (`decidableAsks`).
+ */
 export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]> {
-  const asks = await listOpenAsks({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT });
-  return (await decidableAsks(caller, asks)).map(openAskItem);
+  const toItem = (ask: SessionAsk) => openAskItem(ask, caller.reviewView !== null);
+  const first = await listOpenAsks({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT });
+  const decided = await decidableAsks(caller, first);
+  if (first.length < OPEN_ASKS_READ_LIMIT) return decided.map(toItem);
+  const sessions = await decidableAsks(caller, await openAskSessions(caller.projectId));
+  const sessionIds = [...new Set(sessions.map((row) => row.session_id))];
+  if (sessionIds.length === 0) return decided.map(toItem);
+  const second = await decidableAsks(caller, await listOpenAsks({ projectId: caller.projectId, sessionIds, limit: OPEN_ASKS_READ_LIMIT }));
+  const seen = new Set(decided.map((ask) => ask.id));
+  return [...decided, ...second.filter((ask) => !seen.has(ask.id))].map(toItem);
 }
 
 type ResolvedAsk = AskLike & { item: SourceItem };

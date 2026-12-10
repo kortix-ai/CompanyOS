@@ -14,7 +14,11 @@
  * - Chat (the session create faked): two concurrent opens make one session;
  *   B gets a chat of their own; a changed identity rotates with one pointer note;
  *   an unknown identity (a prompt file not read) keeps the session.
- * - Runs: a child run of the chat lists for the Bot and in `/bot-runs`.
+ * - Runs: a child run of the chat lists for the Bot and in `/bot-runs`, and
+ *   leaves `/bot-runs` when the caller's grant on the Bot is taken away.
+ * - The agent gate and the prompt file scope ask the request's own actor; a
+ *   prompt file outside the caller's file scope is neither served nor written.
+ * - A create that stopped after its config write resumes on retry.
  * - Flag off: `403 feature_disabled`; a retired route: `410 bot_route_retired`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -24,10 +28,15 @@ import { join } from 'node:path';
 import { accountMembers, accounts, projectMembers, projectSessionRuntimeContexts, projectSessions, projects, sessionLifecycleCommands } from '@kortix/db';
 import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
+import { sessionAgentFolder } from '../drives/agent-folder';
 import { app } from '../index';
 import { ensureAgentChat, type AgentChatDeps } from '../projects/lib/agent-bots/chat';
+import { writeBotBlock } from '../projects/lib/agent-bots/agent-write';
 import { grantBotToPerson } from '../projects/lib/agent-bots/grants';
-import { listAgentBots, openAgentBotChat } from '../projects/lib/agent-bots/service';
+import { reserveBotProfile } from '../projects/lib/agent-bots/profiles';
+import { getAgentBot, listAgentBots, openAgentBotChat } from '../projects/lib/agent-bots/service';
+import { actorForUser } from '../iam/actor';
+import { deleteResourceGrant, listResourceGrants } from '../iam/resource-grants';
 import { recordAgentChatChildRun } from '../projects/lib/agent-bots/runs';
 import { AGENT_CHAT_VERSION_CONTEXT_KEY } from '../projects/lib/agent-bots/session-hooks';
 import { createAccountToken } from '../repositories/account-tokens';
@@ -54,7 +63,16 @@ agents:
     primary: true
     prompt_file: prompts/big-desk.md
     tools: "*"
+  vault-keeper:
+    prompt_file: prompts/vault-keeper.md
+    tools: "*"
+  peek:
+    title: Peek
+    primary: true
+    prompt_file: prompts/vault-keeper.md
+    tools: "*"
 `;
+const VAULT_PROMPT = 'You hold the synthetic vault notes.\n';
 /** Larger than the git text read takes (10 MiB): the prompt read fails, as a storage error would. */
 const UNREADABLE_PROMPT = 'x'.repeat(10 * 1024 * 1024 + 1);
 
@@ -86,7 +104,7 @@ async function req(method: string, path: string, userId: string, body?: unknown,
 const committedManifest = () => execFileSync('git', ['--git-dir', upstream.repoUrl, 'show', 'main:kortix.yaml'], { encoding: 'utf8' });
 
 beforeAll(async () => {
-  upstream = createLocalGitUpstream('agent-bots', { 'kortix.yaml': MANIFEST, 'prompts/big-desk.md': UNREADABLE_PROMPT });
+  upstream = createLocalGitUpstream('agent-bots', { 'kortix.yaml': MANIFEST, 'prompts/big-desk.md': UNREADABLE_PROMPT, 'prompts/vault-keeper.md': VAULT_PROMPT });
   await db.insert(accounts).values({ accountId: ACCOUNT, name: 'agent-bots-test' });
   await db.insert(projects).values([
     { splitPending: true, projectId: PROJECT, accountId: ACCOUNT, name: 'agent-bots', repoUrl: upstream.repoUrl, metadata: { experimental: { kortix_bot: true } } },
@@ -160,6 +178,13 @@ describe('the roster and access', () => {
   test('an agent writer configures every Bot', async () => {
     expect((await req('GET', '/bots/ledger', OWNER)).body.access).toEqual({ use: true, configure: true, share: true });
   });
+
+  test("the agent gate asks the request's own actor, not one rebuilt from the user id", async () => {
+    const project = await projectRow();
+    // The same user, a credential that runs no agent of A's: the list follows the credential.
+    const narrowed = { userId: A, iam: actorForUser(OUTSIDER, ACCOUNT), mayWriteAgents: false, sessionId: null, sessionBound: false };
+    expect((await listAgentBots(project, narrowed, { archived: false })).map((entry) => entry.bot_id)).toEqual([]);
+  });
 });
 
 describe('create', () => {
@@ -199,7 +224,7 @@ describe('create', () => {
     expect((await req('GET', '/bots/team-desk', OUTSIDER)).body.access).toMatchObject({ use: true, configure: false });
   });
 
-  test('a create whose config write fails leaves only the restrictive profile (capabilities [], no owner) and no Bot', async () => {
+  test('a create whose config write fails leaves only the restrictive profile (capabilities [], its owner) and no Bot', async () => {
     // A pre-receive hook refuses every push, so the config write fails after the profile step.
     const hook = join(upstream.repoUrl, 'hooks', 'pre-receive');
     writeFileSync(hook, '#!/bin/sh\nexit 1\n');
@@ -211,7 +236,7 @@ describe('create', () => {
       rmSync(hook);
     }
     const [profile] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'blocked-desk')));
-    expect(profile).toMatchObject({ capabilities: [], ownerUserId: null });
+    expect(profile).toMatchObject({ capabilities: [], ownerUserId: A });
     expect(committedManifest()).not.toContain('blocked-desk:');
     // The row a failed create leaves is no earlier agent: a retry gets the same slug, and the row becomes the new Bot's.
     const retry = await req('POST', '/bots', A, { name: 'Blocked Desk' });
@@ -241,6 +266,36 @@ describe('create', () => {
 
   test('another member does not see a Personal Bot', async () => {
     expect((await req('GET', '/bots/notes-keeper', B)).status).toBe(404);
+  });
+
+  test('a Bot the caller may configure but not use is not listed; its settings still read', async () => {
+    const project = await projectRow();
+    const writer = { userId: B, iam: actorForUser(B, ACCOUNT), mayWriteAgents: true, sessionId: null, sessionBound: false };
+    expect((await listAgentBots(project, writer, { archived: true })).map((entry) => entry.bot_id)).not.toContain('notes-keeper');
+    expect((await getAgentBot(project, writer, 'notes-keeper')).access).toEqual({ use: false, configure: true, share: true });
+  });
+
+  test('a create that stopped after its config write resumes on retry: the same slug, its grant, its owner', async () => {
+    const project = await projectRow();
+    // The first try: the profile reserved and the agent block written, then the request ended before the grant.
+    await reserveBotProfile(PROJECT, 'half-desk', A);
+    await writeBotBlock({ project, actor: actorForUser(A, ACCOUNT), slug: 'half-desk', create: true, block: { title: 'Half Desk', prompt: 'You half.' } });
+    const retry = await req('POST', '/bots', A, { name: 'Half Desk' });
+    expect(retry.status).toBe(201);
+    expect(retry.body).toMatchObject({ bot_id: 'half-desk', owner_user_id: A, access: { use: true, configure: true } });
+    // Another member's create of the same name is a new Bot.
+    expect((await req('POST', '/bots', B, { name: 'Half Desk' })).body.bot_id).toBe('half-desk-2');
+  });
+
+  test("a stale create never narrows another Bot's profile", async () => {
+    await reserveBotProfile(PROJECT, 'notes-keeper', B);
+    const [profile] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'notes-keeper')));
+    expect(profile).toMatchObject({ ownerUserId: A, driveEnabled: true, capabilities: [] });
+    await db.update(agentProfiles).set({ capabilities: ['vault'] }).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'notes-keeper')));
+    await reserveBotProfile(PROJECT, 'notes-keeper', A);
+    const [kept] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'notes-keeper')));
+    expect(kept?.capabilities).toEqual(['vault']);
+    await db.update(agentProfiles).set({ capabilities: [] }).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'notes-keeper')));
   });
 });
 
@@ -303,6 +358,22 @@ describe('update', () => {
     expect(execFileSync('git', ['--git-dir', upstream.repoUrl, 'show', 'main:prompts/big-desk.md'], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 })).toBe(UNREADABLE_PROMPT);
     // A change without instructions still lands.
     expect((await req('PATCH', '/bots/big-desk', OWNER, { capabilities: [] })).status).toBe(200);
+  });
+
+  test("a prompt file outside the caller's file scope is neither served nor written", async () => {
+    // A owns Peek; its prompt_file is the file of `vault-keeper`, an agent A may not run.
+    await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'peek', userId: A, grantedBy: OWNER });
+    await db.insert(agentProfiles).values({ projectId: PROJECT, agentName: 'peek', ownerUserId: A, driveEnabled: true, capabilities: null });
+    const got = await req('GET', '/bots/peek', A);
+    expect(got.status).toBe(200);
+    expect(got.body).toMatchObject({ instructions: '', instructions_unavailable: true });
+    expect(JSON.stringify(got.body)).not.toContain('synthetic vault notes');
+    const res = await req('PATCH', '/bots/peek', A, { instructions: 'Overwritten.' });
+    expect(res.status).toBe(409);
+    expect(res.body).toMatchObject({ code: 'bot_prompt_unreadable' });
+    expect(execFileSync('git', ['--git-dir', upstream.repoUrl, 'show', 'main:prompts/vault-keeper.md'], { encoding: 'utf8' })).toBe(VAULT_PROMPT);
+    // An agent writer whose scope covers the file reads it.
+    expect((await req('GET', '/bots/peek', OWNER)).body).toMatchObject({ instructions: VAULT_PROMPT, instructions_unavailable: false });
   });
 
   test('the owner renames the Bot: the title lands in kortix.yaml', async () => {
@@ -384,6 +455,24 @@ describe('chat', () => {
     expect(oldRun?.status).toBe('done');
   });
 
+  test('a pointer note whose delivery failed for good is queued again on the next open', async () => {
+    const project = await projectRow();
+    // The test create stamps `bot.version` on every session, so `bot` is the current version here.
+    const kept = await ensureAgentChat(project, A, bot, chatDeps);
+    expect(kept.generation).toBe(2);
+    await db
+      .update(sessionLifecycleCommands)
+      .set({ status: 'dead_lettered' })
+      .where(eq(sessionLifecycleCommands.idempotencyKey, `agent-chat-pointer:${kept.session_id}`));
+    expect((await ensureAgentChat(project, A, bot, chatDeps)).session_id).toBe(kept.session_id);
+    const retry = await db
+      .select({ payload: sessionLifecycleCommands.payload })
+      .from(sessionLifecycleCommands)
+      .where(eq(sessionLifecycleCommands.idempotencyKey, `agent-chat-pointer:${kept.session_id}:retry-1`));
+    expect(retry).toHaveLength(1);
+    expect(JSON.stringify(retry[0]!.payload)).toContain(kept.previous_session_ids[0]!);
+  });
+
   test('an unknown version (a prompt file not read) keeps the session: no rotation, no create', async () => {
     const project = await projectRow();
     const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, A)));
@@ -447,7 +536,7 @@ describe('chat', () => {
 
   test('a session credential never opens a chat: 403 bot_forbidden, no row written', async () => {
     const project = await projectRow();
-    const actor = { userId: OWNER, mayWriteAgents: true, sessionId: crypto.randomUUID(), sessionBound: true };
+    const actor = { userId: OWNER, iam: actorForUser(OWNER, ACCOUNT), mayWriteAgents: true, sessionId: crypto.randomUUID(), sessionBound: true };
     await expect(openAgentBotChat(project, actor, 'ledger')).rejects.toMatchObject({ status: 403, code: 'bot_forbidden' });
     const rows = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.userId, OWNER)));
     expect(rows).toEqual([]);
@@ -482,6 +571,35 @@ describe('chat', () => {
     expect((await req('GET', '/bot-runs', B)).body.runs).toEqual([]);
     expect((await req('GET', '/bots/ledger', A)).body).toMatchObject({ working_count: 1, sessions_count: 1, status: 'working' });
   });
+
+  test("runs: a Bot whose grant was taken away lists no run in /bot-runs", async () => {
+    const grant = (await listResourceGrants(PROJECT)).find((row) => row.resourceType === 'agent' && row.resourceId === 'ledger' && row.principalId === A);
+    expect(grant).toBeDefined();
+    await deleteResourceGrant(grant!.grantId, PROJECT, ACCOUNT);
+    try {
+      expect((await req('GET', '/bot-runs', A)).body.runs).toEqual([]);
+      expect((await req('GET', '/bots/ledger/runs', A)).status).toBe(404);
+    } finally {
+      await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'ledger', userId: A, grantedBy: OWNER });
+    }
+    expect((await req('GET', '/bot-runs', A)).body.runs).toHaveLength(1);
+  });
+
+  test("the agent folder of a person's session closes when the person's grant on the Bot is taken away", async () => {
+    const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'ledger'), eq(agentChats.userId, A)));
+    const sessionId = chat!.currentSessionId!;
+    // An earlier test switched ledger's folder off.
+    await db.update(agentProfiles).set({ driveEnabled: true }).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'ledger')));
+    expect(await sessionAgentFolder(PROJECT, sessionId)).toBe('/Agents/ledger');
+    const grant = (await listResourceGrants(PROJECT)).find((row) => row.resourceType === 'agent' && row.resourceId === 'ledger' && row.principalId === A);
+    await deleteResourceGrant(grant!.grantId, PROJECT, ACCOUNT);
+    try {
+      expect(await sessionAgentFolder(PROJECT, sessionId)).toBeNull();
+    } finally {
+      await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'ledger', userId: A, grantedBy: OWNER });
+    }
+    expect(await sessionAgentFolder(PROJECT, sessionId)).toBe('/Agents/ledger');
+  });
 });
 
 describe('needs you count', () => {
@@ -490,6 +608,7 @@ describe('needs you count', () => {
     let calls = 0;
     const actor = {
       userId: A,
+      iam: actorForUser(A, ACCOUNT),
       mayWriteAgents: false,
       sessionId: null,
       sessionBound: false,

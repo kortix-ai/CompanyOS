@@ -9,6 +9,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { NEEDS_YOU_LIMITS, NeedsYouResponseSchema } from '@kortix/api-contract';
 import { canonicalAgentName } from '@kortix/shared';
 import { requireFeatureFlag } from '../../feature-flags/gate';
+import { actorOf } from '../../iam/actor';
 import { auth, errors, json, queryText } from '../../openapi';
 import { workspaceIdParam } from '../../shared/route-params';
 import { loadProjectForUser } from '../lib/access';
@@ -58,11 +59,13 @@ export function registerNeedsYouRoutes(): void {
       if (rawBot && rawBot.length > BOT_SLUG_MAX) return c.json({ error: 'bot is not an agent slug.', code: 'needs_you_invalid' }, 400);
       const bot = rawBot ? canonicalAgentName(rawBot) : null;
 
+      const [caller, actor] = await Promise.all([needsYouCallerOf(c, loaded), actorOf(c, loaded.row.accountId)]);
       const body = await listNeedsYou({
         project: loaded.row,
         dayStart: startOfDay(new Date(), tz),
         bot,
-        caller: await needsYouCallerOf(c, loaded),
+        // The request's own actor gates which Bots an item may name (a session credential's agent scope included).
+        caller: { ...caller, actor },
       });
       return c.json(body, 200);
     },

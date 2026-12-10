@@ -1,5 +1,6 @@
 /**
- * The texts the platform adds to a Bot chat (v1, flag `kortix_bot`). Pure.
+ * The texts the platform adds to a Bot chat (v1, flag `kortix_bot`). Pure,
+ * except that the note reads whether the server has Drive storage.
  *
  * - The chat note (`AGENT_CHAT_NOTE_CONTEXT_KEY`): how the agent talks in a
  *   one-to-one chat. kortixd adds it to the system prompt after the agent's
@@ -18,6 +19,7 @@
 import { createHash } from 'node:crypto';
 import { AGENT_CHAT_NOTE_MAX, BOT_LIMITS } from '@kortix/api-contract';
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN } from '@kortix/shared';
+import { driveStorageAvailable } from '../../../drives/volumes';
 
 /**
  * Bump when the note text below changes. It is part of
@@ -32,8 +34,10 @@ export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
 export interface AgentChatNoteInput {
   /** The Bot's display name. */
   name: string;
-  /** The Bot's Drive folder mounts at {@link AGENT_DRIVE_MOUNT}. */
+  /** The Bot's own folder switch is on (`agent_profiles.drive_enabled`, never for My Kortix). */
   driveEnabled: boolean;
+  /** The server has Drive storage, so the folder can mount. Default: `driveStorageAvailable()`. */
+  driveAvailable?: boolean;
 }
 
 /** A short line of person-written text: whitespace runs become one space, cut to `max`. */
@@ -42,10 +46,15 @@ function oneLine(text: string, max: number): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-/** The chat note, at most `AGENT_CHAT_NOTE_MAX` characters. Pure. */
+/**
+ * The chat note, at most `AGENT_CHAT_NOTE_MAX` characters. It names
+ * {@link AGENT_DRIVE_MOUNT} only when the folder mounts: the switch is on and
+ * the server has Drive storage.
+ */
 export function agentChatNote(input: AgentChatNoteInput): string {
   const name = oneLine(input.name, 120) || 'Bot';
-  const files = input.driveEnabled ? `${AGENT_DRIVE_MOUNT}/Files` : '/workspace';
+  const mounted = input.driveEnabled && (input.driveAvailable ?? driveStorageAvailable());
+  const files = mounted ? `${AGENT_DRIVE_MOUNT}/Files` : '/workspace';
   const memory = `${AGENT_DRIVE_MOUNT}/Memory`;
   const lines = [
     '## This chat',
@@ -63,11 +72,13 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     '## How you work',
     `- Long work (many steps, or more than a few minutes): send one short line, then start it with the \`agent\` tool and \`run_in_background: true\`. Give a full brief: the goal, the inputs, what done means, and that the output goes to \`${files}/\`. Check the result against the ask before you report it.`,
     `- Files you make go in \`${files}/\`; then \`show\` them. Files elsewhere vanish with this session.`,
-    ...(input.driveEnabled
+    ...(mounted
       ? []
-      : ['- Your own Drive folder is turned off for this Bot: files stay in this session\'s `/workspace` only. Say so when you hand one over.']),
+      : input.driveEnabled
+        ? ['- This workspace has no Drive storage: files stay in this session\'s `/workspace` only. Say so when you hand one over.']
+        : ['- Your own Drive folder is turned off for this Bot: files stay in this session\'s `/workspace` only. Say so when you hand one over.']),
     '- When you need a decision, ask it with the `question` tool, with the options as short answers. One question at a time.',
-    ...(input.driveEnabled
+    ...(mounted
       ? [`- Memory: one fact per Markdown file in \`${memory}/\`. Read it before work that needs it.`]
       : []),
     '',

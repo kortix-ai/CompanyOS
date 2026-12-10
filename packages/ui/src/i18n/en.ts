@@ -12192,7 +12192,7 @@ const catalog = {
   "botPage": {
     "title": "Bots",
     "description": "A bot works in the background and brings you the result.",
-    "newBot": "New bot",
+    "newBot": "New Bot",
     "emptyTitle": "No bots yet",
     "emptyDescription": "Bots you create will show up here.",
     "pickTitle": "Pick a bot",
@@ -12202,18 +12202,18 @@ const catalog = {
     "botLoadFailed": "Could not load this bot",
     "botLoadFailedDescription": "The bot keeps working in the background.",
     "notFoundTitle": "This bot is gone",
-    "notFoundDescription": "Someone archived it, or you cannot use it.",
+    "notFoundDescription": "It was removed, or you cannot use it.",
     "backToBots": "Back to bots",
     "tryAgain": "Try again",
     "archivedGroup": "Archived",
     "needsYouCount": "{count, plural, one {# item needs you} other {# items need you}}",
     "status": {
       "working": "Working",
-      "waiting": "Waiting on you",
+      "waiting": "Needs you",
       "archived": "Archived"
     },
     "create": {
-      "title": "New bot",
+      "title": "New Bot",
       "description": "A bot works in the background and brings you the result.",
       "nameLabel": "Name",
       "namePlaceholder": "Release notes",
@@ -12223,7 +12223,7 @@ const catalog = {
       "visibilityLabel": "Who can use it",
       "visibilityPrivate": "Only me",
       "visibilityWorkspace": "Everyone in the workspace",
-      "submit": "Create bot",
+      "submit": "Create Bot",
       "cancel": "Cancel",
       "created": "Bot created",
       "failed": "Could not create the bot. Try again.",
@@ -12257,7 +12257,7 @@ const catalog = {
       "openFailed": "Could not open the chat",
       "openFailedDescription": "The bot keeps its work and memory.",
       "startFailed": "Could not start the bot",
-      "viewWork": "View work",
+      "viewWork": "View tasks",
       "newMessages": "New messages",
       "earlier": "Show earlier messages",
       "today": "Today {time}",
@@ -12291,7 +12291,8 @@ const catalog = {
       "replyingTo": "Replying to {name}",
       "replyingToYourself": "Replying to yourself",
       "cancelReply": "Cancel reply",
-      "earlierFailed": "Could not load earlier messages."
+      "earlierFailed": "Could not load earlier messages.",
+      "dismissFailed": "Could not dismiss the question. Try again."
     },
     "panel": {
       "label": "{name} details",
@@ -12307,7 +12308,7 @@ const catalog = {
     },
     "tabs": {
       "needsYou": "Needs you",
-      "work": "Work",
+      "work": "Tasks",
       "settings": "Settings",
       "media": "Media",
       "apps": "Apps"
@@ -12445,7 +12446,6 @@ const catalog = {
       "loadFailed": "Could not load bots",
       "archived": "Archived",
       "allBots": "All bots",
-      "moreOptions": "More options",
       "showArchived": "Show archived"
     },
     "home": {
@@ -12469,10 +12469,10 @@ const catalog = {
       "textFromPhone": "Text from your phone"
     },
     "work": {
-      "emptyTitle": "No work yet",
-      "emptyDescription": "Runs show here when {name} starts work.",
-      "loadFailed": "Work did not load",
-      "untitled": "Untitled run",
+      "emptyTitle": "No tasks yet",
+      "emptyDescription": "Tasks show here when {name} starts one.",
+      "loadFailed": "Tasks did not load",
+      "untitled": "Untitled task",
       "group": {
         "running": "Running",
         "needs": "Needs you",
@@ -12947,16 +12947,7 @@ const catalog = {
       "working": "Working",
       "needsYou": "Needs you",
       "resolvedToday": "Resolved today",
-      "kinds": {
-        "question": "Questions",
-        "permission": "Permissions",
-        "approval": "Approvals",
-        "access": "Access requests",
-        "review": "Reviews",
-        "change_request": "Change requests",
-        "goal": "Goals"
-      },
-      "sessions": "Sessions",
+      "sessions": "Tasks",
       "workingFor": "Working · {duration}",
       "minutes": "{minutes}m",
       "hours": "{hours}h {minutes}m",
@@ -12973,15 +12964,14 @@ const catalog = {
       "tabs": "Bot groups",
       "personal": "Personal",
       "team": "Team",
-      "createBot": "Create Bot",
+      "createBot": "New Bot",
       "needsYou": "Needs you",
-      "sessions": "Sessions",
+      "sessions": "Tasks",
       "emptyPersonalTitle": "No personal bots yet",
       "emptyPersonalDescription": "Create a bot that only you can use.",
       "emptyTeamTitle": "No team bots yet",
       "emptyTeamDescription": "Bots shared with the workspace show here.",
-      "more": "+{count} more",
-      "activityLoadFailed": "Could not load Needs you and Sessions"
+      "activityLoadFailed": "Could not load Needs you and Tasks"
     },
     "create": {
       "nameTaken": "Another bot or agent already has this name. Pick another.",
@@ -12993,8 +12983,6 @@ const catalog = {
         "label": "Needs you",
         "loadFailed": "Needs you did not load",
         "empty": "Nothing needs you",
-        "resolvedToday": "Resolved today",
-        "resolved": "Resolved",
         "kind": {
           "question": "Question",
           "permission": "Permission",
@@ -13006,9 +12994,9 @@ const catalog = {
         }
       },
       "files": {
-        "tab": "Files",
+        "tab": "Folder",
         "label": "Bot files",
-        "off": "{name}'s folder is off. Turn it on under Drive in its settings.",
+        "off": "{name}'s folder is off. Turn it on in its settings.",
         "loadFailed": "Files did not load",
         "empty": "{name} has not saved a file yet.",
         "open": "Open in Files",
@@ -13037,14 +13025,11 @@ const catalog = {
       "builtinNote": "Kortix manages the instructions and model of {name}.",
       "nav": {
         "access": "Access",
-        "drive": "Drive",
-        "capabilities": "Capabilities",
-        "advanced": "Advanced"
+        "capabilities": "Capabilities"
       },
       "subtitle": {
         "access": "Who can use {name}. Each person gets their own chat.",
         "apps": "The apps {name} may use in every session.",
-        "drive": "The own folder of {name} in Drive.",
         "capabilities": "What {name} may use beyond apps. Each also needs its workspace setting."
       },
       "advanced": {

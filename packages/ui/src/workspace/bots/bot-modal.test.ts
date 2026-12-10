@@ -13,11 +13,15 @@ describe('botSettingsPanes', () => {
   test('a viewer who may not configure the Bot gets no pane', () => {
     expect(botSettingsPanes({ access: access(false) } as Bot)).toEqual([]);
   });
-  test('a configurable Bot gets every pane in order', () => {
-    expect(botSettingsPanes({ access: access(true) } as Bot)).toEqual(['general', 'access', 'apps', 'drive', 'capabilities', 'advanced']);
+  test('a configurable Bot gets every pane in order; Drive and the agent link are rows of General', () => {
+    expect(botSettingsPanes({ access: access(true) } as Bot)).toEqual(['general', 'access', 'apps', 'capabilities']);
   });
-  test('My Kortix gets General and Capabilities only (no Drive folder)', () => {
+  test('My Kortix gets General and Capabilities only', () => {
     expect(botSettingsPanes({ access: access(true), builtin: true } as Bot)).toEqual(['general', 'capabilities']);
+  });
+  test('no capability flag on: no Capabilities pane', () => {
+    expect(botSettingsPanes({ access: access(true) } as Bot, { capabilities: false })).toEqual(['general', 'access', 'apps']);
+    expect(botSettingsPanes({ access: access(true), builtin: true } as Bot, { capabilities: false })).toEqual(['general']);
   });
 });
 

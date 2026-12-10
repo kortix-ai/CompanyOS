@@ -82,13 +82,31 @@ export function sortNeedsYou(items: readonly NeedsYouItem[]): NeedsYouItem[] {
 }
 
 /**
- * Whether the sidebar panel lists the Bots on a Bot page: only the icon rail
- * (`sidebar_rail`) has a Bots panel. The agent rail (`agent_rail`) takes over
- * the sidebar and shows an agent there, so the Bots page keeps its own column.
- * On a phone neither rail draws.
+ * Whether the sidebar lists the Bots on a Bot page, so the page draws no
+ * column of its own: the plain sidebar lists them under its Bots row, and the
+ * icon rail (`sidebar_rail`) in its Bots panel. The agent rail (`agent_rail`)
+ * takes over the sidebar and shows an agent there, so the Bots page keeps its
+ * own column. On a phone the chat stands alone.
  */
 export function sidebarListsBots(flags: { sidebarRail: boolean; agentRail: boolean; mobile: boolean }): boolean {
-  return !flags.mobile && flags.sidebarRail && !flags.agentRail;
+  return !flags.mobile && !flags.agentRail;
+}
+
+/**
+ * The Bots the main sidebar lists: the first `limit` in the API's order. The
+ * open Bot always shows: past the limit it takes the last place. `more` is
+ * how many the list leaves out (the Bots page lists them all). Pure.
+ */
+export function sidebarBotRows<T extends Pick<Bot, 'bot_id'>>(
+  bots: readonly T[],
+  openBotId: string | null,
+  limit: number,
+): { rows: T[]; more: number } {
+  if (bots.length <= limit) return { rows: [...bots], more: 0 };
+  const rows = bots.slice(0, limit);
+  const open = openBotId ? bots.find((bot) => bot.bot_id === openBotId) : undefined;
+  if (open && !rows.includes(open)) rows[limit - 1] = open;
+  return { rows, more: bots.length - limit };
 }
 
 /** One Bot's items, for its card on the All bots page. */
@@ -135,6 +153,12 @@ export function groupRunsByBot(runs: readonly BotRun[]): BotRunGroup[] {
       ),
     }))
     .sort((a, b) => newest(b.runs).localeCompare(newest(a.runs)));
+}
+
+/** `groupRunsByBot`, without the groups of a Bot the list does not hold (a disabled agent's Bot, for one). Pure. */
+export function groupRunsOfBots(runs: readonly BotRun[], bots: readonly Pick<Bot, 'bot_id'>[]): BotRunGroup[] {
+  const ids = new Set(bots.map((bot) => bot.bot_id));
+  return groupRunsByBot(runs).filter((group) => ids.has(group.botId));
 }
 
 /** One Bot's sessions, running first, then the newest: for its card on the All bots page. */

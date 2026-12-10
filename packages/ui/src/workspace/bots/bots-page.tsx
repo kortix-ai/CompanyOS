@@ -2,7 +2,7 @@
 
 import type { Bot } from '@kortix/sdk';
 import { useAllBotRuns, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
-import { PlusIcon, RobotIcon } from '@phosphor-icons/react';
+import { PlusIcon } from '@phosphor-icons/react';
 import { useState, type ReactNode } from 'react';
 
 import { CatalogNoMatch } from '../../customize/shared/catalog/catalog-empty-state';
@@ -16,7 +16,6 @@ import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { CountBadge } from '../../primitives/count-badge';
-import { EmptyArt } from '../../primitives/empty-art';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { ExpandableSearch } from '../../primitives/expandable-search';
@@ -38,7 +37,8 @@ import {
 import { useMinuteClock } from './bot-sessions-section';
 import { BotRailActions, BotSidebarList } from './bot-sidebar-list';
 import { BotLoadingShell, BotView } from './bot-view';
-import { BOT_TEMPLATE_SHORTCUTS, findBotTemplate, type BotTemplate } from './bot-templates';
+import { PixelMarkTile } from './bot-status';
+import { BOT_TEMPLATES, BOT_TEMPLATE_SHORTCUTS, botTemplateMarkSlug, findBotTemplate, type BotTemplate } from './bot-templates';
 import { CreateBotDialog } from './create-bot-dialog';
 
 /** The template library, from the same entry point (`@kortix/ui/workspace/bots/bots-page`). */
@@ -52,10 +52,11 @@ const LEAD = 'flex w-5 shrink-0 justify-center';
  * agent the person chats with one to one; it does the work in the
  * background and brings back the result.
  *
- * `/bot`: All bots, the Personal and Team tabs of Bot cards. `/bot/<botId>`: the Bot's chat. With
- * the icon rail the sidebar panel lists the Bots; without it the chat page
- * keeps its own resizable Bots column, the same `BotSidebarList`. Below `md`
- * the chat stands alone.
+ * `/bot`: All bots, the Personal and Team tabs of Bot cards. `/bot/<botId>`:
+ * the Bot's chat, alone: the sidebar lists the Bots (the plain sidebar under
+ * its Bots row, the icon rail in its Bots panel). Only the agent rail, which
+ * takes over the sidebar, leaves the page its own resizable Bots column, the
+ * same `BotSidebarList`. Below `md` the chat stands alone.
  */
 export function BotsPage({ projectId, botId = null }: { projectId: string; botId?: string | null }) {
   const t = useTranslations('botPage');
@@ -128,11 +129,10 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
     );
   }
 
-  // With the icon rail on a desktop (and no agent rail), the sidebar panel is
-  // the Bots list (resized by the sidebar's own edge): no second column here.
-  // Otherwise (no rail, or the agent rail, whose panel shows an agent) the Bots
-  // column and the chat share one resizable group; the width is saved per
-  // browser (`autoSaveId`). Below `md` the chat stands alone, its header links back.
+  // The sidebar lists the Bots (the plain sidebar or the icon rail's panel): no
+  // second column here. Only with the agent rail, whose panel shows an agent,
+  // do the Bots column and the chat share one resizable group; the width is
+  // saved per browser (`autoSaveId`). Below `md` the chat stands alone, its header links back.
   if (isMobile || sidebarListsBots({ sidebarRail: railFlag, agentRail: agentRailFlag, mobile: isMobile })) {
     return (
       <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
@@ -168,7 +168,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
  * as `BotHeader` in bot-view.tsx (`kx-titlebar-row`, `px-2`, an inner `h-10`
  * row with `px-1`), so the two rows are one height on the web and in the
  * desktop title band, and their bottom borders form one line. The sidebar
- * opener, the title, then All bots, New bot and the ⋯ menu.
+ * opener, the title, then New Bot and All bots.
  */
 function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate: () => void }) {
   const t = useTranslations('botPage');
@@ -189,7 +189,7 @@ function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate
 
 /**
  * `/bot` with no Bot open: All bots. The header holds search, View templates
- * and Create Bot (the one filled button). Under it the Personal and Team tabs
+ * and New Bot (the one filled button). Under it the Personal and Team tabs
  * with their counts (`botsTabOf`): Personal is My Kortix (each person has
  * their own chat with it) plus the caller's Personal Bots not shared with the
  * workspace; Team is every Bot shared with the workspace and every other Bot
@@ -238,7 +238,8 @@ function BotsHome({
   const activityFailed = (!needsYou.data && needsYou.isError) || (!runs.data && runs.isError);
 
   const grid = (list: Bot[]) => (
-    <div className={cn(GRID_CLASSNAME, 'items-start')}>
+    // Cards stretch to their row's height (the grid's default), so a row of cards is one height.
+    <div className={GRID_CLASSNAME}>
       {list.map((bot) => (
         <BotHomeCard
           key={bot.bot_id}
@@ -284,7 +285,7 @@ function BotsHome({
         <div className="flex flex-col items-center gap-6 px-3 pt-4 pb-16">
           <EmptyState
             size="sm"
-            media={<EmptyArt icon={RobotIcon} />}
+            media={<BotFacesArt />}
             title={which === 'personal' ? tHome('emptyPersonalTitle') : tHome('emptyTeamTitle')}
             description={which === 'personal' ? tHome('emptyPersonalDescription') : tHome('emptyTeamDescription')}
           />
@@ -309,7 +310,7 @@ function BotsHome({
   return (
     <>
       <ProjectPageHeader title={tHome('title')}>
-        {/* While the list loads, Search and Create Bot hold their place (hidden), so View templates does not move. */}
+        {/* While the list loads, Search and New Bot hold their place (hidden), so View templates does not move. */}
         <div aria-hidden={!ready || undefined} className={cn('contents', !ready && 'invisible')}>
           <ExpandableSearch
             value={query}
@@ -403,5 +404,23 @@ function TemplateShortcuts({ onPick }: { onPick: (templateId: string) => void })
         })}
       </ul>
     </section>
+  );
+}
+
+/** The faces of three templates, the largest in the middle: the empty Bots tab's art, in pixel marks. */
+const FACES = [
+  { index: 3, size: 14, tile: 28 },
+  { index: 0, size: 28, tile: 40 },
+  { index: 9, size: 14, tile: 28 },
+] as const;
+
+function BotFacesArt() {
+  return (
+    <span aria-hidden className="flex items-center gap-1.5">
+      {FACES.map(({ index, size, tile }) => {
+        const face = BOT_TEMPLATES[index % BOT_TEMPLATES.length];
+        return face ? <PixelMarkTile key={index} slug={botTemplateMarkSlug(face)} size={size} tile={tile} /> : null;
+      })}
+    </span>
   );
 }

@@ -9,11 +9,13 @@ import {
   elapsedMinutes,
   groupNeedsYou,
   groupRunsByBot,
+  groupRunsOfBots,
   needsYouOfBot,
   needsYouPath,
   ownBotCount,
   runProgress,
   runsOfBot,
+  sidebarBotRows,
   sidebarListsBots,
   sortNeedsYou,
 } from './bot-nav-model';
@@ -135,12 +137,31 @@ describe('Needs you list', () => {
 });
 
 describe('Bots column host', () => {
-  test('only the icon rail without the agent rail lists the Bots in the sidebar', () => {
+  test('the plain sidebar and the icon rail list the Bots; the agent rail and a phone do not', () => {
     expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: false })).toBe(true);
+    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: false })).toBe(true);
     expect(sidebarListsBots({ sidebarRail: true, agentRail: true, mobile: false })).toBe(false);
     expect(sidebarListsBots({ sidebarRail: false, agentRail: true, mobile: false })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: false })).toBe(false);
     expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: true })).toBe(false);
+    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: true })).toBe(false);
+  });
+});
+
+describe('sidebarBotRows', () => {
+  const list = ['a', 'b', 'c', 'd', 'e'].map((id) => bot(id));
+  test('lists every Bot up to the limit', () => {
+    expect(sidebarBotRows(list, null, 5)).toEqual({ rows: list, more: 0 });
+  });
+  test('past the limit keeps the first ones and counts the rest', () => {
+    const out = sidebarBotRows(list, 'b', 3);
+    expect(out.rows.map((b) => b.bot_id)).toEqual(['a', 'b', 'c']);
+    expect(out.more).toBe(2);
+  });
+  test('an open Bot past the limit takes the last place', () => {
+    expect(sidebarBotRows(list, 'e', 3).rows.map((b) => b.bot_id)).toEqual(['a', 'b', 'e']);
+  });
+  test('an unknown open Bot changes nothing', () => {
+    expect(sidebarBotRows(list, 'zz', 2).rows.map((b) => b.bot_id)).toEqual(['a', 'b']);
   });
 });
 
@@ -157,6 +178,11 @@ describe('Sessions', () => {
       ['a', ['a3', 'a2', 'a1']],
     ]);
     expect(runsOfBot(undefined, 'a')).toEqual([]);
+  });
+
+  test('a group whose Bot is not in the list is left out', () => {
+    const runs = [run('a1', { bot_id: 'a' }), run('x1', { bot_id: 'disabled-agent' })];
+    expect(groupRunsOfBots(runs, [bot('a')]).map((g) => g.botId)).toEqual(['a']);
   });
 
   test('progress counts completed steps; a finished task counts all; no plan is null', () => {

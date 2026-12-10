@@ -51,11 +51,14 @@ export interface NeedsYouResponse {
   resolved_today: NeedsYouItem[];
   /** Open items per Bot slug. Items with no Bot are not counted here. */
   by_bot: Record<string, number>;
+  /** Stores that failed to read: their items are missing, so the list is partial. Absent or empty: complete. */
+  failed_sources?: Array<'asks' | 'review' | 'goals'>;
 }
 
-/** `bot`: keep one Bot's items (its slug). */
+/** `bot`: keep one Bot's items (its slug). `tz`: the caller's IANA time zone, where "today" starts for `resolved_today`. */
 export interface NeedsYouOptions {
   bot?: string;
+  tz?: string;
 }
 
 /** What waits on the caller in the workspace (`GET /workspaces/:id/needs-you`). */
@@ -63,7 +66,11 @@ export async function getNeedsYou(projectId: string, options?: NeedsYouOptions):
   if (!projectId || projectId === '.' || projectId === '..') {
     throw new Error(`Refused the workspace id "${projectId}": a "." or ".." segment would send the request to another endpoint. Pass ids exactly as Kortix prints them.`);
   }
-  const suffix = options?.bot ? `?bot=${encodeURIComponent(options.bot)}` : '';
+  const params = [
+    ...(options?.bot ? [`bot=${encodeURIComponent(options.bot)}`] : []),
+    ...(options?.tz ? [`tz=${encodeURIComponent(options.tz)}`] : []),
+  ];
+  const suffix = params.length ? `?${params.join('&')}` : '';
   return unwrap(
     await backendApi.get<NeedsYouResponse>(`/workspaces/${encodeURIComponent(projectId)}/needs-you${suffix}`),
     'Needs you request failed',

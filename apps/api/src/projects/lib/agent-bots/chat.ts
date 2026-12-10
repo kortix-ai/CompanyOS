@@ -16,18 +16,20 @@
  *   compare-and-set on `generation`, so concurrent opens make one session.
  * - A rotation queues ONE hidden pointer note into the new session (the
  *   earlier session ids and the command that reads them; no copy of the
- *   conversation, no model call), and stops the replaced session's box unless
- *   it holds a live turn.
+ *   conversation, no model call) in the same transaction as the generation
+ *   switch, so no open sees the new session without its note. It stops the
+ *   replaced session's box unless it holds a live turn. A note whose delivery
+ *   failed for good is queued again on a later open (`repairAgentChatPointer`).
  */
 import type { BotChat } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
 import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
 import { agentChatRuns, agentChats } from '@kortix/db/schema';
-import { and, desc, eq, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { logger } from '../../../lib/logger';
 import { trackDetached } from '../../../shared/drain';
 import { db } from '../../../shared/db';
-import { createSession, drainSessionLifecycleQueue, enqueueContinueSessionCommand, stopSession } from '../../session-lifecycle';
+import { buildContinueSessionCommandValues, createSession, drainSessionLifecycleQueue, stopSession } from '../../session-lifecycle';
 import { sessionHoldsLiveTurn } from '../../session-lifecycle/inbox-admission';
 import { sessionLogRestoreKeepsModelView } from '../../session-log-restore';
 import { BOT_SESSION_SOURCE } from '../bots/keys';
@@ -41,16 +43,39 @@ import { AGENT_CHAT_VERSION_CONTEXT_KEY } from './session-hooks';
 import { AgentBotPassthroughError } from './types';
 
 type ChatRow = typeof agentChats.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = typeof db | Tx;
 
 /** The `metadata` key on a chat session that records its pointer note was queued once. */
 export const AGENT_CHAT_POINTER_QUEUED_KEY = 'agent_chat_pointer_queued_at';
-/** A chat session younger than this may still be queueing its pointer note. */
-const POINTER_REPAIR_GRACE_MS = 30_000;
 /** A chat session older than this that has no pointer note is not given one (a removed queue row is not a lost note). */
 const POINTER_REPAIR_MAX_AGE_MS = 24 * 60 * 60_000;
+/** How many times a pointer note whose delivery failed for good is queued again. */
+export const POINTER_MAX_RETRIES = 3;
 
-export function agentChatPointerKey(toSessionId: string): string {
-  return `agent-chat-pointer:${toSessionId}`;
+/** The queue key of the pointer note into `toSessionId`; `attempt` > 0 for a repair after a failed delivery. */
+export function agentChatPointerKey(toSessionId: string, attempt = 0): string {
+  return attempt === 0 ? `agent-chat-pointer:${toSessionId}` : `agent-chat-pointer:${toSessionId}:retry-${attempt}`;
+}
+
+/** Every key the pointer note into `toSessionId` can have, first attempt first. */
+function agentChatPointerKeys(toSessionId: string): string[] {
+  return Array.from({ length: POINTER_MAX_RETRIES + 1 }, (_, attempt) => agentChatPointerKey(toSessionId, attempt));
+}
+
+/**
+ * What a later open does about the pointer note of a session (pure):
+ * `queued` statuses of its queue rows (any order), `marked` its metadata
+ * marker. A row that is waiting, running or delivered is enough. All rows
+ * failed for good: queue the next attempt, up to {@link POINTER_MAX_RETRIES}.
+ * No row: the marker means a row that was pruned; no marker means none was
+ * ever written.
+ */
+export function pointerRepairAction(statuses: readonly string[], marked: boolean): { repair: false } | { repair: true; attempt: number } {
+  const terminal = new Set(['failed', 'dead_lettered']);
+  if (statuses.some((status) => !terminal.has(status))) return { repair: false };
+  if (statuses.length === 0) return marked ? { repair: false } : { repair: true, attempt: 0 };
+  return statuses.length > POINTER_MAX_RETRIES ? { repair: false } : { repair: true, attempt: statuses.length };
 }
 
 const warn = (what: string, chatId: string, sessionId: string | null) => (error: unknown) => {
@@ -223,23 +248,25 @@ async function rotateAgentChat(
       .insert(agentChatRuns)
       .values({ chatId: chat.chatId, sessionId, trigger: 'chat', requestedByUserId: userId, title: `Chat with ${bot.name}`.slice(0, 200) })
       .onConflictDoNothing({ target: agentChatRuns.sessionId });
-    return row;
+    // The pointer note commits with the switch: an open never sees the new session without it.
+    const pointer = current && current !== sessionId && decision.rotate ? await insertAgentChatPointer(tx, project, chat.chatId, sessionId, userId, 0) : null;
+    return { row, pointer };
   });
-  const latest = moved ?? (await loadChat(chat.chatId)) ?? chat;
+  const latest = moved?.row ?? (await loadChat(chat.chatId)) ?? chat;
   // Lost the compare-and-set with a session of its own (a different create key): that session is not the chat.
   if (!moved && latest.currentSessionId !== sessionId) {
     await settleLostAgentChatCreate({ project, chatId: chat.chatId, sessionId, userId }, deps);
   }
-  if (moved && current && current !== sessionId && decision.rotate) {
-    await queueAgentChatPointer(project, chat.chatId, sessionId, userId);
-    if (decision.reason !== 'gone') trackDetached(stopReplacedAgentChatSession({ project, chatId: chat.chatId, sessionId: current, userId }, deps));
+  if (moved?.pointer) drainSessionLifecycleQueue({ idempotencyKey: moved.pointer, burst: false }).catch(() => {});
+  if (moved && current && current !== sessionId && decision.rotate && decision.reason !== 'gone') {
+    trackDetached(stopReplacedAgentChatSession({ project, chatId: chat.chatId, sessionId: current, userId }, deps));
   }
   return serializeAgentChat(latest);
 }
 
 /** The chat's earlier sessions, newest first (at most `BOT_LIMITS.previous_sessions_max`), all but `current`. */
-async function earlierChatSessions(chatId: string, current: string): Promise<string[]> {
-  const rows = await db
+async function earlierChatSessions(executor: Executor, chatId: string, current: string): Promise<string[]> {
+  const rows = await executor
     .select({ sessionId: agentChatRuns.sessionId })
     .from(agentChatRuns)
     .where(and(eq(agentChatRuns.chatId, chatId), eq(agentChatRuns.trigger, 'chat'), ne(agentChatRuns.sessionId, current)))
@@ -249,66 +276,67 @@ async function earlierChatSessions(chatId: string, current: string): Promise<str
 }
 
 /**
- * Queue the pointer note into `toSessionId` (hidden, `noReply`), keyed
- * `agent-chat-pointer:<session>` so two callers queue one. Records the queue on
- * the session's metadata. Never throws.
+ * Write the pointer note into `toSessionId` (hidden, `noReply`) as a queue row
+ * keyed {@link agentChatPointerKey}, so two writers queue one, and mark the
+ * session's metadata. Runs in the caller's transaction. Returns the key, or
+ * null when the chat has no earlier session (no note).
  */
-async function queueAgentChatPointer(project: ProjectRow, chatId: string, toSessionId: string, userId: string): Promise<void> {
-  try {
-    const previous = await earlierChatSessions(chatId, toSessionId);
-    if (previous.length === 0) return;
-    const idempotencyKey = agentChatPointerKey(toSessionId);
-    await enqueueContinueSessionCommand({
-      source: BOT_SESSION_SOURCE,
-      projectId: project.projectId,
-      accountId: project.accountId,
-      actorUserId: userId,
-      sessionId: toSessionId,
-      text: agentChatPointerNote(previous),
-      noReply: true,
-      idempotencyKey,
-    });
-    await db
-      .update(projectSessions)
-      .set({ metadata: sql`coalesce(${projectSessions.metadata}, '{}'::jsonb) || jsonb_build_object(${AGENT_CHAT_POINTER_QUEUED_KEY}::text, now())` })
-      .where(eq(projectSessions.sessionId, toSessionId));
-    drainSessionLifecycleQueue({ idempotencyKey, burst: false }).catch(() => {});
-  } catch (error) {
-    warn('pointer note not queued; the next open repairs it', chatId, toSessionId)(error);
-  }
-}
-
-/** Whether a pointer note into `sessionId` was ever queued: its queue row in any state, or the session's marker. */
-async function agentChatPointerEverQueued(sessionId: string): Promise<boolean> {
-  const [[row], [session]] = await Promise.all([
-    db
-      .select({ commandId: sessionLifecycleCommands.commandId })
-      .from(sessionLifecycleCommands)
-      .where(eq(sessionLifecycleCommands.idempotencyKey, agentChatPointerKey(sessionId)))
-      .limit(1),
-    db
-      .select({ queued: sql<boolean>`(${projectSessions.metadata} ? ${AGENT_CHAT_POINTER_QUEUED_KEY})` })
-      .from(projectSessions)
-      .where(eq(projectSessions.sessionId, sessionId))
-      .limit(1),
-  ]);
-  return !!row || session?.queued === true;
+async function insertAgentChatPointer(tx: Tx, project: ProjectRow, chatId: string, toSessionId: string, userId: string, attempt: number): Promise<string | null> {
+  const previous = await earlierChatSessions(tx, chatId, toSessionId);
+  if (previous.length === 0) return null;
+  const idempotencyKey = agentChatPointerKey(toSessionId, attempt);
+  await tx
+    .insert(sessionLifecycleCommands)
+    .values(
+      buildContinueSessionCommandValues({
+        source: BOT_SESSION_SOURCE,
+        projectId: project.projectId,
+        accountId: project.accountId,
+        actorUserId: userId,
+        sessionId: toSessionId,
+        text: agentChatPointerNote(previous),
+        noReply: true,
+        idempotencyKey,
+      }),
+    )
+    .onConflictDoNothing({ target: sessionLifecycleCommands.idempotencyKey });
+  await tx
+    .update(projectSessions)
+    .set({ metadata: sql`coalesce(${projectSessions.metadata}, '{}'::jsonb) || jsonb_build_object(${AGENT_CHAT_POINTER_QUEUED_KEY}::text, now())` })
+    .where(eq(projectSessions.sessionId, toSessionId));
+  return idempotencyKey;
 }
 
 /**
- * A rotation that moved the generation and then stopped short (the process
- * died before the pointer note was queued) must not leave the chat that way:
- * on an open that keeps the session, `generation > 1`, no note ever queued,
- * and the session's age between 30 s and 24 h, queue it. Never throws.
+ * On an open that keeps the session (`generation > 1`, session at most 24 h
+ * old), queue the pointer note again when it was never written (a rotation by
+ * an older build) or every attempt failed for good (`pointerRepairAction`).
+ * Never throws.
  */
 async function repairAgentChatPointer(project: ProjectRow, chat: ChatRow, current: string): Promise<void> {
   if (chat.generation <= 1) return;
   try {
-    if (await agentChatPointerEverQueued(current)) return;
-    const [run] = await db.select({ createdAt: agentChatRuns.createdAt }).from(agentChatRuns).where(eq(agentChatRuns.sessionId, current)).limit(1);
+    const [rows, [session], [run]] = await Promise.all([
+      db
+        .select({ status: sessionLifecycleCommands.status })
+        .from(sessionLifecycleCommands)
+        .where(inArray(sessionLifecycleCommands.idempotencyKey, agentChatPointerKeys(current))),
+      db
+        .select({ queued: sql<boolean>`(${projectSessions.metadata} ? ${AGENT_CHAT_POINTER_QUEUED_KEY})` })
+        .from(projectSessions)
+        .where(eq(projectSessions.sessionId, current))
+        .limit(1),
+      db.select({ createdAt: agentChatRuns.createdAt }).from(agentChatRuns).where(eq(agentChatRuns.sessionId, current)).limit(1),
+    ]);
+    const action = pointerRepairAction(
+      rows.map((row) => row.status),
+      session?.queued === true,
+    );
+    if (!action.repair) return;
     const age = run ? Date.now() - run.createdAt.getTime() : Infinity;
-    if (age < POINTER_REPAIR_GRACE_MS || age > POINTER_REPAIR_MAX_AGE_MS) return;
-    await queueAgentChatPointer(project, chat.chatId, current, chat.userId);
+    if (age > POINTER_REPAIR_MAX_AGE_MS) return;
+    const key = await db.transaction((tx) => insertAgentChatPointer(tx, project, chat.chatId, current, chat.userId, action.attempt));
+    if (key) drainSessionLifecycleQueue({ idempotencyKey: key, burst: false }).catch(() => {});
   } catch (error) {
     warn('pointer note not repaired', chat.chatId, current)(error);
   }

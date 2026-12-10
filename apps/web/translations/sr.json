@@ -29204,14 +29204,14 @@
     "botLoadFailed": "Није могуће учитати овог бота",
     "botLoadFailedDescription": "Бот наставља да ради у позадини.",
     "notFoundTitle": "Овај бот више не постоји",
-    "notFoundDescription": "Неко га је архивирао, или не можете да га користите.",
+    "notFoundDescription": "Уклоњен је, или не можете да га користите.",
     "backToBots": "Назад на ботове",
     "tryAgain": "Покушајте поново",
     "archivedGroup": "Архивирани",
     "needsYouCount": "{count, plural, one {# ставка вас чека} few {# ставке вас чекају} other {# ставки вас чека}}",
     "status": {
       "working": "Ради",
-      "waiting": "Чека вас",
+      "waiting": "Чека те",
       "archived": "Архивиран"
     },
     "create": {
@@ -29259,7 +29259,7 @@
       "openFailed": "Није могуће отворити чет",
       "openFailedDescription": "Бот задржава свој рад и меморију.",
       "startFailed": "Bot nije mogao da se pokrene",
-      "viewWork": "Pogledaj rad",
+      "viewWork": "Прикажи задатке",
       "newMessages": "Nove poruke",
       "earlier": "Prikaži ranije poruke",
       "today": "Danas {time}",
@@ -29293,7 +29293,8 @@
       "replyingTo": "Одговор за {name}",
       "replyingToYourself": "Одговор себи",
       "cancelReply": "Откажи одговор",
-      "earlierFailed": "Nije moguće učitati ranije poruke."
+      "earlierFailed": "Nije moguće učitati ranije poruke.",
+      "dismissFailed": "Pitanje nije moglo da se odbaci. Pokušaj ponovo."
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -29309,7 +29310,7 @@
     },
     "tabs": {
       "needsYou": "Чека вас",
-      "work": "Рад",
+      "work": "Задаци",
       "settings": "Подешавања",
       "media": "Медији",
       "apps": "Апликације"
@@ -29447,7 +29448,6 @@
       "loadFailed": "Није могуће учитати ботове",
       "archived": "Arhivirani",
       "allBots": "Svi botovi",
-      "moreOptions": "Još opcija",
       "showArchived": "Prikaži arhivirane"
     },
     "home": {
@@ -29471,10 +29471,10 @@
       "textFromPhone": "Piši sa telefona"
     },
     "work": {
-      "emptyTitle": "Još nema posla",
-      "emptyDescription": "Pokretanja se pojavljuju ovde kada {name} počne da radi.",
-      "loadFailed": "Posao nije učitan",
-      "untitled": "Pokretanje bez naslova",
+      "emptyTitle": "Још нема задатака",
+      "emptyDescription": "Задаци се приказују овде када {name} покрене један.",
+      "loadFailed": "Задаци се нису учитали",
+      "untitled": "Задатак без наслова",
       "group": {
         "running": "U toku",
         "needs": "Čeka tebe",
@@ -29963,16 +29963,7 @@
       "working": "Ради",
       "needsYou": "Чека те",
       "resolvedToday": "Решено данас",
-      "kinds": {
-        "question": "Питања",
-        "permission": "Дозволе",
-        "approval": "Одобрења",
-        "access": "Захтеви за приступ",
-        "review": "Прегледи",
-        "change_request": "Захтеви за измену",
-        "goal": "Циљеви"
-      },
-      "sessions": "Сесије",
+      "sessions": "Задаци",
       "workingFor": "Ради · {duration}",
       "minutes": "{minutes} мин",
       "hours": "{hours} ч {minutes} мин",
@@ -29989,15 +29980,14 @@
       "tabs": "Групе ботова",
       "personal": "Лични",
       "team": "Тим",
-      "createBot": "Направи бот",
+      "createBot": "Нови бот",
       "needsYou": "Чека те",
-      "sessions": "Сесије",
+      "sessions": "Задаци",
       "emptyPersonalTitle": "Још нема личних ботова",
       "emptyPersonalDescription": "Направи бот који само ти можеш да користиш.",
       "emptyTeamTitle": "Још нема тимских ботова",
       "emptyTeamDescription": "Ботови подељени са радним простором појављују се овде.",
-      "more": "+{count} још",
-      "activityLoadFailed": "Није могуће учитати „Чека те“ и сесије"
+      "activityLoadFailed": "Није могуће учитати „Чека те“ и задатке"
     },
     "create": {
       "nameTaken": "Drugi bot ili agent već ima ovo ime. Izaberi drugo.",
@@ -30009,8 +29999,6 @@
         "label": "Čeka na tebe",
         "loadFailed": "„Čeka na tebe“ nije učitano",
         "empty": "Ništa ne čeka na tebe",
-        "resolvedToday": "Rešeno danas",
-        "resolved": "Rešeno",
         "kind": {
           "question": "Pitanje",
           "permission": "Dozvola",
@@ -30022,9 +30010,9 @@
         }
       },
       "files": {
-        "tab": "Fajlovi",
+        "tab": "Фасцикла",
         "label": "Fajlovi bota",
-        "off": "Folder bota {name} je isključen. Uključi ga pod Drive u njegovim podešavanjima.",
+        "off": "Фасцикла бота {name} је искључена. Укључи је у његовим подешавањима.",
         "loadFailed": "Fajlovi nisu učitani",
         "empty": "{name} još nije sačuvao nijedan fajl.",
         "open": "Otvori u Fajlovima",
@@ -30053,14 +30041,11 @@
       "builtinNote": "Kortix upravlja uputstvima i modelom za {name}.",
       "nav": {
         "access": "Pristup",
-        "drive": "Drive",
-        "capabilities": "Mogućnosti",
-        "advanced": "Napredno"
+        "capabilities": "Mogućnosti"
       },
       "subtitle": {
         "access": "Ko može da koristi {name}. Svaka osoba ima svoje ćaskanje.",
         "apps": "Aplikacije koje {name} sme da koristi u svakoj sesiji.",
-        "drive": "Sopstveni folder bota {name} u Drive-u.",
         "capabilities": "Šta {name} sme da koristi pored aplikacija. Svaka traži i svoje podešavanje radnog prostora."
       },
       "advanced": {

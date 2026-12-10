@@ -1,13 +1,12 @@
 'use client';
 
 import { ApiError, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
-import { qk, useBot, useBotChat, useMarkBotRead, useSession, type UseSessionResult } from '@kortix/sdk/react';
+import { qk, useBot, useBotChat, useNeedsYou, useSession } from '@kortix/sdk/react';
 import { CaretLeftIcon, GearSixIcon, SidebarSimpleIcon } from '@phosphor-icons/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
 
 import { useTranslations } from '../../i18n';
-import { AgentMark } from '../../internal/components/agent-mark';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
 import { uiRoutes } from '../../lib/routes';
@@ -26,10 +25,9 @@ import { SessionDetailPanel } from '../../session/panel/session-detail-panel';
 import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/panel/session-panel-provider';
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
 import { BotConversation } from './bot-conversation';
-import { BotContextMeter } from './bot-header-controls';
 import { BOT_PANEL_TABS, BotPanel, type BotPanelTab } from './bot-panel';
 import { BotSettingsModal, botSettingsPanes, type BotSettingsPane } from './bot-settings-modal';
-import { BotStatusDot, botMarkSlug, useBotStatusLabel } from './bot-status';
+import { BotMarkTile, BotStatusDot, useBotStatusLabel } from './bot-status';
 
 /** The panel tab ⌘I and the panel button open on, per browser. */
 const PANEL_TAB_KEY = 'kortix:bot-panel-tab';
@@ -111,6 +109,10 @@ function ChatLoading() {
  * state; the details panel works either way. A replaced session (a new
  * `generation`) has a new id, so everything under it remounts on it; the
  * older sessions read on above it as one history.
+ *
+ * A cached chat paints at once, but sends only once this mount's read has
+ * confirmed its session: a settings save can replace it. A refusal (403, 404)
+ * or a failed read wins over the cached chat.
  */
 function BotChat({
   projectId,
@@ -124,11 +126,34 @@ function BotChat({
   layout: BotLayoutState;
 }) {
   const t = useTranslations('botPage');
-  if (chat.data) return <BotChatSession key={chat.data.session_id} projectId={projectId} bot={bot} chat={chat.data} layout={layout} />;
+  const status = chat.error instanceof ApiError ? chat.error.status : null;
+  const failed = chat.isError && !chat.isFetching;
+  if (chat.data && !failed) {
+    const confirmed = chat.isFetchedAfterMount && !chat.isFetching;
+    return <BotChatSession key={chat.data.session_id} projectId={projectId} bot={bot} chat={chat.data} confirmed={confirmed} layout={layout} />;
+  }
 
   let body: ReactNode;
-  if (chat.isLoading) {
+  if (!failed) {
     body = <ChatLoading />;
+  } else if (status === 403 || status === 404) {
+    // Final: the viewer may not use this Bot (`bot_forbidden`) or it is gone. A retry cannot change it.
+    const botsHref = uiRoutes().bots?.(projectId);
+    body = (
+      <ErrorState
+        size="sm"
+        className="py-16"
+        title={status === 403 ? t('chat.noAccessLine') : t('notFoundTitle')}
+        description={status === 403 ? undefined : t('notFoundDescription')}
+        action={
+          botsHref ? (
+            <Button asChild variant="outline" size="sm">
+              <Link href={botsHref}>{t('backToBots')}</Link>
+            </Button>
+          ) : null
+        }
+      />
+    );
   } else {
     body = (
       <ErrorState
@@ -159,12 +184,24 @@ function BotChat({
  * preview dialog. Before the runtime is up the provider runs on the Kortix
  * session id as a boot shell, so nothing remounts when the runtime arrives.
  */
-function BotChatSession({ projectId, bot, chat, layout }: { projectId: string; bot: Bot; chat: BotChatState; layout: BotLayoutState }) {
+function BotChatSession({
+  projectId,
+  bot,
+  chat,
+  confirmed,
+  layout,
+}: {
+  projectId: string;
+  bot: Bot;
+  chat: BotChatState;
+  /** This mount's chat read has answered with this session: sends are allowed. */
+  confirmed: boolean;
+  layout: BotLayoutState;
+}) {
   const sessionId = chat.session_id;
   const session = useSession(projectId, sessionId);
   // The route names the Bot, not the session: say the session is on screen, so its notifications stay quiet.
   useEffect(() => markSessionOnScreen(sessionId), [sessionId]);
-  useMarkReadWhileVisible(projectId, bot);
   // A turn that ends changes the Bot's status ("Working" → idle) and its list row: read both again.
   const queryClient = useQueryClient();
   const wasBusy = useRef(session.isBusy);
@@ -188,40 +225,18 @@ function BotChatSession({ projectId, bot, chat, layout }: { projectId: string; b
         booting={!session.switched || !runtimeSessionId}
       >
         <PanelSessionSync sessionId={panelSessionId} projectSessionId={session.sessionId} transient={!runtimeSessionId} />
-        <BotLayout projectId={projectId} bot={bot} session={session} layout={layout}>
-          <BotConversation bot={bot} session={session} previousSessionIds={chat.previous_session_ids} memberCount={chat.member_count} />
+        <BotLayout projectId={projectId} bot={bot} layout={layout}>
+          <BotConversation
+            bot={bot}
+            session={session}
+            previousSessionIds={chat.previous_session_ids}
+            memberCount={chat.member_count}
+            confirmed={confirmed}
+          />
         </BotLayout>
       </SessionPanelProvider>
     </ProjectScope>
   );
-}
-
-/**
- * Marks the chat read while it is on screen: once when it opens, and again
- * whenever the Bot reads as unread (a reply landed: the turn's end re-reads
- * the Bot) while the tab is visible. A tab in the background marks nothing;
- * it marks the chat read when it comes back. `useMarkBotRead` clears the
- * unread dot at once and puts it back if the server refuses.
- */
-function useMarkReadWhileVisible(projectId: string, bot: Pick<Bot, 'bot_id' | 'unread'>) {
-  const { mutate } = useMarkBotRead(projectId);
-  const botId = bot.bot_id;
-  const unread = bot.unread === true;
-  // Opening the chat reads it, whatever the cached list said.
-  const opened = useRef<string | null>(null);
-  useEffect(() => {
-    const visible = () => typeof document === 'undefined' || document.visibilityState === 'visible';
-    const mark = () => {
-      if (!visible()) return;
-      if (opened.current !== botId || unread) {
-        opened.current = botId;
-        mutate(botId);
-      }
-    };
-    mark();
-    document.addEventListener('visibilitychange', mark);
-    return () => document.removeEventListener('visibilitychange', mark);
-  }, [botId, unread, mutate]);
 }
 
 /** Tells the panel stores which session owns the right side (what `SessionWorkspace` does for a session page). */
@@ -284,13 +299,11 @@ function useBotLayoutState(botId: string): BotLayoutState {
 function BotLayout({
   projectId,
   bot,
-  session,
   layout,
   children,
 }: {
   projectId: string;
   bot: Bot;
-  session?: UseSessionResult;
   layout: BotLayoutState;
   children: ReactNode;
 }) {
@@ -377,7 +390,6 @@ function BotLayout({
         <BotHeader
           projectId={projectId}
           bot={bot}
-          session={session}
           detailsOpen={mode === 'details'}
           onToggleDetails={toggleDetails}
           onOpenNeeds={openNeeds}
@@ -415,15 +427,15 @@ function BotLayout({
  * The Bot's mark and name, and what the Bot does now (only while it works or
  * waits). The name is a heading, not a control: the gear opens the Bot modal.
  * A DM is one person and the Bot, so there are no faces, no lock and no
- * Share. At the right, in this order: how full the conversation is, "Needs
- * you" with its count (while the details are closed and an item waits), the
- * gear, and the details panel button (⌘I). What appears after load sits left
+ * Share. At the right, in this order: "Needs you" with its count (while the
+ * details are closed and an item waits), the gear, and the details panel
+ * button (⌘I). The count is the needs-you feed's own (`by_bot`), the source
+ * of every other "Needs you" number. What appears after load sits left
  * of the fixed controls, so the gear and ⌘I never move.
  */
 function BotHeader({
   projectId,
   bot,
-  session,
   detailsOpen,
   onToggleDetails,
   onOpenNeeds,
@@ -431,8 +443,6 @@ function BotHeader({
 }: {
   projectId: string;
   bot: Bot;
-  /** The chat's session, for the conversation meter. */
-  session?: UseSessionResult;
   detailsOpen: boolean;
   onToggleDetails: () => void;
   onOpenNeeds: () => void;
@@ -443,7 +453,7 @@ function BotHeader({
   const statusLabel = useBotStatusLabel(bot.status);
   const liveStatus = bot.status === 'working' || bot.status === 'waiting' ? statusLabel : null;
   const botsHref = uiRoutes().bots?.(projectId);
-  const waiting = bot.needs_you_count ?? 0;
+  const waiting = useNeedsYou(projectId).data?.by_bot[bot.bot_id] ?? 0;
   const sidebar = useOptionalSidebar();
   return (
     // Below `md` this row is the page's first: the same title-bar classes as `ProjectPageHeader` clear the desktop window controls.
@@ -459,8 +469,8 @@ function BotHeader({
             </Link>
           </Button>
         ) : null}
-        {/* The 21px mark on its 28px tile: the Bot's face, one step up from a row's 14px. */}
-        <AgentMark slug={botMarkSlug(bot)} size={21} label={bot.name} />
+        {/* The sidebar row's mark, one step up: 21px on its 28px tile. */}
+        <BotMarkTile bot={bot} size={21} />
         <h1 className="text-foreground min-w-0 truncate text-sm font-medium">{bot.name}</h1>
         {liveStatus ? (
           <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">
@@ -470,8 +480,6 @@ function BotHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-px">
-        {/* First: it appears after the first reply, and growing leftward it moves none of the controls after it. */}
-        {session ? <BotContextMeter /> : null}
         {waiting > 0 && !detailsOpen ? (
           <Button variant="ghost" size="sm" className="gap-1.5" onClick={onOpenNeeds}>
             {t('header.needsYou')}

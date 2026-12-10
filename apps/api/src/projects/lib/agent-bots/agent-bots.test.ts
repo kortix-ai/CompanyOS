@@ -9,7 +9,9 @@ import { SLUG_RE } from '@kortix/manifest-schema';
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
 import { agentBotAccess, botVisible, builtinBotRefusedKey } from './access';
 import { applyBotBlock } from './agent-write';
+import { POINTER_MAX_RETRIES, agentChatPointerKey, pointerRepairAction } from './chat';
 import { agentChatBaseKey, newestFailedAttempt } from './chat-key';
+import { config } from '../../../config';
 import { agentChatNote, agentChatPointerNote, agentChatVersion } from './chat-note';
 import { botVisibilityOf } from './grants';
 import { DEFAULT_AGENT_PROFILE, capabilityListToStore } from './profiles';
@@ -51,7 +53,7 @@ describe('botSlugFor', () => {
 
 describe('agentChatNote', () => {
   test('DM style, the agent tool for long work, files, decisions, memory, the earlier log', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: true });
+    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true });
     expect(note.length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
     expect(note).toContain('You are Ledger.');
     expect(note).toContain('1-3 short sentences');
@@ -72,17 +74,50 @@ describe('agentChatNote', () => {
     expect(note).not.toContain('/drives/agent');
   });
 
-  test('My Kortix never mounts /drives/agent: its chat note is the drive-off variant, whatever its switch', async () => {
-    const myKortix = { slug: 'mykortix', name: 'My Kortix', title: null, description: '', color: null, model: null, enabled: true, builtin: true, inlinePrompt: null, promptFile: null };
-    const { note } = await agentChatStamp({} as never, null, myKortix, { ...DEFAULT_AGENT_PROFILE, driveEnabled: true });
+  test('switch on but no Drive storage: the folder cannot mount, so the note names /workspace only', () => {
+    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: false });
     expect(note).not.toContain('/drives/agent');
     expect(note).toContain('`/workspace/`');
-    const bot = { ...myKortix, slug: 'ledger', name: 'Ledger', builtin: false };
-    expect((await agentChatStamp({} as never, null, bot, { ...DEFAULT_AGENT_PROFILE, driveEnabled: true })).note).toContain('`/drives/agent/Files/`');
+    expect(note).toContain('no Drive storage');
+  });
+
+  test('My Kortix never mounts /drives/agent: its chat note is the drive-off variant, whatever its switch', async () => {
+    const settings = config as { PLATINUM_API_KEY?: string };
+    const before = settings.PLATINUM_API_KEY;
+    settings.PLATINUM_API_KEY = 'test-key';
+    try {
+      const myKortix = { slug: 'mykortix', name: 'My Kortix', title: null, description: '', color: null, model: null, enabled: true, builtin: true, inlinePrompt: null, promptFile: null };
+      const { note } = await agentChatStamp({} as never, null, myKortix, { ...DEFAULT_AGENT_PROFILE, driveEnabled: true });
+      expect(note).not.toContain('/drives/agent');
+      expect(note).toContain('`/workspace/`');
+      const bot = { ...myKortix, slug: 'ledger', name: 'Ledger', builtin: false };
+      expect((await agentChatStamp({} as never, null, bot, { ...DEFAULT_AGENT_PROFILE, driveEnabled: true })).note).toContain('`/drives/agent/Files/`');
+    } finally {
+      settings.PLATINUM_API_KEY = before;
+    }
   });
 
   test('a very long name keeps the note within the limit', () => {
     expect(agentChatNote({ name: 'n'.repeat(10_000), driveEnabled: true }).length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
+  });
+});
+
+describe('pointerRepairAction', () => {
+  test('a waiting, running or delivered note is enough', () => {
+    for (const status of ['queued', 'running', 'succeeded']) expect(pointerRepairAction(['failed', status], false)).toEqual({ repair: false });
+  });
+  test('no row: write it, unless the marker says a row was pruned', () => {
+    expect(pointerRepairAction([], false)).toEqual({ repair: true, attempt: 0 });
+    expect(pointerRepairAction([], true)).toEqual({ repair: false });
+  });
+  test('every attempt failed for good: the next attempt, up to the retry bound', () => {
+    expect(pointerRepairAction(['dead_lettered'], true)).toEqual({ repair: true, attempt: 1 });
+    expect(pointerRepairAction(['failed', 'dead_lettered'], true)).toEqual({ repair: true, attempt: 2 });
+    expect(pointerRepairAction(Array(POINTER_MAX_RETRIES + 1).fill('failed'), true)).toEqual({ repair: false });
+  });
+  test('each attempt has its own queue key', () => {
+    expect(agentChatPointerKey('s1')).toBe('agent-chat-pointer:s1');
+    expect(agentChatPointerKey('s1', 2)).toBe('agent-chat-pointer:s1:retry-2');
   });
 });
 

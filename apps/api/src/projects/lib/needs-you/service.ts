@@ -4,15 +4,16 @@
  * One list of what waits on the caller, from the stores that hold it, with no
  * store of its own (bots-as-agents D12). The stores are read at the same time,
  * one round each; every session they name is then attributed in one recursive
- * read (attribution.ts). A store that fails is logged and left out, so one
- * broken source never empties the whole list (the Review inbox does the same).
+ * read (attribution.ts). A store that fails is logged, left out and named in
+ * `failed_sources`, so one broken source never empties the whole list and the
+ * client can say the list is partial.
  *
  * Stores (stores.ts): open and resolved session asks, Review items (native
  * items, change requests, connector calls held for approval), and goals that
  * wait on their creator.
  */
-import type { NeedsYouResponse } from '@kortix/api-contract';
-import { actorForUser } from '../../../iam/actor';
+import type { NeedsYouResponse, NeedsYouSource } from '@kortix/api-contract';
+import { type Actor, actorForUser } from '../../../iam/actor';
 import { filterAccessibleObjects } from '../../../iam/authorize';
 import { logger } from '../../../lib/logger';
 import { loadProjectAgents } from '../../agents';
@@ -31,8 +32,8 @@ import {
 
 export type { NeedsYouCaller } from './stores';
 
-/** Run one store read; a failure is logged and reads as no items. */
-async function isolated(store: string, projectId: string, run: () => Promise<SourceItem[]>): Promise<SourceItem[]> {
+/** Run one store read; a failure is logged, reads as no items and is added to `failed`. */
+async function isolated(store: string, source: NeedsYouSource, failed: NeedsYouSource[], projectId: string, run: () => Promise<SourceItem[]>): Promise<SourceItem[]> {
   try {
     return await run();
   } catch (error) {
@@ -41,6 +42,7 @@ async function isolated(store: string, projectId: string, run: () => Promise<Sou
       projectId,
       error: error instanceof Error ? error.message : String(error),
     });
+    failed.push(source);
     return [];
   }
 }
@@ -63,10 +65,10 @@ async function rosterFor(project: ProjectRow): Promise<AgentRoster> {
  * The roster and, of its Bots, the ones the caller may use (the agent gate a
  * session create asks). A failed gate read reads as none: items keep their agent, without a Bot.
  */
-async function rosterAndUsable(project: ProjectRow, userId: string): Promise<{ roster: AgentRoster; usable: Set<string> }> {
+async function rosterAndUsable(project: ProjectRow, userId: string, actor: Actor | undefined): Promise<{ roster: AgentRoster; usable: Set<string> }> {
   const roster = await rosterFor(project);
   try {
-    const usable = await filterAccessibleObjects(actorForUser(userId, project.accountId), project.projectId, 'agent', [...roster.primary]);
+    const usable = await filterAccessibleObjects(actor ?? actorForUser(userId, project.accountId), project.projectId, 'agent', [...roster.primary]);
     return { roster, usable: new Set(usable) };
   } catch (error) {
     logger.warn('[needs-you] the agent gate could not be read; no item is attributed to a Bot', {
@@ -92,14 +94,15 @@ export async function listNeedsYou(input: {
   const { caller, dayStart, project } = input;
   const id = project.projectId;
   const none = async (): Promise<SourceItem[]> => [];
+  const failed: NeedsYouSource[] = [];
   const [{ roster, usable }, openAsks, openReview, openGoals, doneAsks, doneReview, doneGoals] = await Promise.all([
-    rosterAndUsable(project, caller.userId),
-    isolated('asks', id, () => readOpenAsks(caller)),
-    isolated('review', id, () => readOpenReview(caller)),
-    isolated('goals', id, () => readOpenGoals(caller)),
-    input.openOnly ? none() : isolated('asks_resolved', id, () => readResolvedAsks(caller, dayStart)),
-    input.openOnly ? none() : isolated('review_resolved', id, () => readResolvedReview(caller, dayStart)),
-    input.openOnly ? none() : isolated('goals_resolved', id, () => readResolvedGoals(caller, dayStart)),
+    rosterAndUsable(project, caller.userId, caller.actor),
+    isolated('asks', 'asks', failed, id, () => readOpenAsks(caller)),
+    isolated('review', 'review', failed, id, () => readOpenReview(caller)),
+    isolated('goals', 'goals', failed, id, () => readOpenGoals(caller)),
+    input.openOnly ? none() : isolated('asks_resolved', 'asks', failed, id, () => readResolvedAsks(caller, dayStart)),
+    input.openOnly ? none() : isolated('review_resolved', 'review', failed, id, () => readResolvedReview(caller, dayStart)),
+    input.openOnly ? none() : isolated('goals_resolved', 'goals', failed, id, () => readResolvedGoals(caller, dayStart)),
   ]);
   const open = [...openAsks, ...openReview, ...openGoals];
   const resolved = [...doneAsks, ...doneReview, ...doneGoals];
@@ -112,14 +115,48 @@ export async function listNeedsYou(input: {
       error: error instanceof Error ? error.message : String(error),
     });
   }
-  return assembleNeedsYou({ open, resolved, attribution: attributeChains(chains, roster, usable), bot: input.bot });
+  return assembleNeedsYou({ open, resolved, attribution: attributeChains(chains, roster, usable), bot: input.bot, failed });
+}
+
+/** How long one caller's per-Bot counts are reused: the Bot list's poll interval. */
+export const BY_BOT_CACHE_MS = 15_000;
+const BY_BOT_CACHE_MAX = 1_000;
+
+// replica-local: a 15 s memo of per-Bot badge counts; each replica computes its own, a miss only recomputes.
+const byBotCache = new Map<string, { at: number; value: Promise<Record<string, number>> }>();
+
+/** The cache key: the project and who calls, with the session a credential is bound to (it changes what the caller sees). */
+function byBotKey(projectId: string, caller: NeedsYouCaller): string {
+  return [projectId, caller.userId, caller.boundSessionId ?? '', caller.visibility.callerSessionId ?? ''].join('\u0000');
 }
 
 /**
  * The caller's open items per Bot: `by_bot` of {@link listNeedsYou}, with the
  * same decision authority and stores, so a Bot's badge matches the feed. The
- * Bot list reads it once per list (`BotActor.needsYouByBot`).
+ * Bot list reads it once per list (`BotActor.needsYouByBot`). One result is
+ * reused for {@link BY_BOT_CACHE_MS} per (project, caller), so the list's
+ * mounts and polls do not each read every store. A read with a failed store
+ * is not reused.
  */
-export async function needsYouByBot(project: ProjectRow, caller: NeedsYouCaller): Promise<Record<string, number>> {
-  return (await listNeedsYou({ project, caller, dayStart: new Date(), bot: null, openOnly: true })).by_bot;
+export function needsYouByBot(project: ProjectRow, caller: NeedsYouCaller, now: () => number = Date.now): Promise<Record<string, number>> {
+  const key = byBotKey(project.projectId, caller);
+  const hit = byBotCache.get(key);
+  if (hit && now() - hit.at < BY_BOT_CACHE_MS) return hit.value;
+  const forget = () => {
+    if (byBotCache.get(key)?.value === value) byBotCache.delete(key);
+  };
+  const value: Promise<Record<string, number>> = listNeedsYou({ project, caller, dayStart: new Date(), bot: null, openOnly: true }).then((body) => {
+    if (body.failed_sources?.length) forget();
+    return body.by_bot;
+  });
+  value.catch(forget);
+  byBotCache.delete(key);
+  byBotCache.set(key, { at: now(), value });
+  if (byBotCache.size > BY_BOT_CACHE_MAX) byBotCache.delete(byBotCache.keys().next().value!);
+  return value;
+}
+
+/** Drop every memoized count (tests). */
+export function clearNeedsYouByBotCache(): void {
+  byBotCache.clear();
 }

@@ -17,7 +17,6 @@ import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
 import { agentFolderNamesOnDrive, onAgentDriveSwitch } from '../../../drives/agent-folder';
-import { actorForUser } from '../../../iam/actor';
 import { filterAccessibleObjects } from '../../../iam/authorize';
 import { db } from '../../../shared/db';
 import { personalFolderOf } from '../bots/context';
@@ -32,12 +31,13 @@ import {
   capabilityListToStore,
   insertBotProfile,
   loadAgentProfiles,
+  reserveBotProfile,
   profileOf,
   setAgentProfileOwnerIfNone,
   upsertAgentProfileSwitches,
   type AgentProfile,
 } from './profiles';
-import { botPrompts, loadBotRoster, type BotAgent, type BotRoster } from './roster';
+import { botPromptScope, botPrompts, loadBotRoster, type BotAgent, type BotRoster } from './roster';
 import { RECENT_RUN_DAYS, loadChildRuns, serializeAgentChatRun, setAgentChatRunPlan } from './runs';
 import { agentChatStamp } from './session-hooks';
 import { botSlugFor } from './slug';
@@ -132,7 +132,8 @@ async function loadBotAccessFacts(project: ProjectRow, actor: BotActor, roster: 
   const [profiles, grants, mayRun] = await Promise.all([
     loadAgentProfiles(project.projectId, slugs),
     loadAgentGrants(project.projectId),
-    filterAccessibleObjects(actorForUser(actor.userId, project.accountId), project.projectId, 'agent', slugs),
+    // The request's own actor: a scoped token or a session credential runs only the agents its credential allows.
+    filterAccessibleObjects(actor.iam, project.projectId, 'agent', slugs),
   ]);
   return { roster, profiles, grants, mayRun: new Set(mayRun) };
 }
@@ -141,7 +142,7 @@ async function loadBotDisplayFacts(project: ProjectRow, actor: BotActor, access:
   const [chats, personalFolder, prompts] = await Promise.all([
     loadChatFacts(project.projectId, actor.userId),
     personalFolderOf(project.projectId, actor.userId),
-    botPrompts(project, access.roster.manifest, access.roster.bots),
+    botPrompts(project, access.roster.manifest, access.roster.bots, botPromptScope(project, actor.iam, access.roster.manifest)),
   ]);
   const currentSessions = [...chats.values()].map((chat) => chat.currentSessionId).filter((id): id is string => !!id);
   const [tails, needsYou] = await Promise.all([loadChatTails(currentSessions), needsYouCounts(project.projectId, actor, chats)]);
@@ -205,8 +206,11 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
 }
 
 /**
- * The Bots the caller sees. A disabled agent (`archived`) lists only with
- * `archived: true`, and only to a person who may configure it.
+ * The Bots the caller sees: an enabled Bot only when the caller may use it
+ * (a Bot the caller may only configure opens no chat, so it is not listed).
+ * A disabled agent (`archived`) lists only with `archived: true`, and only to
+ * a person who may configure it. `GET /bots/:id` still answers a Bot the
+ * caller may configure, for its settings.
  */
 export async function listAgentBots(project: ProjectRow, actor: BotActor, opts: { archived: boolean }): Promise<Bot[]> {
   const roster = await loadBotRoster(project);
@@ -215,7 +219,7 @@ export async function listAgentBots(project: ProjectRow, actor: BotActor, opts: 
     .filter((bot) => {
       const access = accessOf(bot, actor, facts);
       if (!bot.enabled) return opts.archived && access.configure;
-      return botVisible(access);
+      return access.use;
     })
     .map((bot) => serializeBot(project, bot, actor, facts));
 }
@@ -236,17 +240,22 @@ export async function getAgentBot(project: ProjectRow, actor: BotActor, botId: s
 }
 
 /**
- * Agent slugs a removed agent may have left state under: an `agent_profiles`
- * row, an `agent_chats` row (chat history, and the `/Agents/<slug>` folder
- * goes with the slug) or an IAM grant on object `agent`. A new Bot never takes
- * one: it would inherit that state. One query each (the grant map is memoized).
+ * The slugs a new Bot of `userId` may not take, and the creates of earlier
+ * requests that stopped part way. One query each (the grant map is memoized).
  *
- * One profile row is no state: the restrictive row a failed create leaves
- * (no owner, capabilities `[]`, Drive on) when no chat row and no grant names
- * the slug. It grants nothing, and the next create of that name rewrites it,
- * so a retry gets the same slug.
+ * Taken: every slug a removed agent may have left state under: an
+ * `agent_profiles` row, an `agent_chats` row (chat history, and the
+ * `/Agents/<slug>` folder goes with the slug) or an IAM grant on object
+ * `agent`. A new Bot never takes one: it would inherit that state.
+ *
+ * A pending create is a profile in the create-time shape (capabilities `[]`,
+ * Drive on) that no chat and no grant names. It grants nothing. When it has no
+ * owner or names `userId`, its slug is free for this caller: a retry of a
+ * create that failed before its config write gets the same slug.
+ * `pendingCreate(slug, owner)` also finds one whose agent block was written
+ * (a create that failed after its config write), for the resume.
  */
-async function leftoverAgentSlugs(projectId: string): Promise<Set<string>> {
+async function agentSlugState(projectId: string, userId: string): Promise<{ taken: Set<string>; pendingCreate: (slug: string, ownerUserId: string | null) => boolean }> {
   const [profiles, chats, grants] = await Promise.all([
     db
       .select({ name: agentProfiles.agentName, ownerUserId: agentProfiles.ownerUserId, driveEnabled: agentProfiles.driveEnabled, capabilities: agentProfiles.capabilities })
@@ -256,15 +265,17 @@ async function leftoverAgentSlugs(projectId: string): Promise<Set<string>> {
     loadAgentGrants(projectId),
   ]);
   const chatNames = new Set(chats.map((row) => row.name));
-  const failedCreate = (row: (typeof profiles)[number]) =>
-    row.ownerUserId === null &&
-    row.driveEnabled &&
-    Array.isArray(row.capabilities) &&
-    row.capabilities.length === 0 &&
-    !chatNames.has(row.name) &&
-    !grants.has(row.name);
-  const profileNames = profiles.filter((row) => !failedCreate(row)).map((row) => row.name);
-  return new Set([...profileNames, ...chatNames, ...grants.keys()].map((name) => name.toLowerCase()));
+  const pending = new Map(
+    profiles
+      .filter((row) => row.driveEnabled && Array.isArray(row.capabilities) && row.capabilities.length === 0 && !chatNames.has(row.name) && !grants.has(row.name))
+      .map((row) => [row.name, row.ownerUserId] as const),
+  );
+  const reusable = (name: string) => pending.has(name) && (pending.get(name) === null || pending.get(name) === userId);
+  const profileNames = profiles.filter((row) => !reusable(row.name)).map((row) => row.name);
+  return {
+    taken: new Set([...profileNames, ...chatNames, ...grants.keys()].map((name) => name.toLowerCase())),
+    pendingCreate: (slug, ownerUserId) => pending.has(slug) && pending.get(slug) === ownerUserId,
+  };
 }
 
 /** The Drive listing failed: never pick a slug blind (the folder it names may hold another agent's files). */
@@ -284,27 +295,31 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   const roster = await loadBotRoster(project);
   // An unknown roster could hide the agent this slug names: never pick a slug, or touch a profile, blind.
   if (roster.readFailed) throw new AgentBotPassthroughError(503, { error: 'The workspace config could not be read. Try again.', code: 'manifest_read' });
-  const [leftover, folders] = await Promise.all([leftoverAgentSlugs(project.projectId), agentFolderNamesOnDrive(project.projectId).catch(driveUnread)]);
-  // An `/Agents/<slug>` folder a removed agent left on the Drive: a new Bot never mounts another agent's files.
-  const taken = new Set([...roster.agentKeys, ...leftover, ...folders]);
-  const slug = botSlugFor(input.agent_name?.trim() || input.name, taken);
+  const ownerUserId = visibility === 'private' ? actor.userId : null;
+  const [state, folders] = await Promise.all([agentSlugState(project.projectId, actor.userId), agentFolderNamesOnDrive(project.projectId).catch(driveUnread)]);
   const instructions = input.instructions?.trim() ? input.instructions : DEFAULT_INSTRUCTIONS;
-  // The restrictive capability list exists before the agent or its grant does: the agent never runs,
-  // even for a moment, with every workspace capability. The slug avoids every slug an earlier agent left
-  // state under (`leftoverAgentSlugs`). It fails closed: a create that loses the slug to another Bot (a stale roster) can only
-  // narrow that Bot to no capabilities, which its owner turns back on; it never widens one.
-  await upsertAgentProfileSwitches(project.projectId, slug, { capabilities: [] });
-  await writeBotBlock({
-    project,
-    userId: actor.userId,
-    slug,
-    create: true,
-    block: { title: input.name.trim(), description: input.description ?? '', prompt: instructions, model: input.model ?? undefined, color: input.color ?? undefined },
-  });
+  // A create of this name and kind that wrote its agent block and then failed (no grant yet): finish that one, no second slug.
+  const resumed = roster.bots.find((bot) => !bot.builtin && bot.title === input.name.trim() && state.pendingCreate(bot.slug, ownerUserId))?.slug ?? null;
+  // An `/Agents/<slug>` folder a removed agent left on the Drive: a new Bot never mounts another agent's files.
+  const slug = resumed ?? botSlugFor(input.agent_name?.trim() || input.name, new Set([...roster.agentKeys, ...state.taken, ...folders]));
+  if (!resumed) {
+    // The owner and the restrictive capability list exist before the agent or its grant does: the agent never
+    // runs, even for a moment, with every workspace capability, and never exists without its owner.
+    // `reserveBotProfile` keeps a row another create owns: a stale roster never narrows or re-owns another Bot.
+    await reserveBotProfile(project.projectId, slug, ownerUserId);
+    await writeBotBlock({
+      project,
+      actor: actor.iam,
+      slug,
+      create: true,
+      block: { title: input.name.trim(), description: input.description ?? '', prompt: instructions, model: input.model ?? undefined, color: input.color ?? undefined },
+    });
+  }
+  // The grant makes the Bot complete; a failure before it leaves a pending create the next try resumes.
   const grant = { accountId: project.accountId, projectId: project.projectId, slug, grantedBy: actor.userId };
   if (visibility === 'workspace') await grantBotToWorkspace(grant);
   else await grantBotToPerson({ ...grant, userId: actor.userId });
-  await insertBotProfile(project.projectId, slug, visibility === 'private' ? actor.userId : null);
+  await insertBotProfile(project.projectId, slug, ownerUserId);
   try {
     return await getAgentBot(project, actor, slug);
   } catch (error) {
@@ -349,12 +364,12 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
   const block = {
     title: input.name,
     description: input.description,
-    prompt: await instructionsToWrite(project, facts.roster, bot, input.instructions),
+    prompt: await instructionsToWrite(project, actor, facts.roster, bot, input.instructions),
     model: input.model,
     color: input.color,
   };
   if (Object.values(block).some((value) => value !== undefined)) {
-    await writeBotBlock({ project, userId: actor.userId, slug: bot.slug, create: false, block });
+    await writeBotBlock({ project, actor: actor.iam, slug: bot.slug, create: false, block });
   }
   if (visibilityChange) {
     const ownerUserId = profile.ownerUserId ?? actor.userId;
@@ -371,7 +386,9 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
   }
   const capabilities = input.capabilities === undefined ? undefined : capabilityListToStore(project.metadata, input.capabilities, profile.capabilities);
   await upsertAgentProfileSwitches(project.projectId, bot.slug, { driveEnabled: input.drive_enabled, capabilities });
-  if (input.drive_enabled !== undefined && input.drive_enabled !== profile.driveEnabled) {
+  const driveSwitched = input.drive_enabled !== undefined && input.drive_enabled !== profile.driveEnabled;
+  // Made Personal: the people who lost the workspace grant lose the folder in their running sessions too.
+  if (driveSwitched || visibilityChange === 'private') {
     // Running sessions attach or detach /drives/agent now; a failure never fails the update.
     await onAgentDriveSwitch(project.projectId, bot.slug).catch(() => 0);
   }
@@ -379,14 +396,15 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
 }
 
 /**
- * The prompt an update writes. A prompt file that cannot be read now was served
- * as a blank stand-in (`instructions_unavailable: true`), so no write of it is
+ * The prompt an update writes. A prompt file that cannot be read now, or that
+ * the caller's file scope hides, was served as a blank stand-in (`instructions_unavailable: true`), so no write of it is
  * taken: `409 bot_prompt_unreadable`, nothing written, the file kept. Any other
  * value is written.
  */
-async function instructionsToWrite(project: ProjectRow, roster: BotRoster, bot: BotAgent, instructions: string | undefined): Promise<string | undefined> {
+async function instructionsToWrite(project: ProjectRow, actor: BotActor, roster: BotRoster, bot: BotAgent, instructions: string | undefined): Promise<string | undefined> {
   if (instructions === undefined || !bot.promptFile) return instructions;
-  const current = (await botPrompts(project, roster.manifest, [bot])).get(bot.slug);
+  // A file outside the caller's file scope reads as unknown too: it was never served, so it is never overwritten.
+  const current = (await botPrompts(project, roster.manifest, [bot], botPromptScope(project, actor.iam, roster.manifest))).get(bot.slug);
   if (current === null) {
     throw new AgentBotError(409, 'bot_prompt_unreadable', "The Bot's instructions could not be read, so they were not changed. Try again.");
   }
@@ -415,10 +433,19 @@ export async function listAgentBotRuns(project: ProjectRow, actor: BotActor, bot
   return (await loadChildRuns([chat.chatId], { recentOnly: false })).map((row) => serializeAgentChatRun(row, bot.slug));
 }
 
-/** The child runs of every chat of the caller in the workspace, last 30 days, newest first, at most 200. */
+/**
+ * The child runs of every chat of the caller in the workspace, last 30 days,
+ * newest first, at most 200. Only the chats of Bots the caller sees now (the
+ * rule of `listAgentBotRuns`): a Bot whose grant was taken away, or that left
+ * the roster, lists no run.
+ */
 export async function listAllAgentBotRuns(project: ProjectRow, actor: BotActor): Promise<BotRun[]> {
-  const chats = await loadChatFacts(project.projectId, actor.userId);
-  const slugOf = new Map([...chats.values()].map((chat) => [chat.chatId, chat.agentName]));
+  const [chats, roster] = await Promise.all([loadChatFacts(project.projectId, actor.userId), loadBotRoster(project)]);
+  if (chats.size === 0) return [];
+  const facts = await loadBotAccessFacts(project, actor, roster);
+  const visible = new Set(roster.bots.filter((bot) => botVisible(accessOf(bot, actor, facts))).map((bot) => bot.slug));
+  const slugOf = new Map([...chats.values()].filter((chat) => visible.has(chat.agentName)).map((chat) => [chat.chatId, chat.agentName]));
+  if (slugOf.size === 0) return [];
   const rows = await loadChildRuns([...slugOf.keys()], { recentOnly: true });
   return rows.map((row) => serializeAgentChatRun(row, slugOf.get(row.chatId) ?? ''));
 }

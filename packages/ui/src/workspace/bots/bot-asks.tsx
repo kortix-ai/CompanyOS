@@ -8,11 +8,13 @@ import { useTranslations } from '../../i18n';
 import type { PermissionRequest, QuestionRequest } from '../../internal/session-types';
 import { cn } from '../../lib/utils';
 import { errorToast } from '../../primitives/toast';
+import { useSessionAudit } from '../../session/panel/session-audit-shared';
 import { useSteerSession } from '../../session/agents/steer-session';
 import { NeedsInputStatus } from '../../session/prompts/needs-input-status';
 import { QuestionPrompt, type QuestionAction, type QuestionPromptHandle } from '../../session/prompts/question-prompt';
 import { SessionAccessPrompt } from '../../session/prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../../session/prompts/session-approval-prompt';
+import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
 
 /** How long an answered question fades before it leaves the transcript (the session page's value). */
@@ -90,7 +92,8 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
       }),
     [],
   );
-  // Quorum questions this viewer voted on, with the tally the vote returned. Client only: a reload forgets it.
+  // Quorum questions this viewer voted on, with the tally the vote returned. Client only: the asks
+  // API does not return the viewer's own vote, so a reload forgets it and shows the card again.
   const [votes, setVotes] = useState<ReadonlyMap<string, { votes?: number; quorum?: number }>>(() => new Map());
   const noteVote = useCallback(
     (requestId: string, tally: { votes?: number; quorum?: number }) => setVotes((map) => new Map(map).set(requestId, tally)),
@@ -151,7 +154,8 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
     clarification.current = null;
     if (text) onRestoreDraft?.(text);
   }, [onRestoreDraft]);
-  const live = questions[0] ?? null;
+  // The first question this viewer has not voted on: a vote never hides the next question. All voted: the first, with its tally.
+  const live = questions.find((q) => !votes.has(q.id)) ?? questions[0] ?? null;
   const questionRef = useRef<QuestionPromptHandle | null>(null);
   const [action, setAction] = useState<{ label: string | null; canAct: boolean }>({ label: null, canAct: true });
   const onActionChange = useCallback(
@@ -221,6 +225,15 @@ export function BotAsks({ session, ask }: { session: UseSessionResult; ask: BotA
     void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
     void queryClient.invalidateQueries({ queryKey: [...qk.project.bots(projectId), 'bot'] });
   }, [queryClient, projectId]);
+  // A connector approval or a colleague-access ask that leaves (decided here or elsewhere) leaves
+  // the counts now too. The approval card reads the same audit query.
+  const { data: audit } = useSessionAudit(projectId, sessionId);
+  const decisions = useMemo(() => approvalNoticeRows(audit?.actions ?? [], {}).length + accessAsks.length, [audit, accessAsks]);
+  const lastDecisions = useRef(decisions);
+  useEffect(() => {
+    if (decisions < lastDecisions.current) refreshCounts();
+    lastDecisions.current = decisions;
+  }, [decisions, refreshCounts]);
   // A dismissal that failed remounts its card, answerable again.
   const [retries, setRetries] = useState<Record<string, number>>({});
   const dismissFailed = useCallback(

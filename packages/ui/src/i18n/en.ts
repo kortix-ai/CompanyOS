@@ -12293,7 +12293,7 @@ const catalog = {
       "cancelReply": "Cancel reply",
       "earlierFailed": "Could not load earlier messages.",
       "dismissFailed": "Could not dismiss the question. Try again.",
-      "waitsElsewhere": "{count, plural, one {# ask waits in another chat} other {# asks wait in other chats}}",
+      "waitsElsewhere": "{count, plural, one {# ask waits outside this chat} other {# asks wait outside this chat}}",
       "openAsk": "Open"
     },
     "panel": {

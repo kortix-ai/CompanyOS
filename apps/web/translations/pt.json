@@ -29295,7 +29295,7 @@
       "cancelReply": "Cancelar resposta",
       "earlierFailed": "Não foi possível carregar as mensagens anteriores.",
       "dismissFailed": "Não foi possível dispensar a pergunta. Tente novamente.",
-      "waitsElsewhere": "{count, plural, one {# pedido aguarda em outra conversa} other {# pedidos aguardam em outras conversas}}",
+      "waitsElsewhere": "{count, plural, one {# pedido aguarda fora desta conversa} other {# pedidos aguardam fora desta conversa}}",
       "openAsk": "Abrir"
     },
     "panel": {

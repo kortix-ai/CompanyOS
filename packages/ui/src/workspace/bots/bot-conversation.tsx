@@ -24,6 +24,7 @@ import {
   conversationRows,
   failedTurnPrompt,
   lastPersonText,
+  learnSendIds,
   parseReply,
   replyExcerpt,
   showSender,
@@ -32,6 +33,7 @@ import {
   withTasks,
   type BotSender,
   type ConversationItem,
+  type RetryFile,
 } from './bot-conversation-items';
 import { BotConversationEmpty } from './bot-conversation-empty';
 import { BotGroup, RowView, UnreadLine } from './bot-conversation-rows';
@@ -53,6 +55,23 @@ const THREAD_THROTTLE_MS = 50;
 const UNREAD_CLEAR_MS = 2000;
 /** The key of the bubble drawn for a prompt the server gave up delivering. */
 const FAILED_PROMPT_KEY = 'unsent:inbox';
+
+/** What a send posts: the text and the files (a Retry sends the original message's attachments again). */
+type SendPost = { text: string; files: RetryFile[] };
+
+/**
+ * One send of this view, drawn until the chat holds it. `id` is its
+ * `clientMessageId`. `after` is set only for a message with files the composer
+ * posts itself: the count of own messages its echo brings.
+ */
+interface LocalSend {
+  id: string;
+  key: string;
+  text: string;
+  blocks: SessionLogBlock[];
+  at: string;
+  after?: number;
+}
 
 /** What the chat knows beyond its current session (`BotChat`). */
 interface ChatScope {
@@ -143,28 +162,36 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
 
   // The viewer's own messages in the chat: a message from someone else never hides a bubble of the viewer's.
   const shared = memberCount > 1;
-  const ownTexts = useMemo(
-    () => items.flatMap((item) => (item.kind === 'person' && sideOf(item, viewerId, shared) === 'person' ? [item.text] : [])),
-    [items, viewerId, shared],
-  );
-  const personCount = ownTexts.length;
+  const personCount = useMemo(() => items.filter((item) => item.kind === 'person' && sideOf(item, viewerId, shared) === 'person').length, [items, viewerId, shared]);
   // Each send drawn before its echo. `id` is its `clientMessageId`: the inbox row names it, and a
-  // Retry sends under it again, so the server keeps one prompt. `after` is the count of own
-  // messages at which its echo is in: one more for each send still waiting before it, so one
-  // echo never hides two sends. A message with files is drawn while its uploads finish (`fromComposer`).
-  const [outgoing, setOutgoing] = useState<{ id: string; key: string; text: string; files: SessionLogBlock[]; at: string; after: number }[]>([]);
+  // Retry sends under it again, so the server keeps one prompt. A text send is matched to its own
+  // ids (`learnSendIds`). A message with files goes through the composer's own post, which names
+  // no id: its bubble stays until the count of own messages passes `after` (`fromComposer`).
+  const [outgoing, setOutgoing] = useState<LocalSend[]>([]);
 
   // Each send that failed, with its own typed error: a bubble with "Not sent" and the reason.
   // Tracked per send, so overlapping sends never hide one failure or pin it on another message.
-  const [failures, setFailures] = useState<{ id: string; key: string; text: string; at: string; after: number; error: KortixSendError }[]>([]);
+  const [failures, setFailures] = useState<(LocalSend & { post: SendPost; error: KortixSendError })[]>([]);
   // The sends the inbox lists: the thread draws each from its own row.
   const listed = useMemo(() => new Set(ownInbox.prompts.map((p) => p.client_message_id).filter(Boolean)), [ownInbox.prompts]);
-  // A failed post can still reach the server (the response was lost): its row, or its text in the
-  // log after the send, means it was delivered, so its "Not sent" bubble goes.
-  const delivered = useCallback(
-    (failure: { id: string; text: string; after: number }) => listed.has(failure.id) || ownTexts.slice(failure.after).includes(failure.text),
-    [listed, ownTexts],
+  // Every id each send went under. The pairs outlive the inbox rows, so a send the server
+  // re-minted still finds its message in the log after its row leaves.
+  // Learned during render: `learnSendIds` returns the same map when nothing is new, so it settles.
+  const [sendIds, setSendIds] = useState<ReadonlyMap<string, ReadonlySet<string>>>(() => new Map());
+  const learned = learnSendIds(sendIds, ownInbox.prompts, ownInbox.sent);
+  if (learned !== sendIds) setSendIds(learned);
+  const held = useMemo(() => new Set(thread?.messages.map((m) => m.message_id) ?? []), [thread]);
+  // A send is in the chat once the inbox lists it or the thread holds a message under one of its
+  // ids. A failed post can still reach the server (the response was lost): the same match
+  // finds it, so its "Not sent" bubble goes. No count and no text: another message never hides it.
+  const drawn = useCallback(
+    (send: LocalSend) =>
+      send.after !== undefined ? personCount > send.after : listed.has(send.id) || [...(sendIds.get(send.id) ?? [])].some((id) => held.has(id)),
+    [personCount, listed, sendIds, held],
   );
+  // A send drawn once is done: its bubble never comes back. A failure stays: the inbox can
+  // still list its optimistic row for a moment after the post failed.
+  if (outgoing.some(drawn)) setOutgoing(outgoing.filter((send) => !drawn(send)));
   // A prompt the server gave up delivering (dead-lettered): its bubble keeps "Not sent", and
   // Retry queues the same row again, so the chat never shows a message as sent that was not.
   // The thread skips a failed composer prompt (the session page lists it above its composer);
@@ -177,27 +204,29 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const shown = useMemo<ConversationItem[]>(() => {
     const out: ConversationItem[] = [...items];
     // Until its echo is in the log: one bubble, never two. A send that failed leaves `outgoing` for `failures`.
-    for (const item of outgoing)
-      if ((item.text || item.files.length > 0) && personCount <= item.after && !listed.has(item.id))
+    for (const send of outgoing)
+      if ((send.text || send.blocks.length > 0) && !drawn(send))
+        out.push({ kind: 'person', key: send.key, text: send.text, at: send.at, sender: self, ...(send.blocks.length > 0 ? { blocks: send.blocks } : {}) });
+    for (const failure of failures)
+      if (!drawn(failure))
         out.push({
           kind: 'person',
-          key: item.key,
-          text: item.text,
-          at: item.at,
+          key: failure.key,
+          text: failure.text,
+          at: failure.at,
           sender: self,
-          ...(item.files.length > 0 ? { blocks: item.files } : {}),
+          unsent: failure.error,
+          ...(failure.blocks.length > 0 ? { blocks: failure.blocks } : {}),
         });
-    for (const failure of failures)
-      if (!delivered(failure)) out.push({ kind: 'person', key: failure.key, text: failure.text, at: failure.at, sender: self, unsent: failure.error });
     // A dead-lettered prompt has no typed error: its bubble says "Not sent" only.
     if (failedPrompt && lastPersonText(out, viewerId, shared) !== failedPrompt.text)
       out.push({ kind: 'person', key: FAILED_PROMPT_KEY, text: failedPrompt.text, at: failedPrompt.at, sender: self, unsent: null });
     return out;
-  }, [items, outgoing, personCount, listed, failures, delivered, failedPrompt, self, viewerId, shared]);
+  }, [items, outgoing, failures, drawn, failedPrompt, self, viewerId, shared]);
   // Typing dots while the Bot itself writes. Work it handed to background sessions shows
   // as task cards in the chat: each one its plan, live while the task runs.
   // The sends still drawn before their echo.
-  const waitingCount = outgoing.filter((item) => personCount <= item.after && !listed.has(item.id)).length;
+  const waitingCount = outgoing.filter((send) => !drawn(send)).length;
   const working = session.isBusy || waitingCount > 0;
 
   const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
@@ -227,19 +256,24 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // computer starts: the server delivers it when the computer is up. The chat draws it
   // until the inbox or the log does (`outgoing`). A post that fails moves it to `failures`
   // with its own typed error. A resend passes the failed send's `id`, so the server keeps one prompt.
+  // `label` and `blocks` are what the bubble draws: a Retry's original text and files.
   const submit = useCallback(
-    (text: string, id: string = randomUUID()) => {
+    (post: SendPost, id: string = randomUUID(), shownAs?: { label: string; blocks?: readonly SessionLogBlock[] }) => {
       follow();
       const at = new Date().toISOString();
       const key = `outgoing:${id}`;
-      const after = personCount + waitingCount;
-      setOutgoing((list) => [...list.filter((item) => personCount <= item.after && !listed.has(item.id)), { id, key, text, files: [], at, after }]);
-      sendParts([{ type: 'text', text }], { clientMessageId: id }).catch((error: unknown) => {
-        setOutgoing((list) => list.filter((item) => item.key !== key));
-        setFailures((list) => [...list, { id, key: `unsent:${id}`, text, at, after, error: classifySendError(error) }]);
+      const send: LocalSend = { id, key, text: shownAs?.label ?? post.text, blocks: [...(shownAs?.blocks ?? [])], at };
+      setOutgoing((list) => [...list, send]);
+      const parts = [...(post.text ? [{ type: 'text' as const, text: post.text }] : []), ...post.files];
+      sendParts(parts, { clientMessageId: id }).catch((error: unknown) => {
+        // A message with files sent after this one counted this one in `after`: it never echoes now.
+        setOutgoing((list) =>
+          list.flatMap((item) => (item.key === key ? [] : item.after !== undefined && item.at >= at ? [{ ...item, after: item.after - 1 }] : [item])),
+        );
+        setFailures((list) => [...list, { ...send, key: `unsent:${id}`, post, error: classifySendError(error) }]);
       });
     },
-    [sendParts, follow, personCount, waitingCount, listed],
+    [sendParts, follow],
   );
   const { retry: retryPrompt } = inbox;
   const resendUnsent = useCallback(
@@ -251,8 +285,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
         return;
       }
       const failure = failures.find((entry) => entry.key === item.key);
+      if (!failure) return;
       setFailures((list) => list.filter((entry) => entry.key !== item.key));
-      submit(item.text, failure?.id);
+      submit(failure.post, failure.id, { label: failure.text, blocks: failure.blocks });
     },
     [failedPrompt, failures, retryPrompt, follow, submit],
   );
@@ -263,18 +298,17 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const fromComposer = useCallback(
     async ({ text, files = [], deliver }: BotOutgoing) => {
       if (!deliver) {
-        if (text) submit(text);
+        if (text) submit({ text, files: [] });
         return;
       }
       follow();
       const at = new Date().toISOString();
       const id = randomUUID();
       const key = `outgoing:${id}`;
-      // Echoed ones are already hidden (`shown`); drop them here rather than in an effect.
       // Its files draw by name until the post lands; the delivered message draws the pictures.
       const blocks = files.map((file, i): SessionLogBlock => ({ type: 'attachment', id: `${key}:file:${i}`, name: file.filename, mime: file.mime }));
       const after = personCount + waitingCount;
-      setOutgoing((list) => [...list.filter((item) => personCount <= item.after && !listed.has(item.id)), { id, key, text, files: blocks, at, after }]);
+      setOutgoing((list) => [...list, { id, key, text, blocks, at, after }]);
       try {
         await deliver();
       } catch (error) {
@@ -282,7 +316,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
         throw error;
       }
     },
-    [submit, follow, personCount, waitingCount, listed],
+    [submit, follow, personCount, waitingCount],
   );
 
   // The message the next send replies to: Reply on a bubble sets it, the composer clears it.
@@ -306,16 +340,17 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
 
   // Memoized, so a streamed word re-renders only the rows it changes (`RowView` is memoized).
   const rows = useMemo(() => conversationRows(shown, viewerId, shared), [shown, viewerId, shared]);
-  // Retry on a failed reply sends the message that turn answered (`failedTurnPrompt`), read from the
-  // log only: never a newer message, never one that did not send, never someone else's.
+  // Retry on a failed reply sends the message that turn answered (`failedTurnPrompt`, by its
+  // `reply_to`), with its files: never a newer message, never one that did not send, never
+  // someone else's, and only on the last failure with no person message after it.
   // Nothing sends before the chat read confirms its session (`confirmed`): Retry neither.
   const retry = useMemo(() => {
     if (!canChat || !confirmed || working) return undefined;
     return (item: ConversationItem) => {
-      const text = failedTurnPrompt(items, item.key, viewerId, shared);
-      return text ? () => submit(text) : undefined;
+      const prompt = failedTurnPrompt(shown, item.key, viewerId, shared);
+      return prompt ? () => submit({ text: prompt.text, files: prompt.files }, undefined, prompt) : undefined;
     };
-  }, [canChat, confirmed, working, items, viewerId, shared, submit]);
+  }, [canChat, confirmed, working, shown, viewerId, shared, submit]);
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
   const groupProps = useMemo(
@@ -463,15 +498,19 @@ function useMarkReadWhenSeen(
 
 /**
  * One quiet line for the Bot's asks this chat cannot show: an ask of an
- * earlier chat, or of a chat the viewer cannot answer here. The needs-you
- * feed links each to the session that owns it (`/sessions/<id>`); an ask
- * this chat answers links to the Bot and draws as its card. Open goes to the
- * newest one. Nothing when there is none.
+ * earlier chat or of a task, a connector approval decided in Review, or an
+ * ask of a chat the viewer cannot answer here. It reads the Bot's own feed
+ * (`bot`), so the workspace feed's cap never drops one. An ask this chat
+ * answers links to the Bot (`/bot/<slug>`) and draws as its card; every other
+ * item with a link counts. Open goes to the newest one. Nothing when there is none.
  */
 function ElsewhereAsks({ projectId, botId }: { projectId: string; botId: string }) {
   const t = useTranslations('botPage');
-  const items = useNeedsYou(projectId).data?.items;
-  const elsewhere = useMemo(() => (items ?? []).filter((item) => item.bot_id === botId && item.href.startsWith('/sessions/')), [items, botId]);
+  const items = useNeedsYou(projectId, { bot: botId }).data?.items;
+  const elsewhere = useMemo(
+    () => (items ?? []).filter((item) => item.bot_id === botId && !item.href.startsWith('/bot/') && needsYouHref(projectId, item) !== null),
+    [items, botId, projectId],
+  );
   const first = elsewhere[0];
   const href = first ? needsYouHref(projectId, first) : null;
   if (!href) return null;

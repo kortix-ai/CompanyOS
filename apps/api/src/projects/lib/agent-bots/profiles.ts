@@ -6,10 +6,11 @@
  * folder on, no per-agent capability list (`capabilities` null).
  */
 import { BOT_CAPABILITIES, type BotCapability } from '@kortix/api-contract';
-import { agentProfiles } from '@kortix/db/schema';
+import { agentProfiles, roleAssignments } from '@kortix/db/schema';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { AGENT_CAPABILITY_FLAGS } from '../../../connectors/kortix-agent/agent-capabilities';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
+import { objectGrantScoped } from '../../../iam/workspace-scope';
 import { db } from '../../../shared/db';
 
 export interface AgentProfile {
@@ -105,10 +106,28 @@ export async function reserveBotProfile(projectId: string, agentName: string, cr
 }
 
 /**
+ * True while agent `agentName` holds a live workspace grant (a Team Bot,
+ * `grantBotToWorkspace`). A Team create clears its creator as owner only
+ * under this test: an update that made the Bot Personal meanwhile removed the
+ * grant and keeps the creator as owner.
+ */
+function workspaceGrantLive(projectId: string, agentName: string) {
+  return sql`exists (select 1 from ${roleAssignments}
+     where ${objectGrantScoped()}
+       and ${roleAssignments.scopeId} = ${projectId}
+       and ${roleAssignments.objectType} = 'agent'
+       and ${roleAssignments.objectId} = ${agentName}
+       and ${roleAssignments.principalType} = 'project'
+       and ${roleAssignments.principalId} = ${projectId}
+       and (${roleAssignments.expiresAt} is null or ${roleAssignments.expiresAt} > now()))`;
+}
+
+/**
  * Finish the profile of a created Bot: its owner (Personal; null for Team),
  * Drive folder on, an empty capability list (D11: a new Bot starts with none).
- * Only the reservation of `creatorUserId` is finished. True when it was; false
- * when the row is no longer that reservation.
+ * Only the reservation of `creatorUserId` is finished. A Team finish needs the
+ * workspace grant still live. True when it was finished; false when the row is
+ * no longer that reservation or the Bot is no longer Team.
  */
 export async function finishBotProfile(projectId: string, agentName: string, ownerUserId: string | null, creatorUserId: string): Promise<boolean> {
   const rows = await db
@@ -120,6 +139,7 @@ export async function finishBotProfile(projectId: string, agentName: string, own
         eq(agentProfiles.agentName, agentName),
         eq(agentProfiles.ownerUserId, creatorUserId),
         sql`${agentProfiles.capabilities} = '[]'::jsonb`,
+        ownerUserId === null ? workspaceGrantLive(projectId, agentName) : undefined,
       ),
     )
     .returning({ agentName: agentProfiles.agentName });
@@ -129,13 +149,21 @@ export async function finishBotProfile(projectId: string, agentName: string, own
 /**
  * Drop `creatorUserId` as owner of a created Team Bot whose reservation could
  * not be finished (its profile was edited meanwhile). Other fields are kept.
- * An owner other than the creator is kept.
+ * An owner other than the creator is kept. A Bot made Personal meanwhile (no
+ * live workspace grant) keeps the creator as owner.
  */
 export async function releaseBotProfileOwner(projectId: string, agentName: string, creatorUserId: string): Promise<void> {
   await db
     .update(agentProfiles)
     .set({ ownerUserId: null, updatedAt: new Date() })
-    .where(and(eq(agentProfiles.projectId, projectId), eq(agentProfiles.agentName, agentName), eq(agentProfiles.ownerUserId, creatorUserId)));
+    .where(
+      and(
+        eq(agentProfiles.projectId, projectId),
+        eq(agentProfiles.agentName, agentName),
+        eq(agentProfiles.ownerUserId, creatorUserId),
+        workspaceGrantLive(projectId, agentName),
+      ),
+    );
 }
 
 /**

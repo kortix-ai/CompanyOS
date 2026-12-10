@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
 
-import { bubbleCorners, conversationItems, conversationRows, failedTurnPrompt, failureIsTransient, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
+import { bubbleCorners, conversationItems, conversationRows, failedTurnPrompt, failureIsTransient, learnSendIds, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -430,20 +430,77 @@ describe('lastPersonText', () => {
 });
 
 describe('failedTurnPrompt', () => {
-  test('Retry on a failed reply sends the message that reply answers, not the newest one', () => {
-    const jay = { id: 'u-jay', name: 'Jay' };
-    const sam = { id: 'u-sam', name: 'Sam' };
+  const jay = { id: 'u-jay', name: 'Jay' };
+  const sam = { id: 'u-sam', name: 'Sam' };
+
+  test('Retry sends the prompt the failed reply names, not a newer one above it', () => {
+    const items = conversationItems([
+      message('p1', 'user', [text('p1-t', stampBotSender('First ask', jay))]),
+      message('p2', 'user', [text('p2-t', stampBotSender('Second ask', jay))]),
+      message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } }),
+    ]);
+    expect(failedTurnPrompt(items, 'a1:failed', jay.id, true)).toMatchObject({ text: 'First ask', files: [] });
+    // A reply that names a prompt the chat does not hold: nothing to retry.
+    const lost = conversationItems([
+      message('p2', 'user', [text('p2-t', stampBotSender('Second ask', jay))]),
+      message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } }),
+    ]);
+    expect(failedTurnPrompt(lost, 'a1:failed', jay.id, true)).toBeNull();
+  });
+
+  test('Retry keeps the prompt\'s files and drops its sender line', () => {
+    const items = conversationItems([
+      message('p1', 'user', [
+        text('p1-t', stampBotSender('Read this <file path="/workspace/a.pdf" mime="application/pdf" filename="a.pdf">a.pdf</file>', jay)),
+        { type: 'attachment', id: 'p1-a', mime: 'image/png', name: 'shot.png', ref: 'kortix-attachment://synthetic/shot.png' },
+      ]),
+      message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } }),
+    ]);
+    expect(failedTurnPrompt(items, 'a1:failed', jay.id, true)).toMatchObject({
+      label: 'Read this',
+      text: 'Read this <file path="/workspace/a.pdf" mime="application/pdf" filename="a.pdf">a.pdf</file>',
+      files: [{ type: 'file', mime: 'image/png', url: 'kortix-attachment://synthetic/shot.png', filename: 'shot.png' }],
+    });
+    // An attachment with no stored reference cannot be sent again: no Retry.
+    const bare = conversationItems([
+      message('p1', 'user', [text('p1-t', stampBotSender('Look', jay)), { type: 'attachment', id: 'p1-a', mime: 'image/png', name: 'shot.png' }]),
+      message('a1', 'assistant', [], { status: 'error', reply_to: 'p1', error: { code: 'timeout', message: 'Upstream timed out' } }),
+    ]);
+    expect(failedTurnPrompt(bare, 'a1:failed', jay.id, true)).toBeNull();
+  });
+
+  test('only the last failure with no later person message retries, and only the viewer\'s own sent prompt', () => {
     const items: ConversationItem[] = [
       { kind: 'person', key: 'p1', text: 'First ask', at: '2026-01-01T00:00:00Z', sender: jay },
-      { kind: 'failed', key: 'f1', at: '2026-01-01T00:00:01Z' },
+      { kind: 'failed', key: 'f1', at: '2026-01-01T00:00:01Z', prompt: 'p1' },
       { kind: 'person', key: 'p2', text: 'From Sam', at: '2026-01-01T00:00:02Z', sender: sam },
-      { kind: 'failed', key: 'f2', at: '2026-01-01T00:00:03Z' },
-      { kind: 'person', key: 'p3', text: 'Never sent', at: '2026-01-01T00:00:04Z', sender: jay, unsent: null },
+      { kind: 'failed', key: 'f2', at: '2026-01-01T00:00:03Z', prompt: 'p2' },
     ];
-    expect(failedTurnPrompt(items, 'f1', jay.id, true)).toBe('First ask');
+    // A later person message follows f1.
+    expect(failedTurnPrompt(items, 'f1', jay.id, true)).toBeNull();
     // Someone else's message: the viewer has nothing to retry there.
     expect(failedTurnPrompt(items, 'f2', jay.id, true)).toBeNull();
+    expect(failedTurnPrompt(items, 'f2', sam.id, true)).toMatchObject({ text: 'From Sam', files: [] });
     expect(failedTurnPrompt(items, 'missing', jay.id, true)).toBeNull();
+    // A reply with no `reply_to` answers the nearest person message above it; an unsent one gives null.
+    const unsent: ConversationItem[] = [
+      { kind: 'person', key: 'p3', text: 'Never sent', at: '2026-01-01T00:00:04Z', sender: jay, unsent: null },
+      { kind: 'failed', key: 'f3', at: '2026-01-01T00:00:05Z' },
+    ];
+    expect(failedTurnPrompt(unsent, 'f3', jay.id, true)).toBeNull();
+  });
+});
+
+describe('learnSendIds', () => {
+  test('a send keeps every id it went under, after its rows leave the inbox', () => {
+    const queued = learnSendIds(new Map(), [{ client_message_id: 'c1', message_id: 'w1' }], []);
+    expect([...queued.get('c1')!]).toEqual(['w1']);
+    // The server re-mints at delivery; the `sent` row pairs the wire id with the log's id.
+    const delivered = learnSendIds(queued, [], [{ message_id: 'm1', wire_message_id: 'w1' }, { message_id: 'm2', wire_message_id: 'w9' }]);
+    expect([...delivered.get('c1')!].sort()).toEqual(['m1', 'w1']);
+    expect(delivered.size).toBe(1);
+    // The rows are gone: the pairing stays, and nothing new returns the same map.
+    expect(learnSendIds(delivered, [], [])).toBe(delivered);
   });
 });
 

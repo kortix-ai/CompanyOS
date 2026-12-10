@@ -29295,7 +29295,7 @@
       "cancelReply": "Antwort abbrechen",
       "earlierFailed": "Frühere Nachrichten konnten nicht geladen werden.",
       "dismissFailed": "Die Frage konnte nicht verworfen werden. Versuche es erneut.",
-      "waitsElsewhere": "{count, plural, one {# Anfrage wartet in einem anderen Chat} other {# Anfragen warten in anderen Chats}}",
+      "waitsElsewhere": "{count, plural, one {# Anfrage wartet außerhalb dieses Chats} other {# Anfragen warten außerhalb dieses Chats}}",
       "openAsk": "Öffnen"
     },
     "panel": {

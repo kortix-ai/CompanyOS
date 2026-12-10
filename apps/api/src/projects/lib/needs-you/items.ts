@@ -16,10 +16,11 @@ export function patternsText(patterns: unknown): string | null {
  * ask links to its surface session, which shows it. A connector approval is
  * `call:<execution_id>`, the id Review gives the same call. It links to Review
  * when the caller may read Review (`reviewRead`), else to the session that made
- * the call: its approval control reads the calls of that session only. When the
- * caller may not open that session (`openable`), it links to the surface session.
+ * the call: its approval control reads the calls of that session only, so a
+ * child task's call never links to its surface. `readOpenAsks` keeps only the
+ * approvals the caller may decide there.
  */
-export function openAskItem(ask: SessionAsk, reviewRead = true, openable: (sessionId: string) => boolean = () => true): SourceItem {
+export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
   const base = {
     session_id: ask.session_id,
     created_at: isoOf(ask.asked_at),
@@ -38,10 +39,34 @@ export function openAskItem(ask: SessionAsk, reviewRead = true, openable: (sessi
       const { answer_session_id: _surface, ...rest } = base;
       const call = { ...rest, id: NEEDS_YOU_ID.call(ask.request_id), kind: 'approval' as const, title: itemTitle(`Approve: ${ask.approval.action}`, 'Approve a connector call'), detail: null };
       if (reviewRead) return { ...call, href: NEEDS_YOU_HREF.review(call.id) };
-      const target = openable(ask.session_id) ? ask.session_id : ask.surface_session_id;
-      return { ...call, href: NEEDS_YOU_HREF.session(target), answer_session_id: target };
+      return { ...call, href: NEEDS_YOU_HREF.session(ask.session_id), answer_session_id: ask.session_id };
     }
   }
+}
+
+/** The sessions of an open ask: the asking session and its surface. */
+export interface AskSessionPair {
+  session_id: string;
+  surface_session_id: string;
+}
+
+/**
+ * May the caller see and decide this ask (the GET /asks filter, after the
+ * private-channel check)? It opens the asking session or its surface, and
+ * `mayDecide` allows it there. A connector approval is decided on the
+ * session that made the call (the resolve route's rule): it needs that
+ * session alone, and the caller opens it or reads Review, where its control is.
+ */
+export function askListable(
+  row: AskSessionPair & { kind?: string },
+  ctx: { openable: ReadonlySet<string>; reviewRead: boolean; mayDecide: (pair: AskSessionPair) => boolean },
+): boolean {
+  if (row.kind === 'approval') {
+    if (!ctx.reviewRead && !ctx.openable.has(row.session_id)) return false;
+    return ctx.mayDecide({ session_id: row.session_id, surface_session_id: row.session_id });
+  }
+  if (!ctx.openable.has(row.session_id) && !ctx.openable.has(row.surface_session_id)) return false;
+  return ctx.mayDecide(row);
 }
 
 /** The row id of a GET /asks id (`<kind>:<row id>`). */

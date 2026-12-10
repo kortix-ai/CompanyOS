@@ -30,9 +30,9 @@ import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import { sessionAgentFolder } from '../drives/agent-folder';
 import { app } from '../index';
-import { ensureAgentChat, type AgentChatDeps } from '../projects/lib/agent-bots/chat';
+import { ensureAgentChat, serializeAgentChat, type AgentChatDeps } from '../projects/lib/agent-bots/chat';
 import { writeBotBlock } from '../projects/lib/agent-bots/agent-write';
-import { grantBotToPerson } from '../projects/lib/agent-bots/grants';
+import { grantBotToPerson, grantBotToWorkspace, setBotVisibility } from '../projects/lib/agent-bots/grants';
 import { finishBotProfile, releaseBotProfileOwner, reserveBotProfile } from '../projects/lib/agent-bots/profiles';
 import { getAgentBot, listAgentBots, listAllAgentBotRuns, openAgentBotChat } from '../projects/lib/agent-bots/service';
 import { CAPABILITY_CHAIN_MAX_DEPTH, sessionWithheldCapabilities } from '../connectors/kortix-agent/agent-capabilities-db';
@@ -302,6 +302,7 @@ describe('create', () => {
 
   test('a Team Bot whose profile was edited before the finish keeps the edit and drops the creator as owner', async () => {
     expect(await reserveBotProfile(PROJECT, 'edit-desk', OWNER)).toBe(true);
+    await grantBotToWorkspace({ accountId: ACCOUNT, projectId: PROJECT, slug: 'edit-desk', grantedBy: OWNER });
     await db.update(agentProfiles).set({ capabilities: ['vault'] }).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'edit-desk')));
     expect(await finishBotProfile(PROJECT, 'edit-desk', null, OWNER)).toBe(false);
     // Another person's release changes nothing.
@@ -310,6 +311,17 @@ describe('create', () => {
     await releaseBotProfileOwner(PROJECT, 'edit-desk', OWNER);
     const [row] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'edit-desk')));
     expect(row).toMatchObject({ ownerUserId: null, capabilities: ['vault'] });
+  });
+
+  test('a Team create made Personal before its finish keeps the creator as owner', async () => {
+    expect(await reserveBotProfile(PROJECT, 'flip-desk', OWNER)).toBe(true);
+    await grantBotToWorkspace({ accountId: ACCOUNT, projectId: PROJECT, slug: 'flip-desk', grantedBy: OWNER });
+    // A concurrent update makes it Personal: the workspace grant goes, the creator stays owner.
+    await setBotVisibility({ accountId: ACCOUNT, projectId: PROJECT, slug: 'flip-desk', visibility: 'private', ownerUserId: OWNER, grantedBy: OWNER });
+    expect(await finishBotProfile(PROJECT, 'flip-desk', null, OWNER)).toBe(false);
+    await releaseBotProfileOwner(PROJECT, 'flip-desk', OWNER);
+    const [row] = await db.select().from(agentProfiles).where(and(eq(agentProfiles.projectId, PROJECT), eq(agentProfiles.agentName, 'flip-desk')));
+    expect(row).toMatchObject({ ownerUserId: OWNER, capabilities: [] });
   });
 
   test('a retry never adopts an agent made outside Bots: no owner on its profile is no pending create', async () => {
@@ -590,6 +602,17 @@ describe('chat', () => {
     expect(createKeys[1]).toBe(createKeys[0]);
     const [chat] = await db.select().from(agentChats).where(and(eq(agentChats.projectId, PROJECT), eq(agentChats.agentName, 'switch-desk'), eq(agentChats.userId, B)));
     expect(chat).toMatchObject({ currentSessionId: null, generation: 0 });
+  });
+
+  test('a staged session whose switch never committed is not an earlier chat', async () => {
+    const [current, earlier, staged] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const [chat] = await db.insert(agentChats).values({ projectId: PROJECT, agentName: 'staged-desk', userId: B, currentSessionId: current, generation: 2 }).returning();
+    await db.insert(agentChatRuns).values([
+      { chatId: chat!.chatId, sessionId: earlier, trigger: 'chat', status: 'done', createdAt: new Date(Date.now() - 120_000) },
+      { chatId: chat!.chatId, sessionId: current, trigger: 'chat', status: 'running', createdAt: new Date(Date.now() - 60_000) },
+      { chatId: chat!.chatId, sessionId: staged, trigger: 'chat', status: 'running' },
+    ]);
+    expect((await serializeAgentChat(chat!)).previous_session_ids).toEqual([earlier]);
   });
 
   test('the HTTP route passes a failed create through with its own status and body', async () => {

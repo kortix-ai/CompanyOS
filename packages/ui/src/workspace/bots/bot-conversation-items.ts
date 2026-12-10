@@ -33,7 +33,15 @@ export type ConversationItem =
     }
   | { kind: 'bot'; key: string; text: string; at: string; streaming: boolean }
   | { kind: 'result'; key: string; calls: ToolCallBlock[]; at: string }
-  | { kind: 'failed'; key: string; at: string; /** The run's own error, when it gave one. */ error?: ReplyFailure }
+  | {
+      kind: 'failed';
+      key: string;
+      at: string;
+      /** The run's own error, when it gave one. */
+      error?: ReplyFailure;
+      /** The person message the failed reply answers (its `reply_to`), when the log names it. */
+      prompt?: string;
+    }
   | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number };
 
 /**
@@ -251,11 +259,22 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
       unanswered = false;
       failedSince = null;
     }
-    if (!said && message.status === 'error') items.push({ kind: 'failed', key: `${message.message_id}:failed`, at, ...failureOf(message) });
+    if (!said && message.status === 'error') items.push({ kind: 'failed', key: `${message.message_id}:failed`, at, ...failureOf(message), ...answers(message) });
   }
   if (unanswered && failedSince && items[items.length - 1]?.kind !== 'failed')
-    items.push({ kind: 'failed', key: `${failedSince.message_id}:failed`, at: messageTime(failedSince.completed_at, failedSince.created_at), ...failureOf(failedSince) });
+    items.push({
+      kind: 'failed',
+      key: `${failedSince.message_id}:failed`,
+      at: messageTime(failedSince.completed_at, failedSince.created_at),
+      ...failureOf(failedSince),
+      ...answers(failedSince),
+    });
   return items;
+}
+
+/** The person message an assistant message answers, as a failed item names it. */
+function answers(message: SessionLogMessage): { prompt?: string } {
+  return message.reply_to ? { prompt: message.reply_to } : {};
 }
 
 /** A quiet run of at least this long between two items starts a new time line (ms). */
@@ -352,19 +371,98 @@ export function lastPersonText(items: readonly ConversationItem[], viewerId?: st
   return null;
 }
 
+/** A file a Retry sends again: an attachment of the original message, by its stored reference. */
+export type RetryFile = { type: 'file'; mime: string; url: string; filename?: string };
+
 /**
- * The text of the person message that the failed reply `failedKey` answers,
- * or null: what Retry on that reply sends again. It is the nearest person
- * message above the failed reply. Someone else's message gives null, and so
- * does a message that never sent (`unsent`). Pure.
+ * What Retry on a failed reply sends: the original message's text (its
+ * `<file>` tags kept) and its attachments. `label` and `blocks` are what its
+ * bubble draws: the original message's text and files.
  */
-export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: string, viewerId?: string | null, shared = false): string | null {
+export interface RetryPrompt {
+  text: string;
+  files: RetryFile[];
+  label: string;
+  blocks?: readonly SessionLogBlock[];
+}
+
+/**
+ * What Retry on the failed reply `failedKey` sends, or null when Retry does
+ * not show. The prompt is the person message the reply names (`reply_to`);
+ * a reply that names none answers the nearest person message above it, as
+ * the session log groups a turn. Null when: a later failed reply or a later
+ * person message follows (only the last failure retries), the named prompt is
+ * not in the chat, it is someone else's, it never sent (`unsent`), or one of
+ * its files cannot be sent again. Pure.
+ */
+export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: string, viewerId?: string | null, shared = false): RetryPrompt | null {
   const at = items.findIndex((item) => item.key === failedKey);
-  for (let i = at - 1; i >= 0; i--) {
-    const item = items[i]!;
-    if (item.kind === 'person') return sideOf(item, viewerId, shared) === 'person' && item.unsent === undefined ? item.text : null;
+  const failed = items[at];
+  if (!failed || failed.kind !== 'failed') return null;
+  if (items.slice(at + 1).some((item) => item.kind === 'person' || item.kind === 'failed')) return null;
+  let prompt: ConversationItem | undefined;
+  if (failed.prompt) prompt = items.slice(0, at).find((item) => item.kind === 'person' && item.key === failed.prompt);
+  else prompt = items.slice(0, at).findLast((item) => item.kind === 'person');
+  if (!prompt || prompt.kind !== 'person' || sideOf(prompt, viewerId, shared) !== 'person' || prompt.unsent !== undefined) return null;
+  return retryParts(prompt);
+}
+
+/**
+ * A person message as it can be sent again: the text it carried without the
+ * sender line (the API stamps a new one) and `<kortix_system>` blocks, with
+ * its `<file>` tags, and each attachment by its stored reference. Null when a
+ * file has no reference to send again: an attachment without `ref` or `url`,
+ * or a harness file mention. Pure.
+ */
+function retryParts(item: Extract<ConversationItem, { kind: 'person' }>): RetryPrompt | null {
+  if (!item.blocks) return { text: item.text, files: [], label: item.text };
+  const files: RetryFile[] = [];
+  for (const block of item.blocks) {
+    if (block.type === 'harness' && block.kind === 'file') return null;
+    if (block.type !== 'attachment') continue;
+    const url = block.url ?? block.ref;
+    if (!url) return null;
+    files.push({ type: 'file', mime: block.mime, url, ...(block.name ? { filename: block.name } : {}) });
   }
-  return null;
+  const raw = item.blocks.flatMap((block) => (block.type === 'text' && !block.synthetic ? [block.text] : [])).join('\n');
+  const text = stripKortixSystemTags(raw).replace(SENDER_TAGS, '').trim();
+  if (!text && files.length === 0) return null;
+  return { text, files, label: item.text, blocks: item.blocks };
+}
+
+/** Every sender line in a prompt's text: first on a prompt with text, last on a prompt of files only. */
+const SENDER_TAGS = /<kortix_sender\b[^>]*\/>\n?/g;
+
+/** An inbox row's ids: the send's own name, and the ids it went under (`SessionPrompt`). */
+type InboxIds = { client_message_id: string; message_id: string; wire_message_id?: string | null };
+/** A delivered row's ids (`SessionSentPrompt`): the log's id, and the id it was sent under. */
+type SentIds = { message_id: string; wire_message_id?: string | null };
+
+/**
+ * Every id each send has gone under, by its `clientMessageId`. The inbox row
+ * names the wire id, and the id the log holds it under once the server places
+ * it. A `sent` row pairs the wire id with the log's id after the row leaves the
+ * inbox. The pairs are kept: they outlive the rows. Returns `known` itself
+ * when nothing is new. Pure.
+ */
+export function learnSendIds(
+  known: ReadonlyMap<string, ReadonlySet<string>>,
+  prompts: readonly InboxIds[],
+  sent: readonly SentIds[],
+): ReadonlyMap<string, ReadonlySet<string>> {
+  let next: Map<string, Set<string>> | null = null;
+  const add = (client: string, ids: readonly (string | null | undefined)[]) => {
+    const have = (next ?? known).get(client);
+    const fresh = ids.filter((id): id is string => !!id && !have?.has(id));
+    if (fresh.length === 0) return;
+    next ??= new Map([...known].map(([key, value]) => [key, new Set(value)]));
+    next.set(client, new Set([...(have ?? []), ...fresh]));
+  };
+  for (const p of prompts) if (p.client_message_id) add(p.client_message_id, [p.message_id, p.wire_message_id]);
+  for (const s of sent)
+    for (const [client, ids] of next ?? known)
+      if (ids.has(s.message_id) || (s.wire_message_id && ids.has(s.wire_message_id))) add(client, [s.message_id, s.wire_message_id]);
+  return next ?? known;
 }
 
 // ── Replies ─────────────────────────────────────────────────────────────────

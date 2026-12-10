@@ -111,20 +111,14 @@ async function sessionContinues(projectId: string, sessionId: string | null): Pr
   return row.status === 'failed' ? 'failed' : 'continues';
 }
 
-/** The chat as the API answers it. `previous_session_ids`: the chat's older sessions, newest first. */
+/** The chat as the API answers it. `previous_session_ids`: the chat's older sessions, newest first (`earlierChatSessions`). */
 export async function serializeAgentChat(chat: ChatRow): Promise<BotChat> {
   const current = chat.currentSessionId ?? '';
-  const previous = await db
-    .select({ sessionId: agentChatRuns.sessionId })
-    .from(agentChatRuns)
-    .where(and(eq(agentChatRuns.chatId, chat.chatId), eq(agentChatRuns.trigger, 'chat'), ne(agentChatRuns.sessionId, current)))
-    .orderBy(desc(agentChatRuns.createdAt))
-    .limit(BOT_LIMITS.previous_sessions_max);
   return {
     bot_id: chat.agentName,
     session_id: current,
     generation: Math.max(1, chat.generation),
-    previous_session_ids: previous.map((row) => row.sessionId),
+    previous_session_ids: await earlierChatSessions(db, chat.chatId, current),
     member_count: 1,
   };
 }
@@ -306,12 +300,16 @@ async function rotateAgentChat(
   return serializeAgentChat(latest);
 }
 
-/** The chat's earlier sessions, newest first (at most `BOT_LIMITS.previous_sessions_max`), all but `current`. */
+/**
+ * The chat's earlier sessions, newest first (at most `BOT_LIMITS.previous_sessions_max`), all but `current`.
+ * A session the chat left has a settled run (the switch settles it). A run still `running` that is not current
+ * is staged: created, but its switch did not commit. It waits for adoption and is no earlier chat.
+ */
 async function earlierChatSessions(executor: Executor, chatId: string, current: string): Promise<string[]> {
   const rows = await executor
     .select({ sessionId: agentChatRuns.sessionId })
     .from(agentChatRuns)
-    .where(and(eq(agentChatRuns.chatId, chatId), eq(agentChatRuns.trigger, 'chat'), ne(agentChatRuns.sessionId, current)))
+    .where(and(eq(agentChatRuns.chatId, chatId), eq(agentChatRuns.trigger, 'chat'), ne(agentChatRuns.sessionId, current), ne(agentChatRuns.status, 'running')))
     .orderBy(desc(agentChatRuns.createdAt))
     .limit(BOT_LIMITS.previous_sessions_max);
   return rows.map((row) => row.sessionId);

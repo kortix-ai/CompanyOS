@@ -29295,7 +29295,7 @@
       "cancelReply": "Annulla risposta",
       "earlierFailed": "Impossibile caricare i messaggi precedenti.",
       "dismissFailed": "Impossibile ignorare la domanda. Riprova.",
-      "waitsElsewhere": "{count, plural, one {# richiesta attende in un'altra chat} other {# richieste attendono in altre chat}}",
+      "waitsElsewhere": "{count, plural, one {# richiesta attende fuori da questa chat} other {# richieste attendono fuori da questa chat}}",
       "openAsk": "Apri"
     },
     "panel": {

@@ -4,7 +4,8 @@
  *
  * - Session asks: `listOpenAsks` (the GET /asks service), then the GET /asks
  *   filter: not in a private channel the caller is outside of, a session the
- *   caller may open (`visibleAskSessionIds`), and `mayDecideAsk`.
+ *   caller may open (`visibleAskSessionIds`), and `mayDecideAsk`. A connector
+ *   approval takes the resolve route's rule on its own session (`askListable`).
  * - Review: `listInboxItems` with the `needs_you` segment (the GET /review/items
  *   service), which applies `projectReadView`, `changeRequestRowsVisible` and
  *   the per-call verdict. Native items and change requests also need
@@ -41,7 +42,7 @@ import type { ProjectReadView } from '../project-read-view';
 import { mayDecideAsk } from '../question-answer';
 import { readAskSessions } from '../session-ask-sessions';
 import { type SessionAsk, listOpenAsks, permissionTitle } from '../session-asks';
-import { inboxItem, openAskItem, patternsText, questionHeadline } from './items';
+import { type AskSessionPair, askListable, inboxItem, openAskItem, patternsText, questionHeadline } from './items';
 import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, isoOf, itemDetail, itemTitle } from './map';
 
 /** Rows read per table for `resolved_today`, before the caller's filter. */
@@ -86,19 +87,11 @@ export interface NeedsYouCaller {
 // ── Session asks ─────────────────────────────────────────────────────────────
 
 /** An ask row in the shape the GET /asks filter reads. */
-interface AskLike {
-  session_id: string;
-  surface_session_id: string;
-}
+type AskLike = AskSessionPair & { kind?: string };
 
-/** The asks of `rows` the caller may see and decide: the GET /asks filter, unchanged. */
+/** The asks of `rows` the caller may see and decide: the GET /asks filter (`askListable`). */
 async function decidableAsks<T extends AskLike>(caller: NeedsYouCaller, rows: readonly T[]): Promise<T[]> {
-  return (await decidableAsksOpenable(caller, rows)).rows;
-}
-
-/** {@link decidableAsks}, and the sessions of `rows` the caller may open. */
-async function decidableAsksOpenable<T extends AskLike>(caller: NeedsYouCaller, rows: readonly T[]): Promise<{ rows: T[]; openable: ReadonlySet<string> }> {
-  if (rows.length === 0) return { rows: [], openable: new Set() };
+  if (rows.length === 0) return [];
   const ids = rows.flatMap((row) => [row.session_id, row.surface_session_id]);
   const [approval, sessions, hidden, openable] = await Promise.all([
     caller.approvalCaller(),
@@ -106,13 +99,11 @@ async function decidableAsksOpenable<T extends AskLike>(caller: NeedsYouCaller, 
     hiddenSpaceIds(caller.projectId, caller.userId, caller.boundSessionId),
     visibleAskSessionIds(caller.loaded, ids, caller.visibility),
   ]);
-  const kept = rows.filter((row) => {
+  return rows.filter((row) => {
     const surfaceRow = sessions.get(row.surface_session_id) ?? sessions.get(row.session_id);
     if (surfaceRow?.spaceId && hidden.has(surfaceRow.spaceId)) return false;
-    if (!openable.has(row.session_id) && !openable.has(row.surface_session_id)) return false;
-    return mayDecideAsk(approval, sessions, row);
+    return askListable(row, { openable, reviewRead: caller.reviewView !== null, mayDecide: (pair) => mayDecideAsk(approval, sessions, pair) });
   });
-  return { rows: kept, openable };
 }
 
 /**
@@ -205,13 +196,8 @@ async function decidableAskSessions(caller: NeedsYouCaller): Promise<AskLike[]> 
  * depends only on its session and surface (`decidableAsks`).
  */
 export async function readOpenAsks(caller: NeedsYouCaller): Promise<SourceItem[]> {
-  const opened = new Set<string>();
-  const toItem = (ask: SessionAsk) => openAskItem(ask, caller.reviewView !== null, (sessionId) => opened.has(sessionId));
-  const read = async (asks: readonly SessionAsk[]) => {
-    const { rows, openable } = await decidableAsksOpenable(caller, asks);
-    for (const id of openable) opened.add(id);
-    return rows;
-  };
+  const toItem = (ask: SessionAsk) => openAskItem(ask, caller.reviewView !== null);
+  const read = (asks: readonly SessionAsk[]) => decidableAsks(caller, asks);
   const first = await listOpenAsks({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT });
   const decided = await read(first);
   if (first.length < OPEN_ASKS_READ_LIMIT) return decided.map(toItem);

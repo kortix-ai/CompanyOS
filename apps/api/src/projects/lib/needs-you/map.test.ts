@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { NEEDS_YOU_LIMITS, NeedsYouResponseSchema } from '@kortix/api-contract';
-import { inboxItem, openAskItem } from './items';
+import { askListable, inboxItem, openAskItem } from './items';
 import { type SourceItem, assembleNeedsYou, isTimeZone, isoOf, itemDetail, itemTitle, plainText, sessionIdsOf, startOfDay } from './map';
 
 const QID = '11111111-1111-4111-8111-111111111111';
@@ -115,25 +115,22 @@ describe('items', () => {
     expect(out.answer_session_id).toBe('worker');
   });
 
-  test('a connector approval links to the surface session when the caller may not open the session that made the call', () => {
-    const out = openAskItem(
-      {
-        id: `approval:${CALL}`,
-        kind: 'approval',
-        session_id: 'worker',
-        surface_session_id: 'root',
-        agent_name: null,
-        request_id: CALL,
-        title: 'gmail.send',
-        asked_at: '2026-12-09T10:00:00.000Z',
-        expires_at: null,
-        approval: { action: 'gmail.send' },
-      },
-      false,
-      (sessionId) => sessionId === 'root',
-    );
-    expect(out.href).toBe('/sessions/root');
-    expect(out.answer_session_id).toBe('root');
+  test('a child task\'s connector approval is listed only where its call can be decided, never on its surface', () => {
+    const child = { kind: 'approval', session_id: 'worker', surface_session_id: 'root' };
+    const decidedOn: string[] = [];
+    const mayDecide = (pair: { session_id: string; surface_session_id: string }) => {
+      decidedOn.push(pair.session_id, pair.surface_session_id);
+      return pair.session_id === 'root';
+    };
+    // The caller launched the surface (the DM), not the task: the resolve route refuses it, so it is not listed.
+    expect(askListable(child, { openable: new Set(['root', 'worker']), reviewRead: false, mayDecide })).toBe(false);
+    expect(decidedOn).toEqual(['worker', 'worker']);
+    // The caller decides on the task but opens only the surface and reads no Review: no control to reach.
+    expect(askListable(child, { openable: new Set(['root']), reviewRead: false, mayDecide: () => true })).toBe(false);
+    expect(askListable(child, { openable: new Set(['root']), reviewRead: true, mayDecide: () => true })).toBe(true);
+    expect(askListable(child, { openable: new Set(['worker']), reviewRead: false, mayDecide: () => true })).toBe(true);
+    // A question still answers on its surface.
+    expect(askListable({ ...child, kind: 'question' }, { openable: new Set(['root']), reviewRead: false, mayDecide: (pair) => pair.surface_session_id === 'root' })).toBe(true);
   });
 
   test('a permission ask lists its paths when it names more than one', () => {

@@ -29295,7 +29295,7 @@
       "cancelReply": "Откажи одговор",
       "earlierFailed": "Nije moguće učitati ranije poruke.",
       "dismissFailed": "Pitanje nije moglo da se odbaci. Pokušaj ponovo.",
-      "waitsElsewhere": "{count, plural, one {# zahtev čeka u drugom četu} few {# zahteva čekaju u drugim četovima} other {# zahteva čeka u drugim četovima}}",
+      "waitsElsewhere": "{count, plural, one {# zahtev čeka van ovog četa} few {# zahteva čekaju van ovog četa} other {# zahteva čeka van ovog četa}}",
       "openAsk": "Otvori"
     },
     "panel": {

@@ -29295,7 +29295,7 @@
       "cancelReply": "取消回复",
       "earlierFailed": "无法加载更早的消息。",
       "dismissFailed": "无法关闭此问题。请重试。",
-      "waitsElsewhere": "{count, plural, other {# 个请求在其他聊天中等待}}",
+      "waitsElsewhere": "{count, plural, other {# 个请求在此聊天之外等待}}",
       "openAsk": "打开"
     },
     "panel": {

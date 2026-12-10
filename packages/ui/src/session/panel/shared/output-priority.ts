@@ -114,12 +114,15 @@ export function sortOutputs(outputs: OutputItem[]): OutputItem[] {
  * context is gone. Null when nothing is actually openable — auto-presenting a
  * dead row would open a detail that can't render anything.
  */
+/** A file opens by its path; a published artifact (a deck, a doc) opens by its link. */
+const isOpenable = (output: OutputItem): boolean => Boolean(output.path) || (output.kind === 'artifact' && Boolean(output.url));
+
 export function selectPrimaryDeliverable(
   apps: OutputItem[],
   files: OutputItem[],
 ): OutputItem | null {
   const pick = (as: OutputItem[], fs: OutputItem[]): OutputItem | null =>
-    as.find((a) => a.url) ?? sortOutputs(fs).find((f) => f.path) ?? null;
+    as.find((a) => a.url) ?? sortOutputs(fs).find(isOpenable) ?? null;
   return (
     pick(
       apps.filter((a) => a.fresh),

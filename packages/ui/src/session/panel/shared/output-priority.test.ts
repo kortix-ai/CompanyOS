@@ -107,6 +107,13 @@ describe('selectPrimaryDeliverable (W2)', () => {
     expect(selectPrimaryDeliverable([], [css, pdf])).toBe(pdf);
   });
 
+  test('a published deck the agent handed over beats its own .pptx and .pdf exports', () => {
+    const deck = { callID: 'artifact:d1', name: 'Garden deck', kind: 'artifact', url: '/workspaces/p/artifacts/d1', shown: true, fresh: 'new' } as OutputItem;
+    const pptx = { ...file('Garden deck.pptx', 'presentation'), shown: true, fresh: 'new' } as OutputItem;
+    const pdf = { ...file('Garden deck.pdf'), shown: true, fresh: 'new' } as OutputItem;
+    expect(selectPrimaryDeliverable([], [deck, pptx, pdf])).toBe(deck);
+  });
+
   test('nothing openable → null', () => {
     expect(selectPrimaryDeliverable([], [])).toBeNull();
     const noPath = { callID: 'x', name: 'Image', kind: 'image' as const };

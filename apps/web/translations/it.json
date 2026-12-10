@@ -26690,7 +26690,13 @@
     },
     "makeEditable": "Make editable",
     "makeEditableHint": "Kortix rebuilds this file as a deck you can edit",
-    "makeEditablePrompt": "Use the kortix-slides skill to rebuild the PowerPoint file at {path} as an editable Kortix deck. Read every slide and recreate its text, images, tables, charts and speaker notes in the kortix-deck format, then publish it as a new slides artifact titled “{title}”. Keep the original file unchanged."
+    "makeEditablePrompt": "Use the kortix-slides skill to rebuild the PowerPoint file at {path} as an editable Kortix deck. Read every slide and recreate its text, images, tables, charts and speaker notes in the kortix-deck format, then publish it as a new slides artifact titled “{title}”. Keep the original file unchanged.",
+    "delete": "Delete",
+    "deleteTitle": "Delete “{name}”?",
+    "deleteHint": "It leaves Artifacts and its links stop working. Its files stay in Files.",
+    "deleted": "Deleted",
+    "renameFailed": "Could not rename the artifact. Try again.",
+    "artifactName": "Name"
   },
   "emailConnect": {
     "homeTitle": "Dove si trova la casella",

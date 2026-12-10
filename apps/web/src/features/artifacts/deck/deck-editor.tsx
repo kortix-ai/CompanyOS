@@ -40,6 +40,7 @@ import { askContext, askScope } from './deck-ask-model';
 import { KORTIX_AUTHOR } from './deck-comments';
 import { replyTo } from './deck-comments-model';
 import { mergeAgentEdit, restoreElements } from './deck-merge';
+import { setTitle } from './deck-model';
 import { createAssetUploads, createDeckWrite, stripAssets } from './deck-assets';
 import { clearAssetPreviews, dropAssetPreview, setAssetPreview, settleAssetPreview } from './deck-urls';
 import { DeckBottomBar, DeckHeaderControls, DeckNotes } from './deck-chrome';
@@ -61,6 +62,8 @@ import { useDeckClipboard } from './use-deck-clipboard';
 import { useDeckKeys } from './use-deck-keys';
 
 const PROPERTIES_KEY = 'kortix.deck.propertiesOpen';
+const NOTES_KEY = 'kortix.deck.notesOpen';
+const NOTES_HEIGHT_KEY = 'kortix.deck.notesHeight';
 /** Below this editor width the properties panel lies over the stage instead of beside it. */
 const PANEL_OVERLAY_BELOW = 1100;
 
@@ -200,6 +203,18 @@ export function DeckEditor({
     // The editor opens once per artifact; a new version reaches it through `refresh` below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [artifact.artifact_id, attempt]);
+
+  // ── Name ─────────────────────────────────────────────────────────────────
+  // A rename in the header writes the deck's <title> too: downloads and agents read the name from
+  // the file. Every undo step takes it and no step is added, so ⌘Z never brings the old name back.
+  // Only a change after open writes: opening a deck whose <title> differs saves nothing.
+  const named = useRef(artifact.title);
+  useEffect(() => {
+    const title = artifact.title;
+    if (!store || title === named.current) return;
+    named.current = title;
+    if (editable) store.getState().scrubHistory((html) => setTitle(html, title).html);
+  }, [artifact.title, editable, store]);
 
   // ── Assets ───────────────────────────────────────────────────────────────
   // Images and videos added in this editor. Each is saved on its own before the deck that
@@ -472,17 +487,23 @@ export function DeckEditor({
 
   // The properties panel: open or closed as this browser left it last.
   const [stageBridge] = useState(createStageBridge);
+  // The properties panel and the speaker notes keep their open state (and the notes their height)
+  // across decks and reloads, per browser.
   useEffect(() => {
     if (!store) return;
     try {
       if (localStorage.getItem(PROPERTIES_KEY) === '1') store.getState().setPropertiesOpen(true);
+      if (localStorage.getItem(NOTES_KEY) === '1') store.getState().setNotesOpen(true);
+      const height = Number(localStorage.getItem(NOTES_HEIGHT_KEY));
+      if (height) store.getState().setNotesHeight(height);
     } catch {
-      // Storage blocked: the panel starts closed.
+      // Storage blocked: the panels start closed.
     }
     return store.subscribe((s, prev) => {
-      if (s.propertiesOpen === prev.propertiesOpen) return;
       try {
-        localStorage.setItem(PROPERTIES_KEY, s.propertiesOpen ? '1' : '0');
+        if (s.propertiesOpen !== prev.propertiesOpen) localStorage.setItem(PROPERTIES_KEY, s.propertiesOpen ? '1' : '0');
+        if (s.notesOpen !== prev.notesOpen) localStorage.setItem(NOTES_KEY, s.notesOpen ? '1' : '0');
+        if (s.notesHeight !== prev.notesHeight) localStorage.setItem(NOTES_HEIGHT_KEY, String(s.notesHeight));
       } catch {
         // Storage blocked: the choice lasts until the page closes.
       }

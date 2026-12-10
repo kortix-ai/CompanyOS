@@ -726,7 +726,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(true)}>
-              <XCircleIcon /> {t('remove')}
+              <XCircleIcon /> {t('delete')}
             </DropdownMenuItem>
           </>
         ) : null}
@@ -1227,15 +1227,15 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}
-        title={t('removeTitle')}
-        description={t('removeHint')}
-        confirmLabel={t('remove')}
+        title={t('deleteTitle', { name: artifact?.title ?? '' })}
+        description={t('deleteHint')}
+        confirmLabel={t('delete')}
         confirmVariant="destructive"
         isPending={mutations.remove.isPending}
         onConfirm={async () => {
           await mutations.remove.mutateAsync(artifactId);
           pruneFrames(new Set(), (key) => key.startsWith(`artifact:${artifactId}:`), true);
-          successToast(t('removed'));
+          successToast(t('deleted'));
           if (onClose) onClose();
           else router.push(libraryHref(projectId, artifact?.folder_id));
         }}

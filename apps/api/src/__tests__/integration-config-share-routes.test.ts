@@ -353,6 +353,52 @@ describe('removing a person from the project takes their config grants (item 3)'
   });
 });
 
+describe('a person who stops reaching the workspace through a team loses their config shares (Strix 3)', () => {
+  /** An account of several workspaces (split_pending), and a person who reaches `w` only through a new team with the member role on it. */
+  async function viaTeamOnly() {
+    const s = await sharing();
+    await db.update(projects).set({ splitPending: true }).where(eq(projects.projectId, s.w.projectId));
+    clearWorkspaceFacts();
+    clearAuthorizeCaches();
+    const member = await person(s.w, 'none');
+    const [team] = await db.insert(accountGroups).values({ accountId: s.w.accountId, name: 'Synthetic reach team' }).returning({ groupId: accountGroups.groupId });
+    await db.insert(accountGroupMembers).values({ groupId: team!.groupId, userId: member.userId });
+    await db.execute(sql`
+      insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+      select ${s.w.accountId}::uuid, 'group', ${team!.groupId}::uuid, role_id, 'project', ${s.w.projectId}::uuid
+        from kortix.roles where account_id is null and scope_type = 'project' and key = 'member'`);
+    clearAuthorizeCaches();
+    expect((await s.put(s.w, { path: '/Skills/triage', principalType: 'user', principalId: member.userId, level: 'read' })).status).toBe(200);
+    const held = async () => (await configRows(s.w)).filter((r) => r.who === `user:${member.userId}`).map((r) => [r.path, r.level]);
+    expect(await held()).toEqual([['/Skills/triage', 'read']]);
+    return { ...s, member, teamId: team!.groupId, held };
+  }
+
+  test('removed from the team: the share goes; added back to the team: it does not count again', async () => {
+    const { w, member, teamId, held } = await viaTeamOnly();
+    const removed = await call(w, 'DELETE', `/v1/accounts/${w.accountId}/iam/groups/${teamId}/members/${member.userId}`);
+    expect([removed.status, removed.body.removed]).toEqual([200, true]);
+    expect(await held()).toEqual([]);
+    await db.insert(accountGroupMembers).values({ groupId: teamId, userId: member.userId });
+    clearAuthorizeCaches();
+    expect(await held()).toEqual([]);
+  });
+
+  test('the team deleted: the share goes', async () => {
+    const { w, teamId, held } = await viaTeamOnly();
+    const deleted = await call(w, 'DELETE', `/v1/accounts/${w.accountId}/iam/groups/${teamId}`);
+    expect([deleted.status, deleted.body.deleted]).toEqual([200, true]);
+    expect(await held()).toEqual([]);
+  });
+
+  test('removed from a team while a role of their own still reaches the workspace: the share stays', async () => {
+    const { w, member, teamId, held } = await viaTeamOnly();
+    await insertIntoView(db, projectMembers, { accountId: w.accountId, projectId: w.projectId, userId: member.userId, projectRole: 'member' });
+    expect((await call(w, 'DELETE', `/v1/accounts/${w.accountId}/iam/groups/${teamId}/members/${member.userId}`)).status).toBe(200);
+    expect(await held()).toEqual([['/Skills/triage', 'read']]);
+  });
+});
+
 describe("a prompt in the agents folder takes its agent file's access (item 2)", () => {
   test('/Config/agents/writer.md lists the access of /Agents/writer.yaml; a share of it is 400 naming that file', async () => {
     const { w, put, get } = await sharing('seeded', { ...CONFIG, 'agents/writer/prompt.md': 'Synthetic prompt.\n' });

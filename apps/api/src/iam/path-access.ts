@@ -418,6 +418,36 @@ export function levelTreePath(configPath: string, root: string): string {
 }
 
 /**
+ * Every config path whose own level tree path ({@link ownLevelTreePath}) is
+ * `tree`: the one {@link configTreeSource} names, and beside a root in a
+ * folder (`config/kortix.yaml`), for `/Skills` and a path below it, the
+ * repository root's `skills/<rest>` too. Config grants stand on level tree
+ * paths, so a grant on `tree` names a file while any of these holds one.
+ */
+export function levelTreeSources(tree: string, root: string): string[] {
+  const own = configTreeSource(tree, root);
+  const out = own === null ? [] : [own];
+  if (skillsFolderOf(root) === 'skills') return out;
+  if (tree === CONFIG_TREE.skills) out.push('skills');
+  else if (tree.startsWith(`${CONFIG_TREE.skills}/`)) out.push(`skills/${tree.slice(CONFIG_TREE.skills.length + 1)}`);
+  return out;
+}
+
+/**
+ * The level tree path ({@link levelTreePath}) of config path `configPath`
+ * when it names that path itself: its own tree path, or the `/Skills` path
+ * of the repository root's `skills` folder beside a root in a folder. Null
+ * for a path whose level is another file's: a path of an agents folder that
+ * is not the agent file beside the root (an agent's prompt takes its agent
+ * file's level, and removing it never touches that file's grants).
+ */
+export function ownLevelTreePath(configPath: string, root: string): string | null {
+  const level = levelTreePath(configPath, root);
+  const path = configRelativePath(configPath) ?? configPath;
+  return levelTreeSources(level, root).includes(path) ? level : null;
+}
+
+/**
  * The agent a path of an agents folder ({@link levelTreePath}) belongs to:
  * the first name below the folder, up to its first dot; `''` for the folder
  * itself; null for a path of no agents folder.

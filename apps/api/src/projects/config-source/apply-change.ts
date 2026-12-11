@@ -211,6 +211,7 @@ import {
   agentOfTree,
   fileAgents,
   agentPermissionLinesChanged,
+  configTreeSource,
   configWriteAction,
   configWriteTargets,
   decideWrite,
@@ -228,6 +229,7 @@ import {
   treeWriteAction,
   joinRequirements,
   listConfigGrants,
+  ownLevelTreePath,
   REMOVAL_OF_SHARED_NEEDS_MANAGE,
   writeLevel,
   type ConfigAccessFacts,
@@ -638,13 +640,15 @@ async function checkAt(
   // A person's hold (`path_access` on): an access refusal holds only when no other check refuses (a secret, a
   // trigger's agent check): those answer as without a hold, so a suggestion never stores what a save refuses.
   const personHold = opts.hold === 'when_access_needed' || opts.hold === 'join_when_access_needed';
-  // AD37: whether the version the change makes still holds a file under `folder`: `on`'s listing, less the removes,
-  // plus the writes. A listing that fails counts as cleared (the removal then needs manage).
+  // AD37: whether the version the change makes still holds a file at `path` or under it: the writes, else `on`'s file
+  // or listing, less the removes. A read that fails counts as cleared (the removal then needs manage).
   const removed = new Set(planned.removes);
-  const remains = async (folder: string): Promise<boolean> => {
-    if (planned.files.some((f) => f.path.startsWith(`${folder}/`))) return true;
+  const remains = async (path: string): Promise<boolean> => {
+    if (planned.files.some((f) => f.path === path || f.path.startsWith(`${path}/`))) return true;
+    if (removed.has(path)) return false;
     try {
-      return (await on.reader.list(folder, true)).some(([path]) => !removed.has(path));
+      if ((await on.file(path)) !== null) return true;
+      return (await on.reader.list(path, true)).some(([listed]) => !removed.has(listed));
     } catch {
       return false;
     }
@@ -1594,14 +1598,16 @@ async function agentsHeld(
 }
 
 /**
- * AD37 ({@link REMOVAL_OF_SHARED_NEEDS_MANAGE}): `needs` with manage for each
- * removed path whose removal clears a config grant of a principal other than
- * the remover (`clearedTreePaths`: the removed file, a folder whose last file
- * goes). A removed agent's own grants go with it and count for no one. A
- * person who is a workspace owner or admin removes it at write, as they
- * share at write. Reads the project's config grants (the principal's load
- * holds them) only when the change removes a path; lists a folder only where
- * another principal's grant sits at or below it.
+ * AD37 ({@link REMOVAL_OF_SHARED_NEEDS_MANAGE}): `needs` with manage at each
+ * tree path the change clears (`clearedTreePaths`: a removed file, a folder
+ * whose last file goes) that holds a config grant of a principal other than
+ * the remover, on it or below it (G1: a folder's grants go with its last
+ * file, so the folder asks manage, not the file). A removed agent's own
+ * grants go with it and count for no one. A person or a service account
+ * that is a workspace owner or admin removes it at write, as they share at
+ * write (AD18). Reads the project's config grants (the principal's load holds
+ * them) only when the change removes a path; reads a path of the version
+ * only where another principal's grant sits at or below it.
  */
 async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: string): Promise<WriteNeed[]> {
   const { actor, planned, project } = input;
@@ -1620,7 +1626,9 @@ async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: 
     return ownAccounts.get(name)!;
   };
   const sharedAt = new Map<string, boolean>();
-  for (const tree of new Set(planned.removes.map((path) => treePath(path, root)))) {
+  for (const path of planned.removes) {
+    const tree = ownLevelTreePath(path, root);
+    if (tree === null || sharedAt.has(tree)) continue;
     const at = others.filter((g) => pathWithinFolder(g.path, tree));
     const agent = agentOfTree(tree);
     const own = agent !== null && at.some((g) => g.principalType === 'agent') ? await accountOf(agent) : null;
@@ -1629,10 +1637,19 @@ async function sharedRemovalNeeds(input: AccessInput, needs: WriteNeed[], root: 
   const carries = (tree: string) => sharedAt.get(tree) ?? others.some((g) => pathWithinFolder(g.path, tree));
   const cleared = await clearedTreePaths({ removed: planned.removes, root, exists: input.remains }, carries);
   if (cleared.length === 0) return needs;
-  const shared = new Set(planned.removes.filter((path) => cleared.some((tree) => pathWithinFolder(treePath(path, root), tree))));
-  if (shared.size === 0) return needs;
-  if (input.principal.kind === 'person' && ['owner', 'admin'].includes((await workspaceRoleFor(actor, project.projectId)) ?? '')) return needs;
-  return needs.map((n) => (shared.has(n.path) && n.need === 'write' ? { ...n, need: 'manage', shared: true } : n));
+  if ((input.principal.kind === 'person' || input.principal.kind === 'service_account') && ['owner', 'admin'].includes((await workspaceRoleFor(actor, project.projectId)) ?? '')) {
+    return needs;
+  }
+  const out = [...needs];
+  for (const tree of cleared) {
+    // The removed path the tree path stands for, else its config path: each takes the tree path's level (`levelTreePath`).
+    const path = planned.removes.find((p) => ownLevelTreePath(p, root) === tree) ?? configTreeSource(tree, root);
+    if (path === null) continue;
+    const at = out.findIndex((n) => n.path === path);
+    if (at < 0) out.push({ path, need: 'manage', shared: true });
+    else if (out[at]!.need === 'write') out[at] = { ...out[at]!, need: 'manage', shared: true };
+  }
+  return out;
 }
 
 /** The agents whose `prompt_file` names a path, in the manifest of any of `versions` ({@link promptFileAgents}). */
@@ -1804,6 +1821,12 @@ async function keepGrantsAfterSave(
       grantsAfter,
       creator: await creatorOf(actor, opts, principal),
       seeded: access.seeded,
+      on: access.on,
+      // A renamed agent's grants move only where the writer may share (AD18); Kortix itself moves every grant.
+      mayShare:
+        opts.system || actor.credential.kind === 'sandbox'
+          ? null
+          : async (trees) => (await import('../config-share')).shareableTrees(actor, project.projectId, trees),
     });
     // An earlier save's upkeep failed: every stale grant goes now, after this save's own upkeep (so a rename in it
     // still moves its grants), and the mark is cleared.

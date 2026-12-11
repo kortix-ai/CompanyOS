@@ -46,7 +46,7 @@ import {
   agentSeedLevels,
   CONFIG_PATH_ACTION_WARNING,
   CONFIG_TREE,
-  configTreeSource,
+  levelTreeSources,
   listConfigGrants,
   PATH_ACCESS_RECONCILE_KEY,
   PATH_ACCESS_SEED_KEY,
@@ -262,10 +262,18 @@ export async function staleConfigGrants(project: Pick<ProjectRow, 'accountId' | 
   const paths = [...new Set(grants.map((g) => g.path))].filter((path) => !tops.has(path));
   const cv = paths.length > 0 ? await findConfigVolume(project.projectId) : null;
   if (paths.length > 0 && !cv) throw new ConfigGrantPruneUnavailableError(new Error('no config volume'));
+  // A grant stands on a level tree path: it names a file while any config path of it holds one (`levelTreeSources`:
+  // beside a root in a folder, `/Skills/<s>` is `config/skills/<s>` and the repository root's `skills/<s>`).
   for (const path of paths) {
-    const source = configTreeSource(path, at.root);
     try {
-      held.set(path, source !== null && (await statConfigPath(cv!, source, at.version)) !== null);
+      let found = false;
+      for (const source of levelTreeSources(path, at.root)) {
+        if ((await statConfigPath(cv!, source, at.version)) !== null) {
+          found = true;
+          break;
+        }
+      }
+      held.set(path, found);
     } catch (err) {
       throw new ConfigGrantPruneUnavailableError(err);
     }

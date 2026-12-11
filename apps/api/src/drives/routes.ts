@@ -19,6 +19,8 @@ import { usableDriveAgents } from './agent-drives';
 import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { rejectSandboxTokens } from '../middleware/reject-sandbox-tokens';
+import { impersonationDeniedError } from '../middleware/impersonation';
+import { getImpersonationContext } from '../shared/impersonation';
 import { auth, defaultHook, errors, json, makeOpenApiApp } from '../openapi';
 import { actorOf } from '../iam/actor';
 import { PROJECT_ACTIONS } from '../iam/actions';
@@ -637,9 +639,13 @@ async function configTreeReadGate(c: DriveContext, caller: Caller, tree: ConfigT
  * config grant at read or above on the config path of every tree path of
  * `paths`, S4 `ConfigRequestPaths`, as that route takes one), then a
  * person's direct save without `project.gitops.push` (403). Asked before
- * every check of the tree, as that route asks it before its own.
+ * every check of the tree, as that route asks it before its own. Under an
+ * act-as grant: 403 `impersonation_invalid` first, as that route answers.
  */
 async function configTreeWriterFor(c: DriveContext, caller: Caller, tree: ConfigTree, paths: readonly string[]): Promise<ConfigTreeWriter | Response> {
+  // Act-as never saves the config: the projects routes that write it are refused for a grant (shared/impersonation.ts),
+  // and so is every Files write in the config tree, with the same 403 `impersonation_invalid`, before any check.
+  if (getImpersonationContext()) throw impersonationDeniedError();
   const { row } = caller.project;
   // The config path each tree path stands on (a folder's: a grant on it covers every file below). One that names none
   // (`/Config` itself, a path no config path maps to) takes no grant: IAM's read right decides.

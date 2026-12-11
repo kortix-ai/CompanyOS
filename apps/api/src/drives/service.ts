@@ -104,7 +104,9 @@ import {
 } from './project-folder';
 import { projectsView } from '../workspaces/rows';
 import { objectGrantScoped } from '../iam/workspace-scope';
-import { pathLevel } from '../iam/path-access';
+import { pathAccessSeedOf, pathLevel } from '../iam/path-access';
+import { workspaceMembersAmong } from '../iam/membership-read';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 
 export type DriveRow = typeof drives.$inferSelect;
 
@@ -501,9 +503,10 @@ export async function deleteOldPeopleGrants(projectId: string | null): Promise<n
  * while `path_access` is on, both kinds, since a share with a person counts
  * then and must not count again when they are added back; while it is off
  * on a seeded workspace, the config grants only (a Drive share with a person
- * stays inert, as before). Removing them from the account revokes every
- * grant they hold already (accounts/core/offboard-member.ts). Returns the
- * number revoked.
+ * stays inert, as before). An access change that leaves them outside the
+ * workspace runs it too, by Kortix ({@link revokeSharesOfUnreached}).
+ * Removing them from the account revokes every grant they hold already
+ * (accounts/core/offboard-member.ts). Returns the number revoked.
  */
 export async function revokePersonShares(
   writer: Writer,
@@ -530,6 +533,49 @@ export async function revokePersonShares(
     );
   for (const row of rows) await revokeAssignment(writer, accountId, row.assignmentId, { skipWriterAuthz: true });
   return rows.length;
+}
+
+/**
+ * Revokes the person shares ({@link revokePersonShares}, by Kortix) of each
+ * person in `scope` who no longer reaches the workspace they hold one in
+ * (iam/membership-read.ts `workspaceMembersAmong`, the rule
+ * `effectiveProjectRole` uses): their config grants while `path_access` is
+ * on or the workspace is seeded, and their manual Drive shares while it is
+ * on, as removing them from the project revokes them. An access change runs
+ * it ({@link followAccessChange}): a team membership removed, a team
+ * deleted, a role revoked, lowered or lapsed. So a share never counts again
+ * when the person reaches the workspace again (added back to the team). One
+ * read when no person in `scope` holds a share. Returns the number revoked.
+ */
+export async function revokeSharesOfUnreached(scope: { accountId: string } | { projectId: string }): Promise<number> {
+  const held = await db
+    .selectDistinct({ accountId: roleAssignments.accountId, projectId: roleAssignments.scopeId, userId: roleAssignments.principalId, objectType: roleAssignments.objectType })
+    .from(roleAssignments)
+    .where(
+      and(
+        'accountId' in scope ? eq(roleAssignments.accountId, scope.accountId) : eq(roleAssignments.scopeId, scope.projectId),
+        objectGrantScoped(),
+        eq(roleAssignments.principalType, 'user'),
+        or(eq(roleAssignments.objectType, 'config'), and(eq(roleAssignments.objectType, 'folder'), eq(roleAssignments.source, 'manual'))),
+      ),
+    );
+  if (held.length === 0) return 0;
+  let revoked = 0;
+  for (const projectId of new Set(held.map((h) => h.projectId).filter((id): id is string => id !== null))) {
+    const rows = held.filter((h) => h.projectId === projectId);
+    const [project] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId));
+    if (!project) continue;
+    const on = resolveFeatureFlag(project.metadata, 'path_access');
+    const seeded = pathAccessSeedOf(project.metadata) !== null;
+    const holders = [...new Set(rows.filter((h) => (h.objectType === 'config' ? on || seeded : on)).map((h) => h.userId))];
+    if (holders.length === 0) continue;
+    const accountId = rows[0]!.accountId;
+    const reached = new Set((await workspaceMembersAmong(accountId, projectId, holders)).map((r) => r.user_id));
+    for (const userId of holders) {
+      if (!reached.has(userId)) revoked += await revokePersonShares(SYSTEM_ACTOR, accountId, projectId, userId, { folderShares: on });
+    }
+  }
+  return revoked;
 }
 
 /**
@@ -2300,6 +2346,8 @@ async function projectFolderInLine(box: { sessionId: string; accountId: string; 
  * runs this after its write and its IAM cache bust, and waits for it:
  * `enforceDriveMounts` answers once each box is in line or recorded as a
  * pending revocation, which the API fences and the drive worker retries.
+ * An account or project scope first revokes the shares of each person who
+ * no longer reaches a workspace ({@link revokeSharesOfUnreached}).
  * Inside a SCIM write's transaction it runs after the
  * commit, outside the transaction and the directory lock, and the SCIM answer
  * still waits for it (shared/after-commit.ts). Never throws.
@@ -2376,6 +2424,13 @@ async function withoutPersonalFolders(
 }
 
 async function followAccessChangeNow(scope: { accountId: string } | { projectId: string } | { sessionId: string }): Promise<void> {
+  if (!('sessionId' in scope)) {
+    try {
+      await revokeSharesOfUnreached(scope);
+    } catch (err) {
+      logger.error('[drives] REVOCATION: revoking the shares of people who no longer reach a workspace failed:', { error: err instanceof Error ? err.message : String(err) });
+    }
+  }
   const where =
     'sessionId' in scope
       ? eq(projectSessions.sessionId, scope.sessionId)

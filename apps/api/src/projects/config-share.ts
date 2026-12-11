@@ -120,6 +120,47 @@ export async function configShareView(actor: Actor, projectId: string, tree: str
 }
 
 /**
+ * The tree paths of `trees` that `actor` may share (AD18, as
+ * {@link ConfigShareView}'s `mayShare` decides it): manage at the path, or a
+ * person or service account that is a workspace owner or admin, inside its
+ * key's scope. An agent counts by its level only, and a session that acts as
+ * its person (My Kortix) reads at most, so it shares none. A renamed
+ * agent's grants move only to these (config-grant-upkeep.ts): a moved grant
+ * is one its writer makes. Reads the caller's facts once, and asks each write
+ * action once.
+ */
+export async function shareableTrees(actor: Actor, projectId: string, trees: readonly string[]): Promise<Set<string>> {
+  const out = new Set<string>();
+  if (trees.length === 0) return out;
+  const row = await loadProjectRow(projectId);
+  if (!row) return out;
+  const root = row.manifestPath ?? 'kortix.yaml';
+  const project = { type: 'project' as const, id: projectId };
+  const [principal, reads, role, agents, skills] = await Promise.all([
+    loadConfigPrincipal(actor, projectId),
+    authorize(actor, PROJECT_ACTIONS.PROJECT_FILE_READ, project),
+    workspaceRoleFor(actor, projectId),
+    objectRuleFor(actor, projectId, 'agent'),
+    objectRuleFor(actor, projectId, 'skill'),
+  ]);
+  const seeded = pathAccessSeedOf(row.metadata) !== null;
+  const ownerOrAdmin = (principal.kind === 'person' || principal.kind === 'service_account') && (role === 'owner' || role === 'admin');
+  const writes = new Map<string, boolean>();
+  for (const tree of new Set(trees)) {
+    const at = levelTreeOf(tree, root);
+    const action = configTreeWriteAction(at, root);
+    if (!writes.has(action)) writes.set(action, (await authorize(actor, action, project)).allowed);
+    const may = (a: string) => (a === action && writes.get(action) === true) || (a === PROJECT_ACTIONS.PROJECT_FILE_READ && reads.allowed);
+    const closed = closedName(at, (name) => !agents.usable(name), (slug) => !skills.usable(slug));
+    const raw = configShareLevel(at, root, may, { ...principal, seeded }, { closed, holdsClosed: at === CONFIG_TREE.agents && !agents.everyUsable });
+    const level: PathLevel = principal.kind === 'borrowed' && raw !== 'none' ? 'read' : raw;
+    const inScope = !principal.keyScopes || keyScopeAllows(principal.keyScopes, action);
+    if (inScope && (level === 'manage' || ownerOrAdmin)) out.add(tree);
+  }
+  return out;
+}
+
+/**
  * Whether level tree path `at` belongs to an agent or a skill the read scope
  * closes: `/Agents/<name>.yaml` (or `.yml`) of a closed agent name, and
  * `/Skills/<slug>` or a path below it of a closed skill slug. A top folder

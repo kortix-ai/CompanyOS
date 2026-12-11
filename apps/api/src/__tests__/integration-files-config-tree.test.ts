@@ -446,6 +446,39 @@ describe('path_access on: the config in the Files tree, at the caller\'s level',
     expect(await fx.heldFiles(request!.crId)).toEqual([{ path: 'workflows/weekly.md', content: `${edited}\nBy an agent.\n`, mode: 0o644 }]);
   });
 
+  test("act-as never writes the config through Files: content, move and delete in the config tree → 403 impersonation_invalid, nothing saved; a Drive path keeps today's answer (Strix 4)", async () => {
+    const w = await treeWorkspace(true);
+    const { driveId, volume } = await driveOf(w, { 'team/a.md': 'team notes\n' });
+    const minted = await app.request('/v1/admin/api/impersonate', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${operator.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ account_id: w.accountId, reason: 'synthetic: Strix 4' }),
+    });
+    expect(minted.status).toBe(200);
+    const { grant_id: grantId } = (await minted.json()) as { grant_id: string };
+    const actAs = { 'x-kortix-impersonate': grantId };
+    const head = fx.headOf(w);
+    const refusals = [
+      await files(operator.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/worker.yaml')}`, { body: agentFile('worker', 'Rewritten by act-as.'), headers: actAs }),
+      await files(operator.token, 'PUT', `${driveId}/files/content?path=${q('/Agents/intruder.yaml')}`, { body: agentFile('intruder', 'Synthetic.'), headers: actAs }),
+      await files(operator.token, 'POST', `${driveId}/files/move`, { json: { from: '/Agents/worker.yaml', to: '/Agents/renamed.yaml' }, headers: actAs }),
+      await files(operator.token, 'DELETE', `${driveId}/files?path=${q('/Agents/worker.yaml')}`, { headers: actAs }),
+      await files(operator.token, 'DELETE', `${driveId}/files?path=${q('/Config/workflows/daily.md')}`, { headers: actAs }),
+    ];
+    for (const r of refusals) expect([r.status, r.json]).toEqual([403, { error: 'Impersonation grant is not valid', code: 'impersonation_invalid' }]);
+    expect(fx.headOf(w)).toBe(head);
+    expect(fx.fileAtHead(w, 'agents/worker.yaml')).toBe(CONFIG['agents/worker.yaml']!);
+    // Reads stay open under act-as, in the config tree and the Drive.
+    expect(await files(operator.token, 'GET', `${driveId}/files/content?path=${q('/Agents/worker.yaml')}`, { headers: actAs })).toMatchObject({ status: 200, text: CONFIG['agents/worker.yaml'] });
+    expect(await files(operator.token, 'GET', `${driveId}/files/content?path=${q('/team/a.md')}`, { headers: actAs })).toMatchObject({ status: 200, text: 'team notes\n' });
+    // A Drive write under act-as: the answer the owner gets, as before (this fake stores no Drive upload).
+    const asOwner = await files(w.token, 'PUT', `${driveId}/files/content?path=${q('/team/b.md')}`, { body: 'notes\n' });
+    const asActAs = await files(operator.token, 'PUT', `${driveId}/files/content?path=${q('/team/b.md')}`, { body: 'notes\n', headers: actAs });
+    expect([asActAs.status, asActAs.json.code]).toEqual([asOwner.status, asOwner.json.code]);
+    expect(asActAs.json.code).not.toBe('impersonation_invalid');
+    expect([...fake.volumes.get(volume)!.get('')!.keys()]).toEqual(['team/a.md']);
+  });
+
   test('nothing moves between the config tree and the Drive: 409 files_move_crosses_config', async () => {
     const w = await treeWorkspace(true);
     const { driveId, volume } = await driveOf(w, { 'team/a.md': 'team notes\n' });

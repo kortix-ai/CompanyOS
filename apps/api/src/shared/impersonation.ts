@@ -182,6 +182,10 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // durable grant row that outlives the hour and reaches every later session.
   // The routes write it as Kortix, past the assignment writer's own refusal of
   // act-as, so the route is refused here. Reading who has access stays open.
+  // The Files writes beside it (content, move, delete) stay open for the
+  // Drive; in the config tree (`path_access` on) they save the config, so the
+  // config tree writer refuses them with the same 403 (drives/routes.ts
+  // `configTreeWriterFor`).
   { re: /^\/v1\/drives\/[^/]+\/access(\/|$)/ },
   // Audit webhooks. Pointing the customer's audit stream at an operator URL
   // exfiltrates their events and survives the grant.

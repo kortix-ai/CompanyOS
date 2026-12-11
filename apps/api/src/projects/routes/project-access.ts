@@ -180,18 +180,21 @@ export function registerProjectAccessRoutes(): void {
     }
 
     const writer = await actorOf(c, loaded.row.accountId);
-    await revokeProjectRole(writer, loaded.row.accountId, projectId, {
-      type: 'user',
-      id: targetUserId,
-    });
     // `path_access` on: a Drive share with a person counts, so their manual shares in this
     // project go with them (Drive-style Access Plan A2.6). Off, they stay inert, as before.
     // Their config grants go whatever the flag: only a seeded workspace (or one with the
-    // flag on) holds any, and they must not count again when the flag is on again.
+    // flag on) holds any, and they must not count again when the flag is on again. Before
+    // the role: the role's revoke revokes the shares of whoever no longer reaches the
+    // workspace (drives/service.ts `revokeSharesOfUnreached`), as Kortix; these name the
+    // person who removed them.
     const pathAccess = resolveFeatureFlag(loaded.row.metadata, 'path_access');
     if (pathAccess || pathAccessSeedOf(loaded.row.metadata) !== null) {
       await revokePersonShares(writer, loaded.row.accountId, projectId, targetUserId, { folderShares: pathAccess });
     }
+    await revokeProjectRole(writer, loaded.row.accountId, projectId, {
+      type: 'user',
+      id: targetUserId,
+    });
     invalidateIamCacheForUser(targetUserId);
 
     return c.json({ ok: true }, 200);

@@ -26066,6 +26066,8 @@
     "newDoc": "Nouveau document",
     "untitledDoc": "Document sans titre",
     "untitledSheet": "Feuille sans titre",
+    "untitledCanvas": "Canevas sans titre",
+    "canvasCreateFailed": "Impossible de créer le canevas.",
     "history": "Historique",
     "historyEmpty": "Aucun enregistrement dans l’historique récent de Fichiers.",
     "saves": "{count} enregistrements",
@@ -26188,6 +26190,86 @@
       "undo": "Annuler",
       "editTitle": "Modifier le titre",
       "chat": "Chat"
+    },
+    "canvas": {
+      "loadFailed": "Impossible d’ouvrir ce canevas.",
+      "retry": "Réessayer",
+      "empty": "Choisissez un outil ci-dessous, ou demandez à Kortix d’organiser le canevas.",
+      "emptyReadOnly": "Ce canevas est vide.",
+      "newBoard": "Plan de travail {n}",
+      "newSection": "Section",
+      "pageN": "Page {n}",
+      "addPage": "Ajouter une page",
+      "renamePage": "Renommer la page",
+      "deletePage": "Supprimer la page",
+      "ask": "Demander à Kortix",
+      "send": "Envoyer",
+      "askPlaceholder": "Demandez à Kortix à propos de ce canevas…",
+      "askPlaceholderSelection": "Demandez à Kortix à propos des {n} éléments sélectionnés…",
+      "askCanvas": "{text}\n\n(Sur le canevas « {title} ».)",
+      "askSelection": "{text}\n\n(Sur le canevas « {title} », à propos de : {items}.)",
+      "zoomIn": "Zoom avant",
+      "zoomOut": "Zoom arrière",
+      "zoomFit": "Tout afficher",
+      "zoomSelection": "Afficher la sélection",
+      "zoom100": "Zoom à 100 %",
+      "fill": "Remplissage",
+      "size": "Taille",
+      "interact": "Interagir",
+      "openBoard": "Ouvrir dans un nouvel onglet",
+      "duplicate": "Dupliquer",
+      "more": "Organiser",
+      "front": "Mettre au premier plan",
+      "back": "Mettre à l’arrière-plan",
+      "arrangeRow": "Aligner en ligne",
+      "arrangeColumn": "Aligner en colonne",
+      "arrangeGrid": "Disposer en grille",
+      "alignLeft": "Aligner à gauche",
+      "alignTop": "Aligner en haut",
+      "lock": "Verrouiller",
+      "unlock": "Déverrouiller",
+      "delete": "Supprimer",
+      "release": "Libérer de {owner}",
+      "tools": {
+        "select": "Sélection",
+        "hand": "Main",
+        "text": "Texte",
+        "board": "Plan de travail",
+        "sticky": "Note adhésive",
+        "pen": "Stylo",
+        "shapes": "Formes",
+        "rect": "Rectangle",
+        "oval": "Ellipse",
+        "diamond": "Losange",
+        "arrow": "Flèche",
+        "line": "Ligne",
+        "section": "Section",
+        "task": "Tâche"
+      },
+      "fills": {
+        "yellow": "Jaune",
+        "orange": "Orange",
+        "red": "Rouge",
+        "pink": "Rose",
+        "purple": "Violet",
+        "blue": "Bleu",
+        "teal": "Bleu canard",
+        "green": "Vert",
+        "gray": "Gris"
+      },
+      "sizes": {
+        "s": "Petit",
+        "m": "Moyen",
+        "l": "Grand",
+        "xl": "Très grand",
+        "xxl": "Énorme"
+      },
+      "status": {
+        "todo": "À faire",
+        "doing": "En cours",
+        "blocked": "Bloquée",
+        "done": "Terminée"
+      }
     },
     "sheet": {
       "loadError": "Impossible d’ouvrir cette feuille.",
@@ -27983,6 +28065,7 @@
     "artifactSheet": "Feuille de calcul",
     "artifactSlides": "Diapositives",
     "artifactPdf": "PDF",
+    "artifactCanvas": "Canevas",
     "artifactUpdated": "Mis à jour le {date}"
   },
   "subscriptionUsage": {
@@ -28946,7 +29029,8 @@
       "sheet": "Feuilles",
       "doc": "Documents",
       "pdf": "PDF",
-      "page": "Pages"
+      "page": "Pages",
+      "canvas": "Canevas"
     },
     "kind": {
       "app": "Application",
@@ -28955,6 +29039,7 @@
       "doc": "Document",
       "pdf": "PDF",
       "page": "Page",
+      "canvas": "Canevas",
       "folder": "Dossier"
     },
     "empty": {
@@ -28973,6 +29058,10 @@
       "page": {
         "title": "Aucune page pour l’instant",
         "description": "Les pages web publiées par les agents apparaissent ici."
+      },
+      "canvas": {
+        "title": "Aucun canevas pour l’instant",
+        "description": "Les canevas que vous et vos agents créez apparaissent ici."
       },
       "app": {
         "title": "Aucune application pour l’instant",

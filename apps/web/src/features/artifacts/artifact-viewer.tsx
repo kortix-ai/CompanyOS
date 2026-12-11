@@ -92,6 +92,7 @@ import { VISIBILITY_ICON, libraryHref, relativeTime } from './artifact-meta';
 import { AskAgentSheet } from './ask-agent-sheet';
 import { DocEditor, type DocSaveStatus } from './doc-editor';
 import { SHEET_ENTRY, SheetEditor, type SheetAskRequest } from './sheet/sheet-editor';
+import { CanvasEditor } from './canvas/canvas-editor';
 import { DOWNLOAD_FORMAT_ICON } from './download-format';
 import { ShareArtifactDialog } from './share-artifact-dialog';
 import { rootRem, useElementWidth } from './use-element-width';
@@ -321,8 +322,10 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
   const isFile = fileItem?.type === 'file';
   // A workbook (.xlsx, .csv, .tsv) opens in the sheet editor, laid out like a doc's page.
   const isSheet = editorsOn && isFile && !!fileItem && SHEET_ENTRY.test(fileItem.entry);
-  /** A doc or a sheet: its own page, with the title header, Share and the chat beside it. */
-  const isPage = isDoc || isSheet;
+  // A canvas opens in the canvas editor; with editors off, as its read-only page (served by the API).
+  const isCanvas = editorsOn && artifact?.type === 'canvas';
+  /** A doc, a sheet or a canvas: its own page, with the title header, Share and the chat beside it. */
+  const isPage = isDoc || isSheet || isCanvas;
   const fileViewUrl = artifact ? artifact.version.view_url : listed?.view_url;
   // An HTML deck is laid out for 1920 × 1080: it shows scaled to fit, never clipped.
   const isDeck = (artifact ?? preview)?.type === 'html' && (artifact ?? preview)?.kind === 'slides';
@@ -572,7 +575,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
             <CornersOutIcon /> {t('fullScreen')}
           </DropdownMenuItem>
         )}
-        {!isDoc && !isFile && viewUrl && frameKey ? (
+        {!isDoc && !isFile && !isCanvas && viewUrl && frameKey ? (
           <DropdownMenuItem onSelect={() => reloadFrame(frameKey, viewUrl)}>
             <ArrowClockwiseIcon /> {t('refresh')}
           </DropdownMenuItem>
@@ -1011,6 +1014,16 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, expa
               <div className="grid flex-1 place-items-center">
                 <Loading className="size-4" />
               </div>
+            ) : isCanvas && artifact ? (
+              <CanvasEditor
+                key={docKey}
+                projectId={projectId}
+                artifact={artifact}
+                editable={canEdit}
+                onStatus={setDocStatus}
+                onAsk={askKortix}
+                chatOpen={asking}
+              />
             ) : isSheet ? (
               artifact ? (
                 <SheetEditor

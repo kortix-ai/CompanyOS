@@ -9343,6 +9343,8 @@ const catalog = {
     "newDoc": "New doc",
     "untitledDoc": "Untitled doc",
     "untitledSheet": "Untitled sheet",
+    "untitledCanvas": "Untitled canvas",
+    "canvasCreateFailed": "Could not create the canvas.",
     "history": "History",
     "historyEmpty": "No saves in the recent history of Files.",
     "saves": "{count} saves",
@@ -9461,6 +9463,86 @@ const catalog = {
       "undo": "Undo",
       "editTitle": "Edit title",
       "chat": "Chat"
+    },
+    "canvas": {
+      "loadFailed": "This canvas could not be opened.",
+      "retry": "Try again",
+      "empty": "Pick a tool below, or ask Kortix to lay out the canvas.",
+      "emptyReadOnly": "This canvas is empty.",
+      "newBoard": "Board {n}",
+      "newSection": "Section",
+      "pageN": "Page {n}",
+      "addPage": "Add page",
+      "renamePage": "Rename page",
+      "deletePage": "Delete page",
+      "ask": "Ask Kortix",
+      "send": "Send",
+      "askPlaceholder": "Ask Kortix about this canvas…",
+      "askPlaceholderSelection": "Ask Kortix about the {n} selected…",
+      "askCanvas": "{text}\n\n(On the canvas \"{title}\".)",
+      "askSelection": "{text}\n\n(On the canvas \"{title}\", about: {items}.)",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "zoomFit": "Zoom to fit",
+      "zoomSelection": "Zoom to selection",
+      "zoom100": "Zoom to 100%",
+      "fill": "Fill",
+      "size": "Size",
+      "interact": "Interact",
+      "openBoard": "Open in a new tab",
+      "duplicate": "Duplicate",
+      "more": "Arrange",
+      "front": "Bring to front",
+      "back": "Send to back",
+      "arrangeRow": "Arrange in a row",
+      "arrangeColumn": "Arrange in a column",
+      "arrangeGrid": "Arrange in a grid",
+      "alignLeft": "Align left edges",
+      "alignTop": "Align top edges",
+      "lock": "Lock",
+      "unlock": "Unlock",
+      "delete": "Delete",
+      "release": "Release from {owner}",
+      "tools": {
+        "select": "Select",
+        "hand": "Hand",
+        "text": "Text",
+        "board": "Artboard",
+        "sticky": "Sticky note",
+        "pen": "Pen",
+        "shapes": "Shapes",
+        "rect": "Rectangle",
+        "oval": "Ellipse",
+        "diamond": "Diamond",
+        "arrow": "Arrow",
+        "line": "Line",
+        "section": "Section",
+        "task": "Task"
+      },
+      "fills": {
+        "yellow": "Yellow",
+        "orange": "Orange",
+        "red": "Red",
+        "pink": "Pink",
+        "purple": "Purple",
+        "blue": "Blue",
+        "teal": "Teal",
+        "green": "Green",
+        "gray": "Gray"
+      },
+      "sizes": {
+        "s": "Small",
+        "m": "Medium",
+        "l": "Large",
+        "xl": "Extra large",
+        "xxl": "Huge"
+      },
+      "status": {
+        "todo": "To do",
+        "doing": "In progress",
+        "blocked": "Blocked",
+        "done": "Done"
+      }
     },
     "sheet": {
       "loadError": "This sheet could not be opened.",
@@ -11184,6 +11266,7 @@ const catalog = {
     "artifactSheet": "Sheet",
     "artifactSlides": "Slides",
     "artifactPdf": "PDF",
+    "artifactCanvas": "Canvas",
     "artifactUpdated": "Updated {date}"
   },
   "subscriptionUsage": {
@@ -12047,7 +12130,8 @@ const catalog = {
       "sheet": "Sheets",
       "doc": "Docs",
       "pdf": "PDFs",
-      "page": "Pages"
+      "page": "Pages",
+      "canvas": "Canvases"
     },
     "kind": {
       "app": "App",
@@ -12056,6 +12140,7 @@ const catalog = {
       "doc": "Doc",
       "pdf": "PDF",
       "page": "Page",
+      "canvas": "Canvas",
       "folder": "Folder"
     },
     "empty": {
@@ -12074,6 +12159,10 @@ const catalog = {
       "page": {
         "title": "No pages yet",
         "description": "Web pages agents publish show up here."
+      },
+      "canvas": {
+        "title": "No canvases yet",
+        "description": "Canvases you and your agents make show up here."
       },
       "app": {
         "title": "No Apps yet",

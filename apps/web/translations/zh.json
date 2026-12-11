@@ -26066,6 +26066,8 @@
     "newDoc": "新建文档",
     "untitledDoc": "未命名文档",
     "untitledSheet": "未命名表格",
+    "untitledCanvas": "未命名画布",
+    "canvasCreateFailed": "无法创建画布。",
     "history": "历史记录",
     "historyEmpty": "“文件”最近的历史中没有保存记录。",
     "saves": "{count} 次保存",
@@ -26188,6 +26190,86 @@
       "undo": "撤销",
       "editTitle": "编辑标题",
       "chat": "聊天"
+    },
+    "canvas": {
+      "loadFailed": "无法打开此画布。",
+      "retry": "重试",
+      "empty": "在下方选择一个工具，或让 Kortix 布置画布。",
+      "emptyReadOnly": "此画布为空。",
+      "newBoard": "画板 {n}",
+      "newSection": "分区",
+      "pageN": "第 {n} 页",
+      "addPage": "添加页面",
+      "renamePage": "重命名页面",
+      "deletePage": "删除页面",
+      "ask": "询问 Kortix",
+      "send": "发送",
+      "askPlaceholder": "向 Kortix 询问此画布…",
+      "askPlaceholderSelection": "向 Kortix 询问选中的 {n} 项…",
+      "askCanvas": "{text}\n\n（在画布“{title}”上。）",
+      "askSelection": "{text}\n\n（在画布“{title}”上，关于：{items}。）",
+      "zoomIn": "放大",
+      "zoomOut": "缩小",
+      "zoomFit": "缩放以适应",
+      "zoomSelection": "缩放到所选内容",
+      "zoom100": "缩放到 100%",
+      "fill": "填充",
+      "size": "大小",
+      "interact": "交互",
+      "openBoard": "在新标签页中打开",
+      "duplicate": "复制",
+      "more": "排列",
+      "front": "置于顶层",
+      "back": "置于底层",
+      "arrangeRow": "横向排列",
+      "arrangeColumn": "纵向排列",
+      "arrangeGrid": "网格排列",
+      "alignLeft": "左对齐",
+      "alignTop": "顶部对齐",
+      "lock": "锁定",
+      "unlock": "解锁",
+      "delete": "删除",
+      "release": "从 {owner} 释放",
+      "tools": {
+        "select": "选择",
+        "hand": "抓手",
+        "text": "文本",
+        "board": "画板",
+        "sticky": "便签",
+        "pen": "画笔",
+        "shapes": "形状",
+        "rect": "矩形",
+        "oval": "椭圆",
+        "diamond": "菱形",
+        "arrow": "箭头",
+        "line": "线条",
+        "section": "分区",
+        "task": "任务"
+      },
+      "fills": {
+        "yellow": "黄色",
+        "orange": "橙色",
+        "red": "红色",
+        "pink": "粉色",
+        "purple": "紫色",
+        "blue": "蓝色",
+        "teal": "青色",
+        "green": "绿色",
+        "gray": "灰色"
+      },
+      "sizes": {
+        "s": "小",
+        "m": "中",
+        "l": "大",
+        "xl": "特大",
+        "xxl": "巨大"
+      },
+      "status": {
+        "todo": "待办",
+        "doing": "进行中",
+        "blocked": "受阻",
+        "done": "已完成"
+      }
     },
     "sheet": {
       "loadError": "无法打开此表格。",
@@ -27983,6 +28065,7 @@
     "artifactSheet": "表格",
     "artifactSlides": "幻灯片",
     "artifactPdf": "PDF",
+    "artifactCanvas": "画布",
     "artifactUpdated": "更新于 {date}"
   },
   "subscriptionUsage": {
@@ -28946,7 +29029,8 @@
       "sheet": "表格",
       "doc": "文档",
       "pdf": "PDF",
-      "page": "页面"
+      "page": "页面",
+      "canvas": "画布"
     },
     "kind": {
       "app": "应用",
@@ -28955,6 +29039,7 @@
       "doc": "文档",
       "pdf": "PDF",
       "page": "页面",
+      "canvas": "画布",
       "folder": "文件夹"
     },
     "empty": {
@@ -28973,6 +29058,10 @@
       "page": {
         "title": "还没有页面",
         "description": "智能体发布的网页会显示在这里。"
+      },
+      "canvas": {
+        "title": "还没有画布",
+        "description": "你和你的智能体创建的画布会显示在这里。"
       },
       "app": {
         "title": "还没有应用",

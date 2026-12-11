@@ -323,6 +323,21 @@ export function LibraryView({
       errorToast(t('sheetCreateFailed'));
     }
   };
+  const newCanvas = async () => {
+    if (tab !== 'all' && tab !== 'canvas') setTab('all');
+    try {
+      // An empty canvas, opened at once: its tools and Ask Kortix lay it out.
+      const title = t('untitledCanvas');
+      const a = await create.mutateAsync({
+        folder_id: folderId,
+        title,
+        files: { 'canvas.json': { content: `${JSON.stringify({ v: 1, title, launch: { view: 'canvas' }, pages: [], boards: {}, order: [], notes: {} }, null, 2)}\n` } },
+      });
+      router.push(artifactHref(projectId, a.artifact_id));
+    } catch {
+      errorToast(t('canvasCreateFailed'));
+    }
+  };
   // Filing is grouping only: it changes neither the App nor its `updated_at`.
   const moveApp = canWrite && mode === 'library'
     ? (app: App, target: string | null) => {
@@ -384,6 +399,7 @@ export function LibraryView({
   // A blank doc or sheet opens in its editor: Create makes them only while the editors are on.
   const onDoc = canFile && editorsOn ? newDoc : undefined;
   const onSheet = canFile && editorsOn ? newSheet : undefined;
+  const onCanvas = canFile && editorsOn ? newCanvas : undefined;
   // Slides are an artifact kind: an agent makes them only while the editors are on.
   const sessionKinds = (
     mode === 'library' && artifactsOn ? SESSION_KINDS : showsApps ? APP_ONLY : ARTIFACT_SESSION_KINDS
@@ -393,6 +409,7 @@ export function LibraryView({
     pending: create.isPending,
     onDoc,
     onSheet,
+    onCanvas,
     onFolder: canFile ? () => setCreatingFolder(true) : undefined,
     sessionHref,
     sessionKinds,
@@ -772,6 +789,7 @@ function CreateMenu({
   pending,
   onDoc,
   onSheet,
+  onCanvas,
   onFolder,
   sessionHref,
   sessionKinds,
@@ -779,6 +797,7 @@ function CreateMenu({
   pending: boolean;
   onDoc?: () => void;
   onSheet?: () => void;
+  onCanvas?: () => void;
   onFolder?: () => void;
   sessionHref?: string;
   /** What a session may make here: Slides only where artifacts list. */
@@ -789,6 +808,7 @@ function CreateMenu({
   if (!onDoc && !onFolder && !sessionHref) return null;
   const DocGlyph = KIND_GLYPH.doc;
   const SheetGlyph = KIND_GLYPH.sheet;
+  const CanvasGlyph = KIND_GLYPH.canvas;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -806,6 +826,11 @@ function CreateMenu({
         {onSheet ? (
           <DropdownMenuItem onSelect={onSheet} disabled={pending}>
             <SheetGlyph /> {tApps('kind.sheet')}
+          </DropdownMenuItem>
+        ) : null}
+        {onCanvas ? (
+          <DropdownMenuItem onSelect={onCanvas} disabled={pending}>
+            <CanvasGlyph /> {tApps('kind.canvas')}
           </DropdownMenuItem>
         ) : null}
         {sessionHref

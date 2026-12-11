@@ -27,13 +27,15 @@ import { artifactsTypes } from './artifacts-types.ts';
 import { KINDS, TYPES, kindOf, short, type ArtifactsFlags, type ArtifactsRun } from './artifacts-run.ts';
 const HELP = help`Usage: kortix artifacts <subcommand> [options]
 
-An artifact is a path in the workspace's Files shared as one of three types:
+An artifact is a path in the workspace's Files shared as one of four types:
   doc    a Markdown file people read and edit in place (export as PDF)
   html   an HTML page, or a folder with index.html and its assets: a
          dashboard, a mockup, a tool
   file   a real document people open in Kortix and download as it is: a deck
          (.pptx, with its .pdf copy beside it), a spreadsheet (.xlsx, .csv),
          a PDF or a Word file (.docx)
+  canvas a folder with canvas.json and HTML artboards beside it: an infinite
+         canvas of live pages, stickies, arrows and tasks (\`kortix canvas\`)
 Its kind says what it is in the Library: slides (a deck), sheet (a
 spreadsheet), page (a dashboard, a tool, any other page), pdf, or doc.
 Default: doc for a doc, page for html; a file's kind is its extension's.
@@ -283,7 +285,7 @@ export async function runArtifacts(argv: string[]): Promise<number> {
   const unknown = rest.find((arg) => arg.startsWith('-') && arg !== '-');
   if (unknown) return fail(`unknown option "${unknown}". Run \`kortix artifacts --help\`.`);
   if (!KNOWN.includes(sub)) return fail(`unknown subcommand "${sub}". Run \`kortix artifacts --help\`.`);
-  if (f.type && !TYPES.includes(f.type)) return fail(`--type must be doc, html or file.`);
+  if (f.type && !TYPES.includes(f.type)) return fail(`--type must be doc, html, file or canvas.`);
   if (f.kind !== undefined && !(KINDS as readonly string[]).includes(f.kind)) return fail(`--kind must be slides, sheet, doc, pdf or page.`);
   if (f.visibility && !VISIBILITIES.includes(f.visibility)) return fail(`--visibility must be private, workspace or public.`);
   if (f.space !== undefined && !/^[a-z0-9][a-z0-9_-]{0,62}$/.test(f.space)) return fail(`--space "${f.space}" is not a space slug (lowercase letters, digits, "-" or "_", at most 63 characters).`);

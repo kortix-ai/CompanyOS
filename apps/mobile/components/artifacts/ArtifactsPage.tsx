@@ -69,6 +69,7 @@ import {
   AppWindowIcon,
   BooksIcon,
   BrowserIcon,
+  HashIcon,
   CaretDownIcon,
   DotsThreeIcon,
   FilePdfIcon,
@@ -104,6 +105,7 @@ const KIND_ICONS: Record<LibraryKind, IconType> = {
   slides: PresentationChartIcon,
   sheet: TableIcon,
   page: BrowserIcon,
+  canvas: HashIcon,
   app: AppWindowIcon,
 };
 
@@ -114,6 +116,7 @@ const KIND_SYMBOLS = {
   slides: 'rectangle.on.rectangle',
   sheet: 'tablecells',
   page: 'globe',
+  canvas: 'square.on.square',
   app: 'macwindow',
 } as const satisfies Record<LibraryKind, string>;
 

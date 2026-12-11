@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2053,
-  "aliases": 818,
+  "count": 2057,
+  "aliases": 820,
   "routes": [
     {
       "method": "GET",
@@ -2922,6 +2922,16 @@
     {
       "method": "GET",
       "path": "/v1/projects/:workspaceId/artifacts/:artifactId/activity"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/artifacts/:artifactId/canvas",
+      "aliasOf": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/artifacts/:artifactId/canvas",
+      "aliasOf": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas"
     },
     {
       "method": "GET",
@@ -6356,6 +6366,14 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/artifacts/:artifactId/canvas"
     },
     {
       "method": "GET",

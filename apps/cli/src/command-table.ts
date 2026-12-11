@@ -297,6 +297,11 @@ export const TIERS: readonly CommandTier[] = [
             blurb: 'Share docs and pages: publish, ls, share, versions, pull',
           },
           {
+            name: 'canvas',
+            args: '<subcommand>',
+            blurb: 'Read and change a canvas with ops, and claim its tasks: get, ops, board, sticky, connect, move, rm, task',
+          },
+          {
             name: 'spaces',
             args: '<subcommand>',
             blurb: 'Post into a space and configure it for its person: post (main chat or a thread, @mentions), rename, describe, tabs, agents, members',

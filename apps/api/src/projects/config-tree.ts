@@ -25,7 +25,12 @@
  * where a raw file route answers 404 too. IAM's answers are the raw routes'
  * (`projectCapabilityAllowed`, with an agent session's repository gate), and
  * no write action counts without `project.file.read`: `/Skills` and
- * `/Config` read only with it, unless a config grant opens the path. An
+ * `/Config` read only with it, unless a config grant opens the path.
+ * Without `project.file.read` a listing and a read show only a path a level
+ * opens (`levelOpensPath`, config-source/config-paths.ts: a config path of
+ * the served manifest), the raw routes' and history's own test: a file of
+ * the config volume the manifest does not name (`docs/open.md`) is
+ * `/Project`'s and absent here. A write keeps its level. An
  * agent session without repository access sees no config folder; a request
  * into one gets the raw routes' 403 `session_repository_access_denied`.
  *
@@ -67,7 +72,7 @@ import {
   type ConfigWriteAction,
   type PathLevel,
 } from '../iam/path-access';
-import { isContentPath } from './config-source/config-paths';
+import { isContentPath, levelOpensPath, type ConfigPathRules } from './config-source/config-paths';
 import { CONFIG_LIST_MAX_PAGES, readConfigFileBytes, readConfigTree, statConfigPath, type ConfigVolume } from './config-volume';
 import {
   directApplyRefusal,
@@ -81,6 +86,7 @@ import {
 import { volumeReadUnavailable } from './config-source/volume';
 import { isRepoFileNotFoundError } from './git/files';
 import { configHoldRule } from './lib/config-save';
+import { levelReadRules } from './lib/config-volume-head';
 import { servedConfigVolume } from './lib/config-volume-files';
 import { configTreeLevels, resourceDeniersAtVersions, type ResourceDenier } from './lib/project-resources';
 import type { ProjectRow } from './lib/serializers';
@@ -100,6 +106,13 @@ export interface ConfigTree {
   repository: boolean;
   /** The read scope's level at a config path of the head (`configTreeLevels`). */
   level: (path: string, writes: ReadonlySet<string>) => PathLevel;
+  /**
+   * Without `project.file.read`: the rules of the paths a level opens
+   * (`levelOpensPath`, the served manifest's); a listing and a read show no
+   * other file. Null with `project.file.read`: every file of the head but
+   * workspace content.
+   */
+  opens: ConfigPathRules | null;
 }
 
 /** Who asks, as the route reads it. */
@@ -164,8 +177,10 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   // The root manifest as the read scope names it (`readAccessOf`), so both trees map the same paths. A seeded
   // workspace (A2.3): an agent's level is its config grants only (Q5).
   const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null };
-  const level = await configTreeLevels({ actor: caller.actor, projectId, row, access }, cv.head);
-  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level };
+  // Without `project.file.read` a level opens config paths only (`levelOpensPath`), as the raw file routes and history decide it.
+  const opens = fileRead ? null : await levelReadRules(row);
+  const level = await configTreeLevels({ actor: caller.actor, projectId, row, access, ...(opens ? { opens } : {}) }, cv.head);
+  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level, opens };
 }
 
 /** The config volume the Files tree shows, or null: `path_access` is off (read from the row, no query) or the volume does not serve `row`. */
@@ -194,6 +209,15 @@ export function configTreeAccess(tree: ConfigTree, path: string): PathLevel {
 function configFileOf(tree: ConfigTree, path: string): string | null {
   const configPath = configPathOf(path, tree.access.root);
   return configPath && !isContentPath(configPath) ? configPath : null;
+}
+
+/**
+ * Whether a listing or a read shows config file `path` (a config path) to
+ * the caller at all: with `project.file.read` every one; without it only a
+ * path a level opens (`levelOpensPath`). Its level decides the rest.
+ */
+function shownFile(tree: ConfigTree, path: string): boolean {
+  return tree.opens === null || levelOpensPath(path, tree.opens);
 }
 
 /**
@@ -253,7 +277,7 @@ export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Pr
   const top = CONFIG_TREE_FOLDERS.includes(folder);
   if (!top && files.length === 0) return null;
   const access = configTreeAccess(tree, folder);
-  const visible = files.filter((f) => configTreeAccess(tree, f.tree) !== 'none');
+  const visible = files.filter((f) => shownFile(tree, f.path) && configTreeAccess(tree, f.tree) !== 'none');
   if (!top && visible.length === 0) return null;
   const granted = tree.access.grants.some((g) => pathWithinFolder(g.path, folder));
   if (access === 'none' && visible.length === 0 && !granted) return null;
@@ -274,7 +298,7 @@ export async function listConfigTreeFolder(tree: ConfigTree, folder: string): Pr
 /** The bytes of config file `path` at the head; null (404) when it is no file there or the caller's level is none. */
 export async function readConfigTreeFile(tree: ConfigTree, path: string): Promise<Uint8Array | null> {
   const configPath = configFileOf(tree, path);
-  if (!configPath || configTreeAccess(tree, path) === 'none') return null;
+  if (!configPath || !shownFile(tree, configPath) || configTreeAccess(tree, path) === 'none') return null;
   try {
     return await readConfigFileBytes(tree.cv, configPath, { at: tree.head });
   } catch (err) {

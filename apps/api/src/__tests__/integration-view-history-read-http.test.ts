@@ -473,3 +473,154 @@ describe('view mode: every history read names a file exactly where the file read
     }
   });
 });
+
+/** An agent file the root manifest does not import: `agents/` is a config folder, so it is config by its path. */
+const AGENT_B = 'agents/b.yaml';
+const agentB = (n: number) => `agents:\n  b:\n    description: Synthetic b v${n}.\n    tools: "*"\n    kortix_permissions: []\n    connectors: []\n    secrets: []\n`;
+/** A legacy harness file: config by its folder (`harnesses/opencode/`), whose parent `harnesses` is no config folder. */
+const HARNESS = 'harnesses/opencode/x.json';
+/** An agent file, a file of the config volume that is no config path, a harness file, the manifest and workspace content. */
+const CLASS_PATHS = [AGENT_B, DOC, HARNESS, MANIFEST, MEMORY];
+/** The Files tree path of each of {@link CLASS_PATHS}: workspace content maps into `/Config` too, where no caller finds it. */
+const TREE_OF: Record<string, string> = {
+  [AGENT_B]: '/Agents/b.yaml',
+  [DOC]: '/Config/docs/open.md',
+  [HARNESS]: '/Config/harnesses/opencode/x.json',
+  [MANIFEST]: '/Config/kortix.yaml',
+  [MEMORY]: '/Config/memory/x.md',
+};
+const parentOf = (path: string) => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+
+/**
+ * For `token`, each path of {@link CLASS_PATHS} on every read surface at the head `version` (which changes all four):
+ * the Files tree's read (200) and the listing of its folder there (names it), the raw folder listing (`files?path=`,
+ * one level, names it), `files/content` and `files/raw` (200), the version's diff (names it) and the path's commit
+ * list (200).
+ */
+async function surfaceReads(token: string, driveId: string, version: string) {
+  const as = fx.as(w, token);
+  const get = (path: string) => call(as, 'GET', path);
+  const base = `/v1/projects/${w.projectId}`;
+  const diff = await get(`${base}/commits/${version}/diff`);
+  const patch = typeof diff.body.patch === 'string' ? diff.body.patch : '';
+  const inDiff = new Set([...patch.matchAll(/^diff --git a\/(\S+) b\//gm)].map((m) => m[1]!));
+  const out: Record<string, Record<string, boolean>> = {};
+  for (const path of CLASS_PATHS) {
+    const q = encodeURIComponent(path);
+    const tree = TREE_OF[path]!;
+    const [treeRead, treeList, folderList, content, raw, commits] = await Promise.all([
+      get(`/v1/drives/${driveId}/files/content?path=${encodeURIComponent(tree)}`),
+      get(`/v1/drives/${driveId}/files?path=${encodeURIComponent(parentOf(tree))}`),
+      get(`${base}/files?path=${encodeURIComponent(parentOf(path))}&depth=1`),
+      get(`${base}/files/content?path=${q}`),
+      get(`${base}/files/raw?path=${q}`),
+      get(`${base}/commits?path=${q}`),
+    ]);
+    const names = (body: Record<string, unknown>, at: string) => Array.isArray(body.entries) && (body.entries as Array<{ path: string }>).some((e) => e.path === at);
+    out[path] = {
+      'tree read': treeRead.status === 200,
+      'tree listing': treeList.status === 200 && names(treeList.body, tree),
+      'folder listing': folderList.status === 200 && names(folderList.body, path),
+      'files/content': content.status === 200,
+      'files/raw': raw.status === 200,
+      history: diff.status === 200 && inDiff.has(path),
+      'commit list': commits.status === 200,
+    };
+  }
+  return out;
+}
+
+const SURFACES = ['tree read', 'tree listing', 'folder listing', 'files/content', 'files/raw', 'history', 'commit list'];
+/** Every surface serves each path of `served` and no other path; `notInTree` (workspace content) is served by every surface but the tree's two. */
+const servedBy = (served: string[], notInTree: string[] = []) =>
+  Object.fromEntries(
+    CLASS_PATHS.map((path) => [path, Object.fromEntries(SURFACES.map((s) => [s, served.includes(path) && !(s.startsWith('tree') && notInTree.includes(path))]))]),
+  );
+
+describe('view mode: a file of the config volume that is no config path is /Project\'s, on every read surface', () => {
+  test('docs/open.md, kortix.yaml, agents/b.yaml, a harness file and memory/x.md: every surface agrees per caller; a member with read on /Config reads the config paths only', async () => {
+    await setMetadata(VIEW);
+    await configGrant(true);
+    try {
+      const { ensureProjectDrive } = await import('../drives/service');
+      const { drives } = await import('@kortix/db');
+      const drive = await ensureProjectDrive(w.accountId, w.projectId);
+      const driveVolume = `vol_drive${w.label.replace(/[^a-z0-9]/g, '')}`;
+      await db.update(drives).set({ platinumVolumeName: driveVolume, platinumVolumeId: driveVolume }).where(eq(drives.driveId, drive.driveId));
+      fake.volumes.set(driveVolume, new Map([['', new Map()]]));
+      const version = fake.land(`vol_${w.label.replace(/[^a-z0-9]/g, '')}`, {
+        [AGENT_B]: agentB(8),
+        [DOC]: 'open v8\n',
+        [HARNESS]: '{"synthetic": 8}\n',
+        [MANIFEST]: `${ROSTER}\n# Synthetic edit v8\n`,
+        [MEMORY]: '# Synthetic memory v8\n',
+      });
+      await db.update(configVolumes).set({ headVersionId: version }).where(eq(configVolumes.projectId, w.projectId));
+      // The member may use the agent `b` (IAM closes an agent to a member until a grant opens it).
+      const { upsertResourceGrant } = await import('../iam');
+      await upsertResourceGrant({ accountId: w.accountId, projectId: w.projectId, resourceType: 'agent', resourceId: 'b', principalType: 'member', principalId: member.userId, grantedBy: w.owner });
+      clearAuthorizeCaches();
+
+      // The member reads the manifest and the harness file by the grant, the agent file by the role rule; docs/open.md
+      // and memory/x.md on no surface.
+      expect(await surfaceReads(member.token, drive.driveId, version)).toEqual(servedBy([AGENT_B, HARNESS, MANIFEST]));
+      // The raw read gate refuses them first: 403, as for a path no level opens.
+      for (const read of ['files/content', 'files/raw']) {
+        for (const path of [DOC, MEMORY]) {
+          const res = await call(fx.as(w, member.token), 'GET', `/v1/projects/${w.projectId}/${read}?path=${encodeURIComponent(path)}`);
+          expect([read, path, res.status]).toEqual([read, path, 403]);
+        }
+      }
+      // The folder listing of the root names a folder where a file the member reads lies below it: `harnesses` (on
+      // the way to harnesses/opencode/), never `docs` or `memory`.
+      const root = await call(fx.as(w, member.token), 'GET', `/v1/projects/${w.projectId}/files?depth=1`);
+      const rootNames = ((root.body.entries ?? []) as Array<{ path: string }>).map((e) => e.path);
+      expect([root.status, ['docs', 'harnesses', 'memory', MANIFEST].map((name) => rootNames.includes(name))]).toEqual([200, [false, true, false, true]]);
+      // The Files tree's /Config lists the same: no docs folder.
+      const tree = await call(fx.as(w, member.token), 'GET', `/v1/drives/${drive.driveId}/files?path=${encodeURIComponent('/Config')}`);
+      expect(((tree.body.entries ?? []) as Array<{ path: string }>).map((e) => e.path)).toEqual(['/Config/harnesses', '/Config/kortix.yaml']);
+
+      // The owner (project.file.read) reads all four as today; workspace content is never in /Config (the owner reads it in /Project).
+      expect(await surfaceReads(w.token, drive.driveId, version)).toEqual(servedBy(CLASS_PATHS, [MEMORY]));
+    } finally {
+      await configGrant(false);
+    }
+  });
+});
+
+describe('view mode: a person merges a held change only at the level the Files tree and history read it with', () => {
+  test('a role that writes skills without project.file.read: 403 config_level_insufficient, nothing merged; a writer grant on /Skills merges it', async () => {
+    await setMetadata(VIEW);
+    await skillsGrant(false);
+    const cr = await hold(w, w.owner, { [SKILL]: skill(11) });
+    const head = fx.headOf(w);
+    // The person whose role writes skills started the agent session: the request is theirs to read.
+    const asOwnBy = async (userId: string) => {
+      const [row] = await db.update(changeRequests).set({ createdBy: userId }).where(eq(changeRequests.crId, cr)).returning({ sessionId: changeRequests.originSessionId });
+      await db.update(projectSessions).set({ createdBy: userId }).where(eq(projectSessions.sessionId, row!.sessionId!));
+    };
+    await asOwnBy(skillWriter.userId);
+    // Its diff names no file to them (the history rule), and the merge refuses as for a level below write.
+    const diff = await call(fx.as(w, skillWriter.bearer.token), 'GET', fx.changeRequestsPath(w, `/${cr}/diff`));
+    expect([diff.status, diff.body.files]).toEqual([200, []]);
+    // With `path_access` on a merge names the revision it read.
+    const [held] = await db.select({ metadata: changeRequests.metadata }).from(changeRequests).where(eq(changeRequests.crId, cr));
+    const expected_revision = (held!.metadata as { held_change: { revision: number } }).held_change.revision;
+    const refused = await call(fx.as(w, skillWriter.bearer.token), 'POST', fx.changeRequestsPath(w, `/${cr}/merge`), { expected_revision });
+    expect([refused.status, refused.body.code]).toEqual([403, 'config_level_insufficient']);
+    expect(fx.headOf(w)).toBe(head);
+    const [open] = await db.select({ status: changeRequests.status }).from(changeRequests).where(eq(changeRequests.crId, cr));
+    expect(open!.status).toBe('open');
+
+    // The member with a writer grant on /Skills (no project.gitops.merge, no project.file.read) accepts it.
+    await asOwnBy(member.userId);
+    await skillsGrant(true);
+    try {
+      const merged = await call(fx.as(w, member.token), 'POST', fx.changeRequestsPath(w, `/${cr}/merge`), { expected_revision });
+      expect(merged.status).toBe(200);
+      expect(fx.headOf(w)).not.toBe(head);
+    } finally {
+      await skillsGrant(false);
+    }
+  });
+});

@@ -33,8 +33,9 @@ import {
   pathLevel,
   type ConfigAccessFacts,
 } from '../../iam/path-access';
-import { isWorkspaceContent } from '../config-source/config-paths';
+import { levelOpensPath } from '../config-source/config-paths';
 import type { ResourceDenier } from './project-resources';
+import type { ProjectRow } from './serializers';
 import { repositoryAccessDecidedByView, type ViewedProject } from './session-repository-access';
 
 export { GIT_NEEDS_MANAGE_CODE, GIT_NEEDS_MANAGE_MESSAGE };
@@ -82,9 +83,11 @@ export async function assertWorkspaceGitAllowed(actor: Actor, project: ViewedPro
  * which `project.gitops.read` opens. For the same caller and path, a history
  * read names a file exactly where the file reads serve it (A4.1, M1), from
  * the same tests:
- * - workspace content (`memory/`, `apps/<name>/`) never
- *   (`isWorkspaceContent`, the raw file routes' read scope for a read the
- *   level opened): a config grant does not open it;
+ * - only a path a level opens (`levelOpensPath`: a config path of the
+ *   served manifest, `levelReadRules`), the test of the Files tree and of
+ *   the raw file routes' gate and read scope: a file the manifest does not
+ *   name (`docs/open.md`) and workspace content (`memory/`, `apps/<name>/`)
+ *   are `/Project`'s, and a config grant does not open them;
  * - the caller's level at read or above (`pathLevel`): its rule with IAM's
  *   real `project.file.read` answer (never an assumed yes) and the config
  *   grants that reach it, with the write actions a read counts
@@ -97,19 +100,21 @@ export async function assertWorkspaceGitAllowed(actor: Actor, project: ViewedPro
  * a caller with `project.file.read` (an owner, an admin, a manager): its
  * rule reads every path, workspace content included.
  */
-export async function viewHistoryHides(actor: Actor, project: ViewedProject): Promise<((path: string) => boolean) | null> {
+export async function viewHistoryHides(actor: Actor, project: ProjectRow): Promise<((path: string) => boolean) | null> {
   if (!(await repositoryAccessDecidedByView(project))) return null;
   const may = async (action: string) => (await authorize(actor, action, { type: 'project', id: project.projectId })).allowed;
   if (await may(PROJECT_ACTIONS.PROJECT_FILE_READ)) return null;
   // Here `project.file.read` is refused: no write action counts, and no query asks one.
-  const [principal, writes] = await Promise.all([loadConfigPrincipal(actor, project.projectId), configReadWrites(false, may)]);
+  // Loaded on use: the config store modules must not load with the git proxy's modules.
+  const { levelReadRules } = await import('./config-volume-head');
+  const [principal, writes, opens] = await Promise.all([loadConfigPrincipal(actor, project.projectId), configReadWrites(false, may), levelReadRules(project)]);
   const access: ConfigAccessFacts = {
     ...principal,
     root: project.manifestPath ?? MANIFEST_FILENAME,
     fileRead: false,
     seeded: pathAccessSeedOf(project.metadata) !== null,
   };
-  return (path) => isWorkspaceContent(path) || pathLevel({ config: { writes, hidden: null, access } }, 'config', path) === 'none';
+  return (path) => !levelOpensPath(path, opens) || pathLevel({ config: { writes, hidden: null, access } }, 'config', path) === 'none';
 }
 
 /** `denier` with the files of {@link viewHistoryHides} denied too; `denier` itself when `hides` is null. */

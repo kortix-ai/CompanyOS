@@ -341,7 +341,9 @@ async function listVolumeFolder(
       const listing = await listVolumeDirectory(volumeFilesOf(store, query.ref ?? ''), query.path, {
         limit: paged ? limit : DIRECTORY_LISTING_LIMIT,
         ...(after ? { after: after.key } : {}),
-        ...(denier ? { visible: (path: string) => !denier.isDenied(path) } : {}),
+        // A read the level opened lists a folder where a file it reads lies below it (the Files tree's rule): a
+        // folder on the way to a config path the manifest names is no config path itself.
+        ...(denier ? (fileRead ? { visible: (path: string) => !denier.isDenied(path) } : { visibleFile: (path: string) => !denier.isDenied(path) }) : {}),
       });
       const nextCursor = paged && listing.nextKey ? encodeDirectoryCursor(listing.commit, query.path, listing.nextKey) : null;
       return c.json({ entries: listing.entries, truncated: listing.truncated, next_cursor: nextCursor, source: fileStoreSource(store) }, 200);

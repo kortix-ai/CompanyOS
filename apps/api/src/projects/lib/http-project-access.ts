@@ -143,10 +143,10 @@ export interface ConfigRequestPaths {
   /**
    * A read (a file, a listing, an archive, a search, the config versions):
    * whether the config volume head serves it. The level opens a read only
-   * there, and a file read only for paths the served config holds
-   * (`refusedServedConfigPaths`, the predicate that decides what the volume
-   * holds): never a git ref, never an older version, never a file outside
-   * the config. The config versions ask only that the volume has a head:
+   * there, and a file read only for the paths a level opens
+   * (`levelOpensPath`: a config path of the served manifest, the config
+   * write path's own test): never a git ref, never an older version, never
+   * a file outside the config, a file the manifest does not name included. The config versions ask only that the volume has a head:
    * their scope then hides, at each version, every path at level none.
    * Absent for a write, which the config store checks itself (check 1 of
    * apply-change.ts).
@@ -174,11 +174,12 @@ async function configLevelReads(actor: Actor, projectId: string, request: Config
   const root = request.row.manifestPath ?? MANIFEST_FILENAME;
   if (!(await levelReads(actor, projectId, root, { paths: request.paths, ...(request.under ? { under: true } : {}) }))) return false;
   if (!request.readAtHead) return true;
-  // A file read: only config paths of the served config. Any read: only at its volume head (no volume head: git serves it).
+  // A file read: only paths a level opens (`levelOpensPath`: a config path of the served manifest, never a file that is
+  // no config path, `docs/open.md`). Any read: only at its volume head (no volume head: git serves it).
   if (!request.under) {
-    const { refusedServedConfigPaths, servedConfigWriteRule } = await import('./config-volume-head');
-    const rule = await servedConfigWriteRule(request.row);
-    if (!rule || refusedServedConfigPaths(rule, request.paths).length !== request.paths.length) return false;
+    const [{ levelReadRules }, { levelOpensPath }] = await Promise.all([import('./config-volume-head'), import('../config-source/config-paths')]);
+    const rules = await levelReadRules(request.row);
+    if (request.paths.some((path) => !levelOpensPath(path, rules))) return false;
   }
   return request.readAtHead();
 }

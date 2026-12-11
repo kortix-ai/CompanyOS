@@ -880,6 +880,20 @@ function hiddenPath(): HeldMergeRefusal & { status: 404 } {
   return refuse(404, CONFIG_FILE_HIDDEN_CODE, { error: 'File not found. Nothing was merged.' });
 }
 
+/**
+ * 403 `config_level_insufficient`, the answer of a merge below the level it
+ * needs: in view mode the merging person's level leaves a held path below
+ * read (`viewHistoryHides`: no write action counts without
+ * `project.file.read`, a config grant does), so its diff leaves the path out.
+ * Names no path. Thrown as the route's own permission check throws it.
+ */
+function unreadHeldPath(): MergeRefusal & { status: 403 } {
+  const code = 'config_level_insufficient';
+  const error = 'Merging this change needs write on every file it changes, and you cannot read some of them here. Nothing was merged.';
+  const action = PROJECT_ACTIONS.PROJECT_FILE_READ;
+  return { ok: false, status: 403, code, body: { error, code, action }, rethrow: buildDenialError(action, code, error) };
+}
+
 /** 409 `CR_HELD_BASE_UNAVAILABLE`: the version a held change is based on is not served (the workspace left its volume, or the version is gone). */
 function baseUnavailable(cr: Pick<ChangeRequestRow, 'number'>): MergeRefusal & { status: 409 } {
   return refuse(409, 'CR_HELD_BASE_UNAVAILABLE', {
@@ -1232,6 +1246,14 @@ export interface HeldMergeInput {
   /** The merging person's agent and skill scope, asked as the diff asks it ({@link hiddenInHeldChange}). */
   scope: HeldScope;
   /**
+   * View mode (M1): the paths the merging person's level leaves below read
+   * (`viewHistoryHides`, lib/workspace-git-access.ts), which the diff leaves
+   * out for them. A held path among them answers 403
+   * `config_level_insufficient` ({@link unreadHeldPath}). Null or absent:
+   * outside view mode, or a person with `project.file.read`.
+   */
+  viewHides?: HiddenPaths;
+  /**
    * A person's suggestion: the revision the merging person read
    * (`metadata.held_change.revision`); another answers 409
    * `suggestion_changed`. With `path_access` on it is required (400
@@ -1252,7 +1274,10 @@ export type HeldMergeResult = MergeChangeRequestResult | (HeldMergeRefusal & { s
  * head, at a held base or by the held config, and every held path when that
  * scope cannot be decided) answers 404 `config_file_not_found` that names no
  * path, before any answer names a held path: nothing saved, the request open
- * with its files. A held file another write moved between its base and the
+ * with its files. In view mode a held path the diff leaves out for the
+ * person's level (`input.viewHides`) answers 403 `config_level_insufficient`
+ * that names no path, at the same point, the same way: a person accepts no
+ * diff they cannot read. A held file another write moved between its base and the
  * head answers 409 `MERGE_CONFLICT`, nothing saved, the request open with its
  * files. A trigger the change adds or changes asks the merging person the
  * agent and pinned-session checks of the trigger routes, on the config each
@@ -1329,6 +1354,12 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
     if (hidden && files.some((f) => hidden(f.path))) {
       await release();
       return hiddenPath();
+    }
+    // View mode: a person accepts no diff they cannot read. The diff's own rule (the Files tree's level, M1).
+    const unread = input.viewHides;
+    if (unread && files.some((f) => unread(f.path))) {
+      await release();
+      return unreadHeldPath();
     }
     // Strix review 3: a session's write that joined after the review is a new revision; the merge names the one it read.
     const revisionRefusal = sessionRevisioned ? sessionRevisionRefusal(cr, record.revision, input.expectedRevision) : null;

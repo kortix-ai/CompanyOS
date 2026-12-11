@@ -55,7 +55,6 @@
 import { createHash } from 'node:crypto';
 import { serviceAccounts, type AgentGrant } from '@kortix/db';
 import { isMyKortixAgentName } from '@kortix/shared';
-import { AGENT_FILES_DIR } from '@kortix/manifest-schema';
 import { and, eq } from 'drizzle-orm';
 import { grantReaches, type FolderGrant } from '../drives/folders';
 import { objectRuleFor, type ObjectRule } from '../iam';
@@ -118,18 +117,10 @@ export const AGENT_SWITCH_NEEDS_NEW_SESSION = true;
 /** The refusal code of {@link AGENT_SWITCH_NEEDS_NEW_SESSION}. A prompt delivery that gets it fails, never retries. */
 export const AGENT_SWITCH_NEEDS_NEW_SESSION_CODE = 'agent_switch_needs_new_session';
 
-/**
- * Decision OQ3 / AD33 (decided 2026-12-11: the recommended answer). A
- * view-mode session gets repository access (its git clone, the Git proxy,
- * the repository routes) only when its view reads the whole config tree:
- * `/Agents`, `/Skills` and `/Config` at read or above, and no agent or
- * skill closed ({@link viewReadsWholeConfig}); and, because a clone holds
- * the workspace content too (`memory/`, `apps/<slug>/`), when its principal
- * reads `/Project` (decided 2026-12-11, {@link viewMayClone}). Otherwise it
- * runs without a clone. False: repository access is decided as with the
- * flag off (trap T28: the clone bypasses the view).
- */
-export const CLONE_NEEDS_WHOLE_CONFIG_READ = true;
+// Decision OQ3 / AD33 (a view-mode session clones when its view reads the
+// whole config tree and `/Project`) is replaced by owner decision M1
+// (Drive-style Access Plan A4.5): in view mode no session gets the
+// repository, and git needs manage at the root (projects/lib/workspace-git-access.ts).
 
 /**
  * Decision AD11 (kept 2026-12-11, with AD27 and Q3): an agent's box holds
@@ -222,12 +213,6 @@ export interface ConfigView {
   readable: (path: string) => boolean;
   /** IAM closes some agent or skill to the owner; null when it closes none (and for an agent). */
   closed: { agent: ObjectRule; skill: ObjectRule } | null;
-  /**
-   * The principal reads `/Project`, the workspace content (`memory/`,
-   * `apps/<slug>/`): IAM's `project.file.read`. No grant counts there
-   * (drives/project-folder.ts: a session mounts it only with that right).
-   */
-  readsProject: boolean;
 }
 
 function principalId(principal: ViewPrincipal): string {
@@ -298,28 +283,7 @@ export function viewOf(facts: ConfigViewFacts): ConfigView {
     principal: principalId(facts.principal),
     readable: (path) => reads(facts, path),
     closed: person && !(person.agent.everyUsable && person.skill.everyUsable) ? { agent: person.agent, skill: person.skill } : null,
-    readsProject: person ? person.fileRead : facts.agentFileRead === true,
   };
-}
-
-/**
- * Config paths that stand for the three top folders of the config tree: a
- * rule is per folder, and a grant on a path below a folder covers none of
- * them. Their names match no real file (`.` names no agent or skill).
- */
-function wholeTreeProbes(root: string): string[] {
-  const dir = root.slice(0, root.lastIndexOf('/') + 1);
-  return [`${dir}${AGENT_FILES_DIR}/.view-probe.yaml`, `${dir}skills/.view-probe`, '.view-probe'];
-}
-
-/** The view reads `/Agents`, `/Skills` and `/Config` at read or above, and IAM closes no agent or skill (OQ3). */
-export function viewReadsWholeConfig(view: ConfigView, root: string): boolean {
-  return !view.closed && wholeTreeProbes(root).every((probe) => view.readable(probe));
-}
-
-/** The session of `view` may clone the repository (OQ3): it reads the whole config tree and `/Project`. */
-export function viewMayClone(view: ConfigView, root: string): boolean {
-  return view.readsProject && viewReadsWholeConfig(view, root);
 }
 
 /** A config volume view reads no git: a git read here is a bug. */

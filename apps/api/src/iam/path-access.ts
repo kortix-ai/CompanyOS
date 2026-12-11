@@ -115,7 +115,7 @@ import { PROJECT_ACTIONS } from './actions';
 import { actingTokenBinding, type Actor, type Credential } from './actor';
 import { AGENT_DEFAULT_CEILING } from './agent-principal';
 import { assignRole, revokeAssignment, SYSTEM_ACTOR } from './assignments';
-import { authorize, resolvePrincipal, type Verdict } from './authorize';
+import { authorize, resolvePrincipal, workspaceRoleFor, type Verdict } from './authorize';
 import { findGrantEscalation } from './grant-escalation';
 import { type KeyScopes, keyScopeAllows } from './key-scope';
 import { objectGrantScoped } from './workspace-scope';
@@ -270,7 +270,7 @@ export function pathLevel(facts: PathFacts, store: PathStore, path: string): Pat
 }
 
 function configLevel(path: string, facts: ConfigPathFacts): PathLevel {
-  if (facts.access) return configAccessLevel(path, facts, facts.access);
+  if (facts.access) return path === CONFIG_TREE_ROOT ? rootLevel(facts.access) : configAccessLevel(path, facts, facts.access);
   if (facts.hidden?.(path)) return 'none';
   if (facts.writes.size === 0) return 'read';
   return facts.writes.has(configWriteAction(path, facts.root)) ? 'write' : 'read';
@@ -359,6 +359,13 @@ export function configPrincipalKind(credential: Credential, binding: Pick<TokenB
 
 /** The top folders of the config tree. */
 export const CONFIG_TREE = { agents: '/Agents', skills: '/Skills', config: '/Config' } as const;
+
+/**
+ * The root of the tree, above `/Agents`, `/Skills` and `/Config`. No config
+ * path is `/`: config paths are repository-relative. With `path_access` on,
+ * {@link pathLevel} answers it by {@link rootLevel}.
+ */
+export const CONFIG_TREE_ROOT = '/';
 
 /** An agent file's name: one file of the agent folder, `<name>.yaml` or `.yml` (`agentFileIssues`, manifest-schema). */
 const AGENT_FILE_NAME = /^[^/]+\.ya?ml$/i;
@@ -562,6 +569,13 @@ export interface ConfigAccessFacts {
    * unscoped PAT, a session).
    */
   keyScopes?: KeyScopes | null;
+  /**
+   * The workspace role of the principal is owner or admin
+   * (`workspaceRoleFor`): manage at the root ({@link CONFIG_TREE_ROOT}).
+   * Read only at the root, and only for a person or a service account
+   * ({@link rootLevel}). Absent: false.
+   */
+  ownerOrAdmin?: boolean;
 }
 
 /**
@@ -608,6 +622,60 @@ export function configAccessLevel(path: string, facts: Pick<ConfigPathFacts, 'wr
 }
 
 const LEVEL_BY_ROLE: Record<string, FolderLevel> = { 'folder-reader': 'read', 'folder-writer': 'write', 'folder-manager': 'manage' };
+
+// ─── The root and the workspace repository (owner decision M1, Drive-style Access Plan A4.5) ───
+
+/**
+ * The level at the root ({@link CONFIG_TREE_ROOT}) with `path_access` on:
+ * manage for a person or a service account whose workspace role is owner
+ * or admin (`ownerOrAdmin`, as the share routes decide it, AD18), else the
+ * best config grant stored on the root itself, else none. A level below
+ * the root, on every top folder included, never lifts the root, as in
+ * Drive. A session or an agent takes no role here (AD12). No route stores a
+ * grant on the root today: a share names a top folder or a path below one.
+ */
+function rootLevel(access: ConfigAccessFacts): PathLevel {
+  const role: PathLevel = access.ownerOrAdmin === true && (access.kind === 'person' || access.kind === 'service_account') ? 'manage' : 'none';
+  const granted = grantLevel(access.grants, CONFIG_TREE_ROOT);
+  return RANK[granted] > RANK[role] ? granted : role;
+}
+
+/**
+ * Owner decision M1 (Drive-style Access Plan A4.5, replaces AD33): in view
+ * mode, the workspace repository (clone, fetch, pull and push through the
+ * Git proxy, its project snapshot, a raw git token, a collaborator invite)
+ * is open only to a person or a service account with manage at the root
+ * ({@link pathLevel} at {@link CONFIG_TREE_ROOT}): workspace owners and
+ * admins. An agent and a session never get it, whatever they hold at the
+ * root: a session's box holds its view (A5), and people reach files through
+ * Files and `kortix config pull` / `kortix config push`. The caller still
+ * asks the operation's own IAM action (a key's scope, a policy condition).
+ */
+export function mayUseWorkspaceGit(access: ConfigAccessFacts): boolean {
+  if (access.kind !== 'person' && access.kind !== 'service_account') return false;
+  return pathLevel({ config: { writes: NO_CONFIG_WRITES, hidden: null, access } }, 'config', CONFIG_TREE_ROOT) === 'manage';
+}
+
+/** The refusal code of {@link mayUseWorkspaceGit}: the Git proxy's `X-Kortix-Error-Code`, a route's `code`. */
+export const GIT_NEEDS_MANAGE_CODE = 'git_needs_manage';
+
+/** The refusal of {@link mayUseWorkspaceGit}, for a person at a terminal or an agent reading `remote:` lines. */
+export const GIT_NEEDS_MANAGE_MESSAGE =
+  `Git access to this workspace needs manage at its root (${GIT_NEEDS_MANAGE_CODE}): workspace owners and admins clone, fetch and push it while ` +
+  'Drive-style access is on, and a session or an agent key never does. Read and change files with `kortix config pull` and `kortix config push`, or in Files.';
+
+/**
+ * The facts of {@link mayUseWorkspaceGit} for `actor` in `projectId`: its
+ * kind and config grants ({@link loadConfigPrincipal}) and whether its
+ * workspace role is owner or admin. Asked only in view mode.
+ */
+export async function loadRootAccessFacts(actor: Actor, projectId: string, root: string): Promise<ConfigAccessFacts> {
+  const principal = await loadConfigPrincipal(actor, projectId);
+  // An agent or a session takes no role at the root: no role read.
+  if (principal.kind !== 'person' && principal.kind !== 'service_account') return { ...principal, root };
+  const role = await workspaceRoleFor(actor, projectId);
+  return { ...principal, root, ownerOrAdmin: role === 'owner' || role === 'admin' };
+}
 
 /**
  * Every live config grant of a project: `kortix.role_assignments` rows with

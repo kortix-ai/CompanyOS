@@ -151,7 +151,6 @@ describe('a write outside the config version reaches the next view load (#14190)
     const w = await setUp('crv-revoke-iam');
     await grant(w, '/Config');
     const before = await loadConfigView(w.project, 'view:alpha', w.person);
-    expect(before!.readsProject).toBe(true);
     expect(before!.readable('prompts/private.md')).toBe(true);
     // The agent's ceiling becomes the bound role (iam/authorize.ts `agentPrincipalMay`): Git read, no file read.
     const roleId = crypto.randomUUID();
@@ -160,7 +159,6 @@ describe('a write outside the config version reaches the next view load (#14190)
     await iam.assignRole(iam.SYSTEM_ACTOR, w.accountId, { principal: { type: 'service_account', id: w.alpha }, roleId, scope: { type: 'project', id: w.projectId } });
     const after = await loadConfigView(w.project, 'view:alpha', w.person);
     expect(after!.key).not.toBe(before!.key);
-    expect(after!.readsProject).toBe(false);
     expect(after!.readable('prompts/private.md')).toBe(false);
     expect(paths((await viewDesired(w)).descriptor.files)).toEqual(ALPHA_USE);
   });

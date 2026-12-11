@@ -1605,7 +1605,7 @@ function buildSessionCreateMetadata(params: {
     ...(input.callerSessionId ? { spawned_by_session: input.callerSessionId } : {}),
     ...(sessionSource && sessionSource !== invocationSource ? { source: sessionSource } : {}),
     repository_access: repositoryAccess,
-    // View mode decided it (OQ3): a repository route's gate decides a stored `true` again (session-repository-access.ts).
+    // View mode decided it (M1): a repository route's gate decides a stored `true` again (session-repository-access.ts).
     ...(repositoryAccessByView ? { [REPOSITORY_ACCESS_BY_VIEW]: true } : {}),
     repository_generation: repositoryGeneration(project.metadata as Record<string, unknown>),
     // Rollback compatibility: older API replicas must also enforce this restriction.

@@ -20,7 +20,6 @@ import {
   AGENT_FILES_WITHOUT_FILE_READ,
   AGENT_SWITCH_NEEDS_NEW_SESSION,
   AGENT_SWITCH_NEEDS_NEW_SESSION_CODE,
-  CLONE_NEEDS_WHOLE_CONFIG_READ,
   objectRulePrint,
   VIEW_SHIPS_USE_SET,
   viewKey,
@@ -28,8 +27,6 @@ import {
   viewOf,
   viewPrincipalOf,
   viewAgentSwitchRefusal,
-  viewMayClone,
-  viewReadsWholeConfig,
   type ConfigViewFacts,
   type PersonRule,
 } from './view';
@@ -222,12 +219,11 @@ describe("the owner's view (`view:*`, a workspace with no agents): PR5's read ru
     expect(readSet(owner({ fileRead: false }))).toEqual(['agents/alpha.yaml', 'agents/beta.yaml']);
   });
 
-  test('a closed agent or skill marks the view: its files are hidden at each version (`viewReaderAt`), and no clone', () => {
+  test('a closed agent or skill marks the view: its files are hidden at each version (`viewReaderAt`)', () => {
     const closedSkill: ObjectRule = { usable: (id) => id !== 'vault', everyUsable: false };
     const view = viewOf(owner({ skill: closedSkill, objects: '*|+,vault-' }));
     expect(view.closed).toEqual({ agent: EVERY, skill: closedSkill });
-    expect(viewReadsWholeConfig(view, 'kortix.yaml')).toBe(false);
-    expect(viewReadsWholeConfig(viewOf(owner()), 'kortix.yaml')).toBe(true);
+    expect(viewOf(owner()).closed).toBeNull();
   });
 
   test('`view:*` cuts the whole compile by what the owner reads', () => {
@@ -386,30 +382,6 @@ describe('the other named switches', () => {
     expect(thrown).toBeInstanceOf(PromptDeliveryRefused);
     expect([(thrown as PromptDeliveryRefused).status, (thrown as PromptDeliveryRefused).code]).toEqual([409, AGENT_SWITCH_NEEDS_NEW_SESSION_CODE]);
     expect(await throwIfPromptRefused(refusal({ error: 'busy', code: 'SESSION_BUSY' }))).toBeUndefined();
-  });
-
-  test('OQ3 / AD33: a clone needs read on /Agents, /Skills and /Config', () => {
-    expect(CLONE_NEEDS_WHOLE_CONFIG_READ).toBe(true);
-    expect(viewReadsWholeConfig(viewOf(facts()), 'kortix.yaml')).toBe(false);
-    const all = [grant('/Agents', 'read'), grant('/Skills', 'read'), grant('/Config', 'read')];
-    expect(viewReadsWholeConfig(viewOf(facts({ grants: all })), 'kortix.yaml')).toBe(true);
-    expect(viewReadsWholeConfig(viewOf(facts({ grants: all.slice(0, 2) })), 'kortix.yaml')).toBe(false);
-    expect(viewReadsWholeConfig(viewOf(facts({ grants: [grant('/Agents', 'read'), grant('/Skills', 'read'), grant('/Config/notes', 'read')] })), 'kortix.yaml')).toBe(false);
-    // A nested root: its agent folder sits beside it.
-    expect(viewReadsWholeConfig(viewOf(facts({ root: 'config/kortix.yaml', grants: all })), 'config/kortix.yaml')).toBe(true);
-    expect(viewReadsWholeConfig(viewOf(owner({ fileRead: false })), 'kortix.yaml')).toBe(false);
-  });
-
-  test('OQ3 / AD33: a clone also needs read on /Project (it holds `memory/` and `apps/<slug>/`): IAM\'s `project.file.read`', () => {
-    const all = [grant('/Agents', 'read'), grant('/Skills', 'read'), grant('/Config', 'read')];
-    const whole = viewOf(facts({ grants: all }));
-    expect([whole.readsProject, viewMayClone(whole, 'kortix.yaml')]).toEqual([true, true]);
-    // The whole config tree, no /Project read: no clone.
-    expect(viewMayClone({ ...whole, readsProject: false }, 'kortix.yaml')).toBe(false);
-    const refused = viewOf(facts({ grants: all, agentFileRead: false }));
-    expect([refused.readsProject, viewMayClone(refused, 'kortix.yaml')]).toEqual([false, false]);
-    expect([viewOf(owner()).readsProject, viewMayClone(viewOf(owner()), 'kortix.yaml')]).toEqual([true, true]);
-    expect([viewOf(owner({ fileRead: false })).readsProject, viewMayClone(viewOf(owner({ fileRead: false })), 'kortix.yaml')]).toEqual([false, false]);
   });
 });
 

@@ -384,6 +384,7 @@ git -c http.extraHeader="$AUTH" push origin HEAD:refs/heads/ci-update
 | `401` | `git proxy requires a Kortix token` | The password is not a Kortix token. Use a `kortix_pat_` token. |
 | `403` | `token is not authorized for this project` | You have no role on the workspace that allows the operation. See [Who can clone and push](#who-can-clone-and-push). |
 | `403` | `token is scoped to a different project` | The token is bound to another workspace. |
+| `403` | `Git access to this workspace needs manage at its root (git_needs_manage): …`, with `X-Kortix-Error-Code: git_needs_manage` | With `path_access` on, only workspace owners and admins use git. Use `kortix config pull` and `kortix config push`, or Files. See [Who can clone and push](#who-can-clone-and-push). |
 | `404` | `Not found` | The workspace does not exist or was deleted. |
 | `409` | `Repository changed during authorization; retry the request` | Someone replaced the repository while you connected. Retry. |
 | `409` | `Kortix cannot reach <owner>/<repo>: …`, printed as `remote: …` | The repository is disconnected. See [Repository disconnected](#repository-disconnected). |
@@ -437,6 +438,8 @@ A workspace **Member** holds `project.gitops.read` only. A Member reads the bran
 A clone serves every branch, so a person needs `project.gitops.push` to clone or fetch. A Member cannot clone from their own git client. A Member's sessions still clone and push their own branch.
 
 A **Manager** holds all five. Workspace owners and admins act as Managers. See [Teams](/docs/guide#teams).
+
+With `path_access` on (Drive-style access), git is admin-only. Only workspace owners and admins clone, fetch and push the workspace repository. The same rule covers `POST /v1/projects/:id/git-token` and collaborator invites. A Manager, a Member, an agent's key and a session get `403` with `X-Kortix-Error-Code: git_needs_manage`. A session gets its view of the config, never the repository. People read and change the config with `kortix config pull` and `kortix config push` (see [Config versions](#config-versions)), or in Files.
 
 **People** with push access:
 

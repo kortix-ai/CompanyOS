@@ -34,7 +34,9 @@ import {
   SESSION_REPOSITORY_ACCESS_DENIED_HINT,
   SESSION_REPOSITORY_ACCESS_DENIED_MESSAGE,
 } from './session-workspace-access';
-import { refreshSessionRepositoryAccess } from './session-repository-access';
+import { refreshSessionRepositoryAccess, repositoryAccessDecidedByView } from './session-repository-access';
+import { GIT_NEEDS_MANAGE_CODE, GIT_NEEDS_MANAGE_MESSAGE, workspaceGitAllowed } from './workspace-git-access';
+import { viewModeOn } from '../../config-releases/view-mode';
 import { repositoryGeneration } from './repository-generation';
 import { logger } from '../../lib/logger';
 import {
@@ -1104,7 +1106,16 @@ export type GitProxyAuth =
        */
       actingAgentGrant?: AgentGrant | null;
     }
-  | { ok: false; status: number; message: string };
+  | {
+      ok: false;
+      status: number;
+      message: string;
+      /** A stable refusal code, sent as `X-Kortix-Error-Code` (`git_needs_manage`, owner decision M1). */
+      code?: string;
+    };
+
+/** Owner decision M1 (Drive-style Access Plan A4.5): in view mode git needs manage at the root (workspace-git-access.ts). */
+const gitNeedsManage = (): GitProxyAuth => ({ ok: false, status: 403, message: GIT_NEEDS_MANAGE_MESSAGE, code: GIT_NEEDS_MANAGE_CODE });
 
 /**
  * Authorize a Kortix git-proxy request: a bare credential (extracted from the
@@ -1121,6 +1132,12 @@ export type GitProxyAuth =
  * Account ownership alone grants write, which is safe since only account
  * members can mint these tokens. (Finer per-project role gating for THAT case
  * lands with M2.)
+ *
+ * In view mode (`path_access` on, the workspace seeded, its config volume
+ * serving it) git is admin-only (owner decision M1, workspace-git-access.ts):
+ * a session credential, an agent key and an account API key are refused, and
+ * a person or a service account also needs manage at the root (a workspace
+ * owner or admin). The refusal is `403` with the code `git_needs_manage`.
  *
  * The per-project fallback exists because token-account equality was too strict
  * to be the only rule: a PAT is bound to ONE account, so anybody in two
@@ -1163,7 +1180,8 @@ export async function authorizeGitProxy(
   const hit = gitProxyAuthzMemo.get(key);
   if (hit && hit.expiresAt > now && hit.value.ok) {
     const current = await currentGitProxyProject(projectId);
-    if (current && sameRepository(current, hit.value.project)) {
+    // A flip of `path_access` or of the seed decides again (M1): pure, from the two rows' metadata.
+    if (current && sameRepository(current, hit.value.project) && viewModeOn(current) === viewModeOn(hit.value.project)) {
       return { ...hit.value, project: current };
     }
     gitProxyAuthzMemo.delete(key);
@@ -1226,6 +1244,13 @@ async function authorizeGitProxyUncached(
   // binds WHO, the moment its token is proven — so a refusal still names the
   // caller. The git proxy binds the full principal on success.
   bindAuditPrincipal({ accountId: project.accountId, projectId: project.projectId });
+
+  // Owner decision M1 (A4.5): view mode, decided once per request and only when a branch asks. Off or unseeded: no query.
+  let viewMode: Promise<boolean> | null = null;
+  const inViewMode = () => (viewMode ??= repositoryAccessDecidedByView(project));
+  /** M1: in view mode a person or a service account needs manage at the root (workspace owners and admins). */
+  const mayUseGitInViewMode = async (userId: string | null | undefined, actingTokenId: string | undefined): Promise<boolean> =>
+    !!userId && workspaceGitAllowed(await actorForToken(userId, project.accountId, actingTokenId, { ctx: requestCtx }), project);
 
   /**
    * Does this token's USER hold the git capability this operation needs?
@@ -1322,6 +1347,8 @@ async function authorizeGitProxyUncached(
           ),
         )
         .limit(1);
+      // M1: in view mode a session never gets the workspace repository; its box holds its view.
+      if (sessionRow && (await inViewMode())) return gitNeedsManage();
       if (
         !sessionRow ||
         !(await refreshSessionRepositoryAccess(
@@ -1333,7 +1360,6 @@ async function authorizeGitProxyUncached(
             createdBy: sessionRow.createdBy ?? null,
             metadata: sessionRow.sessionMetadata,
           },
-          // In view mode the project row decides a stored `true` again: a narrowed view loses the clone (OQ3).
           { only: 'grant', project },
         ))
       ) {
@@ -1363,6 +1389,9 @@ async function authorizeGitProxyUncached(
     // could mint a personal PAT and clone or push `main` of a project they hold
     // no role on. A session PAT keeps its own-branch ref policy
     // (git-proxy/ref-policy.ts); a cross-account session still needs the role.
+    if (!sessionPrincipal && (await inViewMode()) && !(await mayUseGitInViewMode(result.userId, result.tokenId))) {
+      return gitNeedsManage();
+    }
     if (!sessionPrincipal || result.accountId !== project.accountId) {
       // Thread the acting token so the agent-grant fold fires (userRole ∩ grant)
       // — a bare authorize() would silently skip it.
@@ -1442,6 +1471,8 @@ async function authorizeGitProxyUncached(
       if (!sandbox) {
         return { ok: false, status: 403, message: 'sandbox token is not scoped to this workspace' };
       }
+      // M1: in view mode a session never gets the workspace repository.
+      if (await inViewMode()) return gitNeedsManage();
       if (
         !(await refreshSessionRepositoryAccess(
           {
@@ -1508,6 +1539,8 @@ async function authorizeGitProxyUncached(
     if (result.accountId !== project.accountId) {
       return { ok: false, status: 403, message: 'token does not own this workspace' };
     }
+    // M1: a key with no person has no role to hold manage at the root.
+    if (await inViewMode()) return gitNeedsManage();
     return { ok: true, project, principal: { kind: 'user', userId: null }, agentGrant: null };
   }
 

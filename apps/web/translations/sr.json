@@ -23882,6 +23882,8 @@
     "shared": "Приступ је ажуриран",
     "shareFailed": "Промена приступа није успела",
     "inheritedFrom": "Из {path}",
+    "followsRepository": "Прати приступ репозиторијуму",
+    "givenByKortix": "Додељује Kortix",
     "ownFolder": "Сопствена фасцикла",
     "level": {
       "read": "Може да прегледа",

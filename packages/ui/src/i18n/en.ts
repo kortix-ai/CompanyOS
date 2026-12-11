@@ -8594,6 +8594,8 @@ const catalog = {
     "shared": "Access updated",
     "shareFailed": "Couldn't change access",
     "inheritedFrom": "From {path}",
+    "followsRepository": "Follows repository access",
+    "givenByKortix": "Given by Kortix",
     "ownFolder": "Their own folder",
     "level": {
       "read": "Can view",

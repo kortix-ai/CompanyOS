@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import type { FolderGrant } from '@kortix/sdk';
 
-import { folderAudience, planFolderAccess } from './folder-audience';
+import { derivedFrom, folderAudience, grantKey, planFolderAccess } from './folder-audience';
 
 const grant = (g: Partial<FolderGrant> & Pick<FolderGrant, 'grantId' | 'principalType' | 'level'>): FolderGrant => ({
   path: '/Design',
   inherited: false,
   system: false,
-  principalId: g.grantId,
-  label: g.grantId,
+  principalId: g.grantId ?? 'derived',
+  label: g.grantId ?? 'derived',
   ...g,
 });
 
@@ -52,5 +52,42 @@ describe('folder access choices map onto folder grants', () => {
     expect(current.owner?.grantId).toBe('g-own');
     expect(current.mode).toBe('restricted');
     expect(planFolderAccess(current, { mode: 'restricted', everyoneLevel: 'write', named: [] })).toEqual({ put: [], remove: [] });
+  });
+});
+
+describe('a grant Kortix derives (grantId null) is shown, never edited, removed or counted as a share', () => {
+  // The caller's own level on /Project (it follows repository access), as the API answers it with path_access on.
+  const mine = grant({ grantId: null, principalType: 'user', principalId: 'ana-id', label: 'ana@x.io', path: '/Project', system: true, level: 'write' });
+  const agent = grant({ grantId: 'g-agent', principalType: 'agent', principalId: 'sa-1', label: 'researcher', path: '/Project', level: 'write' });
+
+  test('it lands in derived, not named: the folder stays admins-only and no plan removes or rewrites it', () => {
+    const current = folderAudience([mine]);
+    expect(current.derived).toEqual([mine]);
+    expect(current.named).toEqual([]);
+    expect(current.mode).toBe('restricted');
+    expect(planFolderAccess(current, { mode: 'restricted', everyoneLevel: 'write', named: [] })).toEqual({ put: [], remove: [] });
+    // Beside a stored share, removing every named share removes only the stored one.
+    const both = folderAudience([mine, agent]);
+    expect(both.named.map((n) => n.grantId)).toEqual(['g-agent']);
+    expect(planFolderAccess(both, { mode: 'restricted', everyoneLevel: 'write', named: [] })).toEqual({ put: [], remove: ['g-agent'] });
+  });
+
+  test('an API that omitted the key (before 2026-12-11) reads the same', () => {
+    const { grantId: _omitted, ...legacy } = mine;
+    expect(folderAudience([legacy as FolderGrant]).derived).toHaveLength(1);
+  });
+
+  test('inherited, it stays with the grants from above; its reason follows its path', () => {
+    const below = { ...mine, inherited: true };
+    expect(folderAudience([below]).inherited).toEqual([below]);
+    expect(derivedFrom(mine)).toBe('repository');
+    expect(derivedFrom({ path: '/Bots/b1' })).toBe('kortix');
+  });
+
+  test('every row has a distinct key, with or without an id', () => {
+    const bot = grant({ grantId: null, principalType: 'user', principalId: 'ana-id', path: '/Bots/b1', system: true, level: 'read' });
+    const keys = [mine, bot, agent, { ...agent, grantId: 'g-agent-2' }].map(grantKey);
+    expect(new Set(keys).size).toBe(4);
+    expect(keys).not.toContain(null);
   });
 });

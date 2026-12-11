@@ -13,7 +13,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 
 import { FolderAccessDialog, GrantAvatar } from '@/features/drives/folder-access-dialog';
 import { AdminOpens } from '@/features/drives/folder-access-panel';
-import { folderAudience } from '@/features/drives/folder-audience';
+import { derivedFrom, folderAudience, grantKey } from '@/features/drives/folder-audience';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useTranslations } from '@/i18n/use-translations';
 
@@ -68,7 +68,7 @@ export function GoalShareModal({
   } else {
     const everyone = audience.everyoneGrant ?? audience.inheritedEveryone;
     // Admins say something only on a person's own folder, or where nobody else is named.
-    const showAdmins = !!audience.owner || (!everyone && audience.named.length === 0);
+    const showAdmins = !!audience.owner || (!everyone && audience.named.length === 0 && audience.derived.length === 0);
     body = (
       <>
       <ul className="-mx-2 flex flex-col" data-testid="goal-share-audience">
@@ -86,6 +86,16 @@ export function GoalShareModal({
             role={td(`level.${everyone.level}`)}
           />
         ) : null}
+        {/* Access Kortix derives (grantId null): why it exists, with no control. */}
+        {audience.derived.map((g) => (
+          <ShareRow
+            key={grantKey(g)}
+            avatar={<GrantAvatar type={g.principalType} label={g.label} />}
+            label={g.principalId === user?.id ? td('you') : g.label}
+            meta={td(derivedFrom(g) === 'repository' ? 'followsRepository' : 'givenByKortix')}
+            role={td(`level.${g.level}`)}
+          />
+        ))}
         {audience.named.map((n) => (
           <ShareRow
             key={`${n.type}:${n.id}`}
@@ -98,7 +108,7 @@ export function GoalShareModal({
           .filter((g) => g.principalType !== 'project' && g !== audience.owner)
           .map((g) => (
             <ShareRow
-              key={g.grantId}
+              key={grantKey(g)}
               muted
               avatar={<GrantAvatar type={g.principalType} label={g.label} />}
               label={g.principalType === 'agent' ? td('agentLabel', { name: g.label }) : g.label}

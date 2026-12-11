@@ -194,3 +194,24 @@ test('switching the folder while open gives a fresh draft for the new folder', a
   expect(listedAgents()).toEqual(['runner']);
   expect(button('Save')?.disabled).toBe(true);
 });
+
+test('a grant Kortix derives (grantId null, the caller’s /Project level): a read-only row that says why, no level control and no remove button', async () => {
+  const shared = view('/Project', ['scout']);
+  server.set('/Project', {
+    ...shared,
+    grants: [
+      { grantId: null, path: '/Project', inherited: false, system: true, principalType: 'user', principalId: 'user-1', label: 'ana@example.test', level: 'write' },
+      ...shared.grants,
+    ],
+  });
+  await render('/Project', true);
+  const rows = Array.from(document.querySelectorAll('[role="dialog"] li')).map((li) => li.textContent ?? '');
+  // The avatar's initial, then the label, the reason and the level: text only, no control.
+  expect(rows).toContain('AYouFollows repository accessCan edit');
+  // The stored share keeps its controls; the derived grant has none.
+  expect(button('Remove access for scout')).toBeDefined();
+  expect(button('Remove access for You')).toBeUndefined();
+  expect(button('Remove access for ana@example.test')).toBeUndefined();
+  expect(document.querySelector('[aria-label="Access for ana@example.test"]')).toBeNull();
+  expect(document.querySelector('[aria-label="Access for You"]')).toBeNull();
+});

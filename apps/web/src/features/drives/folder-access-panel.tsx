@@ -11,8 +11,8 @@ import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { LockIcon, ShareNetworkIcon, ShieldCheckIcon } from '@phosphor-icons/react';
 import { useMemo } from 'react';
 
-import { AccessRow, GrantAvatar, folderName } from './folder-access-dialog';
-import { folderAudience } from './folder-audience';
+import { AccessRow, DerivedAccessRow, GrantAvatar, folderName } from './folder-access-dialog';
+import { folderAudience, grantKey } from './folder-audience';
 
 /**
  * The open folder's access, beside the explorer: who can open it, and the
@@ -52,7 +52,8 @@ export function FolderAccessPanel({
     body = <p className="text-muted-foreground py-3.5 text-xs text-pretty">{t('notGrantable')}</p>;
   } else {
     const everyone = audience.everyoneGrant ?? audience.inheritedEveryone;
-    const restricted = !everyone && audience.named.length === 0;
+    // Access Kortix derives (the caller's /Project level) is access too: the folder is not admins-only.
+    const restricted = !everyone && audience.named.length === 0 && audience.derived.length === 0;
     body = (
       <div className="space-y-3 py-3.5">
         <ul className="space-y-2">
@@ -83,6 +84,9 @@ export function FolderAccessPanel({
               meta={t('audienceAdminsShort')}
             />
           ) : null}
+          {audience.derived.map((g) => (
+            <DerivedAccessRow key={grantKey(g)} grant={g} />
+          ))}
           {audience.named.map((n) => (
             <AccessRow
               key={`${n.type}:${n.id}`}
@@ -95,7 +99,7 @@ export function FolderAccessPanel({
             .filter((g) => g.principalType !== 'project' && g !== audience.owner)
             .map((g) => (
               <AccessRow
-                key={g.grantId}
+                key={grantKey(g)}
                 muted
                 avatar={<GrantAvatar type={g.principalType} label={g.label} />}
                 label={g.principalType === 'agent' ? t('agentLabel', { name: g.label }) : g.label}

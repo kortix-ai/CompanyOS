@@ -38,7 +38,9 @@ import {
   type FolderAccessDraft,
   type FolderAudienceMode,
   type NamedAccess,
+  derivedFrom,
   folderAudience,
+  grantKey,
   namedKey,
   planFolderAccess,
 } from './folder-audience';
@@ -82,6 +84,24 @@ export function AccessRow({
       </span>
       {action}
     </li>
+  );
+}
+
+/**
+ * The caller's own access that Kortix derives on each request (`grantId:
+ * null`): why it exists and its level, with no control. No row stores it, so
+ * nothing here changes or removes it.
+ */
+export function DerivedAccessRow({ grant }: { grant: FolderGrant }) {
+  const t = useTranslations('drives');
+  const { user } = useAuth();
+  return (
+    <AccessRow
+      avatar={<GrantAvatar type={grant.principalType} label={grant.label} />}
+      label={grant.principalId === user?.id ? t('you') : grant.label}
+      meta={t(derivedFrom(grant) === 'repository' ? 'followsRepository' : 'givenByKortix')}
+      action={<span className="text-muted-foreground shrink-0 text-xs">{t(`level.${grant.level}`)}</span>}
+    />
   );
 }
 
@@ -284,6 +304,14 @@ function FolderAccessForm({
               </RadioGroup>
             </Field>
 
+            {current.derived.length > 0 ? (
+              <ul className="space-y-2">
+                {current.derived.map((g) => (
+                  <DerivedAccessRow key={grantKey(g)} grant={g} />
+                ))}
+              </ul>
+            ) : null}
+
             {showNamed ? (
               <Field className="gap-1.5">
                 <FieldLabel>{t('peopleWithAccess')}</FieldLabel>
@@ -352,7 +380,7 @@ function FolderAccessForm({
                 <ul className="space-y-2">
                   {current.inherited.map((g) => (
                     <AccessRow
-                      key={g.grantId}
+                      key={grantKey(g)}
                       muted
                       avatar={<GrantAvatar type={g.principalType} label={g.label} />}
                       label={g.principalType === 'agent' ? t('agentLabel', { name: g.label }) : g.label}

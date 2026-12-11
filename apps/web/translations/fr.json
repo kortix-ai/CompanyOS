@@ -23882,6 +23882,8 @@
     "shared": "Accès mis à jour",
     "shareFailed": "Impossible de modifier l’accès",
     "inheritedFrom": "Depuis {path}",
+    "followsRepository": "Suit l’accès au dépôt",
+    "givenByKortix": "Accordé par Kortix",
     "ownFolder": "Son propre dossier",
     "level": {
       "read": "Peut consulter",

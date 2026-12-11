@@ -23882,6 +23882,8 @@
     "shared": "Zugriff aktualisiert",
     "shareFailed": "Zugriff konnte nicht geändert werden",
     "inheritedFrom": "Von {path}",
+    "followsRepository": "Folgt dem Repository-Zugriff",
+    "givenByKortix": "Von Kortix vergeben",
     "ownFolder": "Eigener Ordner",
     "level": {
       "read": "Kann ansehen",

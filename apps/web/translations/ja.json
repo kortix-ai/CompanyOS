@@ -23882,6 +23882,8 @@
     "shared": "アクセス権を更新しました",
     "shareFailed": "アクセス権を変更できませんでした",
     "inheritedFrom": "{path} から",
+    "followsRepository": "リポジトリのアクセス権に従います",
+    "givenByKortix": "Kortix が付与",
     "ownFolder": "本人のフォルダー",
     "level": {
       "read": "閲覧可",

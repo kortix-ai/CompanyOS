@@ -23882,6 +23882,8 @@
     "shared": "访问权限已更新",
     "shareFailed": "无法更改访问权限",
     "inheritedFrom": "来自 {path}",
+    "followsRepository": "跟随仓库访问权限",
+    "givenByKortix": "由 Kortix 授予",
     "ownFolder": "其个人文件夹",
     "level": {
       "read": "可查看",

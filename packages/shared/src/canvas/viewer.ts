@@ -48,7 +48,7 @@ function itemsHtml(doc: CanvasDoc, now: number): string {
 const SCRIPT = `
 (()=>{const root=document.querySelector('.kx-canvas'),world=root.querySelector('.cv-world'),thumb=root.dataset.thumb==='1';
 const pages=JSON.parse(root.dataset.pages||'[]');let page=pages[0]?pages[0].id:'';
-let cam={x:0,y:0,z:1};const apply=()=>{world.style.transform='translate('+cam.x+'px,'+cam.y+'px) scale('+cam.z+')';
+let cam={x:0,y:0,z:1};const apply=()=>{world.style.transform='translate('+cam.x+'px,'+cam.y+'px) scale('+cam.z+')';world.style.setProperty('--cv-label-scale',String(Math.min(2.5,1/cam.z)));
 root.querySelectorAll('.cv-name').forEach(n=>{const s=Math.min(2.5,1/cam.z);n.style.transform='scale('+s+')';n.style.maxWidth=(n.parentElement.offsetWidth/s)+'px'});const z=root.querySelector('[data-zoom]');if(z)z.textContent=Math.round(cam.z*100)+'%';};
 const visible=el=>(el.dataset.page||'')===(page||'')||(!el.dataset.page&&!page);
 function showPage(){world.querySelectorAll('[data-page]').forEach(el=>{el.style.display=visible(el)?'':'none'});

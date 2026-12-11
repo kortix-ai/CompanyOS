@@ -82,7 +82,7 @@ export const CANVAS_CSS = `
 .kx-canvas .cv-shape{display:flex;align-items:center;justify-content:center;text-align:center;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere}
 .kx-canvas .cv-shape>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:-1}
 .kx-canvas .cv-section{border-radius:12px;border:1px solid var(--cv-line);background:color-mix(in oklab,var(--cv-card) 55%,transparent)}
-.kx-canvas .cv-section>.cv-section-name{position:absolute;left:0;bottom:100%;padding:0 0 8px 2px;font-weight:650;letter-spacing:-.01em;color:var(--cv-ink);white-space:nowrap}
+.kx-canvas .cv-section>.cv-section-name{position:absolute;left:0;bottom:100%;transform:scale(var(--cv-label-scale,1));transform-origin:0 100%;padding:0 0 8px 2px;font-weight:650;letter-spacing:-.01em;color:var(--cv-ink);white-space:nowrap}
 .kx-canvas .cv-task{background:var(--cv-card);border-radius:10px;padding:12px 14px;box-shadow:0 0 0 1px var(--cv-line),0 2px 6px -2px rgba(0,0,0,.12);display:flex;flex-direction:column;gap:8px;overflow:hidden}
 .kx-canvas .cv-task-title{font-weight:550;white-space:pre-wrap;overflow-wrap:anywhere}
 .kx-canvas .cv-task[data-status=done] .cv-task-title{text-decoration:line-through;color:var(--cv-muted)}

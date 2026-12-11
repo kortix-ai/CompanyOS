@@ -635,7 +635,7 @@ export function CanvasStage({
       }}
     >
       <style>{CANVAS_CSS}</style>
-      <div className="cv-world" style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${z})` }}>
+      <div className="cv-world" style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${z})`, ['--cv-label-scale' as string]: Math.min(2.5, 1 / z) }}>
         {ids.map((id) => {
           const board = view.boards[id];
           if (board) {

@@ -8,10 +8,7 @@ import { enforceRateLimit } from '../middleware/rate-limit';
 import { TokenBucketRateLimiter } from '../shared/rate-limit';
 import { RATE_LIMIT_EXCEEDED_ACTION } from '../shared/rate-limit-audit';
 import { isProjectSessionPrincipal } from '../iam/agent-scope';
-import { approvedOperationPerson } from '../iam/approved-operation-person';
-import { PERSON_APPROVED_OPERATION } from '../iam/kortix-rules';
-import { withDbTransaction } from '../shared/db';
-import { workspaceIdOfAccount } from '../workspaces/surface';
+import type { PERSON_APPROVED_OPERATION } from '../iam/kortix-rules';
 
 type SubscriptionOperation = typeof PERSON_APPROVED_OPERATION.CANCEL_SUBSCRIPTION | typeof PERSON_APPROVED_OPERATION.REACTIVATE_SUBSCRIPTION;
 
@@ -46,6 +43,11 @@ export async function resolveBillingWriteAccountId(
   const actor = await actorOf(c, accountId);
   let actorUserId = actor.userId;
   if (operation && isProjectSessionPrincipal(c)) {
+    const [{ approvedOperationPerson }, { withDbTransaction }, { workspaceIdOfAccount }] = await Promise.all([
+      import('../iam/approved-operation-person'),
+      import('../shared/db'),
+      import('../workspaces/surface'),
+    ]);
     actorUserId = await withDbTransaction(async () => {
       const workspaceId = await workspaceIdOfAccount(accountId);
       if (!workspaceId) throw new HTTPException(403, { message: 'Billing approval requires a single active workspace.' });

@@ -5,16 +5,19 @@
  * Plan A4.4).
  *
  * With `path_access` on, a share with a person or a team counts in Files:
- *   - a person with read on a shared folder shares nothing in it as an
- *     artifact, private, project or public (403 `artifact_read_only`); with
- *     write, they do (201);
+ *   - a person with read on a shared folder shares a folder in it privately
+ *     (201), but not with the project or the public (403
+ *     `artifact_read_only`); with write, they do (201);
  *   - a person with read widens none of their artifacts there (a wider
  *     visibility or a new recipient: 403 `artifact_read_only`); a rename and a
  *     narrowing pass;
- *   - the share revoked, the publisher's artifact answers 404 to every reader
- *     (its read, its content, the list, its view URL, its public page and its
- *     metadata); its row stays, and a new share at read (to the person or a
- *     team of theirs) shows it again;
+ *   - the share revoked, the publisher's artifact is unpublished: everyone
+ *     else gets 404 everywhere (its read, its content, the list), and its view
+ *     URL, public page and public metadata answer 404; its publisher alone
+ *     still lists it and reads its metadata (no files), while its content and
+ *     history answer 404, and deletes it (the row goes). Its row stays
+ *     otherwise, and a new share at read (to the person or a team of theirs)
+ *     shows it again;
  *   - an owner's artifact outside any share stays shown (the admin reach).
  * With the flag off, the same calls answer as before: a share with a person
  * does not count, so sharing their folder answers 404, and the revoked
@@ -85,6 +88,8 @@ const CARA = crypto.randomUUID();
 const TEAM = crypto.randomUUID();
 const SHARED = '/Research';
 const REPORT = `${SHARED}/Report`;
+const PLAN = `${SHARED}/Plan`;
+const NOTES = `${SHARED}/Notes`;
 
 const ON = { experimental: { volumes: true, shared_drives: true, config_volume: true, path_access: true } };
 const OFF = { experimental: { volumes: true, shared_drives: true, config_volume: true, path_access: false } };
@@ -95,6 +100,8 @@ const tokens: Record<string, string> = {};
 let benGrant: string | null = null;
 /** Ben's artifact of /Research/Report. */
 let reportId = '';
+/** Ben's artifact of /Research/Plan, shared with the project. */
+let planId = '';
 
 const setFlag = (metadata: typeof ON | typeof OFF) => db.update(projects).set({ metadata }).where(eq(projects.projectId, PROJECT));
 const as = (who: string, path: string, init: RequestInit = {}) =>
@@ -119,20 +126,26 @@ async function viewUrlOf(who: string, artifactId: string): Promise<string> {
   expect(res.status).toBe(200);
   return ((await res.json()) as { view_url: string }).view_url;
 }
-/** Every way to reach the artifact: Cara's read and content, Ben's and the owner's read, the view URL, the public page and its metadata. */
+/**
+ * Every way to reach the artifact: Cara's read and content, Ben's (its publisher's) read, content and history,
+ * the owner's read, the view URL, the public page and its metadata.
+ */
 async function reach(artifactId: string, viewUrl: string): Promise<Record<string, number>> {
   return {
     cara: (await as('cara', `/artifacts/${artifactId}`)).status,
     caraContent: (await as('cara', `/artifacts/${artifactId}/content`)).status,
     ben: (await as('ben', `/artifacts/${artifactId}`)).status,
+    benContent: (await as('ben', `/artifacts/${artifactId}/content`)).status,
+    benVersions: (await as('ben', `/artifacts/${artifactId}/versions`)).status,
     owner: (await as('owner', `/artifacts/${artifactId}`)).status,
     viewUrl: (await app.request(viewUrl)).status,
     publicPage: (await app.request(`/v1/artifacts/p/${artifactId}/`)).status,
     publicMeta: (await app.request(`/v1/artifacts/meta/${artifactId}`)).status,
   };
 }
-const ALL_200 = { cara: 200, caraContent: 200, ben: 200, owner: 200, viewUrl: 200, publicPage: 200, publicMeta: 200 };
-const ALL_404 = { cara: 404, caraContent: 404, ben: 404, owner: 404, viewUrl: 404, publicPage: 404, publicMeta: 404 };
+const ALL_200 = { cara: 200, caraContent: 200, ben: 200, benContent: 200, benVersions: 200, owner: 200, viewUrl: 200, publicPage: 200, publicMeta: 200 };
+/** Unpublished: its publisher reads its metadata, nothing else answers. */
+const UNPUBLISHED = { cara: 404, caraContent: 404, ben: 200, benContent: 404, benVersions: 404, owner: 404, viewUrl: 404, publicPage: 404, publicMeta: 404 };
 
 async function shareWithBen(level: 'read' | 'write'): Promise<void> {
   const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
@@ -159,7 +172,7 @@ beforeAll(async () => {
   await db.insert(accountGroups).values({ groupId: TEAM, accountId: ACCOUNT, name: 'Synthetic team' });
   await db.insert(accountGroupMembers).values({ groupId: TEAM, userId: BEN });
   clearAuthorizeCaches();
-  for (const name of ['Report', 'Plan', 'Notes']) remember(`${SHARED}/${name}/index.md`, new TextEncoder().encode(`# ${name}\n`));
+  for (const path of [REPORT, PLAN, NOTES]) remember(`${path}/index.md`, new TextEncoder().encode(`# ${path}\n`));
   remember('/Shared/Brief/index.md', new TextEncoder().encode('# Brief\n'));
   await openVolumeFor(await ensureProjectDrive(ACCOUNT, PROJECT));
   for (const [who, userId] of [['owner', OWNER], ['ben', BEN], ['cara', CARA]] as const) {
@@ -176,28 +189,36 @@ afterAll(async () => {
 });
 
 describe('path_access on: sharing a path, or widening an artifact, needs write on it', () => {
-  test('Ben with read on /Research: sharing a folder in it as private, project or public answers 403 artifact_read_only; nothing is shared', async () => {
+  test('Ben with read on /Research: a private share answers 201; a project or public share answers 403 artifact_read_only and shares nothing', async () => {
     await setFlag(ON);
     await shareWithBen('read');
+    const own = await shareAs('ben', REPORT);
+    expect(own.status).toBe(201);
+    const body = (await own.json()) as { artifact_id: string; visibility: string };
+    reportId = body.artifact_id;
+    expect(body.visibility).toBe('private');
+    expect((await shareAs('ben', NOTES, 'private')).status).toBe(201);
     const before = await artifactCount();
-    for (const visibility of [undefined, 'private', 'project', 'public']) {
-      const res = await shareAs('ben', REPORT, visibility);
+    for (const visibility of ['project', 'public']) {
+      const res = await shareAs('ben', PLAN, visibility);
       expect([visibility, res.status, await codeOf(res)]).toEqual([visibility, 403, 'artifact_read_only']);
     }
     expect(await artifactCount()).toBe(before);
-    // Cara, with no share, does not find the path at all.
-    const hidden = await shareAs('cara', REPORT, 'project');
+    // Private: Cara does not find it; with no share, she does not find the path at all.
+    expect((await as('cara', `/artifacts/${reportId}`)).status).toBe(404);
+    const hidden = await shareAs('cara', PLAN, 'project');
     expect([hidden.status, await codeOf(hidden)]).toEqual([404, 'not_found']);
   });
 
-  test('Ben with write on /Research: sharing it with the project answers 201, and Cara reads it', async () => {
+  test('Ben with write on /Research: a project share answers 201, he widens his private one, and Cara reads both', async () => {
     await setFlag(ON);
     await shareWithBen('write');
-    const res = await shareAs('ben', REPORT, 'project');
+    const res = await shareAs('ben', PLAN, 'project');
     expect(res.status).toBe(201);
-    reportId = ((await res.json()) as { artifact_id: string }).artifact_id;
-    expect((await as('cara', `/artifacts/${reportId}`)).status).toBe(200);
-    expect(await listed('cara')).toContain(reportId);
+    planId = ((await res.json()) as { artifact_id: string }).artifact_id;
+    expect((await patchAs('ben', reportId, { visibility: 'project' })).status).toBe(200);
+    for (const id of [planId, reportId]) expect((await as('cara', `/artifacts/${id}`)).status).toBe(200);
+    expect(await listed('cara')).toEqual(expect.arrayContaining([planId, reportId]));
   });
 
   test('narrowed to read, Ben widens nothing (403 artifact_read_only, the row unchanged); a rename and a narrowing pass; with write he widens it', async () => {
@@ -232,13 +253,38 @@ describe('path_access on: an artifact shows only while its publisher reads its p
     expect(await reach(reportId, viewUrl)).toEqual(ALL_200);
   });
 
-  test('his share revoked: every route, the view URL Cara was given, the public page and its metadata answer 404; the list drops it; the row stays', async () => {
+  test('his share revoked: unpublished. Cara and the owner get 404 everywhere, the view URL Cara was given, the public page and its metadata answer 404; Ben reads only its metadata; the row stays', async () => {
     await setFlag(ON);
     await revokeBen();
-    expect(await reach(reportId, viewUrl)).toEqual(ALL_404);
+    expect(await reach(reportId, viewUrl)).toEqual(UNPUBLISHED);
     expect(await listed('cara')).not.toContain(reportId);
     expect(await listed('owner')).not.toContain(reportId);
+    expect(await listed('ben')).toEqual(expect.arrayContaining([reportId, planId]));
     expect((await db.select({ id: artifacts.artifactId }).from(artifacts).where(eq(artifacts.artifactId, reportId))).length).toBe(1);
+  });
+
+  test('unpublished, its publisher reads its metadata without its files, renames and narrows it, widens nothing, saves nothing, and deletes it: the row goes', async () => {
+    await setFlag(ON);
+    // The view URL Ben was given while it was published.
+    await shareWithBen('read');
+    const planUrl = await viewUrlOf('ben', planId);
+    await revokeBen();
+    const read = await as('ben', `/artifacts/${planId}`);
+    expect(read.status).toBe(200);
+    const detail = (await read.json()) as { artifact_id: string; path: string; can_manage: boolean; can_edit: boolean; entry_version: string | null; version: { files: unknown[] } };
+    expect([detail.artifact_id, detail.path, detail.can_manage, detail.can_edit, detail.entry_version, detail.version.files]).toEqual([planId, PLAN, true, false, null, []]);
+    expect([(await as('ben', `/artifacts/${planId}/content`)).status, (await as('ben', `/artifacts/${planId}/versions`)).status, (await app.request(planUrl)).status]).toEqual([404, 404, 404]);
+    expect((await patchAs('ben', planId, { title: 'Plan (old)' })).status).toBe(200);
+    const widened = await patchAs('ben', planId, { visibility: 'public' });
+    expect([widened.status, await codeOf(widened)]).toEqual([403, 'artifact_read_only']);
+    const saved = await as('ben', `/artifacts/${planId}`, { method: 'PUT', body: JSON.stringify({ files: { 'index.md': { content: '# Rewritten\n' } } }) });
+    expect([saved.status, await codeOf(saved)]).toEqual([403, 'artifact_read_only']);
+    // Cara cannot delete it: she does not find it.
+    expect((await as('cara', `/artifacts/${planId}`, { method: 'DELETE' })).status).toBe(404);
+    const deleted = await as('ben', `/artifacts/${planId}`, { method: 'DELETE' });
+    expect(deleted.status).toBe(200);
+    expect((await db.select({ id: artifacts.artifactId }).from(artifacts).where(eq(artifacts.artifactId, planId))).length).toBe(0);
+    expect(await listed('ben')).not.toContain(planId);
   });
 
   test('a new share at read shows it again: 200 everywhere, listed again', async () => {
@@ -251,7 +297,7 @@ describe('path_access on: an artifact shows only while its publisher reads its p
   test("a share with Ben's team counts for him as publisher too", async () => {
     await setFlag(ON);
     await revokeBen();
-    expect((await as('cara', `/artifacts/${reportId}`)).status).toBe(404);
+    expect(await reach(reportId, viewUrl)).toEqual(UNPUBLISHED);
     const drive = await ensureProjectDrive(ACCOUNT, PROJECT);
     const team = await setFolderGrant({ drive, path: SHARED, principal: { type: 'group', id: TEAM }, level: 'read', grantedBy: OWNER, source: 'manual' });
     try {
@@ -285,7 +331,7 @@ describe('path_access off: a share with a person does not count, as before', () 
   test('Ben with write on /Research shares nothing in it: 404 not_found', async () => {
     await setFlag(OFF);
     await shareWithBen('write');
-    const res = await shareAs('ben', `${SHARED}/Plan`, 'project');
+    const res = await shareAs('ben', PLAN, 'project');
     expect([res.status, await codeOf(res)]).toEqual([404, 'not_found']);
     await setFlag(ON);
   });

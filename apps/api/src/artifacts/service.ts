@@ -28,14 +28,17 @@
 //
 // With `path_access` on (Drive-style Access Plan A4.4), a share with a person
 // or a team counts in Files, so a share narrows what they may publish:
-//   share   sharing a path, and widening an artifact's sharing (a wider
-//           visibility, a new recipient), needs write on its path
-//           (`PUBLISH_NEEDS`); read only opens it in Files (403
-//           `artifact_read_only`)
+//   share   a private artifact with no recipient needs read on its path;
+//           anything wider (project, public, a recipient), at share time or
+//           by a later change, needs write (`PUBLISH_NEEDS`); read only
+//           answers 403 `artifact_read_only`
 //   view    the publisher must still read its path (`publisherReads`): a
 //           revoked or narrowed share unpublishes their artifacts at the next
-//           request, in the routes and the content server (404), and a new
-//           share publishes them again. No row is deleted.
+//           request (`artifactSight`). Its content (the content route, the
+//           view URL, the public page) answers 404 to everyone; its
+//           publisher alone still lists it, reads its metadata, renames,
+//           narrows and deletes it. A new share publishes it again. No row
+//           is deleted.
 // `/Project` keeps its own rule above. Off: today's rules.
 import { createHash } from 'node:crypto';
 import { assertDriveFilesFit, assertDriveWriteFits, forgetDriveUsage } from '../drives/limits';
@@ -280,18 +283,20 @@ async function levelAt(drive: DriveRow, path: string, viewer: Viewer): Promise<F
 }
 
 /**
- * What sharing a path as an artifact, and widening an artifact's sharing,
- * needs on the path while `path_access` is on (Drive-style Access Plan A4.4):
- * write. A share with a person or a team counts then, and one at read lets
- * them open the files in Files, not show them to more people. Off: read, as
- * before (an owner or admin holds manage everywhere it reaches).
+ * What showing a path to more people than its publisher needs on the path
+ * while `path_access` is on (Drive-style Access Plan A4.4): a share as
+ * `project` or `public`, and a change to a wider visibility or a new
+ * recipient. Write: a share with a person or a team counts then, and one at
+ * read lets them open the files in Files, not show them to anyone else. A
+ * private share with no recipient needs only read. Off: read, as before (an
+ * owner or admin holds manage everywhere it reaches).
  */
 const PUBLISH_NEEDS: FolderLevel = 'write';
 
 /** 403 `artifact_read_only` when `path_access` is on and `level` is below {@link PUBLISH_NEEDS}. */
 function refuseReadOnlyPublish(viewer: Viewer, level: FolderAccess): void {
   if (viewer.peopleGrants && !folderAccessAtLeast(level, PUBLISH_NEEDS)) {
-    throw new ArtifactError(403, 'You can only read this in Files: sharing it as an artifact, or with more people, needs write access to it', 'artifact_read_only');
+    throw new ArtifactError(403, 'You can only read this in Files: showing it to more people needs write access to it', 'artifact_read_only');
   }
 }
 
@@ -493,8 +498,8 @@ export async function publishNew(
  * Share a path that is already in Files: a `.md` or `.html` file, a document
  * file (.pptx, .xlsx, .csv, .pdf, .docx), or a folder with an index.md,
  * an index.html or a document at its top. The caller must be able to read it
- * (404 otherwise); with `path_access` on, to write it (403 `artifact_read_only`,
- * {@link PUBLISH_NEEDS}).
+ * (404 otherwise); with `path_access` on, to write it for a `project` or
+ * `public` share (403 `artifact_read_only`, {@link PUBLISH_NEEDS}).
  */
 export async function share(
   scope: { accountId: string; projectId: string },
@@ -510,7 +515,7 @@ export async function share(
   if (!folderAccessAtLeast(level, 'read')) throw new ArtifactError(404, 'File or folder not found', 'not_found');
   // An artifact would show the project folder's content to people its repository access leaves out.
   await refuseProjectFolderShare(scope.projectId, path);
-  refuseReadOnlyPublish(viewer, level);
+  if (input.visibility && input.visibility !== 'private') refuseReadOnlyPublish(viewer, level);
   const target = await readDriveVolume(drive, async (volume) => {
     const stat = await statVolumeFile(volume, path).catch((err) => {
       if (err instanceof DriveStorageError && err.status === 404) return null;
@@ -808,17 +813,31 @@ export function canView(row: ArtifactRow, viewer: Pick<Viewer, 'userId' | 'priva
 }
 
 /**
- * Who sees an artifact (`canView`). One in the project folder while Kortix owns
- * it also needs read access to its path in Files: it never shows the folder to
- * someone its repository access leaves out. With `path_access` on, any other
- * shows only while its publisher reads its path (`publisherReads`).
+ * How the viewer sees an artifact:
+ * - `shown`: its sharing (`canView`) lets them. One in the project folder
+ *   while Kortix owns it also needs read access to its path in Files: it
+ *   never shows the folder to someone its repository access leaves out.
+ * - `unpublished` (`path_access` on, any other path): its publisher no longer
+ *   reads its path (`publisherReads`). Its publisher alone sees its metadata
+ *   and may rename, narrow or delete it; its content answers 404.
+ * - `hidden`: 404.
  */
-export async function mayView(row: ArtifactRow, viewer: Viewer, publishers: PublisherCheck = publisherReads()): Promise<boolean> {
-  if (!canView(row, viewer)) return false;
+export type ArtifactSight = 'shown' | 'unpublished' | 'hidden';
+
+export async function artifactSight(row: ArtifactRow, viewer: Viewer, publishers: PublisherCheck = publisherReads()): Promise<ArtifactSight> {
+  if (!canView(row, viewer)) return 'hidden';
   const path = sharedPath(row);
-  if (!(await projectFolderOwnsPath(row.projectId, path))) return !viewer.peopleGrants || (await publishers(row));
+  if (!(await projectFolderOwnsPath(row.projectId, path))) {
+    if (!viewer.peopleGrants || (await publishers(row))) return 'shown';
+    return row.createdByUserId === viewer.userId ? 'unpublished' : 'hidden';
+  }
   const drive = await getDrive(row.driveId);
-  return !!drive && (await accessAt(drive, path, viewer, 'read'));
+  return !!drive && (await accessAt(drive, path, viewer, 'read')) ? 'shown' : 'hidden';
+}
+
+/** May the viewer find the artifact at all (`artifactSight` not `hidden`): in the list, and by id. */
+export async function mayView(row: ArtifactRow, viewer: Viewer, publishers: PublisherCheck = publisherReads()): Promise<boolean> {
+  return (await artifactSight(row, viewer, publishers)) !== 'hidden';
 }
 
 /**
@@ -826,7 +845,11 @@ export async function mayView(row: ArtifactRow, viewer: Viewer, publishers: Publ
  * one in the project folder while Kortix owns it: a view URL or a public link
  * names no caller whose repository access it could check. With `path_access`
  * on, any other only while its publisher reads its path (`publisherReads`).
- * One read of the project row (`projectDriveState`) answers both.
+ * One read of the project row (`projectDriveState`) answers both. The content
+ * server loads no project row, and no process cache holds the project's
+ * flags (`resolveFeatureFlag` and the project row loaders read the row each
+ * time), so outside `/Project` this read is new: with the flag off it is the
+ * only SQL this check adds (one primary-key read per content request).
  */
 export async function contentServed(row: ArtifactRow): Promise<boolean> {
   const path = sharedPath(row);

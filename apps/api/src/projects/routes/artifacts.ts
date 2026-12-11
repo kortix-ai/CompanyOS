@@ -11,9 +11,11 @@
 //   public  any change that makes an artifact public    project.artifact.public
 // On top, per artifact: view needs `canView`; saving and restoring need write
 // access to its folder in Files. A private artifact the caller may not view
-// answers 404, never 403. With `path_access` on, sharing a path or widening an
-// artifact's sharing needs write on its path, and an artifact shows only while
-// its publisher reads its path (artifacts/service.ts, Drive-style Access Plan A4.4).
+// answers 404, never 403. With `path_access` on, a share as project or public,
+// and widening an artifact's sharing, need write on its path, and an artifact
+// shows only while its publisher reads its path; until then its publisher
+// alone sees its metadata, renames, narrows and deletes it, and its files,
+// history and links answer 404 (artifacts/service.ts, Drive-style Access Plan A4.4).
 // A Kortix that stores no Drive answers 403 `feature_disabled` on every route.
 import { registerArtifactFolderRoutes } from './artifact-folders';
 import { captureArtifactPublished, captureArtifactShared, captureArtifactViewed } from '../../artifacts/analytics';
@@ -250,9 +252,14 @@ async function participants(c: Context, access: { loaded: { userId: string | nul
   return buildSessionParticipants({ viewerId: viewer.userId, ownerId, audienceIds, identities, canReadMembers });
 }
 
-/** The artifact now, or at one commit: its files and a signed URL that shows exactly that. */
-async function detail(row: ArtifactRow, viewer: Viewer, at?: string) {
+/**
+ * The artifact now, or at one commit: its files and a signed URL that shows exactly that.
+ * Unpublished (its publisher no longer reads its path, artifacts/service.ts `artifactSight`):
+ * its metadata only, no file, no version, not editable; its URLs answer 404.
+ */
+async function detail(row: ArtifactRow, viewer: Viewer, at?: string, unpublished = false) {
   const [base] = await serialize([row], viewer);
+  if (unpublished) return { ...base!, can_edit: false, entry_version: null, version: { id: at ?? null, files: [], view_url: artifactViewUrl(row.artifactId, at ?? null) } };
   const [canEdit, version, files] = await Promise.all([mayWrite(row, viewer), entryVersion(row, at), listFiles(row, at)]);
   return {
     ...base!,
@@ -366,7 +373,7 @@ export function registerArtifactRoutes(): void {
     description:
       'A .md file (doc), a .html file (page), a document file (.pptx, .xlsx, .xls, .csv, .tsv, .pdf, .docx: a file artifact of that one file), or a folder with index.md, index.html or a document at its top. You must be able to read it in Files. 409 already_shared when the path already is an artifact. ' +
       '400 project_folder_not_shareable for a path in the project folder (`/Project`) while Kortix owns it: who reaches it follows repository access. ' +
-      'With Drive-style access on for the workspace, sharing needs write access to the path in Files: read only answers 403 artifact_read_only.',
+      'With Drive-style access on for the workspace, a project or public share needs write access to the path in Files: read only answers 403 artifact_read_only (a private share needs read).',
     ...auth,
     request: { params: ProjectParams, body: { required: true, content: { 'application/json': { schema: ShareBody } } } },
     responses: { 201: json(ArtifactDetailSchema, 'The artifact'), ...errors(400, 403, 404, 409, 413, 503) },
@@ -399,7 +406,7 @@ export function registerArtifactRoutes(): void {
     const loaded = await loadArtifact(c, projectId, artifactId, 'read');
     if (!loaded.ok) return loaded.response;
     try {
-      const [body, people] = await Promise.all([detail(loaded.row, loaded.viewer, c.req.valid('query').version), participants(c, loaded)]);
+      const [body, people] = await Promise.all([detail(loaded.row, loaded.viewer, c.req.valid('query').version, loaded.unpublished), participants(c, loaded)]);
       captureArtifactViewed(c, loaded.row, loaded.viewer.userId);
       return c.json({ ...body, participants: people }, 200);
     } catch (err) {
@@ -441,7 +448,7 @@ export function registerArtifactRoutes(): void {
       'visibility: private (you and shared_with_user_ids), project (every project member), public (anyone with the link). ' +
       'The sharing of an artifact in the project folder (`/Project`) while Kortix owns it only narrows: a visibility wider than the current one (private < project < public) or a new recipient answers 400 project_folder_not_shareable. ' +
       'With Drive-style access on for the workspace, a wider visibility or a new recipient needs write access to its path in Files: read only answers 403 artifact_read_only. ' +
-      'An artifact shows only while the person who shared it can still read its path in Files: otherwise every route and its links answer 404.',
+      'An artifact shows only while the person who shared it can still read its path in Files. Otherwise it is unpublished: that person alone still lists it, reads its metadata (no files), renames, narrows and deletes it; its files, history and links answer 404, and everyone else gets 404 everywhere.',
     ...auth,
     request: { params: ArtifactParams, body: { required: true, content: { 'application/json': { schema: PatchBody } } } },
     responses: { 200: json(ArtifactSchema, 'The artifact'), ...errors(400, 403, 404) },
@@ -514,7 +521,7 @@ export function registerArtifactRoutes(): void {
     responses: { 200: json(z.object({ versions: z.array(VersionSchema) }), 'The versions'), ...errors(400, 403, 404, 409, 413, 503) },
   }), async (c) => {
     const { workspaceId: projectId, artifactId } = c.req.valid('param');
-    const loaded = await loadArtifact(c, projectId, artifactId, 'read');
+    const loaded = await loadArtifact(c, projectId, artifactId, 'content');
     if (!loaded.ok) return loaded.response;
     try {
       return c.json({ versions: await listVersions(loaded.row) }, 200);
@@ -560,7 +567,7 @@ export function registerArtifactRoutes(): void {
   }), async (c) => {
     const { workspaceId: projectId, artifactId } = c.req.valid('param');
     const q = c.req.valid('query');
-    const loaded = await loadArtifact(c, projectId, artifactId, 'read');
+    const loaded = await loadArtifact(c, projectId, artifactId, 'content');
     if (!loaded.ok) return loaded.response;
     const path = q.path ? normalizeArtifactPath(q.path) : loaded.row.entry;
     if (!path) return c.json({ error: 'File not found' }, 404);

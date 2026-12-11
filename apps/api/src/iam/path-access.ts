@@ -717,11 +717,16 @@ function linesChanged(before: string | null, after: string | null, read: (text: 
   return false;
 }
 
-/** The action a tree path's rule asks: `project.agent.write` under `/Agents`, `project.skill.write` under `/Skills`, else the config path's ({@link configWriteAction}). */
-export function treeWriteAction(tree: string): ConfigWriteAction {
+/**
+ * The action a tree path's rule asks: `project.agent.write` under `/Agents`,
+ * `project.skill.write` under `/Skills`, else the config path's beside root
+ * manifest `root` ({@link configWriteAction}: `config/agents/` and
+ * `config/skills/` for `config/kortix.yaml`, never looser than at the top).
+ */
+export function treeWriteAction(tree: string, root: string): ConfigWriteAction {
   if (pathWithinFolder(tree, CONFIG_TREE.agents)) return PROJECT_ACTIONS.PROJECT_AGENT_WRITE;
   if (pathWithinFolder(tree, CONFIG_TREE.skills)) return PROJECT_ACTIONS.PROJECT_SKILL_WRITE;
-  return configWriteAction(tree.slice(CONFIG_TREE.config.length + 1));
+  return configWriteAction(tree.slice(CONFIG_TREE.config.length + 1), root);
 }
 
 /** The agent whose file `tree` is (`/Agents/<name>.yaml`), or null. */
@@ -794,8 +799,8 @@ export interface WriteLevelFacts {
  * agent also needs automerge, T3), manage for `/Agents` with
  * `project.agent.write`, else read; a grant raises it. No cap and no AD20.
  */
-export function treeLevel(tree: string, f: Pick<WriteLevelFacts, 'kind' | 'grants' | 'may' | 'automerge'>): PathLevel {
-  const action = treeWriteAction(tree);
+export function treeLevel(tree: string, f: Pick<WriteLevelFacts, 'kind' | 'grants' | 'may' | 'automerge' | 'root'>): PathLevel {
+  const action = treeWriteAction(tree, f.root);
   const writes = f.may(action) && (f.kind !== 'agent' || f.automerge);
   const rule: PathLevel = !writes ? 'read' : action === PROJECT_ACTIONS.PROJECT_AGENT_WRITE && pathWithinFolder(tree, CONFIG_TREE.agents) ? 'manage' : 'write';
   return maxLevel(rule, grantLevel(f.grants, tree));
@@ -975,11 +980,11 @@ export type RequirementShortfall = { tree: string; need: 'write' | 'manage'; lev
  * rule and grants, {@link treeLevel}), and each section action. The agent
  * and skill scope is the caller's to test (`agents`, `skills`).
  */
-export async function requirementShortfall(req: SuggestionRequirements, f: SuggestionAccepter): Promise<RequirementShortfall | null> {
+export async function requirementShortfall(req: SuggestionRequirements, f: SuggestionAccepter, root: string): Promise<RequirementShortfall | null> {
   for (const { tree, need } of req.paths) {
-    const action = treeWriteAction(tree);
+    const action = treeWriteAction(tree, root);
     const allowed = await f.may(action);
-    const level = treeLevel(tree, { kind: 'person', grants: f.grants, may: (a) => a === action && allowed, automerge: false });
+    const level = treeLevel(tree, { kind: 'person', grants: f.grants, may: (a) => a === action && allowed, automerge: false, root });
     const required = RANK[SUGGESTION_ACCEPT_LEVEL] > RANK[need] ? SUGGESTION_ACCEPT_LEVEL : need;
     if (!pathLevelAtLeast(level, required)) return { tree, need: required, level };
   }

@@ -1304,10 +1304,10 @@ async function accessRefusal(input: AccessInput, grantsBefore: ReturnType<typeof
   const asked = async (action: string) => {
     if (!verdicts.has(action)) verdicts.set(action, await input.ask(action));
   };
-  for (const { path } of needs) if (!sections.has(path)) await asked(treeWriteAction(tree(path)));
+  for (const { path } of needs) if (!sections.has(path)) await asked(treeWriteAction(tree(path), root));
   // A token's scope refusal is no suggestion: no level and no grant lifts it.
   for (const { path } of needs) {
-    const action = treeWriteAction(tree(path));
+    const action = treeWriteAction(tree(path), root);
     const verdict = sections.has(path) ? undefined : verdicts.get(action);
     if (verdict && !verdict.allowed && TOKEN_SCOPE_REASONS.has(verdict.reason)) return scopeDenied(deny(action, verdict));
   }
@@ -1517,7 +1517,7 @@ async function agentsHeld(
     const serviceAccount = agentGrants.length && accountId ? await activeAgentServiceAccountId({ accountId, projectId: input.project.projectId, agentName: name }) : null;
     const configGrants = serviceAccount ? agentGrants.filter((g) => g.principalId === serviceAccount) : [];
     // The writer's level on each of those paths asks IAM the path's write action (`facts.may` reads these verdicts).
-    for (const g of configGrants) await asked(treeWriteAction(g.path));
+    for (const g of configGrants) await asked(treeWriteAction(g.path, facts.root));
     held.set(
       name,
       await agentHoldsAgent({
@@ -1553,7 +1553,7 @@ function levelRefusal(short: WriteShortfall, facts: WriteLevelFacts, section: bo
               : '';
   const what = section ? `${short.tree} (its sections)` : short.tree;
   return refused(403, 'config_level_insufficient', `Saving this change needs ${short.need} on ${what}; the writer has ${short.level} there.${why}`, {
-    action: treeWriteAction(short.tree),
+    action: treeWriteAction(short.tree, facts.root),
     paths: [short.path],
   });
 }

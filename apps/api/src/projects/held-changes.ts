@@ -1329,7 +1329,7 @@ export async function mergeHeldChange(input: HeldMergeInput): Promise<HeldMergeR
  */
 async function acceptedSuggestion(
   input: HeldMergeInput,
-  project: Pick<ProjectRow, 'projectId'>,
+  project: Pick<ProjectRow, 'projectId' | 'manifestPath'>,
 ): Promise<{ ok: true; record: HeldChangeRecord } | { ok: false; refusal: HeldMergeRefusal }> {
   const { cr } = input;
   const [row] = await db.select({ headRef: changeRequests.headRef, metadata: changeRequests.metadata }).from(changeRequests).where(eq(changeRequests.crId, cr.crId));
@@ -1344,11 +1344,12 @@ async function acceptedSuggestion(
       }),
     };
   }
-  const short = await requirementShortfall(record.requires ?? FAIL_CLOSED_REQUIREMENTS, await loadSuggestionAccepter(input.actor, project.projectId));
+  const root = project.manifestPath ?? 'kortix.yaml';
+  const short = await requirementShortfall(record.requires ?? FAIL_CLOSED_REQUIREMENTS, await loadSuggestionAccepter(input.actor, project.projectId), root);
   if (!short) return { ok: true, record };
   if ('tree' in short) {
     const error = `Accepting this suggestion needs ${short.need} on ${short.tree}; the merging person has ${short.level} there.`;
-    const action = treeWriteAction(short.tree);
+    const action = treeWriteAction(short.tree, root);
     return { ok: false, refusal: { ok: false, status: 403, code: 'config_level_insufficient', body: { error, code: 'config_level_insufficient', action }, rethrow: buildDenialError(action, 'config_level_insufficient', error) } };
   }
   const verdict = await authorize(input.actor, short.action, { type: 'project', id: project.projectId });

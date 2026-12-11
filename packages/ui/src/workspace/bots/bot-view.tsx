@@ -11,6 +11,7 @@ import { useTranslations } from '../../i18n';
 import { markSessionOnScreen } from '../../internal/lib/web-notifications';
 import { ProjectScope } from '../../internal/project-scope';
 import { uiRoutes } from '../../lib/routes';
+import { SESSION_BAR_CLASS } from '../../internal/layout/panel-chrome';
 import { cn } from '../../lib/utils';
 import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
@@ -89,9 +90,7 @@ export function BotView({ projectId, botId }: { projectId: string; botId: string
 export function BotLoadingShell() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="kx-titlebar-row kx-capability-titlebar border-border flex shrink-0 border-b px-2">
-        <div className="kx-titlebar-tabs h-12" />
-      </div>
+      <div className={cn(SESSION_BAR_CLASS, 'kx-titlebar-row kx-capability-titlebar px-2')} />
       <ChatLoading />
     </div>
   );
@@ -459,12 +458,14 @@ function BotHeader({
   const waiting = useNeedsYou(projectId).data?.by_bot[bot.bot_id] ?? 0;
   const sidebar = useOptionalSidebar();
   return (
-    // Below `md` this row is the page's first: the same title-bar classes as `ProjectPageHeader` clear the desktop window controls.
+    // The session page's bar (`SESSION_BAR_CLASS`): its rule meets the rule under the right
+    // panel's Terminal, browser or file header as one line. `kx-titlebar-row` clears the
+    // desktop window controls, as on the session header.
     <div
-      className="kx-titlebar-row kx-capability-titlebar border-border relative flex shrink-0 items-center gap-2 border-b px-2"
+      className={cn(SESSION_BAR_CLASS, 'kx-titlebar-row kx-capability-titlebar relative gap-2 px-2')}
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center gap-2 px-1">
+      <div className="flex min-w-0 flex-1 items-center gap-2 px-1">
         {botsHref ? (
           <Button asChild variant="ghost" size="icon" className="md:hidden">
             <Link href={botsHref} aria-label={t('backToBots')}>
